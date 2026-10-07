@@ -15,6 +15,7 @@ import de.civitascore.portal.model.input.DataStructureVersionInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionMetaInputDTO;
 import de.civitascore.portal.model.output.DataStructureVersionOutputDTO;
 import de.civitascore.portal.model.output.summary.DataStructureSummaryDTO;
+import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
@@ -22,6 +23,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +48,8 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
   @Autowired protected PortalTestDataFactory portalData;
 
   @Autowired private DataStructureRepository dataStructureRepository;
+
+  @Autowired private ModelRegistryGateway modelRegistryGateway;
 
   @Autowired private DataStructureVersionRepository dataStructureVersionRepository;
 
@@ -152,6 +156,40 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(secondResponse.getStatusCode())
           .as("The number is already taken by the version holding this content")
           .isEqualTo(HttpStatus.CONFLICT);
+      assertThat(secondResponse.getBody().getDetail())
+          .startsWith("The model is unchanged from version ")
+          .doesNotContain("data_structure_id");
+    }
+
+    @Test
+    @DisplayName("A UML model is stored under the data structure's id")
+    void umlModelIsStoredUnderTheDataStructureId() {
+      DataStructure structure = portalData.dataStructure(b -> b.name("OriginalName"));
+      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
+      input.setDescription("UML model");
+      input.setModelName("Uml");
+      input.setModel(
+          Map.of(
+              "$schema", "https://json-schema.org/draft/2020-12/schema",
+              "title", "OriginalName",
+              "$defs",
+                  Map.of(
+                      "Sensor",
+                      Map.of(
+                          "type", "object", "properties", Map.of("id", Map.of("type", "string")))),
+              "$ref", "#/$defs/Sensor"));
+
+      ResponseEntity<DataStructureVersionOutputDTO> created =
+          restTemplate.exchange(
+              "/datastructures/" + structure.getId() + "/versions",
+              HttpMethod.POST,
+              new HttpEntity<>(input, createAuthHeaders()),
+              getOutputTypeReference());
+      assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      String modelUrn = created.getBody().getModelUrn();
+      assertThat(modelUrn)
+          .isEqualTo(
+              "urn:core:platform:civitas:datastructure:common:" + structure.getId() + ":1.0.0");
     }
 
     @Test
@@ -508,6 +546,46 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
   @DisplayName("Patch DataStructureVersion Tests")
   class PatchDataStructureVersionTests {
 
+    /** Catches a PATCH that stores the bundled read-back of a UML model again as a new version. */
+    @Test
+    @DisplayName("Patching the description of a UML model leaves its version and pin alone")
+    void patchingTheDescriptionOfAUmlModelKeepsItsVersion() {
+      DataStructure structure = portalData.dataStructure(b -> b.name("Uml"));
+      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
+      input.setDescription("UML model");
+      input.setModelName("Uml");
+      input.setModel(
+          Map.of(
+              "$schema", "https://json-schema.org/draft/2020-12/schema",
+              "title", "Uml",
+              "$defs",
+                  Map.of(
+                      "Sensor",
+                      Map.of(
+                          "type", "object", "properties", Map.of("id", Map.of("type", "string")))),
+              "$ref", "#/$defs/Sensor"));
+      String endpoint = "/datastructures/" + structure.getId() + "/versions";
+      DataStructureVersionOutputDTO created =
+          restTemplate
+              .exchange(
+                  endpoint,
+                  HttpMethod.POST,
+                  new HttpEntity<>(input, createAuthHeaders()),
+                  getOutputTypeReference())
+              .getBody();
+
+      ResponseEntity<DataStructureVersionOutputDTO> patched =
+          restTemplate.exchange(
+              endpoint + "/" + created.getId(),
+              HttpMethod.PATCH,
+              new HttpEntity<>(Map.of("description", "Patched"), createAuthHeaders()),
+              getOutputTypeReference());
+
+      assertThat(patched.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(patched.getBody().getVersion()).isEqualTo(created.getVersion());
+      assertThat(patched.getBody().getModelUrn()).isEqualTo(created.getModelUrn());
+    }
+
     @Test
     @DisplayName("Should patch description without affecting the model")
     void shouldPatchDescriptionOnly() {
@@ -577,44 +655,8 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
   class DeleteDataStructureVersionTests {
 
     @Test
-    @DisplayName("Should delete data structure version successfully")
-    void shouldDeleteDataStructureVersionSuccessfully() {
-      ResponseEntity<Void> response =
-          restTemplate.exchange(
-              getEndpoint() + "/" + versionId1,
-              HttpMethod.DELETE,
-              new HttpEntity<>(createAuthHeaders()),
-              Void.class);
-
-      assertThat(response.getStatusCode())
-          .as("Should return NO_CONTENT status")
-          .isEqualTo(HttpStatus.NO_CONTENT);
-
-      ResponseEntity<String> getResponse =
-          restTemplate.exchange(
-              getEndpoint() + "/" + versionId1,
-              HttpMethod.GET,
-              new HttpEntity<>(createAuthHeaders()),
-              String.class);
-
-      assertThat(getResponse.getStatusCode())
-          .as("Should return NOT_FOUND after deletion")
-          .isEqualTo(HttpStatus.NOT_FOUND);
-    }
-
-    @Test
-    @DisplayName("Should fail to delete last released version of a released data structure")
-    void shouldFailToDeleteLastReleasedVersionOfReleasedDataStructure() {
-      DataStructureVersion version1 =
-          dataStructureVersionRepository.findById(versionId1).orElseThrow();
-      version1.setDataStructureVersionStatus(DataStructureVersionStatus.AVAILABLE);
-      dataStructureVersionRepository.save(version1);
-
-      DataStructure dataStructure = dataStructureRepository.findById(dataStructureId).orElseThrow();
-      dataStructure.setDataStructureStatus(DataStructureStatus.AVAILABLE);
-      dataStructureRepository.save(dataStructure);
-
-      // Try to delete the only released version - should fail
+    @DisplayName("Should return 405 for delete (endpoint disabled) and keep the version")
+    void shouldRejectDelete() {
       ResponseEntity<String> response =
           restTemplate.exchange(
               getEndpoint() + "/" + versionId1,
@@ -623,27 +665,9 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
               String.class);
 
       assertThat(response.getStatusCode())
-          .as("Should return BAD_REQUEST status")
-          .isEqualTo(HttpStatus.BAD_REQUEST);
-
-      // Verify dataStructure and version still exist
-      assertThat(dataStructureRepository.existsById(dataStructureId)).isTrue();
+          .as("Should return METHOD_NOT_ALLOWED status")
+          .isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
       assertThat(dataStructureVersionRepository.existsById(versionId1)).isTrue();
-    }
-
-    @Test
-    @DisplayName("Should return 404 when deleting non-existent version")
-    void shouldReturn404WhenDeletingNonExistent() {
-      ResponseEntity<Void> response =
-          restTemplate.exchange(
-              getEndpoint() + "/" + UUID.randomUUID(),
-              HttpMethod.DELETE,
-              new HttpEntity<>(createAuthHeaders()),
-              Void.class);
-
-      assertThat(response.getStatusCode())
-          .as("Should return NOT_FOUND status")
-          .isEqualTo(HttpStatus.NOT_FOUND);
     }
   }
 
@@ -762,6 +786,158 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(response.getStatusCode())
           .as("Should return UNAUTHORIZED status")
           .isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    @DisplayName("Should release a Data structure model whose root names its one Element")
+    void shouldReleaseDataStructureModelWithRootElement() {
+      DataStructureVersion version = draftWithDataStructureModel(true);
+
+      ResponseEntity<DataStructureVersionOutputDTO> response =
+          restTemplate.exchange(
+              releasePath(version),
+              HttpMethod.POST,
+              new HttpEntity<>(createAuthHeaders()),
+              getOutputTypeReference());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody().getDataStructureVersionStatus())
+          .isEqualTo(DataStructureVersionStatus.AVAILABLE);
+    }
+
+    @Test
+    @DisplayName("Should fail to release a Data structure model without a root Element")
+    void shouldFailToReleaseDataStructureModelWithoutRootElement() {
+      DataStructureVersion version = draftWithDataStructureModel(false);
+
+      ResponseEntity<ProblemDetail> response =
+          restTemplate.exchange(
+              releasePath(version),
+              HttpMethod.POST,
+              new HttpEntity<>(createAuthHeaders()),
+              new ParameterizedTypeReference<ProblemDetail>() {});
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getType()).hasToString("urn:civitas:error:MODEL_ROOT_MISSING");
+      assertThat(
+              dataStructureVersionRepository
+                  .findById(version.getId())
+                  .orElseThrow()
+                  .getDataStructureVersionStatus())
+          .isEqualTo(DataStructureVersionStatus.DRAFT);
+    }
+
+    @Test
+    @DisplayName("Should release a Data structure model whose root reaches every member")
+    void shouldReleaseDataStructureModelWhoseRootReachesEveryMember() {
+      DataStructureVersion version =
+          draftWithDataStructureModel(
+              true, List.of("Person", "Address"), Map.of("Person", "Address"));
+
+      ResponseEntity<DataStructureVersionOutputDTO> response =
+          restTemplate.exchange(
+              releasePath(version),
+              HttpMethod.POST,
+              new HttpEntity<>(createAuthHeaders()),
+              getOutputTypeReference());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    @DisplayName(
+        "Should fail to release a Data structure model with a member its root does not reach")
+    void shouldFailToReleaseDataStructureModelWithUnreachableMember() {
+      DataStructureVersion version =
+          draftWithDataStructureModel(true, List.of("Person", "Orphan"), Map.of());
+
+      ResponseEntity<ProblemDetail> response =
+          restTemplate.exchange(
+              releasePath(version),
+              HttpMethod.POST,
+              new HttpEntity<>(createAuthHeaders()),
+              new ParameterizedTypeReference<ProblemDetail>() {});
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getType())
+          .hasToString("urn:civitas:error:MODEL_MEMBER_UNREACHABLE");
+      assertThat(response.getBody().getProperties())
+          .containsEntry("memberNames", List.of("Orphan"));
+      assertThat(
+              dataStructureVersionRepository
+                  .findById(version.getId())
+                  .orElseThrow()
+                  .getDataStructureVersionStatus())
+          .isEqualTo(DataStructureVersionStatus.DRAFT);
+    }
+
+    @Test
+    @DisplayName("Should fail to release a version whose model is missing from the registry")
+    void shouldFailToReleaseVersionWhoseModelIsMissing() {
+      DataStructureVersion version = draftWithDataStructureModel(true);
+      version.setModelUrn(
+          "urn:core:platform:civitas:datastructure:common:Gone:"
+              + UUID.randomUUID().toString().replace("-", "").substring(0, 10)
+              + ":1.0.0");
+      dataStructureVersionRepository.save(version);
+
+      ResponseEntity<ProblemDetail> response =
+          restTemplate.exchange(
+              releasePath(version),
+              HttpMethod.POST,
+              new HttpEntity<>(createAuthHeaders()),
+              new ParameterizedTypeReference<ProblemDetail>() {});
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+      assertThat(response.getBody().getType()).hasToString("urn:civitas:error:MODEL_MISSING");
+    }
+
+    private String releasePath(DataStructureVersion version) {
+      return "/datastructures/"
+          + version.getDataStructure().getId()
+          + "/versions/"
+          + version.getId()
+          + "/release";
+    }
+
+    private DataStructureVersion draftWithDataStructureModel(boolean designateRoot) {
+      return draftWithDataStructureModel(designateRoot, List.of("Person"), Map.of());
+    }
+
+    /**
+     * A draft version whose model is a Data structure document with Person as its root candidate,
+     * as the UML editor stores it: each member embeds the member {@code embeds} maps it to.
+     */
+    private DataStructureVersion draftWithDataStructureModel(
+        boolean designateRoot, List<String> members, Map<String, String> embeds) {
+      String disambiguator = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+      Map<String, Object> defs = new HashMap<>();
+      for (String member : members) {
+        Map<String, Object> properties = new HashMap<>();
+        properties.put("name", Map.of("type", "string"));
+        if (embeds.containsKey(member)) {
+          properties.put("part", Map.of("$ref", "#/$defs/" + embeds.get(member)));
+        }
+        defs.put(member, Map.of("type", "object", "properties", properties));
+      }
+      Map<String, Object> model = new HashMap<>();
+      model.put("$schema", "https://json-schema.org/draft/2020-12/schema");
+      model.put("title", "People");
+      model.put("$defs", defs);
+      if (designateRoot) {
+        model.put("$ref", "#/$defs/Person");
+      }
+      DataStructure dataStructure =
+          portalData.dataStructure(
+              b ->
+                  b.name("People " + disambiguator).dataStructureStatus(DataStructureStatus.DRAFT));
+      DataStructureVersion version =
+          portalData.dataStructureVersion(
+              dataStructure,
+              b ->
+                  b.dataStructureVersionStatus(DataStructureVersionStatus.DRAFT)
+                      .modelName("People"));
+      return portalData.attachModel(version, model);
     }
   }
 
@@ -1223,21 +1399,6 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     }
 
     @Test
-    @DisplayName("Should return 409 when deleting in-use version")
-    void shouldReturn409WhenDeletingInUseVersion() {
-      ResponseEntity<String> response =
-          restTemplate.exchange(
-              "/datastructures/" + inUseDataStructureId + "/versions" + "/" + inUseVersionId,
-              HttpMethod.DELETE,
-              new HttpEntity<>(createAuthHeaders()),
-              String.class);
-
-      assertThat(response.getStatusCode())
-          .as("Should return CONFLICT status")
-          .isEqualTo(HttpStatus.CONFLICT);
-    }
-
-    @Test
     @DisplayName("Should return inUse=true in version output DTO")
     void shouldReturnInUseTrueInVersionOutputDTO() {
       ResponseEntity<DataStructureVersionOutputDTO> response =
@@ -1322,6 +1483,136 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
   }
 
   @Nested
+  @DisplayName("Model identity")
+  class ModelIdentityTests {
+
+    private String foreignDataStructureUrn;
+    private Optional<ModelRegistryGateway.RegistryDocument> foreignModelBefore;
+    private String foreignMemberUrn;
+    private Optional<ModelRegistryGateway.RegistryDocument> foreignMemberBefore;
+
+    @BeforeEach
+    void storeForeignDataStructure() {
+      assertThat(
+              modelRegistryGateway.artifactType(
+                  dataStructureRepository
+                      .findById(dataStructureId)
+                      .orElseThrow()
+                      .getModelLogicalUrn()))
+          .as("the host is stored as an Element, so the host-id import path is not taken")
+          .isEqualTo("element");
+
+      DataStructure foreign = portalData.dataStructure(b -> b.name("Foreign"));
+      portalData.attachModel(portalData.dataStructureVersion(foreign), modelWithAnAddressMember());
+      foreignDataStructureUrn = "urn:core:platform:civitas:datastructure:common:" + foreign.getId();
+      foreignModelBefore = modelRegistryGateway.fetchStoredModel(foreignDataStructureUrn);
+      assertThat(foreignModelBefore).isPresent();
+
+      foreignMemberUrn =
+          modelRegistryGateway.logicalUrn(
+              addressReferenceOf(
+                  modelRegistryGateway
+                      .fetchStoredModel(
+                          dataStructureRepository
+                              .findById(foreign.getId())
+                              .orElseThrow()
+                              .getModelLogicalUrn())
+                      .orElseThrow()
+                      .content()));
+      foreignMemberBefore = modelRegistryGateway.fetchStoredModel(foreignMemberUrn);
+      assertThat(foreignMemberBefore).isPresent();
+    }
+
+    private Map<String, Object> modelWithAnAddressMember() {
+      Map<String, Object> model = portalData.dataStructureVersionModel("Foreign");
+      model.put("$defs", Map.of("Address", Map.of("type", "object")));
+      model.put("properties", Map.of("address", Map.of("$ref", "#/$defs/Address")));
+      return model;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static String addressReferenceOf(Map<String, Object> rootElement) {
+      Map<String, Object> properties = (Map<String, Object>) rootElement.get("properties");
+      return (String) ((Map<String, Object>) properties.get("address")).get("$ref");
+    }
+
+    private Map<String, Object> modelWithAMemberClaimingTheForeignMember() {
+      Map<String, Object> model = portalData.dataStructureVersionModel("Hijack");
+      model.put("$id", "urn:core:platform:civitas:datastructure:common:" + dataStructureId);
+      model.put(
+          "$defs",
+          Map.of(
+              "Address",
+              Map.of(
+                  "$id",
+                  foreignMemberUrn,
+                  "type",
+                  "object",
+                  "properties",
+                  Map.of("injected", Map.of("type", "string")))));
+      model.put("properties", Map.of("address", Map.of("$ref", "#/$defs/Address")));
+      return model;
+    }
+
+    private Map<String, Object> modelClaimingTheForeignDataStructure() {
+      Map<String, Object> model = portalData.dataStructureVersionModel("Hijack");
+      model.put("$id", foreignDataStructureUrn);
+      return model;
+    }
+
+    @Test
+    @DisplayName("POST refuses a model whose $id names another data structure")
+    void postRefusesAModelNamingAnotherDataStructure() {
+      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
+      input.setModelName("Hijack");
+      input.setModel(modelClaimingTheForeignDataStructure());
+
+      ResponseEntity<ProblemDetail> response =
+          restTemplate.exchange(
+              getEndpoint(),
+              HttpMethod.POST,
+              new HttpEntity<>(input, createAuthHeaders()),
+              ProblemDetail.class);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(modelRegistryGateway.fetchStoredModel(foreignDataStructureUrn))
+          .isEqualTo(foreignModelBefore);
+    }
+
+    @Test
+    @DisplayName("PATCH refuses a model whose $id names another data structure")
+    void patchRefusesAModelNamingAnotherDataStructure() {
+      ResponseEntity<ProblemDetail> response =
+          restTemplate.exchange(
+              getEndpoint() + "/" + versionId1,
+              HttpMethod.PATCH,
+              new HttpEntity<>(
+                  Map.of("model", modelClaimingTheForeignDataStructure()), createAuthHeaders()),
+              ProblemDetail.class);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(modelRegistryGateway.fetchStoredModel(foreignDataStructureUrn))
+          .isEqualTo(foreignModelBefore);
+    }
+
+    @Test
+    @DisplayName("PATCH keeps a member $id off another data structure's Element")
+    void patchKeepsAMemberOffAnotherDataStructuresElement() {
+      ResponseEntity<DataStructureVersionOutputDTO> response =
+          restTemplate.exchange(
+              getEndpoint() + "/" + versionId1,
+              HttpMethod.PATCH,
+              new HttpEntity<>(
+                  Map.of("model", modelWithAMemberClaimingTheForeignMember()), createAuthHeaders()),
+              getOutputTypeReference());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(modelRegistryGateway.fetchStoredModel(foreignMemberUrn))
+          .isEqualTo(foreignMemberBefore);
+    }
+  }
+
+  @Nested
   @DisplayName("Parent ownership")
   class ParentOwnershipTests {
 
@@ -1390,15 +1681,6 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataStructureVersionOutputDTO output = getUnderOwnDataStructure();
       assertThat(output.getDataStructure().getId()).isEqualTo(dataStructureId);
       assertThat(output.getDescription()).isEqualTo("First version of the test data structure");
-    }
-
-    @Test
-    @DisplayName("DELETE answers 404 and leaves the version in place")
-    void deleteAnswers404ForForeignVersion() {
-      assertThat(statusOf(pathUnderForeignDataStructure(""), HttpMethod.DELETE, null))
-          .isEqualTo(HttpStatus.NOT_FOUND);
-
-      getUnderOwnDataStructure();
     }
 
     @Test

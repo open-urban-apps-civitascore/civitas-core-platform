@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { literalOutputPort, mappingRegistry } from './index'
+import { UML_GEOMETRY_TYPES } from '@/components/uml-modeler/constants/umlTypes'
+
+import { literalOutputPort, literalTypeOf, mappingRegistry } from './index'
 
 describe('output ports', () => {
   it('label every output port with the subtype it produces', () => {
@@ -32,5 +34,32 @@ describe('literalOutputPort', () => {
 
   it('falls back to str for an unknown type name', () => {
     expect(literalOutputPort('Whatever')).toEqual({ id: 'out', label: 'str', type: 'scalar', dataType: 'str' })
+  })
+
+  it('labels the port with the configured value when one is set', () => {
+    expect(literalOutputPort('Integer', '42')).toEqual({ id: 'out', label: '42', type: 'scalar', dataType: 'int' })
+    expect(literalOutputPort('Integer', 42)).toEqual({ id: 'out', label: '42', type: 'scalar', dataType: 'int' })
+    expect(literalOutputPort('String', '')).toEqual({ id: 'out', label: 'str', type: 'scalar', dataType: 'str' })
+  })
+})
+
+describe('literal value placeholder', () => {
+  it('shows a WKT example as the placeholder for every geometry type', () => {
+    for (const type of UML_GEOMETRY_TYPES) {
+      const placeholders = mappingRegistry.byType.const.placeholders?.({ type, value: '' })
+      expect(placeholders?.value.startsWith(type.toUpperCase()), `${type} WKT`).toBe(true)
+    }
+  })
+})
+
+describe('literalTypeOf', () => {
+  it('reads a Literal saved with the retired Json type as String', () => {
+    expect(literalTypeOf('Json')).toBe('String')
+  })
+
+  it('keeps every other type, and defaults a missing one to String', () => {
+    expect(literalTypeOf('Integer')).toBe('Integer')
+    expect(literalTypeOf('Point')).toBe('Point')
+    expect(literalTypeOf(undefined)).toBe('String')
   })
 })

@@ -21,6 +21,7 @@ import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.util.RestPage;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -275,6 +276,17 @@ class DataSinkControllerIntegrationTest
     }
 
     @Test
+    @DisplayName("POST stores the sink's configuration under the sink's id")
+    void postStoresTheConfigurationUnderTheSinkId() {
+      ResponseEntity<DataSinkOutputDTO> response = performCreate(createValidInput());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      UUID sinkId = response.getBody().getId();
+      assertThat(dataSinkRepository.findById(sinkId).orElseThrow().getConfigurationLogicalUrn())
+          .isEqualTo("urn:core:platform:civitas:datasink:common:" + sinkId);
+    }
+
+    @Test
     @DisplayName("POST creates a POSTGIS DataSink with a resolved DSV summary")
     void postCreatesPostgisDataSink() {
       ensureTestData();
@@ -322,6 +334,7 @@ class DataSinkControllerIntegrationTest
       first.setDataSinkType(DataSinkType.POSTGIS);
       first.setConfiguration(Map.of("tableName", "shared_table", "element", dsv.getModelUrn()));
       assertThat(performCreate(first).getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      List<String> registryReferencesBefore = modelRegistryGateway.referencesTo(dsv.getModelUrn());
 
       DataSinkInputDTO duplicate = new DataSinkInputDTO();
       duplicate.setDataSinkType(DataSinkType.POSTGIS);
@@ -333,6 +346,9 @@ class DataSinkControllerIntegrationTest
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
       assertThat(response.getBody()).isNotNull();
       assertThat(response.getBody().getDetail()).contains("tableName").contains("shared_table");
+      assertThat(dataSinkRepository.findByDataSetId(testDataSetId)).hasSize(1);
+      assertThat(modelRegistryGateway.referencesTo(dsv.getModelUrn()))
+          .isEqualTo(registryReferencesBefore);
     }
 
     @Test
@@ -349,6 +365,7 @@ class DataSinkControllerIntegrationTest
       first.setDataSinkType(DataSinkType.POSTGIS);
       first.setConfiguration(Map.of("tableName", "case_table", "element", dsv.getModelUrn()));
       assertThat(performCreate(first).getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      List<String> registryReferencesBefore = modelRegistryGateway.referencesTo(dsv.getModelUrn());
 
       DataSinkInputDTO duplicate = new DataSinkInputDTO();
       duplicate.setDataSinkType(DataSinkType.POSTGIS);
@@ -360,6 +377,9 @@ class DataSinkControllerIntegrationTest
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
       assertThat(response.getBody()).isNotNull();
       assertThat(response.getBody().getDetail()).contains("tableName").contains("CASE_TABLE");
+      assertThat(dataSinkRepository.findByDataSetId(testDataSetId)).hasSize(1);
+      assertThat(modelRegistryGateway.referencesTo(dsv.getModelUrn()))
+          .isEqualTo(registryReferencesBefore);
     }
 
     @Test
@@ -429,7 +449,9 @@ class DataSinkControllerIntegrationTest
       DataSinkInputDTO input = new DataSinkInputDTO();
       input.setDataSinkType(DataSinkType.FROST);
       input.setConfiguration(
-          Map.of("element", "urn:core:platform:civitas:element:common:missing:1.0.0"));
+          Map.of(
+              "element",
+              "urn:core:platform:civitas:element:common:a299bfdf-06c5-8ff3-8104-36f5db48311d:1.0.0"));
 
       ResponseEntity<ProblemDetail> response =
           exchangeForProblem(getEndpointPath(), HttpMethod.POST, createAuthHeaders(), input);
@@ -443,7 +465,9 @@ class DataSinkControllerIntegrationTest
       DataSinkInputDTO input = new DataSinkInputDTO();
       input.setDataSinkType(DataSinkType.POSTGIS);
       input.setConfiguration(
-          Map.of("element", "urn:core:platform:civitas:element:common:missing:1.0.0"));
+          Map.of(
+              "element",
+              "urn:core:platform:civitas:element:common:a299bfdf-06c5-8ff3-8104-36f5db48311d:1.0.0"));
 
       ResponseEntity<ProblemDetail> response =
           exchangeForProblem(getEndpointPath(), HttpMethod.POST, createAuthHeaders(), input);
@@ -465,7 +489,7 @@ class DataSinkControllerIntegrationTest
               "tableName",
               "sensor_data",
               "element",
-              "urn:core:platform:civitas:element:common:missing:1.0.0"));
+              "urn:core:platform:civitas:element:common:a299bfdf-06c5-8ff3-8104-36f5db48311d:1.0.0"));
 
       ResponseEntity<ProblemDetail> response =
           exchangeForProblem(getEndpointPath(), HttpMethod.POST, createAuthHeaders(), input);
@@ -724,6 +748,40 @@ class DataSinkControllerIntegrationTest
       assertThat(storedTableName(created.getBody().getId())).isEqualTo("t_two");
     }
 
+    /** A release never replaces a table, so a confirmed rename would leave the old one behind. */
+    @Test
+    @DisplayName(
+        "PUT returns 409 when renaming a provisioned POSTGIS sink, even with confirmDataLoss")
+    void putRejectsRenameOfProvisionedPostgisSink() {
+      ensureTestData();
+      var ds = portalData.dataStructure(b -> b.dataStructureStatus(DataStructureStatus.AVAILABLE));
+      DataStructureVersion dsv =
+          portalData.dataStructureVersion(
+              ds, b -> b.dataStructureVersionStatus(DataStructureVersionStatus.AVAILABLE));
+      dsv = portalData.attachModel(dsv, portalData.dataStructureVersionModel("ProvisionedRename"));
+
+      DataSinkInputDTO input = new DataSinkInputDTO();
+      input.setDataSinkType(DataSinkType.POSTGIS);
+      input.setConfiguration(Map.of("tableName", "measurements", "element", dsv.getModelUrn()));
+      ResponseEntity<DataSinkOutputDTO> created = performCreate(input);
+      assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      UUID id = created.getBody().getId();
+      DataSink sink = dataSinkRepository.findById(id).orElseThrow();
+      sink.setProvisioned(true);
+      dataSinkRepository.save(sink);
+
+      input.setConfiguration(
+          Map.of("tableName", "measurements_renamed", "element", dsv.getModelUrn()));
+      input.setConfirmDataLoss(true);
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + id, HttpMethod.PUT, createAuthHeaders(), input);
+
+      assertRejected(response, HttpStatus.CONFLICT, "urn:civitas:error:RESOURCE_IN_USE");
+      assertThat(response.getBody().getDetail()).doesNotContain("confirmDataLoss");
+      assertThat(storedTableName(id)).isEqualTo("measurements");
+    }
+
     @Test
     @DisplayName("PATCH returns 400 when changing the immutable dataSinkType")
     void patchRejectsTypeChange() {
@@ -855,6 +913,25 @@ class DataSinkControllerIntegrationTest
 
       assertRejected(response, HttpStatus.CONFLICT, "urn:civitas:error:RESOURCE_IN_USE");
       assertThat(dataSinkRepository.findById(sink.getId())).isPresent();
+    }
+
+    /** A draft dataset holds a provisioned sink after an unrelease. */
+    @Test
+    @DisplayName("DELETE returns 409 for a provisioned DataSink and keeps its configuration")
+    void deleteReturns409WhenDataSinkIsProvisioned() {
+      UUID id = createTestEntity();
+      DataSink sink = dataSinkRepository.findById(id).orElseThrow();
+      sink.setProvisioned(true);
+      dataSinkRepository.save(sink);
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + id, HttpMethod.DELETE, createAuthHeaders(), null);
+
+      assertRejected(response, HttpStatus.CONFLICT, "urn:civitas:error:RESOURCE_IN_USE");
+      assertThat(response.getBody().getDetail()).doesNotContain("confirmDataLoss");
+      assertThat(dataSinkRepository.findById(id)).isPresent();
+      assertThat(modelRegistryGateway.fetchPayload(sink.getConfigurationUrn())).isPresent();
     }
   }
 

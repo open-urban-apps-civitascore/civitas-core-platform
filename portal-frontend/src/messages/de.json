@@ -330,6 +330,12 @@
               "description": "Möchtest du die Pipeline „{name}“ wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
               "confirm": "Löschen"
             },
+            "deleteBlocked": {
+              "title": "Pipeline kann nicht gelöscht werden",
+              "inUseByLayer": "Ein Geodaten-Speicher der Pipeline wird von einem Layer der WFS/WMS API verwendet. Zuerst muss der Layer gelöscht werden.",
+              "lastPostgisWithOws": "Ein Geodaten-Speicher der Pipeline wird von der WFS/WMS API verwendet. Zuerst muss die API gelöscht werden.",
+              "lastFrostWithSta": "Ein Sensordaten-Speicher der Pipeline wird von der SensorThings API verwendet. Zuerst muss die API gelöscht werden."
+            },
             "messages": {
               "deleteSuccess": "Pipeline wurde erfolgreich gelöscht.",
               "deleteError": "Beim Löschen der Pipeline ist ein Fehler aufgetreten. Bitte versuche es erneut."
@@ -1232,6 +1238,8 @@
     "errors": {
       "creationError": "Beim Anlegen der Version der Datenstruktur ist ein Fehler aufgetreten.",
       "saveInvalidModel": "Die Version kann nicht gespeichert werden: {reason}",
+      "modelRootMissingError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil ihr gespeichertes Modell keine Wurzelklasse hat. Markieren Sie die Wurzelklasse im Diagramm, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
+      "modelMemberUnreachableError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil diese Klassen nicht mit der Wurzelklasse verbunden sind: {names}. Verbinden Sie sie mit der Wurzelklasse oder entfernen Sie sie, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
       "inUseError": "Diese Version wird noch von einer Datenquelle oder einem Datenspeicher verwendet."
     }
   },
@@ -1325,11 +1333,21 @@
         "inUseByLayer": {
           "title": "In Verwendung",
           "tooltip": "Dieser Datenspeicher wird von API-Layern verwendet. Zum Bearbeiten oder Entfernen müssen zuerst die Layer-Zuordnungen aufgehoben werden."
+        },
+        "inUseBySta": {
+          "title": "In Verwendung",
+          "tooltip": "Dieser Datenspeicher wird von einer SensorThings API verwendet. Zum Löschen des Datenspeichers muss zuerst die API gelöscht werden."
+        },
+        "inUseByOws": {
+          "title": "In Verwendung",
+          "tooltip": "Dieser Datenspeicher wird von der WFS/WMS API verwendet. Zum Löschen des Datenspeichers muss zuerst die API gelöscht werden."
         }
       },
       "notRemovable": {
         "provisioned": "Datenspeicher kann nicht entfernt werden. Dieser Datenspeicher wurde bereitgestellt und kann nicht mehr entfernt werden.",
-        "inUseByLayer": "Datenspeicher kann nicht entfernt werden. Dieser Datenspeicher wird von API-Layern verwendet. Heben Sie zuerst die Layer-Zuordnungen auf."
+        "inUseByLayer": "Datenspeicher kann nicht entfernt werden. Dieser Datenspeicher wird von API-Layern verwendet. Heben Sie zuerst die Layer-Zuordnungen auf.",
+        "inUseBySta": "Datenspeicher kann nicht gelöscht werden. Dieser Datenspeicher wird von einer SensorThings API verwendet. Zuerst muss die API gelöscht werden.",
+        "inUseByOws": "Datenspeicher kann nicht gelöscht werden. Dieser Datenspeicher wird von der WFS/WMS API verwendet. Zuerst muss die API gelöscht werden."
       }
     },
     "frostPanel": {
@@ -1433,6 +1451,7 @@
         "frostMappingObservationPortNeedsReferences": "{label} bildet auf den Observations-Port ab, weist aber nicht zu: {fields} — über diese Referenzen findet der Port den Datastream des Messwerts",
         "frostMappingObservationNeedsResult": "{label} bildet eine Observation ohne $.Datastreams[].Observations[].result ab",
         "frostMappingFeatureOfInterestNeedsObservation": "{label} bildet eine FeatureOfInterest ohne Observation ab — das Feature wird per Deep-Insert in die Observation eingebettet",
+        "frostMappingFeatureOfInterestNeedsFeature": "{label} bildet eine FeatureOfInterest ohne ihr feature ab — FROST lehnt sie ab; feature in der Zielstruktur als Klasse oder Geometrie modellieren und abbilden, oder keine FeatureOfInterest abbilden",
         "frostMappingUnsafeMatchKeyName": "{label}: der Match-Schlüssel-Name \"{keyName}\" ist kein gültiger Bezeichner (erlaubt: Buchstaben, Ziffern, Unterstrich, nicht mit Ziffer beginnend) — benenne das Attribut um",
         "frostMappingReservedMatchKeyName": "{label}: der Match-Schlüssel-Name \"{keyName}\" ist reserviert — er darf nicht wie der properties-Bag heißen, in dem er liegt; benenne das identifizierende Attribut um",
         "frostMappingFallbackMatchKey": "{label}: kein '{id}'-Attribut markiert — Match-Schlüssel fällt auf \"reference\" zurück",
@@ -1479,6 +1498,7 @@
       "confirm": "Gespeicherte Daten verwerfen"
     },
     "header": {
+      "loadFailed": "Es konnten nicht alle Daten geladen werden. Das Bearbeiten der Pipelines ist daher nicht möglich. Bitte versuchen Sie es später erneut.",
       "saveAll": "Alle speichern",
       "savingAll": "Speichert...",
       "exit": "Beenden",
@@ -1559,7 +1579,7 @@
           }
         },
         "concat": {
-          "description": "Zwei oder mehr Skalare zu Text verketten.",
+          "description": "Kombiniert Zeichenketten.",
           "fields": {
             "separator": {
               "label": "Trennzeichen"
@@ -1587,10 +1607,22 @@
           }
         },
         "toDateTime": {
-          "description": "str / datetime → datetime",
+          "description": "String oder Epoch-Timestamp → DateTime",
           "fields": {
+            "inputType": {
+              "label": "Eingabetyp",
+              "string": "String",
+              "epoch": "Epoch-Timestamp"
+            },
             "pattern": {
-              "label": "Eingabeformat"
+              "label": "Eingabeformat",
+              "required": "Ein Eingabeformat ist erforderlich."
+            },
+            "unit": {
+              "label": "Einheit",
+              "seconds": "Sekunden",
+              "milliseconds": "Millisekunden",
+              "required": "Wähle eine Epoch-Einheit."
             }
           }
         },
@@ -1645,10 +1677,15 @@
       "title": "Exportieren",
       "file": "Diagramm exportieren",
       "success": "Diagramm erfolgreich exportiert",
-      "error": "Diagramm konnte nicht exportiert werden. Bitte versuchen Sie es erneut.",
-      "errors": {
-        "INVALID_URN": "Aus dem Namen der Datenstruktur lässt sich keine gültige CORE-URN bilden. Der Name muss mindestens einen Buchstaben oder eine Ziffer enthalten."
-      }
+      "error": "Diagramm konnte nicht exportiert werden. Bitte versuchen Sie es erneut."
+    },
+    "nameValidation": {
+      "required": "Geben Sie einen Namen ein.",
+      "invalidCharacters": "Erlaubt sind nur Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe oder ein Unterstrich sein.",
+      "duplicateElement": "Ein anderes Element im Diagramm hat bereits diesen Namen.",
+      "duplicateAttribute": "Ein anderes Attribut dieser Klasse hat bereits diesen Namen.",
+      "duplicateEnumValue": "Mehrere Werte haben denselben Namen.",
+      "invalidNames": "Mindestens ein Name eines Elements, Attributs oder Enum-Werts ist ungültig oder wird mehrfach verwendet."
     },
     "rootValidation": {
       "noRoot": "Im Diagramm lässt sich keine Wurzelklasse bestimmen — jede Klasse ist in eine andere eingebettet (zyklische Struktur).",

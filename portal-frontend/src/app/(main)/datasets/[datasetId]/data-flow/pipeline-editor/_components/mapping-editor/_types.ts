@@ -99,6 +99,8 @@ export const field = (
 
 export interface SchemaTree {
   name: string
+  /** data structure version, e.g. "4.0.0"; null for a draft. */
+  version?: string | null
   fields: FieldNode[]
 }
 
@@ -113,7 +115,7 @@ export interface SchemaTree {
  *  toFloat   → NiFi type coercion to FLOAT      — str/int → number
  *  toUuid    → no RecordPath call; the sink parses               — str → uuid
  *  toDate    → NiFi format(toDate(field, format), 'yyyy-MM-dd')  — str / date → date
- *  toDateTime→ NiFi toDate(field, format)                        — str / datetime → datetime
+ *  toDateTime→ NiFi toDate(field, format) or epoch formatting     — str / datetime / int / number → datetime
  *  format    → NiFi format(field, format)                        — date / datetime → str
  */
 export type ConversionOp = 'toString' | 'toInt' | 'toFloat' | 'toUuid' | 'toDate' | 'toDateTime' | 'format'
@@ -122,7 +124,13 @@ export type OpNode =
   | { op: 'copy'; sourcePath: string }
   | { op: 'const'; value: unknown; valueType?: string }
   | { op: 'concat'; separator?: string; inputs: ValueNode[] }
-  | { op: ConversionOp; input: ValueNode; pattern?: string }
+  | {
+      op: ConversionOp
+      input: ValueNode
+      pattern?: string
+      inputType?: 'string' | 'epoch'
+      unit?: 'seconds' | 'milliseconds'
+    }
   | { op: 'geoPoint'; lon: ValueNode; lat: ValueNode }
 
 /** A path string is shorthand for a copy. */
@@ -134,15 +142,9 @@ export type TransformOp = Exclude<OpNode['op'], 'copy'>
 export interface MappingConfig {
   /** JSON Schema URI — always "https://civitasconnect.digital/core/mapping/v1" */
   $schema?: string
-  /**
-   * Versioned CORE URN of the source DataStructure, built via
-   * `buildDataStructureUrn` from `@/utils/urn`.
-   */
+  /** Versioned CORE URN of the source DataStructure, as the registry pinned the version. */
   source?: string
-  /**
-   * Versioned CORE URN of the target DataStructure, built via
-   * `buildDataStructureUrn` from `@/utils/urn`.
-   */
+  /** Versioned CORE URN of the target DataStructure, as the registry pinned the version. */
   target?: string
   fields: Record<string, ValueNode>
   positions: Record<string, { x: number; y: number }>

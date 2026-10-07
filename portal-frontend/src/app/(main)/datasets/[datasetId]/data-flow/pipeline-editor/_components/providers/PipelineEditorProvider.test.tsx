@@ -184,7 +184,7 @@ const makeGeoPersistenceNode = (id: string, entityId?: string, tableName = `tabl
 const makeResourceInUseError = () =>
   mockApiError(
     409,
-    'Cannot delete urn:core:mapping:x — still referenced by: urn:core:pipeline:y',
+    'Cannot delete urn:core:platform:civitas:mapping:common:00000000-0000-4000-8000-000000000043 — still referenced by: urn:core:platform:civitas:pipeline:common:00000000-0000-4000-8000-000000000044',
     'urn:civitas:error:RESOURCE_IN_USE',
   )
 
@@ -422,6 +422,160 @@ describe('PipelineEditorProviderComponent', () => {
       })
 
       expect(contextRef.current?.isDirty).toBe(false)
+    })
+
+    it('keeps session clean for node select and dimensions changes', () => {
+      const pipeline = { ...createEmptyPipeline('Test'), nodes: [makeNode('node-a')] }
+      renderProvider(makeSession({ pipeline }))
+
+      act(() => {
+        contextRef.current?.dispatch({
+          type: 'NODE_CHANGES',
+          payload: [
+            { type: 'dimensions', id: 'node-a', dimensions: { width: 100, height: 50 } },
+            { type: 'select', id: 'node-a', selected: true },
+          ],
+        })
+      })
+
+      expect(contextRef.current?.pipeline?.nodes[0].selected).toBe(true)
+      expect(contextRef.current?.isDirty).toBe(false)
+    })
+
+    it('keeps session clean for edge select changes', () => {
+      const pipeline = {
+        ...createEmptyPipeline('Test'),
+        nodes: [makeNode('node-a'), makeNode('node-b', PIPELINE_NODE_TYPES.End)],
+        edges: [{ id: 'edge-1', source: 'node-a', target: 'node-b', type: 'smoothstep', data: { label: '' } }],
+      }
+      renderProvider(makeSession({ pipeline }))
+
+      act(() => {
+        contextRef.current?.dispatch({
+          type: 'EDGE_CHANGES',
+          payload: [{ type: 'select', id: 'edge-1', selected: true }],
+        })
+      })
+
+      expect(contextRef.current?.isDirty).toBe(false)
+    })
+
+    it('marks session dirty for node position changes', () => {
+      const pipeline = { ...createEmptyPipeline('Test'), nodes: [makeNode('node-a')] }
+      renderProvider(makeSession({ pipeline }))
+
+      act(() => {
+        contextRef.current?.dispatch({
+          type: 'NODE_CHANGES',
+          payload: [{ type: 'position', id: 'node-a', position: { x: 10, y: 20 } }],
+        })
+      })
+
+      expect(contextRef.current?.isDirty).toBe(true)
+    })
+
+    it('marks session dirty for node changes that mix select and position', () => {
+      const pipeline = { ...createEmptyPipeline('Test'), nodes: [makeNode('node-a')] }
+      renderProvider(makeSession({ pipeline }))
+
+      act(() => {
+        contextRef.current?.dispatch({
+          type: 'NODE_CHANGES',
+          payload: [
+            { type: 'select', id: 'node-a', selected: true },
+            { type: 'position', id: 'node-a', position: { x: 10, y: 20 } },
+          ],
+        })
+      })
+
+      expect(contextRef.current?.isDirty).toBe(true)
+    })
+
+    it('marks session dirty for edge remove changes', () => {
+      const pipeline = {
+        ...createEmptyPipeline('Test'),
+        nodes: [makeNode('node-a'), makeNode('node-b', PIPELINE_NODE_TYPES.End)],
+        edges: [{ id: 'edge-1', source: 'node-a', target: 'node-b', type: 'smoothstep', data: { label: '' } }],
+      }
+      renderProvider(makeSession({ pipeline }))
+
+      act(() => {
+        contextRef.current?.dispatch({
+          type: 'EDGE_CHANGES',
+          payload: [{ type: 'remove', id: 'edge-1' }],
+        })
+      })
+
+      expect(contextRef.current?.pipeline?.edges).toHaveLength(0)
+      expect(contextRef.current?.isDirty).toBe(true)
+    })
+
+    it('marks session dirty for a node select change together with a position change', () => {
+      const pipeline = { ...createEmptyPipeline('Test'), nodes: [makeNode('node-a')] }
+      renderProvider(makeSession({ pipeline }))
+
+      act(() => {
+        contextRef.current?.dispatch({
+          type: 'NODE_CHANGES',
+          payload: [
+            { type: 'select', id: 'node-a', selected: true },
+            { type: 'position', id: 'node-a', position: { x: 10, y: 20 } },
+          ],
+        })
+      })
+
+      expect(contextRef.current?.isDirty).toBe(true)
+    })
+
+    it('marks session dirty for edge remove changes', () => {
+      const pipeline = {
+        ...createEmptyPipeline('Test'),
+        nodes: [makeNode('node-a'), makeNode('node-b', PIPELINE_NODE_TYPES.End)],
+        edges: [{ id: 'edge-1', source: 'node-a', target: 'node-b', type: 'smoothstep', data: { label: '' } }],
+      }
+      renderProvider(makeSession({ pipeline }))
+
+      act(() => {
+        contextRef.current?.dispatch({ type: 'EDGE_CHANGES', payload: [{ type: 'remove', id: 'edge-1' }] })
+      })
+
+      expect(contextRef.current?.isDirty).toBe(true)
+    })
+
+    it('keeps session dirty for select changes after an edit', () => {
+      const pipeline = { ...createEmptyPipeline('Test'), nodes: [makeNode('node-a')] }
+      renderProvider(makeSession({ pipeline, isDirty: true }))
+
+      act(() => {
+        contextRef.current?.dispatch({
+          type: 'NODE_CHANGES',
+          payload: [{ type: 'select', id: 'node-a', selected: true }],
+        })
+      })
+
+      expect(contextRef.current?.isDirty).toBe(true)
+    })
+  })
+
+  describe('renamePipeline', () => {
+    it('keeps session clean when the name does not change', () => {
+      renderProvider(makeSession())
+
+      act(() => {
+        contextRef.current?.renamePipeline('Test Pipeline')
+      })
+
+      expect(contextRef.current?.isDirty).toBe(false)
+    })
+
+    it('marks session dirty when the name changes', () => {
+      renderProvider(makeSession())
+
+      act(() => {
+        contextRef.current?.renamePipeline('Renamed Pipeline')
+      })
+
+      expect(contextRef.current?.isDirty).toBe(true)
     })
   })
 
@@ -663,6 +817,17 @@ describe('PipelineEditorProviderComponent', () => {
       expect(nodes?.find(n => n.id === 'node-b')?.selected).toBe(false)
     })
 
+    it('keeps session clean', () => {
+      const pipeline = { ...createEmptyPipeline('Test'), nodes: [makeNode('node-a')] }
+      renderProvider(makeSession({ pipeline }))
+
+      act(() => {
+        contextRef.current?.selectNode('node-a')
+      })
+
+      expect(contextRef.current?.isDirty).toBe(false)
+    })
+
     it('deselects all edges in single-select mode', () => {
       const pipeline = {
         ...createEmptyPipeline('Test'),
@@ -798,6 +963,34 @@ describe('PipelineEditorProviderComponent', () => {
       })
 
       expect(contextRef.current?.validationResult).toBeNull()
+    })
+
+    it('deselects all nodes and edges, so a still-selected element can be clicked again', () => {
+      // React Flow treats a click on an already-selected element as a no-op (no selection-change
+      // event), so a node/edge Validate leaves selected can't be re-clicked to open its config
+      // until something else is clicked first. Validate must clear the stale selection itself.
+      const pipeline = {
+        ...createEmptyPipeline('Test'),
+        nodes: [{ ...makeNode('node-a'), selected: true }, makeNode('node-b', PIPELINE_NODE_TYPES.End)],
+        edges: [
+          { id: 'edge-1', source: 'node-a', target: 'node-b', type: 'smoothstep', data: { label: '' }, selected: true },
+        ],
+      }
+      renderProvider(makeSession({ pipeline }))
+
+      act(() => {
+        contextRef.current?.runValidation()
+      })
+
+      expect(contextRef.current?.pipeline?.nodes.every(n => !n.selected)).toBe(true)
+      expect(contextRef.current?.pipeline?.edges.every(e => !e.selected)).toBe(true)
+      // Clearing the stale selection must not come at the cost of the validation panel itself:
+      // the inspector shows it precisely when shouldShowValidationPanel && validationResult, so
+      // both must still be set in the same pass that clears selectedNode/selectedEdge.
+      expect(contextRef.current?.shouldShowValidationPanel).toBe(true)
+      expect(contextRef.current?.validationResult).not.toBeNull()
+      expect(contextRef.current?.selectedNode).toBeNull()
+      expect(contextRef.current?.selectedEdge).toBeNull()
     })
   })
 
@@ -1354,9 +1547,12 @@ describe('PipelineEditorProviderComponent', () => {
     })
 
     it('retains refs obtained before a later save step fails, so a retry does not re-POST', async () => {
-      const mockCreateDataSinkMutateAsync = vi
-        .fn()
-        .mockResolvedValue({ data: { id: 'new-dataSink-id', configurationUrn: 'urn:core:sink-config' } })
+      const mockCreateDataSinkMutateAsync = vi.fn().mockResolvedValue({
+        data: {
+          id: 'new-dataSink-id',
+          configurationUrn: 'urn:core:platform:civitas:datasink:common:00000000-0000-4000-8000-000000000046:1.0.0',
+        },
+      })
       vi.mocked(useCreateDataSink).mockReturnValue({
         mutate: vi.fn(),
         mutateAsync: mockCreateDataSinkMutateAsync,
@@ -2189,6 +2385,31 @@ describe('PipelineEditorProviderComponent', () => {
           data: { name: 'sink' },
         })
       })
+    })
+  })
+
+  describe('pipelineDeleteBlockReason', () => {
+    beforeEach(() => {
+      vi.mocked(useGetDataSinks).mockReturnValue({
+        data: { data: [{ id: 'sink-1', pipelineId: 'pipeline-1', dataSinkType: 'FROST' }] },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useGetDataSinks>)
+      vi.mocked(useGetDataset).mockReturnValue({
+        data: { data: { provisioned: false, namedApis: [{ name: 'STA', slug: 'sta', standard: 'STA' }] } },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useGetDataset>)
+    })
+
+    it('returns the block reason of the active saved pipeline', () => {
+      renderProvider(makeSession({ pipeline: { ...createEmptyPipeline('Test'), id: 'pipeline-1' } }))
+
+      expect(contextRef.current?.pipelineDeleteBlockReason).toBe('lastFrostWithSta')
+    })
+
+    it('returns null for a never-saved pipeline without sink nodes', () => {
+      renderProvider(makeSession({ pipeline: { ...createEmptyPipeline('Test'), id: undefined } }))
+
+      expect(contextRef.current?.pipelineDeleteBlockReason).toBeNull()
     })
   })
 

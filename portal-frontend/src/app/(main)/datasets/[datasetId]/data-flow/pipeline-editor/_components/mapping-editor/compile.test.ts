@@ -1,6 +1,7 @@
 import type { Edge, Node } from '@xyflow/react'
 import { describe, expect, it } from 'vitest'
 
+import type { TransformNodeData } from '@/components/node-editor/types'
 import { CONTRACT_URIS, contractErrors, readContract } from '@/test-support/coreContracts'
 import type { ContractOperation } from '@/test-support/mappingFixtures'
 import { mappingFixtures, nestedFixtures, sourceTree as fixtureSourceTree } from '@/test-support/mappingFixtures'
@@ -149,8 +150,8 @@ describe('mapping editor compile', () => {
     // Reopening the editor must keep the wire on the latitude port, not longitude.
     const config: MappingConfig = {
       $schema: 'https://civitasconnect.digital/core/mapping/v1',
-      source: 'urn:core:datastructure:a:b',
-      target: 'urn:core:datastructure:c:d',
+      source: 'urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000041:1.0.0',
+      target: 'urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000042:1.0.0',
       fields,
       positions: {},
     }
@@ -231,8 +232,8 @@ describe('mapping editor compile', () => {
   it('does not wire an unconnected conversion input to the source node', () => {
     const config: MappingConfig = {
       $schema: 'https://civitasconnect.digital/core/mapping/v1',
-      source: 'urn:core:datastructure:a:b',
-      target: 'urn:core:datastructure:c:d',
+      source: 'urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000041:1.0.0',
+      target: 'urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000042:1.0.0',
       fields: { '$.title': { op: 'toString', input: '' } },
       positions: {},
     }
@@ -245,8 +246,8 @@ describe('mapping editor compile', () => {
   it('restores a single shared node when one transform feeds multiple target ports', () => {
     const config: MappingConfig = {
       $schema: 'https://civitasconnect.digital/core/mapping/v1',
-      source: 'urn:core:datastructure:a:b',
-      target: 'urn:core:datastructure:c:d',
+      source: 'urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000041:1.0.0',
+      target: 'urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000042:1.0.0',
       fields: {
         '$.title': { op: 'const', value: 'x', valueType: 'String' },
         '$.fullCode': { op: 'const', value: 'x', valueType: 'String' },
@@ -260,6 +261,25 @@ describe('mapping editor compile', () => {
     expect(targetEdges).toHaveLength(2)
     expect(targetEdges.every(e => e.source === transformNodes[0].id)).toBe(true)
     expect(targetEdges.map(e => e.targetHandle).sort()).toEqual(['$.fullCode', '$.title'])
+  })
+
+  it('reads a Literal saved with the retired Json type as String, and saves it as String', () => {
+    const config: MappingConfig = {
+      $schema: 'https://civitasconnect.digital/core/mapping/v1',
+      source: 'urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000041:1.0.0',
+      target: 'urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000042:1.0.0',
+      fields: { '$.title': { op: 'const', value: '{"key": "value"}', valueType: 'Json' } },
+      positions: {},
+    }
+    const built = decompileConfig(config, sourceTree, targetTree)
+    const literal = built.nodes.find(n => n.type === 'transform')
+    expect(literal?.data).toMatchObject({
+      config: { type: 'String', value: '{"key": "value"}' },
+      outputs: [{ type: 'scalar', dataType: 'str' }],
+    })
+
+    const recompiled = compileCanvas(built.nodes, built.edges)
+    expect(recompiled.fields['$.title']).toEqual({ op: 'const', value: '{"key": "value"}', valueType: 'String' })
   })
 
   it('flags a transform whose output is not wired to the target', () => {
@@ -326,13 +346,35 @@ describe('mapping editor compile', () => {
     expect(compileCanvas(built.nodes, built.edges).fields).toEqual(compiled.fields)
   })
 
+  it.each(['milliseconds', 'seconds'] as const)('round-trips an epoch toDateTime node with %s unit', unit => {
+    const source: SchemaTree = {
+      name: 'src',
+      fields: [{ path: '$.timestamp', name: 'timestamp', type: 'int', portType: 'scalar' }],
+    }
+    const target: SchemaTree = {
+      name: 'tgt',
+      fields: [{ path: '$.observedAt', name: 'observedAt', type: 'datetime', portType: 'scalar' }],
+    }
+    const config: MappingConfig = {
+      fields: {
+        '$.observedAt': { op: 'toDateTime', input: '$.timestamp', inputType: 'epoch', unit },
+      },
+      positions: {},
+    }
+
+    const built = decompileConfig(config, source, target)
+    const transform = built.nodes.find(node => node.type === 'transform')
+    expect((transform?.data as TransformNodeData).inputs?.[0].accepts).toContain('int')
+    expect(compileCanvas(built.nodes, built.edges).fields).toEqual(config.fields)
+  })
+
   it('round-trips: compile → decompile → compile is stable', () => {
     const compiled = compileCanvas(nodes, edges)
 
     const config: MappingConfig = {
       $schema: 'https://civitasconnect.digital/core/mapping/v1',
-      source: 'urn:core:datastructure:a:b',
-      target: 'urn:core:datastructure:c:d',
+      source: 'urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000041:1.0.0',
+      target: 'urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000042:1.0.0',
       ...compiled,
     }
     const built = decompileConfig(config, sourceTree, targetTree)
@@ -344,9 +386,9 @@ describe('mapping editor compile', () => {
 
 const documentOf = (fields: Record<string, ValueNode>) => ({
   $schema: CONTRACT_URIS.mapping,
-  id: 'urn:core:platform:civitas:mapping:common:M:abcdef1234:1.0.0',
-  source: 'urn:core:platform:civitas:datastructure:common:S:abcdef1234:1.0.0',
-  target: 'urn:core:platform:civitas:datastructure:common:T:abcdef1234:1.0.0',
+  id: 'urn:core:platform:civitas:mapping:common:2e01b235-7928-8608-863f-5f7123472030:1.0.0',
+  source: 'urn:core:platform:civitas:datastructure:common:531147d0-9580-8544-8601-804d11141d60:1.0.0',
+  target: 'urn:core:platform:civitas:datastructure:common:45074f30-2cfc-8d5e-8e70-95366202ba43:1.0.0',
   fields,
 })
 
@@ -389,9 +431,12 @@ describe('The operation the Mapping editor offers', () => {
   })
 
   it('offers the same operations the mapping contract defines', () => {
-    const defs = readContract('mapping').$defs as Record<string, { properties?: { op?: { const?: string } } }>
+    const defs = readContract('mapping').$defs as Record<
+      string,
+      { properties?: { op?: { const?: string } }; oneOf?: { properties?: { op?: { const?: string } } }[] }
+    >
     const defined = Object.values(defs)
-      .map(def => def.properties?.op?.const)
+      .map(def => def.properties?.op?.const ?? def.oneOf?.[0]?.properties?.op?.const)
       .filter(Boolean)
       .sort()
 
@@ -399,7 +444,7 @@ describe('The operation the Mapping editor offers', () => {
     expect([...Object.keys(mappingRegistry.byType), 'copy'].sort()).toEqual(defined)
   })
 
-  it('offers no free-text field beyond a date pattern, a literal value and a separator', () => {
+  it('offers typed controls for the date-time input type and epoch unit', () => {
     const configFields = Object.fromEntries(
       mappingRegistry.list.map(def => [
         def.type,
@@ -416,7 +461,7 @@ describe('The operation the Mapping editor offers', () => {
       toFloat: {},
       toUuid: {},
       toDate: { pattern: 'text' },
-      toDateTime: { pattern: 'text' },
+      toDateTime: { inputType: 'select', pattern: 'text', unit: 'select' },
       format: { pattern: 'text' },
     })
   })

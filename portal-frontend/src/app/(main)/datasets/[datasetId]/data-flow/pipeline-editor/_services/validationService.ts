@@ -9,6 +9,7 @@
 import { isFormAccepted, NODE_FLOW_DECLARATIONS, type NodeFlowDeclaration } from '../_config/nodeFlow'
 import type { FrostSinkPort } from '../_constants/frostPorts'
 import {
+  FEATURE_PATHS,
   isReservedStaKeyName,
   isSafeStaKeyName,
   STA_ENTITIES,
@@ -533,9 +534,17 @@ const validateFrostMappingCoversStaGroups: ValidationRule = {
         errors.push(errorAt(node, 'validation.messages.mappingNotSaved', { label }))
         return
       }
+      const locationBag = keys.locationBag ?? []
+      const modelledPaths = keys.modelledPaths ?? []
       const allowed = isMeasurementPort
-        ? new Set([...STA_OBSERVATION_FIXED_TARGET_PATHS, ...keys.observationBag])
-        : new Set([...STA_FIXED_TARGET_PATHS, ...keys.thingBag, ...keys.datastreamBag])
+        ? new Set([...STA_OBSERVATION_FIXED_TARGET_PATHS, ...keys.observationBag, ...modelledPaths])
+        : new Set([
+            ...STA_FIXED_TARGET_PATHS,
+            ...keys.thingBag,
+            ...locationBag,
+            ...keys.datastreamBag,
+            ...modelledPaths,
+          ])
       const entity = (key: StaEntity['key']): StaEntity =>
         (isMeasurementPort ? STA_OBSERVATION_PORT_ENTITIES : STA_ENTITIES).find(
           candidate => candidate.key === key,
@@ -565,6 +574,17 @@ const validateFrostMappingCoversStaGroups: ValidationRule = {
         }
       }
 
+      // FROST refuses a FeatureOfInterest without its feature, and the field is free in SensorThings:
+      // it is mappable only where the structure models it, as a class or a geometry.
+      const requireFeature = () => {
+        const hasFeature = [...assigned].some(path =>
+          FEATURE_PATHS.some(feature => path === feature || path.startsWith(`${feature}.`)),
+        )
+        if (!hasFeature) {
+          errors.push(errorAt(node, 'validation.messages.frostMappingFeatureOfInterestNeedsFeature', { label }))
+        }
+      }
+
       // The engine whitelists every bag attribute name (they reach $filter URLs and template keys)
       // and rejects one named after the 'properties' bag it lives in — surface both at edit time.
       const checkKeyNames = (bagPaths: readonly string[]) => {
@@ -579,6 +599,7 @@ const validateFrostMappingCoversStaGroups: ValidationRule = {
       }
       checkKeyNames(isMeasurementPort ? keys.observationBag : keys.thingBag)
       if (!isMeasurementPort) {
+        checkKeyNames(locationBag)
         checkKeyNames(keys.datastreamBag)
       }
 
@@ -597,6 +618,7 @@ const validateFrostMappingCoversStaGroups: ValidationRule = {
         const feature = entity('featureOfInterest')
         if (anyAssigned([...feature.createPaths, ...feature.optionalPaths])) {
           requireCompleteCreateSet(feature)
+          requireFeature()
         }
         return
       }
@@ -621,7 +643,7 @@ const validateFrostMappingCoversStaGroups: ValidationRule = {
       requireCompleteCreateSet(entity('thing'))
 
       const isThingCreatable = allAssigned(entity('thing').createPaths)
-      if (anyAssigned([...entity('location').createPaths, ...entity('location').optionalPaths])) {
+      if (anyAssigned([...entity('location').createPaths, ...entity('location').optionalPaths, ...locationBag])) {
         if (!isThingCreatable) {
           errors.push(errorAt(node, 'validation.messages.frostMappingLocationNeedsCreatableThing', { label }))
         }
@@ -661,6 +683,7 @@ const validateFrostMappingCoversStaGroups: ValidationRule = {
           errors.push(errorAt(node, 'validation.messages.frostMappingFeatureOfInterestNeedsObservation', { label }))
         }
         requireCompleteCreateSet(featureOfInterest)
+        requireFeature()
       }
 
       if (keys.isFallback && keys.thing.length > 0) {

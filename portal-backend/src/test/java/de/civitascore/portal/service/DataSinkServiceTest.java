@@ -15,13 +15,9 @@ import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.mapper.DataSinkMapper;
 import de.civitascore.portal.model.embedded.DataSinkType;
-import de.civitascore.portal.model.embedded.DataStructureStatus;
-import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.embedded.ScopeType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
-import de.civitascore.portal.model.entity.DataStructure;
-import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.input.DataSinkInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.modelregistry.PayloadKind;
@@ -38,6 +34,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -67,17 +64,18 @@ class DataSinkServiceTest {
   @InjectMocks private DataSinkService dataSinkService;
 
   private static final String STORED_LOGICAL_URN =
-      "urn:core:platform:civitas:data-sink:common:test";
+      "urn:core:platform:civitas:datasink:common:00000000-0000-4000-8000-000000000013";
   private static final String STORED_VERSIONED_URN = STORED_LOGICAL_URN + ":1.0.0";
+  private static final UUID STRUCTURE_ID = UUID.fromString("5cf6e9e7-fa0d-877a-bda7-df0cc339e439");
   private static final String ELEMENT_URN =
-      "urn:core:platform:civitas:element:common:observation:1.0.0";
+      "urn:core:platform:civitas:element:common:" + STRUCTURE_ID + ":1.0.0";
 
   @BeforeEach
   void stubPayloadStore() {
     // Storing a configuration returns the registry-assigned pin. Lenient so tests that never
     // store one (validation-failure paths, FROST) don't trip strict stubbing.
     lenient()
-        .when(modelRegistryGateway.storePayload(any(), any(), any(), any(), any()))
+        .when(modelRegistryGateway.storePayload(any(), any(), any(), any(), any(), any()))
         .thenReturn(
             new ModelRegistryGateway.ModelPin(STORED_LOGICAL_URN, STORED_VERSIONED_URN, "1.0.0"));
     // The element soft reference resolves to an existing model by default; individual "not
@@ -91,8 +89,11 @@ class DataSinkServiceTest {
     // validation failures) don't trip strict stubbing. authorizeReferences is a void no-op on the
     // mock, which is the authorized outcome.
     lenient()
-        .when(dataStructureVersionRepository.findFirstByModelUrnStartingWith(any()))
-        .thenReturn(Optional.of(dataStructureVersion(UUID.randomUUID())));
+        .when(modelRegistryGateway.modelIdOf(ELEMENT_URN))
+        .thenReturn(Optional.of(STRUCTURE_ID));
+    lenient()
+        .when(dataStructureVersionRepository.existsByDataStructure_Id(STRUCTURE_ID))
+        .thenReturn(true);
   }
 
   private DataSet dataSet(UUID id) {
@@ -100,17 +101,6 @@ class DataSinkServiceTest {
     ds.setId(id);
     ds.setName("ds");
     return ds;
-  }
-
-  private DataStructureVersion dataStructureVersion(UUID id) {
-    DataStructure structure = new DataStructure();
-    structure.setId(UUID.randomUUID());
-    structure.setDataStructureStatus(DataStructureStatus.AVAILABLE);
-    DataStructureVersion dsv = new DataStructureVersion();
-    dsv.setId(id);
-    dsv.setDataStructure(structure);
-    dsv.setDataStructureVersionStatus(DataStructureVersionStatus.AVAILABLE);
-    return dsv;
   }
 
   @Nested
@@ -164,9 +154,10 @@ class DataSinkServiceTest {
   class ConfigurationStorage {
 
     @Test
-    @DisplayName("POSTGIS create stores the configuration and mirrors the assigned pin")
+    @DisplayName("POSTGIS create stores the configuration under the sink's id and mirrors the pin")
     void postgisCreateStoresConfigurationAndMirrorsPin() {
       UUID dataSetId = UUID.randomUUID();
+      UUID sinkId = UUID.randomUUID();
       Map<String, Object> configuration =
           Map.of("tableName", "sensor_readings", "element", ELEMENT_URN);
 
@@ -178,7 +169,13 @@ class DataSinkServiceTest {
       DataSink entity = new DataSink();
       when(dataSinkMapper.toEntity(any())).thenReturn(entity);
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
-      when(dataSinkRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      when(dataSinkRepository.save(any()))
+          .thenAnswer(
+              inv -> {
+                DataSink saved = inv.getArgument(0);
+                saved.setId(sinkId);
+                return saved;
+              });
 
       DataSink result = dataSinkService.create(input);
 
@@ -193,6 +190,7 @@ class DataSinkServiceTest {
           .storePayload(
               eq(PayloadKind.DATA_SINK),
               eq(Optional.empty()),
+              eq(sinkId),
               eq("sensor_readings"),
               eq(
                   Map.of(
@@ -229,6 +227,7 @@ class DataSinkServiceTest {
               eq(PayloadKind.DATA_SINK),
               eq(Optional.empty()),
               any(),
+              any(),
               eq(Map.of("connectionType", "frost")),
               isNull());
       assertThat(result.getConfigurationLogicalUrn()).isEqualTo(STORED_LOGICAL_URN);
@@ -255,6 +254,28 @@ class DataSinkServiceTest {
       verify(dataSinkRepository).deleteById(sinkId);
       verify(modelRegistryGateway).deletePayload(STORED_LOGICAL_URN);
     }
+
+    @Test
+    @DisplayName("Delete refuses a provisioned sink and keeps its configuration artifact")
+    void deleteRefusesProvisionedSink() {
+      UUID sinkId = UUID.randomUUID();
+      DataSink sink = new DataSink();
+      sink.setId(sinkId);
+      sink.setDataSet(dataSet(UUID.randomUUID()));
+      sink.setDataSinkType(DataSinkType.POSTGIS);
+      sink.setProvisioned(true);
+      sink.setConfigurationLogicalUrn(STORED_LOGICAL_URN);
+
+      when(dataSinkRepository.existsById(sinkId)).thenReturn(true);
+      when(dataSinkRepository.findByIdWithRelations(sinkId)).thenReturn(Optional.of(sink));
+
+      assertThatThrownBy(() -> dataSinkService.deleteById(sinkId))
+          .isInstanceOf(ResourceInUseException.class)
+          .hasMessageContaining("provisioned");
+
+      verify(dataSinkRepository, never()).deleteById(sinkId);
+      verify(modelRegistryGateway, never()).deletePayload(any());
+    }
   }
 
   @Nested
@@ -267,6 +288,20 @@ class DataSinkServiceTest {
       input.setDataSinkType(DataSinkType.POSTGIS);
       input.setConfiguration(Map.of("tableName", "sensor_readings", "element", ELEMENT_URN));
       return input;
+    }
+
+    @Test
+    @DisplayName("POSTGIS create authorizes the structure whose id the element URN carries")
+    void postgisCreateAuthorizesTheStructureTheElementNames() {
+      UUID dataSetId = UUID.randomUUID();
+      when(dataSinkMapper.toEntity(any())).thenReturn(new DataSink());
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+      when(dataSinkRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      dataSinkService.create(postgisInput(dataSetId));
+
+      verify(scopeAccessAuthorizer)
+          .authorizeReferences(ScopeType.DATASTRUCTURE, Set.of(STRUCTURE_ID));
     }
 
     @Test
@@ -297,8 +332,7 @@ class DataSinkServiceTest {
 
       when(dataSinkMapper.toEntity(any())).thenReturn(new DataSink());
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
-      when(dataStructureVersionRepository.findFirstByModelUrnStartingWith(any()))
-          .thenReturn(Optional.empty());
+      when(dataStructureVersionRepository.existsByDataStructure_Id(STRUCTURE_ID)).thenReturn(false);
 
       assertThatThrownBy(() -> dataSinkService.create(input))
           .isInstanceOf(InvalidInputException.class)
@@ -322,8 +356,8 @@ class DataSinkServiceTest {
       InvalidInputException whenUnknown =
           captureFailure(
               () ->
-                  when(dataStructureVersionRepository.findFirstByModelUrnStartingWith(any()))
-                      .thenReturn(Optional.empty()));
+                  when(dataStructureVersionRepository.existsByDataStructure_Id(STRUCTURE_ID))
+                      .thenReturn(false));
 
       assertThat(whenUnauthorized.getClass()).isEqualTo(whenUnknown.getClass());
       assertThat(whenUnauthorized.getMessage()).isEqualTo(whenUnknown.getMessage());
@@ -332,6 +366,47 @@ class DataSinkServiceTest {
       assertThat(whenUnauthorized.getResourceInfo()).isEqualTo(whenUnknown.getResourceInfo());
       // The URN is what a probing caller would vary, so it must not be echoed back.
       assertThat(whenUnauthorized.getMessage()).doesNotContain(ELEMENT_URN);
+    }
+
+    @Test
+    @DisplayName("An element missing from the registry fails like an unauthorized structure")
+    void missingElementIsIndistinguishableFromUnauthorizedStructure() {
+      InvalidInputException whenUnauthorized =
+          captureFailure(
+              () ->
+                  doThrow(new AccessDeniedException("denied"))
+                      .when(scopeAccessAuthorizer)
+                      .authorizeReferences(eq(ScopeType.DATASTRUCTURE), any()));
+
+      InvalidInputException whenMissing =
+          captureFailure(
+              () ->
+                  when(modelRegistryGateway.fetchModel(ELEMENT_URN)).thenReturn(Optional.empty()));
+
+      assertThat(whenMissing.getMessage()).isEqualTo(whenUnauthorized.getMessage());
+      assertThat(whenMissing.getResourceId()).isEqualTo(whenUnauthorized.getResourceId());
+      assertThat(whenMissing.getMessage()).doesNotContain(ELEMENT_URN);
+    }
+
+    // The config-adapter refuses an unpinned element only at deploy time, after the release.
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439",
+          "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:latest"
+        })
+    @DisplayName("POSTGIS create is refused when the element is not pinned to a SemVer version")
+    void postgisCreateRefusedWhenElementNotPinned(String unpinned) {
+      UUID dataSetId = UUID.randomUUID();
+      DataSinkInputDTO input = postgisInput(dataSetId);
+      input.setConfiguration(Map.of("tableName", "sensor_readings", "element", unpinned));
+      when(dataSinkMapper.toEntity(any())).thenReturn(new DataSink());
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+
+      assertThatThrownBy(() -> dataSinkService.create(input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("pinned to a version");
+      verify(modelRegistryGateway, never()).fetchModel(any());
     }
 
     /** Runs a create whose only difference is {@code arrangeFailure}, and returns what it threw. */
@@ -567,7 +642,7 @@ class DataSinkServiceTest {
       sink.setId(id);
       sink.setDataSet(dataSet(dataSetId));
       sink.setDataSinkType(type);
-      String urn = STORED_LOGICAL_URN + ":sibling-" + id + ":1.0.0";
+      String urn = "urn:core:platform:civitas:datasink:common:" + id + ":1.0.0";
       sink.setConfigurationUrn(urn);
       storedDocuments.put(urn, Map.of("tableName", tableName));
       return sink;
@@ -595,6 +670,13 @@ class DataSinkServiceTest {
       entity.setDataSinkType(DataSinkType.POSTGIS);
       when(dataSinkMapper.toEntity(any())).thenReturn(entity);
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+      lenient()
+          .when(dataSinkRepository.save(entity))
+          .thenAnswer(
+              call -> {
+                entity.setId(UUID.randomUUID());
+                return entity;
+              });
       stubStoredConfiguration(input.getConfiguration());
     }
 
@@ -786,7 +868,7 @@ class DataSinkServiceTest {
   }
 
   @Nested
-  @DisplayName("data-loss confirmation on update")
+  @DisplayName("storage change of a provisioned sink on update")
   class DataLossConfirmation {
 
     private DataSink existingPostgisSink(boolean provisioned) {
@@ -849,17 +931,32 @@ class DataSinkServiceTest {
           .hasMessageContaining("confirmDataLoss");
     }
 
-    @Test
-    @DisplayName("rejects a destructive change on a provisioned sink without confirmDataLoss")
-    void rejectsDestructiveChangeWithoutConfirmation() {
+    @ParameterizedTest(name = "confirmDataLoss={0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("refuses a table change on a provisioned POSTGIS sink, confirmed or not")
+    void refusesPostgisTableChange(boolean confirmDataLoss) {
       DataSink sink = existingPostgisSink(true);
       when(dataSinkRepository.findByIdWithRelations(sink.getId())).thenReturn(Optional.of(sink));
 
-      DataSinkInputDTO input = updateInput("new_table", "v1", false);
+      DataSinkInputDTO input = updateInput("new_table", "v1", confirmDataLoss);
 
       assertThatThrownBy(() -> dataSinkService.update(sink.getId(), input))
           .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("confirmDataLoss");
+          .hasMessageContaining("provisioned")
+          .hasMessageNotContaining("confirmDataLoss");
+    }
+
+    @Test
+    @DisplayName("refuses a data structure change on a provisioned POSTGIS sink")
+    void refusesPostgisElementChange() {
+      DataSink sink = existingPostgisSink(true);
+      when(dataSinkRepository.findByIdWithRelations(sink.getId())).thenReturn(Optional.of(sink));
+
+      DataSinkInputDTO input = updateInput("old_table", "v2", true);
+
+      assertThatThrownBy(() -> dataSinkService.update(sink.getId(), input))
+          .isInstanceOf(ResourceInUseException.class)
+          .hasMessageContaining("provisioned");
     }
 
     // The "allows" cases assert only that the data-loss GUARD does not reject: update() continues
@@ -867,13 +964,17 @@ class DataSinkServiceTest {
     // mocked collaborators for unrelated reasons — that later failure must never be the
     // confirmDataLoss 409.
 
+    /** The FROST adapter keeps no per-sink table, so the confirmed change stays possible. */
     @Test
-    @DisplayName("does not raise the data-loss guard when confirmDataLoss is set")
-    void allowsDestructiveChangeWhenConfirmed() {
-      DataSink sink = existingPostgisSink(true);
+    @DisplayName("does not raise the guard for a confirmed FROST element change")
+    void allowsFrostElementChangeWhenConfirmed() {
+      DataSink sink = existingFrostSink(true, "v1");
       when(dataSinkRepository.findByIdWithRelations(sink.getId())).thenReturn(Optional.of(sink));
 
-      DataSinkInputDTO input = updateInput("new_table", "v1", true);
+      DataSinkInputDTO input = new DataSinkInputDTO();
+      input.setDataSinkType(DataSinkType.FROST);
+      input.setConfiguration(Map.of("element", "v2"));
+      input.setConfirmDataLoss(true);
 
       assertThatThrownBy(() -> dataSinkService.update(sink.getId(), input))
           .isNotInstanceOf(ResourceInUseException.class);

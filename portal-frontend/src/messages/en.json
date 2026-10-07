@@ -331,6 +331,12 @@
               "description": "Do you really want to delete the pipeline \"{name}\"? This action cannot be undone.",
               "confirm": "Delete"
             },
+            "deleteBlocked": {
+              "title": "Pipeline cannot be deleted",
+              "inUseByLayer": "This Pipeline contains a Geospatial Data storage that is used by a Layer in the WFS/WMS API. Delete the Layer first.",
+              "lastPostgisWithOws": "This Pipeline contains a Geospatial Data storage that is used by the WFS/WMS API. Delete the API first.",
+              "lastFrostWithSta": "This Pipeline contains a Sensor Data storage that is used by the SensorThings API. Delete the API first."
+            },
             "messages": {
               "deleteSuccess": "Pipeline has been successfully deleted.",
               "deleteError": "An error occurred while deleting the pipeline. Please try again."
@@ -1245,7 +1251,9 @@
     "errors": {
       "creationError": "An error occurred while creating the Data structure version.",
       "inUseError": "This version is still used by a Data source or data storage.",
-      "saveInvalidModel": "The version cannot be saved: {reason}"
+      "saveInvalidModel": "The version cannot be saved: {reason}",
+      "modelRootMissingError": "The version cannot be set to \"Available\" because its saved model has no root class. Mark the root class in the diagram, save the version, then set it to \"Available\".",
+      "modelMemberUnreachableError": "The version cannot be set to \"Available\" because these classes are not connected to the root class: {names}. Connect them to the root class or remove them, save the version, then set it to \"Available\"."
     }
   },
   "pipelineEditor": {
@@ -1338,11 +1346,21 @@
         "inUseByLayer": {
           "title": "In use",
           "tooltip": "This Data storage is used by API layers. To edit or remove it, the layer assignments must be removed first."
+        },
+        "inUseBySta": {
+          "title": "In use",
+          "tooltip": "This Data storage is used by a SensorThings API. Delete the API first to delete the Data storage."
+        },
+        "inUseByOws": {
+          "title": "In use",
+          "tooltip": "This Data storage is used by the WFS/WMS API. Delete the API first to delete the Data storage."
         }
       },
       "notRemovable": {
         "provisioned": "Data storage can not be removed. This Data storage has been provisioned and can no longer be removed.",
-        "inUseByLayer": "Data storage can not be removed. This Data storage is used by API layers. Remove the layer assignments first."
+        "inUseByLayer": "Data storage can not be removed. This Data storage is used by API layers. Remove the layer assignments first.",
+        "inUseBySta": "Data storage cannot be deleted. This Data storage is used by a SensorThings API. Delete the API first.",
+        "inUseByOws": "Data storage cannot be deleted. This Data storage is used by the WFS/WMS API. Delete the API first."
       }
     },
     "frostPanel": {
@@ -1446,6 +1464,7 @@
         "frostMappingObservationPortNeedsReferences": "{label} maps into the Observations port but does not assign: {fields} — the port finds the Datastream of the measurement by those references",
         "frostMappingObservationNeedsResult": "{label} maps an Observation without $.Datastreams[].Observations[].result",
         "frostMappingFeatureOfInterestNeedsObservation": "{label} maps a FeatureOfInterest without an Observation — the feature is deep-inserted into the observation body",
+        "frostMappingFeatureOfInterestNeedsFeature": "{label} maps a FeatureOfInterest without its feature — FROST refuses one; model feature in the target structure as a class or a geometry and map it, or map no FeatureOfInterest",
         "frostMappingUnsafeMatchKeyName": "{label}: the match-key name \"{keyName}\" is not a valid identifier (letters, digits, underscore; must not start with a digit) — rename the attribute",
         "frostMappingReservedMatchKeyName": "{label}: the match-key name \"{keyName}\" is reserved — it must not be named after the properties bag it lives in; rename the identifying attribute",
         "frostMappingFallbackMatchKey": "{label}: no '{id}' attribute marked — the match key falls back to \"reference\"",
@@ -1492,6 +1511,7 @@
       "confirm": "Discard stored data"
     },
     "header": {
+      "loadFailed": "Not all data could be loaded. Therefore, the pipelines cannot be edited. Please try again later.",
       "saveAll": "Save All",
       "savingAll": "Saving...",
       "exit": "Exit",
@@ -1572,7 +1592,7 @@
           }
         },
         "concat": {
-          "description": "Concatenate two or more scalars into text.",
+          "description": "Combines strings into one.",
           "fields": {
             "separator": {
               "label": "Separator"
@@ -1600,10 +1620,22 @@
           }
         },
         "toDateTime": {
-          "description": "str / datetime → datetime",
+          "description": "string or epoch timestamp → datetime",
           "fields": {
+            "inputType": {
+              "label": "Input type",
+              "string": "String",
+              "epoch": "Epoch-Timestamp"
+            },
             "pattern": {
-              "label": "Input format"
+              "label": "Input format",
+              "required": "An input format is required."
+            },
+            "unit": {
+              "label": "Unit",
+              "seconds": "Seconds",
+              "milliseconds": "Milliseconds",
+              "required": "Select an epoch unit."
             }
           }
         },
@@ -1658,10 +1690,15 @@
       "title": "Export",
       "file": "Export diagram",
       "success": "Diagram exported successfully",
-      "error": "Failed to export diagram. Please try again.",
-      "errors": {
-        "INVALID_URN": "The data structure name does not yield a valid CORE URN. It must contain at least one letter or digit."
-      }
+      "error": "Failed to export diagram. Please try again."
+    },
+    "nameValidation": {
+      "required": "Enter a name.",
+      "invalidCharacters": "Only letters (a–z, A–Z), digits and underscores are allowed. The first character must be a letter or an underscore.",
+      "duplicateElement": "Another element in the diagram already has this name.",
+      "duplicateAttribute": "Another attribute of this class already has this name.",
+      "duplicateEnumValue": "Several values have the same name.",
+      "invalidNames": "At least one name of an element, attribute or enumeration value is not valid or is used more than once."
     },
     "rootValidation": {
       "noRoot": "No root class can be determined in the diagram — every class is embedded in another one (cyclic structure).",

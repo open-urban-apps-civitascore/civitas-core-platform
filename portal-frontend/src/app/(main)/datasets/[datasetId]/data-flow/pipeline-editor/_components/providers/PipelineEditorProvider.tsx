@@ -67,6 +67,7 @@ import {
   getPipelineStats,
   getSelectedEdges,
   getSelectedNodes,
+  isSemanticPipelineChange,
   type PipelineReducerAction,
   pipelineReducerWithReactFlow,
   validateConnection,
@@ -135,7 +136,19 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
 
   const { canDeletePipeline: canDelete } = useDatasetPermissions(datasetQuery.data?.data)
 
-  const { getSinkLocks, getSinkLockReason, getSelectionLockReason, isLoading: isLoadingSinkLocks } = useDataSinkLocks()
+  const otherSessions = useMemo(
+    () => sessionManager.sessions.filter(session => session.id !== activeSession?.id),
+    [sessionManager.sessions, activeSession?.id],
+  )
+
+  const {
+    getSinkLocks,
+    getSinkLockReason,
+    getSelectionLockReason,
+    getLastApiSinkLockReason,
+    pipelineDeleteBlockReason,
+    isLoading: isLoadingSinkLocks,
+  } = useDataSinkLocks(pipeline.id, pipeline.nodes, otherSessions)
 
   // ===== Data sink snapshot for change detection =====
   const dataSinkSnapshotsRef = useRef<Record<string, DataSinkSnapshot>>({})
@@ -261,10 +274,9 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       // node-removal change, and both must build on each other instead of overwriting.
       sessionManager.updateSessionPipeline(activeSession.id, previous => pipelineReducerWithReactFlow(previous, action))
 
-      // Mark as dirty for most actions
-      if (action.type !== 'MARK_CLEAN') {
+      if (isSemanticPipelineChange(action)) {
         sessionManager.markSessionDirty(activeSession.id)
-      } else {
+      } else if (action.type === 'MARK_CLEAN') {
         sessionManager.markSessionClean(activeSession.id)
       }
     },
@@ -415,8 +427,14 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     setIsValidationRequired(false)
     // Show validation panel in inspector
     setShouldShowValidationPanel(true)
+    // Deselect all so the next click fires a selection change and hides the validation panel
+    updatePipeline(p => ({
+      ...p,
+      nodes: p.nodes.map(node => ({ ...node, selected: false })),
+      edges: p.edges.map(edge => ({ ...edge, selected: false })),
+    }))
     return result
-  }, [pipeline, activeSession, validationContextFor])
+  }, [pipeline, activeSession, validationContextFor, updatePipeline])
 
   const clearValidation = useCallback(() => {
     setValidationResult(null)
@@ -444,7 +462,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
 
   // ===== Pipeline Operations: Delete =====
   const deletePipeline = useCallback(() => {
-    if (!activeSession) return
+    if (!activeSession || isReadOnly) return
 
     const pipelineId = activeSession.pipeline.id
 
@@ -475,7 +493,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
         }
       },
     })
-  }, [activeSession, sessionManager, deletePipelineMutation, canDelete, t])
+  }, [activeSession, isReadOnly, sessionManager, deletePipelineMutation, canDelete, t])
 
   const isDeleting = deletePipelineMutation.isPending
 
@@ -826,6 +844,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       renamePipeline,
       deletePipeline,
       isDeleting,
+      pipelineDeleteBlockReason,
       isLoadingEditor,
 
       // Cross-session operations
@@ -837,6 +856,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       getSinkLocks,
       getSinkLockReason,
       getSelectionLockReason,
+      getLastApiSinkLockReason,
 
       // Session info
       activeSessionId: activeSession?.id || null,
@@ -872,6 +892,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       renamePipeline,
       deletePipeline,
       isDeleting,
+      pipelineDeleteBlockReason,
       isLoadingEditor,
       saveAllPipelines,
       isSavingAll,
@@ -879,6 +900,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       getSinkLocks,
       getSinkLockReason,
       getSelectionLockReason,
+      getLastApiSinkLockReason,
     ],
   )
 

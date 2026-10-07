@@ -11,9 +11,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -37,8 +39,8 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     void wireTheDeletePolicy() {
         graph = new DependencyGraphService(registry);
         deletes = new ElementCommandService(registry, graph, new SchemaRefExtractor(), new ModelValidator());
-        stationPin = registry.storeElement("Station", schema("stationId"), Set.of());
-        readingPin = registry.storeElement("Reading", schema("temperature"), Set.of());
+        stationPin = registry.storeElement(schema("stationId"), Set.of());
+        readingPin = registry.storeElement(schema("temperature"), Set.of());
     }
 
     // ── What a delete takes with it ──────────────────────────────────────────
@@ -47,7 +49,7 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @DisplayName("Deleting a Data Structure removes the Elements only it uses")
     void deletingADataStructureRemovesTheElementsOnlyItUses() {
         String structurePin = registry.storeDataStructure(
-            urns.mintDataStructure("WeatherStructure"), dataStructure(), VersionBump.PATCH, null);
+            urns.urn("datastructure", UUID.randomUUID()), dataStructure(), VersionBump.PATCH, null);
 
         deletes.delete(structurePin, true);
 
@@ -57,10 +59,64 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
+    @DisplayName("Deleting a Data Structure removes the Elements of every version")
+    void deletingADataStructureRemovesTheElementsOfEveryVersion() {
+        // Version 1 has a member compose Station; version 2 drops it.
+        String composing = registry.storeElement(schema("temperature"), Set.of(logical(stationPin)));
+        String structureUrn = urns.urn("datastructure", UUID.randomUUID());
+        registry.storeDataStructure(structureUrn, dataStructureOf(stationPin, composing), VersionBump.PATCH, null);
+        registry.storeDataStructure(structureUrn, dataStructureOf(stationPin), VersionBump.MAJOR, null);
+
+        deletes.delete(logical(structureUrn), true);
+
+        assertThat(registry.fetch(logical(structureUrn))).isEmpty();
+        assertThat(registry.fetch(composing)).isEmpty();
+        assertThat(registry.fetch(stationPin)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Deleting a Data Structure removes an Element its other member references")
+    void deletingADataStructureRemovesAnElementItsOtherMemberReferences() {
+        // Sorted by URN the referenced member comes first, while its referrer still holds it.
+        String place = registry.storeElement(
+            schemaWithId("street", "00000000-0000-4000-8000-000000000001"), Set.of());
+        String visit = registry.storeElement(
+            schemaWithId("name", "00000000-0000-4000-8000-000000000002"), Set.of(logical(place)));
+        String structurePin = registry.storeDataStructure(
+            urns.urn("datastructure", UUID.randomUUID()), dataStructureOf(place, visit), VersionBump.PATCH, null);
+
+        deletes.delete(structurePin, true);
+
+        assertThat(registry.fetch(visit)).isEmpty();
+        assertThat(registry.fetch(place)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A member something else references keeps the Elements it references")
+    void aMemberSomethingElseReferencesKeepsTheElementsItReferences() {
+        // Sorted by URN the referenced member comes first, while its referrer still holds it.
+        String place = registry.storeElement(
+            schemaWithId("street", "00000000-0000-4000-8000-000000000003"), Set.of());
+        String visit = registry.storeElement(
+            schemaWithId("name", "00000000-0000-4000-8000-000000000004"), Set.of(logical(place)));
+        String structurePin = registry.storeDataStructure(
+            urns.urn("datastructure", UUID.randomUUID()), dataStructureOf(place, visit), VersionBump.PATCH, null);
+        registry.storeElement(schema("stop"), Set.of(logical(visit)));
+
+        deletes.delete(structurePin, true);
+
+        assertThat(registry.fetch(structurePin)).isEmpty();
+        assertThat(registry.fetch(visit)).isPresent();
+        assertThat(registry.fetch(place))
+            .as("the kept member still references it")
+            .isPresent();
+    }
+
+    @Test
     @DisplayName("A cascade inside a unit that fails afterwards removes nothing at all")
     void aFailedUnitKeepsTheContainerAndItsMembers() {
         String structurePin = registry.storeDataStructure(
-            urns.mintDataStructure("WeatherStructure"), dataStructure(), VersionBump.PATCH, null);
+            urns.urn("datastructure", UUID.randomUUID()), dataStructure(), VersionBump.PATCH, null);
 
         assertThatThrownBy(() -> registry.<Void>inTransaction(() -> {
             deletes.delete(structurePin, true);
@@ -76,9 +132,9 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @DisplayName("An Element a second Data Structure also groups survives the delete")
     void anElementASecondDataStructureGroupsSurvives() {
         String sharedPin = registry.storeDataStructure(
-            urns.mintDataStructure("SharedStructure"), dataStructureOf(readingPin), VersionBump.PATCH, null);
+            urns.urn("datastructure", UUID.randomUUID()), dataStructureOf(readingPin), VersionBump.PATCH, null);
         String structurePin = registry.storeDataStructure(
-            urns.mintDataStructure("WeatherStructure"), dataStructure(), VersionBump.PATCH, null);
+            urns.urn("datastructure", UUID.randomUUID()), dataStructure(), VersionBump.PATCH, null);
 
         deletes.delete(structurePin, true);
 
@@ -90,11 +146,11 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @Test
     @DisplayName("Deleting a Pipeline removes the Mapping no other Pipeline uses, and nothing else")
     void deletingAPipelineRemovesItsMappingAndNothingElse() {
-        String sourcePin = registry.storeDataSource("StationFeed", dataSource(), VersionBump.PATCH);
-        String sinkPin = registry.storeDataSink("ReadingStore", dataSink(), VersionBump.PATCH);
-        String mappingPin = registry.storeMapping("StationToReading", mapping(), VersionBump.PATCH);
+        String sourcePin = registry.storeDataSource(urns.urn("datasource", UUID.randomUUID()), dataSource(), VersionBump.PATCH);
+        String sinkPin = registry.storeDataSink(urns.urn("datasink", UUID.randomUUID()), dataSink(), VersionBump.PATCH);
+        String mappingPin = registry.storeMapping(urns.urn("mapping", UUID.randomUUID()), mapping(), VersionBump.PATCH);
         String pipelinePin = registry.storePipeline(
-            "WeatherIngest", pipeline(sourcePin, sinkPin, mappingPin), VersionBump.PATCH);
+            urns.urn("pipeline", UUID.randomUUID()), pipeline(sourcePin, sinkPin, mappingPin), VersionBump.PATCH);
 
         deletes.delete(pipelinePin, true);
 
@@ -108,12 +164,12 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @Test
     @DisplayName("A Mapping a second Pipeline uses survives its Pipeline's delete")
     void aMappingASecondPipelineUsesSurvives() {
-        String sourcePin = registry.storeDataSource("StationFeed", dataSource(), VersionBump.PATCH);
-        String sinkPin = registry.storeDataSink("ReadingStore", dataSink(), VersionBump.PATCH);
-        String mappingPin = registry.storeMapping("StationToReading", mapping(), VersionBump.PATCH);
+        String sourcePin = registry.storeDataSource(urns.urn("datasource", UUID.randomUUID()), dataSource(), VersionBump.PATCH);
+        String sinkPin = registry.storeDataSink(urns.urn("datasink", UUID.randomUUID()), dataSink(), VersionBump.PATCH);
+        String mappingPin = registry.storeMapping(urns.urn("mapping", UUID.randomUUID()), mapping(), VersionBump.PATCH);
         String firstPin = registry.storePipeline(
-            "WeatherIngest", pipeline(sourcePin, sinkPin, mappingPin), VersionBump.PATCH);
-        registry.storePipeline("WeatherBackfill", pipeline(sourcePin, sinkPin, mappingPin), VersionBump.PATCH);
+            urns.urn("pipeline", UUID.randomUUID()), pipeline(sourcePin, sinkPin, mappingPin), VersionBump.PATCH);
+        registry.storePipeline(urns.urn("pipeline", UUID.randomUUID()), pipeline(sourcePin, sinkPin, mappingPin), VersionBump.PATCH);
 
         deletes.delete(firstPin, true);
 
@@ -124,7 +180,7 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @Test
     @DisplayName("Deleting a Mapping leaves the two Data Structures it joined")
     void deletingAMappingLeavesTheStructuresItJoined() {
-        String mappingPin = registry.storeMapping("StationToReading", mapping(), VersionBump.PATCH);
+        String mappingPin = registry.storeMapping(urns.urn("mapping", UUID.randomUUID()), mapping(), VersionBump.PATCH);
 
         deletes.delete(mappingPin, true);
 
@@ -136,7 +192,7 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @Test
     @DisplayName("Deleting a Data Source removes nothing besides itself")
     void deletingADataSourceRemovesNothingElse() {
-        String sourcePin = registry.storeDataSource("StationFeed", dataSource(), VersionBump.PATCH);
+        String sourcePin = registry.storeDataSource(urns.urn("datasource", UUID.randomUUID()), dataSource(), VersionBump.PATCH);
 
         deletes.delete(sourcePin, true);
 
@@ -147,9 +203,9 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @Test
     @DisplayName("Deleting a Data Set takes a Mapping no Pipeline wired")
     void deletingADataSetTakesAMappingNoPipelineWired() {
-        String mappingPin = registry.storeMapping("StationToReading", mapping(), VersionBump.PATCH);
+        String mappingPin = registry.storeMapping(urns.urn("mapping", UUID.randomUUID()), mapping(), VersionBump.PATCH);
         String dataSetPin = registry.storeDataSet(
-            urns.mintDataSet("WeatherSet"), dataSetOfMappings(mappingPin), VersionBump.PATCH);
+            urns.urn("dataset", UUID.randomUUID()), dataSetOfMappings(mappingPin), VersionBump.PATCH);
 
         deletes.delete(dataSetPin, true);
 
@@ -163,13 +219,13 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @Test
     @DisplayName("Deleting a Data Set takes its Pipelines, and through them their Mappings")
     void deletingADataSetTakesItsPipelinesAndTheirMappings() {
-        String sourcePin = registry.storeDataSource("StationFeed", dataSource(), VersionBump.PATCH);
-        String sinkPin = registry.storeDataSink("ReadingStore", dataSink(), VersionBump.PATCH);
-        String mappingPin = registry.storeMapping("StationToReading", mapping(), VersionBump.PATCH);
+        String sourcePin = registry.storeDataSource(urns.urn("datasource", UUID.randomUUID()), dataSource(), VersionBump.PATCH);
+        String sinkPin = registry.storeDataSink(urns.urn("datasink", UUID.randomUUID()), dataSink(), VersionBump.PATCH);
+        String mappingPin = registry.storeMapping(urns.urn("mapping", UUID.randomUUID()), mapping(), VersionBump.PATCH);
         String pipelinePin = registry.storePipeline(
-            "WeatherIngest", pipeline(sourcePin, sinkPin, mappingPin), VersionBump.PATCH);
+            urns.urn("pipeline", UUID.randomUUID()), pipeline(sourcePin, sinkPin, mappingPin), VersionBump.PATCH);
         String dataSetPin = registry.storeDataSet(
-            urns.mintDataSet("WeatherSet"), dataSetOfPipelines(pipelinePin), VersionBump.PATCH);
+            urns.urn("dataset", UUID.randomUUID()), dataSetOfPipelines(pipelinePin), VersionBump.PATCH);
 
         deletes.delete(dataSetPin, true);
 
@@ -186,11 +242,11 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @Test
     @DisplayName("A Mapping a second Data Set also holds survives the delete of the first")
     void aMappingASecondDataSetHoldsSurvives() {
-        String mappingPin = registry.storeMapping("StationToReading", mapping(), VersionBump.PATCH);
+        String mappingPin = registry.storeMapping(urns.urn("mapping", UUID.randomUUID()), mapping(), VersionBump.PATCH);
         String firstSet = registry.storeDataSet(
-            urns.mintDataSet("FirstSet"), dataSetOfMappings(mappingPin), VersionBump.PATCH);
+            urns.urn("dataset", UUID.randomUUID()), dataSetOfMappings(mappingPin), VersionBump.PATCH);
         String secondSet = registry.storeDataSet(
-            urns.mintDataSet("SecondSet"), dataSetOfMappings(mappingPin), VersionBump.PATCH);
+            urns.urn("dataset", UUID.randomUUID()), dataSetOfMappings(mappingPin), VersionBump.PATCH);
 
         deletes.delete(firstSet, true);
 
@@ -205,9 +261,9 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @DisplayName("Deleting a Data Set keeps the Data Structures it grouped")
     void deletingADataSetKeepsTheDataStructuresItGrouped() {
         String structurePin = registry.storeDataStructure(
-            urns.mintDataStructure("WeatherStructure"), dataStructure(), VersionBump.PATCH, null);
+            urns.urn("datastructure", UUID.randomUUID()), dataStructure(), VersionBump.PATCH, null);
         String dataSetPin = registry.storeDataSet(
-            urns.mintDataSet("WeatherSet"), dataSetOf(structurePin), VersionBump.PATCH);
+            urns.urn("dataset", UUID.randomUUID()), dataSetOf(structurePin), VersionBump.PATCH);
 
         deletes.delete(dataSetPin, true);
 
@@ -220,12 +276,12 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @Test
     @DisplayName("A reference pinned to one version leaves the other version free")
     void aReferencePinnedToOneVersionLeavesTheOtherFree() {
-        String structureUrn = urns.mintDataStructure("WeatherStructure");
+        String structureUrn = urns.urn("datastructure", UUID.randomUUID());
         String v1 = registry.storeDataStructure(structureUrn, dataStructureOf(stationPin), VersionBump.PATCH, null);
         registry.storeDataStructure(structureUrn, dataStructureOf(readingPin), VersionBump.MAJOR, null);
         assertThat(versionsOf(logical(structureUrn))).containsExactly("1.0.0", "2.0.0");
         // The sink writes into the first version and names it exactly.
-        String sink = registry.storeDataSink("ReadingStore", dataSinkFor(v1), VersionBump.PATCH);
+        String sink = registry.storeDataSink(urns.urn("datasink", UUID.randomUUID()), dataSinkFor(v1), VersionBump.PATCH);
 
         assertThat(registry.nonDataSetBlockingDependents(structureUrn, "1.0.0"))
             .containsExactly(logical(sink));
@@ -241,9 +297,9 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     void aMemberNamedByTheLatestTokenKeepsItsBlockers() {
         // A grouping may name its member by the latest token instead of a pinned version.
         String structurePin = registry.storeDataStructure(
-            urns.mintDataStructure("WeatherStructure"),
+            urns.urn("datastructure", UUID.randomUUID()),
             dataStructureOf(logical(stationPin) + ":latest"), VersionBump.PATCH, null);
-        String sink = registry.storeDataSink("ReadingStore", dataSinkFor(stationPin), VersionBump.PATCH);
+        String sink = registry.storeDataSink(urns.urn("datasink", UUID.randomUUID()), dataSinkFor(stationPin), VersionBump.PATCH);
 
         List<String> members = registry.ownedMemberUrns(structurePin, "1.0.0");
         assertThat(members).hasSize(1);
@@ -258,7 +314,7 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @Test
     @DisplayName("A member is read at the version its owner pinned")
     void aMemberIsReadAtTheVersionItsOwnerPinned() {
-        String structureUrn = urns.mintDataStructure("WeatherStructure");
+        String structureUrn = urns.urn("datastructure", UUID.randomUUID());
         String v1 = registry.storeDataStructure(structureUrn, dataStructureOf(stationPin), VersionBump.PATCH, null);
         String v2 = registry.storeDataStructure(structureUrn, dataStructureOf(readingPin), VersionBump.MAJOR, null);
 
@@ -271,7 +327,7 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @Test
     @DisplayName("A reference refuses the delete and the refusal names what holds it")
     void aReferenceRefusesTheDeleteAndNamesWhatHoldsIt() {
-        String mappingPin = registry.storeMapping("StationToReading", mapping(), VersionBump.PATCH);
+        String mappingPin = registry.storeMapping(urns.urn("mapping", UUID.randomUUID()), mapping(), VersionBump.PATCH);
 
         assertThatThrownBy(() -> deletes.delete(stationPin))
             .isInstanceOf(ArtifactInUseException.class)
@@ -284,8 +340,7 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     void aReferenceASupersededVersionRecordedRefusesNothing() {
         // The sink writes into Station, then is repointed at Reading; its first version keeps the
         // Station edge as history.
-        String first = registry.storeDataSink("ReadingStore", dataSinkFor(stationPin), VersionBump.PATCH);
-        // Writing under the existing identity versions that sink; a bare name mints a new one.
+        String first = registry.storeDataSink(urns.urn("datasink", UUID.randomUUID()), dataSinkFor(stationPin), VersionBump.PATCH);
         String repointed = registry.storeDataSink(logical(first), dataSinkFor(readingPin), VersionBump.MINOR);
         assertThat(versionsOf(logical(repointed))).containsExactly("1.0.0", "1.1.0");
 
@@ -300,9 +355,9 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @DisplayName("A member of one Data Set is deleted and unlinked from its manifest")
     void aMemberOfOneDataSetIsDeletedAndUnlinked() {
         String structurePin = registry.storeDataStructure(
-            urns.mintDataStructure("WeatherStructure"), dataStructureOf(readingPin), VersionBump.PATCH, null);
+            urns.urn("datastructure", UUID.randomUUID()), dataStructureOf(readingPin), VersionBump.PATCH, null);
         String dataSetPin = registry.storeDataSet(
-            urns.mintDataSet("WeatherSet"), dataSetOf(structurePin), VersionBump.PATCH);
+            urns.urn("dataset", UUID.randomUUID()), dataSetOf(structurePin), VersionBump.PATCH);
 
         deletes.delete(structurePin);
 
@@ -316,27 +371,61 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     @Test
     @DisplayName("A member two Data Sets hold is refused until it is removed from one")
     void aMemberTwoDataSetsHoldIsRefused() {
-        String structurePin = registry.storeDataStructure(
-            urns.mintDataStructure("WeatherStructure"), dataStructureOf(readingPin), VersionBump.PATCH, null);
-        registry.storeDataSet(urns.mintDataSet("FirstSet"), dataSetOf(structurePin), VersionBump.PATCH);
+        String sinkPin = registry.storeDataSink(urns.urn("datasink", UUID.randomUUID()), dataSink(), VersionBump.PATCH);
+        registry.storeDataSet(urns.urn("dataset", UUID.randomUUID()), dataSetOfSinks(sinkPin), VersionBump.PATCH);
         String secondSet = registry.storeDataSet(
-            urns.mintDataSet("SecondSet"), dataSetOf(structurePin), VersionBump.PATCH);
+            urns.urn("dataset", UUID.randomUUID()), dataSetOfSinks(sinkPin), VersionBump.PATCH);
 
-        assertThatThrownBy(() -> deletes.delete(structurePin)).isInstanceOf(ArtifactInUseException.class);
-        assertThat(registry.fetch(structurePin)).isPresent();
+        assertThatThrownBy(() -> deletes.delete(sinkPin)).isInstanceOf(ArtifactInUseException.class);
+        assertThat(registry.fetch(sinkPin)).isPresent();
 
-        deletes.unlinkFromDataSet(logical(secondSet), logical(structurePin));
+        deletes.unlinkFromDataSet(logical(secondSet), logical(sinkPin));
+        deletes.delete(sinkPin);
+
+        assertThat(registry.fetch(sinkPin)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A Data Structure two Data Sets list is deleted and unlinked from both")
+    void aDataStructureTwoDataSetsListIsDeletedAndUnlinkedFromBoth() {
+        String structurePin = registry.storeDataStructure(
+            urns.urn("datastructure", UUID.randomUUID()), dataStructureOf(readingPin), VersionBump.PATCH, null);
+        String firstSet = registry.storeDataSet(
+            urns.urn("dataset", UUID.randomUUID()), dataSetOf(structurePin), VersionBump.PATCH);
+        String secondSet = registry.storeDataSet(
+            urns.urn("dataset", UUID.randomUUID()), dataSetOf(structurePin), VersionBump.PATCH);
+
         deletes.delete(structurePin);
 
         assertThat(registry.fetch(structurePin)).isEmpty();
+        for (String set : List.of(firstSet, secondSet)) {
+            assertThat(registry.fetch(logical(set)).orElseThrow().toString())
+                .as("the manifest must not list a member that is gone")
+                .doesNotContain(logical(structurePin));
+        }
+    }
+
+    @Test
+    @DisplayName("The members of every version belong to the Data Structure")
+    void theMembersOfEveryVersionBelongToTheDataStructure() {
+        String structureUrn = urns.urn("datastructure", UUID.randomUUID());
+        String v1 = registry.storeDataStructure(structureUrn, dataStructureOf(stationPin, readingPin), VersionBump.PATCH, null);
+        String v2 = registry.storeDataStructure(structureUrn, dataStructureOf(stationPin), VersionBump.MAJOR, null);
+
+        assertThat(registry.dataStructureMembersOfAnyVersion(v2))
+            .as("a member only the superseded version holds belongs to it too")
+            .containsExactlyInAnyOrder(logical(stationPin), logical(readingPin));
+        assertThat(registry.ownedMemberUrns(v1, "1.0.0"))
+            .as("what one version owns is unchanged")
+            .containsExactlyInAnyOrder(stationPin, readingPin);
     }
 
     @Test
     @DisplayName("Removing one member leaves the Data Set's other members reachable")
     void removingOneMemberLeavesTheOtherMembersReachable() {
-        String stays = registry.storeMapping("Stays", mapping(), VersionBump.PATCH);
-        String goes = registry.storeMapping("Goes", mapping(), VersionBump.PATCH);
-        String dataSetUrn = urns.mintDataSet("WeatherSet");
+        String stays = registry.storeMapping(urns.urn("mapping", UUID.randomUUID()), mapping(), VersionBump.PATCH);
+        String goes = registry.storeMapping(urns.urn("mapping", UUID.randomUUID()), mapping(), VersionBump.PATCH);
+        String dataSetUrn = urns.urn("dataset", UUID.randomUUID());
         registry.storeDataSet(dataSetUrn, dataSetOfMappings(stays, goes), VersionBump.PATCH);
 
         deletes.delete(goes);
@@ -362,6 +451,12 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
               "properties": { "%s": { "type": "number" } }
             }
             """.formatted(property));
+    }
+
+    private JsonNode schemaWithId(String property, String id) {
+        ObjectNode schema = (ObjectNode) schema(property);
+        schema.put("$id", urns.urn("element", UUID.fromString(id)));
+        return schema;
     }
 
     private JsonNode mapping() {
@@ -427,6 +522,13 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
         String refs = "\"" + String.join("\",\"", mappingPins) + "\"";
         return mapper.readTree("""
             { "title": "Weather set", "mappingRefs": [%s] }
+            """.formatted(refs));
+    }
+
+    private JsonNode dataSetOfSinks(String... sinkPins) {
+        String refs = "\"" + String.join("\",\"", sinkPins) + "\"";
+        return mapper.readTree("""
+            { "title": "Weather set", "dataSinkRefs": [%s] }
             """.formatted(refs));
     }
 

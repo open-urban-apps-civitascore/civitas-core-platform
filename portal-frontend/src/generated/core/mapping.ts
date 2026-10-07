@@ -3,9 +3,33 @@ import { z } from 'zod'
 
 // ── $defs ──────────────────────────────────────────────────────────────────
 
+/** Converts a formatted string or an epoch timestamp to a date-time value. */
+export const ToDateTimeFieldOperationSchema: z.ZodType = z.lazy(() =>
+  z.discriminatedUnion('inputType', [
+    z
+      .object({
+        op: z.literal('toDateTime'),
+        input: MappingFieldSchema,
+        inputType: z.literal('string').optional(),
+        /** Pattern used to parse the input string. */
+        pattern: z.string().min(1),
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('toDateTime'),
+        input: MappingFieldSchema,
+        inputType: z.literal('epoch'),
+        /** Unit of the epoch value. */
+        unit: z.enum(['seconds', 'milliseconds']),
+      })
+      .strict(),
+  ]),
+)
+
 /** A single field mapping rule. */
 export const MappingOperationSchema: z.ZodType = z.lazy(() =>
-  z.discriminatedUnion('op', [
+  z.union([
     CopyFieldOperationSchema,
     ConcatFieldOperationSchema,
     ConstFieldOperationSchema,
@@ -23,11 +47,11 @@ export const MappingOperationSchema: z.ZodType = z.lazy(() =>
 /** A field mapping — either a shorthand input path string or a full operation object. */
 export const MappingFieldSchema: z.ZodType = z.lazy(() => z.union([z.string(), MappingOperationSchema]))
 
-/** Versioned CORE URN of a DataStructure that a Mapping binds (an Element URN is also accepted for backward compatibility). */
+/** Versioned CORE URN of a DataStructure that a Mapping binds, or the root Element URN of an imported model. */
 export const StructureUrnSchema = z
   .string()
   .regex(
-    /^urn:core:[^:]+:[^:]+:(datastructure|element):[^:]+:[^:]+:[^:]+(:[^:]+)?$/,
+    /^urn:core:[^:]+:[^:]+:(datastructure|element):[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$/,
     'Must be a versioned CORE DataStructure URN',
   )
 
@@ -89,17 +113,6 @@ export const ToUuidFieldOperationSchema = z
   })
   .strict()
 
-/** Parses the input string into a date-time value using a date pattern. */
-export const ToDateTimeFieldOperationSchema = z
-  .object({
-    op: z.literal('toDateTime'),
-    /** String value to parse — a JSONPath string or a nested operation. */
-    input: MappingFieldSchema,
-    /** Date pattern used to parse the input, e.g. "yyyy-MM-dd'T'HH:mm:ssXXX". */
-    pattern: z.string(),
-  })
-  .strict()
-
 /** Parses the input string into a date/time value using a date pattern. */
 export const ToDateFieldOperationSchema = z
   .object({
@@ -154,17 +167,20 @@ export const MappingSchema = z.object({
   /** Versioned CORE URN of this Mapping. */
   id: z
     .string()
-    .regex(/^urn:core:[^:]+:[^:]+:mapping:[^:]+:[^:]+:[^:]+(:[^:]+)?$/, 'Must be a versioned CORE Mapping URN'),
+    .regex(
+      /^urn:core:[^:]+:[^:]+:mapping:[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$/,
+      'Must be a versioned CORE Mapping URN',
+    ),
   /** Human-readable display name. */
   title: z.string().optional(),
   description: z.string().optional(),
   /**
-   * Versioned CORE URN of the source DataStructure (the structure being read from). An Element URN is also accepted for backward compatibility.
+   * Versioned CORE URN of the source DataStructure (the structure being read from).
    * @coreRef { type: "urn:core:type:DataStructure" }
    */
   source: StructureUrnSchema.optional(),
   /**
-   * Versioned CORE URN of the target DataStructure (the structure being written to). An Element URN is also accepted for backward compatibility.
+   * Versioned CORE URN of the target DataStructure (the structure being written to).
    * @coreRef { type: "urn:core:type:DataStructure" }
    */
   target: StructureUrnSchema.optional(),
@@ -174,6 +190,7 @@ export const MappingSchema = z.object({
 
 // ── Inferred TypeScript types ──────────────────────────────────────────────
 
+export type ToDateTimeFieldOperation = z.infer<typeof ToDateTimeFieldOperationSchema>
 export type MappingOperation = z.infer<typeof MappingOperationSchema>
 export type MappingField = z.infer<typeof MappingFieldSchema>
 export type StructureUrn = z.infer<typeof StructureUrnSchema>
@@ -183,7 +200,6 @@ export type ToStringFieldOperation = z.infer<typeof ToStringFieldOperationSchema
 export type ToIntFieldOperation = z.infer<typeof ToIntFieldOperationSchema>
 export type ToFloatFieldOperation = z.infer<typeof ToFloatFieldOperationSchema>
 export type ToUuidFieldOperation = z.infer<typeof ToUuidFieldOperationSchema>
-export type ToDateTimeFieldOperation = z.infer<typeof ToDateTimeFieldOperationSchema>
 export type ToDateFieldOperation = z.infer<typeof ToDateFieldOperationSchema>
 export type FormatFieldOperation = z.infer<typeof FormatFieldOperationSchema>
 export type GeoPointFieldOperation = z.infer<typeof GeoPointFieldOperationSchema>

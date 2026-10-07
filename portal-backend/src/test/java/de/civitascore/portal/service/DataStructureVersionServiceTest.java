@@ -5,9 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.mapper.DataStructureVersionMapper;
@@ -22,7 +25,9 @@ import de.civitascore.portal.modelregistry.VersionBump;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
 import de.civitascore.portal.util.InvalidInputException;
+import de.civitascore.portal.util.ModelRootMissingException;
 import de.civitascore.portal.util.ResourceInUseException;
+import de.civitascore.portal.util.UniqueConstraintViolationException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +39,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -43,9 +50,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class DataStructureVersionServiceTest {
 
   private static final String MODEL_URN =
-      "urn:core:platform:civitas:element:common:Sensor:m8i4hc3h56:1.0.0";
+      "urn:core:platform:civitas:element:common:36b5df47-c3f5-86fd-9428-4597d8cd4d36:1.0.0";
   private static final String BLOCKER_URN =
-      "urn:core:platform:civitas:datasink:common:Store:4rrb1hifsm";
+      "urn:core:platform:civitas:datasink:common:762a05c3-4783-8446-b3cb-8240eee1227a";
 
   @Mock private DataStructureVersionRepository dataStructureVersionRepository;
   @Mock private DataStructureVersionMapper dataStructureVersionMapper;
@@ -60,7 +67,7 @@ class DataStructureVersionServiceTest {
           List.of(
               new ArtifactUsageLookup.ReleasedReferrer(
                   ArtifactUsageLookup.ReferrerKind.MAPPING,
-                  "urn:core:platform:civitas:mapping:common:Map:5tt3mnq2wa")));
+                  "urn:core:platform:civitas:mapping:common:b2ecab01-2f5a-8963-ac6a-2f86b3c8205a")));
   private static final ArtifactUsageLookup.ArtifactUsage IN_USE_BY_DRAFTS =
       new ArtifactUsageLookup.ArtifactUsage(true, List.of());
 
@@ -71,11 +78,11 @@ class DataStructureVersionServiceTest {
     // Model Forge is the version authority: storing a model returns the assigned pin. Lenient so
     // tests that never store a model (early-throw / no-model paths) don't trip strict stubbing.
     lenient()
-        .when(modelRegistryGateway.storeModel(any(), any(), any(), any(), any(), any()))
+        .when(modelRegistryGateway.storeModel(any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(
             new ModelRegistryGateway.ModelPin(
-                "urn:core:platform:civitas:element:common:test",
-                "urn:core:platform:civitas:element:common:test:1.0.0",
+                "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000016",
+                "urn:core:platform:civitas:element:common:7c96ac2d-1fad-817a-a9b0-c7374bba1952:1.0.0",
                 "1.0.0"));
     lenient()
         .when(artifactUsageLookup.of(any(DataStructureVersion.class)))
@@ -244,7 +251,8 @@ class DataStructureVersionServiceTest {
       version.setId(versionId);
       version.setVersion("1.0.0");
       version.setModelName("OldModel");
-      version.setModelUrn("urn:core:platform:civitas:element:common:test:1.0.0");
+      version.setModelUrn(
+          "urn:core:platform:civitas:element:common:7c96ac2d-1fad-817a-a9b0-c7374bba1952:1.0.0");
       version.setDataStructureVersionStatus(DataStructureVersionStatus.AVAILABLE);
 
       DataStructureVersionMetaInputDTO meta = new DataStructureVersionMetaInputDTO();
@@ -258,7 +266,8 @@ class DataStructureVersionServiceTest {
       assertThat(result.getDescription()).isEqualTo("New description");
       assertThat(result.getModelName()).isEqualTo("OldModel");
       assertThat(result.getModelUrn())
-          .isEqualTo("urn:core:platform:civitas:element:common:test:1.0.0");
+          .isEqualTo(
+              "urn:core:platform:civitas:element:common:7c96ac2d-1fad-817a-a9b0-c7374bba1952:1.0.0");
       assertThat(result.getVersion()).isEqualTo("1.0.0");
       verifyNoInteractions(modelRegistryGateway);
     }
@@ -301,13 +310,14 @@ class DataStructureVersionServiceTest {
     }
 
     @Test
-    @DisplayName("Should allow release when version carries a stored model (registry pin)")
-    void shouldAllowReleaseWhenModelPresent() {
+    @DisplayName("Should allow release when the stored model has a single root Element")
+    void shouldAllowReleaseWhenModelHasSingleRoot() {
       UUID versionId = UUID.randomUUID();
       DataStructureVersion version = new DataStructureVersion();
       version.setId(versionId);
       version.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
-      version.setModelUrn("urn:core:platform:civitas:element:common:observation:1.0.0");
+      version.setModelUrn(
+          "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:1.0.0");
 
       when(dataStructureVersionRepository.findById(versionId)).thenReturn(Optional.of(version));
       when(dataStructureVersionRepository.save(version)).thenReturn(version);
@@ -318,9 +328,32 @@ class DataStructureVersionServiceTest {
           .isEqualTo(DataStructureVersionStatus.AVAILABLE);
       verify(dataStructureVersionRepository).save(version);
 
-      // Releasing changes status only. Asserted rather than assumed, so adding a registry call here
-      // fails the test instead of silently changing what a release does.
-      verifyNoInteractions(modelRegistryGateway);
+      // Releasing only reads the root from the registry. Asserted rather than assumed, so adding a
+      // registry write here fails the test instead of silently changing what a release does.
+      verify(modelRegistryGateway).requireSingleRoot(version.getModelUrn());
+      verifyNoMoreInteractions(modelRegistryGateway);
+    }
+
+    @Test
+    @DisplayName("Should block release when the stored model has no single root Element")
+    void shouldBlockReleaseWhenModelHasNoSingleRoot() {
+      UUID versionId = UUID.randomUUID();
+      DataStructureVersion version = new DataStructureVersion();
+      version.setId(versionId);
+      version.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
+      version.setModelUrn(
+          "urn:core:platform:civitas:datastructure:common:6f1c2a3e-8d4b-4c5a-9e7f-1a2b3c4d5e6f:1.0.0");
+
+      when(dataStructureVersionRepository.findById(versionId)).thenReturn(Optional.of(version));
+      doThrow(new ModelRootMissingException())
+          .when(modelRegistryGateway)
+          .requireSingleRoot(version.getModelUrn());
+
+      assertThatThrownBy(() -> dataStructureVersionService.release(versionId))
+          .isInstanceOf(ModelRootMissingException.class);
+      assertThat(version.getDataStructureVersionStatus())
+          .isEqualTo(DataStructureVersionStatus.DRAFT);
+      verify(dataStructureVersionRepository, never()).save(any());
     }
 
     @Test
@@ -371,16 +404,19 @@ class DataStructureVersionServiceTest {
           .storeModel(
               eq(Optional.empty()),
               any(),
+              any(),
               eq(Map.of("title", "Observation")),
               eq(Map.of("color", "blue")),
               any(),
               any());
       assertThat(result.getVersion()).isEqualTo("1.0.0");
       assertThat(result.getModelUrn())
-          .isEqualTo("urn:core:platform:civitas:element:common:test:1.0.0");
+          .isEqualTo(
+              "urn:core:platform:civitas:element:common:7c96ac2d-1fad-817a-a9b0-c7374bba1952:1.0.0");
       assertThat(dataStructure.getModelLogicalUrn())
           .as("The parent's stable logical URN is minted on the first store")
-          .isEqualTo("urn:core:platform:civitas:element:common:test");
+          .isEqualTo(
+              "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000016");
     }
 
     @Test
@@ -390,7 +426,8 @@ class DataStructureVersionServiceTest {
       DataStructure dataStructure = new DataStructure();
       dataStructure.setId(dataStructureId);
       dataStructure.setDataStructureStatus(DataStructureStatus.DRAFT);
-      dataStructure.setModelLogicalUrn("urn:core:platform:civitas:element:common:test");
+      dataStructure.setModelLogicalUrn(
+          "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000016");
 
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
       input.setDataStructureId(dataStructureId);
@@ -407,7 +444,10 @@ class DataStructureVersionServiceTest {
 
       verify(modelRegistryGateway)
           .storeModel(
-              eq(Optional.of("urn:core:platform:civitas:element:common:test")),
+              eq(
+                  Optional.of(
+                      "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000016")),
+              any(),
               any(),
               any(),
               any(),
@@ -423,7 +463,8 @@ class DataStructureVersionServiceTest {
       DataStructure dataStructure = new DataStructure();
       dataStructure.setId(dataStructureId);
       dataStructure.setDataStructureStatus(DataStructureStatus.DRAFT);
-      dataStructure.setModelLogicalUrn("urn:core:platform:civitas:element:common:test");
+      dataStructure.setModelLogicalUrn(
+          "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000016");
 
       // Created without a diagram, so it holds no model yet — the save below is its first.
       DataStructureVersion version = new DataStructureVersion();
@@ -442,7 +483,7 @@ class DataStructureVersionServiceTest {
       dataStructureVersionService.update(versionId, input);
 
       verify(modelRegistryGateway)
-          .storeModel(any(), any(), any(), any(), eq(VersionBump.MAJOR), isNull());
+          .storeModel(any(), any(), any(), any(), any(), eq(VersionBump.MAJOR), isNull());
     }
 
     @Test
@@ -453,12 +494,14 @@ class DataStructureVersionServiceTest {
       DataStructure dataStructure = new DataStructure();
       dataStructure.setId(dataStructureId);
       dataStructure.setDataStructureStatus(DataStructureStatus.DRAFT);
-      dataStructure.setModelLogicalUrn("urn:core:platform:civitas:element:common:test");
+      dataStructure.setModelLogicalUrn(
+          "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000016");
 
       DataStructureVersion version = new DataStructureVersion();
       version.setId(versionId);
       version.setVersion("2.4.0");
-      version.setModelUrn("urn:core:platform:civitas:element:common:test:2.4.0");
+      version.setModelUrn(
+          "urn:core:platform:civitas:element:common:7c96ac2d-1fad-817a-a9b0-c7374bba1952:2.4.0");
       version.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
       version.setDataStructure(dataStructure);
 
@@ -473,7 +516,7 @@ class DataStructureVersionServiceTest {
       dataStructureVersionService.update(versionId, input);
 
       verify(modelRegistryGateway)
-          .storeModel(any(), any(), any(), any(), eq(VersionBump.MINOR), eq("2.4.0"));
+          .storeModel(any(), any(), any(), any(), any(), eq(VersionBump.MINOR), eq("2.4.0"));
     }
 
     @Test
@@ -496,9 +539,79 @@ class DataStructureVersionServiceTest {
       DataStructureVersion result = dataStructureVersionService.create(input);
 
       verify(modelRegistryGateway, org.mockito.Mockito.never())
-          .storeModel(any(), any(), any(), any(), any(), any());
+          .storeModel(any(), any(), any(), any(), any(), any(), any());
       assertThat(result.getVersion()).isNull();
       assertThat(result.getModelUrn()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "<img src=x onerror=alert(1)>",
+          "urn:core:platform:civitas:datastructure:frost:Things:k3j4h5g6f7:1.0.0",
+          "urn:core:platform:civitas:element:common:7c96ac2d-1fad-817a-a9b0-c7374bba1952:1.0.0",
+          "urn:core:platform:civitas:datastructure:frost:09846bf2-00d1-8ef2-bede-0e5936586b89"
+        })
+    @DisplayName("An imported structure that is not a pinned data structure URN is refused")
+    void createWithInvalidImportedStructureIsRefused(String importedStructureUrn) {
+      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
+      input.setDataStructureId(UUID.randomUUID());
+      input.setModel(new HashMap<>(Map.of("title", "Observation")));
+      input.setImportedStructureUrns(List.of(importedStructureUrn));
+      when(dataStructureVersionMapper.toEntity(any())).thenReturn(new DataStructureVersion());
+
+      assertThatThrownBy(() -> dataStructureVersionService.create(input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("importedStructureUrns");
+      verifyNoInteractions(modelRegistryGateway);
+    }
+
+    @Test
+    @DisplayName("An imported structure named by a pinned data structure URN is accepted")
+    void createWithPinnedImportedStructureIsAccepted() {
+      UUID dataStructureId = UUID.randomUUID();
+      DataStructure dataStructure = new DataStructure();
+      dataStructure.setId(dataStructureId);
+      dataStructure.setDataStructureStatus(DataStructureStatus.DRAFT);
+
+      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
+      input.setDataStructureId(dataStructureId);
+      input.setModel(new HashMap<>(Map.of("title", "Observation")));
+      input.setImportedStructureUrns(
+          List.of(
+              "urn:core:platform:civitas:datastructure:frost:09846bf2-00d1-8ef2-bede-0e5936586b89:1.0.0"));
+
+      when(dataStructureVersionMapper.toEntity(any())).thenReturn(new DataStructureVersion());
+      when(dataStructureService.findByIdOrThrow(dataStructureId)).thenReturn(dataStructure);
+      when(dataStructureVersionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      assertThat(dataStructureVersionService.create(input).getVersion()).isEqualTo("1.0.0");
+    }
+
+    // Without the check the insert hits the unique constraint, and the 409 quotes the database.
+    @Test
+    @DisplayName("A new version whose model is unchanged from an existing version is refused")
+    void createWithUnchangedModelIsRefused() {
+      UUID dataStructureId = UUID.randomUUID();
+      DataStructure dataStructure = new DataStructure();
+      dataStructure.setId(dataStructureId);
+      dataStructure.setDataStructureStatus(DataStructureStatus.DRAFT);
+
+      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
+      input.setDataStructureId(dataStructureId);
+      input.setModel(new HashMap<>(Map.of("title", "Observation")));
+
+      when(dataStructureVersionMapper.toEntity(any())).thenReturn(new DataStructureVersion());
+      when(dataStructureService.findByIdOrThrow(dataStructureId)).thenReturn(dataStructure);
+      when(dataStructureVersionRepository.existsByDataStructureIdAndModelUrn(
+              dataStructureId,
+              "urn:core:platform:civitas:element:common:7c96ac2d-1fad-817a-a9b0-c7374bba1952:1.0.0"))
+          .thenReturn(true);
+
+      assertThatThrownBy(() -> dataStructureVersionService.create(input))
+          .isInstanceOf(UniqueConstraintViolationException.class)
+          .hasMessageContaining("unchanged from version 1.0.0");
+      verify(dataStructureVersionRepository, never()).save(any());
     }
   }
 }

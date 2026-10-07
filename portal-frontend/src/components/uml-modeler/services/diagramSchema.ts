@@ -1,15 +1,14 @@
 import { z } from 'zod'
 
-export const UMLPrimitiveTypeSchema = z.enum([
-  'String',
-  'Integer',
-  'Boolean',
-  'Number',
-  'Date',
-  'DateTime',
-  'Uuid',
-  'Json',
-])
+import { PINNED_DATASTRUCTURE_URN } from '@/utils/coreUrn'
+
+import { readStoredType } from './legacyTypes'
+
+// A diagram saved before a type was retired still names it; it reads as the type that replaced it.
+export const UMLPrimitiveTypeSchema = z.preprocess(
+  readStoredType,
+  z.enum(['String', 'Integer', 'Boolean', 'Number', 'Date', 'DateTime', 'Uuid']),
+)
 
 export const UMLGeometryTypeSchema = z.enum([
   'Point',
@@ -190,7 +189,9 @@ export const RawUMLDiagramSchema = z.object({
   isDirty: z.boolean().optional(),
   // The published structures the diagram was built from. Without them a file import would drop
   // the pins, and the next save would record no provenance.
-  importedStructures: z.array(z.object({ urn: z.string(), name: z.string() })).optional(),
+  importedStructures: z
+    .array(z.object({ urn: z.string().regex(PINNED_DATASTRUCTURE_URN), name: z.string() }))
+    .optional(),
 })
 
 export const UMLDiagramSchema = RawUMLDiagramSchema.superRefine((diagram, ctx) => {

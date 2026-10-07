@@ -69,7 +69,7 @@ vi.mock('@/app/services/api/mappings/clientRequests', () => ({
   useDeleteMapping: vi.fn(),
 }))
 
-const CREATED_SINK_URN = 'urn:core:platform:civitas:datasink:common:Created:zyxw987654:1.0.0'
+const CREATED_SINK_URN = 'urn:core:platform:civitas:datasink:common:67bd068f-4fda-81dc-ba34-7fc85bf1b7f6:1.0.0'
 
 const mutation = (mutateAsync = vi.fn().mockResolvedValue({ data: {} })) =>
   ({ mutate: vi.fn(), mutateAsync, isPending: false }) as never
@@ -222,5 +222,23 @@ describe('saving from the Pipeline editor', () => {
     expect(createDataSink).toHaveBeenCalledWith({ datasetId: 'dataset-1', data: payload })
     expect(nodeById(sink.id)).toMatchObject({ sinkRef: CREATED_SINK_URN })
     expect(data.dataSinkIds).toEqual(['created-sink-guid'])
+  })
+})
+
+describe('Pipeline editor after a failed request', () => {
+  it('is read-only when the data sinks cannot be loaded', async () => {
+    vi.mocked(useGetDataSinks).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isLoadingError: true,
+    } as unknown as ReturnType<typeof useGetDataSinks>)
+
+    loadPipeline(frostNode())
+
+    await screen.findByDisplayValue('0 0 * * * ?')
+
+    expect(screen.queryByRole('button', { name: 'Alle speichern' })).not.toBeInTheDocument()
+    expect(screen.queryByTitle('Neue Pipeline')).not.toBeInTheDocument()
+    expect(screen.queryByTitle('Pipeline-Einstellungen')).not.toBeInTheDocument()
   })
 })

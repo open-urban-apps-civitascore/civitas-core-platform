@@ -13,10 +13,11 @@ import {
   useUpdateDatastructureVersion,
 } from '@/app/services/api/datastructures/versions/clientRequests'
 import { useMultiSessionManager } from '@/components/uml-modeler/hooks/use-multi-session-manager'
+import { hasInvalidNamesInDiagram } from '@/components/uml-modeler/services/elementNameService'
 import { SchemaExportError } from '@/components/uml-modeler/services/jsonSchemaExportService'
 import { buildUMLModelPayload } from '@/components/uml-modeler/services/modelUploadService'
 import { rootFailureMessage } from '@/components/uml-modeler/services/rootFailureMessage'
-import { DataStructureSchema } from '@/generated/core'
+import { DataStructureDraftSchema } from '@/generated/core'
 import { useError } from '@/hooks/use-error'
 import { STATUS_TYPES } from '@/types/common'
 import {
@@ -37,9 +38,8 @@ import {
   mapDatastructureVersionFormToApiData,
   parseDatastructureVersionFormData,
 } from '@/utils/datastructures'
-import { isResourceInUseError } from '@/utils/errors'
+import { isModelRootMissingError, isResourceInUseError, unreachableModelMembers } from '@/utils/errors'
 import { pickDirtyValues } from '@/utils/form'
-import { buildDataStructureLogicalUrn } from '@/utils/urn'
 
 const draftResolver: Resolver<DatastructureVersionFormData> = zodResolver(DatastructureVersionFormDraftSchema)
 // The available schema narrows modelName to a non-null string, the form values stay the draft shape.
@@ -67,18 +67,12 @@ export const defaultDatastructureVersionFormData: DatastructureVersionFormData =
 
 interface UseDatastructureVersionProps {
   datastructureId: string
-  dataStructureName: string
   version: DatastructureVersion | null
   isCreateMode: boolean
   onCreateVersion?: (data: DatastructureVersion) => void
 }
 
-export const useDatastructureVersion = ({
-  dataStructureName,
-  version,
-  isCreateMode,
-  onCreateVersion,
-}: UseDatastructureVersionProps) => {
+export const useDatastructureVersion = ({ version, isCreateMode, onCreateVersion }: UseDatastructureVersionProps) => {
   const t = useTranslations('datastructureVersions')
   const tCommon = useTranslations('common')
   const tUmlModeler = useTranslations('umlModeler')
@@ -115,6 +109,10 @@ export const useDatastructureVersion = ({
   const nodesWatch = form.watch('nodes')
 
   const isDraftMode = statusWatch === DATASTRUCTURE_STATUS_TYPES.DRAFT
+  const isUnreleasing =
+    initialFormValues.dataStructureVersionStatus === DATASTRUCTURE_STATUS_TYPES.AVAILABLE && isDraftMode
+  // Available versions are read-only, so invalid names can only be fixed after the unrelease.
+  const isSaveBlockedByInvalidNames = !isUnreleasing && hasInvalidNamesInDiagram(nodes ?? [])
 
   useEffect(() => {
     form.setValue('modelName', modelName || null, { shouldDirty: shouldMarkModelFieldsDirty })
@@ -157,6 +155,14 @@ export const useDatastructureVersion = ({
     form.setValue('dataStructureVersionStatus', newStatus, { shouldDirty: true })
   }
 
+  const statusChangeErrorMessage = (error: unknown) => {
+    if (isResourceInUseError(error)) return t('errors.inUseError')
+    if (isModelRootMissingError(error)) return t('errors.modelRootMissingError')
+    const unreachableMembers = unreachableModelMembers(error)
+    if (unreachableMembers) return t('errors.modelMemberUnreachableError', { names: unreachableMembers.join(', ') })
+    return tCommon('errors.statusChangeError')
+  }
+
   const handleStatusUpdate = async (
     versionId: string,
     endpoint: 'release' | 'unrelease',
@@ -171,7 +177,7 @@ export const useDatastructureVersion = ({
       router.refresh()
       return response.data
     } catch (error) {
-      toast.error(isResourceInUseError(error) ? t('errors.inUseError') : tCommon('errors.statusChangeError'))
+      toast.error(statusChangeErrorMessage(error))
       throw error
     }
   }
@@ -280,19 +286,17 @@ export const useDatastructureVersion = ({
       handleFormValidationError(parsed.error)
       return false
     }
+    if (isSaveBlockedByInvalidNames) {
+      toast.error(t('errors.saveInvalidModel', { reason: tUmlModeler('nameValidation.invalidNames') }))
+      return false
+    }
 
     try {
       const sessionDiagram = nodesWatch.length > 0 ? activeSession?.diagram || null : null
-      // The model document IS the DataStructure: its $id is the DataStructure URN. Model Forge folds
-      // the wrapper into a single DataStructure artifact (carrying the shape + styles) that CONTAINS
-      // its member Elements (the $defs classes) — with no separate root Element. Mappings and sinks
-      // pin a version of this same identity, so the model carries the logical form: the registry
-      // assigns the version on store, and one authored here would only be a guess.
-      const modelUri = sessionDiagram ? buildDataStructureLogicalUrn(dataStructureName, datastructureId) : undefined
       let model: Record<string, unknown> | null = null
       if (sessionDiagram) {
         try {
-          model = buildUMLModelPayload(sessionDiagram, modelUri).model
+          model = buildUMLModelPayload(sessionDiagram).model
         } catch (error) {
           if (!(error instanceof SchemaExportError)) throw error
           // No version is saved without a model, draft included: a version whose diagram never
@@ -305,10 +309,9 @@ export const useDatastructureVersion = ({
         }
         // Validate the assembled CORE DataStructure document against the generated schema before
         // sending — the frontend guarantees a schema-valid payload to the (schema-agnostic) backend,
-        // mirroring the pipeline/mapping/datasource editors. Model Forge splits the $defs members into
-        // Element artifacts on ingest; the host only ever stores the envelope.
+        // mirroring the pipeline/mapping/datasource editors.
         if (model) {
-          const validated = DataStructureSchema.safeParse(model)
+          const validated = DataStructureDraftSchema.safeParse(model)
           if (!validated.success) {
             console.error('DataStructure model failed CORE schema validation:', validated.error.issues, model)
             toast.error(tCommon('errors.unexpectedError'))

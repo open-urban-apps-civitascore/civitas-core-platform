@@ -90,7 +90,7 @@ describe('the ThingTree structure', () => {
     }
 
     const result = mergeStructureIntoDiagram(existing, publishedStructure('thing-tree'), {
-      urn: 'urn:core:platform:civitas:datastructure:frost:ThingTree:r32e0hmgn1:1.0.0',
+      urn: 'urn:core:platform:civitas:datastructure:frost:498dc0d3-5a56-8cb1-aae8-070998473d8a:1.0.0',
       name: 'ThingTree',
     })
     const merged: UMLDiagram = {
@@ -104,7 +104,7 @@ describe('the ThingTree structure', () => {
     expect(exportToJsonSchema(merged).$ref).toBe('#/$defs/Reading')
   })
 
-  it('reads a free JSON value as an opaque type, not as text', () => {
+  it('reads the location as a point geometry, not as text', () => {
     const imported = importFromJsonSchema(publishedStructure('thing-tree'))
     const location = imported.nodes
       .map(node => node.data.element)
@@ -112,6 +112,6 @@ describe('the ThingTree structure', () => {
       .find(attribute => attribute.name === 'location')
 
     // A geometry is not a string: reading it as one would change the document on the next save.
-    expect(location?.type).toBe('Json')
+    expect(location?.type).toBe('Point')
   })
 })

@@ -23,6 +23,12 @@ An artifact that groups Elements as its members. A different concept from the Po
 lifecycle, this one is the grouping in the registry it is translated into.
 _Avoid_: schema set, model group, bundle
 
+**Root**:
+The one member of a Data Structure that is its entry point, named by the Data Structure's top-level
+`$ref`. Every other member is reachable from it through `$ref`, directly or through other members.
+A Data Structure may be stored without one, but not published. An Element is its own root.
+_Avoid_: main type, top-level class
+
 **Import**:
 Turning one submitted document into artifacts — separating the members it declares into Elements and
 recording the grouping that holds them. Distinct from storing an artifact whose identity the caller
@@ -33,7 +39,9 @@ _Avoid_: upload, ingest, load
 
 **URN**:
 The identifier every artifact carries. The registry is its sole authority: a caller may propose one,
-but what the registry assigns is what the artifact is.
+but what the registry assigns is what the artifact is. It holds the artifact's UUID and never its
+name, so a rename leaves every reference intact. A member Element's UUID derives from its
+grouping's UUID and the member's key.
 _Avoid_: id, key, name
 
 **Logical URN**:
@@ -44,11 +52,6 @@ _Avoid_: base urn, unversioned id
 **Versioned URN**:
 The identifier of one exact version. What a reference uses when it must not move.
 _Avoid_: full urn, pinned id
-
-**Disambiguator**:
-The part of an identity that keeps two artifacts with the same name apart. Two documents may
-legitimately share a name; they never share an identity.
-_Avoid_: suffix, hash, discriminator
 
 **Pin**:
 The versioned URN a write resolved to, returned by the write itself so a caller never has to read
@@ -70,5 +73,6 @@ _Avoid_: dangling reference, broken link, orphan
 **Data Set membership**:
 The one kind of reference that does not by itself prevent its target from being deleted. It is
 counted instead, so a member that belongs to a single Data Set can still be removed, while one
-belonging to several cannot.
+belonging to several cannot. A Data Structure's memberships are not counted: a Data Set only
+groups it, and the Mapping or Data Sink that uses it holds the version it uses.
 _Avoid_: dataset link, containment

@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 
 import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
 import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
+import type { ConnectionDragOrigin, PortStatus } from '@/components/node-editor'
 import {
   CanvasScaffold,
   createTransformNodeType,
@@ -21,7 +22,7 @@ import { buildRegistry } from '@/components/node-editor/types'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { rootFailureMessage } from '@/components/uml-modeler/services/rootFailureMessage'
-import { buildDataStructureUrn } from '@/utils/urn'
+import type { DatastructureVersion } from '@/types/datastructures'
 
 import type { StaTargetVocabulary } from '../../_constants/staTargetCatalog'
 import { deriveStaMatchKeys } from '../../_constants/staTargetCatalog'
@@ -41,7 +42,13 @@ import { versionToSchemaTree } from './schema/versionTree'
 import type { PortInfo } from './status'
 import { computeStatus, findNodeConfigErrors, portsCompatible } from './status'
 import type { MappingTransformDef } from './transforms'
-import { concatInputPorts, LITERAL_DEFAULT_TYPE, literalOutputPort, mappingRegistry } from './transforms'
+import {
+  concatInputPorts,
+  LITERAL_DEFAULT_TYPE,
+  literalOutputPort,
+  mappingRegistry,
+  toDateTimeInputPorts,
+} from './transforms'
 
 export interface SchemaRef {
   datastructureId: string
@@ -62,6 +69,16 @@ interface MappingEditorModalProps {
 
 const FULLSCREEN =
   'flex h-screen w-screen max-w-none flex-col overflow-hidden rounded-none border-0 p-0 gap-0 top-0 left-0 translate-x-0 translate-y-0 sm:max-w-none'
+
+/**
+ * The pin the registry assigned the version's model. A selectable source/target is always a
+ * released version, which carries one; a missing pin is an unexpected platform state, surfaced
+ * rather than saved as a mapping that names no structure.
+ */
+const modelUrnOf = (version: DatastructureVersion | undefined): string => {
+  if (!version?.modelUrn) throw new Error('A mapping endpoint has no stored model to reference')
+  return version.modelUrn
+}
 
 export const MappingEditorModal = ({
   open,
@@ -89,6 +106,9 @@ export const MappingEditorModal = ({
         ...field,
         label: t(field.label as Parameters<typeof t>[0]),
         ...(field.placeholder ? { placeholder: t(field.placeholder as Parameters<typeof t>[0]) } : {}),
+        ...(field.options && def.type === 'toDateTime'
+          ? { options: field.options.map(option => ({ ...option, label: t(option.label as Parameters<typeof t>[0]) })) }
+          : {}),
       })),
     }))
     return buildRegistry<MappingTransformDef>(translatedDefs)
@@ -219,6 +239,43 @@ export const MappingEditorModal = ({
     [nodes, sourceFields, targetFields],
   )
 
+  /** The handle a connection drag currently started from, or null when no drag is in progress. */
+  const [dragOrigin, setDragOrigin] = useState<ConnectionDragOrigin | null>(null)
+
+  /**
+   * Per-node candidate/incompatible port overrides for the in-progress drag (§ potential-target
+   * highlighting). Reuses `isValidConnection` against a synthetic connection for each opposite-
+   * direction port, so this stays in lockstep with the rules that actually gate a drop — object/
+   * array structural compatibility included. Same-direction ports (never a valid drop target in
+   * the canvas's strict connection mode) and the origin port itself are left untouched.
+   */
+  const dragHighlight = useMemo(() => {
+    if (!dragOrigin) return null
+    const statusByNode = new Map<string, Record<string, PortStatus>>()
+    const evaluate = (nodeId: string, handleId: string, handleType: 'source' | 'target') => {
+      if (handleType === dragOrigin.handleType) return
+      const connection =
+        dragOrigin.handleType === 'source'
+          ? { source: dragOrigin.nodeId, sourceHandle: dragOrigin.handleId, target: nodeId, targetHandle: handleId }
+          : { source: nodeId, sourceHandle: handleId, target: dragOrigin.nodeId, targetHandle: dragOrigin.handleId }
+      const forNode = statusByNode.get(nodeId) ?? {}
+      forNode[handleId] = isValidConnection(connection) ? 'candidate' : 'incompatible'
+      statusByNode.set(nodeId, forNode)
+    }
+
+    sourceFields.forEach((_field, path) => evaluate(SOURCE_NODE_ID, path, 'source'))
+    targetFields.forEach((_field, path) => evaluate(TARGET_NODE_ID, path, 'target'))
+    nodes.forEach(node => {
+      if (node.type !== 'transform') return
+      const data = node.data as TransformNodeData
+      const def = mappingRegistry.byType[data.defType]
+      ;(data.inputs ?? def?.inputs ?? []).forEach(port => evaluate(node.id, port.id, 'target'))
+      ;(data.outputs ?? def?.outputs ?? []).forEach(port => evaluate(node.id, port.id, 'source'))
+    })
+
+    return statusByNode
+  }, [dragOrigin, isValidConnection, sourceFields, targetFields, nodes])
+
   /** Tracks the source endpoint of an in-progress drag so we can show a toast on failure. */
   const pendingConnection = useRef<{ nodeId: string; handleId: string } | null>(null)
 
@@ -297,6 +354,19 @@ export const MappingEditorModal = ({
         !portsCompatible({ type: port.type, sub: port.dataType }, endpointInfo(e.target, e.targetHandle ?? '')),
     )
 
+  /** Incoming edges of `nodeId` that the rewritten input port no longer accepts. */
+  const incomingEdgesBrokenBy = (nodeId: string, port: PortDef): Edge[] =>
+    edges.filter(
+      e =>
+        e.target === nodeId &&
+        (e.targetHandle ?? '') === port.id &&
+        !portsCompatible(endpointInfo(e.source, e.sourceHandle ?? ''), {
+          type: port.type,
+          sub: port.dataType,
+          accepts: port.accepts,
+        }),
+    )
+
   const updateConfig = (key: string, value: string) => {
     if (!selectedId) return
 
@@ -308,17 +378,28 @@ export const MappingEditorModal = ({
         toast.error(t('errors.connectionsBroken', { count: broken.length, type: newPort.dataType ?? '' }))
       }
     }
+    if (key === 'inputType' && selectedDefType === 'toDateTime') {
+      const newPort = toDateTimeInputPorts(value)[0]
+      const broken = incomingEdgesBrokenBy(selectedId, newPort)
+      if (broken.length > 0) {
+        toast.error(t('errors.connectionsBroken', { count: broken.length, type: newPort.accepts?.join(' / ') ?? '' }))
+      }
+    }
 
     setNodes(nds =>
       nds.map(node => {
         if (node.id !== selectedId) return node
         const data = node.data as TransformNodeData
         const newConfig = { ...data.config, [key]: value }
-        // When the literal node's type changes, update the output port's dataType so
-        // connection validation reflects the chosen type.
-        if (data.defType === 'const' && key === 'type') {
-          const newOutputs = [literalOutputPort(value || LITERAL_DEFAULT_TYPE)]
+        // Rebuild the literal node's output port so its dataType follows the chosen type
+        // (for connection validation) and its label follows the entered value.
+        if (data.defType === 'const' && (key === 'type' || key === 'value')) {
+          const type = String(newConfig.type || LITERAL_DEFAULT_TYPE)
+          const newOutputs = [literalOutputPort(type, newConfig.value)]
           return { ...node, data: { ...data, config: newConfig, outputs: newOutputs } }
+        }
+        if (data.defType === 'toDateTime' && key === 'inputType') {
+          return { ...node, data: { ...data, config: newConfig, inputs: toDateTimeInputPorts(value) } }
         }
         return { ...node, data: { ...data, config: newConfig } }
       }),
@@ -337,25 +418,29 @@ export const MappingEditorModal = ({
   // state, so compileCanvas keeps seeing the persisted node data.
   const displayNodes = useMemo(
     () =>
-      nodes.map(node =>
-        node.type === 'mega'
-          ? {
-              ...node,
-              data: {
-                ...node.data,
-                portStatus: node.data.role === 'source' ? status.sourcePortStatus : status.targetPortStatus,
-              },
-            }
-          : {
-              ...node,
-              data: {
-                ...node.data,
-                portStatus: status.transformPortStatus[node.id],
-                hasError: !!configErrors.byNode[node.id],
-              },
+      nodes.map(node => {
+        const dragOverride = dragHighlight?.get(node.id)
+        if (node.type === 'mega') {
+          const baseStatus = node.data.role === 'source' ? status.sourcePortStatus : status.targetPortStatus
+          return {
+            ...node,
+            data: {
+              ...node.data,
+              portStatus: dragOverride ? { ...baseStatus, ...dragOverride } : baseStatus,
             },
-      ),
-    [nodes, status, configErrors],
+          }
+        }
+        const baseStatus = status.transformPortStatus[node.id]
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            portStatus: dragOverride ? { ...baseStatus, ...dragOverride } : baseStatus,
+            hasError: !!configErrors.byNode[node.id],
+          },
+        }
+      }),
+    [nodes, status, configErrors, dragHighlight],
   )
 
   const displayEdges = useMemo(() => {
@@ -383,15 +468,11 @@ export const MappingEditorModal = ({
 
   const doSave = () => {
     const { fields, positions } = compileCanvas(nodes, edges)
-    // A selectable source/target is always a released version, so name and
-    // version are present. If buildDataStructureUrn throws here, the platform is
-    // in an unexpected state (a released DataStructure without name/version) —
-    // let it surface rather than silently emitting a malformed URN.
     onSave(
       {
         $schema: 'https://civitasconnect.digital/core/mapping/v1',
-        source: buildDataStructureUrn(source.name ?? '', source.datastructureId, sourceQuery.data?.data?.version ?? ''),
-        target: buildDataStructureUrn(target.name ?? '', target.datastructureId, targetQuery.data?.data?.version ?? ''),
+        source: modelUrnOf(sourceQuery.data?.data),
+        target: modelUrnOf(targetQuery.data?.data),
         fields,
         positions,
       },
@@ -486,6 +567,7 @@ export const MappingEditorModal = ({
               onConnect={onConnect}
               onConnectStart={onConnectStart}
               onConnectEnd={onConnectEnd}
+              onConnectionDragChange={setDragOrigin}
               isValidConnection={isValidConnection}
               onDropNode={onDropNode}
               onSelectionChange={setSelectedId}

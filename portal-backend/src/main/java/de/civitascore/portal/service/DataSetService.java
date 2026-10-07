@@ -283,17 +283,29 @@ public class DataSetService
       cleanUpOrphanedOwsLayers(entity);
     }
 
-    // A DataSet is backed by a Model Forge manifest artifact its members are linked into
-    // (pipelines,
-    // and transitively their sources/sinks/mappings/structures). Create it once, on first persist
-    // (when no manifest is pinned yet); its title mirrors the dataset name. Model Forge validates
-    // it.
-    if (entity.getManifestLogicalUrn() == null) {
-      ModelRegistryGateway.ModelPin pin =
-          modelRegistryGateway.createDataSetManifest(entity.getName());
-      entity.setManifestLogicalUrn(pin.logicalUrn());
+    if (entity.getId() != null) {
+      createManifestIfMissing(entity);
     }
     return super.postConvertToEntity(entity, input);
+  }
+
+  @Override
+  protected DataSet postCreate(DataSet saved, DataSetInputDTO input) {
+    createManifestIfMissing(saved);
+    return super.postCreate(saved, input);
+  }
+
+  /**
+   * A DataSet is backed by a Model Forge manifest artifact its members are linked into (pipelines,
+   * and transitively their sources/sinks/mappings/structures). It is created once, when no manifest
+   * is pinned yet; its title mirrors the dataset name. Model Forge validates it.
+   */
+  private void createManifestIfMissing(DataSet entity) {
+    if (entity.getManifestLogicalUrn() == null) {
+      ModelRegistryGateway.ModelPin pin =
+          modelRegistryGateway.createDataSetManifest(entity.getId(), entity.getName());
+      entity.setManifestLogicalUrn(pin.logicalUrn());
+    }
   }
 
   /**
@@ -825,9 +837,9 @@ public class DataSetService
    * released, one onto a pipeline the dataset delete cascades away; removing the sinks first clears
    * both before that cascade runs.
    *
-   * <p>Going through the repository bypasses the layer guard on a standalone sink delete, which
-   * protects a sink whose dataset lives on. Flushing keeps a constraint violation inside this call
-   * rather than at commit.
+   * <p>Going through the repository bypasses the layer and provisioned guards on a standalone sink
+   * delete, which protect a sink whose dataset lives on; the teardown has removed its storage.
+   * Flushing keeps a constraint violation inside this call rather than at commit.
    *
    * <p>The only place a dataset row is removed — a provisioned dataset keeps its row until its
    * teardown saga reports back — so the registry cleanup belongs here, not in {@code postDelete}.

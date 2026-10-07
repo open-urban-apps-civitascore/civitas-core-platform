@@ -29,9 +29,9 @@ import org.junit.jupiter.api.Test;
 class MappingConfigParserTest {
 
   private static final String SOURCE_URN =
-      "urn:core:platform:civitas:datastructure:common:Source:2dmtus8w40:1.0.0";
+      "urn:core:platform:civitas:datastructure:common:69805d0e-f2ea-852d-ab06-23fe8283bc59:1.0.0";
   private static final String TARGET_URN =
-      "urn:core:platform:civitas:datastructure:common:Target:abcdefghij:1.0.0";
+      "urn:core:platform:civitas:datastructure:common:625828d3-ecb3-806b-8666-dab644eca1d7:1.0.0";
 
   private final ObjectMapper mapper = new ObjectMapper();
   private final MappingConfigParser parser = new MappingConfigParser();
@@ -174,6 +174,41 @@ class MappingConfigParserTest {
     ConvertNode conv = assertInstanceOf(ConvertNode.class, mc.fields().get("$.observed_at"));
     assertEquals(ConversionOp.TO_DATE_TIME, conv.op());
     assertEquals("yyyy-MM-dd HH:mm:ss", conv.pattern());
+  }
+
+  @Test
+  void toDateTimeWithEpochMilliseconds() throws Exception {
+    MappingConfig mc =
+        parse(
+            """
+        { "fields": { "$.observed_at": { "op": "toDateTime", "input": "$.ts", "inputType": "epoch", "unit": "milliseconds" } } }
+        """);
+
+    ConvertNode conv = assertInstanceOf(ConvertNode.class, mc.fields().get("$.observed_at"));
+    assertEquals(ConversionOp.TO_DATE_TIME, conv.op());
+    assertEquals("milliseconds", conv.unit());
+  }
+
+  @Test
+  void toDateTimeEpochWithoutUnitIsRejected() {
+    assertThrows(
+        FatalAdapterException.class,
+        () ->
+            parse(
+                """
+            { "fields": { "$.ts": { "op": "toDateTime", "input": "$.raw", "inputType": "epoch" } } }
+            """));
+  }
+
+  @Test
+  void toDateTimeEpochWithPatternIsRejected() {
+    assertThrows(
+        FatalAdapterException.class,
+        () ->
+            parse(
+                """
+            { "fields": { "$.ts": { "op": "toDateTime", "input": "$.raw", "inputType": "epoch", "unit": "seconds", "pattern": "yyyy" } } }
+            """));
   }
 
   @Test
