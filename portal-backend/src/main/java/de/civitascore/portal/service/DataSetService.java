@@ -23,6 +23,7 @@ import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.security.AllowedScopes;
+import de.civitascore.portal.security.AssignmentChangeAuthorizer;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
 import de.civitascore.portal.util.DataSetNotEditableException;
@@ -71,6 +72,7 @@ public class DataSetService
   private final DataPoolRepository dataPoolRepository;
 
   private final AssignmentFactory assignmentFactory;
+  private final AssignmentChangeAuthorizer assignmentChangeAuthorizer;
 
   private final DataSetSagaPublisher sagaPublisher;
 
@@ -91,6 +93,7 @@ public class DataSetService
       DataSetMapper dataSetMapper,
       DataPoolRepository dataPoolRepository,
       AssignmentFactory assignmentFactory,
+      AssignmentChangeAuthorizer assignmentChangeAuthorizer,
       DataSetSagaPublisher sagaPublisher,
       PipelineRuntimeStatusService pipelineRuntimeStatusService,
       ObjectProvider<AllowedScopes> allowedScopesProvider,
@@ -104,6 +107,7 @@ public class DataSetService
     this.dataSetMapper = dataSetMapper;
     this.dataPoolRepository = dataPoolRepository;
     this.assignmentFactory = assignmentFactory;
+    this.assignmentChangeAuthorizer = assignmentChangeAuthorizer;
     this.sagaPublisher = sagaPublisher;
     this.pipelineRuntimeStatusService = pipelineRuntimeStatusService;
     this.allowedScopesProvider = allowedScopesProvider;
@@ -111,6 +115,14 @@ public class DataSetService
     this.modelRegistryGateway = modelRegistryGateway;
     this.dataSetMutationGuard = dataSetMutationGuard;
     this.pipelineClosureValidator = pipelineClosureValidator;
+  }
+
+  @Override
+  protected DataSetInputDTO preProcessCreateInput(DataSetInputDTO input) {
+    if (input.getDatapoolId() == null && !allowedScopesProvider.getObject().isWildcard()) {
+      throw new AccessDeniedException("Not authorized to create a dataset outside a datapool");
+    }
+    return super.preProcessCreateInput(input);
   }
 
   /**
@@ -172,6 +184,11 @@ public class DataSetService
   @Override
   protected AssignmentFactory getAssignmentFactory() {
     return assignmentFactory;
+  }
+
+  @Override
+  protected AssignmentChangeAuthorizer getAssignmentChangeAuthorizer() {
+    return assignmentChangeAuthorizer;
   }
 
   @Override
@@ -286,6 +303,7 @@ public class DataSetService
     if (entity.getId() != null) {
       createManifestIfMissing(entity);
     }
+    // Last, so the assignment check sees the resolved pool it inherits permissions through.
     return super.postConvertToEntity(entity, input);
   }
 
@@ -650,8 +668,6 @@ public class DataSetService
       return;
     }
 
-    warnAboutStaleFeatureTypes(datasetId, result);
-
     switch (pendingType) {
       case CREATE -> {
         applyInfrastructureResult(dataSet, result);
@@ -762,21 +778,6 @@ public class DataSetService
 
     dataSet.setPendingSagaType(null);
     dataSetRepository.save(dataSet);
-  }
-
-  /**
-   * A saga reports feature types it could not unpublish. They keep being served for layers the
-   * dataset no longer has, and no portal query can find them — the layer table is already correct.
-   */
-  private void warnAboutStaleFeatureTypes(UUID datasetId, SagaResultPayload result) {
-    if (result.staleFeatureTypes() == null || result.staleFeatureTypes().isEmpty()) {
-      return;
-    }
-    log.warn(
-        "Dataset {} still serves {} feature type(s) for removed layers: {}",
-        datasetId,
-        result.staleFeatureTypes().size(),
-        Encode.forJava(String.join(", ", result.staleFeatureTypes())));
   }
 
   /**
