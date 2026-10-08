@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 
 import { LoadingSpinner } from '@/components/loading-spinner/LoadingSpinner'
 import { ExitWarningModal } from '@/components/modals/exit-warning-modal/ExitWarningModal'
+import { InfoModal } from '@/components/modals/info-modal/InfoModal'
 import { PageBackground } from '@/components/page-background/PageBackground'
 import { PageContainer } from '@/components/page-container/PageContainer'
 import PageEditControls from '@/components/page-edit-controls/PageEditControls'
@@ -35,12 +36,12 @@ import { VersionInfoTab } from './version-info-tab/VersionInfoTab'
 
 const tabs: Tab<DatastructureVersionTab>[] = [
   {
-    value: 'versionInfo',
-    label: 'datastructureVersions.tabs.versionInfo',
-  },
-  {
     value: 'structure',
     label: 'datastructureVersions.tabs.structure',
+  },
+  {
+    value: 'versionInfo',
+    label: 'datastructureVersions.tabs.versionInfo',
   },
 ]
 
@@ -83,9 +84,10 @@ export const VersionOverview = (props: VersionOverviewProps) => {
   const canEdit = isVersionAvailable ? canUpdate && canRelease : canUpdate
 
   const [isExitModalOpen, setIsExitModalOpen] = useState(false)
+  const [isDraftBlockedModalOpen, setIsDraftBlockedModalOpen] = useState(false)
   const [isReadOnly, setIsReadOnly] = useState(mode !== 'edit' || !canEdit)
 
-  const isInUse = version?.inUse || false
+  const isInUseByReleased = version?.inUseByReleased ?? false
 
   const otherVersions = !version
     ? datastructure.dataStructureVersions
@@ -117,13 +119,11 @@ export const VersionOverview = (props: VersionOverviewProps) => {
     version,
     isCreateMode,
     datastructureId: datastructure.id,
-    dataStructureName: datastructure.name,
     onCreateVersion: redirectAfterVersionCreation,
   })
 
   const formValues = useWatch({ control: form.control })
   const descriptionWatch = form.watch('description')
-  const versionWatch = form.watch('version')
   const modelNameWatch = form.watch('modelName')
   const sourceWatch = form.watch('dataStructureVersionSource')
 
@@ -132,13 +132,14 @@ export const VersionOverview = (props: VersionOverviewProps) => {
 
   const completedTabs = useMemo((): DatastructureVersionTab[] => {
     const completed: DatastructureVersionTab[] = []
-    if (versionWatch.length > 0 && descriptionWatch.length > 0 && sourceWatch) completed.push('versionInfo')
+    // The version is assigned by the registry, so completeness rests only on what a user supplies.
+    if (descriptionWatch.length > 0 && sourceWatch) completed.push('versionInfo')
     if (nodesWatch.length > 0 && modelNameWatch) completed.push('structure')
     return completed
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formValues])
 
-  const canSetDraft = !isInUse && !isLastAvailableVersionInAvailableDatastructure
+  const canSetDraft = !isLastAvailableVersionInAvailableDatastructure
 
   const canStage = useMemo(() => DatastructureVersionFormAvailableSchema.safeParse(formValues).success, [formValues])
 
@@ -210,40 +211,41 @@ export const VersionOverview = (props: VersionOverviewProps) => {
     [pathname, params, router],
   )
 
-  const versionAlreadyExistsError = useMemo(() => {
-    const versionExists = otherVersions.find(otherVersion => otherVersion.version === versionWatch.trim())
-    if (versionExists) {
-      return t('errors.versionAlreadyExists')
+  const statusHint = isLastAvailableVersionInAvailableDatastructure ? t('messages.isLastAvailableVersion') : undefined
+
+  const handleStatusSelect = (newStatus: DatastructureStatusType) => {
+    if (newStatus === DATASTRUCTURE_STATUS_TYPES.DRAFT && isInUseByReleased) {
+      setIsDraftBlockedModalOpen(true)
+      return
     }
-    return undefined
-  }, [otherVersions, versionWatch, t])
+    handleStatusChange(newStatus)
+  }
 
-  const statusHint = useMemo(() => {
-    if (isInUse) return t('messages.isInUseStatusHint')
-    if (isLastAvailableVersionInAvailableDatastructure) return t('messages.isLastAvailableVersion')
-    return undefined
-  }, [isInUse, isLastAvailableVersionInAvailableDatastructure, t])
-
-  const isConfirmButtonDisabled = !hasUserChanges || !form.formState.isValid || !!versionAlreadyExistsError || isLoading
+  // isValid must be read on every render, otherwise RHF's validation does not run
+  const { isValid } = form.formState
+  const isConfirmButtonDisabled = !hasUserChanges || !isValid || isLoading
 
   const renderTabContent = () => {
     switch (subTabValue) {
+      case 'versionInfo':
+        return (
+          <VersionInfoTab
+            form={form}
+            isReadOnly={isReadOnly}
+            isAvailable={isVersionAvailable}
+            importedStructureUrns={version?.importedStructureUrns ?? []}
+          />
+        )
       case 'structure':
+      default:
         return (
           <StructureDefinitionTab
             isReadOnly={isReadOnly}
             modelSessionManager={modelSessionManager}
             isAvailable={isVersionAvailable}
-          />
-        )
-      case 'versionInfo':
-      default:
-        return (
-          <VersionInfoTab
-            form={form}
-            isReadOnly={isReadOnly}
-            versionAlreadyExistsError={versionAlreadyExistsError}
-            isAvailable={isVersionAvailable}
+            dataStructureName={datastructure.name}
+            versionName={version?.version}
+            datastructureId={datastructure.id}
           />
         )
     }
@@ -251,9 +253,10 @@ export const VersionOverview = (props: VersionOverviewProps) => {
 
   const PageEditButtons = (
     <PageEditControls<DatastructureStatusType>
+      isInUseByReleased={isInUseByReleased}
       statusProps={{
         status: statusWatch,
-        onStatusChange: handleStatusChange,
+        onStatusChange: handleStatusSelect,
         statusOptions: Object.values(DATASTRUCTURE_STATUS_TYPES),
         canStage,
         canRelease,
@@ -298,6 +301,14 @@ export const VersionOverview = (props: VersionOverviewProps) => {
         onDiscard={handleExit}
         onConfirm={handleExitWarningSave}
         isLoading={isLoading}
+      />
+
+      <InfoModal
+        open={isDraftBlockedModalOpen}
+        title={tCommon('draftBlockedModal.title')}
+        description={tCommon('draftBlockedModal.description')}
+        onOpenChange={setIsDraftBlockedModalOpen}
+        onClose={() => setIsDraftBlockedModalOpen(false)}
       />
     </PageContainer>
   )

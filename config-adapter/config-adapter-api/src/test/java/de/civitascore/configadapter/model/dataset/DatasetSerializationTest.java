@@ -54,7 +54,9 @@ class DatasetSerializationTest {
   @Test
   void shouldDeserializePostgresqlDatasource() {
     Datasource pg = dataset.datasources().getFirst();
-    assertEquals("0a7b8c9d-1e2f-4a5b-9c0d-1e2f3a4b5c6d", pg.getId());
+    assertEquals(
+        "urn:core:platform:civitas:datasource:common:c712b9ae-3e8d-8fc7-9a12-f0d5ba1c83b1:1.0.0",
+        pg.getId());
     assertEquals("postgresql", pg.getType());
     assertEquals("Neustadt Mobility DB", pg.getName());
     assertEquals("pg-mobility.neustadt.de", pg.getHost());
@@ -79,7 +81,9 @@ class DatasetSerializationTest {
   @Test
   void shouldDeserializeMqttDatasource() {
     Datasource mqtt = dataset.datasources().get(1);
-    assertEquals("5f2a1c3e-7b8d-4c9e-a1b2-3c4d5e6f7a8b", mqtt.getId());
+    assertEquals(
+        "urn:core:platform:civitas:datasource:common:1a5b119c-46af-85a3-920f-d68bb70a4b07:1.0.0",
+        mqtt.getId());
     assertEquals("mqtt", mqtt.getType());
     assertEquals("Neustadt IoT MQTT Broker", mqtt.getName());
     assertEquals("iot-broker.neustadt.de", mqtt.getHost());
@@ -149,11 +153,43 @@ class DatasetSerializationTest {
         objectMapper.readValue(
             """
             {"id":"p1","version":"1","action":"ADD","data":{},
-             "dataSourceIds":["src-1"],"dataSinkIds":["sink-1","sink-2"]}
+             "dataSourceIds":["urn:core:dataset:d:datasource:c:9787c3df-5325-8a02-8722-d44c626bed38:1.0.0"],
+             "dataSinkIds":["urn:core:dataset:d:datasink:c:344d8798-87fe-8ff7-97ac-74c216a4b4e4:1.0.0",
+                            "urn:core:dataset:d:datasink:c:dbcd8f42-2446-8c5b-9686-da1e0e6b2b46:1.0.0"]}
             """,
             DataPipeline.class);
-    assertEquals(List.of("src-1"), pipeline.dataSourceIds());
-    assertEquals(List.of("sink-1", "sink-2"), pipeline.dataSinkIds());
+    assertEquals(
+        List.of("urn:core:dataset:d:datasource:c:9787c3df-5325-8a02-8722-d44c626bed38:1.0.0"),
+        pipeline.dataSourceIds());
+    assertEquals(
+        List.of(
+            "urn:core:dataset:d:datasink:c:344d8798-87fe-8ff7-97ac-74c216a4b4e4:1.0.0",
+            "urn:core:dataset:d:datasink:c:dbcd8f42-2446-8c5b-9686-da1e0e6b2b46:1.0.0"),
+        pipeline.dataSinkIds());
+  }
+
+  @Test
+  void shouldDeserializeMappingsCatalog() {
+    // The ADD pipeline ships a mappings catalog keyed by the mapping's CORE URN so the
+    // callback-free
+    // pipeline-engine adapter can build the transform from a mappingRef without a registry lookup.
+    DataPipeline addPipeline = dataset.datapipelines().getFirst();
+    Map<String, Object> mappings = addPipeline.mappings();
+    assertEquals(1, mappings.size());
+    @SuppressWarnings("unchecked")
+    Map<String, Object> mapping =
+        (Map<String, Object>)
+            mappings.get(
+                "urn:core:dataset:neustadt:mapping:traffic:4af71165-ea38-8247-bc44-481a078a9b5e:1.0.0");
+    assertNotNull(mapping);
+    assertTrue(((Map<?, ?>) mapping.get("fields")).containsKey("$.name"));
+  }
+
+  @Test
+  void absentMappingsDeserializeAsEmptyMap() {
+    // The DELETE pipeline omits the field; the record normalizes it so consumers never see null.
+    DataPipeline deletePipeline = dataset.datapipelines().get(1);
+    assertTrue(deletePipeline.mappings().isEmpty());
   }
 
   @Test

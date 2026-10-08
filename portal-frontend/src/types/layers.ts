@@ -26,7 +26,6 @@ const LayerBaseSchema = z.object({
   layerName: z.string(),
   title: z.string(),
   description: z.string().optional(),
-  keywords: z.array(z.string()),
   attribute: z.array(z.string()),
   geometryColumnRef: z.string(),
   cqlFilter: z.string().nullable(),
@@ -38,9 +37,6 @@ export const LayerSchema = LayerBaseSchema.extend({
   id: z.uuid(),
   datasetId: z.uuid(),
   defaultStyleId: z.uuid().nullable(),
-  geometryType: z.string(),
-  nativeCRS: z.string(),
-  bboxAutoCalculate: z.boolean(),
   nativeBoundingBox: BoundingBoxResponseSchema.nullable(),
   latLonBoundingBox: BoundingBoxResponseSchema.nullable(),
   createdAt: z.string(),
@@ -90,21 +86,18 @@ export const LayerFormSchema = z
       .max(LAYER_DESCRIPTION_MAX_LENGTH, 'datasets.overview.completion.apis.config.errors.description.tooLong')
       .optional()
       .or(z.literal('')),
-    keywords: z.array(z.string()),
     dataSinkId: z.string().min(1, 'common.errors.required'),
     attribute: z.array(z.string()).min(1, 'common.errors.required'),
     cqlFilter: z.string().trim(),
     geometryColumnRef: z.string().min(1, 'common.errors.required'),
     nativeCRS: z.string().min(1, 'common.errors.required'),
     crs: z.string().min(1, 'common.errors.required'),
-    bboxAutoCalculate: z.boolean(),
     nativeBoundingBox: BoundingBoxFormFieldsSchema,
     latLonBoundingBox: BoundingBoxFormFieldsSchema,
     defaultStyleId: z.string().nullable(),
     alternativeStyleIds: z.array(z.string()),
   })
   .superRefine((data, ctx) => {
-    if (data.bboxAutoCalculate) return
     const result = BoundingBoxStrictSchema.safeParse(data.nativeBoundingBox)
     if (!result.success) {
       result.error.issues.forEach(issue => {
@@ -125,7 +118,6 @@ export const LayersFormSchema = z.array(LayerFormSchema).superRefine((layers, ct
 
 export const LayerPayloadSchema = LayerBaseSchema.extend({
   defaultStyleId: z.uuid().optional().nullable(),
-  bboxAutoCalculate: z.boolean(),
   nativeBoundingBox: BoundingBoxPayloadSchema.nullable(),
   latLonBoundingBox: BoundingBoxPayloadSchema.nullable(),
 })

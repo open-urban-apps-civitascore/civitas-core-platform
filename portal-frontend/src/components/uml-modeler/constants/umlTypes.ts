@@ -1,3 +1,5 @@
+import type { GroupedOption } from '@/components/select/grouped-select/GroupedSelect'
+
 import type { UMLGeometryType, UMLPrimitiveType, UMLTypeReference } from '../types/uml'
 
 // Selectable UML primitive and geometry types. The `UMLPrimitiveType` /
@@ -21,6 +23,13 @@ export const UML_GEOMETRY_TYPES: readonly UMLGeometryType[] = [
   'MultiLineString',
   'MultiPolygon',
   'GeometryCollection',
+]
+
+// Shared grouped options for any UML type dropdown (attribute editor, literal node, ...),
+// so every picker groups and orders types the same way.
+export const UML_TYPE_GROUPED_OPTIONS: GroupedOption[] = [
+  { label: 'Primitive Types', options: UML_PRIMITIVE_TYPES.map(type => ({ label: type, value: type })) },
+  { label: 'Geometry Types', options: UML_GEOMETRY_TYPES.map(type => ({ label: type, value: type })) },
 ]
 
 // Categorized primitive types for UI dropdowns
@@ -102,7 +111,7 @@ export const DEFAULT_NAMES = {
   class: 'NeueKlasse',
   interface: 'NeuesInterface',
   abstractClass: 'NeueAbstrakteKlasse',
-  enumeration: 'NeueAufzählung',
+  enumeration: 'NeueAufzaehlung',
   attribute: 'neuesAttribut',
   operation: 'neueOperation',
   parameter: 'parameter',
@@ -144,6 +153,10 @@ export const UML_COLORS = {
   selected: {
     border: '#0066cc',
     shadow: '0 0 0 2px rgba(0, 102, 204, 0.3)',
+  },
+  invalid: {
+    border: 'var(--destructive)',
+    selectedShadow: '0 0 0 3px rgba(0, 102, 204, 0.8)',
   },
 }
 

@@ -32,12 +32,24 @@ public class DataSourceOutputDTO extends BaseOutputDTO {
       description = "The configuration object, structure depends on the connector type")
   private Map<String, Object> configuration;
 
+  @Schema(
+      description = "Versioned CORE URN of this DataSource's configuration artifact in Model Forge")
+  private String configurationUrn;
+
   private DataStructureVersionSummaryDTO dataStructureVersion;
 
   @Schema(
-      description = "Whether this data source is currently referenced by a pipeline",
+      description =
+          "Whether any pipeline references this data source. While true, it cannot be deleted",
       accessMode = Schema.AccessMode.READ_ONLY)
   private boolean inUse;
+
+  @Schema(
+      description =
+          "Whether a Pipeline of a released Dataset references this data source. While true, the"
+              + " data source cannot be unreleased and its technical fields are locked",
+      accessMode = Schema.AccessMode.READ_ONLY)
+  private boolean inUseByReleased;
 
   @Schema(description = "Datapool scope configuration")
   private DatapoolScopeOutputDTO datapoolScope;

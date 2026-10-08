@@ -6,9 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Level;
@@ -16,6 +19,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import de.civitascore.portal.mapper.DataSetMapper;
+import de.civitascore.portal.mapper.DataSetMapperImpl;
 import de.civitascore.portal.messaging.saga.DataSetSagaPublisher;
 import de.civitascore.portal.messaging.saga.SagaResultPayload;
 import de.civitascore.portal.model.embedded.ApiStandard;
@@ -23,23 +27,31 @@ import de.civitascore.portal.model.embedded.DataSetStatus;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DatapoolScopeType;
 import de.civitascore.portal.model.embedded.PendingSagaType;
+import de.civitascore.portal.model.entity.Assignment;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
+import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.input.DataSetInputDTO;
+import de.civitascore.portal.model.input.DataSetMetaInputDTO;
 import de.civitascore.portal.model.input.NamedApiInputDTO;
+import de.civitascore.portal.model.input.assignment.AssignmentScopedInputDTO;
+import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataPoolRepository;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.security.AllowedScopes;
-import de.civitascore.portal.security.DataSourceDatapoolScopeValidator;
+import de.civitascore.portal.security.AssignmentChangeAuthorizer;
+import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
+import de.civitascore.portal.service.validation.PipelineClosureValidator;
 import de.civitascore.portal.util.DataSourceScopeViolationException;
 import de.civitascore.portal.util.InvalidInputException;
-import de.civitascore.portal.util.ResourceInUseException;
+import de.civitascore.portal.util.PipelineClosureValidationException;
 import de.civitascore.portal.util.ResourceNotFoundException;
+import de.civitascore.portal.util.SagaInFlightException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +66,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
@@ -70,15 +83,30 @@ class DataSetServiceTest {
   @Mock private DataSetMapper dataSetMapper;
   @Mock private DataPoolRepository dataPoolRepository;
   @Mock private AssignmentFactory assignmentFactory;
+  @Mock private AssignmentChangeAuthorizer assignmentChangeAuthorizer;
   @Mock private DataSetSagaPublisher sagaPublisher;
   @Mock private PipelineRuntimeStatusService pipelineRuntimeStatusService;
   @Mock private ObjectProvider<AllowedScopes> allowedScopesProvider;
+  @Mock private ModelRegistryGateway modelRegistryGateway;
+  @Mock private PipelineClosureValidator pipelineClosureValidator;
 
   private DataSetService createService() {
     // Default to TENANT wildcard so the F4 target-pool check passes for existing pool-setting
     // tests;
     // F4-specific tests override allowedScopesProvider.getObject() after calling createService().
     lenient().when(allowedScopesProvider.getObject()).thenReturn(wildcardScopes());
+    lenient()
+        .when(dataSetMapper.toUpdateInput(any()))
+        .thenAnswer(inv -> new DataSetMapperImpl().toUpdateInput(inv.getArgument(0)));
+    // Persisting a dataset creates its Model Forge manifest; return a dummy pin so tests exercising
+    // create/update do not NPE (lenient — not every test triggers a persist).
+    lenient()
+        .when(modelRegistryGateway.createDataSetManifest(any(), any()))
+        .thenReturn(
+            new ModelRegistryGateway.ModelPin(
+                "urn:core:platform:civitas:dataset:common:83ebca2a-bf11-88fe-8a5b-692d06529fd7",
+                "urn:core:platform:civitas:dataset:common:83ebca2a-bf11-88fe-8a5b-692d06529fd7:1.0.0",
+                "1.0.0"));
     return new DataSetService(
         dataSetRepository,
         dataSinkRepository,
@@ -86,10 +114,14 @@ class DataSetServiceTest {
         dataSetMapper,
         dataPoolRepository,
         assignmentFactory,
+        assignmentChangeAuthorizer,
         sagaPublisher,
         pipelineRuntimeStatusService,
         allowedScopesProvider,
-        new DataSourceDatapoolScopeValidator());
+        new DataSourceDatapoolScopeValidator(),
+        modelRegistryGateway,
+        new DataSetMutationGuard(dataSetRepository),
+        pipelineClosureValidator);
   }
 
   private static AllowedScopes wildcardScopes() {
@@ -150,6 +182,8 @@ class DataSetServiceTest {
       UUID id = UUID.randomUUID();
       DataSet ds = draftDataSet(id);
       Pipeline p = new Pipeline();
+      p.setModelUrn(
+          "urn:core:platform:civitas:pipeline:common:0f06f650-1a5b-8a24-82f4-c0437cf5f796:1.0.0");
       p.setDataSources(new HashSet<>(List.of(new DataSource())));
       ds.getPipelines().add(p);
 
@@ -172,6 +206,25 @@ class DataSetServiceTest {
       assertThatThrownBy(() -> createService().stage(id))
           .isInstanceOf(InvalidInputException.class)
           .hasMessageContaining("DataSources");
+    }
+
+    @Test
+    @DisplayName("rejects a pipeline whose flow has not been authored yet")
+    void rejectsPipelineWithoutStoredDefinition() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = draftDataSet(id);
+      Pipeline p = new Pipeline();
+      p.setName("Ingest");
+      p.setDataSources(new HashSet<>(List.of(new DataSource())));
+      ds.getPipelines().add(p);
+
+      when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+
+      assertThatThrownBy(() -> createService().stage(id))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("Ingest")
+          .hasMessageContaining("no stored definition");
+      verify(dataSetRepository, never()).save(any());
     }
 
     @Test
@@ -209,6 +262,8 @@ class DataSetServiceTest {
     private DataSet draftDataSetWithPipeline(UUID id) {
       DataSet ds = draftDataSet(id);
       Pipeline p = new Pipeline();
+      p.setModelUrn(
+          "urn:core:platform:civitas:pipeline:common:0f06f650-1a5b-8a24-82f4-c0437cf5f796:1.0.0");
       p.setDataSources(new HashSet<>(List.of(new DataSource())));
       ds.getPipelines().add(p);
       return ds;
@@ -232,7 +287,7 @@ class DataSetServiceTest {
     }
 
     @Test
-    @DisplayName("throws ResourceInUseException when a CREATE saga is in-flight")
+    @DisplayName("throws SagaInFlightException when a CREATE saga is in-flight")
     void throwsWhenCreateSagaInFlight() {
       UUID id = UUID.randomUUID();
       DataSet ds = readyDataSet(id);
@@ -240,8 +295,14 @@ class DataSetServiceTest {
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
 
       assertThatThrownBy(() -> createService().unstage(id))
-          .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("saga is in-flight");
+          .isInstanceOfSatisfying(
+              SagaInFlightException.class,
+              exception -> {
+                assertThat(exception.getDataSetId()).isEqualTo(id);
+                assertThat(exception.getPendingSagaType()).isEqualTo(PendingSagaType.CREATE);
+              })
+          .hasMessageContaining("saga is in-flight")
+          .hasMessageContaining(PendingSagaType.CREATE.name());
     }
 
     @Test
@@ -300,7 +361,7 @@ class DataSetServiceTest {
     }
 
     @Test
-    @DisplayName("throws ResourceInUseException when a saga is in-flight")
+    @DisplayName("throws SagaInFlightException when a saga is in-flight")
     void throwsWhenSagaInFlight() {
       UUID id = UUID.randomUUID();
       DataSet ds = readyDataSet(id);
@@ -308,8 +369,14 @@ class DataSetServiceTest {
       when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
 
       assertThatThrownBy(() -> createService().release(id))
-          .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("saga is in-flight");
+          .isInstanceOfSatisfying(
+              SagaInFlightException.class,
+              exception -> {
+                assertThat(exception.getDataSetId()).isEqualTo(id);
+                assertThat(exception.getPendingSagaType()).isEqualTo(PendingSagaType.DELETE);
+              })
+          .hasMessageContaining("saga is in-flight")
+          .hasMessageContaining(PendingSagaType.DELETE.name());
     }
 
     @Test
@@ -425,6 +492,8 @@ class DataSetServiceTest {
 
     private void addPipelineWithSource(DataSet dataSet, DataSource source) {
       Pipeline p = new Pipeline();
+      p.setModelUrn(
+          "urn:core:platform:civitas:pipeline:common:0f06f650-1a5b-8a24-82f4-c0437cf5f796:1.0.0");
       p.setDataSources(new HashSet<>(Set.of(source)));
       dataSet.getPipelines().add(p);
     }
@@ -531,7 +600,7 @@ class DataSetServiceTest {
     }
 
     @Test
-    @DisplayName("throws ResourceInUseException when saga already in-flight")
+    @DisplayName("throws SagaInFlightException when saga already in-flight")
     void throwsWhenSagaInFlight() {
       UUID id = UUID.randomUUID();
       DataSet ds = availableDataSet(id);
@@ -539,8 +608,14 @@ class DataSetServiceTest {
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
 
       assertThatThrownBy(() -> createService().unrelease(id))
-          .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("saga is in-flight");
+          .isInstanceOfSatisfying(
+              SagaInFlightException.class,
+              exception -> {
+                assertThat(exception.getDataSetId()).isEqualTo(id);
+                assertThat(exception.getPendingSagaType()).isEqualTo(PendingSagaType.CREATE);
+              })
+          .hasMessageContaining("saga is in-flight")
+          .hasMessageContaining(PendingSagaType.CREATE.name());
     }
 
     @Test
@@ -566,58 +641,77 @@ class DataSetServiceTest {
   }
 
   @Nested
+  @DisplayName("assignment changes")
+  class AssignmentChangeTests {
+
+    @Test
+    @DisplayName("stores nothing and publishes no update when the change is denied")
+    void deniedChangeStoresNothing() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      AssignmentScopedInputDTO requested = new AssignmentScopedInputDTO();
+      requested.setGroupId(UUID.randomUUID());
+      requested.setRoleId(UUID.randomUUID());
+      when(assignmentFactory.build(requested)).thenReturn(new Assignment());
+      doThrow(new AccessDeniedException("denied"))
+          .when(assignmentChangeAuthorizer)
+          .authorizeReplacement(eq(ds), any());
+
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
+      input.setName("updated name");
+      input.setAssignments(Set.of(requested));
+
+      assertThatThrownBy(() -> createService().updateReleasedMeta(id, input))
+          .isInstanceOf(AccessDeniedException.class);
+      assertThat(ds.getAssignments()).isEmpty();
+      assertThat(ds.getPendingSagaType()).isNull();
+      verify(dataSetRepository, never()).save(any());
+      verify(sagaPublisher, never()).publishUpdateRequested(any(), any());
+    }
+
+    @Test
+    @DisplayName("skips the check when the input omits assignments")
+    void omittedAssignmentsSkipTheCheck() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyDataSet(id);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
+      input.setName("updated name");
+
+      createService().updateReadyMeta(id, input);
+
+      verifyNoInteractions(assignmentChangeAuthorizer);
+    }
+  }
+
+  @Nested
   @DisplayName("updateReleasedMeta()")
   class UpdateReleasedMetaTests {
 
-    @Test
-    @DisplayName("throws ResourceInUseException when CREATE saga is in-flight")
-    void throwsWhenCreateSagaInFlight() {
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(PendingSagaType.class)
+    @DisplayName("throws SagaInFlightException for every saga type")
+    void throwsWhenSagaInFlight(PendingSagaType pendingSagaType) {
       UUID id = UUID.randomUUID();
       DataSet ds = availableDataSet(id);
-      ds.setPendingSagaType(PendingSagaType.CREATE);
+      ds.setPendingSagaType(pendingSagaType);
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
 
-      DataSetInputDTO input = new DataSetInputDTO();
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setName("updated name");
 
       assertThatThrownBy(() -> createService().updateReleasedMeta(id, input))
-          .isInstanceOf(ResourceInUseException.class)
+          .isInstanceOfSatisfying(
+              SagaInFlightException.class,
+              exception -> {
+                assertThat(exception.getDataSetId()).isEqualTo(id);
+                assertThat(exception.getPendingSagaType()).isEqualTo(pendingSagaType);
+              })
           .hasMessageContaining("saga is in-flight")
-          .hasMessageContaining("CREATE");
-    }
-
-    @Test
-    @DisplayName("throws ResourceInUseException when UPDATE saga is in-flight")
-    void throwsWhenUpdateSagaInFlight() {
-      UUID id = UUID.randomUUID();
-      DataSet ds = availableDataSet(id);
-      ds.setPendingSagaType(PendingSagaType.UPDATE);
-      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
-
-      DataSetInputDTO input = new DataSetInputDTO();
-      input.setName("updated name");
-
-      assertThatThrownBy(() -> createService().updateReleasedMeta(id, input))
-          .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("saga is in-flight")
-          .hasMessageContaining("UPDATE");
-    }
-
-    @Test
-    @DisplayName("throws ResourceInUseException when DELETE saga is in-flight")
-    void throwsWhenDeleteSagaInFlight() {
-      UUID id = UUID.randomUUID();
-      DataSet ds = availableDataSet(id);
-      ds.setPendingSagaType(PendingSagaType.DELETE);
-      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
-
-      DataSetInputDTO input = new DataSetInputDTO();
-      input.setName("updated name");
-
-      assertThatThrownBy(() -> createService().updateReleasedMeta(id, input))
-          .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("saga is in-flight")
-          .hasMessageContaining("DELETE");
+          .hasMessageContaining(pendingSagaType.name());
     }
 
     @Test
@@ -632,7 +726,7 @@ class DataSetServiceTest {
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
       when(dataPoolRepository.findById(poolId)).thenReturn(Optional.of(pool));
 
-      DataSetInputDTO input = new DataSetInputDTO();
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setName("updated name");
       input.setDatapoolId(poolId);
 
@@ -655,7 +749,7 @@ class DataSetServiceTest {
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-      DataSetInputDTO input = new DataSetInputDTO();
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setName("updated name");
 
       DataSet result = createService().updateReleasedMeta(id, input);
@@ -690,7 +784,7 @@ class DataSetServiceTest {
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
       when(dataPoolRepository.findById(poolBId)).thenReturn(Optional.of(poolB));
 
-      DataSetInputDTO input = new DataSetInputDTO();
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setDatapoolId(poolBId);
 
       assertThatThrownBy(() -> createService().updateReleasedMeta(id, input))
@@ -699,35 +793,6 @@ class DataSetServiceTest {
               ex ->
                   assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
                       .containsExactly(offendingId));
-      verify(sagaPublisher, never()).publishUpdateRequested(any(), any());
-    }
-
-    @Test
-    @DisplayName(
-        "rejects any non-null namedApis on /released/meta (concept #1379/#1384 immutability)")
-    void rejectsAnyNamedApisOnReleased() {
-      // The contract is that namedApis cannot appear at all on this endpoint — even a no-op
-      // round-trip of the existing list is rejected, not just diffs.
-      UUID id = UUID.randomUUID();
-      DataSet ds = availableDataSet(id);
-      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
-
-      DataSetInputDTO input = new DataSetInputDTO();
-      input.setName("updated name");
-      NamedApiInputDTO roundTripped = new NamedApiInputDTO();
-      roundTripped.setName("Traffic Sensor Readings");
-      roundTripped.setSlug("traffic");
-      roundTripped.setStandard(ApiStandard.STA);
-      input.setNamedApis(List.of(roundTripped));
-
-      assertThatThrownBy(() -> createService().updateReleasedMeta(id, input))
-          .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("cannot be changed")
-          .hasMessageContaining("AVAILABLE");
-
-      // Pins the ordering contract: the namedApis guard fires BEFORE the saga trigger. Without
-      // this, a regression that placed the check after publishUpdateRequested would leak an
-      // UPDATE event for invalid input.
       verify(sagaPublisher, never()).publishUpdateRequested(any(), any());
     }
 
@@ -804,25 +869,6 @@ class DataSetServiceTest {
     }
 
     @Test
-    @DisplayName("rejects an empty namedApis list too (the field is forbidden, not just changes)")
-    void rejectsEmptyNamedApisListOnReleased() {
-      UUID id = UUID.randomUUID();
-      DataSet ds = readyDataSet(id);
-      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
-
-      DataSetInputDTO input = new DataSetInputDTO();
-      input.setName("updated name");
-      input.setNamedApis(List.of());
-
-      assertThatThrownBy(() -> createService().updateReleasedMeta(id, input))
-          .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("cannot be changed")
-          .hasMessageContaining("READY");
-
-      verify(sagaPublisher, never()).publishUpdateRequested(any(), any());
-    }
-
-    @Test
     @DisplayName("allows updateReleasedMeta with namedApis omitted (PATCH semantics)")
     void allowsOmittedNamedApis() {
       UUID id = UUID.randomUUID();
@@ -832,7 +878,7 @@ class DataSetServiceTest {
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-      DataSetInputDTO input = new DataSetInputDTO();
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setName("updated name");
       // input.getNamedApis() stays null
 
@@ -855,7 +901,7 @@ class DataSetServiceTest {
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-      DataSetInputDTO input = new DataSetInputDTO();
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setName("updated name");
 
       DataSet result = createService().updateReleasedMeta(id, input);
@@ -877,7 +923,7 @@ class DataSetServiceTest {
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-      DataSetInputDTO input = new DataSetInputDTO();
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setName("updated name");
 
       DataSet result = createService().updateReleasedMeta(id, input);
@@ -899,13 +945,18 @@ class DataSetServiceTest {
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-      DataSetInputDTO input = new DataSetInputDTO();
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setName("updated name");
       input.setDescription("updated description");
 
       DataSet result = createService().updateReadyMeta(id, input);
 
-      verify(dataSetMapper).updateEntity(ds, input);
+      ArgumentCaptor<DataSetInputDTO> applied = ArgumentCaptor.forClass(DataSetInputDTO.class);
+      verify(dataSetMapper).updateEntity(eq(ds), applied.capture());
+      assertThat(applied.getValue())
+          .usingRecursiveComparison()
+          .ignoringFields("namedApis")
+          .isEqualTo(input);
       assertThat(result.getDataSetStatus()).isEqualTo(DataSetStatus.READY);
       assertThat(result.getPendingSagaType()).isNull();
       verify(sagaPublisher, never()).publishUpdateRequested(any(), any());
@@ -917,7 +968,7 @@ class DataSetServiceTest {
       UUID id = UUID.randomUUID();
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(draftDataSet(id)));
 
-      DataSetInputDTO input = new DataSetInputDTO();
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setName("updated name");
 
       assertThatThrownBy(() -> createService().updateReadyMeta(id, input))
@@ -932,7 +983,7 @@ class DataSetServiceTest {
       UUID id = UUID.randomUUID();
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(availableDataSet(id)));
 
-      DataSetInputDTO input = new DataSetInputDTO();
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setName("updated name");
 
       assertThatThrownBy(() -> createService().updateReadyMeta(id, input))
@@ -947,7 +998,7 @@ class DataSetServiceTest {
     READY,
     RELEASED;
 
-    DataSet update(DataSetService service, UUID id, DataSetInputDTO input) {
+    DataSet update(DataSetService service, UUID id, DataSetMetaInputDTO input) {
       return this == READY
           ? service.updateReadyMeta(id, input)
           : service.updateReleasedMeta(id, input);
@@ -963,8 +1014,8 @@ class DataSetServiceTest {
   @DisplayName("shared metadata-update behaviour of /ready/meta and /released/meta")
   class SharedMetaUpdateTests {
 
-    private DataSetInputDTO renameInput() {
-      DataSetInputDTO input = new DataSetInputDTO();
+    private DataSetMetaInputDTO renameInput() {
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setName("updated name");
       return input;
     }
@@ -982,7 +1033,7 @@ class DataSetServiceTest {
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
       when(dataPoolRepository.findById(poolId)).thenReturn(Optional.of(pool));
 
-      DataSetInputDTO input = new DataSetInputDTO();
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setName("updated name");
       input.setDescription("updated description");
       input.setOpenDataAccess(true);
@@ -990,25 +1041,13 @@ class DataSetServiceTest {
 
       DataSet result = endpoint.update(createService(), id, input);
 
-      verify(dataSetMapper).updateEntity(ds, input);
+      ArgumentCaptor<DataSetInputDTO> applied = ArgumentCaptor.forClass(DataSetInputDTO.class);
+      verify(dataSetMapper).updateEntity(eq(ds), applied.capture());
+      assertThat(applied.getValue())
+          .usingRecursiveComparison()
+          .ignoringFields("namedApis")
+          .isEqualTo(input);
       assertThat(result.getDataPool()).isEqualTo(pool);
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @EnumSource(MetaEndpoint.class)
-    @DisplayName("rejects any non-null namedApis")
-    void rejectsNamedApis(MetaEndpoint endpoint) {
-      UUID id = UUID.randomUUID();
-      when(dataSetRepository.findById(id)).thenReturn(Optional.of(readyDataSet(id)));
-
-      DataSetInputDTO input = renameInput();
-      input.setNamedApis(List.of());
-
-      assertThatThrownBy(() -> endpoint.update(createService(), id, input))
-          .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("cannot be changed")
-          .hasMessageContaining("READY");
-      verify(dataSetMapper, never()).updateEntity(any(), any());
     }
 
     @ParameterizedTest(name = "{0}")
@@ -1021,7 +1060,7 @@ class DataSetServiceTest {
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
 
       assertThatThrownBy(() -> endpoint.update(createService(), id, renameInput()))
-          .isInstanceOf(ResourceInUseException.class)
+          .isInstanceOf(SagaInFlightException.class)
           .hasMessageContaining("saga is in-flight")
           .hasMessageContaining("CREATE");
     }
@@ -1052,7 +1091,7 @@ class DataSetServiceTest {
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
       when(dataPoolRepository.findById(poolBId)).thenReturn(Optional.of(poolB));
 
-      DataSetInputDTO input = new DataSetInputDTO();
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setDatapoolId(poolBId);
 
       assertThatThrownBy(() -> endpoint.update(createService(), id, input))
@@ -1595,6 +1634,34 @@ class DataSetServiceTest {
       assertThat(saved.getValue().isProvisioned()).isTrue();
     }
 
+    @ParameterizedTest
+    @EnumSource(
+        value = PendingSagaType.class,
+        names = {"CREATE", "UPDATE"})
+    @DisplayName("provisioning saga: marks every sink of the dataset provisioned")
+    void provisioningSagaMarksEverySinkProvisioned(PendingSagaType sagaType) {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      ds.setPendingSagaType(sagaType);
+      DataSink postgis = new DataSink();
+      postgis.setDataSinkType(DataSinkType.POSTGIS);
+      DataSink frost = new DataSink();
+      frost.setDataSinkType(DataSinkType.FROST);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      when(dataSinkRepository.findByDataSetId(id)).thenReturn(List.of(postgis, frost));
+
+      createService()
+          .handleSagaCompleted(
+              id,
+              new SagaResultPayload(
+                  id.toString(), null, null, null, null, null, null, null, null, null));
+
+      assertThat(List.of(postgis, frost)).extracting(DataSink::isProvisioned).containsOnly(true);
+      verify(dataSinkRepository).save(postgis);
+      verify(dataSinkRepository).save(frost);
+    }
+
     @Test
     @DisplayName("CREATE: marks a dataset with no FROST project provisioned")
     void createMarksProvisionedWithoutFrostProject() {
@@ -1809,8 +1876,21 @@ class DataSetServiceTest {
     }
 
     @Test
+    @DisplayName("create without datapoolId is rejected for a pool-scoped caller")
+    void createWithoutDatapoolIdRejectsPoolScopedCaller() {
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setName("ds");
+
+      DataSetService service = createService();
+      when(allowedScopesProvider.getObject()).thenReturn(poolScopes(UUID.randomUUID()));
+
+      assertThatThrownBy(() -> service.create(input)).isInstanceOf(AccessDeniedException.class);
+      verify(dataSetRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName(
-        "create with null datapoolId creates dataset without pool (datapoolId is optional)")
+        "create with null datapoolId creates dataset without pool for a tenant-wide caller")
     void createWithNullDatapoolIdLeavesDataPoolNull() {
       DataSetInputDTO input = new DataSetInputDTO();
       input.setName("ds");
@@ -2013,6 +2093,27 @@ class DataSetServiceTest {
     }
 
     @Test
+    @DisplayName("throws SagaInFlightException when a saga is in-flight")
+    void throwsWhenSagaInFlight() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyDataSet(id);
+      ds.setProvisioned(true);
+      ds.setPendingSagaType(PendingSagaType.UPDATE);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+
+      assertThatThrownBy(() -> createService().deleteById(id))
+          .isInstanceOfSatisfying(
+              SagaInFlightException.class,
+              exception -> {
+                assertThat(exception.getDataSetId()).isEqualTo(id);
+                assertThat(exception.getPendingSagaType()).isEqualTo(PendingSagaType.UPDATE);
+              })
+          .hasMessageContaining("saga is in-flight")
+          .hasMessageContaining(PendingSagaType.UPDATE.name());
+      verify(sagaPublisher, never()).publishDeleteRequested(any());
+    }
+
+    @Test
     @DisplayName(
         "removes a never-released dataset directly, even when it configures a PostGIS sink")
     void removesNeverReleasedPostgisDatasetDirectly() {
@@ -2030,6 +2131,152 @@ class DataSetServiceTest {
 
       verify(dataSetRepository).delete(ds);
       verify(sagaPublisher, never()).publishDeleteRequested(any());
+    }
+
+    private static final String PIPELINE_URN =
+        "urn:core:platform:civitas:pipeline:common:693e0c61-f16a-805a-b831-68467243ee12";
+    private static final String SINK_URN =
+        "urn:core:platform:civitas:datasink:common:00000000-0000-4000-8000-000000000011";
+
+    /** A dataset carrying one pipeline that wires one mapping and one sink. */
+    private DataSet datasetWithOwnedArtifacts(UUID id, String manifestUrn) {
+      DataSet ds = readyDataSet(id);
+      ds.setManifestLogicalUrn(manifestUrn);
+      Pipeline pipeline = new Pipeline();
+      pipeline.setId(UUID.randomUUID());
+      pipeline.setModelLogicalUrn(PIPELINE_URN);
+      ds.setPipelines(new java.util.HashSet<>(Set.of(pipeline)));
+      return ds;
+    }
+
+    private DataSink ownedSink() {
+      DataSink sink = new DataSink();
+      sink.setId(UUID.randomUUID());
+      sink.setConfigurationLogicalUrn(SINK_URN);
+      return sink;
+    }
+
+    private void stubOwnedArtifacts(UUID id, DataSet ds) {
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dataSinkRepository.findByDataSetId(id)).thenReturn(List.of(ownedSink()));
+    }
+
+    @Test
+    @DisplayName("removing a dataset directly deletes the artifacts it owned")
+    void directRemovalDeletesRegistryArtifacts() {
+      UUID id = UUID.randomUUID();
+      DataSet ds =
+          datasetWithOwnedArtifacts(
+              id, "urn:core:platform:civitas:dataset:common:4a91a939-edf2-82e0-be60-14a28715e829");
+      ds.setProvisioned(false);
+      stubOwnedArtifacts(id, ds);
+
+      createService().deleteById(id);
+
+      // The manifest's membership edges carry the pipelines, and each pipeline the mappings no
+      // other pipeline uses, so one cascading removal covers them all.
+      verify(modelRegistryGateway).deleteArtifact(ds.getManifestLogicalUrn(), true);
+      verify(modelRegistryGateway).deleteArtifact(SINK_URN, false);
+    }
+
+    @Test
+    @DisplayName("the manifest goes before the sink configurations its pipelines wrote through")
+    void deletesArtifactsInReferenceOrder() {
+      UUID id = UUID.randomUUID();
+      DataSet ds =
+          datasetWithOwnedArtifacts(
+              id, "urn:core:platform:civitas:dataset:common:97c2bd7f-5507-8cc1-a8e1-9444d7c1e694");
+      ds.setProvisioned(false);
+      stubOwnedArtifacts(id, ds);
+
+      createService().deleteById(id);
+
+      // Order is the whole point: a referenced artifact cannot be deleted, and the pipelines the
+      // manifest cascade takes hold the edges onto the sink configurations.
+      InOrder order = inOrder(modelRegistryGateway);
+      order.verify(modelRegistryGateway).deleteArtifact(ds.getManifestLogicalUrn(), true);
+      order.verify(modelRegistryGateway).deleteArtifact(SINK_URN, false);
+    }
+
+    @Test
+    @DisplayName("a refused removal fails the whole delete rather than stranding the artifact")
+    void refusedRemovalFailsTheWholeDelete() {
+      UUID id = UUID.randomUUID();
+      DataSet ds =
+          datasetWithOwnedArtifacts(
+              id, "urn:core:platform:civitas:dataset:common:8954c085-5ac1-83bf-8a50-2249baafd63e");
+      ds.setProvisioned(false);
+      stubOwnedArtifacts(id, ds);
+      doThrow(new IllegalStateException("still referenced"))
+          .when(modelRegistryGateway)
+          .deleteArtifact(ds.getManifestLogicalUrn(), true);
+
+      // Swallowing this would commit the row deletions and leave the artifact behind with nothing
+      // left to reach it; the transaction rolls back instead.
+      assertThatThrownBy(() -> createService().deleteById(id))
+          .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("a refusal after the teardown saga does not restore the dataset")
+    void refusalAfterTeardownDoesNotRestoreTheDataSet() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyDataSet(id);
+      ds.setProvisioned(true);
+      ds.setPendingSagaType(PendingSagaType.DELETE);
+      ds.setManifestLogicalUrn(
+          "urn:core:platform:civitas:dataset:common:f6270e94-174b-8a30-b5bb-d9a07194d9ef");
+
+      DataSink sink = new DataSink();
+      sink.setId(UUID.randomUUID());
+      sink.setConfigurationLogicalUrn(
+          "urn:core:platform:civitas:datasink:common:00000000-0000-4000-8000-000000000012");
+
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dataSinkRepository.findByDataSetId(id)).thenReturn(List.of(sink));
+      doThrow(new IllegalStateException("still referenced"))
+          .when(modelRegistryGateway)
+          .deleteArtifact(sink.getConfigurationLogicalUrn(), false);
+
+      // The infrastructure this dataset described is already gone. Letting the refusal out would
+      // roll the row back with its pending saga type set, and every later delete refuses that.
+      assertThatCode(
+              () ->
+                  createService()
+                      .handleSagaCompleted(
+                          id,
+                          new SagaResultPayload(
+                              id.toString(), null, null, null, null, null, null, null, null, null)))
+          .doesNotThrowAnyException();
+      verify(dataSetRepository).delete(ds);
+    }
+
+    @Test
+    @DisplayName("completing the teardown saga deletes the manifest and the sinks' configurations")
+    void sagaCompletionDeletesRegistryArtifacts() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyDataSet(id);
+      ds.setProvisioned(true);
+      ds.setPendingSagaType(PendingSagaType.DELETE);
+      ds.setManifestLogicalUrn(
+          "urn:core:platform:civitas:dataset:common:f6270e94-174b-8a30-b5bb-d9a07194d9ef");
+
+      DataSink sink = new DataSink();
+      sink.setId(UUID.randomUUID());
+      sink.setConfigurationLogicalUrn(
+          "urn:core:platform:civitas:datasink:common:00000000-0000-4000-8000-000000000012");
+
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dataSinkRepository.findByDataSetId(id)).thenReturn(List.of(sink));
+
+      createService()
+          .handleSagaCompleted(
+              id,
+              new SagaResultPayload(
+                  id.toString(), null, null, null, null, null, null, null, null, null));
+
+      verify(modelRegistryGateway).deleteArtifact(ds.getManifestLogicalUrn(), true);
+      verify(modelRegistryGateway).deleteArtifact(sink.getConfigurationLogicalUrn(), false);
     }
   }
 
@@ -2138,6 +2385,43 @@ class DataSetServiceTest {
           .postConvertToEntity(new DataSet(), inputWithApis(api("sensors", ApiStandard.STA)));
 
       verify(layerRepository, never()).deleteByDataSetId(any());
+    }
+  }
+
+  @Nested
+  @DisplayName("participating artifact validation")
+  class ParticipatingArtifactValidation {
+
+    /**
+     * A READY dataset publishing no named API, so the map/API-surface check passes and the
+     * participating-artifact validation is the only thing that can reject the release.
+     */
+    private DataSet releasable(UUID id) {
+      DataSet ds = new DataSet();
+      ds.setId(id);
+      ds.setDataSetStatus(DataSetStatus.READY);
+      ds.setPipelines(new HashSet<>());
+      ds.setNamedApis(new HashSet<>());
+      return ds;
+    }
+
+    @Test
+    @DisplayName("a blocked release provisions nothing, rather than compensating afterwards")
+    void blockedReleasePublishesNoSaga() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = releasable(id);
+      when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      doThrow(new PipelineClosureValidationException(List.of(UUID.randomUUID())))
+          .when(pipelineClosureValidator)
+          .validate(any());
+
+      assertThatThrownBy(() -> createService().release(id))
+          .isInstanceOf(PipelineClosureValidationException.class);
+
+      verify(sagaPublisher, never()).publishCreateRequested(any());
+      assertThat(ds.getDataSetStatus()).isEqualTo(DataSetStatus.READY);
+      assertThat(ds.getPendingSagaType()).isNull();
+      verify(dataSetRepository, never()).save(any());
     }
   }
 }

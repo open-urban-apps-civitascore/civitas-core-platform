@@ -8,8 +8,10 @@ import { toast } from 'sonner'
 import { useCreateModel } from '@/app/services/api/models/clientRequests'
 import { BasicDropdownMenu } from '@/components/dropdown-menu/BasicDropdownMenu'
 import { Button } from '@/components/ui/button'
+import { versionOfUrn } from '@/utils/coreUrn'
 
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
+import { hasInvalidNamesInDiagram } from '../../services/elementNameService'
 import { downloadJsonSchema, SchemaExportError } from '../../services/jsonSchemaExportService'
 import { buildUMLModelPayload } from '../../services/modelUploadService'
 import { rootFailureMessage } from '../../services/rootFailureMessage'
@@ -20,6 +22,29 @@ interface ToolbarProps {
   sessionName?: string
   canExportModel: boolean
   onImportFromDatastructure?: () => void
+}
+
+/**
+ * The published structures this diagram was built from, each at the version it was loaded at. A
+ * later version of a structure does not change a diagram that took an earlier one, so the version
+ * is what has to be readable here.
+ */
+const ImportedStructures: React.FC = () => {
+  const { diagram } = useActiveDiagram()
+  const t = useTranslations('umlModeler.loadStandard')
+  const imported = diagram.importedStructures ?? []
+  if (imported.length === 0) return null
+
+  return (
+    <span>
+      {t('pinned')}{' '}
+      {imported.map(structure => (
+        <span key={structure.urn} className="ml-1" title={structure.urn}>
+          {structure.name} {versionOfUrn(structure.urn)}
+        </span>
+      ))}
+    </span>
+  )
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -36,6 +61,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
   const handleSave = useCallback(() => {
     if (isSaving) return
+    if (hasInvalidNamesInDiagram(diagram.nodes)) {
+      toast.error(t('nameValidation.invalidNames'))
+      return
+    }
 
     let payload
     try {
@@ -129,7 +158,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       <div className="flex-1" />
 
       {/* Status/Info Area */}
-      <div className="text-xs text-gray-500">{/* Could show current zoom, selection count, etc. */}</div>
+      <div className="text-xs text-gray-500">
+        <ImportedStructures />
+      </div>
     </div>
   )
 }

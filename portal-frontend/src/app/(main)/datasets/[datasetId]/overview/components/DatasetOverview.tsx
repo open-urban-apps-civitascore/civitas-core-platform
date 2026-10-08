@@ -19,6 +19,7 @@ import {
 import { ContentCard } from '@/components/content-card/ContentCard'
 import { FooterElement } from '@/components/form/FooterElement'
 import { ExitWarningModal } from '@/components/modals/exit-warning-modal/ExitWarningModal'
+import { InfoModal } from '@/components/modals/info-modal/InfoModal'
 import { NoDataPage } from '@/components/no-data/no-data-page/NoDataPage'
 import { PageBackground } from '@/components/page-background/PageBackground'
 import { PageContainer } from '@/components/page-container/PageContainer'
@@ -27,13 +28,11 @@ import { PageHeader } from '@/components/page-header/PageHeader'
 import { BasicTooltip } from '@/components/tooltip/Tooltip'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Form, FormControl, FormField, FormItem, FormLabel } from '@/components/ui/form'
+import { useDatasetPermissions } from '@/hooks/use-dataset-permissions'
 import { useError } from '@/hooks/use-error'
-import { usePermissions } from '@/hooks/use-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { cn } from '@/lib/utils'
-import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { SelectOption } from '@/types/common'
-import { PERMISSION_NAMES } from '@/types/currentUser'
 import {
   CompletionStepData,
   Dataset,
@@ -45,7 +44,7 @@ import {
   DatasetUpdateApiData,
   DatasetUpdateApiSchema,
 } from '@/types/datasets'
-import { isDatapoolScopeViolationError } from '@/utils/errors'
+import { isDatapoolScopeViolationError, isPipelineClosureInvalidError, isSagaInFlightError } from '@/utils/errors'
 import { pickDirtyValues } from '@/utils/form'
 
 import { mapDatasetToFormData } from '../../../utils/mappers'
@@ -71,46 +70,13 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
 
   const serverStatus = dataset.dataSetStatus ?? DATASET_STATUS_TYPES.DRAFT
   const [dataSetStatus, setDataSetStatus] = useState<DatasetStatusTypes>(serverStatus)
-  const isDraftMode = dataSetStatus === DATASET_STATUS_TYPES.DRAFT
+  const isSelectedDraftState = dataSetStatus === DATASET_STATUS_TYPES.DRAFT
   const isServerDraftState = serverStatus === DATASET_STATUS_TYPES.DRAFT
   const isServerReadyState = serverStatus === DATASET_STATUS_TYPES.READY
-  const isServerAvailableState = serverStatus === DATASET_STATUS_TYPES.AVAILABLE
   const hasStatusChanged = dataSetStatus !== serverStatus
 
-  const { hasPermission, hasScopedPermission } = usePermissions()
-
-  const canRead = hasScopedPermission(
-    PERMISSION_NAMES.DATASET_READ,
-    ASSIGNMENT_SCOPE_TYPES.DATASET,
-    dataset.id,
-    dataset.datapool?.id,
-  )
-
-  const canRelease = hasScopedPermission(
-    PERMISSION_NAMES.DATASET_RELEASE,
-    ASSIGNMENT_SCOPE_TYPES.DATASET,
-    dataset.id,
-    dataset.datapool?.id,
-  )
-
-  const canUpdateDatasets = hasScopedPermission(
-    PERMISSION_NAMES.DATASET_UPDATE,
-    ASSIGNMENT_SCOPE_TYPES.DATASET,
-    dataset.id,
-    dataset.datapool?.id,
-  )
-
-  const canUpdate = isServerAvailableState ? canUpdateDatasets && canRelease : canUpdateDatasets
-
-  const canCreate = hasScopedPermission(
-    PERMISSION_NAMES.DATASET_CREATE,
-    ASSIGNMENT_SCOPE_TYPES.DATASET,
-    dataset.id,
-    dataset.datapool?.id,
-  )
-
-  const canReadDatasources = hasPermission(PERMISSION_NAMES.DATASOURCE_READ)
-  const canReadDatastructures = hasPermission(PERMISSION_NAMES.DATASTRUCTURE_READ)
+  const { canEditMetadata, canRelease, canViewApis, canEditApis, canCreatePipeline, canDeletePipeline } =
+    useDatasetPermissions(dataset)
 
   const searchParams = useSearchParams()
   const mode = searchParams.get('mode')
@@ -119,8 +85,9 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   const pipelineList = pipelines ?? []
   const namedApiList = namedApis ?? []
 
-  const [isReadOnly, setIsReadOnly] = useState(mode !== 'edit' || !canUpdate)
+  const [isReadOnly, setIsReadOnly] = useState(mode !== 'edit' || !canEditMetadata)
   const [isExitModalOpen, setIsExitModalOpen] = useState(false)
+  const [isReleaseBlockedModalOpen, setIsReleaseBlockedModalOpen] = useState(false)
 
   const updateDataset = usePatchDataset()
   const updateReadyMeta = useUpdateReadyDatasetMeta()
@@ -153,15 +120,6 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataset])
 
-  const canCreatePipeline =
-    canRead &&
-    canCreate &&
-    canUpdate &&
-    canReadDatasources &&
-    canReadDatastructures &&
-    isDraftMode &&
-    isServerDraftState
-
   const hasUnsavedChanges = form.formState.isDirty || hasStatusChanged
   const hasOnlyStatusChanges = !form.formState.isDirty && hasStatusChanged
 
@@ -183,13 +141,13 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   }
 
   useEffect(() => {
-    if (isDraftMode) {
+    if (isSelectedDraftState) {
       form.clearErrors()
     } else {
       void form.trigger()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDraftMode])
+  }, [isSelectedDraftState])
 
   useEffect(() => {
     revalidateDraftMode()
@@ -270,8 +228,14 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
       router.refresh()
       return true
     } catch (error) {
-      if (isDatapoolScopeViolationError(error)) {
+      if (isPipelineClosureInvalidError(error)) {
+        setDataSetStatus(serverStatus)
+        router.refresh()
+        setIsReleaseBlockedModalOpen(true)
+      } else if (isDatapoolScopeViolationError(error)) {
         toast.error(t('messages.datasourceScopeViolation'))
+      } else if (isSagaInFlightError(error)) {
+        toast.error(t('messages.sagaInFlightError'))
       } else {
         toast.error(t('messages.transitionError'))
       }
@@ -359,13 +323,19 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
       buttons: [],
       content: (
         <>
-          <PipelineList datasetId={dataset.id} pipelines={pipelineList} canCreatePipeline={canCreatePipeline} />
+          <PipelineList
+            datasetId={dataset.id}
+            pipelines={pipelineList}
+            namedApis={namedApiList}
+            canCreatePipeline={canCreatePipeline && isSelectedDraftState}
+            canDeletePipeline={canDeletePipeline && isSelectedDraftState}
+          />
           <div className="border-t" />
           <ApiList
             datasetId={dataset.id}
             apis={namedApiList}
-            canEdit={canRead && canUpdate && canReadDatastructures && isDraftMode && isServerDraftState}
-            canView={canRead && canReadDatastructures}
+            canEdit={canEditApis && isSelectedDraftState}
+            canView={canViewApis}
             isOpenDataAccess={dataset.openDataAccess}
           />
         </>
@@ -373,7 +343,6 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
     },
     {
       title: t('overview.completion.accessManagement.title'),
-      isCompleted: groupCount > 0 && roleCount > 0,
       buttons: [
         {
           text: isReadOnly
@@ -437,7 +406,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
       hasCard={false}
       isReadOnly={isReadOnly}
       onEditClick={() => setIsReadOnly(false)}
-      canEdit={canUpdate}
+      canEdit={canEditMetadata}
       cancelButtonTitle={tCommon('actions.exit')}
     />
   )
@@ -459,7 +428,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
             onSubmit={handleSubmit}
             className="h-full"
           >
-            <ContentCard className={cn('h-auto')} footerElement={<FooterElement />}>
+            <ContentCard className={cn('h-auto')} footerElement={<FooterElement areAllFieldsRequired />}>
               <BaseInfoForm
                 form={form}
                 isReadOnly={isReadOnly}
@@ -485,6 +454,14 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
         onConfirm={handleSaveAndExit}
         isLoading={isLoading}
         onOpenChange={setIsExitModalOpen}
+      />
+
+      <InfoModal
+        open={isReleaseBlockedModalOpen}
+        title={t('releaseBlockedModal.title')}
+        description={t('releaseBlockedModal.description')}
+        onOpenChange={setIsReleaseBlockedModalOpen}
+        onClose={() => setIsReleaseBlockedModalOpen(false)}
       />
     </PageContainer>
   )

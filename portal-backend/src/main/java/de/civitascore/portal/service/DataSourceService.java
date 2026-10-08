@@ -9,35 +9,36 @@ import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.embedded.DatapoolScopeType;
 import de.civitascore.portal.model.embedded.ReleasableStatus;
 import de.civitascore.portal.model.embedded.ScopeType;
-import de.civitascore.portal.model.entity.Assignment;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.input.DataSourceInputDTO;
+import de.civitascore.portal.model.input.DataSourceMetaInputDTO;
 import de.civitascore.portal.model.input.DatapoolScopeInputDTO;
+import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.modelregistry.PayloadKind;
 import de.civitascore.portal.repository.DataPoolRepository;
-import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.PipelineRepository;
-import de.civitascore.portal.repository.specification.DataSourceDatapoolUsability;
-import de.civitascore.portal.security.DataSourceDatapoolScopeValidator;
+import de.civitascore.portal.security.AssignmentChangeAuthorizer;
 import de.civitascore.portal.security.ScopeAccessAuthorizer;
 import de.civitascore.portal.service.connector.ConnectorHandler;
 import de.civitascore.portal.service.connector.ConnectorHandlerRegistry;
+import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import jakarta.validation.groups.Default;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,22 +47,27 @@ import tools.jackson.databind.JsonNode;
 /**
  * Service for managing {@link DataSource} entities through their full lifecycle (DRAFT to
  * AVAILABLE). Handles connector configuration normalization, encryption of sensitive fields, data
- * structure version linking, and release/unrelease status transitions.
+ * structure version linking, and release/unrelease status transitions. The connector configuration
+ * document (encrypted sensitive fields included) lives in the Model Forge registry, pinned by the
+ * source's {@code configurationUrn}.
  */
 @Service
 @RequiredArgsConstructor
-public class DataSourceService extends BaseDataEntityService<DataSource, DataSourceInputDTO> {
+public class DataSourceService
+    extends BaseDataEntityService<DataSource, DataSourceInputDTO, DataSourceMetaInputDTO> {
 
   private final DataSourceRepository dataSourceRepository;
   private final DataSourceMapper dataSourceMapper;
   private final ConnectorHandlerRegistry connectorHandlerRegistry;
   private final AssignmentFactory assignmentFactory;
+  private final AssignmentChangeAuthorizer assignmentChangeAuthorizer;
   private final DataStructureVersionService dataStructureVersionService;
-  private final DataSetRepository dataSetRepository;
   private final PipelineRepository pipelineRepository;
   private final DataPoolRepository dataPoolRepository;
+  private final ModelRegistryGateway modelRegistryGateway;
   private final ScopeAccessAuthorizer scopeAccessAuthorizer;
   private final DataSourceDatapoolScopeValidator datapoolScopeValidator;
+  private final ArtifactUsageLookup artifactUsageLookup;
 
   @Override
   protected DataSourceRepository getRepository() {
@@ -81,6 +87,11 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
   @Override
   protected AssignmentFactory getAssignmentFactory() {
     return assignmentFactory;
+  }
+
+  @Override
+  protected AssignmentChangeAuthorizer getAssignmentChangeAuthorizer() {
+    return assignmentChangeAuthorizer;
   }
 
   @Override
@@ -105,11 +116,7 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
 
   /**
    * Restricts the generic CRUD update to DRAFT data sources. A released (AVAILABLE) data source may
-   * only be changed through {@link #updateReleasedMeta(UUID, DataSourceInputDTO)}, which is the
-   * single point that enforces the in-use constraints and re-asserts the DataSource→DataPool scope
-   * rule for the datasets the source already feeds. Without this restriction the generic route
-   * would reach {@link #postConvertToEntity} — which applies a new datapool scope unconditionally —
-   * and silently bypass both guards.
+   * only be changed through {@link #updateReleasedMeta(UUID, DataSourceMetaInputDTO)}.
    *
    * @param id the data source ID
    * @param input the update input
@@ -131,16 +138,7 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
     return super.update(id, input);
   }
 
-  /**
-   * Links the data structure version to the data source after DTO-to-entity conversion. Validates
-   * that the referenced version is in AVAILABLE status and its parent data structure is also
-   * AVAILABLE.
-   *
-   * @param entity the data source entity
-   * @param input the data source input DTO
-   * @return the entity with the data structure version relationship set
-   * @throws InvalidInputException if the data structure version is not linkable
-   */
+  /** Links the authorized data structure version after DTO-to-entity conversion. */
   @Override
   protected DataSource postConvertToEntity(DataSource entity, DataSourceInputDTO input) {
     if (input.getDataStructureVersionId() != null) {
@@ -151,7 +149,95 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
     if (input.getDatapoolScope() != null) {
       applyDatapoolScope(entity, input.getDatapoolScope());
     }
+
+    // The input's configuration was already normalized + encrypted by the pre-process hooks;
+    // store it in the registry and mirror the pin. An absent configuration on a full update
+    // clears the pin (the artifact history stays in the registry).
+    if (entity.getId() != null) {
+      storeConfigurationInRegistry(entity, input.getConfiguration(), input.getConnectorType());
+    }
+
     return super.postConvertToEntity(entity, input);
+  }
+
+  @Override
+  protected DataSource postCreate(DataSource saved, DataSourceInputDTO input) {
+    storeConfigurationInRegistry(saved, input.getConfiguration(), input.getConnectorType());
+    return super.postCreate(saved, input);
+  }
+
+  /**
+   * Stores the (already normalized and encrypted) connector configuration in the Model Forge
+   * registry (kind {@code DATA_SOURCE}) and mirrors the assigned pin onto the shell. A null
+   * configuration clears the content pin; the logical URN is kept so a later store versions the
+   * same artifact.
+   *
+   * @param entity the data source entity
+   * @param configuration the encrypted configuration document, or null to clear
+   */
+  private void storeConfigurationInRegistry(
+      DataSource entity, Map<String, Object> configuration, ConnectorType connectorType) {
+    if (configuration == null || configuration.isEmpty()) {
+      entity.setConfigurationUrn(null);
+      return;
+    }
+    // The host supplies only content: the connectionType. Model Forge stamps $schema + id on write
+    // so
+    // the stored payload satisfies datasource.schema.json's
+    // required:["$schema","id","connectionType"].
+    // Resolve the type from the request first (create / connector PATCH), else the entity's stored
+    // value (a status-only PATCH does not re-send it) — it must never be null here or validation
+    // fails.
+    ConnectorType type = connectorType != null ? connectorType : entity.getConnectorType();
+    Map<String, Object> payload = new LinkedHashMap<>(configuration);
+    if (type != null) {
+      payload.put("connectionType", type.name().toLowerCase(Locale.ROOT));
+    }
+    if (entity.getConfigurationUrn() != null
+        && modelRegistryGateway.isUnchanged(entity.getConfigurationUrn(), payload, null)) {
+      // Unchanged configuration keeps the existing pin — no new registry version. (Encrypted
+      // values only compare equal when encryption is deterministic; otherwise this is a no-op.)
+      return;
+    }
+    ModelRegistryGateway.ModelPin pin =
+        modelRegistryGateway.storePayload(
+            PayloadKind.DATA_SOURCE,
+            Optional.ofNullable(entity.getConfigurationLogicalUrn()),
+            entity.getId(),
+            entity.getName() != null ? entity.getName() : "datasource",
+            payload,
+            null);
+    if (entity.getConfigurationLogicalUrn() == null) {
+      entity.setConfigurationLogicalUrn(pin.logicalUrn());
+    }
+    entity.setConfigurationUrn(pin.versionedUrn());
+  }
+
+  /**
+   * Reads the data source's current configuration document back from the registry. Returns a
+   * mutable copy, or {@code null} when no configuration is stored.
+   *
+   * @param entity the data source entity
+   * @return the stored configuration or null
+   */
+  /**
+   * The stored configuration, or null when none is pinned. A pin that cannot be read fails instead
+   * of reading as absent, because callers take absence as "no secret to preserve".
+   */
+  private Map<String, Object> fetchConfiguration(DataSource entity) {
+    if (entity.getConfigurationUrn() == null) {
+      return null;
+    }
+    return modelRegistryGateway
+        .fetchPayload(entity.getConfigurationUrn())
+        .map(ModelRegistryGateway.RegistryDocument::content)
+        .map(HashMap::new)
+        .orElseThrow(
+            () ->
+                new InvalidInputException(
+                    getEntityName(),
+                    entity.getId(),
+                    "Stored configuration cannot be read: " + entity.getConfigurationUrn()));
   }
 
   /**
@@ -197,9 +283,9 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
       }
       ConnectorHandler handler = connectorHandlerRegistry.getHandlerOrThrow(type);
 
-      // Defensive copy: MapStruct's updateEntity does clear() + putAll() on the entity's map.
-      // If the DTO shares the same map reference, clear() empties both.
-      Map<String, Object> existingConfig = copyConfiguration(existingEntity.getConfiguration());
+      // The current configuration is read back from the registry (masked-value restore needs the
+      // original encrypted values).
+      Map<String, Object> existingConfig = fetchConfiguration(existingEntity);
 
       Map<String, Object> normalized = handler.normalizeAndValidate(input.getConfiguration());
       // Encrypt first, then restore: masked "********" values get encrypted to a garbage value,
@@ -225,7 +311,7 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
   public void mergeConfigurationForPatch(
       DataSourceInputDTO patchedDto, DataSource existing, JsonNode rawPatch) {
     JsonNode configPatch = rawPatch.path("configuration");
-    Map<String, Object> existingConfig = copyConfiguration(existing.getConfiguration());
+    Map<String, Object> existingConfig = fetchConfiguration(existing);
 
     if (configPatch.isMissingNode()) {
       patchedDto.setConfiguration(existingConfig);
@@ -249,12 +335,6 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
     return input.getConnectorType() != null
         ? input.getConnectorType()
         : existing.getConnectorType();
-  }
-
-  // Defensive copy: MapStruct's updateEntity does clear() + putAll(), which corrupts the original
-  // when Hibernate's first-level cache makes entity and input share the same map reference.
-  private Map<String, Object> copyConfiguration(Map<String, Object> config) {
-    return config != null ? new HashMap<>(config) : null;
   }
 
   private void validateConnectorTypeChange(DataSourceInputDTO input, DataSource existingEntity) {
@@ -315,37 +395,34 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
           getEntityName(), entity.getId(), "Data structure version must be set before releasing");
     }
 
+    validateDataStructureVersionAvailable(entity.getDataStructureVersion());
     validateConfiguration(entity);
   }
 
   @Override
   protected void validateUnrelease(DataSource entity) {
-    validateNotInUse(entity.getId());
+    artifactUsageLookup.of(entity).requireNoReleasedReferrer(getEntityName(), entity.getId());
   }
 
   private void validateNotInUse(UUID id) {
     if (pipelineRepository.existsByDataSourcesId(id)) {
       throw new ResourceInUseException(
-          getEntityName(),
-          id,
-          "Cannot unrelease DataSource because it is referenced by a Pipeline.");
+          getEntityName(), id, "Cannot delete DataSource because it is referenced by a Pipeline.");
     }
   }
 
   /**
-   * Updates metadata of an AVAILABLE data source. Allows name, description, and assignment changes.
-   * Technical fields (connector type, configuration, data structure version) can only be changed
-   * when the data source is not referenced by any READY or AVAILABLE dataset.
+   * Updates the metadata of an AVAILABLE data source: name, description, assignments and datapool
+   * scope.
    *
    * @param id the data source ID
-   * @param input the partial update input
+   * @param input the metadata
    * @return the updated data source
-   * @throws InvalidInputException if the data source is not AVAILABLE or violates in-use
-   *     constraints
+   * @throws InvalidInputException if the data source is not AVAILABLE
    */
   @Override
   @Transactional
-  public DataSource updateReleasedMeta(UUID id, DataSourceInputDTO input) {
+  public DataSource updateReleasedMeta(UUID id, DataSourceMetaInputDTO input) {
     DataSource entity = findByIdOrThrow(id);
 
     if (entity.getDataSourceStatus() != DataSourceStatus.AVAILABLE) {
@@ -353,109 +430,43 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
           getEntityName(), id, "Only data sources in AVAILABLE status can have metadata updated");
     }
 
-    boolean inUse = pipelineRepository.existsByDataSourcesId(id);
-
-    if (inUse) {
-      validateInUseConstraints(input, entity);
-    }
-
-    if (input.getName() != null) {
-      entity.setName(input.getName());
-    }
-    if (input.getDescription() != null) {
-      entity.setDescription(input.getDescription());
-    }
-    if (input.getAssignments() != null) {
-      Set<Assignment> assignments =
-          input.getAssignments().stream()
-              .distinct()
-              .map(dto -> getAssignmentFactory().build(dto))
-              .collect(Collectors.toSet());
-      entity.setAssignments(assignments);
-    }
+    entity.setName(input.getName());
+    entity.setDescription(input.getDescription());
+    replaceAssignments(entity, input.getAssignments());
     if (input.getDatapoolScope() != null) {
       applyDatapoolScope(entity, input.getDatapoolScope());
-      if (inUse) {
-        revalidateLinkedDatasetsAgainstNewScope(entity);
-      }
-    }
-
-    if (!inUse) {
-      applyTechnicalFields(input, entity);
     }
 
     return save(entity);
   }
 
+  @Override
+  public DataSourceMetaInputDTO toMetaInput(DataSource entity) {
+    return dataSourceMapper.toMetaInput(entity);
+  }
+
   /**
-   * Re-asserts the DataSource→DataPool scope rule after this DataSource's own scope was narrowed,
-   * for every dataset it already feeds. Narrowing a bound DataSource (e.g. {@code ALL → SPECIFIC}
-   * excluding a pool it is linked into, or {@code → NONE}) would otherwise reach the same persisted
-   * state the pipeline-write validation rejects, without any path re-checking it. Each referencing
-   * pipeline is validated against its own dataset's datapool; the managed DataSource already
-   * carries the new scope.
+   * Re-asserts the DataSource→DataPool scope rule after this DataSource's own scope was set, for
+   * every dataset it already feeds; a data source without an ID feeds none yet. Narrowing a bound
+   * DataSource (e.g. {@code ALL → SPECIFIC} excluding a pool it is linked into, or {@code → NONE})
+   * would otherwise reach the same persisted state the pipeline-write validation rejects, without
+   * any path re-checking it. Each referencing pipeline is validated against its own dataset's
+   * datapool; the managed DataSource already carries the new scope.
    *
    * @param dataSource the DataSource whose scope has just been changed
    * @throws de.civitascore.portal.util.DataSourceScopeViolationException if it is now out of scope
    *     for any dataset it feeds
    */
   private void revalidateLinkedDatasetsAgainstNewScope(DataSource dataSource) {
+    if (dataSource.getId() == null) {
+      return;
+    }
     List<DataSource> sources = List.of(dataSource);
     pipelineRepository
         .findByDataSourcesId(dataSource.getId())
         .forEach(
             pipeline ->
                 datapoolScopeValidator.validate(sources, pipeline.getDataSet().getDataPool()));
-  }
-
-  private void validateInUseConstraints(DataSourceInputDTO input, DataSource entity) {
-    if (input.getConnectorType() != null && input.getConnectorType() != entity.getConnectorType()) {
-      throw new InvalidInputException(
-          getEntityName(),
-          entity.getId(),
-          "Cannot change connector type of a data source that is in use");
-    }
-    if (input.getConfiguration() != null) {
-      throw new InvalidInputException(
-          getEntityName(),
-          entity.getId(),
-          "Cannot change configuration of a data source that is in use");
-    }
-    UUID existingDsvId =
-        entity.getDataStructureVersion() != null ? entity.getDataStructureVersion().getId() : null;
-    if (input.getDataStructureVersionId() != null
-        && !input.getDataStructureVersionId().equals(existingDsvId)) {
-      throw new InvalidInputException(
-          getEntityName(),
-          entity.getId(),
-          "Cannot change data structure version of a data source that is in use");
-    }
-  }
-
-  private void applyTechnicalFields(DataSourceInputDTO input, DataSource entity) {
-    if (input.getConnectorType() != null) {
-      entity.setConnectorType(input.getConnectorType());
-    }
-    if (input.getDataStructureVersionId() != null) {
-      entity.setDataStructureVersion(resolveAuthorizedVersion(input.getDataStructureVersionId()));
-    }
-    if (input.getConfiguration() != null) {
-      ConnectorType type = entity.getConnectorType();
-      if (type == null) {
-        throw new InvalidInputException(
-            getEntityName(), entity.getId(), "Cannot set configuration without a connector type");
-      }
-      ConnectorHandler handler = connectorHandlerRegistry.getHandlerOrThrow(type);
-
-      Map<String, Object> existingConfig = copyConfiguration(entity.getConfiguration());
-
-      Map<String, Object> normalized = handler.normalizeAndValidate(input.getConfiguration());
-      Map<String, Object> encrypted = handler.encryptSensitiveFields(normalized);
-      if (existingConfig != null) {
-        restoreMaskedValues(encrypted, existingConfig, handler, normalized);
-      }
-      entity.setConfiguration(encrypted);
-    }
   }
 
   /**
@@ -474,8 +485,24 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
       throw new InvalidInputException(
           getEntityName(), id, "Cannot delete a released data source. Unrelease it first.");
     }
+    // A draft may be referenced too, and postDelete drops the Model Forge artifact before the
+    // foreign key aborts the commit, which would leave the surviving row pinned to a dead URN.
+    validateNotInUse(id);
 
     return entity;
+  }
+
+  /**
+   * After the data source row is deleted, delete the backing configuration artifact from Model
+   * Forge in the same transaction. No-op when no configuration was ever stored.
+   *
+   * @param entity the deleted data source
+   */
+  @Override
+  protected void postDelete(DataSource entity) {
+    if (entity != null && entity.getConfigurationLogicalUrn() != null) {
+      modelRegistryGateway.deletePayload(entity.getConfigurationLogicalUrn());
+    }
   }
 
   private void applyDatapoolScope(DataSource entity, DatapoolScopeInputDTO scope) {
@@ -485,6 +512,7 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
     if (scope.getType() == DatapoolScopeType.SPECIFIC) {
       entity.getScopedDataPools().addAll(resolveSpecificDatapools(scope));
     }
+    revalidateLinkedDatasetsAgainstNewScope(entity);
   }
 
   private void requireScopeTypePresent(DatapoolScopeInputDTO scope, UUID entityId) {
@@ -527,7 +555,7 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
           getEntityName(), entity.getId(), "Connector type is required for validation");
     }
 
-    Map<String, Object> config = entity.getConfiguration();
+    Map<String, Object> config = fetchConfiguration(entity);
     if (config == null || config.isEmpty()) {
       throw new InvalidInputException(
           getEntityName(), entity.getId(), "Configuration is required for releasing");
@@ -541,44 +569,6 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
       throw new InvalidInputException(
           getEntityName(), entity.getId(), "Invalid configuration: " + String.join("; ", errors));
     }
-  }
-
-  /**
-   * Returns the AVAILABLE data sources a dataset in the given datapool may build a pipeline from,
-   * ordered by name.
-   *
-   * <p>Restricted to AVAILABLE because {@code PipelineService} rejects anything else on save, so
-   * offering a DRAFT source would only produce a failure one step later.
-   *
-   * @param dataPool the datapool of the dataset, or {@code null} for a pool-less dataset
-   * @return the usable data sources, ordered by name
-   */
-  @Transactional(readOnly = true)
-  public List<DataSource> findUsableIn(DataPool dataPool) {
-    Specification<DataSource> usable =
-        DataSourceDatapoolUsability.usableInPool(dataPool == null ? null : dataPool.getId())
-            .and(
-                (root, query, cb) ->
-                    cb.equal(root.get("dataSourceStatus"), DataSourceStatus.AVAILABLE));
-    return findAll(usable, Pageable.unpaged(Sort.by(Sort.Direction.ASC, "name"))).getContent();
-  }
-
-  /**
-   * Returns the data structure version linked to the given data source, or {@code null} if none is
-   * linked.
-   *
-   * @param dataSourceId the data source ID
-   * @return the linked {@link DataStructureVersion}, or {@code null}
-   * @throws de.civitascore.portal.util.ResourceNotFoundException if the data source does not exist
-   */
-  @Transactional(readOnly = true)
-  public DataStructureVersion findLinkedDataStructureVersion(UUID dataSourceId) {
-    DataSource dataSource = findByIdOrThrow(dataSourceId);
-    if (dataSource.getDataStructureVersion() == null) {
-      return null;
-    }
-    return dataStructureVersionService.findByIdOrThrow(
-        dataSource.getDataStructureVersion().getId());
   }
 
   /**
@@ -599,22 +589,21 @@ public class DataSourceService extends BaseDataEntityService<DataSource, DataSou
     } catch (AccessDeniedException e) {
       throw new ResourceNotFoundException(getEntityName(), versionId);
     }
-    validateDataStructureVersionLinkable(dsv);
     return dsv;
   }
 
-  private void validateDataStructureVersionLinkable(DataStructureVersion dsv) {
+  private void validateDataStructureVersionAvailable(DataStructureVersion dsv) {
     if (dsv.getDataStructureVersionStatus() != DataStructureVersionStatus.AVAILABLE) {
       throw new InvalidInputException(
           getEntityName(),
           dsv.getId(),
-          "DataStructureVersion must be in AVAILABLE status to be linked to a DataSource");
+          "DataStructureVersion must be in AVAILABLE status for an AVAILABLE DataSource");
     }
     if (dsv.getDataStructure().getDataStructureStatus() != DataStructureStatus.AVAILABLE) {
       throw new InvalidInputException(
           getEntityName(),
           dsv.getId(),
-          "The parent DataStructure must be in AVAILABLE status to be linked to a DataSource");
+          "The parent DataStructure must be in AVAILABLE status for an AVAILABLE DataSource");
     }
   }
 

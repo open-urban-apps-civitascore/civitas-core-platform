@@ -14,6 +14,9 @@ import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.input.DataSourceInputDTO;
+import de.civitascore.portal.model.input.DatapoolScopeInputDTO;
+import de.civitascore.portal.model.input.assignment.AssignmentScopedInputDTO;
+import de.civitascore.portal.model.output.AssignmentOutputDTO;
 import de.civitascore.portal.model.output.DataSourceOutputDTO;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
@@ -30,11 +33,14 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 
 @DisplayName("DataSource Controller Integration Tests")
@@ -234,6 +240,22 @@ class DataSourceControllerIntegrationTest
     }
 
     @Test
+    @DisplayName("Should fail to create data source with blank description")
+    void shouldFailToCreateWithBlankDescription() {
+      DataSourceInputDTO input = createValidInput();
+      input.setDescription("  ");
+
+      ResponseEntity<String> response =
+          restTemplate.exchange(
+              getEndpointPath(),
+              HttpMethod.POST,
+              new HttpEntity<>(input, createAuthHeaders()),
+              String.class);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
     @DisplayName("Should fail to create data source without authentication")
     void shouldFailToCreateWithoutAuth() {
       ResponseEntity<String> response = performRequestWithoutAuth("", HttpMethod.POST);
@@ -260,6 +282,21 @@ class DataSourceControllerIntegrationTest
       assertThat(config.get("user")).isEqualTo("admin");
       assertThat(config.get("password")).isEqualTo(ConnectorHandler.MASKED_VALUE);
     }
+
+    @Test
+    @DisplayName("Should store the configuration under the data source's id")
+    void shouldStoreTheConfigurationUnderTheDataSourceId() {
+      ResponseEntity<DataSourceOutputDTO> response = performCreate(createValidSqlInput());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      UUID dataSourceId = response.getBody().getId();
+      assertThat(
+              dataSourceRepository
+                  .findById(dataSourceId)
+                  .orElseThrow()
+                  .getConfigurationLogicalUrn())
+          .isEqualTo("urn:core:platform:civitas:datasource:common:" + dataSourceId);
+    }
   }
 
   @Nested
@@ -271,12 +308,12 @@ class DataSourceControllerIntegrationTest
     void shouldNormalizeBlankOptionalStringsOnCreate() {
       DataSourceInputDTO input = new DataSourceInputDTO();
       input.setName("mqtt_blank_test_" + UUID.randomUUID().toString().substring(0, 8));
+      input.setDescription("a description");
       input.setConnectorType(ConnectorType.MQTT);
       Map<String, Object> config = new HashMap<>();
       config.put("urls", List.of("tcp://broker:1883"));
       config.put("topics", List.of("sensor/data"));
       config.put("qos", 1);
-      config.put("client_id", "");
       config.put("connect_timeout", "   ");
       config.put("keepalive", "");
       config.put("user", " ");
@@ -286,7 +323,6 @@ class DataSourceControllerIntegrationTest
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
       Map<String, Object> resultConfig = response.getBody().getConfiguration();
-      assertThat(resultConfig.get("client_id")).isNull();
       assertThat(resultConfig.get("connect_timeout")).isNull();
       assertThat(resultConfig.get("keepalive")).isNull();
       assertThat(resultConfig.get("user")).isNull();
@@ -297,22 +333,27 @@ class DataSourceControllerIntegrationTest
     void shouldPersistNonBlankOptionalStringsUnchanged() {
       DataSourceInputDTO input = new DataSourceInputDTO();
       input.setName("mqtt_nonblank_test_" + UUID.randomUUID().toString().substring(0, 8));
+      input.setDescription("a description");
       input.setConnectorType(ConnectorType.MQTT);
       input.setConfiguration(
           Map.of(
-              "urls", List.of("tcp://broker:1883"),
-              "topics", List.of("sensor/data"),
-              "qos", 1,
-              "client_id", "my-client",
-              "connect_timeout", "5s",
-              "keepalive", "30s",
-              "user", "mqttuser"));
+              "urls",
+              List.of("tcp://broker:1883"),
+              "topics",
+              List.of("sensor/data"),
+              "qos",
+              1,
+              "connect_timeout",
+              "5s",
+              "keepalive",
+              "30s",
+              "user",
+              "mqttuser"));
 
       ResponseEntity<DataSourceOutputDTO> response = performCreate(input);
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
       Map<String, Object> resultConfig = response.getBody().getConfiguration();
-      assertThat(resultConfig.get("client_id")).isEqualTo("my-client");
       assertThat(resultConfig.get("connect_timeout")).isEqualTo("5s");
       assertThat(resultConfig.get("keepalive")).isEqualTo("30s");
       assertThat(resultConfig.get("user")).isEqualTo("mqttuser");
@@ -391,6 +432,20 @@ class DataSourceControllerIntegrationTest
     }
 
     @Test
+    @DisplayName("Should reject PATCH that sets description to null")
+    void shouldRejectSettingDescriptionToNullWithPatch() {
+      UUID id = createTestEntity();
+
+      Map<String, Object> patchMap = Collections.singletonMap("description", null);
+
+      ResponseEntity<DataSourceOutputDTO> response = performPatch(id, patchMap);
+
+      assertThat(response.getStatusCode())
+          .as("Description is mandatory and cannot be cleared via PATCH")
+          .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
     @DisplayName("PUT should update data source")
     void putShouldUpdateDataSource() {
       UUID id = createTestEntity();
@@ -418,6 +473,22 @@ class DataSourceControllerIntegrationTest
       assertThat(response.getBody()).isNotNull();
       assertThat(response.getBody().getName()).isEqualTo(originalName);
       assertThat(response.getBody().getDescription()).isEqualTo("New description");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"assignments", "datapoolScope"})
+    @DisplayName("Should reject an explicit null for a field that cannot hold null with PATCH")
+    void shouldRejectExplicitNullWithPatch(String field) {
+      UUID id = createTestEntity();
+      Map<String, Object> patch = new HashMap<>();
+      patch.put(field, null);
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + id, HttpMethod.PATCH, createAuthHeaders(), patch);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail()).contains(field);
     }
   }
 
@@ -464,6 +535,7 @@ class DataSourceControllerIntegrationTest
     void shouldFailToReleaseWithoutConfiguration() {
       DataSourceInputDTO input = new DataSourceInputDTO();
       input.setName("bare_source_" + UUID.randomUUID().toString().substring(0, 8));
+      input.setDescription("a description");
       input.setConnectorType(ConnectorType.MQTT);
 
       ResponseEntity<DataSourceOutputDTO> createResponse = performCreate(input);
@@ -509,6 +581,24 @@ class DataSourceControllerIntegrationTest
       ResponseEntity<Void> response = performDelete(id);
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    @DisplayName("Should refuse to delete a DRAFT data source that a Pipeline references")
+    void shouldRefuseDeletingDraftDataSourceReferencedByPipeline() {
+      UUID id = createTestEntity();
+      linkDataSourceToDataSetViaStatus(
+          dataSourceRepository.findById(id).orElseThrow(), DataSetStatus.DRAFT);
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + id, HttpMethod.DELETE, createAuthHeaders(), null);
+
+      // The foreign key also answers 409, so only the problem type shows the guard ran before
+      // postDelete dropped the Model Forge artifact.
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+      assertThat(response.getBody().getType()).hasToString("urn:civitas:error:RESOURCE_IN_USE");
+      assertThat(dataSourceRepository.existsById(id)).isTrue();
     }
 
     @Test
@@ -595,6 +685,7 @@ class DataSourceControllerIntegrationTest
     void patchMqttWithNewPasswordShouldEncrypt() {
       DataSourceInputDTO input = new DataSourceInputDTO();
       input.setName("mqtt_patch_test_" + UUID.randomUUID().toString().substring(0, 8));
+      input.setDescription("a description");
       input.setConnectorType(ConnectorType.MQTT);
       input.setConfiguration(
           Map.of(
@@ -627,6 +718,7 @@ class DataSourceControllerIntegrationTest
     void patchMqttNonSensitiveFieldsShouldPreservePassword() {
       DataSourceInputDTO input = new DataSourceInputDTO();
       input.setName("mqtt_patch_preserve_" + UUID.randomUUID().toString().substring(0, 8));
+      input.setDescription("a description");
       input.setConnectorType(ConnectorType.MQTT);
       input.setConfiguration(
           Map.of(
@@ -746,12 +838,12 @@ class DataSourceControllerIntegrationTest
       UUID secondId = createReleasableTestEntity();
       performRelease(secondId);
 
-      Map<String, Object> metaUpdate = Map.of("name", existingName);
+      Map<String, Object> metaUpdate = Map.of("name", existingName, "description", "a description");
 
       ResponseEntity<DataSourceOutputDTO> response =
           restTemplate.exchange(
               getEndpointPath() + "/" + secondId + "/released/meta",
-              HttpMethod.PUT,
+              HttpMethod.PATCH,
               new HttpEntity<>(metaUpdate, createAuthHeaders()),
               DataSourceOutputDTO.class);
 
@@ -793,37 +885,33 @@ class DataSourceControllerIntegrationTest
     }
 
     @Test
-    @DisplayName("Should reject linking a DRAFT DataStructureVersion")
-    void shouldRejectLinkingDraftDataStructureVersion() {
+    @DisplayName("Should save a DRAFT DataSource with a DRAFT DataStructureVersion")
+    void shouldSaveDraftDataSourceWithDraftDataStructureVersion() {
       UUID dsvId = createDraftDataStructureVersionId();
       DataSourceInputDTO input = createValidInput();
       input.setDataStructureVersionId(dsvId);
 
-      ResponseEntity<String> response =
-          restTemplate.exchange(
-              getEndpointPath(),
-              HttpMethod.POST,
-              new HttpEntity<>(input, createAuthHeaders()),
-              String.class);
+      ResponseEntity<DataSourceOutputDTO> response = performCreate(input);
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      assertThat(response.getBody().getDataStructureVersion().getId()).isEqualTo(dsvId);
+      assertThat(performReleaseExpectingError(response.getBody().getId()).getStatusCode())
+          .isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test
-    @DisplayName("Should reject linking when parent DataStructure is DRAFT")
-    void shouldRejectLinkingWhenParentDataStructureIsDraft() {
+    @DisplayName("Should save a DRAFT DataSource when the parent DataStructure is DRAFT")
+    void shouldSaveDraftDataSourceWithDraftParentDataStructure() {
       UUID dsvId = createDsvWithDraftParentDataStructure();
       DataSourceInputDTO input = createValidInput();
       input.setDataStructureVersionId(dsvId);
 
-      ResponseEntity<String> response =
-          restTemplate.exchange(
-              getEndpointPath(),
-              HttpMethod.POST,
-              new HttpEntity<>(input, createAuthHeaders()),
-              String.class);
+      ResponseEntity<DataSourceOutputDTO> response = performCreate(input);
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      assertThat(response.getBody().getDataStructureVersion().getId()).isEqualTo(dsvId);
+      assertThat(performReleaseExpectingError(response.getBody().getId()).getStatusCode())
+          .isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test
@@ -905,6 +993,7 @@ class DataSourceControllerIntegrationTest
     void shouldMaskSensitiveMqttFieldsInGetResponse() {
       DataSourceInputDTO input = new DataSourceInputDTO();
       input.setName("mqtt_with_password_" + UUID.randomUUID().toString().substring(0, 8));
+      input.setDescription("a description");
       input.setConnectorType(ConnectorType.MQTT);
       input.setConfiguration(
           Map.of(
@@ -946,6 +1035,7 @@ class DataSourceControllerIntegrationTest
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(response.getBody().isInUse()).isFalse();
+      assertThat(response.getBody().isInUseByReleased()).isFalse();
     }
 
     @Test
@@ -959,6 +1049,7 @@ class DataSourceControllerIntegrationTest
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(response.getBody().isInUse()).isTrue();
+      assertThat(response.getBody().isInUseByReleased()).isFalse();
     }
 
     @Test
@@ -971,6 +1062,7 @@ class DataSourceControllerIntegrationTest
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(response.getBody().isInUse()).isTrue();
+      assertThat(response.getBody().isInUseByReleased()).isFalse();
     }
 
     @Test
@@ -983,6 +1075,7 @@ class DataSourceControllerIntegrationTest
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(response.getBody().isInUse()).isTrue();
+      assertThat(response.getBody().isInUseByReleased()).isTrue();
     }
   }
 
@@ -1002,7 +1095,7 @@ class DataSourceControllerIntegrationTest
       ResponseEntity<DataSourceOutputDTO> response =
           exchange(
               getEndpointPath() + "/" + id + "/released/meta",
-              HttpMethod.PUT,
+              HttpMethod.PATCH,
               createAuthHeaders(),
               metaUpdate,
               getOutputTypeReference());
@@ -1010,65 +1103,6 @@ class DataSourceControllerIntegrationTest
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(response.getBody().getName()).isEqualTo("updated-name");
       assertThat(response.getBody().getDescription()).isEqualTo("updated-desc");
-    }
-
-    @Test
-    @DisplayName("Should update configuration of AVAILABLE data source via released/meta")
-    void shouldUpdateConfiguration() {
-      UUID id = createReleasableTestEntity();
-      performRelease(id);
-
-      Map<String, Object> newConfig =
-          Map.of(
-              "urls", List.of("tcp://new-broker:1883"),
-              "topics", List.of("new/topic"),
-              "qos", 2);
-      Map<String, Object> metaUpdate = Map.of("name", "updated-name", "configuration", newConfig);
-
-      ResponseEntity<DataSourceOutputDTO> response =
-          exchange(
-              getEndpointPath() + "/" + id + "/released/meta",
-              HttpMethod.PUT,
-              createAuthHeaders(),
-              metaUpdate,
-              getOutputTypeReference());
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      Map<String, Object> config = response.getBody().getConfiguration();
-      assertThat(config.get("urls")).isEqualTo(List.of("tcp://new-broker:1883"));
-      assertThat(config.get("topics")).isEqualTo(List.of("new/topic"));
-      assertThat(config.get("qos")).isEqualTo(2);
-    }
-
-    @Test
-    @DisplayName("Should preserve masked password when updating configuration via released/meta")
-    void shouldPreserveMaskedPassword() {
-      UUID id = createReleasableSqlTestEntity();
-      performRelease(id);
-
-      Map<String, Object> newConfig =
-          new HashMap<>(
-              Map.of(
-                  "driver", "postgres",
-                  "dsn", "postgres://new-host:5432/db",
-                  "table", "measurements",
-                  "columns", List.of("id", "value", "timestamp"),
-                  "user", "admin",
-                  "password", ConnectorHandler.MASKED_VALUE));
-      Map<String, Object> metaUpdate = Map.of("name", "updated-sql", "configuration", newConfig);
-
-      ResponseEntity<DataSourceOutputDTO> response =
-          exchange(
-              getEndpointPath() + "/" + id + "/released/meta",
-              HttpMethod.PUT,
-              createAuthHeaders(),
-              metaUpdate,
-              getOutputTypeReference());
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      Map<String, Object> config = response.getBody().getConfiguration();
-      assertThat(config.get("dsn")).isEqualTo("postgres://new-host:5432/db");
-      assertThat(config.get("password")).isEqualTo(ConnectorHandler.MASKED_VALUE);
     }
 
     @Test
@@ -1086,12 +1120,13 @@ class DataSourceControllerIntegrationTest
               getOutputTypeReference());
       Map<String, Object> originalConfig = before.getBody().getConfiguration();
 
-      Map<String, Object> metaUpdate = Map.of("name", "updated-name");
+      Map<String, Object> metaUpdate =
+          Map.of("name", "updated-name", "description", "a description");
 
       ResponseEntity<DataSourceOutputDTO> response =
           exchange(
               getEndpointPath() + "/" + id + "/released/meta",
-              HttpMethod.PUT,
+              HttpMethod.PATCH,
               createAuthHeaders(),
               metaUpdate,
               getOutputTypeReference());
@@ -1105,12 +1140,13 @@ class DataSourceControllerIntegrationTest
     void shouldRejectUpdateOnDraftDataSource() {
       UUID id = createReleasableTestEntity();
 
-      Map<String, Object> metaUpdate = Map.of("name", "updated-name");
+      Map<String, Object> metaUpdate =
+          Map.of("name", "updated-name", "description", "a description");
 
       ResponseEntity<String> response =
           restTemplate.exchange(
               getEndpointPath() + "/" + id + "/released/meta",
-              HttpMethod.PUT,
+              HttpMethod.PATCH,
               new HttpEntity<>(metaUpdate, createAuthHeaders()),
               String.class);
 
@@ -1129,7 +1165,7 @@ class DataSourceControllerIntegrationTest
       ResponseEntity<DataSourceOutputDTO> response =
           exchange(
               getEndpointPath() + "/" + dataSource.getId() + "/released/meta",
-              HttpMethod.PUT,
+              HttpMethod.PATCH,
               createAuthHeaders(),
               metaUpdate,
               getOutputTypeReference());
@@ -1140,71 +1176,151 @@ class DataSourceControllerIntegrationTest
     }
 
     @Test
-    @DisplayName("Should reject configuration change when in use")
-    void shouldRejectConfigurationChangeWhenInUse() {
-      DataSource dataSource = createAvailableDataSource();
-      linkDataSourceToDataSetViaStatus(dataSource, DataSetStatus.AVAILABLE);
+    @DisplayName("Should replace assignments of AVAILABLE data source via released/meta")
+    void shouldReplaceAssignmentsViaReleasedMeta() {
+      UUID groupId1 = portalData.group().getId();
+      UUID groupId2 = portalData.group().getId();
+      UUID roleId = portalData.role().getId();
 
-      Map<String, Object> newConfig =
-          Map.of(
-              "urls", List.of("tcp://new-broker:1883"),
-              "topics", List.of("new/topic"),
-              "qos", 2);
-      Map<String, Object> metaUpdate = Map.of("name", "updated-name", "configuration", newConfig);
+      AssignmentScopedInputDTO initialAssignment = new AssignmentScopedInputDTO();
+      initialAssignment.setGroupId(groupId1);
+      initialAssignment.setRoleId(roleId);
 
-      ResponseEntity<String> response =
-          restTemplate.exchange(
-              getEndpointPath() + "/" + dataSource.getId() + "/released/meta",
-              HttpMethod.PUT,
-              new HttpEntity<>(metaUpdate, createAuthHeaders()),
-              String.class);
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-    }
-
-    @Test
-    @DisplayName("Should reject connector type change when in use")
-    void shouldRejectConnectorTypeChangeWhenInUse() {
-      DataSource dataSource = createAvailableDataSource();
-      linkDataSourceToDataSetViaStatus(dataSource, DataSetStatus.READY);
-
-      Map<String, Object> metaUpdate = Map.of("name", "updated-name", "connectorType", "SQL");
-
-      ResponseEntity<String> response =
-          restTemplate.exchange(
-              getEndpointPath() + "/" + dataSource.getId() + "/released/meta",
-              HttpMethod.PUT,
-              new HttpEntity<>(metaUpdate, createAuthHeaders()),
-              String.class);
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-    }
-
-    @Test
-    @DisplayName("Should allow full update when not in use")
-    void shouldAllowFullUpdateWhenNotInUse() {
-      UUID id = createReleasableTestEntity();
+      DataSourceInputDTO input = createValidInput();
+      input.setDataStructureVersionId(createAvailableDataStructureVersionId());
+      input.setAssignments(Set.of(initialAssignment));
+      UUID id = performCreate(input).getBody().getId();
       performRelease(id);
 
-      Map<String, Object> newConfig =
-          Map.of(
-              "urls", List.of("tcp://new-broker:1883"),
-              "topics", List.of("new/topic"),
-              "qos", 2);
-      Map<String, Object> fullUpdate = Map.of("name", "updated-name", "configuration", newConfig);
+      AssignmentScopedInputDTO replacementAssignment = new AssignmentScopedInputDTO();
+      replacementAssignment.setGroupId(groupId2);
+      replacementAssignment.setRoleId(roleId);
 
       ResponseEntity<DataSourceOutputDTO> response =
           exchange(
               getEndpointPath() + "/" + id + "/released/meta",
-              HttpMethod.PUT,
+              HttpMethod.PATCH,
               createAuthHeaders(),
-              fullUpdate,
+              Map.of("assignments", Set.of(replacementAssignment)),
               getOutputTypeReference());
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(response.getBody().getName()).isEqualTo("updated-name");
-      Map<String, Object> config = response.getBody().getConfiguration();
-      assertThat(config.get("urls")).isEqualTo(List.of("tcp://new-broker:1883"));
+
+      ResponseEntity<List<AssignmentOutputDTO>> assignmentsResponse =
+          restTemplate.exchange(
+              getEndpointPath() + "/" + id + "/assignments",
+              HttpMethod.GET,
+              new HttpEntity<>(createAuthHeaders()),
+              new ParameterizedTypeReference<>() {});
+
+      assertThat(assignmentsResponse.getBody()).hasSize(1);
+      assertThat(assignmentsResponse.getBody().getFirst().getGroup().getId()).isEqualTo(groupId2);
+    }
+
+    @Test
+    @DisplayName(
+        "Should reject clearing the description of AVAILABLE data source with an explicit null")
+    void shouldRejectClearingDescriptionWithNull() {
+      UUID id = createReleasableTestEntity();
+      performRelease(id);
+
+      Map<String, Object> metaUpdate = new HashMap<>();
+      metaUpdate.put("description", null);
+
+      ResponseEntity<String> response =
+          restTemplate.exchange(
+              getEndpointPath() + "/" + id + "/released/meta",
+              HttpMethod.PATCH,
+              new HttpEntity<>(metaUpdate, createAuthHeaders()),
+              String.class);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"assignments", "datapoolScope"})
+    @DisplayName("Should reject an explicit null for a field that cannot hold null")
+    void shouldRejectExplicitNullInMetaPatch(String field) {
+      UUID id = createReleasableTestEntity();
+      performRelease(id);
+      Map<String, Object> metaUpdate = new HashMap<>();
+      metaUpdate.put(field, null);
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + id + "/released/meta",
+              HttpMethod.PATCH,
+              createAuthHeaders(),
+              metaUpdate);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail()).contains(field);
+    }
+
+    @Test
+    @DisplayName("Should reject a field that the data source input does not have")
+    void shouldRejectUnknownFieldInMetaPatch() {
+      UUID id = createReleasableTestEntity();
+      performRelease(id);
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + id + "/released/meta",
+              HttpMethod.PATCH,
+              createAuthHeaders(),
+              Map.of("name", "updated-name", "dataSourceStatus", "DRAFT"));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail()).contains("dataSourceStatus");
+      assertThat(performGetById(id).getBody().getName()).isNotEqualTo("updated-name");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"connectorType", "configuration", "dataStructureVersionId"})
+    @DisplayName("Should reject a field fixed after release when no dataset uses the data source")
+    void shouldRejectFieldFixedAfterReleaseWhenNotInUse(String field) {
+      UUID id = createReleasableTestEntity();
+      performRelease(id);
+
+      assertRejectedAndUnchanged(id, field);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"connectorType", "configuration", "dataStructureVersionId"})
+    @DisplayName("Should reject a field fixed after release when an AVAILABLE dataset uses it")
+    void shouldRejectFieldFixedAfterReleaseWhenInUse(String field) {
+      DataSource dataSource = createAvailableDataSource();
+      linkDataSourceToDataSetViaStatus(dataSource, DataSetStatus.AVAILABLE);
+
+      assertRejectedAndUnchanged(dataSource.getId(), field);
+    }
+
+    private void assertRejectedAndUnchanged(UUID id, String field) {
+      DataSourceOutputDTO before = performGetById(id).getBody();
+      Map<String, Object> newValues =
+          Map.of(
+              "connectorType",
+              "SQL",
+              "configuration",
+              Map.of("urls", List.of("tcp://new-broker:1883"), "topics", List.of("new/topic")),
+              "dataStructureVersionId",
+              createAvailableDataStructureVersionId());
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + id + "/released/meta",
+              HttpMethod.PATCH,
+              createAuthHeaders(),
+              Map.of("name", "updated-name", field, newValues.get(field)));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail()).contains(field);
+      DataSourceOutputDTO after = performGetById(id).getBody();
+      assertThat(after.getName()).isEqualTo(before.getName());
+      assertThat(after.getConnectorType()).isEqualTo(before.getConnectorType());
+      assertThat(after.getConfiguration()).isEqualTo(before.getConfiguration());
+      assertThat(after.getDataStructureVersion().getId())
+          .isEqualTo(before.getDataStructureVersion().getId());
     }
   }
 
@@ -1225,14 +1341,14 @@ class DataSourceControllerIntegrationTest
     }
 
     @Test
-    @DisplayName("Should return 409 when unreleasing a DataSource in use by a READY DataSet")
-    void shouldReturn409WhenInUseByReadyDataSet() {
+    @DisplayName("Should unrelease a DataSource a READY DataSet uses")
+    void shouldUnreleaseWhenInUseByReadyDataSet() {
       DataSource dataSource = createAvailableDataSource();
       linkDataSourceToDataSetViaStatus(dataSource, DataSetStatus.READY);
 
-      ResponseEntity<String> response = performUnreleaseExpectingError(dataSource.getId());
+      ResponseEntity<DataSourceOutputDTO> response = performUnrelease(dataSource.getId());
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     @Test
@@ -1247,15 +1363,15 @@ class DataSourceControllerIntegrationTest
     }
 
     @Test
-    @DisplayName(
-        "Should return 409 when unreleasing a DataSource referenced by a Pipeline in a DRAFT DataSet")
-    void shouldReturn409WhenInUseByDraftDataSet() {
+    @DisplayName("Should unrelease a DataSource a Pipeline in a DRAFT DataSet references")
+    void shouldUnreleaseWhenInUseByDraftDataSet() {
       DataSource dataSource = createAvailableDataSource();
       linkDataSourceToDataSetViaStatus(dataSource, DataSetStatus.DRAFT);
 
-      ResponseEntity<String> response = performUnreleaseExpectingError(dataSource.getId());
+      ResponseEntity<DataSourceOutputDTO> response = performUnrelease(dataSource.getId());
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody().getDataSourceStatus()).isEqualTo(DataSourceStatus.DRAFT);
     }
   }
 
@@ -1364,6 +1480,134 @@ class DataSourceControllerIntegrationTest
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(response.getBody()).isNotNull();
       return response.getBody();
+    }
+  }
+
+  @Nested
+  @DisplayName("DataPool Scope Change Tests")
+  class DatapoolScopeChangeTests {
+
+    private DataPool usedPool;
+    private DataPool otherPool;
+
+    private void createPools() {
+      usedPool = portalData.dataPool();
+      otherPool = portalData.dataPool();
+    }
+
+    private void useInDataSetOfPool(DataSource dataSource, DataPool pool) {
+      DataSet dataSet = portalData.dataSet(b -> b.dataPool(pool));
+      portalData.pipeline(dataSet, b -> b.dataSources(Set.of(dataSource)));
+    }
+
+    private DataSource draftDataSourceUsedInPool() {
+      createPools();
+      DataSource dataSource =
+          portalData.dataSource(b -> b.datapoolScopeType(DatapoolScopeType.ALL));
+      useInDataSetOfPool(dataSource, usedPool);
+      return dataSource;
+    }
+
+    private DatapoolScopeInputDTO specificScope(DataPool pool) {
+      DatapoolScopeInputDTO scope = new DatapoolScopeInputDTO();
+      scope.setType(DatapoolScopeType.SPECIFIC);
+      scope.setDatapoolIds(List.of(pool.getId()));
+      return scope;
+    }
+
+    private Map<String, Object> specificScopePatch(DataPool pool) {
+      return Map.of(
+          "datapoolScope",
+          Map.of("type", "SPECIFIC", "datapoolIds", List.of(pool.getId().toString())));
+    }
+
+    private void assertScopeViolationAndScopeUnchanged(
+        ResponseEntity<ProblemDetail> response, UUID id) {
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+      assertThat(response.getBody()).isNotNull();
+      assertThat(response.getBody().getProperties()).containsKey("offendingDataSourceIds");
+      assertThat(performGetById(id).getBody().getDatapoolScope().getType())
+          .isEqualTo(DatapoolScopeType.ALL);
+    }
+
+    @Test
+    @DisplayName("PUT on a DRAFT data source should reject a scope that excludes a using dataset")
+    void putDraft_whenScopeExcludesUsingDataSetPool_shouldRejectAndKeepScope() {
+      DataSource dataSource = draftDataSourceUsedInPool();
+      DataSourceInputDTO input = createUpdateInput();
+      input.setDatapoolScope(specificScope(otherPool));
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + dataSource.getId(),
+              HttpMethod.PUT,
+              createAuthHeaders(),
+              input);
+
+      assertScopeViolationAndScopeUnchanged(response, dataSource.getId());
+    }
+
+    @Test
+    @DisplayName("PATCH on a DRAFT data source should reject a scope that excludes a using dataset")
+    void patchDraft_whenScopeExcludesUsingDataSetPool_shouldRejectAndKeepScope() {
+      DataSource dataSource = draftDataSourceUsedInPool();
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + dataSource.getId(),
+              HttpMethod.PATCH,
+              createAuthHeaders(),
+              specificScopePatch(otherPool));
+
+      assertScopeViolationAndScopeUnchanged(response, dataSource.getId());
+    }
+
+    @Test
+    @DisplayName("PUT on a DRAFT data source should accept a narrowed scope that keeps the pool")
+    void putDraft_whenScopeKeepsUsingDataSetPool_shouldUpdateScope() {
+      DataSource dataSource = draftDataSourceUsedInPool();
+      DataSourceInputDTO input = createUpdateInput();
+      input.setDatapoolScope(specificScope(usedPool));
+
+      ResponseEntity<DataSourceOutputDTO> response = performUpdate(dataSource.getId(), input);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody().getDatapoolScope().getType())
+          .isEqualTo(DatapoolScopeType.SPECIFIC);
+      assertThat(response.getBody().getDatapoolScope().getDatapoolIds())
+          .containsExactly(usedPool.getId());
+    }
+
+    @Test
+    @DisplayName("PATCH on a DRAFT data source should accept a narrowed scope that keeps the pool")
+    void patchDraft_whenScopeKeepsUsingDataSetPool_shouldUpdateScope() {
+      DataSource dataSource = draftDataSourceUsedInPool();
+
+      ResponseEntity<DataSourceOutputDTO> response =
+          performPatch(dataSource.getId(), specificScopePatch(usedPool));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody().getDatapoolScope().getType())
+          .isEqualTo(DatapoolScopeType.SPECIFIC);
+      assertThat(response.getBody().getDatapoolScope().getDatapoolIds())
+          .containsExactly(usedPool.getId());
+    }
+
+    @Test
+    @DisplayName("Released meta PATCH should reject a scope that excludes a using dataset")
+    void patchReleasedMeta_whenScopeExcludesUsingDataSetPool_shouldRejectAndKeepScope() {
+      createPools();
+      DataSource dataSource = createAvailableDataSource();
+      useInDataSetOfPool(dataSource, usedPool);
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + dataSource.getId() + "/released/meta",
+              HttpMethod.PATCH,
+              createAuthHeaders(),
+              specificScopePatch(otherPool));
+
+      assertScopeViolationAndScopeUnchanged(response, dataSource.getId());
     }
   }
 }

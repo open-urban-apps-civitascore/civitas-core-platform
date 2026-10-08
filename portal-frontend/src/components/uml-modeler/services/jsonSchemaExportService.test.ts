@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
+import { DataStructureDraftSchema } from '@/generated/core'
+import { contractErrors } from '@/test-support/coreContracts'
+import { cls as sharedCls, datastructureFixtures, diagram, rel } from '@/test-support/datastructureFixtures'
+
 import { PROPERTY_CARDINALITY_VALUES, type PropertyCardinality, UML_PRIMITIVE_TYPES } from '../constants/umlTypes'
 import type { UMLDiagram, UMLNode } from '../types/diagram'
 import type { UMLPrimitiveType } from '../types/uml'
@@ -10,6 +14,7 @@ import {
   sanitizeName,
   SchemaExportError,
 } from './jsonSchemaExportService'
+import { buildUMLModelPayload } from './modelUploadService'
 
 const baseDiagram = (overrides?: Partial<UMLDiagram>): UMLDiagram => ({
   id: 'diagram-1',
@@ -93,14 +98,9 @@ describe('exportToJsonSchema', () => {
     const schema = exportToJsonSchema(baseDiagram())
 
     expect(schema.$schema).toBe('https://json-schema.org/draft/2020-12/schema')
-    expect(schema.type).toBe('object')
+    expect(schema.$ref).toBe('#/$defs/TrafficSensor')
     expect(schema.title).toBe('TrafficSensor')
     expect(schema.$id).toBe('http://civitas.org/model/trafficsensor')
-  })
-
-  it('uses the provided model URI as $id', () => {
-    const schema = exportToJsonSchema(baseDiagram(), 'http://civitas.org/model/traffic-sensor/1.0.0')
-    expect(schema.$id).toBe('http://civitas.org/model/traffic-sensor/1.0.0')
   })
 
   it('maps attributes to properties with correct types', () => {
@@ -346,8 +346,8 @@ describe('exportToJsonSchema', () => {
 
   it('returns an empty object schema for an empty diagram', () => {
     const schema = exportToJsonSchema(baseDiagram({ nodes: [], edges: [] }))
-    expect(schema.type).toBe('object')
-    expect(schema.properties).toEqual({})
+    expect(schema.$ref).toBeUndefined()
+    expect(schema.$defs).toBeUndefined()
   })
 
   it('emits enumerations using the enum keyword', () => {
@@ -478,10 +478,13 @@ describe('exportToJsonSchema', () => {
 
     const schema = exportToJsonSchema(diagram)
 
-    expect(schema.enum).toEqual(['ACTIVE', 'INACTIVE'])
+    expect(schema.$ref).toBe('#/$defs/Status')
+    expect(classDef(schema, 'Status').enum).toEqual(['ACTIVE', 'INACTIVE'])
     expect(schema.type).toBeUndefined()
     expect(schema.properties).toBeUndefined()
-    expect(schema.title).toBe('Status')
+    // The document title is the data structure (diagram) name; the enum's own title moved to $defs.
+    expect(schema.title).toBe('TrafficSensor')
+    expect(classDef(schema, 'Status').title).toBe('Status')
   })
 
   it('rejects a diagram with several unconnected root classes', () => {
@@ -565,9 +568,8 @@ describe('exportToJsonSchema', () => {
     const schema = exportToJsonSchema(diagram)
 
     // The single non-enumeration class is the root class, referenced from the data-structure root.
-    expect(schema.type).toBe('object')
+    expect(schema.$ref).toBe('#/$defs/TrafficSensor')
     expect(schema.title).toBe('TrafficSensor')
-    expect(schema.properties).toEqual({ trafficsensor: { $ref: '#/$defs/TrafficSensor' } })
 
     // Enumeration is still emitted in $defs.
     const defs = schema.$defs as Record<string, Record<string, unknown>>
@@ -923,7 +925,7 @@ describe('exportToJsonSchema', () => {
     // Title is the data structure (diagram name); the subclass Dog is the root class referenced
     // from it, and its allOf lives in $defs.
     expect(schema.title).toBe('Animal')
-    expect(schema.properties).toEqual({ dog: { $ref: '#/$defs/Dog' } })
+    expect(schema.$ref).toBe('#/$defs/Dog')
     expect(classDef(schema, 'Dog').allOf).toEqual([
       { $ref: '#/$defs/Animal' },
       expect.objectContaining({ type: 'object', title: 'Dog' }),
@@ -976,7 +978,7 @@ describe('exportToJsonSchema', () => {
 
     const schema = exportToJsonSchema(diagram)
     expect(schema.title).toBe('Base')
-    expect(schema.properties).toEqual({ leaf: { $ref: '#/$defs/Leaf' } })
+    expect(schema.$ref).toBe('#/$defs/Leaf')
     expect(classDef(schema, 'Leaf').allOf).toEqual([
       { $ref: '#/$defs/Mid' },
       expect.objectContaining({ title: 'Leaf' }),
@@ -1002,7 +1004,7 @@ describe('exportToJsonSchema', () => {
     // Diagram is named after the leaf, but the document root is still the (virtual) data structure;
     // the leaf is its root-class $ref property and carries the allOf in $defs.
     expect(schema.title).toBe('Leaf')
-    expect(schema.properties).toEqual({ leaf: { $ref: '#/$defs/Leaf' } })
+    expect(schema.$ref).toBe('#/$defs/Leaf')
     expect(classDef(schema, 'Leaf').allOf).toEqual([
       { $ref: '#/$defs/P1' },
       { $ref: '#/$defs/P2' },
@@ -1087,9 +1089,9 @@ describe('exportToJsonSchema', () => {
     const schema = exportToJsonSchema(diagram)
     const defs = schema.$defs as Record<string, Record<string, unknown>>
 
-    // Root is the single class; the enumeration is kept but nothing points at it, so it carries no
-    // data until the modeller wires it up.
-    expect(schema.properties).toEqual({ root: { $ref: '#/$defs/Root' } })
+    // Root is the single class, designated by the top-level $ref; the enumeration is kept but
+    // nothing points at it, so it carries no data until the modeller wires it up.
+    expect(schema.$ref).toBe('#/$defs/Root')
     expect(defs.Status.enum).toEqual(['ON'])
     expect(defs.Root.properties).not.toHaveProperty('Status')
   })
@@ -1153,8 +1155,24 @@ describe('exportToJsonSchema', () => {
     const schema = exportToJsonSchema(diagram)
     // In a def key, '~' would make '#/$defs/<key>' an invalid JSON Pointer and '/' a valid one
     // that resolves to the wrong, nested location.
-    expect(schema.properties).toEqual({ 'road-segment-part': { $ref: '#/$defs/Road-Segment-Part' } })
+    expect(schema.$ref).toBe('#/$defs/Road-Segment-Part')
     expect((schema.$defs as Record<string, unknown>)['Road-Segment-Part']).toBeDefined()
+  })
+
+  it('keeps member keys that differ only in spelling', () => {
+    // Each key derives its own Element URN in Model Forge, so a suffix would only rename a class.
+    const first = cls('a', 'Road-Segment', [{ id: 'a1', name: 'a1' }])
+    ;(first.data.element as { isRoot?: boolean }).isRoot = true
+    const diagram = baseDiagram({
+      name: 'S',
+      nodes: [first, cls('b', 'Road Segment', [{ id: 'a2', name: 'a2' }])] as unknown as UMLDiagram['nodes'],
+      edges: [],
+    } as Partial<UMLDiagram>)
+
+    const schema = exportToJsonSchema(diagram)
+
+    expect(Object.keys(schema.$defs as Record<string, unknown>)).toEqual(['Road-Segment', 'Road Segment'])
+    expect(DataStructureDraftSchema.safeParse(schema).success).toBe(true)
   })
 
   it('exports the designated root (isRoot) when the derivation alone would be ambiguous', () => {
@@ -1169,7 +1187,7 @@ describe('exportToJsonSchema', () => {
     } as Partial<UMLDiagram>)
 
     const schema = exportToJsonSchema(diagram)
-    expect(schema.properties).toEqual({ alpha: { $ref: '#/$defs/Alpha' } })
+    expect(schema.$ref).toBe('#/$defs/Alpha')
     expect((classDef(schema, 'Alpha').properties as Record<string, unknown>).beta).toEqual({ $ref: '#/$defs/Beta' })
   })
 
@@ -1213,5 +1231,53 @@ describe('canMultiplicityBePrimaryKey', () => {
     expect(canMultiplicityBePrimaryKey('1..*')).toBe(false)
     expect(canMultiplicityBePrimaryKey('2')).toBe(false)
     expect(canMultiplicityBePrimaryKey('1..5')).toBe(false)
+  })
+})
+
+/**
+ * The artifacts the editor stores must satisfy the published CORE-IR contract, not just the
+ * generated Zod copy of it. The backend stamps the identity and Model Forge resolves the root
+ * pointer, so the members are what the editor answers for.
+ */
+describe('CORE-IR conformance of the exported DataStructure', () => {
+  const STAMPED_ID = 'urn:core:platform:civitas:datastructure:common:09f2f67a-482e-867f-86dd-b23b27b75865'
+
+  it.each(datastructureFixtures)(
+    '$label satisfies the published datastructure contract once stamped',
+    ({ diagram }) => {
+      const { $ref: _rootPointer, ...members } = buildUMLModelPayload(diagram).model
+      expect(contractErrors('datastructure', { ...members, $id: STAMPED_ID })).toEqual([])
+    },
+  )
+})
+
+// Two classes each composing the other: drawable on the canvas, never exportable.
+describe('composition cycles', () => {
+  const failureOf = (diagram: UMLDiagram) => {
+    try {
+      exportToJsonSchema(diagram)
+    } catch (error) {
+      expect(error).toBeInstanceOf(SchemaExportError)
+      return (error as SchemaExportError).failure.code
+    }
+    return 'exported'
+  }
+
+  const composed = (isRootOnAlpha = false) =>
+    diagram(
+      'Loop',
+      [
+        sharedCls('a', 'Alpha', [{ id: 'a1', name: 'x' }], { isRoot: isRootOnAlpha }),
+        sharedCls('b', 'Beta', [{ id: 'a2', name: 'y' }]),
+      ],
+      [rel('1', 'composition', 'a', 'b'), rel('2', 'composition', 'b', 'a')],
+    )
+
+  it('refuses one: every class is a part, so no root is left', () => {
+    expect(failureOf(composed())).toBe('noRoot')
+  })
+
+  it('refuses one even with a designated root, which is itself a part', () => {
+    expect(failureOf(composed(true))).toBe('misdirected')
   })
 })

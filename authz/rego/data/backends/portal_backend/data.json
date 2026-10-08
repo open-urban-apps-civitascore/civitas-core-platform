@@ -86,19 +86,16 @@
       "POST": "DATASET_RELEASE"
     },
     "/v1/datasets/{id}/released/meta": {
-      "PUT": ["DATASET_UPDATE", "DATASET_RELEASE"]
+      "PATCH": ["DATASET_UPDATE", "DATASET_RELEASE"]
     },
     "/v1/datasets/{id}/ready/meta": {
-      "PUT": "DATASET_UPDATE"
+      "PATCH": "DATASET_UPDATE"
     },
     "/v1/datasets/{id}/assignments": {
       "GET": "DATASET_READ"
     },
     "/v1/datasets/{id}/apis": {
       "GET": "DATASET_READ"
-    },
-    "/v1/datasets/{id}/usable-datasources": {
-      "GET": "DATASET_UPDATE"
     },
     "/v1/datasets/{id}/datasinks": {
       "GET": "DATASET_READ",
@@ -130,18 +127,24 @@
     },
     "/v1/datasets/{id}/pipelines": {
       "GET": "DATASET_READ",
-      "POST": "DATASET_CREATE"
+      "POST": "DATASET_UPDATE"
     },
     "/v1/datasets/{id}/pipelines/{id}": {
       "GET": "DATASET_READ",
       "PUT": "DATASET_UPDATE",
       "PATCH": "DATASET_UPDATE",
-      "DELETE": "DATASET_DELETE"
+      "DELETE": "DATASET_UPDATE"
     },
     "/v1/datasources": {
       "_collection": true,
       "GET": "DATASOURCE_READ",
       "POST": "DATASOURCE_CREATE"
+    },
+    "/v1/datasets/{id}/mappings": {
+      "GET": "DATASET_READ",
+      "POST": "DATASET_UPDATE",
+      "PUT": "DATASET_UPDATE",
+      "DELETE": "DATASET_UPDATE"
     },
     "/v1/datasources/{id}": {
       "GET": "DATASOURCE_READ",
@@ -156,7 +159,7 @@
       "POST": "DATASOURCE_RELEASE"
     },
     "/v1/datasources/{id}/released/meta": {
-      "PUT": ["DATASOURCE_UPDATE", "DATASOURCE_RELEASE"]
+      "PATCH": ["DATASOURCE_UPDATE", "DATASOURCE_RELEASE"]
     },
     "/v1/datasources/{id}/assignments": {
       "GET": "DATASOURCE_READ"
@@ -179,7 +182,7 @@
       "POST": "DATASTRUCTURE_RELEASE"
     },
     "/v1/datastructures/{id}/released/meta": {
-      "PUT": ["DATASTRUCTURE_UPDATE", "DATASTRUCTURE_RELEASE"]
+      "PATCH": ["DATASTRUCTURE_UPDATE", "DATASTRUCTURE_RELEASE"]
     },
     "/v1/datastructures/{id}/assignments": {
       "GET": "DATASTRUCTURE_READ"
@@ -191,8 +194,7 @@
     "/v1/datastructures/{id}/versions/{id}": {
       "GET": "DATASTRUCTURE_READ",
       "PUT": "DATASTRUCTURE_UPDATE",
-      "PATCH": "DATASTRUCTURE_UPDATE",
-      "DELETE": "DATASTRUCTURE_DELETE"
+      "PATCH": "DATASTRUCTURE_UPDATE"
     },
     "/v1/datastructures/{id}/versions/{id}/release": {
       "POST": "DATASTRUCTURE_RELEASE"
@@ -201,7 +203,15 @@
       "POST": "DATASTRUCTURE_RELEASE"
     },
     "/v1/datastructures/{id}/versions/{id}/released/meta": {
-      "PUT": ["DATASTRUCTURE_UPDATE", "DATASTRUCTURE_RELEASE"]
+      "PATCH": ["DATASTRUCTURE_UPDATE", "DATASTRUCTURE_RELEASE"]
+    },
+    "_comment_published_structures": "The data structures the platform's sinks publish. Readable by any authenticated user, across tenants and without a permission: they belong to the platform, they are the same for every tenant, and nobody changes them. A modeller needs them before they have a data structure to hold a permission on.",
+    "/v1/published-structures": {
+      "_collection": true,
+      "GET": null
+    },
+    "/v1/published-structures/{id}": {
+      "GET": null
     },
     "/v1/datapools": {
       "_collection": true,
@@ -216,7 +226,6 @@
     },
     "/v1/datapools/{id}/assignments": {
       "GET": "DATAPOOL_READ"
-    },
-    "_removed_for_v2": "catalogs and dataspaces removed — not implemented in v2.0 (see #989). OPA denies as unknown_endpoint."
+    }
   }
 }

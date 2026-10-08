@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -19,16 +20,19 @@ import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.input.PipelineInputDTO;
+import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.modelregistry.PayloadKind;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.security.AllowedScopes;
-import de.civitascore.portal.security.DataSourceDatapoolScopeValidator;
+import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
 import de.civitascore.portal.util.DataSourceScopeViolationException;
 import de.civitascore.portal.util.InvalidInputException;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -58,6 +62,9 @@ class PipelineServiceTest {
 
   @Spy private DataSourceDatapoolScopeValidator datapoolScopeValidator;
 
+  @Mock private DataSetMutationGuard dataSetMutationGuard;
+  @Mock private ModelRegistryGateway modelRegistryGateway;
+
   @InjectMocks private PipelineService pipelineService;
 
   /** A request that came through OPA. Lenient: only the datasource-reference path consults it. */
@@ -85,12 +92,62 @@ class PipelineServiceTest {
   }
 
   @Nested
+  @DisplayName("Registry identity")
+  class RegistryIdentity {
+
+    @Test
+    @DisplayName("Stores a created pipeline's definition under the id the save assigned")
+    void create_storesTheDefinitionUnderTheSavedId() {
+      UUID dataSetId = UUID.randomUUID();
+      UUID pipelineId = UUID.randomUUID();
+      DataSet dataSet = draftDataSet(dataSetId);
+      String logicalUrn = "urn:core:platform:civitas:pipeline:common:" + pipelineId;
+
+      PipelineInputDTO input = new PipelineInputDTO();
+      input.setName("test-pipeline");
+      input.setDataSetId(dataSetId);
+      input.setModel(Map.of("nodes", List.of(), "edges", List.of()));
+
+      Pipeline entity = new Pipeline();
+      entity.setName("test-pipeline");
+      when(pipelineMapper.toEntity(any())).thenReturn(entity);
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet));
+      when(pipelineRepository.findAllByNameAndDataSetId(any(), any())).thenReturn(Set.of());
+      when(pipelineRepository.save(any()))
+          .thenAnswer(
+              invocation -> {
+                Pipeline saved = invocation.getArgument(0);
+                saved.setId(pipelineId);
+                return saved;
+              });
+      when(dataSinkRepository.findByPipelineId(any())).thenReturn(List.of());
+      when(modelRegistryGateway.storePayload(any(), any(), any(), any(), any(), any(), any()))
+          .thenReturn(
+              new ModelRegistryGateway.ModelPin(logicalUrn, logicalUrn + ":1.0.0", "1.0.0"));
+
+      Pipeline result = pipelineService.create(input);
+
+      verify(modelRegistryGateway)
+          .storePayload(
+              eq(PayloadKind.PIPELINE),
+              eq(Optional.empty()),
+              eq(pipelineId),
+              any(),
+              any(),
+              any(),
+              any());
+      assertThat(result.getModelLogicalUrn()).isEqualTo(logicalUrn);
+      assertThat(result.getModelUrn()).isEqualTo(logicalUrn + ":1.0.0");
+    }
+  }
+
+  @Nested
   @DisplayName("DataSource Linking Validation")
   class DataSourceLinkingValidation {
 
     @Test
-    @DisplayName("Should reject linking a DRAFT datasource to a pipeline")
-    void shouldRejectDraftDataSource() {
+    @DisplayName("Should link a DRAFT DataSource to a Pipeline")
+    void shouldLinkDraftDataSource() {
       UUID dataSetId = UUID.randomUUID();
       UUID dataSourceId = UUID.randomUUID();
 
@@ -105,23 +162,19 @@ class PipelineServiceTest {
       input.setDataSetId(dataSetId);
       input.setDataSourceIds(Set.of(dataSourceId));
 
-      Pipeline entity = new Pipeline();
-      entity.setName("test-pipeline");
+      Pipeline entity = pipeline(UUID.randomUUID(), dataSet);
 
       when(pipelineMapper.toEntity(any())).thenReturn(entity);
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet));
       when(dataSourceRepository.findAllById(Set.of(dataSourceId)))
           .thenReturn(List.of(draftDataSource));
+      when(pipelineRepository.findAllByNameAndDataSetId(any(), any())).thenReturn(Set.of());
+      when(pipelineRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+      when(dataSinkRepository.findByPipelineId(entity.getId())).thenReturn(List.of());
 
-      // A DRAFT source is rejected with the same answer as a nonexistent or out-of-pool one:
-      // naming the lifecycle status would leak it to a caller who may not read the data source.
-      assertThatThrownBy(() -> pipelineService.create(input))
-          .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                      .containsExactly(dataSourceId))
-          .hasMessageNotContaining("AVAILABLE status");
+      Pipeline result = pipelineService.create(input);
+
+      assertThat(result.getDataSources()).containsExactly(draftDataSource);
     }
 
     @Test

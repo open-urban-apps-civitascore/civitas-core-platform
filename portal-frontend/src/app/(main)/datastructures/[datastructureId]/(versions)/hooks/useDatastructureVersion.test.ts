@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { toast } from 'sonner'
 
+import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import {
   useCreateDatastructureVersion,
   useStatusUpdateDatastructureVersion,
@@ -8,12 +9,15 @@ import {
 } from '@/app/services/api/datastructures/versions/clientRequests'
 import { useMultiSessionManager } from '@/components/uml-modeler/hooks/use-multi-session-manager'
 import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import { rel } from '@/test-support/datastructureFixtures'
 import { DATASTRUCTURE_STATUS_TYPES, type DatastructureVersion } from '@/types/datastructures'
 
 import { useDatastructureVersion } from './useDatastructureVersion'
 
+const { mockRefresh } = vi.hoisted(() => ({ mockRefresh: vi.fn() }))
+
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: vi.fn() }),
+  useRouter: () => ({ refresh: mockRefresh }),
 }))
 
 vi.mock('next-intl', () => ({
@@ -39,7 +43,6 @@ vi.mock('@/components/uml-modeler/hooks/use-multi-session-manager', () => ({
   useMultiSessionManager: vi.fn(),
 }))
 
-// A real UUID: buildDataStructureUrn derives the disambiguator by reading the id's hex as a BigInt.
 const DS_ID = '11111111-1111-1111-1111-111111111111'
 
 const classNode = (id: string, name: string) => ({
@@ -75,6 +78,53 @@ const validDiagram = () =>
     name: 'Struct',
     nodes: [classNode('a', 'Alpha')],
     edges: [],
+    lastModified: new Date(0),
+    isDirty: false,
+  }) as unknown as UMLDiagram
+
+/** validDiagram with the one class designated, rather than left to derivation. */
+const rootedSingleClassDiagram = () => {
+  const diagram = validDiagram()
+  ;(diagram.nodes[0].data.element as { isRoot?: boolean }).isRoot = true
+  return diagram
+}
+
+/** A one-Element structure whose Element is an enumeration, not a class. */
+const singleEnumDiagram = () =>
+  ({
+    id: 'diagram-1',
+    name: 'Struct',
+    nodes: [
+      {
+        id: 'node-s',
+        type: 'enumeration',
+        position: { x: 0, y: 0 },
+        data: {
+          element: {
+            id: 's',
+            name: 'Status',
+            type: 'enumeration',
+            literals: [
+              { id: 'l1', name: 'ACTIVE' },
+              { id: 'l2', name: 'INACTIVE' },
+            ],
+          },
+          label: 'Status',
+        },
+      },
+    ],
+    edges: [],
+    lastModified: new Date(0),
+    isDirty: false,
+  }) as unknown as UMLDiagram
+
+/** Two classes composing each other: every class is embedded, so the diagram has no root. */
+const rootlessDiagram = () =>
+  ({
+    id: 'diagram-1',
+    name: 'Struct',
+    nodes: [classNode('a', 'Alpha'), classNode('b', 'Beta')],
+    edges: [rel('ab', 'composition', 'a', 'b'), rel('ba', 'composition', 'b', 'a')],
     lastModified: new Date(0),
     isDirty: false,
   }) as unknown as UMLDiagram
@@ -137,7 +187,6 @@ const setup = (versionData: DatastructureVersion) => {
   const hook = renderHook(() =>
     useDatastructureVersion({
       datastructureId: DS_ID,
-      dataStructureName: 'Struct',
       version: versionData,
       isCreateMode: false,
     }),
@@ -150,8 +199,11 @@ describe('useDatastructureVersion — save-flow gating for unexportable diagrams
     vi.clearAllMocks()
   })
 
-  it('refuses to release a version whose diagram yields no model', async () => {
-    const { hook, updateVersion, updateStatus } = setup(version())
+  it.each([
+    ['several root candidates', invalidDiagram(), 'ambiguousRoot'],
+    ['no root', rootlessDiagram(), 'noRoot'],
+  ])('refuses to release a version whose diagram has %s and names that reason', async (_label, styles, reason) => {
+    const { hook, updateVersion, updateStatus } = setup(version({ styles }))
 
     act(() => hook.result.current.handleStatusChange(DATASTRUCTURE_STATUS_TYPES.AVAILABLE))
     let saved: boolean | undefined
@@ -160,7 +212,9 @@ describe('useDatastructureVersion — save-flow gating for unexportable diagrams
     })
 
     expect(saved).toBe(false)
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('errors.saveInvalidModel'))
+    expect(toast.error).toHaveBeenCalledWith(
+      `datastructureVersions.errors.saveInvalidModel|umlModeler.rootValidation.${reason}`,
+    )
     expect(updateVersion.mutateAsync).not.toHaveBeenCalled()
     expect(updateStatus.mutateAsync).not.toHaveBeenCalled()
   })
@@ -217,13 +271,15 @@ describe('useDatastructureVersion — save-flow gating for unexportable diagrams
     expect(saved).toBe(true)
     expect(toast.error).not.toHaveBeenCalled()
 
-    // Alpha is the document root; Beta stays in $defs, unreferenced but preserved.
-    const payload = updateVersion.mutateAsync.mock.calls[0][0] as { data: { model: Record<string, unknown> } }
-    expect(payload.data.model).toMatchObject({ properties: { alpha: { $ref: '#/$defs/Alpha' } } })
+    // Alpha is the root referenced in $ref, Beta stays in $defs, unreferenced.
+    const payload = updateVersion.mutateAsync.mock.calls[0][0] as {
+      data: { model: { $ref?: string; $defs?: Record<string, { $id?: string }> } }
+    }
+    expect(payload.data.model.$ref).toBe('#/$defs/Alpha')
     expect(payload.data.model.$defs).toHaveProperty('Beta')
   })
 
-  it('passes the exported model through for a resolvable diagram', async () => {
+  it('sends the exported model for a single class that becomes the root by derivation', async () => {
     const { hook, updateVersion } = setup(version({ styles: validDiagram() }))
 
     act(() => hook.result.current.form.setValue('description', 'changed', { shouldDirty: true }))
@@ -235,7 +291,117 @@ describe('useDatastructureVersion — save-flow gating for unexportable diagrams
     expect(saved).toBe(true)
     expect(toast.warning).not.toHaveBeenCalled()
     const payload = updateVersion.mutateAsync.mock.calls[0][0] as { data: { model: Record<string, unknown> } }
-    expect(payload.data.model).toMatchObject({ properties: { alpha: { $ref: '#/$defs/Alpha' } } })
+    // The root class sits in $defs, a top-level $ref points at it
+    const model = payload.data.model as { $ref?: string; $defs?: Record<string, { $id?: string }> }
+    expect(model.$defs?.Alpha).toBeDefined()
+    expect(model.$ref).toBe('#/$defs/Alpha')
+  })
+
+  it('marking the only class as root does not change the saved model', async () => {
+    const modelOf = async (diagram: UMLDiagram) => {
+      const { hook, updateVersion } = setup(version({ styles: diagram }))
+      act(() => hook.result.current.form.setValue('description', 'changed', { shouldDirty: true }))
+      let saved: boolean | undefined
+      await act(async () => {
+        saved = await hook.result.current.saveDatastructureVersion(DS_ID)
+      })
+      expect(saved).toBe(true)
+      const payload = updateVersion.mutateAsync.mock.calls[0][0] as { data: { model: Record<string, unknown> } }
+      return payload.data.model as { $ref?: string; $defs?: Record<string, { $id?: string }> }
+    }
+
+    const designated = await modelOf(rootedSingleClassDiagram())
+    vi.clearAllMocks()
+    const derived = await modelOf(validDiagram())
+
+    expect(Object.keys(designated.$defs ?? {})).toEqual(['Alpha'])
+    expect(designated.$ref).toBe('#/$defs/Alpha')
+    expect(designated).toEqual(derived)
+  })
+
+  it('sends the exported model for a one-element structure holding an enumeration', async () => {
+    const { hook, updateVersion } = setup(version({ styles: singleEnumDiagram() }))
+
+    act(() => hook.result.current.form.setValue('description', 'changed', { shouldDirty: true }))
+    let saved: boolean | undefined
+    await act(async () => {
+      saved = await hook.result.current.saveDatastructureVersion(DS_ID)
+    })
+
+    expect(saved).toBe(true)
+    const payload = updateVersion.mutateAsync.mock.calls[0][0] as { data: { model: Record<string, unknown> } }
+    const model = payload.data.model as {
+      $ref?: string
+      type?: string
+      $defs?: Record<string, { $id?: string; enum?: string[] }>
+    }
+
+    expect(Object.keys(model.$defs ?? {})).toEqual(['Status'])
+    expect(model.$defs?.Status.enum).toEqual(['ACTIVE', 'INACTIVE'])
+    expect(model.$ref).toBe('#/$defs/Status')
+    expect(model.type).toBeUndefined()
+  })
+})
+
+describe('useDatastructureVersion — class names', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('refuses the save while two classes have the same name', async () => {
+    const styles = designatedRootDiagram()
+    styles.nodes[1].data.element.name = 'Alpha'
+    const { hook, updateVersion } = setup(version({ styles }))
+
+    act(() => hook.result.current.form.setValue('description', 'changed', { shouldDirty: true }))
+    let saved: boolean | undefined
+    await act(async () => {
+      saved = await hook.result.current.saveDatastructureVersion(DS_ID)
+    })
+
+    expect(saved).toBe(false)
+    expect(toast.error).toHaveBeenCalledWith(
+      'datastructureVersions.errors.saveInvalidModel|umlModeler.nameValidation.invalidNames',
+    )
+    expect(updateVersion.mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('refuses to release a draft while two classes have the same name', async () => {
+    const styles = designatedRootDiagram()
+    styles.nodes[1].data.element.name = 'Alpha'
+    const { hook, updateStatus } = setup(version({ styles }))
+
+    act(() => hook.result.current.handleStatusChange(DATASTRUCTURE_STATUS_TYPES.AVAILABLE))
+    let saved: boolean | undefined
+    await act(async () => {
+      saved = await hook.result.current.saveDatastructureVersion(DS_ID)
+    })
+
+    expect(saved).toBe(false)
+    expect(toast.error).toHaveBeenCalledWith(
+      'datastructureVersions.errors.saveInvalidModel|umlModeler.nameValidation.invalidNames',
+    )
+    expect(updateStatus.mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('unreleases an available version that still has an invalid name', async () => {
+    const styles = rootedSingleClassDiagram()
+    styles.nodes[0].data.element.name = 'Neue Klasse'
+    const { hook, updateStatus } = setup(
+      version({ dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.AVAILABLE, styles }),
+    )
+
+    act(() => hook.result.current.handleStatusChange(DATASTRUCTURE_STATUS_TYPES.DRAFT))
+    let saved: boolean | undefined
+    await act(async () => {
+      saved = await hook.result.current.saveDatastructureVersion(DS_ID)
+    })
+
+    expect(saved).toBe(true)
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(updateStatus.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ endpoint: `/datastructures/${DS_ID}/versions/v1/unrelease` }),
+    )
   })
 })
 
@@ -314,5 +480,83 @@ describe('useDatastructureVersion — status-dependent field validation', () => 
     })
 
     expect(hook.result.current.form.getFieldState('description').error).toBeUndefined()
+  })
+})
+
+describe('useDatastructureVersion — a version still in use', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('names the reason when a data source or data storage still uses the version', async () => {
+    const { hook, updateVersion } = setup(version({ styles: validDiagram() }))
+    updateVersion.mutateAsync.mockRejectedValue(
+      mockApiError(
+        409,
+        'Cannot modify DataStructureVersion because it is referenced by one or more DataSources or DataSinks.',
+        'urn:civitas:error:RESOURCE_IN_USE',
+      ),
+    )
+
+    act(() => hook.result.current.form.setValue('description', 'changed', { shouldDirty: true }))
+    await act(async () => {
+      await hook.result.current.saveDatastructureVersion(DS_ID)
+    })
+
+    expect(toast.error).toHaveBeenCalledWith('datastructureVersions.errors.inUseError')
+  })
+})
+
+describe('useDatastructureVersion — a stored model the backend refuses to release', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('names the missing root when the backend refuses the release', async () => {
+    const { hook, updateStatus } = setup(version({ styles: validDiagram() }))
+    updateStatus.mutateAsync.mockRejectedValue(
+      mockApiError(400, 'The model has no single root', 'urn:civitas:error:MODEL_ROOT_MISSING'),
+    )
+
+    act(() => hook.result.current.handleStatusChange(DATASTRUCTURE_STATUS_TYPES.AVAILABLE))
+    await act(async () => {
+      await hook.result.current.saveDatastructureVersion(DS_ID)
+    })
+
+    expect(toast.error).toHaveBeenCalledWith('datastructureVersions.errors.modelRootMissingError')
+  })
+
+  it('names the members the root does not reach when the backend refuses the release', async () => {
+    const { hook, updateStatus } = setup(version({ styles: validDiagram() }))
+    updateStatus.mutateAsync.mockRejectedValue(
+      mockApiError(400, 'Unreachable: Orphan', 'urn:civitas:error:MODEL_MEMBER_UNREACHABLE', {
+        memberNames: ['Orphan'],
+      }),
+    )
+
+    act(() => hook.result.current.handleStatusChange(DATASTRUCTURE_STATUS_TYPES.AVAILABLE))
+    await act(async () => {
+      await hook.result.current.saveDatastructureVersion(DS_ID)
+    })
+
+    expect(toast.error).toHaveBeenCalledWith('datastructureVersions.errors.modelMemberUnreachableError')
+  })
+})
+
+describe('useDatastructureVersion — a stored model reaches the surfaces outside the form', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('reloads the route after a draft update assigns a version number', async () => {
+    const { hook } = setup(version({ styles: validDiagram(), version: null }))
+
+    act(() => hook.result.current.form.setValue('description', 'changed', { shouldDirty: true }))
+    await act(async () => {
+      await hook.result.current.saveDatastructureVersion(DS_ID)
+    })
+
+    // The heading renders on the server, so it needs a reload to show the assigned number.
+    expect(mockRefresh).toHaveBeenCalled()
   })
 })
