@@ -1145,10 +1145,34 @@ describe('NGSI-LD sinks', () => {
 
   it('rejects an entity type used by another NGSI-LD node of the dataset', () => {
     const pipeline = pipelineWith([ngsiLdAt('ngsi-1', 'WeatherObserved')])
-    const errors = validatePipeline(pipeline, { ngsiLdEntityTypeOwners: { WeatherObserved: 'Weather' } }).errors
+    const errors = validatePipeline(pipeline, {
+      ngsiLdEntityTypeUsages: { WeatherObserved: [{ pipelineName: 'Weather' }] },
+    }).errors
     const duplicates = errors.filter(error => error.messageKey === 'validation.messages.duplicateNgsiLdEntityType')
     expect(duplicates).toHaveLength(1)
     expect(duplicates[0].messageParams).toEqual({ entityType: 'WeatherObserved', pipeline: 'Weather' })
+  })
+
+  it('accepts an entity type of another pipeline that writes into the same Data storage (E10)', () => {
+    const shared = {
+      ...ngsiLdAt('ngsi-1', 'WeatherObserved'),
+      data: { ...ngsiLdAt('ngsi-1', 'WeatherObserved').data, entityId: 'sink-1' },
+    }
+    const context = {
+      ngsiLdEntityTypeUsages: { WeatherObserved: [{ pipelineName: 'Stammdaten', dataSinkId: 'sink-1' }] },
+    }
+    expect(messagesOf(pipelineWith([shared]), context)).toEqual([])
+  })
+
+  it('rejects an entity type of another pipeline that writes into another Data storage', () => {
+    const own = {
+      ...ngsiLdAt('ngsi-1', 'WeatherObserved'),
+      data: { ...ngsiLdAt('ngsi-1', 'WeatherObserved').data, entityId: 'sink-2' },
+    }
+    const context = {
+      ngsiLdEntityTypeUsages: { WeatherObserved: [{ pipelineName: 'Stammdaten', dataSinkId: 'sink-1' }] },
+    }
+    expect(messagesOf(pipelineWith([own]), context)).toEqual(['duplicateNgsiLdEntityType'])
   })
 
   it('rejects allowlist entries that break the pattern rules', () => {

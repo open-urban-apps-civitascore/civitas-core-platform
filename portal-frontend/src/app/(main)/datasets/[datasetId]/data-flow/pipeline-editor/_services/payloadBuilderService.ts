@@ -480,6 +480,21 @@ const tableNameOf = (payload: Pick<DataSinkPayload, 'configuration'>): string | 
 const elementOf = (payload: Pick<DataSinkPayload, 'configuration'>): string | undefined => payload.configuration.element
 
 /**
+ * Whether one of these snapshots of other pipelines holds this data sink with this configuration.
+ * The backend then has it already: the pipelines write into the same NGSI_LD data sink.
+ */
+export const isDataSinkSavedInSnapshots = (
+  entityId: string,
+  payload: DataSinkPayload,
+  snapshots: readonly DataSinkSnapshot[],
+): boolean => {
+  const configJson = JSON.stringify(payload)
+  return snapshots.some(snapshot =>
+    Object.values(snapshot).some(entry => entry.entityId === entityId && entry.configJson === configJson),
+  )
+}
+
+/**
  * Merges a partial data patch into a single node's data. Returns the updated pipeline. Used to stash
  * server-assigned URNs (datasink `configurationUrn`, mapping `mappingRef`/`mappingLogicalUrn`) back
  * onto the node so they are emitted in the CORE `model` and round-trip via `styles`.

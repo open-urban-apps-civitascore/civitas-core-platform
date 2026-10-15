@@ -277,6 +277,47 @@ class DataSetSagaPublisherTest {
     }
 
     @Test
+    @DisplayName(
+        "an NGSI_LD sink of two pipelines is listed once and in the dataSinkIds of both (E10)")
+    void sharedNgsiLdSinkIsInDataSinkIdsOfEveryPipeline() {
+      String modelUrn =
+          "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:2.0.0";
+      DataSink sink = new DataSink();
+      sink.setId(UUID.randomUUID());
+      sink.setDataSinkType(DataSinkType.NGSI_LD);
+      stubSinkConfiguration(sink, Map.of("element", modelUrn, "entityType", "WeatherObserved"));
+      Pipeline masterData = pipeline(UUID.randomUUID());
+      Pipeline measurements = pipeline(UUID.randomUUID());
+      sink.getPipelines().add(masterData);
+      sink.getPipelines().add(measurements);
+      DataSet dataSet = new DataSet();
+      dataSet.setId(UUID.randomUUID());
+      dataSet.setName("test");
+      dataSet.setOpenDataAccess(false);
+      dataSet.setPipelines(Set.of(masterData, measurements));
+      when(modelRegistryGateway.fetchInlinedModel(modelUrn))
+          .thenReturn(Optional.of(Map.of("title", "WeatherObserved")));
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(sink));
+      when(dataSinkRepository.findByPipelinesId(masterData.getId())).thenReturn(List.of(sink));
+      when(dataSinkRepository.findByPipelinesId(measurements.getId())).thenReturn(List.of(sink));
+      ArgumentCaptor<String> jsonCaptor = stubKafkaSend();
+
+      publisher.publishCreateRequested(dataSet);
+
+      var payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      assertThat(payload.get("datasinks").size()).isEqualTo(1);
+      assertThat(payload.get("datasinks").get(0).get("id").asString())
+          .isEqualTo(sink.getConfigurationUrn());
+      var dataPipelines = payload.get("dataPipelines");
+      assertThat(dataPipelines.size()).isEqualTo(2);
+      for (var entry : dataPipelines) {
+        assertThat(entry.get("dataSinkIds").size()).isEqualTo(1);
+        assertThat(entry.get("dataSinkIds").get(0).asString())
+            .isEqualTo(sink.getConfigurationUrn());
+      }
+    }
+
+    @Test
     @DisplayName("fails the publish when a referenced element cannot be resolved")
     void failsWhenSchemaUnresolved() {
       Pipeline pipeline = pipeline(UUID.randomUUID());

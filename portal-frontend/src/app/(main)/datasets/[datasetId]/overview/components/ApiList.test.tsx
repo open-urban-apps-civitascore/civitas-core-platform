@@ -139,7 +139,7 @@ describe('ApiList', () => {
     it('shows the NGSI-LD item when the platform has NGSI-LD switched on', async () => {
       vi.mocked(usePlatformFeatures).mockReturnValue({ isNgsiLdEnabled: true })
       vi.mocked(useGetDataSinks).mockReturnValue({
-        data: { data: [{ id: 'sink-3', dataSinkType: 'NGSI_LD', pipelineId: 'pipeline-1' }] },
+        data: { data: [{ id: 'sink-3', dataSinkType: 'NGSI_LD', pipelineIds: ['pipeline-1'] }] },
       } as never)
       renderComponent({ datasetId: 'ds-1' })
       await userEvent.click(screen.getByText('addButton'))

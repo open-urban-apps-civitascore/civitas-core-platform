@@ -8,6 +8,7 @@
 import type { Connection } from '@xyflow/react'
 
 import type { DataSinkLocks, SinkLockReason } from '../_hooks/use-datasink-locks'
+import type { SharableNgsiLdStorage } from '../_services/ngsiLdService'
 import type { PipelineReducerAction } from '../_services/pipelineService'
 import type { ValidationResultWithNodeStatus } from '../_services/validationService'
 import type { PipelineNodeData } from './nodes'
@@ -91,8 +92,15 @@ export interface ActivePipelineContextValue {
   clearValidation: () => void
   /** Name of the pipeline that already uses this table name in another node, or null */
   pipelineUsingTableName: (nodeId: string, tableName: string) => string | null
-  /** Name of the pipeline that already uses this NGSI-LD entity type in another node, or null */
-  pipelineUsingNgsiLdEntityType: (nodeId: string, entityType: string) => string | null
+  /**
+   * Name of the pipeline that uses this NGSI-LD entity type in another NGSI-LD Data storage, or null.
+   * A node that writes into the same saved Data storage (`dataSinkId`) is no conflict.
+   */
+  pipelineUsingNgsiLdEntityType: (nodeId: string, entityType: string, dataSinkId?: string) => string | null
+  /** The saved NGSI-LD Data storage of another pipeline that this new node can write into as well, or null */
+  ngsiLdStorageToShare: (nodeId: string) => SharableNgsiLdStorage | null
+  /** Names of the other pipelines that write into this saved NGSI-LD Data storage */
+  pipelinesSharingNgsiLdStorage: (dataSinkId: string | undefined) => string[]
   /** Whether to show the validation panel in inspector (true after clicking validate) */
   shouldShowValidationPanel: boolean
   /** Hide the validation panel (called when user selects a node/edge) */

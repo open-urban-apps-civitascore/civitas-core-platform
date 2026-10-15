@@ -18,7 +18,10 @@ public class DataSinkOutputDTO extends BaseOutputDTO {
 
   private UUID dataSetId;
 
-  @Schema(description = "Ids of the Pipelines that write into this DataSink, sorted")
+  @Schema(
+      description =
+          "Ids of the Pipelines that write into this DataSink, sorted. More than one only for an"
+              + " NGSI_LD DataSink")
   private List<UUID> pipelineIds = List.of();
 
   private DataSinkType dataSinkType;

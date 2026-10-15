@@ -32,10 +32,11 @@ import {
 import { type Pipeline, PIPELINE_NODE_TYPES, type PipelineNode } from '../_types/pipeline'
 import { normalizeTableName, type TableNameOwners } from './dataSinkNameService'
 import {
+  conflictingNgsiLdUsage,
   isValidNgsiLdEntityType,
   isValidNotificationAllowlistPattern,
   MAX_NOTIFICATION_ALLOWLIST_PATTERNS,
-  type NgsiLdEntityTypeOwners,
+  type NgsiLdEntityTypeUsages,
 } from './ngsiLdService'
 
 // ============================================================================
@@ -155,8 +156,8 @@ export interface PipelineValidationContext {
   apiCallNamesByDatasourceId?: ReadonlyMap<string, readonly string[]>
   /** Name of a node as the UI shows it, in the UI language. */
   nodeName?: (node: PipelineNode) => string
-  /** NGSI-LD entity types used outside this pipeline, mapped to the pipeline using them (see ngsiLdService). */
-  ngsiLdEntityTypeOwners?: NgsiLdEntityTypeOwners
+  /** NGSI-LD entity types used outside this pipeline, mapped to their uses (see ngsiLdService). */
+  ngsiLdEntityTypeUsages?: NgsiLdEntityTypeUsages
 }
 
 /**
@@ -397,8 +398,9 @@ const validateUniqueGeoPersistenceTableNames: ValidationRule = {
 }
 
 /**
- * Rule: an NGSI-LD storage node has a valid entity type that no other NGSI-LD storage node of the
- * dataset uses, and valid notification allowlist entries.
+ * Rule: an NGSI-LD storage node has a valid entity type that no other NGSI-LD Data storage of the
+ * dataset uses, and valid notification allowlist entries. A node of another pipeline that writes
+ * into the same saved Data storage is no conflict (decision E10).
  */
 const validateNgsiLdSinks: ValidationRule = {
   id: 'ngsi-ld-sinks',
@@ -406,7 +408,7 @@ const validateNgsiLdSinks: ValidationRule = {
   description: 'NGSI-LD entity types must be valid and unique per dataset',
   validate: (pipeline: Pipeline, context: PipelineValidationContext) => {
     const errors: PipelineValidationError[] = []
-    const ownersElsewhere = context.ngsiLdEntityTypeOwners ?? {}
+    const usagesElsewhere = context.ngsiLdEntityTypeUsages ?? {}
     const seen = new Set<string>()
 
     pipeline.nodes.forEach(node => {
@@ -415,7 +417,8 @@ const validateNgsiLdSinks: ValidationRule = {
         if (entityType !== '' && !isValidNgsiLdEntityType(entityType)) {
           errors.push(errorAt(node, 'validation.messages.ngsiLdEntityTypeInvalid', { label: nodeLabel(node, context) }))
         } else if (entityType !== '') {
-          const owner = seen.has(entityType) ? pipeline.name : ownersElsewhere[entityType]
+          const conflictElsewhere = conflictingNgsiLdUsage(usagesElsewhere[entityType], node.data.entityId)
+          const owner = seen.has(entityType) ? pipeline.name : conflictElsewhere?.pipelineName
           if (owner) {
             errors.push(errorAt(node, 'validation.messages.duplicateNgsiLdEntityType', { entityType, pipeline: owner }))
           }

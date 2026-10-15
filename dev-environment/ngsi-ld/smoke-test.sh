@@ -97,8 +97,13 @@ CREATE TABLE weather_src (id text PRIMARY KEY, temperature double precision, sta
 INSERT INTO weather_src VALUES
   ('station-1', 21.5, 'ok', '2026-10-13T10:00:00Z'),
   ('station-2', 18.0, 'ok', '2026-10-13T10:00:00Z');
+-- Master data of the same stations from a second source (AC-46: two Pipelines, one Data storage).
+DROP TABLE IF EXISTS weather_loc;
+CREATE TABLE weather_loc (id text PRIMARY KEY, location text);
+INSERT INTO weather_loc VALUES
+  ('station-1', '{"type":"Point","coordinates":[7.62,51.96]}');
 SQL
-pass "source table weather_src with 2 rows"
+pass "source tables weather_src (2 rows) and weather_loc (1 row)"
 
 echo "== 2. Data structure"
 DS_ID=$(mgmt POST /datastructures "{\"name\":\"NGSI-LD lean $RUN_ID\",\"description\":\"smoke\",\"assignments\":[]}" | jget 'd["id"]')
@@ -126,7 +131,13 @@ SQL_SRC=$(mgmt POST /datasources "{\"name\":\"NGSI-LD lean SQL $RUN_ID\",\"descr
 SQL_SRC_ID=$(echo "$SQL_SRC" | jget 'd["id"]')
 mgmt POST "/datasources/$SQL_SRC_ID/release" >/dev/null
 SQL_SRC_URN=$(mgmt GET "/datasources/$SQL_SRC_ID" | jget 'd["configurationUrn"]')
-[ -n "$SQL_SRC_URN" ] && pass "data source SQL" || fail "data source ($SQL_SRC)"
+LOC_SRC_ID=$(mgmt POST /datasources "{\"name\":\"NGSI-LD lean SQL locations $RUN_ID\",\"description\":\"smoke\",
+  \"connector\":{\"connectorType\":\"SQL\",\"driver\":\"postgres\",\"dsn\":\"postgres://civitas-ngsild-db:5432/ngsild_demo\",
+  \"user\":\"ngb\",\"password\":\"ngb\",\"table\":\"weather_loc\",\"columns\":[\"*\"]},
+  \"dataStructureVersionId\":\"$VERSION_ID\",\"assignments\":[]}" | jget 'd["id"]')
+mgmt POST "/datasources/$LOC_SRC_ID/release" >/dev/null
+LOC_SRC_URN=$(mgmt GET "/datasources/$LOC_SRC_ID" | jget 'd["configurationUrn"]')
+[ -n "$SQL_SRC_URN" ] && [ -n "$LOC_SRC_URN" ] && pass "data sources SQL (measurements, locations)" || fail "data sources ($SQL_SRC)"
 
 echo "== 4. Datasets P (open data, pipeline) and W (private, API only)"
 dataset() { # dataset <name> <openData>
@@ -141,19 +152,25 @@ sink() { # sink <dataset>
 }
 SINK=$(sink "$P"); SINK_ID=$(echo "$SINK" | jget 'd["id"]'); SINK_URN=$(echo "$SINK" | jget 'd["configurationUrn"]')
 sink "$W" >/dev/null
-P1=$(mgmt POST "/datasets/$P/pipelines" "{\"name\":\"SQL to NGSI-LD\",\"description\":\"smoke\",
-  \"dataSourceIds\":[\"$SQL_SRC_ID\"],\"dataSinkIds\":[\"$SINK_ID\"],
+pipeline() { # pipeline <name> <sourceId> <sourceUrn>
+    mgmt POST "/datasets/$P/pipelines" "{\"name\":\"$1\",\"description\":\"smoke\",
+  \"dataSourceIds\":[\"$2\"],\"dataSinkIds\":[\"$SINK_ID\"],
   \"model\":{\"nodes\":[
     {\"id\":\"00000000-0000-4000-8000-000000000001\",\"kind\":\"start\",\"label\":\"Start\"},
-    {\"id\":\"00000000-0000-4000-8000-000000000002\",\"kind\":\"source\",\"label\":\"Source\",\"sourceRef\":\"$SQL_SRC_URN\"},
+    {\"id\":\"00000000-0000-4000-8000-000000000002\",\"kind\":\"source\",\"label\":\"Source\",\"sourceRef\":\"$3\"},
     {\"id\":\"00000000-0000-4000-8000-000000000003\",\"kind\":\"sink\",\"label\":\"Sink\",\"sinkRef\":\"$SINK_URN\"},
     {\"id\":\"00000000-0000-4000-8000-000000000004\",\"kind\":\"end\",\"label\":\"End\"}],
   \"edges\":[
     {\"id\":\"00000000-0000-4000-8000-0000000000e1\",\"source\":\"00000000-0000-4000-8000-000000000001\",\"target\":\"00000000-0000-4000-8000-000000000002\"},
     {\"id\":\"00000000-0000-4000-8000-0000000000e2\",\"source\":\"00000000-0000-4000-8000-000000000002\",\"target\":\"00000000-0000-4000-8000-000000000003\"},
     {\"id\":\"00000000-0000-4000-8000-0000000000e3\",\"source\":\"00000000-0000-4000-8000-000000000003\",\"target\":\"00000000-0000-4000-8000-000000000004\"}]}}" |
-    jget 'd["id"]')
+    jget 'd["id"]'
+}
+P1=$(pipeline "SQL to NGSI-LD" "$SQL_SRC_ID" "$SQL_SRC_URN")
+# AC-46: a second Pipeline writes into the same NGSI-LD Data storage.
+P2=$(pipeline "Locations to NGSI-LD" "$LOC_SRC_ID" "$LOC_SRC_URN")
 [ -n "$P" ] && [ -n "$W" ] && [ -n "$P1" ] && pass "datasets P=$P W=$W, pipeline in P" || fail "dataset setup"
+check "second Pipeline on the same NGSI-LD Data storage accepted (AC-46)" "True" "$([ -n "$P2" ] && echo True || echo False)"
 
 echo "== 5. Stage and release (saga)"
 release() {
@@ -327,6 +344,15 @@ for _ in $(seq 1 40); do
     sleep 10
 done
 check "entity from the SQL pipeline with the Dataset in the ID" "21.5" "$FOUND"
+LOCATION=""
+for _ in $(seq 1 40); do
+    ngsi "$P" GET "/entities/$PE:station-1" "" -H "$LINK" >/dev/null
+    LOCATION=$(jget 'str(d.get("location", {}).get("value", {}).get("coordinates", ""))' < /tmp/ngsi-body 2>/dev/null || true)
+    [ -n "$LOCATION" ] && break
+    sleep 10
+done
+check "second Pipeline added the location to the same entity (AC-46)" "[7.62, 51.96]" "$LOCATION"
+check "the measurements of the first Pipeline are still there (AC-46)" "21.5" "$(jget 'd.get("temperature", {}).get("value", "")' < /tmp/ngsi-body)"
 
 echo "== 11. Unrelease pauses the subscriptions of P"
 check "P READY after unrelease" "READY" "$(unrelease "$P")"

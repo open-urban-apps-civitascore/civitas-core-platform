@@ -15,5 +15,14 @@ package de.civitascore.portal.model.embedded;
 public enum DataSinkType {
   FROST,
   POSTGIS,
-  NGSI_LD
+  NGSI_LD;
+
+  /**
+   * Whether several Pipelines of a Dataset can write into one sink of this type. Only NGSI_LD: each
+   * write is an upsert that changes only the attributes of the record, so Pipelines from different
+   * Data sources can fill one entity. Every other type belongs to at most one Pipeline.
+   */
+  public boolean isSharedByPipelines() {
+    return this == NGSI_LD;
+  }
 }

@@ -177,29 +177,32 @@ vi.mock('../../_services/validationService', () => ({
   getNodeValidationSeverity: vi.fn().mockReturnValue('none'),
 }))
 
-vi.mock('../../_services/payloadBuilderService', async importOriginal => ({
-  MissingDataStructureUrnError: (await importOriginal<typeof import('../../_services/payloadBuilderService')>())
-    .MissingDataStructureUrnError,
-  buildPipelinePayload: vi.fn().mockReturnValue({
-    name: 'Test',
-    description: '',
-    styles: { nodes: [], edges: [], nodePositions: {}, viewport: { x: 0, y: 0, zoom: 1 } },
-    dataSourceIds: [],
-    apis: [],
-    dataSinks: [],
-    model: {},
-  }),
-  buildDataSinkPayloads: vi.fn().mockReturnValue([]),
-  buildMappingArtifacts: vi.fn().mockReturnValue([]),
-  createDataSinkSnapshot: vi.fn().mockReturnValue({}),
-  createMappingSnapshot: vi.fn().mockReturnValue({}),
-  getRemovedMappingUrns: vi.fn().mockReturnValue([]),
-  hasDataSinkChanged: vi.fn().mockReturnValue(false),
-  hasMappingChanged: vi.fn().mockReturnValue(true),
-  isDestructiveDataSinkChange: vi.fn().mockReturnValue(false),
-  updateNodeData: vi.fn().mockImplementation((pipeline: unknown) => pipeline),
-  updateNodeEntityId: vi.fn().mockImplementation((pipeline: unknown) => pipeline),
-}))
+vi.mock('../../_services/payloadBuilderService', async importOriginal => {
+  const original = await importOriginal<typeof import('../../_services/payloadBuilderService')>()
+  return {
+    MissingDataStructureUrnError: original.MissingDataStructureUrnError,
+    isDataSinkSavedInSnapshots: vi.fn().mockImplementation(original.isDataSinkSavedInSnapshots),
+    buildPipelinePayload: vi.fn().mockReturnValue({
+      name: 'Test',
+      description: '',
+      styles: { nodes: [], edges: [], nodePositions: {}, viewport: { x: 0, y: 0, zoom: 1 } },
+      dataSourceIds: [],
+      apis: [],
+      dataSinks: [],
+      model: {},
+    }),
+    buildDataSinkPayloads: vi.fn().mockReturnValue([]),
+    buildMappingArtifacts: vi.fn().mockReturnValue([]),
+    createDataSinkSnapshot: vi.fn().mockReturnValue({}),
+    createMappingSnapshot: vi.fn().mockReturnValue({}),
+    getRemovedMappingUrns: vi.fn().mockReturnValue([]),
+    hasDataSinkChanged: vi.fn().mockReturnValue(false),
+    hasMappingChanged: vi.fn().mockReturnValue(true),
+    isDestructiveDataSinkChange: vi.fn().mockReturnValue(false),
+    updateNodeData: vi.fn().mockImplementation((pipeline: unknown) => pipeline),
+    updateNodeEntityId: vi.fn().mockImplementation((pipeline: unknown) => pipeline),
+  }
+})
 
 const contextRef = { current: null as ReturnType<typeof useActivePipeline> | null }
 
@@ -2941,6 +2944,87 @@ describe('PipelineEditorProviderComponent', () => {
       })
 
       expect(mockUpdatePipelineMutateAsync).toHaveBeenCalled()
+    })
+  })
+
+  describe('NGSI-LD Data storage of several pipelines (E10)', () => {
+    const makeNgsiLdNode = (id: string, entityId?: string, notificationAllowlist: string[] = []): PipelineNode => ({
+      id,
+      type: PIPELINE_NODE_TYPES.NgsiLd,
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'NGSI-LD',
+        configured: true,
+        entityType: 'ngsiLd',
+        entityId,
+        dataStructureVersionId: 'ds-1/v-1',
+        dataStructureUrn: 'urn:element:1.0.0',
+        ngsiLdEntityType: 'WeatherObserved',
+        notificationAllowlist,
+      } as unknown as ControlNodeData,
+    })
+
+    const sessionWithNgsiLdNode = (sessionId: string, node: PipelineNode, isDirty = false) =>
+      makeSession({
+        id: sessionId,
+        name: sessionId,
+        isDirty,
+        pipeline: { ...createEmptyPipeline(sessionId), id: `pipeline-${sessionId}`, nodes: [node] },
+      })
+
+    it('applies a change of the shared Data storage to the other pipeline and marks it dirty', () => {
+      const sessions = [
+        sessionWithNgsiLdNode('session-1', makeNgsiLdNode('ngsi-1', 'sink-1')),
+        sessionWithNgsiLdNode('session-2', makeNgsiLdNode('ngsi-2', 'sink-1')),
+      ]
+      const sessionManagerRef = { current: null as ReturnType<typeof usePipelineSession> | null }
+      const Wrapper: React.FC = () => {
+        const sessionManager = usePipelineSession()
+        sessionManagerRef.current = sessionManager
+        const { loadSessions } = sessionManager
+        React.useEffect(() => {
+          loadSessions(sessions, 'session-1')
+        }, [loadSessions])
+        return (
+          <PipelineEditorProviderComponent sessionManager={sessionManager}>
+            <Consumer />
+          </PipelineEditorProviderComponent>
+        )
+      }
+      render(<Wrapper />)
+
+      act(() => {
+        contextRef.current?.updateNode('ngsi-1', { notificationAllowlist: ['https://*.example.org/'] })
+      })
+
+      const otherSession = sessionManagerRef.current?.sessions.find(session => session.id === 'session-2')
+      expect(otherSession?.isDirty).toBe(true)
+      expect(otherSession?.pipeline.nodes[0].data).toMatchObject({ notificationAllowlist: ['https://*.example.org/'] })
+    })
+
+    it('saves the shared Data storage once when two pipelines change it', async () => {
+      const mockUpdateDataSinkMutateAsync = vi.fn().mockResolvedValue({ data: { configurationUrn: 'urn:sink-1:2' } })
+      vi.mocked(useUpdateDataSink).mockReturnValue({
+        mutate: vi.fn(),
+        mutateAsync: mockUpdateDataSinkMutateAsync,
+        isPending: false,
+      } as unknown as ReturnType<typeof useUpdateDataSink>)
+      vi.mocked(buildDataSinkPayloads).mockReturnValue([
+        { nodeId: 'ngsi-1', entityId: 'sink-1', payload: { dataSinkType: 'NGSI_LD' } as never },
+      ])
+      vi.mocked(hasDataSinkChanged).mockReturnValue(true)
+
+      renderProviderWithSessions([
+        sessionWithNgsiLdNode('session-1', makeNgsiLdNode('ngsi-1', 'sink-1'), true),
+        sessionWithNgsiLdNode('session-2', makeNgsiLdNode('ngsi-2', 'sink-1'), true),
+      ])
+
+      await act(async () => {
+        await contextRef.current?.saveAllPipelines()
+      })
+
+      expect(mockUpdateDataSinkMutateAsync).toHaveBeenCalledOnce()
+      expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledTimes(2)
     })
   })
 

@@ -2556,6 +2556,35 @@ class ApisixSagaHandlerTest {
     }
 
     @Test
+    @DisplayName("one NGSI_LD sink of several pipelines is listed once in the guard (AC-46)")
+    void shouldListTheEntityTypeOfASharedSinkOnce() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(Map.of()))));
+        server.enqueue(new MockResponse.Builder().code(200).build());
+        Map<String, Object> sink = new HashMap<>(ngsiLdSink("Device", List.of()));
+        sink.put("id", "urn:core:dataset:acme:datasink:device:1.0.0");
+        Map<String, Object> drifted = new HashMap<>(sink);
+        drifted.put("id", "urn:core:dataset:acme:datasink:device:1.1.0");
+
+        SagaCommandResult result =
+            handler.handle(
+                routeCommand(
+                    "EXECUTE_STEP",
+                    "UPDATE_ROUTE",
+                    Map.of("datasinks", List.of(sink, sink, drifted))));
+
+        assertEquals("STEP_COMPLETED", result.type());
+        takeRequest(); // GET
+        Map<String, Object> route = requestBodyAsMap(takeRequest());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> types =
+            (List<Map<String, Object>>) guardOf(route).get("entity_types");
+        assertEquals(1, types.size());
+        assertEquals("Device", types.get(0).get("type"));
+      }
+    }
+
+    @Test
     @DisplayName("UPDATE without NGSI_LD sinks in the payload keeps the guard of the route")
     void shouldKeepGuardOnUpdateWithoutSinks() {
       try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {

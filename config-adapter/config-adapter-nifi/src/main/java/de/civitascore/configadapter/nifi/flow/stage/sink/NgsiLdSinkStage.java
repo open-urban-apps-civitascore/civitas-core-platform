@@ -135,7 +135,10 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
           NgsiLdSchema.idField(schema),
           schemas.attributes(),
           schemas.valueSchemas(),
-          schemas.required());
+          // Several pipelines into one NGSI_LD sink (spec E10): each writes only part of the
+          // attributes and the upsert (options=update) merges them, so no pipeline can require all
+          // of them. A single pipeline must deliver the required attributes itself.
+          ctx.sharedSink() ? List.of() : schemas.required());
     } catch (UnresolvableDataStructureException e) {
       throw new FatalAdapterException(
           AdapterErrorCode.UNRESOLVABLE_DATA_STRUCTURE, e, e.getMessage());

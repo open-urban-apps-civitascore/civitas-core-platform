@@ -59,7 +59,7 @@ class NgsiLdSinkStageTest {
   private NgsiLdSinkSpec parse(String entityType, String datasetId) throws FatalAdapterException {
     return stage.parseSpec(
         datasink(Map.of("element", ELEMENT, "entityType", entityType)),
-        new SinkResolutionContext(null, datasetId));
+        new SinkResolutionContext(null, datasetId, 1));
   }
 
   @Test
@@ -105,7 +105,7 @@ class NgsiLdSinkStageTest {
             () ->
                 stage.parseSpec(
                     datasink(Map.of("element", "../../admin", "entityType", "WeatherObserved")),
-                    new SinkResolutionContext(null, "ds-1")));
+                    new SinkResolutionContext(null, "ds-1", 1)));
     assertEquals(AdapterErrorCode.INVALID_PAYLOAD, ex.getErrorCode());
   }
 
@@ -117,7 +117,7 @@ class NgsiLdSinkStageTest {
     FatalAdapterException ex =
         assertThrows(
             FatalAdapterException.class,
-            () -> stage.parseSpec(datasink, new SinkResolutionContext(null, "ds-1")));
+            () -> stage.parseSpec(datasink, new SinkResolutionContext(null, "ds-1", 1)));
     assertEquals(AdapterErrorCode.INVALID_PAYLOAD, ex.getErrorCode());
   }
 
@@ -149,7 +149,7 @@ class NgsiLdSinkStageTest {
     @SuppressWarnings("unchecked")
     Map<String, Object> structure = (Map<String, Object>) datasink.get("dataStructure");
     structure.put("required", List.of("temperature", "stationCode"));
-    NgsiLdSinkSpec spec = stage.parseSpec(datasink, new SinkResolutionContext(null, "ds-1"));
+    NgsiLdSinkSpec spec = stage.parseSpec(datasink, new SinkResolutionContext(null, "ds-1", 1));
     PlanContext out = new PlanContext();
 
     stage.bind(spec, out);
@@ -163,6 +163,27 @@ class NgsiLdSinkStageTest {
         "keys sorted, so the value is stable between runs");
     assertEquals("[\"stationCode\",\"temperature\"]", properties.get("Required Attributes"));
     assertFalse(properties.containsKey("Max Retries"), "the processor default applies");
+  }
+
+  @Test
+  void bindLeavesOutRequiredAttributesWhenSeveralPipelinesShareTheSink() throws Exception {
+    Map<String, Object> datasink =
+        datasink(Map.of("element", ELEMENT, "entityType", "WeatherObserved"));
+    @SuppressWarnings("unchecked")
+    Map<String, Object> structure = (Map<String, Object>) datasink.get("dataStructure");
+    structure.put("required", List.of("temperature", "stationCode"));
+    PlanContext shared = new PlanContext();
+    PlanContext single = new PlanContext();
+
+    stage.bind(stage.parseSpec(datasink, new SinkResolutionContext(null, "ds-1", 2)), shared);
+    stage.bind(stage.parseSpec(datasink, new SinkResolutionContext(null, "ds-1", 1)), single);
+
+    assertFalse(
+        shared.sinkProperties().containsKey("Required Attributes"),
+        "each pipeline writes only part of the attributes (E10)");
+    assertTrue(shared.sinkProperties().containsKey("Value Schemas"));
+    assertEquals(
+        "[\"stationCode\",\"temperature\"]", single.sinkProperties().get("Required Attributes"));
   }
 
   @Test

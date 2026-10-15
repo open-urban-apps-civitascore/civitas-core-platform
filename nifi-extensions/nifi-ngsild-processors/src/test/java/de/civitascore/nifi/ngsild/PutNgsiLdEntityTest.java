@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.apache.nifi.reporting.InitializationException;
@@ -727,6 +728,46 @@ class PutNgsiLdEntityTest {
   }
 
   /** Upserts one record against a broker that accepts it and returns the entity it received. */
+  /**
+   * AC-46: two Pipelines write parts of the same entity. Each upsert carries only the attributes of
+   * its record and asks the broker to merge ({@code options=update}), so a record of one Pipeline
+   * does not remove an attribute that only the other Pipeline writes.
+   */
+  @Test
+  void onTrigger_twoPipelinesUpsertOnlyTheirAttributesWithMerge() throws InitializationException {
+    try (BrokerEndpoint broker = BrokerEndpoint.answering(201, "")) {
+      TestRunner masterData = runner(broker.baseUrl());
+      masterData.setProperty(PutNgsiLdEntity.ATTRIBUTE_TYPES, SCHEMA_TYPES);
+      masterData.setProperty(PutNgsiLdEntity.VALUE_SCHEMAS, SCHEMAS);
+      masterData.enqueue(
+          "{\"sensorId\":\"A\",\"location\":{\"type\":\"Point\",\"coordinates\":[7.1,51.2]}}"
+              .getBytes(StandardCharsets.UTF_8));
+      TestRunner measurements = runner(broker.baseUrl());
+      measurements.setProperty(PutNgsiLdEntity.ATTRIBUTE_TYPES, SCHEMA_TYPES);
+      measurements.setProperty(PutNgsiLdEntity.VALUE_SCHEMAS, SCHEMAS);
+      measurements.enqueue(
+          "{\"sensorId\":\"A\",\"temperature\":21.5}".getBytes(StandardCharsets.UTF_8));
+
+      masterData.run();
+      measurements.run();
+
+      masterData.assertAllFlowFilesTransferred(PutNgsiLdEntity.SUCCESS, 1);
+      measurements.assertAllFlowFilesTransferred(PutNgsiLdEntity.SUCCESS, 1);
+      List<BrokerEndpoint.Request> requests = broker.requests();
+      assertEquals(2, requests.size());
+      for (BrokerEndpoint.Request request : requests) {
+        assertEquals("options=update", request.query(), "merge, not replace");
+        assertEquals(PREFIX + "Sensor:A", request.body().get(0).get("id").asText());
+      }
+      JsonNode first = requests.get(0).body().get(0);
+      assertTrue(first.has("location"));
+      assertFalse(first.has("temperature"), "no attribute the record does not carry");
+      JsonNode second = requests.get(1).body().get(0);
+      assertTrue(second.has("temperature"));
+      assertFalse(second.has("location"), "no attribute the record does not carry");
+    }
+  }
+
   private static JsonNode upsertedEntity(String record) throws InitializationException {
     try (BrokerEndpoint broker = BrokerEndpoint.answering(201, "")) {
       TestRunner runner = runner(broker.baseUrl());

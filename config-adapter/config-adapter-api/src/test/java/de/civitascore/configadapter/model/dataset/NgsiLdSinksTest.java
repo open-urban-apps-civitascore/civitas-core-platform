@@ -70,6 +70,33 @@ class NgsiLdSinksTest {
   }
 
   @Test
+  void readsTheSameDataStorageOnceWhenItRepeats() {
+    Map<String, Object> shared = new HashMap<>(sink("NGSI_LD", "A", List.of("https://a.example/")));
+    shared.put("id", "urn:core:dataset:acme:datasink:weather:1.0.0");
+    Map<String, Object> drifted = new HashMap<>(shared);
+    drifted.put("id", "urn:core:dataset:acme:datasink:weather:1.1.0");
+    Map<String, Object> payload = Map.of("datasinks", List.of(shared, shared, drifted));
+
+    NgsiLdSinks sinks = NgsiLdSinks.from(payload, true);
+
+    assertEquals(1, sinks.sinks().size());
+    assertEquals(List.of("A"), sinks.entityTypes());
+    assertEquals(List.of("https://a.example/"), sinks.notificationAllowlist());
+  }
+
+  @Test
+  void rejectsTwoDataStoragesWithTheSameEntityTypeWhenComplete() {
+    Map<String, Object> one = new HashMap<>(sink("NGSI_LD", "A", null));
+    one.put("id", "urn:core:dataset:acme:datasink:one:1.0.0");
+    Map<String, Object> two = new HashMap<>(sink("NGSI_LD", "A", null));
+    two.put("id", "urn:core:dataset:acme:datasink:two:1.0.0");
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> NgsiLdSinks.from(Map.of("datasinks", List.of(one, two)), true));
+  }
+
+  @Test
   void rejectsDuplicateEntityTypesOnlyWhenComplete() {
     Map<String, Object> duplicate =
         Map.of("datasinks", List.of(sink("NGSI_LD", "A", null), sink("NGSI_LD", "A", null)));

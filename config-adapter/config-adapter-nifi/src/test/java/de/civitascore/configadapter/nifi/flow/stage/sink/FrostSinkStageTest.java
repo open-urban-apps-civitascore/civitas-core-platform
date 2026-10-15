@@ -41,7 +41,7 @@ class FrostSinkStageTest {
 
   private final FrostSinkStage stage =
       new FrostSinkStage("http://frost:8080/v1.1", FrostSinkAuth.basicAuth("frost", "secret"));
-  private final SinkResolutionContext ctx = new SinkResolutionContext("7", null);
+  private final SinkResolutionContext ctx = new SinkResolutionContext("7", null, 1);
 
   private static Map<String, Object> json(String json) {
     try {

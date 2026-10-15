@@ -20,6 +20,7 @@ import {
   type DataSinkSnapshot,
   getRemovedMappingUrns,
   hasMappingChanged,
+  isDataSinkSavedInSnapshots,
   isDestructiveDataSinkChange,
   MappingDocumentValidationError,
   MissingDataStructureUrnError,
@@ -789,5 +790,23 @@ describe('buildDataSinkPayloads — NGSI-LD sinks', () => {
     const payload = buildPipelinePayload(pipeline([ngsiLdNode()], []))
     expect(payload.model.nodes.map(node => [node.id, node.kind, node.sinkRef])).toEqual([['ngsi-1', 'sink', SINK_URN]])
     expect(payload.dataSinkIds).toEqual(['sink-guid-1'])
+  })
+})
+
+describe('data sinks that several pipelines write into (E10)', () => {
+  const ngsiLdPayload: DataSinkPayload = {
+    dataSinkType: DATASINK_TYPES.NGSI_LD,
+    configuration: { element: 'urn:element:1.0.0', entityType: 'WeatherObserved' },
+  }
+  const snapshot: DataSinkSnapshot = {
+    'ngsi-1': { entityId: 'sink-1', configJson: JSON.stringify(ngsiLdPayload) },
+    'ngsi-2': { entityId: null, configJson: '{}' },
+  }
+
+  it('finds a data sink that another pipeline saved with the same configuration', () => {
+    expect(isDataSinkSavedInSnapshots('sink-1', ngsiLdPayload, [snapshot])).toBe(true)
+    const changed = { ...ngsiLdPayload, configuration: { ...ngsiLdPayload.configuration, entityType: 'Other' } }
+    expect(isDataSinkSavedInSnapshots('sink-1', changed as DataSinkPayload, [snapshot])).toBe(false)
+    expect(isDataSinkSavedInSnapshots('sink-2', ngsiLdPayload, [snapshot])).toBe(false)
   })
 })

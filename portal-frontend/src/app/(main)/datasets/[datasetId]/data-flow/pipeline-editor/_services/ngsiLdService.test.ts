@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
+import type { NgsiLdNodeData } from '../_types/nodes'
 import type { PipelineNode } from '../_types/pipeline'
 import type { PipelineSession } from '../_types/session'
 import {
@@ -13,15 +14,19 @@ import {
   MAX_NOTIFICATION_ALLOWLIST_PATTERN_LENGTH,
   MAX_NOTIFICATION_ALLOWLIST_PATTERNS,
   ngsiLdEntityTypeOwnerOutsideNode,
-  ngsiLdEntityTypeOwnersOutsideSession,
+  ngsiLdEntityTypeUsagesOutsideSession,
+  ngsiLdStorageFields,
   notificationAllowlistPatternProblem,
+  pipelinesSharingNgsiLdStorage,
+  sharableNgsiLdStorage,
   toNgsiLdEntityType,
+  withSharedNgsiLdStorage,
 } from './ngsiLdService'
 import { createEmptyPipeline } from './pipelineService'
 
 const URN = 'urn:core:platform:civitas:datastructure:common:40d62719-abbf-8678-b20d-76f1ab99a2eb:1.0.0'
 
-const ngsiLdNode = (nodeId: string, ngsiLdEntityType: string): PipelineNode =>
+const ngsiLdNode = (nodeId: string, ngsiLdEntityType: string, entityId?: string): PipelineNode =>
   ({
     id: nodeId,
     type: 'ngsiLd',
@@ -34,6 +39,7 @@ const ngsiLdNode = (nodeId: string, ngsiLdEntityType: string): PipelineNode =>
       notificationAllowlist: [],
       dataStructureVersionId: 'ds-1/v-1',
       dataStructureUrn: URN,
+      ...(entityId ? { entityId, configurationUrn: `urn:sink:${entityId}:1.0.0` } : {}),
     },
   }) as unknown as PipelineNode
 
@@ -295,12 +301,62 @@ describe('NGSI-LD entity types across the pipelines of a dataset', () => {
   ]
 
   it('names the pipelines that use each entity type outside the given pipeline', () => {
-    expect(ngsiLdEntityTypeOwnersOutsideSession(sessions, 's-1')).toEqual({ ParkingSpot: 'Parking' })
+    expect(ngsiLdEntityTypeUsagesOutsideSession(sessions, 's-1')).toEqual({
+      ParkingSpot: [{ pipelineName: 'Parking', dataSinkId: undefined }],
+    })
   })
 
   it('finds the pipeline of another node with the same entity type', () => {
     expect(ngsiLdEntityTypeOwnerOutsideNode(sessions, 'ngsi-9', 'WeatherObserved')).toBe('Weather')
     expect(ngsiLdEntityTypeOwnerOutsideNode(sessions, 'ngsi-1', 'WeatherObserved')).toBeNull()
     expect(ngsiLdEntityTypeOwnerOutsideNode(sessions, 'ngsi-9', '')).toBeNull()
+  })
+})
+
+describe('several pipelines writing into one NGSI-LD Data storage (E10)', () => {
+  const sessions = [
+    session('s-1', 'Stammdaten', [ngsiLdNode('ngsi-1', 'WeatherObserved', 'sink-1')]),
+    session('s-2', 'Messwerte', [ngsiLdNode('ngsi-2', 'WeatherObserved', 'sink-1')]),
+    session('s-3', 'Neu', [ngsiLdNode('ngsi-3', 'WeatherObserved')]),
+  ]
+  const dataOf = (node: PipelineNode) => node.data as NgsiLdNodeData
+
+  it('allows the entity type for a node that writes into the same Data storage', () => {
+    const twoPipelines = sessions.slice(0, 2)
+    expect(ngsiLdEntityTypeOwnerOutsideNode(twoPipelines, 'ngsi-2', 'WeatherObserved', 'sink-1')).toBeNull()
+  })
+
+  it('rejects the entity type for a node without or with another Data storage', () => {
+    expect(ngsiLdEntityTypeOwnerOutsideNode(sessions, 'ngsi-3', 'WeatherObserved')).toBe('Stammdaten')
+    expect(ngsiLdEntityTypeOwnerOutsideNode(sessions.slice(0, 2), 'ngsi-9', 'WeatherObserved', 'sink-2')).toBe(
+      'Stammdaten',
+    )
+  })
+
+  it('offers the saved Data storage of another pipeline to a new node with the same entity type', () => {
+    const newNode = sessions[2].pipeline.nodes[0]
+    const sharable = sharableNgsiLdStorage(sessions, 's-3', { id: newNode.id, data: dataOf(newNode) })
+    expect(sharable?.pipelineName).toBe('Stammdaten')
+    expect(sharable?.fields.entityId).toBe('sink-1')
+    expect(sharable?.fields.configurationUrn).toBe('urn:sink:sink-1:1.0.0')
+  })
+
+  it('offers nothing to a node that has its own saved Data storage', () => {
+    const savedNode = sessions[1].pipeline.nodes[0]
+    expect(sharableNgsiLdStorage(sessions, 's-2', { id: savedNode.id, data: dataOf(savedNode) })).toBeNull()
+  })
+
+  it('names the other pipelines that write into the Data storage', () => {
+    expect(pipelinesSharingNgsiLdStorage(sessions, 's-1', 'sink-1')).toEqual(['Messwerte'])
+    expect(pipelinesSharingNgsiLdStorage(sessions, 's-1', undefined)).toEqual([])
+  })
+
+  it('applies a change of the Data storage to the nodes of another pipeline that write into it', () => {
+    const changed = { ...dataOf(sessions[0].pipeline.nodes[0]), notificationAllowlist: ['https://*.example.org/'] }
+    const otherPipeline = sessions[1].pipeline
+    const updated = withSharedNgsiLdStorage(otherPipeline, ngsiLdStorageFields(changed))
+    expect(dataOf(updated.nodes[0]).notificationAllowlist).toEqual(['https://*.example.org/'])
+    expect(withSharedNgsiLdStorage(updated, ngsiLdStorageFields(changed))).toBe(updated)
+    expect(withSharedNgsiLdStorage(sessions[2].pipeline, ngsiLdStorageFields(changed))).toBe(sessions[2].pipeline)
   })
 })

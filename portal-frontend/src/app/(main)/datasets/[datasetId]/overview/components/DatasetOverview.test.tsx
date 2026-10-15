@@ -106,7 +106,7 @@ vi.mock('@/app/services/api/datasources/clientRequests', () => ({
 }))
 
 vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
-  useGetDataSinks: () => ({ data: { data: [{ id: 'sink-1', dataSinkType: 'POSTGIS' }] } }),
+  useGetDataSinks: () => ({ data: { data: [{ id: 'sink-1', dataSinkType: 'POSTGIS', pipelineIds: [] }] } }),
 }))
 
 vi.mock('@/hooks/use-data-sink-removal-state', () => ({

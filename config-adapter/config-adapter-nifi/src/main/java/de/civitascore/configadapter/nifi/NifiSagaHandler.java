@@ -315,20 +315,18 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
   private SagaCommandResult handleDeploy(SagaCommandMessage command) {
     String currentPipelineId = null;
     try {
-      Map<String, Map<String, Object>> artifacts = extractArtifacts(command);
-      String projectId = optionalProjectId(command);
-      String datasetId = optionalDatasetId(command);
+      SagaInput input = sagaInput(command);
       List<PreparedPipeline> prepared = new ArrayList<>();
-      for (Map<String, Object> pipeline : extractMaps(command, FIELD_DATA_PIPELINES)) {
+      for (Map<String, Object> pipeline : input.pipelines()) {
         currentPipelineId = requireString(pipeline, FIELD_ID);
-        prepared.add(prepare(pipeline, artifacts, projectId, datasetId));
+        prepared.add(prepare(pipeline, input));
       }
       List<String> pipelineIds = new ArrayList<>();
       List<String> processGroupIds = new ArrayList<>();
 
       for (PreparedPipeline pipeline : prepared) {
         currentPipelineId = pipeline.pipelineId();
-        processGroupIds.add(deploy(pipeline, datasetId));
+        processGroupIds.add(deploy(pipeline, input.datasetId()));
         pipelineIds.add(pipeline.pipelineId());
       }
 
@@ -344,20 +342,18 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
     boolean isCompensation = TYPE_COMPENSATE.equals(command.type());
     String currentPipelineId = null;
     try {
-      Map<String, Map<String, Object>> artifacts = extractArtifacts(command);
-      String projectId = optionalProjectId(command);
-      String datasetId = optionalDatasetId(command);
+      SagaInput input = sagaInput(command);
       List<PipelineStep> steps = new ArrayList<>();
-      for (Map<String, Object> pipeline : extractMaps(command, FIELD_DATA_PIPELINES)) {
+      for (Map<String, Object> pipeline : input.pipelines()) {
         currentPipelineId = requireString(pipeline, FIELD_ID);
-        steps.add(planStep(pipeline, artifacts, projectId, datasetId));
+        steps.add(planStep(pipeline, input));
       }
       List<String> processedIds = new ArrayList<>();
 
       for (PipelineStep step : steps) {
         currentPipelineId = step.pipelineId();
         switch (step) {
-          case Deployment deployment -> deploy(deployment.pipeline(), datasetId);
+          case Deployment deployment -> deploy(deployment.pipeline(), input.datasetId());
           case Removal removal -> remove(removal.pipelineId());
         }
         processedIds.add(step.pipelineId());
@@ -389,16 +385,11 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
    * FatalAdapterException} is thrown here, outside the catch in {@link #handleUpdate} that converts
    * it, so it is not exception-as-flow-control.
    */
-  private PipelineStep planStep(
-      Map<String, Object> pipeline,
-      Map<String, Map<String, Object>> artifacts,
-      String projectId,
-      String datasetId)
+  private PipelineStep planStep(Map<String, Object> pipeline, SagaInput input)
       throws FatalAdapterException {
     String action = requireString(pipeline, FIELD_ACTION);
     return switch (action) {
-      case ACTION_ADD, ACTION_UPDATE ->
-          new Deployment(prepare(pipeline, artifacts, projectId, datasetId));
+      case ACTION_ADD, ACTION_UPDATE -> new Deployment(prepare(pipeline, input));
       case ACTION_DELETE -> new Removal(requireString(pipeline, FIELD_ID));
       default ->
           throw new FatalAdapterException(
@@ -433,17 +424,15 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
   private SagaCommandResult handleRestore(SagaCommandMessage command) {
     String currentPipelineId = null;
     try {
-      Map<String, Map<String, Object>> artifacts = extractArtifacts(command);
-      String projectId = optionalProjectId(command);
-      String datasetId = optionalDatasetId(command);
+      SagaInput input = sagaInput(command);
       List<PreparedPipeline> prepared = new ArrayList<>();
-      for (Map<String, Object> pipeline : extractMaps(command, FIELD_DATA_PIPELINES)) {
+      for (Map<String, Object> pipeline : input.pipelines()) {
         currentPipelineId = requireString(pipeline, FIELD_ID);
-        prepared.add(prepare(pipeline, artifacts, projectId, datasetId));
+        prepared.add(prepare(pipeline, input));
       }
       for (PreparedPipeline pipeline : prepared) {
         currentPipelineId = pipeline.pipelineId();
-        deploy(pipeline, datasetId);
+        deploy(pipeline, input.datasetId());
       }
       return SagaCommandResult.compensationSuccess(command.sagaId(), command.stepId());
     } catch (FatalAdapterException | RetryableAdapterException e) {
@@ -456,16 +445,32 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
   private record PreparedPipeline(String pipelineId, DeploymentPlan plan) {}
 
   /**
+   * What every pipeline of one saga command shares: the inlined artifacts, the saga's project and
+   * dataset, and all pipelines of the command. A sink needs all pipelines to know how many write
+   * into it (spec E10).
+   */
+  private record SagaInput(
+      Map<String, Map<String, Object>> artifacts,
+      String projectId,
+      String datasetId,
+      List<Map<String, Object>> pipelines) {}
+
+  private static SagaInput sagaInput(SagaCommandMessage command) throws FatalAdapterException {
+    return new SagaInput(
+        extractArtifacts(command),
+        optionalProjectId(command),
+        optionalDatasetId(command),
+        extractMaps(command, FIELD_DATA_PIPELINES));
+  }
+
+  /**
    * Resolves and plans one pipeline, which runs every check its deployment makes short of a REST
    * call. Every handler prepares all of its pipelines before the first REST call, so a defect in a
    * later pipeline does not leave the earlier ones deployed.
    */
-  private PreparedPipeline prepare(
-      Map<String, Object> pipeline,
-      Map<String, Map<String, Object>> artifacts,
-      String projectId,
-      String datasetId)
+  private PreparedPipeline prepare(Map<String, Object> pipeline, SagaInput input)
       throws FatalAdapterException {
+    Map<String, Map<String, Object>> artifacts = input.artifacts();
     String id = requireString(pipeline, FIELD_ID);
     ParsedPipeline parsed = parsePipeline(pipeline);
     requireNodeArtifacts(parsed.graph(), artifacts);
@@ -484,11 +489,7 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
             artifacts);
     SinkSpec sink =
         resolveSink(
-            path.sink(),
-            stringList(FIELD_DATA_SINK_IDS, pipeline.get(FIELD_DATA_SINK_IDS)),
-            artifacts,
-            projectId,
-            datasetId);
+            path.sink(), stringList(FIELD_DATA_SINK_IDS, pipeline.get(FIELD_DATA_SINK_IDS)), input);
     PipelineDeploymentRequest request;
     try {
       request = new PipelineDeploymentRequest(id, parsed.graphData(), source, sink, artifacts);
@@ -613,13 +614,9 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
    * element} names. The PostGIS and GeoServer adapters provision from the current configuration
    * too, so NiFi writes to the table they create.
    */
-  private SinkSpec resolveSink(
-      GraphNode sinkNode,
-      List<String> dataSinkIds,
-      Map<String, Map<String, Object>> artifacts,
-      String projectId,
-      String datasetId)
+  private SinkSpec resolveSink(GraphNode sinkNode, List<String> dataSinkIds, SagaInput input)
       throws FatalAdapterException {
+    Map<String, Map<String, Object>> artifacts = input.artifacts();
     String sinkRef = requireRef(sinkNode.sinkRef(), sinkNode, "datasink", "sinkRef");
     if (dataSinkIds.isEmpty()) {
       // Same distinction as resolveSource: no association at all is a different defect than a
@@ -647,7 +644,35 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
           "dataStructure",
           requireArtifact(artifacts, element, "datasink '" + current + "' names element"));
     }
-    return stages.sink(type).parseSpec(sink, new SinkResolutionContext(projectId, datasetId));
+    return stages
+        .sink(type)
+        .parseSpec(
+            sink,
+            new SinkResolutionContext(
+                input.projectId(),
+                input.datasetId(),
+                sinkPipelineCount(sinkRef, input.pipelines())));
+  }
+
+  /**
+   * How many pipelines of the saga write into the datasink {@code sinkRef}: the pipelines whose
+   * {@code dataSinkIds} name it, without the ones the saga deletes. Every saga that deploys carries
+   * all current pipelines of the dataset (an update also the unchanged ones), so the count covers
+   * the whole dataset. An NGSI_LD sink can be the target of several pipelines (spec E10).
+   */
+  static int sinkPipelineCount(String sinkRef, List<Map<String, Object>> pipelines) {
+    int count = 0;
+    for (Map<String, Object> pipeline : pipelines) {
+      if (ACTION_DELETE.equals(pipeline.get(FIELD_ACTION))
+          || !(pipeline.get(FIELD_DATA_SINK_IDS) instanceof List<?> ids)) {
+        continue;
+      }
+      if (ids.stream()
+          .anyMatch(u -> u instanceof String urn && CoreUrn.sameArtifact(urn, sinkRef))) {
+        count++;
+      }
+    }
+    return count;
   }
 
   /** The graph node's configured configuration URN — an unconfigured node cannot be resolved. */

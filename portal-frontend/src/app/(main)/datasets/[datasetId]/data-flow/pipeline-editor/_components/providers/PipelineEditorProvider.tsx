@@ -68,7 +68,15 @@ import { usePipelineDatasources } from '../../_hooks/use-pipeline-datasources'
 import { useReadOnly } from '../../_hooks/use-pipeline-read-only'
 import { tableNameOwnerOutsideNode, tableNameOwnersOutsideSession } from '../../_services/dataSinkNameService'
 import { apiCallNamesOf, withCurrentConnectorTypes } from '../../_services/entityService'
-import { ngsiLdEntityTypeOwnerOutsideNode, ngsiLdEntityTypeOwnersOutsideSession } from '../../_services/ngsiLdService'
+import {
+  isNgsiLdStorageChange,
+  ngsiLdEntityTypeOwnerOutsideNode,
+  ngsiLdEntityTypeUsagesOutsideSession,
+  ngsiLdStorageFields,
+  pipelinesSharingNgsiLdStorage,
+  sharableNgsiLdStorage,
+  withSharedNgsiLdStorage,
+} from '../../_services/ngsiLdService'
 import {
   buildDataSinkPayloads,
   buildMappingArtifacts,
@@ -79,6 +87,7 @@ import {
   getRemovedMappingUrns,
   hasDataSinkChanged,
   hasMappingChanged,
+  isDataSinkSavedInSnapshots,
   isDestructiveDataSinkChange,
   type MappingSnapshot,
   MissingDataStructureUrnError,
@@ -103,7 +112,7 @@ import {
   type ValidationResultWithNodeStatus,
 } from '../../_services/validationService'
 import type { ActivePipelineContextValue, PipelineStats } from '../../_types/context'
-import type { PipelineNodeData } from '../../_types/nodes'
+import { isNgsiLdNodeData, type NgsiLdNodeData, type PipelineNodeData } from '../../_types/nodes'
 import type { NodeCreationContext, Pipeline, PipelineEdge, PipelineNode, PipelineNodeType } from '../../_types/pipeline'
 import type { PipelineSession, UsePipelineSessionReturn } from '../../_types/session'
 import type { ValidationSeverity } from '../nodes/base/BasePipelineNode'
@@ -237,6 +246,11 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
   )
 
   const { canDeletePipeline: canDelete } = useDatasetPermissions(datasetQuery.data?.data)
+
+  const otherSessions = useMemo(
+    () => sessionManager.sessions.filter(session => session.id !== activeSession?.id),
+    [sessionManager.sessions, activeSession?.id],
+  )
 
   const { getSinkLocks, getSinkLockReason, isLoading: isLoadingSinkLocks } = useDataSinkLocks()
 
@@ -416,11 +430,31 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     [dispatch],
   )
 
+  // Several pipelines can write into one NGSI-LD Data storage (decision E10). A change of that Data
+  // storage goes to the nodes of the other pipelines too, so that every pipeline saves the same
+  // configuration.
+  const shareNgsiLdStorageChange = useCallback(
+    (nodeId: string, updates: Partial<PipelineNodeData>) => {
+      const node = pipeline.nodes.find(candidate => candidate.id === nodeId)
+      if (!node || !isNgsiLdNodeData(node.data) || !isNgsiLdStorageChange(updates)) return
+      const data = { ...node.data, ...updates } as NgsiLdNodeData
+      if (!data.entityId) return
+      const fields = ngsiLdStorageFields(data)
+      for (const session of otherSessions) {
+        if (withSharedNgsiLdStorage(session.pipeline, fields) === session.pipeline) continue
+        sessionManager.updateSessionPipeline(session.id, previous => withSharedNgsiLdStorage(previous, fields))
+        sessionManager.markSessionDirty(session.id)
+      }
+    },
+    [pipeline.nodes, otherSessions, sessionManager],
+  )
+
   const updateNode = useCallback(
     (nodeId: string, updates: Partial<PipelineNodeData>) => {
       dispatch({ type: 'UPDATE_NODE', payload: { id: nodeId, updates } })
+      shareNgsiLdStorageChange(nodeId, updates)
     },
-    [dispatch],
+    [dispatch, shareNgsiLdStorageChange],
   )
 
   const deleteNodes = useCallback(
@@ -539,7 +573,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       )
       return {
         tableNameOwners: tableNameOwnersOutsideSession(sessionManager.sessions, sessionId),
-        ngsiLdEntityTypeOwners: ngsiLdEntityTypeOwnersOutsideSession(sessionManager.sessions, sessionId),
+        ngsiLdEntityTypeUsages: ngsiLdEntityTypeUsagesOutsideSession(sessionManager.sessions, sessionId),
         apiCallNamesByDatasourceId: new Map(
           httpDatasources.map(datasource => [datasource.id, apiCallNamesOf(datasource)]),
         ),
@@ -550,11 +584,27 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
   )
 
   // ===== NGSI-LD entity types =====
-  // The entity IDs carry the dataset and the entity type, so an entity type may be used only once per dataset.
+  // The entity IDs carry the dataset and the entity type, so an entity type may be used by only one
+  // NGSI-LD Data storage per dataset. Several pipelines can write into that Data storage (E10).
   const pipelineUsingNgsiLdEntityType = useCallback(
-    (nodeId: string, entityType: string) =>
-      ngsiLdEntityTypeOwnerOutsideNode(sessionManager.sessions, nodeId, entityType),
+    (nodeId: string, entityType: string, dataSinkId?: string) =>
+      ngsiLdEntityTypeOwnerOutsideNode(sessionManager.sessions, nodeId, entityType, dataSinkId),
     [sessionManager.sessions],
+  )
+
+  const ngsiLdStorageToShare = useCallback(
+    (nodeId: string) => {
+      const node = pipeline.nodes.find(candidate => candidate.id === nodeId)
+      if (!node || !isNgsiLdNodeData(node.data)) return null
+      return sharableNgsiLdStorage(sessionManager.sessions, activeSession?.id ?? null, { id: node.id, data: node.data })
+    },
+    [pipeline.nodes, sessionManager.sessions, activeSession?.id],
+  )
+
+  const pipelinesSharingNgsiLdStorageOf = useCallback(
+    (dataSinkId: string | undefined) =>
+      pipelinesSharingNgsiLdStorage(sessionManager.sessions, activeSession?.id ?? null, dataSinkId),
+    [sessionManager.sessions, activeSession?.id],
   )
 
   const pipelineUsingTableName = useCallback(
@@ -772,6 +822,9 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     const sagaInFlightNames: string[] = []
     const mappingInUseNames: string[] = []
     const mappingCleanupFailedNames: string[] = []
+    // An NGSI-LD Data storage can be the target of several pipelines (E10). Such a Data storage is
+    // saved once per Save All; the other pipelines take the stored configuration.
+    const savedDataSinks = new Map<string, { configJson: string; configurationUrn?: string }>()
     let isAborted = false
 
     const classifySaveError = (name: string, error: unknown) => {
@@ -934,6 +987,18 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
                 configurationUrn: response.data?.configurationUrn,
               })
             } else if (hasDataSinkChanged(nodeId, payload, snapshot)) {
+              const configJson = JSON.stringify(payload)
+              const savedInThisRun = savedDataSinks.get(entityId)
+              if (savedInThisRun?.configJson === configJson) {
+                currentPipeline = updateNodeData(currentPipeline, nodeId, {
+                  configurationUrn: savedInThisRun.configurationUrn,
+                })
+                continue
+              }
+              const otherSnapshots = Object.entries(dataSinkSnapshotsRef.current)
+                .filter(([sessionId]) => sessionId !== session.id)
+                .map(([, otherSnapshot]) => otherSnapshot)
+              if (isDataSinkSavedInSnapshots(entityId, payload, otherSnapshots)) continue
               // The destructive-change confirmation was obtained up front; flag the payload so the
               // backend permits the table rebuild. Only the sinks that are actually destructive
               // carry the flag — a harmless change in the same save batch does not.
@@ -949,6 +1014,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
               currentPipeline = updateNodeData(currentPipeline, nodeId, {
                 configurationUrn: response?.data?.configurationUrn,
               })
+              savedDataSinks.set(entityId, { configJson, configurationUrn: response?.data?.configurationUrn })
             }
           }
 
@@ -1134,6 +1200,8 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       clearValidation,
       pipelineUsingTableName,
       pipelineUsingNgsiLdEntityType,
+      ngsiLdStorageToShare,
+      pipelinesSharingNgsiLdStorage: pipelinesSharingNgsiLdStorageOf,
       shouldShowValidationPanel,
       hideValidationPanel,
       sessionIdsWithErrors,
@@ -1181,6 +1249,8 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       clearValidation,
       pipelineUsingTableName,
       pipelineUsingNgsiLdEntityType,
+      ngsiLdStorageToShare,
+      pipelinesSharingNgsiLdStorageOf,
       shouldShowValidationPanel,
       hideValidationPanel,
       sessionIdsWithErrors,

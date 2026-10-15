@@ -15,6 +15,7 @@ export type DataSinkType = (typeof DATASINK_TYPES)[keyof typeof DATASINK_TYPES]
 export type DataSink = {
   id: string
   datasetId: string
+  /** The pipelines that write into this sink. More than one only for an NGSI_LD sink. */
   pipelineIds: string[]
   dataSinkType: DataSinkType
   configuration: {

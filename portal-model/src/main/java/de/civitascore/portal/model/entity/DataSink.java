@@ -36,7 +36,9 @@ import org.hibernate.annotations.BatchSize;
  * </ul>
  *
  * <p>A DataSink belongs directly to a {@link DataSet}. Its association with {@link Pipeline}s is
- * optional and only set once a Pipeline declares the DataSink in its {@code dataSinkIds} list.
+ * optional and only set once a Pipeline declares the DataSink in its {@code dataSinkIds} list. A
+ * DataSink of type {@link DataSinkType#NGSI_LD} can be the target of several Pipelines of its
+ * DataSet; every other type belongs to at most one Pipeline (the services enforce this).
  *
  * @see DataSinkType
  */
@@ -47,8 +49,9 @@ import org.hibernate.annotations.BatchSize;
 public class DataSink extends DataSetOwnedEntity {
 
   /**
-   * A list response reads the Pipelines of each DataSink; the batch size loads them for many
-   * DataSinks in one query.
+   * The Pipelines that write into this DataSink. More than one only for an NGSI_LD sink. A list
+   * response reads the Pipelines of each DataSink; the batch size loads them for many DataSinks in
+   * one query.
    */
   @ManyToMany(fetch = FetchType.LAZY)
   @BatchSize(size = 100)

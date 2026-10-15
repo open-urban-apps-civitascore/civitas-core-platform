@@ -46,15 +46,23 @@ public record NgsiLdSinks(List<Sink> sinks) {
 
   /**
    * Parses the payload. With {@code complete}, every sink must carry {@code element} and {@code
-   * dataStructure}, and the entity types must be unique. A teardown needs only the entity types.
+   * dataStructure}, and the entity types must be unique. A teardown needs only the entity types. An
+   * entry that repeats the {@code id} of an earlier entry is the same Data storage and is read
+   * once: one NGSI_LD Data storage can be the target of several Pipelines (spec E10), and its
+   * entity type must not appear twice in the guard configuration.
    *
    * @throws IllegalArgumentException if the payload breaks these rules
    */
   public static NgsiLdSinks from(Map<String, Object> payload, boolean complete) {
     List<Sink> sinks = new ArrayList<>();
     Set<String> entityTypes = new HashSet<>();
+    Set<String> sinkIds = new HashSet<>();
     for (Map<String, Object> entry : sinkEntries(payload)) {
       if (!TYPE_NGSI_LD.equals(entry.get("type"))) {
+        continue;
+      }
+      String sinkId = sinkKey(entry.get("id"));
+      if (sinkId != null && !sinkIds.add(sinkId)) {
         continue;
       }
       Map<String, Object> configuration = mapValue(entry.get("configuration"));
@@ -109,6 +117,14 @@ public record NgsiLdSinks(List<Sink> sinks) {
       throw new IllegalArgumentException(
           "NGSI_LD data sink '" + entityType + "' is missing the inlined dataStructure");
     }
+  }
+
+  /** The identity of a Data storage entry: its logical URN, so a version drift is the same. */
+  private static String sinkKey(Object id) {
+    if (!(id instanceof String text) || text.isBlank()) {
+      return null;
+    }
+    return CoreUrn.logicalUrn(text);
   }
 
   private static String entityType(Map<String, Object> configuration) {
