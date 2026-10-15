@@ -17,7 +17,7 @@ export * from './datastructure'
 import { MappingSchema } from './mapping'
 import { PipelineSchema } from './pipeline'
 import { HttpDataSourceSchema, MqttDataSourceSchema, SqlDataSourceSchema } from './datasource'
-import { FrostDataSinkSchema, PostgisDataSinkSchema } from './datasink'
+import { FrostDataSinkSchema, NgsiLdDataSinkSchema, PostgisDataSinkSchema } from './datasink'
 import { DataStructureSchema } from './datastructure'
 
 /**
@@ -46,6 +46,7 @@ export const DataSourceDraftSchema = z.discriminatedUnion('connectionType', [
 export const DataSinkDraftSchema = z.discriminatedUnion('connectionType', [
   FrostDataSinkSchema.omit({ $schema: true, id: true }),
   PostgisDataSinkSchema.omit({ $schema: true, id: true }),
+  NgsiLdDataSinkSchema.omit({ $schema: true, id: true }),
 ])
 
 /**

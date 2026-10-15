@@ -366,7 +366,8 @@
             "standardLabels": {
               "STA": "SensorThings API",
               "OWS": "WFS/WMS",
-              "CUSTOM": "Custom API"
+              "CUSTOM": "Custom API",
+              "NGSI_LD": "NGSI-LD"
             },
             "card": {
               "menuLabel": "Aktionen für {name}",
@@ -385,15 +386,19 @@
                 "copySuccess": "Pfad wurde in die Zwischenablage kopiert.",
                 "deleteSuccess": "API wurde erfolgreich gelöscht.",
                 "deleteError": "Beim Löschen der API ist ein Fehler aufgetreten. Bitte versuche es erneut."
-              }
-            }
+              },
+              "contexts": "@context"
+            },
+            "ngsiLd": "NGSI-LD API",
+            "ngsiLdSubtitle": "Kontextdaten"
           }
         },
         "apis": {
           "config": {
             "title": {
               "sensorthings": "SensorThings API",
-              "ows": "WFS/WMS API"
+              "ows": "WFS/WMS API",
+              "ngsi-ld": "NGSI-LD API"
             },
             "protectedBadge": "Geschützt",
             "openDataBadge": "Open Data",
@@ -559,6 +564,10 @@
                 "tooLong": "Der Filter darf höchstens 500 Zeichen lang sein.",
                 "apiInvalid": "Der Filter ist ungültig: {message}"
               }
+            },
+            "ngsiLd": {
+              "contextsTitle": "JSON-LD-Kontexte",
+              "contextsHint": "Verwende diese @context-URLs, um die Entitäten der einzelnen Entitätstypen zu lesen und zu schreiben."
             }
           }
         }
@@ -819,7 +828,8 @@
       "create": "Erstellen",
       "update": "Aktualisieren",
       "delete": "Löschen",
-      "release": "Freigeben"
+      "release": "Freigeben",
+      "manage": "Verwalten"
     },
     "tableHeaders": {
       "name": "Objekt"
@@ -839,7 +849,8 @@
       "GROUP": "Gruppe",
       "PERMISSION": "Berechtigung",
       "ROLE": "Rolle",
-      "USER": "Benutzer"
+      "USER": "Benutzer",
+      "DATASET_SUBSCRIPTION": "Datensatz-Subscription"
     }
   },
   "roles": {
@@ -928,7 +939,9 @@
         "create": "Erstellen",
         "update": "Aktualisieren",
         "delete": "Löschen",
-        "release": "Freigeben"
+        "release": "Freigeben",
+        "datasetSubscription": "Datensatz-Subscription",
+        "manage": "Verwalten"
       }
     },
     "groupAssignmentTab": {
@@ -1521,7 +1534,8 @@
       "cronTrigger": "Geplanter Trigger",
       "frostStorage": "Sensordaten-Speicher",
       "geoPersistence": "Geodaten-Speicher",
-      "mapping": "Mapping"
+      "mapping": "Mapping",
+      "ngsiLd": "NGSI-LD-Speicher"
     },
     "palette": {
       "title": "Knoten"
@@ -1547,7 +1561,9 @@
       "geoPersistence": "Geodaten-Speicher",
       "geoPersistenceDesc": "Für WFS/WMS API",
       "mapping": "Mapping",
-      "mappingDesc": "Datenstrukturen mappen"
+      "mappingDesc": "Datenstrukturen mappen",
+      "ngsiLd": "NGSI-LD-Speicher",
+      "ngsiLdDesc": "Für NGSI-LD API"
     },
     "controlPanel": {
       "entryPoint": "Pipeline-Einstiegspunkt",
@@ -1734,7 +1750,11 @@
         "mappingNotOnPath": "{label} liegt nicht auf dem Datenfluss-Pfad zwischen Datenquelle und Datenspeicher",
         "cronTriggerCapacity": "{label} ist ein zusätzlicher Zeitplan-Trigger an der Datenquelle; der Trigger-Port fasst höchstens einen",
         "edgeFormIncompatible": "{label} kann {form} von {upstreamLabel} nicht verarbeiten; akzeptiert wird: {accepted}",
-        "mappingChainStructureMismatch": "Die Output-Datenstruktur in Mapping-Node {upstreamLabel} und die Input-Datenstruktur in Mapping-Node {label} sind inkompatibel"
+        "mappingChainStructureMismatch": "Die Output-Datenstruktur in Mapping-Node {upstreamLabel} und die Input-Datenstruktur in Mapping-Node {label} sind inkompatibel",
+        "ngsiLdEntityTypeInvalid": "Der Entitätstyp von {label} ist nicht gültig",
+        "duplicateNgsiLdEntityType": "Der Entitätstyp \"{entityType}\" wird bereits in der Pipeline \"{pipeline}\" verwendet",
+        "ngsiLdAllowlistTooLong": "Die erlaubten Benachrichtigungsziele von {label} enthalten mehr als {max} URL-Muster",
+        "ngsiLdAllowlistInvalid": "Die erlaubten Benachrichtigungsziele von {label} enthalten ungültige URL-Muster: {patterns}"
       }
     },
     "toolbar": {
@@ -1757,7 +1777,10 @@
     "dataLoss": {
       "title": "Gespeicherte Daten verwerfen und neu erzeugen?",
       "description": "Diese Änderung verwirft alle gespeicherten Daten dieses Datensatzes. Die Daten werden beim nächsten Ausführen der Pipeline neu erzeugt. Alle bisher gespeicherten Daten gehen dauerhaft verloren.",
-      "confirm": "Gespeicherte Daten verwerfen"
+      "confirm": "Gespeicherte Daten verwerfen",
+      "ngsiLdTitle": "Entitäten des alten Typs löschen?",
+      "ngsiLdDescription": "Diese Änderung setzt einen neuen Entitätstyp für einen NGSI-LD-Speicher. Die Entitäten des alten Typs werden bei der nächsten Freigabe gelöscht. Die Pipeline schreibt danach Entitäten des neuen Typs.",
+      "ngsiLdConfirm": "Entitäten bei Freigabe löschen"
     },
     "dataSinkNodeRemoval": {
       "title": "Datenspeicher entfernen?",
@@ -1910,6 +1933,32 @@
         "geoPoint": {
           "description": "Längengrad + Breitengrad → Point"
         }
+      }
+    },
+    "ngsiLdPanel": {
+      "title": "NGSI-LD-Speicher",
+      "dataStructureVersion": "Datenstruktur-Version",
+      "entityType": "Entitätstyp",
+      "entityTypePlaceholder": "z. B. WeatherObserved",
+      "entityTypeInvalid": "Erlaubt sind 1 bis 63 Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe sein.",
+      "allowlist": "Erlaubte Benachrichtigungsziele",
+      "allowlistHint": "URLs, die Subscriptions der NGSI-LD API benachrichtigen dürfen. Verwende https, oder http nur, wenn der Empfänger kein TLS hat. Verwende \"*\" nur als ganzes Host-Label, z. B. https://*.example.org/. Lokale, private, reservierte und clusterinterne Hosts sind nicht erlaubt.",
+      "addPattern": "Hinzufügen",
+      "removePattern": "{pattern} entfernen",
+      "allowlistFull": "Die Liste enthält die maximale Anzahl von {max} URL-Mustern.",
+      "allowlistProblems": {
+        "tooLong": "Das URL-Muster darf höchstens 2048 Zeichen lang sein.",
+        "notAscii": "Das URL-Muster darf nur ASCII-Zeichen und keine Leerzeichen enthalten.",
+        "ipv6": "Das URL-Muster darf keine IPv6-Adresse enthalten. Verwenden Sie einen Hostnamen.",
+        "shape": "Das URL-Muster muss eine http- oder https-URL ohne Benutzerangaben, Query und Fragment sein. \"*\" ist nur im Host erlaubt.",
+        "port": "Das URL-Muster muss einen Port von 1 bis 65535 haben.",
+        "pathTraversal": "Der Pfad darf kein \"..\", keine \".\"-Segmente, kein \"%2e\", \"%2f\", \"%5c\" und kein \"\\\" enthalten.",
+        "invalidHost": "Das URL-Muster muss einen gültigen Host haben.",
+        "wildcardLabel": "Verwenden Sie \"*\" nur als ganzes Host-Label, z. B. https://*.example.org/.",
+        "internalHost": "Das URL-Muster darf weder localhost noch einen lokalen oder clusterinternen Host enthalten.",
+        "singleLabel": "Das URL-Muster darf keinen Host aus nur einem Label enthalten. Ein solcher Name wird im lokalen Netz oder im Cluster aufgelöst.",
+        "wildcardDomain": "Das URL-Muster muss eine Domain enthalten. \"*\" ist in den letzten zwei Host-Labels nicht erlaubt.",
+        "internalAddress": "Das URL-Muster darf keine Loopback-, private oder andere interne Adresse enthalten."
       }
     }
   },

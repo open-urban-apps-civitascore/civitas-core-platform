@@ -1,0 +1,675 @@
+{
+  "_comment": "Shared test vectors for notification allowlist entries and targets (G-14). Read by the plugin test (t/test_target_cases.lua), the portal backend (NotificationAllowlistPatternTest) and the portal frontend (ngsiLdService.test.ts). 'valid' is the result of rules.lua: the entry parses (parse_allowlist_entry) and its host is not forbidden (host_is_forbidden), so it can allow a target. 'portalValid': false marks a case where the portal is deliberately stricter; without it the portal result is 'valid'. 'targets' are checked by the plugin only.",
+  "entries": [
+    {
+      "entry": "https://*.stadt-x.de/",
+      "valid": true
+    },
+    {
+      "entry": "https://partner.example.org/hook",
+      "valid": true
+    },
+    {
+      "entry": "https://partner.example.org",
+      "valid": true
+    },
+    {
+      "entry": "https://partner.example.org:8443",
+      "valid": true
+    },
+    {
+      "entry": "https://*.partner.example.org:8443/notify/v1",
+      "valid": true
+    },
+    {
+      "entry": "https://api.*.partner.example.org/",
+      "valid": true
+    },
+    {
+      "entry": "https://a.*.*.partner.example.org/",
+      "valid": true
+    },
+    {
+      "entry": "https://partner.example.org:1/",
+      "valid": true
+    },
+    {
+      "entry": "https://partner.example.org:65535/",
+      "valid": true
+    },
+    {
+      "entry": "https://partner.example.org/a.b/c.json",
+      "valid": true
+    },
+    {
+      "entry": "http://partner.example.org/hook",
+      "valid": true
+    },
+    {
+      "entry": "http://partner.example.org:8080/api/",
+      "valid": true
+    },
+    {
+      "entry": "https://8.8.8.8/hook",
+      "valid": true
+    },
+    {
+      "entry": "https://192.0.3.1/",
+      "valid": true
+    },
+    {
+      "entry": "https://198.20.0.1/",
+      "valid": true
+    },
+    {
+      "entry": "https://172.32.0.1/",
+      "valid": true
+    },
+    {
+      "entry": "https://100.128.0.1/",
+      "valid": true
+    },
+    {
+      "entry": "https://example.org.de/",
+      "valid": true
+    },
+    {
+      "entry": "https://Partner.Example.org/Hook",
+      "valid": true
+    },
+    {
+      "entry": "",
+      "valid": false
+    },
+    {
+      "entry": " ",
+      "valid": false
+    },
+    {
+      "entry": "partner.example.org",
+      "valid": false
+    },
+    {
+      "entry": "ftp://partner.example.org/",
+      "valid": false
+    },
+    {
+      "entry": "mqtt://partner.example.org/",
+      "valid": false
+    },
+    {
+      "entry": "https://*/",
+      "valid": false
+    },
+    {
+      "entry": "https://*",
+      "valid": false
+    },
+    {
+      "entry": "https://example/",
+      "valid": false
+    },
+    {
+      "entry": "https://user:secret@partner.example.org/",
+      "valid": false
+    },
+    {
+      "entry": "https://u@a.de/",
+      "valid": false
+    },
+    {
+      "entry": "https://partner..example.org/",
+      "valid": false
+    },
+    {
+      "entry": "https://.example.com/",
+      "valid": false
+    },
+    {
+      "entry": "https://example.org./",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org /hook",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org/a\tb",
+      "valid": false
+    },
+    {
+      "entry": "https://part\u00a0ner.example.org/",
+      "valid": false
+    },
+    {
+      "entry": "https://b\u00fccher.de/",
+      "valid": false
+    },
+    {
+      "entry": "https://*allowed.example.com/",
+      "valid": false
+    },
+    {
+      "entry": "https://a*.example.com/",
+      "valid": false
+    },
+    {
+      "entry": "https://**.example.com/",
+      "valid": false
+    },
+    {
+      "entry": "https://api-*.partner.example.org/",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org:0/",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org:99999/",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org:65536/",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org:8080:9/",
+      "valid": false
+    },
+    {
+      "entry": "https://partner%2eexample.org/",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org/../admin",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org/a/..",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org/./a",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org/%2e%2e/admin",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org/%2E/admin",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org/a%2fb",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org/a\\b",
+      "valid": false
+    },
+    {
+      "entry": "https://partner.example.org/a%5cb",
+      "valid": false
+    },
+    {
+      "entry": "http://localhost:3000/hook",
+      "valid": false
+    },
+    {
+      "entry": "https://localhost/",
+      "valid": false
+    },
+    {
+      "entry": "http://LOCALHOST/",
+      "valid": false
+    },
+    {
+      "entry": "http://localhost:8080/",
+      "valid": false
+    },
+    {
+      "entry": "http://*.localhost/",
+      "valid": false
+    },
+    {
+      "entry": "https://app.localhost/",
+      "valid": false
+    },
+    {
+      "entry": "http://portal-backend.civitas.svc/",
+      "valid": false
+    },
+    {
+      "entry": "https://*.civitas.svc.cluster.local/",
+      "valid": false
+    },
+    {
+      "entry": "https://x.cluster.local/",
+      "valid": false
+    },
+    {
+      "entry": "https://intranet/",
+      "valid": false
+    },
+    {
+      "entry": "http://civitas-scorpio:9090/",
+      "valid": false
+    },
+    {
+      "entry": "https://printer.local/",
+      "valid": false
+    },
+    {
+      "entry": "https://*.local/",
+      "valid": false
+    },
+    {
+      "entry": "https://db.internal/",
+      "valid": false
+    },
+    {
+      "entry": "https://*.corp.internal/",
+      "valid": false
+    },
+    {
+      "entry": "https://metadata.google.internal/",
+      "valid": false
+    },
+    {
+      "entry": "https://nas.localdomain/",
+      "valid": false
+    },
+    {
+      "entry": "https://router.home.arpa/",
+      "valid": false
+    },
+    {
+      "entry": "https://*.home.arpa/",
+      "valid": false
+    },
+    {
+      "entry": "https://1.0.0.127.in-addr.arpa/",
+      "valid": false
+    },
+    {
+      "entry": "https://1.0.0.0.ip6.arpa/",
+      "valid": false
+    },
+    {
+      "entry": "http://127.0.0.1:8080/",
+      "valid": false
+    },
+    {
+      "entry": "https://10.0.0.5/",
+      "valid": false
+    },
+    {
+      "entry": "https://172.16.4.1/",
+      "valid": false
+    },
+    {
+      "entry": "https://172.31.255.255/",
+      "valid": false
+    },
+    {
+      "entry": "https://192.168.1.10/",
+      "valid": false
+    },
+    {
+      "entry": "https://169.254.169.254/latest",
+      "valid": false
+    },
+    {
+      "entry": "https://100.64.0.1/",
+      "valid": false
+    },
+    {
+      "entry": "https://0.0.0.0/",
+      "valid": false
+    },
+    {
+      "entry": "https://192.0.0.1/",
+      "valid": false
+    },
+    {
+      "entry": "https://192.0.2.10/",
+      "valid": false
+    },
+    {
+      "entry": "https://192.88.99.1/",
+      "valid": false
+    },
+    {
+      "entry": "https://198.18.0.1/",
+      "valid": false
+    },
+    {
+      "entry": "https://198.19.255.1/",
+      "valid": false
+    },
+    {
+      "entry": "https://198.51.100.7/",
+      "valid": false
+    },
+    {
+      "entry": "https://203.0.113.9/",
+      "valid": false
+    },
+    {
+      "entry": "https://224.0.0.1/",
+      "valid": false
+    },
+    {
+      "entry": "https://240.0.0.1/",
+      "valid": false
+    },
+    {
+      "entry": "https://255.255.255.255/",
+      "valid": false
+    },
+    {
+      "entry": "https://10.*.0.1/",
+      "valid": false
+    },
+    {
+      "entry": "https://0x7f.1/",
+      "valid": false
+    },
+    {
+      "entry": "https://0x7f000001/",
+      "valid": false
+    },
+    {
+      "entry": "https://127.1/",
+      "valid": false
+    },
+    {
+      "entry": "https://010.0.0.1/",
+      "valid": false
+    },
+    {
+      "entry": "https://0177.0.0.1/",
+      "valid": false
+    },
+    {
+      "entry": "https://2130706433/",
+      "valid": false
+    },
+    {
+      "entry": "https://2130706433.0/",
+      "valid": false
+    },
+    {
+      "entry": "https://1.2.3.04/",
+      "valid": false
+    },
+    {
+      "entry": "https://10.0.0.256/",
+      "valid": false
+    },
+    {
+      "entry": "https://[::1]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[::]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[0:0:0:0:0:0:0:1]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[::ffff:127.0.0.1]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[::ffff:7f00:1]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[::127.0.0.1]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[fe80::1]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[fd00::1]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[fc00::1]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[ff02::1]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[64:ff9b::7f00:1]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[2002:7f00:1::]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[2001:db8::1]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[fe80::1%25eth0]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[zz::1]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[1:2:3:4:5:6:7:8:9]/",
+      "valid": false
+    },
+    {
+      "entry": "https://[::ffff:0:7f00:1]/",
+      "valid": false,
+      "note": "SIIT ::ffff:0:0:0/96 (G-9)"
+    },
+    {
+      "entry": "https://[::ffff:0:127.0.0.1]/",
+      "valid": false,
+      "note": "SIIT ::ffff:0:0:0/96 (G-9)"
+    },
+    {
+      "entry": "https://[::ffff:0:808:808]/",
+      "valid": false,
+      "note": "SIIT ::ffff:0:0:0/96 (G-9)"
+    },
+    {
+      "entry": "https://[2001:4860:4860::8888]/",
+      "valid": true,
+      "portalValid": false,
+      "note": "the portal allows no IPv6 literal"
+    },
+    {
+      "entry": "https://*.de/",
+      "valid": true,
+      "portalValid": false,
+      "note": "the portal allows no '*' in the last two labels"
+    },
+    {
+      "entry": "https://example.*/",
+      "valid": true,
+      "portalValid": false,
+      "note": "the portal allows no '*' in the last two labels"
+    },
+    {
+      "entry": "https://partner.example.org/*",
+      "valid": true,
+      "portalValid": false,
+      "note": "the portal allows '*' only in the host"
+    },
+    {
+      "entry": "https://partner.example.org/hook?token=1",
+      "valid": true,
+      "portalValid": false,
+      "note": "the portal allows no query; the plugin ignores it"
+    },
+    {
+      "entry": "https://partner.example.org/hook#part",
+      "valid": true,
+      "portalValid": false,
+      "note": "the portal allows no fragment; the plugin ignores it"
+    },
+    {
+      "entry": "https://partner.example.org/\u00fc",
+      "valid": true,
+      "portalValid": false,
+      "note": "the portal allows only ASCII (G-10)"
+    },
+    {
+      "entry": "https://partner.example.org/a\u00a0b",
+      "valid": true,
+      "portalValid": false,
+      "note": "the portal allows no no-break space (G-10)"
+    },
+    {
+      "entry": "HTTPS://partner.example.org/",
+      "valid": true,
+      "portalValid": false,
+      "note": "the portal wants the scheme in lower case"
+    }
+  ],
+  "targets": [
+    {
+      "target": "https://hooks.stadt-x.de/notify",
+      "entries": [
+        "https://*.stadt-x.de/"
+      ],
+      "allowed": true
+    },
+    {
+      "target": "https://a.b.stadt-x.de/",
+      "entries": [
+        "https://*.stadt-x.de/"
+      ],
+      "allowed": true
+    },
+    {
+      "target": "https://HOOKS.Stadt-X.de:443/n?x=1",
+      "entries": [
+        "https://*.stadt-x.de/"
+      ],
+      "allowed": true
+    },
+    {
+      "target": "https://stadt-x.de/",
+      "entries": [
+        "https://*.stadt-x.de/"
+      ],
+      "allowed": false
+    },
+    {
+      "target": "https://hooks.stadt-x.de.evil.example/",
+      "entries": [
+        "https://*.stadt-x.de/"
+      ],
+      "allowed": false
+    },
+    {
+      "target": "http://hooks.stadt-x.de/",
+      "entries": [
+        "https://*.stadt-x.de/"
+      ],
+      "allowed": false
+    },
+    {
+      "target": "https://hooks.stadt-x.de:8443/",
+      "entries": [
+        "https://*.stadt-x.de/"
+      ],
+      "allowed": false
+    },
+    {
+      "target": "https://hooks.stadt-x.de@evil.example/",
+      "entries": [
+        "https://*.stadt-x.de/"
+      ],
+      "allowed": false
+    },
+    {
+      "target": "https://partner.example.org/api/v1/notify",
+      "entries": [
+        "https://partner.example.org/api/"
+      ],
+      "allowed": true
+    },
+    {
+      "target": "https://partner.example.org/apix",
+      "entries": [
+        "https://partner.example.org/api"
+      ],
+      "allowed": false
+    },
+    {
+      "target": "https://partner.example.org/api/../admin",
+      "entries": [
+        "https://partner.example.org/api/"
+      ],
+      "allowed": false
+    },
+    {
+      "target": "http://partner.example.org:8080/n",
+      "entries": [
+        "http://partner.example.org:8080/"
+      ],
+      "allowed": true
+    },
+    {
+      "target": "https://evilallowed.example.com/",
+      "entries": [
+        "https://*.allowed.example.com/"
+      ],
+      "allowed": false
+    },
+    {
+      "target": "http://localhost:8080/",
+      "entries": [
+        "http://localhost:8080/"
+      ],
+      "allowed": false
+    },
+    {
+      "target": "http://127.0.0.1/",
+      "entries": [
+        "http://*",
+        "https://*"
+      ],
+      "allowed": false
+    },
+    {
+      "target": "https://[::ffff:0:7f00:1]/",
+      "entries": [
+        "http://*",
+        "https://*"
+      ],
+      "allowed": false
+    },
+    {
+      "target": "https://[2001:4860:4860::8888]/n",
+      "entries": [
+        "http://*",
+        "https://*"
+      ],
+      "allowed": true
+    },
+    {
+      "target": "https://hooks.stadt-x.de/",
+      "entries": [],
+      "allowed": false
+    }
+  ]
+}

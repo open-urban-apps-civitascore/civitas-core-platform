@@ -32,14 +32,46 @@
       </extensionElements>
       <incoming>flow-frost-apisix</incoming>
       <incoming>flow-frost-skip</incoming>
-      <outgoing>flow-apisix-geo</outgoing>
+      <outgoing>flow-apisix-ngsild</outgoing>
     </serviceTask>
     <boundaryEvent id="apisix-error" name="Step Failed" attachedToRef="create-route">
       <outgoing>flow-apisix-error</outgoing>
       <errorEventDefinition id="ErrorEventDefinition_2" errorRef="stepFailedError"/>
     </boundaryEvent>
+    <exclusiveGateway id="ngsild-gateway" name="Has NGSI-LD Sink?" default="flow-ngsild-skip">
+      <incoming>flow-apisix-ngsild</incoming>
+      <outgoing>flow-ngsild-provision</outgoing>
+      <outgoing>flow-ngsild-skip</outgoing>
+    </exclusiveGateway>
+    <serviceTask id="provision-ngsild" flowable:class="de.civitascore.configadapter.flowable.common.delegate.SagaStepDelegate" name="Provision NGSI-LD Storage">
+      <extensionElements>
+        <flowable:field xsi:type="xs:anyType" name="adapterName" stringValue="ngsild"/>
+        <flowable:field xsi:type="xs:anyType" name="operation" stringValue="PROVISION"/>
+        <flowable:field xsi:type="xs:anyType" name="stepId" stringValue="provision-ngsild"/>
+      </extensionElements>
+      <incoming>flow-ngsild-provision</incoming>
+      <outgoing>flow-ngsild-prune</outgoing>
+    </serviceTask>
+    <boundaryEvent id="provision-ngsild-error" name="Step Failed" attachedToRef="provision-ngsild">
+      <outgoing>flow-ngsild-error</outgoing>
+      <errorEventDefinition id="ErrorEventDefinition_ngsild" errorRef="stepFailedError"/>
+    </boundaryEvent>
+    <serviceTask id="prune-ngsild" flowable:class="de.civitascore.configadapter.flowable.common.delegate.SagaStepDelegate" name="Prune NGSI-LD Storage">
+      <extensionElements>
+        <flowable:field xsi:type="xs:anyType" name="adapterName" stringValue="ngsild"/>
+        <flowable:field xsi:type="xs:anyType" name="operation" stringValue="PRUNE"/>
+        <flowable:field xsi:type="xs:anyType" name="stepId" stringValue="prune-ngsild"/>
+      </extensionElements>
+      <incoming>flow-ngsild-prune</incoming>
+      <outgoing>flow-ngsild-geo</outgoing>
+    </serviceTask>
+    <boundaryEvent id="prune-ngsild-error" name="Step Failed" attachedToRef="prune-ngsild">
+      <outgoing>flow-ngsild-prune-error</outgoing>
+      <errorEventDefinition id="ErrorEventDefinition_ngsild_prune" errorRef="stepFailedError"/>
+    </boundaryEvent>
     <exclusiveGateway id="geo-gateway" name="Has Geo Sink?" default="flow-geo-skip">
-      <incoming>flow-apisix-geo</incoming>
+      <incoming>flow-ngsild-skip</incoming>
+      <incoming>flow-ngsild-geo</incoming>
       <outgoing>flow-geo-sink</outgoing>
       <outgoing>flow-geo-skip</outgoing>
     </exclusiveGateway>
@@ -157,16 +189,33 @@
       <incoming>flow-comp-geoserver-sink</incoming>
       <outgoing>flow-comp-sink-apisix</outgoing>
     </serviceTask>
+    <exclusiveGateway id="ngsild-comp-gateway" name="Compensate NGSI-LD?" default="flow-ngsild-comp-skip">
+      <incoming>flow-comp-sink-apisix</incoming>
+      <incoming>flow-pipeline-comp-apisix</incoming>
+      <incoming>flow-sink-error</incoming>
+      <incoming>flow-prune-comp-apisix</incoming>
+      <outgoing>flow-ngsild-comp</outgoing>
+      <outgoing>flow-ngsild-comp-skip</outgoing>
+    </exclusiveGateway>
+    <serviceTask id="compensate-ngsild" flowable:class="de.civitascore.configadapter.flowable.common.delegate.SagaCompensationDelegate" name="Compensate: Unprovision NGSI-LD Storage">
+      <extensionElements>
+        <flowable:field xsi:type="xs:anyType" name="adapterName" stringValue="ngsild"/>
+        <flowable:field xsi:type="xs:anyType" name="operation" stringValue="UNPROVISION"/>
+        <flowable:field xsi:type="xs:anyType" name="stepId" stringValue="provision-ngsild"/>
+      </extensionElements>
+      <incoming>flow-ngsild-comp</incoming>
+      <outgoing>flow-comp-ngsild-apisix</outgoing>
+    </serviceTask>
     <serviceTask id="compensate-apisix" flowable:class="de.civitascore.configadapter.flowable.common.delegate.SagaCompensationDelegate" name="Compensate: Delete APISIX Route">
       <extensionElements>
         <flowable:field xsi:type="xs:anyType" name="adapterName" stringValue="apisix"/>
         <flowable:field xsi:type="xs:anyType" name="operation" stringValue="DELETE_ROUTE"/>
         <flowable:field xsi:type="xs:anyType" name="stepId" stringValue="create-route"/>
       </extensionElements>
-      <incoming>flow-comp-sink-apisix</incoming>
-      <incoming>flow-pipeline-comp-apisix</incoming>
-      <incoming>flow-sink-error</incoming>
-      <incoming>flow-prune-comp-apisix</incoming>
+      <incoming>flow-ngsild-comp-skip</incoming>
+      <incoming>flow-comp-ngsild-apisix</incoming>
+      <incoming>flow-ngsild-error</incoming>
+      <incoming>flow-ngsild-prune-error</incoming>
       <outgoing>flow-comp-apisix-frost</outgoing>
     </serviceTask>
     <exclusiveGateway id="frost-comp-gateway" name="Compensate FROST Project?" default="flow-frost-comp-skip">
@@ -298,7 +347,6 @@
     </sequenceFlow>
     <sequenceFlow id="flow-frost-skip" name="no" sourceRef="frost-gateway" targetRef="create-route"/>
     <sequenceFlow id="flow-frost-apisix" sourceRef="create-project" targetRef="create-route"/>
-    <sequenceFlow id="flow-apisix-geo" sourceRef="create-route" targetRef="geo-gateway"/>
     <sequenceFlow id="flow-geo-sink" name="yes" sourceRef="geo-gateway" targetRef="provision-sink">
       <conditionExpression xsi:type="tFormalExpression" id="FormalExpression_1">${execution.getVariable('hasGeoSink') == true}</conditionExpression>
     </sequenceFlow>
@@ -346,7 +394,7 @@
     <sequenceFlow id="flow-prune-comp-geo" name="geo" sourceRef="prune-comp-gateway" targetRef="compensate-geoserver">
       <conditionExpression xsi:type="tFormalExpression" id="FormalExpression_9">${hasPipelines != true and execution.getVariable('hasGeoSink') == true}</conditionExpression>
     </sequenceFlow>
-    <sequenceFlow id="flow-prune-comp-apisix" name="no" sourceRef="prune-comp-gateway" targetRef="compensate-apisix"/>
+    <sequenceFlow id="flow-prune-comp-apisix" name="no" sourceRef="prune-comp-gateway" targetRef="ngsild-comp-gateway"/>
     <sequenceFlow id="flow-publish-success-end" sourceRef="publish-success" targetRef="end"/>
     <sequenceFlow id="flow-frost-error" sourceRef="frost-error" targetRef="publish-failure"/>
     <sequenceFlow id="flow-apisix-error" sourceRef="apisix-error" targetRef="frost-comp-gateway"/>
@@ -358,10 +406,10 @@
     <sequenceFlow id="flow-pipeline-comp-geo" sourceRef="pipeline-comp-gateway" targetRef="compensate-geoserver">
       <conditionExpression xsi:type="tFormalExpression" id="FormalExpression_4">${execution.getVariable('hasGeoSink') == true}</conditionExpression>
     </sequenceFlow>
-    <sequenceFlow id="flow-pipeline-comp-apisix" sourceRef="pipeline-comp-gateway" targetRef="compensate-apisix"/>
+    <sequenceFlow id="flow-pipeline-comp-apisix" sourceRef="pipeline-comp-gateway" targetRef="ngsild-comp-gateway"/>
     <sequenceFlow id="flow-comp-geoserver-sink" sourceRef="compensate-geoserver" targetRef="compensate-sink"/>
-    <sequenceFlow id="flow-comp-sink-apisix" sourceRef="compensate-sink" targetRef="compensate-apisix"/>
-    <sequenceFlow id="flow-sink-error" sourceRef="provision-sink-error" targetRef="compensate-apisix"/>
+    <sequenceFlow id="flow-comp-sink-apisix" sourceRef="compensate-sink" targetRef="ngsild-comp-gateway"/>
+    <sequenceFlow id="flow-sink-error" sourceRef="provision-sink-error" targetRef="ngsild-comp-gateway"/>
     <sequenceFlow id="flow-comp-apisix-frost" sourceRef="compensate-apisix" targetRef="frost-comp-gateway"/>
     <sequenceFlow id="flow-frost-comp-delete" name="yes" sourceRef="frost-comp-gateway" targetRef="compensate-frost">
       <conditionExpression xsi:type="tFormalExpression" id="FormalExpression_6">${execution.getVariable('hasFrostSink') == true}</conditionExpression>
@@ -369,6 +417,27 @@
     <sequenceFlow id="flow-frost-comp-skip" name="no" sourceRef="frost-comp-gateway" targetRef="publish-failure"/>
     <sequenceFlow id="flow-comp-frost-fail" sourceRef="compensate-frost" targetRef="publish-failure"/>
     <sequenceFlow id="flow-publish-failure-end" sourceRef="publish-failure" targetRef="error-end"/>
+    <!-- NGSI-LD storage: after the route, before the geo and pipeline branches. PROVISION checks
+         the broker; PRUNE then deletes the entities and history of entity types the dataset no
+         longer has an NGSI_LD sink for (a Data storage changes only between unrelease and release,
+         AC-37). Deleted data cannot be restored, so PRUNE has no compensation; a failed PRUNE
+         deletes the route like a failed PROVISION. The compensation of PROVISION runs after every
+         later compensation and before the route is deleted; PROVISION creates nothing, so it
+         deletes nothing. -->
+    <sequenceFlow id="flow-apisix-ngsild" sourceRef="create-route" targetRef="ngsild-gateway"/>
+    <sequenceFlow id="flow-ngsild-provision" name="yes" sourceRef="ngsild-gateway" targetRef="provision-ngsild">
+      <conditionExpression xsi:type="tFormalExpression" id="FormalExpression_ngsild_1">${execution.getVariable('hasNgsiLdSink') == true}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="flow-ngsild-skip" name="no" sourceRef="ngsild-gateway" targetRef="geo-gateway"/>
+    <sequenceFlow id="flow-ngsild-prune" sourceRef="provision-ngsild" targetRef="prune-ngsild"/>
+    <sequenceFlow id="flow-ngsild-geo" sourceRef="prune-ngsild" targetRef="geo-gateway"/>
+    <sequenceFlow id="flow-ngsild-prune-error" sourceRef="prune-ngsild-error" targetRef="compensate-apisix"/>
+    <sequenceFlow id="flow-ngsild-error" sourceRef="provision-ngsild-error" targetRef="compensate-apisix"/>
+    <sequenceFlow id="flow-ngsild-comp" name="yes" sourceRef="ngsild-comp-gateway" targetRef="compensate-ngsild">
+      <conditionExpression xsi:type="tFormalExpression" id="FormalExpression_ngsild_2">${execution.getVariable('hasNgsiLdSink') == true}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="flow-ngsild-comp-skip" name="no" sourceRef="ngsild-comp-gateway" targetRef="compensate-apisix"/>
+    <sequenceFlow id="flow-comp-ngsild-apisix" sourceRef="compensate-ngsild" targetRef="compensate-apisix"/>
   </process>
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_Process_1" bpmnElement="dataset-create">
@@ -611,12 +680,6 @@
         <di:waypoint xsi:type="dc:Point" x="190.0" y="570.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_20"/>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_4" bpmnElement="flow-apisix-geo" sourceElement="BPMNShape_ServiceTask_2" targetElement="BPMNShape_ExclusiveGateway_1">
-        <di:waypoint xsi:type="dc:Point" x="406.0" y="425.0"/>
-        <di:waypoint xsi:type="dc:Point" x="424.0" y="425.0"/>
-        <di:waypoint xsi:type="dc:Point" x="442.0" y="425.0"/>
-        <bpmndi:BPMNLabel id="BPMNLabel_21"/>
-      </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_5" bpmnElement="flow-apisix-error" sourceElement="BPMNShape_BoundaryEvent_2" targetElement="BPMNShape_ExclusiveGateway_6">
         <di:waypoint xsi:type="dc:Point" x="350.0" y="468.0"/>
         <di:waypoint xsi:type="dc:Point" x="350.0" y="640.0"/>
@@ -784,23 +847,23 @@
         <di:waypoint xsi:type="dc:Point" x="945.0" y="620.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_49"/>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_26" bpmnElement="flow-pipeline-comp-apisix" sourceElement="BPMNShape_ExclusiveGateway_4" targetElement="BPMNShape_ServiceTask_8">
+      <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_26" bpmnElement="flow-pipeline-comp-apisix" sourceElement="BPMNShape_ExclusiveGateway_4">
         <di:waypoint xsi:type="dc:Point" x="920.0" y="688.0"/>
         <di:waypoint xsi:type="dc:Point" x="526.0" y="688.0"/>
-        <di:waypoint xsi:type="dc:Point" x="526.0" y="620.0"/>
+        <di:waypoint xsi:type="dc:Point" x="551.0" y="705.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_50"/>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_28" bpmnElement="flow-sink-error" sourceElement="BPMNShape_provision_sink_error" targetElement="BPMNShape_ServiceTask_8">
+      <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_28" bpmnElement="flow-sink-error" sourceElement="BPMNShape_provision_sink_error">
         <di:waypoint xsi:type="dc:Point" x="623.0" y="468.0"/>
         <di:waypoint xsi:type="dc:Point" x="623.0" y="519.0"/>
         <di:waypoint xsi:type="dc:Point" x="526.0" y="519.0"/>
-        <di:waypoint xsi:type="dc:Point" x="526.0" y="570.0"/>
+        <di:waypoint xsi:type="dc:Point" x="551.0" y="705.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_56"/>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_29" bpmnElement="flow-comp-sink-apisix" sourceElement="BPMNShape_compensate_sink" targetElement="BPMNShape_ServiceTask_8">
+      <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_29" bpmnElement="flow-comp-sink-apisix" sourceElement="BPMNShape_compensate_sink">
         <di:waypoint xsi:type="dc:Point" x="658.0" y="595.0"/>
         <di:waypoint xsi:type="dc:Point" x="620.0" y="595.0"/>
-        <di:waypoint xsi:type="dc:Point" x="581.0" y="595.0"/>
+        <di:waypoint xsi:type="dc:Point" x="551.0" y="705.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_57"/>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_30" bpmnElement="flow-sink-workspace" sourceElement="BPMNShape_provision_sink" targetElement="BPMNShape_ServiceTask_3">
@@ -995,15 +1058,82 @@
         <di:waypoint xsi:type="dc:Point" x="1778.0" y="663.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_95"/>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_53" bpmnElement="flow-prune-comp-apisix" sourceElement="BPMNShape_ExclusiveGateway_8" targetElement="BPMNShape_ServiceTask_8">
+      <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_53" bpmnElement="flow-prune-comp-apisix" sourceElement="BPMNShape_ExclusiveGateway_8" targetElement="BPMNShape_ngsild_comp_gateway">
         <di:waypoint xsi:type="dc:Point" x="1803.0" y="688.0"/>
         <di:waypoint xsi:type="dc:Point" x="1840.0" y="688.0"/>
         <di:waypoint xsi:type="dc:Point" x="1840.0" y="775.0"/>
-        <di:waypoint xsi:type="dc:Point" x="560.0" y="775.0"/>
-        <di:waypoint xsi:type="dc:Point" x="560.0" y="620.0"/>
+        <di:waypoint xsi:type="dc:Point" x="526.0" y="775.0"/>
+        <di:waypoint xsi:type="dc:Point" x="526.0" y="730.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_96">
           <dc:Bounds height="14.0" width="14.0" x="1845.0" y="700.0"/>
         </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="BPMNShape_ngsild_gateway" bpmnElement="ngsild-gateway" isMarkerVisible="true">
+        <dc:Bounds height="50.0" width="50.0" x="326.0" y="290.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_provision_ngsild" bpmnElement="provision-ngsild">
+        <dc:Bounds height="50.0" width="110.0" x="426.0" y="280.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_provision_ngsild_error" bpmnElement="provision-ngsild-error">
+        <dc:Bounds height="36.0" width="36.0" x="463.0" y="312.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_ngsild_comp_gateway" bpmnElement="ngsild-comp-gateway" isMarkerVisible="true">
+        <dc:Bounds height="50.0" width="50.0" x="501.0" y="680.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_compensate_ngsild" bpmnElement="compensate-ngsild">
+        <dc:Bounds height="50.0" width="110.0" x="621.0" y="670.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_apisix_ngsild" bpmnElement="flow-apisix-ngsild">
+        <di:waypoint xsi:type="dc:Point" x="351.0" y="400.0"/>
+        <di:waypoint xsi:type="dc:Point" x="351.0" y="340.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_ngsild_provision" bpmnElement="flow-ngsild-provision">
+        <di:waypoint xsi:type="dc:Point" x="376.0" y="315.0"/>
+        <di:waypoint xsi:type="dc:Point" x="426.0" y="305.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_ngsild_skip" bpmnElement="flow-ngsild-skip">
+        <di:waypoint xsi:type="dc:Point" x="351.0" y="290.0"/>
+        <di:waypoint xsi:type="dc:Point" x="351.0" y="270.0"/>
+        <di:waypoint xsi:type="dc:Point" x="467.0" y="270.0"/>
+        <di:waypoint xsi:type="dc:Point" x="467.0" y="400.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="BPMNShape_prune_ngsild" bpmnElement="prune-ngsild">
+        <dc:Bounds height="50.0" width="110.0" x="586.0" y="280.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_prune_ngsild_error" bpmnElement="prune-ngsild-error">
+        <dc:Bounds height="36.0" width="36.0" x="623.0" y="312.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_ngsild_prune" bpmnElement="flow-ngsild-prune">
+        <di:waypoint xsi:type="dc:Point" x="536.0" y="305.0"/>
+        <di:waypoint xsi:type="dc:Point" x="586.0" y="305.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_ngsild_geo" bpmnElement="flow-ngsild-geo">
+        <di:waypoint xsi:type="dc:Point" x="641.0" y="280.0"/>
+        <di:waypoint xsi:type="dc:Point" x="641.0" y="260.0"/>
+        <di:waypoint xsi:type="dc:Point" x="467.0" y="260.0"/>
+        <di:waypoint xsi:type="dc:Point" x="467.0" y="400.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_ngsild_prune_error" bpmnElement="flow-ngsild-prune-error">
+        <di:waypoint xsi:type="dc:Point" x="641.0" y="348.0"/>
+        <di:waypoint xsi:type="dc:Point" x="641.0" y="560.0"/>
+        <di:waypoint xsi:type="dc:Point" x="526.0" y="570.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_ngsild_error" bpmnElement="flow-ngsild-error">
+        <di:waypoint xsi:type="dc:Point" x="481.0" y="348.0"/>
+        <di:waypoint xsi:type="dc:Point" x="481.0" y="560.0"/>
+        <di:waypoint xsi:type="dc:Point" x="526.0" y="570.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_ngsild_comp" bpmnElement="flow-ngsild-comp">
+        <di:waypoint xsi:type="dc:Point" x="551.0" y="705.0"/>
+        <di:waypoint xsi:type="dc:Point" x="621.0" y="695.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_ngsild_comp_skip" bpmnElement="flow-ngsild-comp-skip">
+        <di:waypoint xsi:type="dc:Point" x="526.0" y="680.0"/>
+        <di:waypoint xsi:type="dc:Point" x="526.0" y="620.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_comp_ngsild_apisix" bpmnElement="flow-comp-ngsild-apisix">
+        <di:waypoint xsi:type="dc:Point" x="676.0" y="670.0"/>
+        <di:waypoint xsi:type="dc:Point" x="581.0" y="595.0"/>
       </bpmndi:BPMNEdge>
     </bpmndi:BPMNPlane>
     <bpmndi:BPMNLabelStyle id="BPMNLabelStyle_1">

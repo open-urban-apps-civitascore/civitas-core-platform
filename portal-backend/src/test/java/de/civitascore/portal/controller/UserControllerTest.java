@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import de.civitascore.portal.configuration.NgsiLdProperties;
 import de.civitascore.portal.model.embedded.ScopeType;
 import de.civitascore.portal.model.output.MeAssignmentOutputDTO;
 import de.civitascore.portal.model.output.assembler.AssignmentAssembler;
@@ -44,6 +45,42 @@ class UserControllerTest {
   @MockitoBean private AllowedScopes allowedScopes;
   @MockitoBean private AssignmentService assignmentService;
   @MockitoBean private AssignmentAssembler assignmentAssembler;
+  @MockitoBean private NgsiLdProperties ngsiLdProperties;
+
+  private Authentication userWithoutAssignments() {
+    UUID userId = UUID.randomUUID();
+    PrincipalUserDetails userDetails =
+        PrincipalUserDetails.builder()
+            .userId(userId)
+            .username("testuser")
+            .authorities(List.of(new SimpleGrantedAuthority("ROLE_USER")))
+            .build();
+    when(assignmentService.findAllByUserExternalId(userId.toString())).thenReturn(List.of());
+    when(assignmentAssembler.toMeAssignments(anyList())).thenReturn(List.of());
+    return new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
+  }
+
+  @Test
+  @DisplayName("Reports NGSI-LD as available when the platform has it switched on")
+  void reportsNgsiLdFeatureOn() throws Exception {
+    when(ngsiLdProperties.enabled()).thenReturn(true);
+
+    mockMvc
+        .perform(get("/users/me").with(authentication(userWithoutAssignments())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.features.ngsiLd").value(true));
+  }
+
+  @Test
+  @DisplayName("Reports NGSI-LD as not available when the platform has it switched off")
+  void reportsNgsiLdFeatureOff() throws Exception {
+    when(ngsiLdProperties.enabled()).thenReturn(false);
+
+    mockMvc
+        .perform(get("/users/me").with(authentication(userWithoutAssignments())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.features.ngsiLd").value(false));
+  }
 
   @Test
   @DisplayName("Authenticated user should get profile with empty assignments when no groups")

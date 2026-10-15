@@ -27,6 +27,7 @@ import de.civitascore.configadapter.nifi.credentials.CredentialResolver;
 import de.civitascore.configadapter.nifi.flow.DeploymentPlan;
 import de.civitascore.configadapter.nifi.flow.FlowDeploymentPlanner;
 import de.civitascore.configadapter.nifi.flow.JdbcSqlSourceProbe;
+import de.civitascore.configadapter.nifi.flow.NgsiLdPlatformConfig;
 import de.civitascore.configadapter.nifi.flow.NifiFlowBuilder;
 import de.civitascore.configadapter.nifi.flow.PipelineDeploymentRequest;
 import de.civitascore.configadapter.nifi.flow.PlatformSinkConfig;
@@ -35,6 +36,7 @@ import de.civitascore.configadapter.nifi.flow.SinkType;
 import de.civitascore.configadapter.nifi.flow.stage.StageRegistry;
 import de.civitascore.configadapter.nifi.flow.stage.sink.FrostSinkAuth;
 import de.civitascore.configadapter.nifi.flow.stage.sink.FrostSinkStage;
+import de.civitascore.configadapter.nifi.flow.stage.sink.NgsiLdSinkStage;
 import de.civitascore.configadapter.nifi.flow.stage.sink.PostgisSinkStage;
 import de.civitascore.configadapter.nifi.flow.stage.sink.SinkSpec;
 import de.civitascore.configadapter.nifi.flow.stage.source.HttpSourceStage;
@@ -156,6 +158,12 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
             getProperty("postgis.user", null),
             getProperty("postgis.password", null));
 
+    // NGSI-LD endpoints: blank values switch the feature off, so only NGSI-LD pipelines fail.
+    NgsiLdPlatformConfig ngsiLd =
+        new NgsiLdPlatformConfig(
+            getProperty("ngsild.broker.url", null),
+            getProperty("ngsild.context.internal.base", null));
+
     MqttTruststoreConfig mqttTruststore = mqttTruststore();
     this.stages =
         new StageRegistry(
@@ -165,7 +173,8 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
                 new HttpSourceStage(credentialResolver)),
             List.of(
                 new PostgisSinkStage(platformSink),
-                new FrostSinkStage(getProperty("frost.url", null), resolveFrostSinkAuth(config))),
+                new FrostSinkStage(getProperty("frost.url", null), resolveFrostSinkAuth(config)),
+                new NgsiLdSinkStage(ngsiLd)),
             List.of(new MappingNodeType(new MappingConfigParser(), new RecordPathCompiler())));
     this.planner =
         new FlowDeploymentPlanner(new GraphParser(), new NifiFlowBuilder(stages), stages);

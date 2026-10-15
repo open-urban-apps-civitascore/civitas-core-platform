@@ -162,11 +162,11 @@ vi.mock('@/app/services/api/mappings/clientRequests', () => ({
 
 // Capture the latest WarningModal props so tests can drive the data-loss dialog (confirm/discard).
 const warningModalRef = vi.hoisted(() => ({
-  current: null as { open?: boolean; onConfirm?: () => void; onDiscard?: () => void } | null,
+  current: null as { open?: boolean; title?: string; onConfirm?: () => void; onDiscard?: () => void } | null,
 }))
 
 vi.mock('@/components/modals/warning-modal/WarningModal', () => ({
-  WarningModal: (props: { open?: boolean; onConfirm?: () => void; onDiscard?: () => void }) => {
+  WarningModal: (props: { open?: boolean; title?: string; onConfirm?: () => void; onDiscard?: () => void }) => {
     warningModalRef.current = props
     return null
   },
@@ -2676,6 +2676,38 @@ describe('PipelineEditorProviderComponent', () => {
           dataSinkId: 'existing-sink-id',
           data: { name: 'sink', confirmDataLoss: true },
         })
+      })
+
+      it('shows the NGSI-LD text when only NGSI_LD sinks change destructively', async () => {
+        armDestructiveUpdate(vi.fn().mockResolvedValue({}))
+        vi.mocked(buildDataSinkPayloads).mockReturnValue([
+          { nodeId: 'persist-existing', entityId: 'existing-sink-id', payload: { dataSinkType: 'NGSI_LD' } as never },
+        ])
+
+        renderProvider(destructiveUpdateSession())
+
+        await act(async () => {
+          void contextRef.current?.saveAllPipelines()
+        })
+
+        expect(warningModalRef.current?.open).toBe(true)
+        expect(warningModalRef.current?.title).toBe('dataLoss.ngsiLdTitle')
+      })
+
+      it('shows the table text when a non-NGSI_LD sink changes destructively', async () => {
+        armDestructiveUpdate(vi.fn().mockResolvedValue({}))
+        vi.mocked(buildDataSinkPayloads).mockReturnValue([
+          { nodeId: 'persist-existing', entityId: 'existing-sink-id', payload: { dataSinkType: 'POSTGIS' } as never },
+        ])
+
+        renderProvider(destructiveUpdateSession())
+
+        await act(async () => {
+          void contextRef.current?.saveAllPipelines()
+        })
+
+        expect(warningModalRef.current?.open).toBe(true)
+        expect(warningModalRef.current?.title).toBe('dataLoss.title')
       })
 
       it('does not open the dialog when the dataset is not provisioned', async () => {

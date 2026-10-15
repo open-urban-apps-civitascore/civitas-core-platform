@@ -10,10 +10,11 @@
  */
 
 import { useTranslations } from 'next-intl'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { PaletteCategory } from '@/components/node-editor/palette/PaletteCategory'
 import { PaletteItem } from '@/components/node-editor/palette/PaletteItem'
+import { usePlatformFeatures } from '@/hooks/use-platform-features'
 
 import { PIPELINE_NODE_DEFS, type PipelineNodeDef } from '../../_config/nodeRegistry'
 import { NODE_CATEGORY_ORDER, type NodeCategory } from '../../_constants/nodeCategories'
@@ -25,10 +26,11 @@ import { useReadOnly } from '../../_hooks/use-pipeline-read-only'
 // ============================================================================
 
 // Group registry node defs by category, preserving the configured category order.
-// Depends only on module-level constants, so it is computed once at module load.
-const PALETTE_CATEGORIES = (() => {
+// Nodes that need a platform feature are offered only when the feature is on.
+const paletteCategories = (isNgsiLdEnabled: boolean) => {
   const byCategory = new Map<NodeCategory, PipelineNodeDef[]>()
   for (const def of PIPELINE_NODE_DEFS) {
+    if (def.requiresFeature === 'ngsiLd' && !isNgsiLdEnabled) continue
     const list = byCategory.get(def.category) ?? []
     list.push(def)
     byCategory.set(def.category, list)
@@ -37,7 +39,7 @@ const PALETTE_CATEGORIES = (() => {
     id,
     defs: byCategory.get(id) ?? [],
   }))
-})()
+}
 
 // ============================================================================
 // Props
@@ -59,10 +61,12 @@ interface PipelinePaletteProps {
 export const PipelinePalette: React.FC<PipelinePaletteProps> = ({ className = '' }) => {
   const t = useTranslations('pipelineEditor')
   const { isReadOnly } = useReadOnly()
+  const { isNgsiLdEnabled } = usePlatformFeatures()
+  const categories = useMemo(() => paletteCategories(isNgsiLdEnabled), [isNgsiLdEnabled])
 
   // Track expanded state for each category (all expanded by default)
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(PALETTE_CATEGORIES.map(c => [c.id, true])),
+    Object.fromEntries(categories.map(c => [c.id, true])),
   )
 
   const toggleCategory = (categoryId: string) => {
@@ -84,7 +88,7 @@ export const PipelinePalette: React.FC<PipelinePaletteProps> = ({ className = ''
 
       {/* Categories */}
       <div className="flex-1 overflow-y-auto">
-        {PALETTE_CATEGORIES.map(category => (
+        {categories.map(category => (
           <PaletteCategory
             key={category.id}
             isCollapsible

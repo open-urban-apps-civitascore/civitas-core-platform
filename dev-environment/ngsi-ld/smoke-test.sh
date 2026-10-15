@@ -1,0 +1,372 @@
+#!/usr/bin/env bash
+# ----------------------------------------------------------------------------
+# NGSI-LD end-to-end smoke test for the dev environment (lean variant).
+#
+# Builds two Datasets with an NGSI-LD storage through the portal API:
+#   P  open data, filled by a SQL pipeline and through the API
+#   W  private, filled only through the API
+# Both share the one Scorpio tenant. The test checks the release saga, the pipeline write,
+# API reads and writes with validation, the Dataset boundary enforced by the APISIX plugin
+# ngsi-ld-guard (IDs, idPattern, join, /types, subscriptions), the Temporal API, the public
+# @context, unrelease (pause) and delete.
+#
+# Prerequisites: ./start-portal-dev.sh with --authz=full, NiFi and the NGSI-LD stack running.
+# Usage:  ./smoke-test.sh            # runs everything and deletes the Datasets at the end
+#         KEEP=true ./smoke-test.sh  # keeps the Datasets for manual checks
+# ----------------------------------------------------------------------------
+set -euo pipefail
+
+API=${API:-http://localhost:9080}        # APISIX
+API_HOST=${API_HOST_HEADER:-api.localhost}
+KEYCLOAK=${KEYCLOAK:-http://localhost:8080}
+SCORPIO=${SCORPIO:-http://localhost:9090}
+RUN_ID=$(date +%s)
+TYPE=WeatherObserved
+FAILURES=0
+
+pass() { echo "  PASS  $*"; }
+fail() { echo "  FAIL  $*"; FAILURES=$((FAILURES + 1)); }
+check() { # check <description> <expected> <actual>
+    if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi
+}
+psql_ngsild() { docker exec -i civitas-ngsild-db psql -U ngb -tA "$@"; }
+
+token() {
+    curl -sf -X POST "$KEYCLOAK/realms/civitas-core/protocol/openid-connect/token" \
+        -u portal-frontend:dev-only-portal-frontend-secret \
+        -d grant_type=password -d username=dev@civitas.local -d password=dev123 |
+        python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])'
+}
+TOKEN=$(token)
+AUTH="Authorization: Bearer $TOKEN"
+
+# Second and third client (F-13): a portal user is created through the API, the config adapter
+# creates it in Keycloak, and the test sets a password through the Keycloak admin API.
+kc_admin() {
+    curl -sf -X POST "$KEYCLOAK/realms/master/protocol/openid-connect/token" \
+        -d grant_type=password -d client_id=admin-cli -d username=admin -d password=admin |
+        python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])'
+}
+user_token() { # user_token <email> [group name]
+    local email=$1 group=${2:-} uid gid kcid admin
+    uid=$(mgmt POST /users "{\"firstName\":\"Smoke\",\"lastName\":\"User\",\"email\":\"$email\"}" | jget 'd["id"]')
+    if [ -n "$group" ]; then
+        gid=$(mgmt GET "/groups?size=200" | jget "[g['id'] for g in (d.get('content', d) if isinstance(d, dict) else d) if g['name'] == '$group'][0]")
+        mgmt PUT "/users/$uid/groups" "[\"$gid\"]" >/dev/null
+    fi
+    for _ in $(seq 1 30); do
+        [ -n "$(docker exec postgis-dev-env psql -U admin -d portal_backend -tAc "SELECT external_id FROM users WHERE email='$email'" 2>/dev/null)" ] && break
+        sleep 2
+    done
+    admin=$(kc_admin)
+    kcid=$(curl -s -H "Authorization: Bearer $admin" "$KEYCLOAK/admin/realms/civitas-core/users?email=$email&exact=true" | jget 'd[0]["id"]')
+    curl -s -X PUT -H "Authorization: Bearer $admin" -H "Content-Type: application/json" \
+        "$KEYCLOAK/admin/realms/civitas-core/users/$kcid" -d '{"emailVerified":true,"requiredActions":[],"enabled":true}' >/dev/null
+    curl -s -X PUT -H "Authorization: Bearer $admin" -H "Content-Type: application/json" \
+        "$KEYCLOAK/admin/realms/civitas-core/users/$kcid/reset-password" -d '{"type":"password","value":"smoke123","temporary":false}' >/dev/null
+    curl -sf -X POST "$KEYCLOAK/realms/civitas-core/protocol/openid-connect/token" \
+        -u portal-frontend:dev-only-portal-frontend-secret \
+        -d grant_type=password -d username="$email" -d password=smoke123 |
+        python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])'
+}
+
+# Management API (portal-backend through APISIX).
+mgmt() { # mgmt <method> <path> [json]
+    curl -s -X "$1" "$API/v1$2" -H "$AUTH" -H "Content-Type: application/json" ${3:+-d "$3"}
+}
+jget() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
+
+# NGSI-LD API of a Dataset (api.localhost virtual host). ngsi <dataset> <method> <path> [json] [curl args...]
+ngsi() {
+    local ds=$1 method=$2 path=$3 body=${4:-}
+    shift 4 2>/dev/null || shift $#
+    curl -s -o /tmp/ngsi-body -D /tmp/ngsi-headers -w '%{http_code}' -X "$method" \
+        -H "Host: $API_HOST" "$API/v1/datasets/$ds/ngsi-ld/ngsi-ld/v1$path" \
+        ${body:+-H "Content-Type: application/ld+json" -d "$body"} "$@"
+}
+# Scorpio directly (debug port): the ground truth, without the plugin.
+scorpio() { curl -s -o /tmp/scorpio-body -w '%{http_code}' "$SCORPIO/ngsi-ld/v1$1"; }
+
+echo "== 1. Source data (SQL table in civitas-ngsild-db)"
+psql_ngsild -d ngb -c "SELECT 1 FROM pg_database WHERE datname='ngsild_demo'" | grep -q 1 ||
+    psql_ngsild -d ngb -c "CREATE DATABASE ngsild_demo" >/dev/null
+psql_ngsild -d ngsild_demo >/dev/null <<'SQL'
+DROP TABLE IF EXISTS weather_src;
+CREATE TABLE weather_src (id text PRIMARY KEY, temperature double precision, status text,
+                          "dateObserved" text);
+INSERT INTO weather_src VALUES
+  ('station-1', 21.5, 'ok', '2026-10-13T10:00:00Z'),
+  ('station-2', 18.0, 'ok', '2026-10-13T10:00:00Z');
+SQL
+pass "source table weather_src with 2 rows"
+
+echo "== 2. Data structure"
+DS_ID=$(mgmt POST /datastructures "{\"name\":\"NGSI-LD lean $RUN_ID\",\"description\":\"smoke\",\"assignments\":[]}" | jget 'd["id"]')
+VERSION=$(mgmt POST "/datastructures/$DS_ID/versions" '{
+  "description": "smoke", "modelName": "WeatherObserved", "styles": {},
+  "model": { "$schema": "https://json-schema.org/draft/2020-12/schema", "title": "WeatherObserved", "type": "object",
+    "properties": {
+      "id": { "type": "string", "x-core-primaryKey": true },
+      "temperature": { "type": "number" },
+      "status": { "type": "string" },
+      "refDevice": { "type": "string", "format": "uri" },
+      "location": { "$ref": "https://geojson.org/schema/Point.json" },
+      "dateObserved": { "type": "string", "format": "date-time" } } } }')
+VERSION_ID=$(echo "$VERSION" | jget 'd["id"]')
+mgmt POST "/datastructures/$DS_ID/versions/$VERSION_ID/release" >/dev/null
+mgmt POST "/datastructures/$DS_ID/release" >/dev/null
+ELEMENT=$(mgmt GET "/datastructures/$DS_ID/versions/$VERSION_ID" | jget 'd["modelUrn"]')
+[ -n "$ELEMENT" ] && pass "data structure released ($ELEMENT)" || fail "data structure"
+
+echo "== 3. Data source"
+SQL_SRC=$(mgmt POST /datasources "{\"name\":\"NGSI-LD lean SQL $RUN_ID\",\"description\":\"smoke\",
+  \"connector\":{\"connectorType\":\"SQL\",\"driver\":\"postgres\",\"dsn\":\"postgres://civitas-ngsild-db:5432/ngsild_demo\",
+  \"user\":\"ngb\",\"password\":\"ngb\",\"table\":\"weather_src\",\"columns\":[\"*\"]},
+  \"dataStructureVersionId\":\"$VERSION_ID\",\"assignments\":[]}")
+SQL_SRC_ID=$(echo "$SQL_SRC" | jget 'd["id"]')
+mgmt POST "/datasources/$SQL_SRC_ID/release" >/dev/null
+SQL_SRC_URN=$(mgmt GET "/datasources/$SQL_SRC_ID" | jget 'd["configurationUrn"]')
+[ -n "$SQL_SRC_URN" ] && pass "data source SQL" || fail "data source ($SQL_SRC)"
+
+echo "== 4. Datasets P (open data, pipeline) and W (private, API only)"
+dataset() { # dataset <name> <openData>
+    mgmt POST /datasets "{\"name\":\"$1\",\"description\":\"smoke\",\"openDataAccess\":$2,
+      \"namedApis\":[{\"name\":\"NGSI-LD\",\"slug\":\"ngsi-ld\",\"standard\":\"NGSI_LD\",\"version\":\"1.9\"}]}" | jget 'd["id"]'
+}
+P=$(dataset "NGSI-LD lean P $RUN_ID" true)
+W=$(dataset "NGSI-LD lean W $RUN_ID" false)
+sink() { # sink <dataset>
+    mgmt POST "/datasets/$1/datasinks" "{\"dataSinkType\":\"NGSI_LD\",\"configuration\":{\"element\":\"$ELEMENT\",
+      \"entityType\":\"$TYPE\",\"notificationAllowlist\":[\"http://hook.example.test/\"]}}"
+}
+SINK=$(sink "$P"); SINK_ID=$(echo "$SINK" | jget 'd["id"]'); SINK_URN=$(echo "$SINK" | jget 'd["configurationUrn"]')
+sink "$W" >/dev/null
+P1=$(mgmt POST "/datasets/$P/pipelines" "{\"name\":\"SQL to NGSI-LD\",\"description\":\"smoke\",
+  \"dataSourceIds\":[\"$SQL_SRC_ID\"],\"dataSinkIds\":[\"$SINK_ID\"],
+  \"model\":{\"nodes\":[
+    {\"id\":\"00000000-0000-4000-8000-000000000001\",\"kind\":\"start\",\"label\":\"Start\"},
+    {\"id\":\"00000000-0000-4000-8000-000000000002\",\"kind\":\"source\",\"label\":\"Source\",\"sourceRef\":\"$SQL_SRC_URN\"},
+    {\"id\":\"00000000-0000-4000-8000-000000000003\",\"kind\":\"sink\",\"label\":\"Sink\",\"sinkRef\":\"$SINK_URN\"},
+    {\"id\":\"00000000-0000-4000-8000-000000000004\",\"kind\":\"end\",\"label\":\"End\"}],
+  \"edges\":[
+    {\"id\":\"00000000-0000-4000-8000-0000000000e1\",\"source\":\"00000000-0000-4000-8000-000000000001\",\"target\":\"00000000-0000-4000-8000-000000000002\"},
+    {\"id\":\"00000000-0000-4000-8000-0000000000e2\",\"source\":\"00000000-0000-4000-8000-000000000002\",\"target\":\"00000000-0000-4000-8000-000000000003\"},
+    {\"id\":\"00000000-0000-4000-8000-0000000000e3\",\"source\":\"00000000-0000-4000-8000-000000000003\",\"target\":\"00000000-0000-4000-8000-000000000004\"}]}}" |
+    jget 'd["id"]')
+[ -n "$P" ] && [ -n "$W" ] && [ -n "$P1" ] && pass "datasets P=$P W=$W, pipeline in P" || fail "dataset setup"
+
+echo "== 5. Stage and release (saga)"
+release() {
+    mgmt POST "/datasets/$1/stage" >/dev/null
+    mgmt POST "/datasets/$1/release" >/dev/null
+    local status=""
+    for _ in $(seq 1 60); do
+        status=$(mgmt GET "/datasets/$1" | jget 'd["dataSetStatus"] if not d.get("pendingSagaType") else "PENDING"')
+        [ "$status" = "AVAILABLE" ] && break
+        sleep 5
+    done
+    echo "$status"
+}
+# Unrelease, repeated until the Dataset is READY: the portal rejects an unrelease while the saga
+# of the previous release is still pending.
+unrelease() {
+    local status=""
+    for _ in $(seq 1 12); do
+        mgmt POST "/datasets/$1/unrelease" >/dev/null
+        for _ in $(seq 1 20); do
+            [ "$(mgmt GET "/datasets/$1" | jget 'd.get("pendingSagaType") or ""')" = "" ] && break
+            sleep 3
+        done
+        status=$(mgmt GET "/datasets/$1" | jget 'd["dataSetStatus"]')
+        [ "$status" = "READY" ] && break
+        sleep 5
+    done
+    echo "$status"
+}
+check "P AVAILABLE after release saga" "AVAILABLE" "$(release "$P")"
+check "W AVAILABLE after release saga" "AVAILABLE" "$(release "$W")"
+printf 'P=%s\nW=%s\n' "$P" "$W" > /tmp/ngsild-lean-smoke.env
+
+CTX=$(mgmt GET "/datasets/$P" | jget '[l["href"] for a in d["namedApis"] for l in a.get("links", [])][0]')
+[ -n "$CTX" ] && pass "API discovery lists the @context link" || fail "no @context link in the named API"
+LINK="Link: <$CTX>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\""
+check "public @context document" "200" \
+    "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $API_HOST" "$API/v1/contexts/${CTX##*/contexts/}")"
+check "guard plugin on the route of P" "1" "$(curl -s -H "X-API-KEY: ${APISIX_ADMIN_KEY:-edd1c9f034335f136f87ad84b625c8f1}" \
+    "${APISIX_ADMIN:-http://localhost:9180}/apisix/admin/routes" | python3 -c "
+import json,sys; d=json.load(sys.stdin)
+print(sum(1 for r in d.get('list', []) if '$P' in json.dumps(r['value'].get('uris', r['value'].get('uri'))) and 'ngsi-ld-guard' in r['value'].get('plugins', {})))")"
+
+PE="urn:ngsi-ld:$P:$TYPE"     # entity ID prefix of P
+WE="urn:ngsi-ld:$W:$TYPE"     # entity ID prefix of W
+entity() { # entity <id> <temperature> [extra attributes]
+    echo "{\"id\":\"$1\",\"type\":\"$TYPE\",
+      \"temperature\":{\"type\":\"Property\",\"value\":$2,\"observedAt\":\"2026-10-13T11:00:00Z\"}${3:+,$3},
+      \"@context\":\"$CTX\"}"
+}
+
+echo "== 6. API: writes and reads in P"
+check "anonymous write denied (open data is read only)" "401" "$(ngsi "$P" POST /entities "$(entity "$PE:x" 1)")"
+check "type part of the ID differs from the type: rejected (G-3)" "400" \
+    "$(ngsi "$P" POST /entities "{\"id\":\"urn:ngsi-ld:$P:Other:1\",\"type\":\"$TYPE\",\"@context\":\"$CTX\"}" -H "$AUTH")"
+check "ID without the Dataset rejected" "400" "$(ngsi "$P" POST /entities "$(entity "urn:ngsi-ld:$TYPE:api-1" 1)" -H "$AUTH")"
+check "unknown attribute rejected" "400" \
+    "$(ngsi "$P" POST /entities "$(entity "$PE:api-1" 1 '"humidity":{"type":"Property","value":3}')" -H "$AUTH")"
+check "wrong value type rejected" "400" "$(ngsi "$P" POST /entities "$(entity "$PE:api-1" '"warm"')" -H "$AUTH")"
+check "foreign @context rejected" "400" \
+    "$(ngsi "$P" POST /entities "{\"id\":\"$PE:api-1\",\"type\":\"$TYPE\",\"@context\":\"https://example.org/ctx.jsonld\"}" -H "$AUTH")"
+check "expanded key rejected" "400" \
+    "$(ngsi "$P" POST /entities "{\"id\":\"$PE:api-1\",\"type\":\"$TYPE\",\"https://uri.etsi.org/ngsi-ld/default-context/temperature\":{\"type\":\"Property\",\"value\":1},\"@context\":\"$CTX\"}" -H "$AUTH")"
+check "valid entity created" "201" "$(ngsi "$P" POST /entities "$(entity "$PE:api-1" 19.5 \
+    '"location":{"type":"GeoProperty","value":{"type":"Point","coordinates":[7.6,51.9]}}')" -H "$AUTH")"
+check "batch: invalid entity reported, valid one stored" "207" \
+    "$(ngsi "$P" POST /entityOperations/upsert "[$(entity "$PE:api-2" 17),{\"id\":\"$PE:bad\",\"type\":\"Other\",\"@context\":\"$CTX\"}]" -H "$AUTH")"
+check "anonymous read (open data)" "200" "$(ngsi "$P" GET "/entities/$PE:api-1" "" -H "$LINK")"
+check "read returns the value" "19.5" "$(jget 'd["temperature"]["value"]' < /tmp/ngsi-body)"
+check "NGSILD-Tenant from the client is ignored" "200" "$(ngsi "$P" GET "/entities/$PE:api-1" "" -H "$LINK" -H "NGSILD-Tenant: other")"
+check "context source registrations blocked" "403" "$(ngsi "$P" GET /csourceRegistrations "" -H "$AUTH")"
+check "entity map blocked" "403" "$(ngsi "$P" GET /entityMap "" -H "$AUTH")"
+check "blocked endpoint for an anonymous client: 401 (AC-12)" "401" "$(ngsi "$P" GET /csourceRegistrations "")"
+check "write without @context accepted (AC-43)" "201" \
+    "$(ngsi "$P" POST /entities "{\"id\":\"$PE:noctx\",\"type\":\"$TYPE\",\"temperature\":{\"type\":\"Property\",\"value\":3}}" -H "$AUTH")"
+check "entity without @context found with the Dataset context (AC-43)" "200" "$(ngsi "$P" GET "/entities/$PE:noctx" "" -H "$LINK" -H "$AUTH")"
+check "it has the term of the Data structure" "3" "$(jget 'd["temperature"]["value"]' < /tmp/ngsi-body)"
+
+echo "== 7. Dataset boundary (W holds $WE:1)"
+check "entity in W created through the API of W" "201" "$(ngsi "$W" POST /entities "$(entity "$WE:1" 5)" -H "$AUTH")"
+check "anonymous read of private W denied" "401" "$(ngsi "$W" GET "/entities/$WE:1" "" -H "$LINK")"
+check "W entity invisible through the API of P" "404" "$(ngsi "$P" GET "/entities/$WE:1" "" -H "$LINK" -H "$AUTH")"
+check "query in P returns only P entities" "True" \
+    "$(ngsi "$P" GET "/entities?type=$TYPE" "" -H "$LINK" -H "$AUTH" >/dev/null; jget "all(e['id'].startswith('urn:ngsi-ld:$P:') for e in d) and len(d) > 0" < /tmp/ngsi-body)"
+check "idPattern escape rejected" "400" \
+    "$(ngsi "$P" GET "/entities?type=$TYPE&idPattern=%5Eurn:ngsi-ld:$P:x%7C.*" "" -H "$LINK" -H "$AUTH")"
+ngsi "$P" POST /entityOperations/upsert "[$(entity "$WE:1" 99)]" -H "$AUTH" >/dev/null
+check "upsert of a W entity through P does not change W" "5" \
+    "$(scorpio "/entities/$WE:1" >/dev/null; jget 'd["https://uri.etsi.org/ngsi-ld/default-context/temperature"]["value"] if "https://uri.etsi.org/ngsi-ld/default-context/temperature" in d else [v for k,v in d.items() if k.endswith("temperature")][0]["value"]' < /tmp/scorpio-body)"
+check "DELETE of a W entity through P is not found" "404" "$(ngsi "$P" DELETE "/entities/$WE:1" "" -H "$AUTH")"
+check "/types of P lists only P" "200" "$(ngsi "$P" GET "/types?details=true" "" -H "$LINK" -H "$AUTH")"
+check "/types count is the count of P" "True" \
+    "$(jget "[t for t in (d if isinstance(d, list) else d.get('typeList', [d]))][0].get('entityCount', 0) >= 2" < /tmp/ngsi-body 2>/dev/null || echo False)"
+ngsi "$P" PATCH "/entities/$PE:api-1/attrs" "{\"refDevice\":{\"type\":\"Relationship\",\"object\":\"$WE:1\"},\"@context\":\"$CTX\"}" -H "$AUTH" >/dev/null
+check "join=inline does not embed the W entity" "False" \
+    "$(ngsi "$P" GET "/entities/$PE:api-1?join=inline&joinLevel=1" "" -H "$LINK" -H "$AUTH" >/dev/null
+       jget '"temperature" in json.dumps(d.get("refDevice", {}))' < /tmp/ngsi-body 2>/dev/null || echo error)"
+check "joinLevel above the maximum rejected" "400" "$(ngsi "$P" GET "/entities/$PE:api-1?join=inline&joinLevel=2" "" -H "$LINK" -H "$AUTH")"
+
+echo "== 8. Subscriptions"
+docker rm -f ngsild-hook >/dev/null 2>&1 || true
+docker run -d --name ngsild-hook --network civitas-network --network-alias hook.example.test \
+    -e HTTP_PORT=80 mendhak/http-https-echo:31 >/dev/null
+sleep 3
+sub() { echo "{\"type\":\"Subscription\",${2:-}\"entities\":[{\"type\":\"$TYPE\"}],\"notification\":{\"format\":\"keyValues\",\"endpoint\":{\"uri\":\"$1\",\"accept\":\"application/json\"}},\"@context\":\"$CTX\"}"; }
+check "target outside the allowlist rejected" "403" "$(ngsi "$P" POST /subscriptions "$(sub https://evil.example.com/x)" -H "$AUTH")"
+check "loopback target rejected" "403" "$(ngsi "$P" POST /subscriptions "$(sub http://127.0.0.1/x)" -H "$AUTH")"
+check "own subscription created" "201" "$(ngsi "$P" POST /subscriptions "$(sub http://hook.example.test/notify)" -H "$AUTH")"
+SUB_ID=$(sed -n 's/^[Ll]ocation: .*\/subscriptions\/\([^[:space:]]*\).*/\1/p' /tmp/ngsi-headers | tr -d '\r')
+case "$SUB_ID" in "urn:ngsi-ld:Subscription:$P:"*) pass "subscription ID holds the Dataset ($SUB_ID)" ;; *) fail "subscription ID '$SUB_ID'" ;; esac
+check "anonymous subscription on open data created" "201" "$(ngsi "$P" POST /subscriptions "$(sub http://hook.example.test/anon)")"
+check "anonymous subscription on private W denied" "401" "$(ngsi "$W" POST /subscriptions "$(sub http://hook.example.test/w)")"
+check "anonymous list denied" "401" "$(ngsi "$P" GET /subscriptions "")"
+check "manager sees own and anonymous subscriptions of P" "True" \
+    "$(ngsi "$P" GET /subscriptions "" -H "$AUTH" >/dev/null; jget "len(d) >= 2 and all(s['id'].startswith('urn:ngsi-ld:Subscription:$P:') for s in d)" < /tmp/ngsi-body)"
+check "attribute update" "204" "$(ngsi "$P" PATCH "/entities/$PE:api-1/attrs" \
+    "{\"temperature\":{\"type\":\"Property\",\"value\":20.25,\"observedAt\":\"2026-10-13T12:00:00Z\"},\"@context\":\"$CTX\"}" -H "$AUTH")"
+received() { case "$(docker logs ngsild-hook 2>&1)" in *"\"path\": \"$1\""*|*"POST $1 "*) echo true ;; *) echo false ;; esac; }
+for _ in $(seq 1 15); do
+    [ "$(received /notify)" = true ] && [ "$(received /anon)" = true ] && break
+    sleep 2
+done
+check "notification delivered to the owner's target" "true" "$(received /notify)"
+check "notification delivered to the anonymous target" "true" "$(received /anon)"
+before=$(docker logs ngsild-hook 2>&1 | grep -c "$WE:1" || true)
+ngsi "$W" PATCH "/entities/$WE:1/attrs" "{\"temperature\":{\"type\":\"Property\",\"value\":6},\"@context\":\"$CTX\"}" -H "$AUTH" >/dev/null
+sleep 5
+check "no notification of P subscriptions for a change in W" "$before" "$(docker logs ngsild-hook 2>&1 | grep -c "$WE:1" || true)"
+
+echo "== 8b. Limit of anonymous subscriptions (dev limit 3, AC-44)"
+ngsi "$P" POST /subscriptions "$(sub http://hook.example.test/anon2)" >/dev/null
+ngsi "$P" POST /subscriptions "$(sub http://hook.example.test/anon3)" >/dev/null
+check "anonymous subscription above the limit rejected" "403" "$(ngsi "$P" POST /subscriptions "$(sub http://hook.example.test/anon4)")"
+
+echo "== 8c. Logged-in clients without rights (F-13)"
+NONE_TOKEN=$(user_token "smoke-none-$RUN_ID@civitas.local")
+READER_TOKEN=$(user_token "smoke-reader-$RUN_ID@civitas.local" "Local Data Consumers")
+[ -n "$NONE_TOKEN" ] && [ -n "$READER_TOKEN" ] && pass "two more users with tokens" || fail "test users"
+check "user without Permission cannot read private W (AC-8)" "403" \
+    "$(ngsi "$W" GET "/entities/$WE:1" "" -H "$LINK" -H "Authorization: Bearer $NONE_TOKEN")"
+check "reader can read P" "200" "$(ngsi "$P" GET "/entities/$PE:api-1" "" -H "$LINK" -H "Authorization: Bearer $READER_TOKEN")"
+check "reader cannot create (AC-15)" "403" \
+    "$(ngsi "$P" POST /entities "$(entity "$PE:reader" 1)" -H "Authorization: Bearer $READER_TOKEN")"
+check "reader cannot read the subscription of another client (AC-25)" "404" \
+    "$(ngsi "$P" GET "/subscriptions/$SUB_ID" "" -H "Authorization: Bearer $READER_TOKEN")"
+check "reader does not see it in the list (AC-25)" "False" \
+    "$(ngsi "$P" GET /subscriptions "" -H "Authorization: Bearer $READER_TOKEN" >/dev/null; jget "'$SUB_ID' in [s['id'] for s in d]" < /tmp/ngsi-body)"
+check "reader without the manager Permission cannot delete it (AC-27)" "404" \
+    "$(ngsi "$P" DELETE "/subscriptions/$SUB_ID" "" -H "Authorization: Bearer $READER_TOKEN")"
+check "the subscription still exists" "200" "$(scorpio "/subscriptions/$SUB_ID")"
+
+echo "== 9. Temporal API (history on in the dev environment)"
+# Scorpio records the history asynchronously (spec D-d): wait until both values are there.
+VALUES=""
+for _ in $(seq 1 12); do
+    CODE=$(ngsi "$P" GET "/temporal/entities/$PE:api-1?options=temporalValues&attrs=temperature" "" -H "$LINK")
+    VALUES=$(jget 'len(d["temperature"]["values"])' < /tmp/ngsi-body 2>/dev/null || true)
+    [ "$VALUES" = "2" ] && break
+    sleep 5
+done
+check "Temporal API (anonymous, open data)" "200" "$CODE"
+check "Temporal API returns both temperature values" "2" "$VALUES"
+check "history of W invisible through P" "404" "$(ngsi "$P" GET "/temporal/entities/$WE:1" "" -H "$LINK" -H "$AUTH")"
+
+echo "== 10. Pipeline write (SQL -> PutNgsiLdEntity), runs every 5 minutes"
+FOUND=""
+for _ in $(seq 1 40); do
+    ngsi "$P" GET "/entities/$PE:station-1" "" -H "$LINK" >/dev/null
+    FOUND=$(jget 'd.get("temperature", {}).get("value", "")' < /tmp/ngsi-body 2>/dev/null || true)
+    [ -n "$FOUND" ] && break
+    sleep 10
+done
+check "entity from the SQL pipeline with the Dataset in the ID" "21.5" "$FOUND"
+
+echo "== 11. Unrelease pauses the subscriptions of P"
+check "P READY after unrelease" "READY" "$(unrelease "$P")"
+check "all subscriptions of P inactive" "0" \
+    "$(scorpio "/subscriptions?limit=1000" >/dev/null; jget "sum(1 for s in d if s['id'].startswith('urn:ngsi-ld:Subscription:$P:') and s.get('isActive', True))" < /tmp/scorpio-body)"
+# Without the NGSI-LD route the request falls to the protected management route /v1/* (401).
+check "NGSI-LD route of P removed" "401" "$(ngsi "$P" GET "/entities/$PE:api-1" "" -H "$LINK")"
+check "data of P kept in Scorpio" "200" "$(scorpio "/entities/$PE:api-1")"
+check "platform pause marker set (receiverInfo)" "True" \
+    "$(scorpio "/subscriptions/$SUB_ID" >/dev/null; jget '"X-Civitas-Paused-By-Platform" in json.dumps(d)' < /tmp/scorpio-body)"
+
+echo "== 11b. Release again: RECONCILE resumes the subscriptions (interval PT1M in dev)"
+check "P AVAILABLE again" "AVAILABLE" "$(release "$P")"
+ACTIVE=""
+for _ in $(seq 1 30); do
+    ACTIVE=$(scorpio "/subscriptions/$SUB_ID" >/dev/null; jget 'd.get("isActive", True) and d.get("status") != "paused"' < /tmp/scorpio-body)
+    [ "$ACTIVE" = "True" ] && break
+    sleep 5
+done
+check "own subscription active again" "True" "$ACTIVE"
+check "marker removed" "False" "$(jget '"X-Civitas-Paused-By-Platform" in json.dumps(d)' < /tmp/scorpio-body)"
+check "own subscription readable through the API" "200" "$(ngsi "$P" GET "/subscriptions/$SUB_ID" "" -H "$AUTH")"
+check "client sets the platform marker: rejected" "400" "$(ngsi "$P" PATCH "/subscriptions/$SUB_ID" \
+    '{"notification":{"endpoint":{"uri":"http://hook.example.test/notify","receiverInfo":[{"key":"X-Civitas-Paused-By-Platform","value":"true"}]}}}' -H "$AUTH")"
+check "P READY after unrelease" "READY" "$(unrelease "$P")"
+
+if [ "${KEEP:-false}" != "true" ]; then
+    echo "== 12. Delete P"
+    mgmt DELETE "/datasets/$P" >/dev/null
+    for _ in $(seq 1 30); do
+        [ "$(scorpio "/entities/$PE:api-1")" = "404" ] && break
+        sleep 3
+    done
+    check "entities of P deleted" "404" "$(scorpio "/entities/$PE:api-1")"
+    check "subscriptions of P deleted" "0" \
+        "$(scorpio "/subscriptions?limit=1000" >/dev/null; jget "sum(1 for s in d if s['id'].startswith('urn:ngsi-ld:Subscription:$P:'))" < /tmp/scorpio-body)"
+    check "entity of W untouched" "200" "$(scorpio "/entities/$WE:1")"
+    unrelease "$W" >/dev/null; mgmt DELETE "/datasets/$W" >/dev/null
+fi
+docker rm -f ngsild-hook >/dev/null 2>&1 || true
+
+echo
+if [ "$FAILURES" -eq 0 ]; then echo "ALL CHECKS PASSED"; else echo "$FAILURES CHECK(S) FAILED"; exit 1; fi

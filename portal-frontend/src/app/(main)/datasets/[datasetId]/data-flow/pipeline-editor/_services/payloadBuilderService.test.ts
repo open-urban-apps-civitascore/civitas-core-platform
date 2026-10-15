@@ -16,6 +16,7 @@ import {
   buildPipelinePayload,
   createDataSinkSnapshot,
   createMappingSnapshot,
+  DataSinkDocumentValidationError,
   type DataSinkSnapshot,
   getRemovedMappingUrns,
   hasMappingChanged,
@@ -536,6 +537,21 @@ describe('isDestructiveDataSinkChange', () => {
     const snapshot = snapshotFor(postgisPayload('old', 'v1'), null)
     expect(isDestructiveDataSinkChange('node-1', postgisPayload('new', 'v1'), snapshot)).toBe(false)
   })
+
+  const ngsiLdPayload = (entityType: string, element: string): DataSinkPayload => ({
+    dataSinkType: DATASINK_TYPES.NGSI_LD,
+    configuration: { entityType, element },
+  })
+
+  it('flags an entityType change on an existing NGSI_LD sink', () => {
+    const snapshot = snapshotFor(ngsiLdPayload('WeatherObserved', 'v1'), 'sink-1')
+    expect(isDestructiveDataSinkChange('node-1', ngsiLdPayload('TrafficFlowObserved', 'v1'), snapshot)).toBe(true)
+  })
+
+  it('does not flag an element change only on an existing NGSI_LD sink', () => {
+    const snapshot = snapshotFor(ngsiLdPayload('WeatherObserved', 'v1'), 'sink-1')
+    expect(isDestructiveDataSinkChange('node-1', ngsiLdPayload('WeatherObserved', 'v2'), snapshot)).toBe(false)
+  })
 })
 
 // ============================================================================
@@ -708,5 +724,70 @@ describe('the Mapping reference the Pipeline carries', () => {
       mappingRef: VERSIONED,
       'x-ui-position': { x: 50, y: 60 },
     })
+  })
+})
+
+describe('buildDataSinkPayloads — NGSI-LD sinks', () => {
+  const ELEMENT_URN = 'urn:core:platform:civitas:datastructure:common:40d62719-abbf-8678-b20d-76f1ab99a2eb:1.0.0'
+  const SINK_URN = 'urn:core:platform:civitas:datasink:common:4994500e-ec45-8637-87f5-79a658893245:1.0.0'
+
+  const ngsiLdNode = (data: Record<string, unknown> = {}): FixtureNode => ({
+    id: 'ngsi-1',
+    type: 'ngsiLd',
+    data: {
+      label: 'NGSI-LD',
+      configured: true,
+      entityType: 'ngsiLd',
+      entityId: 'sink-guid-1',
+      configurationUrn: SINK_URN,
+      dataStructureVersionId: 'ds-1/v-1',
+      dataStructureUrn: ELEMENT_URN,
+      ngsiLdEntityType: 'WeatherObserved',
+      notificationAllowlist: ['https://*.example.org/'],
+      ...data,
+    },
+  })
+
+  it('builds the NGSI_LD payload with element, entity type and allowlist', () => {
+    const [entry] = buildDataSinkPayloads(pipeline([ngsiLdNode()], []))
+    expect(entry).toEqual({
+      nodeId: 'ngsi-1',
+      entityId: 'sink-guid-1',
+      payload: {
+        dataSinkType: DATASINK_TYPES.NGSI_LD,
+        configuration: {
+          element: ELEMENT_URN,
+          entityType: 'WeatherObserved',
+          notificationAllowlist: ['https://*.example.org/'],
+        },
+      },
+    })
+  })
+
+  it('omits an empty allowlist', () => {
+    const [entry] = buildDataSinkPayloads(pipeline([ngsiLdNode({ notificationAllowlist: [] })], []))
+    expect(entry.payload.configuration).toEqual({ element: ELEMENT_URN, entityType: 'WeatherObserved' })
+  })
+
+  it('builds no payload before a data structure is selected', () => {
+    const p = pipeline([ngsiLdNode({ dataStructureVersionId: undefined, dataStructureUrn: undefined })], [])
+    expect(buildDataSinkPayloads(p)).toEqual([])
+  })
+
+  it('throws for a selected version without URN', () => {
+    const p = pipeline([ngsiLdNode({ dataStructureUrn: undefined })], [])
+    expect(() => buildDataSinkPayloads(p)).toThrow(MissingDataStructureUrnError)
+  })
+
+  it('rejects an entity type the CORE schema does not allow', () => {
+    const p = pipeline([ngsiLdNode({ ngsiLdEntityType: 'not valid' })], [])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(() => buildDataSinkPayloads(p)).toThrow(DataSinkDocumentValidationError)
+  })
+
+  it('emits NGSI-LD nodes as sink nodes with their sinkRef and wires their ids', () => {
+    const payload = buildPipelinePayload(pipeline([ngsiLdNode()], []))
+    expect(payload.model.nodes.map(node => [node.id, node.kind, node.sinkRef])).toEqual([['ngsi-1', 'sink', SINK_URN]])
+    expect(payload.dataSinkIds).toEqual(['sink-guid-1'])
   })
 })

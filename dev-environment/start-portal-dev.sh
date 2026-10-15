@@ -48,6 +48,8 @@ no_clean_arg=""
 START_FROST=true
 START_GEOSERVER=true
 START_NIFI=true
+# NGSI-LD stack (Scorpio broker and its PostGIS database); off with --no-ngsild.
+START_NGSILD=true
 # Model Forge Admin UI — the registry console (dev-environment/apps: model-forge-admin-ui on :8092,
 # pointed at portal-backend's model_forge schema). Part of the MODELING path (it inspects/edits what
 # modeling creates), so it stays ON under --modeling; turn it off with --no-admin-ui.
@@ -83,6 +85,7 @@ usage() {
     echo "  --no-frost                       Do not start the FROST server"
     echo "  --no-geoserver                   Do not start GeoServer"
     echo "  --no-nifi                        Do not start Apache NiFi"
+    echo "  --no-ngsild                      Do not start the NGSI-LD stack (Scorpio)"
     echo "  --no-config-adapter              Do not start the Config Adapter"
     echo "  --no-admin-ui                    Do not start the Model Forge Admin UI (:8092)"
     echo "  --pgadmin                        Also start pgAdmin (optional DB console, :5050)"
@@ -121,13 +124,14 @@ while [ $# -gt 0 ]; do
         --no-frost)     START_FROST=false ;;
         --no-geoserver) START_GEOSERVER=false ;;
         --no-nifi)      START_NIFI=false ;;
+        --no-ngsild)    START_NGSILD=false ;;
         --no-admin-ui)  START_ADMIN_UI=false ;;
         --pgadmin)      START_PGADMIN=true ;;
         --modeling)
             # Modeling-only: skip the deployment side. Only default the config-adapter to "none"
             # so an explicit --config-adapter=... still wins.
             [ -z "$config_adapter_arg" ] && config_adapter_arg="0"
-            START_FROST=false; START_GEOSERVER=false; START_NIFI=false ;;
+            START_FROST=false; START_GEOSERVER=false; START_NIFI=false; START_NGSILD=false ;;
         --backend=*)
             val="${1#*=}"
             case "$val" in
@@ -738,6 +742,19 @@ if [ "$START_GEOSERVER" = "true" ]; then
     fi
 else
     echo "  Skipping GeoServer (--no-geoserver/--modeling)"
+fi
+
+if [ "$START_NGSILD" = "true" ]; then
+    cd "$SCRIPT_DIR/ngsi-ld"
+    # The first start builds Scorpio from source (several minutes); later starts reuse the image.
+    if $DOCKER_COMPOSE up -d $COMPOSE_BUILD 2>&1; then
+        echo "  NGSI-LD stack started (Scorpio)"
+    else
+        echo "  WARNING: NGSI-LD stack failed to start"
+        echo "           Datasets with an NGSI-LD storage will not deploy."
+    fi
+else
+    echo "  Skipping NGSI-LD stack (--no-ngsild/--modeling)"
 fi
 
 if [ "$START_NIFI" = "true" ]; then

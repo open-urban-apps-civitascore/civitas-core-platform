@@ -7,10 +7,14 @@ import { DatastructureVersion } from '@/types/datastructures'
 import { BoundingBox, Layer, LayerApiPayload, LayerFormData } from '@/types/layers'
 import {
   API_STANDARDS,
+  API_TYPE_QUERY,
   ApiStandard,
   DEFAULTS_BY_TYPE,
   NamedApi,
+  NamedApiLink,
   NamedApiPayload,
+  NGSI_LD_CONTEXT_LINK_REL,
+  NgsiLdApiFormData,
   OwsApiFormData,
   StaApiFormData,
 } from '@/types/namedApis'
@@ -25,6 +29,23 @@ export const canCreateStaApi = (apis: NamedApi[], dataSinks: DataSink[]): boolea
 
 export const canCreateOwsApi = (apis: NamedApi[], dataSinks: DataSink[]): boolean =>
   !hasApiType(apis, API_STANDARDS.OWS) && dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.POSTGIS)
+
+// Several NGSI-LD APIs may exist; one NGSI_LD sink of a pipeline is enough to serve them.
+export const canCreateNgsiLdApi = (dataSinks: DataSink[]): boolean =>
+  dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.NGSI_LD && dataSink.pipelineIds.length > 0)
+
+/** The first slug `base`, `base-2`, `base-3`, … that no existing API uses. */
+export const nextFreeSlug = (base: string, existingSlugs: string[]): string => {
+  const usedSlugs = new Set(existingSlugs.map(slug => slug.toLowerCase()))
+  if (!usedSlugs.has(base)) return base
+  let index = 2
+  while (usedSlugs.has(`${base}-${index}`)) index++
+  return `${base}-${index}`
+}
+
+/** The JSON-LD @context links of a named API (one per NGSI-LD entity type). */
+export const getContextLinks = (api: NamedApi): NamedApiLink[] =>
+  (api.links ?? []).filter(link => link.rel === NGSI_LD_CONTEXT_LINK_REL)
 
 type BoundingBoxPayload = { minX: number; minY: number; maxX: number; maxY: number; crs: string }
 
@@ -96,6 +117,13 @@ export const buildStaPayloadData = ({
 }: StaApiFormData): NamedApiPayload => ({
   ...baseInfo,
   standard: DEFAULTS_BY_TYPE.sensorthings.standard,
+})
+
+export const buildNgsiLdPayloadData = ({
+  baseInfo: { persistence: _persistence, ...baseInfo },
+}: NgsiLdApiFormData): NamedApiPayload => ({
+  ...baseInfo,
+  standard: DEFAULTS_BY_TYPE[API_TYPE_QUERY.NGSI_LD].standard,
 })
 
 export const buildOwsPayload = ({

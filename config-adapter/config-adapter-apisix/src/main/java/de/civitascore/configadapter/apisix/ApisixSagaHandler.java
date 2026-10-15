@@ -14,8 +14,10 @@ import de.civitascore.configadapter.adapter.SagaCommandMessage;
 import de.civitascore.configadapter.adapter.SagaCommandResult;
 import de.civitascore.configadapter.configuration.AdapterConfig;
 import de.civitascore.configadapter.model.dataset.NamedApiHelper;
+import de.civitascore.configadapter.model.dataset.NgsiLdSinks;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,12 +40,13 @@ import org.owasp.encoder.Encode;
  * <p>Per the per-NamedApi route model (#1311/#1379) the saga provisions one route per slug at
  * {@code /v1/datasets/{id}/{slug}} with a deterministic id ({@code NamedApiHelper.derive(id,
  * slug)}), bound to the per-dataset upstream its standard selects — the FROST-project upstream for
- * {@code STA} and/or the map-server upstream for {@code OWS}; it returns a slug-keyed {@code
- * routeIds} map. A command with no {@code namedApis} provisions NO data-plane route (a dataset with
- * no named APIs has nothing to publish — the old dataset-level fallback was removed). Uses PUT with
- * deterministic IDs for idempotent operations; DELETE/RESTORE tolerate an already-absent route
- * (404) so compensation is idempotent. Compensation: {@code DELETE_ROUTE} for create rollback,
- * {@code RESTORE_ROUTE} for update rollback.
+ * {@code STA}, the map-server upstream for {@code OWS} and/or the NGSI-LD broker upstream for
+ * {@code NGSI_LD}; it returns a slug-keyed {@code routeIds} map. A command with no {@code
+ * namedApis} provisions NO data-plane route (a dataset with no named APIs has nothing to publish —
+ * the old dataset-level fallback was removed). Uses PUT with deterministic IDs for idempotent
+ * operations; DELETE/RESTORE tolerate an already-absent route (404) so compensation is idempotent.
+ * Compensation: {@code DELETE_ROUTE} for create rollback, {@code RESTORE_ROUTE} for update
+ * rollback.
  *
  * <p><b>Drift between {@code namedApis} and the persisted {@code routeIds} map</b> (MR !547 review
  * findings 2 and 5) is handled per the established philosophy "UPDATE atomic-fail, DELETE stays
@@ -69,7 +72,9 @@ import org.owasp.encoder.Encode;
 // One method per saga operation (CREATE/UPDATE/DELETE/RESTORE_ROUTE) plus focused helpers — the
 // method count is inherent to a per-operation dispatch handler. Splitting the upstream resolution
 // out of route provisioning keeps each method single-purpose, which is the trade this accepts.
-@SuppressWarnings("PMD.TooManyMethods")
+// The NGSI-LD guard configuration (build on CREATE/UPDATE, save and put back on RESTORE) adds the
+// last helpers; they belong to the same per-operation flow, so the GodClass metric is accepted too.
+@SuppressWarnings({"PMD.TooManyMethods", "PMD.GodClass"})
 public class ApisixSagaHandler extends AbstractSagaCommandHandler {
 
   private static final String ADAPTER_NAME = "apisix";
@@ -77,6 +82,7 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
   private static final String COMPENSATE_STEP = "COMPENSATE_STEP";
   private static final String KEY_ROUTE_IDS = "routeIds";
   private static final String KEY_SERVICE_ID = "serviceId";
+  private static final String KEY_GUARD_BEFORE = "ngsiLdGuardBefore";
 
   private ApisixHandlerSettings settings;
   private ApisixAdminClient adminClient;
@@ -99,14 +105,15 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
     this.adminClient =
         new ApisixAdminClient(this::client, settings.adminApiUrl(), settings.adminApiKey());
     this.authConfigurer = new RouteAuthConfigurer(settings);
-    this.upstreams = new RouteUpstreams(settings.geoserverUrl());
+    this.upstreams = new RouteUpstreams(settings.geoserverUrl(), settings.ngsiLd().brokerUrl());
 
     log.info(
-        "ApisixSagaHandler initialized for: {} (api host: {}, geoserver url: {}, frost upstream"
-            + " auth header: {})",
+        "ApisixSagaHandler initialized for: {} (api host: {}, geoserver url: {}, ngsi-ld broker"
+            + " url: {}, frost upstream auth header: {})",
         Encode.forJava(settings.adminApiUrl()),
         Encode.forJava(settings.apiHost()),
         Encode.forJava(settings.geoserverUrl()),
+        Encode.forJava(settings.ngsiLd().brokerUrl()),
         Encode.forJava(settings.frostAuth().headerName()));
   }
 
@@ -149,7 +156,16 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
     // Resolve every slug's routing kind up front (standard → upstream); a non-routable standard
     // (CUSTOM/unknown) fails fast here, before any gateway state is created.
     Map<String, RouteUpstreamKind> kindBySlug = routePayload.routingKinds();
-    Map<String, String> routeIds = provisionRoutes(command, datasetId, slugs, kindBySlug);
+    Map<String, Object> guardConfig = Map.of();
+    if (kindBySlug.containsValue(RouteUpstreamKind.NGSI_LD)) {
+      guardConfig = guardConfig(command, datasetId);
+      if (guardConfig.isEmpty()) {
+        throw new IllegalStateException(
+            "An NGSI_LD named API needs at least one NGSI_LD data sink in the payload");
+      }
+    }
+    Map<String, String> routeIds =
+        provisionRoutes(command, datasetId, slugs, kindBySlug, guardConfig);
 
     String publicUrl = settings.apiPublicUrl() + DATASETS_PATH_PREFIX + datasetId;
     Map<String, Object> resultData =
@@ -182,7 +198,8 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
       SagaCommandMessage command,
       String datasetId,
       List<String> slugs,
-      Map<String, RouteUpstreamKind> kindBySlug) {
+      Map<String, RouteUpstreamKind> kindBySlug,
+      Map<String, Object> guardConfig) {
     Map<RouteUpstreamKind, RouteUpstreams.Target> targets =
         resolveUpstreamTargets(command, datasetId, kindBySlug);
 
@@ -204,7 +221,8 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
                 DATASETS_PATH_PREFIX + datasetId + "/" + slug,
                 upstreamId(datasetId, kind),
                 targets.get(kind).path(),
-                kind),
+                kind,
+                kind == RouteUpstreamKind.NGSI_LD ? guardConfig : Map.of()),
             "CREATE route");
         routeIds.put(slug, routeId);
       }
@@ -241,11 +259,26 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
     if (kindBySlug.containsValue(RouteUpstreamKind.OWS)) {
       targets.put(RouteUpstreamKind.OWS, upstreams.map(datasetId));
     }
+    if (kindBySlug.containsValue(RouteUpstreamKind.NGSI_LD)) {
+      settings.ngsiLd().requireRoutable();
+      targets.put(RouteUpstreamKind.NGSI_LD, upstreams.ngsiLd());
+    }
     return targets;
   }
 
+  /**
+   * The {@code ngsi-ld-guard} configuration from the {@code NGSI_LD} data sinks of the payload, or
+   * empty if the payload has none.
+   */
+  private Map<String, Object> guardConfig(SagaCommandMessage command, String datasetId) {
+    NgsiLdSinks sinks = NgsiLdSinks.from(command.payload(), true);
+    return sinks.isEmpty()
+        ? Map.of()
+        : NgsiLdGuardConfig.build(datasetId, sinks, settings.ngsiLd());
+  }
+
   private static String upstreamId(String datasetId, RouteUpstreamKind kind) {
-    return kind == RouteUpstreamKind.OWS ? RouteUpstreams.owsUpstreamId(datasetId) : datasetId;
+    return RouteUpstreams.upstreamId(datasetId, kind);
   }
 
   private SagaCommandResult handleUpdateRoute(SagaCommandMessage command) {
@@ -297,6 +330,8 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
     // expected and recorded as a per-slug no-op.
     String serviceId = requireString(command, KEY_SERVICE_ID);
     payload.logRouteIdDivergence(serviceId, command.sagaId());
+    // Built before any change, so an unusable Data structure fails the step with nothing applied.
+    Map<String, Object> guardConfig = guardConfig(command, serviceId);
 
     // Phase 1 — load all target routes, collecting which slugs are absent.
     Map<String, Map<String, Object>> loadedRoutes = loadTargetRoutes(routeIds);
@@ -327,11 +362,17 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
               + ") — no auth change applied (possible routeId mismatch)");
     }
 
-    applyAuthStateToRoutes(routeIds, loadedRoutes);
+    Map<String, Object> guardBefore = guardConfigsBySlug(loadedRoutes);
+    applyAuthStateToRoutes(routeIds, loadedRoutes, guardConfig);
 
     Map<String, Object> resultData = Map.of(KEY_ROUTE_IDS, routeIds, KEY_SERVICE_ID, serviceId);
-    Map<String, Object> compensationData =
-        Map.of(KEY_ROUTE_IDS, routeIds, KEY_SERVICE_ID, serviceId);
+    Map<String, Object> compensationData = new HashMap<>();
+    compensationData.put(KEY_ROUTE_IDS, routeIds);
+    compensationData.put(KEY_SERVICE_ID, serviceId);
+    // RESTORE_ROUTE puts the guard configuration of before the update back.
+    if (!guardBefore.isEmpty()) {
+      compensationData.put(KEY_GUARD_BEFORE, guardBefore);
+    }
 
     log.info(
         "APISIX routes updated: serviceId={}, slugs={}, saga={}",
@@ -351,15 +392,41 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
    * already gone) and is skipped.
    */
   private void applyAuthStateToRoutes(
-      Map<String, String> routeIds, Map<String, Map<String, Object>> loadedRoutes) {
+      Map<String, String> routeIds,
+      Map<String, Map<String, Object>> loadedRoutes,
+      Map<String, Object> guardConfig) {
     for (Map.Entry<String, String> entry : routeIds.entrySet()) {
       Map<String, Object> route = loadedRoutes.get(entry.getKey());
       if (route == null) {
         continue;
       }
-      authConfigurer.applyAuthState(route);
+      authConfigurer.applyAuthState(route, guardConfig);
       adminClient.putRoute(entry.getValue(), route, "UPDATE route");
     }
+  }
+
+  /** The {@code ngsi-ld-guard} configuration of each loaded route that has one, by slug. */
+  private static Map<String, Object> guardConfigsBySlug(
+      Map<String, Map<String, Object>> loadedRoutes) {
+    Map<String, Object> bySlug = new LinkedHashMap<>();
+    loadedRoutes.forEach(
+        (slug, route) -> {
+          if (route.get("plugins") instanceof Map<?, ?> plugins
+              && plugins.get(NgsiLdGuardConfig.PLUGIN_NAME) instanceof Map<?, ?> guard) {
+            bySlug.put(slug, guard);
+          }
+        });
+    return bySlug;
+  }
+
+  /** The guard configuration of a slug saved by UPDATE_ROUTE, or empty to keep the current one. */
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> guardBefore(SagaCommandMessage command, String slug) {
+    if (command.payload().get(KEY_GUARD_BEFORE) instanceof Map<?, ?> bySlug
+        && bySlug.get(slug) instanceof Map<?, ?> guard) {
+      return (Map<String, Object>) guard;
+    }
+    return Map.of();
   }
 
   /** Loads every target route via the Admin API; absent routes (404) are simply not in the map. */
@@ -412,11 +479,13 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
           routesRemoved++;
         }
       }
-      // The DELETE payload carries no per-slug standard, so attempt both the FROST and the
-      // map-server upstream; deletes are 404-tolerant, so the one that was never created is a
+      // The DELETE payload carries no per-slug standard, so attempt the FROST, the map-server and
+      // the NGSI-LD broker upstream; deletes are 404-tolerant, so one that was never created is a
       // no-op.
       adminClient.deleteUpstream(serviceId, "DELETE upstream");
       adminClient.deleteUpstream(RouteUpstreams.owsUpstreamId(serviceId), "DELETE map upstream");
+      adminClient.deleteUpstream(
+          RouteUpstreams.ngsiLdUpstreamId(serviceId), "DELETE ngsi-ld upstream");
       log.info(
           "APISIX routes deleted: serviceId={}, slugs={}, removed={}/{}, saga={}",
           Encode.forJava(serviceId),
@@ -471,7 +540,7 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
             "RESTORE route — route {} already absent, skipping", Encode.forJava(entry.getValue()));
         continue;
       }
-      authConfigurer.applyAuthState(route.get());
+      authConfigurer.applyAuthState(route.get(), guardBefore(command, entry.getKey()));
       adminClient.putRoute(entry.getValue(), route.get(), "RESTORE route");
     }
     log.info(

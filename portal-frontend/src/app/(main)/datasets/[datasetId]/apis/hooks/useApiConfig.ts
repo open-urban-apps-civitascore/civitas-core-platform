@@ -14,7 +14,14 @@ import { useError } from '@/hooks/use-error'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { Dataset } from '@/types/datasets'
 import { LayerApiPayload, LayerFormData } from '@/types/layers'
-import { API_TYPE_QUERY, NamedApi, NamedApiPayload, OwsApiFormData, StaApiFormData } from '@/types/namedApis'
+import {
+  API_TYPE_QUERY,
+  NamedApi,
+  NamedApiPayload,
+  NgsiLdApiFormData,
+  OwsApiFormData,
+  StaApiFormData,
+} from '@/types/namedApis'
 import { StyleFormData } from '@/types/styles'
 import {
   getCqlFilterApiError,
@@ -24,9 +31,15 @@ import {
   LayerSaveError,
 } from '@/utils/errors'
 import { hasDirtyField, SERVER_ERROR_TYPE } from '@/utils/form'
-import { buildOwsPayload, buildStaPayloadData, mapFormLayerToPayload, mapFormStyleToPayload } from '@/utils/namedApis'
+import {
+  buildNgsiLdPayloadData,
+  buildOwsPayload,
+  buildStaPayloadData,
+  mapFormLayerToPayload,
+  mapFormStyleToPayload,
+} from '@/utils/namedApis'
 
-type FormData = StaApiFormData | OwsApiFormData
+type FormData = StaApiFormData | OwsApiFormData | NgsiLdApiFormData
 
 interface UseApiConfigActionsArgs<TFormData extends FormData> {
   form: UseFormReturn<TFormData>
@@ -38,10 +51,11 @@ interface UseApiConfigActionsArgs<TFormData extends FormData> {
   onAfterDiscard?: () => void
 }
 
-const isOwsFormData = (data: StaApiFormData | OwsApiFormData) => data.type === API_TYPE_QUERY.OWS
+const isOwsFormData = (data: FormData): data is OwsApiFormData => data.type === API_TYPE_QUERY.OWS
 
 const buildPayloadData = (data: FormData) => {
   if (isOwsFormData(data)) return buildOwsPayload(data)
+  if (data.type === API_TYPE_QUERY.NGSI_LD) return buildNgsiLdPayloadData(data)
   return buildStaPayloadData(data)
 }
 

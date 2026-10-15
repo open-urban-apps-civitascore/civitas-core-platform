@@ -5,6 +5,7 @@ import { DatastructureVersionSummary } from './datastructures'
 export const DATASINK_TYPES = {
   FROST: 'FROST',
   POSTGIS: 'POSTGIS',
+  NGSI_LD: 'NGSI_LD',
 } as const
 
 export const DataSinkTypeEnum = enumFromConst(DATASINK_TYPES)
@@ -61,7 +62,20 @@ export type FrostDataSinkPayload = {
   confirmDataLoss?: boolean
 }
 
-export type DataSinkPayload = PostgisDataSinkPayload | FrostDataSinkPayload
+export type NgsiLdDataSinkPayload = {
+  dataSinkType: typeof DATASINK_TYPES.NGSI_LD
+  configuration: {
+    /** Versioned CORE URN of the DataStructure that describes the entities of this entity type. */
+    element: string
+    /** NGSI-LD entity type, unique among the NGSI_LD sinks of the dataset. */
+    entityType: string
+    /** URL patterns that client subscriptions may notify. Absent when empty. */
+    notificationAllowlist?: string[]
+  }
+  confirmDataLoss?: boolean
+}
+
+export type DataSinkPayload = PostgisDataSinkPayload | FrostDataSinkPayload | NgsiLdDataSinkPayload
 
 export type CreateDataSinkInput = { datasetId: string; data: DataSinkPayload }
 

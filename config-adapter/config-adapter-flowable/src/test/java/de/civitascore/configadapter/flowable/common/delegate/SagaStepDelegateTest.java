@@ -13,7 +13,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -186,6 +188,72 @@ class SagaStepDelegateTest {
     verify(pipelineHandler).handle(captor.capture());
 
     assertEquals("http://frost/v1.1/Projects(1)", captor.getValue().payload().get("targetUrl"));
+  }
+
+  /** A delegate for the ngsild step of the delete saga, with {@code skipWithoutHandler=true}. */
+  private SagaStepDelegate ngsildDelegate() {
+    SagaStepDelegate ngsild = new SagaStepDelegate();
+    ngsild.setAdapterName(mockExpression("ngsild"));
+    ngsild.setOperation(mockExpression("UNPROVISION"));
+    ngsild.setStepId(mockExpression("unprovision-ngsild"));
+    ngsild.setSkipWithoutHandler(mockExpression("true"));
+    ngsild.setSagaHandlerRegistry(registry);
+    when(execution.getVariables()).thenReturn(Map.of("sagaId", "saga-123", "datasetId", "ds-456"));
+    return ngsild;
+  }
+
+  /** H-8: an adapter switched off on purpose (AdapterDisabledException) skips the step. */
+  @Test
+  void skipWithoutHandlerSkipsForADisabledAdapter() {
+    registry.markDisabled("ngsild");
+    SagaStepDelegate ngsild = ngsildDelegate();
+
+    ngsild.execute(execution);
+
+    verify(execution, never()).setVariable(eq("sagaError"), any());
+    verify(execution, never()).setVariable(eq("unprovision-ngsild_error"), any());
+  }
+
+  /** H-8: a handler that failed to start for another reason makes the step fail. */
+  @Test
+  void skipWithoutHandlerFailsForAHandlerThatFailedToStart() {
+    SagaStepDelegate ngsild = ngsildDelegate();
+
+    BpmnError error = assertThrows(BpmnError.class, () -> ngsild.execute(execution));
+
+    assertEquals("STEP_FAILED", error.getErrorCode());
+    assertTrue(error.getMessage().contains("failed to start"), error.getMessage());
+    verify(execution).setVariable("failedStep", "unprovision-ngsild");
+  }
+
+  /** H-8: a registered handler runs, also when the step may skip. */
+  @Test
+  void skipWithoutHandlerRunsARegisteredHandler() {
+    SagaCommandHandler ngsildHandler = mock(SagaCommandHandler.class);
+    when(ngsildHandler.adapter()).thenReturn("ngsild");
+    when(ngsildHandler.handle(any()))
+        .thenReturn(
+            SagaCommandResult.success("saga-123", "unprovision-ngsild", Map.of(), Map.of()));
+    registry.register(ngsildHandler);
+    SagaStepDelegate ngsild = ngsildDelegate();
+
+    ngsild.execute(execution);
+
+    ArgumentCaptor<SagaCommandMessage> captor = ArgumentCaptor.forClass(SagaCommandMessage.class);
+    verify(ngsildHandler).handle(captor.capture());
+    assertEquals("UNPROVISION", captor.getValue().operation());
+  }
+
+  @Test
+  void stepWithoutSkipFailsAlsoForADisabledAdapter() {
+    registry.markDisabled("nifi");
+    SagaStepDelegate pipelineDelegate = new SagaStepDelegate();
+    pipelineDelegate.setAdapterName(mockExpression("nifi"));
+    pipelineDelegate.setOperation(mockExpression("DEPLOY_PIPELINES"));
+    pipelineDelegate.setStepId(mockExpression("deploy-pipelines"));
+    pipelineDelegate.setSagaHandlerRegistry(registry);
+
+    assertThrows(BpmnError.class, () -> pipelineDelegate.execute(execution));
   }
 
   private Expression mockExpression(String value) {

@@ -27,6 +27,7 @@ import de.civitascore.portal.model.output.DataSetOutputDTO;
 import de.civitascore.portal.model.output.NamedApiOutputDTO;
 import de.civitascore.portal.model.output.summary.UserSummaryDTO;
 import de.civitascore.portal.repository.UserRepository;
+import de.civitascore.portal.service.NgsiLdContextService;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -43,12 +44,14 @@ class DataSetAssemblerTest {
   @Mock private DataSetMapper dataSetMapper;
   @Mock private UserRepository userRepository;
   @Mock private UserMapper userMapper;
+  @Mock private NgsiLdContextService ngsiLdContextService;
 
   private final CivitasProperties civitasProperties =
       new CivitasProperties("test-key", new CivitasProperties.Api("https://api.example.com"));
 
   private DataSetAssembler assembler() {
-    return new DataSetAssembler(dataSetMapper, userRepository, userMapper, civitasProperties);
+    return new DataSetAssembler(
+        dataSetMapper, userRepository, userMapper, civitasProperties, ngsiLdContextService);
   }
 
   private NamedApiOutputDTO namedApiDto(String slug) {
@@ -193,7 +196,8 @@ class DataSetAssemblerTest {
     // shape would produce malformed URLs in production.
     CivitasProperties props = new CivitasProperties("test-key", new CivitasProperties.Api(baseUrl));
     DataSetAssembler customAssembler =
-        new DataSetAssembler(dataSetMapper, userRepository, userMapper, props);
+        new DataSetAssembler(
+            dataSetMapper, userRepository, userMapper, props, ngsiLdContextService);
 
     UUID dataSetId = UUID.randomUUID();
     DataSet dataSet = new DataSet();
@@ -219,5 +223,37 @@ class DataSetAssemblerTest {
     DataSetOutputDTO enriched = assembler().enrichDto(dto, dataSet);
 
     assertThat(enriched.getNamedApis()).isEmpty();
+  }
+
+  @Test
+  void setsContextLinksOnNgsiLdApisOnly() {
+    DataSet dataSet = new DataSet();
+    dataSet.setId(UUID.randomUUID());
+    NamedApiOutputDTO ngsiLd = namedApiDto("ngsi");
+    ngsiLd.setStandard(ApiStandard.NGSI_LD);
+    NamedApiOutputDTO sta = namedApiDto("sta");
+    DataSetOutputDTO dto = new DataSetOutputDTO();
+    dto.setNamedApis(List.of(ngsiLd, sta));
+    NamedApiOutputDTO.Link link =
+        new NamedApiOutputDTO.Link(
+            "ngsi-ld-context", "https://api.example.com/v1/contexts/urn", "WeatherObserved");
+    when(ngsiLdContextService.contextLinks(dataSet)).thenReturn(List.of(link));
+
+    assembler().enrichDto(dto, dataSet);
+
+    assertThat(ngsiLd.getLinks()).containsExactly(link);
+    assertThat(sta.getLinks()).isEmpty();
+  }
+
+  @Test
+  void readsNoSinksWithoutAnNgsiLdApi() {
+    DataSet dataSet = new DataSet();
+    dataSet.setId(UUID.randomUUID());
+    DataSetOutputDTO dto = new DataSetOutputDTO();
+    dto.setNamedApis(List.of(namedApiDto("sta")));
+
+    assembler().enrichDto(dto, dataSet);
+
+    verifyNoInteractions(ngsiLdContextService);
   }
 }

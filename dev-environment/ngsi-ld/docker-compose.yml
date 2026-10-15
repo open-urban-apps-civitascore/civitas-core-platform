@@ -1,0 +1,78 @@
+# ============================================================
+# CIVITAS CORE - NGSI-LD stack, lean variant (Dev Mode)
+# ============================================================
+# - civitas-ngsild-db:  PostgreSQL + PostGIS, one database "ngb" for all Datasets
+#                       (Scorpio default tenant; in production provided by the Operator)
+# - civitas-scorpio:    Scorpio NGSI-LD broker, All-in-One with Kafka, built from source.
+#                       History (Temporal API) through Scorpio, switched with NGSILD_HISTORY_ENABLED.
+#
+# Scorpio checks no permissions and does not separate Datasets. Clients reach it only through
+# APISIX and the ngsi-ld-guard plugin (apisix-plugins/ngsi-ld-guard).
+# ============================================================
+
+services:
+  ngsild-db:
+    image: imresamu/postgis:17-3.5@sha256:35fe7dceda62bfe7d2965b0ba78d915ff9f901b5e0466d633ecc58421b5b5210
+    container_name: civitas-ngsild-db
+    environment:
+      POSTGRES_DB: ngb
+      POSTGRES_USER: ngb
+      POSTGRES_PASSWORD: ngb
+    volumes:
+      - ngsild_db_volume:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d ngb -U ngb"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    # Host access for inspection only (5432-5439 are taken by the other databases).
+    ports:
+      - "127.0.0.1:5440:5432"
+    networks:
+      - civitas-network
+
+  scorpio:
+    build:
+      context: ./scorpio
+    image: civitas/scorpio-aio-kafka:6.0.1
+    container_name: civitas-scorpio
+    environment:
+      DBHOST: civitas-ngsild-db
+      DBUSER: ngb
+      DBPASS: ngb
+      DBNAME: ngb
+      BUSHOST: kafka
+      BUSPORT: "29092"
+      # Must match APISIX_NGSILD_HISTORY_ENABLED of the config adapter (dev default: on, to test the
+      # Temporal API; the Helm default is off).
+      SCORPIO_HISTORY_AUTORECORDING: "${NGSILD_HISTORY_ENABLED:-true}"
+      # Scorpio shares the platform Kafka: prefix its topics.
+      SCORPIO_TOPICS_ENTITY: civitas.scorpio.ENTITY
+      SCORPIO_TOPICS_REGISTRY: civitas.scorpio.REGISTRY
+      SCORPIO_TOPICS_TEMPORAL: civitas.scorpio.TEMPORAL
+      SCORPIO_TOPICS_SUBALIVE: civitas.scorpio.SUB_ALIVE
+      SCORPIO_TOPICS_SUBSYNC: civitas.scorpio.SUB_SYNC
+      SCORPIO_TOPICS_HISTSYNC: civitas.scorpio.HIST_SUB_SYNC
+    # Reachable from the host for debugging only, on the loopback.
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      ngsild-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs -o /dev/null http://localhost:9090/q/health || curl -fs -o /dev/null http://localhost:9090/ngsi-ld/v1/types"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    networks:
+      - civitas-network
+
+volumes:
+  ngsild_db_volume:
+
+networks:
+  civitas-network:
+    name: civitas-network
+    external: true

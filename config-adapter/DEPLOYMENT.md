@@ -80,6 +80,14 @@ Selectable adapter names: `keycloak`, `apisix`, `frost`, `geoserver`, `postgis`,
 | `apisix.service.id` | `APISIX_SERVICE_ID` | *(required)* | Stamped as `service_id` on every dataset route. |
 | `apisix.admin.url` | `APISIX_ADMIN_URL` | `http://localhost:9180` | Admin API base URL. |
 | `apisix.geoserver.url` | `APISIX_GEOSERVER_URL` | `http://civitas-geoserver:8080/geoserver` | Upstream for OWS named APIs. Validated only when an OWS route is provisioned. Must be reachable **from the gateway**. |
+| `apisix.ngsild.broker.url` | `APISIX_NGSILD_BROKER_URL` | *(none)* | Upstream for `NGSI_LD` named APIs (Scorpio, root URL without path). Validated only when an `NGSI_LD` route is provisioned. Must be reachable **from the gateway**. |
+| `apisix.ngsild.context.internal.base` / `.public.base` | `APISIX_NGSILD_CONTEXT_INTERNAL_BASE` / `_PUBLIC_BASE` | `http://civitas-portal-backend:8089/v1/contexts` / `apisix.api.public.url` + `/v1/contexts` | `@context` bases the `ngsi-ld-guard` plugin rewrites between. The internal base is required for an `NGSI_LD` route. |
+| `apisix.ngsild.opa.url` / `.policy` | `APISIX_NGSILD_OPA_URL` / `_POLICY` | `http://civitas-opa:8181` / `civitas/authz/decision` | OPA decision the plugin asks for the subscription manager check. The URL is required for an `NGSI_LD` route. |
+| `apisix.ngsild.history.enabled` | `APISIX_NGSILD_HISTORY_ENABLED` | `false` | Temporal API on or off in the plugin; must match the broker's history switch. |
+| `apisix.ngsild.anonymous-max-lifetime` | `APISIX_NGSILD_ANONYMOUS_MAX_LIFETIME` | `PT1H` | Maximum lifetime of an anonymous subscription (ISO-8601). |
+| `apisix.ngsild.max-join-level` | `APISIX_NGSILD_MAX_JOIN_LEVEL` | `1` | Maximum `joinLevel` of a query. |
+| `apisix.ngsild.max-anonymous-subscriptions` | `APISIX_NGSILD_MAX_ANONYMOUS_SUBSCRIPTIONS` | `100` | Maximum number of anonymous subscriptions of one Dataset; above it the plugin answers 403. |
+| `apisix.ngsild.resolve-targets` | `APISIX_NGSILD_RESOLVE_TARGETS` | `true` | The plugin resolves the host of a notification target and rejects private, cluster-internal and reserved addresses (fail closed on a DNS error). **Never `false` outside a local dev environment**: without it, a client can point notifications at cluster services (SSRF). |
 | `apisix.proxy.rewrite.headers.remove` | `APISIX_PROXY_REWRITE_HEADERS_REMOVE` | *(none)* | Additional request headers to strip on dataset routes. |
 
 > **Two of these are security-critical.** `apisix.plugin.config.id` is what attaches OIDC and OPA to a dataset route — a route provisioned without it is reachable without authorization — and `apisix.service.id` is how OPA resolves which backend a request targets, without which OPA rejects every dataset route as an unknown backend. Neither has a default, precisely so that a deployment cannot come up half-secured.
@@ -227,13 +235,15 @@ The PostGIS extension must already be installed in the target database; the adap
 | `nifi.frost.url` | `NIFI_FROST_URL` |
 | `nifi.frost.basic.auth.username` / `.password` | `NIFI_FROST_BASIC_AUTH_USERNAME` / `_PASSWORD` |
 | `nifi.postgis.url` / `.user` / `.password` | `NIFI_POSTGIS_URL` / `_USER` / `_PASSWORD` |
+| `nifi.ngsild.broker.url` | `NIFI_NGSILD_BROKER_URL` |
+| `nifi.ngsild.context.internal.base` | `NIFI_NGSILD_CONTEXT_INTERNAL_BASE` |
 | `nifi.master-key` | `NIFI_MASTER_KEY` |
 | `nifi.mqtt.truststore.path` / `.type` | `NIFI_MQTT_TRUSTSTORE_PATH` / `_TYPE` |
 | `nifi.mqtt.truststore.password` | `NIFI_MQTT_TRUSTSTORE_PASSWORD` |
 | `nifi.mqtt.truststore.password-parameter` | `NIFI_MQTT_TRUSTSTORE_PASSWORD_PARAMETER` |
 | `nifi.mqtt.truststore.parameter-context` | `NIFI_MQTT_TRUSTSTORE_PARAMETER_CONTEXT` |
 
-Most NiFi misconfiguration fails the first affected pipeline deployment rather than startup.
+Most NiFi misconfiguration fails the first affected pipeline deployment rather than startup. The `nifi.ngsild.*` keys ship unset: a pipeline with an `NGSI_LD` sink then fails its deployment and names the missing key; other pipelines are not affected.
 
 > **A TLS MQTT source validates the broker against `nifi.mqtt.truststore.*`.** When a datasource sets `tls.enabled`, the generated flow adds an SSL context service pointed at that store. The defaults describe the **JVM's own trust store** — `${JAVA_HOME}/lib/security/cacerts`, type `PKCS12`, opened with its conventional password `changeit` — so a broker with a publicly trusted certificate works with no configuration at all. They deliberately do **not** describe NiFi's node truststore: that one carries no public roots and also backs cluster-internal TLS and the OIDC back-channel.
 >
@@ -246,6 +256,18 @@ Most NiFi misconfiguration fails the first affected pipeline deployment rather t
 > | `password-parameter=none` | The store opens without a password. NiFi's *validation* path reads a blank password as an empty `char[]`, which a MAC-protected PKCS12 rejects, so this suits only a store written without a MAC. |
 >
 > Setting a password parameter, `none` included, discards any configured literal — it is the complete answer to how the store opens. Whichever store is used must carry the broker's CA, otherwise the pipeline deploys clean and fails at runtime when the processor connects. TLS without a configured path and type fails the deployment; there is no fallback to plaintext.
+
+**NGSI-LD**
+
+| Property | Env var | Default |
+|---|---|---|
+| `ngsild.scorpio.url` | `NGSILD_SCORPIO_URL` | *(none — integration off)* |
+| `ngsild.authz.user-context.url` | `NGSILD_AUTHZ_USER_CONTEXT_URL` | `http://civitas-authz-repository:8091/api/v1/user-context` |
+| `ngsild.portal.dataset-state.url` | `NGSILD_PORTAL_DATASET_STATE_URL` | `http://civitas-authz-repository:8091/api/v1/dataset-pool` |
+| `ngsild.reconcile.interval` | `NGSILD_RECONCILE_INTERVAL` | `PT5M` |
+| `ngsild.history.enabled` | `NGSILD_HISTORY_ENABLED` | `false` |
+
+> **`ngsild.scorpio.url` switches the NGSI-LD integration on.** It ships unset: the `ngsild` saga handler is then not registered (logged at INFO, no error), the create saga of a dataset with an `NGSI_LD` sink fails, unrelease and delete skip their NGSI-LD step with a warning (the entities, history and subscriptions stay in the broker database), and the `ngsild-reconcile` timer process is not deployed. A timer process deployed by an earlier start with NGSI-LD on stays in the Flowable database; it keeps running and skips its step without an error. When it is set, both authz-repository URLs are required. All datasets share Scorpio's default tenant; the adapter creates no database. `ngsild.reconcile.interval` is read by the orchestrator; a changed value deploys a new version of the timer process at the next start. Set `ngsild.history.enabled` to `true` when Scorpio keeps the history (same value as `apisix.ngsild.history.enabled`): the removal of a dataset then fails when the temporal API answers 400 or 404, instead of reading this as "history off" and leaving the history behind.
 
 **Flowable** — see [§1.3](#13-flowable-state-database).
 

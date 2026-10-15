@@ -13,6 +13,7 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import de.civitascore.portal.configuration.NgsiLdProperties;
 import de.civitascore.portal.mapper.DataSinkMapper;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.ScopeType;
@@ -61,6 +62,8 @@ class DataSinkServiceTest {
 
   @Mock private DataSetMutationGuard dataSetMutationGuard;
 
+  @Mock private NgsiLdProperties ngsiLdProperties;
+
   private DataSinkService dataSinkService;
 
   private static final String STORED_LOGICAL_URN =
@@ -81,6 +84,7 @@ class DataSinkServiceTest {
             modelRegistryGateway,
             scopeAccessAuthorizer,
             dataSetMutationGuard,
+            ngsiLdProperties,
             dataSinkRemovalService,
             new DataSinkTableNames(modelRegistryGateway));
   }
@@ -608,6 +612,7 @@ class DataSinkServiceTest {
 
     @BeforeEach
     void stubRegistryReads() {
+      lenient().when(ngsiLdProperties.enabled()).thenReturn(true);
       lenient()
           .when(modelRegistryGateway.fetchPayload(any()))
           .thenAnswer(inv ->
@@ -1009,6 +1014,437 @@ class DataSinkServiceTest {
 
       assertThatThrownBy(() -> dataSinkService.update(sink.getId(), input))
           .isNotInstanceOfAny(ResourceInUseException.class, RemovalNotConfirmedException.class);
+    }
+  }
+
+  @Nested
+  @DisplayName("validateConfiguration() — NGSI_LD")
+  class NgsiLdValidation {
+
+    private final Map<String, Map<String, Object>> storedDocuments = new HashMap<>();
+
+    @BeforeEach
+    void stubRegistryReads() {
+      lenient().when(ngsiLdProperties.enabled()).thenReturn(true);
+      lenient()
+          .when(modelRegistryGateway.fetchPayload(any()))
+          .thenAnswer(
+              inv ->
+                  Optional.ofNullable(storedDocuments.get(inv.<String>getArgument(0)))
+                      .map(doc -> new ModelRegistryGateway.RegistryDocument(doc, null)));
+    }
+
+    private DataSinkInputDTO input(
+        UUID dataSetId, DataSinkType type, Map<String, Object> configuration) {
+      DataSinkInputDTO input = new DataSinkInputDTO();
+      input.setDataSetId(dataSetId);
+      input.setDataSinkType(type);
+      input.setConfiguration(new HashMap<>(configuration));
+      return input;
+    }
+
+    private DataSinkInputDTO ngsiLdInput(UUID dataSetId, String entityType) {
+      return input(
+          dataSetId,
+          DataSinkType.NGSI_LD,
+          Map.of("element", ELEMENT_URN, "entityType", entityType));
+    }
+
+    /** Stubs a create of the given input; the stored document is the input's configuration. */
+    private void stubCreate(UUID dataSetId, DataSinkInputDTO input) {
+      DataSink entity = new DataSink();
+      entity.setDataSinkType(input.getDataSinkType());
+      when(dataSinkMapper.toEntity(any())).thenReturn(entity);
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+      lenient()
+          .when(dataSinkRepository.save(entity))
+          .thenAnswer(
+              call -> {
+                entity.setId(UUID.randomUUID());
+                return entity;
+              });
+      storedDocuments.put(STORED_VERSIONED_URN, input.getConfiguration());
+    }
+
+    private DataSink storedSink(UUID dataSetId, DataSinkType type, String entityType) {
+      DataSink sink = new DataSink();
+      sink.setId(UUID.randomUUID());
+      sink.setDataSet(dataSet(dataSetId));
+      sink.setDataSinkType(type);
+      String urn = "urn:core:platform:civitas:datasink:common:" + sink.getId() + ":1.0.0";
+      sink.setConfigurationUrn(urn);
+      storedDocuments.put(urn, Map.of("entityType", entityType));
+      return sink;
+    }
+
+    @Test
+    @DisplayName("Should reject a new NGSI_LD sink when NGSI-LD is off")
+    void shouldRejectNgsiLdSinkWhenDisabled() {
+      when(ngsiLdProperties.enabled()).thenReturn(false);
+      DataSinkInputDTO input = ngsiLdInput(UUID.randomUUID(), "WeatherObserved");
+
+      assertThatThrownBy(() -> dataSinkService.create(input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("NGSI-LD is not enabled");
+      verify(dataSinkRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Should create a new NGSI_LD sink when NGSI-LD is on")
+    void shouldCreateNgsiLdSinkWhenEnabled() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, "WeatherObserved");
+      stubCreate(dataSetId, input);
+
+      assertThat(dataSinkService.create(input)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Should create a POSTGIS sink also when NGSI-LD is off")
+    void shouldNotGateOtherSinkTypes() {
+      lenient().when(ngsiLdProperties.enabled()).thenReturn(false);
+      DataSinkInputDTO input = new DataSinkInputDTO();
+      input.setDataSinkType(DataSinkType.POSTGIS);
+
+      assertThat(dataSinkService.preProcessCreateInput(input)).isSameAs(input);
+    }
+
+    @Test
+    @DisplayName("Should store a valid NGSI_LD configuration with its connectionType")
+    void shouldStoreValidConfiguration() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSinkInputDTO input =
+          input(
+              dataSetId,
+              DataSinkType.NGSI_LD,
+              Map.of(
+                  "element",
+                  ELEMENT_URN,
+                  "entityType",
+                  "WeatherObserved",
+                  "notificationAllowlist",
+                  List.of("https://*.stadt-x.de/", "http://partner.example.org/hook")));
+      stubCreate(dataSetId, input);
+      when(dataSinkRepository.findByDataSetId(dataSetId)).thenReturn(List.of());
+
+      dataSinkService.create(input);
+
+      verify(modelRegistryGateway)
+          .storePayload(
+              eq(PayloadKind.DATA_SINK),
+              any(),
+              any(),
+              any(),
+              eq(
+                  Map.of(
+                      "element",
+                      ELEMENT_URN,
+                      "entityType",
+                      "WeatherObserved",
+                      "notificationAllowlist",
+                      List.of("https://*.stadt-x.de/", "http://partner.example.org/hook"),
+                      "connectionType",
+                      "ngsi_ld")),
+              isNull());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "1Weather", "Weather-Observed", "Weather Observed", "Wetterä"})
+    @DisplayName("Should reject an entityType outside the NGSI-LD term pattern")
+    void shouldRejectInvalidEntityType(String entityType) {
+      UUID dataSetId = UUID.randomUUID();
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, entityType);
+      when(dataSinkMapper.toEntity(any())).thenReturn(new DataSink());
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+
+      assertThatThrownBy(() -> dataSinkService.create(input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("entityType");
+    }
+
+    @Test
+    @DisplayName("Should reject an entityType longer than 63 characters")
+    void shouldRejectOverlongEntityType() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, "T" + "t".repeat(63));
+      when(dataSinkMapper.toEntity(any())).thenReturn(new DataSink());
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+
+      assertThatThrownBy(() -> dataSinkService.create(input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("entityType");
+    }
+
+    @Test
+    @DisplayName("Should reject an NGSI_LD configuration without element")
+    void shouldRejectMissingElement() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSinkInputDTO input =
+          input(dataSetId, DataSinkType.NGSI_LD, Map.of("entityType", "WeatherObserved"));
+      when(dataSinkMapper.toEntity(any())).thenReturn(new DataSink());
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+
+      assertThatThrownBy(() -> dataSinkService.create(input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("element");
+    }
+
+    @Test
+    @DisplayName("Should reject an element the caller may not use, like other sinks")
+    void shouldRejectUnauthorizedElement() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, "WeatherObserved");
+      when(dataSinkMapper.toEntity(any())).thenReturn(new DataSink());
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+      doThrow(new AccessDeniedException("denied"))
+          .when(scopeAccessAuthorizer)
+          .authorizeReferences(ScopeType.DATASTRUCTURE, Set.of(STRUCTURE_ID));
+
+      assertThatThrownBy(() -> dataSinkService.create(input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("not available");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "http://localhost:3000/hook",
+          "http://*.localhost/",
+          "https://127.0.0.1/",
+          "https://10.1.2.3/",
+          "https://169.254.169.254/",
+          "https://portal-backend.civitas.svc/",
+          "https://*/",
+          "https://*.de/",
+          "https://partner.example.org/*",
+          "https://user@partner.example.org/",
+          "ftp://partner.example.org/"
+        })
+    @DisplayName("Should reject an allowlist pattern outside the pattern rules")
+    void shouldRejectInvalidAllowlistPattern(String pattern) {
+      UUID dataSetId = UUID.randomUUID();
+      DataSinkInputDTO input =
+          input(
+              dataSetId,
+              DataSinkType.NGSI_LD,
+              Map.of(
+                  "element",
+                  ELEMENT_URN,
+                  "entityType",
+                  "WeatherObserved",
+                  "notificationAllowlist",
+                  List.of("https://ok.example.org/", pattern)));
+      when(dataSinkMapper.toEntity(any())).thenReturn(new DataSink());
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+
+      InvalidInputException error =
+          catchThrowableOfType(InvalidInputException.class, () -> dataSinkService.create(input));
+      assertThat(error).isNotNull();
+      assertThat(error.getMessage()).contains("notificationAllowlist[1]");
+    }
+
+    @Test
+    @DisplayName("Should reject an allowlist that is not a list")
+    void shouldRejectAllowlistThatIsNoList() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSinkInputDTO input =
+          input(
+              dataSetId,
+              DataSinkType.NGSI_LD,
+              Map.of(
+                  "element",
+                  ELEMENT_URN,
+                  "entityType",
+                  "WeatherObserved",
+                  "notificationAllowlist",
+                  "https://example.org/"));
+      when(dataSinkMapper.toEntity(any())).thenReturn(new DataSink());
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+
+      assertThatThrownBy(() -> dataSinkService.create(input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("notificationAllowlist");
+    }
+
+    @Test
+    @DisplayName("Should reject an allowlist with more than 100 patterns")
+    void shouldRejectTooManyAllowlistPatterns() {
+      UUID dataSetId = UUID.randomUUID();
+      List<String> patterns =
+          java.util.stream.IntStream.rangeClosed(0, 100)
+              .mapToObj(i -> "https://p" + i + ".example.org/")
+              .toList();
+      DataSinkInputDTO input =
+          input(
+              dataSetId,
+              DataSinkType.NGSI_LD,
+              Map.of(
+                  "element",
+                  ELEMENT_URN,
+                  "entityType",
+                  "WeatherObserved",
+                  "notificationAllowlist",
+                  patterns));
+      when(dataSinkMapper.toEntity(any())).thenReturn(new DataSink());
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+
+      assertThatThrownBy(() -> dataSinkService.create(input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("at most 100");
+    }
+
+    @Test
+    @DisplayName("Should reject an entityType that another NGSI_LD sink of the dataset uses")
+    void shouldRejectDuplicateEntityType() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, "WeatherObserved");
+      stubCreate(dataSetId, input);
+      when(dataSinkRepository.findByDataSetId(dataSetId))
+          .thenReturn(List.of(storedSink(dataSetId, DataSinkType.NGSI_LD, "WeatherObserved")));
+
+      assertThatThrownBy(() -> dataSinkService.create(input))
+          .isInstanceOf(UniqueConstraintViolationException.class)
+          .hasMessageContaining("WeatherObserved");
+    }
+
+    @Test
+    @DisplayName("Should accept an entityType that no other NGSI_LD sink of the dataset uses")
+    void shouldAcceptDistinctEntityType() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, "WeatherObserved");
+      stubCreate(dataSetId, input);
+      when(dataSinkRepository.findByDataSetId(dataSetId))
+          .thenReturn(List.of(storedSink(dataSetId, DataSinkType.NGSI_LD, "EVChargingStation")));
+
+      assertThat(dataSinkService.create(input)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Should not treat the updated NGSI_LD sink itself as a conflicting sibling")
+    void shouldExcludeItselfOnUpdate() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSink existing = storedSink(dataSetId, DataSinkType.NGSI_LD, "WeatherObserved");
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, "WeatherObserved");
+      storedDocuments.put(STORED_VERSIONED_URN, input.getConfiguration());
+
+      when(dataSinkRepository.findByIdWithRelations(existing.getId()))
+          .thenReturn(Optional.of(existing));
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+      when(dataSinkRepository.findByDataSetId(dataSetId)).thenReturn(List.of(existing));
+      when(dataSinkRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      assertThat(dataSinkService.update(existing.getId(), input)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Should require confirmDataLoss for an entityType change on a provisioned sink")
+    void shouldRequireConfirmationForEntityTypeChange() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSink existing = storedSink(dataSetId, DataSinkType.NGSI_LD, "WeatherObserved");
+      existing.setProvisioned(true);
+      storedDocuments.put(
+          existing.getConfigurationUrn(),
+          Map.of("element", ELEMENT_URN, "entityType", "WeatherObserved"));
+      when(dataSinkRepository.findByIdWithRelations(existing.getId()))
+          .thenReturn(Optional.of(existing));
+
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, "TrafficFlowObserved");
+
+      assertThatThrownBy(() -> dataSinkService.update(existing.getId(), input))
+          .isInstanceOf(RemovalNotConfirmedException.class)
+          .hasMessageContaining("confirmDataLoss");
+    }
+
+    @Test
+    @DisplayName("Should accept an entityType change on a provisioned sink with confirmDataLoss")
+    void shouldAcceptEntityTypeChangeWithConfirmation() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSink existing = storedSink(dataSetId, DataSinkType.NGSI_LD, "WeatherObserved");
+      existing.setProvisioned(true);
+      storedDocuments.put(
+          existing.getConfigurationUrn(),
+          Map.of("element", ELEMENT_URN, "entityType", "WeatherObserved"));
+      when(dataSinkRepository.findByIdWithRelations(existing.getId()))
+          .thenReturn(Optional.of(existing));
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+      when(dataSinkRepository.findByDataSetId(dataSetId)).thenReturn(List.of(existing));
+      when(dataSinkRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, "TrafficFlowObserved");
+      input.setConfirmDataLoss(true);
+      storedDocuments.put(STORED_VERSIONED_URN, input.getConfiguration());
+
+      assertThat(dataSinkService.update(existing.getId(), input)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Should say that the entities of the old type are deleted at the next release")
+    void shouldNameDeletedEntitiesForEntityTypeChange() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSink existing = storedSink(dataSetId, DataSinkType.NGSI_LD, "WeatherObserved");
+      existing.setProvisioned(true);
+      storedDocuments.put(
+          existing.getConfigurationUrn(),
+          Map.of("element", ELEMENT_URN, "entityType", "WeatherObserved"));
+      when(dataSinkRepository.findByIdWithRelations(existing.getId()))
+          .thenReturn(Optional.of(existing));
+
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, "TrafficFlowObserved");
+
+      assertThatThrownBy(() -> dataSinkService.update(existing.getId(), input))
+          .isInstanceOf(RemovalNotConfirmedException.class)
+          .hasMessageContaining("entities of the old type are deleted at the next release")
+          .hasMessageNotContaining("table");
+    }
+
+    @Test
+    @DisplayName(
+        "Should not require confirmDataLoss when only the element of an NGSI_LD sink changes")
+    void shouldAllowElementChangeWithoutConfirmation() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSink existing = storedSink(dataSetId, DataSinkType.NGSI_LD, "WeatherObserved");
+      existing.setProvisioned(true);
+      storedDocuments.put(
+          existing.getConfigurationUrn(),
+          Map.of("element", ELEMENT_URN + "-old", "entityType", "WeatherObserved"));
+      when(dataSinkRepository.findByIdWithRelations(existing.getId()))
+          .thenReturn(Optional.of(existing));
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+      when(dataSinkRepository.findByDataSetId(dataSetId)).thenReturn(List.of(existing));
+      when(dataSinkRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, "WeatherObserved");
+      storedDocuments.put(STORED_VERSIONED_URN, input.getConfiguration());
+
+      assertThat(dataSinkService.update(existing.getId(), input)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Should not require confirmDataLoss for an allowlist change on a provisioned sink")
+    void shouldAllowAllowlistChangeWithoutConfirmation() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSink existing = storedSink(dataSetId, DataSinkType.NGSI_LD, "WeatherObserved");
+      existing.setProvisioned(true);
+      storedDocuments.put(
+          existing.getConfigurationUrn(),
+          Map.of("element", ELEMENT_URN, "entityType", "WeatherObserved"));
+      when(dataSinkRepository.findByIdWithRelations(existing.getId()))
+          .thenReturn(Optional.of(existing));
+
+      DataSinkInputDTO input =
+          input(
+              dataSetId,
+              DataSinkType.NGSI_LD,
+              Map.of(
+                  "element",
+                  ELEMENT_URN,
+                  "entityType",
+                  "WeatherObserved",
+                  "notificationAllowlist",
+                  List.of("https://partner.example.org/")));
+
+      assertThatThrownBy(() -> dataSinkService.update(existing.getId(), input))
+          .isNotInstanceOf(ResourceInUseException.class);
     }
   }
 }

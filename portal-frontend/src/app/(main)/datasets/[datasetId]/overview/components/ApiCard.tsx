@@ -1,6 +1,6 @@
 'use client'
 
-import { Copy, Globe, Layers, MoreVertical, Timer } from 'lucide-react'
+import { Copy, Globe, Layers, MoreVertical, Network, Timer } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { ComponentType, MouseEvent, useState } from 'react'
@@ -15,10 +15,12 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { ApiStandard, NamedApi, namedApiPathPrefix, NamedApiPayload } from '@/types/namedApis'
+import { getContextLinks } from '@/utils/namedApis'
 
 const STANDARD_ICONS: Record<ApiStandard, ComponentType<{ className?: string }>> = {
   STA: Timer,
   OWS: Layers,
+  NGSI_LD: Network,
   CUSTOM: Globe,
 }
 
@@ -43,6 +45,7 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
   const Icon = STANDARD_ICONS[api.standard]
   const typeLabel = tStandard(api.standard)
   const pathPrefix = namedApiPathPrefix(datasetId)
+  const contextLinks = getContextLinks(api)
 
   const viewUrl = `/datasets/${datasetId}/apis/${api.slug}`
   const editUrl = `/datasets/${datasetId}/apis/${api.slug}?mode=edit`
@@ -187,6 +190,20 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
             <Copy className="h-4 w-4" />
           </Button>
         </div>
+
+        {contextLinks.length > 0 && (
+          <div className="border-t pl-17 pr-4 py-4 text-sm" data-testid={`apiCardContexts-${api.slug}`}>
+            <span className="font-medium">{t('contexts')}</span>
+            <ul className="mt-1 space-y-1">
+              {contextLinks.map(link => (
+                <li key={link.href} className="break-all">
+                  <span className="text-muted-foreground">{link.title}: </span>
+                  {link.href}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </GuardedLink>
 
       <WarningModal

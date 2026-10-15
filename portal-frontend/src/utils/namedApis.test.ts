@@ -4,9 +4,18 @@ import { STATUS_TYPES } from '@/types/common'
 import { DataSink, DATASINK_TYPES } from '@/types/datasinks'
 import { DATASTRUCTURE_VERSION_SOURCE, DatastructureVersion } from '@/types/datastructures'
 import { LayerFormData } from '@/types/layers'
-import { API_STANDARDS, API_TYPE_QUERY } from '@/types/namedApis'
+import { API_STANDARDS, API_TYPE_QUERY, NamedApi } from '@/types/namedApis'
 
-import { buildOwsPayload, buildStaPayloadData, getNativeCRSFromDataSink, mapFormLayerToPayload } from './namedApis'
+import {
+  buildNgsiLdPayloadData,
+  buildOwsPayload,
+  buildStaPayloadData,
+  canCreateNgsiLdApi,
+  getContextLinks,
+  getNativeCRSFromDataSink,
+  mapFormLayerToPayload,
+  nextFreeSlug,
+} from './namedApis'
 
 const makeLayer = (overrides: Partial<LayerFormData> = {}): LayerFormData => ({
   id: '00000000-0000-0000-0000-000000000001',
@@ -218,6 +227,44 @@ describe('getNativeCRSFromDataSink', () => {
   })
 })
 
+describe('NGSI-LD named APIs', () => {
+  const sink = (dataSinkType: DataSink['dataSinkType'], pipelineId: string | null = 'p-1') =>
+    ({ id: `${dataSinkType}-1`, dataSinkType, pipelineIds: pipelineId ? [pipelineId] : [] }) as DataSink
+
+  it('canCreateNgsiLdApi needs an NGSI_LD sink of a pipeline', () => {
+    expect(canCreateNgsiLdApi([sink(DATASINK_TYPES.NGSI_LD)])).toBe(true)
+    expect(canCreateNgsiLdApi([sink(DATASINK_TYPES.NGSI_LD, '')])).toBe(false)
+    expect(canCreateNgsiLdApi([sink(DATASINK_TYPES.POSTGIS), sink(DATASINK_TYPES.FROST)])).toBe(false)
+    expect(canCreateNgsiLdApi([])).toBe(false)
+  })
+
+  it('nextFreeSlug returns the first slug no API uses', () => {
+    expect(nextFreeSlug('ngsi-ld', ['sta'])).toBe('ngsi-ld')
+    expect(nextFreeSlug('ngsi-ld', ['ngsi-ld'])).toBe('ngsi-ld-2')
+    expect(nextFreeSlug('ngsi-ld', ['NGSI-LD', 'ngsi-ld-2'])).toBe('ngsi-ld-3')
+  })
+
+  it('getContextLinks returns only the ngsi-ld-context links', () => {
+    const context = { rel: 'ngsi-ld-context', href: 'http://api.localhost/v1/contexts/urn', title: 'Weather' }
+    const api: NamedApi = {
+      name: 'Weather',
+      slug: 'ngsi-ld',
+      standard: API_STANDARDS.NGSI_LD,
+      links: [context, { rel: 'other', href: 'http://x' }],
+    }
+    expect(getContextLinks(api)).toEqual([context])
+    expect(getContextLinks({ ...api, links: undefined })).toEqual([])
+  })
+
+  it('buildNgsiLdPayloadData sets the NGSI_LD standard', () => {
+    const payload = buildNgsiLdPayloadData({
+      type: API_TYPE_QUERY.NGSI_LD,
+      baseInfo: { name: 'Weather', slug: 'ngsi-ld', description: '', persistence: 'ngsi-ld' },
+    })
+    expect(payload).toMatchObject({ name: 'Weather', slug: 'ngsi-ld', standard: 'NGSI_LD' })
+  })
+})
+
 // The backend answers a named API field it does not know with 400, so no form-only field may reach the payload.
 describe('named API payloads', () => {
   const baseInfo = { name: 'Traffic', slug: 'traffic', description: 'Counts', persistence: 'sink-1' }
@@ -237,6 +284,15 @@ describe('named API payloads', () => {
       slug: 'traffic',
       description: 'Counts',
       standard: API_STANDARDS.OWS,
+    })
+  })
+
+  it('builds the NGSI-LD payload from the named API fields only', () => {
+    expect(buildNgsiLdPayloadData({ type: API_TYPE_QUERY.NGSI_LD, baseInfo })).toEqual({
+      name: 'Traffic',
+      slug: 'traffic',
+      description: 'Counts',
+      standard: API_STANDARDS.NGSI_LD,
     })
   })
 })

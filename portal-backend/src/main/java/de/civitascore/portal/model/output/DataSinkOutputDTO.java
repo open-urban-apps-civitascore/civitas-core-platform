@@ -39,9 +39,15 @@ public class DataSinkOutputDTO extends BaseOutputDTO {
   @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   @JsonSubTypes({
     @JsonSubTypes.Type(value = FrostConfigurationOutput.class, name = "FROST"),
-    @JsonSubTypes.Type(value = PostgisConfigurationOutput.class, name = "POSTGIS")
+    @JsonSubTypes.Type(value = PostgisConfigurationOutput.class, name = "POSTGIS"),
+    @JsonSubTypes.Type(value = NgsiLdConfigurationOutput.class, name = "NGSI_LD")
   })
-  @Schema(oneOf = {PostgisConfigurationOutput.class, FrostConfigurationOutput.class})
+  @Schema(
+      oneOf = {
+        PostgisConfigurationOutput.class,
+        FrostConfigurationOutput.class,
+        NgsiLdConfigurationOutput.class
+      })
   private DataSinkConfigurationOutput configuration;
 
   @Schema(

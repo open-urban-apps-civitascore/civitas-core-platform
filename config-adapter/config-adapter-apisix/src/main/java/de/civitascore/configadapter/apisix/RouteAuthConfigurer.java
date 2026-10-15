@@ -32,7 +32,10 @@ import java.util.Map;
  * RouteUpstreamKind#OWS} routes carry <b>no</b> upstream credential — GeoServer serves the
  * workspace OWS endpoint anonymously. A route's kind is recorded at CREATE via {@link
  * #MANAGED_STANDARD_LABEL} so UPDATE/RESTORE (which read the route back from APISIX without the
- * standard in their payload) re-apply the credential correctly.
+ * standard in their payload) re-apply the credential correctly. {@link RouteUpstreamKind#NGSI_LD}
+ * routes carry no upstream credential either. They carry the {@code ngsi-ld-guard} plugin (see
+ * {@link NgsiLdGuardConfig}) and strip any client {@code NGSILD-Tenant} header, so every request
+ * stays in the one shared broker tenant.
  *
  * <p>Internal trust headers are always stripped via {@code proxy-rewrite.headers.remove} (see
  * {@link ApisixHandlerSettings#ALWAYS_STRIPPED_HEADERS}).
@@ -52,8 +55,9 @@ final class RouteAuthConfigurer {
   /**
    * APISIX route label key marking a route's named-API standard, so UPDATE/RESTORE — which read the
    * route back from APISIX without the standard in their payload — can tell a map-service (OWS)
-   * route from a sensor (STA) one. Only OWS routes carry it (value {@code OWS}); an absent marker
-   * means {@link RouteUpstreamKind#STA}, keeping pre-existing STA route bodies unchanged.
+   * route from a sensor (STA) one. Only OWS and NGSI_LD routes carry it (value {@code OWS} or
+   * {@code NGSI_LD}); an absent marker means {@link RouteUpstreamKind#STA}, keeping pre-existing
+   * STA route bodies unchanged. OPA reads the NGSI_LD value to select the NGSI-LD permissions.
    */
   static final String MANAGED_STANDARD_LABEL = "civitas-named-api-standard";
 
@@ -74,10 +78,15 @@ final class RouteAuthConfigurer {
    * upstream for {@link RouteUpstreamKind#STA}, the map-server upstream for {@link
    * RouteUpstreamKind#OWS}) and is intentionally decoupled from the route id. {@code upstreamPath}
    * is the upstream path the gateway path is rewritten to (FROST project path, or {@code
-   * /geoserver/{workspace}/ows} for map services).
+   * /geoserver/{workspace}/ows} for map services). {@code guardConfig} is the {@code ngsi-ld-guard}
+   * configuration of an NGSI_LD route, else null.
    */
   Map<String, Object> newRouteBody(
-      String routePath, String upstreamId, String upstreamPath, RouteUpstreamKind kind) {
+      String routePath,
+      String upstreamId,
+      String upstreamPath,
+      RouteUpstreamKind kind,
+      Map<String, Object> guardConfig) {
     Map<String, Object> body = new HashMap<>();
 
     // Published-data routes are pinned to the configured API virtual host (apisix.api.host)
@@ -106,14 +115,14 @@ final class RouteAuthConfigurer {
     plugins.put("proxy-rewrite", proxyRewrite);
     body.put("plugins", plugins);
 
-    // An OWS route records its kind in this label so a later UPDATE/RESTORE (which reads the
-    // route back from APISIX without the standard in its payload) does not inject FROST
+    // An OWS or NGSI_LD route records its kind in this label so a later UPDATE/RESTORE (which
+    // reads the route back from APISIX without the standard in its payload) does not inject FROST
     // credentials. Unmarked routes default to STA, keeping existing route bodies unchanged.
-    if (kind == RouteUpstreamKind.OWS) {
-      RouteLabels.put(body, MANAGED_STANDARD_LABEL, RouteUpstreamKind.OWS.name());
+    if (kind != RouteUpstreamKind.STA) {
+      RouteLabels.put(body, MANAGED_STANDARD_LABEL, kind.name());
     }
 
-    applyAuthState(body);
+    applyAuthState(body, guardConfig);
     return body;
   }
 
@@ -123,9 +132,17 @@ final class RouteAuthConfigurer {
    * Mutates the given route map in place. Used by CREATE (on a fresh skeleton), UPDATE and RESTORE
    * (re-apply), so every path produces the same protected shape — there is no longer an "open"
    * variant.
+   *
+   * <p>An NGSI_LD route gets {@code guardConfig} as its {@code ngsi-ld-guard} configuration; with a
+   * null {@code guardConfig} it keeps the configuration it has.
+   *
+   * @throws IllegalStateException if an NGSI_LD route would carry no {@code ngsi-ld-guard} plugin
    */
-  void applyAuthState(Map<String, Object> route) {
+  void applyAuthState(Map<String, Object> route, Map<String, Object> guardConfig) {
     RouteUpstreamKind kind = readUpstreamKind(route);
+    if (kind == RouteUpstreamKind.NGSI_LD) {
+      NgsiLdGuardConfig.applyTo(route, guardConfig);
+    }
     boolean sta = kind == RouteUpstreamKind.STA;
 
     // FROST upstream credential is tracked via a route label so a re-apply can clean a stale entry
@@ -159,6 +176,13 @@ final class RouteAuthConfigurer {
 
     // STA routes inject the FROST upstream credential; OWS map-service routes carry none.
     mergeProxyRewriteHeaders(proxyRewrite, managedHeader, sta);
+
+    // NGSI_LD routes strip the tenant header. The guard plugin rewrites the @context links of the
+    // responses itself, so they need no response rewrite.
+    if (kind == RouteUpstreamKind.NGSI_LD) {
+      NgsiLdGuardConfig.stripTenantHeader(proxyRewrite);
+      return;
+    }
 
     // Both standards rewrite the upstream's self-referential URLs onto this route's external
     // endpoint: GeoServer's capabilities URLs, FROST's SensorThings @iot.* links.

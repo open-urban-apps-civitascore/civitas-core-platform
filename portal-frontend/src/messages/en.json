@@ -367,7 +367,8 @@
             "standardLabels": {
               "STA": "SensorThings API",
               "OWS": "WFS/WMS",
-              "CUSTOM": "Custom API"
+              "CUSTOM": "Custom API",
+              "NGSI_LD": "NGSI-LD"
             },
             "card": {
               "menuLabel": "Actions for {name}",
@@ -386,15 +387,19 @@
                 "copySuccess": "Path copied to clipboard.",
                 "deleteSuccess": "API has been successfully deleted.",
                 "deleteError": "An error occurred while deleting the API. Please try again."
-              }
-            }
+              },
+              "contexts": "@context"
+            },
+            "ngsiLd": "NGSI-LD API",
+            "ngsiLdSubtitle": "Context Data"
           }
         },
         "apis": {
           "config": {
             "title": {
               "sensorthings": "SensorThings API",
-              "ows": "OWS API"
+              "ows": "OWS API",
+              "ngsi-ld": "NGSI-LD API"
             },
             "protectedBadge": "Protected",
             "openDataBadge": "Open Data",
@@ -560,6 +565,10 @@
                 "tooLong": "The filter must be at most 500 characters.",
                 "apiInvalid": "The filter is not valid: {message}"
               }
+            },
+            "ngsiLd": {
+              "contextsTitle": "JSON-LD Contexts",
+              "contextsHint": "Use these @context URLs to read and write the entities of each entity type."
             }
           }
         }
@@ -826,7 +835,8 @@
       "create": "Create",
       "update": "Update",
       "delete": "Delete",
-      "release": "Release"
+      "release": "Release",
+      "manage": "Manage"
     },
     "tableHeaders": {
       "name": "Object"
@@ -846,7 +856,8 @@
       "GROUP": "Group",
       "PERMISSION": "Permission",
       "ROLE": "Role",
-      "USER": "User"
+      "USER": "User",
+      "DATASET_SUBSCRIPTION": "Dataset Subscription"
     }
   },
   "roles": {
@@ -936,7 +947,9 @@
         "create": "Create",
         "update": "Update",
         "delete": "Delete",
-        "release": "Release"
+        "release": "Release",
+        "datasetSubscription": "Dataset Subscription",
+        "manage": "Manage"
       }
     },
     "groupAssignmentTab": {
@@ -1534,7 +1547,8 @@
       "cronTrigger": "Scheduled Trigger",
       "frostStorage": "Sensor Data storage",
       "geoPersistence": "Geospatial Data storage",
-      "mapping": "Mapping"
+      "mapping": "Mapping",
+      "ngsiLd": "NGSI-LD Storage"
     },
     "palette": {
       "title": "Nodes"
@@ -1560,7 +1574,9 @@
       "geoPersistence": "Geospatial Data storage",
       "geoPersistenceDesc": "For WFS/WMS API",
       "mapping": "Mapping",
-      "mappingDesc": "Map Data structures"
+      "mappingDesc": "Map Data structures",
+      "ngsiLd": "NGSI-LD Storage",
+      "ngsiLdDesc": "For NGSI-LD API"
     },
     "controlPanel": {
       "entryPoint": "Pipeline Entry Point",
@@ -1747,7 +1763,11 @@
         "mappingNotOnPath": "{label} is not on the data path between the Data source and the data storage",
         "cronTriggerCapacity": "{label} is an additional schedule trigger on the Data source; its trigger port holds at most one",
         "edgeFormIncompatible": "{label} cannot consume {form} from {upstreamLabel}; it accepts: {accepted}",
-        "mappingChainStructureMismatch": "The output data structure in mapping node {upstreamLabel} and the input data structure in mapping node {label} are incompatible"
+        "mappingChainStructureMismatch": "The output data structure in mapping node {upstreamLabel} and the input data structure in mapping node {label} are incompatible",
+        "ngsiLdEntityTypeInvalid": "The entity type of {label} is not valid",
+        "duplicateNgsiLdEntityType": "The entity type \"{entityType}\" is already used in pipeline \"{pipeline}\"",
+        "ngsiLdAllowlistTooLong": "The notification allowlist of {label} has more than {max} URL patterns",
+        "ngsiLdAllowlistInvalid": "The notification allowlist of {label} contains URL patterns that are not valid: {patterns}"
       }
     },
     "toolbar": {
@@ -1770,7 +1790,10 @@
     "dataLoss": {
       "title": "Discard stored data and rebuild it?",
       "description": "This change discards all stored data for this Dataset. The data will be recreated the next time the pipeline runs. All previously stored data will be permanently lost.",
-      "confirm": "Discard stored data"
+      "confirm": "Discard stored data",
+      "ngsiLdTitle": "Delete the entities of the old type?",
+      "ngsiLdDescription": "This change sets a new entity type for an NGSI-LD Data storage. The entities of the old type are deleted at the next release. The Pipeline then writes entities of the new type.",
+      "ngsiLdConfirm": "Delete entities at release"
     },
     "dataSinkNodeRemoval": {
       "title": "Remove Data storage?",
@@ -1923,6 +1946,32 @@
         "geoPoint": {
           "description": "longitude + latitude → Point"
         }
+      }
+    },
+    "ngsiLdPanel": {
+      "title": "NGSI-LD Storage",
+      "dataStructureVersion": "Data Structure Version",
+      "entityType": "Entity Type",
+      "entityTypePlaceholder": "e.g. WeatherObserved",
+      "entityTypeInvalid": "Use 1 to 63 letters (a–z, A–Z), digits and underscores. The first character must be a letter.",
+      "allowlist": "Notification Allowlist",
+      "allowlistHint": "URLs that subscriptions of the NGSI-LD API may notify. Use https, or http only when the receiver has no TLS. Use \"*\" only as a whole host label, e.g. https://*.example.org/. Local, private, reserved and cluster-internal hosts are not allowed.",
+      "addPattern": "Add",
+      "removePattern": "Remove {pattern}",
+      "allowlistFull": "The allowlist has the maximum of {max} URL patterns.",
+      "allowlistProblems": {
+        "tooLong": "The URL pattern must be at most 2048 characters.",
+        "notAscii": "The URL pattern must contain only ASCII characters and no whitespace.",
+        "ipv6": "The URL pattern must not name an IPv6 address. Use a host name.",
+        "shape": "The URL pattern must be an http or https URL without user info, query or fragment. \"*\" is allowed in the host only.",
+        "port": "The URL pattern must have a port from 1 to 65535.",
+        "pathTraversal": "The path must not contain \"..\", \".\" segments, \"%2e\", \"%2f\", \"%5c\" or \"\\\".",
+        "invalidHost": "The URL pattern must have a valid host.",
+        "wildcardLabel": "Use \"*\" only as a whole host label, e.g. https://*.example.org/.",
+        "internalHost": "The URL pattern must not name localhost or a local or cluster-internal host.",
+        "singleLabel": "The URL pattern must not name a single-label host. Such a name resolves in the local network or the cluster.",
+        "wildcardDomain": "The URL pattern must name a domain. \"*\" is not allowed in the last two host labels.",
+        "internalAddress": "The URL pattern must not name a loopback, private or other internal address."
       }
     }
   },

@@ -23,6 +23,9 @@ import java.util.Optional;
  *       <b>no</b> upstream credential. GeoServer serves the workspace OWS endpoint anonymously —
  *       the gateway/OPA gate is the authorization boundary for map-service data access (see {@code
  *       GeoServerAuth} in config-adapter-geoserver).
+ *   <li>{@link #NGSI_LD} ({@code NGSI_LD}, NGSI-LD context broker): the per-dataset NGSI-LD broker
+ *       upstream, with <b>no</b> upstream credential. The {@code ngsi-ld-guard} plugin on the route
+ *       keeps the Datasets apart (see {@link NgsiLdGuardConfig}).
  * </ul>
  *
  * <p>The constant name is the standard's wire value. A null/blank standard maps to {@link #STA} for
@@ -33,7 +36,8 @@ import java.util.Optional;
  */
 enum RouteUpstreamKind {
   STA,
-  OWS;
+  OWS,
+  NGSI_LD;
 
   /**
    * Classifies a named API's standard into its routing kind, or {@link Optional#empty()} when the
@@ -45,6 +49,9 @@ enum RouteUpstreamKind {
     }
     if (OWS.name().equalsIgnoreCase(standard)) {
       return Optional.of(OWS);
+    }
+    if (NGSI_LD.name().equalsIgnoreCase(standard)) {
+      return Optional.of(NGSI_LD);
     }
     return Optional.empty();
   }

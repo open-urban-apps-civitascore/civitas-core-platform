@@ -24,6 +24,7 @@ export const namedApiPathPrefix = (datasetId: string) => `/v1/datasets/${dataset
 export const API_STANDARDS = {
   OWS: 'OWS',
   STA: 'STA',
+  NGSI_LD: 'NGSI_LD',
   CUSTOM: 'CUSTOM',
 } as const
 
@@ -32,17 +33,19 @@ export type ApiStandard = (typeof API_STANDARDS)[keyof typeof API_STANDARDS]
 export const API_TYPE_QUERY = {
   SENSORTHINGS: 'sensorthings',
   OWS: 'ows',
+  NGSI_LD: 'ngsi-ld',
 } as const
 
 export type ApiTypeQuery = (typeof API_TYPE_QUERY)[keyof typeof API_TYPE_QUERY]
 
 export const isApiTypeQuery = (value: unknown): value is ApiTypeQuery =>
-  value === API_TYPE_QUERY.SENSORTHINGS || value === API_TYPE_QUERY.OWS
+  value === API_TYPE_QUERY.SENSORTHINGS || value === API_TYPE_QUERY.OWS || value === API_TYPE_QUERY.NGSI_LD
 
 // FE-hardcoded for now. Follow-up: derive from dataset's data-flow state.
 export const PERSISTENCE_OPTIONS = {
   FROST: { value: 'frost', label: 'FROST Server' },
   POSTGIS: { value: 'postgis', label: 'PostGIS Geo Persistence' },
+  NGSI_LD: { value: 'ngsi-ld', label: 'NGSI-LD Context Broker' },
 } as const
 
 export const DEFAULTS_BY_TYPE: Record<
@@ -66,16 +69,35 @@ export const DEFAULTS_BY_TYPE: Record<
     persistenceValue: PERSISTENCE_OPTIONS.POSTGIS.value,
     persistenceLabel: PERSISTENCE_OPTIONS.POSTGIS.label,
   },
+  [API_TYPE_QUERY.NGSI_LD]: {
+    standard: API_STANDARDS.NGSI_LD,
+    defaultSlug: 'ngsi-ld',
+    persistenceValue: PERSISTENCE_OPTIONS.NGSI_LD.value,
+    persistenceLabel: PERSISTENCE_OPTIONS.NGSI_LD.label,
+  },
 }
+
+/** Link relation of the JSON-LD @context of an NGSI-LD entity type (NamedApiOutputDTO.links). */
+export const NGSI_LD_CONTEXT_LINK_REL = 'ngsi-ld-context'
+
+export const NamedApiLinkSchema = z.object({
+  rel: z.string(),
+  href: z.string(),
+  title: z.string().optional(),
+})
+
+export type NamedApiLink = z.infer<typeof NamedApiLinkSchema>
 
 export const NamedApiSchema = z.object({
   id: z.string().optional(),
   name: z.string(),
   slug: z.string(),
-  standard: z.enum([API_STANDARDS.OWS, API_STANDARDS.STA, API_STANDARDS.CUSTOM]),
+  standard: z.enum([API_STANDARDS.OWS, API_STANDARDS.STA, API_STANDARDS.NGSI_LD, API_STANDARDS.CUSTOM]),
   version: z.string().optional(),
   description: z.string().optional(),
   previewUrl: z.string().optional(),
+  /** Computed by the backend; for NGSI_LD the @context URL of each entity type, else empty. */
+  links: z.array(NamedApiLinkSchema).optional(),
 })
 
 export type NamedApi = z.infer<typeof NamedApiSchema>
@@ -83,7 +105,7 @@ export type NamedApi = z.infer<typeof NamedApiSchema>
 export const NamedApiPayloadSchema = z.object({
   name: z.string(),
   slug: z.string(),
-  standard: z.enum([API_STANDARDS.OWS, API_STANDARDS.STA, API_STANDARDS.CUSTOM]),
+  standard: z.enum([API_STANDARDS.OWS, API_STANDARDS.STA, API_STANDARDS.NGSI_LD, API_STANDARDS.CUSTOM]),
   version: z.string().optional(),
   description: z.string().optional(),
 })
@@ -132,6 +154,18 @@ export const StaApiFormSchema = ({ existingSlugs }: BuildSchemaArgs) =>
   })
 
 export type StaApiFormData = z.input<ReturnType<typeof StaApiFormSchema>>
+
+// ============================================================================
+// Types for NGSI-LD-API
+// ============================================================================
+
+export const NgsiLdApiFormSchema = ({ existingSlugs }: BuildSchemaArgs) =>
+  z.object({
+    type: z.literal(API_TYPE_QUERY.NGSI_LD),
+    baseInfo: NamedApiBaseInfoFormSchema({ existingSlugs }),
+  })
+
+export type NgsiLdApiFormData = z.input<ReturnType<typeof NgsiLdApiFormSchema>>
 
 // ============================================================================
 // Types for OWS-API

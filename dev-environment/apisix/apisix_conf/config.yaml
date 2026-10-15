@@ -7,6 +7,8 @@
 apisix:
   node_listen:
     - 9080
+  # Custom plugins of the platform (apisix-plugins/, mounted by docker-compose.yml).
+  extra_lua_path: "/opt/civitas-plugins/?.lua"
   enable_http2: true
   ssl:
     enable: true
@@ -19,6 +21,10 @@ nginx_config:
   http:
     proxy_buffer_size: 32k
     proxy_buffers: 4 32k
+    # Lock of the ngsi-ld-guard plugin: counts and creates anonymous subscriptions one at a time
+    # per Dataset (AC-44). Without it the plugin rejects anonymous subscriptions (fail closed).
+    custom_lua_shared_dict:
+      ngsi-ld-guard-locks: 1m
 
 deployment:
   role: traditional
@@ -52,3 +58,6 @@ plugins:
   # The saga's OWS route body carries a response-rewrite plugin; APISIX rejects a route referencing
   # a plugin absent from this enabled list, which would roll back the whole route provisioning.
   - response-rewrite
+  # Enforces the Dataset boundary on NGSI-LD routes (apisix-plugins/ngsi-ld-guard). The saga puts it
+  # on every NGSI_LD route; APISIX rejects a route that references a plugin absent from this list.
+  - ngsi-ld-guard

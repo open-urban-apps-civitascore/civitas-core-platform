@@ -37,6 +37,7 @@ import { useDatasetPermissions } from '@/hooks/use-dataset-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { useRemovalConfirmation } from '@/hooks/use-removal-confirmation'
 import type { DatasetRemovalState, DataSinkRemoval, PipelineSave, PlannedDataSink } from '@/types/dataSinkRemoval'
+import { DATASINK_TYPES } from '@/types/datasinks'
 import { isConnectorReadable } from '@/types/datasources'
 import {
   deletesStoredData,
@@ -67,6 +68,7 @@ import { usePipelineDatasources } from '../../_hooks/use-pipeline-datasources'
 import { useReadOnly } from '../../_hooks/use-pipeline-read-only'
 import { tableNameOwnerOutsideNode, tableNameOwnersOutsideSession } from '../../_services/dataSinkNameService'
 import { apiCallNamesOf, withCurrentConnectorTypes } from '../../_services/entityService'
+import { ngsiLdEntityTypeOwnerOutsideNode, ngsiLdEntityTypeOwnersOutsideSession } from '../../_services/ngsiLdService'
 import {
   buildDataSinkPayloads,
   buildMappingArtifacts,
@@ -255,9 +257,11 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
   // ===== Data-loss confirmation dialog =====
   // A destructive sink change (tableName / referenced element) on an already-provisioned
   // dataset discards its stored data (the sink's storage is rebuilt on the next release).
-  // Save-All pauses on such a change and awaits an explicit confirmation via this promise before
-  // sending confirmDataLoss to the backend.
+  // For an NGSI_LD sink only an entityType change is destructive: the next release deletes the
+  // entities of the old type. Save-All pauses on such a change and awaits an explicit confirmation
+  // via this promise before sending confirmDataLoss to the backend.
   const { confirm: confirmDataLoss, dialog: dataLossDialog } = useConfirmation()
+  const [isNgsiLdDataLoss, setIsNgsiLdDataLoss] = useState(false)
 
   // ===== Load pipelines from backend on mount =====
   useEffect(() => {
@@ -535,6 +539,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       )
       return {
         tableNameOwners: tableNameOwnersOutsideSession(sessionManager.sessions, sessionId),
+        ngsiLdEntityTypeOwners: ngsiLdEntityTypeOwnersOutsideSession(sessionManager.sessions, sessionId),
         apiCallNamesByDatasourceId: new Map(
           httpDatasources.map(datasource => [datasource.id, apiCallNamesOf(datasource)]),
         ),
@@ -542,6 +547,14 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       }
     },
     [sessionManager.sessions, datasources, nodeName],
+  )
+
+  // ===== NGSI-LD entity types =====
+  // The entity IDs carry the dataset and the entity type, so an entity type may be used only once per dataset.
+  const pipelineUsingNgsiLdEntityType = useCallback(
+    (nodeId: string, entityType: string) =>
+      ngsiLdEntityTypeOwnerOutsideNode(sessionManager.sessions, nodeId, entityType),
+    [sessionManager.sessions],
   )
 
   const pipelineUsingTableName = useCallback(
@@ -726,22 +739,24 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
 
     // A destructive sink change only risks data once the dataset's table physically exists.
     const isProvisioned = datasetQuery.data?.data?.provisioned ?? false
-    const hasDestructiveChange =
-      isProvisioned &&
-      dirtySessions.some(session => {
+    // The sink types with a destructive change select the dialog text.
+    const destructiveSinkTypes: string[] = []
+    if (isProvisioned) {
+      for (const session of dirtySessions) {
         const snapshot = dataSinkSnapshotsRef.current[session.id] ?? {}
         try {
-          return buildDataSinkPayloads(session.pipeline).some(({ nodeId, payload }) =>
-            isDestructiveDataSinkChange(nodeId, payload, snapshot),
-          )
+          for (const { nodeId, payload } of buildDataSinkPayloads(session.pipeline)) {
+            if (isDestructiveDataSinkChange(nodeId, payload, snapshot)) destructiveSinkTypes.push(payload.dataSinkType)
+          }
         } catch (error) {
           // A schema-invalid sink document is reported properly by the per-session save loop below
           // (step 2), which validates again and surfaces it via the normal saveFailedNames path —
           // this pre-scan only needs a best-effort answer, not to abort the whole save here.
           console.error('Failed to evaluate destructive sink changes for session:', session.name, error)
-          return false
         }
-      })
+      }
+    }
+    const hasDestructiveChange = destructiveSinkTypes.length > 0
 
     // Claim the guard before awaiting the dialog: the confirmation is async, so without this a
     // second trigger (double-click, shortcut) would slip past the isSavingAll check above, reopen
@@ -870,6 +885,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
 
     try {
       if (hasDestructiveChange) {
+        setIsNgsiLdDataLoss(destructiveSinkTypes.every(type => type === DATASINK_TYPES.NGSI_LD))
         const isConfirmed = await confirmDataLoss()
         if (!isConfirmed) return false
       }
@@ -1117,6 +1133,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       runValidation,
       clearValidation,
       pipelineUsingTableName,
+      pipelineUsingNgsiLdEntityType,
       shouldShowValidationPanel,
       hideValidationPanel,
       sessionIdsWithErrors,
@@ -1163,6 +1180,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       runValidation,
       clearValidation,
       pipelineUsingTableName,
+      pipelineUsingNgsiLdEntityType,
       shouldShowValidationPanel,
       hideValidationPanel,
       sessionIdsWithErrors,
@@ -1187,9 +1205,9 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
         onOpenChange={isOpen => {
           if (!isOpen) dataLossDialog.onCancel()
         }}
-        title={t('dataLoss.title')}
-        description={t('dataLoss.description')}
-        confirmButtonTitle={t('dataLoss.confirm')}
+        title={t(isNgsiLdDataLoss ? 'dataLoss.ngsiLdTitle' : 'dataLoss.title')}
+        description={t(isNgsiLdDataLoss ? 'dataLoss.ngsiLdDescription' : 'dataLoss.description')}
+        confirmButtonTitle={t(isNgsiLdDataLoss ? 'dataLoss.ngsiLdConfirm' : 'dataLoss.confirm')}
         onConfirm={dataLossDialog.onConfirm}
         onDiscard={dataLossDialog.onCancel}
       />

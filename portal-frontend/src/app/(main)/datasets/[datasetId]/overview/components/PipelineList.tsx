@@ -43,6 +43,9 @@ const getPipelineBadges = (dto: PipelineOutputDTO, datasourceConnectors: Map<str
   if (nodes.some(node => node.type === PIPELINE_NODE_TYPES.GeoPersistence)) {
     badges.push(DATASINK_TYPES.POSTGIS)
   }
+  if (nodes.some(node => node.type === PIPELINE_NODE_TYPES.NgsiLd)) {
+    badges.push(DATASINK_TYPES.NGSI_LD)
+  }
 
   return badges
 }

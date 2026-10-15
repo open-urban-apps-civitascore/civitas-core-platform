@@ -15,7 +15,9 @@ import java.util.Optional;
 /** The datasink kinds the curated NiFi templates support as a pipeline output. */
 public enum SinkType {
   POSTGIS,
-  FROST;
+  FROST,
+  /** The NGSI-LD context broker, one entity type per sink, entity IDs with the Dataset. */
+  NGSI_LD;
 
   /**
    * Leniently resolves a raw datasink {@code type} (case-insensitive) to a sink type.
@@ -30,6 +32,7 @@ public enum SinkType {
     return switch (raw.toLowerCase(Locale.ROOT)) {
       case "postgis", "postgresql", "postgres" -> Optional.of(POSTGIS);
       case "frost", "sta" -> Optional.of(FROST);
+      case "ngsi_ld", "ngsi-ld" -> Optional.of(NGSI_LD);
       default -> Optional.empty();
     };
   }

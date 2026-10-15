@@ -1,5 +1,6 @@
 package de.civitascore.portal.service;
 
+import de.civitascore.portal.configuration.NgsiLdProperties;
 import de.civitascore.portal.mapper.DataSetMapper;
 import de.civitascore.portal.messaging.saga.DataSetSagaPublisher;
 import de.civitascore.portal.messaging.saga.SagaResultPayload;
@@ -91,6 +92,7 @@ public class DataSetService
   private final PipelineClosureValidator pipelineClosureValidator;
 
   private final DataSetMutationGuard dataSetMutationGuard;
+  private final NgsiLdProperties ngsiLdProperties;
   private final DataSinkRemovalService dataSinkRemovalService;
 
   public DataSetService(
@@ -108,6 +110,7 @@ public class DataSetService
       ModelRegistryGateway modelRegistryGateway,
       DataSetMutationGuard dataSetMutationGuard,
       PipelineClosureValidator pipelineClosureValidator,
+      NgsiLdProperties ngsiLdProperties,
       DataSinkRemovalService dataSinkRemovalService) {
     this.dataSetRepository = dataSetRepository;
     this.dataSinkRepository = dataSinkRepository;
@@ -123,6 +126,7 @@ public class DataSetService
     this.modelRegistryGateway = modelRegistryGateway;
     this.dataSetMutationGuard = dataSetMutationGuard;
     this.pipelineClosureValidator = pipelineClosureValidator;
+    this.ngsiLdProperties = ngsiLdProperties;
     this.dataSinkRemovalService = dataSinkRemovalService;
   }
 
@@ -293,6 +297,7 @@ public class DataSetService
       for (NamedApi api : entity.getNamedApis()) {
         existingBySlug.put(api.getSlug(), api);
       }
+      rejectNewNgsiLdApiWhenDisabled(entity, incoming, existingBySlug);
       for (NamedApiInputDTO dto : incoming) {
         NamedApi existing = existingBySlug.get(dto.getSlug());
         if (existing == null || existing.getStandard() != dto.getStandard()) {
@@ -513,12 +518,15 @@ public class DataSetService
               + existingEntity.getPendingSagaType());
     }
 
+    // The update saga below would call the broker, which is not there with NGSI-LD off.
+    if (startsUpdateSaga(existingEntity)) {
+      rejectNgsiLdWhenDisabled(existingEntity, "updated while released");
+    }
+
     Set<Pipeline> previousPipelines = new HashSet<>(existingEntity.getPipelines());
     DataSet updated = super.update(id, dataSetMapper.toUpdateInput(meta));
 
-    if (updated.getDataSetStatus() == DataSetStatus.AVAILABLE
-        && updated.isProvisioned()
-        && updated.getPendingSagaType() == null) {
+    if (startsUpdateSaga(updated)) {
       updated.setPendingSagaType(PendingSagaType.UPDATE);
       updated = dataSetRepository.save(updated);
       sagaPublisher.publishUpdateRequested(updated, previousPipelines);
@@ -527,9 +535,15 @@ public class DataSetService
     return updated;
   }
 
+  private static boolean startsUpdateSaga(DataSet dataSet) {
+    return dataSet.getDataSetStatus() == DataSetStatus.AVAILABLE
+        && dataSet.isProvisioned()
+        && dataSet.getPendingSagaType() == null;
+  }
+
   /**
    * Stages a dataset by validating it has at least one pipeline with data sources and setting
-   * status to READY.
+   * status to READY. A dataset whose NGSI_LD API writes into an NGSI_LD sink needs no pipeline.
    *
    * @param id the dataset ID
    * @return the staged dataset
@@ -548,7 +562,14 @@ public class DataSetService
     if (StringUtils.isBlank(dataSet.getName())) {
       throw new InvalidInputException("name", id, "DataSet name must not be blank");
     }
-    if (dataSet.getPipelines() == null || dataSet.getPipelines().isEmpty()) {
+    rejectNgsiLdWhenDisabled(dataSet, "staged or released");
+    boolean noPipelines = dataSet.getPipelines() == null || dataSet.getPipelines().isEmpty();
+    // Clients write the entities of an NGSI-LD storage through its API, so it needs no pipeline.
+    if (noPipelines && isFedThroughNgsiLdApi(dataSet)) {
+      dataSet.setDataSetStatus(DataSetStatus.READY);
+      return dataSetRepository.save(dataSet);
+    }
+    if (noPipelines) {
       throw new InvalidInputException(
           "pipelines", id, "DataSet must contain at least one Pipeline before staging");
     }
@@ -644,6 +665,7 @@ public class DataSetService
           "Cannot release while a saga is in-flight: " + dataSet.getPendingSagaType());
     }
 
+    rejectNgsiLdWhenDisabled(dataSet, "staged or released");
     revalidatePipelineDataSourcesAgainstPool(dataSet);
     verifyPublishedSurfacesAreServable(dataSet);
     pipelineClosureValidator.validate(dataSet.getPipelines());
@@ -688,6 +710,65 @@ public class DataSetService
                 + " resolve to storage that is never provisioned.");
       }
     }
+  }
+
+  /**
+   * A new NGSI_LD named API needs the NGSI-LD feature. An existing one stays when the feature is
+   * off, so a dataset that has it can still be read and changed.
+   */
+  private void rejectNewNgsiLdApiWhenDisabled(
+      DataSet entity, List<NamedApiInputDTO> incoming, Map<String, NamedApi> existingBySlug) {
+    if (ngsiLdProperties.enabled()) {
+      return;
+    }
+    boolean addsNgsiLdApi =
+        incoming.stream()
+            .filter(dto -> dto.getStandard() == ApiStandard.NGSI_LD)
+            .map(dto -> existingBySlug.get(dto.getSlug()))
+            .anyMatch(
+                existing -> existing == null || existing.getStandard() != ApiStandard.NGSI_LD);
+    if (addsNgsiLdApi) {
+      throw new InvalidInputException(
+          "namedApis",
+          entity.getId(),
+          "NGSI-LD is not enabled on this platform; an NGSI_LD named API cannot be created");
+    }
+  }
+
+  /**
+   * With the NGSI-LD feature off there is no broker, so a dataset with an NGSI_LD sink or named API
+   * must not start a saga for it. Unrelease and delete stay allowed (AC-45): the config adapter
+   * skips their NGSI-LD steps, so the Data Owner can always clean up.
+   *
+   * @param action what the dataset cannot be, for the message
+   */
+  private void rejectNgsiLdWhenDisabled(DataSet dataSet, String action) {
+    if (ngsiLdProperties.enabled()) {
+      return;
+    }
+    if (dataSet.getNamedApis().stream().anyMatch(api -> api.getStandard() == ApiStandard.NGSI_LD)) {
+      throw new InvalidInputException(
+          "namedApis",
+          dataSet.getId(),
+          "NGSI-LD is not enabled on this platform; a DataSet with an NGSI_LD named API cannot be "
+              + action);
+    }
+    if (hasSink(dataSet, DataSinkType.NGSI_LD)) {
+      throw new InvalidInputException(
+          "dataSinks",
+          dataSet.getId(),
+          "NGSI-LD is not enabled on this platform; a DataSet with an NGSI_LD data sink cannot be "
+              + action);
+    }
+  }
+
+  private boolean isFedThroughNgsiLdApi(DataSet dataSet) {
+    return dataSet.getNamedApis().stream().anyMatch(api -> api.getStandard() == ApiStandard.NGSI_LD)
+        && hasSink(dataSet, DataSinkType.NGSI_LD);
+  }
+
+  private boolean hasSink(DataSet dataSet, DataSinkType type) {
+    return activeDataSinkTypesOf(dataSet).contains(type);
   }
 
   /**

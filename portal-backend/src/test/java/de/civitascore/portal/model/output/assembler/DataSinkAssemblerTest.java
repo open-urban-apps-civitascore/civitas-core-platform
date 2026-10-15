@@ -14,11 +14,13 @@ import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.output.DataSinkOutputDTO;
 import de.civitascore.portal.model.output.FrostConfigurationOutput;
+import de.civitascore.portal.model.output.NgsiLdConfigurationOutput;
 import de.civitascore.portal.model.output.PostgisConfigurationOutput;
 import de.civitascore.portal.model.output.summary.DataStructureVersionSummaryDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.service.GoverningVersionLookup;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -280,6 +282,54 @@ class DataSinkAssemblerTest {
       DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
 
       assertThat(result.isInUseByLayer()).isFalse();
+    }
+  }
+
+  @Nested
+  @DisplayName("enrichDto() — NGSI_LD")
+  class NgsiLdEnrichment {
+
+    private static final String ELEMENT_URN =
+        "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0";
+
+    @Test
+    @DisplayName("Should build the NGSI_LD configuration with element, entity type and allowlist")
+    void shouldBuildNgsiLdConfiguration() {
+      DataStructureVersion version = new DataStructureVersion();
+      version.setId(UUID.randomUUID());
+      DataStructureVersionSummaryDTO summary = new DataStructureVersionSummaryDTO();
+      when(governingVersions.governing(ELEMENT_URN)).thenReturn(Optional.of(version));
+      when(dataStructureVersionMapper.toSummary(version)).thenReturn(summary);
+      DataSink entity =
+          sinkWithPipeline(
+              DataSinkType.NGSI_LD,
+              Map.of(
+                  "element",
+                  ELEMENT_URN,
+                  "entityType",
+                  "WeatherObserved",
+                  "notificationAllowlist",
+                  List.of("https://*.stadt-x.de/"),
+                  "connectionType",
+                  "ngsi_ld"));
+
+      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
+
+      NgsiLdConfigurationOutput config = (NgsiLdConfigurationOutput) result.getConfiguration();
+      assertThat(config.getElement()).isEqualTo(ELEMENT_URN);
+      assertThat(config.getDataStructureVersion()).isSameAs(summary);
+      assertThat(config.getEntityType()).isEqualTo("WeatherObserved");
+      assertThat(config.getNotificationAllowlist()).containsExactly("https://*.stadt-x.de/");
+    }
+
+    @Test
+    @DisplayName("Should give an empty NGSI_LD configuration when none is stored")
+    void shouldHandleMissingNgsiLdConfiguration() {
+      DataSink entity = sinkWithoutPipeline(DataSinkType.NGSI_LD, null);
+
+      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
+
+      assertThat(result.getConfiguration()).isInstanceOf(NgsiLdConfigurationOutput.class);
     }
   }
 }

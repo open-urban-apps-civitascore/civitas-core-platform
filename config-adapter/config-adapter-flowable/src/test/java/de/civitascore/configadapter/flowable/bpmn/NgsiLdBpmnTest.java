@@ -1,0 +1,414 @@
+/**
+ * <p>This work and the accompanying materials are made available under the terms of the European Union Public License (EU-PL) 1.2 which is available at https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * <p>SPDX-License-Identifier: EUPL-1.2
+ *
+ * <p>This project doesn't require a CLA (Contributor License Agreement). The copyright belongs to all the individual contributors:
+ * Copyright (c) 2026 Civitas Connect e. V. and others.
+ *
+ */
+package de.civitascore.configadapter.flowable.bpmn;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import de.civitascore.configadapter.adapter.SagaCommandHandler;
+import de.civitascore.configadapter.adapter.SagaCommandMessage;
+import de.civitascore.configadapter.adapter.SagaCommandResult;
+import de.civitascore.configadapter.flowable.FlowableTestSupport;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.flowable.engine.HistoryService;
+import org.flowable.engine.ProcessEngine;
+import org.flowable.engine.runtime.ProcessInstance;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The NGSI-LD steps of the dataset sagas, gated by {@code hasNgsiLdSink}: PROVISION and PRUNE after
+ * the route in create, UNPROVISION as the compensation of PROVISION before the route is deleted,
+ * PAUSE after the route deletion in unrelease, UNPROVISION best effort in delete. The update saga
+ * has no NGSI-LD step, so it never depends on the broker.
+ */
+class NgsiLdBpmnTest {
+
+  private static final List<String> ADAPTERS =
+      List.of("frost", "apisix", "nifi", "geoserver", "postgis", "ngsild");
+
+  private ProcessEngine processEngine;
+  private HistoryService historyService;
+  private final Map<String, SagaCommandHandler> handlers = new HashMap<>();
+
+  /** Every handler call in order, as "adapter:type:operation". */
+  private final List<String> calls = new ArrayList<>();
+
+  /** Every command the ngsild handler received. */
+  private final List<SagaCommandMessage> ngsildCommands = new ArrayList<>();
+
+  /** "adapter:operation" pairs whose forward step fails. */
+  private final Set<String> failing = new HashSet<>();
+
+  @BeforeEach
+  void setUp() {
+    for (String adapter : ADAPTERS) {
+      SagaCommandHandler handler = FlowableTestSupport.mockHandler(adapter);
+      when(handler.handle(any()))
+          .thenAnswer(invocation -> answer(adapter, invocation.getArgument(0)));
+      handlers.put(adapter, handler);
+    }
+    buildEngine(handlers.values());
+  }
+
+  private void buildEngine(java.util.Collection<SagaCommandHandler> registered) {
+    buildEngine(registered, false);
+  }
+
+  /**
+   * @param ngsildDisabled whether the ngsild handler was switched off on purpose
+   *     (AdapterDisabledException) instead of failing to start
+   */
+  private void buildEngine(
+      java.util.Collection<SagaCommandHandler> registered, boolean ngsildDisabled) {
+    var registry = FlowableTestSupport.registry(registered.toArray(SagaCommandHandler[]::new));
+    if (ngsildDisabled) {
+      registry.markDisabled("ngsild");
+    }
+    processEngine = FlowableTestSupport.createTestEngine(Map.of("sagaHandlerRegistry", registry));
+    historyService = processEngine.getHistoryService();
+    var deployment = processEngine.getRepositoryService().createDeployment();
+    for (String process :
+        List.of("dataset-create", "dataset-update", "dataset-unrelease", "dataset-delete")) {
+      deployment.addClasspathResource("processes/" + process + ".bpmn");
+    }
+    deployment.deploy();
+  }
+
+  @AfterEach
+  void tearDown() {
+    if (processEngine != null) {
+      processEngine.close();
+    }
+  }
+
+  private SagaCommandResult answer(String adapter, SagaCommandMessage command) {
+    if ("ngsild".equals(adapter)) {
+      ngsildCommands.add(command);
+    }
+    calls.add(adapter + ":" + command.type() + ":" + command.operation());
+    if ("COMPENSATE_STEP".equals(command.type())) {
+      return SagaCommandResult.compensationSuccess(command.sagaId(), command.stepId());
+    }
+    if (failing.contains(adapter + ":" + command.operation())) {
+      return SagaCommandResult.failure(command.sagaId(), command.stepId(), "boom");
+    }
+    Map<String, Object> compensation =
+        "ngsild".equals(adapter) ? Map.of("ngsiLdCreatedTenant", true) : Map.of("k", "v");
+    return SagaCommandResult.success(
+        command.sagaId(), command.stepId(), Map.of("ngsiLdTenant", "ds-456"), compensation);
+  }
+
+  private ProcessInstance start(String process, boolean hasNgsiLdSink, boolean hasPipelines) {
+    Map<String, Object> variables = new HashMap<>();
+    variables.put("sagaId", "saga-ngsild");
+    variables.put("datasetId", "ds-456");
+    variables.put("routeId", "r-1");
+    variables.put("serviceId", "s-1");
+    variables.put("projectId", "proj-1");
+    variables.put("hasPipelines", hasPipelines);
+    variables.put("hasGeoSink", false);
+    variables.put("hasFrostSink", false);
+    variables.put("hasLayers", false);
+    variables.put("hasNgsiLdSink", hasNgsiLdSink);
+    if (hasPipelines) {
+      variables.put("dataPipelines", List.of(Map.of("id", "p-1", "data", "{}")));
+      variables.put("pipelineIds", List.of("p-1"));
+    }
+    if (hasNgsiLdSink) {
+      variables.put(
+          "datasinks",
+          List.of(Map.of("type", "NGSI_LD", "configuration", Map.of("entityType", "T"))));
+    }
+    ProcessInstance instance =
+        processEngine.getRuntimeService().startProcessInstanceByKey(process, variables);
+    FlowableTestSupport.executeAllJobs(processEngine);
+    FlowableTestSupport.assertProcessFinished(historyService, instance.getId());
+    return instance;
+  }
+
+  private List<String> published(ProcessInstance instance) {
+    return FlowableTestSupport.getPublishedResultTaskIds(historyService, instance.getId());
+  }
+
+  @Test
+  void createProvisionsAndPrunesAfterRouteAndBeforePipelines() {
+    ProcessInstance instance = start("dataset-create", true, true);
+
+    assertEquals(
+        List.of(
+            "apisix:EXECUTE_STEP:CREATE_ROUTE",
+            "ngsild:EXECUTE_STEP:PROVISION",
+            "ngsild:EXECUTE_STEP:PRUNE",
+            "nifi:EXECUTE_STEP:DEPLOY_PIPELINES"),
+        calls);
+    assertEquals(List.of("publish-success"), published(instance));
+  }
+
+  @Test
+  void createPruneReceivesTheDatasetAndItsDataSinks() {
+    start("dataset-create", true, false);
+
+    SagaCommandMessage prune = ngsildCommands.get(1);
+    assertEquals("PRUNE", prune.operation());
+    assertEquals("prune-ngsild", prune.stepId());
+    assertEquals("ds-456", prune.payload().get("datasetId"));
+    assertEquals(
+        List.of(Map.of("type", "NGSI_LD", "configuration", Map.of("entityType", "T"))),
+        prune.payload().get("datasinks"));
+  }
+
+  @Test
+  void createFailedPruneDeletesRouteWithoutNgsiLdCompensation() {
+    failing.add("ngsild:PRUNE");
+
+    ProcessInstance instance = start("dataset-create", true, true);
+
+    assertEquals(
+        List.of(
+            "apisix:EXECUTE_STEP:CREATE_ROUTE",
+            "ngsild:EXECUTE_STEP:PROVISION",
+            "ngsild:EXECUTE_STEP:PRUNE",
+            "apisix:COMPENSATE_STEP:DELETE_ROUTE"),
+        calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+  }
+
+  @Test
+  void createSkipsNgsiLdWithoutNgsiLdSink() {
+    start("dataset-create", false, true);
+
+    verify(handlers.get("ngsild"), never()).handle(any());
+  }
+
+  @Test
+  void createCompensatesNgsiLdAfterPipelinesAndBeforeRoute() {
+    failing.add("nifi:DEPLOY_PIPELINES");
+
+    ProcessInstance instance = start("dataset-create", true, true);
+
+    assertEquals(
+        List.of(
+            "apisix:EXECUTE_STEP:CREATE_ROUTE",
+            "ngsild:EXECUTE_STEP:PROVISION",
+            "ngsild:EXECUTE_STEP:PRUNE",
+            "nifi:EXECUTE_STEP:DEPLOY_PIPELINES",
+            "nifi:COMPENSATE_STEP:DELETE_PIPELINES",
+            "ngsild:COMPENSATE_STEP:UNPROVISION",
+            "apisix:COMPENSATE_STEP:DELETE_ROUTE"),
+        calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+  }
+
+  @Test
+  void createCompensationReceivesTheProvisionRecord() {
+    failing.add("nifi:DEPLOY_PIPELINES");
+    start("dataset-create", true, true);
+
+    SagaCommandMessage compensation = ngsildCommands.get(2);
+    assertEquals("provision-ngsild", compensation.stepId());
+    assertEquals(true, compensation.payload().get("ngsiLdCreatedTenant"));
+    assertEquals("ds-456", compensation.payload().get("datasetId"));
+  }
+
+  @Test
+  void createFailedProvisionDeletesRouteWithoutNgsiLdCompensation() {
+    failing.add("ngsild:PROVISION");
+
+    ProcessInstance instance = start("dataset-create", true, true);
+
+    assertEquals(
+        List.of(
+            "apisix:EXECUTE_STEP:CREATE_ROUTE",
+            "ngsild:EXECUTE_STEP:PROVISION",
+            "apisix:COMPENSATE_STEP:DELETE_ROUTE"),
+        calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+  }
+
+  @Test
+  void updateHasNoNgsiLdStep() {
+    ProcessInstance instance = start("dataset-update", true, true);
+
+    assertEquals(
+        List.of("apisix:EXECUTE_STEP:UPDATE_ROUTE", "nifi:EXECUTE_STEP:UPDATE_PIPELINES"), calls);
+    assertEquals(List.of("publish-success"), published(instance));
+  }
+
+  @Test
+  void updateDoesNotDependOnTheBroker() {
+    for (String operation : List.of("PROVISION", "PRUNE", "UNPROVISION", "PAUSE")) {
+      failing.add("ngsild:" + operation);
+    }
+
+    ProcessInstance instance = start("dataset-update", false, false);
+
+    verify(handlers.get("ngsild"), never()).handle(any());
+    assertEquals(List.of("publish-success"), published(instance));
+  }
+
+  @Test
+  void updateSucceedsWithoutNgsildAdapter() {
+    withoutNgsildHandler(true);
+
+    ProcessInstance instance = start("dataset-update", true, false);
+
+    assertEquals(List.of("apisix:EXECUTE_STEP:UPDATE_ROUTE"), calls);
+    assertEquals(List.of("publish-success"), published(instance));
+  }
+
+  @Test
+  void unreleasePausesAfterRouteDeletion() {
+    ProcessInstance instance = start("dataset-unrelease", true, true);
+
+    assertEquals(
+        List.of(
+            "nifi:EXECUTE_STEP:DELETE_PIPELINES",
+            "apisix:EXECUTE_STEP:DELETE_ROUTE",
+            "ngsild:EXECUTE_STEP:PAUSE"),
+        calls);
+    assertEquals(List.of("publish-success"), published(instance));
+  }
+
+  @Test
+  void unreleasePausesEvenWhenRouteDeletionFailsAndReportsFailure() {
+    failing.add("apisix:DELETE_ROUTE");
+
+    ProcessInstance instance = start("dataset-unrelease", true, false);
+
+    assertEquals(List.of("apisix:EXECUTE_STEP:DELETE_ROUTE", "ngsild:EXECUTE_STEP:PAUSE"), calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+  }
+
+  @Test
+  void unreleaseSkipsPauseWithoutNgsiLdSink() {
+    start("dataset-unrelease", false, false);
+
+    verify(handlers.get("ngsild"), never()).handle(any());
+  }
+
+  @Test
+  void unreleaseSkipsPauseWithoutNgsildAdapter() {
+    withoutNgsildHandler(true);
+
+    ProcessInstance instance = start("dataset-unrelease", true, true);
+
+    assertEquals(
+        List.of("nifi:EXECUTE_STEP:DELETE_PIPELINES", "apisix:EXECUTE_STEP:DELETE_ROUTE"), calls);
+    assertEquals(List.of("publish-success"), published(instance));
+  }
+
+  @Test
+  void deleteUnprovisionsAfterTheOtherTeardownSteps() {
+    ProcessInstance instance = start("dataset-delete", true, false);
+
+    assertEquals(
+        List.of(
+            "apisix:EXECUTE_STEP:DELETE_ROUTE",
+            "frost:EXECUTE_STEP:DELETE_PROJECT",
+            "ngsild:EXECUTE_STEP:UNPROVISION"),
+        calls);
+    assertEquals(List.of("publish-success"), published(instance));
+  }
+
+  @Test
+  void deleteRunsUnprovisionBestEffortAndReportsItsFailure() {
+    failing.add("frost:DELETE_PROJECT");
+    failing.add("ngsild:UNPROVISION");
+
+    ProcessInstance instance = start("dataset-delete", true, false);
+
+    assertEquals(
+        List.of(
+            "apisix:EXECUTE_STEP:DELETE_ROUTE",
+            "frost:EXECUTE_STEP:DELETE_PROJECT",
+            "ngsild:EXECUTE_STEP:UNPROVISION"),
+        calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+  }
+
+  @Test
+  void deleteSkipsUnprovisionWithoutNgsildAdapter() {
+    withoutNgsildHandler(true);
+
+    ProcessInstance instance = start("dataset-delete", true, false);
+
+    assertEquals(
+        List.of("apisix:EXECUTE_STEP:DELETE_ROUTE", "frost:EXECUTE_STEP:DELETE_PROJECT"), calls);
+    assertEquals(List.of("publish-success"), published(instance));
+  }
+
+  /** H-8: an ngsild handler that failed to start (not switched off) fails the unrelease. */
+  @Test
+  void unreleaseFailsWhenTheNgsildHandlerFailedToStart() {
+    withoutNgsildHandler(false);
+
+    ProcessInstance instance = start("dataset-unrelease", true, false);
+
+    assertEquals(List.of("apisix:EXECUTE_STEP:DELETE_ROUTE"), calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+    assertEquals("pause-ngsild", failedStep(instance));
+  }
+
+  /** H-8: the delete does not skip UNPROVISION silently when the handler failed to start. */
+  @Test
+  void deleteFailsWhenTheNgsildHandlerFailedToStart() {
+    withoutNgsildHandler(false);
+
+    ProcessInstance instance = start("dataset-delete", true, false);
+
+    assertEquals(
+        List.of("apisix:EXECUTE_STEP:DELETE_ROUTE", "frost:EXECUTE_STEP:DELETE_PROJECT"), calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+    assertEquals("unprovision-ngsild", failedStep(instance));
+  }
+
+  /** H-11: create has no skip; without the handler it fails at provision-ngsild and rolls back. */
+  @Test
+  void createFailsAtProvisionWithoutNgsildAdapter() {
+    withoutNgsildHandler(true);
+
+    ProcessInstance instance = start("dataset-create", true, true);
+
+    assertEquals(
+        List.of("apisix:EXECUTE_STEP:CREATE_ROUTE", "apisix:COMPENSATE_STEP:DELETE_ROUTE"), calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+    assertEquals("provision-ngsild", failedStep(instance));
+  }
+
+  /**
+   * Rebuilds the engine without the ngsild handler.
+   *
+   * @param disabled true: switched off on purpose; false: failed to start for another reason
+   */
+  private void withoutNgsildHandler(boolean disabled) {
+    processEngine.close();
+    handlers.remove("ngsild");
+    buildEngine(handlers.values(), disabled);
+  }
+
+  private Object failedStep(ProcessInstance instance) {
+    return historyService
+        .createHistoricVariableInstanceQuery()
+        .processInstanceId(instance.getId())
+        .variableName("failedStep")
+        .singleResult()
+        .getValue();
+  }
+}

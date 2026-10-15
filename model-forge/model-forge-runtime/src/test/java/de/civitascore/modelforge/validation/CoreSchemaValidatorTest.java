@@ -373,6 +373,35 @@ class CoreSchemaValidatorTest {
             """)).isEmpty();
     }
 
+    @Test
+    @DisplayName("An NGSI-LD DataSink with element, entity type and allowlist is accepted")
+    void ngsiLdDataSinkIsAccepted() {
+        assertThat(validate(ArtifactKind.DATA_SINK, """
+            {
+              "$schema": "https://civitasconnect.digital/core/datasink/v1",
+              "id": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:1.0.0",
+              "connectionType": "ngsi_ld",
+              "element": "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0",
+              "entityType": "WeatherObserved",
+              "notificationAllowlist": ["https://*.stadt-x.de/"]
+            }
+            """)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("An NGSI-LD DataSink with an invalid entity type is rejected")
+    void ngsiLdDataSinkWithAnInvalidEntityTypeIsRejected() {
+        assertThat(validate(ArtifactKind.DATA_SINK, """
+            {
+              "$schema": "https://civitasconnect.digital/core/datasink/v1",
+              "id": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:1.0.0",
+              "connectionType": "ngsi_ld",
+              "element": "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0",
+              "entityType": "1-invalid"
+            }
+            """)).isNotEmpty();
+    }
+
     private List<Diagnostic> validate(ArtifactKind kind, String document) {
         return validator.validate(kind, json(document));
     }

@@ -8,11 +8,13 @@ import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.input.DataSinkInputDTO;
 import de.civitascore.portal.model.output.DataSinkOutputDTO;
 import de.civitascore.portal.model.output.FrostConfigurationOutput;
+import de.civitascore.portal.model.output.NgsiLdConfigurationOutput;
 import de.civitascore.portal.model.output.PostgisConfigurationOutput;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.service.GoverningVersionLookup;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +33,9 @@ import org.springframework.stereotype.Component;
  *   <li>POSTGIS — builds a {@link PostgisConfigurationOutput} with the table name, the referenced
  *       element URN, and the {@link de.civitascore.portal.model.entity.DataStructureVersion} that
  *       URN pins.
+ *   <li>NGSI_LD — the element URN with its pinned {@link
+ *       de.civitascore.portal.model.entity.DataStructureVersion}, the entity type and the
+ *       notification allowlist.
  * </ul>
  */
 @Component
@@ -113,8 +118,30 @@ public class DataSinkAssembler implements BaseAssembler<DataSink, DataSinkOutput
     return switch (entity.getDataSinkType()) {
       case FROST -> buildFrostConfiguration(raw);
       case POSTGIS -> buildPostgisConfiguration(raw);
-      default -> null;
+      case NGSI_LD -> buildNgsiLdConfiguration(raw);
     };
+  }
+
+  private NgsiLdConfigurationOutput buildNgsiLdConfiguration(Map<String, Object> raw) {
+    NgsiLdConfigurationOutput output = new NgsiLdConfigurationOutput();
+    if (raw == null) {
+      return output;
+    }
+    if (raw.get("element") instanceof String element) {
+      output.setElement(element);
+      governingVersions
+          .governing(element)
+          .map(dataStructureVersionMapper::toSummary)
+          .ifPresent(output::setDataStructureVersion);
+    }
+    if (raw.get("entityType") instanceof String entityType) {
+      output.setEntityType(entityType);
+    }
+    if (raw.get("notificationAllowlist") instanceof List<?> allowlist) {
+      output.setNotificationAllowlist(
+          allowlist.stream().filter(String.class::isInstance).map(String.class::cast).toList());
+    }
+    return output;
   }
 
   /**

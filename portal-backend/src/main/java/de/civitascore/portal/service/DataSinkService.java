@@ -1,6 +1,7 @@
 package de.civitascore.portal.service;
 
 import de.civitascore.configadapter.model.dataset.CoreUrn;
+import de.civitascore.portal.configuration.NgsiLdProperties;
 import de.civitascore.portal.mapper.DataSinkMapper;
 import de.civitascore.portal.model.datasink.FrostSinkPort;
 import de.civitascore.portal.model.embedded.DataSinkState;
@@ -19,11 +20,13 @@ import de.civitascore.portal.service.removal.DataSinkChange;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.removal.RemovalNotConfirmedException;
 import de.civitascore.portal.service.removal.UnconfirmedRemoval;
+import de.civitascore.portal.service.validation.NotificationAllowlistPattern;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -63,12 +66,21 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
    */
   private static final int MAX_TABLE_NAME_LENGTH = 63;
 
+  /** An NGSI-LD entity type is a short term that is part of every entity ID. */
+  private static final Pattern ENTITY_TYPE_PATTERN = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,62}");
+
+  private static final int MAX_ALLOWLIST_PATTERNS = NotificationAllowlistPattern.MAX_PATTERNS;
+
+  private static final String ENTITY_TYPE = "entityType";
+  private static final String NOTIFICATION_ALLOWLIST = "notificationAllowlist";
+
   private final DataSinkRepository dataSinkRepository;
   private final DataSinkMapper dataSinkMapper;
   private final DataSetRepository dataSetRepository;
   private final DataStructureVersionRepository dataStructureVersionRepository;
   private final ModelRegistryGateway modelRegistryGateway;
   private final ScopeAccessAuthorizer scopeAccessAuthorizer;
+  private final NgsiLdProperties ngsiLdProperties;
   private final DataSinkRemovalService dataSinkRemovalService;
   private final DataSinkTableNames dataSinkTableNames;
 
@@ -80,6 +92,7 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
       ModelRegistryGateway modelRegistryGateway,
       ScopeAccessAuthorizer scopeAccessAuthorizer,
       DataSetMutationGuard dataSetMutationGuard,
+      NgsiLdProperties ngsiLdProperties,
       DataSinkRemovalService dataSinkRemovalService,
       DataSinkTableNames dataSinkTableNames) {
     super(dataSetMutationGuard);
@@ -89,8 +102,24 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
     this.dataStructureVersionRepository = dataStructureVersionRepository;
     this.modelRegistryGateway = modelRegistryGateway;
     this.scopeAccessAuthorizer = scopeAccessAuthorizer;
+    this.ngsiLdProperties = ngsiLdProperties;
     this.dataSinkRemovalService = dataSinkRemovalService;
     this.dataSinkTableNames = dataSinkTableNames;
+  }
+
+  /**
+   * A new NGSI_LD sink needs the NGSI-LD feature. Existing NGSI_LD sinks stay readable and editable
+   * when the feature is off.
+   */
+  @Override
+  protected DataSinkInputDTO preProcessCreateInput(DataSinkInputDTO input) {
+    if (input.getDataSinkType() == DataSinkType.NGSI_LD && !ngsiLdProperties.enabled()) {
+      throw new InvalidInputException(
+          "DataSink",
+          "dataSinkType",
+          "NGSI-LD is not enabled on this platform; an NGSI_LD data sink cannot be created");
+    }
+    return super.preProcessCreateInput(input);
   }
 
   @Override
@@ -145,8 +174,10 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
    * A release only creates a sink's storage and never replaces it. A changed {@code tableName} or
    * {@code element} on a provisioned POSTGIS sink would therefore leave its table behind, so such a
    * change is refused outright. On a provisioned FROST sink it requires {@code
-   * confirmDataLoss=true}. The current configuration is read back from the Model Forge registry;
-   * comparing the versioned {@code element} URN is enough because its content is immutable.
+   * confirmDataLoss=true}. On a provisioned NGSI_LD sink only a changed {@code entityType} requires
+   * it: the entities stay in the broker, so a changed {@code element} alone loses no data. The
+   * current configuration is read back from the Model Forge registry; comparing the versioned
+   * {@code element} URN is enough because its content is immutable.
    */
   private void guardProvisionedStorageChange(DataSinkInputDTO input, DataSink existingEntity) {
     boolean postgis = existingEntity.getDataSinkType() == DataSinkType.POSTGIS;
@@ -166,8 +197,12 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
                 .map(ModelRegistryGateway.RegistryDocument::content)
                 .orElse(null);
 
+    boolean ngsiLd = existingEntity.getDataSinkType() == DataSinkType.NGSI_LD;
     boolean storageChange =
-        fieldChanged(incoming, current, "tableName") || fieldChanged(incoming, current, "element");
+        ngsiLd
+            ? fieldChanged(incoming, current, ENTITY_TYPE)
+            : fieldChanged(incoming, current, "tableName")
+                || fieldChanged(incoming, current, "element");
     if (!storageChange) {
       return;
     }
@@ -178,11 +213,15 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
           "DataSink is provisioned; its table name and data structure can no longer change."
               + " Create a new DataSink and attach it to the Pipeline instead");
     }
+    // An NGSI_LD sink has no table: the next release deletes the entities of the old type.
+    String effect =
+        ngsiLd
+            ? "The entities of the old type are deleted at the next release"
+            : "This change rebuilds the sink's table and discards all stored data";
     throw new RemovalNotConfirmedException(
         existingEntity.getDataSet().getId(),
         UnconfirmedRemoval.storedDataOf(existingEntity),
-        "This change rebuilds the sink's table and discards all stored data;"
-            + " set confirmDataLoss=true to proceed");
+        effect + "; set confirmDataLoss=true to proceed");
   }
 
   private static boolean fieldChanged(
@@ -219,6 +258,7 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
   @Override
   protected DataSink preSave(DataSink entity) {
     validateUniquePostgisTableName(entity, false);
+    validateUniqueNgsiLdEntityType(entity);
     return super.preSave(entity);
   }
 
@@ -230,6 +270,7 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
   protected DataSink postCreate(DataSink saved, DataSinkInputDTO input) {
     storeConfigurationInRegistry(saved, input);
     validateUniquePostgisTableName(saved, true);
+    validateUniqueNgsiLdEntityType(saved);
     return super.postCreate(saved, input);
   }
 
@@ -276,6 +317,47 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
     return "This DataSink's tableName '%s' is already used by another POSTGIS DataSink of this"
             .formatted(tableName)
         + " dataset; rename it to change this sink";
+  }
+
+  /** A text field of the sink's registry-stored configuration; null when there is none. */
+  private String storedStringOf(DataSink sink, String key) {
+    if (sink.getConfigurationUrn() == null) {
+      return null;
+    }
+    return modelRegistryGateway
+        .fetchPayload(sink.getConfigurationUrn())
+        .map(ModelRegistryGateway.RegistryDocument::content)
+        .map(content -> content.get(key))
+        .filter(String.class::isInstance)
+        .map(String.class::cast)
+        .orElse(null);
+  }
+
+  /**
+   * The entity IDs of a dataset carry the dataset and the entity type, so an entity type names one
+   * set of entities of the dataset. Two sinks with one entity type would write into the same
+   * entities.
+   */
+  private void validateUniqueNgsiLdEntityType(DataSink entity) {
+    if (entity.getDataSinkType() != DataSinkType.NGSI_LD) {
+      return;
+    }
+    String entityType = storedStringOf(entity, ENTITY_TYPE);
+    if (entityType == null) {
+      return;
+    }
+
+    dataSinkRepository.findByDataSetId(entity.getDataSet().getId()).stream()
+        .filter(sibling -> !Objects.equals(sibling.getId(), entity.getId()))
+        .filter(sibling -> sibling.getDataSinkType() == DataSinkType.NGSI_LD)
+        .filter(sibling -> entityType.equals(storedStringOf(sibling, ENTITY_TYPE)))
+        .findFirst()
+        .ifPresent(
+            _ -> {
+              throw new UniqueConstraintViolationException(
+                  "Another NGSI_LD DataSink of this dataset already uses entityType '%s'"
+                      .formatted(entityType));
+            });
   }
 
   /**
@@ -383,6 +465,69 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
     switch (type) {
       case FROST -> validateFrostConfiguration(config);
       case POSTGIS -> validatePostgisConfiguration(config);
+      case NGSI_LD -> validateNgsiLdConfiguration(config);
+    }
+  }
+
+  /** The keys an NGSI_LD configuration may carry. */
+  private static final Set<String> NGSI_LD_CONFIGURATION_KEYS =
+      Set.of("element", ENTITY_TYPE, NOTIFICATION_ALLOWLIST);
+
+  /**
+   * An NGSI_LD configuration names the data structure of the entities and their entity type, and
+   * can carry the notification allowlist.
+   */
+  private void validateNgsiLdConfiguration(Map<String, Object> config) {
+    if (config == null) {
+      throw new InvalidInputException(
+          "DataSink", "configuration", "NGSI-LD sinks require a non-null configuration");
+    }
+    if (!NGSI_LD_CONFIGURATION_KEYS.containsAll(config.keySet())) {
+      throw new InvalidInputException(
+          "DataSink",
+          "configuration",
+          "NGSI-LD sinks accept only the keys " + NGSI_LD_CONFIGURATION_KEYS);
+    }
+    if (!(config.get(ENTITY_TYPE) instanceof String entityType)
+        || !ENTITY_TYPE_PATTERN.matcher(entityType).matches()) {
+      throw new InvalidInputException(
+          "DataSink",
+          "configuration.entityType",
+          "entityType is required, must start with a letter and contain only letters, digits and"
+              + " underscores, at most 63 characters");
+    }
+    if (config.get("element") == null) {
+      throw new InvalidInputException(
+          "DataSink", "configuration.element", "element is required for NGSI-LD sinks");
+    }
+    requireExistingElement(config.get("element"));
+    if (config.containsKey(NOTIFICATION_ALLOWLIST)) {
+      validateNotificationAllowlist(config.get(NOTIFICATION_ALLOWLIST));
+    }
+  }
+
+  private static void validateNotificationAllowlist(Object allowlist) {
+    if (allowlist == null) {
+      return;
+    }
+    if (!(allowlist instanceof List<?> patterns) || patterns.size() > MAX_ALLOWLIST_PATTERNS) {
+      throw new InvalidInputException(
+          "DataSink",
+          "configuration.notificationAllowlist",
+          "notificationAllowlist must be a list of at most "
+              + MAX_ALLOWLIST_PATTERNS
+              + " URL patterns");
+    }
+    for (int i = 0; i < patterns.size(); i++) {
+      Optional<String> problem =
+          patterns.get(i) instanceof String pattern
+              ? NotificationAllowlistPattern.problemOf(pattern)
+              : Optional.of("must be a string");
+      if (problem.isPresent()) {
+        String field = "notificationAllowlist[" + i + "]";
+        throw new InvalidInputException(
+            "DataSink", "configuration." + field, field + " " + problem.get());
+      }
     }
   }
 

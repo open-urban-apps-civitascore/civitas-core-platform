@@ -15,6 +15,7 @@ import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.graphWithM
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.graphWithoutMapping;
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.map;
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.mqttSource;
+import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.ngsiLdSink;
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.planner;
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.postgisSink;
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.postgisSinkWithPk;
@@ -1392,6 +1393,49 @@ class FlowDeploymentPlannerTest {
                       .plan(
                           req("p-corrupt", ghostEdgeGraph, sqlSourceBasic(), postgisSinkWithPk())));
       assertEquals(AdapterErrorCode.NIFI_TEMPLATE_ERROR, ex.getErrorCode());
+    }
+  }
+
+  // ─── NGSI-LD ────────────────────────────────────────────────────────────────
+
+  @Test
+  void mappedMqttIntoNgsiLdPlansTheEntityProcessor() throws Exception {
+    try (CredentialResolver resolver = new CredentialResolver(stretchedKey())) {
+      DeploymentPlan plan =
+          planner(resolver)
+              .plan(req("p-ngsi-ld", graphWithMapping(), mqttSource(null), ngsiLdSink()));
+
+      JsonNode put = processorOfType(plan.snapshotJson(), ".PutNgsiLdEntity");
+      assertEquals(
+          "http://civitas-scorpio:9090", put.path("properties").path("Broker URL").asText());
+      assertEquals("ds-1", put.path("properties").path("Dataset ID").asText());
+      assertTrue(put.path("properties").path("NGSI-LD Tenant").isMissingNode());
+      assertEquals(
+          "http://portal-backend:8080/v1/contexts/" + NifiTestFixtures.NGSI_ELEMENT,
+          put.path("properties").path("Context URL").asText());
+      assertEquals(
+          "{\"temperature\":\"Property\",\"location\":\"GeoProperty\"}",
+          put.path("properties").path("Attribute Types").asText());
+      assertEquals("id", put.path("properties").path("Entity Id Field").asText());
+      processorOfType(plan.snapshotJson(), ".UpdateRecord");
+    }
+  }
+
+  @Test
+  void withNgsiLdSwitchedOffOnlyNgsiLdPipelinesFail() throws Exception {
+    NgsiLdPlatformConfig off = new NgsiLdPlatformConfig(null, null);
+    try (CredentialResolver resolver = new CredentialResolver(stretchedKey())) {
+      FlowDeploymentPlanner planner = planner(resolver, off);
+
+      FatalAdapterException ex =
+          assertThrows(
+              FatalAdapterException.class,
+              () ->
+                  planner.plan(
+                      req("p-ngsi-off", graphWithMapping(), mqttSource(null), ngsiLdSink())));
+      assertTrue(ex.getMessage().contains("nifi.ngsild.broker.url"), ex.getMessage());
+      // Other pipelines deploy as before.
+      planner.plan(req("p-postgis", graphWithMapping(), mqttSource(null), postgisSink()));
     }
   }
 }

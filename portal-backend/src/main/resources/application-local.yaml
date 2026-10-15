@@ -53,6 +53,8 @@ security:
     - /webjars/**
     - /actuator/health/**
     - /actuator/info
+    # Public JSON-LD @context documents of published data structure versions (NGSI-LD).
+    - /contexts/**
 
 springdoc:
   swagger-ui:

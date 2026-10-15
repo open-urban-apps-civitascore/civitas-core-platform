@@ -322,6 +322,20 @@ describe('DatasetOverview', () => {
         expect(getStatusOption('AVAILABLE')).not.toHaveAttribute('aria-disabled', 'true')
       })
 
+      it('when only an NGSI-LD API is present (clients write through it)', async () => {
+        renderComponent({
+          dataset: makeDraftDataset({
+            pipelines: [],
+            namedApis: [{ id: 'a1', name: 'NGSI-LD', slug: 'ngsi-ld', standard: 'NGSI_LD' }],
+          }),
+          groupCount: 1,
+          roleCount: 1,
+        })
+        clickEditButton()
+        await openStatusDropdown()
+        expect(getStatusOption('READY')).not.toHaveAttribute('aria-disabled', 'true')
+      })
+
       it('when distribution present and form valid but no assignments (assignments not required)', async () => {
         renderComponent({
           dataset: makeDraftDataset({ pipelines: [{ id: 'p1', name: 'Pipeline 1' }] }),

@@ -240,6 +240,43 @@ class DataSetSagaPublisherTest {
     }
 
     @Test
+    @DisplayName("carries the inlined model of an NGSI_LD sink's element, like a POSTGIS sink")
+    void carriesModelOnNgsiLdSink() {
+      String modelUrn =
+          "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:2.0.0";
+      DataSink sink = new DataSink();
+      sink.setId(UUID.randomUUID());
+      sink.setDataSinkType(DataSinkType.NGSI_LD);
+      stubSinkConfiguration(
+          sink,
+          Map.of(
+              "element",
+              modelUrn,
+              "entityType",
+              "WeatherObserved",
+              "notificationAllowlist",
+              List.of("https://*.stadt-x.de/"),
+              "connectionType",
+              "ngsi_ld"));
+      DataSet dataSet = datasetWithPipeline(pipeline(UUID.randomUUID()));
+      when(modelRegistryGateway.fetchInlinedModel(modelUrn))
+          .thenReturn(Optional.of(Map.of("title", "WeatherObserved")));
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(sink));
+      ArgumentCaptor<String> jsonCaptor = ArgumentCaptor.forClass(String.class);
+      when(kafkaTemplate.send(anyString(), anyString(), jsonCaptor.capture()))
+          .thenReturn(
+              CompletableFuture.completedFuture(
+                  new SendResult<>(null, new RecordMetadata(null, 0, 0, 0, 0, 0))));
+
+      publisher.publishCreateRequested(dataSet);
+
+      var ds = new JsonMapper().readTree(jsonCaptor.getValue()).get("datasinks").get(0);
+      assertThat(ds.get("type").asString()).isEqualTo("NGSI_LD");
+      assertThat(ds.get("configuration").get("entityType").asString()).isEqualTo("WeatherObserved");
+      assertThat(ds.get("dataStructure").get("title").asString()).isEqualTo("WeatherObserved");
+    }
+
+    @Test
     @DisplayName("fails the publish when a referenced element cannot be resolved")
     void failsWhenSchemaUnresolved() {
       Pipeline pipeline = pipeline(UUID.randomUUID());

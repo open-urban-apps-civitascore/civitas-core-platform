@@ -19,6 +19,7 @@ import com.tngtech.archunit.lang.ArchRule;
 import de.civitascore.configadapter.nifi.flow.stage.BuildContext;
 import de.civitascore.configadapter.nifi.flow.stage.Processor;
 import de.civitascore.configadapter.nifi.flow.stage.sink.FrostSinkStage;
+import de.civitascore.configadapter.nifi.flow.stage.sink.NgsiLdSinkStage;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttSourceStage;
 import de.civitascore.configadapter.nifi.flow.stage.transform.RecordMappingStage;
 
@@ -103,7 +104,11 @@ class ArchitectureTest {
   static final ArchRule onlyPlatformExpressionStagesSetUncheckedProcessorProperties =
       noClasses()
           .that()
-          .doNotBelongToAnyOf(BuildContext.class, FrostSinkStage.class, RecordMappingStage.class)
+          .doNotBelongToAnyOf(
+              BuildContext.class,
+              FrostSinkStage.class,
+              RecordMappingStage.class,
+              NgsiLdSinkStage.class)
           .should()
           .callMethod(
               BuildContext.class, "setExpression", Processor.class, String.class, String.class);

@@ -167,4 +167,20 @@ curl -sf -X PUT "$ADMIN_URL/apisix/admin/routes/portal-backend-api" \
     "status": 1
   }' > /dev/null && echo " OK" || echo " FAILED"
 
+# 5. Create route: public NGSI-LD @context documents (no authentication)
+# JSON-LD clients and brokers must load the @context of a Data structure version without a token.
+# The documents are public metadata; portal-backend serves only released versions. The route has
+# its own upstream: APISIX 3.17 fails (500) on a route that has a service but no plugins.
+echo "Creating route: ngsi-ld-contexts (/v1/contexts/*)..."
+curl -sf -X PUT "$ADMIN_URL/apisix/admin/routes/ngsi-ld-contexts" \
+  -H "X-API-KEY: $ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "NGSI-LD @context documents (public)",
+    "uri": "/v1/contexts/*",
+    "methods": ["GET", "HEAD"],
+    "upstream": { "type": "roundrobin", "nodes": { "portal-backend:8089": 1 } },
+    "status": 1
+  }' > /dev/null && echo " OK" || echo " FAILED"
+
 echo "APISIX route seeding complete."

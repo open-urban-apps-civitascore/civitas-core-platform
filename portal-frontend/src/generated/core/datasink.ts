@@ -72,13 +72,54 @@ export const PostgisDataSinkSchema = z
   })
   .strict()
 
+/** Writes the entities of one NGSI-LD entity type into the NGSI-LD context broker; the entity IDs carry the dataset ID. */
+export const NgsiLdDataSinkSchema = z
+  .object({
+    $schema: z.enum([
+      'https://civitasconnect.digital/core/datasink/v1',
+      'https://civitasconnect.digital/core-dataset/v1#/$defs/DataSink',
+    ]),
+    /** Versioned CORE URN of this DataSink. */
+    id: z
+      .string()
+      .regex(
+        /^urn:core:[^:]+:[^:]+:datasink:[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$/,
+        'Must be a versioned CORE DataSink URN',
+      ),
+    /** Human-readable display name. */
+    title: z.string().optional(),
+    description: z.string().optional(),
+    /** NGSI-LD context broker target. */
+    connectionType: z.literal('ngsi_ld'),
+    /**
+     * Versioned CORE URN of the DataStructure describing the NGSI-LD entities of this entity type.
+     * @coreRef { type: "urn:core:type:DataStructure" }
+     */
+    element: z
+      .string()
+      .regex(
+        /^urn:core:[^:]+:[^:]+:(datastructure|element):[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$/,
+        'Must be a versioned CORE DataStructure URN',
+      ),
+    /** NGSI-LD entity type of the entities this sink writes. Unique among the NGSI-LD sinks of a dataset. */
+    entityType: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,62}$/, 'Must match ^[A-Za-z][A-Za-z0-9_]{0,62}$'),
+    /** URL patterns that client subscriptions of the dataset's NGSI-LD API may notify. '*' matches one or more characters in the host only; the scheme is https, or http when the pattern says so. Loopback, private and cluster-internal hosts are not allowed. */
+    notificationAllowlist: z.array(z.string()).optional(),
+  })
+  .strict()
+
 // ── Root schema ────────────────────────────────────────────────────────────
 
-/** Configuration for a data sink that receives transformed data from a CORE pipeline. The target is chosen by 'connectionType' (frost | postgis); each variant declares exactly the fields the pipeline engine (config-adapter → NiFi) reads. 'element' references, by versioned CORE URN, the DataStructure describing the output row/entity format — Model Forge records it as a datasink-element dependency edge. */
-export const DataSinkSchema = z.discriminatedUnion('connectionType', [FrostDataSinkSchema, PostgisDataSinkSchema])
+/** Configuration for a data sink that receives transformed data from a CORE pipeline. The target is chosen by 'connectionType' (frost | postgis | ngsi_ld); each variant declares exactly the fields the pipeline engine (config-adapter → NiFi) reads. 'element' references, by versioned CORE URN, the DataStructure describing the output row/entity format — Model Forge records it as a datasink-element dependency edge. */
+export const DataSinkSchema = z.discriminatedUnion('connectionType', [
+  FrostDataSinkSchema,
+  PostgisDataSinkSchema,
+  NgsiLdDataSinkSchema,
+])
 
 // ── Inferred TypeScript types ──────────────────────────────────────────────
 
 export type FrostDataSink = z.infer<typeof FrostDataSinkSchema>
 export type PostgisDataSink = z.infer<typeof PostgisDataSinkSchema>
+export type NgsiLdDataSink = z.infer<typeof NgsiLdDataSinkSchema>
 export type DataSink = z.infer<typeof DataSinkSchema>

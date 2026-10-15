@@ -39,10 +39,13 @@ public class DatasetPoolService {
   public Optional<DatasetPoolResponse> getDatasetPool(UUID datasetId) {
     return dataSetRepository
         .findById(datasetId)
-        .map(dataSet -> {
-          DataPool pool = dataSet.getDataPool();
-          return new DatasetPoolResponse(
-              pool != null ? pool.getId() : null, Boolean.TRUE.equals(dataSet.getOpenDataAccess()));
-        });
+        .map(
+            dataSet -> {
+              DataPool pool = dataSet.getDataPool();
+              return new DatasetPoolResponse(
+                  pool != null ? pool.getId() : null,
+                  Boolean.TRUE.equals(dataSet.getOpenDataAccess()),
+                  dataSet.getDataSetStatus() != null ? dataSet.getDataSetStatus().name() : null);
+            });
   }
 }

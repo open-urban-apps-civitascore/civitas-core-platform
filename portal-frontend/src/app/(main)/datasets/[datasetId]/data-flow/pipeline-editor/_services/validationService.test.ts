@@ -1111,6 +1111,71 @@ describe('validateUniqueGeoPersistenceTableNames', () => {
   })
 })
 
+describe('NGSI-LD sinks', () => {
+  const NGSI_URN = 'urn:core:platform:civitas:datastructure:common:40d62719-abbf-8678-b20d-76f1ab99a2eb:1.0.0'
+
+  const ngsiLdAt = (id: string, ngsiLdEntityType: string, notificationAllowlist: string[] = []): TestNode => ({
+    id,
+    type: 'ngsiLd',
+    data: {
+      label: id,
+      configured: true,
+      entityType: 'ngsiLd',
+      dataStructureVersionId: 'ds-1/v-1',
+      dataStructureUrn: NGSI_URN,
+      ngsiLdEntityType,
+      notificationAllowlist,
+    },
+  })
+
+  const messagesOf = (pipeline: Pipeline, context?: PipelineValidationContext) =>
+    validatePipeline(pipeline, context)
+      .errors.filter(error => error.messageKey.includes('NgsiLd') || error.messageKey.includes('ngsiLd'))
+      .map(error => error.messageKey.replace('validation.messages.', ''))
+
+  it('accepts a valid NGSI-LD node', () => {
+    const pipeline = pipelineWith([ngsiLdAt('ngsi-1', 'WeatherObserved', ['https://*.example.org/'])])
+    expect(messagesOf(pipeline)).toEqual([])
+  })
+
+  it('rejects an entity type that does not match the pattern', () => {
+    expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', '1Weather')]))).toEqual(['ngsiLdEntityTypeInvalid'])
+    expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', 'Weather-Observed')]))).toEqual(['ngsiLdEntityTypeInvalid'])
+  })
+
+  it('rejects an entity type used by another NGSI-LD node of the dataset', () => {
+    const pipeline = pipelineWith([ngsiLdAt('ngsi-1', 'WeatherObserved')])
+    const errors = validatePipeline(pipeline, { ngsiLdEntityTypeOwners: { WeatherObserved: 'Weather' } }).errors
+    const duplicates = errors.filter(error => error.messageKey === 'validation.messages.duplicateNgsiLdEntityType')
+    expect(duplicates).toHaveLength(1)
+    expect(duplicates[0].messageParams).toEqual({ entityType: 'WeatherObserved', pipeline: 'Weather' })
+  })
+
+  it('rejects allowlist entries that break the pattern rules', () => {
+    const pipeline = pipelineWith([
+      ngsiLdAt('ngsi-1', 'WeatherObserved', ['https://ok.example.org/', 'http://localhost:3000/', 'https://x.org/*']),
+    ])
+    const errors = validatePipeline(pipeline).errors.filter(
+      error => error.messageKey === 'validation.messages.ngsiLdAllowlistInvalid',
+    )
+    expect(errors).toHaveLength(1)
+    expect(errors[0].messageParams?.patterns).toBe('http://localhost:3000/, https://x.org/*')
+  })
+
+  it('rejects an allowlist with more patterns than the backend accepts', () => {
+    const patterns = (count: number) => Array.from({ length: count }, (_, i) => `https://p${i}.example.org/`)
+    expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', 'WeatherObserved', patterns(100))]))).toEqual([])
+    expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', 'WeatherObserved', patterns(101))]))).toEqual([
+      'ngsiLdAllowlistTooLong',
+    ])
+  })
+
+  it('reports unconfigured NGSI-LD nodes', () => {
+    const unconfigured = { ...ngsiLdAt('ngsi-1', ''), data: { ...ngsiLdAt('ngsi-1', '').data, configured: false } }
+    expect(errorsFor(pipelineWith([unconfigured]), 'nodeNotConfigured')).toHaveLength(1)
+  })
+})
+
 describe('validateSourceHasRequiredSchedule', () => {
   it('flags an HTTP source without a CRON edge', () => {
     const pipeline = graph(

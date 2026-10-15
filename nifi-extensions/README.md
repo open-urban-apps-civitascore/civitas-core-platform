@@ -9,6 +9,8 @@ that use them; the components themselves know nothing about the adapter.
 | `nifi-frost-nar` | The NiFi archive that carries the FROST code into an installation |
 | `nifi-http-processors` | The code: `GetHttpApiCall`, the request of one API call of an HTTP/REST Data source |
 | `nifi-http-nar` | The NiFi archive that carries the HTTP code into an installation |
+| `nifi-ngsild-processors` | `PutNgsiLdEntity` (writes entities into the NGSI-LD broker) |
+| `nifi-ngsild-nar` | The NiFi archive of the NGSI-LD processors |
 | `nifi-jdbc-drivers` | The PostgreSQL JDBC driver for the Pipelines' database connection pools, at `target/drivers/postgresql.jar` |
 
 ## Build
@@ -25,6 +27,8 @@ through Testcontainers. Without a Docker daemon it skips, so `mvn verify` still 
 workstation without one — check the failsafe report when you need to know whether it ran.
 
 Each NAR is at `nifi-<name>-nar/target/nifi-<name>-nar-<version>.nar`.
+
+The NGSI-LD tests need no Docker: `PutNgsiLdEntityTest` runs against a loopback endpoint.
 
 **This tree compiles to Java 21**, while the rest of the repository is on 25. That is the NiFi
 extension API level: every NiFi 2.x release, including the newest, compiles to release 21, and the

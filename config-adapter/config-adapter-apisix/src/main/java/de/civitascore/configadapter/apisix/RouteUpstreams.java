@@ -15,9 +15,11 @@ import java.util.Map;
 
 /**
  * Resolves the APISIX upstream a named-API route binds to, by {@link RouteUpstreamKind}. A dataset
- * has at most two upstreams: the FROST-project upstream (keyed by the bare dataset id, for STA) and
- * the map-server upstream (keyed by {@link #owsUpstreamId}, for OWS). The FROST upstream URL
- * arrives per-command from the saga; the map-server base comes from {@code apisix.geoserver.url}.
+ * has at most three upstreams: the FROST-project upstream (keyed by the bare dataset id, for STA),
+ * the map-server upstream (keyed by {@link #owsUpstreamId}, for OWS) and the NGSI-LD broker
+ * upstream (keyed by {@link #ngsiLdUpstreamId}, for NGSI_LD). The FROST upstream URL arrives
+ * per-command from the saga; the map-server base comes from {@code apisix.geoserver.url}, the
+ * NGSI-LD broker base from {@code apisix.ngsild.broker.url}.
  */
 final class RouteUpstreams {
 
@@ -26,10 +28,15 @@ final class RouteUpstreams {
    */
   private static final String OWS_UPSTREAM_SUFFIX = "-ows";
 
-  private final String geoserverUrl;
+  /** Suffix for the per-dataset NGSI-LD broker upstream id. */
+  private static final String NGSI_LD_UPSTREAM_SUFFIX = "-ngsild";
 
-  RouteUpstreams(String geoserverUrl) {
+  private final String geoserverUrl;
+  private final String ngsiLdBrokerUrl;
+
+  RouteUpstreams(String geoserverUrl, String ngsiLdBrokerUrl) {
     this.geoserverUrl = geoserverUrl;
+    this.ngsiLdBrokerUrl = ngsiLdBrokerUrl;
   }
 
   /**
@@ -61,6 +68,20 @@ final class RouteUpstreams {
     return datasetId + OWS_UPSTREAM_SUFFIX;
   }
 
+  /** APISIX upstream id of a dataset's upstream for the given routing kind. */
+  static String upstreamId(String datasetId, RouteUpstreamKind kind) {
+    return switch (kind) {
+      case OWS -> owsUpstreamId(datasetId);
+      case NGSI_LD -> ngsiLdUpstreamId(datasetId);
+      case STA -> datasetId;
+    };
+  }
+
+  /** APISIX upstream id for a dataset's NGSI-LD broker upstream. */
+  static String ngsiLdUpstreamId(String datasetId) {
+    return datasetId + NGSI_LD_UPSTREAM_SUFFIX;
+  }
+
   /** The APISIX upstream request body (single round-robin node) for a target. */
   static Map<String, Object> body(Target target) {
     return Map.of(
@@ -90,5 +111,26 @@ final class RouteUpstreams {
         base.node(),
         base.path() + "/" + WorkspaceNames.fromDatasetId(datasetId) + "/ows",
         base.scheme());
+  }
+
+  /**
+   * The NGSI-LD broker upstream target: host/port/scheme from the configured {@code
+   * apisix.ngsild.broker.url}. All Datasets share the one broker tenant; the {@code ngsi-ld-guard}
+   * plugin keeps them apart. The target carries no path, because the route rewrite maps onto {@code
+   * /ngsi-ld/...} at the root, so a base URL with a path is rejected.
+   */
+  Target ngsiLd() {
+    if (ngsiLdBrokerUrl == null || ngsiLdBrokerUrl.isBlank()) {
+      throw new IllegalStateException(
+          "apisix.ngsild.broker.url must be configured to route an NGSI_LD named API to the"
+              + " NGSI-LD broker");
+    }
+    Target base = Target.parse(ngsiLdBrokerUrl);
+    if (!base.path().isEmpty() && !"/".equals(base.path())) {
+      throw new IllegalStateException(
+          "apisix.ngsild.broker.url must not carry a path — the NGSI-LD broker is reached at its"
+              + " root");
+    }
+    return new Target(base.node(), "", base.scheme());
   }
 }

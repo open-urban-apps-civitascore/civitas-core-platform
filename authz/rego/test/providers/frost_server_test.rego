@@ -32,7 +32,7 @@ api_host := "api.example.test"
 # =============================================================================
 
 test_endpoints_loaded if {
-	count(frost_server.endpoints) == 1
+	count(frost_server.endpoints) == 16
 }
 
 # =============================================================================
@@ -296,4 +296,119 @@ test_resource_id_wrong_host_undefined if {
 test_resource_id_reserved_segment_undefined if {
 	not frost_server.resource_id with input as frost_request_host("GET", "/v1/datasets/me", api_host)
 		with data.backends.frost_server.api_host as api_host
+}
+
+# =============================================================================
+# NGSI-LD NAMED API PATTERNS (route label civitas-named-api-standard=NGSI_LD)
+# =============================================================================
+
+ngsi_ld_request(method, path) := {
+	"request": {
+		"method": method,
+		"path": path,
+		"headers": {"host": api_host},
+	},
+	"route": {"labels": {"civitas-named-api-standard": "NGSI_LD"}},
+}
+
+ngsi_ld_base := "/v1/datasets/dataset-42/weather/ngsi-ld/v1"
+
+# Every <rest> of the contract table selects its pattern.
+ngsi_ld_expected_patterns := {
+	"entities": "/v1/datasets/{id}/ngsi-ld/entities",
+	"entities/urn:ngsi-ld:WeatherObserved:1": "/v1/datasets/{id}/ngsi-ld/entity",
+	"types": "/v1/datasets/{id}/ngsi-ld/types",
+	"types/WeatherObserved": "/v1/datasets/{id}/ngsi-ld/types",
+	"attributes": "/v1/datasets/{id}/ngsi-ld/types",
+	"attributes/temperature": "/v1/datasets/{id}/ngsi-ld/types",
+	"entities/urn:ngsi-ld:WeatherObserved:1/attrs": "/v1/datasets/{id}/ngsi-ld/attrs",
+	"entities/urn:ngsi-ld:WeatherObserved:1/attrs/temperature": "/v1/datasets/{id}/ngsi-ld/attr",
+	"entityOperations/query": "/v1/datasets/{id}/ngsi-ld/query",
+	"entityOperations/create": "/v1/datasets/{id}/ngsi-ld/create",
+	"entityOperations/upsert": "/v1/datasets/{id}/ngsi-ld/upsert",
+	"entityOperations/update": "/v1/datasets/{id}/ngsi-ld/update",
+	"entityOperations/merge": "/v1/datasets/{id}/ngsi-ld/update",
+	"entityOperations/delete": "/v1/datasets/{id}/ngsi-ld/delete",
+	"subscriptions": "/v1/datasets/{id}/ngsi-ld/subscriptions",
+	"subscriptions/urn:ngsi-ld:Subscription:1": "/v1/datasets/{id}/ngsi-ld/subscription",
+	"subscription-management": "/v1/datasets/{id}/ngsi-ld/subscription-management",
+	"temporal/entities": "/v1/datasets/{id}/ngsi-ld/temporal",
+	"temporal/entities/urn:ngsi-ld:WeatherObserved:1": "/v1/datasets/{id}/ngsi-ld/temporal",
+	"temporal/entityOperations/query": "/v1/datasets/{id}/ngsi-ld/temporal-query",
+}
+
+test_ngsi_ld_patterns if {
+	every rest, expected in ngsi_ld_expected_patterns {
+		result := frost_server.path_pattern with input as ngsi_ld_request("GET", concat("/", [ngsi_ld_base, rest]))
+			with data.backends.frost_server.api_host as api_host
+		result == expected
+	}
+}
+
+# Every pattern the provider derives has an entry in the data file.
+test_ngsi_ld_patterns_are_configured if {
+	every pattern in {p | some p in ngsi_ld_expected_patterns} {
+		frost_server.endpoints[pattern]
+	}
+}
+
+# Anything else under an NGSI_LD route gets no pattern and is therefore denied.
+test_ngsi_ld_unknown_rest_has_no_pattern if {
+	every rest in {
+		"csourceRegistrations",
+		"jsonldContexts/x",
+		"entityOperations/purge",
+		"entityOperations",
+		"entities/x/attrs/a/b",
+		"entities/x/other",
+		"subscriptions/x/y",
+		"temporal",
+		"temporal/entities/x/attrs",
+		"temporal/other",
+		"temporal/entityOperations/purge",
+		"subscription-management/x",
+		"entities/",
+	} {
+		result := frost_server.path_pattern with input as ngsi_ld_request("GET", concat("/", [ngsi_ld_base, rest]))
+			with data.backends.frost_server.api_host as api_host
+		result == ""
+	}
+}
+
+# The dataset root and the slug root of an NGSI_LD route are not part of the NGSI-LD API.
+test_ngsi_ld_route_outside_api_has_no_pattern if {
+	every path in {
+		"/v1/datasets/dataset-42",
+		"/v1/datasets/dataset-42/weather",
+		"/v1/datasets/dataset-42/weather/ngsi-ld",
+		"/v1/datasets/dataset-42/weather/ngsi-ld/v1",
+		"/v1/datasets/dataset-42/weather/other/v1/entities",
+		"/v1/datasets/dataset-42/weather/ngsi-ld/v2/entities",
+	} {
+		result := frost_server.path_pattern with input as ngsi_ld_request("GET", path)
+			with data.backends.frost_server.api_host as api_host
+		result == ""
+	}
+}
+
+# The NGSI-LD patterns stay scoped to the dataset of the path.
+test_ngsi_ld_resource_id if {
+	result := frost_server.resource_id with input as ngsi_ld_request("GET", concat("/", [ngsi_ld_base, "entities"]))
+		with data.backends.frost_server.api_host as api_host
+	result == "dataset-42"
+}
+
+# The host guard applies to NGSI_LD routes too.
+test_ngsi_ld_wrong_host_has_no_pattern if {
+	request := json.patch(ngsi_ld_request("GET", concat("/", [ngsi_ld_base, "entities"])), [{"op": "replace", "path": "/request/headers/host", "value": "other.example.test"}])
+	result := frost_server.path_pattern with input as request
+		with data.backends.frost_server.api_host as api_host
+	result == ""
+}
+
+# Without the route label an NGSI-LD-shaped path keeps today's behaviour.
+test_ngsi_ld_path_without_label_keeps_dataset_pattern if {
+	result := frost_server.path_pattern with input as frost_request_host("GET", concat("/", [ngsi_ld_base, "entities"]), api_host)
+		with data.backends.frost_server.api_host as api_host
+	result == "/v1/datasets/{id}"
 }

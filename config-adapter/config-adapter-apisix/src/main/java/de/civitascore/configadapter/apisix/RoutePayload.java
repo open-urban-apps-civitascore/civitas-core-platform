@@ -32,8 +32,9 @@ import org.slf4j.LoggerFactory;
  *     slug are dropped and logged)
  * @param routeIds slug-keyed APISIX route ids persisted by the portal-backend from the prior
  *     CREATE_ROUTE result (null-keyed/-valued entries are dropped and logged)
- * @param standardBySlug per-slug API standard ({@code STA}/{@code OWS}/{@code CUSTOM}) gating
- *     routability in CREATE_ROUTE and selecting the upstream (see {@link RouteUpstreamKind})
+ * @param standardBySlug per-slug API standard ({@code STA}/{@code OWS}/{@code NGSI_LD}/{@code
+ *     CUSTOM}) gating routability in CREATE_ROUTE and selecting the upstream (see {@link
+ *     RouteUpstreamKind})
  */
 record RoutePayload(
     List<String> slugs, Map<String, String> routeIds, Map<String, String> standardBySlug) {
@@ -56,14 +57,16 @@ record RoutePayload(
       String standard = standardBySlug.get(slug);
       RouteUpstreamKind kind =
           RouteUpstreamKind.fromStandard(standard)
-              .orElseThrow(() ->
-                  new IllegalStateException(
-                      "named API '"
-                          + slug
-                          + "' has standard '"
-                          + standard
-                          + "' which is not routable — only STA (FROST/SensorThings) and OWS"
-                          + " (GeoServer WFS/WMS) named APIs are supported"));
+              .orElseThrow(
+                  () ->
+                      new IllegalStateException(
+                          "named API '"
+                              + slug
+                              + "' has standard '"
+                              + standard
+                              + "' which is not routable — only STA (FROST/SensorThings), OWS"
+                              + " (GeoServer WFS/WMS) and NGSI_LD (NGSI-LD broker) named APIs"
+                              + " are supported"));
       kinds.put(slug, kind);
     }
     return kinds;

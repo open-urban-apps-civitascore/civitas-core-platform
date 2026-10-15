@@ -1,0 +1,128 @@
+{
+  "name": "NgsiLdPublish",
+  "comments": "",
+  "type": "de.civitascore.nifi.ngsild.PutNgsiLdEntity",
+  "bundle": {
+    "group": "de.civitas-core",
+    "artifact": "nifi-ngsild-nar",
+    "version": "1.0.0"
+  },
+  "properties": {
+    "Broker URL": null,
+    "Dataset ID": null,
+    "Entity Type": null,
+    "Entity Id Field": null,
+    "Context URL": null,
+    "Attribute Types": null,
+    "Value Schemas": null,
+    "Required Attributes": null,
+    "Observed At Field": null,
+    "Web Client Service Provider": null,
+    "Records per Request": "50"
+  },
+  "propertyDescriptors": {
+    "Broker URL": {
+      "name": "Broker URL",
+      "displayName": "Broker URL",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+    },
+    "Dataset ID": {
+      "name": "Dataset ID",
+      "displayName": "Dataset ID",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+    },
+    "Entity Type": {
+      "name": "Entity Type",
+      "displayName": "Entity Type",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+    },
+    "Entity Id Field": {
+      "name": "Entity Id Field",
+      "displayName": "Entity Id Field",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+    },
+    "Context URL": {
+      "name": "Context URL",
+      "displayName": "Context URL",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+    },
+    "Attribute Types": {
+      "name": "Attribute Types",
+      "displayName": "Attribute Types",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+    },
+    "Value Schemas": {
+      "name": "Value Schemas",
+      "displayName": "Value Schemas",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+    },
+    "Required Attributes": {
+      "name": "Required Attributes",
+      "displayName": "Required Attributes",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+    },
+    "Observed At Field": {
+      "name": "Observed At Field",
+      "displayName": "Observed At Field",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+    },
+    "Web Client Service Provider": {
+      "name": "Web Client Service Provider",
+      "displayName": "Web Client Service Provider",
+      "identifiesControllerService": true,
+      "sensitive": false,
+      "dynamic": false
+    },
+    "Records per Request": {
+      "name": "Records per Request",
+      "displayName": "Records per Request",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+    }
+  },
+  "position": {
+    "x": 0.0,
+    "y": 0.0
+  },
+  "style": {},
+  "autoTerminatedRelationships": [
+    "failure",
+    "retry",
+    "success"
+  ],
+  "scheduledState": "ENABLED",
+  "schedulingPeriod": "0 sec",
+  "schedulingStrategy": "TIMER_DRIVEN",
+  "executionNode": "ALL",
+  "penaltyDuration": "30 sec",
+  "yieldDuration": "1 sec",
+  "bulletinLevel": "WARN",
+  "runDurationMillis": 0,
+  "concurrentlySchedulableTaskCount": 1,
+  "componentType": "PROCESSOR",
+  "retryCount": 10,
+  "retriedRelationships": [
+    "retry"
+  ],
+  "backoffMechanism": "PENALIZE_FLOWFILE",
+  "maxBackoffPeriod": "10 mins"
+}

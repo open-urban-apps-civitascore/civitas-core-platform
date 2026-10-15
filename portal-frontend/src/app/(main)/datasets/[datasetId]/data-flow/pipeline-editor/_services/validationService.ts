@@ -27,9 +27,16 @@ import {
   isFrostNodeData,
   isGeoPersistenceNodeData,
   isMappingNodeData,
+  isNgsiLdNodeData,
 } from '../_types/nodes'
 import { type Pipeline, PIPELINE_NODE_TYPES, type PipelineNode } from '../_types/pipeline'
 import { normalizeTableName, type TableNameOwners } from './dataSinkNameService'
+import {
+  isValidNgsiLdEntityType,
+  isValidNotificationAllowlistPattern,
+  MAX_NOTIFICATION_ALLOWLIST_PATTERNS,
+  type NgsiLdEntityTypeOwners,
+} from './ngsiLdService'
 
 // ============================================================================
 // NiFi Cron Validation
@@ -148,6 +155,8 @@ export interface PipelineValidationContext {
   apiCallNamesByDatasourceId?: ReadonlyMap<string, readonly string[]>
   /** Name of a node as the UI shows it, in the UI language. */
   nodeName?: (node: PipelineNode) => string
+  /** NGSI-LD entity types used outside this pipeline, mapped to the pipeline using them (see ngsiLdService). */
+  ngsiLdEntityTypeOwners?: NgsiLdEntityTypeOwners
 }
 
 /**
@@ -240,7 +249,7 @@ const validateNodeConfiguration: ValidationRule = {
   validate: (pipeline: Pipeline, context: PipelineValidationContext) => {
     const errors: PipelineValidationError[] = []
 
-    const entityNodeTypes = ['dataSource', 'frost', 'cron', 'mapping', 'geoPersistence']
+    const entityNodeTypes = ['dataSource', 'frost', 'cron', 'mapping', 'geoPersistence', 'ngsiLd']
 
     pipeline.nodes.forEach(node => {
       if (entityNodeTypes.includes(node.type) && !node.data.configured) {
@@ -381,6 +390,57 @@ const validateUniqueGeoPersistenceTableNames: ValidationRule = {
         )
       }
       seen.add(tableName)
+    })
+
+    return { errors, warnings: [] }
+  },
+}
+
+/**
+ * Rule: an NGSI-LD storage node has a valid entity type that no other NGSI-LD storage node of the
+ * dataset uses, and valid notification allowlist entries.
+ */
+const validateNgsiLdSinks: ValidationRule = {
+  id: 'ngsi-ld-sinks',
+  name: 'NGSI-LD Sinks',
+  description: 'NGSI-LD entity types must be valid and unique per dataset',
+  validate: (pipeline: Pipeline, context: PipelineValidationContext) => {
+    const errors: PipelineValidationError[] = []
+    const ownersElsewhere = context.ngsiLdEntityTypeOwners ?? {}
+    const seen = new Set<string>()
+
+    pipeline.nodes.forEach(node => {
+      if (isNgsiLdNodeData(node.data)) {
+        const { ngsiLdEntityType: entityType, notificationAllowlist } = node.data
+        if (entityType !== '' && !isValidNgsiLdEntityType(entityType)) {
+          errors.push(errorAt(node, 'validation.messages.ngsiLdEntityTypeInvalid', { label: nodeLabel(node, context) }))
+        } else if (entityType !== '') {
+          const owner = seen.has(entityType) ? pipeline.name : ownersElsewhere[entityType]
+          if (owner) {
+            errors.push(errorAt(node, 'validation.messages.duplicateNgsiLdEntityType', { entityType, pipeline: owner }))
+          }
+          seen.add(entityType)
+        }
+        if ((notificationAllowlist ?? []).length > MAX_NOTIFICATION_ALLOWLIST_PATTERNS) {
+          errors.push(
+            errorAt(node, 'validation.messages.ngsiLdAllowlistTooLong', {
+              label: nodeLabel(node, context),
+              max: MAX_NOTIFICATION_ALLOWLIST_PATTERNS,
+            }),
+          )
+        }
+        const invalidPatterns = (notificationAllowlist ?? []).filter(
+          pattern => !isValidNotificationAllowlistPattern(pattern),
+        )
+        if (invalidPatterns.length > 0) {
+          errors.push(
+            errorAt(node, 'validation.messages.ngsiLdAllowlistInvalid', {
+              label: nodeLabel(node, context),
+              patterns: invalidPatterns.join(', '),
+            }),
+          )
+        }
+      }
     })
 
     return { errors, warnings: [] }
@@ -1192,6 +1252,7 @@ export const VALIDATION_RULES: ValidationRule[] = [
   validateCronExpression,
   validateOrphanNodes,
   validateUniqueGeoPersistenceTableNames,
+  validateNgsiLdSinks,
   validateFlowShape,
   validateEdgeCompatibility,
   validateMappingChainStructure,

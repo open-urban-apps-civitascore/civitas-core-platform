@@ -39,17 +39,19 @@ Dataset routes are **not** driven by the topics above.
 | `DELETE_ROUTE` | Deletes each slug route, then the dataset upstream(s) | — |
 | `RESTORE_ROUTE` | Re-applies the protected shape to each slug route | — |
 
-A named API whose `standard` is neither `STA` (FROST SensorThings) nor `OWS` (GeoServer WFS/WMS) is not
-routable: `CREATE_ROUTE` fails on it before any gateway state is created. A blank standard means `STA`.
+A named API whose `standard` is not `STA` (FROST SensorThings), `OWS` (GeoServer WFS/WMS) or `NGSI_LD`
+(NGSI-LD broker) is not routable: `CREATE_ROUTE` fails on it before any gateway state is created. A blank
+standard means `STA`.
 
 ## Behaviour
 
 Publication is per named API, not per dataset.
 
-- **Up to two upstreams per dataset**, only the kinds a slug uses: the FROST-project upstream keyed by the
-  bare `datasetId` (`STA` slugs) and the map-server upstream keyed by `{datasetId}-ows` (`OWS` slugs). Both
-  single-node `roundrobin`; node, scheme and path come from the command's `upstreamUrl` for FROST and from
-  `apisix.geoserver.url` for the map server. `upstreamUrl` is required only when a slug is `STA`, since a DataSet
+- **Up to three upstreams per dataset**, only the kinds a slug uses: the FROST-project upstream keyed by the
+  bare `datasetId` (`STA` slugs), the map-server upstream keyed by `{datasetId}-ows` (`OWS` slugs) and the
+  NGSI-LD broker upstream keyed by `{datasetId}-ngsild` (`NGSI_LD` slugs). All single-node `roundrobin`;
+  node, scheme and path come from the command's `upstreamUrl` for FROST, from `apisix.geoserver.url` for
+  the map server and from `apisix.ngsild.broker.url` (no path allowed) for the NGSI-LD broker (Scorpio). `upstreamUrl` is required only when a slug is `STA`, since a DataSet
   without a FROST sink has no project for it to name.
 - **One route per slug** at `/v1/datasets/{datasetId}/{slug}` and `…/{slug}/*`, with a deterministic id — a
   name-based UUID over `datasetId + "/" + slug`. The portal-backend persists the returned `routeIds` map
@@ -74,6 +76,17 @@ Publication is per named API, not per dataset.
   `["^{routePath}/?$", "{upstreamPath}"]`: an OWS endpoint takes its parameters in the query string, so
   nothing below it belongs to the address. Every deeper path is refused at the gateway, which is what
   GeoServer 2.28 answered anyway — on 3.0.1 it would instead be served, unthrottled, by the admin service.
+- An `NGSI_LD` route matches `{routePath}` and `{routePath}/*` and rewrites with
+  `["^{routePath}/ngsi-ld/(.*)$", "/ngsi-ld/$1", "^{routePath}(/.*)?$", "/not-found"]`: only the NGSI-LD API
+  reaches the broker, every other address under the slug is mapped onto `/not-found`. All Datasets share the
+  one broker tenant, so the route adds `NGSILD-Tenant` to `proxy-rewrite.headers.remove` and carries the
+  `ngsi-ld-guard` plugin, which keeps the Datasets apart. Its configuration (Dataset ID, per entity type the
+  public `@context` URL, attribute types, value schemas and required attributes, the notification allowlist,
+  broker, context and OPA URLs, limits) is built from the `NGSI_LD` entries of the payload's `datasinks`
+  (see `NgsiLdGuardConfig`). `CREATE_ROUTE` fails an `NGSI_LD` slug without such a sink. `UPDATE_ROUTE`
+  rebuilds the configuration when the payload has `NGSI_LD` sinks, else keeps it, and saves the previous one in
+  the compensation data (`ngsiLdGuardBefore`), which `RESTORE_ROUTE` puts back. An `NGSI_LD` route without
+  the plugin is never written. It carries no upstream credential and no `response-rewrite`.
 - In an `STA` route, both patterns accept an optional version segment `(?:/v\d+\.\d+)?` after
   `{routePath}`. STA clients such as the Masterportal add `/v1.0` after the named-API address, but the
   upstream path already carries the FROST version. The rewrite drops the segment, so
@@ -95,7 +108,8 @@ Publication is per named API, not per dataset.
 - `UPDATE_ROUTE` and `RESTORE_ROUTE` read the route back without the dataset's named-API metadata, so two
   labels carry that state: `civitas-frost-upstream-auth-header` names the credential header the adapter
   injected, so a re-apply removes a stale entry after a scheme or header-name change, and
-  `civitas-named-api-standard` is `OWS` on map-service routes (absent means `STA`).
+  `civitas-named-api-standard` is `OWS` on map-service routes and `NGSI_LD` on NGSI-LD routes (absent means
+  `STA`).
 
 **Authorization.** Every published-data route is protected; there is no unprotected variant. Each carries
 `plugin_config_id` from `apisix.plugin.config.id` and no `methods` filter — an existing one is removed,
@@ -112,7 +126,7 @@ is reached with the upstream credential.
 `proxy-rewrite.headers.set` — `Authorization: Basic <base64>` from `apisix.frost.basic.auth.*`, or the
 configured API-key header from `apisix.frost.api.key[.header]`; Basic Auth wins when both are configured.
 `OWS` routes carry no upstream credential, since GeoServer serves the workspace OWS endpoint anonymously,
-and one left there by a different configuration is removed. `X-Allowed-Scope-Ids` and `X-Allowed-Pool-Ids`
+and one left there by a different configuration is removed. `NGSI_LD` routes carry none either. `X-Allowed-Scope-Ids` and `X-Allowed-Pool-Ids`
 are always in `proxy-rewrite.headers.remove` and cannot be disabled: OPA sets them and downstream services
 trust them, so a client-supplied value MUST NOT reach the backend.
 `apisix.proxy.rewrite.headers.remove` adds names on top of that baseline. APISIX resolves plugins by
@@ -130,7 +144,7 @@ DELETE are absorbed as success.
   the gateway, fails the step before the first write, since a partial change would leave a mixed
   authorization state. A compensation re-run skips an absent route.
 - `DELETE_ROUTE` heals a drifted route map by deriving the deterministic id for any named API whose id is
-  missing, and attempts both possible upstreams. A forward delete removing none of its target routes is
+  missing, and attempts all three possible upstreams. A forward delete removing none of its target routes is
   logged as a warning: the gateway may hold routes under other ids.
 - An upstream delete rejected with HTTP 400 and `route [...] is still using it now` reflects a worker's
   route-cache lag, not a client error: the saga path retries it three times with backoff, the config-event
@@ -154,14 +168,26 @@ Keys carry the `apisix.` prefix. The values that ship, env-var names and gateway
 | `apisix.frost.api.key` | one FROST credential | saga |
 | `apisix.frost.api.key.header` | | saga |
 | `apisix.geoserver.url` | | saga |
+| `apisix.ngsild.broker.url` | for `NGSI_LD` named APIs | saga |
+| `apisix.ngsild.context.internal.base` | for `NGSI_LD` named APIs | saga |
+| `apisix.ngsild.opa.url` | for `NGSI_LD` named APIs | saga |
+| `apisix.ngsild.context.public.base` | default `apisix.api.public.url` + `/v1/contexts` | saga |
+| `apisix.ngsild.opa.policy` | default `civitas/authz/decision` | saga |
+| `apisix.ngsild.history.enabled` | default `false` | saga |
+| `apisix.ngsild.anonymous-max-lifetime` | ISO-8601, default `PT1H` | saga |
+| `apisix.ngsild.max-anonymous-subscriptions` | default `100` (guard key `max_anonymous_subscriptions`) | saga |
+| `apisix.ngsild.resolve-targets` | default `true` (guard key `resolve_targets`); never `false` outside a local dev environment | saga |
+| `apisix.ngsild.max-join-level` | default `1` | saga |
 | `apisix.proxy.rewrite.headers.remove` | | saga |
 
 Either `apisix.frost.basic.auth.username` (with its password) or `apisix.frost.api.key` MUST be set, and
 `apisix.frost.api.key.header` MUST NOT be blank while an API key is set. A blank `apisix.admin.key` and
 each missing required saga setting fail initialization with a message naming the key, so the adapter never
 starts with a partial gateway configuration. `apisix.geoserver.url` is validated when an `OWS` slug is
-routed, not at startup. Trailing slashes are stripped from `apisix.api.public.url` and
-`apisix.geoserver.url`.
+routed, not at startup; the required `apisix.ngsild.*` keys have no default and are validated when an
+`NGSI_LD` slug is routed. An invalid `apisix.ngsild.anonymous-max-lifetime` or `apisix.ngsild.max-join-level`
+fails initialization. Trailing slashes are stripped from `apisix.api.public.url`, `apisix.geoserver.url` and
+the `apisix.ngsild.*` URLs.
 
 ## Error codes
 

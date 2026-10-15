@@ -6,8 +6,9 @@ import { useTranslations } from 'next-intl'
 import { useGetDataSinks } from '@/app/services/api/datasets/datasinks/clientRequests'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { NamedApi } from '@/types/namedApis'
-import { canCreateOwsApi, canCreateStaApi } from '@/utils/namedApis'
+import { canCreateNgsiLdApi, canCreateOwsApi, canCreateStaApi } from '@/utils/namedApis'
 
 import { AddApiMenuItem } from './AddApiMenuItem'
 import { ApiCard } from './ApiCard'
@@ -27,6 +28,8 @@ export const ApiList = ({ datasetId, apis, canEdit, canView, isOpenDataAccess }:
 
   const canCreateSta = canCreateStaApi(apis, dataSinks)
   const canCreateOws = canCreateOwsApi(apis, dataSinks)
+  const canCreateNgsiLd = canCreateNgsiLdApi(dataSinks)
+  const { isNgsiLdEnabled } = usePlatformFeatures()
 
   return (
     <div className="py-3">
@@ -54,6 +57,14 @@ export const ApiList = ({ datasetId, apis, canEdit, canView, isOpenDataAccess }:
                 subtitle={t('owsSubtitle')}
                 canCreate={canCreateOws}
               />
+              {isNgsiLdEnabled && (
+                <AddApiMenuItem
+                  href={`/datasets/${datasetId}/apis?type=ngsi-ld`}
+                  title={t('ngsiLd')}
+                  subtitle={t('ngsiLdSubtitle')}
+                  canCreate={canCreateNgsiLd}
+                />
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         )}

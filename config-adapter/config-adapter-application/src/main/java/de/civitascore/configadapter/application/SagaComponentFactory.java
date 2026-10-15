@@ -9,15 +9,18 @@
  */
 package de.civitascore.configadapter.application;
 
+import de.civitascore.configadapter.adapter.AdapterDisabledException;
 import de.civitascore.configadapter.adapter.SagaCommandHandler;
 import de.civitascore.configadapter.configuration.AdapterConfig;
 import de.civitascore.configadapter.configuration.AppConfig;
 import de.civitascore.configadapter.flowable.common.FlowableSagaOrchestrator;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
+import java.util.Set;
 import org.owasp.encoder.Encode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,8 +45,10 @@ class SagaComponentFactory {
   }
 
   private SagaComponents createFlowableComponents(AppConfig config) {
-    Map<String, SagaCommandHandler> handlers = discoverSagaHandlers(config);
-    FlowableSagaOrchestrator flowable = new FlowableSagaOrchestrator(config, handlers);
+    DiscoveredHandlers discovered = discoverSagaHandlers(config);
+    Map<String, SagaCommandHandler> handlers = discovered.handlers();
+    FlowableSagaOrchestrator flowable =
+        new FlowableSagaOrchestrator(config, handlers, discovered.disabledAdapters());
     try {
       flowable.initialize();
     } catch (Exception e) {
@@ -74,8 +79,17 @@ class SagaComponentFactory {
     return SagaComponents.flowable(flowable);
   }
 
-  private Map<String, SagaCommandHandler> discoverSagaHandlers(AdapterConfig config) {
+  /**
+   * The handlers that started, and the adapters whose handler the configuration switched off on
+   * purpose ({@link AdapterDisabledException}). A handler that failed for another reason is in
+   * neither, so its steps fail instead of being skipped (H-8).
+   */
+  record DiscoveredHandlers(
+      Map<String, SagaCommandHandler> handlers, Set<String> disabledAdapters) {}
+
+  DiscoveredHandlers discoverSagaHandlers(AdapterConfig config) {
     Map<String, SagaCommandHandler> handlers = new HashMap<>();
+    Set<String> disabled = new HashSet<>();
     List<String> dropped = new ArrayList<>();
     ServiceLoader<SagaCommandHandler> loader = ServiceLoader.load(SagaCommandHandler.class);
 
@@ -87,6 +101,13 @@ class SagaComponentFactory {
             "Discovered SagaCommandHandler: {} ({})",
             Encode.forJava(handler.adapter()),
             handler.getClass().getSimpleName());
+      } catch (AdapterDisabledException e) {
+        disabled.add(handler.adapter());
+        // Switched off on purpose (optional feature not used): no error, no stack trace.
+        logger.info(
+            "SagaCommandHandler {} not registered: {}",
+            handler.getClass().getSimpleName(),
+            Encode.forJava(e.getMessage()));
       } catch (Exception e) {
         dropped.add(handler.getClass().getSimpleName());
         logger.error(
@@ -108,6 +129,6 @@ class SagaComponentFactory {
           Encode.forJava(String.valueOf(dropped)),
           Encode.forJava(String.valueOf(handlers.keySet())));
     }
-    return handlers;
+    return new DiscoveredHandlers(handlers, disabled);
   }
 }

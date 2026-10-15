@@ -17,7 +17,8 @@ dev-environment/
 ├── apisix/     # API Gateway + Authorization (OPA, AuthZ Repository)
 ├── frost/      # FROST IoT Server
 ├── geoserver/  # GeoServer OGC Services (OWS)
-└── nifi/       # Apache NiFi (data integration / pipeline engine)
+├── nifi/       # Apache NiFi (data integration / pipeline engine)
+└── ngsi-ld/    # NGSI-LD: Scorpio broker and its PostGIS database
 ```
 
 ---
@@ -244,6 +245,10 @@ cd apisix    && docker compose up -d
 | GeoServer Admin  | http://localhost:8082/geoserver/web             | admin / see geoserver/.env |
 | GeoServer OWS    | http://localhost:9080/geoserver/{workspace}/ows | via APISIX |
 | Apache NiFi      | https://localhost:8443/nifi                     | OIDC via Keycloak (no single-user login) |
+| NGSI-LD API      | http://api.localhost:9080/v1/datasets/{id}/{slug}/ngsi-ld/v1/... | via APISIX (plugin ngsi-ld-guard) → Scorpio |
+| NGSI-LD @context | http://api.localhost:9080/v1/contexts/{elementUrn} | public, no login |
+| Scorpio (direct) | http://localhost:9090/ngsi-ld/v1/types          | all Datasets, no checks; debugging only |
+| NGSI-LD database | localhost:5440                                  | ngb / ngb |
 
 ---
 
@@ -275,7 +280,28 @@ cd keycloak  && docker compose down
 cd postgres  && docker compose down
 cd frost     && docker compose down
 cd geoserver && docker compose down
+cd ngsi-ld   && docker compose down
 ```
+
+---
+
+## NGSI-LD
+
+`ngsi-ld/docker-compose.yml` starts the NGSI-LD storage (skip it with `--no-ngsild`):
+
+* **Scorpio** (All-in-One with Kafka) is built from source on the first start, because the project
+  publishes this variant for amd64 only. The build takes several minutes; later starts reuse the image.
+  Behind a proxy, pass Maven proxy settings: `docker compose build --build-arg MAVEN_OPTS="-Dhttps.proxyHost=... -Dhttps.proxyPort=..."`.
+* **civitas-ngsild-db** holds one database `ngb` for all Datasets (the Scorpio default tenant).
+  Datasets are separated by the Dataset ID in every entity ID (`urn:ngsi-ld:<datasetId>:<type>:<id>`).
+* The APISIX plugin **ngsi-ld-guard** (`apisix-plugins/ngsi-ld-guard`, mounted into APISIX) enforces
+  the Dataset boundary, validates writes and handles subscriptions. The config adapter puts it on
+  every NGSI-LD route.
+* History (Temporal API) comes from Scorpio. It is on in the dev environment
+  (`NGSILD_HISTORY_ENABLED=true`); the Helm default is off.
+
+A Dataset gets NGSI-LD through the pipeline editor: a Data sink "NGSI-LD" per entity type and a named
+API with the standard NGSI-LD. `ngsi-ld/smoke-test.sh` checks the whole path with two Datasets.
 
 ## Troubleshooting
 

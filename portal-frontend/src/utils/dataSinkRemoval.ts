@@ -29,6 +29,7 @@ export const mergeRemovals = (removals: DataSinkRemoval[]): DataSinkRemoval => (
 const BACKING_DATA_SINK_TYPES: Record<ApiStandard, DataSinkType[]> = {
   [API_STANDARDS.OWS]: [DATASINK_TYPES.POSTGIS],
   [API_STANDARDS.STA]: [DATASINK_TYPES.FROST],
+  [API_STANDARDS.NGSI_LD]: [DATASINK_TYPES.NGSI_LD],
   [API_STANDARDS.CUSTOM]: [],
 }
 

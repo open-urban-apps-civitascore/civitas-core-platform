@@ -1,0 +1,145 @@
+'use client'
+
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useTranslations } from 'next-intl'
+import { useEffect, useMemo } from 'react'
+import { useForm, UseFormReturn } from 'react-hook-form'
+
+import { ContentCard } from '@/components/content-card/ContentCard'
+import { DetailsFieldContainer } from '@/components/form/DetailsFieldContainer'
+import { SubHeader } from '@/components/page-header/sub-header/SubHeader'
+import { Form } from '@/components/ui/form'
+import { Dataset } from '@/types/datasets'
+import {
+  API_TYPE_QUERY,
+  DEFAULTS_BY_TYPE,
+  NamedApi,
+  NgsiLdApiFormData,
+  NgsiLdApiFormSchema,
+  StaApiFormData,
+} from '@/types/namedApis'
+import { getContextLinks, nextFreeSlug } from '@/utils/namedApis'
+
+import { useApiConfig } from '../../hooks/useApiConfig'
+import { ApiConfigTab, ApiConfigWrapper } from '../ApiConfigWrapper'
+import { BaseInfoForm } from '../base-info/BaseInfoForm'
+
+interface NgsiLdApiConfigPageProps {
+  dataset: Dataset
+  existingApi?: NamedApi
+  testId?: string
+}
+
+export const NgsiLdApiConfigPage = ({ dataset, existingApi, testId }: NgsiLdApiConfigPageProps) => {
+  const t = useTranslations('datasets.overview.completion.apis.config')
+  const apiType = API_TYPE_QUERY.NGSI_LD
+  const defaults = DEFAULTS_BY_TYPE[apiType]
+
+  const otherNamedApis = useMemo(
+    () => (dataset.namedApis ?? []).filter(a => a.slug !== existingApi?.slug),
+    [dataset.namedApis, existingApi?.slug],
+  )
+  const existingSlugs = useMemo(() => otherNamedApis.map(a => a.slug), [otherNamedApis])
+  const formSchema = useMemo(() => NgsiLdApiFormSchema({ existingSlugs }), [existingSlugs])
+  // A dataset may have several NGSI-LD APIs, so the default slug must not collide with an existing one.
+  const initialSlug = existingApi?.slug ?? nextFreeSlug(defaults.defaultSlug, existingSlugs)
+  const contextLinks = existingApi ? getContextLinks(existingApi) : []
+
+  const ngsiLdDefaults: NgsiLdApiFormData = {
+    type: API_TYPE_QUERY.NGSI_LD,
+    baseInfo: {
+      name: existingApi?.name ?? '',
+      slug: initialSlug,
+      description: existingApi?.description ?? '',
+      persistence: defaults.persistenceValue,
+    },
+  }
+
+  const form = useForm<NgsiLdApiFormData>({
+    resolver: zodResolver(formSchema),
+    mode: 'onChange',
+    defaultValues: ngsiLdDefaults,
+  })
+
+  useEffect(() => {
+    form.reset(ngsiLdDefaults)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existingApi?.id])
+
+  const {
+    isReadOnly,
+    isLoading,
+    isExitModalOpen,
+    setIsExitModalOpen,
+    urlPreviewSlug,
+    updateMode,
+    handleSlugBlur,
+    handleExit,
+    handleDiscardAndExit,
+    handleSaveAndExit,
+    handleSubmit,
+  } = useApiConfig({
+    form,
+    dataset,
+    existingApi,
+    otherNamedApis,
+    initialSlug,
+  })
+
+  const typeLabel = t(`title.${apiType}`)
+  const tabs = [
+    { value: 'basicInfo' as ApiConfigTab, label: 'datasets.overview.completion.apis.config.tabs.basicInfo' },
+  ]
+  const completedTabs: ApiConfigTab[] = form.formState.isValid ? ['basicInfo'] : []
+
+  return (
+    <ApiConfigWrapper
+      dataset={dataset}
+      isReadOnly={isReadOnly}
+      hasUnsavedChanges={form.formState.isDirty}
+      isFormValid={form.formState.isValid}
+      isLoading={isLoading}
+      tabs={tabs}
+      selectedTab="basicInfo"
+      onTabChange={() => {}}
+      completedTabs={completedTabs}
+      typeLabel={typeLabel}
+      testId={testId}
+      isExitModalOpen={isExitModalOpen}
+      onExitModalOpenChange={setIsExitModalOpen}
+      onEdit={() => updateMode(true)}
+      onExit={handleExit}
+      onDiscard={handleDiscardAndExit}
+      onSaveAndExit={handleSaveAndExit}
+      onSubmit={handleSubmit}
+    >
+      <Form {...form}>
+        <ContentCard>
+          <BaseInfoForm
+            form={form as unknown as UseFormReturn<StaApiFormData>}
+            apiType={apiType}
+            isReadOnly={isReadOnly}
+            datasetId={dataset.id}
+            typeLabel={typeLabel}
+            urlPreviewSlug={urlPreviewSlug}
+            onSlugBlur={handleSlugBlur}
+          />
+        </ContentCard>
+        {contextLinks.length > 0 && (
+          <ContentCard className="mt-6" data-testid="ngsiLdContextLinks">
+            <DetailsFieldContainer className="pt-0 pb-3">
+              <SubHeader title={t('ngsiLd.contextsTitle')} titleClassName="text-2xl leading-none font-bold" />
+              <p className="text-sm text-muted-foreground mt-2">{t('ngsiLd.contextsHint')}</p>
+            </DetailsFieldContainer>
+            {contextLinks.map(link => (
+              <DetailsFieldContainer key={link.href} className="grid gap-1 last:border-b-0">
+                <span className="text-sm font-medium">{link.title}</span>
+                <span className="text-sm break-all text-muted-foreground">{link.href}</span>
+              </DetailsFieldContainer>
+            ))}
+          </ContentCard>
+        )}
+      </Form>
+    </ApiConfigWrapper>
+  )
+}

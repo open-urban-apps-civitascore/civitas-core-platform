@@ -1,16 +1,80 @@
 {
   "_comment": "FROST Server (OGC SensorThings API) via APISIX Gateway proxy on the public API host. Owner: Team 2",
-  "_version": "2.1.0",
+  "_version": "2.2.0",
   "_backend_id": "frost-server",
 
   "_api_host_comment": "No api_host default here. The host guard is configured at runtime via the platform-wide API_HOST env var (see providers/frost_server.rego, policy/env_contract.rego).",
 
   "_permission_comment": "Reading SensorThings content through this protected data-plane route requires DATASET_PAYLOAD_READ (payload access), NOT the broader metadata-level DATASET_READ. A user with only DATASET_READ (e.g. DATASET_ARCHITECT) must NOT be able to read FROST content. The /apis discovery endpoint is portal_backend, not this backend.",
-  "_open_data_comment": "`_open_data: true` marks an endpoint as anonymously readable when the dataset is flagged openDataAccess=true (see policy/open_data.rego). It covers ALL FROST sub-resources because they all map to this single /v1/datasets/{id} pattern. Reads only; writes are never open.",
+  "_open_data_comment": "`_open_data: true` marks an endpoint as anonymously readable (GET) when the dataset is flagged openDataAccess=true (see policy/open_data.rego). It covers ALL FROST sub-resources because they all map to this single /v1/datasets/{id} pattern. `_open_data_methods` lists the open methods explicitly instead: the NGSI-LD query is a POST that only reads, and an anonymous client may create a (short-lived) subscription on open data. Writes are never open.",
+  "_ngsi_ld_comment": "The /v1/datasets/{id}/ngsi-ld/* patterns apply only to routes labelled civitas-named-api-standard=NGSI_LD (see providers/frost_server.rego). Subscriptions need only DATASET_PAYLOAD_READ: the APISIX plugin ngsi-ld-guard limits each caller to the own subscriptions, and DATASET_SUBSCRIPTION_MANAGE (asked by the plugin as a second decision on subscription-management) shows all of them. Deleting an attribute needs DATASET_PAYLOAD_DELETE. Paths without a pattern (csourceRegistrations, entityMap, jsonldContexts, notifications, …) are denied.",
   "endpoints": {
     "/v1/datasets/{id}": {
       "GET": "DATASET_PAYLOAD_READ",
       "_open_data": true
+    },
+    "/v1/datasets/{id}/ngsi-ld/entities": {
+      "GET": "DATASET_PAYLOAD_READ",
+      "POST": "DATASET_PAYLOAD_CREATE",
+      "_open_data": true
+    },
+    "/v1/datasets/{id}/ngsi-ld/entity": {
+      "GET": "DATASET_PAYLOAD_READ",
+      "PATCH": "DATASET_PAYLOAD_UPDATE",
+      "PUT": ["DATASET_PAYLOAD_CREATE", "DATASET_PAYLOAD_UPDATE"],
+      "DELETE": "DATASET_PAYLOAD_DELETE",
+      "_open_data": true
+    },
+    "/v1/datasets/{id}/ngsi-ld/types": {
+      "GET": "DATASET_PAYLOAD_READ",
+      "_open_data": true
+    },
+    "/v1/datasets/{id}/ngsi-ld/attrs": {
+      "POST": "DATASET_PAYLOAD_UPDATE",
+      "PATCH": "DATASET_PAYLOAD_UPDATE"
+    },
+    "/v1/datasets/{id}/ngsi-ld/attr": {
+      "PATCH": "DATASET_PAYLOAD_UPDATE",
+      "PUT": "DATASET_PAYLOAD_UPDATE",
+      "DELETE": "DATASET_PAYLOAD_DELETE"
+    },
+    "/v1/datasets/{id}/ngsi-ld/query": {
+      "POST": "DATASET_PAYLOAD_READ",
+      "_open_data_methods": ["POST"]
+    },
+    "/v1/datasets/{id}/ngsi-ld/create": {
+      "POST": "DATASET_PAYLOAD_CREATE"
+    },
+    "/v1/datasets/{id}/ngsi-ld/upsert": {
+      "POST": ["DATASET_PAYLOAD_CREATE", "DATASET_PAYLOAD_UPDATE"]
+    },
+    "/v1/datasets/{id}/ngsi-ld/update": {
+      "POST": "DATASET_PAYLOAD_UPDATE"
+    },
+    "/v1/datasets/{id}/ngsi-ld/delete": {
+      "POST": "DATASET_PAYLOAD_DELETE"
+    },
+    "/v1/datasets/{id}/ngsi-ld/subscriptions": {
+      "GET": "DATASET_PAYLOAD_READ",
+      "POST": "DATASET_PAYLOAD_READ",
+      "_open_data_methods": ["POST"],
+      "_open_data_anonymous_only": true
+    },
+    "/v1/datasets/{id}/ngsi-ld/subscription": {
+      "GET": "DATASET_PAYLOAD_READ",
+      "PATCH": "DATASET_PAYLOAD_READ",
+      "DELETE": "DATASET_PAYLOAD_READ"
+    },
+    "/v1/datasets/{id}/ngsi-ld/subscription-management": {
+      "GET": "DATASET_SUBSCRIPTION_MANAGE"
+    },
+    "/v1/datasets/{id}/ngsi-ld/temporal": {
+      "GET": "DATASET_PAYLOAD_READ",
+      "_open_data": true
+    },
+    "/v1/datasets/{id}/ngsi-ld/temporal-query": {
+      "POST": "DATASET_PAYLOAD_READ",
+      "_open_data_methods": ["POST"]
     }
   }
 }

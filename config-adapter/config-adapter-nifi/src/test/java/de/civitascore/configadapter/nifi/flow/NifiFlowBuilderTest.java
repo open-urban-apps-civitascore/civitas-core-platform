@@ -864,4 +864,36 @@ class NifiFlowBuilderTest {
       assertFalse(service.path("type").asText().contains("DBCP"), "no connection pool for FROST");
     }
   }
+
+  // ─── NGSI-LD ────────────────────────────────────────────────────────────────
+
+  @Test
+  void ngsiLdSinkSplitsTheRecordsAndWritesThemWithItsWebClient() throws Exception {
+    JsonNode flow = build(NifiTestFixtures.mqttToNgsiLd());
+
+    // ConsumeMQTT + ConvertRecord + LogMessage + SplitJson + PutNgsiLdEntity
+    assertEquals(5, flow.get("flowContents").get("processors").size());
+    JsonNode split = component(flow, "processors", ".SplitJson");
+    JsonNode put = component(flow, "processors", ".PutNgsiLdEntity");
+    JsonNode log = component(flow, "processors", ".LogMessage");
+    String putId = put.get("identifier").asText();
+    assertEquals("$[*]", split.path("properties").path("JsonPath Expression").asText());
+    assertEquals(putId, destinationOf(flow, split.get("identifier").asText(), "split"));
+    assertEquals("de.civitas-core", put.path("bundle").path("group").asText());
+    assertEquals("nifi-ngsild-nar", put.path("bundle").path("artifact").asText());
+    assertEquals("ds-1", put.path("properties").path("Dataset ID").asText());
+    assertEquals("WeatherObserved", put.path("properties").path("Entity Type").asText());
+    JsonNode webClient = component(flow, "controllerServices", ".StandardWebClientServiceProvider");
+    assertEquals("NgsiLdWebClient", webClient.path("name").asText());
+    assertEquals(
+        webClient.get("identifier").asText(),
+        put.path("properties").path("Web Client Service Provider").asText());
+    // A data error goes to the log sink; a transient error loops back and stays in NiFi.
+    for (String relationship : List.of("failure", "retry")) {
+      assertFalse(autoTerminates(put, relationship));
+    }
+    assertTrue(hasConnection(flow, putId, log.get("identifier").asText(), "failure"));
+    assertTrue(hasConnection(flow, putId, putId, "retry"));
+    assertFalse(hasConnection(flow, putId, log.get("identifier").asText(), "retry"));
+  }
 }

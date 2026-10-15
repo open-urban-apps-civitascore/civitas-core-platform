@@ -20,6 +20,9 @@ import lombok.NoArgsConstructor;
  *       (including anonymous callers) may read its <b>payload</b> (ABAC, see OPA open_data policy).
  *       Open data is payload-only; metadata/discovery stay authenticated. Never {@code null} —
  *       defaults to {@code false} (secure default).
+ *   <li>{@link #status} — the lifecycle status of the dataset ({@code DRAFT}, {@code READY}, {@code
+ *       AVAILABLE}). Read by the NGSI-LD reconciliation of the config adapter, which resumes
+ *       subscriptions only of released datasets. OPA ignores it.
  * </ul>
  */
 @Data
@@ -29,4 +32,5 @@ import lombok.NoArgsConstructor;
 public class DatasetPoolResponse {
   private UUID poolId;
   private boolean openDataAccess;
+  private String status;
 }

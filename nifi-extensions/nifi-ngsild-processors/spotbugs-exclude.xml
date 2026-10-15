@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+  <!-- The value records carry Jackson nodes and lists by reference. They live within one
+       onTrigger call and are never shared across threads (same exclusion as nifi-frost-processors). -->
+  <Match>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+    <Package name="~de\.civitascore\.nifi\.ngsild(\..*)?"/>
+  </Match>
+</FindBugsFilter>

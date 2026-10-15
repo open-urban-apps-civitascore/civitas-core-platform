@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { useGetDataSinks } from '@/app/services/api/datasets/datasinks/clientRequests'
+import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { API_STANDARDS, NamedApi } from '@/types/namedApis'
 
 import { ApiList } from './ApiList'
@@ -28,6 +29,10 @@ vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
       ],
     },
   }),
+}))
+
+vi.mock('@/hooks/use-platform-features', () => ({
+  usePlatformFeatures: vi.fn().mockReturnValue({ isNgsiLdEnabled: false }),
 }))
 
 const makeApi = (overrides: Partial<NamedApi> = {}): NamedApi => ({
@@ -122,6 +127,24 @@ describe('ApiList', () => {
       const item = screen.getByText('ows').closest('[data-slot="dropdown-menu-item"]')
       expect(item).toHaveAttribute('data-disabled')
       expect(screen.getByText('ows').closest('a')).toBeNull()
+    })
+
+    it('hides the NGSI-LD item when the platform has NGSI-LD switched off', async () => {
+      vi.mocked(usePlatformFeatures).mockReturnValueOnce({ isNgsiLdEnabled: false })
+      renderComponent()
+      await userEvent.click(screen.getByText('addButton'))
+      expect(screen.queryByText('ngsiLd')).not.toBeInTheDocument()
+    })
+
+    it('shows the NGSI-LD item when the platform has NGSI-LD switched on', async () => {
+      vi.mocked(usePlatformFeatures).mockReturnValue({ isNgsiLdEnabled: true })
+      vi.mocked(useGetDataSinks).mockReturnValue({
+        data: { data: [{ id: 'sink-3', dataSinkType: 'NGSI_LD', pipelineId: 'pipeline-1' }] },
+      } as never)
+      renderComponent({ datasetId: 'ds-1' })
+      await userEvent.click(screen.getByText('addButton'))
+      expect(screen.getByText('ngsiLd').closest('a')).toHaveAttribute('href', '/datasets/ds-1/apis?type=ngsi-ld')
+      vi.mocked(usePlatformFeatures).mockReturnValue({ isNgsiLdEnabled: false })
     })
 
     it('WFS/WMS item is disabled when there are no PostGIS data sinks', async () => {

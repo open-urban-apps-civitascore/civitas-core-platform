@@ -15,7 +15,9 @@
 # SRP and keeps each rule set easy to reason about for review.
 #
 # Security — this grant is intentionally NARROW:
-#   - GET only (reads; writes are never open).
+#   - GET only (reads; writes are never open), unless the endpoint lists its open
+#     methods in `_open_data_methods` (the NGSI-LD query reads with a POST; an
+#     anonymous client may create a short-lived NGSI-LD subscription).
 #   - DATASET-scoped resource endpoints only.
 #   - Only endpoints explicitly marked `_open_data: true` in the backend data
 #     files. Today that is the PAYLOAD only (FROST `/v1/datasets/{id}`), which the
@@ -37,13 +39,14 @@ import rego.v1
 import data.civitas.authz.dataset_pool_fetcher
 import data.civitas.authz.permission_eval
 import data.civitas.authz.resource_mapping
+import data.civitas.authz.user_context_fetcher
 
 # True when the request is an anonymous-eligible open-data read that should be
 # allowed regardless of authentication.
 default is_open_data_grant := false
 
 is_open_data_grant if {
-	resource_mapping.request_method == "GET"
+	resource_mapping.request_method in open_data_methods
 	resource_mapping.is_resource_endpoint
 	resource_mapping.expected_scope_type == "DATASET"
 	is_open_data_eligible_endpoint
@@ -54,7 +57,23 @@ is_open_data_grant if {
 	# (OPA does not guarantee conjunct order, but source order is the common case
 	# and this keeps the fetch off the authorized hot path.)
 	not permission_eval.has_permission
+	caller_may_use_open_grant
 	dataset_pool_fetcher.is_open_data(resource_mapping.resource_id)
+}
+
+# An endpoint may limit its open-data grant to anonymous callers (`_open_data_anonymous_only`).
+# The NGSI-LD subscription create uses it: an anonymous subscription gets a short lifetime and a
+# count limit in the gateway plugin, while a logged-in caller is the owner of the subscription and
+# therefore needs the Permission (spec H-2). Reads stay open for everybody.
+default caller_may_use_open_grant := false
+
+caller_may_use_open_grant if {
+	not permission_eval.endpoint_config._open_data_anonymous_only == true
+}
+
+caller_may_use_open_grant if {
+	permission_eval.endpoint_config._open_data_anonymous_only == true
+	not user_context_fetcher.external_id
 }
 
 # The matched endpoint is marked open-data-readable in its backend data file.
@@ -62,5 +81,22 @@ is_open_data_grant if {
 # PAYLOAD only. Everything else (metadata, discovery, management sub-resources) stays
 # authenticated.
 is_open_data_eligible_endpoint if {
+	permission_eval.endpoint_config._open_data == true
+}
+
+is_open_data_eligible_endpoint if {
+	count(permission_eval.endpoint_config._open_data_methods) > 0
+}
+
+# The methods an open-data endpoint opens. `_open_data: true` keeps meaning GET only;
+# `_open_data_methods` names them explicitly, e.g. ["POST"] for the NGSI-LD query, which
+# reads with a POST. A method the endpoint does not map to a permission stays closed
+# anyway, because the grant also needs the endpoint to be known.
+open_data_methods := {method | some method in methods} if {
+	methods := permission_eval.endpoint_config._open_data_methods
+}
+
+open_data_methods := {"GET"} if {
+	not permission_eval.endpoint_config._open_data_methods
 	permission_eval.endpoint_config._open_data == true
 }
