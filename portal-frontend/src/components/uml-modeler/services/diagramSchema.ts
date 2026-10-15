@@ -39,6 +39,8 @@ export const AttributeMetaSchema = z.object({
       crs: z.string(),
     })
     .optional(),
+  schemaKeywords: z.record(z.string(), z.unknown()).optional(),
+  itemSchemaKeywords: z.record(z.string(), z.unknown()).optional(),
 })
 
 export const UMLAttributeSchema = z.object({
@@ -51,6 +53,7 @@ export const UMLAttributeSchema = z.object({
   isReadonly: z.boolean().optional(),
   multiplicity: z.string().optional(),
   defaultValue: z.string().optional(),
+  format: z.string().optional(),
   meta: AttributeMetaSchema.optional(),
 })
 

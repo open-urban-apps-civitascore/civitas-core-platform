@@ -2005,6 +2005,12 @@
       "duplicateEnumValue": "Mehrere Werte haben denselben Namen.",
       "invalidNames": "Mindestens ein Name eines Elements, Attributs oder Enum-Werts ist ungültig oder wird mehrfach verwendet."
     },
+    "attributeFormat": {
+      "label": "Format",
+      "none": "Kein",
+      "uri": "URI (Verweis auf eine Entität)",
+      "time": "Uhrzeit"
+    },
     "rootValidation": {
       "noRoot": "Im Diagramm lässt sich keine Wurzelklasse bestimmen — jede Klasse ist in eine andere eingebettet (zyklische Struktur).",
       "ambiguousRoot": "Das Diagramm hat mehrere mögliche Wurzelklassen ({names}). Markieren Sie die Wurzelklasse in den Klasseneigenschaften oder verbinden Sie die Klassen zu einer Hierarchie.",

@@ -17,6 +17,10 @@
  *   `required` the lower bound of a single value.
  * - `allOf: [{ $ref }, …, ownSchema]` gives one inheritance edge per parent reference.
  * - `x-core-primaryKey` gives `{id}`.
+ * - The `format` of a string that no format type stands for (e.g. `uri`) gives the attribute's
+ *   format.
+ * - Every other keyword of an attribute (e.g. `x-core-ngsi-type`) is kept in its meta, so the
+ *   export writes it back unchanged.
  * - The top-level `$ref` designates the root class.
  *
  * The document carries no layout: the export drops it, and a generated document never had one. The
@@ -36,7 +40,7 @@ import type {
   UMLRelationship,
   UMLType,
 } from '../types/uml'
-import { GEOJSON_REF_BASE } from './jsonSchemaExportService'
+import { editedKeywordsFor, GEOJSON_REF_BASE, keptKeywords } from './jsonSchemaExportService'
 
 type JsonSchemaObject = Record<string, unknown>
 
@@ -252,8 +256,18 @@ const attribute = (
     type: typeOf(items, name),
     multiplicity: multiplicityText,
   }
+  const format = asString(items.format)
+  if (format && attr.type === 'String') attr.format = format
   const crs = asString(items.crs)
-  if (crs) attr.meta = { gisInfo: { crs } }
+  const schemaKeywords = keptKeywords(property, editedKeywordsFor(attr.type, false))
+  const itemSchemaKeywords = isMany ? keptKeywords(items, editedKeywordsFor(attr.type, true)) : undefined
+  if (crs || schemaKeywords || itemSchemaKeywords) {
+    attr.meta = {
+      ...(crs ? { gisInfo: { crs } } : {}),
+      ...(schemaKeywords ? { schemaKeywords } : {}),
+      ...(itemSchemaKeywords ? { itemSchemaKeywords } : {}),
+    }
+  }
   const defaultValue = property.default
   if (defaultValue !== undefined) attr.defaultValue = String(defaultValue)
   // Only a mandatory single value can back a key, which is the same rule the export applies.

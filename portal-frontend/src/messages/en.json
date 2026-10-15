@@ -2018,6 +2018,12 @@
       "duplicateEnumValue": "Several values have the same name.",
       "invalidNames": "At least one name of an element, attribute or enumeration value is not valid or is used more than once."
     },
+    "attributeFormat": {
+      "label": "Format",
+      "none": "None",
+      "uri": "URI (reference to an entity)",
+      "time": "Time"
+    },
     "rootValidation": {
       "noRoot": "No root class can be determined in the diagram — every class is embedded in another one (cyclic structure).",
       "ambiguousRoot": "The diagram has several possible root classes ({names}). Mark the root class in the class properties or connect the classes into a hierarchy.",

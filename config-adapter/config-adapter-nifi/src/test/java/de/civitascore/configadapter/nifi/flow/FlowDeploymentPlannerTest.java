@@ -42,6 +42,7 @@ import de.civitascore.configadapter.nifi.flow.stage.sink.PostgisSinkSpec;
 import de.civitascore.configadapter.nifi.flow.stage.sink.SinkSpec;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttTruststoreConfig;
 import de.civitascore.configadapter.nifi.mapping.SinkPort;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.StreamSupport;
@@ -61,6 +62,40 @@ class FlowDeploymentPlannerTest {
       }
     }
     throw new AssertionError("no processor of type " + typeSuffix);
+  }
+
+  /** The fields of the basic mapping fixture, in mapping order. */
+  private static final String BASIC_PROJECTION =
+      "recordOf('station_id', /'station_id', 'temperature', /'temperature',"
+          + " 'observed_at', /'observed_at')";
+
+  /**
+   * The value of the projection that ends the mapping (the UpdateRecord that replaces the root),
+   * after a check that its {@code success} feeds the first processor of {@code downstreamType}.
+   */
+  private String projectionFeeding(String snapshot, String downstreamType) throws Exception {
+    JsonNode flow = mapper.readTree(snapshot).get("flowContents");
+    JsonNode projection = null;
+    for (JsonNode p : flow.get("processors")) {
+      if (p.path("type").asText().endsWith(".UpdateRecord") && p.path("properties").has("/")) {
+        assertTrue(projection == null, "one projection per mapping node");
+        projection = p;
+      }
+    }
+    if (projection == null) {
+      throw new AssertionError("no projection after the mapping");
+    }
+    String downstream = processorOfType(snapshot, downstreamType).get("identifier").asText();
+    String projectionId = projection.get("identifier").asText();
+    boolean feeds =
+        StreamSupport.stream(flow.get("connections").spliterator(), false)
+            .anyMatch(
+                c ->
+                    projectionId.equals(c.path("source").path("id").asText())
+                        && downstream.equals(c.path("destination").path("id").asText())
+                        && "success".equals(c.path("selectedRelationships").get(0).asText()));
+    assertTrue(feeds, "the projection feeds " + downstreamType);
+    return projection.path("properties").path("/").asText();
   }
 
   @Test
@@ -191,6 +226,18 @@ class FlowDeploymentPlannerTest {
           planner(resolver).plan(req("p-mqtt-insert", graphWithMapping(), source, postgisSink()));
       assertFalse(
           plan.snapshotJson().contains("\"Statement Type\":\"UPSERT\""), "no UPSERT without a PK");
+    }
+  }
+
+  @Test
+  void mappedPostgisWritesOnlyTheTargetFields() throws Exception {
+    // The record reaches PutDatabaseRecord with the mapped fields only; a source field of the same
+    // name as a column is no longer written unless the Mapping maps it (H-12).
+    try (CredentialResolver resolver = new CredentialResolver(stretchedKey())) {
+      DeploymentPlan plan =
+          planner(resolver)
+              .plan(req("p-mqtt-proj", graphWithMapping(), mqttSource(null), postgisSinkWithPk()));
+      assertEquals(BASIC_PROJECTION, projectionFeeding(plan.snapshotJson(), ".PutDatabaseRecord"));
     }
   }
 
@@ -497,6 +544,31 @@ class FlowDeploymentPlannerTest {
       assertTrue(
           snapshot.contains("${sta_2_reference:escapeJson()}"),
           "the entity bodies reference the captured attributes");
+      // The projection keeps exactly the flat fields the sink captures: the FROST chain reads no
+      // source field past the Mapping.
+      String projection = projectionFeeding(snapshot, "SplitJson");
+      List<String> captured = new ArrayList<>();
+      for (JsonNode p : mapper.readTree(snapshot).get("flowContents").get("processors")) {
+        if (p.path("type").asText().endsWith("EvaluateJsonPath")) {
+          p.path("properties")
+              .fields()
+              .forEachRemaining(
+                  e -> {
+                    if (e.getValue().asText().equals("$." + e.getKey())) {
+                      captured.add(e.getKey());
+                    }
+                  });
+        }
+      }
+      assertEquals(6, captured.size());
+      StringBuilder expected = new StringBuilder("recordOf(");
+      for (String key : captured) {
+        if (expected.length() > "recordOf(".length()) {
+          expected.append(", ");
+        }
+        expected.append('\'').append(key).append("', /'").append(key).append('\'');
+      }
+      assertEquals(expected.append(')').toString(), projection);
     }
   }
 
@@ -1417,7 +1489,9 @@ class FlowDeploymentPlannerTest {
           "{\"temperature\":\"Property\",\"location\":\"GeoProperty\"}",
           put.path("properties").path("Attribute Types").asText());
       assertEquals("id", put.path("properties").path("Entity Id Field").asText());
-      processorOfType(plan.snapshotJson(), ".UpdateRecord");
+      // The entity gets the mapped fields only, so an unmapped source field is no attribute the
+      // processor rejects (H-12, AC-6).
+      assertEquals(BASIC_PROJECTION, projectionFeeding(plan.snapshotJson(), ".SplitJson"));
     }
   }
 

@@ -16,6 +16,9 @@
  * - Multiplicity `*` / `n..*` becomes an `array` (with `minItems` when the
  *   lower bound is >= 1); required attributes (lower bound >= 1 or `isID`)
  *   are added to the class's `required` array.
+ * - A `String` attribute's `format` (e.g. `uri`) is written as the `format` keyword.
+ * - Keywords the editor does not edit, kept by the import in the attribute's meta, are written back
+ *   unchanged (e.g. `x-core-ngsi-type`).
  * - Enumerations map to the `enum` keyword.
  * - Inheritance maps to `allOf: [{ $ref }, { ...own }]`.
  * - Composition maps to a `$ref` property on the container (an array `$ref`
@@ -59,6 +62,57 @@ const PRIMITIVE_TYPE_MAP: Record<string, JsonSchemaObject> = {
   Boolean: { type: 'boolean' },
   Date: { type: 'string', format: 'date' },
   DateTime: { type: 'string', format: 'date-time' },
+}
+
+/**
+ * The keywords the editor derives from an attribute. Only the remaining keywords of a property are
+ * kept in the attribute's meta, so a kept keyword never overrides a derived one.
+ */
+const EDITED_PROPERTY_KEYWORDS = [
+  'type',
+  '$ref',
+  'crs',
+  'default',
+  'x-core-primaryKey',
+  'items',
+  'minItems',
+  'maxItems',
+]
+
+/** The keywords the editor derives for the `items` schema of a many-valued attribute. */
+const EDITED_ITEM_KEYWORDS = ['type', '$ref', 'crs']
+
+/** The types whose JSON Schema `format` the editor derives: the format types and String. */
+const FORMAT_TYPES = new Set(['String', 'Uuid', 'Date', 'DateTime'])
+
+/**
+ * The keywords the editor derives for an attribute of the given type, for the property itself or
+ * for its `items`. A `format` of another type (e.g. `int32` on an integer) is not derived, so it is
+ * kept.
+ */
+export const editedKeywordsFor = (type: UMLType, isItems: boolean): ReadonlySet<string> => {
+  const edited = isItems ? EDITED_ITEM_KEYWORDS : EDITED_PROPERTY_KEYWORDS
+  return new Set(typeof type === 'string' && FORMAT_TYPES.has(type) ? [...edited, 'format'] : edited)
+}
+
+/** The keywords of a schema that the editor does not derive, or undefined when there are none. */
+export const keptKeywords = (
+  schema: JsonSchemaObject,
+  edited: ReadonlySet<string>,
+): Record<string, unknown> | undefined => {
+  const kept = Object.entries(schema).filter(([keyword]) => !edited.has(keyword))
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined
+}
+
+/** Adds the kept keywords to a derived schema; a derived keyword always wins. */
+const withKeptKeywords = (
+  schema: JsonSchemaObject,
+  kept: Record<string, unknown> | undefined,
+  edited: ReadonlySet<string>,
+): void => {
+  for (const [keyword, value] of Object.entries(kept ?? {})) {
+    if (!edited.has(keyword) && !(keyword in schema)) schema[keyword] = value
+  }
 }
 
 const GEOMETRY_TYPES = new Set([
@@ -128,17 +182,22 @@ const typeToSchema = (type: UMLType, classDefKeyById: Map<string, string>, crs?:
 const attributeToSchema = (attr: UMLAttribute, classDefKeyById: Map<string, string>): JsonSchemaObject => {
   const crs = attr.meta?.gisInfo?.crs
   const baseSchema = typeToSchema(attr.type, classDefKeyById, crs)
+  if (attr.type === 'String' && attr.format) baseSchema.format = attr.format
   const { lower, upper } = parseMultiplicity(attr.multiplicity)
 
   let schema: JsonSchemaObject
   const isMultivalued = upper > 1
   if (isMultivalued) {
+    withKeptKeywords(baseSchema, attr.meta?.itemSchemaKeywords, editedKeywordsFor(attr.type, true))
     schema = { type: 'array', items: baseSchema }
     if (lower >= 1) schema.minItems = lower
     if (upper !== Infinity) schema.maxItems = upper
   } else {
     schema = baseSchema
+    // A value that was many-valued when it was read keeps the keywords of its former items.
+    withKeptKeywords(schema, attr.meta?.itemSchemaKeywords, editedKeywordsFor(attr.type, false))
   }
+  withKeptKeywords(schema, attr.meta?.schemaKeywords, editedKeywordsFor(attr.type, false))
 
   if (attr.defaultValue !== undefined && attr.defaultValue !== '') {
     schema.default = attr.defaultValue

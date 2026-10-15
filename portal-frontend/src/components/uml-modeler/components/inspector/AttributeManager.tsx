@@ -14,13 +14,18 @@ import {
   cardinalityForStorage,
   PROPERTY_CARDINALITY_VALUES,
   UML_GEOMETRY_TYPES,
+  UML_STRING_FORMATS,
   UML_TYPE_GROUPED_OPTIONS,
+  type UMLStringFormat,
 } from '../../constants/umlTypes'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
 import { getAttributeNameError, getNextAttributeName, getOtherMemberNames } from '../../services/elementNameService'
 import { canMultiplicityBePrimaryKey } from '../../services/jsonSchemaExportService'
 import { type UMLAttribute, type UMLElement, type UMLGeometryType, type UMLPrimitiveType } from '../../types/uml'
+
+// The value of the format dropdown for "no format"; the select needs a non-empty value.
+const NO_FORMAT = 'none'
 
 interface AttributeManagerProps {
   nodeId: string
@@ -35,6 +40,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
   const { nodeId, element, isStaticVisible = false, isDefaultValueVisible = false } = props
   const { isReadOnly } = useReadOnly()
   const t = useTranslations('umlModeler.nameValidation')
+  const tFormat = useTranslations('umlModeler.attributeFormat')
 
   const { updateNode } = useActiveDiagram()
 
@@ -133,11 +139,29 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
     return { ...attribute.meta, gisInfo: { ...attribute.meta?.gisInfo, crs } }
   }
 
+  // Only a String value carries a format the editor sets, so another type clears it.
   const handleTypeChange = (e: string, attribute: UMLAttribute) =>
     updateAttribute(attribute.id, {
       type: e as UMLPrimitiveType | UMLGeometryType,
       meta: getMetaForTypeChange(attribute, e),
+      ...(e === 'String' ? {} : { format: undefined }),
     })
+
+  // Options for the format dropdown of a String attribute. A stored format outside the list (e.g.
+  // `email` from an imported model) stays visible as an extra option, like an unusual cardinality.
+  const getFormatOptions = (format?: string): SelectOption<string>[] => {
+    const options: SelectOption<string>[] = [
+      { value: NO_FORMAT, label: tFormat('none') },
+      ...UML_STRING_FORMATS.map(value => ({ value, label: tFormat(value) })),
+    ]
+    if (format && !UML_STRING_FORMATS.includes(format as UMLStringFormat)) {
+      options.push({ value: format, label: format })
+    }
+    return options
+  }
+
+  const handleFormatChange = (e: string, attributeId: string) =>
+    updateAttribute(attributeId, { format: e === NO_FORMAT ? undefined : e })
 
   const handleCrsChange = (e: string, attributeId: string) => {
     if (!isFirstGeomAttr(attributeId)) return
@@ -218,6 +242,21 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
                 triggerClassName="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
             </div>
+
+            {/* Format of a String value */}
+            {attribute.type === 'String' && (
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">{tFormat('label')}</label>
+                <BasicSelect
+                  options={getFormatOptions(attribute.format)}
+                  onValueChange={e => handleFormatChange(e, attribute.id)}
+                  value={attribute.format ?? NO_FORMAT}
+                  triggerClassName="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  size="sm"
+                  disabled={isReadOnly}
+                />
+              </div>
+            )}
 
             {/* Cardinality / multiplicity */}
             <div>

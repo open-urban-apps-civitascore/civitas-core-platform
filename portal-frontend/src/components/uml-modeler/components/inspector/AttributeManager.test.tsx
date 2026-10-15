@@ -170,6 +170,53 @@ describe('AttributeManager attribute names', () => {
   })
 })
 
+describe('AttributeManager format', () => {
+  beforeEach(() => updateNode.mockClear())
+
+  // The translation mock returns the key, so the Format field is labelled "label".
+  const formatField = () => screen.getByText('label').closest('div') as HTMLElement
+
+  const openFormat = () => fireEvent.click(within(formatField()).getByRole('combobox'))
+
+  it('offers no format, uri and time for a String attribute', () => {
+    render(<AttributeManager nodeId={NODE_ID} element={elementWith({})} />)
+    expect(within(formatField()).getByText('none')).toBeInTheDocument()
+    openFormat()
+    expect(screen.getByRole('option', { name: 'uri' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'time' })).toBeInTheDocument()
+  })
+
+  it('hides the format for a type that is not String', () => {
+    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ type: 'Integer' })} />)
+    expect(screen.queryByText('label')).not.toBeInTheDocument()
+  })
+
+  it('writes format uri when it is selected, so a ref attribute becomes a Relationship', () => {
+    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ name: 'refDevice' })} />)
+    openFormat()
+    fireEvent.click(screen.getByRole('option', { name: 'uri' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', name: 'refDevice', format: 'uri' })],
+    })
+  })
+
+  it('clears the format when no format is selected', () => {
+    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ format: 'uri' })} />)
+    openFormat()
+    fireEvent.click(screen.getByRole('option', { name: 'none' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', format: undefined })],
+    })
+  })
+
+  it('shows a stored format outside the list as an extra option', () => {
+    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ format: 'email' })} />)
+    expect(within(formatField()).getByText('email')).toBeInTheDocument()
+  })
+})
+
 describe('AttributeManager CRS', () => {
   beforeEach(() => {
     updateNode.mockClear()

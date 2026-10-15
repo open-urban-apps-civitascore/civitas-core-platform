@@ -126,6 +126,43 @@ describe('diagramSchema', () => {
     expect(element.operations[0].parameters[0].type).toBe('String')
   })
 
+  it('keeps the format and the kept JSON Schema keywords of an attribute', () => {
+    const attribute = {
+      id: 'a1',
+      name: 'refSensors',
+      type: 'String',
+      format: 'uri',
+      multiplicity: '0..*',
+      meta: {
+        schemaKeywords: { 'x-core-ngsi-type': 'Relationship' },
+        itemSchemaKeywords: { description: 'A sensor' },
+      },
+    }
+    const diagram = {
+      id: 'diagram-1',
+      name: 'Stored',
+      nodes: [
+        {
+          id: 'node-1',
+          type: 'class',
+          position: { x: 0, y: 0 },
+          data: {
+            element: { id: 'node-1', name: 'ParkingSpot', type: 'class', attributes: [attribute], operations: [] },
+            label: 'ParkingSpot',
+          },
+        },
+      ],
+      edges: [],
+    }
+
+    const result = UMLDiagramSchema.safeParse(diagram)
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    const element = result.data.nodes[0].data.element
+    if (element.type !== 'class') throw new Error('expected a class')
+    expect(element.attributes[0]).toEqual(attribute)
+  })
+
   it('still refuses a primitive type it does not know', () => {
     const diagram = {
       id: 'diagram-1',

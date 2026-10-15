@@ -32,6 +32,12 @@ export const UML_TYPE_GROUPED_OPTIONS: GroupedOption[] = [
   { label: 'Geometry Types', options: UML_GEOMETRY_TYPES.map(type => ({ label: type, value: type })) },
 ]
 
+// JSON Schema formats the attribute editor offers for a String value. Date, DateTime and Uuid are
+// types of their own. A `ref…` attribute with format `uri` is an NGSI-LD Relationship.
+export const UML_STRING_FORMATS = ['uri', 'time'] as const
+
+export type UMLStringFormat = (typeof UML_STRING_FORMATS)[number]
+
 // Categorized primitive types for UI dropdowns
 export const PRIMITIVE_TYPE_CATEGORIES = {
   Text: ['String', 'Uuid'] as UMLPrimitiveType[],

@@ -389,3 +389,110 @@ describe('a free value', () => {
     expect(properties.history).toMatchObject({ type: 'array', items: { type: 'string' } })
   })
 })
+
+// H-13: a `ref…` string with format `uri` is an NGSI-LD Relationship. A save in the editor must not
+// turn it into a plain Property.
+describe('keywords the editor does not derive', () => {
+  const parkingSpot: JsonSchemaObject = {
+    $ref: '#/$defs/ParkingSpot',
+    $defs: {
+      ParkingSpot: {
+        type: 'object',
+        title: 'ParkingSpot',
+        properties: {
+          refDevice: { type: 'string', format: 'uri' },
+          refSensors: {
+            type: 'array',
+            'x-core-ngsi-type': 'Relationship',
+            items: { type: 'string', format: 'uri', description: 'A sensor' },
+          },
+          name: { type: 'string', 'x-core-ngsi-type': 'LanguageProperty', description: 'The name' },
+          openedAt: { type: 'string', format: 'time' },
+          contact: { type: 'string', format: 'email' },
+          capacity: { type: 'integer', format: 'int32' },
+        },
+      },
+    },
+  }
+
+  const attributesOf = (document: JsonSchemaObject) => {
+    const element = importFromJsonSchema(document).nodes[0].data.element
+    return element.type === 'class' ? element.attributes : []
+  }
+
+  const savedProperties = (document: JsonSchemaObject) => {
+    const defs = exportToJsonSchema(diagramFromJsonSchema(document, 'ParkingSpot')).$defs as Record<
+      string,
+      JsonSchemaObject
+    >
+    return defs.ParkingSpot.properties as Record<string, JsonSchemaObject>
+  }
+
+  it('reads the format of a string as the format of the attribute', () => {
+    const formats = Object.fromEntries(attributesOf(parkingSpot).map(attribute => [attribute.name, attribute.format]))
+    expect(formats).toMatchObject({ refDevice: 'uri', refSensors: 'uri', openedAt: 'time', contact: 'email' })
+    expect(formats.capacity).toBeUndefined()
+  })
+
+  it('keeps format uri, x-core-ngsi-type and other keywords from load to save unchanged', () => {
+    const own = (parkingSpot.$defs as Record<string, JsonSchemaObject>).ParkingSpot
+    expect(savedProperties(parkingSpot)).toEqual(own.properties)
+  })
+
+  it('keeps them through a second load and save', () => {
+    const once = exportToJsonSchema(diagramFromJsonSchema(parkingSpot, 'ParkingSpot'))
+    const twice = exportToJsonSchema(diagramFromJsonSchema(once, 'ParkingSpot'))
+    expect(twice).toEqual(once)
+  })
+
+  it('writes the format of a String attribute into the schema', () => {
+    const properties = exportToJsonSchema(
+      diagram([
+        {
+          id: 'e1',
+          name: 'ParkingSpot',
+          type: 'class',
+          attributes: [
+            { id: 'a1', name: 'refDevice', type: 'String', format: 'uri' },
+            { id: 'a2', name: 'refSensors', type: 'String', format: 'uri', multiplicity: '0..*' },
+            { id: 'a3', name: 'since', type: 'Date', format: 'uri' },
+          ],
+          operations: [],
+        },
+      ]),
+    ).$defs as Record<string, JsonSchemaObject>
+
+    expect(properties.ParkingSpot.properties).toEqual({
+      refDevice: { type: 'string', format: 'uri' },
+      refSensors: { type: 'array', items: { type: 'string', format: 'uri' } },
+      // Only a String value carries a format the editor sets; a format type keeps its own.
+      since: { type: 'string', format: 'date' },
+    })
+  })
+
+  it('never lets a kept keyword override a derived one', () => {
+    const properties = exportToJsonSchema(
+      diagram([
+        {
+          id: 'e1',
+          name: 'ParkingSpot',
+          type: 'class',
+          attributes: [
+            {
+              id: 'a1',
+              name: 'refDevice',
+              type: 'String',
+              format: 'uri',
+              meta: { schemaKeywords: { type: 'integer', format: 'email', 'x-core-ngsi-type': 'Relationship' } },
+            },
+          ],
+          operations: [],
+        },
+      ]),
+    ).$defs as Record<string, JsonSchemaObject>
+
+    expect(properties.ParkingSpot.properties).toEqual({
+      refDevice: { type: 'string', format: 'uri', 'x-core-ngsi-type': 'Relationship' },
+    })
+  })
+})
