@@ -21,7 +21,7 @@ work_items:          # local placeholders NEW-1..NEW-11; no GitLab work items fo
   - work_item: civitas-core-platform#NEW-3
     title: NGSI-LD Data storage and Pipeline sink
     depends_on: [NEW-1, NEW-2]
-    phase: designed   # 2026-10-19: one Data storage per Dataset with several Data structures (AC-49) not built; AC-46 (E10) implemented 2026-10-15, see 12.15
+    phase: designed   # 2026-10-19: AC-49 changed (one Data storage for each entity type, built); database constraint R-30 open; AC-46 (E10) implemented 2026-10-15, see 12.15
   - work_item: civitas-core-platform#NEW-4
     title: Named NGSI-LD API, read access
     depends_on: [NEW-3]
@@ -107,8 +107,10 @@ and its children 300–305.
   (Scorpio default tenant, one database).
 - The Dataset is part of every entity ID and every subscription ID. Entities
   and subscriptions of other Datasets are invisible and cannot be changed.
-- One NGSI-LD Data storage for each Dataset. It holds one or more entity
-  types; each type is a Data structure version (AC-49). Pipeline sink,
+- One or more NGSI-LD Data storages for each Dataset, one for each entity
+  type. Each type is a Data structure version and occurs only once in the
+  Dataset. All write into the data of the Dataset; one named API shows all
+  types (AC-49). Pipeline sink,
   `@context` for each Data structure version. The sink also accepts ready
   NGSI-LD entities from the source, under the closed world (AC-58, Q19).
 - Named NGSI-LD API for each Dataset: Core API (read, query, write), Temporal
@@ -192,17 +194,18 @@ Feature: NGSI-LD API for Datasets, lean variant
     And a metadata update of that Dataset while it is released is rejected the same way
 
   # AC-2 · #NEW-1
-  Scenario: The broker uses only the database of the Operator
-    Given the Operator provides one database for the NGSI-LD broker
+  Scenario: The broker uses one database
+    Given one database for the NGSI-LD broker, from the platform deployment or provided by the Operator
     When Data Owners release ten Datasets with NGSI-LD
     Then the broker uses only that database
     And the broker creates no further database
 
-  # AC-3 · #NEW-2
-  Scenario: Public @context of a Data structure version
-    Given a Data structure version "ParkingSpot 1.0" in status AVAILABLE
-    When an anonymous client requests the @context URL of that version
-    Then it gets the @context as JSON-LD
+  # AC-3 · #NEW-2 (changed 2026-10-19, see Decision log; Q20)
+  Scenario: The @context has the access rules of the Dataset
+    Given Dataset P with a Data storage of the Data structure version "ParkingSpot 1.0" in status AVAILABLE
+    When a client requests the @context URL of that version for P
+    Then it gets the @context as JSON-LD if it may read P
+    And an anonymous client gets it only if P is open data
     And the @context does not change after the version is available
 
   # AC-4 · #NEW-2
@@ -495,13 +498,13 @@ Feature: NGSI-LD API for Datasets, lean variant
     Then the entity "urn:ngsi-ld:P:WeatherObserved:station-12" holds the attributes of both Pipelines
     And a record of one Pipeline does not remove an attribute that only the other Pipeline writes
 
-  # AC-49 · #NEW-3 (added 2026-10-19, see Decision log)
-  Scenario: One NGSI-LD Data storage holds several modelled entity types
-    Given Dataset P has an NGSI-LD Data storage with the Data structures "ParkingSpot 1.0" and "EVChargingStation 1.0"
-    And the Pipeline "Parkplätze" writes ParkingSpot and the Pipeline "Ladesäulen" writes EVChargingStation into it
-    When the Data Architect adds a second NGSI-LD Data storage to P
-    Then this is rejected: a Dataset has at most one NGSI-LD Data storage
-    And a Pipeline can target the Data storage only with one of its Data structures
+  # AC-49 · #NEW-3 (added 2026-10-19, changed 2026-10-19, see Decision log)
+  Scenario: Several NGSI-LD Data storages of a Dataset with different entity types
+    Given Dataset P has an NGSI-LD Data storage "ParkingSpot 1.0" and an NGSI-LD Data storage "EVChargingStation 1.0"
+    And the Pipeline "Parkplätze" writes ParkingSpot and the Pipeline "Ladesäulen" writes EVChargingStation
+    When a client reads the entities through the named API of P
+    Then it gets the entities of both types
+    And a third NGSI-LD Data storage "ParkingSpot 1.0" in P is rejected, also when two saves run at the same time
     And a client write through the API of P with any other entity type is rejected with 400
 
   # AC-50 · #NEW-5 (added 2026-10-19, see Decision log)
@@ -618,8 +621,8 @@ Feature: NGSI-LD API for Datasets, lean variant
   Dataset, with counts of the Dataset only. A type without entities is not
   listed (AC-39, AC-40).
 - **One Pipeline has exactly one Data storage node** (config adapter
-  `FlowPath.derive`). A Dataset with several entity types in its NGSI-LD Data
-  storage (AC-49) needs one Pipeline for each type.
+  `FlowPath.derive`). A Dataset with several entity types needs one Data
+  storage node for each type (AC-49).
 - **Entity type names are fixed:** the type name of an NGSI-LD model must be
   defined clearly before the first release. A later change of the name of the
   same type is not possible. The attributes can change: a new Data structure
@@ -701,7 +704,7 @@ Feature: NGSI-LD API for Datasets, lean variant
 | create anonymous subscription | Subscription | Dataset | anonymous, only on open data, only create | private Datasets |
 | list and delete all subscriptions of the Dataset | Subscription | Dataset | **new** `DATASET_SUBSCRIPTION_MANAGE` | everybody else |
 | Context Source Registrations, entity maps, stored contexts | broker | – | nobody | everybody (403; anonymous 401) |
-| read `@context` of an available Data structure version | Data structure version | Tenant | everybody, anonymous | – |
+| read `@context` of an available Data structure version (AC-3, Q20) | Dataset | Dataset | Group with `DATASET_PAYLOAD_READ`; anonymous when open data | everybody else |
 
 - **New Permission:** `DATASET_SUBSCRIPTION_MANAGE` (type DATA, Scope Dataset).
   The default Roles **Data Steward** and **Data Owner** get it; the other
@@ -822,6 +825,11 @@ Feature: NGSI-LD API for Datasets, lean variant
   entities from the source, under the closed world: the modelling must fit
   (modelled type, `@context` of the Data structure or none, valid values;
   AC-58). — Product Owner
+- [ ] Q20 AC-3: one Data structure version can be in several Datasets, so the
+  `@context` URL of a version does not name a Dataset. The guard needs the
+  Dataset to check the Permission, e.g. a `@context` path below the named API.
+  Scorpio and NiFi load the `@context` internally, without this check. —
+  Developer (design)
 - [ ] Q14 Scorpio loads the `@context` documents directly from portal-backend.
   Must a separate backend serve them on the data path, or must Scorpio load
   them through APISIX like every other client? — Architecture board
@@ -884,7 +892,9 @@ Feature: NGSI-LD API for Datasets, lean variant
 | 2026-10-16 | E11 (path B, found in a manual test of the Temporal API): new work item NEW-9. The Pipeline sink sets `observedAt` on every attribute of the record from the attribute `dateObserved` (convention, no configuration); the time comes from the source through the Mapping. A record without `dateObserved` gets the time of the write. `dateObserved` stays an attribute. Rejected: a configurable time attribute for each Pipeline or Data storage; a reserved Mapping target `observedAt` (exception from H-12); rejecting records without the value (breaks partial records of AC-46); no `observedAt` and `timeproperty=modifiedAt` for clients | Without `observedAt`, the history values have no time of observation, and Temporal API queries with `timerel` (default `timeproperty=observedAt`) return nothing; AC-21 asks for the values with their time stamps. The source knows the time of the measurement, not the Pipeline | Developer |
 | 2026-10-19 | `PUT /entities/{id}` (replace of an entity) needs only `DATASET_PAYLOAD_UPDATE`. Upsert keeps CREATE and UPDATE. Open work: OPA mapping and Rego test in NEW-5 (today CREATE and UPDATE) | Replace does not create an entity (GS CIM 009); Epic 300: "replacement operations require payload update permission" | Developer (Product Owner: no discussion needed) |
 | 2026-10-19 | API writes and Pipeline writes behave the same: same checks against the Data structure, same known entity types and `@context`, same rule for late values. A deviation from an Epic that treats the two paths differently goes to the Product Owner as one point | Data in one Data storage must not depend on the write path | Developer |
-| 2026-10-19 | One NGSI-LD Data storage for each Dataset. It holds one or more entity types; each is a Data structure version (for example ParkingSpot from one Pipeline, EVChargingStation from another). No other type is accepted, on the Pipeline or the API. Replaces "one Data storage for each entity type" | Meets "one NGSI-LD storage per Dataset" of Epic 301 and keeps the closed world: a new type does not get into Pipelines and APIs without a model. Remaining deviation from the Epics: only modelled types (D-b) | Developer, to the Product Owner (D-b) |
+| 2026-10-19 | AC-49 changed: a Dataset has one NGSI-LD Data storage for each entity type (as built); each type occurs once in the Dataset, enforced also in the database (R-30). All Data storages write into the data of the Dataset; one named API shows all types. No other type is accepted, on the Pipeline or the API. The allowlist of notification targets moves from the Data storages to the named API (R-49). Replaces "one NGSI-LD Data storage for each Dataset with several entity types" (R-38 dropped) | "One NGSI-LD storage per Dataset" of Epic 301 is met: all data of a Dataset are in one area of the broker. For the user, several Data storage nodes with the same or different models are the simple view; the rebuild gave no benefit. Remaining deviation from the Epics: only modelled types (D-b) | Product Owner |
+| 2026-10-19 | AC-2 changed: the broker database comes from the platform deployment or from the Operator | Both are valid for operation | Product Owner |
+| 2026-10-19 | AC-3 changed: the `@context` has the access rules of the Dataset; anonymous only for open data. Design open (Q20) | The model of a Dataset that is not open data must not be public | Product Owner |
 | 2026-10-19 | AC-48 changed (N3): a Pipeline record without `dateObserved` gets no `observedAt` | Epic 301 #7, 304 #3: the time of receipt must not look like a time of observation. The time of receipt and the time of the write differ little, so nothing else changes; the current value stays "last write wins" | Developer (no Product Owner point) |
 | 2026-10-19 | D-h: the spec follows the delivery behaviour of Scorpio (section 5). It is not a point for the Product Owner any more | Behaviour of the broker; a patch of Scorpio is not worth the cost | Developer |
 | 2026-10-19 | N1 option 2: each named NGSI-LD API has the switch "Enable data writes", off by default, effective after release; the portal shows the change before the release (AC-50, AC-51). No switch "Require authentication for data writes": writes always need a login, also on open data (AC-16 stays) | Anonymous writes, even short ones, make the platform an open file store; without an identity there is no audit (TR-03187). Deviation from Epic 300 | Product Owner |
@@ -1212,7 +1222,7 @@ see 12.9).
 |---|---|---|
 | Component `scorpio` | Helm chart (own chart in the Helmfile, ADR 012), image built from Scorpio 6.0.1 source like `dev-environment/ngsi-ld/scorpio/Dockerfile`, hardened per container-image guidelines (non-root, read-only root FS, pinned digest) | `ngsild.enabled: false` |
 | Replicas | ≥ 2 replicas, PDB, rolling update `maxUnavailable: 0` | – |
-| Database | external PostgreSQL + PostGIS from the Operator: host, port, database, user, password from a Secret. No `CREATEDB` right. Scorpio runs only the default tenant | required when enabled |
+| Database | PostgreSQL + PostGIS, from the platform deployment or external from the Operator: host, port, database, user, password from a Secret. No `CREATEDB` right. Scorpio runs only the default tenant | required when enabled |
 | Kafka | platform Kafka with SASL/SCRAM (ADR 043): own KafkaUser for Scorpio, topics `civitas.scorpio.*` (ENTITY, REGISTRY, TEMPORAL, SUB_ALIVE, SUB_SYNC, HIST_SUB_SYNC). Open: Scorpio's Kafka client settings for SCRAM (spec Q10) | – |
 | History | `SCORPIO_HISTORY_AUTORECORDING` from `ngsild.history.enabled`; the same value to the config adapter (`APISIX_NGSILD_HISTORY_ENABLED`) | `false` |
 | NetworkPolicy | ingress to Scorpio only from APISIX, NiFi, config adapter; egress to the database, Kafka, DNS, and the internet on 443/80 without private, link-local and cluster ranges (notifications) | default deny |
@@ -1604,7 +1614,7 @@ run. IDs R-n are new; earlier IDs (F-, G-, H-) are not repeated.
 - [ ] R-29 · Low · `NgsiLdConfiguration.java:32`, `datasink.schema.json:175`: allowlist text says
   `*` matches characters in the host; E5 allows whole labels only. NEW-7
 - [ ] R-30 · Low · `DataSinkService.validateUniqueNgsiLdEntityType`: uniqueness only in the
-  application, no database constraint (superseded by AC-49). NEW-3
+  application, no database constraint; two saves at the same time can both pass (AC-49). NEW-3
 - [ ] R-31 · Low · `DATASET_SUBSCRIPTION_MANAGE` uses operation MANAGE, which the authorization
   data model does not list (change in agent-context); `dev-environment/authz/seed-authz-role-permissions.sql`
   does not seed it. NEW-7
@@ -1628,11 +1638,8 @@ run. IDs R-n are new; earlier IDs (F-, G-, H-) are not repeated.
 
 - [ ] R-37 · `PUT /entities/{id}` only UPDATE: `authz/rego/data/backends/frost_server/data.json`,
   `endpoint_coverage_test.rego`, CREATE-only and UPDATE-only tests. NEW-5
-- [ ] R-38 · AC-49 one NGSI-LD Data storage per Dataset with several Data structures:
-  `DataSinkService`, `NgsiLdConfiguration*`, `datasink.schema.json`, `datasink.ts`,
-  `NgsiLdSinks`, `NgsiLdGuardConfig`, `NgsiLdSinkStage`/`NgsiLdSinkSpec`,
-  `DataSetSagaPublisher.resolveDataStructure`, `NgsiLdPanel.tsx`, `ngsiLdService.ts`,
-  `validationService.ts`, `EntityCleanup` (AC-37). NEW-3, NEW-8
+- [x] R-38 · Dropped 2026-10-19: AC-49 changed to one Data storage for each entity type (as
+  built). AC-37 is then "remove the Data storage of one type"; test it again (R-35). NEW-3, NEW-8
 - [ ] R-39 · API and Pipeline behave the same: align `PutNgsiLdEntity`/`EntityMapper`/`ValueSchemas`
   with `rules.lua` (types, `@context`, sub-attributes R-22); shared test vectors. `EntityMapper`
   drops `dateObserved` as an attribute (AC-47). NEW-3, NEW-5
@@ -1660,6 +1667,10 @@ run. IDs R-n are new; earlier IDs (F-, G-, H-) are not repeated.
   `@context` check, validation against the Data structure version; tests. NEW-3
 - [ ] R-48 · Q16: check that a new Data structure version with other attributes passes the
   release of an NGSI-LD Data storage and that a change of the type name is rejected. NEW-3, NEW-8
+- [ ] R-49 · AC-49: allowlist of notification targets on the named NGSI-LD API instead of on
+  each Data storage (today the union in `NgsiLdSinks.notificationAllowlist`); with R-43. NEW-7
+- [ ] R-50 · AC-3 (Q20): `@context` with the access rules of the Dataset; Permission table
+  (section 6), `@context` route, allowed and blocked tests. NEW-2
 
 
 ### Run 3 — after the fixes of 12.11 and 12.12
