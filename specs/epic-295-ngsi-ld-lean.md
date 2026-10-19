@@ -9,50 +9,50 @@ phase: designed
 ai_label: AI::AMBER
 created: 2026-10-14
 updated: 2026-10-19
-work_items:          # local placeholders NEW-1..NEW-11; no GitLab work items for now (Decision log)
-  - work_item: civitas-core-deployment#NEW-1
+work_items:          # created in GitLab 2026-10-19, children of Epic civitas-connect/civitas-core&295
+  - work_item: civitas-core-deployment#397
     title: Scorpio NGSI-LD broker in the Helmfile, off by default
     depends_on: []
     phase: planned
-  - work_item: civitas-core-platform#NEW-2
+  - work_item: civitas-core-platform#2542
     title: NGSI-LD @context and validation schemas for each Data structure version
     depends_on: []
     phase: implemented
-  - work_item: civitas-core-platform#NEW-3
+  - work_item: civitas-core-platform#2543
     title: NGSI-LD Data storage and Pipeline sink
-    depends_on: [NEW-1, NEW-2]
+    depends_on: ["civitas-core-deployment#397", "civitas-core-platform#2542"]
     phase: designed   # 2026-10-19: AC-49 changed (one Data storage for each entity type, built); database constraint R-30 open; AC-46 (E10) implemented 2026-10-15, see 12.15
-  - work_item: civitas-core-platform#NEW-4
+  - work_item: civitas-core-platform#2544
     title: Named NGSI-LD API, read access
-    depends_on: [NEW-3]
+    depends_on: ["civitas-core-platform#2543"]
     phase: implemented
-  - work_item: civitas-core-platform#NEW-5
+  - work_item: civitas-core-platform#2545
     title: Write access through the NGSI-LD API
-    depends_on: [NEW-4]
+    depends_on: ["civitas-core-platform#2544"]
     phase: designed   # 2026-10-19: PUT /entities/{id} needs only UPDATE (Decision log); OPA mapping open
-  - work_item: civitas-core-platform#NEW-6
+  - work_item: civitas-core-platform#2546
     title: Entity history and NGSI-LD Temporal API
-    depends_on: [NEW-4]
+    depends_on: ["civitas-core-platform#2544"]
     phase: implemented
-  - work_item: civitas-core-platform#NEW-7
+  - work_item: civitas-core-platform#2547
     title: NGSI-LD subscriptions
-    depends_on: [NEW-4]
+    depends_on: ["civitas-core-platform#2544"]
     phase: implemented
-  - work_item: civitas-core-platform#NEW-8
+  - work_item: civitas-core-platform#2548
     title: NGSI-LD in the Dataset lifecycle
-    depends_on: [NEW-5, NEW-6, NEW-7]
+    depends_on: ["civitas-core-platform#2545", "civitas-core-platform#2546", "civitas-core-platform#2547"]
     phase: implemented
-  - work_item: civitas-core-platform#NEW-9
+  - work_item: civitas-core-platform#2549
     title: Time of observation (observedAt) for Pipeline writes
-    depends_on: [NEW-3, NEW-6]
+    depends_on: ["civitas-core-platform#2543", "civitas-core-platform#2546"]
     phase: planned       # added 2026-10-16 by /refine-spec, path B; not designed yet
-  - work_item: civitas-core-platform#NEW-10
+  - work_item: civitas-core-platform#2550
     title: Remove a Data storage node with a choice to delete its data (all Data storage types)
-    depends_on: [NEW-3]
+    depends_on: ["civitas-core-platform#2543"]
     phase: planned       # added 2026-10-19 (D-i decision); own MR
-  - work_item: civitas-core-platform#NEW-11
+  - work_item: civitas-core-platform#2551
     title: Several Pipelines write into one PostGIS table
-    depends_on: [NEW-3]
+    depends_on: ["civitas-core-platform#2543"]
     phase: planned       # added 2026-10-19; own MR, after this feature
 ---
 
@@ -122,8 +122,8 @@ and its children 300–305.
 - A switch "Enable subscriptions" for each named NGSI-LD API, off by default,
   for open and not open Datasets (AC-55, AC-56).
 - Removing a Data storage node from a Pipeline with a choice to delete its data,
-  for all Data storage types (NEW-10, own MR).
-- **Several Pipelines into one PostGIS table (NEW-11, own MR after this feature).**
+  for all Data storage types (#2550, own MR).
+- **Several Pipelines into one PostGIS table (#2551, own MR after this feature).**
   Today only NGSI-LD allows several Pipelines for one Data storage (AC-46).
 - Subscriptions with an owner, a manager Permission, anonymous subscriptions
   for open data (limited in time only, default 1 h), an allowlist of
@@ -154,25 +154,25 @@ and its children 300–305.
 
 ### Work items
 
-The work items are local placeholders (NEW-1 to NEW-9). For now there are no GitLab work items; the work stays local (Decision log). Merge order:
+The work items are children of Epic civitas-connect/civitas-core&295 (created 2026-10-19). Merge order:
 
 | Work item | Delivers | Depends on | After the merge |
 |---|---|---|---|
-| civitas-core-deployment#NEW-1 | Scorpio in the Helmfile: all-in-one with Kafka, external database, default tenant, history switch, egress NetworkPolicy. Off by default | — | Nothing changes for users. An Operator can switch NGSI-LD on |
-| civitas-core-platform#NEW-2 | Public `@context` for each available Data structure version; NGSI-LD attribute types; validation schemas for each payload form | — | Clients can load the `@context` of a Data structure version |
-| civitas-core-platform#NEW-3 | NGSI-LD Data storage in the portal and config adapter: one for each Dataset, with one or more Data structures; Pipeline sink that writes entities with the Dataset in the ID and validates them | NEW-1, NEW-2 | A Data Architect fills an NGSI-LD Data storage from a Pipeline. No API yet |
-| civitas-core-platform#NEW-4 | Named API standard `NGSI_LD`; APISIX route with the NGSI-LD guard plugin (read rules); OPA mapping of NGSI-LD paths | NEW-3 | Data Consumers read and query the entities of a released Dataset |
-| civitas-core-platform#NEW-5 | Write rules in the guard plugin: Dataset in every ID, validation against the Data structure | NEW-4 | Data Consumers with write Permissions create, change and delete entities |
-| civitas-core-platform#NEW-6 | Temporal API through the named API | NEW-4 | Data Consumers read the history when the Operator switched it on |
-| civitas-core-platform#NEW-7 | Subscriptions: owner and Dataset in the ID, manager Permission, anonymous subscriptions, allowlist in the portal | NEW-4 | Data Consumers subscribe and manage their own subscriptions |
-| civitas-core-platform#NEW-8 | Lifecycle: pause and resume subscriptions, remove the Data storage, delete the Dataset, end of open data, loss of the read Permission | NEW-5, NEW-6, NEW-7 | All lifecycle steps of Epic 303 work with NGSI-LD |
-| civitas-core-platform#NEW-10 | In the Pipeline editor, removing a Data storage node asks whether its data is deleted. Yes: on save the platform deletes the data (and for NGSI-LD the history) and the Data storage. No: the data stays, and a new node can use the same Data storage and model again. When several Pipelines use the Data storage, only the removal of the last node asks. All Data storage types (FROST, PostGIS, NGSI-LD) | NEW-3 | A Data Architect starts again with an empty Data storage without deleting the Dataset (Epics 300, 301 #15–18, 303, 304) |
-| civitas-core-platform#NEW-11 | PostGIS: several Pipelines write into one table, as AC-46 for NGSI-LD. **Own MR after this feature** | NEW-3 | Two Pipelines fill one PostGIS table |
-| civitas-core-platform#NEW-9 | The Pipeline sink sets `observedAt` on every attribute from the attribute `dateObserved` of the record. A record without it gets no `observedAt`. `dateObserved` stays an attribute | NEW-3, NEW-6 | History values of Pipeline writes have the time of observation; Temporal API queries with `timerel` find them |
+| civitas-core-deployment#397 | Scorpio in the Helmfile: all-in-one with Kafka, external database, default tenant, history switch, egress NetworkPolicy. Off by default | — | Nothing changes for users. An Operator can switch NGSI-LD on |
+| civitas-core-platform#2542 | Public `@context` for each available Data structure version; NGSI-LD attribute types; validation schemas for each payload form | — | Clients can load the `@context` of a Data structure version |
+| civitas-core-platform#2543 | NGSI-LD Data storages in the portal and config adapter: one for each entity type of a Dataset (AC-49); Pipeline sink that writes entities with the Dataset in the ID and validates them | civitas-core-deployment#397, #2542 | A Data Architect fills an NGSI-LD Data storage from a Pipeline. No API yet |
+| civitas-core-platform#2544 | Named API standard `NGSI_LD`; APISIX route with the NGSI-LD guard plugin (read rules); OPA mapping of NGSI-LD paths | #2543 | Data Consumers read and query the entities of a released Dataset |
+| civitas-core-platform#2545 | Write rules in the guard plugin: Dataset in every ID, validation against the Data structure | #2544 | Data Consumers with write Permissions create, change and delete entities |
+| civitas-core-platform#2546 | Temporal API through the named API | #2544 | Data Consumers read the history when the Operator switched it on |
+| civitas-core-platform#2547 | Subscriptions: owner and Dataset in the ID, manager Permission, anonymous subscriptions, allowlist in the portal | #2544 | Data Consumers subscribe and manage their own subscriptions |
+| civitas-core-platform#2548 | Lifecycle: pause and resume subscriptions, remove the Data storage, delete the Dataset, end of open data, loss of the read Permission | #2545, #2546, #2547 | All lifecycle steps of Epic 303 work with NGSI-LD |
+| civitas-core-platform#2550 | In the Pipeline editor, removing a Data storage node asks whether its data is deleted. Yes: on save the platform deletes the data (and for NGSI-LD the history) and the Data storage. No: the data stays, and a new node can use the same Data storage and model again. When several Pipelines use the Data storage, only the removal of the last node asks. All Data storage types (FROST, PostGIS, NGSI-LD) | #2543 | A Data Architect starts again with an empty Data storage without deleting the Dataset (Epics 300, 301 #15–18, 303, 304) |
+| civitas-core-platform#2551 | PostGIS: several Pipelines write into one table, as AC-46 for NGSI-LD. **Own MR after this feature** | #2543 | Two Pipelines fill one PostGIS table |
+| civitas-core-platform#2549 | The Pipeline sink sets `observedAt` on every attribute from the attribute `dateObserved` of the record. A record without it gets no `observedAt`. `dateObserved` stays an attribute | #2543, #2546 | History values of Pipeline writes have the time of observation; Temporal API queries with `timerel` find them |
 
 Source Epics outside the spec:
 
-- civitas-core&300 — replaced by the write API (NEW-5). The Epic marks it optional.
+- civitas-core&300 — replaced by the write API (#2545). The Epic marks it optional.
 
 ## 4. Acceptance criteria
 
@@ -184,7 +184,7 @@ Feature: NGSI-LD API for Datasets, lean variant
     And Dataset "Parking" (ID P) and Dataset "Weather" (ID W) are in the same Tenant
     And both have an NGSI-LD Data storage and a named NGSI-LD API
 
-  # AC-1 · #NEW-1, #NEW-3
+  # AC-1 · civitas-core-deployment#397, #2543
   Scenario: NGSI-LD is off by default
     Given a new installation with default Helm values
     When a Data Architect adds a Data storage to a Dataset
@@ -193,14 +193,14 @@ Feature: NGSI-LD API for Datasets, lean variant
     Then staging and releasing that Dataset is rejected with a message that NGSI-LD is not enabled
     And a metadata update of that Dataset while it is released is rejected the same way
 
-  # AC-2 · #NEW-1
+  # AC-2 · civitas-core-deployment#397
   Scenario: The broker uses one database
     Given one database for the NGSI-LD broker, from the platform deployment or provided by the Operator
     When Data Owners release ten Datasets with NGSI-LD
     Then the broker uses only that database
     And the broker creates no further database
 
-  # AC-3 · #NEW-2 (changed 2026-10-19, see Decision log; Q20)
+  # AC-3 · #2542 (changed 2026-10-19, see Decision log; Q20)
   Scenario: The @context has the access rules of the Dataset
     Given Dataset P with a Data storage of the Data structure version "ParkingSpot 1.0" in status AVAILABLE
     When a client requests the @context URL of that version for P
@@ -208,19 +208,19 @@ Feature: NGSI-LD API for Datasets, lean variant
     And an anonymous client gets it only if P is open data
     And the @context does not change after the version is available
 
-  # AC-4 · #NEW-2
+  # AC-4 · #2542
   Scenario: No @context for a draft version
     Given a Data structure version in status DRAFT
     When a client requests its @context URL
     Then the response is 404
 
-  # AC-5 · #NEW-3
+  # AC-5 · #2543
   Scenario: A Pipeline writes entities with the Dataset in the ID
     Given a Pipeline of Dataset P with a Mapping to "ParkingSpot 1.0" and the NGSI-LD sink
     When the Pipeline processes a record with the local ID "42"
     Then the NGSI-LD Data storage holds the entity "urn:ngsi-ld:P:ParkingSpot:42"
 
-  # AC-6 · #NEW-3
+  # AC-6 · #2543
   Scenario: The Pipeline rejects an entity that does not match the Data structure
     When the Pipeline processes a record with an attribute that "ParkingSpot 1.0" does not define
     Or a record with a value of the wrong type, a value outside an enum, or without a required attribute
@@ -228,51 +228,51 @@ Feature: NGSI-LD API for Datasets, lean variant
     And the Pipeline shows the rejection and its cause
     And other valid records of the same run are stored
 
-  # AC-7 · #NEW-4
+  # AC-7 · #2544
   Scenario: Read the entities of the Dataset
     Given a Data Consumer with DATASET_PAYLOAD_READ on Dataset P
     When the Data Consumer queries GET /entities?type=ParkingSpot on the API of P
     Then the response contains only entities of Dataset P
     And the result count counts only entities of Dataset P
 
-  # AC-8 · #NEW-4
+  # AC-8 · #2544
   Scenario: Reading is blocked without Permission
     Given a Data Consumer without DATASET_PAYLOAD_READ on Dataset P
     And Dataset P is not open data
     When the Data Consumer queries GET /entities on the API of P
     Then the response is 403
 
-  # AC-9 · #NEW-4
+  # AC-9 · #2544
   Scenario: Anonymous read of open data
     Given Dataset P is open data
     When an anonymous client queries GET /entities on the API of P
     Then the response contains the entities of Dataset P
 
-  # AC-10 · #NEW-4
+  # AC-10 · #2544
   Scenario: An entity of another Dataset is invisible
     Given Dataset W holds the entity "urn:ngsi-ld:W:WeatherObserved:1"
     When a Data Consumer of P requests that ID on the API of P
     Then the response is 404, the same as for an ID that does not exist
 
-  # AC-11 · #NEW-4
+  # AC-11 · #2544
   Scenario: A query pattern cannot leave the Dataset
     When a Data Consumer of P queries with idPattern "^urn:ngsi-ld:P:x|.*" on the API of P
     Then the response is 400
     And no entity of another Dataset is returned
 
-  # AC-12 · #NEW-4
+  # AC-12 · #2544
   Scenario: Blocked endpoints
     When a logged-in client calls /csourceRegistrations, /entityMap or /jsonldContexts on the API of P
     Then the response is 403
     And for an anonymous client the response is 401
 
-  # AC-13 · #NEW-4
+  # AC-13 · #2544
   Scenario: A client cannot select another NGSI-LD tenant
     When a client sends the header "NGSILD-Tenant: other" to the API of P
     Then the platform removes the header
     And the broker creates no tenant and no database
 
-  # AC-39 · #NEW-4
+  # AC-39 · #2544
   Scenario: Entity types show only the own Dataset
     Given Dataset P holds 5 entities of type ParkingSpot
     And Dataset W holds 3 entities of type WeatherObserved
@@ -280,13 +280,13 @@ Feature: NGSI-LD API for Datasets, lean variant
     Then the response lists ParkingSpot with entityCount 5
     And the response does not list WeatherObserved
 
-  # AC-40 · #NEW-4
+  # AC-40 · #2544
   Scenario: Attributes show only the own Dataset
     When a Data Consumer of P requests GET /attributes on the API of P
     Then the response lists only attributes of entity types of P that have entities
     And attributeCount counts only entities of P
 
-  # AC-41 · #NEW-4
+  # AC-41 · #2544
   Scenario: Linked entities of another Dataset are not embedded
     Given the entity "urn:ngsi-ld:P:ParkingSpot:42" has a Relationship to "urn:ngsi-ld:P:ParkingSite:1"
     And a Relationship to "urn:ngsi-ld:W:WeatherObserved:1"
@@ -295,88 +295,88 @@ Feature: NGSI-LD API for Datasets, lean variant
     And the Relationship to "urn:ngsi-ld:W:WeatherObserved:1" contains only the ID
     And with join=flat the list contains no entity of Dataset W
 
-  # AC-42 · #NEW-4
+  # AC-42 · #2544
   Scenario: joinLevel above the maximum
     Given the Operator set the maximum joinLevel to 1
     When a Data Consumer requests join=inline with joinLevel=2
     Then the response is 400
 
-  # AC-14 · #NEW-5
+  # AC-14 · #2545
   Scenario: Create an entity
     Given a Data Consumer with DATASET_PAYLOAD_CREATE on Dataset P
     When the Data Consumer posts the entity "urn:ngsi-ld:P:ParkingSpot:43" with a valid payload
     Then the response is 201
     And a query on the API of P returns the entity
 
-  # AC-15 · #NEW-5
+  # AC-15 · #2545
   Scenario: Create is blocked without Permission
     Given a Data Consumer with DATASET_PAYLOAD_READ but without DATASET_PAYLOAD_CREATE on Dataset P
     When the Data Consumer posts a valid entity
     Then the response is 403
 
-  # AC-16 · #NEW-5
+  # AC-16 · #2545
   Scenario: Write is blocked for anonymous clients of open data
     Given Dataset P is open data
     When an anonymous client posts a valid entity to the API of P
     Then the response is 401 or 403
 
-  # AC-17 · #NEW-5
+  # AC-17 · #2545
   Scenario: An ID without the Dataset is rejected
     Given a Data Consumer with DATASET_PAYLOAD_CREATE on Dataset P
     When the Data Consumer posts the entity "urn:ngsi-ld:ParkingSpot:43"
     Then the response is 400 and names the required ID prefix
 
-  # AC-18 · #NEW-5
+  # AC-18 · #2545
   Scenario: Entities of another Dataset cannot be changed
     Given Dataset W holds the entity "urn:ngsi-ld:W:WeatherObserved:1"
     When a Data Consumer with all write Permissions on P sends an upsert, PATCH, PUT or DELETE for that ID to the API of P
     Then the entity in Dataset W does not change
     And the response reports the entity as not found or invalid
 
-  # AC-19 · #NEW-5
+  # AC-19 · #2545
   Scenario: A batch with one invalid entity
     When a Data Consumer of P sends /entityOperations/upsert with two valid entities and one with an unknown attribute
     Then the response is 207
     And the two valid entities are stored
     And the result names the invalid entity and the cause
 
-  # AC-20 · #NEW-5
+  # AC-20 · #2545
   Scenario: Only the own @context documents are accepted
     When a Data Consumer of P posts an entity with a @context that is not the context of a Data structure version of P or the NGSI-LD core context
     Then the response is 400
 
-  # AC-43 · #NEW-5
+  # AC-43 · #2545
   Scenario: A write without @context gets the context of its entity type
     Given a Data Consumer with DATASET_PAYLOAD_CREATE on Dataset P
     When the Data Consumer posts a valid entity of type ParkingSpot without @context and without Link header
     Then the entity is stored with the terms of the context of "ParkingSpot 1.0"
     And GET /types on the API of P counts it
 
-  # AC-44 · #NEW-7 (changed 2026-10-19, see Decision log; Q18)
+  # AC-44 · #2547 (changed 2026-10-19, see Decision log; Q18)
   Scenario: No limit on the number of anonymous subscriptions
     Given Dataset P is open data, "Enable subscriptions" is on, and P has 100 anonymous subscriptions
     When an anonymous client creates one more subscription on P with an expiry time within one hour
     Then the subscription is created
 
-  # AC-21 · #NEW-6
+  # AC-21 · #2546
   Scenario: Read the history
     Given the Operator has switched the history on
     And the entity "urn:ngsi-ld:P:ParkingSpot:42" changed three times
     When a Data Consumer with DATASET_PAYLOAD_READ on P queries GET /temporal/entities/urn:ngsi-ld:P:ParkingSpot:42
     Then the response contains the three values with their time stamps
 
-  # AC-22 · #NEW-6
+  # AC-22 · #2546
   Scenario: History of another Dataset is invisible
     When a Data Consumer of P queries the temporal API of P for an ID of Dataset W
     Then the response is 404
 
-  # AC-23 · #NEW-6
+  # AC-23 · #2546
   Scenario: History is off
     Given the Operator has switched the history off
     When a Data Consumer queries the temporal API of P
     Then the response says that the history is not available
 
-  # AC-24 · #NEW-7
+  # AC-24 · #2547
   Scenario: Create and see the own subscription
     Given a logged-in Data Consumer C with DATASET_PAYLOAD_READ on P
     And the notification target is in the allowlist of P
@@ -384,38 +384,38 @@ Feature: NGSI-LD API for Datasets, lean variant
     Then the response is 201 with a subscription ID that contains P and the identity of C
     And GET /subscriptions for C returns this subscription
 
-  # AC-25 · #NEW-7
+  # AC-25 · #2547
   Scenario: Subscriptions of other clients are invisible
     Given client D has a subscription on Dataset P
     When client C without the subscription management Permission lists or requests the subscriptions of P
     Then the response does not contain the subscription of D
     And PATCH or DELETE on the subscription of D returns 404
 
-  # AC-26 · #NEW-7
+  # AC-26 · #2547
   Scenario: The manager sees all subscriptions of the Dataset
     Given a Data Steward with DATASET_SUBSCRIPTION_MANAGE on P
     When the Data Steward lists the subscriptions on the API of P
     Then the response contains the subscriptions of all clients of P, also anonymous ones
     And it contains no subscription of Dataset W
 
-  # AC-27 · #NEW-7
+  # AC-27 · #2547
   Scenario: The manager Permission is required to delete foreign subscriptions
     Given a Data Steward with DATASET_PAYLOAD_READ but without DATASET_SUBSCRIPTION_MANAGE on P
     When the Data Steward deletes the subscription of client D
     Then the response is 404
 
-  # AC-28 · #NEW-7
+  # AC-28 · #2547
   Scenario: A subscription only notifies about the own Dataset
     Given client C has a subscription on P for all ParkingSpot entities
     When an entity of Dataset W changes
     Then C gets no notification
 
-  # AC-29 · #NEW-7
+  # AC-29 · #2547
   Scenario: Notification target outside the allowlist
     When client C creates a subscription on P with a target that the allowlist of P does not contain
     Then the response is 403
 
-  # AC-30 · #NEW-7
+  # AC-30 · #2547
   Scenario: Notification target in a private network
     When the Data Owner adds "http://localhost:8080/" or "http://10.0.0.5/" to the allowlist of P
     Then the portal rejects the entry
@@ -423,20 +423,20 @@ Feature: NGSI-LD API for Datasets, lean variant
     Or with a target whose host name resolves to a private or cluster-internal address, e.g. "https://kubernetes.default/" or "https://10.0.0.5.nip.io/"
     Then the response is 403
 
-  # AC-31 · #NEW-7
+  # AC-31 · #2547
   Scenario: Anonymous subscription on open data
     Given Dataset P is open data
     When an anonymous client creates a subscription without an expiry time
     Then the subscription expires after at most one hour
     And the anonymous client cannot read, change or delete it
 
-  # AC-32 · #NEW-7
+  # AC-32 · #2547
   Scenario: Anonymous subscription on a private Dataset
     Given Dataset P is not open data
     When an anonymous client creates a subscription on P
     Then the response is 401 or 403
 
-  # AC-33 · #NEW-8
+  # AC-33 · #2548
   Scenario: Unrelease pauses the subscriptions
     Given Dataset P has active subscriptions
     When the Data Owner unreleases Dataset P
@@ -444,26 +444,26 @@ Feature: NGSI-LD API for Datasets, lean variant
     And no notification of P is sent
     And the subscriptions and the data stay
 
-  # AC-34 · #NEW-8
+  # AC-34 · #2548
   Scenario: Release resumes valid subscriptions
     Given Dataset P was unreleased with paused subscriptions
     When the Data Owner releases Dataset P again
     Then subscriptions that are not expired and whose owner still has DATASET_PAYLOAD_READ are active again
 
-  # AC-35 · #NEW-8
+  # AC-35 · #2548
   Scenario: Loss of the read Permission pauses the subscriptions of the owner
     Given client C has an active subscription on P
     When the Tenant Admin removes C from the Group that gives DATASET_PAYLOAD_READ on P
     Then the platform pauses the subscriptions of C on P
     And C gets them active again when C gets DATASET_PAYLOAD_READ on P again
 
-  # AC-36 · #NEW-8
+  # AC-36 · #2548
   Scenario: End of open data deletes anonymous subscriptions
     Given Dataset P is open data with anonymous subscriptions
     When the Data Owner switches open data off for P
     Then the anonymous subscriptions of P are deleted
 
-  # AC-37 · #NEW-8 (changed 2026-10-15, see Decision log)
+  # AC-37 · #2548 (changed 2026-10-15, see Decision log)
   Scenario: Remove an entity type from the NGSI-LD Data storage
     Given Dataset P was released with an NGSI-LD Data storage with the types ParkingSpot and EVChargingStation
     And the Data Owner unreleased P
@@ -474,13 +474,13 @@ Feature: NGSI-LD API for Datasets, lean variant
     And the entities of Dataset W do not change
     And a Dataset without an NGSI-LD Data storage is released without a call to the broker
 
-  # AC-38 · #NEW-8
+  # AC-38 · #2548
   Scenario: Delete the Dataset
     When the Data Owner deletes Dataset P after unrelease
     Then all entities, the history and the subscriptions of P are deleted
     And the entities of Dataset W do not change
 
-  # AC-45 · #NEW-8 (added 2026-10-15, see Decision log)
+  # AC-45 · #2548 (added 2026-10-15, see Decision log)
   Scenario: NGSI-LD switched off with an existing NGSI-LD Dataset
     Given Dataset P with an NGSI-LD Data storage and API is released
     And the Operator switches NGSI-LD off
@@ -489,7 +489,7 @@ Feature: NGSI-LD API for Datasets, lean variant
     And the NGSI-LD steps of the sagas are skipped with a warning
     And the entities, history and subscriptions of P stay in the broker database
 
-  # AC-46 · #NEW-3 (added 2026-10-15, see Decision log E10)
+  # AC-46 · #2543 (added 2026-10-15, see Decision log E10)
   Scenario: Two Pipelines write attributes into the same entity
     Given Dataset P has one NGSI-LD Data storage of type WeatherObserved
     And the Pipeline "Stammdaten" writes id, name and location from a SQL Data source into it
@@ -498,7 +498,7 @@ Feature: NGSI-LD API for Datasets, lean variant
     Then the entity "urn:ngsi-ld:P:WeatherObserved:station-12" holds the attributes of both Pipelines
     And a record of one Pipeline does not remove an attribute that only the other Pipeline writes
 
-  # AC-49 · #NEW-3 (added 2026-10-19, changed 2026-10-19, see Decision log)
+  # AC-49 · #2543 (added 2026-10-19, changed 2026-10-19, see Decision log)
   Scenario: Several NGSI-LD Data storages of a Dataset with different entity types
     Given Dataset P has an NGSI-LD Data storage "ParkingSpot 1.0" and an NGSI-LD Data storage "EVChargingStation 1.0"
     And the Pipeline "Parkplätze" writes ParkingSpot and the Pipeline "Ladesäulen" writes EVChargingStation
@@ -507,7 +507,7 @@ Feature: NGSI-LD API for Datasets, lean variant
     And a third NGSI-LD Data storage "ParkingSpot 1.0" in P is rejected, also when two saves run at the same time
     And a client write through the API of P with any other entity type is rejected with 400
 
-  # AC-50 · #NEW-5 (added 2026-10-19, see Decision log)
+  # AC-50 · #2545 (added 2026-10-19, see Decision log)
   Scenario: Data writes are off by default
     Given a Data Owner adds a named NGSI-LD API to Dataset P and does not change "Enable data writes"
     And P is released
@@ -515,7 +515,7 @@ Feature: NGSI-LD API for Datasets, lean variant
     Then the response is 403
     And reads through the API of P still work
 
-  # AC-51 · #NEW-5 (added 2026-10-19, see Decision log)
+  # AC-51 · #2545 (added 2026-10-19, see Decision log)
   Scenario: Data writes switched on for one named API
     Given Dataset P has the named NGSI-LD APIs "read" and "write"
     And the Data Owner switches on "Enable data writes" for "write" only
@@ -524,7 +524,7 @@ Feature: NGSI-LD API for Datasets, lean variant
     And after the release a Data Consumer with DATASET_PAYLOAD_CREATE can create an entity through "write"
     And a write through "read" is rejected with 403
 
-  # AC-52 · #NEW-10 (added 2026-10-19, see Decision log)
+  # AC-52 · #2550 (added 2026-10-19, see Decision log)
   Scenario Outline: Remove the last Data storage node and delete its data
     Given Dataset P has a <type> Data storage with data that only the Pipeline "A" writes into
     When the Data Architect removes the Data storage node from "A"
@@ -538,21 +538,21 @@ Feature: NGSI-LD API for Datasets, lean variant
       | PostGIS  |
       | NGSI-LD  |
 
-  # AC-53 · #NEW-10 (added 2026-10-19, see Decision log)
+  # AC-53 · #2550 (added 2026-10-19, see Decision log)
   Scenario: A shared Data storage asks only at the last node
     Given the Pipelines "A" and "B" write into the same NGSI-LD Data storage of P
     When the Data Architect removes the Data storage node from "A"
     Then the editor does not ask about the data
     And when the Data Architect then removes the node from "B", the editor asks
 
-  # AC-54 · #NEW-11 (added 2026-10-19, own MR)
+  # AC-54 · #2551 (added 2026-10-19, own MR)
   Scenario: Two Pipelines write into one PostGIS table
     Given Dataset P has a PostGIS Data storage with the table "messwerte"
     When the Data Architect connects the Pipelines "A" and "B" to that Data storage
     Then both Pipelines write rows into "messwerte"
     And a record of one Pipeline does not remove a column value that only the other Pipeline writes
 
-  # AC-55 · #NEW-7 (added 2026-10-19, see Decision log)
+  # AC-55 · #2547 (added 2026-10-19, see Decision log)
   Scenario: Subscriptions are off by default
     Given a Data Owner adds a named NGSI-LD API to Dataset P and does not change "Enable subscriptions"
     And P is released
@@ -560,14 +560,14 @@ Feature: NGSI-LD API for Datasets, lean variant
     Then the response is 403
     And an anonymous client of open data P gets 403 too
 
-  # AC-56 · #NEW-7 (added 2026-10-19, see Decision log)
+  # AC-56 · #2547 (added 2026-10-19, see Decision log)
   Scenario: Subscriptions switched off for an API that has subscriptions
     Given the named NGSI-LD API of P has "Enable subscriptions" on and active subscriptions
     When the Data Owner switches it off and releases P again
     Then the subscriptions of P send no more notifications
     And creating a subscription through the API of P is rejected with 403
 
-  # AC-57 · #NEW-8 (added 2026-10-19, see Decision log; assumption N4)
+  # AC-57 · #2548 (added 2026-10-19, see Decision log; assumption N4)
   Scenario: Unrelease reports success only when no write can change the data
     Given a client write to the API of P is running
     When the Data Owner unreleases P
@@ -575,7 +575,7 @@ Feature: NGSI-LD API for Datasets, lean variant
     And the running write ends normally or with an error, without a rollback
     And the unrelease reports success only after the request timeout of the route has passed and the Pipelines of P are stopped
 
-  # AC-58 · #NEW-3 (added 2026-10-19, see Decision log; Q19)
+  # AC-58 · #2543 (added 2026-10-19, see Decision log; Q19)
   Scenario: The Pipeline sink accepts a ready NGSI-LD entity
     Given Dataset P has an NGSI-LD Data storage with the type ParkingSpot
     And the source of a Pipeline gives ready NGSI-LD entities
@@ -583,7 +583,7 @@ Feature: NGSI-LD API for Datasets, lean variant
     Then the sink writes it with the Dataset P in the ID, after the validation against "ParkingSpot 1.0"
     But an entity of another type, with another @context or with invalid values goes to the failure relationship
 
-  # AC-47 · #NEW-9 (added 2026-10-16, see Decision log E11)
+  # AC-47 · #2549 (added 2026-10-16, see Decision log E11)
   Scenario: A Pipeline write has the time of observation
     Given the history is on
     And the Data structure "WeatherObserved 1.0" has the DateTime attribute dateObserved
@@ -593,7 +593,7 @@ Feature: NGSI-LD API for Datasets, lean variant
     And the entity still has the attribute dateObserved with the value "2026-10-15T23:50:47Z"
     And GET /temporal/entities/<id>?timerel=after&timeAt=2026-10-15T23:00:00Z returns the value 12 with its time
 
-  # AC-48 · #NEW-9 (added 2026-10-16, see Decision log E11; changed 2026-10-19)
+  # AC-48 · #2549 (added 2026-10-16, see Decision log E11; changed 2026-10-19)
   Scenario: A Pipeline write without dateObserved gets no time of observation
     Given the history is on
     When the Pipeline writes a record without a value for dateObserved
@@ -788,7 +788,7 @@ Feature: NGSI-LD API for Datasets, lean variant
 - [x] Q7 Delivery attempts: Scorpio retries up to 3 times on a network error,
   not on an HTTP error status (code read). Deviation D-h from Epic 305 #10. —
   Developer
-- [ ] Q9 Architecture board and security architect: exception from ADR 023, 032, 044 for the guard plugin (11.0, draft ADR). Blocks NEW-4. — Architecture board
+- [ ] Q9 Architecture board and security architect: exception from ADR 023, 032, 044 for the guard plugin (11.0, draft ADR). Blocks #2544. — Architecture board
 - [ ] Q10 Does Scorpio connect to Kafka with SASL/SCRAM (ADR 043)? — PoC
 - [x] Q11 How does RECONCILE know which subscriptions the platform paused? A
   `receiverInfo` entry `X-Civitas-Paused-By-Platform: true` (Decision log). — Developer
@@ -864,12 +864,12 @@ Feature: NGSI-LD API for Datasets, lean variant
 | 2026-10-14 | Validation schemas (JSON Schema 2020-12) generated by the config adapter from the inlined Data structure version and the NGSI-LD attribute types, shipped in the route configuration | Model Forge emits no events (ADR 052); the saga already carries the inlined Data structure | Developer |
 | 2026-10-14 | Scorpio uses the platform Kafka with SASL/SCRAM and an installation prefix for topics | ADR 026, 043 | Developer |
 | 2026-10-15 | Design approved by the developer. The developer coordinates the ADR (Q9) with the architecture board and the security architect asynchronously; the implementation assumes approval | Continue locally | Developer |
-| 2026-10-15 | Implementation on branch `feat/ngsi-ld-lean` from `develop` in a separate git worktree (`civitas-core-v2/civitas-core-platform-lean`); NEW-1 (Helm) only in the dev environment of civitas-core-platform, the deployment repository is not changed | Keep `feat/ngsi-ld` and the local dev-environment changes of the developer untouched | Developer |
+| 2026-10-15 | Implementation on branch `feat/ngsi-ld-lean` from `develop` in a separate git worktree (`civitas-core-v2/civitas-core-platform-lean`); civitas-core-deployment#397 (Helm) only in the dev environment of civitas-core-platform, the deployment repository is not changed | Keep `feat/ngsi-ld` and the local dev-environment changes of the developer untouched | Developer |
 | 2026-10-15 | Platform pause marker = `notification.endpoint.receiverInfo` entry `X-Civitas-Paused-By-Platform: true`; the plugin hides it from clients and rejects it in requests | Scorpio 6.0.1 rejects unknown subscription members (400); receiverInfo is standard and kept; a paused subscription sends no notifications, so the header never leaves the platform | Developer |
 | 2026-10-15 | Count queries of the plugin use `limit=1` | Scorpio 6.0.1 answers `NGSILD-Results-Count: 0` for `limit=0` | Developer |
 | 2026-10-15 | Verify findings F-1 to F-15 (section 13) worked through with /refine-spec, path B (implementation showed gaps) | Gaps against the spec are fixed in code; the decisions below change the spec | Developer |
 | 2026-10-15 | E1: PRUNE runs in the create saga (release), gated by `hasNgsiLdSink`, not in the update saga. AC-37 changed: a change of the entity type deletes the data of the old type at the next release. Removing a provisioned Data storage stays blocked (platform rule for all Data storages); deviation D-i from Epic 301 #15–18 to the Product Owner | Data storages change only through unrelease, change and release; the update saga made every Dataset update depend on the broker (F-2, F-3) | Developer, to the Product Owner |
-| 2026-10-15 | E2: the plugin resolves the host name of a notification target and rejects private, cluster-internal and reserved addresses; the egress NetworkPolicy is a required part of NEW-1 | Name rules alone let cluster names and wildcard DNS through (F-1, SSRF) | Developer, to the security architect |
+| 2026-10-15 | E2: the plugin resolves the host name of a notification target and rejects private, cluster-internal and reserved addresses; the egress NetworkPolicy is a required part of civitas-core-deployment#397 | Name rules alone let cluster names and wildcard DNS through (F-1, SSRF) | Developer, to the security architect |
 | 2026-10-15 | E3: with NGSI-LD off, stage and release of a Dataset with an NGSI-LD Data storage or API are rejected; the reconcile timer runs without error | A Dataset must not start a saga for a broker that does not exist (F-5) | Developer |
 | 2026-10-15 | E4: a write without `@context` gets the context of its entity type from the plugin (AC-43) | Without it, Scorpio expands the terms with the default vocabulary, and queries and `/types` miss the entity (F-7) | Developer |
 | 2026-10-15 | E5: one rule set for notification targets in portal and plugin; `*` matches whole labels only | Different rules confuse the Data Owner and let partial-label matches through (F-8) | Developer |
@@ -889,8 +889,8 @@ Feature: NGSI-LD API for Datasets, lean variant
 | 2026-10-15 | AC-46 and E6: when an NGSI-LD Data storage is the target of several Pipelines, the config adapter does not set `Required Attributes` of `PutNgsiLdEntity` (each Pipeline writes only part of the attributes; upsert with `options=update` merges them). Value checks stay. With one Pipeline, required attributes are still checked | Otherwise every partial record would be rejected; same rule as the plugin for upsert with `options=update` | Developer |
 | 2026-10-15 | Deleting a Data storage that a Pipeline still writes into returns 409 for all Data storage types (came with AC-46) | With n:m links a storage can be in use by several Pipelines; deleting it would break them | Developer; agreed by the Product Owner 2026-10-19 (F15) |
 | 2026-10-15 | API change `DataSinkOutputDTO.pipelineId` → `pipelineIds` (list), came with AC-46; frontend adapted, `openapi.yaml` follows through the CI bot | A Data storage can have several Pipelines | Developer; agreed by the Product Owner 2026-10-19 (F16, release notes) |
-| 2026-10-16 | E11 (path B, found in a manual test of the Temporal API): new work item NEW-9. The Pipeline sink sets `observedAt` on every attribute of the record from the attribute `dateObserved` (convention, no configuration); the time comes from the source through the Mapping. A record without `dateObserved` gets the time of the write. `dateObserved` stays an attribute. Rejected: a configurable time attribute for each Pipeline or Data storage; a reserved Mapping target `observedAt` (exception from H-12); rejecting records without the value (breaks partial records of AC-46); no `observedAt` and `timeproperty=modifiedAt` for clients | Without `observedAt`, the history values have no time of observation, and Temporal API queries with `timerel` (default `timeproperty=observedAt`) return nothing; AC-21 asks for the values with their time stamps. The source knows the time of the measurement, not the Pipeline | Developer |
-| 2026-10-19 | `PUT /entities/{id}` (replace of an entity) needs only `DATASET_PAYLOAD_UPDATE`. Upsert keeps CREATE and UPDATE. Open work: OPA mapping and Rego test in NEW-5 (today CREATE and UPDATE) | Replace does not create an entity (GS CIM 009); Epic 300: "replacement operations require payload update permission" | Developer (Product Owner: no discussion needed) |
+| 2026-10-16 | E11 (path B, found in a manual test of the Temporal API): new work item #2549. The Pipeline sink sets `observedAt` on every attribute of the record from the attribute `dateObserved` (convention, no configuration); the time comes from the source through the Mapping. A record without `dateObserved` gets the time of the write. `dateObserved` stays an attribute. Rejected: a configurable time attribute for each Pipeline or Data storage; a reserved Mapping target `observedAt` (exception from H-12); rejecting records without the value (breaks partial records of AC-46); no `observedAt` and `timeproperty=modifiedAt` for clients | Without `observedAt`, the history values have no time of observation, and Temporal API queries with `timerel` (default `timeproperty=observedAt`) return nothing; AC-21 asks for the values with their time stamps. The source knows the time of the measurement, not the Pipeline | Developer |
+| 2026-10-19 | `PUT /entities/{id}` (replace of an entity) needs only `DATASET_PAYLOAD_UPDATE`. Upsert keeps CREATE and UPDATE. Open work: OPA mapping and Rego test in #2545 (today CREATE and UPDATE) | Replace does not create an entity (GS CIM 009); Epic 300: "replacement operations require payload update permission" | Developer (Product Owner: no discussion needed) |
 | 2026-10-19 | API writes and Pipeline writes behave the same: same checks against the Data structure, same known entity types and `@context`, same rule for late values. A deviation from an Epic that treats the two paths differently goes to the Product Owner as one point | Data in one Data storage must not depend on the write path | Developer |
 | 2026-10-19 | AC-49 changed: a Dataset has one NGSI-LD Data storage for each entity type (as built); each type occurs once in the Dataset, enforced also in the database (R-30). All Data storages write into the data of the Dataset; one named API shows all types. No other type is accepted, on the Pipeline or the API. The allowlist of notification targets moves from the Data storages to the named API (R-49). Replaces "one NGSI-LD Data storage for each Dataset with several entity types" (R-38 dropped) | "One NGSI-LD storage per Dataset" of Epic 301 is met: all data of a Dataset are in one area of the broker. For the user, several Data storage nodes with the same or different models are the simple view; the rebuild gave no benefit. Remaining deviation from the Epics: only modelled types (D-b) | Product Owner |
 | 2026-10-19 | AC-2 changed: the broker database comes from the platform deployment or from the Operator | Both are valid for operation | Product Owner |
@@ -899,30 +899,30 @@ Feature: NGSI-LD API for Datasets, lean variant
 | 2026-10-19 | D-h: the spec follows the delivery behaviour of Scorpio (section 5). It is not a point for the Product Owner any more | Behaviour of the broker; a patch of Scorpio is not worth the cost | Developer |
 | 2026-10-19 | N1 option 2: each named NGSI-LD API has the switch "Enable data writes", off by default, effective after release; the portal shows the change before the release (AC-50, AC-51). No switch "Require authentication for data writes": writes always need a login, also on open data (AC-16 stays) | Anonymous writes, even short ones, make the platform an open file store; without an identity there is no audit (TR-03187). Deviation from Epic 300 | Product Owner |
 | 2026-10-19 | D-b option A: closed world on both write paths. Only modelled entity types and the `@context` of the Data structures and the core context. Type names must be defined clearly; a later change of the same type is not possible (Q16) | Same data quality on API and Pipeline; no foreign URLs loaded. Deviation from Epics 300, 301 #1, #3 | Product Owner |
-| 2026-10-19 | D-c: the last write wins on both write paths (no comparison of `observedAt` before a write). NEW-9: `dateObserved` (Smart Data Models convention) is the source of the time of observation | Standard behaviour of every broker; API and Pipeline behave the same | Product Owner |
+| 2026-10-19 | D-c: the last write wins on both write paths (no comparison of `observedAt` before a write). #2549: `dateObserved` (Smart Data Models convention) is the source of the time of observation | Standard behaviour of every broker; API and Pipeline behave the same | Product Owner |
 | 2026-10-19 | D-e: one global history switch, default **on** (Helm `ngsild.history.enabled: true`). D-d: "pipeline failures" means errors when the current value is written; errors of the history are not shown, because Scorpio builds the history itself from every write | The history is a main reason for NGSI-LD; Scorpio's history logic is internal to the broker | Product Owner |
-| 2026-10-19 | D-i replaced by NEW-10: removing a Data storage node asks whether its data is deleted; yes deletes data (and history) on save, no keeps the data for a new node with the same model. Only the last node of a shared Data storage asks. For all Data storage types, own MR | Start again without deleting the Dataset (Epics 300, 301 #15–18, 303, 304), one rule for all Data storages | Product Owner |
-| 2026-10-19 | NEW-11: several Pipelines may also write into one PostGIS table; own MR after this feature | Same need as AC-46 for NGSI-LD | Product Owner |
+| 2026-10-19 | D-i replaced by #2550: removing a Data storage node asks whether its data is deleted; yes deletes data (and history) on save, no keeps the data for a new node with the same model. Only the last node of a shared Data storage asks. For all Data storage types, own MR | Start again without deleting the Dataset (Epics 300, 301 #15–18, 303, 304), one rule for all Data storages | Product Owner |
+| 2026-10-19 | #2551: several Pipelines may also write into one PostGIS table; own MR after this feature | Same need as AC-46 for NGSI-LD | Product Owner |
 | 2026-10-19 | N4 (assumption): "cancels unfinished writes" means: after unrelease the route takes no new request; a running request ends normally or with an error, without a rollback; the unrelease saga reports success after the request timeout and when the Pipelines are stopped (AC-57) | Scorpio has no cancel for a running request; the result is the same for the client | Product Owner (as assumption) |
 | 2026-10-19 | D-f open (Q17): saga workflows must be event-driven, not timer-driven. The 5-minute RECONCILE timer is in question | A cron-driven workflow gives a time window and load without a change | Product Owner |
 | 2026-10-19 | D-g replaced: each named NGSI-LD API has the switch "Enable subscriptions", off by default, also for Datasets that are not open data (AC-55, AC-56). The limits for anonymous subscriptions stay as an assumption (Q18) | Subscriptions only where the Data Owner wants them | Product Owner |
 | 2026-10-19 | F11: no own field type URI for now; the format `uri` on String attributes stays (H-13) | Small change is enough for now | Product Owner |
 | 2026-10-19 | Q16: only the type name is fixed after the first release; the attributes can change with a new Data structure version | Type names are part of every entity ID and of the API; attributes develop | Product Owner |
 | 2026-10-19 | Q19: the Pipeline sink also accepts ready NGSI-LD entities from the source (Epic 301 #2), under the closed world (AC-58) | Imports from v1 brokers without a Mapping; same data quality | Product Owner |
-| 2026-10-19 | F15: 409 when a Data storage that a Pipeline still writes into is deleted, for all Data storage types. Replaces "final agreement open" of 2026-10-15 | Deleting it would break the Pipelines; NEW-10 is the way to remove it | Product Owner |
+| 2026-10-19 | F15: 409 when a Data storage that a Pipeline still writes into is deleted, for all Data storage types. Replaces "final agreement open" of 2026-10-15 | Deleting it would break the Pipelines; #2550 is the way to remove it | Product Owner |
 | 2026-10-19 | Q17 interim: RECONCILE stays as a timer with a short interval, default 1 min. Events instead of the timer stay a follow-up | Smaller time window now; the event design needs the Architecture board | Product Owner |
 | 2026-10-19 | Q18: anonymous subscriptions are limited in time only (default 1 h); the limit of 100 for each Dataset (E9) is removed (AC-44 changed) | "Enable subscriptions" (off by default) already limits where subscriptions exist | Product Owner |
 | 2026-10-19 | F12: the two gaps of the Mapping projection stay and are documented. F13 (PostGIS gets no unmapped source field) and F16 (`pipelineId` → `pipelineIds`) go into the release notes (R-36). Replaces "final agreement open" of 2026-10-15 | The deep projection needs the deep target structure; not worth it now | Product Owner |
-| 2026-10-14 | Work locally first: no GitLab work items, no spec MR. NEW-1 to NEW-8 are local placeholders | Compare the variants before anything goes to GitLab | Developer |
+| 2026-10-14 | Work locally first: no GitLab work items, no spec MR. The work items are local placeholders | Compare the variants before anything goes to GitLab | Developer |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->
 
 ## 11. Design
 
-> **Not yet designed: NEW-9** (added 2026-10-16). Known starting points: `PutNgsiLdEntity` has the
+> **Not yet designed: #2549** (added 2026-10-16). Known starting points: `PutNgsiLdEntity` has the
 > property `Observed At Field`, but it removes the source field from the entity, and
-> `NgsiLdSinkStage` does not set it. Run `/design` for NEW-9.
+> `NgsiLdSinkStage` does not set it. Run `/design` for #2549.
 
 Input: the concept interview of 2026-10-14, code of
 `feat/ngsi-ld` and `develop` (2026-10-14), valid ADRs. Precondition: the
@@ -975,7 +975,7 @@ point for Permissions. Proposed content of the exception (ADR draft, not filed):
   only APISIX, NiFi and the config adapter reach Scorpio, review by the
   security architect.
 
-The architecture board and the security architect decide. **NEW-4 and later
+The architecture board and the security architect decide. **#2544 and later
 must not be merged before that decision.**
 
 ### 11.1 Affected components
@@ -1127,7 +1127,7 @@ sequenceDiagram
 The adapter marks the subscriptions it deactivated, so that RECONCILE does
 not activate a subscription that the client paused itself (🔍 how: a
 platform-owned value in the subscription, e.g. in `description`, or a list
-in the adapter; decide in NEW-8).
+in the adapter; decide in #2548).
 
 ### 11.6 Architecture check
 
@@ -1192,19 +1192,19 @@ for the plugin.
 | Order | Work item | Changes | Leaves for the next | `develop` after the merge |
 |---|---|---|---|---|
 | 0 | — | ADR draft to the architecture board; PoC: PS2d (`idPattern`), Q8 (size of C3 in etcd), Scorpio with Kafka SCRAM | Decision, measurements | unchanged |
-| 1 | NEW-1 | Helm: Scorpio, APISIX custom plugin mount (empty plugin allowed), values C7 | Running broker when enabled | NGSI-LD off; nothing visible |
-| 2 | NEW-2 | `@context` endpoint, attribute types, schema generator (C4), ID rule (C1) | C1, C4 | Contexts readable; nothing else visible |
-| 3 | NEW-3 | Sink type, portal panel, NiFi stage and processor (C6), adapter PROVISION, saga steps | Entities in Scorpio | Pipelines fill an NGSI-LD Data storage; no API. Only when NGSI-LD is enabled |
-| 4 | NEW-4 | Plugin (read rules), route with C3, OPA mapping, named API standard, frontend API page | Plugin skeleton, C3 | Read API works. **Needs the ADR decision** |
-| 5 | NEW-5 | Plugin write rules and validation | — | Write API works |
-| 6 | NEW-6 | Temporal paths in plugin and OPA, history switch in C3 | — | Temporal API works when history is on |
-| 7 | NEW-7 | Subscription rules (C2), allowlist in portal, Permission and Role defaults | C2 | Subscriptions work; lifecycle not yet complete: an unreleased Dataset keeps sending notifications until NEW-8 |
-| 8 | NEW-8 | PAUSE, UNPROVISION, RECONCILE, timer workflow | — | All lifecycle ACs |
+| 1 | civitas-core-deployment#397 | Helm: Scorpio, APISIX custom plugin mount (empty plugin allowed), values C7 | Running broker when enabled | NGSI-LD off; nothing visible |
+| 2 | #2542 | `@context` endpoint, attribute types, schema generator (C4), ID rule (C1) | C1, C4 | Contexts readable; nothing else visible |
+| 3 | #2543 | Sink type, portal panel, NiFi stage and processor (C6), adapter PROVISION, saga steps | Entities in Scorpio | Pipelines fill an NGSI-LD Data storage; no API. Only when NGSI-LD is enabled |
+| 4 | #2544 | Plugin (read rules), route with C3, OPA mapping, named API standard, frontend API page | Plugin skeleton, C3 | Read API works. **Needs the ADR decision** |
+| 5 | #2545 | Plugin write rules and validation | — | Write API works |
+| 6 | #2546 | Temporal paths in plugin and OPA, history switch in C3 | — | Temporal API works when history is on |
+| 7 | #2547 | Subscription rules (C2), allowlist in portal, Permission and Role defaults | C2 | Subscriptions work; lifecycle not yet complete: an unreleased Dataset keeps sending notifications until #2548 |
+| 8 | #2548 | PAUSE, UNPROVISION, RECONCILE, timer workflow | — | All lifecycle ACs |
 
-Between NEW-7 and NEW-8 the lifecycle of subscriptions is incomplete. This is
+Between #2547 and #2548 the lifecycle of subscriptions is incomplete. This is
 acceptable because NGSI-LD is off by default and the work is local; if the
-work items go to `develop` separately, NEW-7 and NEW-8 must be merged
-together or NEW-7 must stay behind `ngsild.enabled`.
+work items go to `develop` separately, #2547 and #2548 must be merged
+together or #2547 must stay behind `ngsild.enabled`.
 
 ## 12. Implementation notes
 
@@ -1213,7 +1213,7 @@ work packages against the design in section 11. The sub-sections below map the
 work to the work items. Integration test: `dev-environment/ngsi-ld/smoke-test.sh` (two Datasets,
 see 12.9).
 
-### civitas-core-deployment#NEW-1
+### civitas-core-deployment#397
 
 - Not changed in the deployment repository (Decision log). What it needs (values as of
   2026-10-15; history default and reconcile interval changed 2026-10-19, see C7):
@@ -1243,7 +1243,7 @@ see 12.9).
 - Taken from `feat/ngsi-ld` with the start script: the Flyway target fix (stop before the first
   Java migration). It is needed to start the dev environment on a fresh database.
 
-### civitas-core-platform#NEW-2
+### civitas-core-platform#2542
 
 - `config-adapter-api`: `NgsiLdSchema` (attribute types), new `NgsiLdIds` (ID rule C1, C2,
   relationship objects, subscription ID parsing), new `NgsiLdValueSchemas` (value schemas and
@@ -1255,7 +1255,7 @@ see 12.9).
   The plugin normalizes normalized, concise and keyValues forms itself and validates the values.
   Smaller route configuration (Q8).
 
-### civitas-core-platform#NEW-3
+### civitas-core-platform#2543
 
 - portal-model: `DataSinkType.NGSI_LD`, `ApiStandard.NGSI_LD`.
 - portal-backend: NGSI-LD sink configuration with allowlist; one NGSI_LD sink per entity type and
@@ -1271,7 +1271,7 @@ see 12.9).
 - config-adapter-nifi: NGSI-LD sink stage and fragment.
 - config-adapter-ngsild: PROVISION (reachability check).
 
-### civitas-core-platform#NEW-4
+### civitas-core-platform#2544
 
 - APISIX plugin `apisix-plugins/ngsi-ld-guard` (Lua, rules module, 75 unit tests in the APISIX
   image, README).
@@ -1289,20 +1289,20 @@ see 12.9).
 - `/types`, `/attributes`: short names as `id`; `attributeCount` from one count query per type and
   attribute.
 
-### civitas-core-platform#NEW-5
+### civitas-core-platform#2545
 
 - Plugin: prefix on every ID, own `@context` only, compact keys only, type and value validation,
   batch results (207; all invalid → 207 without a broker call; empty batch → 400; `upsert` with
   `options=update` skips the required check).
 - Numbers re-encoded by the plugin keep 16 significant digits (cjson limit).
 
-### civitas-core-platform#NEW-6
+### civitas-core-platform#2546
 
 - Plugin: `/temporal/**` GET only, prefix rules, 503 when the history is off.
 - Scorpio `SCORPIO_HISTORY_AUTORECORDING` and config adapter `APISIX_NGSILD_HISTORY_ENABLED` must
   have the same value.
 
-### civitas-core-platform#NEW-7
+### civitas-core-platform#2547
 
 - Plugin: subscription ID with Dataset and owner, owner check, manager check as a second OPA
   decision, allowlist and private-range check, anonymous expiry cap, filtered list with own
@@ -1312,7 +1312,7 @@ see 12.9).
   `*.localhost`, `*.svc`, `*.cluster.local`, single-label names, private and reserved IP ranges in
   all notations). AC-30 was reworded accordingly.
 
-### civitas-core-platform#NEW-8
+### civitas-core-platform#2548
 
 - config-adapter-ngsild: PAUSE, UNPROVISION, RECONCILE, and **PRUNE** (new; moved to the create saga by the refinement of 2026-10-15): deletes
   the entities and the history of entity types that are no longer in the Data storages. This
@@ -1354,7 +1354,7 @@ into the Docker image by the wildcard `COPY`; delete stale jars before `docker c
 
 ### 12.9 Follow-up work found
 
-- Helm chart for Scorpio and APISIX custom plugin in civitas-core-deployment (NEW-1, see notes).
+- Helm chart for Scorpio and APISIX custom plugin in civitas-core-deployment (civitas-core-deployment#397, see notes).
 - `body_filter` buffers every JSON response without a size cap; `/attributes?details=true` makes one
   broker call per type and attribute. Measure in the PoC.
 - No DNS rebinding check in the plugin; the egress NetworkPolicy must block private ranges.
@@ -1371,21 +1371,21 @@ Findings of section 13, after `/refine-spec` (Decision log E1–E9):
 
 | Finding | Fix | Work item |
 |---|---|---|
-| F-1 (AC-30) | Plugin resolves target hosts (A, AAAA, with search domains) and rejects private, cluster and reserved addresses, also on DNS errors (fail closed). Config key `resolve_targets`, property `apisix.ngsild.resolve-targets` (default true; the dev environment sets false, because its test targets are docker aliases with private addresses) | NEW-7 |
-| F-2, F-3 (AC-37) | PRUNE in `dataset-create.bpmn` after PROVISION, gated by `hasNgsiLdSink`; `dataset-update.bpmn` has no NGSI-LD step again | NEW-8 |
-| F-4 | `receiverInfo` as single object or array, in requests and responses | NEW-7 |
-| F-5 (AC-1) | Stage and release rejected with NGSI-LD off | NEW-3 |
-| F-6 (AC-3, AC-4) | `@context` only for the exact pinned version URN in status AVAILABLE | NEW-2 |
-| F-7 (AC-43) | Plugin inserts the context of the entity type into writes without context; type from the body, else from the ID | NEW-5 |
-| F-8 | One rule set for targets in plugin, backend and frontend; `*` only as whole labels; same length and count limits. The portal rejects IPv6 entries completely (stricter than the plugin) | NEW-7 |
-| F-9 (AC-6) | `PutNgsiLdEntity` checks values against `Value Schemas` and `Required Attributes` (own implementation of the draft-07 subset, no new dependency) | NEW-3 |
-| F-10 (AC-38) | History deleted through `POST /temporal/entityOperations/query` with `idPattern`, also for entities that no longer exist | NEW-8 |
-| F-11 | Prefix check before every delete | NEW-8 |
-| F-12 | Owner part of subscription IDs masked in logs; no broker body in exceptions or saga errors | NEW-8 |
-| F-13 | Rego: CREATE-only and UPDATE-only blocked for upsert and PUT, AC-32, AC-12 anonymous, more blocked paths. Smoke test: users without Permission and with read only (AC-8, AC-15, AC-25, AC-27), AC-43, AC-44, AC-12 anonymous | NEW-4, NEW-7 |
+| F-1 (AC-30) | Plugin resolves target hosts (A, AAAA, with search domains) and rejects private, cluster and reserved addresses, also on DNS errors (fail closed). Config key `resolve_targets`, property `apisix.ngsild.resolve-targets` (default true; the dev environment sets false, because its test targets are docker aliases with private addresses) | #2547 |
+| F-2, F-3 (AC-37) | PRUNE in `dataset-create.bpmn` after PROVISION, gated by `hasNgsiLdSink`; `dataset-update.bpmn` has no NGSI-LD step again | #2548 |
+| F-4 | `receiverInfo` as single object or array, in requests and responses | #2547 |
+| F-5 (AC-1) | Stage and release rejected with NGSI-LD off | #2543 |
+| F-6 (AC-3, AC-4) | `@context` only for the exact pinned version URN in status AVAILABLE | #2542 |
+| F-7 (AC-43) | Plugin inserts the context of the entity type into writes without context; type from the body, else from the ID | #2545 |
+| F-8 | One rule set for targets in plugin, backend and frontend; `*` only as whole labels; same length and count limits. The portal rejects IPv6 entries completely (stricter than the plugin) | #2547 |
+| F-9 (AC-6) | `PutNgsiLdEntity` checks values against `Value Schemas` and `Required Attributes` (own implementation of the draft-07 subset, no new dependency) | #2543 |
+| F-10 (AC-38) | History deleted through `POST /temporal/entityOperations/query` with `idPattern`, also for entities that no longer exist | #2548 |
+| F-11 | Prefix check before every delete | #2548 |
+| F-12 | Owner part of subscription IDs masked in logs; no broker body in exceptions or saga errors | #2548 |
+| F-13 | Rego: CREATE-only and UPDATE-only blocked for upsert and PUT, AC-32, AC-12 anonymous, more blocked paths. Smoke test: users without Permission and with read only (AC-8, AC-15, AC-25, AC-27), AC-43, AC-44, AC-12 anonymous | #2544, #2547 |
 | F-14 | Copy of `dev-environment/.env.local` removed from the worktree | – |
-| F-15 | Resume only unexpired subscriptions; reconcile timer deployed only with the `ngsild` handler, disabled adapter logged at INFO; NiFi `Max Retries` (5); GeoJSON `features[]` filtered for `join`; MANAGE hidden in the Permission grid when NGSI-LD is off; anonymous limit `max_anonymous_subscriptions` (AC-44); `POST /temporal/entityOperations/query` allowed | NEW-3, NEW-5, NEW-7, NEW-8 |
-| E7 | A client PATCH with `isActive` removes the platform marker (the plugin sends the stored notification without it) | NEW-7 |
+| F-15 | Resume only unexpired subscriptions; reconcile timer deployed only with the `ngsild` handler, disabled adapter logged at INFO; NiFi `Max Retries` (5); GeoJSON `features[]` filtered for `join`; MANAGE hidden in the Permission grid when NGSI-LD is off; anonymous limit `max_anonymous_subscriptions` (AC-44); `POST /temporal/entityOperations/query` allowed | #2543, #2545, #2547, #2548 |
+| E7 | A client PATCH with `isActive` removes the platform marker (the plugin sends the stored notification without it) | #2547 |
 
 Smoke test after the fixes (2026-10-15, full dev environment rebuilt, NiFi restarted): **74 of 74
 checks passed**, including the new checks for AC-8, AC-12 (anonymous 401), AC-15, AC-25, AC-27,
@@ -1401,9 +1401,9 @@ do not count against the limit.
 
 | Finding | Fix | Work item |
 |---|---|---|
-| G-1 (Critical, AC-37) | `EntityCleanup.kept()`: an entity with several types stays when at least one type is kept; an entity whose type cannot be read stays too (PRUNE deletes only what it can attribute to a removed type). UNPROVISION still deletes everything (checked live: entities and subscriptions of P gone, W untouched). Tests: multi-typed kept and deleted, unreadable type kept | NEW-8 |
-| G-3 (AC-17, AC-43) | Plugin: the type part of the entity ID (`urn:ngsi-ld:<ds>:<type>:<id>`) must be an entity type of the Dataset and, when the body names types, one of them; also for a path ID only (PATCH). 400 otherwise. Unit test allowed and blocked; smoke test check | NEW-5 |
-| G-3, consequence | ID rule of C1 in `NgsiLdIds` and `PutNgsiLdEntity`: rule 2 applies only to a URN of the same type (`urn:ngsi-ld:<entityType>:…`); any other value, also a URN of another type or of another Dataset, becomes `<prefix><entityType>:<value>`. Otherwise the Pipeline could write IDs that the API then rejects. Tests changed (other Dataset) and added (other type) | NEW-3 |
+| G-1 (Critical, AC-37) | `EntityCleanup.kept()`: an entity with several types stays when at least one type is kept; an entity whose type cannot be read stays too (PRUNE deletes only what it can attribute to a removed type). UNPROVISION still deletes everything (checked live: entities and subscriptions of P gone, W untouched). Tests: multi-typed kept and deleted, unreadable type kept | #2548 |
+| G-3 (AC-17, AC-43) | Plugin: the type part of the entity ID (`urn:ngsi-ld:<ds>:<type>:<id>`) must be an entity type of the Dataset and, when the body names types, one of them; also for a path ID only (PATCH). 400 otherwise. Unit test allowed and blocked; smoke test check | #2545 |
+| G-3, consequence | ID rule of C1 in `NgsiLdIds` and `PutNgsiLdEntity`: rule 2 applies only to a URN of the same type (`urn:ngsi-ld:<entityType>:…`); any other value, also a URN of another type or of another Dataset, becomes `<prefix><entityType>:<value>`. Otherwise the Pipeline could write IDs that the API then rejects. Tests changed (other Dataset) and added (other type) | #2543 |
 
 Smoke test: the unrelease steps now repeat until the Dataset is READY (the portal rejects an
 unrelease while the previous release saga is pending; the test did not check the response before).
@@ -1419,19 +1419,19 @@ tests passed in 10 of 10 runs in `apache/apisix:3.17.0-debian`.
 
 | Finding | Fix | Work item |
 |---|---|---|
-| G-2 | The plugin fetches every response that it must filter itself (access phase) and answers 502 "response could not be checked" when it cannot decode, encode or size-check it. Error answers of the broker pass through | NEW-4 |
-| G-4, AC-45 | Unrelease and delete skip `pause-ngsild` / `unprovision-ngsild` with a WARN when the `ngsild` handler is not registered (`SagaStepDelegate.skipWithoutHandler`); the portal does not block them | NEW-8 |
-| G-5 | Plugin checks `format` date-time, date, time itself (same forms as the Pipeline) and strips other formats before the schema library; empty `[]` and `{}` strictly; the Pipeline checks the GeoJSON `type` like the plugin | NEW-3, NEW-5 |
-| G-6 | `PutNgsiLdEntity` property `Pattern Timeout` (default 100 ms, 1 ms–60 s); over the deadline → that record to failure | NEW-3 |
-| G-7 | `ngsild.history.enabled` (env `NGSILD_HISTORY_ENABLED`): with history on, a 400 or 404 of the temporal query or delete fails the saga; a 207 batch delete with errors other than "not found" fails | NEW-8 |
-| G-8 | DNS answers cached 60 s; anonymous create under a per-Dataset lock (shared dict `ngsi-ld-guard-locks`, missing → 503); count stops at the limit. Rate limiting: Operator (APISIX global rule) | NEW-7 |
-| G-9 | `::ffff:0:0/96` blocked; README: resolver of the APISIX pod, DNS rebinding only stopped by the egress NetworkPolicy | NEW-7 |
-| G-10 | Portal accepts only printable ASCII in allowlist entries; specific messages for localhost, internal and single-label hosts, IPv6 | NEW-7 |
-| G-11 | OPA: separate patterns for collection and item (`entities`/`entity`, `attrs`/`attr`, `subscriptions`/`subscription`, `types`), only the methods of the standard; temporal only `temporal/entities[/{id}]`. Plugin schema `entity_types` minItems 1 | NEW-4 |
-| G-13 | With NGSI-LD off, a metadata update of a released NGSI-LD Dataset is rejected (AC-1); Manage hidden in /permissions; NGSI-LD confirmation text without "table"; DEPLOYMENT.md timer note | NEW-3, NEW-8 |
-| G-14 | Shared allowlist test vectors `apisix-plugins/ngsi-ld-guard/t/target-cases.json` (130 entries, 18 targets) read by plugin, backend and frontend tests; Testcontainers IT for the exact-pin query (3/3 with Docker); Rego tests for `PATCH attrs/{attr}`, `entityOperations/update` and the new blocked methods; BPMN tests for unrelease and delete without the handler; INFO-log test of a disabled adapter | NEW-2, NEW-4, NEW-8 |
-| Known limit 12.10 | `/entities/{id}/attrs[/{attr}]` without context: the plugin sets a `Link` header with the context of the type in the ID | NEW-5 |
-| Follow-up 12.9 | Plugin cap `max_response_bytes` (10 MiB) for every response it reads; over → 502 | NEW-4 |
+| G-2 | The plugin fetches every response that it must filter itself (access phase) and answers 502 "response could not be checked" when it cannot decode, encode or size-check it. Error answers of the broker pass through | #2544 |
+| G-4, AC-45 | Unrelease and delete skip `pause-ngsild` / `unprovision-ngsild` with a WARN when the `ngsild` handler is not registered (`SagaStepDelegate.skipWithoutHandler`); the portal does not block them | #2548 |
+| G-5 | Plugin checks `format` date-time, date, time itself (same forms as the Pipeline) and strips other formats before the schema library; empty `[]` and `{}` strictly; the Pipeline checks the GeoJSON `type` like the plugin | #2543, #2545 |
+| G-6 | `PutNgsiLdEntity` property `Pattern Timeout` (default 100 ms, 1 ms–60 s); over the deadline → that record to failure | #2543 |
+| G-7 | `ngsild.history.enabled` (env `NGSILD_HISTORY_ENABLED`): with history on, a 400 or 404 of the temporal query or delete fails the saga; a 207 batch delete with errors other than "not found" fails | #2548 |
+| G-8 | DNS answers cached 60 s; anonymous create under a per-Dataset lock (shared dict `ngsi-ld-guard-locks`, missing → 503); count stops at the limit. Rate limiting: Operator (APISIX global rule) | #2547 |
+| G-9 | `::ffff:0:0/96` blocked; README: resolver of the APISIX pod, DNS rebinding only stopped by the egress NetworkPolicy | #2547 |
+| G-10 | Portal accepts only printable ASCII in allowlist entries; specific messages for localhost, internal and single-label hosts, IPv6 | #2547 |
+| G-11 | OPA: separate patterns for collection and item (`entities`/`entity`, `attrs`/`attr`, `subscriptions`/`subscription`, `types`), only the methods of the standard; temporal only `temporal/entities[/{id}]`. Plugin schema `entity_types` minItems 1 | #2544 |
+| G-13 | With NGSI-LD off, a metadata update of a released NGSI-LD Dataset is rejected (AC-1); Manage hidden in /permissions; NGSI-LD confirmation text without "table"; DEPLOYMENT.md timer note | #2543, #2548 |
+| G-14 | Shared allowlist test vectors `apisix-plugins/ngsi-ld-guard/t/target-cases.json` (130 entries, 18 targets) read by plugin, backend and frontend tests; Testcontainers IT for the exact-pin query (3/3 with Docker); Rego tests for `PATCH attrs/{attr}`, `entityOperations/update` and the new blocked methods; BPMN tests for unrelease and delete without the handler; INFO-log test of a disabled adapter | #2542, #2544, #2548 |
+| Known limit 12.10 | `/entities/{id}/attrs[/{attr}]` without context: the plugin sets a `Link` header with the context of the type in the ID | #2545 |
+| Follow-up 12.9 | Plugin cap `max_response_bytes` (10 MiB) for every response it reads; over → 502 | #2544 |
 | Follow-up 12.9 | Config adapter `Dockerfile`: the build fails unless exactly one application jar matches | – |
 
 The portal stays deliberately stricter than the plugin for 9 allowlist entry forms (IPv6, `*` in
@@ -1445,23 +1445,23 @@ APISIX logs errors about `syslog` and `prometheus-cache` at start; they appear w
 
 Still open, by decision: public suffixes in wildcard entries (G-10), regex dialects (G-5), rate
 limiting by the Operator (G-8), `/attributes?details=true` cost (PoC), `tsc` errors of `develop`,
-the dev-only missing `external_id` after a failed first start. NEW-1 (deployment repository) is not
+the dev-only missing `external_id` after a failed first start. civitas-core-deployment#397 (deployment repository) is not
 built.
 
 ### 12.13 Fixes of the third verification (2026-10-15): H-1 to H-11
 
 | Finding | Fix | Work item |
 |---|---|---|
-| H-1 (Critical) | Plugin, two layers: `pick`/`omit` together with `join`/`joinLevel` → 400 (query and POST query body); the response filter fails closed — "own Dataset" only from an `id` (or object reference) with the own prefix; embedded objects without it are replaced by the bare Relationship or removed; top-level elements and GeoJSON features without it are removed (with `join`), a single foreign entity → 502. **Checked live** with the attack shapes of the verification: all 400 or no data of W | NEW-4 |
-| H-2 | OPA: `_open_data_anonymous_only` on `subscriptions`; a logged-in caller without READ gets 403 (checked live); reads (GET and POST queries) stay open. 4 new Rego tests | NEW-7 |
-| H-3, H-9 | ID rule in `NgsiLdIds` and `EntityMapper` (same code path, same edge cases): own prefix kept only with the expected type part and a local part; otherwise the prefix is stripped and rule 3 applies; empty rest, whitespace and non-URI characters → failure. `42` and `urn:ngsi-ld:<type>:42` give the same ID on purpose (same entity). Relationships from the Pipeline stay inside the Dataset (known limit) | NEW-3 |
-| H-4 | Broker `Link` values with `rel="next"`/`"prev"`/`"previous"` removed | NEW-4 |
-| H-5 | NiFi copies the plugin format rules; shared vectors `t/format-cases.json` (30 cases) read by the plugin test and the NiFi test | NEW-3, NEW-5 |
-| H-6 | `PATCH …/attrs` and attribute fragments use the type of the ID, also with `Link`/`@context` | NEW-5 |
-| H-7 | The plugin removes `Authorization`, `Cookie`, `X-Userinfo`, `X-Access-Token`, `X-Id-Token` before forwarding; its own broker calls send only `Accept`, `Link`, `Content-Type` | NEW-4 |
-| H-8 | `SagaHandlerRegistry.markDisabled`; `skipWithoutHandler` skips only for an adapter disabled on purpose, a handler that failed to start makes the step fail | NEW-8 |
-| H-10 | Subscription row hidden with NGSI-LD off; only an `entityType` change of an NGSI-LD Data storage needs `confirmDataLoss` (own text and dialog, en/de); the frontend gives the same specific reasons as the backend for invalid allowlist entries | NEW-3, NEW-7 |
-| H-11 | Tests: create saga fails at `provision-ngsild` without the handler; `SagaStepDelegate` disabled/failed/registered; temporal 404 with history on; `DataPermissionsTab` with NGSI-LD off | NEW-3, NEW-8 |
+| H-1 (Critical) | Plugin, two layers: `pick`/`omit` together with `join`/`joinLevel` → 400 (query and POST query body); the response filter fails closed — "own Dataset" only from an `id` (or object reference) with the own prefix; embedded objects without it are replaced by the bare Relationship or removed; top-level elements and GeoJSON features without it are removed (with `join`), a single foreign entity → 502. **Checked live** with the attack shapes of the verification: all 400 or no data of W | #2544 |
+| H-2 | OPA: `_open_data_anonymous_only` on `subscriptions`; a logged-in caller without READ gets 403 (checked live); reads (GET and POST queries) stay open. 4 new Rego tests | #2547 |
+| H-3, H-9 | ID rule in `NgsiLdIds` and `EntityMapper` (same code path, same edge cases): own prefix kept only with the expected type part and a local part; otherwise the prefix is stripped and rule 3 applies; empty rest, whitespace and non-URI characters → failure. `42` and `urn:ngsi-ld:<type>:42` give the same ID on purpose (same entity). Relationships from the Pipeline stay inside the Dataset (known limit) | #2543 |
+| H-4 | Broker `Link` values with `rel="next"`/`"prev"`/`"previous"` removed | #2544 |
+| H-5 | NiFi copies the plugin format rules; shared vectors `t/format-cases.json` (30 cases) read by the plugin test and the NiFi test | #2543, #2545 |
+| H-6 | `PATCH …/attrs` and attribute fragments use the type of the ID, also with `Link`/`@context` | #2545 |
+| H-7 | The plugin removes `Authorization`, `Cookie`, `X-Userinfo`, `X-Access-Token`, `X-Id-Token` before forwarding; its own broker calls send only `Accept`, `Link`, `Content-Type` | #2544 |
+| H-8 | `SagaHandlerRegistry.markDisabled`; `skipWithoutHandler` skips only for an adapter disabled on purpose, a handler that failed to start makes the step fail | #2548 |
+| H-10 | Subscription row hidden with NGSI-LD off; only an `entityType` change of an NGSI-LD Data storage needs `confirmDataLoss` (own text and dialog, en/de); the frontend gives the same specific reasons as the backend for invalid allowlist entries | #2543, #2547 |
+| H-11 | Tests: create saga fails at `provision-ngsild` without the handler; `SagaStepDelegate` disabled/failed/registered; temporal 404 with history on; `DataPermissionsTab` with NGSI-LD off | #2543, #2548 |
 
 Results: smoke test **77 of 77**; frontend 2979 tests, plugin 113 (3 of 3 runs), Rego 429, NiFi
 (all module tests), portal-backend 1255, config adapter full build with tests. The test data that
@@ -1477,8 +1477,8 @@ Flowable would have taken the job back by itself after the lock time.
 
 | Finding | Fix | Work item |
 |---|---|---|
-| H-12 (High) | **Reworked on request of the developer:** a Mapping outputs only the fields of its target. Each mapping step ends with one more `UpdateRecord` that rebuilds the record from the target fields the Mapping writes (`recordOf(...)`, `CompiledMapping.projection()`, `RecordMappingStage`); no new dependency. The first fix (`Unknown Fields` in `PutNgsiLdEntity`) is reverted, so the NGSI-LD Data storage always rejects unknown fields (AC-6). Tests: `CompiledMappingTest` (7, incl. `device_ext_id → id`), projection assertions for PostGIS, NGSI-LD and FROST, flow-builder counts adapted; config-adapter-nifi 550, `PutNgsiLdEntityTest` 33 | NEW-3 |
-| H-13 | UML modeler (portal-frontend): the JSON Schema import/export keeps `format` and the property keywords the editor does not edit (e.g. `x-core-ngsi-type`), also for many-valued attributes; String attributes get a "Format" selection with "URI (reference to an entity)" and "Time", so a `ref…` attribute with format `uri` becomes a Relationship. Tests: round trip and selection | NEW-2 |
+| H-12 (High) | **Reworked on request of the developer:** a Mapping outputs only the fields of its target. Each mapping step ends with one more `UpdateRecord` that rebuilds the record from the target fields the Mapping writes (`recordOf(...)`, `CompiledMapping.projection()`, `RecordMappingStage`); no new dependency. The first fix (`Unknown Fields` in `PutNgsiLdEntity`) is reverted, so the NGSI-LD Data storage always rejects unknown fields (AC-6). Tests: `CompiledMappingTest` (7, incl. `device_ext_id → id`), projection assertions for PostGIS, NGSI-LD and FROST, flow-builder counts adapted; config-adapter-nifi 550, `PutNgsiLdEntityTest` 33 | #2543 |
+| H-13 | UML modeler (portal-frontend): the JSON Schema import/export keeps `format` and the property keywords the editor does not edit (e.g. `x-core-ngsi-type`), also for many-valued attributes; String attributes get a "Format" selection with "URI (reference to an entity)" and "Time", so a `ref…` attribute with format `uri` becomes a Relationship. Tests: round trip and selection | #2542 |
 
 Not run end to end after these fixes (the H-12 projection was checked against the real NiFi 2.9.0
 processors in a throwaway harness only): the dev environment of the sandbox was removed with the
@@ -1529,17 +1529,17 @@ run. IDs R-n are new; earlier IDs (F-, G-, H-) are not repeated.
   (`sinkPipelineCount`) to `prepare()`/`resolveSink()` with `artifacts`; delete the 2-argument
   `SinkResolutionContext` constructor, else every sink counts as one Pipeline and AC-46 breaks
   silently. Rewrite `NifiSagaHandlerTest`, `NgsiLdSinkStageTest`, `FlowDeploymentPlannerTest`,
-  `NifiTestFixtures`, `DataSetSagaPublisherTest` to the `artifacts` payload. NEW-3, NEW-8
+  `NifiTestFixtures`, `DataSetSagaPublisherTest` to the `artifacts` payload. #2543, #2548
   → Done 2026-10-19: rebased onto `69d5f192f`; several-Pipelines logic ported to
   `prepare()`/`resolveSink()` with a `SagaInput` record (also removes a CPD duplicate); the
   2-argument `SinkResolutionContext` constructor is gone; NGSI-LD handler tests use `artifacts`.
 - [x] R-2 · High · Migration version clash: develop has `V1_2_27__stamp_datasource_element.java`.
   Rename `V1_2_27__pipeline_data_sinks.sql` to `V1_2_28`, set `LATEST` (CI check fails today);
-  take develop's `CoreUrnRekeyMigrationIntegrationTest`. Proved. NEW-3 → Done: `V1_2_28`,
+  take develop's `CoreUrnRekeyMigrationIntegrationTest`. Proved. #2543 → Done: `V1_2_28`,
   `check-migrations.mjs` OK. The message of the AC-46 commit still names V1_2_27 (R-4).
 - [x] R-3 · After the merge `DataSetSagaPublisher.dataSinkUrns()` calls the removed
   `findByPipelineId` → `findByPipelinesId`; stub `dependencyUrns`/`artifactType` in the NGSI-LD
-  publisher tests. NEW-3 → Done; the publisher tests pass without extra stubs.
+  publisher tests. #2543 → Done; the publisher tests pass without extra stubs.
 - [x] R-4 · Commit messages: subjects ≤ 72 characters, issue reference, no "local only"/`.wip`
   path; `feat!` and `BREAKING CHANGE:` for `pipelineId` → `pipelineIds` and for the Mapping
   projection (H-12).
@@ -1551,83 +1551,83 @@ run. IDs R-n are new; earlier IDs (F-, G-, H-) are not repeated.
 - [ ] R-6 · High · `SubscriptionReconciler.java:77-111`: RECONCILE resumes paused subscriptions
   without a check of the current allowlist and of the NGSI-LD API. Unrelease, remove target X
   from the allowlist, release → within one interval X gets notifications again; also when the API
-  was removed. Missed edge case. Code read. NEW-8
+  was removed. Missed edge case. Code read. #2548
 - [ ] R-7 · Medium · `ngsi-ld-guard.lua:1086` (`set_body` → `to_internal`), also `:347`: the
   context URL rewrite runs after the notification target check (SSRF). Allowlist
   `https://*.stadt-x.de/`, target `https://api.stadt-x.de/v1/contexts/x/hook` → broker gets
   `http://portal-backend:8080/v1/contexts/x/hook`. Also every client string with the public base is
   stored with the internal URL. Rewrite only `@context`/Link values, or check after the rewrite.
-  Proved by probe. NEW-5, NEW-7
+  Proved by probe. #2545, #2547
 - [ ] R-8 · Medium · `DataSetService.java:478/581`, `PipelineClosureValidator.java:64`,
   `DataSinkService.java:511`: a Dataset with an NGSI-LD Data storage pinned to a DRAFT Data
   structure version can be released (no Pipelines → no closure check); the `@context` link then
-  gives 404. Check an exact AVAILABLE pin on release. Code read. NEW-3
+  gives 404. Check an exact AVAILABLE pin on release. Code read. #2543
 - [ ] R-9 · Medium · `PutNgsiLdEntity.java:372-387`: a 207 with an empty body or a body that is not
-  JSON sends every record of the batch to success (silent data loss). Code read. NEW-3
+  JSON sends every record of the batch to success (silent data loss). Code read. #2543
 - [ ] R-10 · Medium · `EntityMapper.java:89-97`: a record field `type` or `@context` is rejected as
   "not an attribute"; Data structures in Smart Data Models style send every record to the error
-  sink. Code read. NEW-3
+  sink. Code read. #2543
 - [ ] R-11 · Medium · `PutNgsiLdEntity.java:319-332`: two records with the same entity ID in one
-  batch; behaviour of Scorpio 6.0.1 unknown, both records routed the same way. Test live. NEW-3
+  batch; behaviour of Scorpio 6.0.1 unknown, both records routed the same way. Test live. #2543
 - [ ] R-12 · Medium · `EntityCleanup.java:376-382`: UNPROVISION deletes history, then the entity;
   history that Scorpio writes later through Kafka can stay (AC-37, AC-38). Check after the delete.
-  Code read. NEW-8
+  Code read. #2548
 - [ ] R-13 · Medium · `ngsild-reconcile.bpmn`, `FlowableEngineFactory.java:34-41`: one process
-  instance every 5 min (~105,000 a year), no Flowable history cleanup. NEW-8
+  instance every 5 min (~105,000 a year), no Flowable history cleanup. #2548
 - [ ] R-14 · Medium · `ngsi-ld-guard.lua:946-1000`, `:899`: anonymous subscription create reads
   the subscription list of the whole broker tenant (up to 100 × 1000) under the Dataset lock;
   `/attributes?details=true` sends one count query per type and per type and attribute. DoS;
-  today only the Operator rate limit (G-8). Code read. NEW-4, NEW-7
+  today only the Operator rate limit (G-8). Code read. #2544, #2547
 - [ ] R-15 · Medium · `PipelineEditorProvider.tsx:745-757`, `:817-825`: a shared Data storage
   removed from two Pipelines in one Save All is deleted twice → false warning
-  `header.sinkDeleteFailed`; no test for the deferred path. Code read. NEW-3
+  `header.sinkDeleteFailed`; no test for the deferred path. Code read. #2543
 - [ ] R-16 · Medium · `PipelineEditorProvider.tsx:688-691`: when the update of a shared Data
   storage is skipped, the node does not get the new `configurationUrn`; the Pipeline is saved with
-  an old `sinkRef`. Code read. NEW-3
+  an old `sinkRef`. Code read. #2543
 - [ ] R-17 · Low · `put_ngsi_ld_entity.json:121-127` with `PutNgsiLdEntity.java:401-417`: NiFi
   framework retry plus own retry → about 66 attempts over hours, not "Max Retries 5" (F-15,
-  `NgsiLdSinkStage` Javadoc). NEW-3
+  `NgsiLdSinkStage` Javadoc). #2543
 - [ ] R-18 · Low · Failed release: RECONCILE can resume subscriptions while the create saga runs;
-  after a failure the route is gone and notifications go out for up to one interval. NEW-8
+  after a failure the route is gone and notifications go out for up to one interval. #2548
 - [ ] R-19 · Low · `ngsi-ld-guard.lua:948`: the subscription scan stops after 100 pages without an
   error; above 100,000 subscriptions AC-44 fails open and `GET /subscriptions` misses entries.
-  NEW-7
+  #2547
 - [ ] R-20 · Low · `rules.lua:2601`: the 403 detail contains the raw DNS resolver error with the
-  cluster DNS address. NEW-7
+  cluster DNS address. #2547
 - [ ] R-21 · Low · `ngsi-ld-guard.lua:192-194`, `:759`: denial log writes `sub` and the full URI
-  without a mask (section 7). NEW-4
+  without a mask (section 7). #2544
 - [ ] R-22 · Low · `rules.lua:872`: sub-attributes of a normalized attribute are not validated
-  (write-path parity, AC-6). Proved by probe. NEW-5
+  (write-path parity, AC-6). Proved by probe. #2545
 - [ ] R-23 · Low · No CI job runs `apisix-plugins/ngsi-ld-guard/t/run.lua`;
-  `ngsi-ld-guard.lua` (I/O, lock, response filter, rewrites) has no automated test. NEW-4
+  `ngsi-ld-guard.lua` (I/O, lock, response filter, rewrites) has no automated test. #2544
 - [ ] R-24 · Low · `PutNgsiLdEntity.java:364-365`: every 4xx except 408/429 sends the whole batch
-  to failure without retry (wrong broker URL, 401/403 of a gateway). NEW-3
+  to failure without retry (wrong broker URL, 401/403 of a gateway). #2543
 - [ ] R-25 · Low · `PutNgsiLdEntity.java:375-386`: per-entity errors of a 207 always go to
-  failure, also transient ones. NEW-3
+  failure, also transient ones. #2543
 - [ ] R-26 · Low · `EntityMapper.java:33`, `NgsiLdIds`: IDs may contain `/ ? # % [ ]`; risky for
-  clients that do not encode the path. NEW-3
+  clients that do not encode the path. #2543
 - [ ] R-27 · Low · `PutNgsiLdEntity.java:299-315`: Attribute Types and Value Schemas are parsed
   on every `onTrigger`; move to `@OnScheduled`. `NgsiLdClient.java:517`: `readAllBytes()` without
-  a limit. NEW-3
+  a limit. #2543
 - [ ] R-28 · Low · `DataSinkAssembler.java:65`, `NgsiLdContextService.contextLinks`: one lazy load
-  and one registry call per Data storage in list responses. NEW-3
+  and one registry call per Data storage in list responses. #2543
 - [ ] R-29 · Low · `NgsiLdConfiguration.java:32`, `datasink.schema.json:175`: allowlist text says
-  `*` matches characters in the host; E5 allows whole labels only. NEW-7
+  `*` matches characters in the host; E5 allows whole labels only. #2547
 - [ ] R-30 · Low · `DataSinkService.validateUniqueNgsiLdEntityType`: uniqueness only in the
-  application, no database constraint; two saves at the same time can both pass (AC-49). NEW-3
+  application, no database constraint; two saves at the same time can both pass (AC-49). #2543
 - [ ] R-31 · Low · `DATASET_SUBSCRIPTION_MANAGE` uses operation MANAGE, which the authorization
   data model does not list (change in agent-context); `dev-environment/authz/seed-authz-role-permissions.sql`
-  does not seed it. NEW-7
+  does not seed it. #2547
 - [ ] R-32 · Low · `NgsiLdPanel.tsx:107`: duplicate allowlist entry ignored without a message,
   check is case-sensitive. `:151-156`, `:228-230`: errors not linked with `aria-describedby`.
-  `AttributeManager.tsx:249`: label without `htmlFor`. NEW-3, NEW-7
+  `AttributeManager.tsx:249`: label without `htmlFor`. #2543, #2547
 - [ ] R-33 · Low · `dev-environment/ngsi-ld/scorpio/Dockerfile:5,15`: base images not pinned by
   digest; `dev-environment/apps/docker-compose.yml`: comment "off by default", but
-  `CIVITAS_NGSILD_ENABLED` defaults to `true`. NEW-1
+  `CIVITAS_NGSILD_ENABLED` defaults to `true`. civitas-core-deployment#397
 - [ ] R-34 · Low · Release-time text: develop plans every Pipeline before the first REST call
   (77723c173); a missing `nifi.ngsild.*` value stops all Pipelines of the saga. Correct "other
   pipelines are not affected" in `DEPLOYMENT.md`, `application.properties`,
-  `NgsiLdPlatformConfig`. NEW-3
+  `NgsiLdPlatformConfig`. #2543
 - [ ] R-35 · Tests named in this section that do not exist: `NgsiLdContextServiceTest#rejectsUnknownVersion`
   (AC-4). No test for AC-23. AC-30 (F-1), AC-37 (F-2) failed and AC-41 (H-1) fixed but not
   verified again.
@@ -1637,40 +1637,40 @@ run. IDs R-n are new; earlier IDs (F-, G-, H-) are not repeated.
 **Spec ahead of code (decisions of 2026-10-19, not built)**
 
 - [ ] R-37 · `PUT /entities/{id}` only UPDATE: `authz/rego/data/backends/frost_server/data.json`,
-  `endpoint_coverage_test.rego`, CREATE-only and UPDATE-only tests. NEW-5
+  `endpoint_coverage_test.rego`, CREATE-only and UPDATE-only tests. #2545
 - [x] R-38 · Dropped 2026-10-19: AC-49 changed to one Data storage for each entity type (as
-  built). AC-37 is then "remove the Data storage of one type"; test it again (R-35). NEW-3, NEW-8
+  built). AC-37 is then "remove the Data storage of one type"; test it again (R-35). #2543, #2548
 - [ ] R-39 · API and Pipeline behave the same: align `PutNgsiLdEntity`/`EntityMapper`/`ValueSchemas`
   with `rules.lua` (types, `@context`, sub-attributes R-22); shared test vectors. `EntityMapper`
-  drops `dateObserved` as an attribute (AC-47). NEW-3, NEW-5
-- [ ] R-40 · NEW-9/AC-48: `NgsiLdSinkStage.bind` sets `Observed At Field`; check its value as
-  date-time. NEW-9
+  drops `dateObserved` as an attribute (AC-47). #2543, #2545
+- [ ] R-40 · #2549/AC-48: `NgsiLdSinkStage.bind` sets `Observed At Field`; check its value as
+  date-time. #2549
 - [ ] R-41 · N1 (AC-50, AC-51): flag "Enable data writes" on the named NGSI-LD API (portal
   model, form, release preview), into the route (config-adapter-apisix), write paths rejected in
-  the guard plugin when off. NEW-5
+  the guard plugin when off. #2545
 - [ ] R-42 · D-e: history default on — `application.properties` of config-adapter-ngsild, the
-  plugin route value, Helm (NEW-1) and the release notes. NEW-6
+  plugin route value, Helm (civitas-core-deployment#397) and the release notes. #2546
 - [ ] R-43 · D-g (AC-55, AC-56): flag "Enable subscriptions" on the named NGSI-LD API (portal
   model, form, release preview), into the route; plugin rejects `/subscriptions` when off;
-  PAUSE or delete of existing subscriptions when switched off (saga, not only RECONCILE). NEW-7,
-  NEW-8
+  PAUSE or delete of existing subscriptions when switched off (saga, not only RECONCILE). #2547,
+  #2548
 - [ ] R-44 · Q17 interim: default `reconcileInterval` 1 min (Helm, `application.properties`,
   timer BPMN, `DEPLOYMENT.md`). With 1 min, R-13 gets worse (about 525,000 process instances a
   year): Flowable history cleanup is needed. Events instead of the timer stay a follow-up; until
-  then R-6 and R-18 stay relevant. NEW-8
+  then R-6 and R-18 stay relevant. #2548
 - [ ] R-45 · N4 (AC-57): wait step in the unrelease saga (request timeout of the route, Pipelines
-  stopped) and a test. NEW-8
+  stopped) and a test. #2548
 - [ ] R-46 · Q18 (AC-44): remove the limit of anonymous subscriptions for each Dataset from the
   plugin (`max_anonymous_subscriptions`, count scan, Dataset lock), Helm and the tests. Keep the
-  1 h lifetime. This also removes R-19 and the scan part of R-14. NEW-7
+  1 h lifetime. This also removes R-19 and the scan part of R-14. #2547
 - [ ] R-47 · Q19 (AC-58): Pipeline sink input form "ready NGSI-LD entity": Dataset into the ID,
-  `@context` check, validation against the Data structure version; tests. NEW-3
+  `@context` check, validation against the Data structure version; tests. #2543
 - [ ] R-48 · Q16: check that a new Data structure version with other attributes passes the
-  release of an NGSI-LD Data storage and that a change of the type name is rejected. NEW-3, NEW-8
+  release of an NGSI-LD Data storage and that a change of the type name is rejected. #2543, #2548
 - [ ] R-49 · AC-49: allowlist of notification targets on the named NGSI-LD API instead of on
-  each Data storage (today the union in `NgsiLdSinks.notificationAllowlist`); with R-43. NEW-7
+  each Data storage (today the union in `NgsiLdSinks.notificationAllowlist`); with R-43. #2547
 - [ ] R-50 · AC-3 (Q20): `@context` with the access rules of the Dataset; Permission table
-  (section 6), `@context` route, allowed and blocked tests. NEW-2
+  (section 6), `@context` route, allowed and blocked tests. #2542
 
 
 ### Run 3 — after the fixes of 12.11 and 12.12
@@ -1711,30 +1711,30 @@ own namespace, and only `sudo` reaches its socket.
 
 | AC | Work item | Result | Evidence |
 |---|---|---|---|
-| AC-1 | NEW-3 | passed (unit) | `DataSetServiceTest` (17 NGSI-LD switch tests), `NgsiLdSettingsTest#blankScorpioUrlSwitchesTheAdapterOff` |
-| AC-3 | NEW-2 | passed (unit, smoke) | `NgsiLdContextServiceTest#buildsContext`, smoke "public @context document" |
-| AC-4 | NEW-2 | passed (unit, IT) | `#rejectsOldDraftPinOfAvailableVersion`, `DataStructureVersionExactPinIntegrationTest` 3/3 |
-| AC-5 | NEW-3 | passed (unit, smoke) | `PutNgsiLdEntityTest`, smoke "entity from the SQL pipeline with the Dataset in the ID". See H-3 |
-| AC-6 | NEW-3 | passed (unit) | `PutNgsiLdEntityTest#…ViolatesItsSchema…`, `#withAPatternThatTakesTooLong…` |
-| AC-7 to AC-13 | NEW-4 | passed (unit, Rego, smoke) | Lua tests, OPA matrix; smoke checks for reader, user without Permission, anonymous 401, blocked endpoints, `NGSILD-Tenant` |
-| AC-39, AC-40, AC-42 | NEW-4 | passed (unit, smoke) | Lua tests; smoke "/types of P lists only P", "joinLevel above the maximum rejected" |
-| AC-41 | NEW-4 | **failed** | H-1 (executed live) |
-| AC-14 to AC-20, AC-43 | NEW-5 | passed (unit, Rego, smoke) | Lua tests; smoke checks for create, reader 403, ID without Dataset, batch 207, foreign context, write without context |
-| AC-21, AC-22 | NEW-6 | passed (smoke) | smoke "Temporal API returns both temperature values", "history of W invisible through P" |
-| AC-23 | NEW-6 | code read only | history is on in the dev environment |
-| AC-24 to AC-29, AC-31, AC-32, AC-44 | NEW-7 | passed (unit, Rego, smoke) | Lua tests; smoke checks for subscription ID, AC-25/AC-27 with a reader, allowlist, anonymous, limit. See H-2 |
-| AC-30 | NEW-7 | passed (unit, fake resolver) | shared vectors 130/130 in plugin, backend and frontend; DNS check with a fake resolver (off in the dev environment) |
-| AC-33, AC-34 | NEW-8 | passed (unit, smoke) | smoke "all subscriptions of P inactive", "own subscription active again" |
-| AC-35, AC-36 | NEW-8 | passed (unit) | `$Reconcile#pausesWhenTheOwnerLostTheReadPermission`, `#deletesAnonymousSubscriptionsWhenOpenDataEnds…` |
-| AC-37 | NEW-8 | passed (unit, probe) | `EntityCleanupTest`, `$Prune#…`, `NgsiLdBpmnTest#createProvisionsAndPrunes…`; Java probe of `kept()` with 14 type forms |
-| AC-38 | NEW-8 | passed (unit, smoke) | smoke "entities of P deleted", "entity of W untouched" |
-| AC-45 | NEW-8 | passed (BPMN unit) | `NgsiLdBpmnTest#unreleaseSkipsPauseWithoutNgsildAdapter`, `#deleteSkipsUnprovisionWithoutNgsildAdapter` |
+| AC-1 | #2543 | passed (unit) | `DataSetServiceTest` (17 NGSI-LD switch tests), `NgsiLdSettingsTest#blankScorpioUrlSwitchesTheAdapterOff` |
+| AC-3 | #2542 | passed (unit, smoke) | `NgsiLdContextServiceTest#buildsContext`, smoke "public @context document" |
+| AC-4 | #2542 | passed (unit, IT) | `#rejectsOldDraftPinOfAvailableVersion`, `DataStructureVersionExactPinIntegrationTest` 3/3 |
+| AC-5 | #2543 | passed (unit, smoke) | `PutNgsiLdEntityTest`, smoke "entity from the SQL pipeline with the Dataset in the ID". See H-3 |
+| AC-6 | #2543 | passed (unit) | `PutNgsiLdEntityTest#…ViolatesItsSchema…`, `#withAPatternThatTakesTooLong…` |
+| AC-7 to AC-13 | #2544 | passed (unit, Rego, smoke) | Lua tests, OPA matrix; smoke checks for reader, user without Permission, anonymous 401, blocked endpoints, `NGSILD-Tenant` |
+| AC-39, AC-40, AC-42 | #2544 | passed (unit, smoke) | Lua tests; smoke "/types of P lists only P", "joinLevel above the maximum rejected" |
+| AC-41 | #2544 | **failed** | H-1 (executed live) |
+| AC-14 to AC-20, AC-43 | #2545 | passed (unit, Rego, smoke) | Lua tests; smoke checks for create, reader 403, ID without Dataset, batch 207, foreign context, write without context |
+| AC-21, AC-22 | #2546 | passed (smoke) | smoke "Temporal API returns both temperature values", "history of W invisible through P" |
+| AC-23 | #2546 | code read only | history is on in the dev environment |
+| AC-24 to AC-29, AC-31, AC-32, AC-44 | #2547 | passed (unit, Rego, smoke) | Lua tests; smoke checks for subscription ID, AC-25/AC-27 with a reader, allowlist, anonymous, limit. See H-2 |
+| AC-30 | #2547 | passed (unit, fake resolver) | shared vectors 130/130 in plugin, backend and frontend; DNS check with a fake resolver (off in the dev environment) |
+| AC-33, AC-34 | #2548 | passed (unit, smoke) | smoke "all subscriptions of P inactive", "own subscription active again" |
+| AC-35, AC-36 | #2548 | passed (unit) | `$Reconcile#pausesWhenTheOwnerLostTheReadPermission`, `#deletesAnonymousSubscriptionsWhenOpenDataEnds…` |
+| AC-37 | #2548 | passed (unit, probe) | `EntityCleanupTest`, `$Prune#…`, `NgsiLdBpmnTest#createProvisionsAndPrunes…`; Java probe of `kept()` with 14 type forms |
+| AC-38 | #2548 | passed (unit, smoke) | smoke "entities of P deleted", "entity of W untouched" |
+| AC-45 | #2548 | passed (BPMN unit) | `NgsiLdBpmnTest#unreleaseSkipsPauseWithoutNgsildAdapter`, `#deleteSkipsUnprovisionWithoutNgsildAdapter` |
 
 Totals: 42 passed, 1 failed (AC-41), 1 code read only (AC-23).
 
 #### Findings
 
-**H-1 · Critical · `pick` and `omit` bypass the join filter: an anonymous client reads private data of another Dataset (NEW-4, AC-41)**
+**H-1 · Critical · `pick` and `omit` bypass the join filter: an anonymous client reads private data of another Dataset (#2544, AC-41)**
 - **Steps (executed live):**
   - Someone with write access in open-data Dataset P creates an entity with a Relationship to an
     entity of the private Dataset W.
@@ -1755,7 +1755,7 @@ Totals: 42 passed, 1 failed (AC-41), 1 code read only (AC-23).
 - **This is a case for the security team** (Secure Development Guide, section 4). The ADR (Q9) is
   also affected: the filter decides the boundary from the form of the response.
 
-**H-2 · Medium · A logged-in user without READ can create subscriptions on an open Dataset, with no lifetime and no count limit (NEW-7, section 6)**
+**H-2 · Medium · A logged-in user without READ can create subscriptions on an open Dataset, with no lifetime and no count limit (#2547, section 6)**
 - **Steps (executed live):** a user without any Permission sends `POST …/<P>/…/subscriptions` to
   open-data P.
 - **Expected:** section 6 allows a create only with login and READ, or anonymously with the limits
@@ -1770,7 +1770,7 @@ Totals: 42 passed, 1 failed (AC-41), 1 code read only (AC-23).
 - **Effect:** notifications go out for up to one interval. Every logged-in user can create paused
   subscriptions in the broker without a limit.
 
-**H-3 · Medium · The Pipeline keeps an ID of its own Dataset with another type part (NEW-3, G-3)**
+**H-3 · Medium · The Pipeline keeps an ID of its own Dataset with another type part (#2543, G-3)**
 - **Steps (probe):** entity type ParkingSpot. Source ID values `urn:ngsi-ld:<P>:Other:1`,
   `urn:ngsi-ld:<P>:`, or `urn:ngsi-ld:<P>:ParkingSpot` (no local part).
 - **Expected (12.11):** the type part is always the entity type.
@@ -1781,32 +1781,32 @@ Totals: 42 passed, 1 failed (AC-41), 1 code read only (AC-23).
   - With two Data storages A and B in P, sink A with the value `urn:ngsi-ld:<P>:B:1` and sink B
     with local ID `1` upsert into one entity with types [A, B] and mixed attributes.
 
-**H-4 · Low · The `Link rel="next"` header of the broker goes to the client (NEW-4)**
+**H-4 · Low · The `Link rel="next"` header of the broker goes to the client (#2544)**
 - It holds the internal path with the `idPattern` of the plugin (`ngsi-ld-guard.lua:365`). It is
   not a usable URL for the client.
 
-**H-5 · Low · Two date forms differ between Pipeline and plugin (NEW-3, NEW-5)**
+**H-5 · Low · Two date forms differ between Pipeline and plugin (#2543, #2545)**
 - The Pipeline accepts and the plugin rejects `2024-01-01T10:00:00+01` and `…T10:00:00.Z`.
 
-**H-6 · Low · Attribute checks on PATCH (NEW-5)**
+**H-6 · Low · Attribute checks on PATCH (#2545)**
 - `PATCH /entities/{id}/attrs` without a body type checks each attribute against all types of
   the Dataset, not against the type in the ID.
 - `validate_attribute_fragment` does not check the ID type when a `Link` or `@context` is
   present.
 
-**H-7 · Low · Proxied writes forward `Authorization`, `Cookie` and `X-Userinfo` to Scorpio (NEW-4)**
+**H-7 · Low · Proxied writes forward `Authorization`, `Cookie` and `X-Userinfo` to Scorpio (#2544)**
 - proxy-rewrite removes only three headers (code read). This is defence in depth only.
 
-**H-8 · Low · The skip of AC-45 cannot tell "NGSI-LD off" from "handler failed to start" (NEW-8)**
+**H-8 · Low · The skip of AC-45 cannot tell "NGSI-LD off" from "handler failed to start" (#2548)**
 - Delete then skips UNPROVISION with the same WARN, and the data stays without a failure.
 - Today only a missing default URL can cause this, so the risk is for later init checks.
 
-**H-9 · Low · ID collisions and odd IDs from the Pipeline (NEW-3)**
+**H-9 · Low · ID collisions and odd IDs from the Pipeline (#2543)**
 - `42` and `urn:ngsi-ld:ParkingSpot:42` give the same ID. Spaces stay in the ID.
 - A Relationship to W becomes an ID in P that points nowhere, so a Pipeline cannot make the
   Relationship of AC-41.
 
-**H-10 · Low · Texts and display (NEW-3, NEW-7)**
+**H-10 · Low · Texts and display (#2543, #2547)**
 - /permissions shows the "Dataset Subscription" row also when NGSI-LD is off, only without the
   column (`DataPermissionsTab.tsx:28-47`).
 - The backend confirmation text says that entities are deleted also for a change of `element`
@@ -1822,7 +1822,7 @@ Totals: 42 passed, 1 failed (AC-41), 1 code read only (AC-23).
 - No test for a 404 of the temporal query with the history on.
 - No test for `DataPermissionsTab` with NGSI-LD off.
 
-**H-12 · High · A Pipeline with a Mapping into an NGSI-LD Data storage fails when the Mapping renames fields (NEW-3, AC-5, AC-6)**
+**H-12 · High · A Pipeline with a Mapping into an NGSI-LD Data storage fails when the Mapping renames fields (#2543, AC-5, AC-6)**
 - **Found:** while the Bruno collection `demo_usecases/bruno/weather-ngsi-ld` was built (code
   read; not run end to end).
 - **Steps:** a source Data structure with the field `device_ext_id`, a target Data structure
@@ -1842,7 +1842,7 @@ Totals: 42 passed, 1 failed (AC-41), 1 code read only (AC-23).
   when a Mapping is in front. AC-6 (reject an attribute that the Data structure does not define)
   must still hold for the fields of the target.
 
-**H-13 · Medium · The Data structure editor drops `format: uri` on save (NEW-2)**
+**H-13 · Medium · The Data structure editor drops `format: uri` on save (#2542)**
 - **Found:** while the Bruno collection was built (code read).
 - **Effect:** a field that the attribute typing rule makes a Relationship (`ref…` with
   `format: uri`) becomes a plain Property after one save in the editor. There is no way to model
@@ -1859,11 +1859,11 @@ Totals: 42 passed, 1 failed (AC-41), 1 code read only (AC-23).
 | Dataset boundary | Path, IDs, `idPattern`, keys, `@context`, batch, GeoJSON, temporal, subscriptions: held live and in unit tests. **Broken by `pick`/`omit` with `join`: H-1** |
 | Anonymous | Write 401, limit and lock (live: 8 parallel creates gave 3×201 and 5×403): passed |
 | Input validation | Shared target vectors 130/130 in three layers; ID type rule in the plugin (G-3) passed; Pipeline gap: H-3 |
-| SSRF | DNS check fail closed, IPv4-mapped forms blocked: passed (fake resolver). DNS rebinding needs the egress NetworkPolicy of NEW-1 |
+| SSRF | DNS check fail closed, IPv4-mapped forms blocked: passed (fake resolver). DNS rebinding needs the egress NetworkPolicy of civitas-core-deployment#397 |
 | Errors and logs | Broker headers limited; error bodies echo only client input; internal `Link`: H-4 |
 | Defaults | passed |
 | Secrets and URLs | passed. Credential headers to the broker: H-7 |
-| TR-03187 | W-1 and W-3: not met while H-1 is open. W-12, W-13, W-15, W-16, AR-14, L-2: met. AR-16, CT-1 to CT-5: not checkable before NEW-1 |
+| TR-03187 | W-1 and W-3: not met while H-1 is open. W-12, W-13, W-15, W-16, AR-14, L-2: met. AR-16, CT-1 to CT-5: not checkable before civitas-core-deployment#397 |
 
 #### Recommendation
 
@@ -1909,38 +1909,38 @@ linneweber@kernblick.de
 - F-1 to F-14 are fixed.
 - F-15 is fixed except one point: the /permissions overview still shows the Manage column (G-13).
 - F-1 is fixed in the plugin by the DNS check (E2). DNS rebinding stays possible, because Scorpio
-  resolves the name again at delivery. Only the egress NetworkPolicy of NEW-1 closes that.
+  resolves the name again at delivery. Only the egress NetworkPolicy of civitas-core-deployment#397 closes that.
 
 #### Results
 
 | AC | Work item | Result | Evidence |
 |---|---|---|---|
-| AC-1 | NEW-3 | passed (portal; Helm part not checked) | `DataSetServiceTest#rejectsStageWithNgsiLdApiWhenDisabled`, `#rejectsReleaseWithNgsiLdSinkWhenDisabled`, `DataSinkServiceTest#shouldRejectNgsiLdSinkWhenDisabled`, `NgsiLdReconcileBpmnTest#skipsTheStepWithoutNgsildAdapter`. See G-4 |
-| AC-3 | NEW-2 | passed (unit) | `NgsiLdContextServiceTest#buildsContext`, `NgsiLdContextControllerTest#servesCacheableJsonLd` |
-| AC-4 | NEW-2 | passed (unit) | `#rejectsDraftVersion`, `#rejectsOldDraftPinOfAvailableVersion` (stub only, G-14), `NgsiLdContextControllerTest#answersNotFound` |
-| AC-5 | NEW-3 | passed (unit) | `PutNgsiLdEntityTest#onTrigger_withAPlainKey_buildsAnNgsiLdUrnInTheDataset` |
-| AC-6 | NEW-3 | passed (unit) | `PutNgsiLdEntityTest#onTrigger_withAValueThatViolatesItsSchema_routesOnlyThatRecordToFailure`, `#…WithoutARequiredAttribute…`. See G-5, G-6 |
-| AC-7, AC-10, AC-11, AC-13, AC-39 to AC-42 | NEW-4 | passed (unit) | Lua `t/test_path_query.lua`, `t/test_responses.lua`; `ApisixSagaHandlerTest$NgsiLdNamedApi` |
-| AC-8, AC-9, AC-12 | NEW-4 | passed (Rego) | `test_ngsi_ld_denied_for_other_dataset`, `open_data_test`, `test_anonymous_blocked_ngsi_ld_endpoints_401` |
-| AC-14 | NEW-5 | code read only | developer smoke test (12.10), not repeated |
-| AC-15, AC-16 | NEW-5 | passed (Rego) | `test_ngsi_ld_reader_cannot_write_or_manage`, `test_anonymous_open_ngsi_ld_writes_denied`; probes CREATE-only and UPDATE-only |
-| AC-17 to AC-20 | NEW-5 | passed (unit) | Lua `t/test_entities.lua`, `t/test_context_keys.lua` |
-| AC-43 | NEW-5 | passed (unit, executed) | Lua tests (AC-43); harness probes with body type, ID type, batch. See G-3 |
-| AC-21, AC-23 | NEW-6 | code read only | no history in the harness; developer smoke test for AC-21 |
-| AC-22 | NEW-6 | passed (unit) | Lua prefix rules for `/temporal` |
-| AC-24 to AC-29, AC-31 | NEW-7 | passed (unit) | Lua `t/test_subscriptions.lua`, `t/test_targets.lua` |
-| AC-30 | NEW-7 | passed (unit, executed with a fake resolver) | `NotificationAllowlistPatternTest#rejectsInternalHost`, `ngsiLdService.test.ts`; plugin DNS probes: `kubernetes.default`, `*.nip.io`, NXDOMAIN, timeout → 403 |
-| AC-32 | NEW-7 | passed (Rego) | `test_anonymous_not_open_ngsi_ld_subscription_denied` |
-| AC-44 | NEW-7 | passed (unit) | Lua `anonymous limit: count of live anonymous subscriptions` |
-| AC-33 to AC-36 | NEW-8 | passed (unit) | `NgsiLdSagaHandlerTest$Pause`, `$Reconcile#…`, `#neverResumesAnExpiredSubscription` |
-| AC-37 | NEW-8 | **failed** | G-1 |
-| AC-38 | NEW-8 | passed (unit, fake broker) | `$Unprovision#deletesSubscriptionsEntitiesAndHistoryOfTheDatasetOnly`, `#isIdempotent`. See G-7 |
+| AC-1 | #2543 | passed (portal; Helm part not checked) | `DataSetServiceTest#rejectsStageWithNgsiLdApiWhenDisabled`, `#rejectsReleaseWithNgsiLdSinkWhenDisabled`, `DataSinkServiceTest#shouldRejectNgsiLdSinkWhenDisabled`, `NgsiLdReconcileBpmnTest#skipsTheStepWithoutNgsildAdapter`. See G-4 |
+| AC-3 | #2542 | passed (unit) | `NgsiLdContextServiceTest#buildsContext`, `NgsiLdContextControllerTest#servesCacheableJsonLd` |
+| AC-4 | #2542 | passed (unit) | `#rejectsDraftVersion`, `#rejectsOldDraftPinOfAvailableVersion` (stub only, G-14), `NgsiLdContextControllerTest#answersNotFound` |
+| AC-5 | #2543 | passed (unit) | `PutNgsiLdEntityTest#onTrigger_withAPlainKey_buildsAnNgsiLdUrnInTheDataset` |
+| AC-6 | #2543 | passed (unit) | `PutNgsiLdEntityTest#onTrigger_withAValueThatViolatesItsSchema_routesOnlyThatRecordToFailure`, `#…WithoutARequiredAttribute…`. See G-5, G-6 |
+| AC-7, AC-10, AC-11, AC-13, AC-39 to AC-42 | #2544 | passed (unit) | Lua `t/test_path_query.lua`, `t/test_responses.lua`; `ApisixSagaHandlerTest$NgsiLdNamedApi` |
+| AC-8, AC-9, AC-12 | #2544 | passed (Rego) | `test_ngsi_ld_denied_for_other_dataset`, `open_data_test`, `test_anonymous_blocked_ngsi_ld_endpoints_401` |
+| AC-14 | #2545 | code read only | developer smoke test (12.10), not repeated |
+| AC-15, AC-16 | #2545 | passed (Rego) | `test_ngsi_ld_reader_cannot_write_or_manage`, `test_anonymous_open_ngsi_ld_writes_denied`; probes CREATE-only and UPDATE-only |
+| AC-17 to AC-20 | #2545 | passed (unit) | Lua `t/test_entities.lua`, `t/test_context_keys.lua` |
+| AC-43 | #2545 | passed (unit, executed) | Lua tests (AC-43); harness probes with body type, ID type, batch. See G-3 |
+| AC-21, AC-23 | #2546 | code read only | no history in the harness; developer smoke test for AC-21 |
+| AC-22 | #2546 | passed (unit) | Lua prefix rules for `/temporal` |
+| AC-24 to AC-29, AC-31 | #2547 | passed (unit) | Lua `t/test_subscriptions.lua`, `t/test_targets.lua` |
+| AC-30 | #2547 | passed (unit, executed with a fake resolver) | `NotificationAllowlistPatternTest#rejectsInternalHost`, `ngsiLdService.test.ts`; plugin DNS probes: `kubernetes.default`, `*.nip.io`, NXDOMAIN, timeout → 403 |
+| AC-32 | #2547 | passed (Rego) | `test_anonymous_not_open_ngsi_ld_subscription_denied` |
+| AC-44 | #2547 | passed (unit) | Lua `anonymous limit: count of live anonymous subscriptions` |
+| AC-33 to AC-36 | #2548 | passed (unit) | `NgsiLdSagaHandlerTest$Pause`, `$Reconcile#…`, `#neverResumesAnExpiredSubscription` |
+| AC-37 | #2548 | **failed** | G-1 |
+| AC-38 | #2548 | passed (unit, fake broker) | `$Unprovision#deletesSubscriptionsEntitiesAndHistoryOfTheDatasetOnly`, `#isIdempotent`. See G-7 |
 
 Totals: 39 passed (by unit or Rego tests, none end to end in this run), 1 failed, 3 code read only.
 
 #### Findings
 
-**G-1 · Critical · PRUNE deletes entities with more than one type, without a confirmation (NEW-8, AC-37)**
+**G-1 · Critical · PRUNE deletes entities with more than one type, without a confirmation (#2548, AC-37)**
 - **Steps:** Dataset P has two NGSI-LD Data storages, types A and B. A client with CREATE posts
   an entity with `"type": ["A", "B"]`; the plugin accepts it (`rules.lua`, `entity_types_of`).
   Then unrelease P, and release P again without any change.
@@ -1953,7 +1953,7 @@ Totals: 39 passed (by unit or Rego tests, none end to end in this run), 1 failed
   which probably merges the old and the new type IRI into a type array. The next release, without
   a change and without a confirmation, then deletes these entities.
 
-**G-2 · Medium · The response filter fails open (NEW-4)**
+**G-2 · Medium · The response filter fails open (#2544)**
 - **Cause:** when `cjson.decode` or `cjson.encode` fails, or the Content-Type does not contain
   "json", the plugin sends the body of the broker unfiltered (`ngsi-ld-guard.lua:1007-1038`).
 - **Possible attack (not proven end to end):** a client with write access stores a value that is
@@ -1962,7 +1962,7 @@ Totals: 39 passed (by unit or Rego tests, none end to end in this run), 1 failed
 - **Expected:** fail closed for a boundary control. This is a question for the security architect
   together with Q9.
 
-**G-3 · Medium · The type part of the entity ID is not checked against `type` (NEW-5)**
+**G-3 · Medium · The type part of the entity ID is not checked against `type` (#2545)**
 - **Steps (executed):** create `{"id":"urn:ngsi-ld:P:ParkingSpot:1","type":"ParkingSite"}`. It is
   accepted.
 - **Effect:** a later `PATCH /entities/{id}/attrs` without a `Link` header gets the ParkingSpot
@@ -1970,7 +1970,7 @@ Totals: 39 passed (by unit or Rego tests, none end to end in this run), 1 failed
   `urn:ngsi-ld:P:Evil:1` with type ParkingSpot is accepted, and every later PATCH without `Link`
   then gives 400.
 
-**G-4 · Medium · With NGSI-LD off, an NGSI-LD Dataset cannot be unreleased or deleted (NEW-3, NEW-8, E3)** — refined 2026-10-15: AC-45, Decision log; to be implemented in NEW-8
+**G-4 · Medium · With NGSI-LD off, an NGSI-LD Dataset cannot be unreleased or deleted (#2543, #2548, E3)** — refined 2026-10-15: AC-45, Decision log; to be implemented in #2548
 - **Steps:** a released Dataset with an NGSI-LD API. The Operator switches NGSI-LD off. The Data
   Owner unreleases the Dataset, then deletes it.
 - **Expected:** the Data Owner can clean up the Dataset.
@@ -1985,43 +1985,43 @@ Totals: 39 passed (by unit or Rego tests, none end to end in this run), 1 failed
 - **Workaround:** switch NGSI-LD on again.
 - A missed edge case of E3 and a candidate for `/refine-spec`. No test covers it.
 
-**G-5 · Medium · The Pipeline and the plugin validate some values differently (NEW-3, E6)**
+**G-5 · Medium · The Pipeline and the plugin validate some values differently (#2543, E6)**
 - `format` (date-time, date, time) is checked only in NiFi; api7/jsonschema 0.9.8 has no format
   check.
 - Empty `[]` and `{}`: api7 treats them as both object and array; NiFi does not.
 - Regex dialect: PCRE and `java.util.regex` differ, for example `[[:digit:]]`.
 - The GeoJSON `type` value is checked only in the plugin.
 
-**G-6 · Medium · ReDoS in the Pipeline (NEW-3)**
+**G-6 · Medium · ReDoS in the Pipeline (#2543)**
 - `ValueSchemas.java:235` runs `Pattern.find` with no time limit.
 - The Data structure author writes the pattern, but the external data source writes the input.
   So bad source data can block a NiFi thread that all Pipelines share.
 - 12.10 lists this as a known limit. The plugin side has the PCRE match limit.
 
-**G-7 · Low · The removal of the history is not proven against Scorpio (NEW-8)**
+**G-7 · Low · The removal of the history is not proven against Scorpio (#2548)**
 - A 400 to the temporal query counts as "history off" (`ScorpioClient.java:137`). If Scorpio
   rejects this form of query, the history stays, and nothing reports it.
 - A batch delete with 207 counts as success (`ScorpioClient.java:182`).
 
-**G-8 · Low · Load from unauthenticated requests (NEW-7)**
+**G-8 · Low · Load from unauthenticated requests (#2547)**
 - Each subscription create or PATCH makes up to about 8 DNS queries (2 s timeout, 2 tries).
 - Each anonymous create also reads all subscriptions of the broker, also when the limit is reached.
 - The count for AC-44 is not serialized, so parallel creates can pass the limit.
 - The plugin has no rate limit.
 
-**G-9 · Low · Small gaps in the address check (NEW-7)**
+**G-9 · Low · Small gaps in the address check (#2547)**
 - `::ffff:0:a.b.c.d` (SIIT) is not blocked.
 - The plugin resolves with the search domains and resolver of the APISIX pod, not those of the
   Scorpio pod.
 - The "known limits" in 12.10 do not repeat DNS rebinding (only 12.9 does).
 
-**G-10 · Low · Allowlist details (NEW-7)**
+**G-10 · Low · Allowlist details (#2547)**
 - `https://*.co.uk/` is accepted (public suffix with two labels). The DNS check still blocks
   internal addresses.
 - NBSP in the path: the backend accepts, the frontend rejects.
 - `http://localhost:8080/` is rejected with a message about `*`, which does not match.
 
-**G-11 · Low · Defence in depth (NEW-4)**
+**G-11 · Low · Defence in depth (#2544)**
 - OPA allows some requests that only the plugin stops (404 or 405): anonymous
   `POST subscriptions/{id}`, `GET temporal/<anything>`, `POST entities/{id}`, `POST types`,
   `PUT entities/{id}/attrs`.
@@ -2057,11 +2057,11 @@ failed 1 time in 6 runs.
 | Dataset boundary | Path, IDs, `idPattern`, keys, `@context`, batch, `join`, GeoJSON, `/types`, POST temporal query, subscriptions: unit tests pass, and no bypass was found. Fail open: G-2 |
 | Anonymous | Read, subscription create and the limit (AC-44) on open data only. Load: G-8 |
 | Input validation | Same rules for targets in portal and plugin (54 of 55 cases). Value validation differs between Pipeline and plugin: G-5. ReDoS: G-6 |
-| SSRF | DNS check, fail closed: passed. DNS rebinding needs the egress NetworkPolicy (NEW-1). G-9 |
+| SSRF | DNS check, fail closed: passed. DNS rebinding needs the egress NetworkPolicy (civitas-core-deployment#397). G-9 |
 | Errors and logs | Owner masked, no broker body in errors: passed (F-12) |
 | Defaults | NGSI-LD off, history off, `resolve_targets` true, 1 h, joinLevel 1, 100 anonymous subscriptions: passed |
 | Secrets and URLs | No secret in the code; `.env.local` removed: passed |
-| TR-03187 | W-1, W-3, W-12, W-13, W-15, W-16, AR-14, L-2: met in the code. AR-16 and CT-1 to CT-5: not checkable before NEW-1 |
+| TR-03187 | W-1, W-3, W-12, W-13, W-15, W-16, AR-14, L-2: met in the code. AR-16 and CT-1 to CT-5: not checkable before civitas-core-deployment#397 |
 
 #### Recommendation
 
@@ -2101,7 +2101,7 @@ linneweber@kernblick.de
   - `tsc` reports 40 errors, all in test files that this change does not touch (12.9).
 - **Regression:** no test that passed before fails now.
 
-NEW-1 is `planned` and was not checked (AC-2 not checked; AC-1 only for the portal switch). Many
+civitas-core-deployment#397 is `planned` and was not checked (AC-2 not checked; AC-1 only for the portal switch). Many
 attacks on the plugin were checked by reading the code only. The evidence column says this where
 it applies.
 
@@ -2116,9 +2116,9 @@ it applies.
 - **Actual:** the portal and the plugin accept all four entries. Names of the form
   service.namespace resolve through the Kubernetes DNS search path. Wildcard DNS can point to
   private addresses. The only planned control is the egress NetworkPolicy, and it does not exist
-  yet (NEW-1). This is a case for the security team (SSRF).
+  yet (civitas-core-deployment#397). This is a case for the security team (SSRF).
 
-**F-2 · High · AC-37 cannot be reached, and data stays after a confirmed data-loss change (NEW-8)**
+**F-2 · High · AC-37 cannot be reached, and data stays after a confirmed data-loss change (#2548)**
 - **Steps:** release P with an NGSI-LD Data storage, unrelease P, then delete the Data storage, or
   change its `entityType` with `confirmDataLoss=true`, then release P again.
 - **Expected:** the entities, the history and the subscriptions of the removed type are deleted.
@@ -2242,7 +2242,7 @@ it applies.
   the error".
 - The plugin trusts `X-Userinfo`. This is safe only when the global rule removes the header before
   openid-connect runs. The dev environment has this rule; production cannot be checked before
-  NEW-1.
+  civitas-core-deployment#397.
 - There is no limit on the number of anonymous subscriptions. There is no minimum for
   `throttling` or `timeInterval`.
 - The subscription list reads up to 100 × 1000 entries for each call. Response bodies are buffered
@@ -2254,7 +2254,7 @@ it applies.
   decision. → Decided 2026-10-19: `PUT /entities/{id}` needs only UPDATE (Decision log).
 - `POST /temporal/entityOperations/query` is denied.
 - The Permission grid shows MANAGE also when NGSI-LD is off.
-- Text in 12 (NEW-7, NEW-8): the marker is `X-Civitas-Paused-By-Platform` in `receiverInfo`, not
+- Text in 12 (#2547, #2548): the marker is `X-Civitas-Paused-By-Platform` in `receiverInfo`, not
   `civitasPausedByPlatform`. Resume removes the marker; it does not set it to `false`.
 
 ### Security check (all work items)
@@ -2269,20 +2269,20 @@ it applies.
 | Errors and logs | Denials logged without payload. Personal data in adapter logs: F-12 |
 | Defaults | NGSI-LD off, history off, 1 h, joinLevel 1, allowlist empty: passed. Feature switch gap: F-5 |
 | Secrets and URLs | No secret in tracked code. Untracked key file: F-14. No sensitive data in URLs, except the owner `sub` in the subscription ID (by design, section 7) |
-| TR-03187 | W-1, W-3, W-12, W-13, W-15: met in the code. W-16 and AR-14: not met (F-1). L-2: partly (F-12). AR-16, CT-1 to CT-5: not checkable before NEW-1 |
+| TR-03187 | W-1, W-3, W-12, W-13, W-15: met in the code. W-16 and AR-14: not met (F-1). L-2: partly (F-12). AR-16, CT-1 to CT-5: not checkable before civitas-core-deployment#397 |
 
-### civitas-core-deployment#NEW-1
+### civitas-core-deployment#397
 
 Not checked: phase `planned`, deployment repository not changed. AC-2 not checked.
 
-### civitas-core-platform#NEW-2
+### civitas-core-platform#2542
 
 | AC | Result | Evidence |
 |---|---|---|
 | AC-3 | passed, with finding | `NgsiLdContextControllerTest#servesCacheableJsonLd`, `NgsiLdContextServiceTest#buildsContext`; anonymous path in `application.yaml:180` (code read). F-6 |
 | AC-4 | passed, with finding | `NgsiLdContextServiceTest#rejectsDraftVersion`, `#rejectsUnknownVersion`, `#rejectsInvalidUrn`. F-6 |
 
-### civitas-core-platform#NEW-3
+### civitas-core-platform#2543
 
 | AC | Result | Evidence |
 |---|---|---|
@@ -2290,7 +2290,7 @@ Not checked: phase `planned`, deployment repository not changed. AC-2 not checke
 | AC-5 | passed (unit) | `PutNgsiLdEntityTest#onTrigger_withAPlainKey_buildsAnNgsiLdUrnInTheDataset`, `#onTrigger_withAnIdOfAnotherDataset_putsItIntoThisDataset`, `NgsiLdIdsTest`; integration not run |
 | AC-6 | partly | `PutNgsiLdEntityTest#onTrigger_withAnUnknownField_routesOnlyThatRecordToFailure`, `#onTrigger_withMultiStatus_routesEachRecordByItsEntityId`. F-9 |
 
-### civitas-core-platform#NEW-4
+### civitas-core-platform#2544
 
 | AC | Result | Evidence |
 |---|---|---|
@@ -2305,7 +2305,7 @@ Not checked: phase `planned`, deployment repository not changed. AC-2 not checke
 | AC-41 | passed (unit) | Lua `test_responses.lua`; F-15 (GeoJSON) |
 | AC-42 | passed (unit) | Lua tests (AC-42) |
 
-### civitas-core-platform#NEW-5
+### civitas-core-platform#2545
 
 | AC | Result | Evidence |
 |---|---|---|
@@ -2317,7 +2317,7 @@ Not checked: phase `planned`, deployment repository not changed. AC-2 not checke
 | AC-19 | passed (unit) | Lua tests (AC-19) |
 | AC-20 | passed, with finding | Lua `@context: foreign, inline and mixed contexts are blocked`; F-7 |
 
-### civitas-core-platform#NEW-6
+### civitas-core-platform#2546
 
 | AC | Result | Evidence |
 |---|---|---|
@@ -2325,7 +2325,7 @@ Not checked: phase `planned`, deployment repository not changed. AC-2 not checke
 | AC-22 | passed (unit) | Lua path prefix rules for `/temporal`; Rego temporal = READ |
 | AC-23 | code read only | 503 when the history is off (`rules.lua`); no integration test |
 
-### civitas-core-platform#NEW-7
+### civitas-core-platform#2547
 
 | AC | Result | Evidence |
 |---|---|---|
@@ -2339,7 +2339,7 @@ Not checked: phase `planned`, deployment repository not changed. AC-2 not checke
 | AC-31 | passed (unit) | Lua tests (AC-31) |
 | AC-32 | code read only | `open_data.rego:59`; no test (F-13) |
 
-### civitas-core-platform#NEW-8
+### civitas-core-platform#2548
 
 | AC | Result | Evidence |
 |---|---|---|
