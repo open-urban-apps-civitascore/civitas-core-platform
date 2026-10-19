@@ -17,11 +17,11 @@ work_items:          # created in GitLab 2026-10-19, children of Epic civitas-co
   - work_item: civitas-core-platform#2542
     title: NGSI-LD @context and validation schemas for each Data structure version
     depends_on: []
-    phase: implemented
+    phase: designed   # 2026-10-19: @context through the named API, IRI namespace, deny route (11.10, D1, D2, D7)
   - work_item: civitas-core-platform#2543
     title: NGSI-LD Data storage and Pipeline sink
     depends_on: ["civitas-core-deployment#397", "civitas-core-platform#2542"]
-    phase: designed   # 2026-10-19: AC-49 changed (one Data storage for each entity type, built); database constraint R-30 open; AC-46 (E10) implemented 2026-10-15, see 12.15
+    phase: designed   # 2026-10-19: several nodes of one type allowed, same version (11.10, D5, D6); R-30 dropped; AC-49 text to correct (Q21); AC-46 (E10) implemented 2026-10-15, see 12.15
   - work_item: civitas-core-platform#2544
     title: Named NGSI-LD API, read access
     depends_on: ["civitas-core-platform#2543"]
@@ -45,7 +45,7 @@ work_items:          # created in GitLab 2026-10-19, children of Epic civitas-co
   - work_item: civitas-core-platform#2549
     title: Time of observation (observedAt) for Pipeline writes
     depends_on: ["civitas-core-platform#2543", "civitas-core-platform#2546"]
-    phase: planned       # added 2026-10-16 by /refine-spec, path B; not designed yet
+    phase: designed      # added 2026-10-16 by /refine-spec, path B; designed 2026-10-19 (11.10, D3, D4); own MR after !976
   - work_item: civitas-core-platform#2550
     title: Remove a Data storage node with a choice to delete its data (all Data storage types)
     depends_on: ["civitas-core-platform#2543"]
@@ -802,11 +802,9 @@ Feature: NGSI-LD API for Datasets, lean variant
   the client can read? Alternative: the API embeds entities of all Datasets
   that the client can read. Price: a Permission check for each embedded
   Dataset, and queries across Datasets, which the spec excludes. — Product Owner
-- [ ] Q15 Client writes through the API: must the guard plugin also set
+- [x] Q15 Client writes through the API: must the guard plugin also set
   `observedAt` from `dateObserved` (or the time of the write), like the
-  Pipeline sink (AC-47, AC-48)? Proposal: no; an NGSI-LD client sets
-  `observedAt` itself, as the standard expects. Check the proposal against the
-  rule "API and Pipeline behave the same" (Decision log 2026-10-19). — Developer
+  Pipeline sink (AC-47, AC-48)? — Closed 2026-10-19: no (D4). — Developer
 - [x] Q16 Type names are fixed: only the name of a type. The attributes can
   change with a new Data structure version (section 5). — Product Owner
 - [ ] Q17 D-f: all saga workflows must be event-driven, not driven by a timer
@@ -825,11 +823,14 @@ Feature: NGSI-LD API for Datasets, lean variant
   entities from the source, under the closed world: the modelling must fit
   (modelled type, `@context` of the Data structure or none, valid values;
   AC-58). — Product Owner
-- [ ] Q20 AC-3: one Data structure version can be in several Datasets, so the
-  `@context` URL of a version does not name a Dataset. The guard needs the
-  Dataset to check the Permission, e.g. a `@context` path below the named API.
-  Scorpio and NiFi load the `@context` internally, without this check. —
-  Developer (design)
+- [x] Q20 AC-3: one Data structure version can be in several Datasets, so the
+  `@context` URL of a version does not name a Dataset. — Closed 2026-10-19:
+  `jsonldContexts` below the named API (D1), deny route for the internal
+  endpoint (D7). — Developer (design)
+- [ ] Q21 AC-49 and decision E10 still say "each entity type once in the
+  Dataset", which D5 replaced (several Data storage nodes of one type, same
+  version, D6). AC-12 still blocks all of `/jsonldContexts`, which D1 opens for
+  `GET /jsonldContexts/{urn}`. Correct AC-49, AC-12 and E10 with `/refine-spec`. — Developer
 - [ ] Q14 Scorpio loads the `@context` documents directly from portal-backend.
   Must a separate backend serve them on the data path, or must Scorpio load
   them through APISIX like every other client? — Architecture board
@@ -914,15 +915,21 @@ Feature: NGSI-LD API for Datasets, lean variant
 | 2026-10-19 | Q18: anonymous subscriptions are limited in time only (default 1 h); the limit of 100 for each Dataset (E9) is removed (AC-44 changed) | "Enable subscriptions" (off by default) already limits where subscriptions exist | Product Owner |
 | 2026-10-19 | F12: the two gaps of the Mapping projection stay and are documented. F13 (PostGIS gets no unmapped source field) and F16 (`pipelineId` → `pipelineIds`) go into the release notes (R-36). Replaces "final agreement open" of 2026-10-15 | The deep projection needs the deep target structure; not worth it now | Product Owner |
 | 2026-10-14 | Work locally first: no GitLab work items, no spec MR. The work items are local placeholders | Compare the variants before anything goes to GitLab | Developer |
+| 2026-10-19 | D1 (Q20, AC-3): clients get the `@context` through the named API at the standard endpoint `GET …/ngsi-ld/v1/jsonldContexts/{urn}`; the guard plugin answers it for the URNs of the Dataset from the internal portal-backend endpoint; OPA maps it to READ. The public route `/v1/contexts/*` is removed. Rejected: a Dataset path in portal-backend with its own check (second authorization path next to OPA); a public context (PO decision AC-3). Known limit: a JSON-LD tool that loads the context without a token gets 401 on a Dataset that is not open data | The route already has the access rules of the Dataset; the path names the Dataset; standard endpoint | Developer (design) |
+| 2026-10-19 | D2: the namespace of the term IRIs is the logical Data structure URN (without version and API domain) + `#`. Rejected: keep `<api base>/v1/contexts/<versioned URN>#` (a new version or domain changes every IRI, data become invisible, breaks Q16 and R-48); a namespace for each type name (two Data structures with one type name get one meaning) | IRIs must stay stable across versions and domains; location and meaning of a context are separate | Developer (design) |
+| 2026-10-19 | D3 (#2549): the config adapter sets `Observed At Field` = `dateObserved` only when the Data structure version has `dateObserved` as String with format `date-time`; `dateObserved` stays an attribute; the sink converts the value to UTC for `observedAt` and sets it on every attribute of the record; an invalid value sends the record to failure. Rejected: any `date-time` attribute as the source (ambiguous); keep the offset (mixed time scales in the history) | AC-47, AC-48; one time scale for `timerel` | Developer (design) |
+| 2026-10-19 | D4 (Q15, AC-58): a writer that sends NGSI-LD sets `observedAt` itself. API writes and ready entities from a source keep their `observedAt`; nothing is added or converted, only its format is checked. The `dateObserved` convention applies only to flat Pipeline records. Rejected: the plugin sets `observedAt` (changes standard writes, more plugin logic); the sink adds it to ready entities (path 2 and 3 would differ) | "API and Pipeline behave the same" for the two NGSI-LD paths; a flat record has no other way to give the time | Developer (design) |
+| 2026-10-19 | D5 (replaces R-30 and the AC-49 rule "each type once"): a Dataset has one storage area in the broker (the Dataset in the entity ID). Several NGSI-LD Data storage nodes of a Dataset may have the same entity type, from one or several Pipelines. `validateUniqueNgsiLdEntityType` is removed; no database constraint | Matches the prototype and the PO decision of 2026-10-19 ("several Data storage nodes with the same or different models are the simple view"). AC-49 text and E10 must follow (Q21) | Developer |
+| 2026-10-19 | D6: all NGSI-LD Data storages of one Dataset with the same entity type use the same Data structure version; otherwise the portal rejects the save (409). Rejected: different versions, the plugin accepts the attributes of all of them (API writes not checked against one version) | The plugin, the `@context` and the validation need one rule set for each type | Developer |
+| 2026-10-19 | D7: the internal endpoint `/v1/contexts/{urn}` stays without authentication for Scorpio, NiFi and the plugin; APISIX gets a deny route `/v1/contexts/*` (404) above the portal-backend route; NetworkPolicy of portal-backend. Rejected: a second port of portal-backend (more Helm and Spring change); context documents in the route configuration (Scorpio still needs a URL) | The portal-backend route `/v1/*` would otherwise let every logged-in user read every model (found in the design) | Developer (design) |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->
 
 ## 11. Design
 
-> **Not yet designed: #2549** (added 2026-10-16). Known starting points: `PutNgsiLdEntity` has the
-> property `Observed At Field`, but it removes the source field from the entity, and
-> `NgsiLdSinkStage` does not set it. Run `/design` for #2549.
+> **#2549, the `@context` access (Q20, R-50) and Data storage nodes of one type:** designed
+> 2026-10-19 in 11.10. Where 11.10 and 11.1 to 11.9 disagree, 11.10 applies.
 
 Input: the concept interview of 2026-10-14, code of
 `feat/ngsi-ld` and `develop` (2026-10-14), valid ADRs. Precondition: the
@@ -1050,7 +1057,7 @@ GS CIM 009 V1.9.1 with the deviations D-a to D-h.
 | `POST /subscriptions` | Set the ID (C2); every `entities` entry with prefix in `id` or with `idPattern` set to the prefix (one entry per allowed type if only `watchedAttributes`); target in the allowlist and not in private or cluster ranges; anonymous: only create, `expiresAt` ≤ maximum |
 | `GET/PATCH/DELETE /subscriptions/{id}` | Dataset in the ID = route; owner = `sub`, or manager (second OPA decision on the path `subscription-management`) |
 | `GET /subscriptions` | Read from Scorpio, keep the IDs of the Dataset (and of the owner unless manager), paginate in the plugin |
-| Blocked | `/csourceRegistrations`, `/entityMap`, `/jsonldContexts`, `/csourceSubscriptions` → 403 (also mapped in OPA) |
+| Blocked | `/csourceRegistrations`, `/entityMap`, `/jsonldContexts`, `/csourceSubscriptions` → 403 (also mapped in OPA). Exception since 2026-10-19: `GET /jsonldContexts/{urn}` for the URNs of the Dataset (11.10, D1) |
 
 ### 11.5 Flow
 
@@ -1205,6 +1212,123 @@ Between #2547 and #2548 the lifecycle of subscriptions is incomplete. This is
 acceptable because NGSI-LD is off by default and the work is local; if the
 work items go to `develop` separately, #2547 and #2548 must be merged
 together or #2547 must stay behind `ngsild.enabled`.
+
+### 11.10 Design addendum (2026-10-19): #2549, `@context` access (Q20, R-50), Data storage nodes of one type
+
+Input: decisions D1 to D7 of 2026-10-19 (Decision log), code of `feat/ngsi-ld-lean` at
+`c3601f01d`. This addendum changes 11.1 to 11.9 where it says so; everything else stays.
+
+**Scope.**
+
+- **#2549:** the Pipeline sink sets `observedAt` from `dateObserved` (AC-47, AC-48).
+- **R-50 / Q20 (#2542):** the `@context` of a Data structure version has the access rules of the
+  Dataset (AC-3).
+- **IRI namespace (#2542):** the namespace of the terms no longer depends on the version or on the
+  API domain.
+- **Data storage nodes (#2543):** several NGSI-LD Data storage nodes of one Dataset may have the
+  same entity type, and they must use the same Data structure version. R-30 is dropped.
+
+#### Affected components
+
+| Area | Component | Change |
+|---|---|---|
+| portal-backend | `NgsiLdContextService` | Namespace of the terms = logical Data structure URN (the versioned URN without the version part) + `#`, no API base URL (D2). Context links of a named API point to the `jsonldContexts` path of this named API (D1) |
+| portal-backend | `NgsiLdContextController`, `security.permit-paths` | The endpoint `/v1/contexts/{urn}` stays, without authentication, **for cluster-internal callers only** (Scorpio, NiFi, guard plugin). The response is no longer `Cache-Control: public` |
+| portal-backend | `DataSinkService` | `validateUniqueNgsiLdEntityType` is removed (D5). New check: all NGSI-LD Data storages of one Dataset with the same entity type use the same Data structure version (D6); otherwise 409 with a clear message |
+| portal-frontend | NGSI-LD panel, named API page | Shows the error of D6. Shows the context links of the named API (new path) |
+| apisix | `ngsi-ld-guard` | Answers `GET …/jsonldContexts/{urn}` itself (D1). Accepts and rewrites context URLs only in `@context` members and `Link` header values, never in other strings (also fixes R-7) |
+| authz | OPA data, Rego tests | `GET jsonldContexts/{id}` on an NGSI-LD route maps to READ (open data: anonymous allowed). `GET jsonldContexts` (list), POST and DELETE stay denied |
+| config-adapter | `config-adapter-apisix` (guard configuration C3) | Context URLs for each entity type in the internal form; the plugin builds the public form from the route itself |
+| config-adapter | `config-adapter-nifi` (`NgsiLdSinkStage`) | Sets `Observed At Field` = `dateObserved` only when the Data structure version has `dateObserved` as String with format `date-time` (D3) |
+| nifi-extensions | `PutNgsiLdEntity`, `EntityMapper` | `Observed At Field`: the field stays an attribute; its value is converted to UTC for `observedAt`; `observedAt` on every attribute of the record (D3). Ready NGSI-LD entities (AC-58) keep their own `observedAt` (D4) |
+| helm, dev-environment | APISIX routes | The public route `/v1/contexts/*` becomes a deny route (404, no upstream) with a priority above the portal-backend route `/v1/*` (D7). NetworkPolicy of portal-backend allows Scorpio, NiFi and APISIX (civitas-core-deployment#397) |
+
+#### Contracts
+
+All changes are inside one release (components are released together); no backward compatibility
+is needed. Nothing of it is released yet.
+
+| # | Contract | Change |
+|---|---|---|
+| C3 | Guard plugin configuration | The context URL of each entity type is given in the internal form. The plugin accepts a context URL from a client when it is the internal form or the public form of a URN of the Dataset below **any** named NGSI-LD API of the same Dataset (pattern: `<api base>/v1/datasets/<own Dataset>/<any slug>/ngsi-ld/v1/jsonldContexts/<URN of an own type>`). In responses it writes the public form of its own route |
+| C6 | NiFi `PutNgsiLdEntity`, property `Observed At Field` | Meaning changed: the field stays an attribute; its value must be a date-time (shared format rules, `t/format-cases.json`); `observedAt` = the value in UTC. Unset: no `observedAt` |
+| C8 | Public API path | New: `GET https://api.<domain>/v1/datasets/{datasetId}/{slug}/ngsi-ld/v1/jsonldContexts/{urn}` ("Serve @context", GS CIM 009) for the URNs of the Data structure versions of the Dataset. Other URNs: 404. Response `application/ld+json`, `Cache-Control: private` |
+| C9 | Term IRIs (new, written down) | `<logical Data structure URN>#<term>`; `@vocab` the same. Stable across versions and API domains. The same Data structure in two Datasets gives the same IRIs |
+| C10 | Internal context endpoint (new, written down) | `http://<portal-backend service>/v1/contexts/{urn}`, without authentication, only AVAILABLE versions (AC-4). Never reachable through APISIX (deny route, test) |
+
+#### Data and migration
+
+- No new table and no new column. R-30 is dropped (D5).
+- Term IRIs change (D2). NGSI-LD is not released, so there is no migration. In the dev
+  environment the broker data must be deleted and written again.
+- Existing Data storages: none in production. In the dev environment a Dataset with two nodes of
+  one type and different versions is rejected at the next save (D6).
+
+#### Flow
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as APISIX (oidc, opa)
+    participant G as ngsi-ld-guard
+    participant B as portal-backend (internal)
+    participant S as Scorpio
+    C->>A: GET …/ngsi-ld/v1/jsonldContexts/{urn}
+    A->>A: OPA: READ on the Dataset (anonymous only for open data)
+    A->>G: request
+    G->>G: URN is a type of this Dataset? else 404
+    G->>B: GET /v1/contexts/{urn} (cluster-internal)
+    B-->>G: @context (AVAILABLE only)
+    G-->>C: 200 application/ld+json, private
+    Note over C,S: Writes and queries: the client sends the public URL;<br/>the plugin rewrites only @context and Link to the internal URL;<br/>Scorpio loads it from portal-backend directly.
+    C->>A: GET /v1/contexts/{urn} (old public path)
+    A-->>C: 404 (deny route)
+```
+
+#### Architecture check
+
+| ADR / principle | How the addendum follows it |
+|---|---|
+| ADR 023, 032, 044 | OPA decides READ for the context path; the plugin decides only that the URN belongs to the Dataset (boundary, as in 11.0). No new authorization logic outside OPA |
+| ADR 039, 040 Dataset API | The context is part of the named API path ✅ |
+| ADR 014 API management | Public access only through APISIX; the internal endpoint is blocked at the gateway ✅ |
+| Principle 7 standard before custom | Standard endpoint `jsonldContexts/{id}` instead of an own path ✅ |
+| Q14 (open, Architecture board) | Scorpio still loads the context directly from portal-backend. If the board decides "through APISIX", only the internal URL changes |
+
+#### Threat check
+
+| Entry point or flow | Who reaches it | Attacker gains | Control |
+|---|---|---|---|
+| `GET …/jsonldContexts/{urn}` | Internet; anonymous for open data | The model of a Dataset without read access | OIDC, OPA READ on the Dataset; plugin: URN must be a type of the Dataset, else 404 (W-1, W-3) |
+| Old path `/v1/contexts/*` through APISIX | Internet, logged-in users | All published models | Deny route with higher priority; automated test with and without login (W-1, AR-16) |
+| Internal `/v1/contexts/*` | Pods in the cluster | Published models | NetworkPolicy of portal-backend; only AVAILABLE versions; models are metadata, no payload (AR-16) |
+| Context URL rewrite | Internet | SSRF through a rewritten notification URL (R-7) | Rewrite only in `@context` members and `Link` values (W-12, W-16) |
+| `dateObserved` from a source | Data source | Wrong or invalid `observedAt`, broker 400 for a whole batch | Format check before the write; invalid → that record to failure (W-12) |
+
+TR-03187 level 1: W-1, W-3, W-12, W-16, AR-16.
+
+#### Test approach
+
+| AC / rule | Level | Note |
+|---|---|---|
+| AC-3 | Unit (plugin: own URN, foreign URN, unknown URN), Rego (allowed and blocked: READ, no READ, anonymous on open and not open data), integration (smoke test: context through the named API) | Replaces the public-route check |
+| AC-4 | Unit (portal-backend), smoke | Draft version → 404 at `jsonldContexts` too |
+| Deny route (D7) | Smoke test, Helm template test | `/v1/contexts/*` 404 with and without login |
+| D2 IRIs | Unit (`NgsiLdContextService`), integration | Same IRIs for 1.0 and 1.1 of one Data structure; no API base URL in the document. With R-48: release with 1.1 keeps the entities of 1.0 visible |
+| R-7 | Unit (plugin) | A notification URL with the public base is not rewritten |
+| D6 | Unit and integration (portal-backend), frontend unit | Same type and same version: allowed; same type and other version: 409; two Pipelines with own nodes of one type: allowed |
+| AC-47 | Unit (`EntityMapper`, `NgsiLdSinkStage`), smoke | `dateObserved` stays; `observedAt` on every attribute; `+02:00` → UTC |
+| AC-48 | Unit, smoke | No `dateObserved` value, no `dateObserved` attribute, `dateObserved` without format `date-time`: no `observedAt`, record stored |
+| Invalid `dateObserved` | Unit | Record to failure with the reason; the other records of the batch are written |
+| D4 | Unit (`EntityMapper` for ready entities, plugin) | Own `observedAt` kept, not added, not converted |
+
+#### Merge plan
+
+- D1, D2, D5 to D7 belong to #2542, #2543, #2544 and #2545 and go into MR !976.
+- #2549 needs #2543 and #2546. Recommendation: its own MR after !976. NGSI-LD is off by default,
+  so `develop` stays usable between the two MRs. Before #2549, Pipeline writes have no
+  `observedAt` (AC-48 behaviour).
+- civitas-core-deployment#397 gets the deny route and the portal-backend NetworkPolicy (D7).
 
 ## 12. Implementation notes
 
@@ -1613,8 +1737,9 @@ run. IDs R-n are new; earlier IDs (F-, G-, H-) are not repeated.
   and one registry call per Data storage in list responses. #2543
 - [ ] R-29 · Low · `NgsiLdConfiguration.java:32`, `datasink.schema.json:175`: allowlist text says
   `*` matches characters in the host; E5 allows whole labels only. #2547
-- [ ] R-30 · Low · `DataSinkService.validateUniqueNgsiLdEntityType`: uniqueness only in the
+- [x] R-30 · Low · `DataSinkService.validateUniqueNgsiLdEntityType`: uniqueness only in the
   application, no database constraint; two saves at the same time can both pass (AC-49). #2543
+  → Dropped 2026-10-19: several nodes of one type are allowed (D5); the check is removed, D6 replaces it.
 - [ ] R-31 · Low · `DATASET_SUBSCRIPTION_MANAGE` uses operation MANAGE, which the authorization
   data model does not list (change in agent-context); `dev-environment/authz/seed-authz-role-permissions.sql`
   does not seed it. #2547
@@ -1644,7 +1769,7 @@ run. IDs R-n are new; earlier IDs (F-, G-, H-) are not repeated.
   with `rules.lua` (types, `@context`, sub-attributes R-22); shared test vectors. `EntityMapper`
   drops `dateObserved` as an attribute (AC-47). #2543, #2545
 - [ ] R-40 · #2549/AC-48: `NgsiLdSinkStage.bind` sets `Observed At Field`; check its value as
-  date-time. #2549
+  date-time. #2549 → Designed 2026-10-19 (11.10, D3, D4).
 - [ ] R-41 · N1 (AC-50, AC-51): flag "Enable data writes" on the named NGSI-LD API (portal
   model, form, release preview), into the route (config-adapter-apisix), write paths rejected in
   the guard plugin when off. #2545
@@ -1670,7 +1795,8 @@ run. IDs R-n are new; earlier IDs (F-, G-, H-) are not repeated.
 - [ ] R-49 · AC-49: allowlist of notification targets on the named NGSI-LD API instead of on
   each Data storage (today the union in `NgsiLdSinks.notificationAllowlist`); with R-43. #2547
 - [ ] R-50 · AC-3 (Q20): `@context` with the access rules of the Dataset; Permission table
-  (section 6), `@context` route, allowed and blocked tests. #2542
+  (section 6), `@context` route, allowed and blocked tests. #2542 → Designed 2026-10-19 (11.10,
+  D1, D2, D7); the IRI namespace (D2) also changes.
 
 
 ### Run 3 — after the fixes of 12.11 and 12.12
