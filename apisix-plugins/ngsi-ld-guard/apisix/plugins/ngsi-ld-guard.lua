@@ -22,7 +22,6 @@
 local core   = require("apisix.core")
 local http   = require("resty.http")
 local lrucache = require("resty.lrucache")
-local resty_lock = require("resty.lock")
 local rules  = require("apisix.plugins.ngsi-ld-guard.rules")
 
 local ngx      = ngx
@@ -45,10 +44,6 @@ rules.null = cjson.null
 
 local plugin_name = "ngsi-ld-guard"
 
--- Shared dict for the lock around the count and create of anonymous subscriptions (G-8). The
--- operator declares it in nginx_config.http.custom_lua_shared_dict (see README.md).
-local LOCK_DICT = "ngsi-ld-guard-locks"
-
 local ATTRIBUTE_TYPES = {
     "Property", "Relationship", "GeoProperty", "LanguageProperty", "JsonProperty",
     "ListProperty", "ListRelationship", "VocabProperty",
@@ -62,7 +57,10 @@ local schema = {
             pattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
         },
         broker_url = { type = "string", pattern = "^https?://[^/]+$" },
+        -- Public prefix of the Dataset: <api base>/v1/datasets/<dataset_id> (D1).
         context_public_base = { type = "string" },
+        -- Internal base of the @context documents: <base>/<URN>:<entity type>. Only Scorpio, NiFi and this
+        -- plugin load them; APISIX does not route to it (D7).
         context_internal_base = { type = "string" },
         core_context = {
             type = "string",
@@ -100,7 +98,9 @@ local schema = {
         max_response_bytes = { type = "integer", minimum = 1, default = 10485760 },
         timeout_ms = { type = "integer", minimum = 1, default = 10000 },
         resolve_targets = { type = "boolean", default = true },
-        max_anonymous_subscriptions = { type = "integer", minimum = 0, default = 100 },
+        -- R-43 (AC-55, AC-56): "Enable subscriptions" of this named API. Off: no create, no
+        -- change of subscriptions; reading and deleting stay possible.
+        subscriptions_enabled = { type = "boolean", default = false },
     },
     required = { "dataset_id", "broker_url", "entity_types" },
 }
@@ -136,13 +136,16 @@ local function validator(value_schema, value)
 end
 
 
-local function to_public(conf, s)
-    return rules.replace_plain(s, conf.context_internal_base, conf.context_public_base)
-end
-
-
-local function to_internal(conf, s)
-    return rules.replace_plain(s, conf.context_public_base, conf.context_internal_base)
+-- Internal @context URLs in a response become the public URL below the named API of the
+-- request (D1). Before the path is known (no slug) nothing is rewritten.
+local function to_public(conf, ctx, s)
+    local slug = ctx.ngsi_guard and ctx.ngsi_guard.slug
+    if type(s) ~= "string" or not slug or not conf.context_internal_base
+            or conf.context_internal_base == "" or not conf.context_public_base then
+        return s
+    end
+    return rules.replace_plain(s, conf.context_internal_base .. "/",
+        conf.context_public_base .. "/" .. slug .. "/ngsi-ld/v1/jsonldContexts/")
 end
 
 
@@ -165,7 +168,7 @@ local function own_response(conf, ctx, status, body, headers)
         return core.response.exit(502, '{"type":"' .. rules.ERROR_BASE .. 'InternalError",'
             .. '"title":"response could not be checked"}')
     end
-    return core.response.exit(status, to_public(conf, encoded))
+    return core.response.exit(status, to_public(conf, ctx, encoded))
 end
 
 
@@ -254,8 +257,10 @@ local function read_body(conf, ctx)
 end
 
 
-local function set_body(conf, body_string)
-    ngx.req.set_body_data(to_internal(conf, body_string))
+-- The body goes to the broker as given. Context URLs are rewritten before, only in the
+-- @context members (rules.internal_contexts), never in other strings (R-7).
+local function set_body(body_string)
+    ngx.req.set_body_data(body_string)
 end
 
 
@@ -344,7 +349,6 @@ local function forward_filtered(conf, ctx, kind, args, body)
     local headers = { ["Accept"] = core.request.header(ctx, "Accept") or "application/json" }
     if body then
         headers["Content-Type"] = core.request.header(ctx, "Content-Type") or "application/json"
-        body = to_internal(conf, body)
     end
     local res, _, too_large = broker_request(conf, ctx, ngx.req.get_method(),
         tab_concat(segs, "/"), args, body, headers)
@@ -368,16 +372,16 @@ local function forward_filtered(conf, ctx, kind, args, body)
     if type(link) == "table" then
         local list = {}
         for i, v in ipairs(link) do
-            list[i] = to_public(conf, v)
+            list[i] = to_public(conf, ctx, v)
         end
         core.response.set_header("Link", list)
     elseif link then
-        core.response.set_header("Link", to_public(conf, link))
+        core.response.set_header("Link", to_public(conf, ctx, link))
     end
     if out == "" then
         return core.response.exit(res.status)
     end
-    return core.response.exit(res.status, to_public(conf, out))
+    return core.response.exit(res.status, to_public(conf, ctx, out))
 end
 
 
@@ -596,7 +600,11 @@ local function resolver_factory(conf)
         return nil
     end
     return function(host)
-        return resolve_host_cached(conf, host)
+        local addrs, err = resolve_host_cached(conf, host)
+        if not addrs and err then
+            core.log.warn("ngsi-ld-guard: notification target not resolved: ", err)
+        end
+        return addrs, err
     end
 end
 
@@ -684,7 +692,10 @@ local function write_entity(mode, conf, ctx, idx, route, args)
             core.request.set_header(ctx, "Content-Type", "application/ld+json")
         end
     end
-    set_body(conf, raw)
+    if rules.internal_contexts(data, idx) then
+        raw = cjson.encode(data)
+    end
+    set_body(raw)
     set_args(ctx, args)
 end
 
@@ -746,10 +757,12 @@ function handlers.batch(conf, ctx, idx, route, args)
     end
     if #errors == 0 then
         if added then
-            raw = cjson.encode(data)
             core.request.set_header(ctx, "Content-Type", content_type)
         end
-        set_body(conf, raw)
+        if rules.internal_contexts(data, idx) or added then
+            raw = cjson.encode(data)
+        end
+        set_body(raw)
         set_args(ctx, args)
         return
     end
@@ -762,8 +775,9 @@ function handlers.batch(conf, ctx, idx, route, args)
     end
     local status, body
     if #valid > 0 then
+        rules.internal_contexts(valid, idx)
         local res, _, too_large = broker_request(conf, ctx, "POST",
-            "entityOperations/" .. route.op, args, to_internal(conf, cjson.encode(valid)),
+            "entityOperations/" .. route.op, args, cjson.encode(valid),
             { ["Content-Type"] = content_type })
         if res then
             status = res.status
@@ -794,6 +808,7 @@ function handlers.query_post(conf, ctx, idx, route, args)
     if not ok then
         return deny(conf, ctx, st, reason)
     end
+    rules.internal_contexts(body, idx)
     local encoded = cjson.encode(body)
     if not encoded then
         return deny(conf, ctx, 400, "the query cannot be encoded")
@@ -982,60 +997,25 @@ local function fetch_all_subscriptions(conf, ctx)
 end
 
 
--- E9 (AC-44), G-8: true when the dataset has fewer live anonymous subscriptions than `max`.
--- The reading stops as soon as the limit is reached.
-local function below_anonymous_limit(conf, ctx, max)
-    if max <= 0 then
-        return false
-    end
-    local n, now = 0, ngx.time()
-    local ok, st, reason = each_subscription_page(conf, ctx, function(page)
-        n = n + rules.count_anonymous_subscriptions(page, conf.dataset_id, now)
-        return n >= max
-    end)
-    if not ok then
-        return nil, st, reason
-    end
-    return n < max
+-- R-43 (AC-55): with "Enable subscriptions" off, create and PATCH are rejected.
+local function deny_subscriptions_off(conf, ctx)
+    return deny(conf, ctx, 403, "subscriptions are not enabled for this API")
 end
 
 
--- G-8: one anonymous create per dataset at a time, so that parallel creates cannot pass the
--- limit. The lock is held from the count until the broker has answered the create; the log
--- phase releases it (and exptime, if the worker stops).
-local function lock_anonymous_create(conf, ctx)
-    if not ngx.shared[LOCK_DICT] then
-        core.log.error("ngsi-ld-guard: the shared dict '", LOCK_DICT, "' is missing. Declare it "
-            .. "in nginx_config.http.custom_lua_shared_dict of the APISIX configuration. "
-            .. "Anonymous subscriptions are rejected until then.")
-        return nil, "anonymous subscriptions are not available (configuration)"
-    end
-    local lock, err = resty_lock:new(LOCK_DICT, { exptime = 30, timeout = 10 })
-    if not lock then
-        core.log.error("ngsi-ld-guard: cannot create the lock: ", err)
-        return nil, "anonymous subscriptions are not available"
-    end
-    local elapsed
-    elapsed, err = lock:lock("anonymous-create:" .. conf.dataset_id)
-    if not elapsed then
-        core.log.warn("ngsi-ld-guard: cannot get the lock: ", err)
-        return nil, "too many anonymous subscription requests, try again later"
-    end
-    ctx.ngsi_guard.lock = lock
-    return true
-end
-
-
-local function unlock(ctx)
-    local g = ctx.ngsi_guard
-    if g and g.lock then
-        g.lock:unlock()
-        g.lock = nil
-    end
+-- Q23 (V-1): the broker gets the context of the subscription only in the Link header, as the
+-- internal URL (no @context in the body, so no JSON-LD body). jsonldContext in the body is the
+-- public URL that the broker announces in notifications.
+local function set_subscription_context(ctx, link_url)
+    core.request.set_header(ctx, "Link", link_url and rules.link_value(link_url) or nil)
+    core.request.set_header(ctx, "Content-Type", "application/json")
 end
 
 
 function handlers.create_subscription(conf, ctx, idx, route, args)
+    if not conf.subscriptions_enabled then
+        return deny_subscriptions_off(conf, ctx)
+    end
     local owner, anonymous = owner_of(ctx)
     if not rules.valid_owner(owner, anonymous) then
         return deny(conf, ctx, 403, "the user ID cannot be used in a subscription ID")
@@ -1058,32 +1038,20 @@ function handlers.create_subscription(conf, ctx, idx, route, args)
     if not body then
         return deny(conf, ctx, st, reason)
     end
-    -- E9 (AC-44): limit the number of anonymous subscriptions of the dataset.
-    if anonymous then
-        local locked
-        locked, reason = lock_anonymous_create(conf, ctx)
-        if not locked then
-            return deny(conf, ctx, 503, reason)
-        end
-        local below
-        below, st, reason = below_anonymous_limit(conf, ctx,
-            conf.max_anonymous_subscriptions or 100)
-        if below == nil then
-            unlock(ctx)
-            return deny(conf, ctx, st, reason)
-        end
-        if not below then
-            unlock(ctx)
-            return deny(conf, ctx, 403, "the dataset has reached its limit of anonymous "
-                .. "subscriptions")
-        end
+    -- Q18 (AC-44): anonymous subscriptions are limited in time only (max_lifetime above), not
+    -- in number. Thus no count of the broker list and no lock (no shared dict).
+    local link_url
+    link_url, st, reason = rules.subscription_context(body, idx, ctx.ngsi_guard.link_url,
+        ctx.ngsi_guard.slug, "create")
+    if link_url == nil then
+        return deny(conf, ctx, st, reason)
     end
+    set_subscription_context(ctx, link_url)
     local encoded = cjson.encode(body)
     if not encoded then
-        unlock(ctx)
         return deny(conf, ctx, 400, "the subscription cannot be encoded")
     end
-    set_body(conf, encoded)
+    set_body(encoded)
     set_args(ctx, args)
 end
 
@@ -1129,6 +1097,9 @@ function handlers.subscription(conf, ctx, idx, route, args)
     end
     local patch
     if ngx.req.get_method() == "PATCH" then
+        if not conf.subscriptions_enabled then
+            return deny_subscriptions_off(conf, ctx)
+        end
         local data, raw, reason, err_type = read_body(conf, ctx)
         if data == nil then
             return deny(conf, ctx, raw, reason, err_type)
@@ -1144,10 +1115,18 @@ function handlers.subscription(conf, ctx, idx, route, args)
         if not body then
             return deny(conf, ctx, st, reason)
         end
+        local g = ctx.ngsi_guard
         -- E7: a client PATCH of isActive removes the platform pause marker. A client
         -- notification replaces the stored one (it cannot carry the marker); without one the
         -- plugin sends the stored notification without the marker.
-        if body.isActive ~= nil and body.notification == nil then
+        -- Q23: the broker replaces the stored compaction context with the context of every
+        -- PATCH, so a PATCH without a context gets the one of the stored jsonldContext, and the
+        -- stored entity selectors must fit a new context.
+        local need_marker = body.isActive ~= nil and body.notification == nil
+        local need_stored = need_marker or body.entities == nil
+            or (body.jsonldContext == nil and body["@context"] == nil and not g.link_url)
+        local stored
+        if need_stored then
             local res, _, too_large = broker_request(conf, ctx, "GET",
                 "subscriptions/" .. route.id, nil)
             if not res then
@@ -1159,18 +1138,62 @@ function handlers.subscription(conf, ctx, idx, route, args)
             if res.status ~= 200 then
                 return deny(conf, ctx, 502, "the broker did not return the subscription")
             end
-            local stored = cjson.decode(res.body)
+            stored = cjson.decode(res.body)
             if type(stored) ~= "table" then
                 return deny(conf, ctx, 502, "the broker sent an invalid subscription")
             end
+        end
+        if need_marker then
             body.notification = rules.notification_without_marker(stored)
         end
+        local link_url
+        link_url, st, reason = rules.subscription_context(body, idx, g.link_url, g.slug,
+            "patch", stored)
+        if link_url == nil then
+            return deny(conf, ctx, st, reason)
+        end
+        set_subscription_context(ctx, link_url)
         patch = cjson.encode(body)
         if not patch then
             return deny(conf, ctx, 400, "the subscription cannot be encoded")
         end
     end
     return forward_filtered(conf, ctx, "subscription", args, patch)
+end
+
+
+-- D1 (AC-3, AC-12): GET jsonldContexts/{id} serves the @context of an entity type of the
+-- Dataset; the ID is <URN of the Data structure version>:<entity type> (V-2). OPA has checked
+-- READ on the Dataset (anonymous only on open data). Any other ID is 404. The document comes from the internal endpoint and holds no internal URL (D2).
+local CONTEXT_MAX_AGE = "private, max-age=86400"
+
+function handlers.serve_context(conf, ctx, idx, route, args)
+    local url = rules.context_of(idx, route.id)
+    if not url then
+        return deny(conf, ctx, 404, "the @context is not a context of this dataset")
+    end
+    local res, err, too_large = http_call(conf, url, {
+        method = "GET",
+        headers = { ["Accept"] = "application/ld+json, application/json" },
+    })
+    if not res then
+        core.log.error("ngsi-ld-guard: @context request failed: ", err)
+        if too_large then
+            return deny(conf, ctx, 502, "the @context is larger than max_response_bytes",
+                "InternalError")
+        end
+        return deny(conf, ctx, 503, "the @context service is not available")
+    end
+    if res.status == 404 then
+        return deny(conf, ctx, 404, "the @context is not available")
+    end
+    if res.status ~= 200 then
+        return deny(conf, ctx, 502, "the @context could not be loaded", "InternalError")
+    end
+    ctx.ngsi_guard.own_response = true
+    core.response.set_header("Content-Type", "application/ld+json")
+    core.response.set_header("Cache-Control", CONTEXT_MAX_AGE)
+    return core.response.exit(200, res.body)
 end
 
 
@@ -1219,6 +1242,8 @@ function _M.access(conf, ctx)
         end
         core.request.set_header(ctx, "Link", value or nil)
         g.has_link = value and true or false
+        -- The internal context URL of the Link header (Q23, subscriptions).
+        g.link_url = value and value:match("^<([^>]*)>") or nil
     end
 
     local args
@@ -1249,11 +1274,11 @@ function _M.header_filter(conf, ctx)
         link = rules.strip_paging_links(link)       -- H-4
     end
     if type(link) == "string" then
-        ngx.header["Link"] = to_public(conf, link)
+        ngx.header["Link"] = to_public(conf, ctx, link)
     elseif type(link) == "table" then
         local out = {}
         for i, v in ipairs(link) do
-            out[i] = to_public(conf, v)
+            out[i] = to_public(conf, ctx, v)
         end
         ngx.header["Link"] = out
     elseif ngx.header["Link"] ~= nil then
@@ -1289,12 +1314,7 @@ function _M.body_filter(conf, ctx)
     if not body then
         return
     end
-    ngx.arg[1] = to_public(conf, body)
-end
-
-
-function _M.log(conf, ctx)
-    unlock(ctx)
+    ngx.arg[1] = to_public(conf, ctx, body)
 end
 
 

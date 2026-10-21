@@ -41,7 +41,7 @@ class AuthzClient {
 
   /**
    * The state of a dataset: {@code GET {datasetStateUrl}/{datasetId}} → {@code {"poolId",
-   * "openDataAccess", "status"?}}.
+   * "openDataAccess", "status"?, "subscriptionsEnabled"?}}.
    *
    * @return empty if the dataset does not exist (404, 400 for an ID that is no UUID)
    * @throws SagaApiException on any other error, so the caller changes nothing
@@ -81,8 +81,12 @@ class AuthzClient {
    * @param poolId the Data pool, or null
    * @param openData whether the dataset is open data
    * @param released true if released, false if not, null if the endpoint does not tell
+   * @param subscriptionsEnabled whether at least one {@code NGSI_LD} named API of the dataset has
+   *     the switch "Enable subscriptions" on (AC-55). False if the endpoint does not tell, the
+   *     secure default
    */
-  record DatasetState(String poolId, boolean openData, Boolean released) {
+  record DatasetState(
+      String poolId, boolean openData, Boolean released, boolean subscriptionsEnabled) {
 
     /** The dataset status of a released dataset. */
     static final String RELEASED_STATUS = "AVAILABLE";
@@ -93,7 +97,8 @@ class AuthzClient {
       return new DatasetState(
           poolId instanceof String pool ? pool : null,
           Boolean.TRUE.equals(body.get("openDataAccess")),
-          status instanceof String value ? RELEASED_STATUS.equals(value) : null);
+          status instanceof String value ? RELEASED_STATUS.equals(value) : null,
+          Boolean.TRUE.equals(body.get("subscriptionsEnabled")));
     }
   }
 }

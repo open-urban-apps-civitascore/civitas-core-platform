@@ -30,12 +30,14 @@ import org.slf4j.LoggerFactory;
  * <ol>
  *   <li>Dataset not released (or deleted) → pause.
  *   <li>Anonymous, and the dataset is no longer open data, or the subscription expired → delete.
+ *   <li>No {@code NGSI_LD} named API of the dataset has "Enable subscriptions" on → pause (AC-56).
  *   <li>Owner without {@code DATASET_PAYLOAD_READ} on the dataset → pause.
  *   <li>Paused by the platform, valid again and not expired → resume.
  * </ol>
  *
  * <p>Fail-secure: a fact that cannot be read (authz-repository error, a dataset state without
- * status) never resumes a subscription. A failure of one subscription does not stop the others.
+ * status or without {@code subscriptionsEnabled}) never resumes a subscription. A failure of one
+ * subscription does not stop the others.
  */
 final class SubscriptionReconciler {
 
@@ -85,11 +87,14 @@ final class SubscriptionReconciler {
     if (Boolean.FALSE.equals(released)) {
       return pauseIfActive(active);
     }
-    if (anonymous) {
-      if (anonymousEnded(subscription, dataset.get(), now)) {
-        return Action.DELETE;
-      }
-    } else if (!Boolean.TRUE.equals(ownerRights)) {
+    if (anonymous && anonymousEnded(subscription, dataset.get(), now)) {
+      return Action.DELETE;
+    }
+    if (!dataset.get().subscriptionsEnabled()) {
+      // Subscriptions are switched off: pause, and never resume while the switch is off.
+      return pauseIfActive(active);
+    }
+    if (!anonymous && !Boolean.TRUE.equals(ownerRights)) {
       // Unknown rights change nothing; only a known loss pauses.
       return Boolean.FALSE.equals(ownerRights) ? pauseIfActive(active) : Action.NONE;
     }
@@ -157,7 +162,8 @@ final class SubscriptionReconciler {
         Optional<DatasetState> dataset =
             datasets.computeIfAbsent(parsed.datasetId(), authz::datasetState);
         Boolean rights = null;
-        if (!parsed.anonymous() && dataset.isPresent()) {
+        // Read the rights of the owner only when they can change the decision.
+        if (!parsed.anonymous() && dataset.isPresent() && dataset.get().subscriptionsEnabled()) {
           rights =
               owners
                   .computeIfAbsent(parsed.owner(), authz::userContext)
@@ -180,11 +186,11 @@ final class SubscriptionReconciler {
     private void apply(String id, Map<String, Object> subscription, Action action) {
       switch (action) {
         case PAUSE -> {
-          scorpio.patchSubscription(id, Subscriptions.pausePatch(subscription));
+          scorpio.patchSubscription(subscription, Subscriptions.pausePatch(subscription));
           paused++;
         }
         case RESUME -> {
-          scorpio.patchSubscription(id, Subscriptions.resumePatch(subscription));
+          scorpio.patchSubscription(subscription, Subscriptions.resumePatch(subscription));
           resumed++;
         }
         case DELETE -> {

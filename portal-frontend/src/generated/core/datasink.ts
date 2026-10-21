@@ -103,7 +103,7 @@ export const NgsiLdDataSinkSchema = z
       ),
     /** NGSI-LD entity type of the entities this sink writes. Unique among the NGSI-LD sinks of a dataset. */
     entityType: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,62}$/, 'Must match ^[A-Za-z][A-Za-z0-9_]{0,62}$'),
-    /** URL patterns that client subscriptions of the dataset's NGSI-LD API may notify. '*' matches one or more characters in the host only; the scheme is https, or http when the pattern says so. Loopback, private and cluster-internal hosts are not allowed. */
+    /** URL patterns that client subscriptions of the dataset's NGSI-LD API may notify. '*' is a whole host label and matches one or more labels, and the last two labels have no '*'; the scheme is https, or http when the pattern says so. Loopback, private and cluster-internal hosts are not allowed. */
     notificationAllowlist: z.array(z.string()).optional(),
   })
   .strict()

@@ -226,6 +226,17 @@ test_anonymous_not_open_ngsi_ld_subscription_denied if {
 	result.status_code == 401
 }
 
+# AC-3, AC-12 (V-3): the @context of a private Dataset needs a user with READ → 401 anonymous.
+test_anonymous_not_open_ngsi_ld_context_denied if {
+	result := authz.decision with http.send as mock_not_open
+		with data.config as mock_http.mock_config
+		with data.backends.frost_server.api_host as api_host
+		with input as ngsi_ld_anon_request("GET", "jsonldContexts/urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0:ParkingSpot")
+	result.allow == false
+	result.reason == "missing_user_context"
+	result.status_code == 401
+}
+
 # AC-12: blocked endpoints are denied with 401 for anonymous callers, also on open data.
 test_anonymous_blocked_ngsi_ld_endpoints_401 if {
 	every rest in ["csourceRegistrations", "entityMap", "jsonldContexts"] {
@@ -366,6 +377,7 @@ ngsi_ld_open_requests := {
 	["GET", "temporal/entities"],
 	["POST", "temporal/entityOperations/query"],
 	["POST", "subscriptions"],
+	["GET", "jsonldContexts/urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0:ParkingSpot"],
 }
 
 test_anonymous_open_ngsi_ld_reads_allowed if {
@@ -394,6 +406,7 @@ ngsi_ld_closed_requests := {
 	["GET", "temporal/other"],
 	["GET", "entityMap"],
 	["GET", "jsonldContexts"],
+	["DELETE", "jsonldContexts/u1"],
 }
 
 test_anonymous_open_ngsi_ld_writes_denied if {

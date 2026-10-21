@@ -63,6 +63,16 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
+let mockIsNgsiLdEnabled = true
+
+vi.mock('@/hooks/use-platform-features', () => ({
+  usePlatformFeatures: () => ({ isNgsiLdEnabled: mockIsNgsiLdEnabled }),
+}))
+
+vi.mock('@/hooks/use-mobile', () => ({
+  useIsMobile: () => false,
+}))
+
 vi.mock('./base-info/BaseInfoForm', () => ({
   BaseInfoForm: ({ form, isReadOnly }: { form: UseFormReturn<StaApiFormData>; isReadOnly: boolean }) => (
     <div>
@@ -152,6 +162,7 @@ describe('ApiConfigPage', () => {
     vi.clearAllMocks()
     mockGetSearchParam.mockReturnValue(null)
     mockHasPermission.mockReturnValue(true)
+    mockIsNgsiLdEnabled = true
   })
 
   describe('Mode detection', () => {
@@ -379,6 +390,102 @@ describe('ApiConfigPage', () => {
       const namedApis = mockPatchDataset.mock.calls[0][0].namedApis as { slug: string }[]
       expect(namedApis.some(a => a.slug === 'other-api')).toBe(true)
       expect(namedApis.some(a => a.slug === 'existing-slug')).toBe(true)
+    })
+  })
+
+  describe('Enable subscriptions (AC-55, AC-56)', () => {
+    const ngsiLdDataset = () => makeDataset({ namedApis: [] })
+    const ngsiLdApi = (subscriptionsEnabled?: boolean) =>
+      makeExistingApi({ standard: 'NGSI_LD', slug: 'existing-slug', subscriptionsEnabled })
+
+    it('shows the switch, off by default, when an NGSI_LD API is created', () => {
+      renderComponent({ dataset: ngsiLdDataset(), apiType: API_TYPE_QUERY.NGSI_LD })
+      const toggle = screen.getByTestId('subscriptionsEnabledSwitch')
+      expect(toggle).toHaveAttribute('aria-checked', 'false')
+      expect(screen.getByText('ngsiLd.subscriptionsEnabledHint')).toBeInTheDocument()
+    })
+
+    it('sends subscriptionsEnabled=false when the user does not change the switch', async () => {
+      renderComponent({ dataset: ngsiLdDataset(), apiType: API_TYPE_QUERY.NGSI_LD })
+      await userEvent.type(screen.getByTestId('nameInput'), 'Weather')
+      await submitForm()
+
+      expect(mockCreateNamedApi).toHaveBeenCalledWith(
+        expect.objectContaining({
+          api: expect.objectContaining({ standard: 'NGSI_LD', subscriptionsEnabled: false }),
+        }),
+      )
+    })
+
+    it('sends subscriptionsEnabled=true when the user switches it on', async () => {
+      renderComponent({ dataset: ngsiLdDataset(), apiType: API_TYPE_QUERY.NGSI_LD })
+      await userEvent.type(screen.getByTestId('nameInput'), 'Weather')
+      await userEvent.click(screen.getByTestId('subscriptionsEnabledSwitch'))
+      await submitForm()
+
+      expect(mockCreateNamedApi).toHaveBeenCalledWith(
+        expect.objectContaining({
+          api: expect.objectContaining({ standard: 'NGSI_LD', subscriptionsEnabled: true }),
+        }),
+      )
+    })
+
+    it('saves an existing API when only the switch changes (AC-56)', async () => {
+      mockGetSearchParam.mockReturnValue('edit')
+      const existingApi = ngsiLdApi(true)
+      renderComponent({
+        dataset: makeDataset({ namedApis: [existingApi] }),
+        apiType: API_TYPE_QUERY.NGSI_LD,
+        existingApi,
+      })
+      const toggle = screen.getByTestId('subscriptionsEnabledSwitch')
+      expect(toggle).toHaveAttribute('aria-checked', 'true')
+      await userEvent.click(toggle)
+      await submitForm()
+
+      expect(mockPatchDataset).toHaveBeenCalledWith(
+        expect.objectContaining({
+          namedApis: [expect.objectContaining({ slug: 'existing-slug', subscriptionsEnabled: false })],
+        }),
+      )
+    })
+
+    it('shows the value read-only in view mode', () => {
+      renderComponent({ apiType: API_TYPE_QUERY.NGSI_LD, existingApi: ngsiLdApi(true) })
+      expect(screen.queryByTestId('subscriptionsEnabledSwitch')).not.toBeInTheDocument()
+      expect(screen.getByTestId('subscriptionsEnabledStatusLabel')).toBeInTheDocument()
+    })
+
+    it('hides the switch when the NGSI-LD feature is off', () => {
+      mockIsNgsiLdEnabled = false
+      renderComponent({ apiType: API_TYPE_QUERY.NGSI_LD, existingApi: ngsiLdApi(true) })
+      expect(screen.queryByTestId('ngsiLdSubscriptions')).not.toBeInTheDocument()
+    })
+
+    it('hides the switch for another standard', () => {
+      renderComponent({ apiType: API_TYPE_QUERY.SENSORTHINGS })
+      expect(screen.queryByTestId('subscriptionsEnabledSwitch')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('ngsiLdSubscriptions')).not.toBeInTheDocument()
+    })
+
+    it('keeps subscriptionsEnabled of the other APIs when one API is saved', async () => {
+      mockGetSearchParam.mockReturnValue('edit')
+      const otherApi = makeExistingApi({
+        id: 'api-2',
+        slug: 'other-api',
+        standard: 'NGSI_LD',
+        subscriptionsEnabled: true,
+      })
+      const existingApi = makeExistingApi()
+      renderComponent({ existingApi, dataset: makeDataset({ namedApis: [existingApi, otherApi] }) })
+      await userEvent.type(screen.getByTestId('nameInput'), ' Updated')
+      await submitForm()
+
+      const namedApis = mockPatchDataset.mock.calls[0][0].namedApis as {
+        slug: string
+        subscriptionsEnabled?: boolean
+      }[]
+      expect(namedApis.find(a => a.slug === 'other-api')?.subscriptionsEnabled).toBe(true)
     })
   })
 })

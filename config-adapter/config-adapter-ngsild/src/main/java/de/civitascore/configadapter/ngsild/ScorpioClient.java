@@ -11,6 +11,7 @@ package de.civitascore.configadapter.ngsild;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import de.civitascore.configadapter.adapter.AbstractSagaCommandHandler.SagaApiException;
+import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
 import de.civitascore.configadapter.util.OkHttpJson;
 import de.civitascore.configadapter.util.PayloadConverter;
 import java.io.IOException;
@@ -46,6 +47,7 @@ class ScorpioClient {
   private static final String BATCH_QUERY_PATH = API + "entityOperations/query";
   private static final String TEMPORAL_QUERY_PATH = API + "temporal/entityOperations/query";
   private static final String LIMIT = "limit";
+  private static final String CONTEXTS_SEGMENT = "/jsonldContexts/";
   private static final int BAD_REQUEST = 400;
   private static final int NOT_FOUND = 404;
   private static final int MULTI_STATUS = 207;
@@ -53,15 +55,22 @@ class ScorpioClient {
   private final Supplier<OkHttpClient> client;
   private final String baseUrl;
   private final boolean historyEnabled;
+  private final String contextInternalBase;
 
   /**
    * @param historyEnabled whether Scorpio keeps the history; then a temporal API that answers 400
    *     or 404 is an error and not "history off"
+   * @param contextInternalBase base URL of the {@code @context} documents that Scorpio resolves
    */
-  ScorpioClient(Supplier<OkHttpClient> client, String baseUrl, boolean historyEnabled) {
+  ScorpioClient(
+      Supplier<OkHttpClient> client,
+      String baseUrl,
+      boolean historyEnabled,
+      String contextInternalBase) {
     this.client = client;
     this.baseUrl = baseUrl;
     this.historyEnabled = historyEnabled;
+    this.contextInternalBase = contextInternalBase;
   }
 
   /**
@@ -89,10 +98,21 @@ class ScorpioClient {
     }
   }
 
-  /** Changes members of a subscription ({@code PATCH}, JSON without {@code @context}). */
-  void patchSubscription(String id, Map<String, Object> members) {
+  /**
+   * Changes members of a subscription ({@code PATCH}, JSON without {@code @context}). Scorpio
+   * replaces the stored context of the subscription with the context of each PATCH, so the request
+   * carries the internal URL of its context in the {@code Link} header, like the guard plugin does
+   * (Q23). Without one, Scorpio compacts the notifications with the core context.
+   *
+   * @param subscription the subscription as Scorpio returns it
+   */
+  void patchSubscription(Map<String, Object> subscription, Map<String, Object> members) {
+    String id = Subscriptions.idOf(subscription);
     HttpUrl url = url(SUBSCRIPTIONS_PATH).addPathSegment(id).build();
-    Request request = OkHttpJson.jsonRequest(url).patch(scorpioBody(members)).build();
+    Request.Builder builder = OkHttpJson.jsonRequest(url).patch(scorpioBody(members));
+    internalContext(subscription, contextInternalBase)
+        .ifPresent(context -> builder.header("Link", contextLink(context)));
+    Request request = builder.build();
     try (Response response = OkHttpJson.execute(client.get(), request)) {
       check(response, "Patch Scorpio subscription " + Subscriptions.masked(id));
     }
@@ -306,6 +326,33 @@ class ScorpioClient {
    * JSON body with the content type {@code application/json} and no charset parameter. OkHttp adds
    * {@code ; charset=utf-8} to a String body, and Scorpio rejects that with 415 on PATCH.
    */
+  /**
+   * The internal URL of the {@code @context} of the subscription (Q23). Its {@code jsonldContext}
+   * is the public URL {@code <public base>/<slug>/ngsi-ld/v1/jsonldContexts/<context ID>}; the
+   * internal URL is {@code <internal base>/<context ID>}. Scorpio replaces the stored context of a
+   * subscription on each PATCH, so a PATCH must send it again.
+   *
+   * @return empty for the core context, or for a {@code jsonldContext} of another form
+   */
+  private static Optional<String> internalContext(
+      Map<String, Object> subscription, String internalBase) {
+    if (!(subscription.get("jsonldContext") instanceof String url)) {
+      return Optional.empty();
+    }
+    int at = url.lastIndexOf(CONTEXTS_SEGMENT);
+    if (at < 0) {
+      return Optional.empty();
+    }
+    return NgsiLdContextId.parse(url.substring(at + CONTEXTS_SEGMENT.length()))
+        .map(id -> internalBase + "/" + id.value());
+  }
+
+  private static String contextLink(String context) {
+    return "<"
+        + context
+        + ">; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"";
+  }
+
   private static RequestBody scorpioBody(Object value) {
     try {
       return RequestBody.create(

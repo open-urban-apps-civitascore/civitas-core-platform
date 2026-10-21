@@ -105,6 +105,15 @@ class NgsiLdSinksTest {
     assertEquals(List.of("A"), NgsiLdSinks.from(duplicate, false).entityTypes());
   }
 
+  /** W-4: an entity type must not be a term of the NGSI-LD core context. */
+  @Test
+  void rejectsCoreTermsAsEntityType() {
+    for (String type : List.of("Feature", "Property", "Subscription", "Point")) {
+      Map<String, Object> payload = Map.of("datasinks", List.of(sink("NGSI_LD", type, null)));
+      assertThrows(IllegalArgumentException.class, () -> NgsiLdSinks.from(payload, true), type);
+    }
+  }
+
   @Test
   void completeRequiresElementAndDataStructure() {
     Map<String, Object> withoutStructure =

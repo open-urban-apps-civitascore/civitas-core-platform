@@ -13,8 +13,16 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { cn } from '@/lib/utils'
-import { ApiStandard, NamedApi, namedApiPathPrefix, NamedApiPayload } from '@/types/namedApis'
+import {
+  API_STANDARDS,
+  ApiStandard,
+  NamedApi,
+  namedApiPathPrefix,
+  NamedApiPayload,
+  toNamedApiPayload,
+} from '@/types/namedApis'
 import { getContextLinks } from '@/utils/namedApis'
 
 const STANDARD_ICONS: Record<ApiStandard, ComponentType<{ className?: string }>> = {
@@ -37,6 +45,7 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
   const t = useTranslations('datasets.overview.completion.dataFlow.apis.card')
   const tStandard = useTranslations('datasets.overview.completion.dataFlow.apis.standardLabels')
   const tProtected = useTranslations('datasets.overview.completion.apis.config')
+  const { isNgsiLdEnabled } = usePlatformFeatures()
 
   const router = useRouter()
   const patchDataset = usePatchDataset()
@@ -65,15 +74,7 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
   }
 
   const handleConfirmDelete = async () => {
-    const remainingInputs: NamedApiPayload[] = existingApis
-      .filter(a => a.slug !== api.slug)
-      .map(a => ({
-        name: a.name,
-        slug: a.slug,
-        standard: a.standard,
-        version: a.version,
-        description: a.description,
-      }))
+    const remainingInputs: NamedApiPayload[] = existingApis.filter(a => a.slug !== api.slug).map(toNamedApiPayload)
 
     try {
       await patchDataset.mutateAsync({ id: datasetId, namedApis: remainingInputs })
@@ -202,6 +203,14 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+        {isNgsiLdEnabled && api.standard === API_STANDARDS.NGSI_LD && (
+          <div className="border-t pl-17 pr-4 py-4 text-sm" data-testid={`apiCardSubscriptions-${api.slug}`}>
+            <span className="font-medium">{t('subscriptions')}: </span>
+            <span className="text-muted-foreground">
+              {api.subscriptionsEnabled ? t('subscriptionsOn') : t('subscriptionsOff')}
+            </span>
           </div>
         )}
       </GuardedLink>

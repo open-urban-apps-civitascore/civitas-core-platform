@@ -32,7 +32,7 @@ api_host := "api.example.test"
 # =============================================================================
 
 test_endpoints_loaded if {
-	count(frost_server.endpoints) == 16
+	count(frost_server.endpoints) == 17
 }
 
 # =============================================================================
@@ -335,6 +335,7 @@ ngsi_ld_expected_patterns := {
 	"temporal/entities": "/v1/datasets/{id}/ngsi-ld/temporal",
 	"temporal/entities/urn:ngsi-ld:WeatherObserved:1": "/v1/datasets/{id}/ngsi-ld/temporal",
 	"temporal/entityOperations/query": "/v1/datasets/{id}/ngsi-ld/temporal-query",
+	"jsonldContexts/urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0:ParkingSpot": "/v1/datasets/{id}/ngsi-ld/jsonld-context",
 }
 
 test_ngsi_ld_patterns if {
@@ -356,7 +357,8 @@ test_ngsi_ld_patterns_are_configured if {
 test_ngsi_ld_unknown_rest_has_no_pattern if {
 	every rest in {
 		"csourceRegistrations",
-		"jsonldContexts/x",
+		"jsonldContexts",
+		"jsonldContexts/x/y",
 		"entityOperations/purge",
 		"entityOperations",
 		"entities/x/attrs/a/b",

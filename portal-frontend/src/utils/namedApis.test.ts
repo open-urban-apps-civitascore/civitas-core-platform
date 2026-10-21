@@ -4,7 +4,7 @@ import { STATUS_TYPES } from '@/types/common'
 import { DataSink, DATASINK_TYPES } from '@/types/datasinks'
 import { DATASTRUCTURE_VERSION_SOURCE, DatastructureVersion } from '@/types/datastructures'
 import { LayerFormData } from '@/types/layers'
-import { API_STANDARDS, API_TYPE_QUERY, NamedApi } from '@/types/namedApis'
+import { API_STANDARDS, API_TYPE_QUERY, NamedApi, toNamedApiPayload } from '@/types/namedApis'
 
 import {
   buildNgsiLdPayloadData,
@@ -245,7 +245,11 @@ describe('NGSI-LD named APIs', () => {
   })
 
   it('getContextLinks returns only the ngsi-ld-context links', () => {
-    const context = { rel: 'ngsi-ld-context', href: 'http://api.localhost/v1/contexts/urn', title: 'Weather' }
+    const context = {
+      rel: 'ngsi-ld-context',
+      href: 'http://api.localhost/v1/datasets/ds-1/ngsi-ld/ngsi-ld/v1/jsonldContexts/urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0:WeatherObserved',
+      title: 'WeatherObserved',
+    }
     const api: NamedApi = {
       name: 'Weather',
       slug: 'ngsi-ld',
@@ -260,8 +264,43 @@ describe('NGSI-LD named APIs', () => {
     const payload = buildNgsiLdPayloadData({
       type: API_TYPE_QUERY.NGSI_LD,
       baseInfo: { name: 'Weather', slug: 'ngsi-ld', description: '', persistence: 'ngsi-ld' },
+      subscriptionsEnabled: false,
     })
-    expect(payload).toMatchObject({ name: 'Weather', slug: 'ngsi-ld', standard: 'NGSI_LD' })
+    expect(payload).toMatchObject({
+      name: 'Weather',
+      slug: 'ngsi-ld',
+      standard: 'NGSI_LD',
+      subscriptionsEnabled: false,
+    })
+  })
+
+  it('buildNgsiLdPayloadData sends subscriptionsEnabled', () => {
+    const payload = buildNgsiLdPayloadData({
+      type: API_TYPE_QUERY.NGSI_LD,
+      baseInfo: { name: 'Weather', slug: 'ngsi-ld', description: '', persistence: 'ngsi-ld' },
+      subscriptionsEnabled: true,
+    })
+    expect(payload.subscriptionsEnabled).toBe(true)
+  })
+
+  it('toNamedApiPayload keeps subscriptionsEnabled of an API that the user does not change', () => {
+    const api: NamedApi = {
+      id: 'api-1',
+      name: 'Weather',
+      slug: 'ngsi-ld',
+      standard: API_STANDARDS.NGSI_LD,
+      previewUrl: 'http://api.localhost/v1/datasets/ds-1/ngsi-ld',
+      subscriptionsEnabled: true,
+      links: [],
+    }
+    expect(toNamedApiPayload(api)).toEqual({
+      name: 'Weather',
+      slug: 'ngsi-ld',
+      standard: API_STANDARDS.NGSI_LD,
+      version: undefined,
+      description: undefined,
+      subscriptionsEnabled: true,
+    })
   })
 })
 
@@ -288,11 +327,12 @@ describe('named API payloads', () => {
   })
 
   it('builds the NGSI-LD payload from the named API fields only', () => {
-    expect(buildNgsiLdPayloadData({ type: API_TYPE_QUERY.NGSI_LD, baseInfo })).toEqual({
+    expect(buildNgsiLdPayloadData({ type: API_TYPE_QUERY.NGSI_LD, baseInfo, subscriptionsEnabled: true })).toEqual({
       name: 'Traffic',
       slug: 'traffic',
       description: 'Counts',
       standard: API_STANDARDS.NGSI_LD,
+      subscriptionsEnabled: true,
     })
   })
 })

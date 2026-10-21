@@ -23,6 +23,10 @@ import lombok.NoArgsConstructor;
  *   <li>{@link #status} — the lifecycle status of the dataset ({@code DRAFT}, {@code READY}, {@code
  *       AVAILABLE}). Read by the NGSI-LD reconciliation of the config adapter, which resumes
  *       subscriptions only of released datasets. OPA ignores it.
+ *   <li>{@link #subscriptionsEnabled} — {@code true} when at least one NGSI_LD named API of the
+ *       dataset has "Enable subscriptions" on (AC-55, AC-56). Read by the NGSI-LD reconciliation of
+ *       the config adapter: when it is {@code false}, the subscriptions of the dataset send no
+ *       notifications. Never {@code null}; defaults to {@code false} (secure default).
  * </ul>
  */
 @Data
@@ -33,4 +37,5 @@ public class DatasetPoolResponse {
   private UUID poolId;
   private boolean openDataAccess;
   private String status;
+  private boolean subscriptionsEnabled;
 }

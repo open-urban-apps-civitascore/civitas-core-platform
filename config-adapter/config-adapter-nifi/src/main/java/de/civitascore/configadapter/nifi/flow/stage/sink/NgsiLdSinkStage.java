@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
+import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
 import de.civitascore.configadapter.model.dataset.NgsiLdSchema;
 import de.civitascore.configadapter.model.dataset.NgsiLdValueSchemas;
 import de.civitascore.configadapter.model.dataset.UnresolvableDataStructureException;
@@ -167,7 +168,7 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
     out.putSinkProperty(DATASET_ID, spec.datasetId());
     out.putSinkProperty(ENTITY_TYPE, spec.entityType());
     out.putSinkProperty(ENTITY_ID_FIELD, spec.entityIdField());
-    out.putSinkProperty(CONTEXT_URL, contextUrl(contextBase, spec.element()));
+    out.putSinkProperty(CONTEXT_URL, contextUrl(contextBase, spec.element(), spec.entityType()));
     out.putSinkProperty(ATTRIBUTE_TYPES, toJson(MAPPER.writer(), spec.attributeTypes()));
     if (!spec.valueSchemas().isEmpty()) {
       out.putSinkProperty(VALUE_SCHEMAS, toJson(SORTED, spec.valueSchemas()));
@@ -178,13 +179,16 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
     out.putSinkProperty(RECORDS_PER_REQUEST, DEFAULT_RECORDS_PER_REQUEST);
   }
 
-  /** The internal context URL of the element: the base, a slash, the element URN. */
-  static String contextUrl(String contextBase, String element) {
+  /**
+   * The internal context URL of the entity type: the base, a slash, the {@link NgsiLdContextId} of
+   * the element and the entity type.
+   */
+  static String contextUrl(String contextBase, String element, String entityType) {
     String base =
         contextBase.endsWith("/")
             ? contextBase.substring(0, contextBase.length() - 1)
             : contextBase;
-    return base + "/" + element;
+    return base + "/" + NgsiLdContextId.of(element, entityType);
   }
 
   private static String toJson(ObjectWriter writer, Object value) throws FatalAdapterException {

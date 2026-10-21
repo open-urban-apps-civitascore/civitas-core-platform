@@ -249,6 +249,13 @@ ngsi_ld_endpoint := "temporal" if {
 	count(ngsi_ld_parts) <= 3
 }
 
+# jsonldContexts/{id}: the @context of an entity type of the Dataset, ID <URN>:<type> (D1, D8). The
+# collection and every other jsonldContexts path stay without a pattern and are denied.
+ngsi_ld_endpoint := "jsonld-context" if {
+	ngsi_ld_parts[0] == "jsonldContexts"
+	count(ngsi_ld_parts) == 2
+}
+
 # temporal/entityOperations/query: a read through POST, like entityOperations/query.
 ngsi_ld_endpoint := "temporal-query" if {
 	ngsi_ld_parts == ["temporal", "entityOperations", "query"]

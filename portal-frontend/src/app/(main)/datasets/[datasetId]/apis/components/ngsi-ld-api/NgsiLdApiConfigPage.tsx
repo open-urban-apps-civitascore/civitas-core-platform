@@ -7,8 +7,10 @@ import { useForm, UseFormReturn } from 'react-hook-form'
 
 import { ContentCard } from '@/components/content-card/ContentCard'
 import { DetailsFieldContainer } from '@/components/form/DetailsFieldContainer'
+import { Switch } from '@/components/form/fields/Switch'
 import { SubHeader } from '@/components/page-header/sub-header/SubHeader'
 import { Form } from '@/components/ui/form'
+import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { Dataset } from '@/types/datasets'
 import {
   API_TYPE_QUERY,
@@ -32,6 +34,7 @@ interface NgsiLdApiConfigPageProps {
 
 export const NgsiLdApiConfigPage = ({ dataset, existingApi, testId }: NgsiLdApiConfigPageProps) => {
   const t = useTranslations('datasets.overview.completion.apis.config')
+  const { isNgsiLdEnabled } = usePlatformFeatures()
   const apiType = API_TYPE_QUERY.NGSI_LD
   const defaults = DEFAULTS_BY_TYPE[apiType]
 
@@ -53,6 +56,8 @@ export const NgsiLdApiConfigPage = ({ dataset, existingApi, testId }: NgsiLdApiC
       description: existingApi?.description ?? '',
       persistence: defaults.persistenceValue,
     },
+    // Off by default (AC-55). Hidden with the NGSI-LD feature off, but the saved value stays.
+    subscriptionsEnabled: existingApi?.subscriptionsEnabled ?? false,
   }
 
   const form = useForm<NgsiLdApiFormData>({
@@ -125,6 +130,19 @@ export const NgsiLdApiConfigPage = ({ dataset, existingApi, testId }: NgsiLdApiC
             onSlugBlur={handleSlugBlur}
           />
         </ContentCard>
+        {isNgsiLdEnabled && (
+          <ContentCard className="mt-6" data-testid="ngsiLdSubscriptions">
+            <DetailsFieldContainer className="pt-0 last:border-b-0">
+              <Switch
+                form={form}
+                name="subscriptionsEnabled"
+                label={t('ngsiLd.subscriptionsEnabled')}
+                isReadOnly={isReadOnly}
+              />
+              <p className="text-sm text-muted-foreground mt-2">{t('ngsiLd.subscriptionsEnabledHint')}</p>
+            </DetailsFieldContainer>
+          </ContentCard>
+        )}
         {contextLinks.length > 0 && (
           <ContentCard className="mt-6" data-testid="ngsiLdContextLinks">
             <DetailsFieldContainer className="pt-0 pb-3">

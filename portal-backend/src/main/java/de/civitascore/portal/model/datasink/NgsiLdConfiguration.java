@@ -29,8 +29,9 @@ public class NgsiLdConfiguration {
 
   @Schema(
       description =
-          "URL patterns that client subscriptions may notify. '*' matches one or more characters"
-              + " in the host only. The scheme must be https; http only when the entry says so."
+          "URL patterns that client subscriptions may notify. '*' is a whole host label and"
+              + " matches one or more labels; the last two labels have no '*'. The scheme must be"
+              + " https; http only when the entry says so."
               + " Loopback, private and cluster-internal hosts are not allowed. The dataset allows"
               + " the union over its NGSI_LD sinks.",
       example = "[\"https://*.stadt-x.de/\", \"https://partner.example.org/hook\"]")

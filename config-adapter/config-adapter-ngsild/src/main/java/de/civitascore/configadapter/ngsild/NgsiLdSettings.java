@@ -27,9 +27,17 @@ import de.civitascore.configadapter.configuration.AdapterConfig;
  *     dataset ID is appended
  * @param historyEnabled whether Scorpio keeps the history ({@code ngsild.history.enabled}, default
  *     false); when true, a temporal API that answers 400 is an error and not "history off"
+ * @param contextInternalBase base URL of the {@code @context} documents that Scorpio resolves
+ *     ({@code ngsild.context.internal.base}, the same value as {@code
+ *     apisix.ngsild.context.internal.base}); a PATCH of a subscription sends the internal URL of
+ *     its context, because Scorpio replaces the stored context on each PATCH (Q23)
  */
 record NgsiLdSettings(
-    String scorpioUrl, String userContextUrl, String datasetStateUrl, boolean historyEnabled) {
+    String scorpioUrl,
+    String userContextUrl,
+    String datasetStateUrl,
+    boolean historyEnabled,
+    String contextInternalBase) {
 
   static final String SCORPIO_URL = "ngsild.scorpio.url";
 
@@ -51,7 +59,8 @@ record NgsiLdSettings(
         trimSlash(scorpioUrl),
         trimSlash(require(config, "authz.user-context.url")),
         trimSlash(require(config, "portal.dataset-state.url")),
-        Boolean.parseBoolean(trim(config.getProperty(PREFIX + "history.enabled"))));
+        Boolean.parseBoolean(trim(config.getProperty(PREFIX + "history.enabled"))),
+        trimSlash(require(config, "context.internal.base")));
   }
 
   private static String require(AdapterConfig config, String key) {

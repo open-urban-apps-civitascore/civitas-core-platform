@@ -2,7 +2,9 @@ package de.civitascore.authz.repository.service;
 
 import de.civitascore.authz.repository.data.DataSetRepository;
 import de.civitascore.authz.repository.model.dto.DatasetPoolResponse;
+import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.entity.DataPool;
+import de.civitascore.portal.model.entity.DataSet;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -28,24 +30,32 @@ public class DatasetPoolService {
 
   /**
    * Returns the authorization attributes of a dataset: its datapool membership (Epic 1 union
-   * inheritance) and its open-data flag (ABAC). Both are resolved from the single {@code DataSet}
-   * row, so the lookup stays one query.
+   * inheritance), its open-data flag (ABAC), its status and "Enable subscriptions" of its NGSI_LD
+   * named APIs. The {@code DataSet} row and its named APIs come from one query (left join).
    *
    * @param datasetId the dataset id
-   * @return present with the pool id (possibly {@code null} when the dataset has no pool) and the
-   *     open-data flag if the dataset exists; empty if the dataset does not exist
+   * @return present with the pool id (possibly {@code null} when the dataset has no pool), the
+   *     open-data flag, the status and the subscriptions flag if the dataset exists; empty if the
+   *     dataset does not exist
    */
   @Transactional(readOnly = true)
   public Optional<DatasetPoolResponse> getDatasetPool(UUID datasetId) {
     return dataSetRepository
-        .findById(datasetId)
+        .findWithNamedApisById(datasetId)
         .map(
             dataSet -> {
               DataPool pool = dataSet.getDataPool();
               return new DatasetPoolResponse(
                   pool != null ? pool.getId() : null,
                   Boolean.TRUE.equals(dataSet.getOpenDataAccess()),
-                  dataSet.getDataSetStatus() != null ? dataSet.getDataSetStatus().name() : null);
+                  dataSet.getDataSetStatus() != null ? dataSet.getDataSetStatus().name() : null,
+                  hasSubscriptionsEnabled(dataSet));
             });
+  }
+
+  /** Only an NGSI_LD named API has subscriptions; the flag of other standards does not count. */
+  private static boolean hasSubscriptionsEnabled(DataSet dataSet) {
+    return dataSet.getNamedApis().stream()
+        .anyMatch(api -> api.getStandard() == ApiStandard.NGSI_LD && api.isSubscriptionsEnabled());
   }
 }

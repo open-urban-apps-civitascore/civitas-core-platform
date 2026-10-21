@@ -48,6 +48,13 @@ public class NamedApiOutputDTO {
 
   @Schema(
       description =
+          "\"Enable subscriptions\": clients can subscribe to changes of the entities through this"
+              + " API. Always false for a standard other than NGSI_LD.",
+      example = "false")
+  private boolean subscriptionsEnabled;
+
+  @Schema(
+      description =
           "Predicted public URL once the dataset reaches AVAILABLE: "
               + "{publicUrl}/{slug}, where publicUrl is the base the saga provisioned the APISIX"
               + " route under (APISIX_API_PUBLIC_URL). Falls back to"
@@ -62,9 +69,11 @@ public class NamedApiOutputDTO {
   @Schema(
       description =
           "Related resources of the named API. For an NGSI_LD API: one link with rel"
-              + " 'ngsi-ld-context' for each NGSI_LD data sink of the dataset, pointing to the"
-              + " public JSON-LD @context of its data structure version and titled with its entity"
-              + " type. Empty for other standards. Server-populated.",
+              + " 'ngsi-ld-context' for each entity type of the NGSI_LD data sinks of the dataset,"
+              + " pointing to the JSON-LD @context of the entity type below this API"
+              + " ({previewUrl}/ngsi-ld/v1/jsonldContexts/{urn}:{entityType}) and titled with the"
+              + " entity type."
+              + " Empty for other standards. Server-populated.",
       accessMode = Schema.AccessMode.READ_ONLY)
   private List<Link> links = new ArrayList<>();
 
@@ -80,7 +89,7 @@ public class NamedApiOutputDTO {
       @Schema(example = "ngsi-ld-context") String rel,
       @Schema(
               example =
-                  "https://api.example.org/v1/contexts/urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0")
+                  "https://api.example.org/v1/datasets/b7c8b5d4-3d9c-4e3b-9a12-6b7c3f1d9e2a/weather/ngsi-ld/v1/jsonldContexts/urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0:WeatherObserved")
           String href,
       @Schema(example = "WeatherObserved") String title) {}
 }

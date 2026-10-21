@@ -10,6 +10,7 @@
 package de.civitascore.configadapter.model.dataset;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.util.Map;
 
 /**
  * A named API endpoint exposed by a dataset (per concept #1379, #1383, and #1384, ADR #1362).
@@ -38,7 +39,27 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * @param version optional standard version (e.g. "1.1" for STA); nullable
  * @param name display name of the API; nullable, absent from an older producer
  * @param description optional description of the API; nullable
+ * @param subscriptionsEnabled the switch "Enable subscriptions" of an {@code NGSI_LD} API (AC-55,
+ *     AC-56): true lets clients create and change subscriptions through the API. Absent in an older
+ *     payload → false, the secure default. Other standards ignore it
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record NamedApi(
-    String slug, String standard, String version, String name, String description) {}
+    String slug,
+    String standard,
+    String version,
+    String name,
+    String description,
+    boolean subscriptionsEnabled) {
+
+  /** The JSON name of {@link #subscriptionsEnabled()} in a {@code namedApis} entry. */
+  public static final String SUBSCRIPTIONS_ENABLED = "subscriptionsEnabled";
+
+  /**
+   * Reads {@link #subscriptionsEnabled()} from a raw {@code namedApis} entry of a saga payload.
+   * Only the JSON value {@code true} turns the switch on; an absent, null or other value is false.
+   */
+  public static boolean subscriptionsEnabled(Map<?, ?> namedApi) {
+    return Boolean.TRUE.equals(namedApi.get(SUBSCRIPTIONS_ENABLED));
+  }
+}

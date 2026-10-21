@@ -1,7 +1,6 @@
 package de.civitascore.portal.messaging.saga;
 
 import de.civitascore.configadapter.model.dataset.DataPipeline;
-import de.civitascore.configadapter.model.dataset.NamedApi;
 import de.civitascore.portal.configuration.PipelineClosureValidationProperties;
 import de.civitascore.portal.configuration.SagaProperties;
 import de.civitascore.portal.model.datasink.PostgisConfiguration;
@@ -17,6 +16,7 @@ import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.model.saga.DataSinkPayload;
 import de.civitascore.portal.model.saga.LayerPayload;
+import de.civitascore.portal.model.saga.NamedApiPayload;
 import de.civitascore.portal.model.saga.StylePayload;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSinkRepository;
@@ -499,19 +499,24 @@ public class DataSetSagaPublisher {
         .toList();
   }
 
-  /** Returns {@code null} when the dataset has no named APIs, so the JSON field is omitted. */
-  private List<NamedApi> buildNamedApis(DataSet dataset) {
+  /**
+   * Returns {@code null} when the dataset has no named APIs, so the JSON field is omitted. Each
+   * entry contains {@code subscriptionsEnabled}, also when it is off.
+   */
+  private List<NamedApiPayload> buildNamedApis(DataSet dataset) {
     if (dataset.getNamedApis().isEmpty()) {
       return null;
     }
     return dataset.getNamedApis().stream()
-        .map(api ->
-            new NamedApi(
-                api.getSlug(),
-                api.getStandard().name(),
-                api.getVersion(),
-                api.getName(),
-                api.getDescription()))
+        .map(
+            api ->
+                new NamedApiPayload(
+                    api.getSlug(),
+                    api.getStandard().name(),
+                    api.getVersion(),
+                    api.getName(),
+                    api.getDescription(),
+                    api.isSubscriptionsEnabled()))
         .toList();
   }
 

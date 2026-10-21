@@ -17,10 +17,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The public JSON-LD {@code @context} documents of the published data structure versions, which
- * NGSI-LD clients and the NGSI-LD storage resolve to expand entity attributes. The endpoint needs
- * no authentication: a context carries only the attribute names of a published data structure, and
- * every NGSI-LD client must be able to read it.
+ * The JSON-LD {@code @context} documents of the NGSI-LD entity types of the published data
+ * structure versions, which the NGSI-LD storage resolves to expand entity types and attributes.
+ * This endpoint is internal: only the platform components in the cluster (the NGSI-LD storage, NiFi
+ * and the gateway guard plugin) use it, and the gateway blocks it. It needs no authentication: a
+ * context carries only the attribute names of a published data structure. Clients load a context
+ * through the {@code …/ngsi-ld/v1/jsonldContexts/{id}} path of a named NGSI-LD API, where the
+ * gateway applies the access rules of the dataset.
  */
 @RestController
 @RequestMapping("/contexts")
@@ -36,31 +39,36 @@ public class NgsiLdContextController {
 
   private final NgsiLdContextService ngsiLdContextService;
 
-  @GetMapping("/{urn}")
+  @GetMapping("/{id}")
   @Operation(
       operationId = "getNgsiLdContext",
-      summary = "Get the JSON-LD @context of a published data structure version",
+      summary = "Get the JSON-LD @context of an entity type of a published data structure version",
       description =
-          "Public, without authentication. Serves only data structure versions in status"
-              + " AVAILABLE. The response can be cached.")
+          "Internal endpoint for the platform components (NGSI-LD storage, NiFi, gateway guard"
+              + " plugin), without authentication. The gateway blocks it. Clients use"
+              + " .../ngsi-ld/v1/jsonldContexts/{id} of a named NGSI-LD API. The ID is <element URN>:<entity"
+              + " type>. Serves only data structure versions in status AVAILABLE. The response can be"
+              + " cached privately.")
   @ApiResponse(responseCode = "200", description = "The JSON-LD @context document")
   @ApiResponse(
       responseCode = "404",
-      description = "The URN names no AVAILABLE data structure version")
+      description = "The ID is not valid or names no AVAILABLE data structure version")
   public ResponseEntity<Map<String, Object>> context(
       @Parameter(
-              description = "Versioned CORE URN of the data structure version's model",
+              description =
+                  "Versioned CORE URN of the data structure version's model, a colon and the"
+                      + " entity type",
               example =
-                  "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0")
+                  "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0:ParkingSpot")
           @PathVariable
-          String urn) {
+          String id) {
     return ngsiLdContextService
-        .context(urn)
+        .context(id)
         .map(
             context ->
                 ResponseEntity.ok()
                     .contentType(JSON_LD)
-                    .cacheControl(CacheControl.maxAge(MAX_AGE).cachePublic())
+                    .cacheControl(CacheControl.maxAge(MAX_AGE).cachePrivate())
                     .body(context))
         .orElseGet(() -> ResponseEntity.notFound().build());
   }

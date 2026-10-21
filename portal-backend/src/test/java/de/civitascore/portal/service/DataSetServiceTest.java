@@ -1150,6 +1150,105 @@ class DataSetServiceTest {
     }
 
     @Test
+    @DisplayName("saves subscriptionsEnabled=true on a new NGSI_LD named API (AC-55)")
+    void savesSubscriptionsEnabledOnNewNgsiLdApi() {
+      DataSet entity = dataSetWithActiveSinks(DataSinkType.NGSI_LD);
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setNamedApis(List.of(namedApiInput("ngsi-ld", ApiStandard.NGSI_LD, true)));
+      when(dataSetMapper.toNamedApiEntity(any()))
+          .thenAnswer(inv -> new DataSetMapperImpl().toNamedApiEntity(inv.getArgument(0)));
+
+      createService().postConvertToEntity(entity, input);
+
+      assertThat(entity.getNamedApis())
+          .singleElement()
+          .extracting(NamedApi::isSubscriptionsEnabled)
+          .isEqualTo(true);
+    }
+
+    @Test
+    @DisplayName("keeps subscriptionsEnabled off when the input does not send it (AC-55)")
+    void subscriptionsEnabledOffByDefault() {
+      DataSet entity = dataSetWithActiveSinks(DataSinkType.NGSI_LD);
+      NamedApiInputDTO dto = namedApiInput("ngsi-ld", ApiStandard.NGSI_LD, null);
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setNamedApis(List.of(dto));
+      when(dataSetMapper.toNamedApiEntity(any()))
+          .thenAnswer(inv -> new DataSetMapperImpl().toNamedApiEntity(inv.getArgument(0)));
+
+      createService().postConvertToEntity(entity, input);
+
+      assertThat(entity.getNamedApis())
+          .singleElement()
+          .extracting(NamedApi::isSubscriptionsEnabled)
+          .isEqualTo(false);
+    }
+
+    @Test
+    @DisplayName(
+        "switches subscriptionsEnabled of an existing NGSI_LD named API on and off (AC-56)")
+    void changesSubscriptionsEnabledOfExistingApi() {
+      DataSet entity = new DataSet();
+      NamedApi existing = new NamedApi();
+      existing.setName("ngsi-ld");
+      existing.setSlug("ngsi-ld");
+      existing.setStandard(ApiStandard.NGSI_LD);
+      entity.setNamedApis(new HashSet<>(Set.of(existing)));
+      DataSetService service = createService();
+
+      DataSetInputDTO on = new DataSetInputDTO();
+      on.setNamedApis(List.of(namedApiInput("ngsi-ld", ApiStandard.NGSI_LD, true)));
+      service.postConvertToEntity(entity, on);
+      assertThat(existing.isSubscriptionsEnabled()).isTrue();
+
+      // An entry without the field is the new source of truth too: absent means off.
+      DataSetInputDTO absent = new DataSetInputDTO();
+      absent.setNamedApis(List.of(namedApiInput("ngsi-ld", ApiStandard.NGSI_LD, null)));
+      service.postConvertToEntity(entity, absent);
+      assertThat(existing.isSubscriptionsEnabled()).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = ApiStandard.class,
+        mode = EnumSource.Mode.EXCLUDE,
+        names = {"NGSI_LD"})
+    @DisplayName("rejects subscriptionsEnabled=true on a named API of another standard")
+    void rejectsSubscriptionsEnabledOnOtherStandard(ApiStandard standard) {
+      DataSet entity = new DataSet();
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setNamedApis(List.of(namedApiInput("other", standard, true)));
+
+      assertThatThrownBy(() -> createService().postConvertToEntity(entity, input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("only an NGSI_LD named API can have subscriptionsEnabled=true");
+      assertThat(entity.getNamedApis()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("accepts subscriptionsEnabled=false on a named API of another standard")
+    void acceptsSubscriptionsDisabledOnOtherStandard() {
+      DataSet entity = dataSetWithActiveSinks(DataSinkType.FROST);
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setNamedApis(List.of(namedApiInput("sta", ApiStandard.STA, false)));
+      when(dataSetMapper.toNamedApiEntity(any()))
+          .thenAnswer(inv -> new DataSetMapperImpl().toNamedApiEntity(inv.getArgument(0)));
+
+      assertThatCode(() -> createService().postConvertToEntity(entity, input))
+          .doesNotThrowAnyException();
+    }
+
+    private NamedApiInputDTO namedApiInput(
+        String slug, ApiStandard standard, Boolean subscriptionsEnabled) {
+      NamedApiInputDTO dto = new NamedApiInputDTO();
+      dto.setName(slug);
+      dto.setSlug(slug);
+      dto.setStandard(standard);
+      dto.setSubscriptionsEnabled(subscriptionsEnabled);
+      return dto;
+    }
+
+    @Test
     @DisplayName("allows updateReleasedMeta with namedApis omitted (PATCH semantics)")
     void allowsOmittedNamedApis() {
       UUID id = UUID.randomUUID();

@@ -20,8 +20,8 @@ import org.springframework.http.ResponseEntity;
 @DisplayName("NgsiLdContextController")
 class NgsiLdContextControllerTest {
 
-  private static final String URN =
-      "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0";
+  private static final String ID =
+      "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0:WeatherObserved";
 
   @Mock private NgsiLdContextService ngsiLdContextService;
 
@@ -31,22 +31,22 @@ class NgsiLdContextControllerTest {
   @DisplayName("serves the context as cacheable JSON-LD")
   void servesCacheableJsonLd() {
     Map<String, Object> context = Map.of("@context", "x");
-    when(ngsiLdContextService.context(URN)).thenReturn(Optional.of(context));
+    when(ngsiLdContextService.context(ID)).thenReturn(Optional.of(context));
 
-    ResponseEntity<Map<String, Object>> response = controller.context(URN);
+    ResponseEntity<Map<String, Object>> response = controller.context(ID);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getHeaders().getContentType()).isEqualTo(NgsiLdContextController.JSON_LD);
     assertThat(response.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL))
-        .isEqualTo("max-age=86400, public");
+        .isEqualTo("max-age=86400, private");
     assertThat(response.getBody()).isSameAs(context);
   }
 
   @Test
-  @DisplayName("answers 404 when the URN names no AVAILABLE version")
+  @DisplayName("answers 404 when the ID names no AVAILABLE version")
   void answersNotFound() {
-    when(ngsiLdContextService.context(URN)).thenReturn(Optional.empty());
+    when(ngsiLdContextService.context(ID)).thenReturn(Optional.empty());
 
-    assertThat(controller.context(URN).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(controller.context(ID).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
   }
 }

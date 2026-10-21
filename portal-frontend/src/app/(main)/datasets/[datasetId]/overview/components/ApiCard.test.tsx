@@ -40,6 +40,12 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
+let mockIsNgsiLdEnabled = true
+
+vi.mock('@/hooks/use-platform-features', () => ({
+  usePlatformFeatures: () => ({ isNgsiLdEnabled: mockIsNgsiLdEnabled }),
+}))
+
 const makeApi = (overrides: Partial<NamedApi> = {}): NamedApi => ({
   id: 'api-1',
   name: 'My API',
@@ -65,6 +71,7 @@ describe('ApiCard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockHasUnsavedChanges = false
+    mockIsNgsiLdEnabled = true
   })
 
   const openMenu = () => userEvent.click(screen.getByTestId('apiCardMenu-my-api'))
@@ -98,6 +105,53 @@ describe('ApiCard', () => {
     it('shows protectedBadge when isOpenDataAccess is false', () => {
       renderComponent({ isOpenDataAccess: false })
       expect(screen.getByText('protectedBadge')).toBeInTheDocument()
+    })
+  })
+
+  describe('Enable subscriptions (AC-55)', () => {
+    const ngsiLdApi = (subscriptionsEnabled?: boolean) => makeApi({ standard: 'NGSI_LD', subscriptionsEnabled })
+
+    it('shows "on" for an NGSI_LD API with subscriptions on', () => {
+      renderComponent({ api: ngsiLdApi(true) })
+      expect(screen.getByTestId('apiCardSubscriptions-my-api')).toHaveTextContent('subscriptionsOn')
+    })
+
+    it('shows "off" for an NGSI_LD API without the flag', () => {
+      renderComponent({ api: ngsiLdApi(undefined) })
+      expect(screen.getByTestId('apiCardSubscriptions-my-api')).toHaveTextContent('subscriptionsOff')
+    })
+
+    it('shows nothing for another standard', () => {
+      renderComponent()
+      expect(screen.queryByTestId('apiCardSubscriptions-my-api')).not.toBeInTheDocument()
+    })
+
+    it('shows nothing when the NGSI-LD feature is off', () => {
+      mockIsNgsiLdEnabled = false
+      renderComponent({ api: ngsiLdApi(true) })
+      expect(screen.queryByTestId('apiCardSubscriptions-my-api')).not.toBeInTheDocument()
+    })
+
+    it('keeps subscriptionsEnabled of the remaining APIs when one API is deleted', async () => {
+      const otherApi = makeApi({
+        id: 'api-2',
+        name: 'Other API',
+        slug: 'other-api',
+        standard: 'NGSI_LD',
+        subscriptionsEnabled: true,
+      })
+      renderComponent({ existingApis: [defaultApi, otherApi] })
+      await userEvent.click(screen.getByTestId('apiCardMenu-my-api'))
+      await userEvent.click(screen.getByTestId('apiCardMenuDelete-my-api'))
+      fireEvent.click(screen.getByTestId('confirmButton'))
+
+      await waitFor(() => {
+        expect(mockPatchDataset).toHaveBeenCalledWith(
+          expect.objectContaining({
+            namedApis: [expect.objectContaining({ slug: 'other-api', subscriptionsEnabled: true })],
+          }),
+        )
+      })
     })
   })
 

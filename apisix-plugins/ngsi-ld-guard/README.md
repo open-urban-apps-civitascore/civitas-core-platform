@@ -22,6 +22,8 @@ of the requests. Spec: epic-295 lean variant, section 11.4.
 | `idPattern` | Must start with `^urn:ngsi-ld:<ds>:` (`\:`/`\-` escapes allowed). The rest: no `|`, balanced groups, no `(?` other than `(?:`, no nested brackets, only escapes that mean the same in Java and POSIX. Sent as `^urn:ngsi-ld:<ds>:(?:<rest>)` |
 | `join`, `joinLevel` | `joinLevel` > `max_join_level` → 400. Response filter: top-level entities of other Datasets are removed; with `join=inline` an embedded entity of another Dataset is removed, the Relationship keeps its `object`. The same applies to the `features[]` of a GeoJSON response (`Accept: application/geo+json`) |
 | Responses that are filtered (G-2) | Entity reads (`GET /entities[/{id}]`, the POST queries, temporal reads) and `/subscriptions/{id}`: the plugin calls the broker itself and filters the answer before the client gets it. Fail closed: when a 2xx answer is not JSON (`Content-Type`), cannot be decoded (for example deeper than the decoder limit of 1000 levels) or cannot be encoded again, the client gets **502** with the problem type `InternalError` and the title "response could not be checked", and the denial is logged. The unfiltered body is never sent. Error answers of the broker (status ≥ 300) pass with only the context URLs rewritten |
+| Context URLs (D1, R-7) | Accepted: the core context, the internal URL `<context_internal_base>/<context ID>` of an entity type, and the public URL `<context_public_base>/<slug>/ngsi-ld/v1/jsonldContexts/<context ID>` of such a context, where `<slug>` has the shape of a named API slug (lower-case letters, digits, inner hyphens, at most 32 characters; X-2). The context ID is `<URN of the Data structure version>:<entity type>`: each entity type has its own context, with an explicit term for the type (V-2) (any named API of the Dataset). In requests only `@context` members and the `Link` header are rewritten to the internal URL, never other strings (a notification target keeps its URL). Subscriptions: see `POST /subscriptions`. In responses the internal base becomes the public path of the named API of the request |
+| `GET /jsonldContexts/{id}` (D1, AC-3, AC-12) | The plugin answers it: for the context ID of an entity type of the Dataset it loads the document from `<context_internal_base>/<context ID>` and returns it as `application/ld+json`, `Cache-Control: private`. Any other ID → 404; a draft version (internal 404) → 404. OPA checks READ first (anonymous only on open data) |
 | Writes | Keys must be compact (no `:`, `/`, `@…` except `@context`). `@context` only own contexts or the core context. Entity ID with prefix, type of the Dataset, declared attributes only, NGSI-LD type as declared, value valid against `value_schemas`. Forms: normalized, concise, keyValues (`options=keyValues`, `format=simplified`) |
 | Values (G-5) | Same rules as the Pipeline (NiFi `ValueSchemas`): `format` `date-time`, `date` and `time` are checked by the plugin (forms of java.time `ISO_OFFSET_DATE_TIME`, `ISO_LOCAL_DATE`, `ISO_OFFSET_TIME`: seconds optional, offset required for `date-time` and `time`, real calendar days); other formats are annotations only. `[]` is only an array and `{}` only an object (the bodies are decoded with the array metatable of cjson) |
 | `/entities/{id}/attrs[/{attr}]` (POST, PATCH, PUT, DELETE) without `Link` context and without `@context` in the body | The plugin sets the `Link` header to the `context_url` (internal form) of the entity type in the ID (`urn:ngsi-ld:<ds>:<type>:…`). Unknown type → 400 |
@@ -30,11 +32,11 @@ of the requests. Spec: epic-295 lean variant, section 11.4.
 | `POST /entityOperations/query`, `POST /temporal/entityOperations/query` | Entity selectors limited like queries; without selectors one selector per type of the Dataset. The temporal query needs `history_enabled` (else 503) |
 | `GET /types[/{t}]`, `GET /attributes[/{a}]` | Answered by the plugin, with count queries limited to the Dataset; types without entities are left out |
 | `/temporal/**` | 503 when `history_enabled` is false; GET only, except the temporal query above |
-| `POST /subscriptions` | Plugin sets the ID; entity selectors limited; notification target must match the allowlist and must not be a private or cluster target; with `resolve_targets` the host name is resolved (see below); anonymous: `expiresAt` capped, at most `max_anonymous_subscriptions` live anonymous subscriptions per Dataset (counted from the broker list, prefix `urn:ngsi-ld:Subscription:<ds>:anonymous:`), else 403. The count stops reading pages when the limit is reached. Count and create run under a lock per Dataset (shared dict `ngsi-ld-guard-locks`, see Install); no lock within 10 s → 503 |
+| `POST /subscriptions` | Plugin sets the ID; entity selectors limited; notification target must match the allowlist and must not be a private or cluster target; with `resolve_targets` the host name is resolved (see below); anonymous: `expiresAt` capped by `anonymous_max_lifetime_seconds`; no limit on the number of anonymous subscriptions (Q18), so no count and no lock. With `subscriptions_enabled` false: create and `PATCH` → 403; read and delete stay possible (R-43, AC-55). Context (Q23, needs the patched Scorpio): the plugin chooses one context — the client `jsonldContext`, else the one entity type context of the request (`@context` or `Link`), else (create) the type when the selectors name exactly one type of the Dataset, else (`PATCH`) the stored `jsonldContext`, else the core context. A request context that differs from `jsonldContext`, or two type contexts → 400. The broker gets `jsonldContext` = the public URL `<context_public_base>/<slug of the request>/ngsi-ld/v1/jsonldContexts/<context ID>`, always built by the plugin: a client value never goes to the broker, which writes it into the `Link` header of the notifications (X-2), no body `@context`, the internal URL in the `Link` header and `Content-Type: application/json`. Scorpio announces `jsonldContext` in notifications and does not load it |
 | `GET/PATCH/DELETE /subscriptions/{id}` | Dataset in the ID = route, owner = `sub`, or manager (second OPA decision on `…/subscription-management`); else 404. Anonymous clients: 403. A PATCH with `isActive` removes the platform pause marker: without a `notification` in the body, the plugin reads the stored subscription and sends its notification without the marker and without the read-only members (`status`, `timesSent`, `timesFailed`, `last*`), because Scorpio replaces the whole member |
 | Pause marker | `receiverInfo` entry `X-Civitas-Paused-By-Platform`, as an array entry or as a single object: 400 in requests, removed from responses |
 | `GET /subscriptions` | Plugin reads all pages from the broker, keeps the own (or, for a manager, all) subscriptions of the Dataset, paginates itself |
-| Blocked | `csourceRegistrations`, `csourceSubscriptions`, `entityMap`, `jsonldContexts`, `notifications` → 403; other paths → 404. OPA has no pattern for these paths and denies first: 401 for anonymous clients, 403 for logged-in clients (AC-12) |
+| Blocked | `csourceRegistrations`, `csourceSubscriptions`, `entityMap`, `jsonldContexts` (except `GET /jsonldContexts/{id}`), `notifications` → 403; other paths → 404. OPA has no pattern for these paths and denies first: 401 for anonymous clients, 403 for logged-in clients (AC-12) |
 
 ### Notification targets
 
@@ -75,13 +77,13 @@ The config adapter (`config-adapter-apisix`) writes the configuration into
 |---|---|---|---|
 | `dataset_id` | yes | | Dataset UUID (lower case) |
 | `broker_url` | yes | | Internal broker URL, e.g. `http://civitas-scorpio:9090` (no path). Self-made calls go to `<broker_url>/ngsi-ld/v1/<rest>` |
-| `entity_types` | yes | | List of `{type, context_url, attributes{name: NGSI-LD type}, value_schemas{name: JSON Schema of the value}, required[]}` |
-| `context_public_base` | no | | Public base of the `@context` URLs |
-| `context_internal_base` | no | | Internal base (the broker loads contexts from here) |
+| `entity_types` | yes | | List of `{type, context_url, attributes{name: NGSI-LD type}, value_schemas{name: JSON Schema of the value}, required[]}`. `context_url` is the internal form `<context_internal_base>/<URN>:<entity type>` |
+| `context_public_base` | no | | Public prefix of the Dataset, `<api base>/v1/datasets/<dataset_id>`; the public context URL is `<prefix>/<slug>/ngsi-ld/v1/jsonldContexts/<URN>:<entity type>` |
+| `context_internal_base` | no | | Internal base of the context documents (portal-backend). The broker, NiFi and the plugin load them from here; APISIX does not route to it |
 | `core_context` | no | NGSI-LD core context v1.9 | Accepted core context URL |
 | `notification_allowlist` | no | empty (no subscription possible) | Entries `scheme://host[:port]/path`; `*` is a whole host label and matches one or more labels |
 | `resolve_targets` | no | true | Resolve notification target hosts and reject private, cluster and reserved addresses |
-| `max_anonymous_subscriptions` | no | 100 | Maximum number of live anonymous subscriptions per Dataset |
+| `subscriptions_enabled` | no | false | "Enable subscriptions" of the named API (R-43). Off: `POST /subscriptions` and `PATCH /subscriptions/{id}` → 403 |
 | `anonymous_max_lifetime_seconds` | no | 3600 | Maximum lifetime of anonymous subscriptions |
 | `max_join_level` | no | 1 | Maximum `joinLevel` |
 | `history_enabled` | no | false | Temporal API on or off |
@@ -100,11 +102,11 @@ Example route plugin block:
 "ngsi-ld-guard": {
   "dataset_id": "3f6c2a1e-0000-4000-8000-000000000001",
   "broker_url": "http://civitas-scorpio:9090",
-  "context_public_base": "http://api.localhost:9080/v1/contexts",
+  "context_public_base": "http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001",
   "context_internal_base": "http://portal-backend:8080/v1/contexts",
   "entity_types": [
     { "type": "ParkingSpot",
-      "context_url": "http://api.localhost:9080/v1/contexts/urn:…:1.0.0",
+      "context_url": "http://portal-backend:8080/v1/contexts/urn:…:1.0.0:ParkingSpot",
       "attributes": { "status": "Property", "refParkingSite": "Relationship" },
       "value_schemas": { "status": { "type": "string" } },
       "required": ["status"] }
@@ -153,19 +155,8 @@ volumes:
 
 `plugins` replaces the default list: keep all plugins that are already in use.
 
-The plugin needs the shared dict `ngsi-ld-guard-locks` for the lock around
-anonymous subscription creates. Declare it in the APISIX configuration:
-
-```yaml
-nginx_config:
-  http:
-    custom_lua_shared_dict:
-      ngsi-ld-guard-locks: 1m
-```
-
-Without it, anonymous subscription creates get 503, and the error log says
-`ngsi-ld-guard: the shared dict 'ngsi-ld-guard-locks' is missing` (fail
-closed). Other requests are not affected.
+The plugin needs no shared dict. Its caches (configuration index, DNS answers)
+are per worker (`resty.lrucache`).
 
 ### Rate limiting (operator task)
 
@@ -202,19 +193,16 @@ kubectl create configmap ngsi-ld-guard \
   --from-file=rules.lua=apisix/plugins/ngsi-ld-guard/rules.lua
 ```
 
-With the chart, declare the shared dict through the chart value for
-`nginx_config.http.custom_lua_shared_dict` (`apisix.nginx.customLuaSharedDicts`
-in recent chart versions).
-
 Check the value names against the chart version in use. The plugin uses only
 libraries that ship with APISIX and OpenResty (`apisix.core`, `resty.http`,
-`cjson`, `resty.jit-uuid`, `resty.dns.resolver`, `resty.lrucache`,
-`resty.lock`).
+`cjson`, `resty.jit-uuid`, `resty.dns.resolver`, `resty.lrucache`).
 
 ## Tests
 
 Unit tests for `rules.lua` run with `resty` in the APISIX image (no nginx
-server, no extra library):
+server, no extra library). `t/test_handlers.lua` loads the plugin itself with
+stubs for `apisix.core`, `resty.http` and `ngx`, and tests the request
+handlers (for now the switch `subscriptions_enabled`):
 
 ```bash
 docker run --rm \
@@ -239,8 +227,6 @@ and private targets).
   (see Notification targets).
 - Regular expressions (`pattern`): the plugin uses PCRE, the Pipeline
   `java.util.regex`. Some classes differ (for example `[[:digit:]]`).
-- Expired anonymous subscriptions (`expiresAt` in the past) do not count
-  against `max_anonymous_subscriptions`.
 - `join` in the `notification` member of a subscription is rejected, because
   the plugin cannot filter notifications.
 - The `id` of an `EntityType` or `Attribute` in `/types` and `/attributes`

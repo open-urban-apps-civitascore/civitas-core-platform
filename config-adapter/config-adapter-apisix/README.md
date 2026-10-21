@@ -81,9 +81,15 @@ Publication is per named API, not per dataset.
   reaches the broker, every other address under the slug is mapped onto `/not-found`. All Datasets share the
   one broker tenant, so the route adds `NGSILD-Tenant` to `proxy-rewrite.headers.remove` and carries the
   `ngsi-ld-guard` plugin, which keeps the Datasets apart. Its configuration (Dataset ID, per entity type the
-  public `@context` URL, attribute types, value schemas and required attributes, the notification allowlist,
-  broker, context and OPA URLs, limits) is built from the `NGSI_LD` entries of the payload's `datasinks`
-  (see `NgsiLdGuardConfig`). `CREATE_ROUTE` fails an `NGSI_LD` slug without such a sink. `UPDATE_ROUTE`
+  internal `@context` URL `{context_internal_base}/{element URN}:{entity type}`, attribute types, value schemas and required
+  attributes, the notification allowlist, broker, context and OPA URLs, limits) is built from the `NGSI_LD`
+  entries of the payload's `datasinks` (see `NgsiLdGuardConfig`). `context_public_base` is the public URL of
+  the Dataset, `{apisix.api.public.url}/v1/datasets/{datasetId}`; the plugin builds the public `@context` URL
+  `{context_public_base}/{slug}/ngsi-ld/v1/jsonldContexts/{element URN}:{entity type}` from it. The guard key
+  `subscriptions_enabled` (boolean, always written) is the switch "Enable subscriptions" of the named API of
+  the route: the `subscriptionsEnabled` flag of its `namedApis` entry, false when absent. When it is false,
+  the plugin rejects `POST /subscriptions` and `PATCH /subscriptions/{id}` with 403; `GET` and `DELETE` stay
+  allowed. `UPDATE_ROUTE` writes the flag from the payload also when it keeps the rest of the configuration. `CREATE_ROUTE` fails an `NGSI_LD` slug without such a sink. `UPDATE_ROUTE`
   rebuilds the configuration when the payload has `NGSI_LD` sinks, else keeps it, and saves the previous one in
   the compensation data (`ngsiLdGuardBefore`), which `RESTORE_ROUTE` puts back. An `NGSI_LD` route without
   the plugin is never written. It carries no upstream credential and no `response-rewrite`.
@@ -171,11 +177,9 @@ Keys carry the `apisix.` prefix. The values that ship, env-var names and gateway
 | `apisix.ngsild.broker.url` | for `NGSI_LD` named APIs | saga |
 | `apisix.ngsild.context.internal.base` | for `NGSI_LD` named APIs | saga |
 | `apisix.ngsild.opa.url` | for `NGSI_LD` named APIs | saga |
-| `apisix.ngsild.context.public.base` | default `apisix.api.public.url` + `/v1/contexts` | saga |
 | `apisix.ngsild.opa.policy` | default `civitas/authz/decision` | saga |
 | `apisix.ngsild.history.enabled` | default `false` | saga |
 | `apisix.ngsild.anonymous-max-lifetime` | ISO-8601, default `PT1H` | saga |
-| `apisix.ngsild.max-anonymous-subscriptions` | default `100` (guard key `max_anonymous_subscriptions`) | saga |
 | `apisix.ngsild.resolve-targets` | default `true` (guard key `resolve_targets`); never `false` outside a local dev environment | saga |
 | `apisix.ngsild.max-join-level` | default `1` | saga |
 | `apisix.proxy.rewrite.headers.remove` | | saga |

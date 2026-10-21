@@ -246,7 +246,7 @@ cd apisix    && docker compose up -d
 | GeoServer OWS    | http://localhost:9080/geoserver/{workspace}/ows | via APISIX |
 | Apache NiFi      | https://localhost:8443/nifi                     | OIDC via Keycloak (no single-user login) |
 | NGSI-LD API      | http://api.localhost:9080/v1/datasets/{id}/{slug}/ngsi-ld/v1/... | via APISIX (plugin ngsi-ld-guard) → Scorpio |
-| NGSI-LD @context | http://api.localhost:9080/v1/contexts/{elementUrn} | public, no login |
+| NGSI-LD @context | http://api.localhost:9080/v1/datasets/{id}/{slug}/ngsi-ld/v1/jsonldContexts/{elementUrn}:{entityType} | via the named NGSI-LD API, access rules of the Dataset. `/v1/contexts/*` is internal only; APISIX answers 404 |
 | Scorpio (direct) | http://localhost:9090/ngsi-ld/v1/types          | all Datasets, no checks; debugging only |
 | NGSI-LD database | localhost:5440                                  | ngb / ngb |
 

@@ -28,6 +28,8 @@ class NgsiLdSettingsTest {
         "ngsild.authz.user-context.url", "http://authz-repository:8091/api/v1/user-context/");
     properties.put(
         "ngsild.portal.dataset-state.url", "http://authz-repository:8091/api/v1/dataset-pool");
+    properties.put(
+        "ngsild.context.internal.base", "http://civitas-portal-backend:8089/v1/contexts/");
     return properties;
   }
 
@@ -38,6 +40,19 @@ class NgsiLdSettingsTest {
     assertEquals("http://civitas-scorpio:9090", settings.scorpioUrl());
     assertEquals("http://authz-repository:8091/api/v1/user-context", settings.userContextUrl());
     assertEquals("http://authz-repository:8091/api/v1/dataset-pool", settings.datasetStateUrl());
+    assertEquals("http://civitas-portal-backend:8089/v1/contexts", settings.contextInternalBase());
+  }
+
+  @Test
+  void requiresTheInternalContextBase() {
+    Map<String, String> properties = properties();
+    properties.remove("ngsild.context.internal.base");
+
+    IllegalStateException e =
+        assertThrows(
+            IllegalStateException.class,
+            () -> NgsiLdSettings.from(NgsiLdSagaHandlerTest.config(properties)));
+    assertTrue(e.getMessage().contains("ngsild.context.internal.base"));
   }
 
   @Test

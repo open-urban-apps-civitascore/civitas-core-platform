@@ -13,6 +13,8 @@ import de.civitascore.configadapter.adapter.AbstractSagaCommandHandler;
 import de.civitascore.configadapter.adapter.SagaCommandMessage;
 import de.civitascore.configadapter.adapter.SagaCommandResult;
 import de.civitascore.configadapter.configuration.AdapterConfig;
+import de.civitascore.configadapter.model.dataset.ApiStandards;
+import de.civitascore.configadapter.model.dataset.NamedApi;
 import de.civitascore.configadapter.model.dataset.NgsiLdIds;
 import de.civitascore.configadapter.model.dataset.NgsiLdSinks;
 import java.time.Clock;
@@ -28,8 +30,11 @@ import org.owasp.encoder.Encode;
  * share the default tenant of Scorpio; the dataset is part of every entity and subscription ID.
  *
  * <ul>
- *   <li>{@code PROVISION} (create saga): checks that Scorpio is reachable. Creates nothing, so it
- *       is idempotent and its compensation does nothing.
+ *   <li>{@code PROVISION} (create saga, that is release): checks that Scorpio is reachable. Creates
+ *       nothing, so it is idempotent and its compensation does nothing. When no {@code NGSI_LD}
+ *       named API of the payload has {@code subscriptionsEnabled} true, it pauses every active
+ *       subscription of the dataset like {@code PAUSE} (AC-56). When the switch is on, it changes
+ *       no subscription; the next {@code RECONCILE} resumes the ones the platform paused.
  *   <li>{@code PAUSE} (unrelease saga): deactivates every active subscription of the dataset and
  *       marks it as paused by the platform. The data stays.
  *   <li>{@code PRUNE} (create saga, after {@code PROVISION}, only for a dataset with an {@code
@@ -96,12 +101,56 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
 
   private SagaCommandResult provision(SagaCommandMessage command) {
     String datasetId = datasetId(command);
-    scorpio().checkReachable();
+    ScorpioClient scorpio = scorpio();
+    scorpio.checkReachable();
     log.info(
         "NGSI-LD broker reachable for dataset {}, saga={}",
         Encode.forJava(datasetId),
         Encode.forJava(command.sagaId()));
+    if (!subscriptionsEnabled(command)) {
+      int paused = pauseSubscriptions(scorpio, datasetId);
+      log.info(
+          "NGSI-LD dataset {}: subscriptions off, {} subscription(s) paused, saga={}",
+          Encode.forJava(datasetId),
+          paused,
+          Encode.forJava(command.sagaId()));
+    }
     return SagaCommandResult.success(command.sagaId(), command.stepId(), Map.of(), Map.of());
+  }
+
+  /**
+   * Whether at least one {@code NGSI_LD} named API of the payload has the switch "Enable
+   * subscriptions" on (AC-55). A payload without named APIs or without the flag has it off.
+   */
+  private static boolean subscriptionsEnabled(SagaCommandMessage command) {
+    return command.payload().get("namedApis") instanceof List<?> namedApis
+        && namedApis.stream()
+            .anyMatch(
+                item ->
+                    item instanceof Map<?, ?> api
+                        && api.get("standard") instanceof String standard
+                        && ApiStandards.NGSI_LD.equalsIgnoreCase(standard)
+                        && NamedApi.subscriptionsEnabled(api));
+  }
+
+  /**
+   * Pauses every active subscription of the dataset with the platform marker, so that it sends no
+   * notifications (AC-56). A failure of one subscription does not stop the others; at the end the
+   * failures fail the step. The compensation of PROVISION does not resume them: a paused
+   * subscription is the secure state, and RECONCILE resumes it when the switch is on again.
+   *
+   * @return the number of paused subscriptions
+   */
+  private int pauseSubscriptions(ScorpioClient scorpio, String datasetId) {
+    List<Map<String, Object>> active =
+        SubscriptionReconciler.activeOfDataset(scorpio.subscriptions(), datasetId);
+    Failures failures = new Failures();
+    for (Map<String, Object> subscription : active) {
+      failures.run(
+          () -> scorpio.patchSubscription(subscription, Subscriptions.pausePatch(subscription)));
+    }
+    failures.throwIfAny("Pause of the NGSI-LD subscriptions of dataset " + datasetId);
+    return active.size();
   }
 
   /** PROVISION created nothing, so its compensation deletes nothing — never the dataset's data. */
@@ -117,8 +166,7 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
     List<Map<String, Object>> active =
         SubscriptionReconciler.activeOfDataset(scorpio.subscriptions(), datasetId);
     for (Map<String, Object> subscription : active) {
-      scorpio.patchSubscription(
-          Subscriptions.idOf(subscription), Subscriptions.pausePatch(subscription));
+      scorpio.patchSubscription(subscription, Subscriptions.pausePatch(subscription));
     }
     log.info(
         "NGSI-LD dataset {}: {} subscription(s) paused, saga={}",
@@ -195,7 +243,11 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
   }
 
   private ScorpioClient scorpio() {
-    return new ScorpioClient(this::client, settings.scorpioUrl(), settings.historyEnabled());
+    return new ScorpioClient(
+        this::client,
+        settings.scorpioUrl(),
+        settings.historyEnabled(),
+        settings.contextInternalBase());
   }
 
   private AuthzClient authz() {
@@ -212,7 +264,7 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
       try {
         part.run();
       } catch (RuntimeException e) {
-        log.warn("NGSI-LD cleanup part failed: {}", Encode.forJava(String.valueOf(e.getMessage())));
+        log.warn("NGSI-LD part failed: {}", Encode.forJava(String.valueOf(e.getMessage())));
         errors.add(e);
       }
     }

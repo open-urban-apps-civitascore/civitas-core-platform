@@ -55,4 +55,13 @@ public class NamedApiInputDTO {
               + " discovery responses. Max 150 characters.",
       example = "Live traffic counter readings from city sensors.")
   private String description;
+
+  @Schema(
+      description =
+          "\"Enable subscriptions\": clients can subscribe to changes of the entities through this"
+              + " API. Only an NGSI_LD API can have it on; true for another standard gives 400."
+              + " Optional, defaults to false. When it is off, creating subscriptions is rejected.",
+      example = "false",
+      defaultValue = "false")
+  private Boolean subscriptionsEnabled = false;
 }

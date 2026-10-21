@@ -293,6 +293,7 @@ public class DataSetService
         }
       }
       requireApiCardinality(entity, incoming);
+      rejectSubscriptionsOnOtherStandards(entity, incoming);
       Map<String, NamedApi> existingBySlug = new HashMap<>();
       for (NamedApi api : entity.getNamedApis()) {
         existingBySlug.put(api.getSlug(), api);
@@ -315,6 +316,7 @@ public class DataSetService
           api.setStandard(dto.getStandard());
           api.setVersion(dto.getVersion());
           api.setDescription(dto.getDescription());
+          api.setSubscriptionsEnabled(Boolean.TRUE.equals(dto.getSubscriptionsEnabled()));
         }
       }
       relinkLayersToPublishingApi(entity, incomingSlugs);
@@ -708,6 +710,27 @@ public class DataSetService
                         api.getStandard(),
                         joined(NamedApiRules.backingDataSinkTypes(api.getStandard())))
                 + " resolve to storage that is never provisioned.");
+      }
+    }
+  }
+
+  /**
+   * Only an NGSI_LD named API has subscriptions (AC-55, AC-56). The other standards have no
+   * subscription endpoint, so "Enable subscriptions" on them is an input error and not ignored.
+   */
+  private static void rejectSubscriptionsOnOtherStandards(
+      DataSet entity, List<NamedApiInputDTO> incoming) {
+    for (NamedApiInputDTO dto : incoming) {
+      if (Boolean.TRUE.equals(dto.getSubscriptionsEnabled())
+          && dto.getStandard() != ApiStandard.NGSI_LD) {
+        throw new InvalidInputException(
+            "namedApis",
+            entity.getId(),
+            "Named API '"
+                + dto.getSlug()
+                + "' has standard "
+                + dto.getStandard()
+                + ": only an NGSI_LD named API can have subscriptionsEnabled=true");
       }
     }
   }

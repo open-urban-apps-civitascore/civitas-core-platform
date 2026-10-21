@@ -387,7 +387,10 @@
                 "deleteSuccess": "API wurde erfolgreich gelöscht.",
                 "deleteError": "Beim Löschen der API ist ein Fehler aufgetreten. Bitte versuche es erneut."
               },
-              "contexts": "@context"
+              "contexts": "@context",
+              "subscriptions": "Abonnements",
+              "subscriptionsOn": "An",
+              "subscriptionsOff": "Aus"
             },
             "ngsiLd": "NGSI-LD API",
             "ngsiLdSubtitle": "Kontextdaten"
@@ -567,7 +570,9 @@
             },
             "ngsiLd": {
               "contextsTitle": "JSON-LD-Kontexte",
-              "contextsHint": "Verwende diese @context-URLs, um die Entitäten der einzelnen Entitätstypen zu lesen und zu schreiben."
+              "contextsHint": "Verwende diese @context-URLs, um die Entitäten der einzelnen Entitätstypen zu lesen und zu schreiben.",
+              "subscriptionsEnabled": "Abonnements aktivieren",
+              "subscriptionsEnabledHint": "Clients können über diese API Änderungen der Entitäten abonnieren. Aus: Das Anlegen von Abonnements wird abgelehnt, und bestehende Abonnements des Datensatzes senden keine Benachrichtigungen, wenn keine NGSI-LD-API des Datensatzes Abonnements aktiviert hat."
             }
           }
         }

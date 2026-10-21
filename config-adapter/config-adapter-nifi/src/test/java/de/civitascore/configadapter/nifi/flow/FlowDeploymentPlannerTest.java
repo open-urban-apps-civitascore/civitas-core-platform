@@ -1483,7 +1483,9 @@ class FlowDeploymentPlannerTest {
       assertEquals("ds-1", put.path("properties").path("Dataset ID").asText());
       assertTrue(put.path("properties").path("NGSI-LD Tenant").isMissingNode());
       assertEquals(
-          "http://portal-backend:8080/v1/contexts/" + NifiTestFixtures.NGSI_ELEMENT,
+          "http://portal-backend:8080/v1/contexts/"
+              + NifiTestFixtures.NGSI_ELEMENT
+              + ":WeatherObserved",
           put.path("properties").path("Context URL").asText());
       assertEquals(
           "{\"temperature\":\"Property\",\"location\":\"GeoProperty\"}",

@@ -33,9 +33,12 @@ import java.util.Set;
  *   <li>otherwise → {@code Property}.
  * </ol>
  *
- * <p>The properties {@code id} and {@code type} are the entity id and type, not attributes. The
- * definition is resolved through {@link DataStructureSchema#resolveDefinition(Map)}, like the
- * PostGIS table mapper does.
+ * <p>The properties {@code id} and {@code type} are the entity id and type, not attributes. Any
+ * other member name of an NGSI-LD entity or attribute ({@code value}, {@code observedAt}, …, see
+ * {@link NgsiLdCoreTerms#isReservedAttributeName(String)}) is rejected as an attribute name (W-4),
+ * and so is a core term that the broker does not define ({@link
+ * NgsiLdCoreTerms#isNotInBrokerCore(String)}, X-6). The definition is resolved through {@link
+ * DataStructureSchema#resolveDefinition(Map)}, like the PostGIS table mapper does.
  */
 public final class NgsiLdSchema {
 
@@ -64,8 +67,8 @@ public final class NgsiLdSchema {
    * The NGSI-LD attribute type per attribute name, in declaration order. {@code id} and {@code
    * type} are excluded.
    *
-   * @throws IllegalArgumentException if the schema has no usable definition, or a property carries
-   *     an unknown {@value #NGSI_TYPE_MARKER} value
+   * @throws IllegalArgumentException if the schema has no usable definition, a property carries an
+   *     unknown {@value #NGSI_TYPE_MARKER} value, or a property name is a member name of NGSI-LD
    */
   public static Map<String, String> attributeTypes(Map<String, Object> jsonSchema) {
     if (jsonSchema == null) {
@@ -82,6 +85,19 @@ public final class NgsiLdSchema {
       String name = property.getKey();
       if (ENTITY_MEMBERS.contains(name)) {
         continue;
+      }
+      if (NgsiLdCoreTerms.isReservedAttributeName(name)) {
+        throw new IllegalArgumentException(
+            "dataStructure property '"
+                + name
+                + "' is a member name of NGSI-LD and cannot be an NGSI-LD attribute");
+      }
+      if (NgsiLdCoreTerms.isNotInBrokerCore(name)) {
+        throw new IllegalArgumentException(
+            "dataStructure property '"
+                + name
+                + "' is a term of the NGSI-LD core context that the broker does not define and"
+                + " cannot be an NGSI-LD attribute");
       }
       types.put(name, attributeType(name, mapValue(property.getValue())));
     }

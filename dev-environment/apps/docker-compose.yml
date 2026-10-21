@@ -93,17 +93,14 @@ services:
       NGSILD_RECONCILE_INTERVAL: PT1M
       # Must match SCORPIO_HISTORY_AUTORECORDING: with history on, a failing history deletion fails the saga.
       NGSILD_HISTORY_ENABLED: ${NGSILD_HISTORY_ENABLED:-true}
+      NGSILD_CONTEXT_INTERNAL_BASE: http://civitas-portal-backend:8089/v1/contexts
       APISIX_NGSILD_BROKER_URL: http://civitas-scorpio:9090
-      # Must match portal-backend's civitas.api.base-url (local profile), which builds the @context URLs.
-      APISIX_NGSILD_CONTEXT_PUBLIC_BASE: https://api.civitas.local/v1/contexts
       APISIX_NGSILD_CONTEXT_INTERNAL_BASE: http://civitas-portal-backend:8089/v1/contexts
       # Must match SCORPIO_HISTORY_AUTORECORDING in ngsi-ld/docker-compose.yml.
       APISIX_NGSILD_HISTORY_ENABLED: ${NGSILD_HISTORY_ENABLED:-true}
       # Dev only: test targets are docker network aliases with private addresses, so the DNS check
       # of notification targets is off here. Never false outside a local dev environment.
       APISIX_NGSILD_RESOLVE_TARGETS: "false"
-      # Small limit so that the smoke test can reach it (AC-44); default 100.
-      APISIX_NGSILD_MAX_ANONYMOUS_SUBSCRIPTIONS: "3"
       NIFI_NGSILD_BROKER_URL: http://civitas-scorpio:9090
       NIFI_NGSILD_CONTEXT_INTERNAL_BASE: http://civitas-portal-backend:8089/v1/contexts
       # Dev master key for decrypting ENC(...) credentials at deploy time; must match

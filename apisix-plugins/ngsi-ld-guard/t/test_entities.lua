@@ -6,7 +6,7 @@
 -- Writes: payload forms, value validation, IDs, batches (AC-14, AC-17 to AC-20).
 return function(T)
     local rules, idx, DS, OTHER = T.rules, T.idx, T.DS, T.OTHER
-    local pub = "http://api.localhost:9080/v1/contexts/urn:ds:parking:1.0.0"
+    local pub = "http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"
 
     local function create(body, opts)
         opts = opts or {}
@@ -234,8 +234,8 @@ return function(T)
         T.eq(#errors, 2)
     end)
 
-    local SPOT_CTX = "http://portal-backend:8080/v1/contexts/urn:ds:parking:1.0.0"
-    local SITE_CTX = "http://portal-backend:8080/v1/contexts/urn:ds:site:1.0.0"
+    local SPOT_CTX = "http://portal-backend:8080/v1/contexts/urn:ds:parking:1.0.0:ParkingSpot"
+    local SITE_CTX = "http://portal-backend:8080/v1/contexts/urn:ds:site:1.0.0:ParkingSite"
 
     T.test("default context: a write without @context gets the context of its type (E4, AC-43)",
         function()
@@ -288,7 +288,7 @@ return function(T)
     T.test("default context: batch gives each entity its own context (E4)", function()
         local list = T.json('[{"id":"' .. T.id("ParkingSpot:1") .. '","type":"ParkingSpot",'
             .. '"status":"free"},{"id":"' .. T.id("ParkingSite:1") .. '","type":"ParkingSite"},'
-            .. '{"@context":"http://api.localhost:9080/v1/contexts/urn:ds:site:1.0.0","id":"'
+            .. '{"@context":"http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:site:1.0.0:ParkingSite","id":"'
             .. T.id("ParkingSite:2") .. '","type":"ParkingSite"}]')
         local valid, ids, errors, added = rules.split_batch("upsert", list, idx,
             { key_values = true, validator = T.validator, add_context = true })
@@ -297,7 +297,7 @@ return function(T)
         T.ok(added)
         T.eq(valid[1]["@context"], SPOT_CTX)
         T.eq(valid[2]["@context"], SITE_CTX)
-        T.eq(valid[3]["@context"], "http://api.localhost:9080/v1/contexts/urn:ds:site:1.0.0")
+        T.eq(valid[3]["@context"], "http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:site:1.0.0:ParkingSite")
         -- update without type: type from the ID; unknown type -> error entry for that entity
         valid, ids, errors, added = rules.split_batch("update", T.json('[{"id":"'
             .. T.id("ParkingSpot:1") .. '","status":{"value":"free"}},{"id":"'

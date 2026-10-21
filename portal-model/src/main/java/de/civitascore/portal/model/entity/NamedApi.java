@@ -56,6 +56,13 @@ public class NamedApi extends NamedEntity {
   private String version;
 
   /**
+   * "Enable subscriptions" (AC-55, AC-56). Only an NGSI_LD API can have it on. When it is off, the
+   * gateway rejects the creation of subscriptions through this API. Off by default.
+   */
+  @Column(name = "subscriptions_enabled", nullable = false)
+  private boolean subscriptionsEnabled;
+
+  /**
    * Populated by the saga result handler after release; null before release and after unrelease.
    */
   @Column(name = "route_id")

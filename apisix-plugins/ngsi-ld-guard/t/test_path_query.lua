@@ -52,6 +52,17 @@ return function(T)
         end
     end)
 
+    T.test("endpoints: only GET jsonldContexts/{id} is open (D1, AC-12)", function()
+        local r = rules.classify("GET", { "jsonldContexts", "urn:ds:parking:1.0.0:ParkingSpot" })
+        T.eq(r.kind, "serve_context")
+        T.eq(r.id, "urn:ds:parking:1.0.0:ParkingSpot")
+        for _, m in ipairs({ "POST", "PUT", "PATCH", "DELETE" }) do
+            T.denied_m(403, m, rules.classify(m, { "jsonldContexts", "urn:ds:parking:1.0.0:ParkingSpot" }))
+        end
+        T.denied(403, rules.classify("GET", { "jsonldContexts" }))
+        T.denied(403, rules.classify("GET", { "jsonldContexts", "a", "b" }))
+    end)
+
     T.test("endpoints: allowed endpoints are classified", function()
         T.eq(rules.classify("GET", { "entities" }).kind, "query_entities")
         T.eq(rules.classify("POST", { "entities" }).kind, "create_entity")

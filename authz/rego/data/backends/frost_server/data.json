@@ -7,7 +7,7 @@
 
   "_permission_comment": "Reading SensorThings content through this protected data-plane route requires DATASET_PAYLOAD_READ (payload access), NOT the broader metadata-level DATASET_READ. A user with only DATASET_READ (e.g. DATASET_ARCHITECT) must NOT be able to read FROST content. The /apis discovery endpoint is portal_backend, not this backend.",
   "_open_data_comment": "`_open_data: true` marks an endpoint as anonymously readable (GET) when the dataset is flagged openDataAccess=true (see policy/open_data.rego). It covers ALL FROST sub-resources because they all map to this single /v1/datasets/{id} pattern. `_open_data_methods` lists the open methods explicitly instead: the NGSI-LD query is a POST that only reads, and an anonymous client may create a (short-lived) subscription on open data. Writes are never open.",
-  "_ngsi_ld_comment": "The /v1/datasets/{id}/ngsi-ld/* patterns apply only to routes labelled civitas-named-api-standard=NGSI_LD (see providers/frost_server.rego). Subscriptions need only DATASET_PAYLOAD_READ: the APISIX plugin ngsi-ld-guard limits each caller to the own subscriptions, and DATASET_SUBSCRIPTION_MANAGE (asked by the plugin as a second decision on subscription-management) shows all of them. Deleting an attribute needs DATASET_PAYLOAD_DELETE. Paths without a pattern (csourceRegistrations, entityMap, jsonldContexts, notifications, …) are denied.",
+  "_ngsi_ld_comment": "The /v1/datasets/{id}/ngsi-ld/* patterns apply only to routes labelled civitas-named-api-standard=NGSI_LD (see providers/frost_server.rego). Subscriptions need only DATASET_PAYLOAD_READ: the APISIX plugin ngsi-ld-guard limits each caller to the own subscriptions, and DATASET_SUBSCRIPTION_MANAGE (asked by the plugin as a second decision on subscription-management) shows all of them. Deleting an attribute needs DATASET_PAYLOAD_DELETE. GET jsonldContexts/{id} (the @context of an entity type of the Dataset, ID <URN>:<entity type>) is a read; the plugin answers it only for the context IDs of the Dataset. Paths without a pattern (csourceRegistrations, entityMap, the jsonldContexts collection, notifications, …) are denied.",
   "endpoints": {
     "/v1/datasets/{id}": {
       "GET": "DATASET_PAYLOAD_READ",
@@ -69,6 +69,10 @@
       "GET": "DATASET_SUBSCRIPTION_MANAGE"
     },
     "/v1/datasets/{id}/ngsi-ld/temporal": {
+      "GET": "DATASET_PAYLOAD_READ",
+      "_open_data": true
+    },
+    "/v1/datasets/{id}/ngsi-ld/jsonld-context": {
       "GET": "DATASET_PAYLOAD_READ",
       "_open_data": true
     },

@@ -31,7 +31,8 @@ public record NgsiLdSinks(List<Sink> sinks) {
   /** Data sink type of an NGSI-LD Data storage. */
   public static final String TYPE_NGSI_LD = "NGSI_LD";
 
-  private static final Pattern ENTITY_TYPE = Pattern.compile("^[A-Za-z][A-Za-z0-9_]{0,62}$");
+  /** An NGSI-LD entity type name; also the last part of an {@link NgsiLdContextId}. */
+  static final Pattern ENTITY_TYPE = Pattern.compile("^[A-Za-z][A-Za-z0-9_]{0,62}$");
 
   /** One {@code NGSI_LD} sink: one entity type of the Dataset. */
   public record Sink(
@@ -134,6 +135,13 @@ public record NgsiLdSinks(List<Sink> sinks) {
           "NGSI_LD data sink has a missing or invalid configuration.entityType (expected "
               + ENTITY_TYPE.pattern()
               + ")");
+    }
+    if (NgsiLdCoreTerms.isCoreTerm(entityType)) {
+      // W-4: the core context comes last and would give the type its own IRI.
+      throw new IllegalArgumentException(
+          "NGSI_LD data sink entityType '"
+              + entityType
+              + "' is a term of the NGSI-LD core context and cannot be an entity type");
     }
     return entityType;
   }

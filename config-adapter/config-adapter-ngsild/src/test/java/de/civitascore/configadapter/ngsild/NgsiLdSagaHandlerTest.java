@@ -55,6 +55,12 @@ class NgsiLdSagaHandlerTest {
     return "urn:ngsi-ld:" + datasetId + ":" + type + ":" + local;
   }
 
+  private static final String CONTEXT_INTERNAL_BASE =
+      "http://civitas-portal-backend:8089/v1/contexts";
+  private static final String CONTEXT_ID =
+      "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0"
+          + ":WeatherObserved";
+
   static AdapterConfig config(Map<String, String> properties) {
     AdapterConfig config = mock(AdapterConfig.class);
     properties.forEach((key, value) -> when(config.getProperty(key)).thenReturn(value));
@@ -83,7 +89,9 @@ class NgsiLdSagaHandlerTest {
                 "ngsild.portal.dataset-state.url",
                 base + "authz/dataset-pool/",
                 "ngsild.history.enabled",
-                historyEnabled)));
+                historyEnabled,
+                "ngsild.context.internal.base",
+                CONTEXT_INTERNAL_BASE + "/")));
     return created;
   }
 
@@ -137,16 +145,106 @@ class NgsiLdSagaHandlerTest {
     assertTrue(platform.requests.isEmpty());
   }
 
+  /** A release payload whose named APIs have the given standards and subscription switches. */
+  @SafeVarargs
+  private static Map<String, Object> release(Map<String, Object>... namedApis) {
+    Map<String, Object> payload = dataset(DS);
+    payload.put("namedApis", List.of(namedApis));
+    return payload;
+  }
+
+  private static Map<String, Object> api(String slug, String standard, Object enabled) {
+    Map<String, Object> api = new HashMap<>();
+    api.put("slug", slug);
+    api.put("standard", standard);
+    if (enabled != null) {
+      api.put("subscriptionsEnabled", enabled);
+    }
+    return api;
+  }
+
   @Nested
   class Provision {
 
     @Test
     void checksThatScorpioAnswersAndCreatesNothing() {
-      SagaCommandResult result = execute("PROVISION", dataset(DS));
+      SagaCommandResult result =
+          execute("PROVISION", release(api("a", "NGSI_LD", false), api("b", "NGSI_LD", true)));
 
       assertEquals("STEP_COMPLETED", result.type());
-      assertEquals(List.of("GET /ngsi-ld/v1/types"), platform.requests);
+      assertEquals(List.of("GET /ngsi-ld/v1/types"), platform.requests, "switch on: no change");
       assertEquals(Map.of(), result.compensationData());
+    }
+
+    @Test
+    void releaseWithSubscriptionsOffPausesTheActiveSubscriptionsOfTheDataset() {
+      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
+      platform.subscription(sub(DS, "anonymous", "2"), Map.of());
+      platform.subscription(sub(DS, ALICE, "self-paused"), Map.of("isActive", false));
+      platform.subscription(sub(OTHER, ALICE, "1"), Map.of("isActive", true));
+
+      SagaCommandResult result =
+          execute("PROVISION", release(api("a", "NGSI_LD", false), api("m", "OWS", true)));
+
+      assertEquals("STEP_COMPLETED", result.type());
+      for (String id : List.of(sub(DS, ALICE, "1"), sub(DS, "anonymous", "2"))) {
+        assertEquals(false, platform.subscriptions.get(id).get("isActive"));
+        assertTrue(Subscriptions.pausedByPlatform(platform.subscriptions.get(id)));
+      }
+      assertEquals(
+          List.of(sub(DS, ALICE, "1"), sub(DS, "anonymous", "2")),
+          List.copyOf(platform.patches.keySet()),
+          "no client-paused subscription, no other dataset");
+      assertEquals(Map.of(), result.compensationData());
+    }
+
+    @Test
+    void releaseWithoutTheFlagOrWithoutNamedApisPausesToo() {
+      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
+
+      assertEquals(
+          "STEP_COMPLETED",
+          execute("PROVISION", release(api("a", "NGSI_LD", null), api("b", "NGSI_LD", "true")))
+              .type());
+      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "1")).get("isActive"));
+
+      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
+      platform.patches.clear();
+      assertEquals("STEP_COMPLETED", execute("PROVISION", dataset(DS)).type());
+      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "1")).get("isActive"));
+    }
+
+    @Test
+    void releaseWithSubscriptionsOnChangesNoSubscription() {
+      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
+      platform.subscription(sub(DS, ALICE, "2"), FakePlatform.pausedByPlatform());
+
+      SagaCommandResult result =
+          execute("PROVISION", release(api("a", "ngsi_ld", true), api("b", "NGSI_LD", false)));
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertTrue(platform.patches.isEmpty(), "RECONCILE resumes, not the release");
+      assertFalse(platform.requests.stream().anyMatch(r -> r.contains("subscriptions")));
+    }
+
+    @Test
+    void aFailingSubscriptionDoesNotStopTheOthersAndFailsTheStep() {
+      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
+      platform.subscription(sub(DS, ALICE, "2"), Map.of("isActive", true));
+      platform.failing.add(
+          server
+              .url(FakePlatform.SCORPIO + "subscriptions/")
+              .newBuilder()
+              .addPathSegment(sub(DS, ALICE, "1"))
+              .build()
+              .encodedPath());
+
+      SagaCommandResult result = execute("PROVISION", release(api("a", "NGSI_LD", false)));
+
+      assertEquals("STEP_FAILED", result.type());
+      assertTrue(result.error().contains("HTTP 500"), result.error());
+      assertFalse(result.error().contains(ALICE), result.error());
+      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "2")).get("isActive"));
     }
 
     @Test
@@ -188,6 +286,37 @@ class NgsiLdSagaHandlerTest {
         assertEquals(3, notification.get("timesSent"));
         assertTrue(notification.toString().contains("X-Client"), "other receiverInfo stays");
       }
+    }
+
+    @Test
+    void sendsTheInternalContextOfTheSubscriptionWithThePatch() {
+      platform.subscription(
+          sub(DS, ALICE, "typed"),
+          Map.of(
+              "jsonldContext",
+              "https://api.stadt-x.de/weather/ngsi-ld/v1/jsonldContexts/" + CONTEXT_ID));
+      platform.subscription(
+          sub(DS, ALICE, "core"),
+          Map.of(
+              "jsonldContext", "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld"));
+      platform.subscription(
+          sub(DS, ALICE, "forged"),
+          Map.of(
+              "jsonldContext", "https://evil.example/x>, <https://evil.example/jsonldContexts/x"));
+
+      assertEquals("STEP_COMPLETED", execute("PAUSE", dataset(DS)).type());
+
+      assertEquals(
+          "<"
+              + CONTEXT_INTERNAL_BASE
+              + "/"
+              + CONTEXT_ID
+              + ">; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
+          platform.patchLinks.get(sub(DS, ALICE, "typed")),
+          "Scorpio replaces the stored context on PATCH (Q23)");
+      assertNull(platform.patchLinks.get(sub(DS, ALICE, "core")), "core context: no Link");
+      assertNull(platform.patchLinks.get(sub(DS, ALICE, "forged")), "no valid context ID: no Link");
+      assertEquals(3, platform.patchLinks.size());
     }
 
     @Test
@@ -522,11 +651,85 @@ class NgsiLdSagaHandlerTest {
     }
 
     private void dataset(String id, boolean openData, String status) {
+      dataset(id, openData, status, true);
+    }
+
+    /** {@code subscriptionsEnabled} null leaves the field out, like an older authz-repository. */
+    private void dataset(String id, boolean openData, String status, Boolean subscriptions) {
       Map<String, Object> state = new HashMap<>();
       state.put("poolId", POOL);
       state.put("openDataAccess", openData);
       state.put("status", status);
+      if (subscriptions != null) {
+        state.put("subscriptionsEnabled", subscriptions);
+      }
       platform.datasetStates.put(id, state);
+    }
+
+    @Test
+    void pausesAndNeverResumesWhileSubscriptionsAreOff() {
+      dataset(DS, true, "AVAILABLE", false);
+      user(ALICE, assignment("DATAPOOL", POOL, "DATASET_PAYLOAD_READ"));
+      platform.subscription(sub(DS, ALICE, "active"), Map.of("isActive", true));
+      platform.subscription(sub(DS, ALICE, "paused"), FakePlatform.pausedByPlatform());
+      platform.subscription(sub(DS, ALICE, "self"), Map.of("isActive", false));
+      platform.subscription(
+          sub(DS, "anonymous", "valid"), Map.of("expiresAt", "2026-10-15T12:30:00Z"));
+
+      SagaCommandResult result = execute("RECONCILE", Map.of());
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(
+          List.of(sub(DS, ALICE, "active"), sub(DS, "anonymous", "valid")),
+          List.copyOf(platform.patches.keySet()));
+      assertTrue(
+          Subscriptions.pausedByPlatform(platform.subscriptions.get(sub(DS, ALICE, "active"))));
+      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "paused")).get("isActive"));
+      assertEquals(2, result.resultData().get("paused"));
+      assertEquals(0, result.resultData().get("resumed"));
+      assertFalse(
+          platform.requests.stream().anyMatch(r -> r.contains("/user-context/")),
+          "the rights cannot change the decision");
+    }
+
+    @Test
+    void treatsADatasetStateWithoutTheFlagAsOff() {
+      dataset(DS, false, "AVAILABLE", null);
+      user(ALICE, assignment("DATAPOOL", POOL, "DATASET_PAYLOAD_READ"));
+      platform.subscription(sub(DS, ALICE, "active"), Map.of("isActive", true));
+      platform.subscription(sub(DS, ALICE, "paused"), FakePlatform.pausedByPlatform());
+
+      execute("RECONCILE", Map.of());
+
+      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "active")).get("isActive"));
+      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "paused")).get("isActive"));
+    }
+
+    @Test
+    void deletesEndedAnonymousSubscriptionsAlsoWhileSubscriptionsAreOff() {
+      dataset(DS, false, "AVAILABLE", false);
+      dataset(OTHER, true, "AVAILABLE", false);
+      platform.subscription(sub(DS, "anonymous", "closed"), Map.of());
+      platform.subscription(
+          sub(OTHER, "anonymous", "expired"), Map.of("expiresAt", "2026-10-15T11:59:59Z"));
+
+      SagaCommandResult result = execute("RECONCILE", Map.of());
+
+      assertTrue(platform.subscriptions.isEmpty());
+      assertEquals(2, result.resultData().get("deleted"));
+    }
+
+    @Test
+    void resumesAPlatformPausedAnonymousSubscriptionWhenSubscriptionsAreOn() {
+      dataset(DS, true, "AVAILABLE", true);
+      Map<String, Object> paused = new HashMap<>(FakePlatform.pausedByPlatform());
+      paused.put("expiresAt", "2026-10-15T12:30:00Z");
+      platform.subscription(sub(DS, "anonymous", "1"), paused);
+
+      SagaCommandResult result = execute("RECONCILE", Map.of());
+
+      assertEquals(true, platform.subscriptions.get(sub(DS, "anonymous", "1")).get("isActive"));
+      assertEquals(1, result.resultData().get("resumed"));
     }
 
     @Test
@@ -545,6 +748,25 @@ class NgsiLdSagaHandlerTest {
       assertTrue(resumed.get("notification").toString().contains("X-Client"), "other entry stays");
       assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "self")).get("isActive"));
       assertEquals(1, result.resultData().get("resumed"));
+    }
+
+    @Test
+    void resumeSendsTheInternalContextOfTheSubscription() {
+      dataset(DS, false, "AVAILABLE");
+      user(ALICE, assignment("DATAPOOL", POOL, "DATASET_PAYLOAD_READ"));
+      Map<String, Object> paused = new HashMap<>(FakePlatform.pausedByPlatform());
+      paused.put(
+          "jsonldContext",
+          "https://api.stadt-x.de/weather/ngsi-ld/v1/jsonldContexts/" + CONTEXT_ID);
+      platform.subscription(sub(DS, ALICE, "1"), paused);
+
+      execute("RECONCILE", Map.of());
+
+      assertTrue(
+          platform
+              .patchLinks
+              .get(sub(DS, ALICE, "1"))
+              .startsWith("<" + CONTEXT_INTERNAL_BASE + "/" + CONTEXT_ID + ">;"));
     }
 
     @Test

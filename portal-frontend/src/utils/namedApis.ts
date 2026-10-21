@@ -121,9 +121,11 @@ export const buildStaPayloadData = ({
 
 export const buildNgsiLdPayloadData = ({
   baseInfo: { persistence: _persistence, ...baseInfo },
+  ...data
 }: NgsiLdApiFormData): NamedApiPayload => ({
   ...baseInfo,
   standard: DEFAULTS_BY_TYPE[API_TYPE_QUERY.NGSI_LD].standard,
+  subscriptionsEnabled: data.subscriptionsEnabled,
 })
 
 export const buildOwsPayload = ({

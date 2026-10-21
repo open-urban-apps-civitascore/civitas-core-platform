@@ -126,8 +126,100 @@ return function(T)
         T.denied(400, prep('{"entities":[{"type":"ParkingSpot"}],"notification":{"join":"inline",'
             .. '"endpoint":{"uri":"https://hooks.stadt-x.de/n"}}}'))
         local b = prep('{"entities":[{"type":"ParkingSpot"}],' .. NOTI .. ',"jsonldContext":'
-            .. '"http://api.localhost:9080/v1/contexts/urn:ds:parking:1.0.0"}')
-        T.eq(b.jsonldContext, "http://portal-backend:8080/v1/contexts/urn:ds:parking:1.0.0")
+            .. '"http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"}')
+        -- Q23: jsonldContext stays as the client sent it (the public URL).
+        T.eq(b.jsonldContext, "http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot")
+    end)
+
+    T.test("context of a subscription: one document for request and notification (Q23)",
+        function()
+        local base = "http://api.localhost:9080/v1/datasets/" .. DS
+        local SPOT_PUB = base .. "/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"
+        local SPOT_OTHER_SLUG = base .. "/other-api/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"
+        local SPOT_INT = "http://portal-backend:8080/v1/contexts/urn:ds:parking:1.0.0:ParkingSpot"
+        local SITE_INT = "http://portal-backend:8080/v1/contexts/urn:ds:site:1.0.0:ParkingSite"
+        local SITE_PUB = base .. "/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:site:1.0.0:ParkingSite"
+        local CORE = T.conf.core_context
+        local function ctx_of(json, link, mode, stored)
+            local body = T.json(json)
+            local link_url, st, reason = rules.subscription_context(body, idx, link,
+                "parking-api", mode or "create", stored)
+            return body, link_url, st, reason
+        end
+
+        -- 1. client jsonldContext (public): Link = internal form; no body @context
+        local b, l = ctx_of('{"jsonldContext":"' .. SPOT_PUB .. '","@context":"' .. SPOT_PUB .. '"}')
+        T.eq(b.jsonldContext, SPOT_PUB)
+        T.eq(l, SPOT_INT)
+        T.eq(b["@context"], nil)
+        -- the public URL below another named API of the dataset: rebuilt below the named API of the
+        -- request, the client string never goes to the broker (X-2)
+        b, l = ctx_of('{"jsonldContext":"' .. SPOT_OTHER_SLUG .. '"}')
+        T.eq(b.jsonldContext, SPOT_PUB)
+        T.eq(l, SPOT_INT)
+        -- blocked: a slug that is no slug of a named API (Link header injection in notifications)
+        for _, bad in ipairs({ 'x>, <https:evil.example', 'x>; rel=preload', 'a b', 'a"b', '..',
+            '%2e%2e', 'Parking-Api', '-api', 'api-', string.rep('a', 33) }) do
+            local url = base .. "/" .. bad .. "/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"
+            T.eq(rules.context_internal(idx, url), nil, bad)
+            local _, st = rules.subscription_context({ jsonldContext = url }, idx, nil,
+                "parking-api", "create")
+            T.eq(st, 400, bad)
+        end
+        T.eq(rules.context_internal(idx, base .. "/" .. string.rep('a', 32)
+            .. "/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"), SPOT_INT)
+        -- internal form from the client: becomes the public form (no internal URL to the client)
+        b, l = ctx_of('{"jsonldContext":"' .. SPOT_INT .. '"}', SPOT_INT)
+        T.eq(b.jsonldContext, SPOT_PUB)
+        T.eq(l, SPOT_INT)
+        -- blocked: request context and jsonldContext differ (Link or body)
+        T.denied(400, select(2, ctx_of('{"jsonldContext":"' .. SPOT_PUB .. '"}', SITE_INT)))
+        T.denied(400, select(2, ctx_of('{"jsonldContext":"' .. SITE_PUB .. '","@context":["'
+            .. SPOT_PUB .. '","' .. CORE .. '"]}')))
+        T.denied(400, select(2, ctx_of('{"jsonldContext":"' .. CORE .. '"}', SPOT_INT)))
+        -- blocked: two entity type contexts in one request
+        T.denied(400, select(2, ctx_of('{"@context":["' .. SPOT_PUB .. '","' .. SITE_PUB .. '"]}')))
+
+        -- 2. the one type context of the request; the core context next to it is allowed
+        b, l = ctx_of('{"@context":["' .. SITE_PUB .. '","' .. CORE .. '"]}')
+        T.eq(b.jsonldContext, SITE_PUB)
+        T.eq(l, SITE_INT)
+        b, l = ctx_of('{}', SITE_INT)
+        T.eq(b.jsonldContext, SITE_PUB)
+        T.eq(l, SITE_INT)
+
+        -- 3. create: the type of the selectors when it is exactly one type of the dataset
+        b, l = ctx_of('{"entities":[{"type":"ParkingSpot"},{"type":"ParkingSpot","id":"x"}]}')
+        T.eq(b.jsonldContext, SPOT_PUB)
+        T.eq(l, SPOT_INT)
+        -- blocked: selectors of several types, or of a type that is not the type of the context
+        -- (the broker would expand the type into another IRI: the subscription never matches)
+        T.denied(400, select(2, ctx_of('{"entities":[{"type":"ParkingSpot"},{"type":"ParkingSite"}]}')))
+        T.denied(400, select(2, ctx_of('{"entities":[{"type":"Unknown"}]}')))
+        T.denied(400, select(2, ctx_of('{"jsonldContext":"' .. SPOT_PUB .. '","entities":[{"type":"ParkingSite"}]}')))
+        -- allowed: selectors without type (id or idPattern only) and watchedAttributes only
+        b, l = ctx_of('{"jsonldContext":"' .. SPOT_PUB .. '","entities":[{"idPattern":".*"}]}')
+        T.eq(l, SPOT_INT)
+        -- patch: the stored jsonldContext; the stored selectors must fit
+        local stored = { jsonldContext = SPOT_PUB, entities = { { type = "ParkingSpot" } } }
+        b, l = ctx_of('{"expiresAt":"2030-01-01T00:00:00Z"}', nil, "patch", stored)
+        T.eq(b.jsonldContext, SPOT_PUB)
+        T.eq(l, SPOT_INT)
+        T.denied(400, select(2, ctx_of('{"jsonldContext":"' .. SITE_PUB .. '"}', nil, "patch", stored)))
+        b, l = ctx_of('{"jsonldContext":"' .. SITE_PUB .. '","entities":[{"type":"ParkingSite"}]}',
+            nil, "patch", stored)
+        T.eq(b.jsonldContext, SITE_PUB)
+        T.eq(l, SITE_INT)
+        -- patch: a stored value that is no context of the dataset (old broker URL) → core
+        b, l = ctx_of('{}', nil, "patch", { jsonldContext = "http://localhost:9090/ngsi-ld/v1/jsonldContexts/x" })
+        T.eq(b.jsonldContext, CORE)
+        T.eq(l, false)
+
+        -- 4. core context: jsonldContext is the public core URL, no Link header
+        b, l = ctx_of('{"jsonldContext":"' .. CORE .. '","@context":"' .. CORE .. '"}')
+        T.eq(b.jsonldContext, CORE)
+        T.eq(l, false)
+        T.eq(b["@context"], nil)
     end)
 
     T.test("anonymous: expiresAt missing or too late is capped (AC-31)", function()
@@ -257,6 +349,11 @@ return function(T)
         T.denied(403, prep(body("https://10.0.0.5.nip.io/"), { resolve = resolve,
             allowlist = wide }))
         T.denied(403, prep(body("https://gone.stadt-x.de/"), { resolve = resolve }))
+        -- R-20: the resolver error (it can name the cluster DNS) is not in the answer
+        local _, _, reason = prep(body("https://gone.stadt-x.de/"), { resolve = function()
+            return nil, "10.96.0.10 could not be reached"
+        end })
+        T.eq(reason, "notification target: the host name cannot be resolved")
         local id = rules.build_subscription_id(DS, OWNER, "L1")
         T.denied(403, prep('{"notification":{"endpoint":{"uri":"https://10.0.0.5.nip.io/"}}}',
             { mode = "patch", path_id = id, resolve = resolve, allowlist = wide }))
@@ -325,23 +422,6 @@ return function(T)
         T.eq(rules.notification_without_marker(T.json('{"notification":{"endpoint":'
             .. '{"uri":"https://hooks.stadt-x.de/n"}}}')), nil)
         T.eq(rules.notification_without_marker({ id = "s" }), nil)
-    end)
-
-    T.test("anonymous limit: count of live anonymous subscriptions of the dataset (E9, AC-44)",
-        function()
-        local list = {}
-        for i = 1, 3 do
-            list[#list + 1] = { id = rules.build_subscription_id(DS, "anonymous", "a" .. i),
-                                expiresAt = "2025-10-15T10:30:00Z" }
-        end
-        list[#list + 1] = { id = rules.build_subscription_id(DS, "anonymous", "old"),
-                            expiresAt = "2025-10-15T09:00:00Z" }
-        list[#list + 1] = { id = rules.build_subscription_id(DS, OWNER, "x") }
-        list[#list + 1] = { id = rules.build_subscription_id(OTHER, "anonymous", "y") }
-        list[#list + 1] = { id = rules.build_subscription_id(DS, "anonymousx", "z") }
-        list[#list + 1] = { id = rules.build_subscription_id(DS, "anonymous", "noexp") }
-        T.eq(rules.count_anonymous_subscriptions(list, DS, NOW), 4)
-        T.eq(rules.count_anonymous_subscriptions({}, DS, NOW), 0)
     end)
 
     T.test("time: ISO 8601 parse and format", function()

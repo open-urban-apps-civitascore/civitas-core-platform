@@ -6,6 +6,7 @@ import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.input.DataSetInputDTO;
+import de.civitascore.portal.model.input.NamedApiInputDTO;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -50,6 +51,32 @@ class DataSetMapperTest {
         .extracting(NamedApi::getSlug)
         .containsExactlyInAnyOrder("traffic", "weather");
     assertThat(entity.getName()).isEqualTo("dataset-renamed");
+  }
+
+  @Test
+  @DisplayName("subscriptionsEnabled is false when the input does not send it (AC-55)")
+  void subscriptionsEnabledDefaultsToFalse() {
+    NamedApiInputDTO dto = new NamedApiInputDTO();
+    dto.setSlug("ngsi-ld");
+    dto.setStandard(ApiStandard.NGSI_LD);
+
+    assertThat(dto.getSubscriptionsEnabled()).isFalse();
+    assertThat(mapper.toNamedApiEntity(dto).isSubscriptionsEnabled()).isFalse();
+    assertThat(new NamedApi().isSubscriptionsEnabled()).isFalse();
+  }
+
+  @Test
+  @DisplayName("subscriptionsEnabled goes from the input to the entity and to the output")
+  void subscriptionsEnabledIsMapped() {
+    NamedApiInputDTO dto = new NamedApiInputDTO();
+    dto.setSlug("ngsi-ld");
+    dto.setStandard(ApiStandard.NGSI_LD);
+    dto.setSubscriptionsEnabled(true);
+
+    NamedApi entity = mapper.toNamedApiEntity(dto);
+
+    assertThat(entity.isSubscriptionsEnabled()).isTrue();
+    assertThat(mapper.toNamedApiOutputDto(entity).isSubscriptionsEnabled()).isTrue();
   }
 
   // The portal lists the APIs a removal takes along by matching Layers to them through this id.

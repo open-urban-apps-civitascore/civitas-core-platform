@@ -10,6 +10,7 @@
 package de.civitascore.configadapter.model.dataset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -228,6 +229,45 @@ class DatasetSerializationTest {
     assertEquals("traffic", api.slug());
     assertEquals(ApiStandards.STA, api.standard());
     assertEquals("1.1", api.version());
+  }
+
+  /** AC-55: a payload without the switch, or with null, keeps subscriptions off. */
+  @Test
+  void subscriptionsEnabledIsFalseWhenAbsentOrNull() throws Exception {
+    NamedApi absent =
+        objectMapper.readValue("{\"slug\":\"s\",\"standard\":\"NGSI_LD\"}", NamedApi.class);
+    NamedApi explicitNull =
+        objectMapper.readValue(
+            "{\"slug\":\"s\",\"standard\":\"NGSI_LD\",\"subscriptionsEnabled\":null}",
+            NamedApi.class);
+
+    assertFalse(absent.subscriptionsEnabled());
+    assertFalse(explicitNull.subscriptionsEnabled());
+    assertFalse(dataset.namedApis().getFirst().subscriptionsEnabled(), "old fixture");
+  }
+
+  @Test
+  void subscriptionsEnabledIsReadWhenTrue() throws Exception {
+    NamedApi api =
+        objectMapper.readValue(
+            "{\"slug\":\"s\",\"standard\":\"NGSI_LD\",\"subscriptionsEnabled\":true}",
+            NamedApi.class);
+
+    assertTrue(api.subscriptionsEnabled());
+    assertTrue(
+        objectMapper
+            .readTree(objectMapper.writeValueAsString(api))
+            .get(NamedApi.SUBSCRIPTIONS_ENABLED)
+            .asBoolean(),
+        "the portal writes the same name");
+  }
+
+  @Test
+  void subscriptionsEnabledOfARawEntryIsTrueOnlyForTheJsonValueTrue() {
+    assertTrue(NamedApi.subscriptionsEnabled(Map.of("subscriptionsEnabled", true)));
+    assertFalse(NamedApi.subscriptionsEnabled(Map.of("subscriptionsEnabled", "true")));
+    assertFalse(NamedApi.subscriptionsEnabled(Map.of("subscriptionsEnabled", false)));
+    assertFalse(NamedApi.subscriptionsEnabled(Map.of("slug", "s")));
   }
 
   /**

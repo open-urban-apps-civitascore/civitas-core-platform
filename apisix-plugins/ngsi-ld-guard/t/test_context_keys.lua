@@ -6,8 +6,8 @@
 -- @context, Link header and JSON-LD key forms (AC-20; regression H1 and M1 of the full variant).
 return function(T)
     local rules, idx = T.rules, T.idx
-    local pub = "http://api.localhost:9080/v1/contexts/urn:ds:parking:1.0.0"
-    local int = "http://portal-backend:8080/v1/contexts/urn:ds:parking:1.0.0"
+    local pub = "http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"
+    local int = "http://portal-backend:8080/v1/contexts/urn:ds:parking:1.0.0:ParkingSpot"
     local core_ctx = T.conf.core_context
     local foreign = "https://evil.example/context.jsonld"
 
@@ -27,14 +27,86 @@ return function(T)
         T.denied(400, rules.check_context_value(T.json('[]'), idx))
         T.denied(400, rules.check_context_value(
             "http://api.localhost:9080/v1/contexts/urn:other:1.0.0", idx))
+        T.denied(400, rules.check_context_value("http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001/parking-api/ngsi-ld/v1/jsonldContexts/urn:other:1.0.0", idx))
+    end)
+
+    T.test("@context: public form below any named API of the dataset only (D1)", function()
+        local base = "http://api.localhost:9080/v1/datasets/"
+        local path = "/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"
+        -- allowed: another named API (slug) of the same dataset
+        T.eq(rules.context_internal(idx, base .. T.DS .. "/other-api" .. path), int)
+        -- blocked: the old public path, another dataset, extra segments, query, fragment
+        local bad = {
+            "http://api.localhost:9080/v1/contexts/urn:ds:parking:1.0.0:ParkingSpot",
+            base .. T.OTHER .. "/parking-api" .. path,
+            base .. T.DS .. "/a/b" .. path,
+            base .. T.DS .. path,
+            base .. T.DS .. "/parking-api" .. path .. "?x=1",
+            base .. T.DS .. "/parking-api" .. path .. "#x",
+            base .. T.DS .. "/parking-api" .. path .. "/x",
+            "http://portal-backend:8080/v1/contexts/urn:other:1.0.0",
+            "http://portal-backend:8080/v1/contexts/",
+        }
+        for _, url in ipairs(bad) do
+            T.eq(rules.context_internal(idx, url), nil)
+            T.denied(400, rules.check_context_value(url, idx))
+        end
+        T.eq(rules.public_context_url(idx, "parking-api", "urn:ds:parking:1.0.0:ParkingSpot"), pub)
+    end)
+
+    T.test("GET jsonldContexts/{id}: only a context of an entity type of the dataset (V-3)",
+        function()
+        -- own: one context per entity type, <URN>:<entity type> (V-2)
+        T.eq(rules.context_of(idx, "urn:ds:parking:1.0.0:ParkingSpot"), int)
+        T.eq(rules.context_of(idx, "urn:ds:site:1.0.0:ParkingSite"),
+            "http://portal-backend:8080/v1/contexts/urn:ds:site:1.0.0:ParkingSite")
+        -- blocked (404): foreign and unknown IDs, the URN alone, another type of the same URN
+        local bad = {
+            "urn:other:1.0.0:ParkingSpot",
+            "urn:ds:parking:1.0.0",
+            "urn:ds:parking:1.0.0:ParkingSite",
+            "urn:ds:parking:1.1.0:ParkingSpot",
+            "URN:DS:PARKING:1.0.0:ParkingSpot",
+            "",
+        }
+        for _, id in ipairs(bad) do
+            T.eq(rules.context_of(idx, id), nil)
+        end
+        T.eq(rules.context_of(idx, nil), nil)
+        -- a context of another dataset is not in the index of this dataset
+        local other = rules.build_index({
+            dataset_id = T.OTHER,
+            context_public_base = "http://api.localhost:9080/v1/datasets/" .. T.OTHER,
+            context_internal_base = T.conf.context_internal_base,
+            core_context = T.conf.core_context,
+            entity_types = { { type = "Weather",
+                context_url = "http://portal-backend:8080/v1/contexts/urn:ds:weather:1.0.0:Weather" } },
+        })
+        T.ok(rules.context_of(other, "urn:ds:weather:1.0.0:Weather"))
+        T.eq(rules.context_of(idx, "urn:ds:weather:1.0.0:Weather"), nil)
+        T.eq(rules.context_of(other, "urn:ds:parking:1.0.0:ParkingSpot"), nil)
     end)
 
     T.test("@context member is rewritten to the internal form", function()
         local e = { ["@context"] = pub }
         T.ok(rules.rewrite_context_member(e, idx))
         T.eq(e["@context"], int)
-        T.eq(rules.replace_plain('{"@context":"' .. pub .. '"}', T.conf.context_public_base,
-            T.conf.context_internal_base), '{"@context":"' .. int .. '"}')
+    end)
+
+    T.test("internal_contexts: only @context members change, in objects and batches (R-7)", function()
+        local batch = { { ["@context"] = pub, name = pub }, { ["@context"] = { pub, core_ctx } },
+                        { id = "x" } }
+        T.ok(rules.internal_contexts(batch, idx))
+        T.eq(batch[1]["@context"], int)
+        T.eq(batch[1].name, pub)
+        T.eq(batch[2]["@context"][1], int)
+        T.eq(batch[2]["@context"][2], core_ctx)
+        -- a notification target with the public form of a context URL stays as it is
+        local sub = { ["@context"] = pub, notification = { endpoint = { uri = pub } } }
+        T.ok(rules.internal_contexts(sub, idx))
+        T.eq(sub.notification.endpoint.uri, pub)
+        T.eq(rules.internal_contexts({ id = "x" }, idx), false)
+        T.eq(rules.internal_contexts("x", idx), false)
     end)
 
     T.test("Link header: own context is allowed and rewritten to internal", function()

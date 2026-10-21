@@ -63,6 +63,28 @@ class NgsiLdSchemaTest {
     assertEquals("Relationship", types.get("owner"));
   }
 
+  /** W-4: a member name of an NGSI-LD entity or attribute is no attribute name. */
+  @Test
+  void rejectsMemberNamesOfNgsiLdAsAttributes() {
+    for (String name :
+        List.of(
+            "value", "object", "observedAt", "unitCode", "datasetId", "lastN", "jsonldContext")) {
+      Map<String, Object> schema =
+          schema(ordered("temperature", Map.of("type", "number"), name, Map.of("type", "string")));
+      assertThrows(IllegalArgumentException.class, () -> NgsiLdSchema.attributeTypes(schema), name);
+    }
+    // core terms that are no members stay attributes (they keep the core IRI)
+    assertEquals(
+        List.of("status", "description"),
+        List.copyOf(
+            NgsiLdSchema.attributeTypes(
+                    schema(
+                        ordered(
+                            "status", Map.of("type", "string"),
+                            "description", Map.of("type", "string"))))
+                .keySet()));
+  }
+
   @Test
   void explicitMarkerWinsOverGeometryAndRelationshipRules() {
     Map<String, Object> schema =

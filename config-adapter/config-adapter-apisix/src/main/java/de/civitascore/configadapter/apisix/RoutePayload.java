@@ -10,11 +10,14 @@
 package de.civitascore.configadapter.apisix;
 
 import de.civitascore.configadapter.adapter.SagaCommandMessage;
+import de.civitascore.configadapter.model.dataset.NamedApi;
 import de.civitascore.configadapter.model.dataset.NamedApiHelper;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.owasp.encoder.Encode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,14 +38,33 @@ import org.slf4j.LoggerFactory;
  * @param standardBySlug per-slug API standard ({@code STA}/{@code OWS}/{@code NGSI_LD}/{@code
  *     CUSTOM}) gating routability in CREATE_ROUTE and selecting the upstream (see {@link
  *     RouteUpstreamKind})
+ * @param subscriptionSlugs the slugs whose named API has {@code subscriptionsEnabled} true; the
+ *     {@code ngsi-ld-guard} configuration of each NGSI_LD route carries the switch (AC-55)
  */
 record RoutePayload(
-    List<String> slugs, Map<String, String> routeIds, Map<String, String> standardBySlug) {
+    List<String> slugs,
+    Map<String, String> routeIds,
+    Map<String, String> standardBySlug,
+    Set<String> subscriptionSlugs) {
 
   private static final Logger LOG = LoggerFactory.getLogger(RoutePayload.class);
+  private static final String NAMED_APIS = "namedApis";
+  private static final String SLUG = "slug";
 
   static RoutePayload decode(SagaCommandMessage command) {
-    return new RoutePayload(readSlugs(command), readRouteIds(command), readStandardBySlug(command));
+    return new RoutePayload(
+        readSlugs(command),
+        readRouteIds(command),
+        readStandardBySlug(command),
+        readSubscriptionSlugs(command));
+  }
+
+  /**
+   * Whether the named API of {@code slug} has the switch "Enable subscriptions" on (AC-55). A slug
+   * without the flag in the payload has it off.
+   */
+  boolean subscriptionsEnabled(String slug) {
+    return subscriptionSlugs.contains(slug);
   }
 
   /**
@@ -106,14 +128,14 @@ record RoutePayload(
   }
 
   private static List<String> readSlugs(SagaCommandMessage command) {
-    Object raw = command.payload().get("namedApis");
+    Object raw = command.payload().get(NAMED_APIS);
     if (!(raw instanceof List<?> list)) {
       return List.of();
     }
     List<String> slugs = new ArrayList<>();
     int dropped = 0;
     for (Object item : list) {
-      Object slug = item instanceof Map<?, ?> map ? map.get("slug") : null;
+      Object slug = item instanceof Map<?, ?> map ? map.get(SLUG) : null;
       if (slug != null && !slug.toString().isBlank()) {
         slugs.add(slug.toString());
       } else {
@@ -161,15 +183,32 @@ record RoutePayload(
   }
 
   /** Per-slug API standard from the {@code namedApis} payload, used to gate CREATE_ROUTE. */
+  /** The slugs of the named APIs whose {@code subscriptionsEnabled} is true. */
+  private static Set<String> readSubscriptionSlugs(SagaCommandMessage command) {
+    Object raw = command.payload().get(NAMED_APIS);
+    if (!(raw instanceof List<?> list)) {
+      return Set.of();
+    }
+    Set<String> slugs = new HashSet<>();
+    for (Object item : list) {
+      if (item instanceof Map<?, ?> map
+          && map.get(SLUG) != null
+          && NamedApi.subscriptionsEnabled(map)) {
+        slugs.add(map.get(SLUG).toString());
+      }
+    }
+    return slugs;
+  }
+
   private static Map<String, String> readStandardBySlug(SagaCommandMessage command) {
-    Object raw = command.payload().get("namedApis");
+    Object raw = command.payload().get(NAMED_APIS);
     if (!(raw instanceof List<?> list)) {
       return Map.of();
     }
     Map<String, String> standards = new LinkedHashMap<>();
     for (Object item : list) {
       if (item instanceof Map<?, ?> map) {
-        Object slug = map.get("slug");
+        Object slug = map.get(SLUG);
         if (slug != null && !slug.toString().isBlank()) {
           Object standard = map.get("standard");
           standards.put(slug.toString(), standard == null ? null : standard.toString());

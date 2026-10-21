@@ -202,6 +202,17 @@ end
 -- Path handling
 -- ---------------------------------------------------------------------------------------------
 
+-- Whether `s` has the shape of the slug of a named API (portal NamedApiAllowedSlugValidator:
+-- lower-case letters and digits, inner hyphens, at most 32 characters). The plugin writes a slug
+-- into the public @context URLs, and the broker writes these URLs into the Link header of the
+-- notifications (X-2).
+local function valid_slug(s)
+    return type(s) == "string" and #s <= 32
+        and (s:match("^[a-z0-9]$") or s:match("^[a-z0-9][a-z0-9%-]*[a-z0-9]$")) ~= nil
+end
+_M.valid_slug = valid_slug
+
+
 -- Checks the decoded, normalized client path and returns the dataset slug and the segments
 -- below `/ngsi-ld/v1/`.
 function _M.parse_path(uri, ds)
@@ -222,6 +233,9 @@ function _M.parse_path(uri, ds)
     end
     if path_ds ~= ds then
         return nil, 404, "dataset in the path does not match the route"
+    end
+    if not valid_slug(slug) then
+        return nil, 404, "not an NGSI-LD path"
     end
     if rest == "" or rest == "/" then
         return nil, 404, "no resource"
@@ -255,6 +269,10 @@ local BATCH_OPS = {
 -- another method are 405, blocked endpoints are 403.
 function _M.classify(method, segs)
     local s1, n = segs[1], #segs
+    -- D1 (AC-3, AC-12): only GET jsonldContexts/{id} is open; the plugin serves it.
+    if s1 == "jsonldContexts" and n == 2 and method == "GET" then
+        return { kind = "serve_context", id = segs[2] }
+    end
     if BLOCKED[s1] then
         return nil, 403, "endpoint " .. s1 .. " is blocked"
     end
@@ -574,27 +592,30 @@ function _M.build_index(conf)
         types = {},          -- type name -> { name, context_url, attributes, value_schemas, required }
         type_names = {},     -- in configuration order
         attrs = {},          -- attribute name -> list of { type_name, ngsi, schema }
-        contexts = {},       -- accepted @context URLs (public and internal form)
+        core_context = conf.core_context,
+        contexts = {},       -- internal @context URLs of the entity types
+        context_ids = {},    -- context ID <URN>:<entity type> -> its internal @context URL
         -- names of Relationship attributes (H-1, response filter): per type and of any type
         rels = { by_type = {}, any = {}, known = {} },
         public_base = conf.context_public_base,
         internal_base = conf.context_internal_base,
     }
+    -- D1: the config adapter gives the internal form <internal base>/<context ID>, the ID is
+    -- <URN of the Data structure version>:<entity type> (V-2). The public form is below a named
+    -- API of the Dataset (_M.context_internal).
     local function add_context(url)
         if type(url) ~= "string" or url == "" then
             return
         end
         idx.contexts[url] = true
-        local pub, int = idx.public_base, idx.internal_base
-        if pub and int and pub ~= "" and int ~= "" then
-            if starts_with(url, pub) then
-                idx.contexts[int .. str_sub(url, #pub + 1)] = true
-            elseif starts_with(url, int) then
-                idx.contexts[pub .. str_sub(url, #int + 1)] = true
+        local int = idx.internal_base
+        if type(int) == "string" and int ~= "" and starts_with(url, int .. "/") then
+            local id = str_sub(url, #int + 2)
+            if id ~= "" and not str_find(id, "/", 1, true) then
+                idx.context_ids[id] = url
             end
         end
     end
-    add_context(conf.core_context)
     for _, et in ipairs(conf.entity_types or {}) do
         local t = {
             name = et.type,
@@ -625,13 +646,50 @@ function _M.build_index(conf)
 end
 
 
--- Internal form of a public context URL (for Scorpio) and the other way round.
-function _M.to_internal(idx, url)
-    if type(url) == "string" and idx.public_base and idx.internal_base
-            and idx.public_base ~= "" and starts_with(url, idx.public_base) then
-        return idx.internal_base .. str_sub(url, #idx.public_base + 1)
+-- The path of a context below a named API: <slug>/ngsi-ld/v1/jsonldContexts/<context ID> (D1).
+local PUBLIC_CONTEXT_PATH = "^([^/?#]+)/ngsi%-ld/v1/jsonldContexts/([^/?#]+)$"
+
+-- The internal form of an accepted @context URL, or nil when the URL is not accepted. Accepted
+-- are the core context, the internal URL of an entity type of the Dataset, and the public URL
+-- of such a context below any named API of the Dataset:
+-- <public base of the Dataset>/<slug>/ngsi-ld/v1/jsonldContexts/<context ID>.
+function _M.context_internal(idx, url)
+    if type(url) ~= "string" or url == "" then
+        return nil
     end
-    return url
+    if url == idx.core_context or idx.contexts[url] then
+        return url
+    end
+    local pub = idx.public_base
+    if type(pub) == "string" and pub ~= "" and starts_with(url, pub .. "/") then
+        local slug, id = str_sub(url, #pub + 2):match(PUBLIC_CONTEXT_PATH)
+        if id and valid_slug(slug) then
+            return _M.context_of(idx, id)
+        end
+    end
+    return nil
+end
+
+
+-- Internal form of an accepted context URL (for Scorpio); any other value stays.
+function _M.to_internal(idx, url)
+    return _M.context_internal(idx, url) or url
+end
+
+
+-- The internal @context URL of a context ID of an entity type of the Dataset, or nil for any
+-- other ID (GET jsonldContexts/{id}, AC-12).
+function _M.context_of(idx, id)
+    if type(id) ~= "string" then
+        return nil
+    end
+    return idx.context_ids[id]
+end
+
+
+-- The public URL of the context with the ID `id` below the named API `slug` of the Dataset.
+function _M.public_context_url(idx, slug, id)
+    return idx.public_base .. "/" .. slug .. "/ngsi-ld/v1/jsonldContexts/" .. id
 end
 
 
@@ -642,14 +700,14 @@ end
 -- Accepted: an accepted URL, or an array of accepted URLs. Inline contexts are rejected.
 function _M.check_context_value(v, idx)
     if type(v) == "string" then
-        if idx.contexts[v] then
+        if _M.context_internal(idx, v) then
             return true
         end
         return nil, 400, "@context is not a context of this dataset"
     end
     if type(v) == "table" and is_array(v) and #v > 0 then
         for _, item in ipairs(v) do
-            if type(item) ~= "string" or not idx.contexts[item] then
+            if not _M.context_internal(idx, item) then
                 return nil, 400, "@context is not a context of this dataset"
             end
         end
@@ -659,7 +717,8 @@ function _M.check_context_value(v, idx)
 end
 
 
--- Rewrites the @context member (public -> internal form). Returns true when it changed.
+-- Rewrites the @context member (public -> internal form). Returns true when it changed. Only
+-- the @context member changes; other strings stay as the client sent them (R-7).
 function _M.rewrite_context_member(obj, idx)
     local v = obj["@context"]
     if type(v) == "string" then
@@ -678,6 +737,25 @@ function _M.rewrite_context_member(obj, idx)
         return changed
     end
     return false
+end
+
+
+-- Rewrites the @context member of a body to the internal form: of the object, or of each
+-- object of an array (batch). Returns true when something changed.
+function _M.internal_contexts(data, idx)
+    if type(data) ~= "table" then
+        return false
+    end
+    if not is_array(data) then
+        return _M.rewrite_context_member(data, idx)
+    end
+    local changed = false
+    for _, e in ipairs(data) do
+        if type(e) == "table" and not is_array(e) and _M.rewrite_context_member(e, idx) then
+            changed = true
+        end
+    end
+    return changed
 end
 
 
@@ -736,7 +814,7 @@ function _M.check_link_header(value, idx)
                     if context_url then
                         return nil, 400, "only one @context link is allowed"
                     end
-                    if not idx.contexts[url] then
+                    if not _M.context_internal(idx, url) then
                         return nil, 400, "the @context link is not a context of this dataset"
                     end
                     context_url = url
@@ -2597,8 +2675,9 @@ function _M.check_resolved_target(host, resolve)
         addrs, err = nil, addrs
     end
     if type(addrs) ~= "table" or #addrs == 0 then
+        -- The resolver error stays out of the answer: it can name the cluster DNS (R-20). The
+        -- plugin logs it.
         return nil, 403, "notification target: the host name cannot be resolved"
-            .. (err and (" (" .. tostring(err) .. ")") or "")
     end
     for _, a in ipairs(addrs) do
         if _M.address_is_blocked(a) then
@@ -2763,11 +2842,9 @@ function _M.prepare_subscription(body, idx, opts)
             return nil, st, r
         end
     end
-    if body.jsonldContext ~= nil then
-        if type(body.jsonldContext) ~= "string" or not idx.contexts[body.jsonldContext] then
-            return nil, 400, "jsonldContext is not a context of this dataset"
-        end
-        body.jsonldContext = _M.to_internal(idx, body.jsonldContext)
+    -- Q23: jsonldContext stays as the client sent it; _M.subscription_context sets the rest.
+    if body.jsonldContext ~= nil and not _M.context_internal(idx, body.jsonldContext) then
+        return nil, 400, "jsonldContext is not a context of this dataset"
     end
     if body.type ~= nil and body.type ~= "Subscription" then
         return nil, 400, "the type must be Subscription"
@@ -2838,6 +2915,107 @@ function _M.prepare_subscription(body, idx, opts)
         end
     end
     return body
+end
+
+
+-- Q23 (V-1): the @context of a subscription. The patched broker announces `jsonldContext` in
+-- notifications and in GET without loading it, and compacts with the context of the request.
+-- Thus both must be the same document, and `jsonldContext` must be the public URL that the
+-- client uses. The target context is, in this order:
+--   1. the jsonldContext of the client (the request context, if any, must be the same),
+--   2. the one context of an entity type in the request (body @context or Link header),
+--   3. create: the context of the type when the entity selectors name exactly one type of the
+--      dataset; patch: the jsonldContext of `stored`, the stored subscription,
+--   4. the core context.
+-- Every entity selector (of the body, else of `stored`) must name the type of that context:
+-- the broker expands the type with it, and an entity type is a term only in its own context
+-- (D8). Else the subscription would never match (400).
+-- `link_url` is the internal URL of the Link header (or nil), `slug` the named API of the
+-- request. Changes body: jsonldContext is set to the public URL of the target below the named API
+-- of the request, also when the client sent another accepted form: the plugin never passes a
+-- client string to the broker, which writes jsonldContext into the Link header of the
+-- notifications (X-2). @context is removed.
+-- Returns the internal URL for the Link header (false for the core context: no Link header), or
+-- nil, 400, reason.
+function _M.subscription_context(body, idx, link_url, slug, mode, stored)
+    local core_ctx = idx.core_context
+    local requested = {}
+    local function add(url)
+        local n = _M.context_internal(idx, url)
+        if n and n ~= core_ctx and requested[1] ~= n then
+            requested[#requested + 1] = n
+        end
+    end
+    local v = body["@context"]
+    if type(v) == "string" then
+        add(v)
+    elseif type(v) == "table" then
+        for _, item in ipairs(v) do
+            add(item)
+        end
+    end
+    if link_url then
+        add(link_url)
+    end
+    if #requested > 1 then
+        return nil, 400, "a subscription can use the @context of one entity type only"
+    end
+    local target
+    if body.jsonldContext ~= nil then
+        target = _M.context_internal(idx, body.jsonldContext)
+        if not target then
+            return nil, 400, "jsonldContext is not a @context of this dataset"
+        end
+        if requested[1] and requested[1] ~= target then
+            return nil, 400, "the @context of the request and jsonldContext differ"
+        end
+    elseif requested[1] then
+        target = requested[1]
+    elseif mode == "create" then
+        local only
+        for _, sel in ipairs(body.entities or {}) do
+            local t = type(sel) == "table" and idx.types[sel.type]
+            if not t or (only and only ~= t) then
+                only = nil
+                break
+            end
+            only = t
+        end
+        target = only and _M.to_internal(idx, only.context_url)
+    elseif type(stored) == "table" then
+        target = _M.context_internal(idx, stored.jsonldContext)
+    end
+    target = target or core_ctx
+    local target_type
+    for name, t in pairs(idx.types) do
+        if _M.to_internal(idx, t.context_url) == target then
+            target_type = name
+        end
+    end
+    local selectors = body.entities
+    if selectors == nil and type(stored) == "table" then
+        selectors = stored.entities
+    end
+    for _, sel in ipairs(type(selectors) == "table" and selectors or {}) do
+        if type(sel) == "table" and sel.type ~= nil and sel.type ~= target_type then
+            return nil, 400, "each entity selector must name the entity type of the @context of "
+                .. "the subscription; create one subscription for each type"
+        end
+    end
+    if target == core_ctx then
+        body.jsonldContext = core_ctx
+    else
+        if not valid_slug(slug) then
+            return nil, 400, "not an NGSI-LD path"
+        end
+        body.jsonldContext = _M.public_context_url(idx, slug,
+            str_sub(target, #idx.internal_base + 2))
+    end
+    body["@context"] = nil
+    if target == core_ctx then
+        return false
+    end
+    return target
 end
 
 
@@ -2957,22 +3135,6 @@ function _M.notification_without_marker(stored)
         end
     end
     strip_one({ notification = n })
-    return n
-end
-
-
--- E9: number of anonymous subscriptions of the dataset that have not expired yet.
-function _M.count_anonymous_subscriptions(list, ds, now)
-    local prefix = _M.subscription_owner_prefix(ds, "anonymous")
-    local n = 0
-    for _, s in ipairs(list or {}) do
-        if type(s) == "table" and starts_with(s.id, prefix) then
-            local t = s.expiresAt and _M.parse_datetime(s.expiresAt)
-            if not (t and now and t <= now) then
-                n = n + 1
-            end
-        end
-    end
     return n
 end
 

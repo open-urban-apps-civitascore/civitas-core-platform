@@ -9,6 +9,7 @@
  */
 package de.civitascore.configadapter.apisix;
 
+import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
 import de.civitascore.configadapter.model.dataset.NgsiLdIds;
 import de.civitascore.configadapter.model.dataset.NgsiLdSinks;
 import de.civitascore.configadapter.model.dataset.NgsiLdValueSchemas;
@@ -23,10 +24,21 @@ import java.util.Map;
  * RouteUpstreamKind#NGSI_LD} route (contract C3). The plugin enforces the boundary of the Dataset
  * and validates writes against the Data structures; it reads only this configuration.
  *
- * <p>Per entity type it holds the public {@code @context} URL, the NGSI-LD attribute types, the
- * JSON Schema of each attribute value and the required attributes ({@link NgsiLdValueSchemas}). The
- * values come from the {@code NGSI_LD} data sinks of the saga payload and from {@link
- * NgsiLdGuardSettings}.
+ * <p>Per entity type it holds the internal {@code @context} URL ({@code
+ * <context_internal_base>/<element URN>:<entity type>}, see {@link NgsiLdContextId}), the NGSI-LD
+ * attribute types, the JSON Schema of each attribute value and the required attributes ({@link
+ * NgsiLdValueSchemas}). The values come from the {@code NGSI_LD} data sinks of the saga payload and
+ * from {@link NgsiLdGuardSettings}.
+ *
+ * <p>{@code context_public_base} is the public URL of the Dataset, {@code
+ * <apisix.api.public.url>/v1/datasets/<datasetId>}. The plugin builds the public form of a context
+ * URL from it and the slug of the route: {@code
+ * <context_public_base>/<slug>/ngsi-ld/v1/jsonldContexts/<element URN>:<entity type>}.
+ *
+ * <p>{@link #build} gives the configuration of the Dataset. {@link #forRoute} adds the value that
+ * is different for each named API: {@code subscriptions_enabled}, the switch "Enable subscriptions"
+ * (AC-55). When it is false, the plugin rejects {@code POST /subscriptions} and {@code PATCH
+ * /subscriptions/{id}} with 403.
  */
 final class NgsiLdGuardConfig {
 
@@ -39,9 +51,16 @@ final class NgsiLdGuardConfig {
    */
   static final String TENANT_HEADER = "NGSILD-Tenant";
 
+  /** Guard key of the switch "Enable subscriptions" of the named API of the route. */
+  static final String SUBSCRIPTIONS_ENABLED = "subscriptions_enabled";
+
+  private static final String PLUGINS = "plugins";
   private static final String HEADERS = "headers";
   private static final String HEADERS_SET = "set";
   private static final String HEADERS_REMOVE = "remove";
+
+  /** The path of the Datasets below the public API base URL. */
+  private static final String DATASETS_PATH = "/v1/datasets/";
 
   private NgsiLdGuardConfig() {}
 
@@ -60,7 +79,11 @@ final class NgsiLdGuardConfig {
       NgsiLdValueSchemas.EntityTypeSchemas schemas = NgsiLdValueSchemas.of(sink.dataStructure());
       Map<String, Object> entityType = new LinkedHashMap<>();
       entityType.put("type", sink.entityType());
-      entityType.put("context_url", settings.contextPublicBase() + "/" + sink.element());
+      entityType.put(
+          "context_url",
+          settings.contextInternalBase()
+              + "/"
+              + NgsiLdContextId.of(sink.element(), sink.entityType()));
       entityType.put("attributes", schemas.attributes());
       entityType.put("value_schemas", schemas.valueSchemas());
       entityType.put("required", schemas.required());
@@ -69,7 +92,7 @@ final class NgsiLdGuardConfig {
     Map<String, Object> config = new LinkedHashMap<>();
     config.put("dataset_id", datasetId);
     config.put("broker_url", settings.brokerUrl());
-    config.put("context_public_base", settings.contextPublicBase());
+    config.put("context_public_base", settings.apiPublicUrl() + DATASETS_PATH + datasetId);
     config.put("context_internal_base", settings.contextInternalBase());
     config.put("core_context", NgsiLdGuardSettings.CORE_CONTEXT);
     config.put("entity_types", entityTypes);
@@ -88,8 +111,32 @@ final class NgsiLdGuardConfig {
   private static void putSubscriptionLimits(
       Map<String, Object> config, NgsiLdGuardSettings settings) {
     config.put("anonymous_max_lifetime_seconds", settings.anonymousMaxLifetime().toSeconds());
-    config.put("max_anonymous_subscriptions", settings.maxAnonymousSubscriptions());
     config.put("resolve_targets", settings.resolveTargets());
+  }
+
+  /**
+   * The plugin configuration of one route: {@code datasetConfig} plus {@code subscriptions_enabled}
+   * of the named API of the route. The key is always written. An empty {@code datasetConfig} stays
+   * empty, so that {@link #applyTo} keeps the configuration of the route.
+   */
+  static Map<String, Object> forRoute(
+      Map<String, Object> datasetConfig, boolean subscriptionsEnabled) {
+    if (datasetConfig.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, Object> config = new LinkedHashMap<>(datasetConfig);
+    config.put(SUBSCRIPTIONS_ENABLED, subscriptionsEnabled);
+    return config;
+  }
+
+  /** The plugin configuration a route has, or empty if it has none. */
+  @SuppressWarnings("unchecked")
+  static Map<String, Object> current(Map<String, Object> route) {
+    if (route.get(PLUGINS) instanceof Map<?, ?> plugins
+        && plugins.get(PLUGIN_NAME) instanceof Map<?, ?> guard) {
+      return (Map<String, Object>) guard;
+    }
+    return Map.of();
   }
 
   /**
@@ -102,7 +149,7 @@ final class NgsiLdGuardConfig {
   @SuppressWarnings("unchecked")
   static void applyTo(Map<String, Object> route, Map<String, Object> guardConfig) {
     Map<String, Object> plugins = new HashMap<>();
-    if (route.get("plugins") instanceof Map<?, ?> existing) {
+    if (route.get(PLUGINS) instanceof Map<?, ?> existing) {
       plugins.putAll((Map<String, Object>) existing);
     }
     if (!guardConfig.isEmpty()) {
@@ -115,7 +162,7 @@ final class NgsiLdGuardConfig {
               + " configuration and the payload carries no NGSI_LD data sink to build it — an"
               + " unguarded NGSI_LD route is not written");
     }
-    route.put("plugins", plugins);
+    route.put(PLUGINS, plugins);
   }
 
   /**

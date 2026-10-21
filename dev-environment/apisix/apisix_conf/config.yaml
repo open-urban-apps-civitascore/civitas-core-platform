@@ -21,10 +21,6 @@ nginx_config:
   http:
     proxy_buffer_size: 32k
     proxy_buffers: 4 32k
-    # Lock of the ngsi-ld-guard plugin: counts and creates anonymous subscriptions one at a time
-    # per Dataset (AC-44). Without it the plugin rejects anonymous subscriptions (fail closed).
-    custom_lua_shared_dict:
-      ngsi-ld-guard-locks: 1m
 
 deployment:
   role: traditional

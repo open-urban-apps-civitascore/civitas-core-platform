@@ -173,7 +173,7 @@
           "items": {
             "type": "string"
           },
-          "description": "URL patterns that client subscriptions of the dataset's NGSI-LD API may notify. '*' matches one or more characters in the host only; the scheme is https, or http when the pattern says so. Loopback, private and cluster-internal hosts are not allowed."
+          "description": "URL patterns that client subscriptions of the dataset's NGSI-LD API may notify. '*' is a whole host label and matches one or more labels, and the last two labels have no '*'; the scheme is https, or http when the pattern says so. Loopback, private and cluster-internal hosts are not allowed."
         }
       }
     }

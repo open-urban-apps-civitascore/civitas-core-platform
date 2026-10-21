@@ -75,6 +75,9 @@ final class FakePlatform extends Dispatcher {
   /** A PATCH body by subscription ID, the last one. */
   final Map<String, Map<String, Object>> patches = new LinkedHashMap<>();
 
+  /** The {@code Link} header of the last PATCH by subscription ID; null for none. */
+  final Map<String, String> patchLinks = new LinkedHashMap<>();
+
   /** Subscription members Scorpio accepts in a PATCH; anything else is rejected with 400. */
   static final Set<String> PATCHABLE =
       Set.of(
@@ -250,6 +253,7 @@ final class FakePlatform extends Dispatcher {
       return status(404);
     }
     if ("PATCH".equals(method)) {
+      patchLinks.put(id, request.getHeaders().get("Link"));
       return patch(subscription, body(request));
     }
     if ("DELETE".equals(method)) {

@@ -55,7 +55,10 @@ public class DataSetAssembler implements BaseAssembler<DataSet, DataSetOutputDTO
     return dto;
   }
 
-  /** Every NGSI_LD named API of a dataset serves the same entity types, so they share links. */
+  /**
+   * Every NGSI_LD named API of a dataset serves the same entity types. Each API links the contexts
+   * below its own path, so the links start with the preview URL of the API.
+   */
   private void setNgsiLdContextLinks(DataSetOutputDTO dto, DataSet entity) {
     List<NamedApiOutputDTO> ngsiLdApis =
         dto.getNamedApis().stream()
@@ -64,8 +67,9 @@ public class DataSetAssembler implements BaseAssembler<DataSet, DataSetOutputDTO
     if (ngsiLdApis.isEmpty()) {
       return;
     }
-    List<NamedApiOutputDTO.Link> links = ngsiLdContextService.contextLinks(entity);
-    ngsiLdApis.forEach(api -> api.setLinks(links));
+    List<NgsiLdContextService.ContextType> types = ngsiLdContextService.contextTypes(entity);
+    ngsiLdApis.forEach(
+        api -> api.setLinks(NgsiLdContextService.contextLinks(api.getPreviewUrl(), types)));
   }
 
   public DataSetInputDTO toInput(DataSet entity) {

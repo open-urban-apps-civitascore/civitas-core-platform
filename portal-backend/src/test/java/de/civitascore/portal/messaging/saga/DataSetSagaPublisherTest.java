@@ -1598,6 +1598,49 @@ class DataSetSagaPublisherTest {
     }
 
     @Test
+    @DisplayName("each namedApis entry carries subscriptionsEnabled, also when it is off (AC-55)")
+    void namedApisCarrySubscriptionsEnabled() {
+      DataSet dataSet = datasetWithNamedApis(null, null);
+      NamedApi ngsiLd = api("Weather NGSI-LD", "weather-ld", null);
+      ngsiLd.setStandard(ApiStandard.NGSI_LD);
+      ngsiLd.setSubscriptionsEnabled(true);
+      dataSet.getNamedApis().add(ngsiLd);
+      var jsonCaptor = stubKafkaSend();
+
+      publisher.publishCreateRequested(dataSet);
+
+      var payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      Map<String, JsonNode> bySlug = new HashMap<>();
+      payload.get("namedApis").forEach(node -> bySlug.put(node.get("slug").asString(), node));
+      assertThat(bySlug.get("weather-ld").get("subscriptionsEnabled").asBoolean()).isTrue();
+      assertThat(bySlug.get("traffic").has("subscriptionsEnabled"))
+          .as("the flag is sent also when it is off")
+          .isTrue();
+      assertThat(bySlug.get("traffic").get("subscriptionsEnabled").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("DatasetUpdate trigger carries the changed subscriptionsEnabled (AC-56)")
+    void updateTriggerCarriesSubscriptionsEnabled() {
+      DataSet dataSet = new DataSet();
+      dataSet.setId(UUID.randomUUID());
+      dataSet.setName("test");
+      dataSet.setOpenDataAccess(false);
+      NamedApi ngsiLd = api("Weather NGSI-LD", "weather-ld", "route-1");
+      ngsiLd.setStandard(ApiStandard.NGSI_LD);
+      ngsiLd.setSubscriptionsEnabled(false);
+      dataSet.setNamedApis(new java.util.HashSet<>(Set.of(ngsiLd)));
+      dataSet.setProjectId("proj-1");
+      dataSet.setServiceId("svc-1");
+      var jsonCaptor = stubKafkaSend();
+
+      publisher.publishUpdateRequested(dataSet, Set.of());
+
+      var payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      assertThat(payload.get("namedApis").get(0).get("subscriptionsEnabled").asBoolean()).isFalse();
+    }
+
+    @Test
     @DisplayName("Empty namedApis is omitted from the trigger JSON (NON_NULL)")
     void emptyNamedApisOmitted() {
       DataSet dataSet = new DataSet();

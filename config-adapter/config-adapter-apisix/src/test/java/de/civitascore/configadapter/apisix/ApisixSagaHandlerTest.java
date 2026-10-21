@@ -2219,7 +2219,9 @@ class ApisixSagaHandlerTest {
 
     private static Map<String, Object> ngsiLdSink(String entityType, List<String> allowlist) {
       Map<String, Object> configuration = new HashMap<>();
-      configuration.put("element", "urn:core:model:weather:1.0.0");
+      configuration.put(
+          "element",
+          "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0");
       configuration.put("entityType", entityType);
       configuration.put("notificationAllowlist", allowlist);
       Map<String, Object> properties = new LinkedHashMap<>();
@@ -2367,7 +2369,8 @@ class ApisixSagaHandlerTest {
         Map<String, Object> expectedType = new LinkedHashMap<>();
         expectedType.put("type", "WeatherObserved");
         expectedType.put(
-            "context_url", "https://api.example.test/v1/contexts/urn:core:model:weather:1.0.0");
+            "context_url",
+            "http://portal-backend:8080/v1/contexts/urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0:WeatherObserved");
         expectedType.put(
             "attributes",
             Map.of(
@@ -2386,14 +2389,13 @@ class ApisixSagaHandlerTest {
         Map<String, Object> expected = new LinkedHashMap<>();
         expected.put("dataset_id", DS);
         expected.put("broker_url", BROKER);
-        expected.put("context_public_base", "https://api.example.test/v1/contexts");
+        expected.put("context_public_base", "https://api.example.test/v1/datasets/" + DS);
         expected.put("context_internal_base", "http://portal-backend:8080/v1/contexts");
         expected.put(
             "core_context", "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld");
         expected.put("entity_types", List.of(expectedType));
         expected.put("notification_allowlist", List.of("https://*.stadt-x.de/"));
         expected.put("anonymous_max_lifetime_seconds", 3600);
-        expected.put("max_anonymous_subscriptions", 100);
         expected.put("resolve_targets", true);
         expected.put("max_join_level", 1);
         expected.put("history_enabled", false);
@@ -2401,6 +2403,7 @@ class ApisixSagaHandlerTest {
         expected.put("opa_policy", "civitas/authz/decision");
         expected.put("max_body_bytes", 1048576);
         expected.put("max_batch_entities", 1000);
+        expected.put("subscriptions_enabled", false);
         assertEquals(expected, guard);
       }
     }
@@ -2409,13 +2412,10 @@ class ApisixSagaHandlerTest {
     @DisplayName("takes optional guard settings from the configuration")
     void shouldTakeConfiguredGuardSettings() {
       AdapterConfig config = ngsiLdConfig(BROKER);
-      when(config.getProperty("apisix.ngsild.context.public.base"))
-          .thenReturn("https://api.stadt.de/v1/contexts/");
       when(config.getProperty("apisix.ngsild.history.enabled")).thenReturn("true");
       when(config.getProperty("apisix.ngsild.anonymous-max-lifetime")).thenReturn("PT30M");
       when(config.getProperty("apisix.ngsild.max-join-level")).thenReturn("2");
       when(config.getProperty("apisix.ngsild.opa.policy")).thenReturn("civitas/other");
-      when(config.getProperty("apisix.ngsild.max-anonymous-subscriptions")).thenReturn("7");
       when(config.getProperty("apisix.ngsild.resolve-targets")).thenReturn("false");
       try (ApisixSagaHandler handler = new ApisixSagaHandler()) {
         handler.initialize(config);
@@ -2426,12 +2426,11 @@ class ApisixSagaHandlerTest {
 
         takeRequest();
         Map<String, Object> guard = guardOf(requestBodyAsMap(takeRequest()));
-        assertEquals("https://api.stadt.de/v1/contexts", guard.get("context_public_base"));
         assertEquals(true, guard.get("history_enabled"));
         assertEquals(1800, guard.get("anonymous_max_lifetime_seconds"));
         assertEquals(2, guard.get("max_join_level"));
         assertEquals("civitas/other", guard.get("opa_policy"));
-        assertEquals(7, guard.get("max_anonymous_subscriptions"));
+        assertFalse(guard.containsKey("max_anonymous_subscriptions"), "no number limit (Q18)");
         assertEquals(false, guard.get("resolve_targets"), "dev environment only");
       }
     }
@@ -2455,12 +2454,8 @@ class ApisixSagaHandlerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({
-      "apisix.ngsild.resolve-targets, no",
-      "apisix.ngsild.max-anonymous-subscriptions, -1",
-      "apisix.ngsild.max-anonymous-subscriptions, many"
-    })
-    @DisplayName("rejects an invalid resolve-targets or anonymous subscription limit")
+    @CsvSource({"apisix.ngsild.resolve-targets, no", "apisix.ngsild.max-join-level, -1"})
+    @DisplayName("rejects an invalid resolve-targets or join level")
     void shouldRejectInvalidGuardLimits(String key, String value) {
       AdapterConfig config = ngsiLdConfig(BROKER);
       when(config.getProperty(key)).thenReturn(value);
@@ -2585,10 +2580,10 @@ class ApisixSagaHandlerTest {
     }
 
     @Test
-    @DisplayName("UPDATE without NGSI_LD sinks in the payload keeps the guard of the route")
+    @DisplayName("UPDATE without NGSI_LD sinks keeps the guard of the route, the switch goes off")
     void shouldKeepGuardOnUpdateWithoutSinks() {
       try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
-        Map<String, Object> oldGuard = Map.of("dataset_id", DS);
+        Map<String, Object> oldGuard = Map.of("dataset_id", DS, "subscriptions_enabled", true);
         server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(oldGuard))));
         server.enqueue(new MockResponse.Builder().code(200).build());
 
@@ -2597,7 +2592,88 @@ class ApisixSagaHandlerTest {
 
         assertEquals("STEP_COMPLETED", result.type());
         takeRequest();
-        assertEquals(oldGuard, guardOf(requestBodyAsMap(takeRequest())));
+        assertEquals(
+            Map.of("dataset_id", DS, "subscriptions_enabled", false),
+            guardOf(requestBodyAsMap(takeRequest())),
+            "a payload without the flag switches subscriptions off (AC-56)");
+      }
+    }
+
+    @Test
+    @DisplayName("CREATE writes subscriptions_enabled of each named API into its route (AC-55)")
+    void shouldWriteSubscriptionsEnabledPerRoute() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        server.enqueue(created()); // ngsild upstream
+        server.enqueue(created()); // route "open"
+        server.enqueue(created()); // route "closed"
+        server.enqueue(created()); // route "legacy"
+        SagaCommandMessage command = createNgsiLdCommand();
+        command
+            .payload()
+            .put(
+                "namedApis",
+                List.of(
+                    Map.of("slug", "open", "standard", "NGSI_LD", "subscriptionsEnabled", true),
+                    Map.of("slug", "closed", "standard", "NGSI_LD", "subscriptionsEnabled", false),
+                    Map.of("slug", "legacy", "standard", "NGSI_LD")));
+
+        SagaCommandResult result = handler.handle(command);
+
+        assertEquals("STEP_COMPLETED", result.type());
+        takeRequest(); // upstream
+        Map<String, Boolean> bySlug = new HashMap<>();
+        for (int i = 0; i < 3; i++) {
+          RecordedRequest request = takeRequest();
+          Map<String, Object> guard = guardOf(requestBodyAsMap(request));
+          String path = request.getUrl().encodedPath();
+          for (String slug : List.of("open", "closed", "legacy")) {
+            if (path.endsWith(NamedApiHelper.derive(DS, slug))) {
+              bySlug.put(slug, (Boolean) guard.get("subscriptions_enabled"));
+            }
+          }
+          assertEquals(DS, guard.get("dataset_id"), "same Dataset configuration");
+        }
+        assertEquals(Map.of("open", true, "closed", false, "legacy", false), bySlug);
+      }
+    }
+
+    @Test
+    @DisplayName("UPDATE writes subscriptions_enabled from the payload (AC-55, AC-56)")
+    void shouldWriteSubscriptionsEnabledOnUpdate() {
+      for (boolean enabled : List.of(true, false)) {
+        try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+          Map<String, Object> oldGuard =
+              Map.of("dataset_id", DS, "subscriptions_enabled", !enabled);
+          server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(oldGuard))));
+          server.enqueue(new MockResponse.Builder().code(200).build());
+
+          SagaCommandResult result =
+              handler.handle(
+                  routeCommand(
+                      "EXECUTE_STEP",
+                      "UPDATE_ROUTE",
+                      Map.of(
+                          "namedApis",
+                          List.of(
+                              Map.of(
+                                  "slug",
+                                  "ctx",
+                                  "standard",
+                                  "NGSI_LD",
+                                  "subscriptionsEnabled",
+                                  enabled)),
+                          "datasinks",
+                          List.of(ngsiLdSink("Device", List.of())))));
+
+          assertEquals("STEP_COMPLETED", result.type());
+          assertEquals(
+              Map.of("ctx", oldGuard),
+              result.compensationData().get("ngsiLdGuardBefore"),
+              "RESTORE puts the old switch back");
+          takeRequest(); // GET
+          assertEquals(
+              enabled, guardOf(requestBodyAsMap(takeRequest())).get("subscriptions_enabled"));
+        }
       }
     }
 

@@ -165,7 +165,7 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
       }
     }
     Map<String, String> routeIds =
-        provisionRoutes(command, datasetId, slugs, kindBySlug, guardConfig);
+        provisionRoutes(command, datasetId, routePayload, kindBySlug, guardConfig);
 
     String publicUrl = settings.apiPublicUrl() + DATASETS_PATH_PREFIX + datasetId;
     Map<String, Object> resultData =
@@ -197,7 +197,7 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
   private Map<String, String> provisionRoutes(
       SagaCommandMessage command,
       String datasetId,
-      List<String> slugs,
+      RoutePayload routePayload,
       Map<String, RouteUpstreamKind> kindBySlug,
       Map<String, Object> guardConfig) {
     Map<RouteUpstreamKind, RouteUpstreams.Target> targets =
@@ -206,13 +206,14 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
     List<String> createdUpstreamIds = new ArrayList<>();
     Map<String, String> routeIds = new LinkedHashMap<>();
     try {
-      targets.forEach((kind, target) -> {
-        String upstreamId = upstreamId(datasetId, kind);
-        adminClient.putUpstream(
-            upstreamId, RouteUpstreams.body(target), "CREATE " + kind + " upstream");
-        createdUpstreamIds.add(upstreamId);
-      });
-      for (String slug : slugs) {
+      targets.forEach(
+          (kind, target) -> {
+            String upstreamId = upstreamId(datasetId, kind);
+            adminClient.putUpstream(
+                upstreamId, RouteUpstreams.body(target), "CREATE " + kind + " upstream");
+            createdUpstreamIds.add(upstreamId);
+          });
+      for (String slug : routePayload.slugs()) {
         RouteUpstreamKind kind = kindBySlug.get(slug);
         String routeId = NamedApiHelper.derive(datasetId, slug);
         adminClient.putRoute(
@@ -222,7 +223,10 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
                 upstreamId(datasetId, kind),
                 targets.get(kind).path(),
                 kind,
-                kind == RouteUpstreamKind.NGSI_LD ? guardConfig : Map.of()),
+                kind == RouteUpstreamKind.NGSI_LD
+                    ? NgsiLdGuardConfig.forRoute(
+                        guardConfig, routePayload.subscriptionsEnabled(slug))
+                    : Map.of()),
             "CREATE route");
         routeIds.put(slug, routeId);
       }
@@ -363,7 +367,7 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
     }
 
     Map<String, Object> guardBefore = guardConfigsBySlug(loadedRoutes);
-    applyAuthStateToRoutes(routeIds, loadedRoutes, guardConfig);
+    applyAuthStateToRoutes(payload, loadedRoutes, guardConfig);
 
     Map<String, Object> resultData = Map.of(KEY_ROUTE_IDS, routeIds, KEY_SERVICE_ID, serviceId);
     Map<String, Object> compensationData = new HashMap<>();
@@ -390,17 +394,25 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
    * state to capture for compensation; RESTORE_ROUTE simply re-applies the same protected shape. A
    * slug missing from {@code loadedRoutes} is reachable only on a compensation re-run (the route is
    * already gone) and is skipped.
+   *
+   * <p>An NGSI_LD route always gets {@code subscriptions_enabled} of its named API from the
+   * payload. Without {@code NGSI_LD} sinks in the payload the route keeps the rest of its guard
+   * configuration.
    */
   private void applyAuthStateToRoutes(
-      Map<String, String> routeIds,
+      RoutePayload payload,
       Map<String, Map<String, Object>> loadedRoutes,
       Map<String, Object> guardConfig) {
-    for (Map.Entry<String, String> entry : routeIds.entrySet()) {
+    for (Map.Entry<String, String> entry : payload.routeIds().entrySet()) {
       Map<String, Object> route = loadedRoutes.get(entry.getKey());
       if (route == null) {
         continue;
       }
-      authConfigurer.applyAuthState(route, guardConfig);
+      Map<String, Object> datasetGuard =
+          guardConfig.isEmpty() ? NgsiLdGuardConfig.current(route) : guardConfig;
+      authConfigurer.applyAuthState(
+          route,
+          NgsiLdGuardConfig.forRoute(datasetGuard, payload.subscriptionsEnabled(entry.getKey())));
       adminClient.putRoute(entry.getValue(), route, "UPDATE route");
     }
   }
@@ -411,8 +423,8 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
     Map<String, Object> bySlug = new LinkedHashMap<>();
     loadedRoutes.forEach(
         (slug, route) -> {
-          if (route.get("plugins") instanceof Map<?, ?> plugins
-              && plugins.get(NgsiLdGuardConfig.PLUGIN_NAME) instanceof Map<?, ?> guard) {
+          Map<String, Object> guard = NgsiLdGuardConfig.current(route);
+          if (!guard.isEmpty()) {
             bySlug.put(slug, guard);
           }
         });

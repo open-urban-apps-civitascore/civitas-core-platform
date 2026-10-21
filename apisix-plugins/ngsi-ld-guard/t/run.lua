@@ -120,13 +120,13 @@ T.OTHER = "9a8b7c6d-0000-4000-8000-000000000002"
 T.conf = {
     dataset_id = T.DS,
     broker_url = "http://civitas-scorpio:9090",
-    context_public_base = "http://api.localhost:9080/v1/contexts",
+    context_public_base = "http://api.localhost:9080/v1/datasets/" .. T.DS,
     context_internal_base = "http://portal-backend:8080/v1/contexts",
     core_context = "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
     entity_types = {
         {
             type = "ParkingSpot",
-            context_url = "http://api.localhost:9080/v1/contexts/urn:ds:parking:1.0.0",
+            context_url = "http://portal-backend:8080/v1/contexts/urn:ds:parking:1.0.0:ParkingSpot",
             attributes = { status = "Property", capacity = "Property",
                            refParkingSite = "Relationship", location = "GeoProperty",
                            name = "LanguageProperty" },
@@ -141,7 +141,7 @@ T.conf = {
         },
         {
             type = "ParkingSite",
-            context_url = "http://api.localhost:9080/v1/contexts/urn:ds:site:1.0.0",
+            context_url = "http://portal-backend:8080/v1/contexts/urn:ds:site:1.0.0:ParkingSite",
             attributes = { capacity = "Property", address = "Property" },
             value_schemas = { capacity = { type = "integer" } },
             required = {},
@@ -158,7 +158,7 @@ function T.id(local_part, ds)
 end
 
 local files = { "test_path_query", "test_context_keys", "test_entities", "test_responses",
-                "test_targets", "test_subscriptions",
+                "test_targets", "test_subscriptions", "test_handlers",
                 "test_target_cases", "test_format_cases" }
 for _, f in ipairs(files) do
     print("== " .. f)

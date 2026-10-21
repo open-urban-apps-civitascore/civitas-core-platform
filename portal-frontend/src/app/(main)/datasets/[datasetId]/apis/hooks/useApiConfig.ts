@@ -21,6 +21,7 @@ import {
   NgsiLdApiFormData,
   OwsApiFormData,
   StaApiFormData,
+  toNamedApiPayload,
 } from '@/types/namedApis'
 import { StyleFormData } from '@/types/styles'
 import {
@@ -114,7 +115,9 @@ export const useApiConfig = <TFormData extends FormData>({
   )
 
   const handleSaveBaseInfo = async (data: TFormData) => {
-    if (!isCreate && !hasDirtyField(dirtyFields.baseInfo)) return
+    const ngsiLdDirtyFields = dirtyFields as Partial<Record<keyof NgsiLdApiFormData, unknown>>
+    if (!isCreate && !hasDirtyField(dirtyFields.baseInfo) && !hasDirtyField(ngsiLdDirtyFields.subscriptionsEnabled))
+      return
     const newApi = buildPayloadData(data)
     const redirectUrl = `/datasets/${dataset.id}/apis/${newApi.slug}`
 
@@ -130,13 +133,7 @@ export const useApiConfig = <TFormData extends FormData>({
       router.replace(`${redirectUrl}?mode=edit`)
       router.refresh()
     } else {
-      const otherInputs: NamedApiPayload[] = otherNamedApis.map(a => ({
-        name: a.name,
-        slug: a.slug,
-        standard: a.standard,
-        version: a.version,
-        description: a.description,
-      }))
+      const otherInputs: NamedApiPayload[] = otherNamedApis.map(toNamedApiPayload)
       await updateDataset.mutateAsync({ id: dataset.id, namedApis: [...otherInputs, newApi] })
       toast.success(t('messages.updateSuccess'))
       form.reset(data)

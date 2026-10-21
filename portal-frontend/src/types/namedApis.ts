@@ -96,6 +96,8 @@ export const NamedApiSchema = z.object({
   version: z.string().optional(),
   description: z.string().optional(),
   previewUrl: z.string().optional(),
+  /** "Enable subscriptions" (AC-55, AC-56). Only an NGSI_LD API can have it on. */
+  subscriptionsEnabled: z.boolean().optional(),
   /** Computed by the backend; for NGSI_LD the @context URL of each entity type, else empty. */
   links: z.array(NamedApiLinkSchema).optional(),
 })
@@ -108,9 +110,24 @@ export const NamedApiPayloadSchema = z.object({
   standard: z.enum([API_STANDARDS.OWS, API_STANDARDS.STA, API_STANDARDS.NGSI_LD, API_STANDARDS.CUSTOM]),
   version: z.string().optional(),
   description: z.string().optional(),
+  /** Absent means off. The backend rejects true for a standard other than NGSI_LD. */
+  subscriptionsEnabled: z.boolean().optional(),
 })
 
 export type NamedApiPayload = z.infer<typeof NamedApiPayloadSchema>
+
+/**
+ * The input form of a named API that the user does not change. A PATCH replaces the full list of
+ * named APIs, so each field must stay, also "Enable subscriptions".
+ */
+export const toNamedApiPayload = (api: NamedApi): NamedApiPayload => ({
+  name: api.name,
+  slug: api.slug,
+  standard: api.standard,
+  version: api.version,
+  description: api.description,
+  subscriptionsEnabled: api.subscriptionsEnabled,
+})
 
 interface BuildSchemaArgs {
   existingSlugs: string[]
@@ -163,6 +180,7 @@ export const NgsiLdApiFormSchema = ({ existingSlugs }: BuildSchemaArgs) =>
   z.object({
     type: z.literal(API_TYPE_QUERY.NGSI_LD),
     baseInfo: NamedApiBaseInfoFormSchema({ existingSlugs }),
+    subscriptionsEnabled: z.boolean(),
   })
 
 export type NgsiLdApiFormData = z.input<ReturnType<typeof NgsiLdApiFormSchema>>

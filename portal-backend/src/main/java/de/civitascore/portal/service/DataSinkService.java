@@ -1,6 +1,7 @@
 package de.civitascore.portal.service;
 
 import de.civitascore.configadapter.model.dataset.CoreUrn;
+import de.civitascore.configadapter.model.dataset.NgsiLdCoreTerms;
 import de.civitascore.portal.configuration.NgsiLdProperties;
 import de.civitascore.portal.mapper.DataSinkMapper;
 import de.civitascore.portal.model.datasink.FrostSinkPort;
@@ -495,6 +496,14 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
           "configuration.entityType",
           "entityType is required, must start with a letter and contain only letters, digits and"
               + " underscores, at most 63 characters");
+    }
+    if (NgsiLdCoreTerms.isCoreTerm(entityType)) {
+      // W-4: the NGSI-LD core context defines the name and would give the type its own IRI.
+      throw new InvalidInputException(
+          "DataSink",
+          "configuration.entityType",
+          "entityType '%s' is a term of the NGSI-LD core context; choose another name"
+              .formatted(entityType));
     }
     if (config.get("element") == null) {
       throw new InvalidInputException(

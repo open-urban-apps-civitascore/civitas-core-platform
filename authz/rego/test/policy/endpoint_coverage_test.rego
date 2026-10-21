@@ -227,6 +227,7 @@ ngsi_ld_permission_matrix := [
 	["GET", "subscriptions/s1", {"DATASET_PAYLOAD_READ"}],
 	["DELETE", "subscriptions/s1", {"DATASET_PAYLOAD_READ"}],
 	["GET", "attributes/temperature", {"DATASET_PAYLOAD_READ"}],
+	["GET", "jsonldContexts/urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0:ParkingSpot", {"DATASET_PAYLOAD_READ"}],
 ]
 
 all_ngsi_ld_permissions := [
@@ -306,6 +307,9 @@ test_ngsi_ld_unmapped_requests_denied if {
 		["DELETE", "temporal/entities/e1"],
 		["GET", "csourceRegistrations"],
 		["GET", "jsonldContexts"],
+		["POST", "jsonldContexts"],
+		["DELETE", "jsonldContexts/u1"],
+		["PUT", "jsonldContexts/u1"],
 		["GET", "entityMap"],
 		["GET", "csourceSubscriptions"],
 		["POST", "notifications"],

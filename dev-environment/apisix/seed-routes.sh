@@ -167,19 +167,33 @@ curl -sf -X PUT "$ADMIN_URL/apisix/admin/routes/portal-backend-api" \
     "status": 1
   }' > /dev/null && echo " OK" || echo " FAILED"
 
-# 5. Create route: public NGSI-LD @context documents (no authentication)
-# JSON-LD clients and brokers must load the @context of a Data structure version without a token.
-# The documents are public metadata; portal-backend serves only released versions. The route has
-# its own upstream: APISIX 3.17 fails (500) on a route that has a service but no plugins.
-echo "Creating route: ngsi-ld-contexts (/v1/contexts/*)..."
-curl -sf -X PUT "$ADMIN_URL/apisix/admin/routes/ngsi-ld-contexts" \
+# 5. Create route: deny the internal NGSI-LD @context endpoint
+# portal-backend serves /v1/contexts/{urn} without authentication, only for the components in the
+# cluster (Scorpio, NiFi, the ngsi-ld-guard plugin). Clients load a @context through a named NGSI-LD
+# API: /v1/datasets/{id}/{slug}/ngsi-ld/v1/jsonldContexts/{urn}, with the access rules of the
+# Dataset. This route matches /v1/contexts/* for all methods, with a priority above the /v1/* route
+# of step 4, and answers 404 itself, so the request never reaches portal-backend. APISIX 3.17 fails
+# (500) on a route that has a service but no plugins, so the route has a plugin and no upstream.
+# fault-injection is not enabled in apisix_conf/config.yaml; serverless-pre-function is, so it ends
+# the request in the rewrite phase.
+echo "Creating route: ngsi-ld-contexts-deny (/v1/contexts/*)..."
+curl -sf -X DELETE "$ADMIN_URL/apisix/admin/routes/ngsi-ld-contexts" \
+  -H "X-API-KEY: $ADMIN_KEY" > /dev/null 2>&1 || true
+curl -sf -X PUT "$ADMIN_URL/apisix/admin/routes/ngsi-ld-contexts-deny" \
   -H "X-API-KEY: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "NGSI-LD @context documents (public)",
+    "name": "NGSI-LD @context endpoint of portal-backend (internal only, denied)",
     "uri": "/v1/contexts/*",
-    "methods": ["GET", "HEAD"],
-    "upstream": { "type": "roundrobin", "nodes": { "portal-backend:8089": 1 } },
+    "priority": 10,
+    "plugins": {
+      "serverless-pre-function": {
+        "phase": "rewrite",
+        "functions": [
+          "return function() local core = require(\"apisix.core\"); core.response.set_header(\"Content-Type\", \"application/json\"); return core.response.exit(404, {error_msg = \"Not Found\"}) end"
+        ]
+      }
+    },
     "status": 1
   }' > /dev/null && echo " OK" || echo " FAILED"
 

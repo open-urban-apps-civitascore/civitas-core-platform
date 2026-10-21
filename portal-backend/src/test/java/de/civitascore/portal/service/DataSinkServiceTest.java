@@ -1162,6 +1162,20 @@ class DataSinkServiceTest {
           .hasMessageContaining("entityType");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"Feature", "Property", "Subscription", "Point"})
+    @DisplayName("Should reject an entityType that is a term of the NGSI-LD core context (W-4)")
+    void shouldRejectCoreTermAsEntityType(String entityType) {
+      UUID dataSetId = UUID.randomUUID();
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, entityType);
+      when(dataSinkMapper.toEntity(any())).thenReturn(new DataSink());
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+
+      assertThatThrownBy(() -> dataSinkService.create(input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("core context");
+    }
+
     @Test
     @DisplayName("Should reject an entityType longer than 63 characters")
     void shouldRejectOverlongEntityType() {

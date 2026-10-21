@@ -552,7 +552,9 @@ public final class NifiTestFixtures {
     sink.put("Dataset ID", "ds-1");
     sink.put("Entity Type", "WeatherObserved");
     sink.put("Entity Id Field", "id");
-    sink.put("Context URL", "http://portal-backend:8080/v1/contexts/" + NGSI_ELEMENT);
+    sink.put(
+        "Context URL",
+        "http://portal-backend:8080/v1/contexts/" + NGSI_ELEMENT + ":WeatherObserved");
     sink.put("Attribute Types", "{\"temperature\":\"Property\"}");
     sink.put("Records per Request", "50");
     return new FlowBuildSpec(

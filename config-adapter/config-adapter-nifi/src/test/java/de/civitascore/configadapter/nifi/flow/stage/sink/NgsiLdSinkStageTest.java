@@ -133,7 +133,8 @@ class NgsiLdSinkStageTest {
     assertEquals("WeatherObserved", properties.get("Entity Type"));
     assertEquals("stationCode", properties.get("Entity Id Field"));
     assertEquals(
-        "http://portal-backend:8080/v1/contexts/" + ELEMENT, properties.get("Context URL"));
+        "http://portal-backend:8080/v1/contexts/" + ELEMENT + ":WeatherObserved",
+        properties.get("Context URL"));
     assertEquals(
         "{\"stationCode\":\"Property\",\"temperature\":\"Property\","
             + "\"refDevice\":\"Relationship\",\"location\":\"GeoProperty\"}",
