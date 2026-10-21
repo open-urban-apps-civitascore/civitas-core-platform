@@ -8,49 +8,60 @@ areas: [helm, config-adapter, model-forge, portal-backend, portal-frontend, nifi
 phase: designed
 ai_label: AI::AMBER
 created: 2026-10-14
-updated: 2026-10-19
-work_items:          # created in GitLab 2026-10-19, children of Epic civitas-connect/civitas-core&295
+updated: 2026-10-21
+work_items:          # created in GitLab 2026-10-19; since 2026-10-21 children of the child Epics 300 to 305 of Epic civitas-connect/civitas-core&295
   - work_item: civitas-core-deployment#397
+    parent: civitas-core&301
     title: Scorpio NGSI-LD broker in the Helmfile, off by default
     depends_on: []
-    phase: planned
+    phase: verified   # 2026-10-19, civitas-core-deployment branch feat/397-scorpio-ngsild; Q22 built 2026-10-20; verify F-1 to F-6 fixed 2026-10-20; deviations in 12; verified 2026-10-20 (Run 2): Y-1 Medium, Y-2 to Y-7 Low; Y-1, Y-3, Y-6, Y-7 fixed 2026-10-20; verified 2026-10-20 (Run 3): Z-1 to Z-3 Low open; Z-1 to Z-3 fixed 2026-10-21; verified 2026-10-21 (Run 4): Z-1 to Z-3 closed, no new finding, one missed edge case (route without the guard plugin, defence in depth); Y-2 accepted, Y-4, Y-5 deferred
   - work_item: civitas-core-platform#2542
+    parent: civitas-core&302
     title: NGSI-LD @context and validation schemas for each Data structure version
     depends_on: []
-    phase: designed   # 2026-10-19: @context through the named API, IRI namespace, deny route (11.10, D1, D2, D7)
+    phase: verified   # 2026-10-19: 11.10 D1, D2, D7 built, see 12; 2026-10-20: V-2, V-3 fixed (D8); Run 6, then W-3, W-4 fixed (D9); Run 7 verified; 2026-10-21: X-5 to X-7 and W-5 fixed; Run 8 verified, T-1 to T-3 Low open
   - work_item: civitas-core-platform#2543
+    parent: civitas-core&301
     title: NGSI-LD Data storage and Pipeline sink
     depends_on: ["civitas-core-deployment#397", "civitas-core-platform#2542"]
     phase: designed   # 2026-10-19: several nodes of one type allowed, same version (11.10, D5, D6); R-30 dropped; AC-49 text to correct (Q21); AC-46 (E10) implemented 2026-10-15, see 12.15
   - work_item: civitas-core-platform#2544
+    parent: civitas-core&302
     title: Named NGSI-LD API, read access
     depends_on: ["civitas-core-platform#2543"]
-    phase: implemented
+    phase: implemented   # 2026-10-19: AC-12 change built with #2542 (GET /jsonldContexts/{urn})
   - work_item: civitas-core-platform#2545
+    parent: civitas-core&300
     title: Write access through the NGSI-LD API
     depends_on: ["civitas-core-platform#2544"]
     phase: designed   # 2026-10-19: PUT /entities/{id} needs only UPDATE (Decision log); OPA mapping open
   - work_item: civitas-core-platform#2546
+    parent: civitas-core&304
     title: Entity history and NGSI-LD Temporal API
     depends_on: ["civitas-core-platform#2544"]
     phase: implemented
   - work_item: civitas-core-platform#2547
+    parent: civitas-core&305
     title: NGSI-LD subscriptions
     depends_on: ["civitas-core-platform#2544"]
-    phase: implemented
+    phase: implemented   # 2026-10-20: R-46 built; Run 6: W-1 High → R-43 built, Q23 plugin side and W-2 built; Run 7: X-1 High, X-2, X-4 Medium, X-3 Low; 2026-10-21 fixed (X-4: merge order, smoke precondition), R-20, R-29, R-31 seed fixed; Run 8: T-4 High (deployment value), T-5, T-6 Medium, T-7, T-8 Low open
   - work_item: civitas-core-platform#2548
+    parent: civitas-core&305
     title: NGSI-LD in the Dataset lifecycle
     depends_on: ["civitas-core-platform#2545", "civitas-core-platform#2546", "civitas-core-platform#2547"]
     phase: implemented
   - work_item: civitas-core-platform#2549
+    parent: civitas-core&301
     title: Time of observation (observedAt) for Pipeline writes
     depends_on: ["civitas-core-platform#2543", "civitas-core-platform#2546"]
     phase: designed      # added 2026-10-16 by /refine-spec, path B; designed 2026-10-19 (11.10, D3, D4); own MR after !976
   - work_item: civitas-core-platform#2550
+    parent: civitas-core&303
     title: Remove a Data storage node with a choice to delete its data (all Data storage types)
     depends_on: ["civitas-core-platform#2543"]
     phase: planned       # added 2026-10-19 (D-i decision); own MR
   - work_item: civitas-core-platform#2551
+    parent: civitas-core&303
     title: Several Pipelines write into one PostGIS table
     depends_on: ["civitas-core-platform#2543"]
     phase: planned       # added 2026-10-19; own MR, after this feature
@@ -107,10 +118,10 @@ and its children 300–305.
   (Scorpio default tenant, one database).
 - The Dataset is part of every entity ID and every subscription ID. Entities
   and subscriptions of other Datasets are invisible and cannot be changed.
-- One or more NGSI-LD Data storages for each Dataset, one for each entity
-  type. Each type is a Data structure version and occurs only once in the
-  Dataset. All write into the data of the Dataset; one named API shows all
-  types (AC-49). Pipeline sink,
+- One or more NGSI-LD Data storages for each Dataset, one or more for each
+  entity type. Each type is a Data structure version; all Data storages of one
+  type in the Dataset use the same version. All write into the one storage
+  area of the Dataset in the broker; one named API shows all types (AC-49). Pipeline sink,
   `@context` for each Data structure version. The sink also accepts ready
   NGSI-LD entities from the source, under the closed world (AC-58, Q19).
 - Named NGSI-LD API for each Dataset: Core API (read, query, write), Temporal
@@ -154,13 +165,25 @@ and its children 300–305.
 
 ### Work items
 
-The work items are children of Epic civitas-connect/civitas-core&295 (created 2026-10-19). Merge order:
+The work items were created 2026-10-19 as children of Epic civitas-connect/civitas-core&295.
+On 2026-10-21 they were moved to the child Epics of Epic 295:
+
+| Child Epic | Work items |
+|---|---|
+| civitas-core&300 Write data through the NGSI-LD API | #2545 |
+| civitas-core&301 Store NGSI-LD data in a Dataset | civitas-core-deployment#397, #2543, #2549 |
+| civitas-core&302 Configure and read a Dataset NGSI-LD API | #2542, #2544 |
+| civitas-core&303 Release, unrelease, change and delete an NGSI-LD Dataset | #2550, #2551 |
+| civitas-core&304 Store and read entity history | #2546 |
+| civitas-core&305 Receive change notifications | #2547, #2548 |
+
+Merge order:
 
 | Work item | Delivers | Depends on | After the merge |
 |---|---|---|---|
 | civitas-core-deployment#397 | Scorpio in the Helmfile: all-in-one with Kafka, external database, default tenant, history switch, egress NetworkPolicy. Off by default | — | Nothing changes for users. An Operator can switch NGSI-LD on |
 | civitas-core-platform#2542 | Public `@context` for each available Data structure version; NGSI-LD attribute types; validation schemas for each payload form | — | Clients can load the `@context` of a Data structure version |
-| civitas-core-platform#2543 | NGSI-LD Data storages in the portal and config adapter: one for each entity type of a Dataset (AC-49); Pipeline sink that writes entities with the Dataset in the ID and validates them | civitas-core-deployment#397, #2542 | A Data Architect fills an NGSI-LD Data storage from a Pipeline. No API yet |
+| civitas-core-platform#2543 | NGSI-LD Data storages in the portal and config adapter: one or more for each entity type of a Dataset, with one Data structure version for each type (AC-49); Pipeline sink that writes entities with the Dataset in the ID and validates them | civitas-core-deployment#397, #2542 | A Data Architect fills an NGSI-LD Data storage from a Pipeline. No API yet |
 | civitas-core-platform#2544 | Named API standard `NGSI_LD`; APISIX route with the NGSI-LD guard plugin (read rules); OPA mapping of NGSI-LD paths | #2543 | Data Consumers read and query the entities of a released Dataset |
 | civitas-core-platform#2545 | Write rules in the guard plugin: Dataset in every ID, validation against the Data structure | #2544 | Data Consumers with write Permissions create, change and delete entities |
 | civitas-core-platform#2546 | Temporal API through the named API | #2544 | Data Consumers read the history when the Operator switched it on |
@@ -260,11 +283,13 @@ Feature: NGSI-LD API for Datasets, lean variant
     Then the response is 400
     And no entity of another Dataset is returned
 
-  # AC-12 · #2544
+  # AC-12 · #2544 (changed 2026-10-19, see Decision log)
   Scenario: Blocked endpoints
     When a logged-in client calls /csourceRegistrations, /entityMap or /jsonldContexts on the API of P
     Then the response is 403
     And for an anonymous client the response is 401
+    But GET /jsonldContexts/{id} with the context ID of an entity type of P gives the @context (AC-3)
+    And GET /jsonldContexts/{id} with any other ID gives 404
 
   # AC-13 · #2544
   Scenario: A client cannot select another NGSI-LD tenant
@@ -498,13 +523,14 @@ Feature: NGSI-LD API for Datasets, lean variant
     Then the entity "urn:ngsi-ld:P:WeatherObserved:station-12" holds the attributes of both Pipelines
     And a record of one Pipeline does not remove an attribute that only the other Pipeline writes
 
-  # AC-49 · #2543 (added 2026-10-19, changed 2026-10-19, see Decision log)
+  # AC-49 · #2543 (added 2026-10-19, changed twice 2026-10-19, see Decision log)
   Scenario: Several NGSI-LD Data storages of a Dataset with different entity types
     Given Dataset P has an NGSI-LD Data storage "ParkingSpot 1.0" and an NGSI-LD Data storage "EVChargingStation 1.0"
     And the Pipeline "Parkplätze" writes ParkingSpot and the Pipeline "Ladesäulen" writes EVChargingStation
     When a client reads the entities through the named API of P
     Then it gets the entities of both types
-    And a third NGSI-LD Data storage "ParkingSpot 1.0" in P is rejected, also when two saves run at the same time
+    And a third NGSI-LD Data storage "ParkingSpot 1.0" in P, from another Pipeline, is accepted and writes into the same entities
+    And an NGSI-LD Data storage "ParkingSpot 1.1" in P is rejected while P has a Data storage "ParkingSpot 1.0"
     And a client write through the API of P with any other entity type is rejected with 400
 
   # AC-50 · #2545 (added 2026-10-19, see Decision log)
@@ -621,8 +647,9 @@ Feature: NGSI-LD API for Datasets, lean variant
   Dataset, with counts of the Dataset only. A type without entities is not
   listed (AC-39, AC-40).
 - **One Pipeline has exactly one Data storage node** (config adapter
-  `FlowPath.derive`). A Dataset with several entity types needs one Data
-  storage node for each type (AC-49).
+  `FlowPath.derive`). A Dataset with several entity types needs at least one
+  Data storage node for each type. Several nodes may have the same type; they
+  use the same Data structure version (AC-49).
 - **Entity type names are fixed:** the type name of an NGSI-LD model must be
   defined clearly before the first release. A later change of the name of the
   same type is not possible. The attributes can change: a new Data structure
@@ -704,7 +731,7 @@ Feature: NGSI-LD API for Datasets, lean variant
 | create anonymous subscription | Subscription | Dataset | anonymous, only on open data, only create | private Datasets |
 | list and delete all subscriptions of the Dataset | Subscription | Dataset | **new** `DATASET_SUBSCRIPTION_MANAGE` | everybody else |
 | Context Source Registrations, entity maps, stored contexts | broker | – | nobody | everybody (403; anonymous 401) |
-| read `@context` of an available Data structure version (AC-3, Q20) | Dataset | Dataset | Group with `DATASET_PAYLOAD_READ`; anonymous when open data | everybody else |
+| read `@context` of an entity type of an available Data structure version (`GET …/jsonldContexts/{id}` on a named API of the Dataset; AC-3, AC-12) | Dataset | Dataset | Group with `DATASET_PAYLOAD_READ`; anonymous when open data | everybody else |
 
 - **New Permission:** `DATASET_SUBSCRIPTION_MANAGE` (type DATA, Scope Dataset).
   The default Roles **Data Steward** and **Data Owner** get it; the other
@@ -746,11 +773,13 @@ Feature: NGSI-LD API for Datasets, lean variant
 - New Helm values (secure default in brackets): NGSI-LD on/off (off), history
   on/off (off), database connection of the broker (none; required when
   NGSI-LD is on), maximum lifetime of anonymous subscriptions (1 hour),
-  maximum `joinLevel` (1), maximum number of anonymous subscriptions for each
-  Dataset (100), Kafka topics with an installation prefix.
+  maximum `joinLevel` (1), Kafka topics with an installation prefix. There is
+  no value for the number of anonymous subscriptions (Q18) and no shared dict
+  for the plugin.
 - One value, several consumers: the history switch goes to the broker and to
-  the config adapter; the public API base URL goes to portal-backend (context
-  IRIs) and to the config adapter (context base of the plugin). The Helm chart
+  the config adapter; the public API base URL goes to the config adapter
+  (context base of the plugin, `previewUrl` of the context links). Since D2 the
+  context IRIs do not use it. The Helm chart
   sets each from one value, so they cannot differ.
 - The egress NetworkPolicy of the broker (no private, link-local and cluster
   ranges) is required, not optional.
@@ -827,10 +856,41 @@ Feature: NGSI-LD API for Datasets, lean variant
   `@context` URL of a version does not name a Dataset. — Closed 2026-10-19:
   `jsonldContexts` below the named API (D1), deny route for the internal
   endpoint (D7). — Developer (design)
-- [ ] Q21 AC-49 and decision E10 still say "each entity type once in the
+- [x] Q23 Context URL of notifications (V-1, Run 5). Requirement (user,
+  2026-10-20): the context URL is the same in both directions — the public
+  URL `…/jsonldContexts/<URN>:<type>` that the client sends is also the URL in
+  the notification and in `GET /subscriptions/{id}`. Scorpio 6.0.1 replaces it
+  with its own implicit context URL (`scorpio.gateway.url`), and notifications
+  do not go through APISIX, so the plugin cannot fix it. Options: **A** — a
+  small patch in our Scorpio build (S1): when the subscription has a
+  `jsonldContext`, Scorpio keeps it as the URL of the notification and does not
+  load it; it compacts with the context of the request (internal URL, from
+  the plugin). The plugin sets `jsonldContext` to the public URL when the client
+  sends none. The receiver loads the URL with its own credentials (anonymous
+  only on open data). **B** — notifications through an APISIX relay route that
+  rewrites the URL (new route, the plugin must keep the target; more SSRF
+  surface). **C** — known limit, documented. Recommendation: A. — User,
+  Architecture board (patch of a third-party component)
+  — Decided 2026-10-20 by the user: **A**. Built in the Scorpio image (S1):
+  `scorpio/patches/0001-keep-jsonldContext-of-subscriptions.patch`; the plugin
+  side in #2547. Rejected also: APISIX routes by the source of the caller
+  (they do not change the notification, which does not pass APISIX). See the
+  Decision log.
+- [x] Q22 Delivery to civitas-core-deployment#397: from where and in which
+  version does the deployment get the guard plugin (Lua, in
+  civitas-core-platform) and the hardened Scorpio image? — Decided
+  2026-10-20 by the Architecture board: **P1** — the platform pipeline
+  publishes the plugin as a small image (`ngsi-ld-guard`, never run); an init
+  container of the APISIX pod copies the Lua files into an emptyDir (pattern of
+  `nifi-extensions`). **S1** — the platform pipeline builds the Scorpio image
+  from the pinned source, hardens, scans and publishes it (`scorpio`). Both
+  carry the version of the repository; the deployment changes them only at
+  release. See the Decision log. — Architecture board, release owner
+- [x] Q21 AC-49 and decision E10 still say "each entity type once in the
   Dataset", which D5 replaced (several Data storage nodes of one type, same
   version, D6). AC-12 still blocks all of `/jsonldContexts`, which D1 opens for
-  `GET /jsonldContexts/{urn}`. Correct AC-49, AC-12 and E10 with `/refine-spec`. — Developer
+  `GET /jsonldContexts/{urn}`. → AC-49, AC-12, E10, section 3, 5 and 6
+  corrected by `/refine-spec`, path B (2026-10-19). — Developer
 - [ ] Q14 Scorpio loads the `@context` documents directly from portal-backend.
   Must a separate backend serve them on the data path, or must Scorpio load
   them through APISIX like every other client? — Architecture board
@@ -861,7 +921,7 @@ Feature: NGSI-LD API for Datasets, lean variant
 | 2026-10-14 | Design before the spec is approved: the developer designs locally; the spec stays `draft` | Local comparison of the variants | Developer |
 | 2026-10-14 | ADR needed: exception from ADR 023, 032, 044 for the guard plugin (option a); OPA stays the decision point for Permissions; plugin denials logged in OPA decision log format | The plugin decides the Dataset boundary and reads bodies; the ADRs exclude that at the gateway | Developer, to the architecture board |
 | 2026-10-14 | Loss of read Permission, end of open data, expiry, unrelease: periodic RECONCILE (Flowable timer → adapter `ngsild`), owner rights from `authz-repository`; interval Helm value, default 5 min | No events exist for Assignment or membership changes; one mechanism covers all cases; fits ADR 031 | Developer |
-| 2026-10-14 | Guard plugin installed with the custom plugin mechanism of the APISIX chart (ConfigMap), no own APISIX image | Smallest change to the deployment | Developer |
+| 2026-10-14 | Guard plugin installed with the custom plugin mechanism of the APISIX chart (ConfigMap), no own APISIX image. **Superseded 2026-10-20 (Q22):** the plugin comes from a plugin image, not from a ConfigMap | Smallest change to the deployment | Developer |
 | 2026-10-14 | Validation schemas (JSON Schema 2020-12) generated by the config adapter from the inlined Data structure version and the NGSI-LD attribute types, shipped in the route configuration | Model Forge emits no events (ADR 052); the saga already carries the inlined Data structure | Developer |
 | 2026-10-14 | Scorpio uses the platform Kafka with SASL/SCRAM and an installation prefix for topics | ADR 026, 043 | Developer |
 | 2026-10-15 | Design approved by the developer. The developer coordinates the ADR (Q9) with the architecture board and the security architect asynchronously; the implementation assumes approval | Continue locally | Developer |
@@ -886,7 +946,7 @@ Feature: NGSI-LD API for Datasets, lean variant
 | 2026-10-15 | ~~H-12: the NGSI-LD sink ignores unknown fields after a Mapping~~ → replaced: the Mapping itself outputs only its target fields; the sink keeps rejecting unknown fields (AC-6). Effect on all Data storages: PostGIS no longer writes an unmapped source field that has the name of a column; FROST reads only the mapped fields (unchanged) | Nothing but the target may come out of a Mapping | Developer |
 | 2026-10-15 | H-13: the editor offers format `uri` for String attributes, so Relationships can be modelled (answers the editor part of PO question 11 technically; the PO can still decide otherwise) | Without it the typing rule `ref…` + `format: uri` cannot be used from the portal | Developer |
 | 2026-10-15 | H-12 behaviour change for PostGIS accepted; it goes into the release notes. The two remaining gaps of the projection (nested/array targets, Mapping without fields or replacing the root) go to the discussion list (question 12), not into code now | Consistent rule "only the target comes out of a Mapping"; the gaps need the deep target structure | Developer |
-| 2026-10-15 | E10: several Pipelines may write into one NGSI-LD Data storage (option A). The rule "a Data storage belongs to one Pipeline" does not apply to NGSI_LD; the other Data storages keep it. Rejected: B, several NGSI-LD Data storages with the same entity type in one Dataset (configuration twice, allowlist and `@context` link can differ); C, one Pipeline with several Data sources (rebuild of the flow planner for all Data storages) | Master data and measurements of one thing come from different Data sources (SQL, MQTT) and belong into one entity, e.g. a `WeatherObserved` with its `location` (required by the Smart Data Model) and its measurements. NGSI-LD merges the attributes of an entity anyway (upsert with `options=update`). Found while the demo collection `weather-ngsi-ld` was built | Developer, to the Product Owner (decided: AC-46 stays) |
+| 2026-10-15 | E10: several Pipelines may write into one NGSI-LD Data storage (option A). The rule "a Data storage belongs to one Pipeline" does not apply to NGSI_LD; the other Data storages keep it. Rejected: B, several NGSI-LD Data storages with the same entity type in one Dataset (configuration twice, allowlist and `@context` link can differ); C, one Pipeline with several Data sources (rebuild of the flow planner for all Data storages). **Note 2026-10-19:** alternative B is allowed since D5, with one Data structure version for each type (D6); option A stays | Master data and measurements of one thing come from different Data sources (SQL, MQTT) and belong into one entity, e.g. a `WeatherObserved` with its `location` (required by the Smart Data Model) and its measurements. NGSI-LD merges the attributes of an entity anyway (upsert with `options=update`). Found while the demo collection `weather-ngsi-ld` was built | Developer, to the Product Owner (decided: AC-46 stays) |
 | 2026-10-15 | AC-46 and E6: when an NGSI-LD Data storage is the target of several Pipelines, the config adapter does not set `Required Attributes` of `PutNgsiLdEntity` (each Pipeline writes only part of the attributes; upsert with `options=update` merges them). Value checks stay. With one Pipeline, required attributes are still checked | Otherwise every partial record would be rejected; same rule as the plugin for upsert with `options=update` | Developer |
 | 2026-10-15 | Deleting a Data storage that a Pipeline still writes into returns 409 for all Data storage types (came with AC-46) | With n:m links a storage can be in use by several Pipelines; deleting it would break them | Developer; agreed by the Product Owner 2026-10-19 (F15) |
 | 2026-10-15 | API change `DataSinkOutputDTO.pipelineId` → `pipelineIds` (list), came with AC-46; frontend adapted, `openapi.yaml` follows through the CI bot | A Data storage can have several Pipelines | Developer; agreed by the Product Owner 2026-10-19 (F16, release notes) |
@@ -922,6 +982,12 @@ Feature: NGSI-LD API for Datasets, lean variant
 | 2026-10-19 | D5 (replaces R-30 and the AC-49 rule "each type once"): a Dataset has one storage area in the broker (the Dataset in the entity ID). Several NGSI-LD Data storage nodes of a Dataset may have the same entity type, from one or several Pipelines. `validateUniqueNgsiLdEntityType` is removed; no database constraint | Matches the prototype and the PO decision of 2026-10-19 ("several Data storage nodes with the same or different models are the simple view"). AC-49 text and E10 must follow (Q21) | Developer |
 | 2026-10-19 | D6: all NGSI-LD Data storages of one Dataset with the same entity type use the same Data structure version; otherwise the portal rejects the save (409). Rejected: different versions, the plugin accepts the attributes of all of them (API writes not checked against one version) | The plugin, the `@context` and the validation need one rule set for each type | Developer |
 | 2026-10-19 | D7: the internal endpoint `/v1/contexts/{urn}` stays without authentication for Scorpio, NiFi and the plugin; APISIX gets a deny route `/v1/contexts/*` (404) above the portal-backend route; NetworkPolicy of portal-backend. Rejected: a second port of portal-backend (more Helm and Spring change); context documents in the route configuration (Scorpio still needs a URL) | The portal-backend route `/v1/*` would otherwise let every logged-in user read every model (found in the design) | Developer (design) |
+| 2026-10-20 | D8 (V-2): each entity type has its own `@context`, ID `<Data structure version URN>:<entity type>` (one path segment; the URN ends with a version, a type has no colon). Paths: `…/jsonldContexts/{id}` (C8) and `/v1/contexts/{id}` (C10). The context holds an explicit term for the entity type and for each attribute; no own `@vocab`. Rejected: core context first (forbidden: it must come last and is `@protected`); the types of all sinks in the context of the version (the document would change and Scorpio and clients cache it); `entityType` equal to the model title (free input since #2543) | The core context v1.9 sets `@vocab` to the NGSI-LD default namespace and comes last, so an own `@vocab` has no effect. A type that was no term expanded to `https://uri.etsi.org/ngsi-ld/default-context/<type>`, which contradicted C9 | Developer, after verification Run 5 |
+| 2026-10-19 | Q21 (`/refine-spec`, path B): AC-49 accepts several NGSI-LD Data storages with the same entity type and rejects another Data structure version of a type that the Dataset already has; AC-12 allows `GET /jsonldContexts/{urn}` for the URNs of the Dataset and gives 404 for other URNs; E10 gets a note. Sections 3, 5 and 6 follow. The AC-49 decision of 2026-10-19 above stays as history | The texts must agree with D1, D5 and D6. Acceptance criteria changed: the Product Owner sees them again in the spec MR | Developer, to the Product Owner |
+| 2026-10-19 | `/refine-spec` (path B) for civitas-core-deployment#397: the deployment notes in section 12 follow D-e (history on), Q17 (reconcile 1 min), Q18 (no shared dict) and design 11.10 (deny route for `/v1/contexts/*`, NetworkPolicy of portal-backend, no public context base value). Delivery of the plugin and the Scorpio image is open (Q22). AC-1 and AC-2 do not change | The notes were older than the decisions of 2026-10-19; the delivery path across repositories was not described | Developer |
+| 2026-10-20 | Q22: **P1** — the guard plugin is a small image of civitas-core-platform (`ngsi-ld-guard`, Lua files below `/opt/civitas/apisix-plugins`, never run). An init container of the APISIX pod copies them into an emptyDir; APISIX mounts it read-only and loads it through `extra_lua_path`. **S1** — the Scorpio image is built in the civitas-core-platform pipeline from the pinned source (6.0.1), distroless, non-root, `linux/amd64` and `linux/arm64`, scanned and published (`scorpio`). Both carry the version of the repository; the deployment changes them only at release. Rejected: own APISIX image (APISIX updates tied to the platform build), a copy of the Lua files in the deployment repository (two copies of security code), a Helm chart with the ConfigMap, download at pod start, Kubernetes image volumes (Kubernetes version of the Operator); for Scorpio: a separate repository, the upstream image (not hardened, amd64 only), the upstream binaries on our base image | One source of the plugin code, versioned and scanned like the other platform images; same pattern as `nifi-extensions`; container image guidelines | Architecture board |
+| 2026-10-20 | Q23 option A: the `jsonldContext` of a subscription is the context URL in both directions. The platform patches Scorpio 6.0.1 in its image build (`scorpio/patches/0001-keep-jsonldContext-of-subscriptions.patch`): Scorpio keeps the `jsonldContext` of the client as the URL of the notifications (`Link`, `@context`) and of `GET /subscriptions/{id}`; it never loads it (create, notification), and it compacts with the context of the request. The patch also sets the `Link` header after a PATCH and sends the tenant header only for a named tenant. Contract with the plugin: on create and PATCH, body `jsonldContext` = public URL, no body `@context`, `Link` = internal URL of the same document, `Content-Type: application/json`. Rejected: B (relay route, more SSRF surface), C (known limit), APISIX routes by the source of the caller (the notification does not pass APISIX; the source address is a weak identity in the cluster) | Requirement of the user: the same URL in both directions; the public URL needs credentials, so the broker must not load it; S1 gives the platform its own Scorpio build | User |
+| 2026-10-20 | D9 (W-4): names that the NGSI-LD core context v1.9 defines keep their core IRI. The context document gives them no own term (the core context comes last, is `@protected` and wins). Member names of an NGSI-LD entity or attribute (`value`, `object`, `objectList`, `objectType`, `languageMap`, `vocab`, `json`, `valueList`, `observedAt`, `createdAt`, `modifiedAt`, `deletedAt`, `datasetId`, `instanceId`, `unitCode`, `scope`, `lang`, `previous…`) are rejected as attribute names (release of the NGSI-LD Data storage). An entity type must not be a core term (portal-backend 400, config adapter). Other core terms (`description`, `status`, `location`, …) stay allowed as attributes, with the core IRI (`name` is no core term and gets an own term; X-5). Added 2026-10-21 (X-6): the six terms of the core context v1.9 that the core context of Scorpio 6.0.1 does not define (`EntityMap`, `entityMapLifetime`, `jsonldContext`, `lastN`, `ngsildConformance`, `splitEntities`) are also rejected as attribute names: a client with the official core context and the broker would expand them to different IRIs, whatever our context says. Check the list again when Scorpio is updated. Rejected: reject all core terms as attributes (`status`, `name`, `location` are common in Smart Data Models); core context first (forbidden) | The core context wins for its terms; C9 must say what really happens. Member names make the entity ambiguous. Core names for standard attributes give interoperability | Developer, after verification Run 6 (user: "fix") |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->
@@ -990,7 +1056,7 @@ must not be merged before that decision.**
 | Area | Component | Change |
 |---|---|---|
 | helm | new component `scorpio` (civitas-core-deployment) | New Helm chart and hardened image: Scorpio all-in-one with Kafka, at least 2 replicas, default tenant only, external database from the Operator, Kafka with SASL/SCRAM and installation prefix for topics, history switch, NetworkPolicy (ingress only from APISIX, NiFi, config adapter; egress to the database, Kafka and the internet for notifications, no private or cluster ranges) |
-| helm | `apisix` | Install the guard plugin with the chart's custom plugin mechanism (ConfigMap, Lua path), add it to the plugin list |
+| helm | `apisix` | Install the guard plugin from the plugin image of the platform (init container, emptyDir, Lua path; Q22), add it to the plugin list |
 | helm | `config-adapters` | New values: broker URL, history switch, reconcile interval, maximum lifetime of anonymous subscriptions, maximum `joinLevel` |
 | apisix | **new** plugin `ngsi-ld-guard` (Lua, new folder in civitas-core-platform) | Enforces the rules of 11.4 on every request of an NGSI-LD route; answers `/types` and `/attributes`; filters responses; logs denials (ADR 032, ADR 034) |
 | config-adapter | `config-adapter-apisix` | Upstream of an NGSI-LD route is Scorpio, not the gateway. Adds the guard plugin with its configuration (11.2 C3) to the route body; keeps it on update and restore. Removes any client header `NGSILD-Tenant`. Reuse from `feat/ngsi-ld`: `RouteUpstreamKind`, `RouteUpstreams`, `PathRewrite`, route label |
@@ -1057,7 +1123,7 @@ GS CIM 009 V1.9.1 with the deviations D-a to D-h.
 | `POST /subscriptions` | Set the ID (C2); every `entities` entry with prefix in `id` or with `idPattern` set to the prefix (one entry per allowed type if only `watchedAttributes`); target in the allowlist and not in private or cluster ranges; anonymous: only create, `expiresAt` ≤ maximum |
 | `GET/PATCH/DELETE /subscriptions/{id}` | Dataset in the ID = route; owner = `sub`, or manager (second OPA decision on the path `subscription-management`) |
 | `GET /subscriptions` | Read from Scorpio, keep the IDs of the Dataset (and of the owner unless manager), paginate in the plugin |
-| Blocked | `/csourceRegistrations`, `/entityMap`, `/jsonldContexts`, `/csourceSubscriptions` → 403 (also mapped in OPA). Exception since 2026-10-19: `GET /jsonldContexts/{urn}` for the URNs of the Dataset (11.10, D1) |
+| Blocked | `/csourceRegistrations`, `/entityMap`, `/jsonldContexts`, `/csourceSubscriptions` → 403 (also mapped in OPA). Exception since 2026-10-19: `GET /jsonldContexts/{id}` for the context IDs of the entity types of the Dataset (11.10, D1, D8) |
 
 ### 11.5 Flow
 
@@ -1233,10 +1299,10 @@ Input: decisions D1 to D7 of 2026-10-19 (Decision log), code of `feat/ngsi-ld-le
 | Area | Component | Change |
 |---|---|---|
 | portal-backend | `NgsiLdContextService` | Namespace of the terms = logical Data structure URN (the versioned URN without the version part) + `#`, no API base URL (D2). Context links of a named API point to the `jsonldContexts` path of this named API (D1) |
-| portal-backend | `NgsiLdContextController`, `security.permit-paths` | The endpoint `/v1/contexts/{urn}` stays, without authentication, **for cluster-internal callers only** (Scorpio, NiFi, guard plugin). The response is no longer `Cache-Control: public` |
+| portal-backend | `NgsiLdContextController`, `security.permit-paths` | The endpoint `/v1/contexts/{id}` (D8) stays, without authentication, **for cluster-internal callers only** (Scorpio, NiFi, guard plugin). The response is no longer `Cache-Control: public` |
 | portal-backend | `DataSinkService` | `validateUniqueNgsiLdEntityType` is removed (D5). New check: all NGSI-LD Data storages of one Dataset with the same entity type use the same Data structure version (D6); otherwise 409 with a clear message |
 | portal-frontend | NGSI-LD panel, named API page | Shows the error of D6. Shows the context links of the named API (new path) |
-| apisix | `ngsi-ld-guard` | Answers `GET …/jsonldContexts/{urn}` itself (D1). Accepts and rewrites context URLs only in `@context` members and `Link` header values, never in other strings (also fixes R-7) |
+| apisix | `ngsi-ld-guard` | Answers `GET …/jsonldContexts/{id}` itself (D1, D8). Accepts and rewrites context URLs only in `@context` members and `Link` header values, never in other strings (also fixes R-7) |
 | authz | OPA data, Rego tests | `GET jsonldContexts/{id}` on an NGSI-LD route maps to READ (open data: anonymous allowed). `GET jsonldContexts` (list), POST and DELETE stay denied |
 | config-adapter | `config-adapter-apisix` (guard configuration C3) | Context URLs for each entity type in the internal form; the plugin builds the public form from the route itself |
 | config-adapter | `config-adapter-nifi` (`NgsiLdSinkStage`) | Sets `Observed At Field` = `dateObserved` only when the Data structure version has `dateObserved` as String with format `date-time` (D3) |
@@ -1250,11 +1316,11 @@ is needed. Nothing of it is released yet.
 
 | # | Contract | Change |
 |---|---|---|
-| C3 | Guard plugin configuration | The context URL of each entity type is given in the internal form. The plugin accepts a context URL from a client when it is the internal form or the public form of a URN of the Dataset below **any** named NGSI-LD API of the same Dataset (pattern: `<api base>/v1/datasets/<own Dataset>/<any slug>/ngsi-ld/v1/jsonldContexts/<URN of an own type>`). In responses it writes the public form of its own route |
+| C3 | Guard plugin configuration | The context URL of each entity type is given in the internal form. The plugin accepts a context URL from a client when it is the internal form or the public form of a context ID of the Dataset below **any** named NGSI-LD API of the same Dataset (pattern: `<api base>/v1/datasets/<own Dataset>/<any slug>/ngsi-ld/v1/jsonldContexts/<URN>:<own entity type>`, D8). In responses it writes the public form of its own route |
 | C6 | NiFi `PutNgsiLdEntity`, property `Observed At Field` | Meaning changed: the field stays an attribute; its value must be a date-time (shared format rules, `t/format-cases.json`); `observedAt` = the value in UTC. Unset: no `observedAt` |
-| C8 | Public API path | New: `GET https://api.<domain>/v1/datasets/{datasetId}/{slug}/ngsi-ld/v1/jsonldContexts/{urn}` ("Serve @context", GS CIM 009) for the URNs of the Data structure versions of the Dataset. Other URNs: 404. Response `application/ld+json`, `Cache-Control: private` |
-| C9 | Term IRIs (new, written down) | `<logical Data structure URN>#<term>`; `@vocab` the same. Stable across versions and API domains. The same Data structure in two Datasets gives the same IRIs |
-| C10 | Internal context endpoint (new, written down) | `http://<portal-backend service>/v1/contexts/{urn}`, without authentication, only AVAILABLE versions (AC-4). Never reachable through APISIX (deny route, test) |
+| C8 | Public API path | New: `GET https://api.<domain>/v1/datasets/{datasetId}/{slug}/ngsi-ld/v1/jsonldContexts/{id}` ("Serve @context", GS CIM 009). `{id}` = `<Data structure version URN>:<entity type>` of an entity type of the Dataset (D8). Other IDs: 404. Response `application/ld+json`, `Cache-Control: private` |
+| C9 | Term IRIs (new, written down) | `<logical Data structure URN>#<term>` for the entity type and each attribute of the Data structure; each is an explicit term (D8). Exception (D9): a name that the core context defines keeps its core IRI and gets no own term; member names of NGSI-LD are no attributes, and an entity type is never a core term. No own `@vocab`: the core context comes last and its `@vocab` wins, so a term that is not in the context expands to the NGSI-LD default namespace. Stable across versions and API domains. The same Data structure in two Datasets gives the same IRIs |
+| C10 | Internal context endpoint (new, written down) | `http://<portal-backend service>/v1/contexts/{id}` (D8), without authentication, only AVAILABLE versions (AC-4). Never reachable through APISIX (deny route, test) |
 
 #### Data and migration
 
@@ -1273,15 +1339,15 @@ sequenceDiagram
     participant G as ngsi-ld-guard
     participant B as portal-backend (internal)
     participant S as Scorpio
-    C->>A: GET …/ngsi-ld/v1/jsonldContexts/{urn}
+    C->>A: GET …/ngsi-ld/v1/jsonldContexts/{id}
     A->>A: OPA: READ on the Dataset (anonymous only for open data)
     A->>G: request
-    G->>G: URN is a type of this Dataset? else 404
-    G->>B: GET /v1/contexts/{urn} (cluster-internal)
+    G->>G: ID is a type of this Dataset? else 404
+    G->>B: GET /v1/contexts/{id} (cluster-internal)
     B-->>G: @context (AVAILABLE only)
     G-->>C: 200 application/ld+json, private
     Note over C,S: Writes and queries: the client sends the public URL;<br/>the plugin rewrites only @context and Link to the internal URL;<br/>Scorpio loads it from portal-backend directly.
-    C->>A: GET /v1/contexts/{urn} (old public path)
+    C->>A: GET /v1/contexts/{id} (old public path)
     A-->>C: 404 (deny route)
 ```
 
@@ -1299,7 +1365,7 @@ sequenceDiagram
 
 | Entry point or flow | Who reaches it | Attacker gains | Control |
 |---|---|---|---|
-| `GET …/jsonldContexts/{urn}` | Internet; anonymous for open data | The model of a Dataset without read access | OIDC, OPA READ on the Dataset; plugin: URN must be a type of the Dataset, else 404 (W-1, W-3) |
+| `GET …/jsonldContexts/{id}` | Internet; anonymous for open data | The model of a Dataset without read access | OIDC, OPA READ on the Dataset; plugin: the ID must be an entity type of the Dataset, else 404 (W-1, W-3) |
 | Old path `/v1/contexts/*` through APISIX | Internet, logged-in users | All published models | Deny route with higher priority; automated test with and without login (W-1, AR-16) |
 | Internal `/v1/contexts/*` | Pods in the cluster | Published models | NetworkPolicy of portal-backend; only AVAILABLE versions; models are metadata, no payload (AR-16) |
 | Context URL rewrite | Internet | SSRF through a rewritten notification URL (R-7) | Rewrite only in `@context` members and `Link` values (W-12, W-16) |
@@ -1339,26 +1405,203 @@ see 12.9).
 
 ### civitas-core-deployment#397
 
-- Not changed in the deployment repository (Decision log). What it needs (values as of
-  2026-10-15; history default and reconcile interval changed 2026-10-19, see C7):
+Built 2026-10-19 in civitas-core-deployment, branch `feat/397-scorpio-ngsild` from `origin/develop`
+(`28f4521`), not committed yet. It replaces the earlier rule "Helm only in the dev environment"
+(Decision log 2026-10-15) for this work item.
 
-| Part | Content | Secure default |
-|---|---|---|
-| Component `scorpio` | Helm chart (own chart in the Helmfile, ADR 012), image built from Scorpio 6.0.1 source like `dev-environment/ngsi-ld/scorpio/Dockerfile`, hardened per container-image guidelines (non-root, read-only root FS, pinned digest) | `ngsild.enabled: false` |
-| Replicas | ≥ 2 replicas, PDB, rolling update `maxUnavailable: 0` | – |
-| Database | PostgreSQL + PostGIS, from the platform deployment or external from the Operator: host, port, database, user, password from a Secret. No `CREATEDB` right. Scorpio runs only the default tenant | required when enabled |
-| Kafka | platform Kafka with SASL/SCRAM (ADR 043): own KafkaUser for Scorpio, topics `civitas.scorpio.*` (ENTITY, REGISTRY, TEMPORAL, SUB_ALIVE, SUB_SYNC, HIST_SUB_SYNC). Open: Scorpio's Kafka client settings for SCRAM (spec Q10) | – |
-| History | `SCORPIO_HISTORY_AUTORECORDING` from `ngsild.history.enabled`; the same value to the config adapter (`APISIX_NGSILD_HISTORY_ENABLED`) | `false` |
-| NetworkPolicy | ingress to Scorpio only from APISIX, NiFi, config adapter; egress to the database, Kafka, DNS, and the internet on 443/80 without private, link-local and cluster ranges (notifications) | default deny |
-| APISIX | install `apisix-plugins/ngsi-ld-guard` with the chart's custom-plugin mechanism (ConfigMap mounted below a Lua path, `apisix.customPlugins` / `extra_lua_path`), add `ngsi-ld-guard` to the enabled plugin list; route for public `@context` documents (`/v1/contexts/*`, GET/HEAD, no auth) like `dev-environment/apisix/seed-routes.sh` step 5 | – |
-| Config adapter | env: Scorpio URL, broker URL for APISIX upstream, public/internal context base, history flag, anonymous max lifetime (`PT1H`), max joinLevel (`1`), reconcile interval (`PT5M`), authz-repository user-context URL, OPA URL/policy | NGSI-LD off when the Scorpio URL is empty |
-| NiFi | `nifi-ngsild-nar` in the NiFi image; broker URL and internal context base for the config adapter's NiFi stage | – |
-| Linkerd | Scorpio meshed; egress to external notification targets outside the mesh | – |
-| Kyverno | the Scorpio chart must pass the enforced policies | – |
-| APISIX shared dict | `nginx_config.http.custom_lua_shared_dict.ngsi-ld-guard-locks: 1m` (lock for anonymous subscriptions; without it the plugin rejects them) | required |
-| Rate limiting | an APISIX global rule (e.g. `limit-count`/`limit-req`) for NGSI-LD routes, at least for anonymous clients (spec G-8) | Operator decides the values |
-| One value, several consumers | history switch → Scorpio `SCORPIO_HISTORY_AUTORECORDING`, config adapter `APISIX_NGSILD_HISTORY_ENABLED` and `NGSILD_HISTORY_ENABLED`; public API base URL → portal-backend `civitas.api.base-url` and config adapter `APISIX_NGSILD_CONTEXT_PUBLIC_BASE` | from one Helm value each |
-| DNS check | `APISIX_NGSILD_RESOLVE_TARGETS` stays `true`; the APISIX pod must resolve public names | `true` |
+What was built, by component:
+
+| Component | Change |
+|---|---|
+| `scorpio` (new) | Own chart `charts/scorpio`: Deployment, Service, ServiceAccount without API token, PDB. Non-root, read-only root FS, `/tmp` emptyDir, startup/readiness/liveness on `/q/health/*`, preStop sleep, rolling update `maxUnavailable: 0`. Production 2 replicas with PDB, development 1 replica without PDB. Scorpio env: database (`DBHOST`…`DBPASS` from the Secret), Kafka (`BUSHOST`, `BUSPORT`), topics `civitas.scorpio.*`, `SCORPIO_HISTORY_AUTORECORDING`. Values in `scorpio.scorpio.*`: `history.enabled` (`true`), `kafka.topicPrefix`, `subscriptions.anonymousMaxLifetime` (`PT1H`), `subscriptions.reconcileInterval` (`PT1M`), `query.maxJoinLevel` (`1`) |
+| `scorpio` database | `databases.yaml`: database `ngsild` with PostGIS in the platform PostgreSQL, role without superuser and without `CREATEDB`; Secret `db-ngsild`. External database: `databases.ngsild.embedded: false` and the host name (README) |
+| `scorpio` NetworkPolicies | Ingress to Scorpio only from APISIX, NiFi, config adapter. Egress (`scorpio-egress`): DNS, platform PostgreSQL, Kafka, APISIX gateway (`@context`), and 0.0.0.0/0 and ::/0 on 80/443 without private, shared, loopback, link-local and reserved ranges. Policies in the namespaces of Kafka, PostgreSQL and authz that admit Scorpio and the config adapter (RECONCILE reads authz-repository). Linkerd variants, including egress to the control plane |
+| `apisix` | Only with the component: the full default plugin list of APISIX 3.18 (`components/apisix/default-plugins.yaml`) plus `ngsi-ld-guard`, `customPlugins` with `extra_lua_path` and no ConfigMap. Init container `install-ngsi-ld-guard` copies the plugin out of the image `images.apisix.ngsiLdGuard` (platform registry) into the emptyDir `apisix-custom-plugins`, mounted read-only at `/usr/local/apisix/custom_plugins` (Q22, P1) |
+| `scorpio` APISIX route | `ngsild-contexts-internal`: `/v1/contexts/*` on the cluster-internal host `apisix-gateway.<apisix namespace>.svc.cluster.local` to portal-backend. GET and HEAD only; removes `Authorization`, `X-Userinfo`, `X-Access-Token`, `X-Allowed-*` |
+| `portal` APISIX routes | Always (also with NGSI-LD off): deny routes for `/v1/contexts/*` without host, on `portal.` and on `management.`, priority 100, `fault-injection` abort 404 (D7) |
+| `portal` | `CIVITAS_NGSILD_ENABLED=true` only with the component |
+| `config-adapters` | Only with the component: `NGSILD_SCORPIO_URL`, `NGSILD_HISTORY_ENABLED`, `NGSILD_RECONCILE_INTERVAL`, `NGSILD_AUTHZ_USER_CONTEXT_URL`, `NGSILD_PORTAL_DATASET_STATE_URL`, `APISIX_NGSILD_*` (broker URL, internal context base, OPA URL and policy, history, anonymous max lifetime, max joinLevel, `RESOLVE_TARGETS=true`), `NIFI_NGSILD_BROKER_URL`, `NIFI_NGSILD_CONTEXT_INTERNAL_BASE`. Without the component no variable is set |
+| tests | `tests/test_environments_config.py`: 6 template tests — off by default (AC-1), deny routes, on with the platform database (AC-2, history, one value for several consumers, plugin list, internal route; Q22: both images from the platform registry, init container and read-only plugin volume, no ConfigMap with plugin code, preStop sleep action), NetworkPolicies, external database with history off |
+
+Checked: the 13 tests of `tests/test_environments_config.py` pass (again after Q22, 2026-10-20);
+a mutation (deny priority 5) fails the deny test. `helmfile template` and `helmfile lint` (local)
+pass. Kyverno (`.ci/policies/verify-kyverno-policies.sh`) with `scorpio` in the components:
+`scorpio` and `apisix` pass local and production without findings. Pre-commit hooks pass except
+prettier (not run, no Node.js on the machine). With NGSI-LD off, the render differs from
+`develop` only in the deny routes and the unique host list. **Not checked:** no deployment to a
+cluster (AC-2 live, CNI behaviour of the egress policy, Linkerd egress). The two images were not
+built (no Docker on the machine): the Dockerfiles, the CI jobs and the `resty` test job of the
+plugin did not run. The Scorpio image is distroless; the chart therefore uses the `sleep` action
+of Kubernetes for preStop (Kubernetes 1.30 or later).
+
+Deviations from the design and the notes:
+
+1. **Switch.** The component `scorpio` in the list of components switches NGSI-LD on, not a value
+   `ngsild.enabled` (C7). The other components test `has "scorpio" .Values.components`. The
+   settings are in `scorpio.scorpio.*`, not `ngsild.*`. Reason: the repository switches optional
+   components this way, and databases, secrets and NetworkPolicies are collected only for listed
+   components, so "off" adds nothing.
+2. **Images (Q22, decided 2026-10-20: S1 and P1).** `images.scorpio.scorpio` and
+   `images.apisix.ngsiLdGuard` point to the platform registry (`.../civitas-core-platform/scorpio`
+   and `.../ngsi-ld-guard`). The tag is `develop` until the first release that publishes the two
+   images; the release owner then sets the release version, like for the other platform images.
+   Until the platform branch below is merged, the two images do not exist, and a deployment with
+   the component `scorpio` cannot pull them (NGSI-LD is off by default). The upstream image
+   (interim of 2026-10-19) is removed.
+3. **Kafka (Q10 open, ADR 043).** Plain internal listener, no SASL/SCRAM and no KafkaUser, decision
+   of the developer 2026-10-19. The platform Kafka has no authenticated listener today; other
+   components use the same listener.
+4. **Plugin (Q22, P1).** The init container `install-ngsi-ld-guard` copies the Lua files from the
+   plugin image into the emptyDir `apisix-custom-plugins`; APISIX mounts it read-only. The
+   placeholder plugin and the ConfigMap (`extraDeploy`) of 2026-10-19 are removed. The plugin still
+   needs the shared dict `ngsi-ld-guard-locks` for anonymous subscription creates; the deployment
+   does not declare it (Q18: no limit on the number), so these creates get 503 (fail closed) until
+   the plugin drops the lock (follow-up below). *Done 2026-10-20 in civitas-core-platform (R-46):
+   the plugin has no lock and needs no shared dict; the deployment needs no change.*
+5. **D7 changed.** portal-backend stays reachable only from APISIX. Its NetworkPolicy works per
+   port, and portal-backend trusts the `X-Allowed-*` headers: with ingress from NiFi, a Pipeline
+   (for example with the HTTP connector) could forge them. Decision of the developer 2026-10-19:
+   Scorpio, NiFi and the plugin load the `@context` through a cluster-internal APISIX route. The
+   internal context base is `http://apisix-gateway.<apisix namespace>.svc.cluster.local/v1/contexts`.
+   The developer asked for authentication on that route; Scorpio loads a `@context` without
+   credentials, so the route has no token check. It removes the identity headers and allows
+   GET and HEAD only. **To confirm by the developer; record in the Decision log by `/refine-spec`
+   (also touches Q14).**
+6. **Deny routes.** Three routes instead of one, because APISIX matches routes with a host before
+   routes without a host: no host (priority above `portal-backend-internal`, 1), `portal.` and
+   `management.` (above 10). `fault-injection` instead of `serverless-pre-function`. Always on.
+7. **Plugin list.** With NGSI-LD on, APISIX gets an explicit plugin list; it must be updated with
+   every APISIX update. Without NGSI-LD nothing changes.
+8. **Ingress hosts of APISIX** are now unique. Needed because the deny routes add hosts a second
+   time; it also removes the existing duplicate `portal.` host.
+9. **Not passed:** the maximum number of anonymous subscriptions (Q18 removed it). Rate limiting
+   (G-8) is not built; the README tells the Operator to add a global rule.
+10. **Section 8** still says "history on/off (off)" and "maximum number of anonymous
+    subscriptions (100)"; built per D-e and Q18 (on, no number). Section 8 to correct by
+    `/refine-spec`.
+
+Follow-up work found (proposals for work items):
+
+- Done for Q22 (2026-10-20): civitas-core-platform branch `feat/ngsild-release-images` (from
+  `d11e75aed`, not committed): `scorpio/Dockerfile` and `README.md` (source commit `59675831`
+  checked with SHA-256, Maven build on the build platform, runtime
+  `gcr.io/distroless/java21-debian12:nonroot` pinned by digest), `.gitlab/ci/scorpio.yml`;
+  `apisix-plugins/ngsi-ld-guard/Dockerfile` and `.dockerignore` (alpine pinned by digest, files
+  444, user 1000), `.gitlab/ci/apisix-plugins.yml` (rules tests with `resty` in
+  `apache/apisix:3.18.0-ubuntu`, then build, Trivy scan, publish with `$REVISION`, SBOM);
+  includes in `.gitlab-ci.yml`; the Helm section of the plugin README. Merge it into `develop` before
+  the deployment branch, so that the `develop` images exist.
+- civitas-core-platform (#2547): the plugin still takes the lock `ngsi-ld-guard-locks` around the
+  count of anonymous subscriptions, which Q18 removed. Remove the count and the lock, or the
+  deployment declares the shared dict. — Done 2026-10-20 (R-46): count and lock removed.
+- Release owner: set the tags of `images.scorpio.scorpio` and `images.apisix.ngsiLdGuard` to the
+  release version at the first release with NGSI-LD.
+- civitas-core-platform: the defaults in `config-adapter-application/.../application.properties`
+  (`apisix.ngsild.history.enabled=false`, `ngsild.history.enabled=false`,
+  `max-anonymous-subscriptions=100`, `ngsild.reconcile.interval=PT5M`) differ from D-e, Q17 and Q18.
+  The Helm values set them, but the defaults should match.
+- civitas-core-deployment: SASL/SCRAM for Scorpio when the platform Kafka gets it (ADR 043, Q10).
+- civitas-core-deployment: switch NGSI-LD on in the staging environment when #2543 to #2548 are
+  merged, and UAT on a cluster (AC-2, egress, Linkerd).
+- Q23 (option A, 2026-10-20): civitas-core-platform branch `feat/ngsild-release-images`.
+  `scorpio/patches/0001-keep-jsonldContext-of-subscriptions.patch` and `patches/README.md`: four
+  changes in `SubscriptionController` (create), `SubscriptionService` (create, PATCH, reload,
+  sync) and `SubscriptionTools.getContextForNotification`, plus the plain unit test
+  `CivitasJsonldContextTest` (5 tests). The `Dockerfile` applies the patches with `git apply`
+  (fails when a patch does not fit) and runs `Civitas*Test`. The dev environment builds the same
+  image (`dev-environment/ngsi-ld/docker-compose.yml`, image `civitas/scorpio:6.0.1-patch1`);
+  `dev-environment/ngsi-ld/scorpio/Dockerfile` is removed (this also closes R-33). Checked locally
+  with JDK 21 and Maven 3.9.9: the patch applies to the fresh source of commit `59675831`, the
+  5 tests pass, the build of the Dockerfile (AllInOneRunner, Kafka profile) passes; the 5 tests
+  fail against the unpatched source. **Not checked:** a Scorpio with PostgreSQL and Kafka (real
+  notifications), the image build itself (no Docker). The deployment needs no change.
+- V-4 (from Run 5 of #2542, checked 2026-10-20): met in `feat/397-scorpio-ngsild`. The deployment
+  has three `/v1/*` routes to portal-backend: `portal-backend-internal` (no host, priority 1),
+  `portal-backend` (`portal.`, 10) and `portal-backend-api` (`management.`, 10). Each has a deny
+  route for `/v1/contexts/*` on the same host with priority 100 (deviation 6). A deny route
+  without a host only, as V-4 recommends, is not enough: APISIX matches routes with a host first.
+  The NetworkPolicy `portal-backend` (ingress from APISIX only) is already on `develop`. Template
+  test: `_assert_contexts_denied_on_public_hosts` finds every public route that can send
+  `/v1/contexts/*` to portal-backend and requires a deny route on its host with a higher priority.
+  It runs with NGSI-LD off and on. Mutations "no deny route on `management.`" and "deny priority
+  10" fail the check.
+- Fixes of the verification of 2026-10-20 (section 13, #397), not committed:
+  - F-1: new APISIX global rule `ngsild-require-guard`
+    (`components/apisix/values/configuration/base-values.yaml.gotmpl`), always present. While the
+    `ngsi-ld-guard` plugin is not loaded, it answers 503 to every path that contains `/ngsi-ld/`
+    (normalized `ngx.var.uri`, any case). So the routes of released NGSI-LD Datasets fail closed
+    when NGSI-LD is off, also when Scorpio stays installed. With the plugin loaded, the rule does
+    nothing. README "Switch NGSI-LD off": set `scorpio.scorpio.enabled: false` first, so that
+    Helmfile removes Scorpio, and remove the component later. Tests: the rule is in the render
+    with NGSI-LD off, on and with `enabled: false`; the rendered Lua function, run locally with
+    stubs (LuaJIT through `lupa`, not a project dependency): 503 for NGSI-LD paths without the
+    guard, no effect with the guard or on other paths. **Not checked:** APISIX on a cluster.
+  - F-5: APISIX, portal and config adapter use one switch: the component `scorpio` in the list
+    and `scorpio.scorpio.enabled`. Test `test_ngsild_switched_off_with_the_enabled_value`: no
+    Scorpio, no plugin, no NGSI-LD variables, the global rule present, the database stays (AC-45).
+  - F-2: the tags of `scorpio` and `ngsi-ld-guard` are `v1.3.0`, like the other platform images,
+    so that the release changes all platform tags together. The test requires the same version as
+    the config adapter. Known limit: the platform releases up to `v1.3.0` do not contain the two
+    images. With NGSI-LD on, the pods do not start until the release that brings them; for tests
+    before that release, the Operator sets the tags of a pipeline build (README).
+  - F-4: README "Database": the platform also generates `db-ngsild` for an external database. The
+    Operator sets the password in it after the first deployment (`kubectl patch`, restart); the
+    generator keeps existing values. The test checks that the Secret is generated and kept. The
+    test value `secret.generate: false` is removed: no template reads it.
+  - F-3: README "Network": targets on ports other than 80 and 443 need an egress policy of the
+    Operator. The rule in portal and plugin is not changed (other work item, spec gap): see the
+    follow-up below.
+  - F-6: the texts of the plugin image (deployment `images.yaml`, README, init container comment;
+    platform `apisix-plugins/ngsi-ld-guard/Dockerfile` and README) say that the init container
+    runs `cp` from the image once.
+  - Follow-up, proposal for `/refine-spec 2547`: one rule for the ports of notification targets
+    in portal, plugin and egress policy, for example only 80 and 443 (the portal and the plugin
+    reject other ports), or a Helm value with the ports for all three.
+- Fixes of verification Run 2 (section 13, #397, Y-1 to Y-7), 2026-10-20, not committed:
+  - Y-1, Y-6: two lines for the NGSI-LD paths of named APIs, both matching only
+    `^/v1/datasets/[^/]+/[^/]+/ngsi-ld(/|;|$)` (any case), the position after the slug that the
+    config adapter forwards (`PathRewrite`). An STA API with the slug `ngsi-ld` is not affected.
+    1. NGSI-LD off: an nginx `location` in the server block of APISIX
+       (`apisix.nginx.configurationSnippet.httpSrv`) answers 503 before APISIX routes the
+       request. Global rules of the Operator cannot switch it off; nginx matches the decoded URI,
+       `;` covers path parameters.
+    2. Always: the global rule `ngsild-require-guard` now uses `serverless-post-function` (not
+       the usual `serverless-pre-function` of Operator rules) and the normalized `ctx.var.uri`
+       of the router. It covers a plugin that fails to load while NGSI-LD is on. README: the
+       Operator must not use `serverless-post-function` in an own global rule (APISIX removes a
+       plugin that is in two global rules from both); a test checks that no platform rule does.
+  - Y-7: the test requires the exact logic of the rule (an inverted condition fails, checked by
+    mutation) and runs one table of 11 paths against the patterns of the rule and of the nginx
+    location. No new dependency: the patterns are PCRE, the test uses Python `re`.
+  - Y-3: a plugin or route with `part: <component>.<part>` exists only while that part is
+    enabled (configuration release of apisix; the component files are read before the values of
+    the components, so they cannot test the value). The internal `@context` route and plugin use
+    `part: scorpio.scorpio`. The networkpolicies component skips all policies of a component
+    whose parts are all switched off, except its default-deny (checked by mutation). The default
+    render has the same NetworkPolicies as before.
+  - Y-2: accepted by the developer, the release creates the image versions.
+  - Y-4: not changed, spec gap of #2547 (follow-up above).
+  - Y-5: not changed. The secrets component writes every database password also into the
+    PostgreSQL namespace; it cannot see `embedded: false` of the environment, because the
+    environment values load after the defaults. Same for all components with an external
+    database. Proposal for a work item: the secrets component skips the PostgreSQL namespace for
+    databases with `embedded: false`.
+  - **Not checked:** nginx and APISIX on a cluster (the location and the rule are checked as
+    rendered text and patterns only).
+- Fixes of verification Run 3 (section 13, #397, Z-1 to Z-3), 2026-10-21, not committed:
+  - Z-1: README text corrected. The internal `@context` route stays in APISIX after a switch-off,
+    because the configuration job only sends `PUT`. The README gives the Admin API `DELETE` of the
+    route, the service and the plugin config. The job is not changed: deleting objects is the
+    same gap for every component (missed edge case of Run 3, proposal for a work item).
+  - Z-2: the pattern of the location and of the rule is now
+    `^/v1(;[^/]*)?/datasets(;[^/]*)?/[^/]+/[^/]+/ngsi-ld(/|;|$)`, so path parameters on `/v1` and
+    `/datasets` (`normalize_uri_like_servlet`) also match the location; new path case in the
+    test, checked by mutation. README: an own `httpSrv` snippet replaces the location; copy the
+    location into it. The warning about `serverless-post-function` stays.
+  - Z-3: new test `test_network_policies_stay_when_some_parts_of_a_component_are_off`
+    (`keycloak.configUserCreation.enabled: false`, same NetworkPolicies as the default). The
+    mutation of Run 3 fails it.
+  - Result: 15 of 15 tests pass, pre-commit passes (prettier skipped, no Node.js).
 
 - Dev environment of civitas-core-platform: `dev-environment/ngsi-ld/docker-compose.yml` (one
   database `ngb`, Scorpio default tenant, history switch `NGSILD_HISTORY_ENABLED`, dev default on);
@@ -1378,6 +1621,100 @@ see 12.9).
   JSON Schema per attribute **value** (draft-07 subset, because the APISIX validator is draft-07).
   The plugin normalizes normalized, concise and keyValues forms itself and validates the values.
   Smaller route configuration (Q8).
+
+**Design 11.10 built (2026-10-19): D1, D2, D7, and AC-12 of #2544**
+
+- portal-backend `NgsiLdContextService`: term IRIs and `@vocab` use the logical element URN + `#`
+  (`CoreUrn.logicalUrn`), no API base URL (D2). Context links: `contextTypes` gives each (element,
+  entity type) pair once (D5); each NGSI_LD named API links
+  `<previewUrl>/ngsi-ld/v1/jsonldContexts/<element URN>`; no link while the API has no URL.
+  `NgsiLdContextController`: internal endpoint, `Cache-Control: private`.
+- config adapter (C3): `context_public_base` = `apisix.api.public.url` + `/v1/datasets/<id>`;
+  `context_url` of each entity type in the internal form. The property
+  `apisix.ngsild.context.public.base` is removed.
+- guard plugin: `GET jsonldContexts/{urn}` is answered by the plugin for the URNs of the Dataset
+  (document from the internal endpoint, `application/ld+json`, `Cache-Control: private`); other
+  URNs 404; the collection and other methods stay 403 (AC-12). Accepted context URLs: core
+  context, internal form, and the public form below any named API of the Dataset. Requests:
+  only `@context` members, `jsonldContext` and the `Link` header are rewritten; no plain text
+  replace over request bodies any more (**fixes R-7**).
+- OPA: pattern `jsonld-context` for `GET jsonldContexts/{urn}` → READ, open data anonymous.
+- dev environment: deny route `ngsi-ld-contexts-deny` for `/v1/contexts/*` (404, priority 10
+  above `/v1/*`); `APISIX_NGSILD_CONTEXT_PUBLIC_BASE` removed; smoke test checks D1, D2, AC-3,
+  AC-12 and D7.
+- **Deviations:** (1) the links use `previewUrl` (`publicUrl` of the saga, fallback
+  `civitas.api.base-url`) instead of `civitas.api.base-url`: it is the same base as
+  `context_public_base`, so links and plugin agree. (2) The deny route uses
+  `serverless-pre-function`, because `fault-injection` is not enabled in the dev APISIX; the Helm
+  chart chooses its own built-in plugin (civitas-core-deployment#397). (3) Responses keep a plain
+  replace of the internal context base by the public path of the route: it only hides the internal
+  host and has no SSRF effect.
+- **Found, not done:** the config adapter (`NgsiLdSinks.from(..., complete=true)`) still rejects two
+  NGSI_LD sinks with the same entity type; with D5 the guard configuration must then list each
+  type once. Belongs to #2543.
+- Tests: Lua 116/116 (3 runs; 3 new), Rego 429/429, portal-backend 1299 (+1 new: no link without
+  URL), config adapter all modules (APISIX 188). Smoke test not run (no dev environment on this
+  machine). The Lua tests ran with LuaJIT and cjson of OpenResty 1.29.2.5 outside APISIX.
+
+**Fixes after verification Run 5 (2026-10-20): V-2, V-3**
+
+- V-2, D8: config-adapter-api `NgsiLdContextId` (`<element URN>:<entity type>`, parse and
+  build). The APISIX adapter (`context_url`) and the NiFi sink (`Context URL`) use it.
+  portal-backend `NgsiLdContextService.context(id)`: terms for the entity type and the attributes,
+  no `@vocab`, no term for the model title; an ID without a valid URN and a valid type → 404.
+  Links: `<previewUrl>/ngsi-ld/v1/jsonldContexts/<element URN>:<entity type>`; a sink without an
+  entity type gets no link. Guard plugin: the index `context_ids` and `rules.context_of(idx, id)`
+  (used by `serve_context`); the plugin does not parse the ID, it only compares it with its
+  configuration.
+- V-3: Lua test "GET jsonldContexts/{id}: only a context of an entity type of the dataset" (own,
+  foreign, unknown, URN alone, other type, other version, other Dataset); Rego test
+  `test_anonymous_not_open_ngsi_ld_context_denied` (401). Smoke test: the type term, no own
+  `@vocab`, 404 for the URN alone.
+- Tests: Lua 117/117, Rego 430/430, portal-backend 1301/1301, config adapter api, apisix and
+  nifi (`mvn install -DskipITs`) BUILD SUCCESS. Smoke test not run (no dev environment).
+- Deployment: no change; the context base URL stays, only the path after it changes.
+
+**Fixes after verification Run 6 (2026-10-20): W-3, W-4**
+
+- W-4, D9: config-adapter-api `NgsiLdCoreTerms` (the term list of the core context v1.9 as a
+  resource file `ngsi-ld-core-terms-v1.9.txt`, loaded 2026-10-20, and the member names of
+  NGSI-LD). `NgsiLdSchema.attributeTypes` rejects a member name as an attribute (the release of
+  the NGSI-LD Data storage fails with a clear message). `NgsiLdSinks` and portal-backend
+  `DataSinkService` reject a core term as `entityType` (400). `NgsiLdContextService` gives core
+  terms no own term. Not built: an early check of the attribute names when the Data storage is
+  saved in the portal (the release check is the first one); the frontend shows the 400 message
+  of the backend.
+- W-3: the old context ID (without `:<entity type>`) is corrected in the texts: dev README,
+  Rego comment and `data.json` comment (main session); `NgsiLdGuardConfig`, the README of
+  config-adapter-apisix, the OpenAPI example of `NamedApiOutputDTO` and a frontend test fixture
+  (sub-agents of R-43).
+- W-5 (`NgsiLdContextId.of` does not check its parts) is not fixed: not requested; no security
+  effect.
+
+**Fixes after verification Run 7 (2026-10-21): X-5, X-6, X-7, W-5**
+
+- X-5: the D9 text and the Javadoc of `NgsiLdContextService` and `NgsiLdCoreTerms` no longer
+  give `name` as a core term (`name` is not in the core context v1.9 and gets an own term).
+- X-6 (decision of the developer, fail closed, recorded in D9): `NgsiLdCoreTerms.isNotInBrokerCore`
+  lists the six terms of the core context v1.9 that the core context of Scorpio 6.0.1 does not
+  define (compared with `V20250913.1__corecontext19.sql` of commit `59675831`).
+  `NgsiLdSchema.attributeTypes` rejects them as attribute names (release fails with a clear
+  message). Entity types: unchanged (all core terms are already rejected).
+- X-7: smoke test: a Draft version through the named API → 404 (AC-4); `GET /jsonldContexts` with
+  a login → 403 (AC-12); the context has no own term for `status` and `location` (D9); a Data
+  storage with the core term `Feature` as entity type → 400 at the portal (D9); section 5b: a
+  Data structure with the attribute `observedAt` → the release does not reach AVAILABLE (D9).
+- W-5: `NgsiLdContextId` checks its parts in its constructor (valid element URN, entity type
+  pattern), so `of` throws `IllegalArgumentException`. Test fixtures with invented URNs
+  (config-adapter-apisix `ApisixSagaHandlerTest`, portal-backend `DataSetAssemblerTest`) now use
+  a valid CORE URN.
+- Tests (2026-10-21, after a restart of the machine with a new Maven repository): config
+  adapter all modules BUILD SUCCESS (api 675, APISIX 189, NiFi 574, ngsild 70, others as before);
+  portal-model 63; portal-backend 1317/1317 (with `-Dmodel-forge.version=0.1.0`, the Model Forge
+  of this tree: the SNAPSHOT in the registry is built from `develop` and already has the HTTP
+  connector, so `ConnectorJsonTest` fails against it); Lua 120/120; OPA 430/430. Not run:
+  frontend (only a comment in a generated file changed), authz-repository (no change),
+  integration tests and smoke test (no Docker).
 
 ### civitas-core-platform#2543
 
@@ -1435,6 +1772,153 @@ see 12.9).
 - portal-backend and frontend: allowlist validation rejects internal hosts (localhost,
   `*.localhost`, `*.svc`, `*.cluster.local`, single-label names, private and reserved IP ranges in
   all notations). AC-30 was reworded accordingly.
+
+**R-46 (2026-10-20): no limit on the number of anonymous subscriptions (Q18, AC-44)**
+
+- Why: Q18 removed the limit of 100 for each Dataset (E9), but the plugin still counted the live
+  anonymous subscriptions of the Dataset (a scan of the broker list) under a lock per Dataset in
+  the shared dict `ngsi-ld-guard-locks`. The deployment (#397) does not declare that dict, so every
+  anonymous create got 503 (fail closed).
+- Plugin: `max_anonymous_subscriptions` (schema), `below_anonymous_limit`,
+  `lock_anonymous_create`, `unlock`, the `log` phase, `require("resty.lock")` and
+  `rules.count_anonymous_subscriptions` removed. An anonymous create is checked as before
+  (ID with owner `anonymous`, `expiresAt` capped by `anonymous_max_lifetime_seconds`, allowlist,
+  target resolution) and then forwarded. The plugin needs no shared dict; its caches are per
+  worker (`resty.lrucache`).
+- Config adapter: the setting `apisix.ngsild.max-anonymous-subscriptions` and the guard key
+  `max_anonymous_subscriptions` removed (`NgsiLdGuardSettings`, `NgsiLdGuardConfig`,
+  `application.properties`, `DEPLOYMENT.md`, README). The test asserts that the key is not sent.
+- Dev environment: `APISIX_NGSILD_MAX_ANONYMOUS_SUBSCRIPTIONS` removed; smoke test 8b now creates
+  four more anonymous subscriptions on P and expects 201 for each (AC-44).
+- Still in place: the 1 h lifetime and rate limiting by the Operator (APISIX global rule,
+  README). *Correction 2026-10-20 (Run 6, W-1): "Enable subscriptions" (AC-55) did not exist yet
+  when R-46 was built; it is built with R-43, see below.* The broker list is still read for the filtered
+  list of the manager and the owner (no change).
+- Deployment: no change needed; the #397 branch sets neither the limit nor the shared dict
+  (checked 2026-10-20).
+- Tests: Lua 116/116 (the count test removed), config adapter api, apisix, application and
+  their dependencies BUILD SUCCESS (APISIX 187). Smoke test not run (no dev environment).
+
+**Q23, plugin side (2026-10-20): one context URL in both directions (V-1, option A)**
+
+- Needs the patched Scorpio (Decision log, Q23 option A). The unpatched Scorpio loads the public
+  `jsonldContext` and gets 401, so the plugin and the patch go together.
+- `rules.subscription_context` chooses one context, in this order: the client `jsonldContext`;
+  the one entity type context of the request (body `@context` or `Link`); on create, the type
+  when the entity selectors name exactly one type of the Dataset; on PATCH, the stored
+  `jsonldContext` (the plugin reads the subscription first); else the core context. A request
+  context that differs from `jsonldContext` → 400; two entity type contexts in one request →
+  400 (a subscription has one `jsonldContext`). Every entity selector (of the body, else of the
+  stored subscription) must name the type of that context, else 400: an entity type is a term
+  only in its own context (D8), so with another context the broker would expand it into another
+  IRI and the subscription would never match. Thus one subscription covers one entity type; a
+  create without `entities` on a Dataset with several types gets 400.
+- To the broker: body `jsonldContext` = the public URL (the client string when it is the public
+  form, else `<context_public_base>/<slug of the request>/ngsi-ld/v1/jsonldContexts/<context
+  ID>`), no body `@context`, `Link` = the internal URL of the same document (none for the core
+  context), `Content-Type: application/json`. Thus Scorpio does not add `?type=implicitlyCreated`
+  to a body context on PATCH, and every PATCH sends the matching context again (the broker
+  replaces the stored compaction context on each PATCH).
+- `prepare_subscription` no longer rewrites `jsonldContext` to the internal URL. The access
+  phase keeps the internal URL of the `Link` header (`link_url`).
+- Tests: Lua "context of a subscription: one document for request and notification (Q23)" (own,
+  other slug, internal form, mismatches, two types, selector default, PATCH with stored value,
+  old broker URL → core, core context). Smoke test section 8: the notification shows the public
+  URL of the client and no internal or broker URL; `GET /subscriptions/{id}` returns it.
+- Edge cases (candidates for `/refine-spec`): one subscription for each entity type (above;
+  before, a subscription on several types was accepted but could not match after D8); a client
+  that sends `application/ld+json` gets its context moved to the `Link` header; a PATCH always
+  reads the stored subscription first (one more broker call).
+
+**W-2 (Run 6, 2026-10-20):** the dev APISIX configuration no longer declares the shared dict.
+
+**R-43 (2026-10-20): "Enable subscriptions" (AC-55, AC-56; W-1 of Run 6)**
+
+- Data: `named_apis.subscriptions_enabled`, boolean, not null, default false (migration
+  `V1_2_29__named_api_subscriptions_enabled.sql`; existing named APIs are off). portal-model
+  `NamedApi.subscriptionsEnabled`.
+- portal-backend: input DTO optional (absent → false), output always. `true` on a named API that
+  is not NGSI_LD → 400 (`INVALID_INPUT`). It changes under the existing rules for named APIs
+  (only in DRAFT; a released Dataset is unreleased, edited and released again, the AC-56 flow).
+  The saga payload has `namedApis[].subscriptionsEnabled` on every entry, through the new
+  `NamedApiPayload` of portal-model (same pattern as `LayerPayload`).
+- authz-repository: the dataset-pool response (`ngsild.portal.dataset-state.url`) has
+  `subscriptionsEnabled` = at least one NGSI_LD named API of the Dataset has the switch on (one
+  query, `findWithNamedApisById`).
+- portal-frontend: switch "Enable subscriptions" / "Abonnements aktivieren" with help text on
+  the NGSI-LD API page, off by default, read-only in view mode; the API card shows
+  "Subscriptions: On/Off"; hidden for other standards and when `features.ngsiLd` is off. **Fixed
+  on the way:** the frontend sends all named APIs in each PATCH and rebuilt the other APIs without
+  the flag; `toNamedApiPayload` keeps it.
+- config adapter: `NamedApi` record of config-adapter-api with `subscriptionsEnabled` (absent or
+  not `true` → false). APISIX adapter: guard key `subscriptions_enabled` on every NGSI_LD route,
+  the flag of its named API; also on UPDATE_ROUTE without NGSI_LD sinks (deviation: otherwise a
+  switch-off could not reach the route); RESTORE_ROUTE puts back the old value.
+- NGSI-LD adapter: PROVISION (release) pauses every active subscription of the Dataset with the
+  platform marker when no NGSI_LD named API has the switch on (a failure of one subscription
+  fails the step at the end, the others are still paused; the compensation does not resume).
+  RECONCILE: switch off → pause, never resume; resume of a platform-paused subscription only when
+  released, switch on, not expired and the owner has READ. Anonymous rules unchanged. An
+  authz-repository without the field gives false (secure default): deploy both together.
+- Guard plugin: `subscriptions_enabled` (default false); off → `POST /subscriptions` and
+  `PATCH /subscriptions/{id}` 403; read and delete stay possible.
+- The switch is per named API, the subscriptions are per Dataset: with two NGSI-LD APIs, the
+  subscriptions of the Dataset stay active while one API has the switch on.
+- Smoke test: P with the switch on, W off; logged-in subscription on W → 403 (AC-55).
+- Not built: R-49 (allowlist on the named API instead of on each Data storage).
+- Tests (integrated run 2026-10-20): config-adapter-api 673, APISIX 189, ngsild 67, all other
+  config adapter modules pass; portal-backend 1317/1317; authz-repository 22/22 (unit tests from
+  a copy of the pom: jacoco 0.8.14, commons-io 2.15.1 and spring-boot-testcontainers are not in
+  the offline repository); portal-frontend 288/288 in the changed areas, eslint clean, `tsc` 40
+  errors only in files that this change does not touch; Lua 117/117; OPA 430/430. Not run:
+  integration tests (no Docker), smoke test.
+
+**Fixes after verification Run 7 (2026-10-21): X-1 to X-4, R-20, R-29, R-31, R-23 (part)**
+
+- X-1: the platform PATCHes (PAUSE, PROVISION with the switch off, RECONCILE pause and resume)
+  send `Link: <internal URL of the context>` (`ScorpioClient.patchSubscription` takes the
+  subscription). The internal URL comes from the stored `jsonldContext`: the part after
+  `/jsonldContexts/` must parse as `NgsiLdContextId`, else no `Link` (core context, or a value of
+  another form). New property `ngsild.context.internal.base` (`NGSILD_CONTEXT_INTERNAL_BASE`,
+  required; default in `application.properties` = the default of
+  `apisix.ngsild.context.internal.base`, so the deployment needs no change when it keeps that
+  default; `DEPLOYMENT.md`, dev compose). Tests: `NgsiLdSagaHandlerTest`
+  `#sendsTheInternalContextOfTheSubscriptionWithThePatch` (type context, core context, forged
+  value), `#resumeSendsTheInternalContextOfTheSubscription`, `NgsiLdSettingsTest`.
+- X-2: `subscription_context` always writes `jsonldContext` = the public URL below the named API
+  of the request, also when the client sent another accepted form: no client string goes to the
+  broker. A `jsonldContext` that is no context of the Dataset → 400 here too. Slugs in public
+  context URLs and in the request path must have the shape of a named API slug
+  (`rules.valid_slug`: lower-case letters, digits, inner hyphens, at most 32 characters).
+  Deviation from section 12 "Q23, plugin side": the client string is no longer kept.
+- X-3: `t/test_handlers.lua` loads `ngsi-ld-guard.lua` with stubs for `apisix.core`,
+  `resty.http`, `resty.lrucache`, `resty.jit-uuid` and `ngx`. It checks the switch: off → 403 for
+  create (anonymous and logged in, also without the key) and PATCH, no broker call; off → GET,
+  list and DELETE reach the broker; on → the gate lets create and PATCH pass. Mutation check: the
+  test fails when either gate is removed. Smoke test section 11c: switch off, release, anonymous
+  create and PATCH → 403, GET → 200, no resume after one RECONCILE interval (AC-56); switch on,
+  release, resume; the next notification has short attribute names (X-1).
+- X-4: not fixable in this branch alone: the patched image and the compose change are in
+  `feat/ngsild-release-images` (Q22, other session). The smoke test fails at the start with a
+  clear message when `civitas-scorpio` does not run a patched image. Merge order: this branch
+  first, then `feat/ngsild-release-images` (it still has the lock of R-46 in the plugin and must
+  take the plugin from here); run the smoke test after both.
+- R-20: generic 403 detail "the host name cannot be resolved"; the plugin logs the resolver
+  error (WARN). Lua test with a resolver error that names a DNS address.
+- R-29: the allowlist text (`NgsiLdConfiguration`, `datasink.schema.json`, generated
+  `datasink.ts`) says that `*` is a whole host label (E5).
+- R-31: the dev seed gives the DataArchitect test role `DATASET_SUBSCRIPTION_MANAGE`. Open: the
+  operation MANAGE in the authorization data model (`agent-context`).
+- R-23: see section 13, Run 4 (CI job in `feat/ngsild-release-images`; handler harness here).
+- Not done, needs a decision: R-49 (allowlist on the named API, a feature of its own) and Y-4 of
+  civitas-core-deployment#397 (one port rule for notification targets, `/refine-spec 2547`).
+- Tests (2026-10-21, after a restart of the machine with a new Maven repository): config
+  adapter all modules BUILD SUCCESS (api 675, APISIX 189, NiFi 574, ngsild 70, others as before);
+  portal-model 63; portal-backend 1317/1317 (with `-Dmodel-forge.version=0.1.0`, the Model Forge
+  of this tree: the SNAPSHOT in the registry is built from `develop` and already has the HTTP
+  connector, so `ConnectorJsonTest` fails against it); Lua 120/120; OPA 430/430. Not run:
+  frontend (only a comment in a generated file changed), authz-repository (no change),
+  integration tests and smoke test (no Docker).
 
 ### civitas-core-platform#2548
 
@@ -1624,6 +2108,794 @@ Tests: portal-backend and portal-model unit 612, integration tests with Testcont
 
 ## 13. Verification
 
+### Run 8 — civitas-core-platform#2542 and #2547, after the fixes of Run 7 (2026-10-21)
+
+**Date:** 2026-10-21 · **Commit:** `d11e75ae` + working tree (not committed); Q23 patch: working
+tree of `civitas-core-platform-q22` · **Checked by:** Claude Opus 5.5 (two sub-agents, one for
+each work item) for linneweber@kernblick.de
+
+Scope: the fixes of section 12 "Fixes after verification Run 7" of #2542 (X-5, X-6, X-7, W-5) and
+#2547 (X-1 to X-4, R-20, R-29, R-31, R-23 part), with regression of D8, D9, AC-3, AC-4, AC-12,
+C3, C8 to C10, AC-24 to AC-32, AC-44, AC-55, AC-56, the Q23 contract, R-43, R-46. Read only. No
+Docker access (permission denied on the socket) and no `resty`: the smoke test, the integration
+tests, the Scorpio image build and `CivitasJsonldContextTest` did not run. The agents numbered
+their findings separately; they are T-1 to T-3 (#2542) and T-4 to T-8 (#2547) here.
+
+**Tests run** (both agents; each ran Maven in its own modules)
+
+| Area | Result |
+|---|---|
+| config-adapter-api, config-adapter-nifi (`mvn -o -Drevision=1.0.2 -pl … test`) | 675, 574, 0 failures |
+| config-adapter-apisix, config-adapter-ngsild | 189, 70, 0 failures |
+| portal-backend (`-Dconfig-adapter.version=1.0.2 -Dmodel-forge.version=0.1.0`) | 1317/1317 |
+| ngsi-ld-guard Lua (`t/run.lua`) | 120/120 |
+| OPA | 430/430 |
+| Mutation checks (copy of the plugin in `/tmp`) | create gate, PATCH gate, missing key as "on", `valid_slug` always true, client `jsonldContext` kept, no slug check in `context_internal`: a test fails each time. Slug check removed from `parse_path`: no test fails (T-7) |
+| `bash -n smoke-test.sh` | OK |
+
+X-6 checked independently: the keys of `V20250913.1__corecontext19.sql` (Scorpio checkout in
+`~/.cache`, commit `2ba897a`) against `ngsi-ld-core-terms-v1.9.txt`: 203 against 209, the
+difference is exactly the six terms of `NOT_IN_BROKER_CORE`; Scorpio has no term that the
+platform list lacks.
+
+#### civitas-core-platform#2542
+
+| AC / item | Result | Evidence |
+|---|---|---|
+| X-5 | passed | D9 text and Javadoc; `name` not in the term list; `NgsiLdCoreTermsTest#knowsTheCoreTermsThatTheBrokerDoesNotDefine` |
+| X-6 | passed (unit), with T-3 | `NgsiLdSchema.attributeTypes` (APISIX and NiFi paths), entity types (all core terms), context document; `NgsiLdSchemaTest#rejectsMemberNamesOfNgsiLdAsAttributes`. The decision is consistent |
+| X-7 | code read only, with T-2 | Smoke checks `Feature` → 400, no own term for `status`/`location`, login → 403 for the list: correct and would pass |
+| W-5 | passed (unit), with T-1 | `NgsiLdContextIdTest#ofRejectsInvalidParts`; `parse` checks before it constructs |
+| AC-3 | code read only (rules and OPA passed) | Lua, Rego as in Run 7 |
+| AC-4 | passed (internal endpoint); named API path code read only (T-2) | `NgsiLdContextServiceTest#rejectsDraftVersion`, `#rejectsOldDraftPinOfAvailableVersion` |
+| AC-12 | passed (rules, OPA); handler and smoke code read only | `test_path_query.lua`; Rego `test_ngsi_ld_unmapped_requests_denied` |
+| D8 | passed | `NgsiLdContextServiceTest#rejectsInvalidId`, `NgsiLdContextIdTest` |
+| D9 / C9 | passed (unit) | `NgsiLdCoreTermsTest`, `NgsiLdSchemaTest`, `DataSinkServiceTest#shouldRejectCoreTermAsEntityType`, `NgsiLdContextServiceTest#noOwnTermForCoreTerms` |
+| C3 | passed (Lua, NiFi) | Lua "@context: public form below any named API of the dataset only (D1)" |
+| C8 | passed (unit) | `DataSetAssemblerTest`, `NgsiLdContextServiceTest#linksBelowNamedApi` |
+| C10 | passed (unit) | `NgsiLdContextControllerTest` |
+
+Earlier findings: X-5, X-6, X-7 (with T-2) and W-5 fixed.
+
+##### Findings
+
+**T-1 · Low · Since W-5, an invalid stored sink configuration breaks the Dataset GET (500)**
+Steps: an NGSI_LD sink configuration in Model Forge whose `element` is no versioned CORE URN or
+whose `entityType` does not match the pattern (only by a direct write to Model Forge; the portal
+checks both at save); `GET /datasets/{id}`, or stage, release, unrelease. · Expected: the response
+comes, without a link for that sink. · Actual: `NgsiLdContextService.contextType` takes the values
+unchecked, `NgsiLdContextId.of` throws `IllegalArgumentException`, no handler → generic 500. No
+test. Defence in depth only. Also NiFi `NgsiLdSinkStage.bind` → `contextUrl` can throw outside the
+`try` of `parseSpec` (generic saga failure, not `INVALID_PAYLOAD`).
+
+**T-2 · Low · Two new smoke checks (X-7) cannot fail on the rule they name**
+1. The Draft check asks P for `<Draft URN>:WeatherObserved`; the ID is not in the configuration
+   of P, so the plugin answers 404 (ID rule, AC-12) and never asks portal-backend. It would pass
+   without the AC-4 rule. Better: call `/v1/contexts/<Draft URN>:<type>` inside the dev network,
+   and assert that `DRAFT_URN` is not empty.
+2. Section 5b asserts only "not AVAILABLE"; a setup error gives the same result. Check that
+   `$M_ELEMENT` is set, that the sink was created, and if possible the saga error text.
+
+**T-3 · Low · The X-6 list is not tied to the deployed Scorpio version**
+The reminder is only in D9 and the Javadoc; no test or upgrade note next to the Scorpio image
+tag. `NgsiLdCoreTermsTest` checks 4 of the 6 names; no test asserts that the six are a subset of
+the term list. The list is correct today.
+
+##### Missed edge cases (candidates for `/refine-spec`)
+
+- T-1: what the Dataset view does with a stored sink configuration that is not valid.
+- The portal does not check attribute names (member names and the six X-6 terms) when the
+  NGSI-LD Data storage is saved; the first check is the release (as for W-4, now six more names).
+- A Data structure version with one of the six terms can be AVAILABLE; its context has no term
+  for that attribute, but no NGSI-LD API can use it. Write this down.
+
+##### Security check
+
+- Permissions: no change since Run 7; Lua and OPA cover allowed and blocked — passed.
+- Input: `NgsiLdContextId` checks its parts when built and when parsed; T-1 is a read path without
+  a check (fail closed with 500) — passed, with T-1.
+- Errors and logs: new messages name only the rejected name — passed.
+- Defaults, secrets and URLs: no change — passed.
+- TR-03187: W-1, W-3, W-12 met; W-16 unchanged; AR-16 in civitas-core-deployment#397.
+
+##### Recommendation
+
+Ready for review: **yes**. No Critical, High or Medium finding is open; T-1 to T-3 are Low. Run the
+smoke test with the patched Scorpio before the merge. The security review of the whole feature
+(11.7) is still required in the MR.
+
+#### civitas-core-platform#2547
+
+| AC / item | Result | Evidence |
+|---|---|---|
+| AC-24 to AC-31 | passed (unit) | Lua tests as in Run 7 |
+| AC-32 | passed (OPA) | Rego `test_anonymous_not_open_ngsi_ld_subscription_denied` |
+| AC-44 | code read only | no count, lock or shared dict; smoke 8b not run |
+| AC-55 | passed (unit), E2E code read only | Lua `test_handlers` (3 tests, mutants killed); `ApisixSagaHandlerTest#shouldWriteSubscriptionsEnabledPerRoute`, `#shouldWriteSubscriptionsEnabledOnUpdate`. Smoke 11c cannot pass (T-5) |
+| AC-56 | passed (unit), E2E code read only | `NgsiLdSagaHandlerTest#releaseWithSubscriptionsOffPausesTheActiveSubscriptionsOfTheDataset`, `#pausesAndNeverResumesWhileSubscriptionsAreOff`. Smoke 11c: T-5 |
+| Q23 contract (plugin, adapter ↔ patch) | failed | T-4. Plugin and adapter are correct for the dev configuration |
+| R-43, R-46 | passed (unit) | as AC-55, AC-56; no `resty.lock`, no `max_anonymous_subscriptions` |
+| X-1 | passed (unit), E2E code read only | `NgsiLdSagaHandlerTest#sendsTheInternalContextOfTheSubscriptionWithThePatch`, `#resumeSendsTheInternalContextOfTheSubscription`, `NgsiLdSettingsTest#requiresTheInternalContextBase`. Wrong value in a Helm installation: T-4 |
+| X-2 | passed (unit, probe, mutation) | Lua Q23 test; probe below |
+| X-3 | failed (smoke part) | handler harness passes, mutants killed; smoke 11c: T-5 |
+| X-4 | code read only | image check at the start of the smoke test is correct (records a FAIL, continues); merge order only in section 12 |
+| R-20 | passed (unit) | generic 403 detail; WARN log with the resolver error only |
+| R-23 | code read only | `run.lua` loads `test_handlers`, so the CI job of `feat/ngsild-release-images` runs it; the swap of `_G.ngx` is safe under `resty` (not run). Response filter and rewrites still untested |
+| R-29 | passed | texts match `NotificationAllowlistPattern` |
+| R-31 | passed (seed) | MANAGE in the authorization data model stays open (agent-context) |
+
+Probe (`/tmp/v2547r8-probe/probe.lua`): accepted are the own slug, another valid slug (both
+rewritten to the request slug) and the internal form. 400 for upper case, `%2f`, trailing slash,
+query, fragment, encoded ID, leading or trailing `-`, 33 characters, `x>, <https:evil…`, CR LF,
+upper-case scheme, the base of another Dataset, an unknown ID, the context of another type than
+the selector. The client string never reaches the broker.
+
+Q23 contract, read against the patch and the upstream source: the plugin keeps the contract on
+create and PATCH. The adapter PATCH sends `application/json`, no body `@context`, and `Link` =
+`<ngsild.context.internal.base>/<ID>` with a strictly parsed ID (no header injection, no foreign
+host; a forged stored value gives no `Link`). On PATCH, upstream `HttpUtils.getContextFromPayload`
+**loads** the `Link` URL; the patch does not change this. If Scorpio cannot load it, the PATCH
+fails.
+
+##### Findings
+
+**T-4 · High · The Helm deployment does not set `NGSILD_CONTEXT_INTERNAL_BASE`: every platform pause and resume of a subscription with an entity type context fails**
+Steps: `civitas-core-deployment-397`, `components/config-adapters/values/adapters/base-values.yaml.gotmpl:278-314`
+sets `APISIX_NGSILD_CONTEXT_INTERNAL_BASE` and `NIFI_NGSILD_CONTEXT_INTERNAL_BASE` to
+`http://apisix-gateway.<ns>.svc.cluster.local/v1/contexts`, but not `NGSILD_CONTEXT_INTERNAL_BASE`.
+The adapter then uses the default `http://civitas-portal-backend:8089/v1/contexts`: no such service
+in the deployment, and the Scorpio egress policy allows `@context` loads only to APISIX:9080.
+· Expected: the adapter `Link` loads in the cluster. · Actual: the PATCH fails. Unrelease fails at
+PAUSE (AC-33); PROVISION with the switch off fails (AC-56); RECONCILE cannot pause after loss of
+READ or the end of open data and only logs WARN, so **notifications continue** to a client without
+READ (security impact). Section 12 ("the deployment needs no change when it keeps that default")
+is wrong for #397. No test covers a PATCH that Scorpio rejects because of the `Link`.
+Fix proposal: the deployment sets `NGSILD_CONTEXT_INTERNAL_BASE` from the same value, with a
+test; or the adapter reads `apisix.ngsild.context.internal.base`, so that the value cannot differ.
+
+**T-5 · Medium · Smoke test 11c does not change "Enable subscriptions", so 11c cannot pass**
+Steps: at the start of 11c, P is READY. `switch` sends `PATCH /datasets/$P` and discards the
+answer; `DataSetMutationGuard.requireMutable` rejects every Dataset that is not DRAFT. · Actual:
+the switch stays on: anonymous create gives 201, the client PATCH passes, RECONCILE resumes;
+three checks fail, and the AC-56 flow and the X-1 check after a resume are not tested as
+intended. Fix proposal: `POST /datasets/$P/unstage` before `switch`, and check the status of the
+PATCH.
+
+**T-6 · Medium · After a new Data structure version, subscriptions announce a context URL that answers 404, and a client PATCH without a context gets 400**
+Steps (probe `/tmp/v2547r8-probe/probe2.lua`): a stored `jsonldContext` with `…:1.0.0:ParkingSpot`,
+the Dataset built again with version 2.0.0 (unrelease, change, release). · Actual:
+`rules.context_of` knows only the current IDs, so `GET …/jsonldContexts/<old ID>` → 404; receivers
+cannot load the announced URL. A client PATCH without `jsonldContext` → 400 with the misleading
+text "each entity selector must name the entity type…". The adapter still sends the old internal
+URL (the old version stays AVAILABLE), so attributes that are new in 2.0.0 arrive as full IRIs.
+Workaround: the client PATCHes the new `jsonldContext`, or creates the subscription again.
+Candidate for `/refine-spec 2547`.
+
+**T-7 · Low · The slug check in `parse_path` has no test**
+A mutant without `valid_slug` in `parse_path` passes 120/120. `subscription_context` checks the
+slug again, so this is not exploitable today; the slug also goes into the `Location` rewrite.
+
+**T-8 · Low · The Javadoc of `scorpioBody` is now above `internalContext`**
+`ScorpioClient.java:325-337`: two Javadoc blocks follow each other; `scorpioBody` lost its comment.
+
+##### Missed edge cases (candidates for `/refine-spec`)
+
+- The adapter PATCH now depends on loading the context. When the context endpoint is not
+  reachable, unrelease fails at PAUSE and RECONCILE cannot pause. Before X-1 a pause needed no
+  context load. Not in section 5.
+- A subscription stored before X-2 with a forged `jsonldContext`, or in the old internal form
+  (dev data only): the client PATCH and the adapter PATCH treat it differently. Delete such
+  subscriptions in dev environments.
+- Still open from Run 7: one switch per API but one set of subscriptions per Dataset; a renamed or
+  removed named API (old slug gives 404); deploy authz-repository together.
+
+##### Security check
+
+- Permissions: the switch gate blocks create (anonymous, logged in, missing key) and PATCH without
+  a broker call; GET, list, DELETE stay possible; bypass attempts (`POST/PUT subscriptions/{id}`,
+  `PUT`/`PATCH /subscriptions`, `HEAD`, `OPTIONS` → 405; `Subscriptions`, `temporal/subscriptions`,
+  `subscriptions/x/attrs` → 404) — passed.
+- Input: slug rule and `jsonldContext` forms — passed; the adapter `Link` comes only from a strictly
+  parsed ID below a fixed base — passed.
+- Errors and logs: R-20 passed. A resolver that throws (the `pcall` path) is not logged (minor).
+- Defaults: the switch is off everywhere; `ngsild.context.internal.base` has a default that does
+  not fit the Helm deployment (T-4).
+- Secrets and URLs: none — passed.
+- TR-03187: W-1, W-3, W-12 met. W-16: the broker loads only the internal `Link` URL of the platform.
+  T-4 weakens the access control on notifications (fail open pause).
+- Secure Development Guide, section 4: authorization change, patch of a third-party component, T-4
+  (notifications continue after loss of READ). Involve the security team in the MR.
+
+##### Recommendation
+
+Ready for review: **no**. T-4 (High) breaks the platform pause and resume in every Helm
+installation and lets notifications continue after loss of READ. Fix T-4 (deployment or adapter),
+fix smoke 11c (T-5), decide T-6 with `/refine-spec 2547`, then run the smoke test with the
+patched Scorpio after both branches are merged (X-4), and run `/verify` again.
+
+### Run 7 — civitas-core-platform#2542 (D9) and #2547 (R-43, Q23 plugin side) (2026-10-20)
+
+**Date:** 2026-10-20 · **Commit:** `d11e75ae` + working tree (not committed) · **Checked by:**
+Claude Opus 5.5 (two sub-agents, one for each work item) for linneweber@kernblick.de
+
+Scope: the changes since Run 6. #2542: W-3, W-4 (D9). #2547: R-46, the plugin side of Q23 (read
+against the Scorpio patch in the q22 worktree, `scorpio/patches/0001-keep-jsonldContext-of-subscriptions.patch`,
+not committed), W-2, R-43 (AC-55, AC-56). Read only; nothing changed except this sub-section and
+the `phase` of #2542. No Docker: the smoke test, the integration tests and the test of the
+Scorpio patch did not run. The two agents numbered their findings separately; the findings of
+#2542 are renumbered here to X-5 to X-7.
+
+**Tests run** (both agents together)
+
+| Area | Result |
+|---|---|
+| ngsi-ld-guard Lua (`t/run.lua`) | 117 passed, 0 failed |
+| OPA (`opa test policy lib providers test data`) | 430/430 |
+| config adapter (`install -pl api,apisix,nifi,ngsild -am`) | API 673, APISIX 189, NGSI-LD 67, 0 failures. NiFi 572/574 in the first run: 2 `NifiRestClientTest` timeouts from machine load (3 GB RAM, swap full); second run 106/106. Not a finding |
+| portal-model install, portal-backend `test` | 1317/1317 (#2547 agent); 247/247 for the #2542 test classes |
+| authz-repository (copy of the pom in `/tmp`) | 22/22 |
+| portal-frontend vitest (`apis/`, `ApiCard`, `ApiConfigPage`, `namedApis`) | all passed (164 and 89) |
+| Scorpio patch `CivitasJsonldContextTest` | not run: needs the Scorpio source and its Maven dependencies |
+| Smoke test, integration tests | not run: no Docker |
+
+#### civitas-core-platform#2542
+
+Probe (throwaway, `/tmp/v2542-probe/probe.lua`): attack IDs against `rules.context_of` and
+`rules.parse_path`.
+
+| AC / contract | Result | Evidence |
+|---|---|---|
+| AC-3 | code read only (rules and OPA passed) | Rego `test_anonymous_open_ngsi_ld_reads_allowed`, `test_anonymous_not_open_ngsi_ld_context_denied`; Lua "GET jsonldContexts/{id}: only a context of an entity type of the dataset". Smoke not run |
+| AC-4 | passed (internal endpoint), plugin path code read only | `NgsiLdContextServiceTest#rejectsDraftVersion`, `#rejectsOldDraftPinOfAvailableVersion`. No smoke check through the named API (X-7) |
+| AC-12 (#2544) | passed (rules, OPA), handler code read only | `test_path_query.lua` "only GET jsonldContexts/{id} is open"; Rego `test_ngsi_ld_unmapped_requests_denied` |
+| D8 context ID | passed | `NgsiLdContextServiceTest#rejectsInvalidId` |
+| D9 / C9 (W-4) | passed (unit), with X-5, X-6 | `NgsiLdCoreTermsTest`, `NgsiLdSchemaTest#rejectsMemberNamesOfNgsiLdAsAttributes`, `NgsiLdSinksTest#rejectsCoreTermsAsEntityType`, `DataSinkServiceTest#shouldRejectCoreTermAsEntityType`, `NgsiLdContextServiceTest#noOwnTermForCoreTerms`, `#entityTypeTermDiffersFromTitle`, `#buildsContext` |
+| C3 | passed | `ApisixSagaHandlerTest`; Lua "@context: public form below any named API of the dataset only (D1)" |
+| C8 | code read only | `DataSetAssemblerTest`, `NgsiLdContextServiceTest#linksBelowNamedApi`, `#noLinksWithoutNamedApiUrl` |
+| C10 | passed | `NgsiLdContextControllerTest`. Deny route: civitas-core-deployment#397 (V-4) |
+
+Earlier findings: F-6, H-13, R-7, V-2, V-3, W-3, W-4 fixed. R-50 built (D1). V-1 decided (Q23 A),
+moved to #2547. V-4 done in civitas-core-deployment#397 (not checked here). W-5 still open.
+
+Probe results: `context_of` returns a URL only for the exact configured ID. It returns nil for
+`%3A` instead of `:`, a type in lower case, a NUL suffix, the type with the URN of another Data
+structure, a core-term type with our URN, `..%2F` or `/..`, an ID of 100 000 characters, a type
+longer than 63 characters. `parse_path` gives 400 for `%3A`. A very long path stops at nginx
+(414). portal-backend parses with `NgsiLdContextId.parse`; `CoreUrn.PATTERN` has no catastrophic
+backtracking. A non-open Dataset gives 401/403 in OPA; a URN of another Dataset gives 404.
+
+##### Findings
+
+**X-5 · Low · D9 and the Javadoc give `name` as a core term, but `name` is not in the core context v1.9**
+Steps: compare D9 and the class Javadoc of `NgsiLdContextService` with
+`ngsi-ld-core-terms-v1.9.txt` and the Scorpio 6.0.1 copy (`V20250913.1__corecontext19.sql`).
+· Expected: the texts name only real core terms. · Actual: `name` is in neither list, so it gets
+its own term `<logical URN>#name`. The behaviour is correct; only the texts are wrong.
+
+**X-6 · Low · The platform list of core terms differs from the core context of Scorpio 6.0.1**
+Steps: compare the keys of `V20250913.1__corecontext19.sql` (203 terms) with
+`ngsi-ld-core-terms-v1.9.txt` (209 terms).
+· Expected: one list, or a known and written difference. · Actual: the platform list has 6 more
+terms: `EntityMap`, `entityMapLifetime`, `jsonldContext`, `lastN`, `ngsildConformance`,
+`splitEntities`. An attribute with one of these names gets no own term; Scorpio expands it into
+the default namespace, a client with the official v1.9 context into the `ngsi-ld:` IRI. Rare, no
+effect on the Dataset boundary.
+
+**X-7 · Low · The smoke test does not cover AC-4 through the named API or D9**
+Steps: read `dev-environment/ngsi-ld/smoke-test.sh`, sections 2 and 5.
+· Expected (11.10): "Draft version → 404 at `jsonldContexts` too", and a D9 check.
+· Actual: no Draft check through the named API; no check that a core-term entity type gives 400,
+that a core-term attribute (`status`, `location` of the smoke Data structure) keeps its core IRI,
+or that a member-name attribute fails the release. AC-12 "logged in → 403" is only in Rego.
+
+**W-5 · Low** (Run 6): still open, unchanged.
+
+##### Missed edge cases (candidates for `/refine-spec`)
+
+- The reference list of core terms (X-6), and the rule for a name that only one list defines.
+- A sink saved before D9 with a core-term entity type now fails at release (fail closed). The Data
+  Architect must rename the type; write this down.
+- `NgsiLdSinkStage.parseSpec` (NiFi stage) does not check the entity type against the core terms.
+  portal-backend, APISIX and PRUNE check it. Defence in depth only.
+
+##### Security check
+
+- Permissions: read `@context` allowed (READ, anonymous on open data) and blocked (anonymous on not
+  open: 401; no READ: 403; other Dataset, URN alone, other type, core-term type: 404) — passed.
+- Input: `parse_path` and exact index lookup in the plugin; `NgsiLdContextId.parse` in
+  portal-backend; entity type pattern and core-term check at save; member names at release — passed.
+- Errors and logs: the new messages name only the rejected name — passed.
+- Defaults: no new option — passed.
+- Secrets and URLs: none — passed.
+- TR-03187: W-1, W-3, W-12 met; W-16 not changed; AR-16 in civitas-core-deployment#397.
+
+##### Recommendation
+
+*Status 2026-10-21: X-5, X-6 (D9, fail closed), X-7 and W-5 fixed, see section 12, #2542; to
+verify.*
+
+Ready for review: **yes**. No Critical, High or Medium finding is open. X-5 is a text correction;
+X-6 needs a decision (`/refine-spec`) or a written limit; add the checks of X-7 and run the smoke
+test before the merge. The security review of the whole feature (11.7) is still required in the
+MR.
+
+#### civitas-core-platform#2547
+
+Probe (throwaway, `/tmp/v2547-probe/probe.lua`): `rules.prepare_subscription` and
+`rules.subscription_context` with attack bodies.
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-24 | passed (unit) | Lua "create: the plugin sets the ID with dataset and owner (AC-24)" |
+| AC-25 | passed (unit) | Lua "access: own, foreign and other-dataset subscription IDs" |
+| AC-26 | passed (unit) | Lua "list: owner sees own, manager sees dataset …" |
+| AC-27 | passed (unit, OPA) | as AC-25; Rego `test_ngsi_ld_reader_cannot_write_or_manage` |
+| AC-28 | passed (unit) | Lua "create: entities are limited to the dataset (AC-28)"; probe: `A\|B`, `A,B`, full IRI type, two types → 400 |
+| AC-29 | passed (unit) | Lua "create: target outside the allowlist or private is blocked" |
+| AC-30 | passed (unit) | Lua target cases, "resolved target addresses"; probe: PATCH to `http://10.0.0.5/` → 403 |
+| AC-31 | passed (unit) | Lua "anonymous: expiresAt missing or too late is capped" |
+| AC-32 | passed (OPA) | Rego `test_anonymous_not_open_ngsi_ld_subscription_denied` |
+| AC-44 | code read only | no count, lock or shared dict left (`grep`). Smoke 8b not run |
+| AC-55 | code read only (configuration path passed) | `ApisixSagaHandlerTest#shouldWriteSubscriptionsEnabledPerRoute`, `#shouldWriteSubscriptionsEnabledOnUpdate`, `DataSetServiceTest#subscriptionsEnabledOffByDefault`, `#rejectsSubscriptionsEnabledOnOtherStandard`, `DatasetPoolServiceTest`. The plugin gate has no automated test (X-3) |
+| AC-56 | passed (unit), E2E not run | `NgsiLdSagaHandlerTest#releaseWithSubscriptionsOffPausesTheActiveSubscriptionsOfTheDataset`, `#pausesAndNeverResumesWhileSubscriptionsAreOff`, `#releaseWithSubscriptionsOnChangesNoSubscription`; `AuthzClientTest#subscriptionsEnabledIsFalseWhenAbsentOrNotABoolean` |
+| Q23 contract (plugin ↔ patch) | failed | X-1, X-2. Lua "context of a subscription: one document for request and notification (Q23)" passes |
+
+Q23 contract, read against the patch: body `jsonldContext` = public URL, no body `@context`,
+`Link` = internal URL (none for the core context), `Content-Type: application/json`, and each
+PATCH of the plugin resends the context — all met. The patch keeps `jsonldContext`, does not load
+it, sets the notification `Link` from it on create, PATCH and reload; `GET /subscriptions/{id}`
+returns the public URL. The `@context` member of `application/ld+json` notifications: code read
+only (the patch does not change `generateNotification`). PATCH requests of the config adapter do
+not keep the contract (X-1).
+
+Earlier findings: W-1 and W-2 fixed. V-1 built on the plugin side, end to end still open (X-1,
+X-4). Still open from Run 4: R-20 (resolver detail in the 403 body, `rules.lua:2664`), R-29
+(allowlist text in `NgsiLdConfiguration.java:32`), R-31 (dev seed without
+`DATASET_SUBSCRIPTION_MANAGE`), R-49 (not built), R-23 (no test of the handlers). R-14 and R-19:
+the scan for the count is gone with R-46; the list scan stays.
+
+##### Findings
+
+**X-1 · High · Platform PATCHes (pause, resume) reset the compaction context of a subscription to the core context**
+Steps: read `ScorpioClient.patchSubscription` (config-adapter-ngsild, line 93) and
+`Subscriptions.pausePatch` / `resumePatch`; read `scorpio/patches/README.md`: "A PATCH without a
+context replaces the stored compaction context with the core context"; follow unrelease (PAUSE) →
+release → RECONCILE (RESUME), and the R-43 PATCH in PROVISION.
+· Expected (Q23: "each PATCH resends the context"): after a pause and a resume, notifications
+compact with the `@context` of the entity type.
+· Actual: the adapter sends `application/json` without `Link`. After each platform pause or resume,
+notifications compact with the core context: names arrive as expanded IRIs, while `Link` still
+announces the public context. Affects AC-34, AC-35, AC-56. The patch test
+`patchSetsTheLinkHeaderOfTheStoredJsonldContext` does not check the compaction context; smoke 11b
+checks only `isActive`.
+Fix proposal: the adapter sends `Link` = internal URL of the stored `jsonldContext`, or the patch
+keeps the stored context on a PATCH without context. Code read only.
+
+**X-2 · Medium · The slug part of a client `jsonldContext` is not checked: header injection into the notification `Link`**
+Steps: `POST /subscriptions` (READ, or anonymous on open data) with
+`"jsonldContext":"<public base>/x>, <https:evil.example/ngsi-ld/v1/jsonldContexts/<own context ID>"`.
+· Expected: only `<public base>/<slug of a named API>/ngsi-ld/v1/jsonldContexts/<ID>` (W-12).
+· Actual (probe): `context_internal` accepts any slug that matches `[^/?#]+`, and
+`subscription_context` keeps the client string. Accepted: `x>, <https:evil.example`,
+`x>; rel=preload`, CR LF, space, `"`, `..`, `%2e%2e`. The patched Scorpio formats the value into
+`<%s>; rel="http://www.w3.org/ns/json-ld#context"; …`, so the notification `Link` holds a second
+`rel=context` link to a foreign host. No SSRF (the broker does not load the URL); the Dataset
+boundary holds.
+Fix proposal: accept only the slug pattern of named APIs, or always write the public URL of the
+request slug.
+
+**X-3 · Low · Test gaps for AC-55 and AC-56**
+· Actual: no automated test of the plugin gate (`subscriptions_enabled` in `create_subscription`
+and PATCH; R-23). The smoke test does not check an anonymous create on open data with the switch
+off, a PATCH with the switch off, the AC-56 flow, or a notification after a resume (X-1).
+
+**X-4 · Medium · The plugin side of Q23 needs the patched Scorpio, but the dev environment of `feat/ngsi-ld-lean` builds the unpatched one**
+Steps: compare `dev-environment/ngsi-ld/docker-compose.yml` in the two worktrees.
+· Actual: the lean tree builds `./scorpio` (`civitas/scorpio-aio-kafka:6.0.1`, unpatched); only the
+q22 worktree builds `../../scorpio` (`civitas/scorpio:6.0.1-patch1`). With the lean tree, smoke
+section 8 fails. Merge #2547 only together with the image and the compose change, then run the
+smoke test.
+
+##### Missed edge cases (candidates for `/refine-spec`)
+
+- Two NGSI-LD APIs, one switch on, one off: subscriptions stay active; the API that is off allows
+  GET and DELETE, not PATCH. AC-56 holds only when all APIs are off (section 12 says it, the AC
+  does not).
+- `jsonldContext` holds the slug of the API used at create. A renamed or removed named API gives
+  receivers a URL that answers 404.
+- authz-repository without `subscriptionsEnabled`: RECONCILE pauses all subscriptions on each run
+  (fail secure). "Deploy together" is only in section 12.
+- One subscription for each entity type: a create without `entities` on a Dataset with several
+  types gets 400. Documented in 12, not in 5.
+- A route without `subscriptions_enabled` after the upgrade means "off" until the next route
+  update. Secure, but not in the operator notes.
+
+##### Security check
+
+- Permissions: owner, manager, anonymous allowed and blocked in Lua and Rego. Switch off: 403 for
+  create and PATCH by code read, no automated test (X-3). Bypass attempts: PATCH (blocked), PUT and
+  HEAD (405), method-override headers (no effect), trailing slash and case variants (404), `;` and
+  `%` (400), `/temporal/subscriptions` (404), no batch endpoints. Another route of the same
+  Dataset with the switch on: allowed by design.
+- Input: type patterns and several types: 400. Foreign or internal `jsonldContext`: 400. Finding
+  X-2.
+- Errors and logs: generic 403; the adapter logs counts and masked IDs. R-20 still open.
+- Defaults: the switch is off in the database, DTO, plugin schema and authz-repository; a missing
+  field gives false — passed.
+- Secrets and URLs: none — passed.
+- TR-03187: W-1, W-3 met; W-12 X-2; W-16 unchanged, the patched broker loads no client URL; AR-16
+  in civitas-core-deployment.
+- Secure Development Guide, section 4: authorization change and a patch of a third-party component
+  (Scorpio): involve the security team in the MR.
+
+##### Recommendation
+
+*Status 2026-10-21: X-1, X-2, X-3 fixed; X-4: precondition check in the smoke test and merge
+order, the patched image comes with `feat/ngsild-release-images`; R-20, R-29, R-31 (seed) fixed;
+see section 12, #2547; to verify with the patched Scorpio.*
+
+Ready for review: **no**. X-1 (High) breaks the Q23 contract after every platform pause or
+resume. Fix X-1 and X-2, merge only with the patched Scorpio image and the compose change (X-4),
+extend the smoke test (X-3), then run `/verify` again.
+
+### Run 6 — civitas-core-platform#2542 (D8) and #2547 (R-46) (2026-10-20)
+
+**Date:** 2026-10-20 · **Commit:** `d11e75ae` + working tree (not committed) · **Checked by:**
+Claude Opus 5.5 (sub-agent) for linneweber@kernblick.de
+
+Scope: the changes since Run 5. #2542: D8 / V-2 (one `@context` for each entity type, ID
+`<Data structure version URN>:<entity type>`), V-3 (new tests). #2547: R-46 (no number limit for
+anonymous subscriptions, no lock, no shared dict). Read only; nothing changed except this
+sub-section and the `phase` of #2542. V-1 (Q23) waits for a decision; V-4 is in
+civitas-core-deployment and is not checked here.
+
+**Tests run**
+
+| Area | Result |
+|---|---|
+| ngsi-ld-guard Lua (`t/run.lua`, LuaJIT and cjson of OpenResty, outside APISIX) | 116 passed, 0 failed (117 after V-3, minus the removed count test). `luajit -bl` syntax check of `ngsi-ld-guard.lua` and `rules.lua`: OK |
+| OPA (`opa test policy lib providers test data`) | 430/430 passed |
+| config adapter (`mvn -o install -DskipITs -Drevision=1.0.2`, all modules) | BUILD SUCCESS, 0 failures. API 666, APISIX 187, NiFi 574, application 33, NGSI-LD 57, other modules as before |
+| portal-backend (`mvn -o test`; integration tests need Docker, not run) | 1301 passed, 0 failures, 0 errors |
+| nifi-extensions (`mvn -o test -pl nifi-ngsild-processors`) | not run: `nifi-nar-maven-plugin` 2.4.0 and `nifi-api` 2.9.0 are not in the offline repository. No NiFi code changed; the processor uses `Context URL` as an opaque string (`EntityMapper:108`) |
+| Smoke test `dev-environment/ngsi-ld/smoke-test.sh` | not run: no Docker and no dev environment. `bash -n` of `smoke-test.sh` and `seed-routes.sh`: OK |
+
+Probe (throwaway, `/tmp/verify-probe2/probe.lua`): loads the plugin with stubs for the I/O modules
+and checks the schema with the api7 `jsonschema` library (patterns not checked), and attack IDs
+against `rules.context_of`, `rules.context_internal` and `rules.parse_path`.
+
+**#2542**
+
+| AC / contract | Result | Evidence |
+|---|---|---|
+| AC-3 | code read only (rules and OPA passed) | Rego `test_anonymous_open_ngsi_ld_reads_allowed` (open data, anonymous), `test_anonymous_not_open_ngsi_ld_context_denied` (401, new), `endpoint_coverage_test` matrix (READ). Lua "GET jsonldContexts/{id}: only a context of an entity type of the dataset (V-3)". The handler `serve_context` cannot run here; smoke test not run |
+| AC-4 | passed (internal endpoint), plugin path code read | `NgsiLdContextServiceTest#rejectsDraftVersion`, `#rejectsOldDraftPinOfAvailableVersion`; `serve_context` maps 404 to 404 (code read) |
+| AC-12 (#2544) | passed (rules, OPA), handler code read | `test_path_query.lua` "only GET jsonldContexts/{id} is open"; Rego `test_ngsi_ld_unmapped_requests_denied` (POST, PUT, DELETE added), `test_ngsi_ld_unknown_rest_has_no_pattern` (`jsonldContexts/x/y`) |
+| D8 context ID (parse, build) | passed | `NgsiLdContextIdTest` (3 tests); `NgsiLdContextServiceTest#rejectsInvalidId`. `parse` splits at the last colon: a CORE URN ends with `\d+.\d+.\d+`, an entity type matches `^[A-Za-z][A-Za-z0-9_]{0,62}$`, so the split is not ambiguous |
+| C3 (plugin configuration) | passed | `ApisixSagaHandlerTest` (`context_url` = internal base + `<URN>:<type>`, `context_public_base` = API URL + `/v1/datasets/<id>`, no `max_anonymous_subscriptions`); Lua "@context: public form below any named API of the dataset only (D1)" |
+| C8 (public path) | code read only | Links: `DataSetAssemblerTest#linksEachNgsiLdApiBelowItsOwnPath`, `NgsiLdContextServiceTest#linksBelowNamedApi`. Same ID in portal-backend links, config adapter (APISIX `context_url`, NiFi `Context URL`, `NgsiLdSinkStageTest`) and plugin index. `serve_context` code read |
+| C9 (term IRIs) | passed with finding | `NgsiLdContextServiceTest#buildsContext`, `#entityTypeTermDiffersFromTitle`, `#sameIrisForAllVersions`. W-4 |
+| C10 (internal endpoint) | passed | `NgsiLdContextControllerTest` (`Cache-Control: private`, 404). Deny route: V-4 (other repository) |
+| V-3 | passed | The new Lua test and the new Rego test run and pass. Mutation by reading: the Lua test fails if `context_of` accepts the URN alone, another type or another Dataset |
+
+Probe results for D8 (#2542): `context_of` gives the internal URL only for the exact configured
+ID. These give nil: `%00` suffix, `%3A` instead of `:`, upper case, `<ID>:<type>` (type twice), the
+URN alone, `../<ID>`, trailing `/`, leading space, `#x`, `?a=1`, new line. `context_internal`
+rejects the public form with an encoded colon, with `..` segments, with `%2F..`, and the internal
+form with an extra segment or without a type. `parse_path` rejects `;` and `%2F` (400). The plugin
+never puts a client string into a URL: it compares the ID with its index and calls only the URL from
+the configuration. No configuration without `context_internal_base` serves a context (nil), which
+is fail closed. Two entity types with the same `context_url` (a configuration error) share one ID
+(no effect on the boundary).
+
+Old form `/v1/contexts/<URN>`: no use left in code, NiFi, frontend or `documentation`. It stays only
+as the internal base, in tests that assert that the old public form is rejected, and in the stale
+texts of W-3.
+
+**#2547**
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-24 | passed (unit) | `test_subscriptions.lua` "create: the plugin sets the ID with dataset and owner (AC-24)" |
+| AC-25 | passed (unit) | "access: own, foreign and other-dataset subscription IDs (AC-25, AC-27)" |
+| AC-26 | passed (unit) | "list: owner sees own, manager sees dataset, nobody sees other datasets (AC-26)" |
+| AC-27 | passed (unit) | as AC-25; Rego `test_ngsi_ld_reader_cannot_write_or_manage` |
+| AC-28 | passed (unit) | "create: entities are limited to the dataset (AC-28)" |
+| AC-29 | passed (unit) | "create: target outside the allowlist or private is blocked (AC-29, AC-30)" |
+| AC-30 | passed (unit) | as AC-29; "create and patch: resolved target addresses are checked"; `test_target_cases` (148 cases) |
+| AC-31 | passed (unit), handler code read | "anonymous: expiresAt missing or too late is capped (AC-31)". `create_subscription` still calls the cap before the forward (code read); R-46 did not change it |
+| AC-32 | passed (OPA) | Rego `test_anonymous_not_open_ngsi_ld_subscription_denied` (401) |
+| AC-44 | code read only | No count, no lock, no shared dict access in any request path (`grep`: no `resty.lock`, `ngx.shared`, `unlock`, `count_anonymous`, `below_anonymous` left). Smoke test 8b (4 more anonymous creates, 201 each) not run |
+| AC-55 | failed | W-1 |
+| AC-56 | failed | W-1 |
+
+R-46 checks (#2547): `each_subscription_page` is still used only by `fetch_all_subscriptions` (list
+of owner and manager). Every error path of `create_subscription` returns through `deny`, with no
+lock to release. The `log` phase is gone, and nothing else used it. The plugin schema has no
+`additionalProperties = false` at the top level: an old route with
+`max_anonymous_subscriptions: 100` passes `check_schema` (probe: `true`), so a rolling update does
+not break existing routes; the old key has no effect and goes with the next `UPDATE_ROUTE`.
+Config adapter, `application.properties`, `DEPLOYMENT.md`, READMEs, dev `docker-compose.yml`:
+key removed. Left over: W-2.
+
+V-1 (Q23): no change. The context URL is now `…/jsonldContexts/<URN>:<type>`, but Scorpio still
+replaces `jsonldContext` with its own URL. Still open.
+
+#### Findings
+
+**W-1 · High · "Enable subscriptions" (AC-55, AC-56) is not built, but R-46 relies on it**
+*Status 2026-10-20: the user decided to build the switch (R-43); see section 12, #2547.*
+Steps: search the plugin, the config adapter, portal-backend and the frontend for the switch
+(`grep -i 'enable.?subscriptions|subscriptions.?enabled'`); read section 12, #2547, R-46, "Still in
+place". · Expected: each named NGSI-LD API has "Enable subscriptions", off by default; with it off,
+`POST /subscriptions` gives 403, also for anonymous clients of open data (AC-55); switching it off
+stops the notifications of existing subscriptions (AC-56). Q18 removed the number limit because
+this switch "already limits where subscriptions exist" (Decision log 2026-10-19). · Actual: the
+switch does not exist anywhere (R-43 in Run 4 is still open). The section 12 note "Still in place:
+… 'Enable subscriptions' (off by default, AC-55)" is not correct. With R-46, an open Dataset whose
+named API has a non-empty allowlist now accepts any number of anonymous subscriptions (each lives at
+most 1 h), and the Data Owner cannot switch subscriptions off for one API. Only the empty allowlist
+(the default) and the rate limit of the Operator limit it. No Dataset boundary is broken. Code
+read. #2547, `apisix-plugins/ngsi-ld-guard/apisix/plugins/ngsi-ld-guard.lua:993`
+(`create_subscription`)
+
+**W-2 · Low · The dev APISIX configuration still declares the shared dict of the removed lock**
+*Status 2026-10-20: fixed (the shared dict and its comment are removed from
+`dev-environment/apisix/apisix_conf/config.yaml`).*
+Steps: `grep -rn ngsi-ld-guard-locks`. · Expected (R-46, section 8): the plugin needs no shared dict;
+nothing declares it. · Actual: `dev-environment/apisix/apisix_conf/config.yaml:24-27` still has
+`custom_lua_shared_dict: ngsi-ld-guard-locks: 1m` with the comment "counts and creates anonymous
+subscriptions one at a time … Without it the plugin rejects anonymous subscriptions". No effect on
+the function; the comment is wrong. #2547
+
+**W-3 · Low · Stale texts of the context URL (without `:<entity type>`)**
+*Status 2026-10-20: fixed (section 12, #2542, "Fixes after verification Run 6").*
+Steps: compare the texts with D8. · Expected: `<URN>:<entity type>` everywhere. · Actual:
+`NgsiLdGuardConfig.java:28,35` (Javadoc: `<context_internal_base>/<element URN>`,
+`…/jsonldContexts/<element URN>`); `config-adapter-apisix/README.md:84,88` (same);
+`dev-environment/README.md:229` (`…/jsonldContexts/{elementUrn}`); `NamedApiOutputDTO.java:79`
+(OpenAPI example of `href` without the type, goes into the public API description);
+`providers/frost_server.rego:252` and `data/backends/frost_server/data.json:10` (comment
+`jsonldContexts/{urn}`); `portal-frontend/src/utils/namedApis.test.ts:246` (fixture with the old
+`/v1/contexts/` form, opaque, no effect). #2542
+
+**W-4 · Medium · Terms that the core context also defines do not get `<logical URN>#<term>` (C9)**
+*Status 2026-10-20: fixed with D9 (Decision log; C9; section 12, #2542).*
+Steps: build the context of a Data structure with the attribute `status`, `description`, `title`,
+`data`, `location` or `value`, or with an entity type such as `Feature`, `Point`, `Date` or
+`Subscription`. · Expected (C9, D8): "`<logical Data structure URN>#<term>` for the entity type and
+each attribute". · Actual: the document is `[ {terms}, <core context v1.9> ]`. The core context
+comes last and defines these names itself (Scorpio 6.0.1 source,
+`V20250913.1__corecontext19.sql`: `"status": "ngsi-ld:status"`, `"description"` and `"title"` →
+`http://purl.org/dc/terms/…`, `"value": "ngsi-ld:hasValue"`, `"Feature": "geojson:Feature"`, …). In a
+context array the later definition wins, so the own term has no effect for these names. Same cause
+as V-2, for explicit terms. Effects: the IRI of such an attribute is the same in all Data
+structures (`location` is correct so; `status` of ParkingSpot is not what C9 says); an attribute
+named `value` expands to `ngsi-ld:hasValue`, which the broker reads as the value member. The
+Dataset boundary is not affected (Dataset in the ID). Not new with D8, but D8 and C9 state the
+contrary. Code read; no JSON-LD processor on this machine. Candidate for `/refine-spec` (reserve
+the core terms in the Data structure, or write the known limit into C9). #2542,
+`portal-backend/src/main/java/de/civitascore/portal/service/NgsiLdContextService.java:170-181`
+
+**W-5 · Low · `NgsiLdContextId.of` does not check its parts**
+Steps: read `NgsiLdContextId.of` and `NgsiLdSinks.from`. · Expected: one rule to build and parse the
+ID. · Actual: `parse` checks the URN (`CoreUrn.isValid`) and the type; `of` joins any strings, and
+`NgsiLdSinks.from` checks only the entity type, not that `element` is a CORE URN. An `element` with
+`/`, `?` or `#` (from portal data) would give a `context_url` that portal-backend answers with 404;
+the plugin then accepts the URL in `@context` but does not serve it (probe: an ID with `/` gets no
+`context_ids` entry). No effect on the boundary or SSRF: the value comes from portal-backend, not
+from a client. #2542,
+`config-adapter/config-adapter-api/src/main/java/de/civitascore/configadapter/model/dataset/NgsiLdContextId.java:36`
+
+#### Missed edge cases (candidates for `/refine-spec`)
+
+- Attribute and entity type names that the NGSI-LD core context defines (W-4): reserve them, or
+  accept and document the core IRI.
+- A client sends a context URL with a percent-encoded colon (`%3A`) in the `@context` member:
+  rejected with 400, because the plugin compares strings. Correct for the closed world, but not
+  written down.
+- `GET …/jsonldContexts/{id}` loads the document from portal-backend for every request, without a
+  cache in the plugin. Anonymous clients of open data can make every request reach portal-backend
+  and the model registry; only the rate limit of the Operator limits it.
+- Rolling update: routes that still carry `max_anonymous_subscriptions` pass the schema; write
+  down that the key is ignored until the next route update.
+
+#### Security check
+
+- Permissions: row "read `@context`" — allowed (READ; anonymous on open data) and blocked
+  (anonymous on a not open Dataset: new Rego test, 401; ID of another Dataset or the URN alone: new
+  Lua test, 404). Row "create anonymous subscription": anonymous on a private Dataset blocked
+  (Rego). The switch of AC-55 does not exist (W-1).
+- Input: the context ID is checked by `parse_path` (`%`, `;`, control characters) and then only
+  compared with the configuration; portal-backend parses it with `NgsiLdContextId.parse` (404 for
+  every invalid ID). No client string goes into a URL. Passed; W-5 is a consistency point.
+- Errors and logs: no new log line; R-46 removed log lines. Generic problem details. Passed.
+- Defaults: R-46 removes a limit; the remaining secure defaults (allowlist empty, 1 h lifetime,
+  `resolve_targets` true) stay. The default "subscriptions off" of section 7 is missing (W-1).
+- Secrets and URLs: no secret; the ID in the URL is metadata. Passed.
+- TR-03187 (11.10: W-1, W-3, W-12, W-16, AR-16): W-1 and W-3 met by OPA READ and the ID check;
+  W-12 met for paths and context URLs; W-16 unchanged (no rewrite of notification targets); AR-16 in
+  civitas-core-deployment (V-4).
+- Section 4 of the Secure Development Guide: authorization and the limits of anonymous access
+  changed (R-46). Involve the security team in the MR, with W-1.
+
+#### Recommendation
+
+#2542: ready for review: yes — no Critical and no High finding. Fix W-3 and W-5 at small cost;
+decide W-4 with `/refine-spec`. Run the smoke test before the merge.
+
+#2547: ready for review: no — W-1 (High). Build R-43 ("Enable subscriptions", AC-55, AC-56) or
+put the number limit back until it exists, and correct the R-46 note in section 12. Fix W-2. Then
+run `/verify` again.
+
+### Run 5 — civitas-core-platform#2542, design 11.10 (2026-10-19)
+
+**Date:** 2026-10-19 · **Commit:** `d11e75aed` + working tree (not committed) · **Checked by:**
+Claude Opus 5.5 (sub-agent) for linneweber@kernblick.de
+
+Scope: D1, D2, D7 of 11.10 and the AC-12 change of #2544, as built in the working tree. Read only;
+nothing changed except this sub-section and the `phase` of #2542.
+
+**Tests run**
+
+| Area | Result |
+|---|---|
+| ngsi-ld-guard Lua (`t/run.lua`, LuaJIT and cjson of OpenResty, outside APISIX) | 116 passed, 0 failed |
+| OPA (`opa test policy lib providers test data`, 1.4.2) | 429 passed |
+| portal-backend (`mvn test`; integration tests need Docker, not run) | 1300 test cases, 0 failures, 0 errors |
+| config-adapter (`mvn test -pl config-adapter-apisix -am`) | BUILD SUCCESS; APISIX module 188 passed |
+| Smoke test `dev-environment/ngsi-ld/smoke-test.sh`, APISIX deny route | not run: no Docker and no dev environment on this machine |
+
+Probes (throwaway, outside the repository): `/tmp/verify-probe/probe.lua` (attack inputs against
+`rules.context_internal`, `parse_path`, `classify`, `check_link_header`, `internal_contexts`) and
+`/tmp/verify-rego/probe_test.rego` (OPA decisions for `jsonldContexts`, anonymous and logged in,
+open and not open Dataset).
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-3 | code read only (parts passed) | READ needed: Rego `test_ngsi_ld_endpoints_require_their_permissions`, `test_ngsi_ld_denied_for_other_dataset`, `test_anonymous_open_ngsi_ld_reads_allowed`; probe: anonymous on a not open Dataset 401, logged in without READ 403, logged in on open data 200 (open_data). Unchanged document: `NgsiLdContextServiceTest#sameIrisForAllVersions`. The plugin handler `serve_context` (own URN → internal document, `application/ld+json`, `private`) cannot run here: code read; smoke test not run. V-2, V-3 |
+| AC-4 | passed (internal endpoint), plugin path code read | `NgsiLdContextServiceTest#rejectsDraftVersion`, `#rejectsUnknownVersion`; `serve_context` maps 404 of the internal endpoint to 404 (code read) |
+| AC-12 (#2544) | passed (rules), handler code read | `test_path_query.lua` "only GET jsonldContexts/{urn} is open"; Rego `test_ngsi_ld_unmapped_requests_denied`, `test_anonymous_blocked_ngsi_ld_endpoints_401`. Probe: collection, `a/b`, HEAD, POST, DELETE → OPA 401 anonymous / 403 logged in, plugin 403; URN of another Dataset → `idx.urns` has no entry → 404 (`serve_context`, code read) |
+| R-7 fixed (Run 4) | passed | Probe: subscription body with the public context URL in `notification.endpoint.uri` and `description` → only `@context` changes; `jsonldContext` is rewritten in `prepare_subscription` (`test_subscriptions.lua`). Code read of every body path: `write_entity`, `batch` (with and without errors), `query_post`, `temporal_query_post`, `create_subscription`, subscription PATCH: each calls `internal_contexts`; `set_body` and `forward_filtered` do no plain replace any more. No path sends a public context URL to Scorpio where it needs the internal one (Link header: `check_link_header` gives the internal form) |
+| D2 (C9) | passed, with finding | `NgsiLdContextServiceTest#sameIrisForAllVersions` (no `http`, no version in the document). V-2 |
+| D7 deny route | code read only | `seed-routes.sh` step 5; reasoning below. V-4 |
+| Links (one per element and type, below the named API, no link without URL) | passed | `DataSetAssemblerTest#linksEachNgsiLdApiBelowItsOwnPath`, `NgsiLdContextServiceTest#typesOnlyOnce`, `#noLinksWithoutNamedApiUrl`. `previewUrl` = `dataSet.publicUrl` = `apisix.api.public.url` + `/v1/datasets/<id>` (`ApisixSagaHandler:170`), the same value as `context_public_base` (`NgsiLdGuardConfig`, both with `stripTrailingSlash`): links and plugin agree. The fallback `civitas.api.base-url` applies only while `publicUrl` is null, so before the first release, when no route exists |
+
+**Context URL acceptance (probe, `rules.context_internal`)**: accepted: own slug, any other slug
+string; core context; internal form. Rejected (nil → 400): other Dataset (also a Dataset ID that
+starts with the own ID), empty slug, double slash, trailing slash, query, fragment, `URN` in upper
+case, encoded URN, `JSONLDCONTEXTS`, `http` instead of `https`, host in upper case, the old
+`/v1/contexts/` public form, internal form of a foreign URN, internal `../`. The slug part also
+accepts `..`, `;`, `%2F`, a space and a new line. No effect: the result is always the internal URL
+from the configuration, never a string of the client.
+
+**D7, code read**: nginx `$uri` is decoded and normalized (`%63`, `%2F`, `//`, `/./`) before the
+APISIX router matches it, and `proxy-rewrite` sends the same normalized URI upstream; the deny route
+`/v1/contexts/*` has no host and all methods, so these variants and every Host header get 404.
+`/V1/contexts/x` matches no route. `/v1/contexts` (no slash) goes to portal-backend: no handler
+(`@GetMapping("/{urn}")`), 404. `/v1/contexts;x/urn` passes the router through `/v1/*`, but the
+default Spring Security `StrictHttpFirewall` (no custom firewall in portal-backend) rejects `;`.
+`/contexts/**` was a permit path before this change; no other controller uses `/contexts`. The
+portal BFF (`src/app/api/[...path]/route.ts`) goes through APISIX, so the deny route covers it too.
+
+#### Findings
+
+**V-1 · Medium · Notifications carry the internal `@context` URL to external receivers**
+Steps: a client creates a subscription on P with `@context` or `jsonldContext` set to the public
+context URL (or gets the default context of the type). The plugin rewrites it to
+`http://civitas-portal-backend:8089/v1/contexts/<URN>` and Scorpio stores it. · Expected: the
+receiver gets a context URL it can load, and no internal host name (Secure Development Guide 3,
+"no information about internal components"). · Actual: Scorpio sends the notifications directly to
+the target, not through the plugin, so `to_public` never runs; the notification `@context` member or
+Link header holds the internal URL. The receiver cannot load it, and it learns the internal service
+name and port. Not new with this change (the old plain replace did the same), but D1 and the flow of
+11.10 do not cover notifications. Missed edge case. Code read (Scorpio behaviour for
+`jsonldContext` from GS CIM 009, not run). #2542, #2547
+
+*Status 2026-10-20: decided — option A (Q23, Decision log). Scorpio patch in the image build
+(civitas-core-deployment#397 section, branch `feat/ngsild-release-images`); plugin side built in
+#2547 (section 12, "Q23"). To verify together with the patched Scorpio.* Correction after a read
+of the Scorpio 6.0.1 source
+(`SubscriptionService.createSubscription`, `SubscriptionTools.generateNotification`): Scorpio does
+not send the URL it got. It loads the context, stores it as an implicit context and sets
+`jsonldContext` of the subscription to `<scorpio.gateway.url>/ngsi-ld/v1/jsonldContexts/<Scorpio
+context ID>`. The notification (`Link` header, or `@context` for `application/ld+json`) and
+`GET /subscriptions/{id}` show this URL. The default of `scorpio.gateway.url` is
+`http://localhost:9090`; the plugin does not serve these IDs (404). Thus the receiver also cannot
+load the context, and the client sees a different URL than the one it sent. Requirement of the
+user (2026-10-20): **the context URL must be the same in both directions**: the public URL that
+the client uses (`…/jsonldContexts/<URN>:<type>`) is also the URL in the notification and in the
+subscription. The plugin cannot do this: notifications do not go through APISIX, and Scorpio
+replaces the URL. See Q23.
+
+**V-2 · Medium · The effective `@vocab` is the NGSI-LD default context, not the logical URN (C9)**
+Steps: build the context of a version whose entity type (sink `entityType`) differs from the model
+`title`, or whose properties cannot be resolved. · Expected (C9): every term, also through
+`@vocab`, expands to `<logical URN>#<term>`. · Actual: the document is
+`"@context": [ {"@vocab": "<logical URN>#", …terms}, "<core context v1.9>" ]`. The core context
+v1.9 has `"@vocab": "https://uri.etsi.org/ngsi-ld/default-context/"` (loaded 2026-10-19). In a
+JSON-LD context array the later context replaces `@vocab`, so every term that is not in the term
+list expands to the default context. The entity type is in the term list only when it is equal to
+the model `title`; `entityType` is free input of the sink. Then two Data structures with the same
+type name get one type IRI, which D2 rejected. The Dataset boundary is not affected (Dataset in the
+ID). Not new (order of the array existed), but C9 now states the contrary. Code read; no JSON-LD
+processor on this machine. #2542
+
+*Status 2026-10-20: fixed with D8 (Decision log; section 12, #2542). The core context v1.9 was
+loaded again: it is `@protected` and has `"@vocab": "https://uri.etsi.org/ngsi-ld/default-context/"`,
+so the order cannot change. Each entity type now has its own context with an explicit type term.*
+
+**V-3 · Low · Missing allowed and blocked tests for the new boundary rule**
+Steps: look for tests of 11.10 "Test approach", AC-3. · Expected: plugin unit tests for own URN,
+foreign URN and unknown URN; Rego test "anonymous on a not open Dataset" for
+`GET jsonldContexts/{urn}`. · Actual: the Lua tests check only `classify`; no test asserts the
+content of `idx.urns` or the 404 of `serve_context` for the URN of another Dataset. No Rego test for
+the anonymous request on a not open Dataset. The behaviour is correct: probes give
+`served=false` for a foreign URN and OPA 401 `missing_user_context` for the anonymous request. The
+smoke test covers both but did not run. Proved by probe. #2542
+
+*Status 2026-10-20: fixed (section 12, #2542, "Fixes after verification Run 5").*
+
+**V-4 · Low · Deny route: the Helm routes differ from the dev environment (handover to civitas-core-deployment#397)**
+Steps: compare `seed-routes.sh` with `civitas-core-deployment/components/portal/apisix-routes.yaml`.
+· Expected: the deny route blocks `/v1/contexts/*` on every host. · Actual: the deployment has three
+`/v1/*` routes to portal-backend: one without host (priority 1), two with the `portal` and
+`management` hosts (priority 10). The dev deny route has priority 10, the same as these. It wins only
+because the APISIX radix tree tries the longer path first. The deployment has no deny route and no
+portal-backend NetworkPolicy yet (#397). Recommendation for #397: no host on the deny route, a
+priority above 10, and a Helm template test. Code read. civitas-core-deployment#397
+
+*Status 2026-10-20: done in civitas-core-deployment, branch `feat/397-scorpio-ngsild` (not
+committed; section 12, #397, deviation 6 and item V-4). Correction of the recommendation: a deny
+route without a host is not sufficient. `radixtree_host_uri` tries the routes with a host first, so
+the `/v1/*` routes on `portal.` and `management.` would win. The branch has three deny routes for
+`/v1/contexts/*`, priority 100, `fault-injection` 404: one without a host, one for `portal.`, one
+for `management.`. They are always on, also with NGSI-LD off. The NetworkPolicy of portal-backend
+(ingress from APISIX only) is already on `develop` (`components/portal/networkpolicies.yaml`). Test:
+`tests/test_environments_config.py::test_internal_context_endpoint_is_denied_on_public_hosts`
+with the helper `_assert_contexts_denied_on_public_hosts`: each public route that can send
+`/v1/contexts/*` to portal-backend needs a deny route on its host with a higher priority. A
+mutation (no `management` deny route, or priority 10) makes it fail. The dev deny route
+(`seed-routes.sh`, priority 10) is not changed: the dev routes have no host.*
+
+#### Missed edge cases (candidates for `/refine-spec`)
+
+- Notifications of a subscription and their `@context` (V-1): which context URL does a receiver
+  get, and must it load it without a token?
+- Effective `@vocab` and terms that the Data structure does not define (V-2); entity type name
+  different from the model title.
+- Section 8, "One value, several consumers", still says that the public API base URL goes to
+  portal-backend for the context IRIs. Since D2 it does not; it is used only for `previewUrl` before
+  the first release.
+
+#### Security check
+
+- Permissions: row "read `@context`" — allowed (READ, anonymous on open data) and blocked (other
+  Dataset) have Rego tests; anonymous on a not open Dataset only by probe (V-3). Plugin: a URN of
+  another Dataset gets 404 (probe and code read). The plugin calls only URLs from its configuration:
+  no SSRF through the URN (probe). Credentials of the client do not go to portal-backend.
+- Input: path checked by `parse_path` (`%`, `\`, `;`, control characters, empty and dot segments
+  rejected) and `classify` before any lookup; context URLs checked against the configuration.
+  Passed.
+- Errors and logs: error bodies are generic problem details; the new log line in `serve_context`
+  writes only the error of the HTTP client, no payload, no URL of the client. `deny` logs `sub` as
+  before (not new). Notifications show an internal URL (V-1).
+- Defaults: no new option. `apisix.ngsild.context.public.base` is removed; the public base comes
+  from `apisix.api.public.url`. `Cache-Control: private, max-age=86400` on both endpoints: correct
+  also for open data (no shared cache keeps the document after open data ends). Passed.
+- Secrets and URLs: no secret in the code; the URN in the URL is metadata. Passed.
+- TR-03187 (11.10: W-1, W-3, W-12, W-16, AR-16): W-1, W-3 met by OPA READ and the URN check;
+  W-12 met for paths and context URLs; W-16 met for R-7 (no rewrite of notification targets); AR-16
+  depends on the deny route and the NetworkPolicy of #397 (code read, V-4). *2026-10-20: both are
+  in place in the #397 branch (deny routes) and on `develop` (NetworkPolicy); see V-4.*
+
+#### Recommendation
+
+Ready for review: yes — no Critical and no High finding. Before the merge: run the smoke test
+(D1, AC-3, AC-12, D7) in the dev environment, and decide V-1 and V-2 (fix or record as known
+limits). Security review is still required (11.7): new public path and a change of the context
+access.
+
 ### Run 4 — review of the whole branch (2026-10-19), open todos
 
 Six parallel reviews of `origin/develop...feat/ngsi-ld-lean` (3 commits), read only. No bypass of
@@ -1681,7 +2953,8 @@ run. IDs R-n are new; earlier IDs (F-, G-, H-) are not repeated.
   `https://*.stadt-x.de/`, target `https://api.stadt-x.de/v1/contexts/x/hook` → broker gets
   `http://portal-backend:8080/v1/contexts/x/hook`. Also every client string with the public base is
   stored with the internal URL. Rewrite only `@context`/Link values, or check after the rewrite.
-  Proved by probe. #2545, #2547
+  Proved by probe. #2545, #2547 → Fixed 2026-10-19 with #2542 (only `@context`, `jsonldContext`,
+  `Link`); to verify.
 - [ ] R-8 · Medium · `DataSetService.java:478/581`, `PipelineClosureValidator.java:64`,
   `DataSinkService.java:511`: a Dataset with an NGSI-LD Data storage pinned to a DRAFT Data
   structure version can be released (no Pipelines → no closure check); the `@context` link then
@@ -1716,14 +2989,17 @@ run. IDs R-n are new; earlier IDs (F-, G-, H-) are not repeated.
 - [ ] R-19 · Low · `ngsi-ld-guard.lua:948`: the subscription scan stops after 100 pages without an
   error; above 100,000 subscriptions AC-44 fails open and `GET /subscriptions` misses entries.
   #2547
-- [ ] R-20 · Low · `rules.lua:2601`: the 403 detail contains the raw DNS resolver error with the
-  cluster DNS address. #2547
+- [x] R-20 · Low · `rules.lua:2601`: the 403 detail contains the raw DNS resolver error with the
+  cluster DNS address. #2547 → Fixed 2026-10-21: generic detail, the plugin logs the error.
 - [ ] R-21 · Low · `ngsi-ld-guard.lua:192-194`, `:759`: denial log writes `sub` and the full URI
   without a mask (section 7). #2544
 - [ ] R-22 · Low · `rules.lua:872`: sub-attributes of a normalized attribute are not validated
   (write-path parity, AC-6). Proved by probe. #2545
 - [ ] R-23 · Low · No CI job runs `apisix-plugins/ngsi-ld-guard/t/run.lua`;
-  `ngsi-ld-guard.lua` (I/O, lock, response filter, rewrites) has no automated test. #2544
+  `ngsi-ld-guard.lua` (I/O, lock, response filter, rewrites) has no automated test. #2544 →
+  Partly done 2026-10-21: the CI job `test-ngsi-ld-guard` is in the branch
+  `feat/ngsild-release-images` (Q22); `t/test_handlers.lua` loads the plugin with stubs and tests
+  the switch gate (X-3). The response filter and the rewrites in the handlers still have no test.
 - [ ] R-24 · Low · `PutNgsiLdEntity.java:364-365`: every 4xx except 408/429 sends the whole batch
   to failure without retry (wrong broker URL, 401/403 of a gateway). #2543
 - [ ] R-25 · Low · `PutNgsiLdEntity.java:375-386`: per-entity errors of a 207 always go to
@@ -1735,14 +3011,16 @@ run. IDs R-n are new; earlier IDs (F-, G-, H-) are not repeated.
   a limit. #2543
 - [ ] R-28 · Low · `DataSinkAssembler.java:65`, `NgsiLdContextService.contextLinks`: one lazy load
   and one registry call per Data storage in list responses. #2543
-- [ ] R-29 · Low · `NgsiLdConfiguration.java:32`, `datasink.schema.json:175`: allowlist text says
-  `*` matches characters in the host; E5 allows whole labels only. #2547
+- [x] R-29 · Low · `NgsiLdConfiguration.java:32`, `datasink.schema.json:175`: allowlist text says
+  `*` matches characters in the host; E5 allows whole labels only. #2547 → Fixed 2026-10-21 (also
+  the generated `datasink.ts`).
 - [x] R-30 · Low · `DataSinkService.validateUniqueNgsiLdEntityType`: uniqueness only in the
   application, no database constraint; two saves at the same time can both pass (AC-49). #2543
   → Dropped 2026-10-19: several nodes of one type are allowed (D5); the check is removed, D6 replaces it.
 - [ ] R-31 · Low · `DATASET_SUBSCRIPTION_MANAGE` uses operation MANAGE, which the authorization
   data model does not list (change in agent-context); `dev-environment/authz/seed-authz-role-permissions.sql`
-  does not seed it. #2547
+  does not seed it. #2547 → Seed fixed 2026-10-21 (DataArchitect test role). Open: the operation
+  MANAGE in the authorization data model (`civitas-core-v2/agent-context`, not this repository).
 - [ ] R-32 · Low · `NgsiLdPanel.tsx:107`: duplicate allowlist entry ignored without a message,
   check is case-sensitive. `:151-156`, `:228-230`: errors not linked with `aria-describedby`.
   `AttributeManager.tsx:249`: label without `htmlFor`. #2543, #2547
@@ -1775,19 +3053,20 @@ run. IDs R-n are new; earlier IDs (F-, G-, H-) are not repeated.
   the guard plugin when off. #2545
 - [ ] R-42 · D-e: history default on — `application.properties` of config-adapter-ngsild, the
   plugin route value, Helm (civitas-core-deployment#397) and the release notes. #2546
-- [ ] R-43 · D-g (AC-55, AC-56): flag "Enable subscriptions" on the named NGSI-LD API (portal
+- [x] R-43 · D-g (AC-55, AC-56): flag "Enable subscriptions" on the named NGSI-LD API (portal
   model, form, release preview), into the route; plugin rejects `/subscriptions` when off;
   PAUSE or delete of existing subscriptions when switched off (saga, not only RECONCILE). #2547,
-  #2548
+  #2548 — Done 2026-10-20, see section 12, #2547, "R-43".
 - [ ] R-44 · Q17 interim: default `reconcileInterval` 1 min (Helm, `application.properties`,
   timer BPMN, `DEPLOYMENT.md`). With 1 min, R-13 gets worse (about 525,000 process instances a
   year): Flowable history cleanup is needed. Events instead of the timer stay a follow-up; until
   then R-6 and R-18 stay relevant. #2548
 - [ ] R-45 · N4 (AC-57): wait step in the unrelease saga (request timeout of the route, Pipelines
   stopped) and a test. #2548
-- [ ] R-46 · Q18 (AC-44): remove the limit of anonymous subscriptions for each Dataset from the
+- [x] R-46 · Q18 (AC-44): remove the limit of anonymous subscriptions for each Dataset from the
   plugin (`max_anonymous_subscriptions`, count scan, Dataset lock), Helm and the tests. Keep the
-  1 h lifetime. This also removes R-19 and the scan part of R-14. #2547
+  1 h lifetime. This also removes R-19 and the scan part of R-14. #2547 — Done 2026-10-20, see
+  section 12, #2547, "R-46".
 - [ ] R-47 · Q19 (AC-58): Pipeline sink input form "ready NGSI-LD entity": Dataset into the ID,
   `@context` check, validation against the Data structure version; tests. #2543
 - [ ] R-48 · Q16: check that a new Data structure version with other attributes passes the
@@ -2399,7 +3678,438 @@ it applies.
 
 ### civitas-core-deployment#397
 
-Not checked: phase `planned`, deployment repository not changed. AC-2 not checked.
+#### Run 4 — 2026-10-21 (after the fixes of Z-1 to Z-3)
+
+**Date:** 2026-10-21 · **Commit:** not committed; civitas-core-deployment `28f4521a` + working
+tree of `feat/397-scorpio-ngsild`, civitas-core-platform `d11e75ae` + working tree of
+`feat/ngsild-release-images` (not changed since Run 2) · **Checked by:** Claude (verify
+sub-agent, fourth run) for linneweber@kernblick.de
+
+| Check | Result | Evidence |
+|---|---|---|
+| AC-1 | passed (deployment part) | `test_ngsild_is_off_by_default` |
+| AC-2 | passed (configuration) | `test_ngsild_on_with_the_platform_database`, `test_ngsild_with_external_database_and_history_off` |
+| AC-2 | code read only (runtime) | No cluster |
+| Z-1 fix: README "Switch NGSI-LD off" | code read only | The text now agrees with the Job `apisix-static-configuration` (only `PUT`). The commands fit the chart: service `apisix-admin`, port 9180 (configuration values), Secret `apisix-admin-credentials`, key `admin`. The order routes, services, plugin configs is necessary: the route refers to the service (`service_id`) and to the plugin config (`plugin_config_id`) with the same ID, and APISIX does not delete an object that a route still uses. Admin API not run |
+| Z-2 fix: location with `normalize_uri_like_servlet` | passed (harness) | Own LuaJIT harness (`lupa`) with the APISIX 3.18.0 function `normalize_uri_like_servlet` (`init.lua:454-489`): 20 000 random raw URIs with `;` parameters on each segment and extra segments. 16 647 are routed and rewritten to `/ngsi-ld/` (`PathRewrite` pattern, case-sensitive); the new location pattern matches the raw `$uri` of all of them (0 misses). The pattern of Run 3 misses 10 660 of them, so the harness finds the gap. An empty segment with parameters (`/;x/v1/...`) gets 400 from APISIX. nginx not run |
+| Z-2 fix: global rule | passed (harness) | Rendered function (`serverless-post-function`) run in LuaJIT with stubs, PCRE replaced by Python `re`: 503 without the plugin for 8 NGSI-LD paths (upper case, `;` on all five segments, `;` without value, trailing newline); no effect on STA slug `ngsi-ld`, `ngsi-ldx`, other sub-paths, and with the plugin loaded |
+| Z-2 fix: README and test | passed | README warns about an own `httpSrv` snippet and keeps the warning about `serverless-post-function`. Own mutation: the location without `(;[^/]*)?` on `/v1` and `/datasets` makes `test_ngsild_is_off_by_default` fail |
+| Z-3 fix: test | passed | `test_network_policies_stay_when_some_parts_of_a_component_are_off`. Own mutation of Run 3 (`(lt $enabledParts $switchedParts)`): the test fails |
+| New attempts past the two lines | passed (code read, harness) | `match_uri_encoded_slash`: the router value differs from `$uri` only by `%2F` and is used only when the full decode is equal to `$uri`; the route prefix `/v1/datasets/<uuid>/<slug>/ngsi-ld/` therefore is also in `$uri`. Trusted `X-Forwarded-*` headers do not change the URI (`init.lua:718`). Only one `server` block runs `http_access_phase` (`ngx_tpl.lua:745`), and it has the snippet; no `error_page` sends the 503 back into APISIX. A trailing newline (`%0A`) is matched by both patterns. Addresses of the route outside `/ngsi-ld/` go to `/not-found` |
+| Regression | passed | 15 of 15 tests pass; `SKIP=prettier pre-commit run --files` on the 32 changed and untracked files: all hooks pass. Hash of `git diff 28f4521` plus untracked files the same before and after the mutations |
+| nginx accepts the location | code read only | No nginx on the machine; the form is the same as in Run 3 (quoted regex) |
+| Q22 images and CI jobs | code read only | No Docker; not changed since Run 2 |
+| Linkerd variant | code read only | No cluster |
+
+Counts: 8 passed, 0 failed, 5 code read only. Kyverno was not run again: since Run 3 only the
+pattern text in the APISIX ConfigMap and in the Job script changed, no resource.
+
+Status of the findings of Run 3:
+
+| Finding | Status |
+|---|---|
+| Z-1 · Low | Closed (README text; the delete commands not run) |
+| Z-2 · Low | Closed. (b) is now blocked by both lines; (a) and (c) have a README warning. Rest as accepted in Run 3: with NGSI-LD on and a plugin that did not load, the rule is the only line |
+| Z-3 · Low | Closed |
+| Y-2 · Low | Accepted by the developer (release creates the image versions) |
+| Y-4, Y-5 · Low | Deferred (see Run 3) |
+
+##### Findings
+
+None.
+
+##### Missed edge cases (candidates for `/refine-spec`)
+
+- With NGSI-LD on and the plugin loaded, the rule does not check that the matched route has the
+  `ngsi-ld-guard` plugin. A route to Scorpio without the plugin (for example from an error in the
+  config adapter, #2544) reaches the broker without the rules of the Dataset. The README sentence
+  "So no route reaches the broker without the rules of its Dataset" is true only for the case
+  "plugin not loaded". Proposal (defence in depth, not required for #397): the rule also returns
+  503 when the NGSI-LD path matches and the route has no `ngsi-ld-guard` in its plugins.
+
+##### Security check
+
+- Permissions: section 6 rules are in the plugin and OPA (other work items). Direct path with
+  NGSI-LD off: passed (harness, code read of APISIX 3.18.0), two lines, also with
+  `normalize_uri_like_servlet`. Not checked on a running nginx.
+- Input: `;`, `%2F`, case, trailing newline, empty segments tried: passed (harness, code read).
+- Errors and logs: no change since Run 3: passed.
+- Defaults: no change since Run 3: passed.
+- Secrets and URLs: the README command reads the admin key from the Secret and sends it in a
+  header, not in the URL: passed. Y-5 deferred.
+- TR-03187: as Run 3 (AR-16 in the templates, W-16 second line, CT-1 to CT-5 and CT-8 code read).
+  ADR 043 not met: deviation 3, Q10 open.
+
+##### Recommendation
+
+Ready for review: yes. No finding is open from Run 3; no new finding. Tell the security team
+about the two lines and the missed edge case above in the MR (Secure Development Guide, section
+4). Merge note as in Run 3: merge the platform branch first. Next step: `/deliver 397`.
+
+Tests run: `pytest -q tests/test_environments_config.py` 15 passed; mutations M-Z2 (location
+without the `;` groups) and M-Z3 (networkpolicies): the named test fails; files restored;
+pre-commit (prettier skipped, no Node.js); own LuaJIT harnesses in `/tmp` (rule, normalize fuzz).
+No environment file changed.
+
+#### Run 3 — 2026-10-20 (after the fixes of Y-1, Y-3, Y-6, Y-7)
+
+**Date:** 2026-10-20 · **Commit:** not committed; civitas-core-deployment `28f4521a` + working
+tree of `feat/397-scorpio-ngsild`, civitas-core-platform `d11e75ae` + working tree of
+`feat/ngsild-release-images` (not changed since Run 2) · **Checked by:** Claude (verify
+sub-agent, third run) for linneweber@kernblick.de
+
+| Check | Result | Evidence |
+|---|---|---|
+| AC-1 | passed (deployment part) | `test_ngsild_is_off_by_default`; own default render: NetworkPolicies the same as `28f4521` |
+| AC-2 | passed (configuration) | `test_ngsild_on_with_the_platform_database`, `test_ngsild_with_external_database_and_history_off` |
+| AC-2 | code read only (runtime) | No cluster |
+| Y-1 fix: nginx location wins over the APISIX locations | code read only | APISIX 3.18.0 `cli/ngx_tpl.lua:745-1130`: one `server` (`default_server`, `server_name _`) for all hosts; the snippet is in that server; the other locations are `location /` (plain prefix, no `^~`), `= /apisix/nginx_status`, `= /proxy_mirror*` and named locations. nginx selects a matching regex location before a plain prefix location, so the location answers before `access_by_lua` of APISIX. Rendered ConfigMap: `nginx_config.http_server_configuration_snippet` with NGSI-LD off, not with NGSI-LD on. nginx not run |
+| Y-1 fix: same URI in nginx and APISIX | passed (code read, own harness) | Without `normalize_uri_like_servlet`, the router, `proxy-rewrite` (`regex_uri` on `ctx.var.uri`, `proxy-rewrite.lua:316-348`) and the rule read `ctx.var.uri` = nginx `$uri` (decoded, slashes merged, dot segments removed), the same value as the location. Each address that the route sends to `/ngsi-ld/` (`^/v1/datasets/<id>/<slug>/ngsi-ld/(.*)$`, `PathRewrite.pairs`) matches the location (case-insensitive superset). `match_uri_encoded_slash` changes only the router match; `$uri` is decoded. Route host (`apisix.api.host`) does not matter: the location and the rule ignore the host. With `normalize_uri_like_servlet`: Z-2 |
+| Y-1 fix: global rule | passed (template, Lua with stubs) | Own LuaJIT harness (`lupa`, PCRE replaced by Python `re`) on the rendered function: 503 without the plugin for `…/ngsi-ld/v1/entities`, upper case, `…/ngsi-ld`, `…/ngsi-ld;x=1/…`; no effect with the plugin, on STA paths and on `/v1/datasets/<id>/apis`. Rendered global rules: `ngsild-require-guard` (`serverless-post-function`) and `strip-forged-identity-headers` (`proxy-rewrite`), no shared plugin, also with NGSI-LD on. `serverless-post-function` is in `default-plugins.yaml` and has no `run_policy` |
+| Y-6 fix: slug `ngsi-ld` | passed (template, harness) | `/v1/datasets/<id>/ngsi-ld/Things` and `…/ngsi-ld/` are not blocked. portal-backend paths `/v1/datasets/{id}/<x>/{id}` use UUIDs (controllers), so no management path collides. Dataset ids are UUIDs, slugs `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`: `[^/]+` covers both |
+| Y-3 fix: `part` filter | passed (template) | `enabled: false`: no route, service or plugin `ngsild-contexts-internal` in the script; NGSI-LD on: present. `part` is not in any Admin API payload (the chart writes `plugins` and named fields only) |
+| Y-3 fix: no regression of NetworkPolicies | passed (template) | Own renders, `28f4521` (`git archive`) against the working tree: default 57 = 57, production 57 = 57, operators layer identical file, instance layer `try-it-out` 33 = 33; NGSI-LD on: 68, the same as the render of Run 2; `enabled: false`: only `default-deny-scorpio` more than the default |
+| Y-3: switch-off of a running installation | failed | Z-1 |
+| Missed edge case: Operator settings that remove one line | failed | Z-2 |
+| Y-7 fix: tests | passed | Own mutations: location in `httpEnd` instead of `httpSrv`: `test_ngsild_is_off_by_default` fails; no `part` on the plugin of the internal route: `test_ngsild_switched_off_with_the_enabled_value` fails. Rest: Z-3 |
+| Edge case: DNS rebinding | passed (template) | `test_ngsild_network_policies` |
+| Q22 images and CI jobs | code read only | No Docker; not changed since Run 2 |
+| Linkerd variant | code read only | No cluster |
+
+Counts: 8 passed, 3 failed, 4 code read only.
+
+Status of the findings of Run 2:
+
+| Finding | Status |
+|---|---|
+| Y-1 · Medium | Closed. One Operator setting no longer opens the path: with NGSI-LD off, two lines block it. Rest: Z-2 (Low) |
+| Y-2 · Low | Accepted by the developer: the release creates the image versions |
+| Y-3 · Low | Closed for a new render. Rest: Z-1 (Low) |
+| Y-4 · Low | Deferred, acceptable: the README tells the Operator; a failed delivery shows in the status of the subscription; the port rule belongs to #2547 (`/refine-spec 2547`) |
+| Y-5 · Low | Deferred, acceptable: the same for all databases with `embedded: false`; the PostgreSQL namespace is a platform trust zone that already holds the database credentials; proposed work item in section 12 |
+| Y-6 · Low | Closed |
+| Y-7 · Low | Closed for the rule and the location. Rest: Z-3 (Low) |
+
+##### Findings
+
+**Z-1 · Low · After a switch-off, the internal `@context` route stays in APISIX; the README says it goes away**
+Steps: install with NGSI-LD on; set `scorpio.scorpio.enabled: false`; run `helmfile sync`.
+Expected: the route, service and plugin config `ngsild-contexts-internal` are removed (README
+"Switch NGSI-LD off": "The internal `@context` route … go away with `scorpio.scorpio.enabled:
+false`").
+Actual (code read): the Job `apisix-static-configuration` only sends `PUT`
+(`charts/configuration/templates/configuration.yaml`); no step deletes routes that are no longer
+in the values. The objects stay in etcd until an Operator deletes them through the Admin API. The
+route matches only the cluster-internal host, allows GET and HEAD and removes the identity headers,
+so the effect is small. The NetworkPolicies go away (Helm release). The same is true for every
+route of a removed component (platform behaviour). Fix the README text, or delete the objects.
+
+**Z-2 · Low · One Operator setting removes one of the two lines without a warning**
+Steps: NGSI-LD off. (a) Set an own server snippet:
+`apisix.apisix.rawValues.apisix.nginx.configurationSnippet.httpSrv` (own render: the
+`/ngsi-ld/` location is gone, the snippet of the Operator replaces it). (b) Set
+`apisix.normalize_uri_like_servlet: true` and send `GET /v1/datasets;a/<id>/<slug>/ngsi-ld/v1/entities`.
+(c) Add an own global rule with `serverless-post-function`.
+Expected: both lines stay, or the README warns about each setting.
+Actual: (a) is not in the README. (b) own harness with the APISIX function
+`normalize_uri_like_servlet` (`init.lua:454`): the location does not match the raw `$uri`, the
+normalized `ctx.var.uri` is `/v1/datasets/<id>/<slug>/ngsi-ld/v1/entities`, so only the rule
+blocks it (`..;` gets 400). (c) is in the README and disables the rule (APISIX merge, Run 2).
+Each setting alone leaves one line; (a) or (b) together with (c) opens the path of F-1 again.
+With NGSI-LD on and a plugin that did not load, the rule is the only line, and (c) alone opens it.
+Workaround: put the location into an own `httpSrv` snippet; do not use (b) and (c).
+
+**Z-3 · Low · No test for a component with only some parts switched off**
+Mutation: in `components/networkpolicies/helmfile.yaml.gotmpl` replace `(eq $enabledParts 0)`
+with `(lt $enabledParts $switchedParts)` (skip the policies when any part is off).
+Expected: a test fails. Actual: the 14 tests pass. Every test render has all parts on, except the
+one part of `scorpio`. A later change can remove the policies of, for example, `keycloak` with
+`configUserCreation.enabled: false`, and no test finds it. The rule itself is correct today
+(renders above). The rendered Lua rule is still checked as text and with Python `re`, not run in
+LuaJIT in CI.
+
+##### Missed edge cases (candidates for `/refine-spec`)
+
+- Removal of APISIX objects of a part or component that is switched off (Z-1).
+- Operator snippets and URI options that change what the `/ngsi-ld/` lines see (Z-2).
+
+##### Security check
+
+- Permissions: section 6 rules are in the plugin and OPA (other work items). Scorpio ingress only
+  from APISIX, NiFi and config adapter: passed (template). Direct path with NGSI-LD off: passed
+  (template, code read of nginx and APISIX 3.18.0, Lua with stubs), two lines; Z-2 for Operator
+  settings. Not checked on a running nginx.
+- Input: the location and the rule match the normalized, decoded URI in any case; `;`, `%2F`,
+  `//`, `..` and case tried: passed (code read, harness). Internal `@context` route GET and HEAD
+  only, identity headers removed: passed (template). Deny routes on all public hosts: passed
+  (template). Not checked: absolute-form targets through the public ingress.
+- Errors and logs: the location answers the nginx 503 page without detail (`server_tokens off`:
+  `openresty` without a version; other APISIX answers already send `APISIX/<version>`, because
+  `enable_server_tokens` is `true` on `develop`), the rule a 503 without detail: passed. No new
+  log output.
+- Defaults: NGSI-LD off, the location and the global rule present by default, history on (D-e),
+  anonymous lifetime `PT1H`, `maxJoinLevel` 1, `RESOLVE_TARGETS=true`, egress policy on: passed.
+- Secrets and URLs: database password from a generated Secret, no secret in values or images:
+  passed. External database: Y-5 (deferred).
+- TR-03187: AR-16 met in the templates (NetworkPolicies without regression; not on a cluster);
+  W-16 second line present (Y-4 deferred); CT-1 to CT-5 and CT-8 met in the Dockerfiles, code
+  read (images not built). ADR 043 (Kafka SASL/SCRAM) not met: deviation 3, Q10 open.
+
+##### Recommendation
+
+Ready for review: yes. No Critical or High finding is open; Y-1 (Medium) is closed. Z-1 to Z-3 are
+Low: Z-1 is a README text, Z-2 a README note (or a test that reads the rendered server snippet of
+an environment), Z-3 a test. Tell the security team about Z-2 in the MR (Secure Development Guide,
+section 4: plugin mechanism, F-1 history). Note for the merge, as in Run 2: merge the platform
+branch first; `feat/ngsild-release-images` still has the lock `ngsi-ld-guard-locks` (R-46 is not
+in that branch).
+
+Tests run: `pytest tests/test_environments_config.py` 14 passed (also with mutation M9: 14
+passed; mutations M2 and M16: the named test fails; files restored, `git diff HEAD` hash the same
+before and after); own renders of `28f4521` and of the working tree (default, production,
+operators layer, instance `try-it-out`, NGSI-LD on, on with production profile, `enabled: false`,
+own `httpSrv`); Kyverno base on the dev render with `scorpio` (pass 607, fail 0) and base +
+production on the production render (pass 684, fail 0, skip 10 by PolicyExceptions); `SKIP=prettier
+pre-commit run --files` on the 32 changed and untracked files: all hooks passed (prettier
+skipped, no Node.js); own LuaJIT harness on the rendered rule and on `normalize_uri_like_servlet`
+of APISIX 3.18.0. No environment file changed.
+
+#### Run 2 — 2026-10-20 (after the fixes of F-1 to F-6)
+
+**Date:** 2026-10-20 · **Commit:** not committed; civitas-core-deployment `28f4521a` + working
+tree of `feat/397-scorpio-ngsild`, civitas-core-platform `d11e75ae` + working tree of
+`feat/ngsild-release-images` · **Checked by:** Claude (verify sub-agent, second run) for
+linneweber@kernblick.de
+
+| Check | Result | Evidence |
+|---|---|---|
+| AC-1 | passed (deployment part) | `test_ngsild_is_off_by_default`; own default render: no Scorpio, no database `ngsild`, no plugin list, no NGSI-LD variables |
+| AC-2 | passed (configuration) | `test_ngsild_on_with_the_platform_database`, `test_ngsild_with_external_database_and_history_off` |
+| AC-2 | code read only (runtime) | No cluster |
+| Edge case: Operator switches NGSI-LD off with released NGSI-LD Datasets (F-1 fix) | passed (template, Lua with stubs) | Global rule `ngsild-require-guard` is in the renders with NGSI-LD off, on and `enabled: false`, next to `strip-forged-identity-headers` (no shared plugin). Own LuaJIT harness on the rendered function: 503 for `…/ngsi-ld/v1/entities`, the upper-case form and `…/ngsi-ld/` without the plugin; no effect with the plugin, on `…/ngsi-ld` without a slash (the route maps it to `/not-found`), on STA paths and on a nil URI. Limits: Y-1 |
+| F-1 fix on APISIX (phases, reload, rollout) | code read only | APISIX 3.18.0: the rewrite phase of the global rules runs after the route match and before all route plugins, also when no route matches (`init.lua:853`, `910`). `plugin.get` reads the hash of the plugins that the worker loaded; a plugin whose file is missing is not in it (`plugin.lua:194-200`, `957`). The plugin list in etcd (`/plugins`: reload API, mixed old and new pods) gives the same result, so both directions fail closed. The config adapter writes no NGSI_LD route without `ngsi-ld-guard` (`NgsiLdGuardConfig.applyTo`). No APISIX run |
+| Missed edge case: a second global rule with `serverless-pre-function`, or servlet URI normalization | failed | Y-1 |
+| Missed edge case: STA or OWS named API with the slug `ngsi-ld`, NGSI-LD off | failed | Y-6 |
+| F-5: `scorpio.scorpio.enabled: false` | passed (template) | `test_ngsild_switched_off_with_the_enabled_value`; own render: no Scorpio Deployment, Service and ServiceAccount, no plugin, no NGSI-LD variables. Rest of the half state: Y-3 |
+| F-4: external database | passed (template, code read) | `db-ngsild` is generated in the Scorpio and PostgreSQL namespaces with `helm.sh/resource-policy: keep`. The generator reads the Scorpio namespace first (order of `componentNamespaces`) and keeps existing values (`secrets-generator/templates/_helpers.tpl:52-64`), so the patched password stays. Y-5 |
+| F-2: image tags | failed | Y-2 |
+| F-3: notification ports | failed | Y-4 |
+| F-6: texts of the plugin image | passed | `images.yaml`, README, init container comment, platform `Dockerfile` and README say that the init container runs `cp` once |
+| Edge case: DNS rebinding | passed (template) | `test_ngsild_network_policies` |
+| Q23 Scorpio patch | not run again | Patch, `Dockerfile` and README of `scorpio/` are older than the Maven build of Run 1 |
+| Q22 images and CI jobs | code read only | No Docker |
+| Linkerd variant | code read only | No cluster |
+
+Counts: 7 passed, 4 failed, 4 code read only, 1 not run again.
+
+Status of the findings of Run 1:
+
+| Finding | Status |
+|---|---|
+| F-1 · Critical | Closed for the default configuration. Two Operator settings open the path again: Y-1 |
+| F-2 · Medium | Closed: one version for all platform images, set at release. Rest: Y-2 (Low) |
+| F-3 · Medium | Closed for #397: the README tells the Operator. Rest: Y-4 (Low, spec gap of #2547) |
+| F-4 · Medium | Closed. Rest: Y-5 (Low) |
+| F-5 · Low | Closed for APISIX, portal and config adapter. Rest: Y-3 (Low) |
+| F-6 · Low | Closed |
+
+##### Findings
+
+**Y-1 · Medium · Two Operator settings switch off the global rule `ngsild-require-guard` without a warning**
+Steps: (a) add an own global rule that also uses `serverless-pre-function` (for example through
+the Admin API), or (b) set `apisix.normalize_uri_like_servlet: true`. Switch NGSI-LD off with a
+released NGSI-LD Dataset. Send `GET <named API>/ngsi-ld/v1/entities`, for (b)
+`GET <named API>/ngsi-ld;x=1/v1/entities`.
+Expected: 503.
+Actual (APISIX 3.18.0 code read; (a) also run in LuaJIT with the original function
+`merge_global_rules`, `plugin.lua:1478-1512`): (a) APISIX merges all global rules into one. A
+plugin that is in two global rules is removed from both, with only an error line in the log. The
+merged set was `limit-count,proxy-rewrite`: the guard rule did not run. (b) The rule reads
+`ngx.var.uri`, which keeps `;x=1`. The router and `proxy-rewrite` use the normalized
+`ctx.var.uri` (`init.lua:787-796`), so the route sends `/ngsi-ld/v1/entities` to Scorpio, and the
+rule does not match (own harness: no exit). In both cases the path of F-1 is open again. The
+defaults are not affected: the deployment has no other global rule with `serverless-pre-function`,
+and the option is off. The README asks the Operator to add a global rule for rate limiting, but
+does not say that an own rule must not use `serverless-pre-function`. No test covers it.
+Workaround: do not use these settings. A case for the security team: when it occurs, the
+consequence is the same as F-1.
+
+**Y-2 · Low · The tags `v1.3.0` of the two new images do not exist; with NGSI-LD on, APISIX does not start**
+Steps: request the manifests `.../ngsi-ld-guard:v1.3.0`, `.../scorpio:v1.3.0` and
+`.../config-adapter:v1.3.0` from `registry.gitlab.com` (anonymous token).
+Expected: the images exist, or the README gives the full effect.
+Actual: 404, 404, 200. The tag rule is now correct. But the plugin image is an init container of
+APISIX: when it cannot be pulled, no new APISIX pod starts, so all routes are affected, not only
+NGSI-LD. The README says only "set the tags of a pipeline build". NGSI-LD is opt-in, and the
+release sets the tags.
+
+**Y-3 · Low · With `enabled: false`, the NetworkPolicies and the internal `@context` route stay**
+Steps: render with the component `scorpio` and `scorpio.scorpio.enabled: false`.
+Expected: NGSI-LD off keeps nothing that only NGSI-LD needs, except the database (AC-45).
+Actual: the route `ngsild-contexts-internal` (portal-backend `/v1/contexts/*` without
+authentication on the host `apisix-gateway.<namespace>.svc.cluster.local`) and the NetworkPolicies
+`scorpio`, `scorpio-egress`, `default-deny-scorpio`, `kafka-allow-scorpio`,
+`postgres-allow-scorpio` and `authz-repo-allow-config-adapter` (config adapter to
+authz-repository), with the Linkerd variants, stay. The repository collects these files for every
+component in the list. Workaround: README step 2 (remove the component).
+
+**Y-4 · Low · Notification targets on ports other than 80 and 443 (rest of F-3)**
+The README now tells the Operator to add an egress policy. The portal and the plugin still accept
+every port, so a Data Owner can create a subscription that Scorpio cannot deliver. The failure
+shows in the status of the subscription. Spec gap, candidate for `/refine-spec 2547` (proposal in
+section 12).
+
+**Y-5 · Low · External database: the password of the Operator also goes into the PostgreSQL namespace**
+Steps: external database; patch `db-ngsild` in the Scorpio namespace as the README says; run
+`helmfile sync`.
+Actual (code read): the generator writes the same data into all `componentNamespaces`, also into
+the PostgreSQL namespace, which does not need it with `embedded: false`. The credential of an
+external system is then in one more namespace.
+
+**Y-6 · Low · With NGSI-LD off, a named API with the slug `ngsi-ld` gets 503**
+Steps: NGSI-LD off. An STA named API with the slug `ngsi-ld` (allowed:
+`NamedApiAllowedSlugValidator`, shape `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`, not reserved). Send
+`GET /v1/datasets/<id>/ngsi-ld/Things`.
+Expected: the STA answer. Installations with NGSI-LD off do not change (section 5, "Upgrade").
+Actual (own harness): 503, because the rule finds `/ngsi-ld/` at every position of the path. For
+OWS, the form with the trailing slash also gets 503. Workaround: use a different slug.
+
+**Y-7 · Low · The template test checks the text of the rule, not its behaviour**
+`_assert_ngsild_fails_closed_without_guard` checks substrings only. A mutation such as
+`if not require("apisix.plugin").get("ngsi-ld-guard") then return end` passes it (code read). The
+LuaJIT harness of the developer is not in the repository and not in CI.
+
+##### Missed edge cases (candidates for `/refine-spec`)
+
+- Operator global rules and URI options that disable the rule (Y-1).
+- A named API slug that is the same as the NGSI-LD path segment (Y-6).
+- One port rule for notification targets in portal, plugin and egress policy (Y-4, #2547).
+
+##### Security check
+
+- Permissions: the rules of section 6 are in the plugin and OPA (other work items). Scorpio
+  ingress only from APISIX, NiFi and config adapter: passed (template). Direct path with NGSI-LD
+  off: passed in the default configuration (template, Lua with stubs); Y-1 for two Operator
+  settings. An NGSI_LD route without the guard while the plugin is loaded: the config adapter does
+  not write it (code read).
+- Input: internal `@context` route GET and HEAD only, identity headers removed: passed (template).
+  Deny routes on all public hosts: passed (template). Not checked: requests with an absolute-form
+  target (`GET http://apisix-gateway.../v1/contexts/x`) through the public ingress.
+- Errors and logs: deny routes answer a generic 404, the global rule a 503 without detail: passed.
+  No new log output.
+- Defaults: NGSI-LD off, global rule always present, history on (D-e), anonymous lifetime `PT1H`,
+  `maxJoinLevel` 1, `RESOLVE_TARGETS=true`, egress policy always on: passed.
+- Secrets and URLs: database password from a generated Secret, no secret in values or images:
+  passed. External database: Y-5.
+- TR-03187: AR-16 met in the templates (not on a cluster); W-16 second line present (Y-4 is
+  function); CT-1 to CT-5 and CT-8 met in the Dockerfiles, code read (images not built); CT-2 Trivy
+  job present, not run. ADR 043 (Kafka SASL/SCRAM) not met: deviation 3, Q10 open.
+
+##### Recommendation
+
+Ready for review: yes. No Critical or High finding is open. F-1 is closed for the default
+configuration. Before the merge, decide on Y-1 (a README note, or a rule that shares no plugin
+with rules of the Operator and reads the normalized URI), and involve the security team for Y-1
+(Secure Development Guide, section 4). Y-2 to Y-7 are Low. Note for the merge: merge the platform
+branch first; the plugin in `feat/ngsild-release-images` still uses the lock
+`ngsi-ld-guard-locks` (R-46 is not in that branch).
+
+Tests run: `pytest tests/test_environments_config.py` 14 passed; own renders (off, on, `enabled:
+false`, external database); Kyverno base on the dev render with `scorpio` (pass 607, fail 0) and
+base + production on the production render (pass 684, fail 0); pre-commit (prettier skipped, no
+Node.js) on all tracked files and with `--files` on the changed and untracked files: all hooks
+passed; own LuaJIT harness (`lupa`) on the rendered rule and on `merge_global_rules` of APISIX
+3.18.0; registry manifest check of the image tags. No environment file changed.
+
+#### Run 1 — 2026-10-20 (before the fixes)
+
+**Date:** 2026-10-20 · **Commit:** not committed; civitas-core-deployment `28f4521a` + working
+tree of `feat/397-scorpio-ngsild`, civitas-core-platform `d11e75ae` + working tree of
+`feat/ngsild-release-images` · **Checked by:** Claude (verify sub-agent) for linneweber@kernblick.de
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-1 | passed (deployment part) | `test_ngsild_is_off_by_default`; render with NGSI-LD off differs from `28f4521` only in the deny routes and the unique ingress hosts. UI and the stage block are #2543, not checked here |
+| AC-2 | passed (configuration) | `test_ngsild_on_with_the_platform_database`, `test_ngsild_with_external_database_and_history_off`: one `Database` `ngsild`, role without superuser and `CREATEDB`, Scorpio env points to it |
+| AC-2 | code read only (runtime) | No cluster. Scorpio creates a database only for a named tenant (`ConnectionManager.java:283`); the role cannot do it |
+| Edge case: DNS rebinding | passed (template) | `test_ngsild_network_policies`; CNI behaviour not checked |
+| Edge case: Operator switches NGSI-LD off with released NGSI-LD Datasets (section 8, AC-45) | failed | F-1 (missed edge case) |
+| Q23 Scorpio patch | passed | SHA-256 of the source matches the Dockerfile; `git apply` clean; Dockerfile `mvn` command: BUILD SUCCESS, `CivitasJsonldContextTest` 5/5; against the unpatched source 5/5 fail |
+| Q22 images and CI jobs | code read only | No Docker: images not built, CI jobs and `resty` tests not run; CI YAML parses |
+| Linkerd variant | code read only | No cluster |
+
+##### Findings
+
+**F-1 · Critical · Switching NGSI-LD off removes the guard plugin but leaves the NGSI-LD routes and Scorpio**
+Steps: install with the component `scorpio`; release an open Dataset A and a private Dataset B,
+both with NGSI-LD. Remove `scorpio` from the components (README "Switch NGSI-LD on") and run
+`helmfile sync`. Send anonymous `GET <named API of A>/ngsi-ld/v1/entities?idPattern=.*`.
+Expected: the request fails closed (404 or 503); entities of B stay invisible.
+Actual (code read, not run on a cluster): APISIX gets no explicit plugin list and no plugin
+volume, so `ngsi-ld-guard` is not loaded. APISIX 3.18 with etcd skips unknown plugins in route
+checks (`apisix/plugin.lua:1308`) and runs only loaded plugins (`plugin.lua:577-583`). The routes
+of the config adapter stay in etcd with OIDC and OPA but without the guard. Helmfile does not remove
+the release `scorpio-scorpio` and its NetworkPolicies, because the component is not in the state.
+APISIX then proxies to Scorpio without the Dataset prefix rules: one shared broker tenant, so
+entities of all Datasets are visible (writes too, for clients with write Permissions). The same
+half state occurs with `scorpio.scorpio.enabled: false` (see F-5). No test covers the switch-off.
+This is a case for the security team (Secure Development Guide, section 4).
+
+**F-2 · Medium · The two new images use the mutable tag `develop`**
+Steps: read `components/scorpio/images.yaml` and `components/apisix/images.yaml`.
+Expected: pinned tags (Deployment Requirements, "Version Management"), the same version as the
+other platform images (`v1.3.0`). Actual: `develop` with `imagePullPolicy: IfNotPresent`; digest
+empty. Nodes can keep an old plugin or broker, and the platform images `v1.3.0` have no NGSI-LD
+code. Known (section 12, deviation 2), but not met on the branch.
+
+**F-3 · Medium · Egress allows notifications only on ports 80 and 443; the allowlist accepts any port**
+Steps: allowlist entry `https://hooks.example.org:8443`, create a subscription with that target.
+Expected: either the portal and the plugin reject the port, or Scorpio delivers. Actual (code read):
+the plugin accepts ports 1-65535 (`rules.lua:2286-2356`), `scorpio-egress` admits 80 and 443 only;
+Scorpio cannot deliver, and nobody tells the Data Owner. Missed edge case, candidate for
+`/refine-spec`. Workaround: the Operator adds an egress policy.
+
+**F-4 · Medium · External database: the README says "provide the Secret yourself", but the platform generates it**
+Steps: set `databases.ngsild.embedded: false` as in the README; render.
+Expected: no generated `db-ngsild`, or a README that says how to set the password. Actual: the
+secrets component renders `db-ngsild` with a random password in the Scorpio and PostgreSQL
+namespaces. A Secret that the Operator creates first blocks the Helm release (no Helm ownership,
+code read); a generated one has the wrong password. Workaround: edit the generated Secret.
+
+**F-5 · Low · `scorpio.scorpio.enabled: false` with the component in the list gives a half state**
+Code read: APISIX, portal and config adapter test only `has "scorpio" .Values.components`. Scorpio
+is not installed, but the portal offers NGSI-LD and the routes point to a missing broker.
+
+**F-6 · Low · The plugin image is run, not only copied**
+The comments say "never run", but the init container runs `/bin/sh` and `cp` of the alpine image
+(busybox and `apk` stay in the image). Text only; the image is pinned by digest and scanned.
+
+##### Security check
+- Permissions: section 6 rules are in the plugin and OPA (other work items). Scorpio ingress only
+  from APISIX, NiFi, config adapter: passed (template). Direct path with NGSI-LD off: F-1.
+- Input: internal `@context` route GET and HEAD only, identity headers removed: passed (template).
+  Deny routes on every public host with a `/v1/*` route to portal-backend: passed (template). Not
+  checked: requests with an absolute-form target (`GET http://apisix-gateway.../v1/contexts/x`)
+  through the public ingress.
+- Errors and logs: deny routes answer a generic 404: passed. No new log output.
+- Defaults: NGSI-LD off, history on (D-e), anonymous lifetime `PT1H`, `maxJoinLevel` 1,
+  `RESOLVE_TARGETS=true`, egress policy always on: passed.
+- Secrets and URLs: database password from a generated Secret, no secret in values or images:
+  passed. External database: F-4.
+- TR-03187: AR-16 met in the templates (not on a cluster); W-16 second line present (F-3 is
+  function); CT-1 to CT-5 and CT-8 met in the Dockerfiles, code read (images not built); CT-2 Trivy
+  job present, not run. ADR 043 (Kafka SASL/SCRAM) not met: deviation 3, Q10 open, platform Kafka
+  has no authenticated listener.
+
+##### Recommendation
+Ready for review: no — F-1 is Critical and open. Note for the merge: the plugin image of
+`feat/ngsild-release-images` (base `d11e75ae`) still has the shared-dict lock; R-46 (no lock) is
+not committed yet.
+
+Tests run: `pytest tests/test_environments_config.py` 13 passed; Kyverno base on the dev render
+with `scorpio` (pass 607, fail 0) and base + production on the production render (pass 684, fail
+0); pre-commit (prettier skipped, no Node.js): all hooks passed, also `helmfile lint` with
+`scorpio` on.
 
 ### civitas-core-platform#2542
 
