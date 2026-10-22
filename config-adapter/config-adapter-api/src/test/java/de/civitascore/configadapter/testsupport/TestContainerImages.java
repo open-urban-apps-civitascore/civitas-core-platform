@@ -64,4 +64,10 @@ public final class TestContainerImages {
 
   // renovate: datasource=docker
   public static final String WIREMOCK = "wiremock/wiremock:3.13.2";
+
+  // Context backend of NGSI-LD (spec D15): pinned by digest, the same image as in Helm and the
+  // dev environment.
+  // renovate: datasource=docker
+  public static final String NGINX_UNPRIVILEGED =
+      "nginxinc/nginx-unprivileged:1.30.6@sha256:ec0f7ecb1fbd84959ac114e65fb36074ffc97d4d51db0f18ee925162d889dcef";
 }

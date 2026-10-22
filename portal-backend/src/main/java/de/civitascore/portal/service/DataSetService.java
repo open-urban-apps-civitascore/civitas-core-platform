@@ -29,17 +29,21 @@ import de.civitascore.portal.security.AllowedScopes;
 import de.civitascore.portal.security.AssignmentChangeAuthorizer;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
+import de.civitascore.portal.service.validation.NgsiLdSinkReleaseValidator;
+import de.civitascore.portal.service.validation.NotificationAllowlistPattern;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
 import de.civitascore.portal.util.DataSetNotEditableException;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.SagaInFlightException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
@@ -93,6 +97,7 @@ public class DataSetService
 
   private final DataSetMutationGuard dataSetMutationGuard;
   private final NgsiLdProperties ngsiLdProperties;
+  private final NgsiLdSinkReleaseValidator ngsiLdSinkReleaseValidator;
   private final DataSinkRemovalService dataSinkRemovalService;
 
   public DataSetService(
@@ -111,6 +116,7 @@ public class DataSetService
       DataSetMutationGuard dataSetMutationGuard,
       PipelineClosureValidator pipelineClosureValidator,
       NgsiLdProperties ngsiLdProperties,
+      NgsiLdSinkReleaseValidator ngsiLdSinkReleaseValidator,
       DataSinkRemovalService dataSinkRemovalService) {
     this.dataSetRepository = dataSetRepository;
     this.dataSinkRepository = dataSinkRepository;
@@ -127,6 +133,7 @@ public class DataSetService
     this.dataSetMutationGuard = dataSetMutationGuard;
     this.pipelineClosureValidator = pipelineClosureValidator;
     this.ngsiLdProperties = ngsiLdProperties;
+    this.ngsiLdSinkReleaseValidator = ngsiLdSinkReleaseValidator;
     this.dataSinkRemovalService = dataSinkRemovalService;
   }
 
@@ -294,6 +301,8 @@ public class DataSetService
       }
       requireApiCardinality(entity, incoming);
       rejectSubscriptionsOnOtherStandards(entity, incoming);
+      rejectWritesOnOtherStandards(entity, incoming);
+      validateNotificationAllowlists(entity, incoming);
       Map<String, NamedApi> existingBySlug = new HashMap<>();
       for (NamedApi api : entity.getNamedApis()) {
         existingBySlug.put(api.getSlug(), api);
@@ -309,6 +318,7 @@ public class DataSetService
         NamedApi api = existingBySlug.get(dto.getSlug());
         if (api == null) {
           api = dataSetMapper.toNamedApiEntity(dto);
+          api.setNotificationAllowlist(notificationAllowlistOf(dto));
           api.setDataSet(entity);
           entity.getNamedApis().add(api);
         } else {
@@ -317,6 +327,8 @@ public class DataSetService
           api.setVersion(dto.getVersion());
           api.setDescription(dto.getDescription());
           api.setSubscriptionsEnabled(Boolean.TRUE.equals(dto.getSubscriptionsEnabled()));
+          api.setWritesEnabled(Boolean.TRUE.equals(dto.getWritesEnabled()));
+          api.setNotificationAllowlist(notificationAllowlistOf(dto));
         }
       }
       relinkLayersToPublishingApi(entity, incomingSlugs);
@@ -671,6 +683,7 @@ public class DataSetService
     revalidatePipelineDataSourcesAgainstPool(dataSet);
     verifyPublishedSurfacesAreServable(dataSet);
     pipelineClosureValidator.validate(dataSet.getPipelines());
+    ngsiLdSinkReleaseValidator.validate(dataSet);
 
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setPendingSagaType(PendingSagaType.CREATE);
@@ -733,6 +746,76 @@ public class DataSetService
                 + ": only an NGSI_LD named API can have subscriptionsEnabled=true");
       }
     }
+  }
+
+  /**
+   * Only an NGSI_LD named API has the switch "Enable data writes" (AC-50, AC-51). The other
+   * standards do not read it, so the switch on them is an input error and not ignored.
+   */
+  private static void rejectWritesOnOtherStandards(
+      DataSet entity, List<NamedApiInputDTO> incoming) {
+    for (NamedApiInputDTO dto : incoming) {
+      if (Boolean.TRUE.equals(dto.getWritesEnabled()) && dto.getStandard() != ApiStandard.NGSI_LD) {
+        throw new InvalidInputException(
+            "namedApis",
+            entity.getId(),
+            "Named API '"
+                + dto.getSlug()
+                + "' has standard "
+                + dto.getStandard()
+                + ": only an NGSI_LD named API can have writesEnabled=true");
+      }
+    }
+  }
+
+  /**
+   * Checks the allowlist of notification targets of each named API (AC-49, R-49). Only an NGSI_LD
+   * named API has subscriptions, so a non-empty allowlist on another standard is an input error and
+   * not ignored. Each entry must follow the target rules of {@link NotificationAllowlistPattern},
+   * the same rules as in the frontend and in the {@code ngsi-ld-guard} plugin (E5).
+   */
+  private static void validateNotificationAllowlists(
+      DataSet entity, List<NamedApiInputDTO> incoming) {
+    for (int i = 0; i < incoming.size(); i++) {
+      NamedApiInputDTO dto = incoming.get(i);
+      List<String> allowlist = notificationAllowlistOf(dto);
+      if (allowlist.isEmpty()) {
+        continue;
+      }
+      String field = "namedApis[" + i + "].notificationAllowlist";
+      if (dto.getStandard() != ApiStandard.NGSI_LD) {
+        throw new InvalidInputException(
+            "namedApis",
+            entity.getId(),
+            "Named API '"
+                + dto.getSlug()
+                + "' has standard "
+                + dto.getStandard()
+                + ": only an NGSI_LD named API can have a notificationAllowlist");
+      }
+      if (allowlist.size() > NotificationAllowlistPattern.MAX_PATTERNS) {
+        throw new InvalidInputException(
+            "namedApis",
+            entity.getId(),
+            field
+                + " must have at most "
+                + NotificationAllowlistPattern.MAX_PATTERNS
+                + " URL patterns");
+      }
+      for (int j = 0; j < allowlist.size(); j++) {
+        Optional<String> problem = NotificationAllowlistPattern.problemOf(allowlist.get(j));
+        if (problem.isPresent()) {
+          throw new InvalidInputException(
+              "namedApis", entity.getId(), field + "[" + j + "] " + problem.get());
+        }
+      }
+    }
+  }
+
+  /** The allowlist of the input; absent or null is an empty allowlist (secure default). */
+  private static List<String> notificationAllowlistOf(NamedApiInputDTO dto) {
+    List<String> allowlist = dto.getNotificationAllowlist();
+    return allowlist == null ? new ArrayList<>() : new ArrayList<>(allowlist);
   }
 
   /**

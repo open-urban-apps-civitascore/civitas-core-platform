@@ -17,11 +17,12 @@ interface BasicSelectProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 export const BasicSelect = (props: BasicSelectProps) => {
-  const { onValueChange, options, placeholder, triggerClassName, contentClassName, value, size, disabled } = props
+  const { onValueChange, options, placeholder, triggerClassName, contentClassName, value, size, disabled, id } = props
 
   return (
     <Select onValueChange={onValueChange} value={value}>
-      <SelectTrigger className={`w-[235px] ${triggerClassName}`} disabled={disabled} size={size}>
+      {/* The id goes to the trigger, so a label with htmlFor names the select. */}
+      <SelectTrigger id={id} className={`w-[235px] ${triggerClassName}`} disabled={disabled} size={size}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent className={`max-h-[350px] overflow-y-auto ${contentClassName}`}>

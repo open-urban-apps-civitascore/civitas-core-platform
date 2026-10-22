@@ -265,13 +265,28 @@ describe('NGSI-LD named APIs', () => {
       type: API_TYPE_QUERY.NGSI_LD,
       baseInfo: { name: 'Weather', slug: 'ngsi-ld', description: '', persistence: 'ngsi-ld' },
       subscriptionsEnabled: false,
+      writesEnabled: false,
+      notificationAllowlist: [],
     })
     expect(payload).toMatchObject({
       name: 'Weather',
       slug: 'ngsi-ld',
       standard: 'NGSI_LD',
       subscriptionsEnabled: false,
+      writesEnabled: false,
+      notificationAllowlist: [],
     })
+  })
+
+  it('buildNgsiLdPayloadData sends the notification allowlist of the API (R-49)', () => {
+    const payload = buildNgsiLdPayloadData({
+      type: API_TYPE_QUERY.NGSI_LD,
+      baseInfo: { name: 'Weather', slug: 'ngsi-ld', description: '', persistence: 'ngsi-ld' },
+      subscriptionsEnabled: true,
+      writesEnabled: false,
+      notificationAllowlist: ['https://*.stadt-x.de/', 'https://partner.example.org/hook'],
+    })
+    expect(payload.notificationAllowlist).toEqual(['https://*.stadt-x.de/', 'https://partner.example.org/hook'])
   })
 
   it('buildNgsiLdPayloadData sends subscriptionsEnabled', () => {
@@ -279,8 +294,23 @@ describe('NGSI-LD named APIs', () => {
       type: API_TYPE_QUERY.NGSI_LD,
       baseInfo: { name: 'Weather', slug: 'ngsi-ld', description: '', persistence: 'ngsi-ld' },
       subscriptionsEnabled: true,
+      writesEnabled: false,
+      notificationAllowlist: [],
     })
     expect(payload.subscriptionsEnabled).toBe(true)
+    expect(payload.writesEnabled).toBe(false)
+  })
+
+  it('buildNgsiLdPayloadData sends writesEnabled (AC-51)', () => {
+    const payload = buildNgsiLdPayloadData({
+      type: API_TYPE_QUERY.NGSI_LD,
+      baseInfo: { name: 'Weather', slug: 'ngsi-ld', description: '', persistence: 'ngsi-ld' },
+      subscriptionsEnabled: false,
+      writesEnabled: true,
+      notificationAllowlist: [],
+    })
+    expect(payload.writesEnabled).toBe(true)
+    expect(payload.subscriptionsEnabled).toBe(false)
   })
 
   it('toNamedApiPayload keeps subscriptionsEnabled of an API that the user does not change', () => {
@@ -300,7 +330,29 @@ describe('NGSI-LD named APIs', () => {
       version: undefined,
       description: undefined,
       subscriptionsEnabled: true,
+      writesEnabled: undefined,
+      notificationAllowlist: undefined,
     })
+  })
+
+  it('toNamedApiPayload keeps the notification allowlist of an API that the user does not change (R-49)', () => {
+    const api: NamedApi = {
+      name: 'Weather',
+      slug: 'ngsi-ld',
+      standard: API_STANDARDS.NGSI_LD,
+      notificationAllowlist: ['https://*.stadt-x.de/'],
+    }
+    expect(toNamedApiPayload(api)).toMatchObject({ slug: 'ngsi-ld', notificationAllowlist: ['https://*.stadt-x.de/'] })
+  })
+
+  it('toNamedApiPayload keeps writesEnabled of an API that the user does not change', () => {
+    const api: NamedApi = {
+      name: 'Weather',
+      slug: 'ngsi-ld',
+      standard: API_STANDARDS.NGSI_LD,
+      writesEnabled: true,
+    }
+    expect(toNamedApiPayload(api)).toMatchObject({ slug: 'ngsi-ld', writesEnabled: true })
   })
 })
 
@@ -327,12 +379,22 @@ describe('named API payloads', () => {
   })
 
   it('builds the NGSI-LD payload from the named API fields only', () => {
-    expect(buildNgsiLdPayloadData({ type: API_TYPE_QUERY.NGSI_LD, baseInfo, subscriptionsEnabled: true })).toEqual({
+    expect(
+      buildNgsiLdPayloadData({
+        type: API_TYPE_QUERY.NGSI_LD,
+        baseInfo,
+        subscriptionsEnabled: true,
+        writesEnabled: false,
+        notificationAllowlist: ['https://*.stadt-x.de/'],
+      }),
+    ).toEqual({
       name: 'Traffic',
       slug: 'traffic',
       description: 'Counts',
       standard: API_STANDARDS.NGSI_LD,
       subscriptionsEnabled: true,
+      writesEnabled: false,
+      notificationAllowlist: ['https://*.stadt-x.de/'],
     })
   })
 })

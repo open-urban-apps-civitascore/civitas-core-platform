@@ -18,6 +18,7 @@ import {
   isStoredSecretRefusedError,
   isTableNameConflictError,
   isUnconfirmedDataLossError,
+  ngsiLdEntityTypeOfVersionConflict,
   toConnectionTestProblem,
   unconfirmedRemoval,
   unreachableModelMembers,
@@ -141,6 +142,30 @@ describe('isTableNameConflictError', () => {
 
   it('returns false for non-axios errors', () => {
     expect(isTableNameConflictError(new Error('plain error'))).toBe(false)
+  })
+})
+
+describe('ngsiLdEntityTypeOfVersionConflict', () => {
+  // The message of the backend for decision D6 (DataSinkService.validateOneVersionPerNgsiLdEntityType)
+  const VERSION_CONFLICT =
+    "Another NGSI_LD DataSink of this dataset uses entityType 'WeatherObserved' with another data structure" +
+    ' version. All NGSI_LD DataSinks of one entity type must use the same data structure version'
+
+  it('gives the entity type when another NGSI-LD Data storage uses another data structure version', () => {
+    const error = mockApiError(409, VERSION_CONFLICT, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
+    expect(ngsiLdEntityTypeOfVersionConflict(error)).toBe('WeatherObserved')
+  })
+
+  it('gives null for a table name conflict, another status or another error type', () => {
+    const tableName = mockApiError(409, TABLE_NAME_CONFLICT_ON_CREATE, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
+    expect(ngsiLdEntityTypeOfVersionConflict(tableName)).toBeNull()
+    expect(
+      ngsiLdEntityTypeOfVersionConflict(mockApiError(400, VERSION_CONFLICT, 'urn:civitas:error:INVALID_INPUT')),
+    ).toBeNull()
+    expect(
+      ngsiLdEntityTypeOfVersionConflict(mockApiError(409, VERSION_CONFLICT, 'urn:civitas:error:RESOURCE_IN_USE')),
+    ).toBeNull()
+    expect(ngsiLdEntityTypeOfVersionConflict(new Error(VERSION_CONFLICT))).toBeNull()
   })
 })
 

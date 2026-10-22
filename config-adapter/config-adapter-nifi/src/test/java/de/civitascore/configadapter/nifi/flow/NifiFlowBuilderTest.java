@@ -914,7 +914,7 @@ class NifiFlowBuilderTest {
     assertEquals(putId, destinationOf(flow, split.get("identifier").asText(), "split"));
     assertEquals("de.civitas-core", put.path("bundle").path("group").asText());
     assertEquals("nifi-ngsild-nar", put.path("bundle").path("artifact").asText());
-    assertEquals("ds-1", put.path("properties").path("Dataset ID").asText());
+    assertEquals(NifiTestFixtures.NGSI_DATASET, put.path("properties").path("Dataset ID").asText());
     assertEquals("WeatherObserved", put.path("properties").path("Entity Type").asText());
     JsonNode webClient = component(flow, "controllerServices", ".StandardWebClientServiceProvider");
     assertEquals("NgsiLdWebClient", webClient.path("name").asText());

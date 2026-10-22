@@ -324,6 +324,169 @@ class PutNgsiLdEntityTest {
     }
   }
 
+  /** R-9: a 207 without a body that names the result is no success. */
+  @Test
+  void onTrigger_withMultiStatusWithoutAReadableBody_routesToRetry()
+      throws InitializationException {
+    for (String answer : new String[] {"", "<html>proxy error</html>", "{\"other\":1}"}) {
+      try (BrokerEndpoint broker = BrokerEndpoint.answering(207, answer)) {
+        TestRunner runner = runner(broker.baseUrl());
+        runner.enqueue(SENSOR_B.getBytes(StandardCharsets.UTF_8));
+
+        runner.run();
+
+        runner.assertAllFlowFilesTransferred(PutNgsiLdEntity.RETRY, 1);
+        runner
+            .getFlowFilesForRelationship(PutNgsiLdEntity.RETRY)
+            .get(0)
+            .assertAttributeEquals(
+                PutNgsiLdEntity.ERROR_MESSAGE,
+                "the broker answered with status 207 but did not name the result of this entity");
+      }
+    }
+  }
+
+  /** R-9: an entity that a 207 names neither as success nor as error is no success. */
+  @Test
+  void onTrigger_withMultiStatusThatDoesNotNameAnEntity_routesThatRecordToRetry()
+      throws InitializationException {
+    String answer = "{\"success\":[\"" + PREFIX + "Sensor:B\"],\"errors\":[]}";
+    try (BrokerEndpoint broker = BrokerEndpoint.answering(207, answer)) {
+      TestRunner runner = runner(broker.baseUrl());
+      runner.setProperty(PutNgsiLdEntity.RECORDS_PER_REQUEST, "2");
+      runner.setProperty(
+          PutNgsiLdEntity.ATTRIBUTE_TYPES, TYPES.replace("}", ",\"note\":\"Property\"}"));
+      runner.setProperty(PutNgsiLdEntity.OBSERVED_AT_FIELD, "time");
+      runner.enqueue(SENSOR_A.getBytes(StandardCharsets.UTF_8));
+      runner.enqueue(SENSOR_B.getBytes(StandardCharsets.UTF_8));
+
+      runner.run();
+
+      runner.assertTransferCount(PutNgsiLdEntity.SUCCESS, 1);
+      runner.assertTransferCount(PutNgsiLdEntity.RETRY, 1);
+      runner
+          .getFlowFilesForRelationship(PutNgsiLdEntity.RETRY)
+          .get(0)
+          .assertContentEquals(SENSOR_A);
+    }
+  }
+
+  /** R-25: a transient error of one entity in a 207 is retried, not dropped. */
+  @Test
+  void onTrigger_withMultiStatusWithATransientError_routesThatRecordToRetry()
+      throws InitializationException {
+    String answer =
+        "{\"success\":[],\"errors\":["
+            + "{\"entityId\":\""
+            + PREFIX
+            + "Sensor:A\",\"error\":{\"type\":\"https://uri.etsi.org/ngsi-ld/errors/InternalError\","
+            + "\"title\":\"Internal error\"}},"
+            + "{\"entityId\":\""
+            + PREFIX
+            + "Sensor:B\",\"error\":{\"type\":\"https://uri.etsi.org/ngsi-ld/errors/BadRequestData\","
+            + "\"status\":400,\"detail\":\"bad\"}},"
+            + "{\"entityId\":\""
+            + PREFIX
+            + "Sensor:C\",\"error\":{\"status\":503,\"title\":\"busy\"}}]}";
+    try (BrokerEndpoint broker = BrokerEndpoint.answering(207, answer)) {
+      TestRunner runner = runner(broker.baseUrl());
+      runner.setProperty(PutNgsiLdEntity.RECORDS_PER_REQUEST, "3");
+      runner.enqueue("{\"sensorId\":\"A\"}".getBytes(StandardCharsets.UTF_8));
+      runner.enqueue("{\"sensorId\":\"B\"}".getBytes(StandardCharsets.UTF_8));
+      runner.enqueue("{\"sensorId\":\"C\"}".getBytes(StandardCharsets.UTF_8));
+
+      runner.run();
+
+      runner.assertTransferCount(PutNgsiLdEntity.RETRY, 2);
+      runner.assertTransferCount(PutNgsiLdEntity.FAILURE, 1);
+      runner
+          .getFlowFilesForRelationship(PutNgsiLdEntity.FAILURE)
+          .get(0)
+          .assertAttributeEquals(PutNgsiLdEntity.ERROR_MESSAGE, "bad");
+      for (MockFlowFile retried : runner.getFlowFilesForRelationship(PutNgsiLdEntity.RETRY)) {
+        retried.assertAttributeEquals(PutNgsiLdEntity.RETRY_COUNT, "1");
+      }
+    }
+  }
+
+  /**
+   * R-24: a 4xx that names no problem of the data (wrong broker URL, a gateway that refuses the
+   * client) is retried and does not drop the batch at once.
+   */
+  @Test
+  void onTrigger_whenTheBrokerOrAGatewayRefusesTheClient_routesToRetry()
+      throws InitializationException {
+    for (int status : new int[] {401, 403, 404, 405, 415}) {
+      try (BrokerEndpoint broker = BrokerEndpoint.answering(status, "")) {
+        TestRunner runner = runner(broker.baseUrl());
+        runner.enqueue(SENSOR_B.getBytes(StandardCharsets.UTF_8));
+
+        runner.run();
+
+        runner.assertAllFlowFilesTransferred(PutNgsiLdEntity.RETRY, 1);
+      }
+    }
+  }
+
+  @Test
+  void onTrigger_whenTheBrokerRejectsTheData_routesToFailure() throws InitializationException {
+    for (int status : new int[] {400, 413, 422}) {
+      try (BrokerEndpoint broker = BrokerEndpoint.answering(status, "")) {
+        TestRunner runner = runner(broker.baseUrl());
+        runner.enqueue(SENSOR_B.getBytes(StandardCharsets.UTF_8));
+
+        runner.run();
+
+        runner.assertAllFlowFilesTransferred(PutNgsiLdEntity.FAILURE, 1);
+      }
+    }
+  }
+
+  /**
+   * R-11: two records with the same entity ID do not go into one request. They go in two requests
+   * in their order, so the later record wins, as with two single writes.
+   */
+  @Test
+  void onTrigger_withTheSameEntityIdTwice_sendsTwoRequestsInOrder() throws InitializationException {
+    try (BrokerEndpoint broker = BrokerEndpoint.answering(201, "")) {
+      TestRunner runner = runner(broker.baseUrl());
+      runner.setProperty(PutNgsiLdEntity.RECORDS_PER_REQUEST, "3");
+      runner.enqueue("{\"sensorId\":\"A\",\"temperature\":1}".getBytes(StandardCharsets.UTF_8));
+      runner.enqueue("{\"sensorId\":\"B\",\"temperature\":2}".getBytes(StandardCharsets.UTF_8));
+      runner.enqueue("{\"sensorId\":\"A\",\"temperature\":3}".getBytes(StandardCharsets.UTF_8));
+
+      runner.run();
+
+      runner.assertAllFlowFilesTransferred(PutNgsiLdEntity.SUCCESS, 3);
+      List<BrokerEndpoint.Request> requests = broker.requests();
+      assertEquals(2, requests.size());
+      assertEquals(2, requests.get(0).body().size());
+      assertEquals(1, requests.get(0).body().get(0).at("/temperature/value").asInt());
+      assertEquals(PREFIX + "Sensor:B", requests.get(0).body().get(1).get("id").asText());
+      assertEquals(1, requests.get(1).body().size());
+      assertEquals(3, requests.get(1).body().get(0).at("/temperature/value").asInt());
+    }
+  }
+
+  /** R-27: the processor reads at most a limited answer; a larger answer is not read. */
+  @Test
+  void onTrigger_withAnAnswerAboveTheLimit_doesNotReadIt() throws InitializationException {
+    String answer =
+        "{\"success\":[\""
+            + PREFIX
+            + "Sensor:B\"],\"pad\":\""
+            + "x".repeat(NgsiLdClient.MAX_ANSWER_BYTES)
+            + "\"}";
+    try (BrokerEndpoint broker = BrokerEndpoint.answering(207, answer)) {
+      TestRunner runner = runner(broker.baseUrl());
+      runner.enqueue(SENSOR_B.getBytes(StandardCharsets.UTF_8));
+
+      runner.run();
+
+      runner.assertAllFlowFilesTransferred(PutNgsiLdEntity.RETRY, 1);
+    }
+  }
+
   @Test
   void onTrigger_whenTheBrokerRejectsTheRequest_routesToFailure() throws InitializationException {
     try (BrokerEndpoint broker =

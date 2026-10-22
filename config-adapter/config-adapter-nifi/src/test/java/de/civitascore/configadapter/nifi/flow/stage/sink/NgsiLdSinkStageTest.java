@@ -29,6 +29,8 @@ class NgsiLdSinkStageTest {
   static final String ELEMENT =
       "urn:core:dataset:acme:element:weather:cf6397e4-7b2e-855b-9b65-162d59762bb2:1.0.0";
 
+  static final String DS = "3f2b8c1e-6a4d-4e2f-9b7a-1c5d8e9f0a12";
+
   private static final NgsiLdPlatformConfig PLATFORM =
       new NgsiLdPlatformConfig(
           "http://civitas-scorpio:9090", "http://portal-backend:8080/v1/contexts/");
@@ -64,9 +66,9 @@ class NgsiLdSinkStageTest {
 
   @Test
   void parseSpecDerivesDatasetIdIdFieldAndAttributeTypes() throws Exception {
-    NgsiLdSinkSpec spec = parse("WeatherObserved", "ds-1");
+    NgsiLdSinkSpec spec = parse("WeatherObserved", DS);
 
-    assertEquals("ds-1", spec.datasetId());
+    assertEquals(DS, spec.datasetId());
     assertEquals("WeatherObserved", spec.entityType());
     assertEquals("stationCode", spec.entityIdField());
     assertEquals(
@@ -79,7 +81,7 @@ class NgsiLdSinkStageTest {
   @Test
   void parseSpecRejectsAnInvalidEntityType() {
     FatalAdapterException ex =
-        assertThrows(FatalAdapterException.class, () -> parse("1-Weather", "ds-1"));
+        assertThrows(FatalAdapterException.class, () -> parse("1-Weather", DS));
     assertEquals(AdapterErrorCode.INVALID_PAYLOAD, ex.getErrorCode());
   }
 
@@ -98,6 +100,27 @@ class NgsiLdSinkStageTest {
   }
 
   @Test
+  void parseSpecRejectsADatasetIdThatIsNoUuid() {
+    for (String id : List.of("ds-1", "..", "1-1-1-1-1")) {
+      FatalAdapterException ex =
+          assertThrows(FatalAdapterException.class, () -> parse("WeatherObserved", id), id);
+      assertEquals(AdapterErrorCode.INVALID_PAYLOAD, ex.getErrorCode());
+    }
+  }
+
+  @Test
+  void contextUrlIsBelowTheDatasetFolder() throws Exception {
+    assertEquals(
+        "http://ctx:8080/" + DS + "/" + ELEMENT + ":WeatherObserved",
+        NgsiLdSinkStage.contextUrl("http://ctx:8080/", DS, ELEMENT, "WeatherObserved"));
+    FatalAdapterException ex =
+        assertThrows(
+            FatalAdapterException.class,
+            () -> NgsiLdSinkStage.contextUrl("http://ctx:8080", "..", ELEMENT, "WeatherObserved"));
+    assertEquals(AdapterErrorCode.INVALID_PAYLOAD, ex.getErrorCode());
+  }
+
+  @Test
   void parseSpecRejectsAnElementThatIsNoCoreUrn() {
     FatalAdapterException ex =
         assertThrows(
@@ -105,7 +128,7 @@ class NgsiLdSinkStageTest {
             () ->
                 stage.parseSpec(
                     datasink(Map.of("element", "../../admin", "entityType", "WeatherObserved")),
-                    new SinkResolutionContext(null, "ds-1", 1)));
+                    new SinkResolutionContext(null, DS, 1)));
     assertEquals(AdapterErrorCode.INVALID_PAYLOAD, ex.getErrorCode());
   }
 
@@ -117,23 +140,23 @@ class NgsiLdSinkStageTest {
     FatalAdapterException ex =
         assertThrows(
             FatalAdapterException.class,
-            () -> stage.parseSpec(datasink, new SinkResolutionContext(null, "ds-1", 1)));
+            () -> stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 1)));
     assertEquals(AdapterErrorCode.INVALID_PAYLOAD, ex.getErrorCode());
   }
 
   @Test
   void bindFillsTheProcessorProperties() throws Exception {
     PlanContext out = new PlanContext();
-    stage.bind(parse("WeatherObserved", "ds-1"), out);
+    stage.bind(parse("WeatherObserved", DS), out);
 
     Map<String, String> properties = out.sinkProperties();
     assertEquals("http://civitas-scorpio:9090", properties.get("Broker URL"));
-    assertEquals("ds-1", properties.get("Dataset ID"));
+    assertEquals(DS, properties.get("Dataset ID"));
     assertFalse(properties.containsKey("NGSI-LD Tenant"), "no tenant: one shared broker tenant");
     assertEquals("WeatherObserved", properties.get("Entity Type"));
     assertEquals("stationCode", properties.get("Entity Id Field"));
     assertEquals(
-        "http://portal-backend:8080/v1/contexts/" + ELEMENT + ":WeatherObserved",
+        "http://portal-backend:8080/v1/contexts/" + DS + "/" + ELEMENT + ":WeatherObserved",
         properties.get("Context URL"));
     assertEquals(
         "{\"stationCode\":\"Property\",\"temperature\":\"Property\","
@@ -150,7 +173,7 @@ class NgsiLdSinkStageTest {
     @SuppressWarnings("unchecked")
     Map<String, Object> structure = (Map<String, Object>) datasink.get("dataStructure");
     structure.put("required", List.of("temperature", "stationCode"));
-    NgsiLdSinkSpec spec = stage.parseSpec(datasink, new SinkResolutionContext(null, "ds-1", 1));
+    NgsiLdSinkSpec spec = stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 1));
     PlanContext out = new PlanContext();
 
     stage.bind(spec, out);
@@ -176,8 +199,8 @@ class NgsiLdSinkStageTest {
     PlanContext shared = new PlanContext();
     PlanContext single = new PlanContext();
 
-    stage.bind(stage.parseSpec(datasink, new SinkResolutionContext(null, "ds-1", 2)), shared);
-    stage.bind(stage.parseSpec(datasink, new SinkResolutionContext(null, "ds-1", 1)), single);
+    stage.bind(stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 2)), shared);
+    stage.bind(stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 1)), single);
 
     assertFalse(
         shared.sinkProperties().containsKey("Required Attributes"),
@@ -190,7 +213,7 @@ class NgsiLdSinkStageTest {
   @Test
   void bindLeavesOutRequiredAttributesWhenNoneAreRequired() throws Exception {
     PlanContext out = new PlanContext();
-    stage.bind(parse("WeatherObserved", "ds-1"), out);
+    stage.bind(parse("WeatherObserved", DS), out);
 
     assertFalse(out.sinkProperties().containsKey("Required Attributes"));
     assertTrue(out.sinkProperties().containsKey("Value Schemas"));
@@ -200,7 +223,7 @@ class NgsiLdSinkStageTest {
   void bindFailsWhenTheBrokerUrlIsNotConfigured() throws Exception {
     // Feature off: the NGSI-LD pipeline fails its deploy with a message naming the property.
     NgsiLdSinkStage off = new NgsiLdSinkStage(new NgsiLdPlatformConfig("", null));
-    NgsiLdSinkSpec spec = parse("WeatherObserved", "ds-1");
+    NgsiLdSinkSpec spec = parse("WeatherObserved", DS);
 
     FatalAdapterException ex =
         assertThrows(FatalAdapterException.class, () -> off.bind(spec, new PlanContext()));
@@ -212,7 +235,7 @@ class NgsiLdSinkStageTest {
   void bindFailsWhenTheContextBaseIsNotConfigured() throws Exception {
     NgsiLdSinkStage noContext =
         new NgsiLdSinkStage(new NgsiLdPlatformConfig("http://civitas-scorpio:9090", " "));
-    NgsiLdSinkSpec spec = parse("WeatherObserved", "ds-1");
+    NgsiLdSinkSpec spec = parse("WeatherObserved", DS);
 
     FatalAdapterException ex =
         assertThrows(FatalAdapterException.class, () -> noContext.bind(spec, new PlanContext()));

@@ -50,6 +50,7 @@ import de.civitascore.portal.security.AllowedScopes;
 import de.civitascore.portal.security.AssignmentChangeAuthorizer;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
+import de.civitascore.portal.service.validation.NgsiLdSinkReleaseValidator;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
 import de.civitascore.portal.util.DataSourceScopeViolationException;
 import de.civitascore.portal.util.InvalidInputException;
@@ -71,6 +72,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -97,6 +99,7 @@ class DataSetServiceTest {
   @Mock private ObjectProvider<AllowedScopes> allowedScopesProvider;
   @Mock private ModelRegistryGateway modelRegistryGateway;
   @Mock private PipelineClosureValidator pipelineClosureValidator;
+  @Mock private NgsiLdSinkReleaseValidator ngsiLdSinkReleaseValidator;
 
   /** The NGSI-LD feature switch the service under test sees. */
   private boolean ngsiLdEnabled = true;
@@ -134,6 +137,7 @@ class DataSetServiceTest {
         new DataSetMutationGuard(dataSetRepository),
         pipelineClosureValidator,
         new NgsiLdProperties(ngsiLdEnabled),
+        ngsiLdSinkReleaseValidator,
         new DataSinkRemovalService(
             dataSinkRepository,
             layerRepository,
@@ -562,6 +566,26 @@ class DataSetServiceTest {
     }
 
     @Test
+    @DisplayName("rejects the release when an NGSI_LD sink names a DRAFT version (R-8)")
+    void rejectsNgsiLdSinkPinnedToDraftVersion() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyNgsiLdDataSet(id);
+      when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
+          .thenReturn(activeSinks(DataSinkType.NGSI_LD));
+      doThrow(new InvalidInputException("dataSinks", id, "not AVAILABLE"))
+          .when(ngsiLdSinkReleaseValidator)
+          .validate(ds);
+
+      assertThatThrownBy(() -> createService().release(id))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("not AVAILABLE");
+
+      assertThat(ds.getDataSetStatus()).isEqualTo(DataSetStatus.READY);
+      verify(sagaPublisher, never()).publishCreateRequested(any());
+    }
+
+    @Test
     @DisplayName("releases an NGSI_LD API with an NGSI_LD sink behind it")
     void releasesCompleteNgsiLdSurface() {
       UUID id = UUID.randomUUID();
@@ -574,6 +598,7 @@ class DataSetServiceTest {
       DataSet result = createService().release(id);
 
       assertThat(result.getDataSetStatus()).isEqualTo(DataSetStatus.AVAILABLE);
+      verify(ngsiLdSinkReleaseValidator).validate(ds);
       verify(sagaPublisher).publishCreateRequested(result);
     }
   }
@@ -1236,6 +1261,282 @@ class DataSetServiceTest {
 
       assertThatCode(() -> createService().postConvertToEntity(entity, input))
           .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("saves writesEnabled=true on a new NGSI_LD named API (AC-51)")
+    void savesWritesEnabledOnNewNgsiLdApi() {
+      DataSet entity = dataSetWithActiveSinks(DataSinkType.NGSI_LD);
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setNamedApis(List.of(namedApiWritesInput("ngsi-ld", ApiStandard.NGSI_LD, true)));
+      when(dataSetMapper.toNamedApiEntity(any()))
+          .thenAnswer(inv -> new DataSetMapperImpl().toNamedApiEntity(inv.getArgument(0)));
+
+      createService().postConvertToEntity(entity, input);
+
+      assertThat(entity.getNamedApis())
+          .singleElement()
+          .extracting(NamedApi::isWritesEnabled)
+          .isEqualTo(true);
+    }
+
+    @Test
+    @DisplayName("keeps writesEnabled off when the input does not send it (AC-50)")
+    void writesEnabledOffByDefault() {
+      DataSet entity = dataSetWithActiveSinks(DataSinkType.NGSI_LD);
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setNamedApis(List.of(namedApiWritesInput("ngsi-ld", ApiStandard.NGSI_LD, null)));
+      when(dataSetMapper.toNamedApiEntity(any()))
+          .thenAnswer(inv -> new DataSetMapperImpl().toNamedApiEntity(inv.getArgument(0)));
+
+      createService().postConvertToEntity(entity, input);
+
+      assertThat(entity.getNamedApis())
+          .singleElement()
+          .extracting(NamedApi::isWritesEnabled)
+          .isEqualTo(false);
+    }
+
+    @Test
+    @DisplayName("switches writesEnabled of an existing NGSI_LD named API on and off (AC-51)")
+    void changesWritesEnabledOfExistingApi() {
+      DataSet entity = new DataSet();
+      NamedApi existing = new NamedApi();
+      existing.setName("ngsi-ld");
+      existing.setSlug("ngsi-ld");
+      existing.setStandard(ApiStandard.NGSI_LD);
+      entity.setNamedApis(new HashSet<>(Set.of(existing)));
+      DataSetService service = createService();
+
+      DataSetInputDTO on = new DataSetInputDTO();
+      on.setNamedApis(List.of(namedApiWritesInput("ngsi-ld", ApiStandard.NGSI_LD, true)));
+      service.postConvertToEntity(entity, on);
+      assertThat(existing.isWritesEnabled()).isTrue();
+      assertThat(existing.isSubscriptionsEnabled())
+          .as("the two switches are independent")
+          .isFalse();
+
+      // An entry without the field is the new source of truth too: absent means off.
+      DataSetInputDTO absent = new DataSetInputDTO();
+      absent.setNamedApis(List.of(namedApiWritesInput("ngsi-ld", ApiStandard.NGSI_LD, null)));
+      service.postConvertToEntity(entity, absent);
+      assertThat(existing.isWritesEnabled()).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = ApiStandard.class,
+        mode = EnumSource.Mode.EXCLUDE,
+        names = {"NGSI_LD"})
+    @DisplayName("rejects writesEnabled=true on a named API of another standard")
+    void rejectsWritesEnabledOnOtherStandard(ApiStandard standard) {
+      DataSet entity = new DataSet();
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setNamedApis(List.of(namedApiWritesInput("other", standard, true)));
+
+      assertThatThrownBy(() -> createService().postConvertToEntity(entity, input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("only an NGSI_LD named API can have writesEnabled=true");
+      assertThat(entity.getNamedApis()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("accepts writesEnabled=false on a named API of another standard")
+    void acceptsWritesDisabledOnOtherStandard() {
+      DataSet entity = dataSetWithActiveSinks(DataSinkType.FROST);
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setNamedApis(List.of(namedApiWritesInput("sta", ApiStandard.STA, false)));
+      when(dataSetMapper.toNamedApiEntity(any()))
+          .thenAnswer(inv -> new DataSetMapperImpl().toNamedApiEntity(inv.getArgument(0)));
+
+      assertThatCode(() -> createService().postConvertToEntity(entity, input))
+          .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("saves the notification allowlist of a new NGSI_LD named API (AC-49, R-49)")
+    void savesNotificationAllowlistOnNewNgsiLdApi() {
+      DataSet entity = dataSetWithActiveSinks(DataSinkType.NGSI_LD);
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setNamedApis(
+          List.of(
+              namedApiAllowlistInput(
+                  "ngsi-ld",
+                  ApiStandard.NGSI_LD,
+                  List.of("https://*.stadt-x.de/", "https://partner.example.org/hook"))));
+      when(dataSetMapper.toNamedApiEntity(any()))
+          .thenAnswer(inv -> new DataSetMapperImpl().toNamedApiEntity(inv.getArgument(0)));
+
+      createService().postConvertToEntity(entity, input);
+
+      assertThat(entity.getNamedApis())
+          .singleElement()
+          .extracting(NamedApi::getNotificationAllowlist)
+          .isEqualTo(List.of("https://*.stadt-x.de/", "https://partner.example.org/hook"));
+    }
+
+    @Test
+    @DisplayName("an absent or null notification allowlist is empty (secure default, R-49)")
+    void notificationAllowlistEmptyByDefault() {
+      DataSet entity = dataSetWithActiveSinks(DataSinkType.NGSI_LD);
+      DataSetInputDTO input = new DataSetInputDTO();
+      NamedApiInputDTO absent = namedApiInput("absent", ApiStandard.NGSI_LD, false);
+      NamedApiInputDTO explicitNull = namedApiAllowlistInput("null", ApiStandard.NGSI_LD, null);
+      input.setNamedApis(List.of(absent, explicitNull));
+      when(dataSetMapper.toNamedApiEntity(any()))
+          .thenAnswer(inv -> new DataSetMapperImpl().toNamedApiEntity(inv.getArgument(0)));
+
+      createService().postConvertToEntity(entity, input);
+
+      assertThat(absent.getNotificationAllowlist()).isEmpty();
+      assertThat(entity.getNamedApis())
+          .extracting(NamedApi::getNotificationAllowlist)
+          .containsOnly(List.of());
+    }
+
+    @Test
+    @DisplayName("replaces the notification allowlist of an existing NGSI_LD named API (R-49)")
+    void changesNotificationAllowlistOfExistingApi() {
+      DataSet entity = new DataSet();
+      NamedApi existing = new NamedApi();
+      existing.setName("ngsi-ld");
+      existing.setSlug("ngsi-ld");
+      existing.setStandard(ApiStandard.NGSI_LD);
+      entity.setNamedApis(new HashSet<>(Set.of(existing)));
+      DataSetService service = createService();
+
+      DataSetInputDTO add = new DataSetInputDTO();
+      add.setNamedApis(
+          List.of(
+              namedApiAllowlistInput(
+                  "ngsi-ld", ApiStandard.NGSI_LD, List.of("https://a.example.org/"))));
+      service.postConvertToEntity(entity, add);
+      assertThat(existing.getNotificationAllowlist()).containsExactly("https://a.example.org/");
+
+      // An entry without the field is the new source of truth too: absent means empty.
+      DataSetInputDTO absent = new DataSetInputDTO();
+      absent.setNamedApis(List.of(namedApiAllowlistInput("ngsi-ld", ApiStandard.NGSI_LD, null)));
+      service.postConvertToEntity(entity, absent);
+      assertThat(existing.getNotificationAllowlist()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "http://localhost:3000/hook",
+          "http://*.localhost/",
+          "https://127.0.0.1/",
+          "https://10.1.2.3/",
+          "https://169.254.169.254/",
+          "https://portal-backend.civitas.svc/",
+          "https://*/",
+          "https://*.de/",
+          "https://partner.example.org/*",
+          "https://user@partner.example.org/",
+          "ftp://partner.example.org/",
+          " "
+        })
+    @DisplayName("rejects an allowlist entry that breaks the target rules (E5, R-49)")
+    void rejectsInvalidNotificationAllowlistEntry(String pattern) {
+      DataSet entity = new DataSet();
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setNamedApis(
+          List.of(
+              namedApiAllowlistInput(
+                  "ngsi-ld", ApiStandard.NGSI_LD, List.of("https://a.example.org/", pattern))));
+
+      assertThatThrownBy(() -> createService().postConvertToEntity(entity, input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("namedApis[0].notificationAllowlist[1]");
+      assertThat(entity.getNamedApis()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("rejects a null allowlist entry (R-49)")
+    void rejectsNullNotificationAllowlistEntry() {
+      DataSet entity = new DataSet();
+      DataSetInputDTO input = new DataSetInputDTO();
+      List<String> withNull = new java.util.ArrayList<>();
+      withNull.add(null);
+      input.setNamedApis(List.of(namedApiAllowlistInput("ngsi-ld", ApiStandard.NGSI_LD, withNull)));
+
+      assertThatThrownBy(() -> createService().postConvertToEntity(entity, input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("namedApis[0].notificationAllowlist[0]");
+    }
+
+    @Test
+    @DisplayName("accepts 100 allowlist entries and rejects 101 (R-49)")
+    void limitsTheNumberOfNotificationAllowlistEntries() {
+      List<String> hundred =
+          java.util.stream.IntStream.range(0, 100)
+              .mapToObj(i -> "https://host" + i + ".example.org/")
+              .toList();
+      List<String> hundredAndOne = new java.util.ArrayList<>(hundred);
+      hundredAndOne.add("https://one-more.example.org/");
+      when(dataSetMapper.toNamedApiEntity(any()))
+          .thenAnswer(inv -> new DataSetMapperImpl().toNamedApiEntity(inv.getArgument(0)));
+
+      DataSetInputDTO allowed = new DataSetInputDTO();
+      allowed.setNamedApis(
+          List.of(namedApiAllowlistInput("ngsi-ld", ApiStandard.NGSI_LD, hundred)));
+      assertThatCode(
+              () ->
+                  createService()
+                      .postConvertToEntity(dataSetWithActiveSinks(DataSinkType.NGSI_LD), allowed))
+          .doesNotThrowAnyException();
+
+      DataSetInputDTO blocked = new DataSetInputDTO();
+      blocked.setNamedApis(
+          List.of(namedApiAllowlistInput("ngsi-ld", ApiStandard.NGSI_LD, hundredAndOne)));
+      assertThatThrownBy(() -> createService().postConvertToEntity(new DataSet(), blocked))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("at most 100");
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = ApiStandard.class,
+        mode = EnumSource.Mode.EXCLUDE,
+        names = {"NGSI_LD"})
+    @DisplayName("rejects a non-empty notification allowlist on a named API of another standard")
+    void rejectsNotificationAllowlistOnOtherStandard(ApiStandard standard) {
+      DataSet entity = new DataSet();
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setNamedApis(
+          List.of(namedApiAllowlistInput("other", standard, List.of("https://a.example.org/"))));
+
+      assertThatThrownBy(() -> createService().postConvertToEntity(entity, input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("only an NGSI_LD named API can have a notificationAllowlist");
+      assertThat(entity.getNamedApis()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("accepts an empty notification allowlist on a named API of another standard")
+    void acceptsEmptyNotificationAllowlistOnOtherStandard() {
+      DataSet entity = dataSetWithActiveSinks(DataSinkType.FROST);
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setNamedApis(List.of(namedApiAllowlistInput("sta", ApiStandard.STA, List.of())));
+      when(dataSetMapper.toNamedApiEntity(any()))
+          .thenAnswer(inv -> new DataSetMapperImpl().toNamedApiEntity(inv.getArgument(0)));
+
+      assertThatCode(() -> createService().postConvertToEntity(entity, input))
+          .doesNotThrowAnyException();
+    }
+
+    private NamedApiInputDTO namedApiAllowlistInput(
+        String slug, ApiStandard standard, List<String> allowlist) {
+      NamedApiInputDTO dto = namedApiInput(slug, standard, false);
+      dto.setNotificationAllowlist(allowlist);
+      return dto;
+    }
+
+    private NamedApiInputDTO namedApiWritesInput(
+        String slug, ApiStandard standard, Boolean writesEnabled) {
+      NamedApiInputDTO dto = namedApiInput(slug, standard, false);
+      dto.setWritesEnabled(writesEnabled);
+      return dto;
     }
 
     private NamedApiInputDTO namedApiInput(

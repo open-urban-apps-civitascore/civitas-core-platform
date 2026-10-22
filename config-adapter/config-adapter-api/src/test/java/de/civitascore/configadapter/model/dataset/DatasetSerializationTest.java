@@ -270,6 +270,97 @@ class DatasetSerializationTest {
     assertFalse(NamedApi.subscriptionsEnabled(Map.of("slug", "s")));
   }
 
+  /** AC-50: a payload without the switch, or with null, keeps data writes off. */
+  @Test
+  void writesEnabledIsFalseWhenAbsentOrNull() throws Exception {
+    NamedApi absent =
+        objectMapper.readValue("{\"slug\":\"s\",\"standard\":\"NGSI_LD\"}", NamedApi.class);
+    NamedApi explicitNull =
+        objectMapper.readValue(
+            "{\"slug\":\"s\",\"standard\":\"NGSI_LD\",\"writesEnabled\":null}", NamedApi.class);
+
+    assertFalse(absent.writesEnabled());
+    assertFalse(explicitNull.writesEnabled());
+    assertFalse(dataset.namedApis().getFirst().writesEnabled(), "old fixture");
+  }
+
+  /** AC-51: the switch is read when it is on, and it does not change "Enable subscriptions". */
+  @Test
+  void writesEnabledIsReadWhenTrue() throws Exception {
+    NamedApi api =
+        objectMapper.readValue(
+            "{\"slug\":\"s\",\"standard\":\"NGSI_LD\",\"writesEnabled\":true}", NamedApi.class);
+
+    assertTrue(api.writesEnabled());
+    assertFalse(api.subscriptionsEnabled());
+    assertTrue(
+        objectMapper
+            .readTree(objectMapper.writeValueAsString(api))
+            .get(NamedApi.WRITES_ENABLED)
+            .asBoolean(),
+        "the portal writes the same name");
+  }
+
+  @Test
+  void writesEnabledOfARawEntryIsTrueOnlyForTheJsonValueTrue() {
+    assertTrue(NamedApi.writesEnabled(Map.of("writesEnabled", true)));
+    assertFalse(NamedApi.writesEnabled(Map.of("writesEnabled", "true")));
+    assertFalse(NamedApi.writesEnabled(Map.of("writesEnabled", false)));
+    assertFalse(NamedApi.writesEnabled(Map.of("slug", "s")));
+    assertFalse(NamedApi.writesEnabled(Map.of("subscriptionsEnabled", true)));
+  }
+
+  /**
+   * R-49: a payload without the allowlist, or with null, has an empty allowlist (secure default).
+   */
+  @Test
+  void notificationAllowlistIsEmptyWhenAbsentOrNull() throws Exception {
+    NamedApi absent =
+        objectMapper.readValue("{\"slug\":\"s\",\"standard\":\"NGSI_LD\"}", NamedApi.class);
+    NamedApi explicitNull =
+        objectMapper.readValue(
+            "{\"slug\":\"s\",\"standard\":\"NGSI_LD\",\"notificationAllowlist\":null}",
+            NamedApi.class);
+
+    assertEquals(List.of(), absent.notificationAllowlist());
+    assertEquals(List.of(), explicitNull.notificationAllowlist());
+    assertEquals(List.of(), dataset.namedApis().getFirst().notificationAllowlist(), "old fixture");
+  }
+
+  /** R-49: the allowlist of the named API is read, with the name that the portal writes. */
+  @Test
+  void notificationAllowlistIsRead() throws Exception {
+    NamedApi api =
+        objectMapper.readValue(
+            "{\"slug\":\"s\",\"standard\":\"NGSI_LD\","
+                + "\"notificationAllowlist\":[\"https://*.stadt-x.de/\"]}",
+            NamedApi.class);
+
+    assertEquals(List.of("https://*.stadt-x.de/"), api.notificationAllowlist());
+    assertEquals(
+        "https://*.stadt-x.de/",
+        objectMapper
+            .readTree(objectMapper.writeValueAsString(api))
+            .get(NamedApi.NOTIFICATION_ALLOWLIST)
+            .get(0)
+            .asText(),
+        "the portal writes the same name");
+  }
+
+  @Test
+  void notificationAllowlistOfARawEntryHasOnlyTheNonBlankStrings() {
+    assertEquals(
+        List.of("https://a.example.org/"),
+        NamedApi.notificationAllowlist(
+            Map.of(
+                "notificationAllowlist",
+                java.util.Arrays.asList("https://a.example.org/", 5, " ", null))));
+    assertEquals(
+        List.of(),
+        NamedApi.notificationAllowlist(Map.of("notificationAllowlist", "https://a.example.org/")));
+    assertEquals(List.of(), NamedApi.notificationAllowlist(Map.of("slug", "s")));
+  }
+
   /**
    * #1309: {@code standard} is a String, so a value outside the current controlled vocabulary must
    * deserialize cleanly (an adapter can then ignore or diagnose it) instead of failing the whole

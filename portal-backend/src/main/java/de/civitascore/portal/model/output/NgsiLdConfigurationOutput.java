@@ -3,7 +3,6 @@ package de.civitascore.portal.model.output;
 import de.civitascore.portal.model.datasink.DataSinkConfigurationOutput;
 import de.civitascore.portal.model.output.summary.DataStructureVersionSummaryDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
-import java.util.List;
 import lombok.Data;
 
 /** Output configuration shape for an {@code NGSI_LD} DataSink. */
@@ -27,7 +26,4 @@ public class NgsiLdConfigurationOutput implements DataSinkConfigurationOutput {
 
   @Schema(description = "NGSI-LD entity type of the entities", example = "WeatherObserved")
   private String entityType;
-
-  @Schema(description = "URL patterns that client subscriptions may notify")
-  private List<String> notificationAllowlist;
 }

@@ -162,8 +162,6 @@ export interface NgsiLdNodeData extends BasePipelineNodeData {
    * `entityType` is the discriminator of the node data.
    */
   ngsiLdEntityType: string
-  /** URL patterns that client subscriptions of the NGSI-LD API may notify */
-  notificationAllowlist: string[]
 }
 
 // ============================================================================

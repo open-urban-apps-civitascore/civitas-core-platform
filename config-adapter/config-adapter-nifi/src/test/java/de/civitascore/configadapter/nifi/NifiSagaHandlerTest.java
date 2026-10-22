@@ -1232,9 +1232,13 @@ class NifiSagaHandlerTest {
   }
 
   private SagaCommandMessage ngsiLdCommand(String operation, String... pipelines) throws Exception {
-    return SagaCommandMessage.fromMap(
-        map(
-            """
+    return SagaCommandMessage.fromMap(ngsiLdCommandMap(operation, pipelines));
+  }
+
+  private Map<String, Object> ngsiLdCommandMap(String operation, String... pipelines)
+      throws Exception {
+    return (map(
+        """
             { "type": "EXECUTE_STEP", "sagaId": "s", "stepId": "d", "adapter": "nifi",
               "operation": "%s",
               "datasetId": "3f2b8c1e-6a4d-4e2f-9b7a-1c5d8e9f0a12",
@@ -1251,12 +1255,8 @@ class NifiSagaHandlerTest {
                   "required": ["stationCode", "name", "temperature"] } },
               "dataPipelines": [ %s ] }
             """
-                .formatted(
-                    operation,
-                    NGSI_SINK_ID,
-                    NGSI_ELEMENT,
-                    NGSI_ELEMENT,
-                    String.join(",", pipelines))));
+            .formatted(
+                operation, NGSI_SINK_ID, NGSI_ELEMENT, NGSI_ELEMENT, String.join(",", pipelines))));
   }
 
   /** The PutNgsiLdEntity processor of every deployed plan, keyed by process-group name. */
@@ -1325,6 +1325,21 @@ class NifiSagaHandlerTest {
     assertTrue(properties.path("Value Schemas").asText().contains("temperature"));
   }
 
+  /**
+   * R-17: only the processor counts the retries (Max Retries). A framework retry of the
+   * relationship retry would multiply the attempts (about 66 instead of 6).
+   */
+  @Test
+  void ngsiLdProcessorHasNoFrameworkRetry() throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-a");
+
+    ngsiLdHandler().handle(ngsiLdCommand("DEPLOY_PIPELINES", ngsiLdPipeline("p-a", "ADD", "ds-a")));
+
+    JsonNode put = deployedNgsiLdProcessors(1).get("pipeline-p-a");
+    assertTrue(put.path("retriedRelationships").isArray());
+    assertEquals(0, put.path("retriedRelationships").size(), "no framework retry");
+  }
+
   @Test
   void deletingOnePipelineOfASharedNgsiLdSinkLeavesTheOtherAndRequiresAgain() throws Exception {
     when(restClient.deployFlow(any())).thenReturn("pg-a");
@@ -1342,6 +1357,60 @@ class NifiSagaHandlerTest {
     verify(restClient, times(0)).deleteFlowByName("pipeline-p-a");
     JsonNode properties = deployedNgsiLdProcessors(1).get("pipeline-p-a").get("properties");
     assertFalse(properties.path("Required Attributes").asText().isEmpty());
+  }
+
+  private static final String SECOND_NGSI_SINK_ID =
+      "urn:core:dataset:acme:datasink:weather:7d1c2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f:1.0.0";
+
+  /**
+   * D5, AC-49: two Pipelines with their own NGSI_LD Data storage of the same entity type write into
+   * the same entities, as with one shared Data storage (AC-46). So neither requires all attributes.
+   */
+  @Test
+  void twoNgsiLdSinksOfOneEntityTypeInTwoPipelinesGetNoRequiredAttributes() throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-a", "pg-b");
+    String second = ngsiLdPipeline("p-b", "ADD", "ds-b").replace(NGSI_SINK_ID, SECOND_NGSI_SINK_ID);
+    Map<String, Object> command =
+        new LinkedHashMap<>(
+            ngsiLdCommandMap("DEPLOY_PIPELINES", ngsiLdPipeline("p-a", "ADD", "ds-a"), second));
+    @SuppressWarnings("unchecked")
+    Map<String, Object> artifacts =
+        new LinkedHashMap<>((Map<String, Object>) command.get("artifacts"));
+    artifacts.put(SECOND_NGSI_SINK_ID, artifacts.get(NGSI_SINK_ID));
+    command.put("artifacts", artifacts);
+
+    SagaCommandResult result = ngsiLdHandler().handle(SagaCommandMessage.fromMap(command));
+
+    assertEquals("STEP_COMPLETED", result.type());
+    for (JsonNode put : deployedNgsiLdProcessors(2).values()) {
+      JsonNode properties = put.get("properties");
+      assertTrue(
+          properties.path("Required Attributes").isMissingNode()
+              || properties.path("Required Attributes").isNull(),
+          "each pipeline writes only part of the attributes");
+    }
+  }
+
+  @Test
+  void ngsiLdEntityTypePipelineCountCountsThePipelinesOfAllSinksOfTheType() {
+    Map<String, Map<String, Object>> artifacts =
+        Map.of(
+            "s1", Map.of("connectionType", "ngsi_ld", "entityType", "A"),
+            "s2", Map.of("connectionType", "ngsi_ld", "entityType", "A"),
+            "s3", Map.of("connectionType", "ngsi_ld", "entityType", "B"),
+            "s4", Map.of("connectionType", "postgis", "entityType", "A"));
+    List<Map<String, Object>> pipelines =
+        List.of(
+            Map.of("id", "a", "action", "ADD", "dataSinkIds", List.of("s1")),
+            Map.of("id", "b", "action", "UPDATE", "dataSinkIds", List.of("s2")),
+            Map.of("id", "c", "action", "DELETE", "dataSinkIds", List.of("s2")),
+            Map.of("id", "d", "action", "ADD", "dataSinkIds", List.of("s3")),
+            Map.of("id", "e", "action", "ADD", "dataSinkIds", List.of("s4")),
+            Map.of("id", "f", "action", "ADD", "dataSinkIds", List.of("unknown")));
+
+    assertEquals(2, NifiSagaHandler.ngsiLdEntityTypePipelineCount("A", pipelines, artifacts));
+    assertEquals(1, NifiSagaHandler.ngsiLdEntityTypePipelineCount("B", pipelines, artifacts));
+    assertEquals(0, NifiSagaHandler.ngsiLdEntityTypePipelineCount(null, pipelines, artifacts));
   }
 
   @Test

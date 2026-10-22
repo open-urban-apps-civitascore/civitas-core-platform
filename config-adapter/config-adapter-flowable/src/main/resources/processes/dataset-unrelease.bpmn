@@ -47,7 +47,10 @@
     <serviceTask id="pause-ngsild" flowable:class="de.civitascore.configadapter.flowable.common.delegate.SagaStepDelegate" name="Pause NGSI-LD API">
       <extensionElements>
         <flowable:field xsi:type="xs:anyType" name="adapterName" stringValue="ngsild"/>
-        <flowable:field xsi:type="xs:anyType" name="operation" stringValue="PAUSE"/>
+        <!-- K-1 (D11 point 4): PAUSE also deletes the @context folder. After a failed earlier step
+             the Dataset stays released (portal-backend sets it back to AVAILABLE), so the step
+             only pauses the subscriptions and keeps the folder. -->
+        <flowable:field xsi:type="xs:anyType" name="operation" expression="${execution.getVariable('sagaError') == null ? 'PAUSE' : 'PAUSE_SUBSCRIPTIONS'}"/>
         <flowable:field xsi:type="xs:anyType" name="stepId" stringValue="pause-ngsild"/>
         <flowable:field xsi:type="xs:anyType" name="skipWithoutHandler" stringValue="true"/>
       </extensionElements>
@@ -100,8 +103,8 @@
     <sequenceFlow id="flow-publish-success-end" sourceRef="publish-success" targetRef="end"/>
     <sequenceFlow id="flow-publish-failure-end" sourceRef="publish-failure" targetRef="end"/>
     <!-- NGSI-LD: deactivate the client subscriptions of the dataset (RECONCILE resumes them after a
-         new release); the data stays. Runs even when the route deletion failed, like every other
-         unrelease step. Skipped with a warning when the ngsild adapter is not registered
+         new release) and delete its @context folder; the data stays. Runs even when the route
+         deletion failed, like every other unrelease step, but then keeps the folder (K-1). Skipped with a warning when the ngsild adapter is not registered
          (NGSI-LD switched off, AC-45). -->
     <sequenceFlow id="flow-ngsild-pause" name="yes" sourceRef="ngsild-gateway" targetRef="pause-ngsild">
       <conditionExpression xsi:type="tFormalExpression" id="FormalExpression_ngsild_1">${execution.getVariable('hasNgsiLdSink') == true}</conditionExpression>

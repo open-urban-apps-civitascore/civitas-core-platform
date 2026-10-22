@@ -11,8 +11,10 @@ package de.civitascore.configadapter.nifi.flow;
 
 /**
  * Platform-managed NGSI-LD endpoints (not tenant credentials). A blank value switches the feature
- * off: a pipeline that needs it fails its deploy with a message that names the property, other
- * pipelines are not affected.
+ * off: a pipeline that needs it fails its deploy with a message that names the property. The
+ * adapter plans every pipeline of a saga command before the first NiFi call, so the other pipelines
+ * of the same command are not deployed either (R-34). Datasets without an NGSI_LD sink are not
+ * affected.
  *
  * @param brokerUrl base URL of the NGSI-LD context broker ({@code nifi.ngsild.broker.url})
  * @param contextBase internal base URL of the JSON-LD contexts, without the trailing slash ({@code

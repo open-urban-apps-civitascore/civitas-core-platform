@@ -34,8 +34,7 @@ import { normalizeTableName, type TableNameOwners } from './dataSinkNameService'
 import {
   conflictingNgsiLdUsage,
   isValidNgsiLdEntityType,
-  isValidNotificationAllowlistPattern,
-  MAX_NOTIFICATION_ALLOWLIST_PATTERNS,
+  type NgsiLdEntityTypeUsage,
   type NgsiLdEntityTypeUsages,
 } from './ngsiLdService'
 
@@ -152,12 +151,12 @@ interface ValidationRule {
 export interface PipelineValidationContext {
   /** Table names used outside this pipeline, mapped to the pipeline using them (see dataSinkNameService). */
   tableNameOwners?: TableNameOwners
+  /** NGSI-LD entity types used outside this pipeline, mapped to their uses (see ngsiLdService). */
+  ngsiLdEntityTypeUsages?: NgsiLdEntityTypeUsages
   /** API call names of each HTTP data source, by data source id. A missing entry is not checked. */
   apiCallNamesByDatasourceId?: ReadonlyMap<string, readonly string[]>
   /** Name of a node as the UI shows it, in the UI language. */
   nodeName?: (node: PipelineNode) => string
-  /** NGSI-LD entity types used outside this pipeline, mapped to their uses (see ngsiLdService). */
-  ngsiLdEntityTypeUsages?: NgsiLdEntityTypeUsages
 }
 
 /**
@@ -398,50 +397,42 @@ const validateUniqueGeoPersistenceTableNames: ValidationRule = {
 }
 
 /**
- * Rule: an NGSI-LD storage node has a valid entity type that no other NGSI-LD Data storage of the
- * dataset uses, and valid notification allowlist entries. A node of another pipeline that writes
- * into the same saved Data storage is no conflict (decision E10).
+ * Rule: an NGSI-LD storage node has a valid entity type.
+ * Several NGSI-LD Data storages of the dataset can have the same entity type (decision D5), but
+ * they must all use the same data structure version (decision D6). The backend rejects another
+ * version with HTTP 409.
  */
 const validateNgsiLdSinks: ValidationRule = {
   id: 'ngsi-ld-sinks',
   name: 'NGSI-LD Sinks',
-  description: 'NGSI-LD entity types must be valid and unique per dataset',
+  description: 'NGSI-LD entity types must be valid and use one data structure version per dataset',
   validate: (pipeline: Pipeline, context: PipelineValidationContext) => {
     const errors: PipelineValidationError[] = []
     const usagesElsewhere = context.ngsiLdEntityTypeUsages ?? {}
-    const seen = new Set<string>()
+    // Entity type → the uses of the nodes already checked in this pipeline
+    const seen: Record<string, NgsiLdEntityTypeUsage[]> = {}
 
     pipeline.nodes.forEach(node => {
       if (isNgsiLdNodeData(node.data)) {
-        const { ngsiLdEntityType: entityType, notificationAllowlist } = node.data
+        const { ngsiLdEntityType: entityType } = node.data
         if (entityType !== '' && !isValidNgsiLdEntityType(entityType)) {
           errors.push(errorAt(node, 'validation.messages.ngsiLdEntityTypeInvalid', { label: nodeLabel(node, context) }))
         } else if (entityType !== '') {
-          const conflictElsewhere = conflictingNgsiLdUsage(usagesElsewhere[entityType], node.data.entityId)
-          const owner = seen.has(entityType) ? pipeline.name : conflictElsewhere?.pipelineName
-          if (owner) {
-            errors.push(errorAt(node, 'validation.messages.duplicateNgsiLdEntityType', { entityType, pipeline: owner }))
+          const usages = [...(seen[entityType] ?? []), ...(usagesElsewhere[entityType] ?? [])]
+          const conflict = conflictingNgsiLdUsage(usages, node.data)
+          if (conflict) {
+            errors.push(
+              errorAt(node, 'validation.messages.ngsiLdEntityTypeVersionConflict', {
+                entityType,
+                pipeline: conflict.pipelineName,
+              }),
+            )
           }
-          seen.add(entityType)
-        }
-        if ((notificationAllowlist ?? []).length > MAX_NOTIFICATION_ALLOWLIST_PATTERNS) {
-          errors.push(
-            errorAt(node, 'validation.messages.ngsiLdAllowlistTooLong', {
-              label: nodeLabel(node, context),
-              max: MAX_NOTIFICATION_ALLOWLIST_PATTERNS,
-            }),
-          )
-        }
-        const invalidPatterns = (notificationAllowlist ?? []).filter(
-          pattern => !isValidNotificationAllowlistPattern(pattern),
-        )
-        if (invalidPatterns.length > 0) {
-          errors.push(
-            errorAt(node, 'validation.messages.ngsiLdAllowlistInvalid', {
-              label: nodeLabel(node, context),
-              patterns: invalidPatterns.join(', '),
-            }),
-          )
+          const { dataStructureVersionId, dataStructureUrn } = node.data
+          seen[entityType] = [
+            ...(seen[entityType] ?? []),
+            { pipelineName: pipeline.name, dataStructureVersionId, dataStructureUrn },
+          ]
         }
       }
     })

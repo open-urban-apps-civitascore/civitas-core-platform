@@ -293,7 +293,9 @@ class DataSinkAssemblerTest {
         "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0";
 
     @Test
-    @DisplayName("Should build the NGSI_LD configuration with element, entity type and allowlist")
+    @DisplayName(
+        "Should build the NGSI_LD configuration with element and entity type, and ignore an old"
+            + " stored allowlist (R-49)")
     void shouldBuildNgsiLdConfiguration() {
       DataStructureVersion version = new DataStructureVersion();
       version.setId(UUID.randomUUID());
@@ -319,7 +321,9 @@ class DataSinkAssemblerTest {
       assertThat(config.getElement()).isEqualTo(ELEMENT_URN);
       assertThat(config.getDataStructureVersion()).isSameAs(summary);
       assertThat(config.getEntityType()).isEqualTo("WeatherObserved");
-      assertThat(config.getNotificationAllowlist()).containsExactly("https://*.stadt-x.de/");
+      assertThat(config)
+          .as("the allowlist is on the named API now")
+          .hasAllNullFieldsOrPropertiesExcept("element", "dataStructureVersion", "entityType");
     }
 
     @Test

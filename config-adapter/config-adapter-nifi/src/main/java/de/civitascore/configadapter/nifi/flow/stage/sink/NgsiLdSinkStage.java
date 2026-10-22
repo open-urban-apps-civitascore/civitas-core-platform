@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
+import de.civitascore.configadapter.model.dataset.NgsiLdContextUrls;
 import de.civitascore.configadapter.model.dataset.NgsiLdSchema;
 import de.civitascore.configadapter.model.dataset.NgsiLdValueSchemas;
 import de.civitascore.configadapter.model.dataset.UnresolvableDataStructureException;
@@ -136,9 +137,10 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
           NgsiLdSchema.idField(schema),
           schemas.attributes(),
           schemas.valueSchemas(),
-          // Several pipelines into one NGSI_LD sink (spec E10): each writes only part of the
-          // attributes and the upsert (options=update) merges them, so no pipeline can require all
-          // of them. A single pipeline must deliver the required attributes itself.
+          // Several pipelines into one NGSI_LD sink (spec E10), or into several NGSI_LD sinks of
+          // one entity type (spec D5): each writes only part of the attributes and the upsert
+          // (options=update) merges them, so no pipeline can require all of them. A single
+          // pipeline must deliver the required attributes itself.
           ctx.sharedSink() ? List.of() : schemas.required());
     } catch (UnresolvableDataStructureException e) {
       throw new FatalAdapterException(
@@ -152,7 +154,7 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
   public void bind(NgsiLdSinkSpec spec, PlanContext out) throws FatalAdapterException {
     String brokerUrl = platform == null ? null : platform.brokerUrl();
     if (brokerUrl == null || brokerUrl.isBlank()) {
-      // The NGSI-LD feature is off in this installation; only this pipeline fails.
+      // The NGSI-LD feature is off in this installation; the deploy command of the Dataset fails.
       throw new FatalAdapterException(
           AdapterErrorCode.NIFI_TEMPLATE_ERROR,
           "NGSI_LD sink requires the NGSI-LD broker URL (nifi.ngsild.broker.url) to be configured");
@@ -168,7 +170,8 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
     out.putSinkProperty(DATASET_ID, spec.datasetId());
     out.putSinkProperty(ENTITY_TYPE, spec.entityType());
     out.putSinkProperty(ENTITY_ID_FIELD, spec.entityIdField());
-    out.putSinkProperty(CONTEXT_URL, contextUrl(contextBase, spec.element(), spec.entityType()));
+    out.putSinkProperty(
+        CONTEXT_URL, contextUrl(contextBase, spec.datasetId(), spec.element(), spec.entityType()));
     out.putSinkProperty(ATTRIBUTE_TYPES, toJson(MAPPER.writer(), spec.attributeTypes()));
     if (!spec.valueSchemas().isEmpty()) {
       out.putSinkProperty(VALUE_SCHEMAS, toJson(SORTED, spec.valueSchemas()));
@@ -180,15 +183,17 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
   }
 
   /**
-   * The internal context URL of the entity type: the base, a slash, the {@link NgsiLdContextId} of
-   * the element and the entity type.
+   * The internal context URL of the entity type on the read listener of the context backend (C12,
+   * D16): the base, the dataset folder and the {@link NgsiLdContextId} of the element and the
+   * entity type.
    */
-  static String contextUrl(String contextBase, String element, String entityType) {
-    String base =
-        contextBase.endsWith("/")
-            ? contextBase.substring(0, contextBase.length() - 1)
-            : contextBase;
-    return base + "/" + NgsiLdContextId.of(element, entityType);
+  static String contextUrl(String contextBase, String datasetId, String element, String entityType)
+      throws FatalAdapterException {
+    try {
+      return NgsiLdContextUrls.contextUrl(contextBase, datasetId, element, entityType);
+    } catch (IllegalArgumentException e) {
+      throw new FatalAdapterException(AdapterErrorCode.INVALID_PAYLOAD, e, e.getMessage());
+    }
   }
 
   private static String toJson(ObjectWriter writer, Object value) throws FatalAdapterException {

@@ -224,8 +224,7 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
                 targets.get(kind).path(),
                 kind,
                 kind == RouteUpstreamKind.NGSI_LD
-                    ? NgsiLdGuardConfig.forRoute(
-                        guardConfig, routePayload.subscriptionsEnabled(slug))
+                    ? NgsiLdGuardConfig.forRoute(guardConfig, routePayload, slug)
                     : Map.of()),
             "CREATE route");
         routeIds.put(slug, routeId);
@@ -276,9 +275,12 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
    */
   private Map<String, Object> guardConfig(SagaCommandMessage command, String datasetId) {
     NgsiLdSinks sinks = NgsiLdSinks.from(command.payload(), true);
-    return sinks.isEmpty()
-        ? Map.of()
-        : NgsiLdGuardConfig.build(datasetId, sinks, settings.ngsiLd());
+    if (sinks.isEmpty()) {
+      return Map.of();
+    }
+    // The context URLs are built from the settings: name every missing setting first.
+    settings.ngsiLd().requireRoutable();
+    return NgsiLdGuardConfig.build(datasetId, sinks, settings.ngsiLd());
   }
 
   private static String upstreamId(String datasetId, RouteUpstreamKind kind) {
@@ -395,9 +397,9 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
    * slug missing from {@code loadedRoutes} is reachable only on a compensation re-run (the route is
    * already gone) and is skipped.
    *
-   * <p>An NGSI_LD route always gets {@code subscriptions_enabled} of its named API from the
-   * payload. Without {@code NGSI_LD} sinks in the payload the route keeps the rest of its guard
-   * configuration.
+   * <p>An NGSI_LD route always gets {@code subscriptions_enabled}, {@code writes_enabled} and
+   * {@code notification_allowlist} of its named API from the payload. Without {@code NGSI_LD} sinks
+   * in the payload the route keeps the rest of its guard configuration.
    */
   private void applyAuthStateToRoutes(
       RoutePayload payload,
@@ -411,8 +413,7 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
       Map<String, Object> datasetGuard =
           guardConfig.isEmpty() ? NgsiLdGuardConfig.current(route) : guardConfig;
       authConfigurer.applyAuthState(
-          route,
-          NgsiLdGuardConfig.forRoute(datasetGuard, payload.subscriptionsEnabled(entry.getKey())));
+          route, NgsiLdGuardConfig.forRoute(datasetGuard, payload, entry.getKey()));
       adminClient.putRoute(entry.getValue(), route, "UPDATE route");
     }
   }

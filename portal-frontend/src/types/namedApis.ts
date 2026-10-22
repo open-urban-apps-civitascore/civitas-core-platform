@@ -98,6 +98,13 @@ export const NamedApiSchema = z.object({
   previewUrl: z.string().optional(),
   /** "Enable subscriptions" (AC-55, AC-56). Only an NGSI_LD API can have it on. */
   subscriptionsEnabled: z.boolean().optional(),
+  /** "Enable data writes" (AC-50, AC-51). Only an NGSI_LD API can have it on. */
+  writesEnabled: z.boolean().optional(),
+  /**
+   * The URL patterns that client subscriptions through this API can notify (R-49). Only an NGSI_LD
+   * API can have entries. Empty means that no subscription is possible.
+   */
+  notificationAllowlist: z.array(z.string()).optional(),
   /** Computed by the backend; for NGSI_LD the @context URL of each entity type, else empty. */
   links: z.array(NamedApiLinkSchema).optional(),
 })
@@ -112,13 +119,18 @@ export const NamedApiPayloadSchema = z.object({
   description: z.string().optional(),
   /** Absent means off. The backend rejects true for a standard other than NGSI_LD. */
   subscriptionsEnabled: z.boolean().optional(),
+  /** Absent means off. The backend rejects true for a standard other than NGSI_LD. */
+  writesEnabled: z.boolean().optional(),
+  /** Absent means empty. The backend rejects entries for a standard other than NGSI_LD. */
+  notificationAllowlist: z.array(z.string()).optional(),
 })
 
 export type NamedApiPayload = z.infer<typeof NamedApiPayloadSchema>
 
 /**
  * The input form of a named API that the user does not change. A PATCH replaces the full list of
- * named APIs, so each field must stay, also "Enable subscriptions".
+ * named APIs, so each field must stay, also "Enable subscriptions", "Enable data writes" and the
+ * notification allowlist.
  */
 export const toNamedApiPayload = (api: NamedApi): NamedApiPayload => ({
   name: api.name,
@@ -127,6 +139,8 @@ export const toNamedApiPayload = (api: NamedApi): NamedApiPayload => ({
   version: api.version,
   description: api.description,
   subscriptionsEnabled: api.subscriptionsEnabled,
+  writesEnabled: api.writesEnabled,
+  notificationAllowlist: api.notificationAllowlist,
 })
 
 interface BuildSchemaArgs {
@@ -181,6 +195,8 @@ export const NgsiLdApiFormSchema = ({ existingSlugs }: BuildSchemaArgs) =>
     type: z.literal(API_TYPE_QUERY.NGSI_LD),
     baseInfo: NamedApiBaseInfoFormSchema({ existingSlugs }),
     subscriptionsEnabled: z.boolean(),
+    writesEnabled: z.boolean(),
+    notificationAllowlist: z.array(z.string()),
   })
 
 export type NgsiLdApiFormData = z.input<ReturnType<typeof NgsiLdApiFormSchema>>

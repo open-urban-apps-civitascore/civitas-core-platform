@@ -126,6 +126,8 @@ export const buildNgsiLdPayloadData = ({
   ...baseInfo,
   standard: DEFAULTS_BY_TYPE[API_TYPE_QUERY.NGSI_LD].standard,
   subscriptionsEnabled: data.subscriptionsEnabled,
+  writesEnabled: data.writesEnabled,
+  notificationAllowlist: data.notificationAllowlist,
 })
 
 export const buildOwsPayload = ({

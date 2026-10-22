@@ -211,6 +211,11 @@ describe('AttributeManager format', () => {
     })
   })
 
+  it('links the format label to its select, so assistive technology reads the label (R-32)', () => {
+    render(<AttributeManager nodeId={NODE_ID} element={elementWith({})} />)
+    expect(screen.getByLabelText('label')).toBe(within(formatField()).getByRole('combobox'))
+  })
+
   it('shows a stored format outside the list as an extra option', () => {
     render(<AttributeManager nodeId={NODE_ID} element={elementWith({ format: 'email' })} />)
     expect(within(formatField()).getByText('email')).toBeInTheDocument()

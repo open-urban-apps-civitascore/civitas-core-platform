@@ -33,10 +33,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * The NGSI-LD steps of the dataset sagas, gated by {@code hasNgsiLdSink}: PROVISION and PRUNE after
- * the route in create, UNPROVISION as the compensation of PROVISION before the route is deleted,
- * PAUSE after the route deletion in unrelease, UNPROVISION best effort in delete. The update saga
- * has no NGSI-LD step, so it never depends on the broker.
+ * The NGSI-LD steps of the dataset sagas, gated by {@code hasNgsiLdSink}: PROVISION and PRUNE
+ * before the route in create (D13: the {@code @context} documents exist before the route and the
+ * pipelines), UNPROVISION (delete the folder of the dataset) as the compensation of PROVISION after
+ * the route is deleted, PAUSE after the route deletion in unrelease (PAUSE_SUBSCRIPTIONS, which
+ * keeps the folder, when an earlier unrelease step failed), UNPROVISION best effort in delete. The
+ * update saga has no NGSI-LD step, so it never depends on the broker.
  */
 class NgsiLdBpmnTest {
 
@@ -148,14 +150,14 @@ class NgsiLdBpmnTest {
   }
 
   @Test
-  void createProvisionsAndPrunesAfterRouteAndBeforePipelines() {
+  void createProvisionsAndPrunesBeforeRouteAndPipelines() {
     ProcessInstance instance = start("dataset-create", true, true);
 
     assertEquals(
         List.of(
-            "apisix:EXECUTE_STEP:CREATE_ROUTE",
             "ngsild:EXECUTE_STEP:PROVISION",
             "ngsild:EXECUTE_STEP:PRUNE",
+            "apisix:EXECUTE_STEP:CREATE_ROUTE",
             "nifi:EXECUTE_STEP:DEPLOY_PIPELINES"),
         calls);
     assertEquals(List.of("publish-success"), published(instance));
@@ -175,17 +177,16 @@ class NgsiLdBpmnTest {
   }
 
   @Test
-  void createFailedPruneDeletesRouteWithoutNgsiLdCompensation() {
+  void createFailedPruneDeletesTheFolderAndCreatesNoRoute() {
     failing.add("ngsild:PRUNE");
 
     ProcessInstance instance = start("dataset-create", true, true);
 
     assertEquals(
         List.of(
-            "apisix:EXECUTE_STEP:CREATE_ROUTE",
             "ngsild:EXECUTE_STEP:PROVISION",
             "ngsild:EXECUTE_STEP:PRUNE",
-            "apisix:COMPENSATE_STEP:DELETE_ROUTE"),
+            "ngsild:COMPENSATE_STEP:UNPROVISION"),
         calls);
     assertEquals(List.of("publish-failure"), published(instance));
   }
@@ -198,20 +199,20 @@ class NgsiLdBpmnTest {
   }
 
   @Test
-  void createCompensatesNgsiLdAfterPipelinesAndBeforeRoute() {
+  void createCompensatesNgsiLdAfterPipelinesAndRoute() {
     failing.add("nifi:DEPLOY_PIPELINES");
 
     ProcessInstance instance = start("dataset-create", true, true);
 
     assertEquals(
         List.of(
-            "apisix:EXECUTE_STEP:CREATE_ROUTE",
             "ngsild:EXECUTE_STEP:PROVISION",
             "ngsild:EXECUTE_STEP:PRUNE",
+            "apisix:EXECUTE_STEP:CREATE_ROUTE",
             "nifi:EXECUTE_STEP:DEPLOY_PIPELINES",
             "nifi:COMPENSATE_STEP:DELETE_PIPELINES",
-            "ngsild:COMPENSATE_STEP:UNPROVISION",
-            "apisix:COMPENSATE_STEP:DELETE_ROUTE"),
+            "apisix:COMPENSATE_STEP:DELETE_ROUTE",
+            "ngsild:COMPENSATE_STEP:UNPROVISION"),
         calls);
     assertEquals(List.of("publish-failure"), published(instance));
   }
@@ -228,15 +229,54 @@ class NgsiLdBpmnTest {
   }
 
   @Test
-  void createFailedProvisionDeletesRouteWithoutNgsiLdCompensation() {
+  void createFailedProvisionDeletesTheFolderAndCreatesNoRoute() {
     failing.add("ngsild:PROVISION");
 
     ProcessInstance instance = start("dataset-create", true, true);
 
     assertEquals(
+        List.of("ngsild:EXECUTE_STEP:PROVISION", "ngsild:COMPENSATE_STEP:UNPROVISION"), calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+  }
+
+  /** D13: a failed route deletes the folder; there is no route to compensate. */
+  @Test
+  void createFailedRouteDeletesTheFolder() {
+    failing.add("apisix:CREATE_ROUTE");
+
+    ProcessInstance instance = start("dataset-create", true, true);
+
+    assertEquals(
+        List.of(
+            "ngsild:EXECUTE_STEP:PROVISION",
+            "ngsild:EXECUTE_STEP:PRUNE",
+            "apisix:EXECUTE_STEP:CREATE_ROUTE",
+            "ngsild:COMPENSATE_STEP:UNPROVISION"),
+        calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+  }
+
+  @Test
+  void createFailedRouteWithoutNgsiLdSinkCompensatesNothing() {
+    failing.add("apisix:CREATE_ROUTE");
+
+    ProcessInstance instance = start("dataset-create", false, true);
+
+    assertEquals(List.of("apisix:EXECUTE_STEP:CREATE_ROUTE"), calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+  }
+
+  @Test
+  void createFailedPipelinesWithoutNgsiLdSinkDeletesTheRouteOnly() {
+    failing.add("nifi:DEPLOY_PIPELINES");
+
+    ProcessInstance instance = start("dataset-create", false, true);
+
+    assertEquals(
         List.of(
             "apisix:EXECUTE_STEP:CREATE_ROUTE",
-            "ngsild:EXECUTE_STEP:PROVISION",
+            "nifi:EXECUTE_STEP:DEPLOY_PIPELINES",
+            "nifi:COMPENSATE_STEP:DELETE_PIPELINES",
             "apisix:COMPENSATE_STEP:DELETE_ROUTE"),
         calls);
     assertEquals(List.of("publish-failure"), published(instance));
@@ -286,14 +326,39 @@ class NgsiLdBpmnTest {
     assertEquals(List.of("publish-success"), published(instance));
   }
 
+  /**
+   * K-1 (D11 point 4): after a failed route deletion the Dataset stays released, so the step only
+   * pauses the subscriptions and keeps the {@code @context} folder; the failure is reported.
+   */
   @Test
-  void unreleasePausesEvenWhenRouteDeletionFailsAndReportsFailure() {
+  void unreleaseKeepsTheContextFolderWhenRouteDeletionFailsAndReportsFailure() {
     failing.add("apisix:DELETE_ROUTE");
 
     ProcessInstance instance = start("dataset-unrelease", true, false);
 
-    assertEquals(List.of("apisix:EXECUTE_STEP:DELETE_ROUTE", "ngsild:EXECUTE_STEP:PAUSE"), calls);
+    assertEquals(
+        List.of("apisix:EXECUTE_STEP:DELETE_ROUTE", "ngsild:EXECUTE_STEP:PAUSE_SUBSCRIPTIONS"),
+        calls);
     assertEquals(List.of("publish-failure"), published(instance));
+    assertEquals("delete-route", failedStep(instance));
+  }
+
+  /** K-1: the same after a failed pipeline deletion, also when the route deletion succeeds. */
+  @Test
+  void unreleaseKeepsTheContextFolderWhenPipelineDeletionFailsAndReportsFailure() {
+    failing.add("nifi:DELETE_PIPELINES");
+
+    ProcessInstance instance = start("dataset-unrelease", true, true);
+
+    assertEquals(
+        List.of(
+            "nifi:EXECUTE_STEP:DELETE_PIPELINES",
+            "apisix:EXECUTE_STEP:DELETE_ROUTE",
+            "ngsild:EXECUTE_STEP:PAUSE_SUBSCRIPTIONS"),
+        calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+    assertEquals("delete-pipelines", failedStep(instance));
+    assertEquals("pause-ngsild", ngsildCommands.get(0).stepId());
   }
 
   @Test
@@ -379,15 +444,16 @@ class NgsiLdBpmnTest {
     assertEquals("unprovision-ngsild", failedStep(instance));
   }
 
-  /** H-11: create has no skip; without the handler it fails at provision-ngsild and rolls back. */
+  /**
+   * H-11: create has no skip; without the handler it fails at provision-ngsild, before the route.
+   */
   @Test
   void createFailsAtProvisionWithoutNgsildAdapter() {
     withoutNgsildHandler(true);
 
     ProcessInstance instance = start("dataset-create", true, true);
 
-    assertEquals(
-        List.of("apisix:EXECUTE_STEP:CREATE_ROUTE", "apisix:COMPENSATE_STEP:DELETE_ROUTE"), calls);
+    assertEquals(List.of(), calls, "no route is created");
     assertEquals(List.of("publish-failure"), published(instance));
     assertEquals("provision-ngsild", failedStep(instance));
   }

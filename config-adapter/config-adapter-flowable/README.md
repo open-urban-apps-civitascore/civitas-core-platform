@@ -11,10 +11,10 @@ One BPMN process per saga type; the trigger's `sagaType` selects it.
 
 | `sagaType` | Process | Step order | On step failure |
 |---|---|---|---|
-| `DATASET_CREATE` | `dataset-create` | FROST branch → APISIX `CREATE_ROUTE` → NGSI-LD `PROVISION` and `PRUNE` when `hasNgsiLdSink` → geo branch → pipeline branch → GeoServer `PRUNE_FEATURE_TYPES` when `hasGeoSink` → pending-sink teardown | reverse-order compensation; a failing prune or teardown step triggers it too |
+| `DATASET_CREATE` | `dataset-create` | FROST branch → NGSI-LD `PROVISION` and `PRUNE` when `hasNgsiLdSink` → APISIX `CREATE_ROUTE` → geo branch → pipeline branch → GeoServer `PRUNE_FEATURE_TYPES` when `hasGeoSink` → pending-sink teardown | reverse-order compensation; a failing prune or teardown step triggers it too |
 | `DATASET_UPDATE` | `dataset-update` | FROST branch → APISIX `UPDATE_ROUTE` → geo branch → pipeline branch → GeoServer `PRUNE_FEATURE_TYPES` when `hasGeoSink` | reverse-order compensation; a failing prune is absorbed and the saga still succeeds |
 | `DATASET_DELETE` | `dataset-delete` | pipeline branch → APISIX `DELETE_ROUTE` → geo teardown → FROST `DELETE_PROJECT` → NGSI-LD `UNPROVISION` when `hasNgsiLdSink` | best-effort: the chain continues, no compensation |
-| `DATASET_UNRELEASE` | `dataset-unrelease` | pipeline branch → APISIX `DELETE_ROUTE` → NGSI-LD `PAUSE` when `hasNgsiLdSink` | best-effort: the chain continues, no compensation |
+| `DATASET_UNRELEASE` | `dataset-unrelease` | pipeline branch → APISIX `DELETE_ROUTE` → NGSI-LD `PAUSE` when `hasNgsiLdSink` (`PAUSE_SUBSCRIPTIONS` after an earlier failure) | best-effort: the chain continues, no compensation |
 
 | Saga | FROST branch (`hasFrostSink`) | Geo branch (`hasGeoSink`) | Pipeline branch (`hasPipelines`) |
 |---|---|---|---|
@@ -49,13 +49,19 @@ Compensation chains run in full reverse order:
 
 | Saga | Chain |
 |---|---|
-| Create | `DELETE_PIPELINES` → `DELETE_WORKSPACE` → `DEPROVISION_SINK` → NGSI-LD `UNPROVISION` → `DELETE_ROUTE` → `DELETE_PROJECT` |
+| Create | `DELETE_PIPELINES` → `DELETE_WORKSPACE` → `DEPROVISION_SINK` → `DELETE_ROUTE` → NGSI-LD `UNPROVISION` → `DELETE_PROJECT` |
 | Update | `DELETE_PIPELINES` → `RESTORE_WORKSPACE` → `RESTORE_ROUTE` → `RESTORE_PROJECT` |
 
 The update saga has no NGSI-LD step: a Data storage changes only between unrelease and release, so the create saga
 runs NGSI-LD `PRUNE` after `PROVISION`. `PRUNE` deletes the entities and the history of entity types the dataset no
 longer has an `NGSI_LD` sink for; deleted data cannot be restored, so it has no compensation, and a failed `PRUNE`
-compensates the release like a failed `PROVISION`. The create saga's NGSI-LD compensation (`UNPROVISION` as `COMPENSATE_STEP`) deletes nothing either, because `PROVISION` created nothing. The FROST, GeoServer
+compensates the release like a failed `PROVISION`. `PROVISION` writes the `@context` documents of the dataset to the
+context backend, so the NGSI-LD steps run before `CREATE_ROUTE`: the documents exist before the route and the pipelines
+use them (spec D13). The create saga's NGSI-LD compensation (`UNPROVISION` as `COMPENSATE_STEP`) deletes only the folder of
+the dataset in the context backend, never entities. A failed `PROVISION` or `PRUNE` runs it and creates no route; a failed
+`CREATE_ROUTE` runs it too. Unrelease (`PAUSE`) and delete (`UNPROVISION`) delete the folder after the pipelines and the
+route are gone. When `DELETE_PIPELINES` or `DELETE_ROUTE` of the unrelease failed (`sagaError` set), the Dataset stays
+released, so the step runs `PAUSE_SUBSCRIPTIONS` instead: it pauses the subscriptions and keeps the folder (spec D11, K-1). The FROST, GeoServer
 and NGSI-LD links of each chain are gated on the same derived flag as the forward branch, so a saga
 attempts no compensation for a branch it never ran.
 

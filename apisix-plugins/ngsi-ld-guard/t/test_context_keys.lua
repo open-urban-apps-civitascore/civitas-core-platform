@@ -7,27 +7,27 @@
 return function(T)
     local rules, idx = T.rules, T.idx
     local pub = "http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"
-    local int = "http://portal-backend:8080/v1/contexts/urn:ds:parking:1.0.0:ParkingSpot"
+    local int = "http://civitas-ngsild-contexts:8080/3f6c2a1e-0000-4000-8000-000000000001/urn:ds:parking:1.0.0:ParkingSpot"
     local core_ctx = T.conf.core_context
     local foreign = "https://evil.example/context.jsonld"
 
-    T.test("@context: own contexts (public, internal, core, list) are allowed", function()
-        T.ok(rules.check_context_value(pub, idx))
-        T.ok(rules.check_context_value(int, idx))
-        T.ok(rules.check_context_value(core_ctx, idx))
-        T.ok(rules.check_context_value(T.json('["' .. pub .. '","' .. core_ctx .. '"]'), idx))
+    -- D10: OPA decides that a URL is a context of the Dataset (Rego test_link_context_*,
+    -- test_body_contexts, test_entity_context_checked). The plugin checks the form, sends the
+    -- URLs, and rewrites only URLs with an internal form.
+    T.test("@context: the URLs of the member are facts (own and foreign)", function()
+        T.eq(rules.context_urls(pub), { pub })
+        T.eq(rules.context_urls(T.json('["' .. pub .. '","' .. foreign .. '"]')), { pub, foreign })
+        T.ok(rules.contexts_mappable({ pub, int, core_ctx }, idx))
+        T.ok(not rules.contexts_mappable({ pub, foreign }, idx))
+        T.ok(not rules.contexts_mappable(
+            { "http://api.localhost:9080/v1/contexts/urn:other:1.0.0" }, idx))
     end)
 
-    T.test("@context: foreign, inline and mixed contexts are blocked (AC-20)", function()
-        T.denied(400, rules.check_context_value(foreign, idx))
-        T.denied(400, rules.check_context_value(T.json('{"status":"https://evil/x"}'), idx))
-        T.denied(400, rules.check_context_value(T.json('["' .. pub .. '","' .. foreign .. '"]'),
-            idx))
-        T.denied(400, rules.check_context_value(T.json('["' .. pub .. '",{"a":"b"}]'), idx))
-        T.denied(400, rules.check_context_value(T.json('[]'), idx))
-        T.denied(400, rules.check_context_value(
-            "http://api.localhost:9080/v1/contexts/urn:other:1.0.0", idx))
-        T.denied(400, rules.check_context_value("http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001/parking-api/ngsi-ld/v1/jsonldContexts/urn:other:1.0.0", idx))
+    T.test("@context: inline contexts and empty lists are blocked (form, AC-20)", function()
+        T.denied(400, rules.context_urls(T.json('{"status":"https://evil/x"}')))
+        T.denied(400, rules.context_urls(T.json('["' .. pub .. '",{"a":"b"}]')))
+        T.denied(400, rules.context_urls(T.json('[]')))
+        T.denied(400, rules.context_urls(1))
     end)
 
     T.test("@context: public form below any named API of the dataset only (D1)", function()
@@ -44,12 +44,18 @@ return function(T)
             base .. T.DS .. "/parking-api" .. path .. "?x=1",
             base .. T.DS .. "/parking-api" .. path .. "#x",
             base .. T.DS .. "/parking-api" .. path .. "/x",
-            "http://portal-backend:8080/v1/contexts/urn:other:1.0.0",
-            "http://portal-backend:8080/v1/contexts/",
+            "http://civitas-ngsild-contexts:8080/3f6c2a1e-0000-4000-8000-000000000001/urn:other:1.0.0",
+            "http://civitas-ngsild-contexts:8080/3f6c2a1e-0000-4000-8000-000000000001/",
+            -- C3 (design 11.11): the same context ID in the folder of another Dataset, at the
+            -- root of the read listener, or below a sub-folder is not a context of this Dataset
+            T.CTX_READ .. "/" .. T.OTHER .. "/urn:ds:parking:1.0.0:ParkingSpot",
+            T.CTX_READ .. "/urn:ds:parking:1.0.0:ParkingSpot",
+            T.CTX_BASE .. "/x/urn:ds:parking:1.0.0:ParkingSpot",
+            T.CTX_READ .. "/",
         }
         for _, url in ipairs(bad) do
             T.eq(rules.context_internal(idx, url), nil)
-            T.denied(400, rules.check_context_value(url, idx))
+            T.ok(not rules.contexts_mappable({ url }, idx))
         end
         T.eq(rules.public_context_url(idx, "parking-api", "urn:ds:parking:1.0.0:ParkingSpot"), pub)
     end)
@@ -59,7 +65,7 @@ return function(T)
         -- own: one context per entity type, <URN>:<entity type> (V-2)
         T.eq(rules.context_of(idx, "urn:ds:parking:1.0.0:ParkingSpot"), int)
         T.eq(rules.context_of(idx, "urn:ds:site:1.0.0:ParkingSite"),
-            "http://portal-backend:8080/v1/contexts/urn:ds:site:1.0.0:ParkingSite")
+            "http://civitas-ngsild-contexts:8080/3f6c2a1e-0000-4000-8000-000000000001/urn:ds:site:1.0.0:ParkingSite")
         -- blocked (404): foreign and unknown IDs, the URN alone, another type of the same URN
         local bad = {
             "urn:other:1.0.0:ParkingSpot",
@@ -77,14 +83,36 @@ return function(T)
         local other = rules.build_index({
             dataset_id = T.OTHER,
             context_public_base = "http://api.localhost:9080/v1/datasets/" .. T.OTHER,
-            context_internal_base = T.conf.context_internal_base,
+            context_internal_base = T.CTX_READ .. "/" .. T.OTHER,
             core_context = T.conf.core_context,
             entity_types = { { type = "Weather",
-                context_url = "http://portal-backend:8080/v1/contexts/urn:ds:weather:1.0.0:Weather" } },
+                context_url = T.CTX_READ .. "/" .. T.OTHER .. "/urn:ds:weather:1.0.0:Weather" } },
         })
-        T.ok(rules.context_of(other, "urn:ds:weather:1.0.0:Weather"))
+        T.eq(rules.context_of(other, "urn:ds:weather:1.0.0:Weather"),
+            T.CTX_READ .. "/" .. T.OTHER .. "/urn:ds:weather:1.0.0:Weather")
         T.eq(rules.context_of(idx, "urn:ds:weather:1.0.0:Weather"), nil)
         T.eq(rules.context_of(other, "urn:ds:parking:1.0.0:ParkingSpot"), nil)
+    end)
+
+    T.test("C3 (design 11.11): the internal URLs are below the folder of the Dataset", function()
+        -- the index maps each context ID to <read base>/<dataset ID>/<context ID>
+        T.eq(idx.internal_base, T.CTX_READ .. "/" .. T.DS)
+        T.eq(rules.context_of(idx, "urn:ds:parking:1.0.0:ParkingSpot"),
+            T.CTX_READ .. "/" .. T.DS .. "/urn:ds:parking:1.0.0:ParkingSpot")
+        -- the public form below a named API maps to the folder of the Dataset, and back
+        T.eq(rules.to_internal(idx, pub), int)
+        T.eq(rules.public_context_url(idx, "parking-api",
+            string.sub(int, #idx.internal_base + 2)), pub)
+        -- a context URL outside the folder of the Dataset gives no context ID
+        local i2 = rules.build_index({
+            dataset_id = T.DS,
+            context_public_base = T.conf.context_public_base,
+            context_internal_base = T.CTX_BASE,
+            core_context = T.conf.core_context,
+            entity_types = { { type = "Weather", attributes = {},
+                context_url = T.CTX_READ .. "/" .. T.OTHER .. "/urn:ds:weather:1.0.0:Weather" } },
+        })
+        T.eq(rules.context_of(i2, "urn:ds:weather:1.0.0:Weather"), nil)
     end)
 
     T.test("@context member is rewritten to the internal form", function()
@@ -109,33 +137,35 @@ return function(T)
         T.eq(rules.internal_contexts("x", idx), false)
     end)
 
-    T.test("Link header: own context is allowed and rewritten to internal", function()
-        local v = rules.check_link_header('<' .. pub .. '>; rel="' .. rules.CONTEXT_REL
-            .. '"; type="application/ld+json"', idx)
-        T.eq(v, rules.link_value(int))
+    T.test("Link header: the context URL is a fact; the broker gets the internal form", function()
+        local url = rules.parse_link_header('<' .. pub .. '>; rel="' .. rules.CONTEXT_REL
+            .. '"; type="application/ld+json"')
+        T.eq(url, pub)
+        T.eq(rules.link_value(rules.to_internal(idx, url)), rules.link_value(int))
     end)
 
     T.test("Link header: a non-context link is dropped", function()
-        T.eq(rules.check_link_header('<https://x.example/>; rel="next"', idx), false)
+        T.eq(rules.parse_link_header('<https://x.example/>; rel="next"'), false)
     end)
 
-    T.test("Link header: foreign context is blocked", function()
-        T.denied(400, rules.check_link_header('<' .. foreign .. '>; rel="'
-            .. rules.CONTEXT_REL .. '"', idx))
+    T.test("Link header: a foreign context goes to OPA and has no internal form", function()
+        T.eq(rules.parse_link_header('<' .. foreign .. '>; rel="' .. rules.CONTEXT_REL .. '"'),
+            foreign)
+        T.eq(rules.context_internal(idx, foreign), nil)
     end)
 
     T.test("Link header: second context link is blocked (regression M1)", function()
-        T.denied(400, rules.check_link_header('<' .. pub .. '>; rel="' .. rules.CONTEXT_REL
-            .. '", <' .. foreign .. '>; rel="' .. rules.CONTEXT_REL .. '"', idx))
-        T.denied(400, rules.check_link_header({ '<' .. pub .. '>; rel="' .. rules.CONTEXT_REL
-            .. '"', '<' .. foreign .. '>; rel="' .. rules.CONTEXT_REL .. '"' }, idx))
+        T.denied(400, rules.parse_link_header('<' .. pub .. '>; rel="' .. rules.CONTEXT_REL
+            .. '", <' .. foreign .. '>; rel="' .. rules.CONTEXT_REL .. '"'))
+        T.denied(400, rules.parse_link_header({ '<' .. pub .. '>; rel="' .. rules.CONTEXT_REL
+            .. '"', '<' .. foreign .. '>; rel="' .. rules.CONTEXT_REL .. '"' }))
         -- even two links to the own context
-        T.denied(400, rules.check_link_header('<' .. pub .. '>; rel="' .. rules.CONTEXT_REL
-            .. '", <' .. pub .. '>; rel="' .. rules.CONTEXT_REL .. '"', idx))
+        T.denied(400, rules.parse_link_header('<' .. pub .. '>; rel="' .. rules.CONTEXT_REL
+            .. '", <' .. pub .. '>; rel="' .. rules.CONTEXT_REL .. '"'))
     end)
 
     T.test("Link header: malformed value is blocked", function()
-        T.denied(400, rules.check_link_header(pub .. '; rel="' .. rules.CONTEXT_REL .. '"', idx))
+        T.denied(400, rules.parse_link_header(pub .. '; rel="' .. rules.CONTEXT_REL .. '"'))
     end)
 
     T.test("keys: compact keys are allowed, also @none in a languageMap", function()

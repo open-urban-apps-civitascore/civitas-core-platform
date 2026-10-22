@@ -246,8 +246,11 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
             {/* Format of a String value */}
             {attribute.type === 'String' && (
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">{tFormat('label')}</label>
+                <label htmlFor={`format-${attribute.id}`} className="block text-xs font-medium text-gray-600 mb-1">
+                  {tFormat('label')}
+                </label>
                 <BasicSelect
+                  id={`format-${attribute.id}`}
                   options={getFormatOptions(attribute.format)}
                   onValueChange={e => handleFormatChange(e, attribute.id)}
                   value={attribute.format ?? NO_FORMAT}

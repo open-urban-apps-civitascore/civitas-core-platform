@@ -134,7 +134,21 @@ final class ValueSchemas {
       if (type == null || attribute == null) {
         continue;
       }
-      String cause = violation(entry.getValue(), attribute.get(type.valueKey()), "", deadline);
+      checkInstances(name, entry.getValue(), type, attribute, deadline);
+    }
+  }
+
+  /** A multi-attribute is a list of instances; each instance has its own value. */
+  private void checkInstances(
+      String name, JsonNode schema, AttributeType type, JsonNode attribute, Deadline deadline) {
+    List<JsonNode> instances = new ArrayList<>();
+    if (attribute.isArray()) {
+      attribute.forEach(instances::add);
+    } else {
+      instances.add(attribute);
+    }
+    for (JsonNode instance : instances) {
+      String cause = violation(schema, instance.get(type.valueKey()), "", deadline);
       if (cause != null) {
         throw new IllegalArgumentException(
             "the value of the attribute '" + name + "' is not valid: " + cause);

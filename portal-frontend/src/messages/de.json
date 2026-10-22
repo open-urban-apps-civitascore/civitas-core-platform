@@ -390,7 +390,12 @@
               "contexts": "@context",
               "subscriptions": "Abonnements",
               "subscriptionsOn": "An",
-              "subscriptionsOff": "Aus"
+              "subscriptionsOff": "Aus",
+              "writes": "Datenschreibzugriffe",
+              "writesOn": "An",
+              "writesOff": "Aus",
+              "allowlist": "Benachrichtigungsziele",
+              "allowlistNone": "Keine: keine Subscription möglich"
             },
             "ngsiLd": "NGSI-LD API",
             "ngsiLdSubtitle": "Kontextdaten"
@@ -572,7 +577,30 @@
               "contextsTitle": "JSON-LD-Kontexte",
               "contextsHint": "Verwende diese @context-URLs, um die Entitäten der einzelnen Entitätstypen zu lesen und zu schreiben.",
               "subscriptionsEnabled": "Abonnements aktivieren",
-              "subscriptionsEnabledHint": "Clients können über diese API Änderungen der Entitäten abonnieren. Aus: Das Anlegen von Abonnements wird abgelehnt, und bestehende Abonnements des Datensatzes senden keine Benachrichtigungen, wenn keine NGSI-LD-API des Datensatzes Abonnements aktiviert hat."
+              "subscriptionsEnabledHint": "Clients können über diese API Änderungen der Entitäten abonnieren. Aus: Das Anlegen von Abonnements wird abgelehnt, und bestehende Abonnements des Datensatzes senden keine Benachrichtigungen, wenn keine NGSI-LD-API des Datensatzes Abonnements aktiviert hat.",
+              "writesEnabled": "Datenschreibzugriffe aktivieren",
+              "writesEnabledHint": "Angemeldete Clients mit Schreibberechtigung können über diese API Entitäten anlegen, ändern und löschen. Aus: Schreibanfragen werden abgelehnt. Lesen bleibt möglich. Die Änderung gilt nach der Freigabe.",
+              "allowlist": "Erlaubte Benachrichtigungsziele",
+              "allowlistHint": "URLs, die Subscriptions über diese API benachrichtigen dürfen. Leer: Es sind keine Subscriptions möglich. Verwende https, oder http nur, wenn der Empfänger kein TLS hat. Verwende \"*\" nur als ganzes Host-Label, z. B. https://*.example.org/. Lokale, private, reservierte und clusterinterne Hosts sind nicht erlaubt. Die Änderung gilt nach der Freigabe.",
+              "addPattern": "Hinzufügen",
+              "removePattern": "{pattern} entfernen",
+              "allowlistFull": "Die Liste enthält die maximale Anzahl von {max} URL-Mustern.",
+              "allowlistDuplicate": "Die Liste enthält dieses URL-Muster bereits.",
+              "allowlistProblems": {
+                "tooLong": "Das URL-Muster darf höchstens 2048 Zeichen lang sein.",
+                "notAscii": "Das URL-Muster darf nur ASCII-Zeichen und keine Leerzeichen enthalten.",
+                "ipv6": "Das URL-Muster darf keine IPv6-Adresse enthalten. Verwenden Sie einen Hostnamen.",
+                "shape": "Das URL-Muster muss eine http- oder https-URL ohne Benutzerangaben, Query und Fragment sein. \"*\" ist nur im Host erlaubt.",
+                "port": "Das URL-Muster muss einen Port von 1 bis 65535 haben.",
+                "pathTraversal": "Der Pfad darf kein \"..\", keine \".\"-Segmente, kein \"%2e\", \"%2f\", \"%5c\" und kein \"\\\" enthalten.",
+                "invalidHost": "Das URL-Muster muss einen gültigen Host haben.",
+                "wildcardLabel": "Verwenden Sie \"*\" nur als ganzes Host-Label, z. B. https://*.example.org/.",
+                "internalHost": "Das URL-Muster darf weder localhost noch einen lokalen oder clusterinternen Host enthalten.",
+                "singleLabel": "Das URL-Muster darf keinen Host aus nur einem Label enthalten. Ein solcher Name wird im lokalen Netz oder im Cluster aufgelöst.",
+                "wildcardDomain": "Das URL-Muster muss eine Domain enthalten. \"*\" ist in den letzten zwei Host-Labels nicht erlaubt.",
+                "internalAddress": "Das URL-Muster darf keine Loopback-, private oder andere interne Adresse enthalten."
+              },
+              "allowlistEmpty": "Keine URL-Muster. Subscriptions über diese API sind nicht möglich."
             }
           }
         }
@@ -1757,9 +1785,7 @@
         "edgeFormIncompatible": "{label} kann {form} von {upstreamLabel} nicht verarbeiten; akzeptiert wird: {accepted}",
         "mappingChainStructureMismatch": "Die Output-Datenstruktur in Mapping-Node {upstreamLabel} und die Input-Datenstruktur in Mapping-Node {label} sind inkompatibel",
         "ngsiLdEntityTypeInvalid": "Der Entitätstyp von {label} ist nicht gültig",
-        "duplicateNgsiLdEntityType": "Der Entitätstyp \"{entityType}\" wird bereits in der Pipeline \"{pipeline}\" verwendet",
-        "ngsiLdAllowlistTooLong": "Die erlaubten Benachrichtigungsziele von {label} enthalten mehr als {max} URL-Muster",
-        "ngsiLdAllowlistInvalid": "Die erlaubten Benachrichtigungsziele von {label} enthalten ungültige URL-Muster: {patterns}"
+        "ngsiLdEntityTypeVersionConflict": "Der Entitätstyp \"{entityType}\" verwendet in der Pipeline \"{pipeline}\" eine andere Datenstruktur-Version. Alle Datenspeicher eines Entitätstyps müssen dieselbe Datenstruktur-Version verwenden"
       }
     },
     "toolbar": {
@@ -1808,6 +1834,7 @@
       "saveSuccess": "Pipeline \"{name}\" erfolgreich gespeichert",
       "datasourceScopeViolation": "\"{name}\" kann nicht gespeichert werden: Eine oder mehrere Datenquellen sind für diesen Datenpool nicht erlaubt.",
       "tableNameConflict": "{names} kann nicht gespeichert werden: Ein Geo-Persistenz-Tabellenname wird bereits von einem anderen Datenspeicher dieses Datensatzes verwendet.",
+      "ngsiLdEntityTypeVersionConflict": "{names} kann nicht gespeichert werden: Ein anderer NGSI-LD-Datenspeicher dieses Datensatzes verwendet den Entitätstyp {entityTypes} mit einer anderen Datenstruktur-Version. Alle Datenspeicher eines Entitätstyps müssen dieselbe Datenstruktur-Version verwenden.",
       "dataSinkInUseError": "{names} kann nicht gespeichert werden: Ein Datenspeicher wird noch von mindestens einem Layer verwendet.",
       "unconfirmedDataLossError": "{names} kann nicht gespeichert werden: Die Änderung verwirft gespeicherte Daten.",
       "missingDataStructureUrn": "{names} kann nicht gespeichert werden: Der Geo-Persistenz-Knoten ist nicht valide. Weise ihm seine Datenstruktur neu zu oder lösche ihn und lege ihn neu an.",
@@ -1948,26 +1975,7 @@
       "entityTypeInvalid": "Erlaubt sind 1 bis 63 Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe sein.",
       "shareStorageHint": "Die Pipeline \"{pipeline}\" schreibt diesen Entitätstyp in einen NGSI-LD-Speicher. Diese Pipeline kann in denselben Speicher schreiben. Die Entitäten erhalten dann die Attribute beider Pipelines.",
       "shareStorage": "In diesen Speicher schreiben",
-      "sharedStorageHint": "Pipeline {pipelines} schreibt ebenfalls in diesen Speicher. Eine Änderung hier gilt für alle diese Pipelines.",
-      "allowlist": "Erlaubte Benachrichtigungsziele",
-      "allowlistHint": "URLs, die Subscriptions der NGSI-LD API benachrichtigen dürfen. Verwende https, oder http nur, wenn der Empfänger kein TLS hat. Verwende \"*\" nur als ganzes Host-Label, z. B. https://*.example.org/. Lokale, private, reservierte und clusterinterne Hosts sind nicht erlaubt.",
-      "addPattern": "Hinzufügen",
-      "removePattern": "{pattern} entfernen",
-      "allowlistFull": "Die Liste enthält die maximale Anzahl von {max} URL-Mustern.",
-      "allowlistProblems": {
-        "tooLong": "Das URL-Muster darf höchstens 2048 Zeichen lang sein.",
-        "notAscii": "Das URL-Muster darf nur ASCII-Zeichen und keine Leerzeichen enthalten.",
-        "ipv6": "Das URL-Muster darf keine IPv6-Adresse enthalten. Verwenden Sie einen Hostnamen.",
-        "shape": "Das URL-Muster muss eine http- oder https-URL ohne Benutzerangaben, Query und Fragment sein. \"*\" ist nur im Host erlaubt.",
-        "port": "Das URL-Muster muss einen Port von 1 bis 65535 haben.",
-        "pathTraversal": "Der Pfad darf kein \"..\", keine \".\"-Segmente, kein \"%2e\", \"%2f\", \"%5c\" und kein \"\\\" enthalten.",
-        "invalidHost": "Das URL-Muster muss einen gültigen Host haben.",
-        "wildcardLabel": "Verwenden Sie \"*\" nur als ganzes Host-Label, z. B. https://*.example.org/.",
-        "internalHost": "Das URL-Muster darf weder localhost noch einen lokalen oder clusterinternen Host enthalten.",
-        "singleLabel": "Das URL-Muster darf keinen Host aus nur einem Label enthalten. Ein solcher Name wird im lokalen Netz oder im Cluster aufgelöst.",
-        "wildcardDomain": "Das URL-Muster muss eine Domain enthalten. \"*\" ist in den letzten zwei Host-Labels nicht erlaubt.",
-        "internalAddress": "Das URL-Muster darf keine Loopback-, private oder andere interne Adresse enthalten."
-      }
+      "sharedStorageHint": "Pipeline {pipelines} schreibt ebenfalls in diesen Speicher. Eine Änderung hier gilt für alle diese Pipelines."
     }
   },
   "umlModeler": {

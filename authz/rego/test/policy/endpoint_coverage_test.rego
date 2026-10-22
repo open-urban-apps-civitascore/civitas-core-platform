@@ -205,7 +205,7 @@ ngsi_ld_permission_matrix := [
 	["GET", "types/WeatherObserved", {"DATASET_PAYLOAD_READ"}],
 	["POST", "entities", {"DATASET_PAYLOAD_CREATE"}],
 	["PATCH", "entities/e1", {"DATASET_PAYLOAD_UPDATE"}],
-	["PUT", "entities/e1", {"DATASET_PAYLOAD_CREATE", "DATASET_PAYLOAD_UPDATE"}],
+	["PUT", "entities/e1", {"DATASET_PAYLOAD_UPDATE"}],
 	["DELETE", "entities/e1", {"DATASET_PAYLOAD_DELETE"}],
 	["POST", "entities/e1/attrs", {"DATASET_PAYLOAD_UPDATE"}],
 	["DELETE", "entities/e1/attrs/temperature", {"DATASET_PAYLOAD_DELETE"}],
@@ -216,7 +216,6 @@ ngsi_ld_permission_matrix := [
 	["POST", "entityOperations/delete", {"DATASET_PAYLOAD_DELETE"}],
 	["POST", "subscriptions", {"DATASET_PAYLOAD_READ"}],
 	["PATCH", "subscriptions/s1", {"DATASET_PAYLOAD_READ"}],
-	["GET", "subscription-management", {"DATASET_SUBSCRIPTION_MANAGE"}],
 	["GET", "temporal/entities/e1", {"DATASET_PAYLOAD_READ"}],
 	["POST", "temporal/entityOperations/query", {"DATASET_PAYLOAD_READ"}],
 	["PUT", "entities/e1/attrs/temperature", {"DATASET_PAYLOAD_UPDATE"}],
@@ -282,9 +281,9 @@ test_ngsi_ld_denied_for_other_dataset if {
 	}
 }
 
-# Upsert and replace of an entity need CREATE and UPDATE: one of them alone is not enough (section 6).
-test_ngsi_ld_upsert_and_replace_need_create_and_update if {
-	every request in [["POST", "entityOperations/upsert"], ["PUT", "entities/e1"]] {
+# Upsert needs CREATE and UPDATE: one of them alone is not enough (section 6).
+test_ngsi_ld_upsert_needs_create_and_update if {
+	every request in [["POST", "entityOperations/upsert"]] {
 		create_only := authz.decision with http.send as mock_send_ngsi_ld_create_only
 			with data.config as mock_http.mock_config
 			with data.backends.frost_server.api_host as "api.localhost"
@@ -298,12 +297,28 @@ test_ngsi_ld_upsert_and_replace_need_create_and_update if {
 	}
 }
 
+# R-37: the replace of an entity (PUT /entities/{id}) needs only UPDATE (section 6, decision of
+# 2026-10-19): UPDATE alone is allowed, CREATE alone is denied.
+test_ngsi_ld_replace_needs_only_update if {
+	update_only := authz.decision with http.send as mock_send_ngsi_ld_update_only
+		with data.config as mock_http.mock_config
+		with data.backends.frost_server.api_host as "api.localhost"
+		with input as ngsi_ld_request("PUT", "entities/e1")
+	update_only.allow == true
+	create_only := authz.decision with http.send as mock_send_ngsi_ld_create_only
+		with data.config as mock_http.mock_config
+		with data.backends.frost_server.api_host as "api.localhost"
+		with input as ngsi_ld_request("PUT", "entities/e1")
+	create_only.allow == false
+}
+
 # A method the contract does not map (e.g. PUT on the query) and an unknown <rest> are denied.
 test_ngsi_ld_unmapped_requests_denied if {
 	every entry in [
 		["PUT", "entityOperations/query"],
 		["GET", "entityOperations/upsert"],
 		["POST", "subscription-management"],
+		["GET", "subscription-management"],
 		["DELETE", "temporal/entities/e1"],
 		["GET", "csourceRegistrations"],
 		["GET", "jsonldContexts"],

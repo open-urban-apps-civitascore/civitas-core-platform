@@ -10,6 +10,7 @@
 package de.civitascore.configadapter.apisix;
 
 import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
+import de.civitascore.configadapter.model.dataset.NgsiLdContextUrls;
 import de.civitascore.configadapter.model.dataset.NgsiLdIds;
 import de.civitascore.configadapter.model.dataset.NgsiLdSinks;
 import de.civitascore.configadapter.model.dataset.NgsiLdValueSchemas;
@@ -24,21 +25,32 @@ import java.util.Map;
  * RouteUpstreamKind#NGSI_LD} route (contract C3). The plugin enforces the boundary of the Dataset
  * and validates writes against the Data structures; it reads only this configuration.
  *
- * <p>Per entity type it holds the internal {@code @context} URL ({@code
- * <context_internal_base>/<element URN>:<entity type>}, see {@link NgsiLdContextId}), the NGSI-LD
- * attribute types, the JSON Schema of each attribute value and the required attributes ({@link
- * NgsiLdValueSchemas}). The values come from the {@code NGSI_LD} data sinks of the saga payload and
- * from {@link NgsiLdGuardSettings}.
+ * <p>{@code context_internal_base} is the folder of the Dataset on the read listener of the context
+ * backend, {@code <apisix.ngsild.context.internal.base>/<datasetId>} (C12, D16). Per entity type
+ * the configuration holds the internal {@code @context} URL below it ({@code
+ * <context_internal_base>/<element URN>:<entity type>}, see {@link NgsiLdContextId} and {@link
+ * NgsiLdContextUrls}), the NGSI-LD attribute types, the JSON Schema of each attribute value and the
+ * required attributes ({@link NgsiLdValueSchemas}). The values come from the {@code NGSI_LD} data
+ * sinks of the saga payload and from {@link NgsiLdGuardSettings}.
  *
  * <p>{@code context_public_base} is the public URL of the Dataset, {@code
  * <apisix.api.public.url>/v1/datasets/<datasetId>}. The plugin builds the public form of a context
  * URL from it and the slug of the route: {@code
  * <context_public_base>/<slug>/ngsi-ld/v1/jsonldContexts/<element URN>:<entity type>}.
  *
- * <p>{@link #build} gives the configuration of the Dataset. {@link #forRoute} adds the value that
- * is different for each named API: {@code subscriptions_enabled}, the switch "Enable subscriptions"
- * (AC-55). When it is false, the plugin rejects {@code POST /subscriptions} and {@code PATCH
- * /subscriptions/{id}} with 403.
+ * <p>{@link #build} gives the configuration of the Dataset. {@link #forRoute} adds the values that
+ * are different for each named API:
+ *
+ * <ul>
+ *   <li>{@code subscriptions_enabled}, the switch "Enable subscriptions" (AC-55). When it is false,
+ *       the plugin rejects {@code POST /subscriptions} and {@code PATCH /subscriptions/{id}} with
+ *       403.
+ *   <li>{@code writes_enabled}, the switch "Enable data writes" (AC-50, AC-51). When it is false,
+ *       the plugin rejects the write operations on entities with 403.
+ *   <li>{@code notification_allowlist}, the allowlist of notification targets of the named API
+ *       (AC-49, R-49). The plugin accepts a subscription only with a target that an entry matches;
+ *       an empty list accepts no target. There is no union across the named APIs.
+ * </ul>
  */
 final class NgsiLdGuardConfig {
 
@@ -54,6 +66,12 @@ final class NgsiLdGuardConfig {
   /** Guard key of the switch "Enable subscriptions" of the named API of the route. */
   static final String SUBSCRIPTIONS_ENABLED = "subscriptions_enabled";
 
+  /** Guard key of the switch "Enable data writes" of the named API of the route. */
+  static final String WRITES_ENABLED = "writes_enabled";
+
+  /** Guard key of the allowlist of notification targets of the named API of the route. */
+  static final String NOTIFICATION_ALLOWLIST = "notification_allowlist";
+
   private static final String PLUGINS = "plugins";
   private static final String HEADERS = "headers";
   private static final String HEADERS_SET = "set";
@@ -67,23 +85,21 @@ final class NgsiLdGuardConfig {
   /**
    * The plugin configuration of a Dataset.
    *
-   * @throws IllegalArgumentException if the Dataset ID is not usable in an NGSI-LD ID, or a Data
-   *     structure cannot be mapped onto NGSI-LD
+   * @throws IllegalArgumentException if the Dataset ID is no UUID (it is a folder in the context
+   *     backend and part of every NGSI-LD ID), or a Data structure cannot be mapped onto NGSI-LD
    */
   static Map<String, Object> build(
       String datasetId, NgsiLdSinks sinks, NgsiLdGuardSettings settings) {
     // The plugin builds the ID prefix from the Dataset ID; reject one that cannot be a prefix.
     NgsiLdIds.datasetPrefix(datasetId);
+    String contextBase = NgsiLdContextUrls.datasetBase(settings.contextInternalBase(), datasetId);
     List<Map<String, Object>> entityTypes = new ArrayList<>();
     for (NgsiLdSinks.Sink sink : sinks.sinks()) {
       NgsiLdValueSchemas.EntityTypeSchemas schemas = NgsiLdValueSchemas.of(sink.dataStructure());
       Map<String, Object> entityType = new LinkedHashMap<>();
       entityType.put("type", sink.entityType());
       entityType.put(
-          "context_url",
-          settings.contextInternalBase()
-              + "/"
-              + NgsiLdContextId.of(sink.element(), sink.entityType()));
+          "context_url", contextBase + "/" + NgsiLdContextId.of(sink.element(), sink.entityType()));
       entityType.put("attributes", schemas.attributes());
       entityType.put("value_schemas", schemas.valueSchemas());
       entityType.put("required", schemas.required());
@@ -93,10 +109,9 @@ final class NgsiLdGuardConfig {
     config.put("dataset_id", datasetId);
     config.put("broker_url", settings.brokerUrl());
     config.put("context_public_base", settings.apiPublicUrl() + DATASETS_PATH + datasetId);
-    config.put("context_internal_base", settings.contextInternalBase());
+    config.put("context_internal_base", contextBase);
     config.put("core_context", NgsiLdGuardSettings.CORE_CONTEXT);
     config.put("entity_types", entityTypes);
-    config.put("notification_allowlist", sinks.notificationAllowlist());
     putSubscriptionLimits(config, settings);
     config.put("max_join_level", settings.maxJoinLevel());
     config.put("history_enabled", settings.historyEnabled());
@@ -115,17 +130,20 @@ final class NgsiLdGuardConfig {
   }
 
   /**
-   * The plugin configuration of one route: {@code datasetConfig} plus {@code subscriptions_enabled}
-   * of the named API of the route. The key is always written. An empty {@code datasetConfig} stays
-   * empty, so that {@link #applyTo} keeps the configuration of the route.
+   * The plugin configuration of one route: {@code datasetConfig} plus {@code
+   * subscriptions_enabled}, {@code writes_enabled} and {@code notification_allowlist} of the named
+   * API {@code slug} in {@code payload}. The three keys are always written. An empty {@code
+   * datasetConfig} stays empty, so that {@link #applyTo} keeps the configuration of the route.
    */
   static Map<String, Object> forRoute(
-      Map<String, Object> datasetConfig, boolean subscriptionsEnabled) {
+      Map<String, Object> datasetConfig, RoutePayload payload, String slug) {
     if (datasetConfig.isEmpty()) {
       return Map.of();
     }
     Map<String, Object> config = new LinkedHashMap<>(datasetConfig);
-    config.put(SUBSCRIPTIONS_ENABLED, subscriptionsEnabled);
+    config.put(SUBSCRIPTIONS_ENABLED, payload.subscriptionsEnabled(slug));
+    config.put(WRITES_ENABLED, payload.writesEnabled(slug));
+    config.put(NOTIFICATION_ALLOWLIST, payload.notificationAllowlist(slug));
     return config;
   }
 

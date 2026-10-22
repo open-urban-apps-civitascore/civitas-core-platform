@@ -10,6 +10,7 @@
 package de.civitascore.configadapter.model.dataset;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -19,10 +20,12 @@ import java.util.regex.Pattern;
 
 /**
  * The {@code NGSI_LD} entries of the saga payload's {@code datasinks}. Every entry carries {@code
- * configuration.element} (the Data structure version URN), {@code configuration.entityType} and the
- * inlined {@code dataStructure}; it may add {@code configuration.notificationAllowlist}. The APISIX
- * adapter builds the guard plugin configuration from it, the NGSI-LD adapter the entity types of
- * the Dataset.
+ * configuration.element} (the Data structure version URN), {@code configuration.entityType}, the
+ * inlined {@code dataStructure} and the finished JSON-LD document {@code context} (C13, D12), which
+ * the NGSI-LD adapter writes to the context backend. The APISIX adapter builds the guard plugin
+ * configuration from it, the NGSI-LD adapter the entity types of the Dataset. The allowlist of
+ * notification targets is on the named API ({@link NamedApi#notificationAllowlist()}, R-49); a
+ * {@code notificationAllowlist} in a sink configuration stored before R-49 is not read.
  *
  * @param sinks the {@code NGSI_LD} data sinks, in payload order
  */
@@ -34,29 +37,42 @@ public record NgsiLdSinks(List<Sink> sinks) {
   /** An NGSI-LD entity type name; also the last part of an {@link NgsiLdContextId}. */
   static final Pattern ENTITY_TYPE = Pattern.compile("^[A-Za-z][A-Za-z0-9_]{0,62}$");
 
-  /** One {@code NGSI_LD} sink: one entity type of the Dataset. */
+  /** The key that every {@code @context} document has (C13). */
+  public static final String CONTEXT_KEY = "@context";
+
+  /**
+   * One {@code NGSI_LD} sink: one entity type of the Dataset.
+   *
+   * @param entityType the NGSI-LD entity type
+   * @param element the versioned URN of the Data structure version, or null in a teardown payload
+   * @param dataStructure the inlined Data structure, or null in a teardown payload
+   * @param context the finished JSON-LD document with the key {@code @context} (C13), or null in a
+   *     teardown payload
+   */
   public record Sink(
       String entityType,
       String element,
       Map<String, Object> dataStructure,
-      List<String> notificationAllowlist) {}
+      Map<String, Object> context) {}
 
   public NgsiLdSinks {
     sinks = List.copyOf(sinks);
   }
 
   /**
-   * Parses the payload. With {@code complete}, every sink must carry {@code element} and {@code
-   * dataStructure}, and the entity types must be unique. A teardown needs only the entity types. An
-   * entry that repeats the {@code id} of an earlier entry is the same Data storage and is read
-   * once: one NGSI_LD Data storage can be the target of several Pipelines (spec E10), and its
-   * entity type must not appear twice in the guard configuration.
+   * Parses the payload. With {@code complete}, every sink must carry {@code element}, {@code
+   * dataStructure} and a {@code context} object with the key {@code @context}. An entry that
+   * repeats the {@code id} of an earlier entry is the same Data storage and is read once: one
+   * NGSI_LD Data storage can be the target of several Pipelines (spec E10). Several Data storages
+   * can have the same entity type (spec D5); with {@code complete} they must use the same Data
+   * structure version (spec D6), and they become one entry, so that the entity type is in the guard
+   * configuration once. A teardown needs only the entity types.
    *
    * @throws IllegalArgumentException if the payload breaks these rules
    */
   public static NgsiLdSinks from(Map<String, Object> payload, boolean complete) {
     List<Sink> sinks = new ArrayList<>();
-    Set<String> entityTypes = new HashSet<>();
+    Map<String, Integer> indexByEntityType = new HashMap<>();
     Set<String> sinkIds = new HashSet<>();
     for (Map<String, Object> entry : sinkEntries(payload)) {
       if (!TYPE_NGSI_LD.equals(entry.get("type"))) {
@@ -73,21 +89,32 @@ public record NgsiLdSinks(List<Sink> sinks) {
           entry.get("dataStructure") instanceof Map<?, ?>
               ? mapValue(entry.get("dataStructure"))
               : null;
+      Map<String, Object> context =
+          entry.get("context") instanceof Map<?, ?> ? mapValue(entry.get("context")) : null;
       if (complete) {
-        requireComplete(entityType, element, dataStructure);
-        if (!entityTypes.add(entityType)) {
-          throw new IllegalArgumentException(
-              "Two NGSI_LD data sinks use the entity type '" + entityType + "'");
-        }
+        requireComplete(entityType, element, dataStructure, context);
       }
-      sinks.add(
-          new Sink(
-              entityType,
-              element,
-              dataStructure,
-              stringList(configuration.get("notificationAllowlist"))));
+      Sink sink = new Sink(entityType, element, dataStructure, context);
+      Integer index = indexByEntityType.get(entityType);
+      if (index == null) {
+        indexByEntityType.put(entityType, sinks.size());
+        sinks.add(sink);
+      } else if (complete) {
+        requireSameVersion(sinks.get(index), sink);
+      }
     }
     return new NgsiLdSinks(sinks);
+  }
+
+  /** Two Data storages of one entity type are one entry (D5); their versions must be equal (D6). */
+  private static void requireSameVersion(Sink first, Sink second) {
+    if (!first.element().equals(second.element())) {
+      throw new IllegalArgumentException(
+          "Two NGSI_LD data sinks use the entity type '"
+              + first.entityType()
+              + "' with different Data structure versions; all NGSI_LD data sinks of one entity"
+              + " type must use the same Data structure version");
+    }
   }
 
   public boolean isEmpty() {
@@ -101,15 +128,11 @@ public record NgsiLdSinks(List<Sink> sinks) {
     return List.copyOf(types);
   }
 
-  /** The Dataset's allowlist: the union over its sinks, in first-seen order. */
-  public List<String> notificationAllowlist() {
-    Set<String> union = new LinkedHashSet<>();
-    sinks.forEach(sink -> union.addAll(sink.notificationAllowlist()));
-    return List.copyOf(union);
-  }
-
   private static void requireComplete(
-      String entityType, String element, Map<String, Object> dataStructure) {
+      String entityType,
+      String element,
+      Map<String, Object> dataStructure,
+      Map<String, Object> context) {
     if (element == null || element.isBlank()) {
       throw new IllegalArgumentException(
           "NGSI_LD data sink '" + entityType + "' is missing configuration.element");
@@ -117,6 +140,13 @@ public record NgsiLdSinks(List<Sink> sinks) {
     if (dataStructure == null || dataStructure.isEmpty()) {
       throw new IllegalArgumentException(
           "NGSI_LD data sink '" + entityType + "' is missing the inlined dataStructure");
+    }
+    if (context == null || !context.containsKey(CONTEXT_KEY)) {
+      throw new IllegalArgumentException(
+          "NGSI_LD data sink '"
+              + entityType
+              + "' is missing the context document with the key "
+              + CONTEXT_KEY);
     }
   }
 
@@ -163,19 +193,6 @@ public record NgsiLdSinks(List<Sink> sinks) {
       entries.add((Map<String, Object>) map);
     }
     return entries;
-  }
-
-  private static List<String> stringList(Object raw) {
-    if (!(raw instanceof List<?> list)) {
-      return List.of();
-    }
-    List<String> values = new ArrayList<>(list.size());
-    for (Object item : list) {
-      if (item instanceof String s && !s.isBlank()) {
-        values.add(s);
-      }
-    }
-    return List.copyOf(values);
   }
 
   @SuppressWarnings("unchecked")

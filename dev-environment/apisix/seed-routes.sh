@@ -167,12 +167,13 @@ curl -sf -X PUT "$ADMIN_URL/apisix/admin/routes/portal-backend-api" \
     "status": 1
   }' > /dev/null && echo " OK" || echo " FAILED"
 
-# 5. Create route: deny the internal NGSI-LD @context endpoint
-# portal-backend serves /v1/contexts/{urn} without authentication, only for the components in the
-# cluster (Scorpio, NiFi, the ngsi-ld-guard plugin). Clients load a @context through a named NGSI-LD
-# API: /v1/datasets/{id}/{slug}/ngsi-ld/v1/jsonldContexts/{urn}, with the access rules of the
-# Dataset. This route matches /v1/contexts/* for all methods, with a priority above the /v1/* route
-# of step 4, and answers 404 itself, so the request never reaches portal-backend. APISIX 3.17 fails
+# 5. Create route: deny the old internal NGSI-LD @context path
+# The @context documents come from the context backend (civitas-ngsild-contexts, design 11.11), which
+# APISIX does not route to; portal-backend no longer serves /v1/contexts/{urn}. The route stays as
+# defence in depth (D11). Clients load a @context through a named NGSI-LD API:
+# /v1/datasets/{id}/{slug}/ngsi-ld/v1/jsonldContexts/{urn}, with the access rules of the Dataset.
+# This route matches /v1/contexts/* for all methods, with a priority above the /v1/* route of
+# step 4, and answers 404 itself, so the request never reaches portal-backend. APISIX 3.17 fails
 # (500) on a route that has a service but no plugins, so the route has a plugin and no upstream.
 # fault-injection is not enabled in apisix_conf/config.yaml; serverless-pre-function is, so it ends
 # the request in the rewrite phase.
@@ -183,7 +184,7 @@ curl -sf -X PUT "$ADMIN_URL/apisix/admin/routes/ngsi-ld-contexts-deny" \
   -H "X-API-KEY: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "NGSI-LD @context endpoint of portal-backend (internal only, denied)",
+    "name": "Old NGSI-LD @context path of portal-backend (denied, defence in depth)",
     "uri": "/v1/contexts/*",
     "priority": 10,
     "plugins": {

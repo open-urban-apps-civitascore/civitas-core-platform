@@ -155,6 +155,106 @@ describe('ApiCard', () => {
     })
   })
 
+  describe('Enable data writes (AC-50, AC-51)', () => {
+    const ngsiLdApi = (writesEnabled?: boolean) => makeApi({ standard: 'NGSI_LD', writesEnabled })
+
+    it('shows "on" for an NGSI_LD API with data writes on', () => {
+      renderComponent({ api: ngsiLdApi(true) })
+      expect(screen.getByTestId('apiCardWrites-my-api')).toHaveTextContent('writesOn')
+      expect(screen.getByTestId('apiCardSubscriptions-my-api')).toHaveTextContent('subscriptionsOff')
+    })
+
+    it('shows "off" for an NGSI_LD API without the flag', () => {
+      renderComponent({ api: ngsiLdApi(undefined) })
+      expect(screen.getByTestId('apiCardWrites-my-api')).toHaveTextContent('writesOff')
+    })
+
+    it('shows nothing for another standard', () => {
+      renderComponent()
+      expect(screen.queryByTestId('apiCardWrites-my-api')).not.toBeInTheDocument()
+    })
+
+    it('shows nothing when the NGSI-LD feature is off', () => {
+      mockIsNgsiLdEnabled = false
+      renderComponent({ api: ngsiLdApi(true) })
+      expect(screen.queryByTestId('apiCardWrites-my-api')).not.toBeInTheDocument()
+    })
+
+    it('keeps writesEnabled of the remaining APIs when one API is deleted', async () => {
+      const otherApi = makeApi({
+        id: 'api-2',
+        name: 'Other API',
+        slug: 'other-api',
+        standard: 'NGSI_LD',
+        writesEnabled: true,
+      })
+      renderComponent({ existingApis: [defaultApi, otherApi] })
+      await userEvent.click(screen.getByTestId('apiCardMenu-my-api'))
+      await userEvent.click(screen.getByTestId('apiCardMenuDelete-my-api'))
+      fireEvent.click(screen.getByTestId('confirmButton'))
+
+      await waitFor(() => {
+        expect(mockPatchDataset).toHaveBeenCalledWith(
+          expect.objectContaining({
+            namedApis: [expect.objectContaining({ slug: 'other-api', writesEnabled: true })],
+          }),
+        )
+      })
+    })
+  })
+
+  describe('Notification allowlist (R-49)', () => {
+    const ngsiLdApi = (notificationAllowlist?: string[]) => makeApi({ standard: 'NGSI_LD', notificationAllowlist })
+
+    it('shows the entries of an NGSI_LD API', () => {
+      renderComponent({ api: ngsiLdApi(['https://*.stadt-x.de/', 'https://partner.example.org/hook']) })
+      const allowlist = screen.getByTestId('apiCardAllowlist-my-api')
+      expect(allowlist).toHaveTextContent('https://*.stadt-x.de/')
+      expect(allowlist).toHaveTextContent('https://partner.example.org/hook')
+      expect(allowlist).not.toHaveTextContent('allowlistNone')
+    })
+
+    it('shows "none" for an NGSI_LD API with an empty allowlist or without the field', () => {
+      renderComponent({ api: ngsiLdApi(undefined) })
+      expect(screen.getByTestId('apiCardAllowlist-my-api')).toHaveTextContent('allowlistNone')
+    })
+
+    it('shows nothing for another standard', () => {
+      renderComponent({ api: makeApi({ notificationAllowlist: ['https://*.stadt-x.de/'] }) })
+      expect(screen.queryByTestId('apiCardAllowlist-my-api')).not.toBeInTheDocument()
+    })
+
+    it('shows nothing when the NGSI-LD feature is off', () => {
+      mockIsNgsiLdEnabled = false
+      renderComponent({ api: ngsiLdApi(['https://*.stadt-x.de/']) })
+      expect(screen.queryByTestId('apiCardAllowlist-my-api')).not.toBeInTheDocument()
+    })
+
+    it('keeps the allowlist of the remaining APIs when one API is deleted', async () => {
+      const otherApi = makeApi({
+        id: 'api-2',
+        name: 'Other API',
+        slug: 'other-api',
+        standard: 'NGSI_LD',
+        notificationAllowlist: ['https://*.stadt-x.de/'],
+      })
+      renderComponent({ existingApis: [defaultApi, otherApi] })
+      await userEvent.click(screen.getByTestId('apiCardMenu-my-api'))
+      await userEvent.click(screen.getByTestId('apiCardMenuDelete-my-api'))
+      fireEvent.click(screen.getByTestId('confirmButton'))
+
+      await waitFor(() => {
+        expect(mockPatchDataset).toHaveBeenCalledWith(
+          expect.objectContaining({
+            namedApis: [
+              expect.objectContaining({ slug: 'other-api', notificationAllowlist: ['https://*.stadt-x.de/'] }),
+            ],
+          }),
+        )
+      })
+    })
+  })
+
   describe('Permission gating', () => {
     it('shows edit and delete menu items when canEdit is true', async () => {
       renderComponent({ canEdit: true })

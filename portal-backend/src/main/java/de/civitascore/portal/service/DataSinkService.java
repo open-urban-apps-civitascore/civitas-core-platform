@@ -21,13 +21,11 @@ import de.civitascore.portal.service.removal.DataSinkChange;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.removal.RemovalNotConfirmedException;
 import de.civitascore.portal.service.removal.UnconfirmedRemoval;
-import de.civitascore.portal.service.validation.NotificationAllowlistPattern;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -70,10 +68,8 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
   /** An NGSI-LD entity type is a short term that is part of every entity ID. */
   private static final Pattern ENTITY_TYPE_PATTERN = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,62}");
 
-  private static final int MAX_ALLOWLIST_PATTERNS = NotificationAllowlistPattern.MAX_PATTERNS;
-
   private static final String ENTITY_TYPE = "entityType";
-  private static final String NOTIFICATION_ALLOWLIST = "notificationAllowlist";
+  private static final String ELEMENT = "element";
 
   private final DataSinkRepository dataSinkRepository;
   private final DataSinkMapper dataSinkMapper;
@@ -259,7 +255,7 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
   @Override
   protected DataSink preSave(DataSink entity) {
     validateUniquePostgisTableName(entity, false);
-    validateUniqueNgsiLdEntityType(entity);
+    validateOneVersionPerNgsiLdEntityType(entity);
     return super.preSave(entity);
   }
 
@@ -271,7 +267,7 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
   protected DataSink postCreate(DataSink saved, DataSinkInputDTO input) {
     storeConfigurationInRegistry(saved, input);
     validateUniquePostgisTableName(saved, true);
-    validateUniqueNgsiLdEntityType(saved);
+    validateOneVersionPerNgsiLdEntityType(saved);
     return super.postCreate(saved, input);
   }
 
@@ -335,16 +331,19 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
   }
 
   /**
-   * The entity IDs of a dataset carry the dataset and the entity type, so an entity type names one
-   * set of entities of the dataset. Two sinks with one entity type would write into the same
-   * entities.
+   * Several NGSI_LD sinks of a dataset can have the same entity type (spec D5): they all write into
+   * the same entities of the dataset. The guard plugin, the {@code @context} and the validation
+   * need one rule set for each entity type, so all these sinks must use the same data structure
+   * version (spec D6). No database constraint backs this check; the release of the dataset checks
+   * it again.
    */
-  private void validateUniqueNgsiLdEntityType(DataSink entity) {
+  private void validateOneVersionPerNgsiLdEntityType(DataSink entity) {
     if (entity.getDataSinkType() != DataSinkType.NGSI_LD) {
       return;
     }
     String entityType = storedStringOf(entity, ENTITY_TYPE);
-    if (entityType == null) {
+    String element = storedStringOf(entity, ELEMENT);
+    if (entityType == null || element == null) {
       return;
     }
 
@@ -352,11 +351,14 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
         .filter(sibling -> !Objects.equals(sibling.getId(), entity.getId()))
         .filter(sibling -> sibling.getDataSinkType() == DataSinkType.NGSI_LD)
         .filter(sibling -> entityType.equals(storedStringOf(sibling, ENTITY_TYPE)))
+        .filter(sibling -> !element.equals(storedStringOf(sibling, ELEMENT)))
         .findFirst()
         .ifPresent(
             _ -> {
               throw new UniqueConstraintViolationException(
-                  "Another NGSI_LD DataSink of this dataset already uses entityType '%s'"
+                  ("Another NGSI_LD DataSink of this dataset uses entityType '%s' with another"
+                          + " data structure version. All NGSI_LD DataSinks of one entity type"
+                          + " must use the same data structure version")
                       .formatted(entityType));
             });
   }
@@ -470,14 +472,13 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
     }
   }
 
-  /** The keys an NGSI_LD configuration may carry. */
-  private static final Set<String> NGSI_LD_CONFIGURATION_KEYS =
-      Set.of("element", ENTITY_TYPE, NOTIFICATION_ALLOWLIST);
-
   /**
-   * An NGSI_LD configuration names the data structure of the entities and their entity type, and
-   * can carry the notification allowlist.
+   * The keys an NGSI_LD configuration may carry. The allowlist of notification targets is on the
+   * named API (R-49), so {@code notificationAllowlist} here is an input error.
    */
+  private static final Set<String> NGSI_LD_CONFIGURATION_KEYS = Set.of("element", ENTITY_TYPE);
+
+  /** An NGSI_LD configuration names the data structure of the entities and their entity type. */
   private void validateNgsiLdConfiguration(Map<String, Object> config) {
     if (config == null) {
       throw new InvalidInputException(
@@ -510,34 +511,6 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
           "DataSink", "configuration.element", "element is required for NGSI-LD sinks");
     }
     requireExistingElement(config.get("element"));
-    if (config.containsKey(NOTIFICATION_ALLOWLIST)) {
-      validateNotificationAllowlist(config.get(NOTIFICATION_ALLOWLIST));
-    }
-  }
-
-  private static void validateNotificationAllowlist(Object allowlist) {
-    if (allowlist == null) {
-      return;
-    }
-    if (!(allowlist instanceof List<?> patterns) || patterns.size() > MAX_ALLOWLIST_PATTERNS) {
-      throw new InvalidInputException(
-          "DataSink",
-          "configuration.notificationAllowlist",
-          "notificationAllowlist must be a list of at most "
-              + MAX_ALLOWLIST_PATTERNS
-              + " URL patterns");
-    }
-    for (int i = 0; i < patterns.size(); i++) {
-      Optional<String> problem =
-          patterns.get(i) instanceof String pattern
-              ? NotificationAllowlistPattern.problemOf(pattern)
-              : Optional.of("must be a string");
-      if (problem.isPresent()) {
-        String field = "notificationAllowlist[" + i + "]";
-        throw new InvalidInputException(
-            "DataSink", "configuration." + field, field + " " + problem.get());
-      }
-    }
   }
 
   /** The keys a FROST configuration may carry. */

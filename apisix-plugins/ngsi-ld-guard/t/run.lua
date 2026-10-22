@@ -117,16 +117,21 @@ end
 T.DS = "3f6c2a1e-0000-4000-8000-000000000001"
 T.OTHER = "9a8b7c6d-0000-4000-8000-000000000002"
 
+-- C3 (design 11.11, D16): the internal base is the folder of the Dataset on the read listener of
+-- the context backend, <read base>/<dataset ID>.
+T.CTX_READ = "http://civitas-ngsild-contexts:8080"
+T.CTX_BASE = T.CTX_READ .. "/" .. T.DS
+
 T.conf = {
     dataset_id = T.DS,
     broker_url = "http://civitas-scorpio:9090",
     context_public_base = "http://api.localhost:9080/v1/datasets/" .. T.DS,
-    context_internal_base = "http://portal-backend:8080/v1/contexts",
+    context_internal_base = T.CTX_BASE,
     core_context = "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
     entity_types = {
         {
             type = "ParkingSpot",
-            context_url = "http://portal-backend:8080/v1/contexts/urn:ds:parking:1.0.0:ParkingSpot",
+            context_url = T.CTX_BASE .. "/urn:ds:parking:1.0.0:ParkingSpot",
             attributes = { status = "Property", capacity = "Property",
                            refParkingSite = "Relationship", location = "GeoProperty",
                            name = "LanguageProperty" },
@@ -141,7 +146,7 @@ T.conf = {
         },
         {
             type = "ParkingSite",
-            context_url = "http://portal-backend:8080/v1/contexts/urn:ds:site:1.0.0:ParkingSite",
+            context_url = T.CTX_BASE .. "/urn:ds:site:1.0.0:ParkingSite",
             attributes = { capacity = "Property", address = "Property" },
             value_schemas = { capacity = { type = "integer" } },
             required = {},
@@ -159,7 +164,7 @@ end
 
 local files = { "test_path_query", "test_context_keys", "test_entities", "test_responses",
                 "test_targets", "test_subscriptions", "test_handlers",
-                "test_target_cases", "test_format_cases" }
+                "test_target_cases", "test_format_cases", "test_attribute_cases" }
 for _, f in ipairs(files) do
     print("== " .. f)
     require(f)(T)

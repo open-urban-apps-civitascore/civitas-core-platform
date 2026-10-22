@@ -10,6 +10,7 @@
 package de.civitascore.configadapter.nifi.flow.stage.sink;
 
 import de.civitascore.configadapter.model.dataset.CoreUrn;
+import de.civitascore.configadapter.model.dataset.NgsiLdContextUrls;
 import de.civitascore.configadapter.model.dataset.NgsiLdIds;
 import de.civitascore.configadapter.nifi.flow.SinkType;
 import java.util.Collections;
@@ -22,7 +23,8 @@ import java.util.regex.Pattern;
  * An NGSI-LD sink's resolved configuration: one entity type of the dataset's NGSI-LD storage. All
  * datasets share one broker tenant; the dataset is part of every entity ID.
  *
- * @param datasetId the dataset id; the processor puts it into every entity ID
+ * @param datasetId the dataset id, a UUID; the processor puts it into every entity ID, and it is
+ *     the folder of the context URL (C12)
  * @param entityType the NGSI-LD entity type the sink writes
  * @param element the versioned URN of the data structure version; names the JSON-LD context
  * @param entityIdField the record field that holds the entity id
@@ -51,6 +53,8 @@ public record NgsiLdSinkSpec(
     }
     // Throws when the dataset id cannot be part of an entity ID.
     NgsiLdIds.datasetPrefix(datasetId);
+    // The dataset id is a folder of the context URL: a UUID only.
+    NgsiLdContextUrls.requireDatasetId(datasetId);
     requireEntityType(entityType, "NGSI_LD");
     // The element becomes the path of the context URL, so only a well-formed CORE URN may pass.
     if (!CoreUrn.isValid(element)) {

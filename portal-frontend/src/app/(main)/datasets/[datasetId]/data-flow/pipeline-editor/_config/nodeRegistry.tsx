@@ -266,7 +266,6 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
       configured: false,
       entityType: ENTITY_TYPES.NgsiLd,
       ngsiLdEntityType: '',
-      notificationAllowlist: [],
     }),
     isData: (data): data is NgsiLdNodeData =>
       'entityType' in data && (data as NgsiLdNodeData).entityType === ENTITY_TYPES.NgsiLd,

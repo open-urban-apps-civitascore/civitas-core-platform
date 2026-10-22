@@ -10,38 +10,46 @@ return function(T)
     local base = "/v1/datasets/" .. DS .. "/parking/ngsi-ld/v1"
 
     T.test("path: allowed NGSI-LD path gives the segments", function()
-        local p = rules.parse_path(base .. "/entities/" .. T.id("ParkingSpot:1"), DS)
+        local p = rules.parse_path(base .. "/entities/" .. T.id("ParkingSpot:1"))
         T.eq(p.slug, "parking")
         T.eq(p.segs, { "entities", T.id("ParkingSpot:1") })
     end)
 
     T.test("path: blocked ';' path parameter (regression C1 full variant)", function()
-        T.denied(400, rules.parse_path(base .. "/entities;a=b", DS))
-        T.denied(400, rules.parse_path("/v1/datasets/" .. DS .. ";x/parking/ngsi-ld/v1/entities",
-            DS))
-        T.denied(400, rules.parse_path(base .. "/entities/..;/x", DS))
+        T.denied(400, rules.parse_path(base .. "/entities;a=b"))
+        T.denied(400, rules.parse_path("/v1/datasets/" .. DS .. ";x/parking/ngsi-ld/v1/entities"))
+        T.denied(400, rules.parse_path(base .. "/entities/..;/x"))
     end)
 
     T.test("path: blocked %-encoded segment left after decoding (double encoding)", function()
         -- the client sent %2565ntities; nginx decoded it once to %65ntities
-        T.denied(400, rules.parse_path(base .. "/%65ntities", DS))
-        T.denied(400, rules.parse_path(base .. "/entities/urn%3Angsi-ld%3A" .. DS, DS))
-        T.denied(400, rules.parse_path(base .. "/entities\\x", DS))
-        T.denied(400, rules.parse_path(base .. "/entities/a b", DS))
+        T.denied(400, rules.parse_path(base .. "/%65ntities"))
+        T.denied(400, rules.parse_path(base .. "/entities/urn%3Angsi-ld%3A" .. DS))
+        T.denied(400, rules.parse_path(base .. "/entities\\x"))
+        T.denied(400, rules.parse_path(base .. "/entities/a b"))
     end)
 
-    T.test("path: dataset in the path must be the dataset of the route", function()
-        T.ok(rules.parse_path(base .. "/entities", DS))
-        T.denied(404, rules.parse_path("/v1/datasets/" .. OTHER .. "/x/ngsi-ld/v1/entities", DS))
+    T.test("path: the Dataset in the path is a fact for OPA (D10)", function()
+        T.eq(rules.parse_path(base .. "/entities").dataset, DS)
+        -- OPA compares it with the Dataset of the route (Rego test_path_dataset_*)
+        T.eq(rules.parse_path("/v1/datasets/" .. OTHER .. "/x/ngsi-ld/v1/entities").dataset, OTHER)
+    end)
+
+    T.test("path: slug must have the form of a named API slug (T-7)", function()
+        T.ok(rules.parse_path(base .. "/entities"))
+        for _, slug in ipairs({ "Parking", "-a", "a-", string.rep("a", 33), "a_b" }) do
+            T.denied_m(404, slug, rules.parse_path("/v1/datasets/" .. DS .. "/" .. slug
+                .. "/ngsi-ld/v1/entities"))
+        end
     end)
 
     T.test("path: empty and relative segments, other prefixes are 404", function()
-        T.denied(404, rules.parse_path(base .. "//entities", DS))
-        T.denied(404, rules.parse_path(base .. "/entities/", DS))
-        T.denied(404, rules.parse_path(base .. "/entities/../types", DS))
-        T.denied(404, rules.parse_path(base, DS))
-        T.denied(404, rules.parse_path(base .. "x/entities", DS))
-        T.denied(404, rules.parse_path("/v1/datasets/" .. DS .. "/parking/ngsi-ld/v2/entities", DS))
+        T.denied(404, rules.parse_path(base .. "//entities"))
+        T.denied(404, rules.parse_path(base .. "/entities/"))
+        T.denied(404, rules.parse_path(base .. "/entities/../types"))
+        T.denied(404, rules.parse_path(base))
+        T.denied(404, rules.parse_path(base .. "x/entities"))
+        T.denied(404, rules.parse_path("/v1/datasets/" .. DS .. "/parking/ngsi-ld/v2/entities"))
     end)
 
     T.test("endpoints: blocked endpoints are 403 (AC-12)", function()
@@ -99,25 +107,53 @@ return function(T)
         T.ok(not rules.has_dataset_prefix(nil, DS))
     end)
 
-    T.test("query id list: every id needs the prefix", function()
-        T.ok(rules.check_ids(T.id("A:1") .. "," .. T.id("A:2"), DS))
-        T.denied(400, rules.check_ids(T.id("A:1") .. "," .. T.id("A:2", OTHER), DS))
-        T.denied(400, rules.check_ids("", DS))
-        T.denied(400, rules.check_ids(T.id("A:1") .. ",", DS))
+    T.test("query id list: every ID goes to OPA (D10)", function()
+        T.eq(rules.split_ids(T.id("A:1") .. "," .. T.id("A:2", OTHER)),
+            { T.id("A:1"), T.id("A:2", OTHER) })
+        T.eq(rules.split_ids(T.id("A:1") .. ","), { T.id("A:1"), "" })
+        T.denied(400, rules.split_ids(""))
+        T.denied(400, rules.split_ids(true))
     end)
+
+    -- The literal start goes to OPA; OPA decides that it holds the prefix (AC-11, Rego
+    -- test_id_pattern_*). After the decision the plugin wraps the rest.
+    local function wrap(pat)
+        local parsed, st, r = rules.parse_id_pattern(pat)
+        if not parsed then
+            return nil, st, r
+        end
+        return rules.wrap_id_pattern(parsed, DS)
+    end
 
     T.test("idPattern: allowed patterns are wrapped", function()
         local p = "^urn:ngsi-ld:" .. DS .. ":"
-        T.eq(rules.check_id_pattern(p .. "ParkingSpot:.*", DS),
-            p .. "(?:ParkingSpot:.*)")
-        T.eq(rules.check_id_pattern("^urn\\:ngsi\\-ld\\:" .. DS:gsub("%-", "\\-") .. "\\:x.*", DS),
-            p .. "(?:x.*)")
-        T.eq(rules.check_id_pattern(p, DS), p .. "(?:)")
-        T.ok(rules.check_id_pattern(p .. "[a|b]+", DS))
-        T.ok(rules.check_id_pattern(p .. "(?:Parking(Spot)?)?", DS))
-        T.ok(rules.check_id_pattern(p .. "(?:ParkingSpot):[0-9]{1,3}\\.\\d", DS))
-        T.ok(rules.check_id_pattern(p .. "a\\|b", DS))
-        T.ok(rules.check_id_pattern(p .. "[^\\]]", DS))
+        T.eq(wrap(p .. "ParkingSpot:.*"), p .. "(?:ParkingSpot:.*)")
+        T.eq(wrap("^urn\\:ngsi\\-ld\\:" .. DS:gsub("%-", "\\-") .. "\\:x.*"), p .. "(?:x.*)")
+        T.eq(wrap(p), p .. "(?:)")
+        T.ok(wrap(p .. "[a|b]+"))
+        T.ok(wrap(p .. "(?:Parking(Spot)?)?"))
+        T.ok(wrap(p .. "(?:ParkingSpot):[0-9]{1,3}\\.\\d"))
+        T.ok(wrap(p .. "a\\|b"))
+        T.ok(wrap(p .. "[^\\]]"))
+        T.eq(wrap(p .. "x*"), p .. "(?:x*)")
+    end)
+
+    T.test("idPattern: the literal start is a fact for OPA", function()
+        local p = "urn:ngsi-ld:" .. DS .. ":"
+        T.eq(rules.parse_id_pattern("^" .. p .. "Parking.*").literal, p .. "Parking")
+        T.eq(rules.parse_id_pattern("^urn\\:ngsi\\-ld\\:" .. DS .. "\\:x").literal, p .. "x")
+        -- no anchor: no literal start
+        T.eq(rules.parse_id_pattern(p .. ".*").literal, "")
+        -- a character before a quantifier is optional: it is no part of the literal start
+        T.eq(rules.parse_id_pattern("^" .. p .. "?.*").literal, "urn:ngsi-ld:" .. DS)
+        T.eq(rules.parse_id_pattern("^" .. p .. "x{0,1}").literal, p)
+        T.eq(rules.parse_id_pattern("^urn:ngsi-ld:.*").literal, "urn:ngsi-ld:")
+        T.eq(rules.parse_id_pattern("^urn:ngsi-ld:" .. OTHER .. ":.*").literal,
+            "urn:ngsi-ld:" .. OTHER .. ":")
+        T.denied(400, rules.parse_id_pattern("^\\x75rn:ngsi-ld:" .. DS .. ":"))
+        -- without the prefix in the literal start, the plugin never wraps (fail closed)
+        T.eq(wrap("^urn:ngsi-ld:.*"), nil)
+        T.eq(wrap("^" .. p:sub(1, -2) .. "?x"), nil)
     end)
 
     T.test("idPattern: blocked alternation, groups, lookarounds (AC-11)", function()
@@ -149,44 +185,73 @@ return function(T)
             "^urn:ngsi-ld:.*",
             p .. string.rep("a", 300),
         }
+        local outside = {
+            ["^urn:ngsi-ld:" .. OTHER .. ":.*"] = true, ["urn:ngsi-ld:" .. DS .. ":.*"] = true,
+            [".*"] = true, ["^urn:ngsi-ld:.*"] = true,
+        }
         for _, pat in ipairs(blocked) do
-            T.denied_m(400, pat, rules.check_id_pattern(pat, DS))
+            if outside[pat] then
+                -- the form is valid; the literal start lacks the prefix, so OPA denies it
+                local parsed = rules.parse_id_pattern(pat)
+                T.ok(parsed and not rules.starts_with(parsed.literal, "urn:ngsi-ld:" .. DS .. ":"),
+                    pat)
+                T.eq(wrap(pat), nil, pat)
+            else
+                T.denied_m(400, pat, rules.parse_id_pattern(pat))
+            end
         end
-        T.denied(400, rules.check_id_pattern(nil, DS))
+        T.denied(400, rules.parse_id_pattern(nil))
     end)
 
-    T.test("query scope: default idPattern, wrapped idPattern, id list", function()
-        local a = rules.scope_query_args({ type = "ParkingSpot" }, DS)
+    T.test("query scope: facts, then default idPattern, wrapped idPattern, id list", function()
+        local function scoped(args)
+            local scope, st, r = rules.query_scope(args)
+            if not scope then
+                return nil, st, r
+            end
+            return rules.scope_query_args(args, DS, scope), scope
+        end
+        local a = scoped({ type = "ParkingSpot" })
         T.eq(a.idPattern, "^urn:ngsi-ld:" .. DS .. ":.*")
-        a = rules.scope_query_args({ idPattern = "^urn:ngsi-ld:" .. DS .. ":P.*" }, DS)
+        local s
+        a, s = scoped({ idPattern = "^urn:ngsi-ld:" .. DS .. ":P.*" })
         T.eq(a.idPattern, "^urn:ngsi-ld:" .. DS .. ":(?:P.*)")
-        a = rules.scope_query_args({ id = T.id("P:1") }, DS)
+        T.eq(s.id_patterns, { "urn:ngsi-ld:" .. DS .. ":P" })
+        a, s = scoped({ id = T.id("P:1") .. "," .. T.id("P:2", OTHER) })
         T.eq(a.idPattern, nil)
-        T.denied(400, rules.scope_query_args({ id = T.id("P:1", OTHER) }, DS))
-        T.denied(400, rules.scope_query_args({ idPattern = "^urn:ngsi-ld:" .. DS .. ":x|.*" }, DS))
+        T.eq(s.ids, { T.id("P:1"), T.id("P:2", OTHER) })
+        T.denied(400, scoped({ idPattern = "^urn:ngsi-ld:" .. DS .. ":x|.*" }))
+        -- a pattern outside the Dataset is never wrapped (OPA denies it first)
+        T.denied(400, rules.scope_query_args({ idPattern = "^urn:ngsi-ld:.*" }, DS,
+            rules.query_scope({ idPattern = "^urn:ngsi-ld:.*" })))
     end)
 
-    T.test("common args: joinLevel limit (AC-42), join values, repeated parameters", function()
-        T.ok(rules.check_common_args({ join = "inline", joinLevel = "1" }, 1))
-        T.ok(rules.check_common_args({ join = "flat" }, 1))
-        T.denied(400, rules.check_common_args({ join = "inline", joinLevel = "2" }, 1))
-        T.denied(400, rules.check_common_args({ joinLevel = "-1" }, 1))
-        T.denied(400, rules.check_common_args({ join = "deep" }, 1))
+    T.test("common args: joinLevel is a fact (AC-42), join values, repeated parameters", function()
+        local args, level = rules.check_common_args({ join = "inline", joinLevel = "1" })
+        T.ok(args)
+        T.eq(level, 1)
+        -- OPA compares the level with max_join_level (Rego test_join_level_*)
+        args, level = rules.check_common_args({ join = "inline", joinLevel = "2" })
+        T.eq(level, 2)
+        T.eq(select(2, rules.check_common_args({ join = "flat" })), nil)
+        T.denied(400, rules.check_common_args({ joinLevel = "-1" }))
+        T.denied(400, rules.check_common_args({ joinLevel = "1.5" }))
+        T.denied(400, rules.check_common_args({ join = "deep" }))
     end)
 
     T.test("H-1: pick and omit together with join are rejected (query and query body)",
         function()
         T.denied_m(400, "omit=refDevice{id}", rules.check_common_args(
-            { join = "inline", joinLevel = "1", omit = "refDevice{id}" }, 1))
+            { join = "inline", joinLevel = "1", omit = "refDevice{id}" }))
         T.denied_m(400, "pick", rules.check_common_args(
-            { join = "inline", pick = "id,refDevice{status,temperature}" }, 1))
-        T.denied_m(400, "flat", rules.check_common_args({ join = "flat", pick = "id" }, 1))
+            { join = "inline", pick = "id,refDevice{status,temperature}" }))
+        T.denied_m(400, "flat", rules.check_common_args({ join = "flat", pick = "id" }))
         T.denied_m(400, "joinLevel only", rules.check_common_args(
-            { joinLevel = "1", omit = "status" }, 1))
+            { joinLevel = "1", omit = "status" }))
         T.denied_m(400, "repeated pick", rules.check_common_args(
-            { join = "inline", pick = { "id", "status" } }, 1))
-        T.ok(rules.check_common_args({ pick = "id,status" }, 1), "pick without join")
-        T.ok(rules.check_common_args({ omit = "status" }, 1), "omit without join")
+            { join = "inline", pick = { "id", "status" } }))
+        T.ok(rules.check_common_args({ pick = "id,status" }), "pick without join")
+        T.ok(rules.check_common_args({ omit = "status" }), "omit without join")
         T.denied_m(400, "POST query body pick", rules.check_pick_join({ join = "inline" },
             { type = "Query", pick = "id,refDevice{status}" }))
         T.denied_m(400, "POST query body omit", rules.check_pick_join({ joinLevel = "1" },
@@ -199,9 +264,9 @@ return function(T)
         T.ok(joined and inline, "joinLevel alone counts as inline (fail closed)")
         joined, inline = rules.join_mode({})
         T.ok(not joined and not inline)
-        T.denied(400, rules.check_common_args({ idPattern = { "a", "b" } }, 1))
-        T.denied(400, rules.check_common_args({ id = true }, 1))
-        T.denied(400, rules.check_common_args({ entityMap = "true" }, 1))
+        T.denied(400, rules.check_common_args({ idPattern = { "a", "b" } }))
+        T.denied(400, rules.check_common_args({ id = true }))
+        T.denied(400, rules.check_common_args({ entityMap = "true" }))
     end)
 
     T.test("keyValues detection", function()

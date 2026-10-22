@@ -55,11 +55,10 @@ class NgsiLdSagaHandlerTest {
     return "urn:ngsi-ld:" + datasetId + ":" + type + ":" + local;
   }
 
-  private static final String CONTEXT_INTERNAL_BASE =
-      "http://civitas-portal-backend:8089/v1/contexts";
-  private static final String CONTEXT_ID =
-      "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0"
-          + ":WeatherObserved";
+  private static final String CONTEXT_INTERNAL_BASE = "http://civitas-context-backend:8080";
+  static final String ELEMENT =
+      "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0";
+  private static final String CONTEXT_ID = ELEMENT + ":WeatherObserved";
 
   static AdapterConfig config(Map<String, String> properties) {
     AdapterConfig config = mock(AdapterConfig.class);
@@ -91,7 +90,35 @@ class NgsiLdSagaHandlerTest {
                 "ngsild.history.enabled",
                 historyEnabled,
                 "ngsild.context.internal.base",
-                CONTEXT_INTERNAL_BASE + "/")));
+                CONTEXT_INTERNAL_BASE + "/",
+                "ngsild.context.store.url",
+                base + "context-store/",
+                "ngsild.context.store.username",
+                FakePlatform.STORE_USER,
+                "ngsild.context.store.password",
+                FakePlatform.STORE_PASSWORD)));
+    return created;
+  }
+
+  /** A handler with {@code ngsild.context.reconcile.grace} set (D17). */
+  private NgsiLdSagaHandler handlerWithGrace(String grace) {
+    return handlerWith("ngsild.context.reconcile.grace", grace);
+  }
+
+  /** A handler with the complete settings and one property set to the given value. */
+  private NgsiLdSagaHandler handlerWith(String key, String value) {
+    String base = server.url("/").toString();
+    NgsiLdSagaHandler created = new NgsiLdSagaHandler(Clock.fixed(NOW, ZoneOffset.UTC));
+    Map<String, String> properties = new HashMap<>();
+    properties.put("ngsild.scorpio.url", base);
+    properties.put("ngsild.authz.user-context.url", base + "authz/user-context");
+    properties.put("ngsild.portal.dataset-state.url", base + "authz/dataset-pool/");
+    properties.put("ngsild.context.internal.base", CONTEXT_INTERNAL_BASE);
+    properties.put("ngsild.context.store.url", base + "context-store");
+    properties.put("ngsild.context.store.username", FakePlatform.STORE_USER);
+    properties.put("ngsild.context.store.password", FakePlatform.STORE_PASSWORD);
+    properties.put(key, value);
+    created.initialize(config(properties));
     return created;
   }
 
@@ -163,17 +190,110 @@ class NgsiLdSagaHandlerTest {
     return api;
   }
 
+  /** Adds one complete NGSI_LD sink with a context document for each entity type (C13). */
+  static Map<String, Object> withSinks(Map<String, Object> payload, String... entityTypes) {
+    List<Object> sinks = new java.util.ArrayList<>();
+    for (String type : entityTypes) {
+      Map<String, Object> sink = new HashMap<>();
+      sink.put("type", "NGSI_LD");
+      sink.put("configuration", Map.of("element", ELEMENT, "entityType", type));
+      sink.put("dataStructure", Map.of("type", "object", "properties", Map.of()));
+      sink.put("context", Map.of("@context", List.of(Map.of(type, "https://example.org/" + type))));
+      sinks.add(sink);
+    }
+    payload.put("datasinks", sinks);
+    return payload;
+  }
+
+  private NgsiLdSagaHandler handlerWithStorePassword(String password) {
+    return handlerWith("ngsild.context.store.password", password);
+  }
+
   @Nested
   class Provision {
 
     @Test
-    void checksThatScorpioAnswersAndCreatesNothing() {
+    void checksThatScorpioAnswersAndCreatesNothingInScorpio() {
       SagaCommandResult result =
           execute("PROVISION", release(api("a", "NGSI_LD", false), api("b", "NGSI_LD", true)));
 
       assertEquals("STEP_COMPLETED", result.type());
-      assertEquals(List.of("GET /ngsi-ld/v1/types"), platform.requests, "switch on: no change");
+      assertEquals(
+          List.of("GET /ngsi-ld/v1/types", "DELETE /context-store/" + DS + "/"),
+          platform.requests,
+          "switch on: no change; no NGSI_LD sink: an empty folder");
       assertEquals(Map.of(), result.compensationData());
+    }
+
+    @Test
+    void writesTheContextDocumentOfEachEntityTypeIntoTheDatasetFolder() {
+      SagaCommandResult result =
+          execute("PROVISION", withSinks(release(api("a", "NGSI_LD", true)), "A", "B"));
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(List.of(DS), List.copyOf(platform.contextFolders.keySet()));
+      Map<String, String> documents = platform.contextFolders.get(DS);
+      assertEquals(List.of(ELEMENT + ":A", ELEMENT + ":B"), List.copyOf(documents.keySet()));
+      assertEquals(
+          "{\"@context\":[{\"A\":\"https://example.org/A\"}]}", documents.get(ELEMENT + ":A"));
+      assertEquals(
+          List.of(
+              "DELETE /context-store/" + DS + "/ null infinity",
+              "PUT /context-store/" + DS + "/" + ELEMENT + ":A application/ld+json null",
+              "PUT /context-store/" + DS + "/" + ELEMENT + ":B application/ld+json null"),
+          platform.storeRequests,
+          "the folder is emptied first; JSON-LD documents");
+    }
+
+    @Test
+    void removesDocumentsOfAnEarlierReleaseAndDoesNotTouchOtherDatasets() {
+      platform.contextFolders.put(DS, new java.util.LinkedHashMap<>(Map.of("old:Gone", "{}")));
+      platform.contextFolders.put(OTHER, new java.util.LinkedHashMap<>(Map.of("x:Y", "{}")));
+
+      assertEquals("STEP_COMPLETED", execute("PROVISION", withSinks(dataset(DS), "A")).type());
+
+      assertEquals(List.of(ELEMENT + ":A"), List.copyOf(platform.contextFolders.get(DS).keySet()));
+      assertEquals(Map.of("x:Y", "{}"), platform.contextFolders.get(OTHER));
+    }
+
+    @Test
+    void failsWithoutAContextDocumentAndWritesNothing() {
+      Map<String, Object> payload = withSinks(dataset(DS), "A");
+      @SuppressWarnings("unchecked")
+      Map<String, Object> sink =
+          (Map<String, Object>) ((List<Object>) payload.get("datasinks")).get(0);
+      sink.remove("context");
+
+      SagaCommandResult result = execute("PROVISION", payload);
+
+      assertEquals("STEP_FAILED", result.type());
+      assertTrue(result.error().contains("@context"), result.error());
+      assertTrue(platform.storeRequests.isEmpty());
+    }
+
+    @Test
+    void failsWhenTheContextBackendFailsWithoutBodyOrPassword() {
+      platform.failing.add(FakePlatform.CONTEXT_STORE + DS + "/" + ELEMENT);
+
+      SagaCommandResult result = execute("PROVISION", withSinks(dataset(DS), "A"));
+
+      assertEquals("STEP_FAILED", result.type());
+      assertTrue(result.error().contains("HTTP 500"), result.error());
+      assertFalse(result.error().contains("broker internals"), result.error());
+      assertFalse(result.error().contains(FakePlatform.STORE_PASSWORD), result.error());
+    }
+
+    @Test
+    void failsWithWrongCredentialsOfTheContextBackend() {
+      handler.close();
+      handler = handlerWithStorePassword("wrong");
+
+      SagaCommandResult result = execute("PROVISION", withSinks(dataset(DS), "A"));
+
+      assertEquals("STEP_FAILED", result.type());
+      assertTrue(result.error().contains("HTTP 401"), result.error());
+      assertFalse(result.error().contains("wrong"), result.error());
+      assertTrue(platform.contextFolders.isEmpty());
     }
 
     @Test
@@ -255,14 +375,31 @@ class NgsiLdSagaHandlerTest {
     }
 
     @Test
-    void compensationDeletesNothing() {
+    void compensationDeletesOnlyTheContextFolder() {
       platform.entities.put(entity(DS, "T", "1"), "T");
+      platform.contextFolders.put(DS, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
+      platform.contextFolders.put(OTHER, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
 
       SagaCommandResult result = handle("COMPENSATE_STEP", "UNPROVISION", dataset(DS));
 
       assertEquals("COMPENSATION_COMPLETED", result.type());
+      assertEquals(List.of("DELETE /context-store/" + DS + "/"), platform.requests);
+      assertEquals(1, platform.entities.size(), "never the data in Scorpio");
+      assertEquals(List.of(OTHER), List.copyOf(platform.contextFolders.keySet()));
+    }
+
+    @Test
+    void compensationWithoutFolderSucceeds() {
+      assertEquals(
+          "COMPENSATION_COMPLETED", handle("COMPENSATE_STEP", "UNPROVISION", dataset(DS)).type());
+    }
+
+    @Test
+    void compensationRejectsADatasetIdThatIsNoUuid() {
+      SagaCommandResult result = handle("COMPENSATE_STEP", "UNPROVISION", dataset(".."));
+
+      assertEquals("COMPENSATION_FAILED", result.type());
       assertTrue(platform.requests.isEmpty());
-      assertEquals(1, platform.entities.size());
     }
   }
 
@@ -310,6 +447,8 @@ class NgsiLdSagaHandlerTest {
           "<"
               + CONTEXT_INTERNAL_BASE
               + "/"
+              + DS
+              + "/"
               + CONTEXT_ID
               + ">; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
           platform.patchLinks.get(sub(DS, ALICE, "typed")),
@@ -317,6 +456,61 @@ class NgsiLdSagaHandlerTest {
       assertNull(platform.patchLinks.get(sub(DS, ALICE, "core")), "core context: no Link");
       assertNull(platform.patchLinks.get(sub(DS, ALICE, "forged")), "no valid context ID: no Link");
       assertEquals(3, platform.patchLinks.size());
+    }
+
+    @Test
+    void deletesTheContextFolderOfTheDatasetOnly() {
+      platform.contextFolders.put(DS, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
+      platform.contextFolders.put(OTHER, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
+
+      assertEquals("STEP_COMPLETED", execute("PAUSE", dataset(DS)).type());
+
+      assertEquals(List.of(OTHER), List.copyOf(platform.contextFolders.keySet()));
+    }
+
+    @Test
+    void pausesTheSubscriptionsAlsoWhenTheFolderDeleteFailsAndReportsIt() {
+      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
+      platform.failing.add(FakePlatform.CONTEXT_STORE);
+
+      SagaCommandResult result = execute("PAUSE", dataset(DS));
+
+      assertEquals("STEP_FAILED", result.type());
+      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "1")).get("isActive"));
+    }
+
+    @Test
+    void deletesTheFolderAlsoWhenScorpioFails() {
+      platform.contextFolders.put(DS, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
+      platform.failing.add("/ngsi-ld/v1/subscriptions");
+
+      assertEquals("STEP_FAILED", execute("PAUSE", dataset(DS)).type());
+      assertTrue(platform.contextFolders.isEmpty());
+    }
+
+    /**
+     * K-1 (D11 point 4): an earlier unrelease step failed, so the Dataset stays released. The step
+     * pauses the subscriptions (RECONCILE resumes them) and keeps the {@code @context} folder.
+     */
+    @Test
+    void pauseSubscriptions_afterAFailedUnreleaseStep_keepsTheContextFolder() {
+      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
+      platform.contextFolders.put(DS, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
+
+      assertEquals("STEP_COMPLETED", execute("PAUSE_SUBSCRIPTIONS", dataset(DS)).type());
+
+      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "1")).get("isActive"));
+      assertEquals(List.of(DS), List.copyOf(platform.contextFolders.keySet()));
+      assertTrue(platform.storeRequests.isEmpty(), "no call to the context backend");
+    }
+
+    @Test
+    void pauseSubscriptions_whenScorpioFails_failsAndKeepsTheContextFolder() {
+      platform.contextFolders.put(DS, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
+      platform.failing.add("/ngsi-ld/v1/subscriptions");
+
+      assertEquals("STEP_FAILED", execute("PAUSE_SUBSCRIPTIONS", dataset(DS)).type());
+      assertEquals(List.of(DS), List.copyOf(platform.contextFolders.keySet()));
     }
 
     @Test
@@ -373,6 +567,24 @@ class NgsiLdSagaHandlerTest {
       assertTrue(
           platform.requests.contains("POST /ngsi-ld/v1/entityOperations/query"),
           "the entities are found by the ID prefix, without type");
+    }
+
+    @Test
+    void deletesTheContextFolderOfTheDatasetOnly() {
+      platform.contextFolders.put(DS, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
+      platform.contextFolders.put(OTHER, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
+
+      assertEquals("STEP_COMPLETED", execute("UNPROVISION", payload()).type());
+
+      assertEquals(List.of(OTHER), List.copyOf(platform.contextFolders.keySet()));
+    }
+
+    @Test
+    void deletesTheDataAlsoWhenTheFolderDeleteFails() {
+      platform.failing.add(FakePlatform.CONTEXT_STORE);
+
+      assertEquals("STEP_FAILED", execute("UNPROVISION", payload()).type());
+      assertEquals(1, platform.entities.size());
     }
 
     @Test
@@ -766,7 +978,7 @@ class NgsiLdSagaHandlerTest {
           platform
               .patchLinks
               .get(sub(DS, ALICE, "1"))
-              .startsWith("<" + CONTEXT_INTERNAL_BASE + "/" + CONTEXT_ID + ">;"));
+              .startsWith("<" + CONTEXT_INTERNAL_BASE + "/" + DS + "/" + CONTEXT_ID + ">;"));
     }
 
     @Test
@@ -860,6 +1072,149 @@ class NgsiLdSagaHandlerTest {
 
       assertEquals("STEP_FAILED", result.type());
       assertTrue(platform.patches.isEmpty());
+    }
+
+    private void folder(String datasetId) {
+      platform.contextFolders.put(datasetId, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
+    }
+
+    /** D14: the folder of a dataset that is not released or unknown goes; released stays. */
+    @Test
+    void deletesTheContextFoldersOfDatasetsThatAreNotReleased() {
+      String unknown = "6f1c2a3e-0000-4000-8000-000000000003";
+      String noStatus = "6f1c2a3e-0000-4000-8000-000000000004";
+      dataset(DS, false, "AVAILABLE");
+      dataset(OTHER, false, "READY");
+      dataset(noStatus, false, null);
+      folder(DS);
+      folder(OTHER);
+      folder(unknown);
+      folder(noStatus);
+      folder("lost+found");
+      platform.contextRootFiles.add("6f1c2a3e-0000-4000-8000-000000000005");
+
+      SagaCommandResult result = execute("RECONCILE", Map.of());
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(
+          List.of(DS, noStatus, "lost+found"),
+          List.copyOf(platform.contextFolders.keySet()),
+          "released and without status kept; no UUID not touched");
+      assertEquals(4, result.resultData().get("contextFoldersChecked"));
+      assertEquals(2, result.resultData().get("contextFoldersDeleted"));
+      assertFalse(
+          platform.requests.contains("GET /authz/dataset-pool/lost+found"),
+          "a folder that is no UUID is not looked up");
+      assertFalse(
+          platform.storeRequests.stream()
+              .anyMatch(
+                  r -> r.startsWith("DELETE /context-store/6f1c2a3e-0000-4000-8000-000000000005")),
+          "a file is no dataset folder");
+    }
+
+    /** Four minutes before {@link #NOW}: younger than the default grace period of five minutes. */
+    private static final String YOUNG = "Thu, 15 Oct 2026 11:56:00 GMT";
+
+    /** Six minutes before {@link #NOW}: older than the default grace period. */
+    private static final String OLDER = "Thu, 15 Oct 2026 11:54:00 GMT";
+
+    /**
+     * D17 (K-2): the authz-repository can be behind the release saga, so a young folder of a
+     * Dataset that is not released or unknown stays; after the grace period it goes.
+     */
+    @Test
+    void reconcile_folderYoungerThanTheGracePeriod_isKeptEvenWhenNotReleasedOrUnknown() {
+      String unknown = "6f1c2a3e-0000-4000-8000-000000000003";
+      dataset(OTHER, false, "READY");
+      folder(OTHER);
+      folder(unknown);
+      platform.contextMtimes.put(OTHER, YOUNG);
+      platform.contextMtimes.put(unknown, YOUNG);
+
+      SagaCommandResult result = execute("RECONCILE", Map.of());
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(List.of(OTHER, unknown), List.copyOf(platform.contextFolders.keySet()));
+      assertEquals(0, result.resultData().get("contextFoldersDeleted"));
+    }
+
+    @Test
+    void reconcile_folderOlderThanTheGracePeriod_isDeletedWhenNotReleased() {
+      dataset(OTHER, false, "READY");
+      folder(OTHER);
+      platform.contextMtimes.put(OTHER, OLDER);
+
+      SagaCommandResult result = execute("RECONCILE", Map.of());
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertTrue(platform.contextFolders.isEmpty());
+      assertEquals(1, result.resultData().get("contextFoldersDeleted"));
+    }
+
+    /** D17: without a modification time the age is unknown, so the folder stays. */
+    @Test
+    void reconcile_folderWithoutOrWithAnUnparsableModificationTime_isKept() {
+      String unknown = "6f1c2a3e-0000-4000-8000-000000000003";
+      dataset(OTHER, false, "READY");
+      folder(OTHER);
+      folder(unknown);
+      platform.contextMtimes.put(OTHER, null);
+      platform.contextMtimes.put(unknown, "not a date");
+
+      SagaCommandResult result = execute("RECONCILE", Map.of());
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(List.of(OTHER, unknown), List.copyOf(platform.contextFolders.keySet()));
+    }
+
+    @Test
+    void reconcile_withAShorterGracePeriod_deletesTheYoungFolder() {
+      handler.close();
+      handler = handlerWithGrace("PT1M");
+      dataset(OTHER, false, "READY");
+      folder(OTHER);
+      platform.contextMtimes.put(OTHER, YOUNG);
+
+      assertEquals("STEP_COMPLETED", execute("RECONCILE", Map.of()).type());
+      assertTrue(platform.contextFolders.isEmpty());
+    }
+
+    @Test
+    void aFailingFolderDoesNotStopTheOthersAndFailsTheStep() {
+      String failingDataset = "6f1c2a3e-0000-4000-8000-000000000003";
+      dataset(OTHER, false, "READY");
+      folder(failingDataset);
+      folder(OTHER);
+      platform.failing.add(FakePlatform.DATASET_STATE + failingDataset);
+
+      SagaCommandResult result = execute("RECONCILE", Map.of());
+
+      assertEquals("STEP_FAILED", result.type());
+      assertEquals(List.of(failingDataset), List.copyOf(platform.contextFolders.keySet()));
+    }
+
+    @Test
+    void reconcilesTheFoldersAlsoWhenScorpioFails() {
+      dataset(OTHER, false, "READY");
+      folder(OTHER);
+      platform.failing.add("/ngsi-ld/v1/subscriptions");
+
+      SagaCommandResult result = execute("RECONCILE", Map.of());
+
+      assertEquals("STEP_FAILED", result.type());
+      assertTrue(platform.contextFolders.isEmpty());
+    }
+
+    @Test
+    void reconcilesTheSubscriptionsAlsoWhenTheContextBackendFails() {
+      dataset(DS, true, "READY");
+      platform.subscription(sub(DS, "anonymous", "1"), Map.of());
+      platform.failing.add(FakePlatform.CONTEXT_STORE);
+
+      SagaCommandResult result = execute("RECONCILE", Map.of());
+
+      assertEquals("STEP_FAILED", result.type());
+      assertEquals(false, platform.subscriptions.get(sub(DS, "anonymous", "1")).get("isActive"));
     }
 
     @Test

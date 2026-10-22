@@ -1480,10 +1480,13 @@ class FlowDeploymentPlannerTest {
       JsonNode put = processorOfType(plan.snapshotJson(), ".PutNgsiLdEntity");
       assertEquals(
           "http://civitas-scorpio:9090", put.path("properties").path("Broker URL").asText());
-      assertEquals("ds-1", put.path("properties").path("Dataset ID").asText());
+      assertEquals(
+          NifiTestFixtures.NGSI_DATASET, put.path("properties").path("Dataset ID").asText());
       assertTrue(put.path("properties").path("NGSI-LD Tenant").isMissingNode());
       assertEquals(
           "http://portal-backend:8080/v1/contexts/"
+              + NifiTestFixtures.NGSI_DATASET
+              + "/"
               + NifiTestFixtures.NGSI_ELEMENT
               + ":WeatherObserved",
           put.path("properties").path("Context URL").asText());

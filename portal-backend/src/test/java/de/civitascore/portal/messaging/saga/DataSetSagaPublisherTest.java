@@ -15,6 +15,7 @@ import de.civitascore.portal.configuration.SagaProperties;
 import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.ConnectorType;
 import de.civitascore.portal.model.embedded.DataSinkType;
+import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.embedded.PipelineRuntimeState;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
@@ -26,9 +27,12 @@ import de.civitascore.portal.model.entity.PipelineRuntimeStatus;
 import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSinkRepository;
+import de.civitascore.portal.repository.DataStructureVersionRepository;
+import de.civitascore.portal.service.NgsiLdContextService;
 import de.civitascore.portal.util.InvalidInputException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -67,6 +71,10 @@ class DataSetSagaPublisherTest {
   @Mock private KafkaTemplate<String, String> kafkaTemplate;
   @Mock private DataSinkRepository dataSinkRepository;
   @Mock private ModelRegistryGateway modelRegistryGateway;
+  @Mock private DataStructureVersionRepository dataStructureVersionRepository;
+
+  /** The real builder, so that the payload is compared with what it builds (D12). */
+  private NgsiLdContextService ngsiLdContextService;
 
   private DataSetSagaPublisher publisher;
 
@@ -76,13 +84,37 @@ class DataSetSagaPublisherTest {
   }
 
   private DataSetSagaPublisher publisher(int maxDepth) {
+    ngsiLdContextService =
+        new NgsiLdContextService(
+            modelRegistryGateway, dataStructureVersionRepository, dataSinkRepository);
     return new DataSetSagaPublisher(
         kafkaTemplate,
         new JsonMapper(),
         new SagaProperties("test.saga.trigger", 5),
         dataSinkRepository,
         modelRegistryGateway,
-        new PipelineClosureValidationProperties(maxDepth));
+        new PipelineClosureValidationProperties(maxDepth),
+        ngsiLdContextService);
+  }
+
+  /** Marks the Data structure version with this model URN as AVAILABLE (or not). */
+  private void stubAvailable(String modelUrn, boolean available) {
+    lenient()
+        .when(
+            dataStructureVersionRepository.existsByModelUrnAndDataStructureVersionStatus(
+                modelUrn, DataStructureVersionStatus.AVAILABLE))
+        .thenReturn(available);
+  }
+
+  private DataSink ngsiLdSink(String elementUrn, String entityType) {
+    DataSink sink = new DataSink();
+    sink.setId(UUID.randomUUID());
+    sink.setDataSinkType(DataSinkType.NGSI_LD);
+    Map<String, Object> cfg = new HashMap<>();
+    cfg.put("element", elementUrn);
+    cfg.put("entityType", entityType);
+    stubSinkConfiguration(sink, cfg);
+    return sink;
   }
 
   private static String datasourceUrn(UUID id) {
@@ -250,15 +282,9 @@ class DataSetSagaPublisherTest {
       stubSinkConfiguration(
           sink,
           Map.of(
-              "element",
-              modelUrn,
-              "entityType",
-              "WeatherObserved",
-              "notificationAllowlist",
-              List.of("https://*.stadt-x.de/"),
-              "connectionType",
-              "ngsi_ld"));
+              "element", modelUrn, "entityType", "WeatherObserved", "connectionType", "ngsi_ld"));
       DataSet dataSet = datasetWithPipeline(pipeline(UUID.randomUUID()));
+      stubAvailable(modelUrn, true);
       when(modelRegistryGateway.fetchInlinedModel(modelUrn))
           .thenReturn(Optional.of(Map.of("title", "WeatherObserved")));
       when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(sink));
@@ -295,6 +321,7 @@ class DataSetSagaPublisherTest {
       dataSet.setName("test");
       dataSet.setOpenDataAccess(false);
       dataSet.setPipelines(Set.of(masterData, measurements));
+      stubAvailable(modelUrn, true);
       when(modelRegistryGateway.fetchInlinedModel(modelUrn))
           .thenReturn(Optional.of(Map.of("title", "WeatherObserved")));
       when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(sink));
@@ -410,6 +437,143 @@ class DataSetSagaPublisherTest {
       assertThat(ds.get("type").asString()).isEqualTo("POSTGIS");
       assertThat(ds.get("configuration").get("tableName").asString())
           .isEqualTo("sensor_observations");
+    }
+  }
+
+  @Nested
+  @DisplayName("datasinks[].context of NGSI_LD sinks (C13)")
+  class NgsiLdContextTests {
+
+    private static final String LOGICAL_URN =
+        "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7";
+    private static final String ELEMENT_URN = LOGICAL_URN + ":1.0.0";
+
+    private static Map<String, Object> weatherModel() {
+      Map<String, Object> properties = new LinkedHashMap<>();
+      properties.put("id", Map.of("type", "string"));
+      properties.put("type", Map.of("type", "string"));
+      properties.put("temperature", Map.of("type", "number"));
+      Map<String, Object> model = new LinkedHashMap<>();
+      model.put("title", "WeatherObserved");
+      model.put("type", "object");
+      model.put("properties", properties);
+      return model;
+    }
+
+    private DataSet dataSet() {
+      DataSet dataSet = new DataSet();
+      dataSet.setId(UUID.randomUUID());
+      dataSet.setName("test");
+      dataSet.setOpenDataAccess(false);
+      dataSet.setPipelines(Set.of());
+      return dataSet;
+    }
+
+    private JsonNode expectedContext(String entityType) {
+      return new JsonMapper()
+          .valueToTree(ngsiLdContextService.context(ELEMENT_URN + ":" + entityType).orElseThrow());
+    }
+
+    @Test
+    @DisplayName(
+        "create trigger: each NGSI_LD sink carries the @context of its entity type, a POSTGIS"
+            + " sink carries none")
+    void createTrigger_ngsiLdSinks_carryContextOfTheirEntityType() {
+      DataSink weather = ngsiLdSink(ELEMENT_URN, "WeatherObserved");
+      DataSink station = ngsiLdSink(ELEMENT_URN, "Station");
+      DataSink postgis = postgisSink(UUID.randomUUID(), "observations");
+      DataSet dataSet = dataSet();
+      stubAvailable(ELEMENT_URN, true);
+      when(modelRegistryGateway.fetchInlinedModel(ELEMENT_URN))
+          .thenReturn(Optional.of(weatherModel()));
+      when(dataSinkRepository.findByDataSetId(dataSet.getId()))
+          .thenReturn(List.of(weather, station, postgis));
+      ArgumentCaptor<String> jsonCaptor = stubKafkaSend();
+
+      publisher.publishCreateRequested(dataSet);
+
+      JsonNode datasinks = new JsonMapper().readTree(jsonCaptor.getValue()).get("datasinks");
+      assertThat(datasinks.size()).isEqualTo(3);
+      JsonNode weatherContext = datasinks.get(0).get("context");
+      assertThat(weatherContext).isEqualTo(expectedContext("WeatherObserved"));
+      assertThat(weatherContext.get("@context").get(0).get("WeatherObserved").asString())
+          .isEqualTo(LOGICAL_URN + "#WeatherObserved");
+      assertThat(weatherContext.get("@context").get(0).get("temperature").asString())
+          .isEqualTo(LOGICAL_URN + "#temperature");
+      assertThat(weatherContext.get("@context").get(1).asString())
+          .isEqualTo(NgsiLdContextService.CORE_CONTEXT);
+      assertThat(datasinks.get(1).get("context")).isEqualTo(expectedContext("Station"));
+      assertThat(datasinks.get(1).get("context").get("@context").get(0).has("Station")).isTrue();
+      assertThat(datasinks.get(2).get("type").asString()).isEqualTo("POSTGIS");
+      assertThat(datasinks.get(2).has("context"))
+          .as("a sink that is not NGSI_LD has no context field")
+          .isFalse();
+    }
+
+    @Test
+    @DisplayName("update trigger: an NGSI_LD sink carries its @context")
+    void updateTrigger_ngsiLdSink_carriesContext() {
+      DataSink weather = ngsiLdSink(ELEMENT_URN, "WeatherObserved");
+      DataSet dataSet = dataSet();
+      stubAvailable(ELEMENT_URN, true);
+      when(modelRegistryGateway.fetchInlinedModel(ELEMENT_URN))
+          .thenReturn(Optional.of(weatherModel()));
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(weather));
+      ArgumentCaptor<String> jsonCaptor = stubKafkaSend();
+
+      publisher.publishUpdateRequested(dataSet, Set.of());
+
+      JsonNode sink = new JsonMapper().readTree(jsonCaptor.getValue()).get("datasinks").get(0);
+      assertThat(sink.get("context")).isEqualTo(expectedContext("WeatherObserved"));
+    }
+
+    @Test
+    @DisplayName("delete trigger: an NGSI_LD sink carries no @context")
+    void deleteTrigger_ngsiLdSink_hasNoContext() {
+      DataSink weather = ngsiLdSink(ELEMENT_URN, "WeatherObserved");
+      DataSet dataSet = dataSet();
+      when(modelRegistryGateway.fetchInlinedModel(ELEMENT_URN))
+          .thenReturn(Optional.of(weatherModel()));
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(weather));
+      ArgumentCaptor<String> jsonCaptor = stubKafkaSend();
+
+      publisher.publishDeleteRequested(dataSet);
+
+      JsonNode sink = new JsonMapper().readTree(jsonCaptor.getValue()).get("datasinks").get(0);
+      assertThat(sink.get("type").asString()).isEqualTo("NGSI_LD");
+      assertThat(sink.has("context")).isFalse();
+    }
+
+    @Test
+    @DisplayName("fails the publish when the Data structure version is not AVAILABLE (AC-4)")
+    void createTrigger_versionNotAvailable_failsThePublish() {
+      DataSink weather = ngsiLdSink(ELEMENT_URN, "WeatherObserved");
+      DataSet dataSet = dataSet();
+      stubAvailable(ELEMENT_URN, false);
+      when(modelRegistryGateway.fetchInlinedModel(ELEMENT_URN))
+          .thenReturn(Optional.of(weatherModel()));
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(weather));
+
+      assertThatThrownBy(() -> publisher.publishCreateRequested(dataSet))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining(ELEMENT_URN + ":WeatherObserved")
+          .hasMessageContaining("not AVAILABLE");
+      verify(kafkaTemplate, never()).send(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("fails the publish when the NGSI_LD sink has no valid entity type")
+    void createTrigger_invalidEntityType_failsThePublish() {
+      DataSink weather = ngsiLdSink(ELEMENT_URN, "not a type");
+      DataSet dataSet = dataSet();
+      when(modelRegistryGateway.fetchInlinedModel(ELEMENT_URN))
+          .thenReturn(Optional.of(weatherModel()));
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(weather));
+
+      assertThatThrownBy(() -> publisher.publishCreateRequested(dataSet))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("entity type");
+      verify(kafkaTemplate, never()).send(anyString(), anyString(), anyString());
     }
   }
 
@@ -1638,6 +1802,104 @@ class DataSetSagaPublisherTest {
 
       var payload = new JsonMapper().readTree(jsonCaptor.getValue());
       assertThat(payload.get("namedApis").get(0).get("subscriptionsEnabled").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("each namedApis entry carries writesEnabled, also when it is off (AC-50)")
+    void namedApisCarryWritesEnabled() {
+      DataSet dataSet = datasetWithNamedApis(null, null);
+      NamedApi ngsiLd = api("Weather NGSI-LD", "weather-ld", null);
+      ngsiLd.setStandard(ApiStandard.NGSI_LD);
+      ngsiLd.setWritesEnabled(true);
+      dataSet.getNamedApis().add(ngsiLd);
+      var jsonCaptor = stubKafkaSend();
+
+      publisher.publishCreateRequested(dataSet);
+
+      var payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      Map<String, JsonNode> bySlug = new HashMap<>();
+      payload.get("namedApis").forEach(node -> bySlug.put(node.get("slug").asString(), node));
+      assertThat(bySlug.get("weather-ld").get("writesEnabled").asBoolean()).isTrue();
+      assertThat(bySlug.get("weather-ld").get("subscriptionsEnabled").asBoolean()).isFalse();
+      assertThat(bySlug.get("traffic").has("writesEnabled"))
+          .as("the flag is sent also when it is off")
+          .isTrue();
+      assertThat(bySlug.get("traffic").get("writesEnabled").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("DatasetUpdate trigger carries the changed writesEnabled (AC-51)")
+    void updateTriggerCarriesWritesEnabled() {
+      DataSet dataSet = new DataSet();
+      dataSet.setId(UUID.randomUUID());
+      dataSet.setName("test");
+      dataSet.setOpenDataAccess(false);
+      NamedApi ngsiLd = api("Weather NGSI-LD", "weather-ld", "route-1");
+      ngsiLd.setStandard(ApiStandard.NGSI_LD);
+      ngsiLd.setWritesEnabled(true);
+      dataSet.setNamedApis(new java.util.HashSet<>(Set.of(ngsiLd)));
+      dataSet.setProjectId("proj-1");
+      dataSet.setServiceId("svc-1");
+      var jsonCaptor = stubKafkaSend();
+
+      publisher.publishUpdateRequested(dataSet, Set.of());
+
+      var payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      assertThat(payload.get("namedApis").get(0).get("writesEnabled").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName(
+        "each namedApis entry carries its own notificationAllowlist, also when empty (R-49)")
+    void namedApisCarryNotificationAllowlist() {
+      DataSet dataSet = datasetWithNamedApis(null, null);
+      NamedApi ngsiLd = api("Weather NGSI-LD", "weather-ld", null);
+      ngsiLd.setStandard(ApiStandard.NGSI_LD);
+      ngsiLd.setNotificationAllowlist(List.of("https://*.stadt-x.de/", "https://p.example.org/"));
+      NamedApi other = api("Other NGSI-LD", "other-ld", null);
+      other.setStandard(ApiStandard.NGSI_LD);
+      dataSet.getNamedApis().add(ngsiLd);
+      dataSet.getNamedApis().add(other);
+      var jsonCaptor = stubKafkaSend();
+
+      publisher.publishCreateRequested(dataSet);
+
+      var payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      Map<String, JsonNode> bySlug = new HashMap<>();
+      payload.get("namedApis").forEach(node -> bySlug.put(node.get("slug").asString(), node));
+      assertThat(bySlug.get("weather-ld").get("notificationAllowlist"))
+          .extracting(JsonNode::asString)
+          .containsExactly("https://*.stadt-x.de/", "https://p.example.org/");
+      assertThat(bySlug.get("other-ld").get("notificationAllowlist"))
+          .as("no union across the named APIs of the dataset")
+          .isEmpty();
+      assertThat(bySlug.get("traffic").get("notificationAllowlist").isArray())
+          .as("the list is sent also when it is empty")
+          .isTrue();
+      assertThat(bySlug.get("traffic").get("notificationAllowlist")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("DatasetUpdate trigger carries the changed notificationAllowlist (R-49)")
+    void updateTriggerCarriesNotificationAllowlist() {
+      DataSet dataSet = new DataSet();
+      dataSet.setId(UUID.randomUUID());
+      dataSet.setName("test");
+      dataSet.setOpenDataAccess(false);
+      NamedApi ngsiLd = api("Weather NGSI-LD", "weather-ld", "route-1");
+      ngsiLd.setStandard(ApiStandard.NGSI_LD);
+      ngsiLd.setNotificationAllowlist(List.of("https://a.example.org/hook"));
+      dataSet.setNamedApis(new java.util.HashSet<>(Set.of(ngsiLd)));
+      dataSet.setProjectId("proj-1");
+      dataSet.setServiceId("svc-1");
+      var jsonCaptor = stubKafkaSend();
+
+      publisher.publishUpdateRequested(dataSet, Set.of());
+
+      var payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      assertThat(payload.get("namedApis").get(0).get("notificationAllowlist"))
+          .extracting(JsonNode::asString)
+          .containsExactly("https://a.example.org/hook");
     }
 
     @Test

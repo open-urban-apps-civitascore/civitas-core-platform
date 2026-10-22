@@ -6,6 +6,11 @@
 -- Response rules: join filter (AC-41) and /types, /attributes (AC-39, AC-40).
 return function(T)
     local rules, idx, DS, OTHER = T.rules, T.idx, T.DS, T.OTHER
+    -- D10: OPA decides which IDs of a response are own (allowed_ids; Rego
+    -- test_response_ids_of_dataset_only). OWN is that decision for the tests of the filter.
+    local function OWN(id)
+        return rules.has_dataset_prefix(id, DS)
+    end
     local own_site = T.id("ParkingSite:1")
     local foreign = T.id("WeatherObserved:1", OTHER)
 
@@ -13,13 +18,13 @@ return function(T)
         local body = T.json('[{"id":"' .. T.id("ParkingSpot:42") .. '","type":"ParkingSpot"},'
             .. '{"id":"' .. own_site .. '","type":"ParkingSite"},'
             .. '{"id":"' .. foreign .. '","type":"WeatherObserved"}]')
-        local out, changed = rules.filter_entities(body, DS, false)
+        local out, changed = rules.filter_entities(body, OWN, false)
         T.ok(changed)
         T.eq(#out, 2)
         T.eq(out[2].id, own_site)
-        local _, unchanged = rules.filter_entities(T.json('[{"id":"' .. own_site .. '"}]'), DS)
+        local _, unchanged = rules.filter_entities(T.json('[{"id":"' .. own_site .. '"}]'), OWN)
         T.ok(not unchanged)
-        out = rules.filter_entities(T.json('[{"id":"' .. foreign .. '"}]'), DS)
+        out = rules.filter_entities(T.json('[{"id":"' .. foreign .. '"}]'), OWN)
         T.eq(T.cjson.encode(out), "[]")
     end)
 
@@ -30,7 +35,7 @@ return function(T)
             .. '"refWeather":{"type":"Relationship","object":"' .. foreign .. '",'
             .. '"observedAt":"2026-10-15T10:00:00Z",'
             .. '"entity":{"id":"' .. foreign .. '","type":"WeatherObserved","temperature":{"type":"Property","value":5}}}}')
-        local out, changed = rules.filter_entities(body, DS, true)
+        local out, changed = rules.filter_entities(body, OWN, true)
         T.ok(changed)
         T.eq(out.refParkingSite.entity.id, own_site)
         T.eq(out.refWeather, { type = "Relationship", object = foreign,
@@ -47,7 +52,7 @@ return function(T)
             .. '"refObj":{"type":"Relationship","object":{"id":"' .. foreign .. '","type":"W"}},'
             .. '"refKv":{"id":"' .. foreign .. '","type":"W","temperature":3},'
             .. '"status":{"type":"Property","value":{"id":"urn:x:y","type":"NotAnEntity"}}}]')
-        local out = rules.filter_entities(body, DS, true)
+        local out = rules.filter_entities(body, OWN, true)
         local e = out[1]
         T.eq(e.refSite.entity.refW, { type = "Relationship", object = foreign })
         T.eq(#e.refList.entityList, 1)
@@ -64,7 +69,7 @@ return function(T)
             .. foreign .. '","entity":{"id":"' .. foreign .. '","type":"W"}}}},'
             .. '{"id":"' .. foreign .. '","type":"Feature","geometry":null,'
             .. '"properties":{"type":"WeatherObserved"}}]}')
-        local out, changed = rules.filter_entities(body, DS, false)
+        local out, changed = rules.filter_entities(body, OWN, false)
         T.ok(changed)
         T.eq(out.type, "FeatureCollection")
         T.eq(#out.features, 1)
@@ -72,9 +77,9 @@ return function(T)
         T.ok(out.features[1].properties.refWeather.entity, "flat keeps embedded objects")
         body = T.json('{"type":"FeatureCollection","features":[{"id":"' .. foreign
             .. '","type":"Feature"}]}')
-        T.eq(T.cjson.encode(rules.filter_entities(body, DS).features), "[]")
+        T.eq(T.cjson.encode(rules.filter_entities(body, OWN).features), "[]")
         local _, unchanged = rules.filter_entities(T.json('{"type":"FeatureCollection",'
-            .. '"features":[{"id":"' .. own_site .. '","type":"Feature"}]}'), DS)
+            .. '"features":[{"id":"' .. own_site .. '","type":"Feature"}]}'), OWN)
         T.ok(not unchanged)
     end)
 
@@ -92,9 +97,9 @@ return function(T)
             .. '"properties":{"type":"ParkingSpot","refWeather":{"type":"Relationship","object":"'
             .. foreign .. '","entity":{"id":"' .. foreign .. '","type":"W"}}}}'
         local out = rules.filter_entities(T.json('{"type":"FeatureCollection","features":['
-            .. feature .. ']}'), DS, true)
+            .. feature .. ']}'), OWN, true)
         T.eq(out.features[1].properties.refWeather, { type = "Relationship", object = foreign })
-        out = rules.filter_entities(T.json(feature), DS, true)
+        out = rules.filter_entities(T.json(feature), OWN, true)
         T.eq(out.properties.refWeather, { type = "Relationship", object = foreign })
     end)
 
@@ -114,7 +119,7 @@ return function(T)
             .. '"observedAt":"2026-10-15T10:00:00Z",'
             .. '"entity":{"type":"WeatherObserved","status":{"type":"Property","value":"'
             .. SECRET .. '"}}}}]')
-        local out, changed = rules.filter_entities(body, DS, true, true, rels)
+        local out, changed = rules.filter_entities(body, OWN, true, true, rels)
         T.ok(changed)
         T.eq(out[1].refParkingSite, { type = "Relationship", object = foreign,
                                       observedAt = "2026-10-15T10:00:00Z" })
@@ -123,14 +128,14 @@ return function(T)
         body = T.json('{"id":"' .. spot .. '","type":"ParkingSpot","status":"free",'
             .. '"refParkingSite":{"type":"Relationship","object":{"status":{"type":"Property",'
             .. '"value":"' .. SECRET .. '"}}}}')
-        out = rules.filter_entities(body, DS, true, true, rels)
+        out = rules.filter_entities(body, OWN, true, true, rels)
         T.eq(out.refParkingSite, nil, "the attribute is removed")
         T.eq(out.status, "free")
         no_secret(out)
         -- an embedded object with a foreign id, but an own object reference
         body = T.json('{"id":"' .. spot .. '","refParkingSite":{"object":"' .. own_site
             .. '","entity":{"id":"' .. foreign .. '","status":"' .. SECRET .. '"}}}')
-        out = rules.filter_entities(body, DS, true, true, rels)
+        out = rules.filter_entities(body, OWN, true, true, rels)
         T.eq(out.refParkingSite, { type = "Relationship", object = own_site })
     end)
 
@@ -139,25 +144,25 @@ return function(T)
         local body = T.json('[{"id":"' .. spot .. '","refParkingSite":{"entity":{'
             .. '"status":{"type":"Property","value":"' .. SECRET .. '"},'
             .. '"temperature":{"type":"Property","value":21}}}}]')
-        local out = rules.filter_entities(body, DS, true, true, rels)
+        local out = rules.filter_entities(body, OWN, true, true, rels)
         T.eq(out[1].refParkingSite, nil)
         T.eq(out[1].id, spot)
         no_secret(out)
         -- keyValues: the value of the Relationship is the embedded entity
         body = T.json('[{"id":"' .. spot .. '","refParkingSite":{"status":"' .. SECRET
             .. '","temperature":21}}]')
-        out = rules.filter_entities(body, DS, true, true, rels)
+        out = rules.filter_entities(body, OWN, true, true, rels)
         T.eq(out[1].refParkingSite, nil)
         no_secret(out)
         -- keyValues with a foreign id but without type: the reference stays
         body = T.json('[{"id":"' .. spot .. '","type":"ParkingSpot","refParkingSite":{"id":"'
             .. foreign .. '","status":"' .. SECRET .. '"}}]')
-        out = rules.filter_entities(body, DS, true, true, rels)
+        out = rules.filter_entities(body, OWN, true, true, rels)
         T.eq(out[1].refParkingSite, foreign)
         -- a list of embedded entities (keyValues, multi-object)
         body = T.json('[{"id":"' .. spot .. '","refParkingSite":[{"status":"' .. SECRET
             .. '"},"' .. own_site .. '"]}]')
-        out = rules.filter_entities(body, DS, true, true, rels)
+        out = rules.filter_entities(body, OWN, true, true, rels)
         T.eq(out[1].refParkingSite, { own_site })
         no_secret(out)
     end)
@@ -166,12 +171,12 @@ return function(T)
         local body = '[{"id":"' .. spot .. '","type":"ParkingSpot"},'
             .. '{"type":"WeatherObserved","status":{"type":"Property","value":"' .. SECRET
             .. '"}},{"id":null,"status":"' .. SECRET .. '"},"' .. SECRET .. '"]'
-        local out, changed = rules.filter_entities(T.json(body), DS, false, true, rels)
+        local out, changed = rules.filter_entities(T.json(body), OWN, false, true, rels)
         T.ok(changed)
         T.eq(#out, 1)
         T.eq(out[1].id, spot)
         no_secret(out)
-        local o = { dataset_id = DS, joined = true, inline = false, rels = rels }
+        local o = { own = OWN, joined = true, inline = false, rels = rels }
         local enc = rules.filter_response("entities", 200, "application/json", body, o,
             T.cjson)
         T.ok(enc and not enc:find(SECRET, 1, true), "filter_response")
@@ -185,7 +190,7 @@ return function(T)
             .. '"properties":{"status":{"type":"Property","value":"' .. SECRET .. '"}}},'
             .. '{"type":"Feature","properties":{"status":"' .. SECRET .. '"}}]}'
         for _, inline in ipairs({ true, false }) do
-            local out = rules.filter_entities(T.json(body), DS, inline, true, rels)
+            local out = rules.filter_entities(T.json(body), OWN, inline, true, rels)
             T.eq(#out.features, 1)
             T.eq(out.features[1].id, spot)
             no_secret(out)
@@ -194,11 +199,11 @@ return function(T)
         body = '{"type":"FeatureCollection","features":[{"id":"' .. spot .. '","type":"Feature",'
             .. '"properties":{"type":"ParkingSpot","refParkingSite":{"type":"Relationship",'
             .. '"object":"' .. foreign .. '","entity":{"status":"' .. SECRET .. '"}}}}]}'
-        local out = rules.filter_entities(T.json(body), DS, true, true, rels)
+        local out = rules.filter_entities(T.json(body), OWN, true, true, rels)
         T.eq(out.features[1].properties.refParkingSite,
             { type = "Relationship", object = foreign })
         -- a single Feature or entity that is not own cannot be sent (502)
-        local o = { dataset_id = DS, joined = true, inline = true, rels = rels }
+        local o = { own = OWN, joined = true, inline = true, rels = rels }
         T.eq(rules.filter_response("entities", 200, "application/geo+json",
             '{"type":"Feature","id":null,"properties":{"status":"' .. SECRET .. '"}}', o,
             T.cjson), nil)
@@ -211,18 +216,18 @@ return function(T)
             .. '"refParkingSite":{"type":"Relationship","object":"' .. own_site .. '",'
             .. '"entity":{"id":"' .. own_site .. '","type":"ParkingSite",'
             .. '"capacity":{"type":"Property","value":5}}}}]')
-        local out, changed = rules.filter_entities(body, DS, true, true, rels)
+        local out, changed = rules.filter_entities(body, OWN, true, true, rels)
         T.ok(not changed)
         T.eq(out[1].refParkingSite.entity.capacity.value, 5)
         -- keyValues: own embedded entity
         body = T.json('[{"id":"' .. spot .. '","type":"ParkingSpot","refParkingSite":{"id":"'
             .. own_site .. '","type":"ParkingSite","capacity":5}}]')
-        out, changed = rules.filter_entities(body, DS, true, true, rels)
+        out, changed = rules.filter_entities(body, OWN, true, true, rels)
         T.ok(not changed)
         T.eq(out[1].refParkingSite.capacity, 5)
         -- pick=status without join: the scoped query answers without id; the elements stay
         local plain = '[{"status":{"type":"Property","value":"free"}},{"status":"occupied"}]'
-        local o = { dataset_id = DS, joined = false, inline = false, rels = rels }
+        local o = { own = OWN, joined = false, inline = false, rels = rels }
         T.eq(rules.filter_response("entities", 200, "application/json", plain, o, T.cjson),
             plain)
         T.eq(rules.filter_response("entities", 200, "application/json",
@@ -233,9 +238,48 @@ return function(T)
         T.eq(rules.filter_response("entities", 200, "application/json", rel, o, T.cjson), rel)
         -- a Property value that is a JSON object stays (declared Property, keyValues)
         body = T.json('[{"id":"' .. spot .. '","type":"ParkingSpot","name":{"de":"x"}}]')
-        out, changed = rules.filter_entities(body, DS, true, true, rels)
+        out, changed = rules.filter_entities(body, OWN, true, true, rels)
         T.ok(not changed)
         T.eq(out[1].name, { de = "x" })
+    end)
+
+    T.test("D10: response_ids has every ID that the filter checks", function()
+        local body = '[{"id":"' .. spot .. '","refSite":{"object":"' .. own_site .. '",'
+            .. '"entity":{"id":"' .. own_site .. '","refW":{"object":"' .. foreign
+            .. '","entity":{"id":"' .. T.id("W:9", OTHER) .. '"}}}},'
+            .. '"refList":{"type":"ListRelationship","objectList":["' .. T.id("L:1", OTHER) .. '",'
+            .. '{"object":"' .. T.id("L:2") .. '"}],"entityList":[{"id":"' .. T.id("E:1", OTHER)
+            .. '"}]},"refKv":{"id":"' .. T.id("K:1", OTHER) .. '","type":"W"}},'
+            .. '{"id":"' .. foreign .. '"}]'
+        local o = { joined = true, inline = true, rels = rels }
+        local ids = rules.response_ids(200, "application/json", body, o, T.cjson)
+        local set = {}
+        for _, id in ipairs(ids) do
+            set[id] = true
+        end
+        for _, id in ipairs({ spot, own_site, foreign, T.id("W:9", OTHER), T.id("L:1", OTHER),
+                              T.id("L:2"), T.id("E:1", OTHER), T.id("K:1", OTHER) }) do
+            T.ok(set[id], id)
+        end
+        -- GeoJSON features and error answers
+        ids = rules.response_ids(200, "application/geo+json", '{"type":"FeatureCollection",'
+            .. '"features":[{"id":"' .. foreign .. '","type":"Feature"}]}', o, T.cjson)
+        T.eq(ids, { foreign })
+        T.eq(#rules.response_ids(404, "text/plain", "x", o, T.cjson), 0)
+        T.eq(rules.response_ids(200, "text/plain", "x", o, T.cjson), nil)
+        T.eq(rules.response_ids(200, "application/json", "{", o, T.cjson), nil)
+    end)
+
+    T.test("D10: the filter follows the decision of OPA, not the prefix", function()
+        local body = '[{"id":"' .. spot .. '"},{"id":"' .. foreign .. '"}]'
+        -- a decision that allows only the foreign ID keeps only that one
+        local o = { own = rules.own_predicate({ foreign }), joined = false, inline = false,
+                    rels = rels }
+        T.eq(T.json(rules.filter_response("entities", 200, "application/json", body, o, T.cjson)),
+            T.json('[{"id":"' .. foreign .. '"}]'))
+        -- an empty decision removes every entity
+        o.own = rules.own_predicate(nil)
+        T.eq(rules.filter_response("entities", 200, "application/json", body, o, T.cjson), "[]")
     end)
 
     T.test("H-4: broker Link rel=next/prev is removed, other links stay", function()
@@ -296,7 +340,7 @@ return function(T)
     end)
 
     -- G-2: the response filter fails closed.
-    local opts = { dataset_id = DS, inline = true }
+    local opts = { own = OWN, inline = true }
     local codec = T.cjson
     local own = T.id("ParkingSpot:1")
     local function rejected(msg, out, reason)

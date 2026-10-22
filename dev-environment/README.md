@@ -18,7 +18,7 @@ dev-environment/
 ├── frost/      # FROST IoT Server
 ├── geoserver/  # GeoServer OGC Services (OWS)
 ├── nifi/       # Apache NiFi (data integration / pipeline engine)
-└── ngsi-ld/    # NGSI-LD: Scorpio broker and its PostGIS database
+└── ngsi-ld/    # NGSI-LD: Scorpio broker, its PostGIS database and the context backend
 ```
 
 ---
@@ -246,7 +246,9 @@ cd apisix    && docker compose up -d
 | GeoServer OWS    | http://localhost:9080/geoserver/{workspace}/ows | via APISIX |
 | Apache NiFi      | https://localhost:8443/nifi                     | OIDC via Keycloak (no single-user login) |
 | NGSI-LD API      | http://api.localhost:9080/v1/datasets/{id}/{slug}/ngsi-ld/v1/... | via APISIX (plugin ngsi-ld-guard) → Scorpio |
-| NGSI-LD @context | http://api.localhost:9080/v1/datasets/{id}/{slug}/ngsi-ld/v1/jsonldContexts/{elementUrn}:{entityType} | via the named NGSI-LD API, access rules of the Dataset. `/v1/contexts/*` is internal only; APISIX answers 404 |
+| NGSI-LD @context | http://api.localhost:9080/v1/datasets/{id}/{slug}/ngsi-ld/v1/jsonldContexts/{elementUrn}:{entityType} | via the named NGSI-LD API, access rules of the Dataset. The old path `/v1/contexts/*` stays denied; APISIX answers 404 |
+| Context backend, read  | http://localhost:9095/{datasetId}/{elementUrn}:{entityType} | GET and HEAD only; debugging only |
+| Context backend, write | http://localhost:9096/ | Basic Auth, **dev only**: `config-adapter-ngsild` / `dev-only-context-store-password` |
 | Scorpio (direct) | http://localhost:9090/ngsi-ld/v1/types          | all Datasets, no checks; debugging only |
 | NGSI-LD database | localhost:5440                                  | ngb / ngb |
 
@@ -294,11 +296,21 @@ cd ngsi-ld   && docker compose down
   Behind a proxy, pass Maven proxy settings: `docker compose build --build-arg MAVEN_OPTS="-Dhttps.proxyHost=... -Dhttps.proxyPort=..."`.
 * **civitas-ngsild-db** holds one database `ngb` for all Datasets (the Scorpio default tenant).
   Datasets are separated by the Dataset ID in every entity ID (`urn:ngsi-ld:<datasetId>:<type>:<id>`).
-* The APISIX plugin **ngsi-ld-guard** (`apisix-plugins/ngsi-ld-guard`, mounted into APISIX) enforces
-  the Dataset boundary, validates writes and handles subscriptions. The config adapter puts it on
-  every NGSI-LD route.
-* History (Temporal API) comes from Scorpio. It is on in the dev environment
-  (`NGSILD_HISTORY_ENABLED=true`); the Helm default is off.
+* The APISIX plugin **ngsi-ld-guard** (`apisix-plugins/ngsi-ld-guard`, mounted into APISIX) parses
+  and validates the requests and enforces the decisions of OPA (policy `civitas/ngsild/decision`,
+  `authz/rego/policy/ngsild.rego`): the Dataset boundary, the write and subscription switches and
+  the subscription rules. The config adapter puts it on every NGSI-LD route.
+* The **context backend** `civitas-ngsild-contexts` (NGINX, image `nginxinc/nginx-unprivileged`,
+  configuration in `ngsi-ld/context-backend/`) holds the `@context` documents of the released
+  Datasets: one folder per Dataset, `/<datasetId>/<elementUrn>:<entityType>`, on the volume
+  `ngsild_contexts_volume`. The release saga writes the folder, unrelease and delete remove it.
+  Read listener 8080 (GET and HEAD) for APISIX, Scorpio and NiFi; write listener 8081 (Basic Auth,
+  WebDAV PUT and DELETE, JSON listing of `/`) for the config adapter. It runs without root and
+  with a read-only root file system. The credentials in `ngsi-ld/context-backend/htpasswd` and
+  `apps/docker-compose.yml` (`NGSILD_CONTEXT_STORE_*`) are for the local dev environment only.
+  When the volume is lost, unrelease and release the affected Datasets.
+* History (Temporal API) comes from Scorpio. It is on by default (D-e), in the dev environment
+  (`NGSILD_HISTORY_ENABLED=true`) and in Helm.
 
 A Dataset gets NGSI-LD through the pipeline editor: a Data sink "NGSI-LD" per entity type and a named
 API with the standard NGSI-LD. `ngsi-ld/smoke-test.sh` checks the whole path with two Datasets.

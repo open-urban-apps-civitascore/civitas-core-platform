@@ -46,6 +46,20 @@ export const isTableNameConflictError = (error: unknown) => {
   return problem.detail.includes('tableName') && /already use[sd]/.test(problem.detail)
 }
 
+// The entity type in the message of the backend; the pattern of an entity type allows no quote.
+const NGSI_LD_ENTITY_TYPE_IN_DETAIL = /entityType '([A-Za-z][A-Za-z0-9_]*)'/
+
+/**
+ * The entity type when the backend rejects an NGSI-LD Data storage because another Data storage of
+ * the dataset uses this entity type with another data structure version (decision D6), else null.
+ */
+export const ngsiLdEntityTypeOfVersionConflict = (error: unknown): string | null => {
+  const problem = problemWithStatus(error, 409)
+  if (!problem || !hasErrorType(problem, 'UNIQUE_CONSTRAINT_VIOLATION')) return null
+  if (!problem.detail.includes('data structure version')) return null
+  return NGSI_LD_ENTITY_TYPE_IN_DETAIL.exec(problem.detail)?.[1] ?? null
+}
+
 export const isNotDraftError = (error: unknown) => {
   const problem = problemWithStatus(error, 400)
   return !!problem && hasErrorType(problem, 'DATASET_NOT_EDITABLE')

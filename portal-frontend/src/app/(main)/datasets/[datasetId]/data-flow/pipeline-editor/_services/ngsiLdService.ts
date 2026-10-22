@@ -130,8 +130,47 @@ export const notificationAllowlistPatternProblem = (pattern: string): Notificati
 export const isValidNotificationAllowlist = (allowlist: readonly string[]): boolean =>
   allowlist.length <= MAX_NOTIFICATION_ALLOWLIST_PATTERNS && allowlist.every(isValidNotificationAllowlistPattern)
 
+const ALLOWLIST_PATTERN_ANY_CASE = new RegExp(ALLOWLIST_PATTERN.source, 'i')
+
+/**
+ * The form of an allowlist entry for the duplicate check: scheme and host in lower case, because
+ * their case has no meaning in a URL. The port and the path keep their case. The check uses the
+ * same pattern as the validation (without case), so it does not need the `URL` parser, which does
+ * not accept '*' in a host. An entry that does not match the pattern stays as it is.
+ */
+const allowlistPatternKey = (pattern: string): string => {
+  const match = ALLOWLIST_PATTERN_ANY_CASE.exec(pattern)
+  if (!match) return pattern
+  const [, scheme, host, port, path] = match
+  const portPart = port === undefined ? '' : `:${port}`
+  return `${scheme.toLowerCase()}://${host.toLowerCase()}${portPart}${path ?? ''}`
+}
+
+/** Whether the allowlist has this entry already. Scheme and host are compared without case. */
+export const hasNotificationAllowlistPattern = (allowlist: readonly string[], pattern: string): boolean => {
+  const key = allowlistPatternKey(pattern)
+  return allowlist.some(entry => allowlistPatternKey(entry) === key)
+}
+
+/**
+ * The data structure version of an NGSI-LD storage node. The versioned URN is the `element` of the
+ * sink configuration, which the backend compares (D6). The composite key identifies the version too.
+ */
+export type NgsiLdDataStructureVersion = Pick<NgsiLdNodeData, 'dataStructureVersionId' | 'dataStructureUrn'>
+
+/**
+ * Whether two nodes use the same data structure version. The check compares the versioned URNs when
+ * both nodes have one, else the composite keys. A node without a version has no conflict yet: the
+ * rule "node not configured" reports it.
+ */
+export const isSameDataStructureVersion = (a: NgsiLdDataStructureVersion, b: NgsiLdDataStructureVersion): boolean => {
+  if (a.dataStructureUrn && b.dataStructureUrn) return a.dataStructureUrn === b.dataStructureUrn
+  if (a.dataStructureVersionId && b.dataStructureVersionId) return a.dataStructureVersionId === b.dataStructureVersionId
+  return true
+}
+
 /** A use of an NGSI-LD entity type by an NGSI-LD storage node in another place of the dataset. */
-export interface NgsiLdEntityTypeUsage {
+export interface NgsiLdEntityTypeUsage extends NgsiLdDataStructureVersion {
   pipelineName: string
   /** The saved Data storage the node writes into; absent for a node that is not saved yet. */
   dataSinkId?: string
@@ -158,6 +197,8 @@ const ngsiLdUsages = (sessions: readonly PipelineSession[]): NgsiLdUsage[] =>
               pipelineName: session.pipeline.name || session.name,
               entityType: node.data.ngsiLdEntityType,
               dataSinkId: node.data.entityId,
+              dataStructureVersionId: node.data.dataStructureVersionId,
+              dataStructureUrn: node.data.dataStructureUrn,
               data: node.data,
             },
           ]
@@ -166,14 +207,14 @@ const ngsiLdUsages = (sessions: readonly PipelineSession[]): NgsiLdUsage[] =>
   )
 
 /**
- * Several pipelines can write into one NGSI-LD Data storage (decision E10), so a use of the same
- * entity type is no conflict when it writes into the same saved Data storage. Every other use is a
- * second Data storage with this entity type, which the dataset does not allow.
+ * Several NGSI-LD Data storages of a dataset can have the same entity type (decision D5), but they
+ * must all use the same data structure version (decision D6). This gives the first use with another
+ * version, or null.
  */
 export const conflictingNgsiLdUsage = (
   usages: readonly NgsiLdEntityTypeUsage[] | undefined,
-  dataSinkId: string | undefined,
-): NgsiLdEntityTypeUsage | null => usages?.find(usage => !dataSinkId || usage.dataSinkId !== dataSinkId) ?? null
+  version: NgsiLdDataStructureVersion,
+): NgsiLdEntityTypeUsage | null => usages?.find(usage => !isSameDataStructureVersion(usage, version)) ?? null
 
 /** The uses of each NGSI-LD entity type outside the given pipeline. */
 export const ngsiLdEntityTypeUsagesOutsideSession = (
@@ -183,37 +224,34 @@ export const ngsiLdEntityTypeUsagesOutsideSession = (
   const usages: Record<string, NgsiLdEntityTypeUsage[]> = {}
   for (const usage of ngsiLdUsages(sessions)) {
     if (usage.sessionId === sessionId) continue
-    const { pipelineName, dataSinkId } = usage
-    usages[usage.entityType] = [...(usages[usage.entityType] ?? []), { pipelineName, dataSinkId }]
+    const { pipelineName, dataSinkId, dataStructureVersionId, dataStructureUrn } = usage
+    usages[usage.entityType] = [
+      ...(usages[usage.entityType] ?? []),
+      { pipelineName, dataSinkId, dataStructureVersionId, dataStructureUrn },
+    ]
   }
   return usages
 }
 
 /**
- * The pipeline using this entity type in an NGSI-LD storage node that writes into another Data
- * storage than the given node, or null.
+ * The pipeline with another NGSI-LD storage node that uses this entity type with another data
+ * structure version than the given node (decision D6), or null.
  */
-export const ngsiLdEntityTypeOwnerOutsideNode = (
+export const ngsiLdEntityTypeVersionConflictOutsideNode = (
   sessions: readonly PipelineSession[],
   nodeId: string,
   entityType: string,
-  dataSinkId?: string,
+  version: NgsiLdDataStructureVersion,
 ): string | null => {
   if (entityType === '') return null
   const usages = ngsiLdUsages(sessions).filter(usage => usage.nodeId !== nodeId && usage.entityType === entityType)
-  return conflictingNgsiLdUsage(usages, dataSinkId)?.pipelineName ?? null
+  return conflictingNgsiLdUsage(usages, version)?.pipelineName ?? null
 }
 
 /** The fields of an NGSI-LD storage node that describe its Data storage, the same in every pipeline using it. */
 export type NgsiLdStorageFields = Pick<
   NgsiLdNodeData,
-  | 'entityId'
-  | 'configurationUrn'
-  | 'dataStructureVersionId'
-  | 'dataStructureUrn'
-  | 'ngsiLdEntityType'
-  | 'notificationAllowlist'
-  | 'configured'
+  'entityId' | 'configurationUrn' | 'dataStructureVersionId' | 'dataStructureUrn' | 'ngsiLdEntityType' | 'configured'
 >
 
 export const ngsiLdStorageFields = (data: NgsiLdNodeData): NgsiLdStorageFields => ({
@@ -222,7 +260,6 @@ export const ngsiLdStorageFields = (data: NgsiLdNodeData): NgsiLdStorageFields =
   dataStructureVersionId: data.dataStructureVersionId,
   dataStructureUrn: data.dataStructureUrn,
   ngsiLdEntityType: data.ngsiLdEntityType,
-  notificationAllowlist: data.notificationAllowlist,
   configured: data.configured,
 })
 
@@ -255,9 +292,7 @@ export const sharableNgsiLdStorage = (
  * write into the same Data storage then take the same change.
  */
 export const isNgsiLdStorageChange = (updates: Record<string, unknown>): boolean =>
-  ['dataStructureVersionId', 'dataStructureUrn', 'ngsiLdEntityType', 'notificationAllowlist'].some(
-    key => key in updates,
-  )
+  ['dataStructureVersionId', 'dataStructureUrn', 'ngsiLdEntityType'].some(key => key in updates)
 
 /** The names of the other pipelines that write into this saved NGSI-LD Data storage. */
 export const pipelinesSharingNgsiLdStorage = (
@@ -270,6 +305,24 @@ export const pipelinesSharingNgsiLdStorage = (
     usage => usage.sessionId !== sessionId && usage.dataSinkId === dataSinkId,
   )
   return [...new Set(sharing.map(usage => usage.pipelineName))]
+}
+
+/**
+ * The configurationUrn of the saved NGSI-LD Data storage, from the first node of these pipelines
+ * that writes into it, or undefined.
+ */
+export const ngsiLdStorageConfigurationUrn = (
+  pipelines: readonly Pipeline[],
+  dataSinkId: string,
+): string | undefined => {
+  for (const pipeline of pipelines) {
+    for (const node of pipeline.nodes) {
+      if (isNgsiLdNodeData(node.data) && node.data.entityId === dataSinkId && node.data.configurationUrn) {
+        return node.data.configurationUrn
+      }
+    }
+  }
+  return undefined
 }
 
 /**
@@ -288,10 +341,7 @@ export const withSharedNgsiLdStorage = (pipeline: Pipeline, fields: NgsiLdStorag
   return hasChanged ? { ...pipeline, nodes } : pipeline
 }
 
-/** An NGSI-LD storage node is configured with a data structure, a valid entity type and valid allowlist entries. */
+/** An NGSI-LD storage node is configured with a data structure and a valid entity type. */
 export const isNgsiLdNodeConfigured = (
-  data: Pick<NgsiLdNodeData, 'dataStructureVersionId' | 'ngsiLdEntityType' | 'notificationAllowlist'>,
-): boolean =>
-  !!data.dataStructureVersionId &&
-  isValidNgsiLdEntityType(data.ngsiLdEntityType) &&
-  isValidNotificationAllowlist(data.notificationAllowlist ?? [])
+  data: Pick<NgsiLdNodeData, 'dataStructureVersionId' | 'ngsiLdEntityType'>,
+): boolean => !!data.dataStructureVersionId && isValidNgsiLdEntityType(data.ngsiLdEntityType)

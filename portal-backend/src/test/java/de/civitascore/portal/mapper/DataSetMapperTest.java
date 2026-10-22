@@ -7,6 +7,7 @@ import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.input.DataSetInputDTO;
 import de.civitascore.portal.model.input.NamedApiInputDTO;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -77,6 +78,62 @@ class DataSetMapperTest {
 
     assertThat(entity.isSubscriptionsEnabled()).isTrue();
     assertThat(mapper.toNamedApiOutputDto(entity).isSubscriptionsEnabled()).isTrue();
+  }
+
+  @Test
+  @DisplayName("writesEnabled is false when the input does not send it (AC-50)")
+  void writesEnabledDefaultsToFalse() {
+    NamedApiInputDTO dto = new NamedApiInputDTO();
+    dto.setSlug("ngsi-ld");
+    dto.setStandard(ApiStandard.NGSI_LD);
+
+    assertThat(dto.getWritesEnabled()).isFalse();
+    assertThat(mapper.toNamedApiEntity(dto).isWritesEnabled()).isFalse();
+    assertThat(new NamedApi().isWritesEnabled()).isFalse();
+  }
+
+  @Test
+  @DisplayName("writesEnabled goes from the input to the entity and to the output (AC-51)")
+  void writesEnabledIsMapped() {
+    NamedApiInputDTO dto = new NamedApiInputDTO();
+    dto.setSlug("ngsi-ld");
+    dto.setStandard(ApiStandard.NGSI_LD);
+    dto.setWritesEnabled(true);
+
+    NamedApi entity = mapper.toNamedApiEntity(dto);
+
+    assertThat(entity.isWritesEnabled()).isTrue();
+    assertThat(mapper.toNamedApiOutputDto(entity).isWritesEnabled()).isTrue();
+    assertThat(entity.isSubscriptionsEnabled()).isFalse();
+  }
+
+  @Test
+  @DisplayName("notificationAllowlist is empty when the input does not send it (R-49)")
+  void notificationAllowlistDefaultsToEmpty() {
+    NamedApiInputDTO dto = new NamedApiInputDTO();
+    dto.setSlug("ngsi-ld");
+    dto.setStandard(ApiStandard.NGSI_LD);
+
+    assertThat(dto.getNotificationAllowlist()).isEmpty();
+    assertThat(mapper.toNamedApiEntity(dto).getNotificationAllowlist()).isEmpty();
+    assertThat(new NamedApi().getNotificationAllowlist()).isEmpty();
+    assertThat(NamedApi.builder().build().getNotificationAllowlist()).isEmpty();
+    assertThat(mapper.toNamedApiOutputDto(new NamedApi()).getNotificationAllowlist()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("notificationAllowlist goes from the input to the entity and to the output (R-49)")
+  void notificationAllowlistIsMapped() {
+    NamedApiInputDTO dto = new NamedApiInputDTO();
+    dto.setSlug("ngsi-ld");
+    dto.setStandard(ApiStandard.NGSI_LD);
+    dto.setNotificationAllowlist(List.of("https://*.stadt-x.de/"));
+
+    NamedApi entity = mapper.toNamedApiEntity(dto);
+
+    assertThat(entity.getNotificationAllowlist()).containsExactly("https://*.stadt-x.de/");
+    assertThat(mapper.toNamedApiOutputDto(entity).getNotificationAllowlist())
+        .containsExactly("https://*.stadt-x.de/");
   }
 
   // The portal lists the APIs a removal takes along by matching Layers to them through this id.

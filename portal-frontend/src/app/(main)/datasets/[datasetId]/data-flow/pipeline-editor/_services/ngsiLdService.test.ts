@@ -7,14 +7,18 @@ import type { NgsiLdNodeData } from '../_types/nodes'
 import type { PipelineNode } from '../_types/pipeline'
 import type { PipelineSession } from '../_types/session'
 import {
+  conflictingNgsiLdUsage,
+  hasNotificationAllowlistPattern,
   isNgsiLdNodeConfigured,
+  isSameDataStructureVersion,
   isValidNgsiLdEntityType,
   isValidNotificationAllowlist,
   isValidNotificationAllowlistPattern,
   MAX_NOTIFICATION_ALLOWLIST_PATTERN_LENGTH,
   MAX_NOTIFICATION_ALLOWLIST_PATTERNS,
-  ngsiLdEntityTypeOwnerOutsideNode,
   ngsiLdEntityTypeUsagesOutsideSession,
+  ngsiLdEntityTypeVersionConflictOutsideNode,
+  ngsiLdStorageConfigurationUrn,
   ngsiLdStorageFields,
   notificationAllowlistPatternProblem,
   pipelinesSharingNgsiLdStorage,
@@ -36,7 +40,6 @@ const ngsiLdNode = (nodeId: string, ngsiLdEntityType: string, entityId?: string)
       configured: true,
       entityType: 'ngsiLd',
       ngsiLdEntityType,
-      notificationAllowlist: [],
       dataStructureVersionId: 'ds-1/v-1',
       dataStructureUrn: URN,
       ...(entityId ? { entityId, configurationUrn: `urn:sink:${entityId}:1.0.0` } : {}),
@@ -281,35 +284,78 @@ describe('isValidNotificationAllowlist', () => {
   })
 })
 
-describe('isNgsiLdNodeConfigured', () => {
-  const configured = { dataStructureVersionId: 'ds-1/v-1', ngsiLdEntityType: 'Weather', notificationAllowlist: [] }
+describe('hasNotificationAllowlistPattern', () => {
+  const allowlist = ['https://*.Example.org/Path']
 
-  it('needs a data structure, a valid entity type and valid allowlist entries', () => {
-    expect(isNgsiLdNodeConfigured(configured)).toBe(true)
-    expect(isNgsiLdNodeConfigured({ ...configured, dataStructureVersionId: undefined })).toBe(false)
-    expect(isNgsiLdNodeConfigured({ ...configured, ngsiLdEntityType: '' })).toBe(false)
-    expect(isNgsiLdNodeConfigured({ ...configured, notificationAllowlist: ['http://localhost/'] })).toBe(false)
-    const tooMany = Array.from({ length: 101 }, (_, i) => `https://p${i}.example.org/`)
-    expect(isNgsiLdNodeConfigured({ ...configured, notificationAllowlist: tooMany })).toBe(false)
+  it('finds an entry that differs only in the case of the scheme or the host (R-32)', () => {
+    expect(hasNotificationAllowlistPattern(allowlist, 'https://*.Example.org/Path')).toBe(true)
+    expect(hasNotificationAllowlistPattern(allowlist, 'HTTPS://*.EXAMPLE.ORG/Path')).toBe(true)
+  })
+
+  it('keeps the case of the path, the port and an entry that is not valid', () => {
+    expect(hasNotificationAllowlistPattern(allowlist, 'https://*.example.org/path')).toBe(false)
+    expect(hasNotificationAllowlistPattern(allowlist, 'https://*.example.org:8443/Path')).toBe(false)
+    expect(hasNotificationAllowlistPattern(['ftp://A.org/'], 'ftp://a.org/')).toBe(false)
+    expect(hasNotificationAllowlistPattern(['ftp://A.org/'], 'ftp://A.org/')).toBe(true)
   })
 })
 
-describe('NGSI-LD entity types across the pipelines of a dataset', () => {
+describe('isNgsiLdNodeConfigured', () => {
+  const configured = { dataStructureVersionId: 'ds-1/v-1', ngsiLdEntityType: 'Weather' }
+
+  it('needs a data structure and a valid entity type', () => {
+    expect(isNgsiLdNodeConfigured(configured)).toBe(true)
+    expect(isNgsiLdNodeConfigured({ ...configured, dataStructureVersionId: undefined })).toBe(false)
+    expect(isNgsiLdNodeConfigured({ ...configured, ngsiLdEntityType: '' })).toBe(false)
+  })
+})
+
+describe('NGSI-LD entity types across the pipelines of a dataset (D5, D6)', () => {
   const sessions = [
     session('s-1', 'Weather', [ngsiLdNode('ngsi-1', 'WeatherObserved')]),
     session('s-2', 'Parking', [ngsiLdNode('ngsi-2', 'ParkingSpot'), ngsiLdNode('ngsi-3', '')]),
   ]
+  const SAME_VERSION = { dataStructureVersionId: 'ds-1/v-1', dataStructureUrn: URN }
+  const OTHER_VERSION = { dataStructureVersionId: 'ds-1/v-2', dataStructureUrn: URN.replace('1.0.0', '2.0.0') }
 
-  it('names the pipelines that use each entity type outside the given pipeline', () => {
+  it('names the pipelines and the data structure versions of each entity type outside the given pipeline', () => {
     expect(ngsiLdEntityTypeUsagesOutsideSession(sessions, 's-1')).toEqual({
-      ParkingSpot: [{ pipelineName: 'Parking', dataSinkId: undefined }],
+      ParkingSpot: [{ pipelineName: 'Parking', dataSinkId: undefined, ...SAME_VERSION }],
     })
   })
 
-  it('finds the pipeline of another node with the same entity type', () => {
-    expect(ngsiLdEntityTypeOwnerOutsideNode(sessions, 'ngsi-9', 'WeatherObserved')).toBe('Weather')
-    expect(ngsiLdEntityTypeOwnerOutsideNode(sessions, 'ngsi-1', 'WeatherObserved')).toBeNull()
-    expect(ngsiLdEntityTypeOwnerOutsideNode(sessions, 'ngsi-9', '')).toBeNull()
+  it('allows another node with the same entity type and the same data structure version', () => {
+    expect(ngsiLdEntityTypeVersionConflictOutsideNode(sessions, 'ngsi-9', 'WeatherObserved', SAME_VERSION)).toBeNull()
+  })
+
+  it('names the pipeline of another node with the same entity type and another data structure version', () => {
+    expect(ngsiLdEntityTypeVersionConflictOutsideNode(sessions, 'ngsi-9', 'WeatherObserved', OTHER_VERSION)).toBe(
+      'Weather',
+    )
+    expect(ngsiLdEntityTypeVersionConflictOutsideNode(sessions, 'ngsi-1', 'WeatherObserved', OTHER_VERSION)).toBeNull()
+    expect(ngsiLdEntityTypeVersionConflictOutsideNode(sessions, 'ngsi-9', '', OTHER_VERSION)).toBeNull()
+  })
+
+  it('compares the versioned URN first and the composite key only when a URN is missing', () => {
+    expect(isSameDataStructureVersion(SAME_VERSION, { ...SAME_VERSION, dataStructureVersionId: 'other' })).toBe(true)
+    expect(isSameDataStructureVersion(SAME_VERSION, { ...SAME_VERSION, dataStructureUrn: 'urn:other' })).toBe(false)
+    expect(isSameDataStructureVersion({ dataStructureVersionId: 'ds-1/v-1' }, SAME_VERSION)).toBe(true)
+    expect(isSameDataStructureVersion({ dataStructureVersionId: 'ds-1/v-2' }, SAME_VERSION)).toBe(false)
+  })
+
+  it('finds no conflict while a node has no data structure version', () => {
+    expect(isSameDataStructureVersion({}, OTHER_VERSION)).toBe(true)
+    expect(ngsiLdEntityTypeVersionConflictOutsideNode(sessions, 'ngsi-9', 'WeatherObserved', {})).toBeNull()
+  })
+
+  it('finds the first use with another data structure version', () => {
+    const usages = [
+      { pipelineName: 'A', ...SAME_VERSION },
+      { pipelineName: 'B', ...OTHER_VERSION },
+    ]
+    expect(conflictingNgsiLdUsage(usages, SAME_VERSION)?.pipelineName).toBe('B')
+    expect(conflictingNgsiLdUsage(usages.slice(0, 1), SAME_VERSION)).toBeNull()
+    expect(conflictingNgsiLdUsage(undefined, SAME_VERSION)).toBeNull()
   })
 })
 
@@ -320,18 +366,6 @@ describe('several pipelines writing into one NGSI-LD Data storage (E10)', () => 
     session('s-3', 'Neu', [ngsiLdNode('ngsi-3', 'WeatherObserved')]),
   ]
   const dataOf = (node: PipelineNode) => node.data as NgsiLdNodeData
-
-  it('allows the entity type for a node that writes into the same Data storage', () => {
-    const twoPipelines = sessions.slice(0, 2)
-    expect(ngsiLdEntityTypeOwnerOutsideNode(twoPipelines, 'ngsi-2', 'WeatherObserved', 'sink-1')).toBeNull()
-  })
-
-  it('rejects the entity type for a node without or with another Data storage', () => {
-    expect(ngsiLdEntityTypeOwnerOutsideNode(sessions, 'ngsi-3', 'WeatherObserved')).toBe('Stammdaten')
-    expect(ngsiLdEntityTypeOwnerOutsideNode(sessions.slice(0, 2), 'ngsi-9', 'WeatherObserved', 'sink-2')).toBe(
-      'Stammdaten',
-    )
-  })
 
   it('offers the saved Data storage of another pipeline to a new node with the same entity type', () => {
     const newNode = sessions[2].pipeline.nodes[0]
@@ -346,16 +380,22 @@ describe('several pipelines writing into one NGSI-LD Data storage (E10)', () => 
     expect(sharableNgsiLdStorage(sessions, 's-2', { id: savedNode.id, data: dataOf(savedNode) })).toBeNull()
   })
 
+  it('gives the configurationUrn of the Data storage from the pipelines that write into it (R-16)', () => {
+    const pipelines = sessions.map(candidate => candidate.pipeline)
+    expect(ngsiLdStorageConfigurationUrn(pipelines, 'sink-1')).toBe('urn:sink:sink-1:1.0.0')
+    expect(ngsiLdStorageConfigurationUrn(pipelines, 'sink-2')).toBeUndefined()
+  })
+
   it('names the other pipelines that write into the Data storage', () => {
     expect(pipelinesSharingNgsiLdStorage(sessions, 's-1', 'sink-1')).toEqual(['Messwerte'])
     expect(pipelinesSharingNgsiLdStorage(sessions, 's-1', undefined)).toEqual([])
   })
 
   it('applies a change of the Data storage to the nodes of another pipeline that write into it', () => {
-    const changed = { ...dataOf(sessions[0].pipeline.nodes[0]), notificationAllowlist: ['https://*.example.org/'] }
+    const changed = { ...dataOf(sessions[0].pipeline.nodes[0]), dataStructureUrn: `${URN}-changed` }
     const otherPipeline = sessions[1].pipeline
     const updated = withSharedNgsiLdStorage(otherPipeline, ngsiLdStorageFields(changed))
-    expect(dataOf(updated.nodes[0]).notificationAllowlist).toEqual(['https://*.example.org/'])
+    expect(dataOf(updated.nodes[0]).dataStructureUrn).toBe(`${URN}-changed`)
     expect(withSharedNgsiLdStorage(updated, ngsiLdStorageFields(changed))).toBe(updated)
     expect(withSharedNgsiLdStorage(sessions[2].pipeline, ngsiLdStorageFields(changed))).toBe(sessions[2].pipeline)
   })

@@ -120,9 +120,7 @@
   "concurrentlySchedulableTaskCount": 1,
   "componentType": "PROCESSOR",
   "retryCount": 10,
-  "retriedRelationships": [
-    "retry"
-  ],
+  "retriedRelationships": [],
   "backoffMechanism": "PENALIZE_FLOWFILE",
   "maxBackoffPeriod": "10 mins"
 }

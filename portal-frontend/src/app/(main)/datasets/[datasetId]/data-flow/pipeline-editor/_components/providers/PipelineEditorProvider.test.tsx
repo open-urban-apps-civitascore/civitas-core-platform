@@ -33,6 +33,7 @@ import {
   getRemovedMappingUrns,
   hasDataSinkChanged,
   hasMappingChanged,
+  isDataSinkSavedInSnapshots,
   isDestructiveDataSinkChange,
   MissingDataStructureUrnError,
   updateNodeData,
@@ -303,6 +304,7 @@ beforeEach(() => {
   vi.mocked(buildDataSinkPayloads).mockReturnValue([])
   vi.mocked(buildMappingArtifacts).mockReturnValue([])
   vi.mocked(createMappingSnapshot).mockReturnValue({})
+  vi.mocked(isDataSinkSavedInSnapshots).mockReset().mockReturnValue(false)
   vi.mocked(getRemovedMappingUrns).mockReturnValue([])
   vi.mocked(hasDataSinkChanged).mockReturnValue(false)
   vi.mocked(hasMappingChanged).mockReturnValue(true)
@@ -2948,7 +2950,7 @@ describe('PipelineEditorProviderComponent', () => {
   })
 
   describe('NGSI-LD Data storage of several pipelines (E10)', () => {
-    const makeNgsiLdNode = (id: string, entityId?: string, notificationAllowlist: string[] = []): PipelineNode => ({
+    const makeNgsiLdNode = (id: string, entityId?: string): PipelineNode => ({
       id,
       type: PIPELINE_NODE_TYPES.NgsiLd,
       position: { x: 0, y: 0 },
@@ -2960,7 +2962,6 @@ describe('PipelineEditorProviderComponent', () => {
         dataStructureVersionId: 'ds-1/v-1',
         dataStructureUrn: 'urn:element:1.0.0',
         ngsiLdEntityType: 'WeatherObserved',
-        notificationAllowlist,
       } as unknown as ControlNodeData,
     })
 
@@ -2994,12 +2995,12 @@ describe('PipelineEditorProviderComponent', () => {
       render(<Wrapper />)
 
       act(() => {
-        contextRef.current?.updateNode('ngsi-1', { notificationAllowlist: ['https://*.example.org/'] })
+        contextRef.current?.updateNode('ngsi-1', { dataStructureUrn: 'urn:element:2.0.0' })
       })
 
       const otherSession = sessionManagerRef.current?.sessions.find(session => session.id === 'session-2')
       expect(otherSession?.isDirty).toBe(true)
-      expect(otherSession?.pipeline.nodes[0].data).toMatchObject({ notificationAllowlist: ['https://*.example.org/'] })
+      expect(otherSession?.pipeline.nodes[0].data).toMatchObject({ dataStructureUrn: 'urn:element:2.0.0' })
     })
 
     it('saves the shared Data storage once when two pipelines change it', async () => {
@@ -3025,6 +3026,71 @@ describe('PipelineEditorProviderComponent', () => {
 
       expect(mockUpdateDataSinkMutateAsync).toHaveBeenCalledOnce()
       expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledTimes(2)
+    })
+
+    const mockUpdateDataSink = (mutateAsync: ReturnType<typeof vi.fn>) =>
+      vi.mocked(useUpdateDataSink).mockReturnValue({
+        mutate: vi.fn(),
+        mutateAsync,
+        isPending: false,
+      } as unknown as ReturnType<typeof useUpdateDataSink>)
+
+    it('shows the D6 conflict of the backend instead of a generic save failure', async () => {
+      mockUpdateDataSink(
+        vi
+          .fn()
+          .mockRejectedValue(
+            mockApiError(
+              409,
+              "Another NGSI_LD DataSink of this dataset uses entityType 'WeatherObserved' with another data structure version. All NGSI_LD DataSinks of one entity type must use the same data structure version",
+              'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION',
+            ),
+          ),
+      )
+      vi.mocked(buildDataSinkPayloads).mockReturnValue([
+        { nodeId: 'ngsi-1', entityId: 'sink-1', payload: { dataSinkType: 'NGSI_LD' } as never },
+      ])
+      vi.mocked(hasDataSinkChanged).mockReturnValue(true)
+      vi.mocked(isDataSinkSavedInSnapshots).mockReturnValueOnce(false)
+
+      renderProviderWithSessions([sessionWithNgsiLdNode('session-1', makeNgsiLdNode('ngsi-1', 'sink-1'), true)])
+
+      let result: boolean | undefined
+      await act(async () => {
+        result = await contextRef.current?.saveAllPipelines()
+      })
+
+      expect(result).toBe(false)
+      expect(mockUpdatePipelineMutateAsync).not.toHaveBeenCalled()
+      expect(toast.error).toHaveBeenCalledWith('header.ngsiLdEntityTypeVersionConflict')
+      expect(toast.error).not.toHaveBeenCalledWith('header.saveFailed')
+      expect(toast.error).not.toHaveBeenCalledWith('header.tableNameConflict')
+    })
+
+    it('gives the node the configurationUrn of the saved Data storage when the update is skipped (R-16)', async () => {
+      const mockUpdateDataSinkMutateAsync = vi.fn()
+      mockUpdateDataSink(mockUpdateDataSinkMutateAsync)
+      vi.mocked(buildDataSinkPayloads).mockReturnValue([
+        { nodeId: 'ngsi-1', entityId: 'sink-1', payload: { dataSinkType: 'NGSI_LD' } as never },
+      ])
+      vi.mocked(hasDataSinkChanged).mockReturnValue(true)
+      // The other pipeline saved this configuration of the Data storage before.
+      vi.mocked(isDataSinkSavedInSnapshots).mockReturnValueOnce(true)
+      const savedNode = makeNgsiLdNode('ngsi-2', 'sink-1')
+      savedNode.data = { ...savedNode.data, configurationUrn: 'urn:sink-1:2.0.0' } as typeof savedNode.data
+
+      renderProviderWithSessions([
+        sessionWithNgsiLdNode('session-1', makeNgsiLdNode('ngsi-1', 'sink-1'), true),
+        sessionWithNgsiLdNode('session-2', savedNode),
+      ])
+
+      await act(async () => {
+        await contextRef.current?.saveAllPipelines()
+      })
+
+      expect(mockUpdateDataSinkMutateAsync).not.toHaveBeenCalled()
+      expect(updateNodeData).toHaveBeenCalledWith(expect.anything(), 'ngsi-1', { configurationUrn: 'urn:sink-1:2.0.0' })
+      expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledOnce()
     })
   })
 

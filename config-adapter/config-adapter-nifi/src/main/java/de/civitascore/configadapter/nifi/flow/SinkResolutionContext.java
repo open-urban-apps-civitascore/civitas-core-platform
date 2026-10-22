@@ -18,9 +18,10 @@ package de.civitascore.configadapter.nifi.flow;
  * @param datasetId the dataset's technical id from the trigger, used to derive the dedicated
  *     per-DataSet PostGIS schema (same {@code WorkspaceNames} rule as the GeoServer workspace);
  *     null when the saga carries none
- * @param sinkPipelineCount how many pipelines of the saga write into this datasink, at least 1. An
- *     NGSI_LD sink can be the target of several pipelines (spec E10); each then writes only part of
- *     the entity's attributes
+ * @param sinkPipelineCount how many pipelines of the saga write into the data of this datasink, at
+ *     least 1. An NGSI_LD sink can be the target of several pipelines (spec E10), and several
+ *     NGSI_LD sinks of one entity type write into the same entities (spec D5); each pipeline then
+ *     writes only part of the entity's attributes
  */
 public record SinkResolutionContext(
     String frostProjectId, String datasetId, int sinkPipelineCount) {

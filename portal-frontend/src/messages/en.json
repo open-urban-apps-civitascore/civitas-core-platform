@@ -391,7 +391,12 @@
               "contexts": "@context",
               "subscriptions": "Subscriptions",
               "subscriptionsOn": "On",
-              "subscriptionsOff": "Off"
+              "subscriptionsOff": "Off",
+              "writes": "Data writes",
+              "writesOn": "On",
+              "writesOff": "Off",
+              "allowlist": "Notification targets",
+              "allowlistNone": "None: no subscription possible"
             },
             "ngsiLd": "NGSI-LD API",
             "ngsiLdSubtitle": "Context Data"
@@ -573,7 +578,30 @@
               "contextsTitle": "JSON-LD Contexts",
               "contextsHint": "Use these @context URLs to read and write the entities of each entity type.",
               "subscriptionsEnabled": "Enable subscriptions",
-              "subscriptionsEnabledHint": "Clients can subscribe to changes of the entities through this API. Off: creating subscriptions is rejected, and existing subscriptions of the Dataset send no notifications when no NGSI-LD API of the Dataset has subscriptions on."
+              "subscriptionsEnabledHint": "Clients can subscribe to changes of the entities through this API. Off: creating subscriptions is rejected, and existing subscriptions of the Dataset send no notifications when no NGSI-LD API of the Dataset has subscriptions on.",
+              "writesEnabled": "Enable data writes",
+              "writesEnabledHint": "Logged-in clients with the write permission can create, change and delete entities through this API. Off: write requests are rejected. Reading stays possible. The change applies after the release.",
+              "allowlist": "Notification Allowlist",
+              "allowlistHint": "URLs that subscriptions through this API may notify. Empty: no subscription is possible. Use https, or http only when the receiver has no TLS. Use \"*\" only as a whole host label, e.g. https://*.example.org/. Local, private, reserved and cluster-internal hosts are not allowed. The change applies after the release.",
+              "addPattern": "Add",
+              "removePattern": "Remove {pattern}",
+              "allowlistFull": "The allowlist has the maximum of {max} URL patterns.",
+              "allowlistDuplicate": "The allowlist already contains this URL pattern.",
+              "allowlistProblems": {
+                "tooLong": "The URL pattern must be at most 2048 characters.",
+                "notAscii": "The URL pattern must contain only ASCII characters and no whitespace.",
+                "ipv6": "The URL pattern must not name an IPv6 address. Use a host name.",
+                "shape": "The URL pattern must be an http or https URL without user info, query or fragment. \"*\" is allowed in the host only.",
+                "port": "The URL pattern must have a port from 1 to 65535.",
+                "pathTraversal": "The path must not contain \"..\", \".\" segments, \"%2e\", \"%2f\", \"%5c\" or \"\\\".",
+                "invalidHost": "The URL pattern must have a valid host.",
+                "wildcardLabel": "Use \"*\" only as a whole host label, e.g. https://*.example.org/.",
+                "internalHost": "The URL pattern must not name localhost or a local or cluster-internal host.",
+                "singleLabel": "The URL pattern must not name a single-label host. Such a name resolves in the local network or the cluster.",
+                "wildcardDomain": "The URL pattern must name a domain. \"*\" is not allowed in the last two host labels.",
+                "internalAddress": "The URL pattern must not name a loopback, private or other internal address."
+              },
+              "allowlistEmpty": "No URL patterns. Subscriptions through this API are not possible."
             }
           }
         }
@@ -1770,9 +1798,7 @@
         "edgeFormIncompatible": "{label} cannot consume {form} from {upstreamLabel}; it accepts: {accepted}",
         "mappingChainStructureMismatch": "The output data structure in mapping node {upstreamLabel} and the input data structure in mapping node {label} are incompatible",
         "ngsiLdEntityTypeInvalid": "The entity type of {label} is not valid",
-        "duplicateNgsiLdEntityType": "The entity type \"{entityType}\" is already used in pipeline \"{pipeline}\"",
-        "ngsiLdAllowlistTooLong": "The notification allowlist of {label} has more than {max} URL patterns",
-        "ngsiLdAllowlistInvalid": "The notification allowlist of {label} contains URL patterns that are not valid: {patterns}"
+        "ngsiLdEntityTypeVersionConflict": "The entity type \"{entityType}\" uses another data structure version in pipeline \"{pipeline}\". All Data storages of one entity type must use the same data structure version"
       }
     },
     "toolbar": {
@@ -1821,6 +1847,7 @@
       "saveSuccess": "Pipeline \"{name}\" saved successfully",
       "datasourceScopeViolation": "Cannot save \"{name}\": one or more Data sources are not permitted for this Data pool.",
       "tableNameConflict": "Cannot save {names}: a geo persistence table name is already used by another data storage of this Dataset.",
+      "ngsiLdEntityTypeVersionConflict": "Cannot save {names}: another NGSI-LD Data storage of this Dataset uses the entity type {entityTypes} with another data structure version. All Data storages of one entity type must use the same data structure version.",
       "dataSinkInUseError": "Cannot save {names}: a data storage is still used by at least one layer.",
       "unconfirmedDataLossError": "Cannot save {names}: the change would discard stored data.",
       "missingDataStructureUrn": "Cannot save {names}: the geo persistence node is not valid. Assign its data structure again, or delete it and add it again.",
@@ -1961,26 +1988,7 @@
       "entityTypeInvalid": "Use 1 to 63 letters (a–z, A–Z), digits and underscores. The first character must be a letter.",
       "shareStorageHint": "Pipeline \"{pipeline}\" writes this entity type into an NGSI-LD storage. This pipeline can write into the same storage. The entities then get the attributes of both pipelines.",
       "shareStorage": "Write into this storage",
-      "sharedStorageHint": "Pipeline {pipelines} also writes into this storage. A change here applies to all of these pipelines.",
-      "allowlist": "Notification Allowlist",
-      "allowlistHint": "URLs that subscriptions of the NGSI-LD API may notify. Use https, or http only when the receiver has no TLS. Use \"*\" only as a whole host label, e.g. https://*.example.org/. Local, private, reserved and cluster-internal hosts are not allowed.",
-      "addPattern": "Add",
-      "removePattern": "Remove {pattern}",
-      "allowlistFull": "The allowlist has the maximum of {max} URL patterns.",
-      "allowlistProblems": {
-        "tooLong": "The URL pattern must be at most 2048 characters.",
-        "notAscii": "The URL pattern must contain only ASCII characters and no whitespace.",
-        "ipv6": "The URL pattern must not name an IPv6 address. Use a host name.",
-        "shape": "The URL pattern must be an http or https URL without user info, query or fragment. \"*\" is allowed in the host only.",
-        "port": "The URL pattern must have a port from 1 to 65535.",
-        "pathTraversal": "The path must not contain \"..\", \".\" segments, \"%2e\", \"%2f\", \"%5c\" or \"\\\".",
-        "invalidHost": "The URL pattern must have a valid host.",
-        "wildcardLabel": "Use \"*\" only as a whole host label, e.g. https://*.example.org/.",
-        "internalHost": "The URL pattern must not name localhost or a local or cluster-internal host.",
-        "singleLabel": "The URL pattern must not name a single-label host. Such a name resolves in the local network or the cluster.",
-        "wildcardDomain": "The URL pattern must name a domain. \"*\" is not allowed in the last two host labels.",
-        "internalAddress": "The URL pattern must not name a loopback, private or other internal address."
-      }
+      "sharedStorageHint": "Pipeline {pipelines} also writes into this storage. A change here applies to all of these pipelines."
     }
   },
   "umlModeler": {

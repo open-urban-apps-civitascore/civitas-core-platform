@@ -61,6 +61,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLContext;
@@ -102,6 +103,7 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
   private static final String FIELD_DATA_SOURCE_IDS = "dataSourceIds";
   private static final String FIELD_DATA_SINK_IDS = "dataSinkIds";
   private static final String FIELD_CONNECTION_TYPE = "connectionType";
+  private static final String FIELD_ENTITY_TYPE = "entityType";
   private static final String FIELD_ELEMENT = "element";
   // Saga-wide variable set by the FROST create/update-project step and propagated into every later
   // step's payload; scopes a FROST flow to the dataset's project.
@@ -651,7 +653,59 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
             new SinkResolutionContext(
                 input.projectId(),
                 input.datasetId(),
-                sinkPipelineCount(sinkRef, input.pipelines())));
+                writerCount(type, sinkRef, configuration, input)));
+  }
+
+  /**
+   * How many pipelines write into the entities of this datasink. For an NGSI_LD datasink these are
+   * also the pipelines of the other NGSI_LD datasinks with the same entity type (spec D5): they all
+   * write into the same entities of the dataset.
+   */
+  private static int writerCount(
+      SinkType type, String sinkRef, Map<String, Object> configuration, SagaInput input) {
+    int count = sinkPipelineCount(sinkRef, input.pipelines());
+    if (type != SinkType.NGSI_LD) {
+      return count;
+    }
+    return Math.max(
+        count,
+        ngsiLdEntityTypePipelineCount(
+            asString(configuration.get(FIELD_ENTITY_TYPE)), input.pipelines(), input.artifacts()));
+  }
+
+  /**
+   * How many pipelines of the saga write into an NGSI_LD datasink with this entity type, without
+   * the ones the saga deletes. The datasink of a pipeline is the {@code artifacts} entry of each of
+   * its {@code dataSinkIds}.
+   */
+  static int ngsiLdEntityTypePipelineCount(
+      String entityType,
+      List<Map<String, Object>> pipelines,
+      Map<String, Map<String, Object>> artifacts) {
+    if (entityType == null) {
+      return 0;
+    }
+    int count = 0;
+    for (Map<String, Object> pipeline : pipelines) {
+      if (ACTION_DELETE.equals(pipeline.get(FIELD_ACTION))
+          || !(pipeline.get(FIELD_DATA_SINK_IDS) instanceof List<?> ids)) {
+        continue;
+      }
+      boolean writesType =
+          ids.stream()
+              .map(id -> id instanceof String urn ? artifacts.get(urn) : null)
+              .filter(Objects::nonNull)
+              .anyMatch(
+                  sink ->
+                      SinkType.fromRaw(asString(sink.get(FIELD_CONNECTION_TYPE)))
+                              .filter(SinkType.NGSI_LD::equals)
+                              .isPresent()
+                          && entityType.equals(sink.get(FIELD_ENTITY_TYPE)));
+      if (writesType) {
+        count++;
+      }
+    }
+    return count;
   }
 
   /**

@@ -12,6 +12,8 @@ package de.civitascore.configadapter.ngsild;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import de.civitascore.configadapter.adapter.AbstractSagaCommandHandler.SagaApiException;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
+import de.civitascore.configadapter.model.dataset.NgsiLdContextUrls;
+import de.civitascore.configadapter.model.dataset.NgsiLdIds;
 import de.civitascore.configadapter.util.OkHttpJson;
 import de.civitascore.configadapter.util.PayloadConverter;
 import java.io.IOException;
@@ -60,7 +62,8 @@ class ScorpioClient {
   /**
    * @param historyEnabled whether Scorpio keeps the history; then a temporal API that answers 400
    *     or 404 is an error and not "history off"
-   * @param contextInternalBase base URL of the {@code @context} documents that Scorpio resolves
+   * @param contextInternalBase root URL of the read listener of the context backend, where Scorpio
+   *     resolves the {@code @context} documents ({@code <base>/<datasetId>/<context ID>})
    */
   ScorpioClient(
       Supplier<OkHttpClient> client,
@@ -323,16 +326,14 @@ class ScorpioClient {
   }
 
   /**
-   * JSON body with the content type {@code application/json} and no charset parameter. OkHttp adds
-   * {@code ; charset=utf-8} to a String body, and Scorpio rejects that with 415 on PATCH.
-   */
-  /**
-   * The internal URL of the {@code @context} of the subscription (Q23). Its {@code jsonldContext}
-   * is the public URL {@code <public base>/<slug>/ngsi-ld/v1/jsonldContexts/<context ID>}; the
-   * internal URL is {@code <internal base>/<context ID>}. Scorpio replaces the stored context of a
-   * subscription on each PATCH, so a PATCH must send it again.
+   * The internal URL of the {@code @context} of the subscription (Q23, D16). Its {@code
+   * jsonldContext} is the public URL {@code <public base>/<slug>/ngsi-ld/v1/jsonldContexts/<context
+   * ID>}; the internal URL is {@code <internal base>/<datasetId>/<context ID>}, with the Dataset of
+   * the subscription ID. Scorpio replaces the stored context of a subscription on each PATCH, so a
+   * PATCH must send it again.
    *
-   * @return empty for the core context, or for a {@code jsonldContext} of another form
+   * @return empty for the core context, for a {@code jsonldContext} of another form, or for a
+   *     subscription ID without a Dataset that is a UUID
    */
   private static Optional<String> internalContext(
       Map<String, Object> subscription, String internalBase) {
@@ -343,8 +344,15 @@ class ScorpioClient {
     if (at < 0) {
       return Optional.empty();
     }
+    Optional<String> datasetId =
+        NgsiLdIds.parseSubscriptionId(Subscriptions.idOf(subscription))
+            .map(NgsiLdIds.SubscriptionId::datasetId)
+            .filter(NgsiLdContextUrls::isDatasetId);
+    if (datasetId.isEmpty()) {
+      return Optional.empty();
+    }
     return NgsiLdContextId.parse(url.substring(at + CONTEXTS_SEGMENT.length()))
-        .map(id -> internalBase + "/" + id.value());
+        .map(id -> NgsiLdContextUrls.contextUrl(internalBase, datasetId.get(), id));
   }
 
   private static String contextLink(String context) {
@@ -353,6 +361,10 @@ class ScorpioClient {
         + ">; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"";
   }
 
+  /**
+   * JSON body with the content type {@code application/json} and no charset parameter. OkHttp adds
+   * {@code ; charset=utf-8} to a String body, and Scorpio rejects that with 415 on PATCH.
+   */
   private static RequestBody scorpioBody(Object value) {
     try {
       return RequestBody.create(

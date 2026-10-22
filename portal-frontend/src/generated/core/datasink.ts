@@ -101,10 +101,8 @@ export const NgsiLdDataSinkSchema = z
         /^urn:core:[^:]+:[^:]+:(datastructure|element):[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$/,
         'Must be a versioned CORE DataStructure URN',
       ),
-    /** NGSI-LD entity type of the entities this sink writes. Unique among the NGSI-LD sinks of a dataset. */
+    /** NGSI-LD entity type of the entities this sink writes. Several NGSI-LD sinks of a dataset can have the same entity type; they must use the same data structure version. */
     entityType: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,62}$/, 'Must match ^[A-Za-z][A-Za-z0-9_]{0,62}$'),
-    /** URL patterns that client subscriptions of the dataset's NGSI-LD API may notify. '*' is a whole host label and matches one or more labels, and the last two labels have no '*'; the scheme is https, or http when the pattern says so. Loopback, private and cluster-internal hosts are not allowed. */
-    notificationAllowlist: z.array(z.string()).optional(),
   })
   .strict()
 

@@ -744,12 +744,11 @@ describe('buildDataSinkPayloads — NGSI-LD sinks', () => {
       dataStructureVersionId: 'ds-1/v-1',
       dataStructureUrn: ELEMENT_URN,
       ngsiLdEntityType: 'WeatherObserved',
-      notificationAllowlist: ['https://*.example.org/'],
       ...data,
     },
   })
 
-  it('builds the NGSI_LD payload with element, entity type and allowlist', () => {
+  it('builds the NGSI_LD payload with element and entity type', () => {
     const [entry] = buildDataSinkPayloads(pipeline([ngsiLdNode()], []))
     expect(entry).toEqual({
       nodeId: 'ngsi-1',
@@ -759,14 +758,15 @@ describe('buildDataSinkPayloads — NGSI-LD sinks', () => {
         configuration: {
           element: ELEMENT_URN,
           entityType: 'WeatherObserved',
-          notificationAllowlist: ['https://*.example.org/'],
         },
       },
     })
   })
 
-  it('omits an empty allowlist', () => {
-    const [entry] = buildDataSinkPayloads(pipeline([ngsiLdNode({ notificationAllowlist: [] })], []))
+  it('does not send an allowlist of an old node: the allowlist is a setting of the named API (R-49)', () => {
+    const [entry] = buildDataSinkPayloads(
+      pipeline([ngsiLdNode({ notificationAllowlist: ['https://*.example.org/'] })], []),
+    )
     expect(entry.payload.configuration).toEqual({ element: ELEMENT_URN, entityType: 'WeatherObserved' })
   })
 

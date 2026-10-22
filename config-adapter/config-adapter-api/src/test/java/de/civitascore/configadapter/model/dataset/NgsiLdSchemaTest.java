@@ -63,6 +63,23 @@ class NgsiLdSchemaTest {
     assertEquals("Relationship", types.get("owner"));
   }
 
+  /**
+   * R-10: a Data structure in the style of the Smart Data Models has the members id, type and
+   * {@code @context} of the entity. They are no attributes.
+   */
+  @Test
+  void excludesTheEntityMembersIdTypeAndContext() {
+    Map<String, Object> schema =
+        schema(
+            ordered(
+                "id", Map.of("type", "string"),
+                "type", Map.of("type", "string", "enum", List.of("WeatherObserved")),
+                "@context", Map.of("type", "array"),
+                "temperature", Map.of("type", "number")));
+
+    assertEquals(List.of("temperature"), List.copyOf(NgsiLdSchema.attributeTypes(schema).keySet()));
+  }
+
   /** W-4: a member name of an NGSI-LD entity or attribute is no attribute name. */
   @Test
   void rejectsMemberNamesOfNgsiLdAsAttributes() {

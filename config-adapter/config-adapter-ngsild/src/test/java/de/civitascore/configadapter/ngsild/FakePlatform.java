@@ -25,14 +25,39 @@ import mockwebserver3.RecordedRequest;
 import okhttp3.HttpUrl;
 
 /**
- * A fake of Scorpio (default tenant) and of the two authz-repository endpoints, in memory, for
- * {@link mockwebserver3.MockWebServer}. Records every request as "METHOD path".
+ * A fake of Scorpio (default tenant), of the two authz-repository endpoints and of the write
+ * listener of the context backend (NGINX WebDAV with Basic Auth, C12), in memory, for {@link
+ * mockwebserver3.MockWebServer}. Records every request as "METHOD path".
  */
 final class FakePlatform extends Dispatcher {
 
   static final String SCORPIO = "/ngsi-ld/v1/";
   static final String USER_CONTEXT = "/authz/user-context/";
   static final String DATASET_STATE = "/authz/dataset-pool/";
+  static final String CONTEXT_STORE = "/context-store/";
+  static final String STORE_USER = "ngsild";
+  static final String STORE_PASSWORD = "s3cret-Pa55";
+
+  /** The documents of the context backend: context ID → body, by Dataset folder. */
+  final Map<String, Map<String, String>> contextFolders = new LinkedHashMap<>();
+
+  /**
+   * Modification time of a folder in the listing, as NGINX writes it (RFC 1123). A folder without
+   * an entry has {@link #OLD_MTIME}; an entry with the value null has no {@code mtime} in the
+   * listing.
+   */
+  final Map<String, String> contextMtimes = new LinkedHashMap<>();
+
+  /**
+   * Two hours before {@code NgsiLdSagaHandlerTest.NOW}: older than every grace period of a test.
+   */
+  static final String OLD_MTIME = "Thu, 15 Oct 2026 10:00:00 GMT";
+
+  /** Names of files in the root of the context backend (not folders). */
+  final List<String> contextRootFiles = new ArrayList<>();
+
+  /** Every request to the context backend: "METHOD path Content-Type Depth". */
+  final List<String> storeRequests = new ArrayList<>();
 
   /** Subscriptions by ID, in creation order. */
   final Map<String, Map<String, Object>> subscriptions = new LinkedHashMap<>();
@@ -142,6 +167,9 @@ final class FakePlatform extends Dispatcher {
     String path = url.encodedPath();
     String decoded = String.join("/", url.pathSegments());
     requests.add(request.getMethod() + " /" + decoded);
+    if (path.startsWith(CONTEXT_STORE)) {
+      return contextStore(request, path);
+    }
     // Like Scorpio 6: a body with a content type other than plain application/json (for example
     // with "; charset=utf-8") is rejected with 415.
     String contentType = request.getHeaders().get("Content-Type");
@@ -210,6 +238,69 @@ final class FakePlatform extends Dispatcher {
       return status(temporal.remove(id) != null ? 204 : 404);
     }
     return status(404);
+  }
+
+  /**
+   * Like NGINX with {@code dav_methods PUT DELETE}, {@code create_full_put_path on}, {@code
+   * autoindex_format json} and {@code auth_basic}.
+   */
+  private MockResponse contextStore(RecordedRequest request, String path) {
+    String method = request.getMethod();
+    storeRequests.add(
+        method
+            + " "
+            + path
+            + " "
+            + request.getHeaders().get("Content-Type")
+            + " "
+            + request.getHeaders().get("Depth"));
+    for (String prefix : failing) {
+      if (path.startsWith(prefix)) {
+        return new MockResponse.Builder().code(500).body(FAILURE_BODY).build();
+      }
+    }
+    String expected = okhttp3.Credentials.basic(STORE_USER, STORE_PASSWORD);
+    if (!expected.equals(request.getHeaders().get("Authorization"))) {
+      return status(401);
+    }
+    String rest = path.substring(CONTEXT_STORE.length());
+    if (rest.isEmpty() && "GET".equals(method)) {
+      List<Object> listing = new ArrayList<>();
+      contextFolders
+          .keySet()
+          .forEach(
+              name ->
+                  listing.add(
+                      entry(name, "directory", contextMtimes.getOrDefault(name, OLD_MTIME))));
+      contextRootFiles.forEach(name -> listing.add(entry(name, "file", OLD_MTIME)));
+      return json(listing);
+    }
+    String[] parts = rest.split("/", -1);
+    if ("PUT".equals(method) && parts.length == 2 && !parts[1].isEmpty()) {
+      String id = java.net.URLDecoder.decode(parts[1], java.nio.charset.StandardCharsets.UTF_8);
+      contextFolders
+          .computeIfAbsent(parts[0], folder -> new LinkedHashMap<>())
+          .put(id, request.getBody().utf8());
+      return status(201);
+    }
+    if ("DELETE".equals(method) && parts.length == 2 && parts[1].isEmpty()) {
+      return status(contextFolders.remove(parts[0]) != null ? 204 : 404);
+    }
+    if ("DELETE".equals(method)) {
+      // NGINX: a collection without the trailing slash is a conflict.
+      return status(409);
+    }
+    return status(405);
+  }
+
+  private static Map<String, Object> entry(String name, String type, String mtime) {
+    Map<String, Object> entry = new LinkedHashMap<>();
+    entry.put("name", name);
+    entry.put("type", type);
+    if (mtime != null) {
+      entry.put("mtime", mtime);
+    }
+    return entry;
   }
 
   private MockResponse batchDelete(List<?> ids) {

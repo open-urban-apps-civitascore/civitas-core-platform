@@ -11,6 +11,8 @@ package de.civitascore.configadapter.ngsild;
 
 import de.civitascore.configadapter.adapter.AdapterDisabledException;
 import de.civitascore.configadapter.configuration.AdapterConfig;
+import java.time.Duration;
+import java.time.format.DateTimeParseException;
 
 /**
  * The {@code ngsild.*} properties. A blank {@code ngsild.scorpio.url} switches the NGSI-LD
@@ -26,28 +28,60 @@ import de.civitascore.configadapter.configuration.AdapterConfig;
  *     the open data flag and the Data pool from ({@code ngsild.portal.dataset-state.url}); the
  *     dataset ID is appended
  * @param historyEnabled whether Scorpio keeps the history ({@code ngsild.history.enabled}, default
- *     false); when true, a temporal API that answers 400 is an error and not "history off"
- * @param contextInternalBase base URL of the {@code @context} documents that Scorpio resolves
- *     ({@code ngsild.context.internal.base}, the same value as {@code
- *     apisix.ngsild.context.internal.base}); a PATCH of a subscription sends the internal URL of
- *     its context, because Scorpio replaces the stored context on each PATCH (Q23)
+ *     true, D-e); when true, a temporal API that answers 400 is an error and not "history off"
+ * @param contextInternalBase root URL of the read listener of the context backend, the base of the
+ *     {@code @context} documents that Scorpio resolves ({@code ngsild.context.internal.base};
+ *     without it the value of {@code apisix.ngsild.context.internal.base}, so that the two values
+ *     cannot differ, T-4); a PATCH of a subscription sends the internal URL of its context, {@code
+ *     <base>/<datasetId>/<context ID>}, because Scorpio replaces the stored context on each PATCH
+ *     (Q23, D16)
+ * @param contextStore the write listener of the context backend (C12, D11)
+ * @param contextReconcileGrace how long RECONCILE keeps the folder of a Dataset that is not
+ *     released, counted from the modification time of the folder ({@code
+ *     ngsild.context.reconcile.grace}, env {@code NGSILD_CONTEXT_RECONCILE_GRACE}, ISO-8601,
+ *     default {@code PT5M}, D17); covers a short lag of the authz-repository behind the release
+ *     saga
  */
 record NgsiLdSettings(
     String scorpioUrl,
     String userContextUrl,
     String datasetStateUrl,
     boolean historyEnabled,
-    String contextInternalBase) {
+    String contextInternalBase,
+    ContextStore contextStore,
+    Duration contextReconcileGrace) {
 
   static final String SCORPIO_URL = "ngsild.scorpio.url";
 
   private static final String PREFIX = "ngsild.";
+  private static final String CONTEXT_INTERNAL_BASE = "context.internal.base";
+  private static final String CONTEXT_RECONCILE_GRACE = "context.reconcile.grace";
+
+  /** Default of {@code ngsild.context.reconcile.grace} (D17). */
+  static final Duration CONTEXT_RECONCILE_GRACE_DEFAULT = Duration.ofMinutes(5);
+
+  /**
+   * The write listener of the context backend (NGINX WebDAV with Basic Auth). All three values are
+   * required; there are no default credentials.
+   *
+   * @param url root URL ({@code ngsild.context.store.url}, env {@code NGSILD_CONTEXT_STORE_URL})
+   * @param username Basic Auth user ({@code ngsild.context.store.username})
+   * @param password Basic Auth password ({@code ngsild.context.store.password}); never logged
+   */
+  record ContextStore(String url, String username, String password) {
+
+    /** Without the password, so that a log of the settings cannot leak it. */
+    @Override
+    public String toString() {
+      return "ContextStore[url=" + url + ", username=" + username + ", password=***]";
+    }
+  }
 
   /**
    * Reads and checks the properties.
    *
    * @throws AdapterDisabledException if {@code ngsild.scorpio.url} is blank (feature off)
-   * @throws IllegalStateException if another required property is missing
+   * @throws IllegalStateException if another required property is missing or a value is invalid
    */
   static NgsiLdSettings from(AdapterConfig config) {
     String scorpioUrl = config.getProperty(SCORPIO_URL);
@@ -59,8 +93,57 @@ record NgsiLdSettings(
         trimSlash(scorpioUrl),
         trimSlash(require(config, "authz.user-context.url")),
         trimSlash(require(config, "portal.dataset-state.url")),
-        Boolean.parseBoolean(trim(config.getProperty(PREFIX + "history.enabled"))),
-        trimSlash(require(config, "context.internal.base")));
+        historyEnabled(trim(config.getProperty(PREFIX + "history.enabled"))),
+        trimSlash(contextInternalBase(config)),
+        new ContextStore(
+            trimSlash(require(config, "context.store.url")),
+            require(config, "context.store.username").trim(),
+            // A password is used as it is: spaces can be part of it.
+            require(config, "context.store.password")),
+        contextReconcileGrace(trim(config.getProperty(PREFIX + CONTEXT_RECONCILE_GRACE))));
+  }
+
+  /** D17: an ISO-8601 duration, not negative; without a value {@code PT5M}. */
+  private static Duration contextReconcileGrace(String value) {
+    if (value == null || value.isEmpty()) {
+      return CONTEXT_RECONCILE_GRACE_DEFAULT;
+    }
+    Duration grace;
+    try {
+      grace = Duration.parse(value);
+    } catch (DateTimeParseException e) {
+      throw new IllegalStateException(
+          PREFIX + CONTEXT_RECONCILE_GRACE + " must be an ISO-8601 duration, e.g. PT5M", e);
+    }
+    if (grace.isNegative()) {
+      throw new IllegalStateException(PREFIX + CONTEXT_RECONCILE_GRACE + " must not be negative");
+    }
+    return grace;
+  }
+
+  /** The own internal context base, else the one of the NGSI_LD routes (T-4). */
+  private static String contextInternalBase(AdapterConfig config) {
+    String own = config.getProperty(PREFIX + CONTEXT_INTERNAL_BASE);
+    if (own != null && !own.isBlank()) {
+      return own;
+    }
+    String routes = config.getProperty("apisix." + PREFIX + CONTEXT_INTERNAL_BASE);
+    if (routes != null && !routes.isBlank()) {
+      return routes;
+    }
+    throw new IllegalStateException(
+        "Required ngsild property missing: "
+            + PREFIX
+            + CONTEXT_INTERNAL_BASE
+            + " (or apisix."
+            + PREFIX
+            + CONTEXT_INTERNAL_BASE
+            + ")");
+  }
+
+  /** D-e (R-42): the history is on unless the value is {@code false}. */
+  private static boolean historyEnabled(String value) {
+    return value == null || value.isEmpty() || Boolean.parseBoolean(value);
   }
 
   private static String require(AdapterConfig config, String key) {

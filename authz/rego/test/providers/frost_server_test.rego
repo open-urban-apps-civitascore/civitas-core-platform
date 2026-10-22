@@ -32,7 +32,7 @@ api_host := "api.example.test"
 # =============================================================================
 
 test_endpoints_loaded if {
-	count(frost_server.endpoints) == 17
+	count(frost_server.endpoints) == 16
 }
 
 # =============================================================================
@@ -331,7 +331,6 @@ ngsi_ld_expected_patterns := {
 	"entityOperations/delete": "/v1/datasets/{id}/ngsi-ld/delete",
 	"subscriptions": "/v1/datasets/{id}/ngsi-ld/subscriptions",
 	"subscriptions/urn:ngsi-ld:Subscription:1": "/v1/datasets/{id}/ngsi-ld/subscription",
-	"subscription-management": "/v1/datasets/{id}/ngsi-ld/subscription-management",
 	"temporal/entities": "/v1/datasets/{id}/ngsi-ld/temporal",
 	"temporal/entities/urn:ngsi-ld:WeatherObserved:1": "/v1/datasets/{id}/ngsi-ld/temporal",
 	"temporal/entityOperations/query": "/v1/datasets/{id}/ngsi-ld/temporal-query",
@@ -368,6 +367,7 @@ test_ngsi_ld_unknown_rest_has_no_pattern if {
 		"temporal/entities/x/attrs",
 		"temporal/other",
 		"temporal/entityOperations/purge",
+		"subscription-management",
 		"subscription-management/x",
 		"entities/",
 	} {

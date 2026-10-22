@@ -238,10 +238,6 @@ ngsi_ld_endpoint := "subscription" if {
 	count(ngsi_ld_parts) == 2
 }
 
-ngsi_ld_endpoint := "subscription-management" if {
-	ngsi_ld_parts == ["subscription-management"]
-}
-
 # temporal/entities, temporal/entities/{id}
 ngsi_ld_endpoint := "temporal" if {
 	ngsi_ld_parts[0] == "temporal"

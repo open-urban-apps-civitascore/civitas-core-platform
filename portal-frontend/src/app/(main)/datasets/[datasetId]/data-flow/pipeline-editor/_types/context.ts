@@ -8,7 +8,7 @@
 import type { Connection } from '@xyflow/react'
 
 import type { DataSinkLocks, SinkLockReason } from '../_hooks/use-datasink-locks'
-import type { SharableNgsiLdStorage } from '../_services/ngsiLdService'
+import type { NgsiLdDataStructureVersion, SharableNgsiLdStorage } from '../_services/ngsiLdService'
 import type { PipelineReducerAction } from '../_services/pipelineService'
 import type { ValidationResultWithNodeStatus } from '../_services/validationService'
 import type { PipelineNodeData } from './nodes'
@@ -93,10 +93,14 @@ export interface ActivePipelineContextValue {
   /** Name of the pipeline that already uses this table name in another node, or null */
   pipelineUsingTableName: (nodeId: string, tableName: string) => string | null
   /**
-   * Name of the pipeline that uses this NGSI-LD entity type in another NGSI-LD Data storage, or null.
-   * A node that writes into the same saved Data storage (`dataSinkId`) is no conflict.
+   * Name of the pipeline with another NGSI-LD storage node that uses this entity type with another
+   * data structure version, or null. The same entity type with the same version is allowed (D5, D6).
    */
-  pipelineUsingNgsiLdEntityType: (nodeId: string, entityType: string, dataSinkId?: string) => string | null
+  pipelineWithOtherNgsiLdVersion: (
+    nodeId: string,
+    entityType: string,
+    version: NgsiLdDataStructureVersion,
+  ) => string | null
   /** The saved NGSI-LD Data storage of another pipeline that this new node can write into as well, or null */
   ngsiLdStorageToShare: (nodeId: string) => SharableNgsiLdStorage | null
   /** Names of the other pipelines that write into this saved NGSI-LD Data storage */

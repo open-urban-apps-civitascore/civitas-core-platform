@@ -42,8 +42,9 @@ import org.springframework.transaction.annotation.Transactional;
  * core context is {@code @protected} and wins, so the name keeps its NGSI-LD core IRI (W-4).
  *
  * <p>Clients load a context through the named NGSI-LD API of the dataset, at {@code <named API
- * URL>/ngsi-ld/v1/jsonldContexts/<context ID>}. The gateway forwards this request to the internal
- * context endpoint.
+ * URL>/ngsi-ld/v1/jsonldContexts/<context ID>}. The release saga carries the document of each
+ * NGSI_LD sink (C13), and the NGSI-LD config adapter writes it to the context backend, which serves
+ * it to the gateway, the NGSI-LD storage and NiFi.
  */
 @Slf4j
 @Service

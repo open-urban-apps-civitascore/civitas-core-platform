@@ -6,6 +6,12 @@
 # - civitas-scorpio:    Scorpio NGSI-LD broker, All-in-One with Kafka, built from source.
 #                       History (Temporal API) through Scorpio, switched with NGSILD_HISTORY_ENABLED.
 #
+# - civitas-ngsild-contexts: context backend (NGINX, contract C12, design 11.11). Holds the @context
+#                       document of each entity type of each released Dataset:
+#                       /data/<datasetId>/<URN>:<entityType>. Read listener 8080 (GET, HEAD) for APISIX,
+#                       Scorpio and NiFi; write listener 8081 (Basic Auth, WebDAV PUT and DELETE, JSON
+#                       listing of /) for the config adapter. Configuration: context-backend/.
+#
 # Scorpio checks no permissions and does not separate Datasets. Clients reach it only through
 # APISIX and the ngsi-ld-guard plugin (apisix-plugins/ngsi-ld-guard).
 # ============================================================
@@ -69,8 +75,51 @@ services:
     networks:
       - civitas-network
 
+  # The named volume is created owned by root; nginx runs as uid 101. This one-shot step of the same
+  # image gives /data to nginx (in Kubernetes the fsGroup of the pod does this).
+  ngsild-contexts-init:
+    image: nginxinc/nginx-unprivileged:1.30.6@sha256:ec0f7ecb1fbd84959ac114e65fb36074ffc97d4d51db0f18ee925162d889dcef
+    container_name: civitas-ngsild-contexts-init
+    user: "0"
+    entrypoint: ["chown", "101:101", "/data"]
+    volumes:
+      - ngsild_contexts_volume:/data
+    network_mode: none
+
+  ngsild-contexts:
+    image: nginxinc/nginx-unprivileged:1.30.6@sha256:ec0f7ecb1fbd84959ac114e65fb36074ffc97d4d51db0f18ee925162d889dcef
+    container_name: civitas-ngsild-contexts
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./context-backend/nginx.conf:/etc/nginx/nginx.conf:ro
+      # DEV ONLY credentials (see context-backend/htpasswd and README.md). In Helm the file comes
+      # from a generated Secret.
+      - ./context-backend/htpasswd:/etc/nginx/auth/htpasswd:ro
+      - ngsild_contexts_volume:/data
+    # Host access on the loopback for the smoke test and for debugging only: 9095 read, 9096 write.
+    ports:
+      - "127.0.0.1:9095:8080"
+      - "127.0.0.1:9096:8081"
+    depends_on:
+      ngsild-contexts-init:
+        condition: service_completed_successfully
+    healthcheck:
+      # The root of the read listener is 404 by design; curl without -f only checks that nginx answers.
+      test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://localhost:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - civitas-network
+
 volumes:
   ngsild_db_volume:
+  ngsild_contexts_volume:
 
 networks:
   civitas-network:

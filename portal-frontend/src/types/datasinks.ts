@@ -68,10 +68,11 @@ export type NgsiLdDataSinkPayload = {
   configuration: {
     /** Versioned CORE URN of the DataStructure that describes the entities of this entity type. */
     element: string
-    /** NGSI-LD entity type, unique among the NGSI_LD sinks of the dataset. */
+    /**
+     * NGSI-LD entity type. Several NGSI_LD sinks of a dataset can have it; they must use the same data
+     * structure version (D5, D6).
+     */
     entityType: string
-    /** URL patterns that client subscriptions may notify. Absent when empty. */
-    notificationAllowlist?: string[]
   }
   confirmDataLoss?: boolean
 }

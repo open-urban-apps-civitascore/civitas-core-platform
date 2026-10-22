@@ -531,12 +531,15 @@ public final class NifiTestFixtures {
   static final String NGSI_ELEMENT =
       "urn:core:dataset:acme:element:weather:cf6397e4-7b2e-855b-9b65-162d59762bb2:1.0.0";
 
+  /** A dataset ID; it is a UUID, because it is a folder of the context URL. */
+  static final String NGSI_DATASET = "3f2b8c1e-6a4d-4e2f-9b7a-1c5d8e9f0a12";
+
   static SinkSpec ngsiLdSink() {
     Map<String, String> attributeTypes = new LinkedHashMap<>();
     attributeTypes.put("temperature", "Property");
     attributeTypes.put("location", "GeoProperty");
     return new NgsiLdSinkSpec(
-        "ds-1",
+        NGSI_DATASET,
         "WeatherObserved",
         NGSI_ELEMENT,
         "id",
@@ -549,12 +552,16 @@ public final class NifiTestFixtures {
   static FlowBuildSpec mqttToNgsiLd() {
     Map<String, String> sink = new LinkedHashMap<>();
     sink.put("Broker URL", "http://civitas-scorpio:9090");
-    sink.put("Dataset ID", "ds-1");
+    sink.put("Dataset ID", NGSI_DATASET);
     sink.put("Entity Type", "WeatherObserved");
     sink.put("Entity Id Field", "id");
     sink.put(
         "Context URL",
-        "http://portal-backend:8080/v1/contexts/" + NGSI_ELEMENT + ":WeatherObserved");
+        "http://civitas-context-backend:8080/"
+            + NGSI_DATASET
+            + "/"
+            + NGSI_ELEMENT
+            + ":WeatherObserved");
     sink.put("Attribute Types", "{\"temperature\":\"Property\"}");
     sink.put("Records per Request", "50");
     return new FlowBuildSpec(

@@ -7,6 +7,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.util.ArrayList;
+import java.util.List;
 import lombok.Data;
 
 /**
@@ -64,4 +66,25 @@ public class NamedApiInputDTO {
       example = "false",
       defaultValue = "false")
   private Boolean subscriptionsEnabled = false;
+
+  @Schema(
+      description =
+          "\"Enable data writes\": clients can create, change and delete entities through this"
+              + " API. Only an NGSI_LD API can have it on; true for another standard gives 400."
+              + " Optional, defaults to false. When it is off, write requests are rejected.",
+      example = "false",
+      defaultValue = "false")
+  private Boolean writesEnabled = false;
+
+  @Schema(
+      description =
+          "Allowlist of notification targets: URL patterns that client subscriptions through this"
+              + " API may notify. Only an NGSI_LD API can have entries; a non-empty list for"
+              + " another standard gives 400. Optional; absent or null is an empty list, and then"
+              + " no subscription is possible. At most 100 entries. '*' is a whole host label and"
+              + " matches one or more labels; the last two labels have no '*'. The scheme must be"
+              + " https; http only when the entry says so. Loopback, private and cluster-internal"
+              + " hosts are not allowed.",
+      example = "[\"https://*.stadt-x.de/\", \"https://partner.example.org/hook\"]")
+  private List<String> notificationAllowlist = new ArrayList<>();
 }

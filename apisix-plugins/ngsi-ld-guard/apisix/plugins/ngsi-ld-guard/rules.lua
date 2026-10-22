@@ -10,8 +10,14 @@
 -- Copyright (c) 2026 Civitas Connect e. V. and others.
 --
 
--- Pure rule logic of the ngsi-ld-guard plugin. No nginx API is used here, so that the rules can
+-- Pure logic of the ngsi-ld-guard plugin. No nginx API is used here, so that the functions can
 -- be tested with a plain `resty` call. The plugin (../ngsi-ld-guard.lua) does the I/O.
+--
+-- D10 (spec epic-295, 11.0, contract C11): OPA decides every rule of the boundary between
+-- Datasets (package civitas.ngsild). The functions here parse and normalize requests, check
+-- their form and their values, return the facts that OPA needs, and apply the decision (rewrites
+-- and response filters). They never decide whether an ID, a type, an attribute, a @context or a
+-- target belongs to the Dataset.
 --
 -- Every check function returns either a result, or `nil, status, reason`. `status` is the HTTP
 -- status the plugin answers with; `reason` is a short text without payload data.
@@ -213,9 +219,9 @@ end
 _M.valid_slug = valid_slug
 
 
--- Checks the decoded, normalized client path and returns the dataset slug and the segments
--- below `/ngsi-ld/v1/`.
-function _M.parse_path(uri, ds)
+-- Checks the decoded, normalized client path and returns the Dataset in the path, the slug and
+-- the segments below `/ngsi-ld/v1/`. OPA decides that the Dataset is the one of the route.
+function _M.parse_path(uri)
     if type(uri) ~= "string" then
         return nil, 404, "no path"
     end
@@ -230,9 +236,6 @@ function _M.parse_path(uri, ds)
     local path_ds, slug, rest = uri:match("^/v1/datasets/([^/]+)/([^/]+)/ngsi%-ld/v1(.*)$")
     if not path_ds then
         return nil, 404, "not an NGSI-LD path"
-    end
-    if path_ds ~= ds then
-        return nil, 404, "dataset in the path does not match the route"
     end
     if not valid_slug(slug) then
         return nil, 404, "not an NGSI-LD path"
@@ -249,7 +252,7 @@ function _M.parse_path(uri, ds)
             return nil, 404, "empty or relative path segment"
         end
     end
-    return { slug = slug, segs = segs }
+    return { dataset = path_ds, slug = slug, segs = segs }
 end
 
 
@@ -337,17 +340,16 @@ end
 -- Query parameters
 -- ---------------------------------------------------------------------------------------------
 
--- `id=a,b`: every id must have the prefix of the dataset.
-function _M.check_ids(value, ds)
+-- `id=a,b`: the list of entity IDs. OPA decides that every ID has the prefix of the Dataset.
+function _M.split_ids(value)
     if type(value) ~= "string" or value == "" then
         return nil, 400, "parameter id must be a list of entity IDs"
     end
+    local out = new_array()
     for _, id in ipairs(split(value, ",")) do
-        if not _M.has_dataset_prefix(id, ds) then
-            return nil, 400, "every entity ID must start with " .. _M.dataset_prefix(ds)
-        end
+        out[#out + 1] = id
     end
-    return true
+    return out
 end
 
 
@@ -361,29 +363,17 @@ end
 
 local MAX_ID_PATTERN = 256
 
--- Contract section 5. Returns the pattern the plugin sends: `^urn:ngsi-ld:<ds>:(?:<rest>)`.
-function _M.check_id_pattern(pat, ds)
-    local prefix = _M.dataset_prefix(ds)
-    local msg = "idPattern must start with ^" .. prefix
-    if type(pat) ~= "string" then
-        return nil, 400, msg
-    end
-    if #pat > MAX_ID_PATTERN then
-        return nil, 400, "idPattern is too long"
-    end
-    local want = "^" .. prefix
-    local i, j = 1, 1
-    while j <= #want do
-        local wc, c = str_sub(want, j, j), str_sub(pat, i, i)
-        if c == wc then
-            i, j = i + 1, j + 1
-        elseif c == "\\" and (wc == ":" or wc == "-") and str_sub(pat, i + 1, i + 1) == wc then
-            i, j = i + 2, j + 1
-        else
-            return nil, 400, msg
-        end
-    end
-    local rest = str_sub(pat, i)
+-- Characters with a meaning in a regular expression: the literal start of a pattern ends there.
+local REGEX_META = {}
+for c in (".[](){}*+?|^$\\"):gmatch(".") do
+    REGEX_META[c] = true
+end
+local QUANTIFIERS = { ["*"] = true, ["+"] = true, ["?"] = true, ["{"] = true }
+
+-- The form of a pattern without its '^' (contract section 5): no control characters, only safe
+-- escapes, no alternation, balanced groups, no '(?' other than '(?:', no nested or empty
+-- bracket expressions.
+local function check_pattern_syntax(rest)
     local n, k, depth, in_bracket, bracket_first = #rest, 1, 0, false, nil
     while k <= n do
         local c = str_sub(rest, k, k)
@@ -445,7 +435,72 @@ function _M.check_id_pattern(pat, ds)
     if depth ~= 0 then
         return nil, 400, "idPattern contains unbalanced parentheses"
     end
-    return "^" .. prefix .. "(?:" .. rest .. ")"
+    return true
+end
+
+
+-- Parses an idPattern. Returns { literal, body, positions } or `nil, 400, reason` for a pattern
+-- with a wrong form. `literal` is the literal start after '^' ('\:' and '\-' unescaped; a
+-- character before a quantifier is not part of it); it is "" without '^'. `positions[k]` is the
+-- index in `body` (the pattern without '^') after the k-th literal character. OPA decides that
+-- the literal start holds the prefix of the Dataset (AC-11); wrap_id_pattern builds the pattern
+-- for the broker.
+function _M.parse_id_pattern(pat)
+    if type(pat) ~= "string" then
+        return nil, 400, "idPattern must be a string"
+    end
+    if #pat > MAX_ID_PATTERN then
+        return nil, 400, "idPattern is too long"
+    end
+    local anchored = str_sub(pat, 1, 1) == "^"
+    local body = anchored and str_sub(pat, 2) or pat
+    local ok, st, r = check_pattern_syntax(body)
+    if not ok then
+        return nil, st, r
+    end
+    local chars, positions = {}, {}
+    if anchored then
+        local i = 1
+        while i <= #body do
+            local c = str_sub(body, i, i)
+            if c == "\\" then
+                local e = str_sub(body, i + 1, i + 1)
+                if e ~= ":" and e ~= "-" then
+                    break
+                end
+                chars[#chars + 1] = e
+                i = i + 2
+            elseif REGEX_META[c] then
+                break
+            else
+                chars[#chars + 1] = c
+                i = i + 1
+            end
+            positions[#chars] = i - 1
+        end
+        -- "x*", "x+", "x?" and "x{..}" do not need the x: it is no part of the literal start.
+        if #chars > 0 and QUANTIFIERS[str_sub(body, positions[#chars] + 1,
+                                                positions[#chars] + 1)] then
+            positions[#chars] = nil
+            chars[#chars] = nil
+        end
+    end
+    return { literal = tab_concat(chars), body = body, positions = positions }
+end
+
+
+-- The pattern for the broker after OPA allowed it: `^urn:ngsi-ld:<ds>:(?:<rest>)`. Returns nil
+-- when the literal start does not hold the prefix (fail closed).
+function _M.wrap_id_pattern(parsed, ds)
+    local prefix = _M.dataset_prefix(ds)
+    if type(parsed) ~= "table" or not starts_with(parsed.literal, prefix) then
+        return nil
+    end
+    local after = parsed.positions[#prefix]
+    if not after then
+        return nil
+    end
+    return "^" .. prefix .. "(?:" .. str_sub(parsed.body, after + 1) .. ")"
 end
 
 
@@ -460,8 +515,9 @@ local SINGLE_PARAMS = { "id", "idPattern", "join", "joinLevel", "options", "form
 
 local JOIN_VALUES = { flat = true, inline = true, ["@none"] = true }
 
--- Checks the common parameters (join, joinLevel, repeated keys). Works on a copy and returns it.
-function _M.check_common_args(args, max_join_level)
+-- Checks the form of the common parameters (join, joinLevel, repeated keys). Works on a copy and
+-- returns it and the joinLevel as a number (OPA compares it with the maximum, AC-42).
+function _M.check_common_args(args)
     local out = {}
     for k, v in pairs(args or {}) do
         out[k] = v
@@ -481,21 +537,19 @@ function _M.check_common_args(args, max_join_level)
     if out.join ~= nil and not JOIN_VALUES[out.join] then
         return nil, 400, "parameter join must be flat, inline or @none"
     end
+    local join_level
     if out.joinLevel ~= nil then
-        local lvl = type(out.joinLevel) == "string" and out.joinLevel:match("^%d+$")
+        join_level = type(out.joinLevel) == "string" and out.joinLevel:match("^%d+$")
             and tonumber(out.joinLevel)
-        if not lvl then
+        if not join_level then
             return nil, 400, "parameter joinLevel must be a non-negative integer"
-        end
-        if lvl > (max_join_level or 1) then
-            return nil, 400, "joinLevel must not be above " .. tostring(max_join_level or 1)
         end
     end
     local ok, st, r = _M.check_pick_join(out)
     if not ok then
         return nil, st, r
     end
-    return out
+    return out, join_level
 end
 
 
@@ -528,18 +582,36 @@ function _M.join_mode(args)
 end
 
 
--- Scope of a query (GET /entities, GET /temporal/entities): ids, idPattern, default pattern.
-function _M.scope_query_args(args, ds)
+-- The scope of a query (GET /entities, GET /temporal/entities): the IDs of `id` and the parsed
+-- idPattern. Returns { ids, id_patterns (literal starts), parsed } or `nil, status, reason`.
+function _M.query_scope(args)
+    local scope = { ids = new_array(), id_patterns = new_array() }
     if args.id ~= nil then
-        local ok, st, r = _M.check_ids(args.id, ds)
-        if not ok then
+        local ids, st, r = _M.split_ids(args.id)
+        if not ids then
             return nil, st, r
         end
+        scope.ids = ids
     end
     if args.idPattern ~= nil then
-        local wrapped, st, r = _M.check_id_pattern(args.idPattern, ds)
-        if not wrapped then
+        local parsed, st, r = _M.parse_id_pattern(args.idPattern)
+        if not parsed then
             return nil, st, r
+        end
+        scope.parsed = parsed
+        scope.id_patterns[1] = parsed.literal
+    end
+    return scope
+end
+
+
+-- The query for the broker after OPA allowed `scope`: the wrapped idPattern, or the default
+-- pattern of the Dataset when the query has neither id nor idPattern.
+function _M.scope_query_args(args, ds, scope)
+    if scope and scope.parsed then
+        local wrapped = _M.wrap_id_pattern(scope.parsed, ds)
+        if not wrapped then
+            return nil, 400, "idPattern must start with ^" .. _M.dataset_prefix(ds)
         end
         args.idPattern = wrapped
     elseif args.id == nil then
@@ -697,23 +769,37 @@ end
 -- @context and Link header
 -- ---------------------------------------------------------------------------------------------
 
--- Accepted: an accepted URL, or an array of accepted URLs. Inline contexts are rejected.
-function _M.check_context_value(v, idx)
+-- The URLs of an @context member: a URL or a non-empty list of URLs. Inline contexts are
+-- rejected. OPA decides that every URL is a context of the Dataset (D10).
+function _M.context_urls(v)
     if type(v) == "string" then
-        if _M.context_internal(idx, v) then
-            return true
-        end
-        return nil, 400, "@context is not a context of this dataset"
+        local out = new_array()
+        out[1] = v
+        return out
     end
     if type(v) == "table" and is_array(v) and #v > 0 then
-        for _, item in ipairs(v) do
-            if not _M.context_internal(idx, item) then
-                return nil, 400, "@context is not a context of this dataset"
+        local out = new_array()
+        for i, item in ipairs(v) do
+            if type(item) ~= "string" then
+                return nil, 400, "@context must be a URL or a list of URLs"
             end
+            out[i] = item
         end
-        return true
+        return out
     end
     return nil, 400, "@context must be a URL or a list of URLs"
+end
+
+
+-- True when every URL has an internal form. After OPA allowed the URLs this is always true;
+-- otherwise the plugin cannot rewrite them and rejects the request (fail closed).
+function _M.contexts_mappable(urls, idx)
+    for _, url in ipairs(urls or {}) do
+        if not _M.context_internal(idx, url) then
+            return false
+        end
+    end
+    return true
 end
 
 
@@ -783,10 +869,10 @@ local function split_link_values(h)
 end
 
 
--- Checks every link value of the request Link header(s). Every value with rel=context must point
--- to an accepted context; at most one is allowed. Other link values are dropped. Returns the
--- new header value (internal form), or false when no context link remains.
-function _M.check_link_header(value, idx)
+-- Parses the request Link header(s). At most one link value with rel=context is allowed; other
+-- link values are dropped. Returns its URL, or false when there is no context link. OPA decides
+-- that the URL is a context of the Dataset; the plugin then sends link_value(to_internal(url)).
+function _M.parse_link_header(value)
     local values = type(value) == "table" and value or { value }
     local context_url
     for _, h in ipairs(values) do
@@ -814,18 +900,12 @@ function _M.check_link_header(value, idx)
                     if context_url then
                         return nil, 400, "only one @context link is allowed"
                     end
-                    if not _M.context_internal(idx, url) then
-                        return nil, 400, "the @context link is not a context of this dataset"
-                    end
                     context_url = url
                 end
             end
         end
     end
-    if not context_url then
-        return false
-    end
-    return _M.link_value(_M.to_internal(idx, context_url))
+    return context_url or false
 end
 
 
@@ -889,7 +969,7 @@ local function check_keys(t, top, in_language_map)
     for k, v in pairs(t) do
         if type(k) == "string" then
             if k == "@context" and top then
-                -- checked by check_context_value
+                -- the URLs go to OPA (context_urls)
             elseif k == "@none" and in_language_map then
                 -- allowed
             elseif str_find(k, "[:/]") or str_sub(k, 1, 1) == "@" or k == "" then
@@ -1184,16 +1264,49 @@ function _M.check_value(schema, value, validator)
 end
 
 
+-- R-22 (R-39, AC-6): the members of an attribute in normalized or concise form besides its type
+-- and its value. A writer can set only this metadata; a sub-attribute or a system member is not
+-- part of the Data structure (closed world). The Pipeline sink (EntityMapper) has the same rule;
+-- both read t/attribute-cases.json. `instanceId` only in a partial write (an instance of a
+-- multi-attribute).
+local ATTRIBUTE_METADATA = { observedAt = true, unitCode = true, datasetId = true, lang = true }
+
+local function check_members(name, raw, value_key, partial)
+    for k, v in pairs(raw) do
+        if k ~= "type" and k ~= value_key and not ATTRIBUTE_METADATA[k]
+                and not (partial and k == "instanceId") then
+            return nil, 400, "attribute " .. name .. " has the member " .. tostring(k)
+                .. ", which the Data structure does not define"
+        end
+        if k == "observedAt" then
+            if type(v) ~= "string" or not FORMATS["date-time"](v) then
+                return nil, 400, "the observedAt of attribute " .. name .. " is not a date-time"
+            end
+        elseif k ~= value_key and k ~= "type" and type(v) ~= "string" then
+            return nil, 400, "the member " .. tostring(k) .. " of attribute " .. name
+                .. " must be a string"
+        end
+    end
+    return true
+end
+
+
 local function validate_instance(name, raw, decls, key_values, partial, validator)
     if raw == _M.null then
         return nil, 400, "attribute " .. name .. " has no value"
     end
     if partial and not key_values and is_metadata_only(raw) then
-        return true
+        return check_members(name, raw, nil, true)
     end
     local last_reason
     for _, d in ipairs(decls) do
         local ngsi, value, structured = _M.normalize_attribute(raw, d.ngsi, key_values)
+        if structured then
+            local ok, st, r = check_members(name, raw, NGSI_ATTR_TYPES[ngsi], partial)
+            if not ok then
+                return nil, st, r
+            end
+        end
         if ngsi ~= d.ngsi then
             last_reason = "attribute " .. name .. " must be a " .. d.ngsi
         elseif value == nil then
@@ -1274,7 +1387,11 @@ function _M.decls_for(idx, name, type_names)
 end
 
 
--- Validates an entity body. opts:
+-- Checks the form and the values of an entity body and returns its facts for OPA (C11):
+--   { id, ref_id, types, attributes, contexts }
+-- OPA decides the Dataset in the ID, the entity types, the type part of the ID, the attributes
+-- and the @context (D10). An attribute whose declaration is not known here is not validated:
+-- OPA rejects it. opts:
 --   mode       "create" (id, type and required attributes needed), "replace" (type and required
 --              attributes needed, id optional), "partial" (fragment, nothing required)
 --   path_id    the ID from the path; a body id must be equal
@@ -1288,17 +1405,18 @@ function _M.validate_entity(e, idx, opts)
     if not ok then
         return nil, st, r
     end
+    local contexts = new_array()
     if e["@context"] ~= nil then
-        ok, st, r = _M.check_context_value(e["@context"], idx)
-        if not ok then
+        contexts, st, r = _M.context_urls(e["@context"])
+        if not contexts then
             return nil, st, r
         end
     end
-    local ds = idx.ds
-    if e.id ~= nil or opts.mode == "create" then
-        if not _M.has_dataset_prefix(e.id, ds) then
-            return nil, 400, "the entity ID must start with " .. _M.dataset_prefix(ds)
-        end
+    if e.id ~= nil and type(e.id) ~= "string" then
+        return nil, 400, "the entity ID must be a string"
+    end
+    if e.id == nil and opts.mode == "create" then
+        return nil, 400, "the entity ID is missing"
     end
     if opts.path_id and e.id ~= nil and e.id ~= opts.path_id then
         return nil, 400, "the entity ID in the body differs from the ID in the path"
@@ -1310,65 +1428,71 @@ function _M.validate_entity(e, idx, opts)
             return nil, 400, "the entity type must be a string or a list of strings"
         end
         for _, tn in ipairs(type_names) do
-            if type(tn) ~= "string" or not idx.types[tn] then
-                return nil, 400, "entity type " .. tostring(tn) .. " is not a type of this dataset"
+            if type(tn) ~= "string" then
+                return nil, 400, "the entity type must be a string or a list of strings"
             end
         end
     elseif opts.mode ~= "partial" then
         return nil, 400, "the entity type is missing"
     end
-    -- G-3: the type part of the ID (C1, urn:ngsi-ld:<ds>:<entityType>:<localId>) must be an entity
-    -- type of the dataset and, when the body names types, one of them. Otherwise a later write
-    -- without @context gets the context of the wrong type (AC-43).
-    local entity_id = e.id or opts.path_id
-    if entity_id ~= nil then
-        local id_type = _M.type_from_id(entity_id, ds)
-        if not id_type or not idx.types[id_type] then
-            return nil, 400, "the entity ID must have the form " .. _M.dataset_prefix(ds)
-                .. "<entityType>:<id> with an entity type of this dataset"
-        end
-        if type_names then
-            local found = false
-            for _, tn in ipairs(type_names) do
-                if tn == id_type then
-                    found = true
-                end
-            end
-            if not found then
-                return nil, 400, "the type part of the entity ID (" .. id_type
-                    .. ") is not one of the entity types of the entity"
-            end
-        else
-            -- H-6: a fragment without type (PATCH /entities/{id}/attrs) is checked against the
-            -- type in the ID, not against all types of the dataset.
-            type_names = { id_type }
-        end
+    -- H-6: a fragment without type (PATCH /entities/{id}/attrs) is checked against the type in
+    -- the ID, not against all types of the dataset.
+    local ref_id = e.id or opts.path_id
+    local value_types = type_names
+    if not value_types and ref_id ~= nil then
+        value_types = { _M.id_type(ref_id) }
     end
     if e.scope ~= nil and type(e.scope) ~= "string" and not is_array(e.scope) then
         return nil, 400, "scope must be a string or a list of strings"
     end
+    local attributes = new_array()
     for name, raw in pairs(e) do
         if not ENTITY_MEMBERS[name] then
-            ok, st, r = _M.validate_attribute(name, raw, _M.decls_for(idx, name, type_names), {
-                key_values = opts.key_values,
-                partial = opts.mode == "partial",
-                validator = opts.validator,
-            })
-            if not ok then
-                return nil, st, r
+            attributes[#attributes + 1] = name
+            local decls = _M.decls_for(idx, name, value_types)
+            if decls and #decls > 0 then
+                ok, st, r = _M.validate_attribute(name, raw, decls, {
+                    key_values = opts.key_values,
+                    partial = opts.mode == "partial",
+                    validator = opts.validator,
+                })
+                if not ok then
+                    return nil, st, r
+                end
             end
         end
     end
+    tab_sort(attributes)
     if opts.mode ~= "partial" and type_names then
         for _, tn in ipairs(type_names) do
-            for _, req in ipairs(idx.types[tn].required or {}) do
+            local t = idx.types[tn]
+            for _, req in ipairs(t and t.required or {}) do
                 if e[req] == nil then
                     return nil, 400, "required attribute " .. req .. " is missing"
                 end
             end
         end
     end
-    return true
+    local types
+    if type_names then
+        types = new_array()
+        for i, tn in ipairs(type_names) do
+            types[i] = tn
+        end
+    end
+    return { id = e.id, ref_id = ref_id, types = types, attributes = attributes,
+             contexts = contexts }
+end
+
+
+-- The entity type part of any entity ID of the form urn:ngsi-ld:<dataset>:<entityType>:<localId>
+-- (C1), without a check of the Dataset (OPA checks it). Used to find the declarations of the
+-- attributes, which validate the values.
+function _M.id_type(id)
+    if type(id) ~= "string" then
+        return nil
+    end
+    return id:match("^urn:ngsi%-ld:[^:]+:([^:]+):.")
 end
 
 
@@ -1432,25 +1556,22 @@ function _M.default_context_link(idx, id)
 end
 
 
--- Validates the body of PATCH/PUT /entities/{id}/attrs/{attr}: one attribute fragment.
--- `opts.id` is the entity ID of the path. The attribute is checked against the type in the ID,
--- also when the request has a Link header or an @context (H-6).
+-- Checks the body of PATCH/PUT /entities/{id}/attrs/{attr}: one attribute fragment, and returns
+-- its facts (as validate_entity). `opts.id` is the entity ID of the path. The attribute is
+-- validated against the type in the ID, also when the request has a Link header or an @context
+-- (H-6); OPA decides that the type and the attribute belong to the Dataset.
 function _M.validate_attribute_fragment(name, body, idx, opts)
     if type(body) ~= "table" or is_array(body) then
         return nil, 400, "an attribute fragment must be a JSON object"
-    end
-    local id_type = _M.type_from_id(opts.id, idx.ds)
-    if not id_type or not idx.types[id_type] then
-        return nil, 400, "the entity ID must have the form " .. _M.dataset_prefix(idx.ds)
-            .. "<entityType>:<id> with an entity type of this dataset"
     end
     local ok, st, r = _M.check_keys(body)
     if not ok then
         return nil, st, r
     end
+    local contexts = new_array()
     if body["@context"] ~= nil then
-        ok, st, r = _M.check_context_value(body["@context"], idx)
-        if not ok then
+        contexts, st, r = _M.context_urls(body["@context"])
+        if not contexts then
             return nil, st, r
         end
     end
@@ -1460,7 +1581,16 @@ function _M.validate_attribute_fragment(name, body, idx, opts)
             copy[k] = v
         end
     end
-    return _M.validate_attribute(name, copy, _M.decls_for(idx, name, { id_type }), opts)
+    local decls = _M.decls_for(idx, name, { _M.id_type(opts.id) })
+    if decls and #decls > 0 then
+        ok, st, r = _M.validate_attribute(name, copy, decls, opts)
+        if not ok then
+            return nil, st, r
+        end
+    end
+    local attributes = new_array()
+    attributes[1] = name
+    return { ref_id = opts.id, attributes = attributes, contexts = contexts }
 end
 
 
@@ -1477,48 +1607,78 @@ end
 _M.batch_error_entry = error_entry
 
 
--- Splits a batch into the valid items (forwarded to the broker) and error entries.
--- opts.add_context: give every entity without @context the context of its type (E4).
--- Returns valid (list of items), valid_ids, errors, and true when a context was added.
-function _M.split_batch(op, list, idx, opts)
-    local valid, valid_ids, errors, added = new_array(), {}, {}, false
+-- Checks the form of every item of a batch. Returns `prepared`: { entries, errors }. `entries`
+-- has one { item, id, fact } for each item that passed the form checks (`fact` goes to OPA,
+-- C11); `errors` has the error entries of the other items.
+function _M.batch_facts(op, list, idx, opts)
+    local entries, errors = {}, {}
     local mode = "create"
     if op == "update" or op == "merge" or (op == "upsert" and opts.update_only) then
         mode = "partial"
     end
     for _, item in ipairs(list) do
         if op == "delete" then
-            if _M.has_dataset_prefix(item, idx.ds) then
-                valid[#valid + 1] = item
-                valid_ids[#valid_ids + 1] = item
+            if type(item) == "string" then
+                entries[#entries + 1] = { item = item, id = item, fact = {
+                    id = item, attributes = new_array(), contexts = new_array() } }
             else
-                errors[#errors + 1] = error_entry(item,
-                    "the entity ID must start with " .. _M.dataset_prefix(idx.ds))
+                errors[#errors + 1] = error_entry(nil, "a batch delete needs a list of entity IDs")
             end
         else
-            local id = type(item) == "table" and item.id or nil
-            local ok, _, reason
-            if mode == "partial" and not _M.has_dataset_prefix(id, idx.ds) then
-                ok, reason = nil, "the entity ID must start with " .. _M.dataset_prefix(idx.ds)
-            else
-                ok, _, reason = _M.validate_entity(item, idx, {
-                    mode = mode, key_values = opts.key_values, validator = opts.validator,
-                })
+            local id = type(item) == "table" and not is_array(item) and item.id or nil
+            local fact, _, reason = _M.validate_entity(item, idx, {
+                mode = mode, key_values = opts.key_values, validator = opts.validator,
+            })
+            if fact and mode == "partial" and fact.id == nil then
+                fact, reason = nil, "the entity ID is missing"
             end
-            if ok and opts.add_context then
-                local set
-                set, _, reason = _M.add_default_context(item, idx)
+            if fact then
+                entries[#entries + 1] = { item = item, id = id, fact = fact }
+            else
+                errors[#errors + 1] = error_entry(id, reason)
+            end
+        end
+    end
+    return { entries = entries, errors = errors }
+end
+
+
+-- The facts of the entries of `prepared` for OPA, in their order.
+function _M.batch_entity_facts(prepared)
+    local out = new_array()
+    for i, en in ipairs(prepared.entries) do
+        out[i] = en.fact
+    end
+    return out
+end
+
+
+-- Applies the OPA decision to a prepared batch. `denied` maps the index of an entry (from 0, as
+-- in the OPA input) to the reason. Returns valid (the items for the broker), valid_ids, errors,
+-- and true when a context was added (opts.add_context, E4).
+function _M.batch_apply(prepared, denied, idx, opts)
+    local valid, valid_ids, errors, added = new_array(), {}, {}, false
+    for _, e in ipairs(prepared.errors) do
+        errors[#errors + 1] = e
+    end
+    for i, en in ipairs(prepared.entries) do
+        local reason = type(denied) == "table" and denied[tostring(i - 1)] or nil
+        if reason then
+            errors[#errors + 1] = error_entry(en.id, reason)
+        else
+            local ok = true
+            if opts.add_context and type(en.item) == "table" then
+                local set, _, r = _M.add_default_context(en.item, idx)
                 if set == nil then
-                    ok = nil
+                    ok = false
+                    errors[#errors + 1] = error_entry(en.id, r)
                 elseif set then
                     added = true
                 end
             end
             if ok then
-                valid[#valid + 1] = item
-                valid_ids[#valid_ids + 1] = id
-            else
-                errors[#errors + 1] = error_entry(id, reason)
+                valid[#valid + 1] = en.item
+                valid_ids[#valid_ids + 1] = en.id
             end
         end
     end
@@ -1567,13 +1727,14 @@ end
 
 local SELECTOR_KEYS = { id = true, idPattern = true, type = true }
 
--- Every selector must have an id with the prefix, or an idPattern that passes the rule; a
--- selector without both gets the default pattern. Changes the list in place.
-function _M.scope_selectors(list, ds)
+-- Checks the form of entity selectors and returns their facts: { ids, id_patterns, parsed }.
+-- `parsed[i]` is the parsed idPattern of selector i. OPA decides the Dataset (AC-10, AC-11).
+function _M.selector_facts(list)
     if type(list) ~= "table" or not is_array(list) or #list == 0 then
         return nil, 400, "entities must be a non-empty list"
     end
-    for _, sel in ipairs(list) do
+    local facts = { ids = new_array(), id_patterns = new_array(), parsed = {} }
+    for i, sel in ipairs(list) do
         if type(sel) ~= "table" or is_array(sel) then
             return nil, 400, "an entity selector must be a JSON object"
         end
@@ -1583,14 +1744,33 @@ function _M.scope_selectors(list, ds)
             end
         end
         if sel.id ~= nil then
-            if not _M.has_dataset_prefix(sel.id, ds) then
-                return nil, 400, "every entity ID must start with " .. _M.dataset_prefix(ds)
+            if type(sel.id) ~= "string" then
+                return nil, 400, "the id of an entity selector must be a string"
             end
+            facts.ids[#facts.ids + 1] = sel.id
         end
         if sel.idPattern ~= nil then
-            local wrapped, st, r = _M.check_id_pattern(sel.idPattern, ds)
-            if not wrapped then
+            local parsed, st, r = _M.parse_id_pattern(sel.idPattern)
+            if not parsed then
                 return nil, st, r
+            end
+            facts.parsed[i] = parsed
+            facts.id_patterns[#facts.id_patterns + 1] = parsed.literal
+        end
+    end
+    return facts
+end
+
+
+-- After OPA allowed the selectors: every idPattern is wrapped; a selector without id and
+-- idPattern gets the default pattern of the Dataset. Changes the list in place.
+function _M.apply_selectors(list, ds, facts)
+    for i, sel in ipairs(list) do
+        local parsed = facts and facts.parsed[i]
+        if parsed then
+            local wrapped = _M.wrap_id_pattern(parsed, ds)
+            if not wrapped then
+                return nil, 400, "idPattern must start with ^" .. _M.dataset_prefix(ds)
             end
             sel.idPattern = wrapped
         elseif sel.id == nil then
@@ -1617,7 +1797,8 @@ local QUERY_KEYS = {
     csf = true, temporalQ = true, scopeQ = true, lang = true, ["@context"] = true,
 }
 
-function _M.scope_query_body(body, idx)
+-- Checks the form of a query body and returns its facts: { contexts, ids, id_patterns, parsed }.
+function _M.query_body_facts(body)
     if type(body) ~= "table" or is_array(body) then
         return nil, 400, "the query must be a JSON object"
     end
@@ -1630,17 +1811,33 @@ function _M.scope_query_body(body, idx)
             return nil, 400, "query member " .. tostring(k) .. " is not allowed"
         end
     end
+    local contexts = new_array()
     if body["@context"] ~= nil then
-        ok, st, r = _M.check_context_value(body["@context"], idx)
-        if not ok then
+        contexts, st, r = _M.context_urls(body["@context"])
+        if not contexts then
             return nil, st, r
         end
     end
     if body.type ~= nil and body.type ~= "Query" then
         return nil, 400, "the query type must be Query"
     end
+    local facts = { ids = new_array(), id_patterns = new_array(), parsed = {} }
     if body.entities ~= nil then
-        ok, st, r = _M.scope_selectors(body.entities, idx.ds)
+        facts, st, r = _M.selector_facts(body.entities)
+        if not facts then
+            return nil, st, r
+        end
+    end
+    facts.contexts = contexts
+    return facts
+end
+
+
+-- After OPA allowed the query: the selectors are limited to the Dataset; without selectors the
+-- query gets one selector per type of the Dataset.
+function _M.apply_query_body(body, idx, facts)
+    if body.entities ~= nil then
+        local ok, st, r = _M.apply_selectors(body.entities, idx.ds, facts)
         if not ok then
             return nil, st, r
         end
@@ -1689,8 +1886,10 @@ end
 -- Response filters (join)
 -- ---------------------------------------------------------------------------------------------
 
--- H-1: the filter fails closed. It decides "own Dataset" only from an `id` (or an object
--- reference) that starts with the Dataset prefix. Everything embedded below a Relationship that
+-- H-1: the filter fails closed. It treats an entity as one of the own Dataset only when OPA
+-- allowed its `id` (or the object reference). `own(id)` is the predicate of the OPA decision
+-- (allowed_ids, D10): the plugin first collects the IDs of the response (response_ids), asks OPA,
+-- then filters with the answer. Everything embedded below a Relationship that
 -- does not have such an `id` (also an object without any `id`, as Scorpio sends it for
 -- `pick`/`omit`) is replaced by the object reference; without a usable reference the attribute
 -- is removed.
@@ -1710,8 +1909,8 @@ local function is_entity(t)
         and not (type(t.type) == "string" and NGSI_ATTR_TYPES[t.type])
 end
 
-local function is_own(t, ds)
-    return is_object(t) and type(t.id) == "string" and _M.has_dataset_prefix(t.id, ds)
+local function is_own(t, own)
+    return is_object(t) and type(t.id) == "string" and own(t.id) == true
 end
 
 -- An object reference: a string, or a non-empty list of strings.
@@ -1730,12 +1929,12 @@ local function is_ref(v)
     return true
 end
 
-local function is_own_ref(v, ds)
+local function is_own_ref(v, own)
     if not is_ref(v) then
         return false
     end
     for _, item in ipairs(type(v) == "string" and { v } or v) do
-        if not _M.has_dataset_prefix(item, ds) then
+        if own(item) ~= true then
             return false
         end
     end
@@ -1810,11 +2009,11 @@ end
 local filter_inline_entity, filter_attr
 
 -- Searches the members of an attribute (sub-attributes) that are not data members.
-local function filter_members(v, ds, rels, skip)
+local function filter_members(v, own, rels, skip)
     local changed = false
     for k, sub in pairs(v) do
         if type(sub) == "table" and not DATA_MEMBERS[k] and not (skip and skip[k]) then
-            local nv, c = filter_attr(sub, ds, rels, false)
+            local nv, c = filter_attr(sub, own, rels, false)
             if c then
                 changed = true
                 if nv == REMOVE then
@@ -1847,7 +2046,7 @@ local function list_ref(item)
     return nil
 end
 
-local function filter_list_relationship(v, ds, rels)
+local function filter_list_relationship(v, own, rels)
     local clean = v.objectList ~= nil or v.entityList ~= nil
     if v.objectList ~= nil then
         if not is_array(v.objectList) then
@@ -1855,7 +2054,7 @@ local function filter_list_relationship(v, ds, rels)
         else
             for _, item in ipairs(v.objectList) do
                 local ref = list_ref(item)
-                if not ref or not _M.has_dataset_prefix(ref, ds) then
+                if not ref or own(ref) ~= true then
                     clean = false
                 end
             end
@@ -1866,7 +2065,7 @@ local function filter_list_relationship(v, ds, rels)
             clean = false
         else
             for _, item in ipairs(v.entityList) do
-                if not is_own(item, ds) then
+                if not is_own(item, own) then
                     clean = false
                 end
             end
@@ -1875,11 +2074,11 @@ local function filter_list_relationship(v, ds, rels)
     if clean then
         local changed = false
         for _, item in ipairs(v.entityList or EMPTY) do
-            if filter_inline_entity(item, ds, rels) then
+            if filter_inline_entity(item, own, rels) then
                 changed = true
             end
         end
-        if filter_members(v, ds, rels, LIST_MEMBERS) then
+        if filter_members(v, own, rels, LIST_MEMBERS) then
             changed = true
         end
         return v, changed
@@ -1896,8 +2095,8 @@ local function filter_list_relationship(v, ds, rels)
     end
     if is_array(v.entityList) then
         for _, item in ipairs(v.entityList) do
-            if is_own(item, ds) then
-                filter_inline_entity(item, ds, rels)
+            if is_own(item, own) then
+                filter_inline_entity(item, own, rels)
                 kept[#kept + 1] = item
             end
         end
@@ -1912,23 +2111,23 @@ local function filter_list_relationship(v, ds, rels)
     return out, true
 end
 
-local function filter_relationship(v, ds, rels)
+local function filter_relationship(v, own, rels)
     if v.type == "ListRelationship" or v.objectList ~= nil or v.entityList ~= nil then
-        return filter_list_relationship(v, ds, rels)
+        return filter_list_relationship(v, own, rels)
     end
     local obj, ent = v.object, v.entity
     local clean = obj ~= nil or ent ~= nil
-    if obj ~= nil and not is_own_ref(obj, ds) and not is_own(obj, ds) then
+    if obj ~= nil and not is_own_ref(obj, own) and not is_own(obj, own) then
         clean = false
     end
     if ent ~= nil then
         if is_array(ent) then
             for _, item in ipairs(ent) do
-                if not is_own(item, ds) then
+                if not is_own(item, own) then
                     clean = false
                 end
             end
-        elseif not is_own(ent, ds) then
+        elseif not is_own(ent, own) then
             clean = false
         end
     end
@@ -1945,11 +2144,11 @@ local function filter_relationship(v, ds, rels)
             embedded[#embedded + 1] = obj
         end
         for _, item in ipairs(embedded) do
-            if filter_inline_entity(item, ds, rels) then
+            if filter_inline_entity(item, own, rels) then
                 changed = true
             end
         end
-        if filter_members(v, ds, rels, REL_MEMBERS) then
+        if filter_members(v, own, rels, REL_MEMBERS) then
             changed = true
         end
         return v, changed
@@ -1971,14 +2170,14 @@ end
 
 -- Returns the new value (or REMOVE) and whether it changed. `rel_name`: the attribute is
 -- declared as a Relationship, so a JSON object as its keyValues value is an embedded entity.
-filter_attr = function(v, ds, rels, rel_name)
+filter_attr = function(v, own, rels, rel_name)
     if type(v) ~= "table" then
         return v, false
     end
     if is_array(v) then
         local out, changed = new_array(), false
         for _, item in ipairs(v) do
-            local nv, c = filter_attr(item, ds, rels, rel_name)
+            local nv, c = filter_attr(item, own, rels, rel_name)
             if c then
                 changed = true
             end
@@ -1995,23 +2194,23 @@ filter_attr = function(v, ds, rels, rel_name)
         return out, true
     end
     if is_rel_struct(v) then
-        return filter_relationship(v, ds, rels)
+        return filter_relationship(v, own, rels)
     end
     if is_entity(v) or (rel_name and not is_attr_struct(v)) then
         -- keyValues form: the Relationship value is the embedded entity
-        if is_own(v, ds) then
-            return v, filter_inline_entity(v, ds, rels)
+        if is_own(v, own) then
+            return v, filter_inline_entity(v, own, rels)
         end
         if type(v.id) == "string" then
             return v.id, true
         end
         return REMOVE, true
     end
-    return v, filter_members(v, ds, rels, nil)
+    return v, filter_members(v, own, rels, nil)
 end
 
 
-filter_inline_entity = function(e, ds, rels)
+filter_inline_entity = function(e, own, rels)
     if not is_object(e) then
         return false
     end
@@ -2019,7 +2218,7 @@ filter_inline_entity = function(e, ds, rels)
     local changed = false
     for k, v in pairs(e) do
         if not ENTITY_MEMBERS[k] and type(v) == "table" then
-            local nv, c = filter_attr(v, ds, rels, names[k] == true)
+            local nv, c = filter_attr(v, own, rels, names[k] == true)
             if c then
                 changed = true
                 if nv == REMOVE then
@@ -2034,12 +2233,12 @@ filter_inline_entity = function(e, ds, rels)
 end
 
 
--- A top-level element stays when its `id` has the own prefix. Without join an element without
+-- A top-level element stays when OPA allowed its `id`. Without join an element without
 -- `id` stays too (the query is scoped to the Dataset, and `pick` can drop the `id`); with join
 -- (`joined`) it is removed (H-1).
-local function keep_top(e, ds, joined)
+local function keep_top(e, own, joined)
     if type(e) == "table" and type(e.id) == "string" then
-        return _M.has_dataset_prefix(e.id, ds)
+        return own(e.id) == true
     end
     return not joined
 end
@@ -2047,12 +2246,13 @@ end
 
 -- Filters an entity response (one entity or a list, also GeoJSON):
 -- * top-level elements of another dataset are removed (join=flat; also a safety net),
--- * with inline=true, everything embedded below a Relationship without an own-prefix id is
+-- * with inline=true, everything embedded below a Relationship without an allowed id is
 --   replaced by the object reference.
--- `joined`: the request had join or joinLevel. `rels`: idx.rels (Relationship names).
+-- `own(id)`: the OPA decision for an ID. `joined`: the request had join or joinLevel. `rels`:
+-- idx.rels (Relationship names).
 -- Returns the new body and whether it changed, or nil, true, reason when a single entity of
 -- the answer cannot be checked.
-function _M.filter_entities(body, ds, inline, joined, rels)
+function _M.filter_entities(body, own, inline, joined, rels)
     if type(body) ~= "table" then
         return body, false
     end
@@ -2066,10 +2266,10 @@ function _M.filter_entities(body, ds, inline, joined, rels)
         end
         local kept = new_array()
         for _, f in ipairs(body.features or EMPTY) do
-            if not keep_top(f, ds, joined) then
+            if not keep_top(f, own, joined) then
                 changed = true
             else
-                if inline and type(f) == "table" and filter_inline_entity(f.properties, ds, rels)
+                if inline and type(f) == "table" and filter_inline_entity(f.properties, own, rels)
                 then
                     changed = true
                 end
@@ -2080,21 +2280,21 @@ function _M.filter_entities(body, ds, inline, joined, rels)
         return body, changed
     end
     if not is_array(body) and body.type == "Feature" then
-        if not keep_top(body, ds, joined) then
+        if not keep_top(body, own, joined) then
             return nil, true, "the GeoJSON feature is not an entity of this dataset"
         end
         if inline then
-            changed = filter_inline_entity(body.properties, ds, rels)
+            changed = filter_inline_entity(body.properties, own, rels)
         end
         return body, changed
     end
     if is_array(body) then
         local kept = new_array()
         for _, e in ipairs(body) do
-            if not keep_top(e, ds, joined) then
+            if not keep_top(e, own, joined) then
                 changed = true
             else
-                if inline and filter_inline_entity(e, ds, rels) then
+                if inline and filter_inline_entity(e, own, rels) then
                     changed = true
                 end
                 kept[#kept + 1] = e
@@ -2102,13 +2302,58 @@ function _M.filter_entities(body, ds, inline, joined, rels)
         end
         return kept, changed
     end
-    if not keep_top(body, ds, joined) then
+    if not keep_top(body, own, joined) then
         return nil, true, "the entity is not an entity of this dataset"
     end
     if inline then
-        changed = filter_inline_entity(body, ds, rels)
+        changed = filter_inline_entity(body, own, rels)
     end
     return body, changed
+end
+
+
+-- The entity IDs of an entity response that the filter checks, for the OPA decision (C11). It
+-- runs the filter on its own copy with a predicate that records every ID and allows it, so the
+-- list has every ID the real filter asks for. Returns the list, or nil and the reason when the
+-- body cannot be checked (as filter_response).
+function _M.response_ids(status, content_type, body, opts, codec)
+    local ids = new_array()
+    if status >= 300 or body == nil or body == "" then
+        return ids
+    end
+    if type(content_type) ~= "string" or not str_find(str_lower(content_type), "json", 1, true)
+    then
+        return nil, "the broker response is not JSON"
+    end
+    local data = codec.decode(body)
+    if data == nil then
+        return nil, "the broker response cannot be decoded"
+    end
+    local seen = {}
+    local function record(id)
+        if type(id) == "string" and not seen[id] then
+            seen[id] = true
+            ids[#ids + 1] = id
+        end
+        return true
+    end
+    local _, _, reason = _M.filter_entities(data, record, opts.inline, opts.joined, opts.rels)
+    if reason then
+        return nil, reason
+    end
+    return ids
+end
+
+
+-- The predicate of an OPA decision: true for the IDs in `allowed_ids`.
+function _M.own_predicate(allowed_ids)
+    local set = {}
+    for _, id in ipairs(type(allowed_ids) == "table" and allowed_ids or {}) do
+        set[id] = true
+    end
+    return function(id)
+        return set[id] == true
+    end
 end
 
 
@@ -2133,7 +2378,7 @@ function _M.filter_response(kind, status, content_type, body, opts, codec)
     local changed
     if kind == "entities" then
         local reason
-        data, changed, reason = _M.filter_entities(data, opts.dataset_id, opts.inline,
+        data, changed, reason = _M.filter_entities(data, opts.own, opts.inline,
             opts.joined, opts.rels)
         if data == nil then
             return nil, reason
@@ -2643,55 +2888,13 @@ end
 local function is_ip_literal(host)
     return str_sub(host, 1, 1) == "[" or _M.parse_ipv4(host) ~= nil
 end
+_M.is_ip_literal = is_ip_literal
 
 
--- True when one resolved address (A or AAAA answer) is in a blocked range. An address that
--- cannot be parsed counts as blocked.
-function _M.address_is_blocked(addr)
-    if type(addr) ~= "string" then
-        return true
-    end
-    local v4 = _M.parse_ipv4(addr)
-    if v4 then
-        return _M.ipv4_is_blocked(v4)
-    end
-    local g = _M.parse_ipv6(str_lower(addr))
-    if not g then
-        return true
-    end
-    return _M.ipv6_is_blocked(g)
-end
-
-
--- E2 (F-1): resolves the host name and rejects private, cluster-internal and reserved
--- addresses. `resolve(host)` returns a list of address strings, or nil and an error. No
--- answer or an error rejects the target (fail closed).
-function _M.check_resolved_target(host, resolve)
-    if is_ip_literal(host) then
-        return true
-    end
-    local ok, addrs, err = pcall(resolve, host)
-    if not ok then
-        addrs, err = nil, addrs
-    end
-    if type(addrs) ~= "table" or #addrs == 0 then
-        -- The resolver error stays out of the answer: it can name the cluster DNS (R-20). The
-        -- plugin logs it.
-        return nil, 403, "notification target: the host name cannot be resolved"
-    end
-    for _, a in ipairs(addrs) do
-        if _M.address_is_blocked(a) then
-            return nil, 403,
-                "notification target: the host name resolves to a private or reserved address"
-        end
-    end
-    return true
-end
-
-
--- Returns true when the broker may send notifications to `uri`. With `resolve` (see
--- check_resolved_target) the host name is also resolved.
-function _M.check_notification_target(uri, allowlist, resolve)
+-- Checks the form of a notification target and returns it parsed. The form errors are 403, as
+-- the target rules of OPA. OPA decides the forbidden hosts, the allowlist and the resolved
+-- addresses (D10).
+function _M.parse_target(uri)
     local target, err = _M.parse_url(uri, false)
     if not target then
         return nil, 403, "notification target: " .. err
@@ -2699,15 +2902,41 @@ function _M.check_notification_target(uri, allowlist, resolve)
     if has_traversal(target.path) then
         return nil, 403, "notification target: path traversal is not allowed"
     end
+    return target
+end
+
+
+-- True when the plugin must resolve the host of `target` for OPA: a host name (no IP literal)
+-- that is not forbidden and that matches an allowlist entry. This only avoids DNS lookups for
+-- targets that OPA rejects anyway; OPA checks the allowlist again and rejects a host name without
+-- addresses (fail closed). The portal and the shared test vectors use the same rules (G-14).
+function _M.target_needs_lookup(target, allowlist)
+    if type(target) ~= "table" or is_ip_literal(target.host) or _M.host_is_forbidden(target.host)
+    then
+        return false
+    end
+    for _, entry in ipairs(allowlist or {}) do
+        if _M.match_allowlist_entry(target, entry) then
+            return true
+        end
+    end
+    return false
+end
+
+
+-- The rules without DNS, as OPA applies them: form, forbidden host, allowlist (shared test
+-- vectors, t/target-cases.json).
+function _M.check_notification_target(uri, allowlist)
+    local target, st, r = _M.parse_target(uri)
+    if not target then
+        return nil, st, r
+    end
     local forbidden, why = _M.host_is_forbidden(target.host)
     if forbidden then
         return nil, 403, "notification target: " .. why
     end
     for _, entry in ipairs(allowlist or {}) do
         if _M.match_allowlist_entry(target, entry) then
-            if resolve then
-                return _M.check_resolved_target(target.host, resolve)
-            end
             return true
         end
     end
@@ -2810,17 +3039,16 @@ local function only_keys(t, allowed, what)
 end
 
 
--- Checks and completes a subscription body. opts:
+-- Checks the form of a subscription body and returns it with its facts for OPA (C11). opts:
 --   mode         "create" or "patch"
---   ds, owner    dataset and owner ("anonymous" for anonymous clients)
---   anonymous    true for an anonymous client
+--   owner        owner part of a new subscription ID ("anonymous" for anonymous clients)
 --   path_id      subscription ID from the path (patch)
 --   local_id     generated local ID (create without id)
---   now          current time (seconds)
---   max_lifetime maximum lifetime of anonymous subscriptions (seconds)
---   allowlist    notification allowlist of the dataset
---   resolve      optional DNS lookup function(host) -> list of addresses (E2)
--- Returns the body (changed in place).
+-- Returns body (changed in place: a new ID on create) and facts:
+--   { contexts, ids, id_patterns, selectors (parsed, for apply), id, jsonld_context, target
+--     (the URI), parsed_target, expires_at }
+-- OPA decides the @context and jsonldContext, the selectors, the ID of a new subscription, the
+-- target and the lifetime (D10); finish_subscription applies the decision.
 function _M.prepare_subscription(body, idx, opts)
     if type(body) ~= "table" or is_array(body) then
         return nil, 400, "a subscription must be a JSON object"
@@ -2836,46 +3064,47 @@ function _M.prepare_subscription(body, idx, opts)
     if not ok then
         return nil, st, r
     end
+    local facts = { contexts = new_array(), ids = new_array(), id_patterns = new_array() }
     if body["@context"] ~= nil then
-        ok, st, r = _M.check_context_value(body["@context"], idx)
-        if not ok then
+        facts.contexts, st, r = _M.context_urls(body["@context"])
+        if not facts.contexts then
             return nil, st, r
         end
     end
     -- Q23: jsonldContext stays as the client sent it; _M.subscription_context sets the rest.
-    if body.jsonldContext ~= nil and not _M.context_internal(idx, body.jsonldContext) then
-        return nil, 400, "jsonldContext is not a context of this dataset"
+    if body.jsonldContext ~= nil then
+        if type(body.jsonldContext) ~= "string" then
+            return nil, 400, "jsonldContext is not a context of this dataset"
+        end
+        facts.jsonld_context = body.jsonldContext
     end
     if body.type ~= nil and body.type ~= "Subscription" then
         return nil, 400, "the type must be Subscription"
     end
 
-    local ds = idx.ds
     if opts.mode == "create" then
-        if body.id ~= nil then
-            local prefix = _M.subscription_owner_prefix(ds, opts.owner)
-            if not starts_with(body.id, prefix)
-                    or not str_sub(body.id, #prefix + 1):match(LOCAL_ID_PATTERN) then
-                return nil, 400, "the subscription ID must have the form " .. prefix
-                    .. "<localId>"
-            end
-        else
-            body.id = _M.build_subscription_id(ds, opts.owner, opts.local_id)
+        if body.id == nil then
+            body.id = _M.build_subscription_id(idx.ds, opts.owner, opts.local_id)
+        elseif type(body.id) ~= "string" then
+            return nil, 400, "the subscription ID must be a string"
         end
+        facts.id = body.id
     elseif body.id ~= nil and body.id ~= opts.path_id then
         return nil, 400, "the subscription ID in the body differs from the ID in the path"
     end
 
     if body.entities ~= nil then
-        ok, st, r = _M.scope_selectors(body.entities, ds)
-        if not ok then
+        local sel
+        sel, st, r = _M.selector_facts(body.entities)
+        if not sel then
             return nil, st, r
         end
+        facts.ids, facts.id_patterns, facts.selectors = sel.ids, sel.id_patterns, sel
     elseif opts.mode == "create" then
         if body.watchedAttributes == nil then
             return nil, 400, "a subscription needs entities or watchedAttributes"
         end
-        body.entities = _M.selectors_for_types(idx)
+        facts.default_selectors = true
     end
 
     if body.notification ~= nil then
@@ -2893,10 +3122,12 @@ function _M.prepare_subscription(body, idx, opts)
             if not ok then
                 return nil, st, r
             end
-            ok, st, r = _M.check_notification_target(ep.uri, opts.allowlist, opts.resolve)
-            if not ok then
+            local target
+            target, st, r = _M.parse_target(ep.uri)
+            if not target then
                 return nil, st, r
             end
+            facts.target, facts.parsed_target = ep.uri, target
         elseif opts.mode == "create" then
             return nil, 400, "notification.endpoint is missing"
         end
@@ -2904,13 +3135,31 @@ function _M.prepare_subscription(body, idx, opts)
         return nil, 400, "notification is missing"
     end
 
-    if body.expiresAt ~= nil and not _M.parse_datetime(body.expiresAt) then
-        return nil, 400, "expiresAt must be an ISO 8601 date-time"
+    if body.expiresAt ~= nil then
+        facts.expires_at = _M.parse_datetime(body.expiresAt)
+        if not facts.expires_at then
+            return nil, 400, "expiresAt must be an ISO 8601 date-time"
+        end
     end
-    if opts.anonymous then
-        local max = opts.now + opts.max_lifetime
-        local t = body.expiresAt and _M.parse_datetime(body.expiresAt)
-        if not t or t > max then
+    return body, facts
+end
+
+
+-- Applies the OPA decision to a subscription body: the selectors are limited to the Dataset (or
+-- one per type, when the client sent only watchedAttributes), and an anonymous subscription
+-- expires at `decision.max_expires_at` at the latest (AC-31).
+function _M.finish_subscription(body, idx, facts, decision)
+    if facts.selectors then
+        local ok, st, r = _M.apply_selectors(body.entities, idx.ds, facts.selectors)
+        if not ok then
+            return nil, st, r
+        end
+    elseif facts.default_selectors then
+        body.entities = _M.selectors_for_types(idx)
+    end
+    local max = type(decision) == "table" and tonumber(decision.max_expires_at) or nil
+    if max then
+        if not facts.expires_at or facts.expires_at > max then
             body.expiresAt = _M.format_datetime(max)
         end
     end
@@ -3016,19 +3265,6 @@ function _M.subscription_context(body, idx, link_url, slug, mode, stored)
         return false
     end
     return target
-end
-
-
--- Owner check for GET/PATCH/DELETE /subscriptions/{id}. Returns "owner", "foreign" (same
--- dataset, other owner) or nil (other dataset or no subscription ID of the platform).
-function _M.subscription_access(id, ds, owner)
-    if not starts_with(id, _M.subscription_prefix(ds)) then
-        return nil
-    end
-    if owner and starts_with(id, _M.subscription_owner_prefix(ds, owner)) then
-        return "owner"
-    end
-    return "foreign"
 end
 
 
@@ -3139,13 +3375,28 @@ function _M.notification_without_marker(stored)
 end
 
 
--- Keeps the subscriptions of the dataset, and of the owner unless `owner` is nil (manager).
-function _M.filter_subscriptions(list, ds, owner)
-    local prefix = owner and _M.subscription_owner_prefix(ds, owner)
-        or _M.subscription_prefix(ds)
+-- The subscription IDs of a broker page, for the OPA decision (C11).
+function _M.subscription_ids(list)
     local out = new_array()
     for _, s in ipairs(list or {}) do
-        if type(s) == "table" and starts_with(s.id, prefix) then
+        if type(s) == "table" and type(s.id) == "string" then
+            out[#out + 1] = s.id
+        end
+    end
+    return out
+end
+
+
+-- Keeps the subscriptions whose ID OPA allowed (visible_subscriptions) and removes the platform
+-- pause marker from them.
+function _M.keep_subscriptions(list, visible, out)
+    local set = {}
+    for _, id in ipairs(type(visible) == "table" and visible or {}) do
+        set[id] = true
+    end
+    out = out or new_array()
+    for _, s in ipairs(list or {}) do
+        if type(s) == "table" and set[s.id] then
             strip_one(s)
             out[#out + 1] = s
         end

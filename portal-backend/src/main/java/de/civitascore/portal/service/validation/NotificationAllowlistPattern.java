@@ -7,9 +7,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Checks the syntax of a notification allowlist pattern of an NGSI-LD data sink. A pattern names
- * the URLs that client subscriptions of the dataset may notify, so a too broad pattern opens the
- * platform as a relay to any host.
+ * Checks the syntax of a notification allowlist pattern of a named NGSI-LD API (R-49). A pattern
+ * names the URLs that client subscriptions through the API may notify, so a too broad pattern opens
+ * the platform as a relay to any host.
  *
  * <p>The rules are the rules of the {@code ngsi-ld-guard} plugin for notification targets ({@code
  * rules.lua}), so the portal and the plugin judge the host, port and path of an entry the same way.

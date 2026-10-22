@@ -128,78 +128,22 @@ return function(T)
         end
     end)
 
-    -- Fake DNS: the plugin passes the real lookup (resty.dns.resolver) as `resolve`.
-    local dns = {
-        ["kubernetes.default"] = { "10.96.0.1" },
-        ["10.0.0.5.nip.io"] = { "10.0.0.5" },
-        ["hooks.stadt-x.de"] = { "93.184.215.14", "2606:2800:21f:cb07:6820:80da:af6b:8b2c" },
-        ["mixed.stadt-x.de"] = { "93.184.215.14", "192.168.1.10" },
-        ["v6.stadt-x.de"] = { "fd00:0:0:0:0:0:0:1" },
-        ["mapped.stadt-x.de"] = { "0:0:0:0:0:ffff:7f00:1" },
-        ["garbage.stadt-x.de"] = { "not-an-ip" },
-        ["empty.stadt-x.de"] = {},
-    }
-    local function resolve(host)
-        if host == "timeout.stadt-x.de" then
-            return nil, "timeout"
+    -- D10: OPA decides the resolved addresses (Rego test_target_that_resolves_to_private_address_denied,
+    -- test_resolved_address_ranges). The plugin resolves only host names that can pass the
+    -- allowlist; the handler tests check the lookup itself.
+    T.test("dns: the plugin resolves only allowlisted host names (E2)", function()
+        local function needs(uri, al)
+            return rules.target_needs_lookup(rules.parse_target(uri), al or list)
         end
-        if host == "boom.stadt-x.de" then
-            error("resolver crashed")
-        end
-        local a = dns[host]
-        if not a then
-            return nil, "not found"
-        end
-        return a
-    end
-    local wide = { "https://*" }
-
-    local function allowed_dns(uri, al)
-        local ok, st, reason = rules.check_notification_target(uri, al or list, resolve)
-        if not ok then
-            error("expected allowed: " .. uri .. " (" .. tostring(st) .. " " .. tostring(reason)
-                .. ")", 2)
-        end
-    end
-
-    local function blocked_dns(uri, al)
-        local ok, st, reason = rules.check_notification_target(uri, al or list, resolve)
-        if ok or st ~= 403 then
-            error("expected 403 for " .. uri .. ", got " .. tostring(ok) .. " " .. tostring(st)
-                .. " " .. tostring(reason), 2)
-        end
-    end
-
-    T.test("dns: names that resolve to private or cluster addresses are blocked (E2, AC-30)",
-        function()
-        blocked_dns("https://kubernetes.default/", wide)
-        blocked_dns("https://10.0.0.5.nip.io/", { "https://*.nip.io/" })
-        blocked_dns("https://mixed.stadt-x.de/")
-        blocked_dns("https://v6.stadt-x.de/")
-        blocked_dns("https://mapped.stadt-x.de/")
-        blocked_dns("https://garbage.stadt-x.de/")
-    end)
-
-    T.test("dns: public answers are allowed; no answer or an error is blocked (fail closed)",
-        function()
-        allowed_dns("https://hooks.stadt-x.de/n")
-        allowed_dns("https://8.8.8.8/n", { "https://8.8.8.8/" })    -- IP literal: no lookup
-        blocked_dns("https://nxdomain.stadt-x.de/")
-        blocked_dns("https://empty.stadt-x.de/")
-        blocked_dns("https://timeout.stadt-x.de/")
-        blocked_dns("https://boom.stadt-x.de/")
+        T.ok(needs("https://hooks.stadt-x.de/n"))
+        T.ok(needs("https://kubernetes.default/", { "https://*" }),
+            "resolved; OPA rejects its cluster address")
+        T.ok(not needs("https://8.8.8.8/n", { "https://8.8.8.8/" }), "IP literal: no lookup")
+        T.ok(not needs("https://[2001:4860::8888]/", { "https://[2001:4860::8888]/" }))
+        T.ok(not needs("https://evil.example.org/"), "not in the allowlist: no lookup")
+        T.ok(not needs("https://localhost/", { "https://localhost/" }))
         -- without a resolver (resolve_targets=false) only the name rules apply
         T.ok(rules.check_notification_target("https://nxdomain.stadt-x.de/", list))
-    end)
-
-    T.test("dns: resolved address check", function()
-        T.ok(rules.address_is_blocked("10.96.0.1"))
-        T.ok(rules.address_is_blocked("100.64.1.1"))
-        T.ok(rules.address_is_blocked("0:0:0:0:0:0:0:1"))
-        T.ok(rules.address_is_blocked("FE80:0:0:0:0:0:0:1"))
-        T.ok(rules.address_is_blocked(nil))
-        T.ok(not rules.address_is_blocked("93.184.215.14"))
-        T.ok(not rules.address_is_blocked("2a00:1450:4001:0:0:0:0:200e"))
     end)
 
     T.test("url parser: host, port, path", function()
@@ -213,10 +157,9 @@ return function(T)
     end)
 
     T.test("private ranges: IPv4-translated ::ffff:0:0/96 (SIIT) is blocked (G-9)", function()
-        T.ok(rules.address_is_blocked("::ffff:0:a00:1"))
-        T.ok(rules.address_is_blocked("::ffff:0:10.0.0.1"))
-        T.ok(rules.address_is_blocked("0:0:0:0:ffff:0:5db8:d70e"), "also a public IPv4 address")
+        -- resolved addresses: Rego test_resolved_address_ranges
         T.ok(rules.host_is_forbidden("[::ffff:0:127.0.0.1]"))
-        T.ok(not rules.address_is_blocked("0:0:0:1:ffff:0:5db8:d70e"))
+        T.ok(rules.host_is_forbidden("[::ffff:0:5db8:d70e]"), "also a public IPv4 address")
+        T.ok(not rules.host_is_forbidden("[0:0:0:1:ffff:0:5db8:d70e]"))
     end)
 end

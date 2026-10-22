@@ -12,7 +12,10 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import java.util.ArrayList;
+import java.util.List;
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -61,6 +64,22 @@ public class NamedApi extends NamedEntity {
    */
   @Column(name = "subscriptions_enabled", nullable = false)
   private boolean subscriptionsEnabled;
+
+  /**
+   * "Enable data writes" (AC-50, AC-51). Only an NGSI_LD API can have it on. When it is off, the
+   * gateway rejects the write operations on entities through this API. Off by default.
+   */
+  @Column(name = "writes_enabled", nullable = false)
+  private boolean writesEnabled;
+
+  /**
+   * The allowlist of notification targets (AC-49, R-49): URL patterns that client subscriptions
+   * through this API can notify. Only an NGSI_LD API can have entries. Empty by default: then no
+   * subscription is possible until the Data Owner adds a target.
+   */
+  @Column(name = "notification_allowlist", nullable = false, columnDefinition = "text[]")
+  @Builder.Default
+  private List<String> notificationAllowlist = new ArrayList<>();
 
   /**
    * Populated by the saga result handler after release; null before release and after unrelease.

@@ -346,15 +346,14 @@ export const buildDataSinkPayloads = (pipeline: Pipeline): DataSinkNodePayload[]
       }
     } else if (isNgsiLdNodeData(node.data) && node.data.dataStructureVersionId != null) {
       entityId = node.data.entityId ?? null
-      const { dataStructureUrn, ngsiLdEntityType, notificationAllowlist } = node.data
+      const { dataStructureUrn, ngsiLdEntityType } = node.data
       if (!dataStructureUrn) throw new MissingDataStructureUrnError(node.id)
-      const allowlist = (notificationAllowlist ?? []).filter(pattern => pattern.trim() !== '')
+      // The notification allowlist is a setting of the named NGSI-LD API, not of the Data storage (R-49).
       payload = {
         dataSinkType: DATASINK_TYPES.NGSI_LD,
         configuration: {
           element: dataStructureUrn,
           entityType: ngsiLdEntityType,
-          ...(allowlist.length > 0 ? { notificationAllowlist: allowlist } : {}),
         },
       }
     }

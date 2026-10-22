@@ -29,6 +29,13 @@ final class NgsiLdClient {
 
   private static final String UPSERT_PATH = "/ngsi-ld/v1/entityOperations/upsert?options=update";
 
+  /**
+   * The largest answer the client reads (R-27). A 207 for 1000 entities with an error each is about
+   * 0.5 MiB. A larger answer is not read, so a wrong or hostile endpoint cannot fill the memory of
+   * NiFi.
+   */
+  static final int MAX_ANSWER_BYTES = 1 << 20;
+
   private final WebClientService webClient;
   private final ObjectMapper mapper;
   private final URI upsertUri;
@@ -70,8 +77,12 @@ final class NgsiLdClient {
       if (body == null) {
         return null;
       }
-      byte[] raw = body.readAllBytes();
-      return raw.length == 0 ? null : mapper.readTree(raw);
+      byte[] raw = body.readNBytes(MAX_ANSWER_BYTES + 1);
+      if (raw.length == 0 || raw.length > MAX_ANSWER_BYTES) {
+        // No answer, or an answer above the limit. The status decides what happens next.
+        return null;
+      }
+      return mapper.readTree(raw);
     } catch (IOException e) {
       // Not JSON, for example a proxy error page. The status decides what happens next.
       return null;

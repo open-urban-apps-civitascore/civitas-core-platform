@@ -25,3 +25,10 @@ mask contains "/input/request/headers/x-userinfo"
 # Belt-and-suspenders: mask Authorization header if APISIX ever forwards it
 mask contains "/input/request/headers/authorization"
 mask contains "/input/request/headers/Authorization"
+
+# NGSI-LD guard decisions (policy/ngsild.rego, C11): subscription IDs hold the user ID (`sub`) of
+# their owner (spec epic-295, section 7). The facts of the subscription of the request and the
+# subscription IDs of a broker page are masked.
+mask contains "/input/ngsild/request/subscription"
+
+mask contains "/input/ngsild/response/subscription_ids"

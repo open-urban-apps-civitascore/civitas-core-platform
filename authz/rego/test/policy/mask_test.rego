@@ -34,6 +34,11 @@ test_masks_authorization_titlecase if {
 	"/input/request/headers/Authorization" in log.mask
 }
 
+test_masks_ngsild_subscription_facts if {
+	"/input/ngsild/request/subscription" in log.mask
+	"/input/ngsild/response/subscription_ids" in log.mask
+}
+
 test_mask_count if {
-	count(log.mask) == 6
+	count(log.mask) == 8
 }

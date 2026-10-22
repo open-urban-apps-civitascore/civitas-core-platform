@@ -31,19 +31,20 @@ import java.util.List;
  * @param apiPublicUrl public base URL of the API ({@code apisix.api.public.url}, without trailing
  *     slash). The public {@code @context} URLs of a Dataset start with {@code <apiPublicUrl>
  *     /v1/datasets/<datasetId>}
- * @param contextInternalBase base URL of the {@code @context} documents that the broker resolves
- *     ({@code apisix.ngsild.context.internal.base}, required for routing). The gateway blocks this
- *     path, so only components in the cluster can use it
+ * @param contextInternalBase root URL of the read listener of the context backend, where the broker
+ *     resolves the {@code @context} documents ({@code apisix.ngsild.context.internal.base},
+ *     required for routing, D11, C12). The documents of a Dataset are in the folder {@code
+ *     <contextInternalBase>/<datasetId>}; the listener is reachable only inside the cluster
  * @param historyEnabled whether the broker records the history ({@code
- *     apisix.ngsild.history.enabled}, default false)
+ *     apisix.ngsild.history.enabled}, default true, D-e)
  * @param anonymousMaxLifetime maximum lifetime of an anonymous subscription ({@code
  *     apisix.ngsild.anonymous-max-lifetime}, ISO-8601, default {@code PT1H})
  * @param maxJoinLevel maximum {@code joinLevel} of a query ({@code apisix.ngsild.max-join-level},
  *     default 1)
- * @param opaUrl OPA base URL for the manager decision of the plugin ({@code apisix.ngsild.opa.url},
- *     required for routing)
- * @param opaPolicy OPA policy path of that decision ({@code apisix.ngsild.opa.policy}, default
- *     {@code civitas/authz/decision})
+ * @param opaUrl OPA base URL for the decisions of the plugin ({@code apisix.ngsild.opa.url},
+ *     required for routing). OPA decides the rules of the plugin (D10, contract C11)
+ * @param opaPolicy OPA policy path of these decisions ({@code apisix.ngsild.opa.policy}, default
+ *     {@code civitas/ngsild/decision})
  * @param resolveTargets whether the plugin resolves the host of a notification target and rejects
  *     private, cluster-internal and reserved addresses ({@code apisix.ngsild.resolve-targets},
  *     default true; false only in a local dev environment)
@@ -69,7 +70,7 @@ record NgsiLdGuardSettings(
   /** Maximum number of entities in one batch operation. */
   static final int MAX_BATCH_ENTITIES = 1000;
 
-  static final String OPA_POLICY_DEFAULT = "civitas/authz/decision";
+  static final String OPA_POLICY_DEFAULT = "civitas/ngsild/decision";
   static final Duration ANONYMOUS_MAX_LIFETIME_DEFAULT = Duration.ofHours(1);
   static final int MAX_JOIN_LEVEL_DEFAULT = 1;
 
@@ -88,7 +89,7 @@ record NgsiLdGuardSettings(
         url(config.getProperty(BROKER_URL)),
         url(apiPublicUrl),
         url(config.getProperty(CONTEXT_INTERNAL_BASE)),
-        Boolean.parseBoolean(trimmed(config.getProperty(PREFIX + "history.enabled"))),
+        historyEnabled(trimmed(config.getProperty(PREFIX + "history.enabled"))),
         lifetime(trimmed(config.getProperty(PREFIX + "anonymous-max-lifetime"))),
         joinLevel(trimmed(config.getProperty(PREFIX + "max-join-level"))),
         url(config.getProperty(OPA_URL)),
@@ -152,6 +153,18 @@ record NgsiLdGuardSettings(
   }
 
   /** Blank → true (the secure default); only {@code true} or {@code false} are accepted. */
+  /** D-e (R-42): the history is on unless the value is {@code false}. */
+  private static boolean historyEnabled(String value) {
+    if (value.isEmpty()) {
+      return true;
+    }
+    boolean enabled = Boolean.parseBoolean(value);
+    if (!enabled && !Boolean.FALSE.toString().equalsIgnoreCase(value)) {
+      throw new IllegalArgumentException(PREFIX + "history.enabled must be true or false");
+    }
+    return enabled;
+  }
+
   private static boolean resolveTargets(String value) {
     if (value.isEmpty()) {
       return true;

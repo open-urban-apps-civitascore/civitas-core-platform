@@ -25,6 +25,7 @@ import { getContextLinks, nextFreeSlug } from '@/utils/namedApis'
 import { useApiConfig } from '../../hooks/useApiConfig'
 import { ApiConfigTab, ApiConfigWrapper } from '../ApiConfigWrapper'
 import { BaseInfoForm } from '../base-info/BaseInfoForm'
+import { NotificationAllowlistField } from './NotificationAllowlistField'
 
 interface NgsiLdApiConfigPageProps {
   dataset: Dataset
@@ -58,6 +59,10 @@ export const NgsiLdApiConfigPage = ({ dataset, existingApi, testId }: NgsiLdApiC
     },
     // Off by default (AC-55). Hidden with the NGSI-LD feature off, but the saved value stays.
     subscriptionsEnabled: existingApi?.subscriptionsEnabled ?? false,
+    // Off by default (AC-50). Hidden with the NGSI-LD feature off, but the saved value stays.
+    writesEnabled: existingApi?.writesEnabled ?? false,
+    // Empty by default: no subscription is possible until the Data Owner adds a target (R-49).
+    notificationAllowlist: existingApi?.notificationAllowlist ?? [],
   }
 
   const form = useForm<NgsiLdApiFormData>({
@@ -91,6 +96,7 @@ export const NgsiLdApiConfigPage = ({ dataset, existingApi, testId }: NgsiLdApiC
     initialSlug,
   })
 
+  const notificationAllowlist = form.watch('notificationAllowlist')
   const typeLabel = t(`title.${apiType}`)
   const tabs = [
     { value: 'basicInfo' as ApiConfigTab, label: 'datasets.overview.completion.apis.config.tabs.basicInfo' },
@@ -140,6 +146,19 @@ export const NgsiLdApiConfigPage = ({ dataset, existingApi, testId }: NgsiLdApiC
                 isReadOnly={isReadOnly}
               />
               <p className="text-sm text-muted-foreground mt-2">{t('ngsiLd.subscriptionsEnabledHint')}</p>
+            </DetailsFieldContainer>
+            <DetailsFieldContainer className="last:border-b-0" data-testid="ngsiLdWrites">
+              <Switch form={form} name="writesEnabled" label={t('ngsiLd.writesEnabled')} isReadOnly={isReadOnly} />
+              <p className="text-sm text-muted-foreground mt-2">{t('ngsiLd.writesEnabledHint')}</p>
+            </DetailsFieldContainer>
+            <DetailsFieldContainer className="last:border-b-0" data-testid="ngsiLdNotificationAllowlist">
+              <NotificationAllowlistField
+                allowlist={notificationAllowlist}
+                onChange={allowlist =>
+                  form.setValue('notificationAllowlist', allowlist, { shouldDirty: true, shouldValidate: true })
+                }
+                isReadOnly={isReadOnly}
+              />
             </DetailsFieldContainer>
           </ContentCard>
         )}

@@ -57,15 +57,17 @@ public final class NgsiLdSchema {
   /** Default entity id field when the schema marks no primary key. */
   public static final String DEFAULT_ID_FIELD = "id";
 
-  private static final Set<String> ENTITY_MEMBERS = Set.of("id", "type");
+  /** Members of the entity, not attributes. A Smart Data Models schema can declare them (R-10). */
+  private static final Set<String> ENTITY_MEMBERS = Set.of("id", "type", "@context");
+
   private static final String RELATIONSHIP_PREFIX = "ref";
   private static final String GEOJSON_SCHEMA_MARKER = "geojson.org/schema/";
 
   private NgsiLdSchema() {}
 
   /**
-   * The NGSI-LD attribute type per attribute name, in declaration order. {@code id} and {@code
-   * type} are excluded.
+   * The NGSI-LD attribute type per attribute name, in declaration order. {@code id}, {@code type}
+   * and {@code @context} are excluded.
    *
    * @throws IllegalArgumentException if the schema has no usable definition, a property carries an
    *     unknown {@value #NGSI_TYPE_MARKER} value, or a property name is a member name of NGSI-LD

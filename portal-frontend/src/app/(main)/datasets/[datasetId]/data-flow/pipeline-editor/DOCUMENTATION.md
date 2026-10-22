@@ -539,6 +539,7 @@ for (const node of newNodes) {
 | Source requires CRON         | Error    | An HTTP source needs a CRON node wired to it |
 | API call missing             | Error    | An HTTP source needs an API call             |
 | API call not found           | Error    | The API call must exist in the Data source   |
+| NGSI-LD entity type version  | Error    | One data structure version per type (D6)     |
 
 ### Validation & Save Behavior
 
@@ -663,7 +664,11 @@ If the removal is cancelled, every refused session is written back the same way,
 
 `deletePipeline()` shows the `RemovalConfirmModal` with the delete question and the Layers, APIs and stored data that `planPipelineDelete()` calculates, then sends the `DELETE`, with `confirmDataLoss=true` when stored data goes. When the calculation missed stored data, the backend answers `409 REMOVAL_NOT_CONFIRMED`; the modal then shows the list from its `removal` property, and Confirm sends the `DELETE` again with `confirmDataLoss=true`. Cancel sends nothing more. The Dataset overview (`PipelineCard`) works the same way; both use `sendConfirmingRemoval()` from `useRemovalConfirmation()`.
 
-**NGSI-LD storage of several pipelines (decision E10):** several pipelines of a dataset can write into one NGSI-LD storage. Their nodes carry the same `entityId`. A new NGSI-LD node whose entity type a saved storage of another pipeline already has offers "Write into this storage" in the inspector, which copies `entityId` and the storage settings onto the node. A change of the storage settings goes to the nodes of the other pipelines too and makes them dirty. In step 2 such a storage is updated only once per save; in step 5 a sink that another pipeline still uses is kept, and a sink that another pipeline still uses in the backend is deleted only after all sessions are saved. All other sink types keep one pipeline per sink.
+**NGSI-LD entity types (decisions D5, D6):** several NGSI-LD storages of a dataset can have the same entity type, in one pipeline or in several pipelines. All of them must use the same data structure version. The rule `validateNgsiLdSinks` and the inspector (`ngsiLdEntityTypeVersionConflictOutsideNode`) compare the versioned URN of the data structure version (`dataStructureUrn`, the sink's `element`, which the backend compares too). When a node has no URN, they compare `dataStructureVersionId`. A node with another version gets the error `ngsiLdEntityTypeVersionConflict`, which names the entity type and the pipeline. If the backend still rejects the save (`409 UNIQUE_CONSTRAINT_VIOLATION` with the D6 message), the toast `header.ngsiLdEntityTypeVersionConflict` names the pipeline and the entity type.
+
+The `NgsiLdPanel` links the error texts of the entity type to the input with `aria-describedby`. The allowlist of notification targets is not a setting of the NGSI-LD storage: it is a setting of the named NGSI-LD API, on the API page (R-49).
+
+**NGSI-LD storage of several pipelines (decision E10):** several pipelines of a dataset can write into one NGSI-LD storage. Their nodes carry the same `entityId`. A new NGSI-LD node whose entity type a saved storage of another pipeline already has offers "Write into this storage" in the inspector, which copies `entityId` and the storage settings onto the node. A change of the storage settings goes to the nodes of the other pipelines too and makes them dirty. In step 2 such a storage is updated only once per save. When the update is skipped because another pipeline saved the same configuration before, the node takes the `configurationUrn` of that save, so the pipeline does not keep an old `sinkRef`. In step 5 a sink that another pipeline still uses is kept. A sink that another pipeline still uses in the backend is deleted after all sessions are saved, once per save, and only when no pipeline uses it in the editor or in the backend (for example after a failed save of the other pipeline). All other sink types keep one pipeline per sink.
 
 ### Locked Data Sinks
 

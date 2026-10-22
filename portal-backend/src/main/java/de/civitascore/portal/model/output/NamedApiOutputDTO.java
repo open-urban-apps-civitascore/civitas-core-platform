@@ -55,6 +55,21 @@ public class NamedApiOutputDTO {
 
   @Schema(
       description =
+          "\"Enable data writes\": clients can create, change and delete entities through this"
+              + " API. Always false for a standard other than NGSI_LD.",
+      example = "false")
+  private boolean writesEnabled;
+
+  @Schema(
+      description =
+          "Allowlist of notification targets: URL patterns that client subscriptions through this"
+              + " API may notify. Empty when no subscription is possible. Always empty for a"
+              + " standard other than NGSI_LD.",
+      example = "[\"https://*.stadt-x.de/\"]")
+  private List<String> notificationAllowlist = new ArrayList<>();
+
+  @Schema(
+      description =
           "Predicted public URL once the dataset reaches AVAILABLE: "
               + "{publicUrl}/{slug}, where publicUrl is the base the saga provisioned the APISIX"
               + " route under (APISIX_API_PUBLIC_URL). Falls back to"

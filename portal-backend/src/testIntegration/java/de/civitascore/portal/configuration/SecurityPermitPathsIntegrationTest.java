@@ -3,14 +3,22 @@ package de.civitascore.portal.configuration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import de.civitascore.portal.config.BaseKeycloakIntegrationTest;
+import de.civitascore.portal.security.AllowedScopesFilter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 @DisplayName("Security permit paths")
 class SecurityPermitPathsIntegrationTest extends BaseKeycloakIntegrationTest {
+
+  /** A context ID of the removed internal endpoint {@code /v1/contexts/{id}} (C10). */
+  private static final String CONTEXT_ID =
+      "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0:WeatherObserved";
 
   @Autowired private SecurityProperties securityProperties;
 
@@ -35,5 +43,30 @@ class SecurityPermitPathsIntegrationTest extends BaseKeycloakIntegrationTest {
     ResponseEntity<String> response = restTemplate.getForEntity("/nonexistent", String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+  }
+
+  @Test
+  @DisplayName("the removed context endpoint needs authentication like any unknown path (C10)")
+  void contextEndpoint_withoutAuthentication_returns401() {
+    ResponseEntity<String> response =
+        restTemplate.getForEntity("/contexts/" + CONTEXT_ID, String.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    assertThat(response.getBody()).doesNotContain("@context");
+  }
+
+  @Test
+  @DisplayName("the removed context endpoint is not served to an authenticated caller (C10)")
+  void contextEndpoint_withAuthentication_returns404() {
+    HttpHeaders headers = new HttpHeaders();
+    headers.setBearerAuth(getValidAccessToken());
+    headers.set(AllowedScopesFilter.HEADER_NAME, "*");
+
+    ResponseEntity<String> response =
+        restTemplate.exchange(
+            "/contexts/" + CONTEXT_ID, HttpMethod.GET, new HttpEntity<>(headers), String.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(response.getBody()).doesNotContain("@context");
   }
 }

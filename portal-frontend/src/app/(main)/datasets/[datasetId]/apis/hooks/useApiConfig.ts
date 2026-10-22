@@ -116,7 +116,13 @@ export const useApiConfig = <TFormData extends FormData>({
 
   const handleSaveBaseInfo = async (data: TFormData) => {
     const ngsiLdDirtyFields = dirtyFields as Partial<Record<keyof NgsiLdApiFormData, unknown>>
-    if (!isCreate && !hasDirtyField(dirtyFields.baseInfo) && !hasDirtyField(ngsiLdDirtyFields.subscriptionsEnabled))
+    if (
+      !isCreate &&
+      !hasDirtyField(dirtyFields.baseInfo) &&
+      !hasDirtyField(ngsiLdDirtyFields.subscriptionsEnabled) &&
+      !hasDirtyField(ngsiLdDirtyFields.writesEnabled) &&
+      !hasDirtyField(ngsiLdDirtyFields.notificationAllowlist)
+    )
       return
     const newApi = buildPayloadData(data)
     const redirectUrl = `/datasets/${dataset.id}/apis/${newApi.slug}`

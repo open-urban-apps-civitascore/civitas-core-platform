@@ -166,14 +166,7 @@
         "entityType": {
           "type": "string",
           "pattern": "^[A-Za-z][A-Za-z0-9_]{0,62}$",
-          "description": "NGSI-LD entity type of the entities this sink writes. Unique among the NGSI-LD sinks of a dataset."
-        },
-        "notificationAllowlist": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "URL patterns that client subscriptions of the dataset's NGSI-LD API may notify. '*' is a whole host label and matches one or more labels, and the last two labels have no '*'; the scheme is https, or http when the pattern says so. Loopback, private and cluster-internal hosts are not allowed."
+          "description": "NGSI-LD entity type of the entities this sink writes. Several NGSI-LD sinks of a dataset can have the same entity type; they must use the same data structure version."
         }
       }
     }

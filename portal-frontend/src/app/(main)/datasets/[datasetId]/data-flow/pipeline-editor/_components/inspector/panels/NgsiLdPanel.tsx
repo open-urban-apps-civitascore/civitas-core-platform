@@ -4,14 +4,14 @@
  * NgsiLdPanel Component
  *
  * Inspector panel for NGSI-LD storage nodes. Configures the data structure version that describes
- * the entities, the NGSI-LD entity type and the notification allowlist of client subscriptions.
+ * the entities and the NGSI-LD entity type. The notification allowlist is a setting of the named
+ * NGSI-LD API (R-49).
  *
  */
 
-import { X } from 'lucide-react'
 import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 
 import {
   DataModelImportModal,
@@ -21,18 +21,13 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
-import { cn } from '@/lib/utils'
 
 import { useActivePipeline } from '../../../_hooks/use-active-pipeline'
 import { parseCompositeKey, useDatastructureVersionInfo } from '../../../_hooks/use-datastructure-version-info'
 import {
   isNgsiLdNodeConfigured,
   isValidNgsiLdEntityType,
-  isValidNotificationAllowlistPattern,
   MAX_NGSI_LD_ENTITY_TYPE_LENGTH,
-  MAX_NOTIFICATION_ALLOWLIST_PATTERN_LENGTH,
-  MAX_NOTIFICATION_ALLOWLIST_PATTERNS,
-  notificationAllowlistPatternProblem,
   toNgsiLdEntityType,
 } from '../../../_services/ngsiLdService'
 import type { NgsiLdNodeData } from '../../../_types/nodes'
@@ -43,32 +38,34 @@ interface NgsiLdPanelProps {
   onUpdate: (data: Partial<NgsiLdNodeData>) => void
 }
 
+/** The ids of the shown error messages for `aria-describedby`, or undefined when no message shows. */
+const describedBy = (...ids: (string | false)[]): string | undefined => {
+  const shownIds = ids.filter(id => id !== false)
+  return shownIds.length > 0 ? shownIds.join(' ') : undefined
+}
+
 export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate }) => {
   const t = useTranslations('pipelineEditor')
   const tStatus = useTranslations('common.status')
   const { datasetId } = useParams<{ datasetId: string }>()
   const { canReadDatastructures } = useDatasetPermissionsById(datasetId)
-  const { selectedNode, pipelineUsingNgsiLdEntityType, ngsiLdStorageToShare, pipelinesSharingNgsiLdStorage } =
+  const { selectedNode, pipelineWithOtherNgsiLdVersion, ngsiLdStorageToShare, pipelinesSharingNgsiLdStorage } =
     useActivePipeline()
+  const messageIdPrefix = useId()
+  const entityTypeInvalidId = `${messageIdPrefix}-entity-type-invalid`
+  const entityTypeConflictId = `${messageIdPrefix}-entity-type-conflict`
   const [isImportModalOpen, setIsImportModalOpen] = useState(false)
-  const [newPattern, setNewPattern] = useState('')
   // The version whose data structure name becomes the default entity type once it is loaded.
   const versionAwaitingDefaultType = useRef<string | null>(null)
 
   const entityType = data.ngsiLdEntityType ?? ''
-  const allowlist = data.notificationAllowlist ?? []
   const hasInvalidEntityType = entityType !== '' && !isValidNgsiLdEntityType(entityType)
+  // Several Data storages can have the same entity type (D5), but only with one data structure version (D6).
   const conflictingPipeline =
-    selectedNode && !hasInvalidEntityType
-      ? pipelineUsingNgsiLdEntityType(selectedNode.id, entityType, data.entityId)
-      : null
+    selectedNode && !hasInvalidEntityType ? pipelineWithOtherNgsiLdVersion(selectedNode.id, entityType, data) : null
   // Several pipelines can write into one NGSI-LD Data storage (decision E10).
   const storageToShare = selectedNode && !hasInvalidEntityType ? ngsiLdStorageToShare(selectedNode.id) : null
   const sharingPipelines = pipelinesSharingNgsiLdStorage(data.entityId)
-  const trimmedPattern = newPattern.trim()
-  const newPatternProblem = trimmedPattern === '' ? null : notificationAllowlistPatternProblem(trimmedPattern)
-  const hasInvalidNewPattern = newPatternProblem !== null
-  const isAllowlistFull = allowlist.length >= MAX_NOTIFICATION_ALLOWLIST_PATTERNS
 
   const {
     name: dataStructureName,
@@ -102,16 +99,6 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate }) => {
     },
     [entityType, update],
   )
-
-  const handleAddPattern = () => {
-    if (trimmedPattern === '' || hasInvalidNewPattern || isAllowlistFull || allowlist.includes(trimmedPattern)) return
-    update({ notificationAllowlist: [...allowlist, trimmedPattern] })
-    setNewPattern('')
-  }
-
-  const handleRemovePattern = (pattern: string) => {
-    update({ notificationAllowlist: allowlist.filter(entry => entry !== pattern) })
-  }
 
   return (
     <div className="space-y-4 p-4">
@@ -147,11 +134,19 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate }) => {
           placeholder={t('ngsiLdPanel.entityTypePlaceholder')}
           maxLength={MAX_NGSI_LD_ENTITY_TYPE_LENGTH}
           aria-invalid={hasInvalidEntityType || conflictingPipeline !== null}
+          aria-describedby={describedBy(
+            hasInvalidEntityType && entityTypeInvalidId,
+            conflictingPipeline !== null && entityTypeConflictId,
+          )}
         />
-        {hasInvalidEntityType && <p className="text-xs text-destructive">{t('ngsiLdPanel.entityTypeInvalid')}</p>}
+        {hasInvalidEntityType && (
+          <p id={entityTypeInvalidId} className="text-xs text-destructive">
+            {t('ngsiLdPanel.entityTypeInvalid')}
+          </p>
+        )}
         {conflictingPipeline !== null && (
-          <p className="text-xs text-destructive">
-            {t('validation.messages.duplicateNgsiLdEntityType', { entityType, pipeline: conflictingPipeline })}
+          <p id={entityTypeConflictId} className="text-xs text-destructive">
+            {t('validation.messages.ngsiLdEntityTypeVersionConflict', { entityType, pipeline: conflictingPipeline })}
           </p>
         )}
         {storageToShare !== null && (
@@ -167,70 +162,6 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate }) => {
         {sharingPipelines.length > 0 && (
           <p className="text-xs text-muted-foreground">
             {t('ngsiLdPanel.sharedStorageHint', { pipelines: sharingPipelines.map(name => `"${name}"`).join(', ') })}
-          </p>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor="ngsiLdAllowlistPattern">{t('ngsiLdPanel.allowlist')}</Label>
-        <p className="text-xs text-muted-foreground">{t('ngsiLdPanel.allowlistHint')}</p>
-        {allowlist.length > 0 && (
-          <ul className="space-y-1" data-testid="ngsiLdAllowlist">
-            {allowlist.map(pattern => (
-              <li key={pattern} className="flex items-center gap-2 text-sm">
-                <span
-                  className={cn(
-                    'flex-1 break-all',
-                    !isValidNotificationAllowlistPattern(pattern) && 'text-destructive',
-                  )}
-                >
-                  {pattern}
-                </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 shrink-0"
-                  aria-label={t('ngsiLdPanel.removePattern', { pattern })}
-                  onClick={() => handleRemovePattern(pattern)}
-                >
-                  <X className="h-4 w-4" />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="flex gap-2">
-          <Input
-            id="ngsiLdAllowlistPattern"
-            value={newPattern}
-            onChange={e => setNewPattern(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                handleAddPattern()
-              }
-            }}
-            placeholder="https://*.example.org/"
-            maxLength={MAX_NOTIFICATION_ALLOWLIST_PATTERN_LENGTH}
-            aria-invalid={hasInvalidNewPattern}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleAddPattern}
-            disabled={trimmedPattern === '' || hasInvalidNewPattern || isAllowlistFull}
-          >
-            {t('ngsiLdPanel.addPattern')}
-          </Button>
-        </div>
-        {newPatternProblem !== null && (
-          <p className="text-xs text-destructive">{t(`ngsiLdPanel.allowlistProblems.${newPatternProblem}`)}</p>
-        )}
-        {isAllowlistFull && (
-          <p className="text-xs text-muted-foreground">
-            {t('ngsiLdPanel.allowlistFull', { max: MAX_NOTIFICATION_ALLOWLIST_PATTERNS })}
           </p>
         )}
       </div>

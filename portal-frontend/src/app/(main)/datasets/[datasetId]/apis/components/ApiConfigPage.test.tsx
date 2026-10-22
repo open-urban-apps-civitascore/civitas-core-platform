@@ -488,4 +488,267 @@ describe('ApiConfigPage', () => {
       expect(namedApis.find(a => a.slug === 'other-api')?.subscriptionsEnabled).toBe(true)
     })
   })
+
+  describe('Enable data writes (AC-50, AC-51)', () => {
+    const ngsiLdDataset = () => makeDataset({ namedApis: [] })
+    const ngsiLdApi = (writesEnabled?: boolean) =>
+      makeExistingApi({ standard: 'NGSI_LD', slug: 'existing-slug', writesEnabled })
+
+    it('shows the switch, off by default, when an NGSI_LD API is created', () => {
+      renderComponent({ dataset: ngsiLdDataset(), apiType: API_TYPE_QUERY.NGSI_LD })
+      const toggle = screen.getByTestId('writesEnabledSwitch')
+      expect(toggle).toHaveAttribute('aria-checked', 'false')
+      expect(screen.getByText('ngsiLd.writesEnabledHint')).toBeInTheDocument()
+    })
+
+    it('sends writesEnabled=false when the user does not change the switch (AC-50)', async () => {
+      renderComponent({ dataset: ngsiLdDataset(), apiType: API_TYPE_QUERY.NGSI_LD })
+      await userEvent.type(screen.getByTestId('nameInput'), 'Weather')
+      await submitForm()
+
+      expect(mockCreateNamedApi).toHaveBeenCalledWith(
+        expect.objectContaining({
+          api: expect.objectContaining({ standard: 'NGSI_LD', writesEnabled: false }),
+        }),
+      )
+    })
+
+    it('sends writesEnabled=true when the user switches it on (AC-51)', async () => {
+      renderComponent({ dataset: ngsiLdDataset(), apiType: API_TYPE_QUERY.NGSI_LD })
+      await userEvent.type(screen.getByTestId('nameInput'), 'Weather')
+      await userEvent.click(screen.getByTestId('writesEnabledSwitch'))
+      await submitForm()
+
+      expect(mockCreateNamedApi).toHaveBeenCalledWith(
+        expect.objectContaining({
+          api: expect.objectContaining({ standard: 'NGSI_LD', writesEnabled: true, subscriptionsEnabled: false }),
+        }),
+      )
+    })
+
+    it('saves an existing API when only the switch changes', async () => {
+      mockGetSearchParam.mockReturnValue('edit')
+      const existingApi = ngsiLdApi(true)
+      renderComponent({
+        dataset: makeDataset({ namedApis: [existingApi] }),
+        apiType: API_TYPE_QUERY.NGSI_LD,
+        existingApi,
+      })
+      const toggle = screen.getByTestId('writesEnabledSwitch')
+      expect(toggle).toHaveAttribute('aria-checked', 'true')
+      await userEvent.click(toggle)
+      await submitForm()
+
+      expect(mockPatchDataset).toHaveBeenCalledWith(
+        expect.objectContaining({
+          namedApis: [expect.objectContaining({ slug: 'existing-slug', writesEnabled: false })],
+        }),
+      )
+    })
+
+    it('shows the value read-only in view mode', () => {
+      renderComponent({ apiType: API_TYPE_QUERY.NGSI_LD, existingApi: ngsiLdApi(true) })
+      expect(screen.queryByTestId('writesEnabledSwitch')).not.toBeInTheDocument()
+      expect(screen.getByTestId('writesEnabledStatusLabel')).toBeInTheDocument()
+    })
+
+    it('hides the switch when the NGSI-LD feature is off', () => {
+      mockIsNgsiLdEnabled = false
+      renderComponent({ apiType: API_TYPE_QUERY.NGSI_LD, existingApi: ngsiLdApi(true) })
+      expect(screen.queryByTestId('writesEnabledSwitch')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('ngsiLdWrites')).not.toBeInTheDocument()
+    })
+
+    it('hides the switch for another standard', () => {
+      renderComponent({ apiType: API_TYPE_QUERY.SENSORTHINGS })
+      expect(screen.queryByTestId('writesEnabledSwitch')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('ngsiLdWrites')).not.toBeInTheDocument()
+    })
+
+    it('keeps writesEnabled of the other APIs when one API is saved', async () => {
+      mockGetSearchParam.mockReturnValue('edit')
+      const otherApi = makeExistingApi({
+        id: 'api-2',
+        slug: 'other-api',
+        standard: 'NGSI_LD',
+        writesEnabled: true,
+      })
+      const existingApi = makeExistingApi()
+      renderComponent({ existingApi, dataset: makeDataset({ namedApis: [existingApi, otherApi] }) })
+      await userEvent.type(screen.getByTestId('nameInput'), ' Updated')
+      await submitForm()
+
+      const namedApis = mockPatchDataset.mock.calls[0][0].namedApis as {
+        slug: string
+        writesEnabled?: boolean
+      }[]
+      expect(namedApis.find(a => a.slug === 'other-api')?.writesEnabled).toBe(true)
+    })
+  })
+
+  describe('Notification allowlist (R-49)', () => {
+    const ngsiLdDataset = () => makeDataset({ namedApis: [] })
+    const ngsiLdApi = (notificationAllowlist?: string[]) =>
+      makeExistingApi({ standard: 'NGSI_LD', slug: 'existing-slug', notificationAllowlist })
+    const allowlistInput = () => screen.getByLabelText('ngsiLd.allowlist')
+    const addButton = () => screen.getByRole('button', { name: 'ngsiLd.addPattern' })
+
+    it('is empty by default and sends an empty allowlist when an NGSI_LD API is created', async () => {
+      renderComponent({ dataset: ngsiLdDataset(), apiType: API_TYPE_QUERY.NGSI_LD })
+      expect(screen.queryByTestId('ngsiLdAllowlist')).not.toBeInTheDocument()
+      await userEvent.type(screen.getByTestId('nameInput'), 'Weather')
+      await submitForm()
+
+      expect(mockCreateNamedApi).toHaveBeenCalledWith(
+        expect.objectContaining({
+          api: expect.objectContaining({ standard: 'NGSI_LD', notificationAllowlist: [] }),
+        }),
+      )
+    })
+
+    it('adds a valid entry and sends it in the PATCH of an existing API', async () => {
+      mockGetSearchParam.mockReturnValue('edit')
+      const existingApi = ngsiLdApi(['https://*.stadt-x.de/'])
+      renderComponent({
+        dataset: makeDataset({ namedApis: [existingApi] }),
+        apiType: API_TYPE_QUERY.NGSI_LD,
+        existingApi,
+      })
+
+      await userEvent.type(allowlistInput(), 'https://partner.example.org/hook')
+      await userEvent.click(addButton())
+      expect(allowlistInput()).toHaveValue('')
+      await submitForm()
+
+      expect(mockPatchDataset).toHaveBeenCalledWith(
+        expect.objectContaining({
+          namedApis: [
+            expect.objectContaining({
+              slug: 'existing-slug',
+              notificationAllowlist: ['https://*.stadt-x.de/', 'https://partner.example.org/hook'],
+            }),
+          ],
+        }),
+      )
+    })
+
+    it('removes an entry', async () => {
+      mockGetSearchParam.mockReturnValue('edit')
+      const existingApi = ngsiLdApi(['https://*.stadt-x.de/', 'https://partner.example.org/hook'])
+      renderComponent({
+        dataset: makeDataset({ namedApis: [existingApi] }),
+        apiType: API_TYPE_QUERY.NGSI_LD,
+        existingApi,
+      })
+
+      await userEvent.click(screen.getAllByRole('button', { name: 'ngsiLd.removePattern' })[0])
+      await submitForm()
+
+      const namedApis = mockPatchDataset.mock.calls[0][0].namedApis as { notificationAllowlist?: string[] }[]
+      expect(namedApis[0].notificationAllowlist).toEqual(['https://partner.example.org/hook'])
+    })
+
+    it('blocks an entry that breaks a rule and links the reason to the field', async () => {
+      renderComponent({ dataset: ngsiLdDataset(), apiType: API_TYPE_QUERY.NGSI_LD })
+
+      await userEvent.type(allowlistInput(), 'http://localhost/{Enter}')
+
+      expect(screen.queryByTestId('ngsiLdAllowlist')).not.toBeInTheDocument()
+      expect(addButton()).toBeDisabled()
+      expect(allowlistInput()).toHaveAttribute('aria-invalid', 'true')
+      expect(allowlistInput()).toHaveAccessibleDescription('ngsiLd.allowlistProblems.internalHost')
+    })
+
+    it('blocks an entry that is already in the list, also with another case of the host', async () => {
+      mockGetSearchParam.mockReturnValue('edit')
+      const existingApi = ngsiLdApi(['https://*.Example.org/Path'])
+      renderComponent({
+        dataset: makeDataset({ namedApis: [existingApi] }),
+        apiType: API_TYPE_QUERY.NGSI_LD,
+        existingApi,
+      })
+
+      await userEvent.type(allowlistInput(), 'https://*.EXAMPLE.ORG/Path{Enter}')
+
+      expect(screen.getAllByRole('listitem')).toHaveLength(1)
+      expect(addButton()).toBeDisabled()
+      expect(allowlistInput()).toHaveAttribute('aria-invalid', 'true')
+      expect(allowlistInput()).toHaveAccessibleDescription('ngsiLd.allowlistDuplicate')
+    })
+
+    it('accepts an entry that differs only in the case of the path', async () => {
+      mockGetSearchParam.mockReturnValue('edit')
+      const existingApi = ngsiLdApi(['https://*.Example.org/Path'])
+      renderComponent({
+        dataset: makeDataset({ namedApis: [existingApi] }),
+        apiType: API_TYPE_QUERY.NGSI_LD,
+        existingApi,
+      })
+
+      await userEvent.type(allowlistInput(), 'https://*.example.org/path')
+
+      expect(allowlistInput()).toHaveAttribute('aria-invalid', 'false')
+      expect(allowlistInput()).not.toHaveAttribute('aria-describedby')
+      expect(addButton()).toBeEnabled()
+    })
+
+    it('blocks a new entry when the list has the maximum number of entries', async () => {
+      mockGetSearchParam.mockReturnValue('edit')
+      const full = Array.from({ length: 100 }, (_, i) => `https://p${i}.example.org/`)
+      const existingApi = ngsiLdApi(full)
+      renderComponent({
+        dataset: makeDataset({ namedApis: [existingApi] }),
+        apiType: API_TYPE_QUERY.NGSI_LD,
+        existingApi,
+      })
+
+      await userEvent.type(allowlistInput(), 'https://new.example.org/')
+
+      expect(addButton()).toBeDisabled()
+      expect(screen.getByText('ngsiLd.allowlistFull')).toBeInTheDocument()
+    })
+
+    it('shows the entries read-only in view mode', () => {
+      renderComponent({ apiType: API_TYPE_QUERY.NGSI_LD, existingApi: ngsiLdApi(['https://*.stadt-x.de/']) })
+      expect(screen.getByTestId('ngsiLdAllowlist')).toHaveTextContent('https://*.stadt-x.de/')
+      expect(screen.queryByLabelText('ngsiLd.allowlist')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'ngsiLd.removePattern' })).not.toBeInTheDocument()
+    })
+
+    it('shows that no subscription is possible in view mode with an empty allowlist', () => {
+      renderComponent({ apiType: API_TYPE_QUERY.NGSI_LD, existingApi: ngsiLdApi([]) })
+      expect(screen.getByText('ngsiLd.allowlistEmpty')).toBeInTheDocument()
+    })
+
+    it('hides the field when the NGSI-LD feature is off', () => {
+      mockIsNgsiLdEnabled = false
+      renderComponent({ apiType: API_TYPE_QUERY.NGSI_LD, existingApi: ngsiLdApi(['https://*.stadt-x.de/']) })
+      expect(screen.queryByTestId('ngsiLdNotificationAllowlist')).not.toBeInTheDocument()
+    })
+
+    it('hides the field for another standard', () => {
+      renderComponent({ apiType: API_TYPE_QUERY.SENSORTHINGS })
+      expect(screen.queryByTestId('ngsiLdNotificationAllowlist')).not.toBeInTheDocument()
+    })
+
+    it('keeps the allowlist of the other APIs when one API is saved', async () => {
+      mockGetSearchParam.mockReturnValue('edit')
+      const otherApi = makeExistingApi({
+        id: 'api-2',
+        slug: 'other-api',
+        standard: 'NGSI_LD',
+        notificationAllowlist: ['https://*.stadt-x.de/'],
+      })
+      const existingApi = makeExistingApi()
+      renderComponent({ existingApi, dataset: makeDataset({ namedApis: [existingApi, otherApi] }) })
+      await userEvent.type(screen.getByTestId('nameInput'), ' Updated')
+      await submitForm()
+
+      const namedApis = mockPatchDataset.mock.calls[0][0].namedApis as {
+        slug: string
+        notificationAllowlist?: string[]
+      }[]
+      expect(namedApis.find(a => a.slug === 'other-api')?.notificationAllowlist).toEqual(['https://*.stadt-x.de/'])
+    })
+  })
 })

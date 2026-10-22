@@ -8,7 +8,8 @@
 # Both share the one Scorpio tenant. The test checks the release saga, the pipeline write,
 # API reads and writes with validation, the Dataset boundary enforced by the APISIX plugin
 # ngsi-ld-guard (IDs, idPattern, join, /types, subscriptions), the Temporal API, the public
-# @context, unrelease (pause) and delete.
+# @context and the context backend (folder of a Dataset after release, gone after unrelease and
+# delete), unrelease (pause) and delete.
 #
 # Prerequisites: ./start-portal-dev.sh with --authz=full, NiFi and the NGSI-LD stack running, with
 # the patched Scorpio image of the platform (civitas/scorpio:6.0.1-patch1, scorpio/patches, Q23).
@@ -23,6 +24,11 @@ API=${API:-http://localhost:9080}        # APISIX
 API_HOST=${API_HOST_HEADER:-api.localhost}
 KEYCLOAK=${KEYCLOAK:-http://localhost:8080}
 SCORPIO=${SCORPIO:-http://localhost:9090}
+# Context backend (civitas-ngsild-contexts, C12): loopback ports of ngsi-ld/docker-compose.yml.
+CONTEXTS_READ=${CONTEXTS_READ:-http://localhost:9095}
+CONTEXTS_WRITE=${CONTEXTS_WRITE:-http://localhost:9096}
+# DEV ONLY credentials of the write listener (ngsi-ld/context-backend/htpasswd).
+CONTEXTS_AUTH=${CONTEXTS_AUTH:-config-adapter-ngsild:dev-only-context-store-password}
 RUN_ID=$(date +%s)
 TYPE=WeatherObserved
 FAILURES=0
@@ -93,6 +99,9 @@ ngsi() {
 }
 # Scorpio directly (debug port): the ground truth, without the plugin.
 scorpio() { curl -s -o /tmp/scorpio-body -w '%{http_code}' "$SCORPIO/ngsi-ld/v1$1"; }
+# Context backend directly (debug ports). ctx_read <path> [curl args...]; ctx_write <path> [curl args...]
+ctx_read() { local p=$1; shift; curl -s -o /tmp/ctx-body -D /tmp/ctx-headers -w '%{http_code}' "$@" "$CONTEXTS_READ$p"; }
+ctx_write() { local p=$1; shift; curl -s -o /tmp/ctx-body -w '%{http_code}' "$@" "$CONTEXTS_WRITE$p"; }
 
 SCORPIO_IMAGE=$(docker inspect civitas-scorpio --format '{{.Config.Image}}' 2>/dev/null || true)
 case "$SCORPIO_IMAGE" in
@@ -153,19 +162,33 @@ LOC_SRC_URN=$(mgmt GET "/datasources/$LOC_SRC_ID" | jget 'd["configurationUrn"]'
 [ -n "$SQL_SRC_URN" ] && [ -n "$LOC_SRC_URN" ] && pass "data sources SQL (measurements, locations)" || fail "data sources ($SQL_SRC)"
 
 echo "== 4. Datasets P (open data, pipeline) and W (private, API only)"
-dataset() { # dataset <name> <openData> <subscriptionsEnabled>
+# Without <writesEnabled> the request does not send the field: "Enable data writes" keeps its default (off).
+# The allowlist of notification targets is on the named API (R-49). Every PATCH of the named APIs
+# must send it again: a named API without the field gets an empty allowlist.
+ALLOWLIST='["http://hook.example.test/"]'
+dataset() { # dataset <name> <openData> <subscriptionsEnabled> [writesEnabled]
     mgmt POST /datasets "{\"name\":\"$1\",\"description\":\"smoke\",\"openDataAccess\":$2,
-      \"namedApis\":[{\"name\":\"NGSI-LD\",\"slug\":\"ngsi-ld\",\"standard\":\"NGSI_LD\",\"version\":\"1.9\",\"subscriptionsEnabled\":$3}]}" | jget 'd["id"]'
+      \"namedApis\":[{\"name\":\"NGSI-LD\",\"slug\":\"ngsi-ld\",\"standard\":\"NGSI_LD\",\"version\":\"1.9\",\"subscriptionsEnabled\":$3${4:+,\"writesEnabled\":$4},
+      \"notificationAllowlist\":$ALLOWLIST}]}" | jget 'd["id"]'
 }
-# P: "Enable subscriptions" on; W: off (default, AC-55)
-P=$(dataset "NGSI-LD lean P $RUN_ID" true true)
-W=$(dataset "NGSI-LD lean W $RUN_ID" false false)
+# P: "Enable subscriptions" on; W: off (default, AC-55). Both: "Enable data writes" on, because
+# the API checks below write into P and W (AC-51). 11c checks the switch off (AC-50).
+P=$(dataset "NGSI-LD lean P $RUN_ID" true true true)
+W=$(dataset "NGSI-LD lean W $RUN_ID" false false true)
 sink() { # sink <dataset>
     mgmt POST "/datasets/$1/datasinks" "{\"dataSinkType\":\"NGSI_LD\",\"configuration\":{\"element\":\"$ELEMENT\",
-      \"entityType\":\"$TYPE\",\"notificationAllowlist\":[\"http://hook.example.test/\"]}}"
+      \"entityType\":\"$TYPE\"}}"
 }
 SINK=$(sink "$P"); SINK_ID=$(echo "$SINK" | jget 'd["id"]'); SINK_URN=$(echo "$SINK" | jget 'd["configurationUrn"]')
 sink "$W" >/dev/null
+check "named API of P has the allowlist of notification targets (R-49)" "True" \
+    "$(mgmt GET "/datasets/$P" | jget "d['namedApis'][0]['notificationAllowlist'] == $ALLOWLIST")"
+check "allowlist in the configuration of a Data storage rejected (R-49)" "400 True" \
+    "$(mgmt_code POST "/datasets/$W/datasinks" "{\"dataSinkType\":\"NGSI_LD\",\"configuration\":{\"element\":\"$ELEMENT\",
+      \"entityType\":\"$TYPE\",\"notificationAllowlist\":$ALLOWLIST}}") $(grep -q 'accept only the keys' /tmp/mgmt-body && echo True || echo False)"
+check "internal host in the allowlist of a named API rejected (E5, R-49)" "400 True" \
+    "$(mgmt_code POST /datasets "{\"name\":\"NGSI-LD lean bad allowlist $RUN_ID\",\"description\":\"smoke\",\"openDataAccess\":false,
+      \"namedApis\":[{\"name\":\"NGSI-LD\",\"slug\":\"ngsi-ld\",\"standard\":\"NGSI_LD\",\"notificationAllowlist\":[\"http://localhost/\"]}]}") $(grep -q 'notificationAllowlist\[0\]' /tmp/mgmt-body && echo True || echo False)"
 check "entity type that is a core term (Feature) rejected at the portal (D9)" "400 True" \
     "$(mgmt_code POST "/datasets/$W/datasinks" "{\"dataSinkType\":\"NGSI_LD\",\"configuration\":{\"element\":\"$ELEMENT\",
       \"entityType\":\"Feature\"}}") $(grep -q 'NGSI-LD core context' /tmp/mgmt-body && echo True || echo False)"
@@ -225,6 +248,8 @@ CTX=$(mgmt GET "/datasets/$P" | jget '[l["href"] for a in d["namedApis"] for l i
 [ -n "$CTX" ] && pass "API discovery lists the @context link" || fail "no @context link in the named API"
 LINK="Link: <$CTX>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\""
 CTX_ID=${CTX##*/jsonldContexts/}
+# Each Dataset has its own @context URL below its named API (D1); the plugin rejects the URL of P in W.
+CTX_W=$(mgmt GET "/datasets/$W" | jget '[l["href"] for a in d["namedApis"] for l in a.get("links", [])][0]')
 CTX_TYPE=${CTX_ID##*:}
 check "@context link points to the named API of P (D1)" "True" \
     "$(case "$CTX" in */v1/datasets/$P/*/ngsi-ld/v1/jsonldContexts/*) echo True ;; *) echo False ;; esac)"
@@ -237,6 +262,30 @@ check "@context has a term for the entity type $CTX_TYPE and no own @vocab (V-2)
     "$(jget "str(d['@context'][0].get('$CTX_TYPE', '').endswith('#$CTX_TYPE') and '@vocab' not in d['@context'][0])" < /tmp/ngsi-body)"
 check "@context has no own term for the core terms status and location (D9)" "True" \
     "$(jget "str('status' not in d['@context'][0] and 'location' not in d['@context'][0])" < /tmp/ngsi-body)"
+echo "== 5a. Context backend (C12, design 11.11)"
+check "folder of P on the read listener after release (D11)" "200" "$(ctx_read "/$P/$CTX_ID")"
+check "read listener answers application/ld+json" "True" \
+    "$(grep -qi '^content-type: application/ld+json' /tmp/ctx-headers && echo True || echo False)"
+check "folder of W on the read listener after release (D11)" "200" "$(ctx_read "/$W/$CTX_ID")"
+check "read listener rejects PUT (C12)" "405" "$(ctx_read "/$P/$CTX_ID" -X PUT --data-binary '{}')"
+check "read listener rejects DELETE (C12)" "405" "$(ctx_read "/$P/" -X DELETE)"
+check "read listener has no listing (C12)" "404" "$(ctx_read "/")"
+check "read listener: a folder is 404 (C12)" "404" "$(ctx_read "/$P/")"
+check "write listener rejects a listing without credentials (C12)" "401" "$(ctx_write "/")"
+check "write listener rejects PUT without credentials (C12)" "401" \
+    "$(ctx_write "/$P/$CTX_ID" -X PUT --data-binary '{}')"
+check "write listener rejects wrong credentials (C12)" "401" "$(ctx_write "/" -u config-adapter-ngsild:wrong)"
+check "write listener lists the folder of P (RECONCILE)" "True" \
+    "$(ctx_write "/" -u "$CONTEXTS_AUTH" >/dev/null; jget "str(any(e.get('name') == '$P' and e.get('type') == 'directory' for e in d))" < /tmp/ctx-body)"
+# D14: a document that the plugin configuration names but the backend lacks is a backend fault: 502.
+ctx_read "/$P/$CTX_ID" >/dev/null; cp /tmp/ctx-body /tmp/ctx-saved
+check "remove the document of P on the write listener (test setup)" "204" \
+    "$(ctx_write "/$P/$CTX_ID" -u "$CONTEXTS_AUTH" -X DELETE)"
+check "@context missing on the backend: 502 through the named API (D14)" "502" \
+    "$(ngsi "$P" GET "/jsonldContexts/$CTX_ID" "")"
+check "restore the document of P on the write listener (test setup)" "201" \
+    "$(ctx_write "/$P/$CTX_ID" -u "$CONTEXTS_AUTH" -X PUT -H "Content-Type: application/ld+json" --data-binary @/tmp/ctx-saved)"
+check "@context through the named API again after the restore" "200" "$(ngsi "$P" GET "/jsonldContexts/$CTX_ID" "")"
 check "@context of the URN without the entity type: 404 (V-2)" "404" "$(ngsi "$P" GET "/jsonldContexts/${CTX_ID%:*}" "")"
 DRAFT_ID=$(mgmt POST "/datastructures/$DS_ID/versions" '{"description": "smoke draft", "modelName": "WeatherObserved",
   "styles": {}, "model": { "title": "WeatherObserved", "type": "object",
@@ -256,6 +305,14 @@ check "guard plugin on the route of P" "1" "$(curl -s -H "X-API-KEY: ${APISIX_AD
     "${APISIX_ADMIN:-http://localhost:9180}/apisix/admin/routes" | python3 -c "
 import json,sys; d=json.load(sys.stdin)
 print(sum(1 for r in d.get('list', []) if '$P' in json.dumps(r['value'].get('uris', r['value'].get('uri'))) and 'ngsi-ld-guard' in r['value'].get('plugins', {})))")"
+check "guard of the route of P has \"Enable data writes\" on (AC-51)" "True" "$(curl -s -H "X-API-KEY: ${APISIX_ADMIN_KEY:-edd1c9f034335f136f87ad84b625c8f1}" \
+    "${APISIX_ADMIN:-http://localhost:9180}/apisix/admin/routes" | python3 -c "
+import json,sys; d=json.load(sys.stdin)
+print(any(r['value'].get('plugins', {}).get('ngsi-ld-guard', {}).get('writes_enabled') is True for r in d.get('list', []) if '$P' in json.dumps(r['value'].get('uris', r['value'].get('uri')))))")"
+check "guard of the route of P has the allowlist of its named API (R-49)" "True" "$(curl -s -H "X-API-KEY: ${APISIX_ADMIN_KEY:-edd1c9f034335f136f87ad84b625c8f1}" \
+    "${APISIX_ADMIN:-http://localhost:9180}/apisix/admin/routes" | python3 -c "
+import json,sys; d=json.load(sys.stdin)
+print(any(r['value'].get('plugins', {}).get('ngsi-ld-guard', {}).get('notification_allowlist') == $ALLOWLIST for r in d.get('list', []) if '$P' in json.dumps(r['value'].get('uris', r['value'].get('uri')))))")"
 
 echo "== 5b. A member name of NGSI-LD as attribute fails the release (D9)"
 M_DS=$(mgmt POST /datastructures "{\"name\":\"NGSI-LD lean member name $RUN_ID\",\"description\":\"smoke\",\"assignments\":[]}" | jget 'd["id"]')
@@ -266,6 +323,8 @@ mgmt POST "/datastructures/$M_DS/versions/$M_VERSION/release" >/dev/null
 mgmt POST "/datastructures/$M_DS/release" >/dev/null
 M_ELEMENT=$(mgmt GET "/datastructures/$M_DS/versions/$M_VERSION" | jget 'd["modelUrn"]')
 M=$(dataset "NGSI-LD lean member name $RUN_ID" false false)
+check "named API created without the field has \"Enable data writes\" off (AC-50)" "False" \
+    "$(mgmt GET "/datasets/$M" | jget 'd["namedApis"][0]["writesEnabled"]')"
 mgmt POST "/datasets/$M/datasinks" "{\"dataSinkType\":\"NGSI_LD\",\"configuration\":{\"element\":\"$M_ELEMENT\",\"entityType\":\"Reading\"}}" >/dev/null
 mgmt POST "/datasets/$M/stage" >/dev/null
 mgmt POST "/datasets/$M/release" >/dev/null
@@ -281,7 +340,7 @@ WE="urn:ngsi-ld:$W:$TYPE"     # entity ID prefix of W
 entity() { # entity <id> <temperature> [extra attributes]
     echo "{\"id\":\"$1\",\"type\":\"$TYPE\",
       \"temperature\":{\"type\":\"Property\",\"value\":$2,\"observedAt\":\"2026-10-13T11:00:00Z\"}${3:+,$3},
-      \"@context\":\"$CTX\"}"
+      \"@context\":\"${ECTX:-$CTX}\"}"
 }
 
 echo "== 6. API: writes and reads in P"
@@ -312,7 +371,7 @@ check "entity without @context found with the Dataset context (AC-43)" "200" "$(
 check "it has the term of the Data structure" "3" "$(jget 'd["temperature"]["value"]' < /tmp/ngsi-body)"
 
 echo "== 7. Dataset boundary (W holds $WE:1)"
-check "entity in W created through the API of W" "201" "$(ngsi "$W" POST /entities "$(entity "$WE:1" 5)" -H "$AUTH")"
+check "entity in W created through the API of W" "201" "$(ngsi "$W" POST /entities "$(ECTX=$CTX_W entity "$WE:1" 5)" -H "$AUTH")"
 check "anonymous read of private W denied" "401" "$(ngsi "$W" GET "/entities/$WE:1" "" -H "$LINK")"
 check "W entity invisible through the API of P" "404" "$(ngsi "$P" GET "/entities/$WE:1" "" -H "$LINK" -H "$AUTH")"
 check "query in P returns only P entities" "True" \
@@ -365,7 +424,7 @@ check "notification @context is the public URL below the named API (Q23)" "True"
 check "stored jsonldContext is the public URL (Q23)" "$CTX" \
     "$(ngsi "$P" GET "/subscriptions/$SUB_ID" "" -H "$AUTH" >/dev/null; jget 'd.get("jsonldContext")' < /tmp/ngsi-body)"
 before=$(docker logs ngsild-hook 2>&1 | grep -c "$WE:1" || true)
-ngsi "$W" PATCH "/entities/$WE:1/attrs" "{\"temperature\":{\"type\":\"Property\",\"value\":6},\"@context\":\"$CTX\"}" -H "$AUTH" >/dev/null
+ngsi "$W" PATCH "/entities/$WE:1/attrs" "{\"temperature\":{\"type\":\"Property\",\"value\":6},\"@context\":\"$CTX_W\"}" -H "$AUTH" >/dev/null
 sleep 5
 check "no notification of P subscriptions for a change in W" "$before" "$(docker logs ngsild-hook 2>&1 | grep -c "$WE:1" || true)"
 
@@ -425,6 +484,8 @@ check "the measurements of the first Pipeline are still there (AC-46)" "21.5" "$
 
 echo "== 11. Unrelease pauses the subscriptions of P"
 check "P READY after unrelease" "READY" "$(unrelease "$P")"
+check "folder of P removed from the context backend after unrelease (D11)" "404" "$(ctx_read "/$P/$CTX_ID")"
+check "folder of W kept on the context backend" "200" "$(ctx_read "/$W/$CTX_ID")"
 check "all subscriptions of P inactive" "0" \
     "$(scorpio "/subscriptions?limit=1000" >/dev/null; jget "sum(1 for s in d if s['id'].startswith('urn:ngsi-ld:Subscription:$P:') and s.get('isActive', True))" < /tmp/scorpio-body)"
 # Without the NGSI-LD route the request falls to the protected management route /v1/* (401).
@@ -435,6 +496,7 @@ check "platform pause marker set (receiverInfo)" "True" \
 
 echo "== 11b. Release again: RECONCILE resumes the subscriptions (interval PT1M in dev)"
 check "P AVAILABLE again" "AVAILABLE" "$(release "$P")"
+check "folder of P on the context backend again after release (D11)" "200" "$(ctx_read "/$P/$CTX_ID")"
 ACTIVE=""
 for _ in $(seq 1 30); do
     ACTIVE=$(scorpio "/subscriptions/$SUB_ID" >/dev/null; jget 'd.get("isActive", True) and d.get("status") != "paused"' < /tmp/scorpio-body)
@@ -448,16 +510,28 @@ check "client sets the platform marker: rejected" "400" "$(ngsi "$P" PATCH "/sub
     '{"notification":{"endpoint":{"uri":"http://hook.example.test/notify","receiverInfo":[{"key":"X-Civitas-Paused-By-Platform","value":"true"}]}}}' -H "$AUTH")"
 check "P READY after unrelease" "READY" "$(unrelease "$P")"
 
-echo "== 11c. \"Enable subscriptions\" off on P (AC-55, AC-56)"
-switch() { # switch <dataset> <subscriptionsEnabled>
-    mgmt PATCH "/datasets/$1" "{\"namedApis\":[{\"name\":\"NGSI-LD\",\"slug\":\"ngsi-ld\",\"standard\":\"NGSI_LD\",\"version\":\"1.9\",\"subscriptionsEnabled\":$2}]}" >/dev/null
+echo "== 11c. \"Enable subscriptions\" and \"Enable data writes\" off on P (AC-55, AC-56, AC-50)"
+# T-5: a named API changes only in DRAFT (DataSetMutationGuard). After the unrelease the Dataset is
+# READY: unstage it first, and check that the PATCH is accepted.
+switch() { # switch <dataset> <subscriptionsEnabled> <writesEnabled>
+    check "$1 back to DRAFT" "200" "$(mgmt_code POST "/datasets/$1/unstage")"
+    check "named API of $1: subscriptions $2, data writes $3" "200" \
+        "$(mgmt_code PATCH "/datasets/$1" "{\"namedApis\":[{\"name\":\"NGSI-LD\",\"slug\":\"ngsi-ld\",\"standard\":\"NGSI_LD\",\"version\":\"1.9\",\"subscriptionsEnabled\":$2,\"writesEnabled\":$3,\"notificationAllowlist\":$ALLOWLIST}]}")"
 }
 active_of_p() {
     scorpio "/subscriptions?limit=1000" >/dev/null
     jget "sum(1 for s in d if s['id'].startswith('urn:ngsi-ld:Subscription:$P:') and s.get('isActive', True) and s.get('status') != 'paused')" < /tmp/scorpio-body
 }
-switch "$P" false
-check "P AVAILABLE with subscriptions off" "AVAILABLE" "$(release "$P")"
+switch "$P" false false
+check "P AVAILABLE with subscriptions and data writes off" "AVAILABLE" "$(release "$P")"
+check "write with DATASET_PAYLOAD_CREATE and \"Enable data writes\" off: 403 (AC-50)" "403" \
+    "$(ngsi "$P" POST /entities "$(entity "$PE:writes-off" 1)" -H "$AUTH")"
+check "batch upsert with \"Enable data writes\" off: 403 (AC-50)" "403" \
+    "$(ngsi "$P" POST /entityOperations/upsert "[$(entity "$PE:writes-off" 1)]" -H "$AUTH")"
+check "attribute update with \"Enable data writes\" off: 403 (AC-50)" "403" \
+    "$(ngsi "$P" PATCH "/entities/$PE:api-1/attrs" "{\"temperature\":{\"type\":\"Property\",\"value\":1},\"@context\":\"$CTX\"}" -H "$AUTH")"
+check "no entity stored with the switch off (AC-50)" "404" "$(scorpio "/entities/$PE:writes-off")"
+check "read with \"Enable data writes\" off still works (AC-50)" "200" "$(ngsi "$P" GET "/entities/$PE:api-1" "" -H "$LINK")"
 check "anonymous subscription on open P with the switch off: 403 (AC-55)" "403" \
     "$(ngsi "$P" POST /subscriptions "$(sub http://hook.example.test/off)")"
 check "PATCH of the own subscription with the switch off: 403 (AC-55)" "403" \
@@ -466,8 +540,8 @@ check "own subscription readable with the switch off (AC-55)" "200" "$(ngsi "$P"
 sleep 75   # more than one RECONCILE interval (PT1M in dev); with the switch on, 11b resumed in this time
 check "no subscription of P active again while the switch is off (AC-56)" "0" "$(active_of_p)"
 check "P READY after unrelease" "READY" "$(unrelease "$P")"
-switch "$P" true
-check "P AVAILABLE with subscriptions on" "AVAILABLE" "$(release "$P")"
+switch "$P" true true
+check "P AVAILABLE with subscriptions and data writes on" "AVAILABLE" "$(release "$P")"
 ACTIVE=""
 for _ in $(seq 1 30); do
     ACTIVE=$(scorpio "/subscriptions/$SUB_ID" >/dev/null; jget 'd.get("isActive", True) and d.get("status") != "paused"' < /tmp/scorpio-body)
@@ -501,7 +575,10 @@ if [ "${KEEP:-false}" != "true" ]; then
     check "subscriptions of P deleted" "0" \
         "$(scorpio "/subscriptions?limit=1000" >/dev/null; jget "sum(1 for s in d if s['id'].startswith('urn:ngsi-ld:Subscription:$P:'))" < /tmp/scorpio-body)"
     check "entity of W untouched" "200" "$(scorpio "/entities/$WE:1")"
-    unrelease "$W" >/dev/null; mgmt DELETE "/datasets/$W" >/dev/null
+    check "no folder of P on the context backend after delete" "404" "$(ctx_read "/$P/$CTX_ID")"
+    unrelease "$W" >/dev/null
+    check "folder of W removed from the context backend after unrelease (D11)" "404" "$(ctx_read "/$W/$CTX_ID")"
+    mgmt DELETE "/datasets/$W" >/dev/null
     mgmt DELETE "/datasets/$M" >/dev/null
 fi
 docker rm -f ngsild-hook >/dev/null 2>&1 || true

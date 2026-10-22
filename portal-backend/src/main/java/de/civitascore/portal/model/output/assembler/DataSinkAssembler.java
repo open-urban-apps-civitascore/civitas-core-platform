@@ -14,7 +14,6 @@ import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.service.GoverningVersionLookup;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,8 +33,8 @@ import org.springframework.stereotype.Component;
  *       element URN, and the {@link de.civitascore.portal.model.entity.DataStructureVersion} that
  *       URN pins.
  *   <li>NGSI_LD — the element URN with its pinned {@link
- *       de.civitascore.portal.model.entity.DataStructureVersion}, the entity type and the
- *       notification allowlist.
+ *       de.civitascore.portal.model.entity.DataStructureVersion} and the entity type. The allowlist
+ *       of notification targets is on the named API (R-49).
  * </ul>
  */
 @Component
@@ -137,10 +136,7 @@ public class DataSinkAssembler implements BaseAssembler<DataSink, DataSinkOutput
     if (raw.get("entityType") instanceof String entityType) {
       output.setEntityType(entityType);
     }
-    if (raw.get("notificationAllowlist") instanceof List<?> allowlist) {
-      output.setNotificationAllowlist(
-          allowlist.stream().filter(String.class::isInstance).map(String.class::cast).toList());
-    }
+    // A configuration stored before R-49 can still have "notificationAllowlist"; it is not read.
     return output;
   }
 

@@ -184,7 +184,3 @@ security:
   permit-paths:
     - /actuator/health/**
     - /actuator/info
-    # JSON-LD @context documents of published data structure versions (NGSI-LD). Internal only,
-    # for Scorpio, NiFi and the APISIX guard plugin. The gateway blocks /v1/contexts/*; clients
-    # use .../ngsi-ld/v1/jsonldContexts/{urn}:{entityType} of a named NGSI-LD API.
-    - /contexts/**
