@@ -82,14 +82,30 @@ describe('MegaNode', () => {
     const view = renderNode(data)
     expect(screen.queryByLabelText('required')).not.toBeInTheDocument()
 
-    view.rerender(<MegaNode {...({ id: 'node-1', data: {
-      ...data, connectedTargetPaths: ['$.Datastreams[].name'],
-    } } as unknown as NodeProps)} />)
+    view.rerender(
+      <MegaNode
+        {...({
+          id: 'node-1',
+          data: {
+            ...data,
+            connectedTargetPaths: ['$.Datastreams[].name'],
+          },
+        } as unknown as NodeProps)}
+      />,
+    )
     expect(screen.getAllByLabelText('required')).toHaveLength(1)
 
-    view.rerender(<MegaNode {...({ id: 'node-1', data: {
-      ...data, connectedTargetPaths: ['$.Datastreams[].Sensor.name'],
-    } } as unknown as NodeProps)} />)
+    view.rerender(
+      <MegaNode
+        {...({
+          id: 'node-1',
+          data: {
+            ...data,
+            connectedTargetPaths: ['$.Datastreams[].Sensor.name'],
+          },
+        } as unknown as NodeProps)}
+      />,
+    )
     expect(screen.getAllByLabelText('required')).toHaveLength(2)
   })
 

@@ -433,7 +433,9 @@ export const MappingEditorModal = ({
           const baseStatus = node.data.role === 'source' ? status.sourcePortStatus : status.targetPortStatus
           const connectedTargetPaths =
             node.data.role === 'target'
-              ? edges.filter(edge => edge.target === node.id && edge.targetHandle).map(edge => edge.targetHandle as string)
+              ? edges
+                  .filter(edge => edge.target === node.id && edge.targetHandle)
+                  .map(edge => edge.targetHandle as string)
               : undefined
           return {
             ...node,
