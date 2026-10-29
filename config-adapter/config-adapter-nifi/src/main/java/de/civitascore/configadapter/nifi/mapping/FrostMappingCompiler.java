@@ -272,7 +272,6 @@ public class FrostMappingCompiler {
    * @throws FatalAdapterException if a target path is outside the catalog, a touched entity misses
    *     its match key or maps its create set partially, or a constant is {@code null}
    */
-  @SuppressWarnings({"PMD.CognitiveComplexity", "PMD.NPathComplexity"})
   public FrostCompilation compile(MappingConfig mapping, StaProperties properties, SinkPort port)
       throws FatalAdapterException {
     validateKeyNames(properties, port);

@@ -1,14 +1,6 @@
 'use client'
 
-import type {
-  Edge,
-  IsValidConnection,
-  Node,
-  NodeTypes,
-  OnConnect,
-  OnConnectEnd,
-  OnConnectStart,
-} from '@xyflow/react'
+import type { Edge, IsValidConnection, Node, NodeTypes, OnConnect, OnConnectEnd, OnConnectStart } from '@xyflow/react'
 import { addEdge, useEdgesState, useNodesState } from '@xyflow/react'
 import { useTranslations } from 'next-intl'
 import type { KeyboardEvent } from 'react'
