@@ -48,11 +48,6 @@ public final class PortStructureModel {
     public static Field point(String name, boolean required) {
       return new Field(name, Type.POINT, required, false);
     }
-
-    /** A value of no fixed type, for example a measurement that is a number or a text. */
-    public static Field any(String name, boolean required) {
-      return new Field(name, Type.ANY, required, false);
-    }
   }
 
   /**
@@ -99,11 +94,6 @@ public final class PortStructureModel {
      * A GeoJSON point. A free JSON object has no type here: the editor offers no way to fill one,
      * and an object a user needs is modelled as a class of its own.
      */
-    POINT,
-    /**
-     * No fixed type. SensorThings lets a measurement result be a number, a text, a boolean or an
-     * object, and a declared type here would refuse valid data at edit time.
-     */
-    ANY
+    POINT
   }
 }

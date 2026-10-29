@@ -181,11 +181,6 @@ public final class PortStructureGenerator {
         property.put("format", "date-time");
       }
       case POINT -> property.put("$ref", GEOJSON_POINT);
-      // An empty schema is how JSON Schema says "any value". A declared type here would refuse
-      // valid data: a measurement result may be a number, a text, a boolean or an object.
-      case ANY -> {
-        // no keyword
-      }
     }
     if (field.primaryKey()) {
       property.put("x-core-primaryKey", true);

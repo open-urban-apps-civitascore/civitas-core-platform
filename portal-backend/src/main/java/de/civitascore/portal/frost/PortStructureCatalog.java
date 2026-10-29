@@ -2,7 +2,6 @@ package de.civitascore.portal.frost;
 
 import static de.civitascore.portal.frost.PortStructureModel.Child.many;
 import static de.civitascore.portal.frost.PortStructureModel.Child.one;
-import static de.civitascore.portal.frost.PortStructureModel.Field.any;
 import static de.civitascore.portal.frost.PortStructureModel.Field.point;
 import static de.civitascore.portal.frost.PortStructureModel.Field.reference;
 import static de.civitascore.portal.frost.PortStructureModel.Field.text;
@@ -96,6 +95,9 @@ public final class PortStructureCatalog {
    * The measurement inside the chain. It carries no reference of its own: the tree appends every
    * measurement, which is what the generated graph it replaces did.
    *
+   * <p>The result uses the SensorThings string field supported by the Mapping editor. A numeric or
+   * other scalar source value can be converted with {@code toString} before it reaches the sink.
+   *
    * <p>Only {@code resultTime} is a point in time. SensorThings lets {@code phenomenonTime} be a
    * period as well and declares {@code validTime} as one, so both stay text: a date-time field
    * would refuse a period at edit time, and there is no transform that makes one out of it.
@@ -103,7 +105,7 @@ public final class PortStructureCatalog {
   private static final StaClass TREE_OBSERVATION =
       StaClass.of(
           "Observation",
-          any("result", true),
+          text("result", true),
           text("phenomenonTime", false),
           timestamp("resultTime"),
           text("validTime", false),
@@ -150,7 +152,7 @@ public final class PortStructureCatalog {
           List.of(
               StaClass.of(
                   "Observation",
-                  any("result", true),
+                  text("result", true),
                   text("phenomenonTime", false),
                   timestamp("resultTime"),
                   text("validTime", false),

@@ -29,7 +29,6 @@ export type FieldType =
   | GeometryType
   | 'array'
   | 'object'
-  | 'any'
 
 export const GEOMETRY: ReadonlySet<GeometryType> = new Set<GeometryType>([
   'Point',
