@@ -34,6 +34,10 @@ public enum SinkPort {
       "Observations",
       List.of("$.parameters.thingReference", "$.parameters.datastreamReference", "$.result")),
 
+  DATASTREAM(
+      "Datastream",
+      List.of("$.Datastreams[].properties.reference", "$.Datastreams[].properties.thingReference")),
+
   THING_TREE("ThingTree", List.of("$.properties.reference"));
 
   private final String label;

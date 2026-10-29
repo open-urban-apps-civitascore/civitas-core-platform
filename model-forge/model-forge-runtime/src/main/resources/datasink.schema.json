@@ -51,6 +51,7 @@
           "enum": [
             "Things",
             "Observations",
+            "Datastream",
             "ThingTree"
           ],
           "description": "The write logic of the sink: the data model it expects, the write operation it applies and the references it resolves. There is no default — a sink without a port is not configured, and the Dataset does not publish."

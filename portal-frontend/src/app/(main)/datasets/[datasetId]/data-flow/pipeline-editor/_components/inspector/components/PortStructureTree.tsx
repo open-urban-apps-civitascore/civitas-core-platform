@@ -46,7 +46,9 @@ export const PortStructureTree: React.FC<PortStructureTreeProps> = ({ model, nam
     <div className="space-y-1">
       <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{t('structure')}</h4>
       <FieldList fields={fields} />
-      <p className="text-muted-foreground text-xs">{t('structureHelp')}</p>
+      <p className="text-muted-foreground text-xs">
+        {name === 'Datastream' ? t('datastreamStructureHelp') : t('structureHelp')}
+      </p>
     </div>
   )
 }
@@ -68,15 +70,23 @@ const FieldList: React.FC<{ fields: FieldNode[] }> = ({ fields }) => (
 
 const FieldRow: React.FC<{ field: FieldNode }> = ({ field }) => {
   const t = useTranslations('pipelineEditor.frostPanel')
+  const isLookupField =
+    field.primaryKey || field.name === 'thingReference' || field.name === 'datastreamReference'
+  const requirement = field.frostRequirement ?? (field.required ? (isLookupField ? 'lookup' : 'always') : undefined)
 
   return (
     <div className="flex items-baseline gap-2 text-xs">
       <span className="font-mono">{field.name}</span>
       <span className="text-muted-foreground">{field.type}</span>
-      {field.required && (
+      {requirement && !field.children?.length && (
         // The mandatory fields are the reason to read this at all: without them the port rejects
         // the record.
-        <span className="text-destructive" title={t('required')}>
+        <span
+          className={requirement === 'lookup' ? 'text-blue-600' : 'text-destructive'}
+          title={t(
+            requirement === 'lookup' ? 'requiredForLookup' : requirement === 'create' ? 'requiredForCreate' : 'required',
+          )}
+        >
           *
         </span>
       )}

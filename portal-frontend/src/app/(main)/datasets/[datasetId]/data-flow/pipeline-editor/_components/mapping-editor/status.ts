@@ -48,6 +48,7 @@ export const portsCompatible = (from: PortInfo | null, to: PortInfo | null): boo
   if (from.type !== to.type) return false
   if (from.type === 'scalar' || from.type === 'geometry') {
     if (to.accepts) return !!from.sub && to.accepts.includes(from.sub)
+    if (from.sub === 'any' || to.sub === 'any') return true
     if (from.sub && to.sub && from.sub !== to.sub) return false
   }
   return true

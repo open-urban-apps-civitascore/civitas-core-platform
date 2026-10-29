@@ -1,0 +1,182 @@
+{
+  "$id": "urn:core:platform:civitas:datastructure:frost:e5f8dfd5-3482-83f6-acfb-a9b26efbd6a7",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Datastream",
+  "type": "object",
+  "properties": {
+    "datastream": {
+      "$ref": "#/$defs/Datastream"
+    }
+  },
+  "$defs": {
+    "Datastream": {
+      "type": "object",
+      "title": "Datastream",
+      "properties": {
+        "name": {
+          "type": "string",
+          "x-core-frost-requirement": "create"
+        },
+        "description": {
+          "type": "string",
+          "x-core-frost-requirement": "create"
+        },
+        "observationType": {
+          "type": "string",
+          "x-core-frost-requirement": "create"
+        },
+        "unitOfMeasurement": {
+          "$ref": "#/$defs/UnitOfMeasurement",
+          "x-core-frost-requirement": "create"
+        },
+        "properties": {
+          "$ref": "#/$defs/DatastreamProperties",
+          "x-core-frost-requirement": "lookup"
+        },
+        "Sensor": {
+          "$ref": "#/$defs/Sensor",
+          "x-core-frost-requirement": "create"
+        },
+        "ObservedProperty": {
+          "$ref": "#/$defs/ObservedProperty",
+          "x-core-frost-requirement": "create"
+        },
+        "Observations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Observation"
+          }
+        }
+      },
+      "required": [
+        "properties"
+      ]
+    },
+    "DatastreamProperties": {
+      "type": "object",
+      "title": "DatastreamProperties",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "x-core-primaryKey": true,
+          "x-core-frost-requirement": "lookup"
+        },
+        "thingReference": {
+          "type": "string",
+          "x-core-frost-requirement": "lookup"
+        }
+      },
+      "required": [
+        "reference",
+        "thingReference"
+      ]
+    },
+    "UnitOfMeasurement": {
+      "type": "object",
+      "title": "UnitOfMeasurement",
+      "properties": {
+        "name": {
+          "type": "string",
+          "x-core-frost-requirement": "create"
+        },
+        "symbol": {
+          "type": "string",
+          "x-core-frost-requirement": "create"
+        },
+        "definition": {
+          "type": "string",
+          "x-core-frost-requirement": "create"
+        }
+      }
+    },
+    "Sensor": {
+      "type": "object",
+      "title": "Sensor",
+      "properties": {
+        "name": {
+          "type": "string",
+          "x-core-frost-requirement": "create"
+        },
+        "description": {
+          "type": "string",
+          "x-core-frost-requirement": "create"
+        },
+        "encodingType": {
+          "type": "string",
+          "x-core-frost-requirement": "create"
+        },
+        "metadata": {
+          "type": "string",
+          "x-core-frost-requirement": "create"
+        }
+      }
+    },
+    "ObservedProperty": {
+      "type": "object",
+      "title": "ObservedProperty",
+      "properties": {
+        "name": {
+          "type": "string",
+          "x-core-frost-requirement": "create"
+        },
+        "definition": {
+          "type": "string",
+          "x-core-frost-requirement": "create"
+        },
+        "description": {
+          "type": "string",
+          "x-core-frost-requirement": "create"
+        }
+      }
+    },
+    "Observation": {
+      "type": "object",
+      "title": "Observation",
+      "properties": {
+        "result": {
+          "type": "string",
+          "x-core-frost-requirement": "always"
+        },
+        "phenomenonTime": {
+          "type": "string"
+        },
+        "resultTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "validTime": {
+          "type": "string"
+        },
+        "FeatureOfInterest": {
+          "$ref": "#/$defs/FeatureOfInterest"
+        }
+      },
+      "required": [
+        "result"
+      ]
+    },
+    "FeatureOfInterest": {
+      "type": "object",
+      "title": "FeatureOfInterest",
+      "properties": {
+        "name": {
+          "type": "string",
+          "x-core-frost-requirement": "always"
+        },
+        "description": {
+          "type": "string",
+          "x-core-frost-requirement": "always"
+        },
+        "encodingType": {
+          "type": "string",
+          "x-core-frost-requirement": "always"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "encodingType"
+      ]
+    }
+  }
+}

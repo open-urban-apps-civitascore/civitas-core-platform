@@ -52,6 +52,9 @@ public final class PortStructureCatalog {
   private static final StaClass DATASTREAM_PROPERTIES =
       StaClass.of("DatastreamProperties", reference(true));
 
+  private static final StaClass STANDALONE_DATASTREAM_PROPERTIES =
+      StaClass.of("DatastreamProperties", reference(true), text("thingReference", true));
+
   // A Location without a reference of its own takes the reference of its Thing, so the field is
   // optional here although it is the key the port looks the Location up by.
   private static final StaClass LOCATION_PROPERTIES =
@@ -101,6 +104,15 @@ public final class PortStructureCatalog {
       StaClass.of(
           "Observation",
           any("result", true),
+          text("phenomenonTime", false),
+          timestamp("resultTime"),
+          text("validTime", false),
+          one("FeatureOfInterest", "FeatureOfInterest", false));
+
+  private static final StaClass DATASTREAM_OBSERVATION =
+      StaClass.of(
+          "Observation",
+          text("result", true),
           text("phenomenonTime", false),
           timestamp("resultTime"),
           text("validTime", false),
@@ -185,7 +197,30 @@ public final class PortStructureCatalog {
               TREE_OBSERVATION,
               FEATURE_OF_INTEREST));
 
-  private static final List<PortStructure> STRUCTURES = List.of(THINGS, OBSERVATIONS, THING_TREE);
+  private static final PortStructure DATASTREAM =
+      new PortStructure(
+          FrostSinkPort.DATASTREAM.label(),
+          "Datastream",
+          List.of(
+              StaClass.of(
+                  "Datastream",
+                  text("name", true),
+                  text("description", true),
+                  text("observationType", true),
+                  one("unitOfMeasurement", "UnitOfMeasurement", true),
+                  one("properties", "DatastreamProperties", true),
+                  one("Sensor", "Sensor", false),
+                  one("ObservedProperty", "ObservedProperty", false),
+                  many("Observations", "Observation")),
+              STANDALONE_DATASTREAM_PROPERTIES,
+              UNIT_OF_MEASUREMENT,
+              SENSOR,
+              OBSERVED_PROPERTY,
+              DATASTREAM_OBSERVATION,
+              FEATURE_OF_INTEREST));
+
+  private static final List<PortStructure> STRUCTURES =
+      List.of(THINGS, OBSERVATIONS, DATASTREAM, THING_TREE);
 
   /** Every declared structure, in the order the ports are published in. */
   public static List<PortStructure> all() {

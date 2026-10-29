@@ -29,6 +29,12 @@ public enum SinkPort {
           + " added. One entity per record.",
       ObservationsPort::new),
 
+  DATASTREAM(
+      "Datastream",
+      "Upserts a Datastream under an existing Thing by its reference, then appends its"
+          + " Observations. One Datastream and its measurements per record.",
+      DatastreamPort::new),
+
   THING_TREE(
       "ThingTree",
       "Upserts a Thing with its Location, its Datastream, the Sensor and the ObservedProperty, and"

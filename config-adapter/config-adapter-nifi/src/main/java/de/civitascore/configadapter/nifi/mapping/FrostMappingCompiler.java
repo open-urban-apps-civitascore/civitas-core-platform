@@ -18,6 +18,7 @@ import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.StaTarget;
 import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.TargetKind;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConstNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConvertNode;
+import de.civitascore.configadapter.nifi.mapping.ValueNode.CopyNode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,6 +65,8 @@ public class FrostMappingCompiler {
    * not the Thing above them.
    */
   private static final String OBSERVATION_ROOT = StaEntity.OBSERVATION.pathPrefix();
+
+  private static final String DATASTREAM_ROOT = StaEntity.DATASTREAM.pathPrefix();
 
   private final RecordPathCompiler recordPathCompiler;
 
@@ -270,6 +273,7 @@ public class FrostMappingCompiler {
    * @throws FatalAdapterException if a target path is outside the catalog, a touched entity misses
    *     its match key or maps its create set partially, or a constant is {@code null}
    */
+  @SuppressWarnings({"PMD.CognitiveComplexity", "PMD.NPathComplexity"})
   public FrostCompilation compile(MappingConfig mapping, StaProperties properties, SinkPort port)
       throws FatalAdapterException {
     validateKeyNames(properties, port);
@@ -281,6 +285,8 @@ public class FrostMappingCompiler {
     }
 
     Map<String, String> flatKeyByPath = new LinkedHashMap<>();
+    ForkPlan fork = ForkPlan.forMapping(normalizedMapping, false);
+    List<UpdateRecordProperty> flatProperties = new ArrayList<>();
     int index = 0;
     for (String path : normalizedMapping.fields().keySet()) {
       flatKeyByPath.put(path, "sta_" + index + "_" + leafOf(path));
@@ -290,8 +296,6 @@ public class FrostMappingCompiler {
     // Every target is compiled into a flat sta_* field below, so no target keeps an array level:
     // the declared Locations[]/Datastreams[]/Observations[] selectors are entity-tier markers, not
     // arrays to preserve.
-    ForkPlan fork = ForkPlan.forMapping(normalizedMapping, false);
-    List<UpdateRecordProperty> flatProperties = new ArrayList<>();
     for (Map.Entry<String, ValueNode> field : normalizedMapping.fields().entrySet()) {
       flatProperties.add(
           recordPathCompiler.compileField(
@@ -302,7 +306,8 @@ public class FrostMappingCompiler {
         flatProperties,
         new FrostPortPlan(
             List.copyOf(flatKeyByPath.values()),
-            renderPortBody(port, normalizedMapping, properties, flatKeyByPath, targetsByPath)),
+            renderPortBody(
+                port, normalizedMapping, properties, flatKeyByPath, targetsByPath)),
         fork);
   }
 
@@ -332,7 +337,13 @@ public class FrostMappingCompiler {
         yield renderObject(
             entityTree(mapping, StaEntity.THING, properties, flatKeyByPath, targetsByPath));
       }
-      case THING_TREE -> renderObject(portTree(mapping, properties, flatKeyByPath, targetsByPath));
+      case THING_TREE ->
+          renderObject(
+              portTree(
+                  mapping, properties, flatKeyByPath, targetsByPath));
+      case DATASTREAM -> {
+        yield renderObject(portDatastream(mapping, properties, flatKeyByPath, targetsByPath));
+      }
       case OBSERVATIONS ->
           renderObject(portObservation(mapping, properties, flatKeyByPath, targetsByPath));
     };
@@ -376,7 +387,18 @@ public class FrostMappingCompiler {
     if (!touchesDatastreamTier(mapping)) {
       return tree;
     }
-    // entityTree nests the Sensor and the ObservedProperty of the Datastream already.
+    Map<String, Object> datastream =
+        portDatastream(mapping, properties, flatKeyByPath, targetsByPath);
+    tree.put("Datastreams", List.of(datastream));
+    return tree;
+  }
+
+  /** Builds a Datastream and its optional Observation for either Datastream-capable port. */
+  private Map<String, Object> portDatastream(
+      MappingConfig mapping,
+      StaProperties properties,
+      Map<String, String> flatKeyByPath,
+      Map<String, StaTarget> targetsByPath) {
     Map<String, Object> datastream =
         entityTree(mapping, StaEntity.DATASTREAM, properties, flatKeyByPath, targetsByPath);
     if (touches(mapping, StaEntity.OBSERVATION)) {
@@ -390,8 +412,7 @@ public class FrostMappingCompiler {
       }
       datastream.put("Observations", List.of(observation));
     }
-    tree.put("Datastreams", List.of(datastream));
-    return tree;
+    return datastream;
   }
 
   // ─── Mapping normalization ──────────────────────────────────────────────────
@@ -404,26 +425,29 @@ public class FrostMappingCompiler {
    */
   private MappingConfig rootAtPort(MappingConfig mapping, SinkPort port)
       throws FatalAdapterException {
-    if (port != SinkPort.OBSERVATIONS) {
+    if (port != SinkPort.OBSERVATIONS && port != SinkPort.DATASTREAM) {
       return mapping;
     }
+    String root = port == SinkPort.OBSERVATIONS ? OBSERVATION_ROOT : DATASTREAM_ROOT;
     Map<String, ValueNode> rebased = new LinkedHashMap<>();
     for (Map.Entry<String, ValueNode> field : mapping.fields().entrySet()) {
       String path = field.getKey();
       if (!path.startsWith("$.")) {
         throw reject("a FROST mapping target path must start with '$.', got: '" + path + "'");
       }
-      rebased.put(OBSERVATION_ROOT + path.substring(1), field.getValue());
+      rebased.put(root + path.substring(1), field.getValue());
     }
     return new MappingConfig(mapping.source(), mapping.target(), rebased);
   }
 
   /** A target path as the mapping author wrote it — the inverse of {@link #rootAtPort}. */
   private static String display(String path, SinkPort port) {
-    if (port != SinkPort.OBSERVATIONS || !path.startsWith(OBSERVATION_ROOT + ".")) {
+    String root = port == SinkPort.OBSERVATIONS ? OBSERVATION_ROOT : DATASTREAM_ROOT;
+    if ((port != SinkPort.OBSERVATIONS && port != SinkPort.DATASTREAM)
+        || !path.startsWith(root + ".")) {
       return path;
     }
-    return "$" + path.substring(OBSERVATION_ROOT.length());
+    return "$" + path.substring(root.length());
   }
 
   /**
@@ -509,6 +533,12 @@ public class FrostMappingCompiler {
       // time series wants. A structure that declares one turns the append into an upsert.
       return;
     }
+    if (port == SinkPort.DATASTREAM) {
+      if (properties.datastreamKeys().isEmpty()) {
+        throw reject("the FROST Datastream structure declares no Datastream reference key");
+      }
+      return;
+    }
     // Attribute-name shape (safe identifier, not the reserved 'properties') is enforced at the
     // StaBagAttribute boundary; the only domain rule left is that the Thing must declare a key.
     if (properties.thingKeys().isEmpty()) {
@@ -583,6 +613,13 @@ public class FrostMappingCompiler {
       // The port writes the measurement and nothing else: the Thing and the Datastream are
       // resolved from the references the record carries, so neither has a create set here.
       requirePortTargets(mapping, port);
+      validateObservation(mapping);
+      validateFeatureOfInterest(mapping);
+      return;
+    }
+    if (port == SinkPort.DATASTREAM) {
+      requireKeys(mapping, properties.datastreamKeys(), StaEntity.DATASTREAM);
+      validateDatastream(mapping, properties);
       validateObservation(mapping);
       validateFeatureOfInterest(mapping);
       return;
@@ -703,6 +740,11 @@ public class FrostMappingCompiler {
     if (port == SinkPort.THING_TREE && touchesDatastreamTier(mapping)) {
       required.add(StaTargetCatalog.keyPath(StaEntity.DATASTREAM, "reference"));
     }
+    checkRequiredReferences(mapping, port, required);
+  }
+
+  private void checkRequiredReferences(MappingConfig mapping, SinkPort port, List<String> required)
+      throws FatalAdapterException {
     String missing =
         required.stream()
             .filter(target -> !mapping.fields().containsKey(target))
@@ -813,13 +855,14 @@ public class FrostMappingCompiler {
    * but a different port.
    */
   private String supportedPaths(Map<String, StaTarget> targetsByPath, SinkPort port) {
-    if (port != SinkPort.OBSERVATIONS) {
+    if (port != SinkPort.OBSERVATIONS && port != SinkPort.DATASTREAM) {
       return String.join(", ", targetsByPath.keySet());
     }
     return targetsByPath.values().stream()
         .filter(
             target ->
-                target.entity() == StaEntity.OBSERVATION
+                (port == SinkPort.DATASTREAM && target.entity() == StaEntity.DATASTREAM)
+                    || target.entity() == StaEntity.OBSERVATION
                     || target.entity() == StaEntity.FEATURE_OF_INTEREST)
         .map(target -> display(target.path(), port))
         .collect(Collectors.joining(", "));

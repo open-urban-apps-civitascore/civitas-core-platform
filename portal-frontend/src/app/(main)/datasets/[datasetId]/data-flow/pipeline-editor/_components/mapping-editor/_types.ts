@@ -19,7 +19,17 @@ export type GeometryType =
   'Point' | 'LineString' | 'Polygon' | 'MultiPoint' | 'MultiLineString' | 'MultiPolygon' | 'GeometryCollection'
 
 export type FieldType =
-  'str' | 'int' | 'number' | 'bool' | 'date' | 'datetime' | 'uuid' | GeometryType | 'array' | 'object'
+  | 'str'
+  | 'int'
+  | 'number'
+  | 'bool'
+  | 'date'
+  | 'datetime'
+  | 'uuid'
+  | GeometryType
+  | 'array'
+  | 'object'
+  | 'any'
 
 export const GEOMETRY: ReadonlySet<GeometryType> = new Set<GeometryType>([
   'Point',
@@ -44,6 +54,8 @@ export interface FieldNode {
   required?: boolean
   /** Whether the field carries the x-core-primaryKey marker (UML {id}); absent = no. */
   primaryKey?: boolean
+  /** FROST port rule; independent of JSON Schema's unconditional required list. */
+  frostRequirement?: 'lookup' | 'create' | 'always'
   children?: FieldNode[]
 }
 

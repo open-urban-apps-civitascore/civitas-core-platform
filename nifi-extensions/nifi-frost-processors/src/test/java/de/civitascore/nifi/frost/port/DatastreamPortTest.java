@@ -1,0 +1,52 @@
+/**
+ * <p>SPDX-License-Identifier: EUPL-1.2
+ */
+package de.civitascore.nifi.frost.port;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import de.civitascore.nifi.frost.batch.RecordPlan;
+import de.civitascore.nifi.frost.batch.SubRequestRole;
+import org.junit.jupiter.api.Test;
+
+class DatastreamPortTest {
+
+  private static final String REFERENCES =
+      """
+      {"properties":{"reference":"temperature","thingReference":"sensor-1"}}
+      """;
+
+  private static final String CREATABLE =
+      """
+      {
+        "name":"Temperature","description":"Air temperature",
+        "observationType":"http://www.opengis.net/def/observationType/OGC-OM/2.0/OM_Measurement",
+        "unitOfMeasurement":{"name":"degree Celsius","symbol":"Cel","definition":"ucum:Cel"},
+        "properties":{"reference":"temperature","thingReference":"sensor-1"},
+        "Sensor":{"name":"Thermometer","description":"Thermometer","encodingType":"text/plain","metadata":"device-1"},
+        "ObservedProperty":{"name":"Temperature","definition":"temperature","description":"Air temperature"}
+      }
+      """;
+
+  @Test
+  void referenceOnlyRequiresAnExistingDatastream() {
+    JsonNode requests = BatchDocuments.of(SinkPort.DATASTREAM, REFERENCES).path("requests");
+    assertEquals(3, requests.size());
+    assertTrue(requests.get(1).path("url").asText().startsWith("Datastreams?"));
+    assertFalse(requests.toString().contains("\"method\":\"post\""));
+    RecordPlan plan = new RecordPlan(0);
+    new DatastreamPort().plan(BatchDocuments.parse(REFERENCES), plan, BatchDocuments.PROJECT_ID);
+    assertEquals(SubRequestRole.PARENT_LOOKUP, plan.requests().get(1).role());
+    assertTrue(plan.requests().get(1).missReason().contains("Sensor.name"));
+  }
+
+  @Test
+  void completeRecordCanCreateADatastream() {
+    JsonNode requests = BatchDocuments.of(SinkPort.DATASTREAM, CREATABLE).path("requests");
+    assertTrue(requests.toString().contains("\"method\":\"post\""));
+    assertTrue(requests.toString().contains("\"if\":\"not $r0-ds\""));
+  }
+}

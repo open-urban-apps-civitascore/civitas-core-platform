@@ -1,6 +1,14 @@
 'use client'
 
-import type { Edge, IsValidConnection, Node, NodeTypes, OnConnect, OnConnectEnd, OnConnectStart } from '@xyflow/react'
+import type {
+  Edge,
+  IsValidConnection,
+  Node,
+  NodeTypes,
+  OnConnect,
+  OnConnectEnd,
+  OnConnectStart,
+} from '@xyflow/react'
 import { addEdge, useEdgesState, useNodesState } from '@xyflow/react'
 import { useTranslations } from 'next-intl'
 import type { KeyboardEvent } from 'react'
@@ -136,10 +144,9 @@ export const MappingEditorModal = ({
     () => versionToSchemaTree(sourceQuery.data?.data, source.name ?? 'source'),
     [sourceQuery.data, source.name],
   )
-  const targetResolution = useMemo(
-    () => versionToSchemaTree(targetQuery.data?.data, target.name ?? 'target'),
-    [targetQuery.data, target.name],
-  )
+  const targetResolution = useMemo(() => {
+    return versionToSchemaTree(targetQuery.data?.data, target.name ?? 'target')
+  }, [targetQuery.data, target.name])
   const sourceTree = sourceResolution.tree
   const targetTree = targetResolution.tree
   const sourceFields = useMemo(() => flattenTree(sourceTree), [sourceTree])
@@ -424,11 +431,16 @@ export const MappingEditorModal = ({
         const dragOverride = dragHighlight?.get(node.id)
         if (node.type === 'mega') {
           const baseStatus = node.data.role === 'source' ? status.sourcePortStatus : status.targetPortStatus
+          const connectedTargetPaths =
+            node.data.role === 'target'
+              ? edges.filter(edge => edge.target === node.id && edge.targetHandle).map(edge => edge.targetHandle as string)
+              : undefined
           return {
             ...node,
             data: {
               ...node.data,
               portStatus: dragOverride ? { ...baseStatus, ...dragOverride } : baseStatus,
+              connectedTargetPaths,
             },
           }
         }
@@ -442,7 +454,7 @@ export const MappingEditorModal = ({
           },
         }
       }),
-    [nodes, status, configErrors, dragHighlight],
+    [nodes, edges, status, configErrors, dragHighlight],
   )
 
   const displayEdges = useMemo(() => {

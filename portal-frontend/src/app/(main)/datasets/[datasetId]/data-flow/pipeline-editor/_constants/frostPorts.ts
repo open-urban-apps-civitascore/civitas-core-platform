@@ -29,6 +29,7 @@ export type FrostPortLogic = (typeof FROST_PORT_LOGIC)[number]
  */
 const LOGIC_BY_PORT: Partial<Record<FrostSinkPort, FrostPortLogic>> = {
   Things: 'ownKey',
+  Datastream: 'parentReference',
   Observations: 'parentReference',
   ThingTree: 'composite',
 }

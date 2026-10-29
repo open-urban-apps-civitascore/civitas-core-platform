@@ -1615,7 +1615,7 @@
       "version": "Version",
       "port": "Port",
       "portPlaceholder": "Select a Port",
-      "portHelp": "The Port determines whether the incoming data is stored as Things, Observations, or ThingTrees.",
+      "portHelp": "The Port determines whether the incoming data is stored as Things, Datastreams with Observations, Observations, or ThingTrees.",
       "expects": "Expects:",
       "logic": {
         "ownKey": "Upsert with its own key",
@@ -1633,6 +1633,11 @@
           "cost": "1 entity for each record",
           "expects": "parameters.thingReference, parameters.datastreamReference, result"
         },
+        "Datastream": {
+          "description": "Upserts a Datastream under an existing Thing and appends its Observations.",
+          "cost": "1 Datastream plus its Observations for each record",
+          "expects": "properties.reference, properties.thingReference, Datastream fields, Observations[]"
+        },
         "ThingTree": {
           "description": "Upserts a Thing with its Location, Datastream, Sensor and ObservedProperty, and appends one measurement.",
           "cost": "6 entities for each record",
@@ -1640,7 +1645,10 @@
         }
       },
       "structure": "What a record must carry",
-      "structureHelp": "* marks a field a record must carry. “Reference” marks the field the port finds the entity by.",
+      "structureHelp": "Blue * marks a reference key. Red * marks a required field.",
+      "datastreamStructureHelp": "Blue *: reference key. Red *: required when creating a Datastream.",
+      "requiredForLookup": "Required to find the Datastream or Thing",
+      "requiredForCreate": "Required when the Datastream does not yet exist",
       "required": "Mandatory",
       "reference": "Reference"
     },
@@ -1814,7 +1822,13 @@
       },
       "node": {
         "input": "INPUT",
-        "output": "OUTPUT"
+        "output": "OUTPUT",
+        "lookupLegend": "reference key",
+        "createLegend": "on creation",
+        "requiredLegend": "required",
+        "requiredForLookup": "Required to find the entity",
+        "requiredForCreate": "Required when creating the entity",
+        "required": "Required field"
       },
       "errors": {
         "typeMismatchWithType": "Types don't match ({type}). Add a conversion function.",

@@ -1602,7 +1602,7 @@
       "version": "Version",
       "port": "Port",
       "portPlaceholder": "Wählen Sie einen Port",
-      "portHelp": "Der Port bestimmt, ob die eingehenden Daten als Things, Observations oder ThingTrees gespeichert werden.",
+      "portHelp": "Der Port bestimmt, ob die eingehenden Daten als Things, Datastreams mit Observations, einzelne Observations oder ThingTrees gespeichert werden.",
       "expects": "Erwartet:",
       "logic": {
         "ownKey": "Upsert mit eigenem Schlüssel",
@@ -1620,6 +1620,11 @@
           "cost": "1 Entität je Datensatz",
           "expects": "parameters.thingReference, parameters.datastreamReference, result"
         },
+        "Datastream": {
+          "description": "Legt einen Datastream unter einem bestehenden Thing an oder aktualisiert ihn und fügt seine Observations hinzu.",
+          "cost": "1 Datastream plus seine Observations pro Datensatz",
+          "expects": "properties.reference, properties.thingReference, Datastream-Felder, Observations[]"
+        },
         "ThingTree": {
           "description": "Legt ein Thing mit Location, Datastream, Sensor und ObservedProperty an oder aktualisiert es und hängt eine Messung an.",
           "cost": "6 Entitäten je Datensatz",
@@ -1627,7 +1632,10 @@
         }
       },
       "structure": "Was ein Datensatz enthalten muss",
-      "structureHelp": "* kennzeichnet ein Pflichtfeld. „Referenz\" kennzeichnet das Feld, über das der Port die Entität wiederfindet.",
+      "structureHelp": "Blaues * kennzeichnet einen Referenzschlüssel. Rotes * kennzeichnet ein Pflichtfeld.",
+      "datastreamStructureHelp": "Blaues *: Referenzschlüssel. Rotes *: bei Neuanlage erforderlich.",
+      "requiredForLookup": "Erforderlich, um den Datastream oder das Thing zu finden",
+      "requiredForCreate": "Erforderlich, wenn der Datastream noch nicht existiert",
       "required": "Pflichtfeld",
       "reference": "Referenz"
     },
@@ -1801,7 +1809,13 @@
       },
       "node": {
         "input": "EINGANG",
-        "output": "AUSGANG"
+        "output": "AUSGANG",
+        "lookupLegend": "Referenzschlüssel",
+        "createLegend": "bei Neuanlage",
+        "requiredLegend": "Pflichtfeld",
+        "requiredForLookup": "Erforderlich, um die Entität zu finden",
+        "requiredForCreate": "Erforderlich, wenn die Entität neu angelegt wird",
+        "required": "Pflichtfeld"
       },
       "errors": {
         "typeMismatchWithType": "Typen stimmen nicht überein ({type}). Konvertierungsfunktion hinzufügen.",

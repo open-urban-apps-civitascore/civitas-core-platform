@@ -40,6 +40,7 @@ interface SchemaNode {
   readonly $ref?: unknown
   // eslint-disable-next-line @typescript-eslint/naming-convention -- JSON Schema platform extension keyword
   readonly 'x-core-primaryKey'?: unknown
+  readonly 'x-core-frost-requirement'?: unknown
   readonly properties?: unknown
   readonly allOf?: unknown
   readonly required?: unknown
@@ -228,6 +229,7 @@ const resolveRecordRoot = (root: SchemaNode, defs: Record<string, SchemaNode>): 
 
 const scalarTypeOf = (node: SchemaNode): FieldType => {
   const type = asString(node.type)
+  if (!type) return 'any'
   if (type === 'integer') return 'int'
   if (type === 'number') return 'number'
   if (type === 'boolean') return 'bool'
@@ -256,7 +258,13 @@ const buildFields = (
 ): FieldNode[] => {
   const fields: FieldNode[] = []
   for (const [name, property] of Object.entries(definition.properties)) {
-    fields.push(fieldFor(name, property, defs, `${base}.${name}`, definition.required.has(name), visited))
+    const resolved = fieldFor(name, property, defs, `${base}.${name}`, definition.required.has(name), visited)
+    const requirement = property['x-core-frost-requirement']
+    fields.push(
+      requirement === 'lookup' || requirement === 'create' || requirement === 'always'
+        ? { ...resolved, frostRequirement: requirement }
+        : resolved,
+    )
   }
   return fields
 }

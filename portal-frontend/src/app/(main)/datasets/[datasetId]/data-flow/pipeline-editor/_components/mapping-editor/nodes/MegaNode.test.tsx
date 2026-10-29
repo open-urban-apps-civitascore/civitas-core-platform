@@ -58,6 +58,41 @@ describe('MegaNode', () => {
     handles.forEach(handle => expect(handle).toHaveAttribute('data-side', 'left'))
   })
 
+  it('marks lookup and creation requirements on target leaves only', () => {
+    const targetFields = [
+      { ...field('$.properties.reference', 'reference', 'str', true), frostRequirement: 'lookup' as const },
+      { ...field('$.name', 'name', 'str', false), frostRequirement: 'create' as const },
+      field('$.optional', 'optional', 'str', false),
+    ]
+    renderNode({ role: 'target', schemaName: 'Datastream', fields: targetFields })
+
+    expect(screen.getByLabelText('requiredForLookup')).toHaveClass('text-blue-600')
+    expect(screen.getByLabelText('requiredForCreate')).toHaveClass('text-destructive')
+    expect(screen.getAllByText('*')).toHaveLength(4) // two field markers and two legend markers
+  })
+
+  it('shows requirements below an optional class only after a target field is connected', () => {
+    const stream = field('$.Datastreams', 'Datastreams', 'array', false, [
+      field('$.Datastreams[].name', 'name', 'str', true),
+      field('$.Datastreams[].Sensor', 'Sensor', 'object', false, [
+        field('$.Datastreams[].Sensor.name', 'sensorName', 'str', true),
+      ]),
+    ])
+    const data: MegaNodeData = { role: 'target', schemaName: 'ThingTree', fields: [stream] }
+    const view = renderNode(data)
+    expect(screen.queryByLabelText('required')).not.toBeInTheDocument()
+
+    view.rerender(<MegaNode {...({ id: 'node-1', data: {
+      ...data, connectedTargetPaths: ['$.Datastreams[].name'],
+    } } as unknown as NodeProps)} />)
+    expect(screen.getAllByLabelText('required')).toHaveLength(1)
+
+    view.rerender(<MegaNode {...({ id: 'node-1', data: {
+      ...data, connectedTargetPaths: ['$.Datastreams[].Sensor.name'],
+    } } as unknown as NodeProps)} />)
+    expect(screen.getAllByLabelText('required')).toHaveLength(2)
+  })
+
   it('appends the data structure version to the header when present', () => {
     renderNode({ role: 'source', schemaName: 'My Schema', version: '4.0.0', fields })
 
