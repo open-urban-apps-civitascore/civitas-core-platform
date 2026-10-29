@@ -29,7 +29,7 @@ interface RowProps {
   role: MegaRole
   depth: number
   status?: PortStatus
-  showRequirement: boolean
+  shouldShowRequirement: boolean
 }
 
 /** Object/array fields represent a nested entity rather than a plain attribute. */
@@ -53,7 +53,7 @@ const ROW_GAP_PX = 8
 const dividerInset = (role: MegaRole, depth: number): number =>
   role === 'target' ? PORT_HANDLE_SIZE + ROW_GAP_PX + padFor(depth) : padFor(depth)
 
-const Row = ({ field, role, depth, status, showRequirement }: RowProps) => {
+const Row = ({ field, role, depth, status, shouldShowRequirement }: RowProps) => {
   const t = useTranslations('pipelineEditor.mappingEditor.node')
   const pad = padFor(depth)
   const nameClass = `truncate leading-tight ${isEntityField(field) ? 'font-semibold' : ''}`
@@ -70,15 +70,16 @@ const Row = ({ field, role, depth, status, showRequirement }: RowProps) => {
     const requirement = field.frostRequirement ?? (field.required ? (isLookupField ? 'lookup' : 'always') : undefined)
     const requirementLabel =
       requirement === 'lookup' ? 'requiredForLookup' : requirement === 'create' ? 'requiredForCreate' : 'required'
-    const marker = showRequirement && requirement && !field.children?.length ? (
-      <span
-        className={requirement === 'lookup' ? 'font-bold text-blue-600' : 'font-bold text-destructive'}
-        title={t(requirementLabel)}
-        aria-label={t(requirementLabel)}
-      >
-        *
-      </span>
-    ) : null
+    const marker =
+      shouldShowRequirement && requirement && !field.children?.length ? (
+        <span
+          className={requirement === 'lookup' ? 'font-bold text-blue-600' : 'font-bold text-destructive'}
+          title={t(requirementLabel)}
+          aria-label={t(requirementLabel)}
+        >
+          *
+        </span>
+      ) : null
     return (
       <div className={rowClass}>
         <PortHandle id={field.path} portType={field.portType} side="left" status={status} />
@@ -108,7 +109,7 @@ const renderRows = (
   depth: number,
   status?: Record<string, PortStatus>,
   connectedTargetPaths: readonly string[] = [],
-  parentActive = true,
+  isParentActive = true,
 ): ReactNode => {
   const attributes = fields.filter(field => !isEntityField(field))
   const entities = fields.filter(isEntityField)
@@ -119,13 +120,13 @@ const renderRows = (
       path => isAtOrBelow(path, field.path) || isAtOrBelow(field.path, path),
     )
     const isOptionalClass = isEntityField(field) && !field.required && field.frostRequirement !== 'create'
-    const isActive = parentActive && (!isOptionalClass || isConnected)
+    const isActive = isParentActive && (!isOptionalClass || isConnected)
     return (
       <Fragment key={field.path}>
         {index > 0 && isEntityField(field) && (
           <div className="border-t border-border" style={{ marginLeft: dividerInset(role, depth) }} />
         )}
-        <Row field={field} role={role} depth={depth} status={status?.[field.path]} showRequirement={isActive} />
+        <Row field={field} role={role} depth={depth} status={status?.[field.path]} shouldShowRequirement={isActive} />
         {field.children && renderRows(field.children, role, depth + 1, status, connectedTargetPaths, isActive)}
       </Fragment>
     )

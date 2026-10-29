@@ -40,6 +40,7 @@ interface SchemaNode {
   readonly $ref?: unknown
   // eslint-disable-next-line @typescript-eslint/naming-convention -- JSON Schema platform extension keyword
   readonly 'x-core-primaryKey'?: unknown
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- JSON Schema platform extension keyword
   readonly 'x-core-frost-requirement'?: unknown
   readonly properties?: unknown
   readonly allOf?: unknown

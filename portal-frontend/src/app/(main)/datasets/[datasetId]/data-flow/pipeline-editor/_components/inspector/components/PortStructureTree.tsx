@@ -70,21 +70,24 @@ const FieldList: React.FC<{ fields: FieldNode[] }> = ({ fields }) => (
 
 const FieldRow: React.FC<{ field: FieldNode }> = ({ field }) => {
   const t = useTranslations('pipelineEditor.frostPanel')
-  const isLookupField =
-    field.primaryKey || field.name === 'thingReference' || field.name === 'datastreamReference'
+  const isLookupField = field.primaryKey || field.name === 'thingReference' || field.name === 'datastreamReference'
   const requirement = field.frostRequirement ?? (field.required ? (isLookupField ? 'lookup' : 'always') : undefined)
 
   return (
     <div className="flex items-baseline gap-2 text-xs">
       <span className="font-mono">{field.name}</span>
       <span className="text-muted-foreground">{field.type}</span>
-      {requirement && !field.children?.length && (
+      {requirement && (
         // The mandatory fields are the reason to read this at all: without them the port rejects
         // the record.
         <span
           className={requirement === 'lookup' ? 'text-blue-600' : 'text-destructive'}
           title={t(
-            requirement === 'lookup' ? 'requiredForLookup' : requirement === 'create' ? 'requiredForCreate' : 'required',
+            requirement === 'lookup'
+              ? 'requiredForLookup'
+              : requirement === 'create'
+                ? 'requiredForCreate'
+                : 'required',
           )}
         >
           *
