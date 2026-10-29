@@ -14,7 +14,7 @@
 import { useTranslations } from 'next-intl'
 import { useMemo } from 'react'
 
-import type { FieldNode } from '../../mapping-editor/_types'
+import { type FieldNode, requirementLabelKey, requirementOf } from '../../mapping-editor/_types'
 import { ModelResolutionError, modelToSchemaTree } from '../../mapping-editor/schema/modelAdapter'
 
 interface PortStructureTreeProps {
@@ -70,8 +70,7 @@ const FieldList: React.FC<{ fields: FieldNode[] }> = ({ fields }) => (
 
 const FieldRow: React.FC<{ field: FieldNode }> = ({ field }) => {
   const t = useTranslations('pipelineEditor.frostPanel')
-  const isLookupField = field.primaryKey || field.name === 'thingReference' || field.name === 'datastreamReference'
-  const requirement = field.frostRequirement ?? (field.required ? (isLookupField ? 'lookup' : 'always') : undefined)
+  const requirement = requirementOf(field)
 
   return (
     <div className="flex items-baseline gap-2 text-xs">
@@ -82,13 +81,7 @@ const FieldRow: React.FC<{ field: FieldNode }> = ({ field }) => {
         // the record.
         <span
           className={requirement === 'lookup' ? 'text-blue-600' : 'text-destructive'}
-          title={t(
-            requirement === 'lookup'
-              ? 'requiredForLookup'
-              : requirement === 'create'
-                ? 'requiredForCreate'
-                : 'required',
-          )}
+          title={t(requirementLabelKey(requirement))}
         >
           *
         </span>

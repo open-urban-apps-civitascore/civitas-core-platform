@@ -9,7 +9,7 @@ import { Fragment, useEffect } from 'react'
 import type { PortStatus } from '@/components/node-editor'
 import { PORT_HANDLE_SIZE, PortHandle } from '@/components/node-editor'
 
-import type { FieldNode } from '../_types'
+import { type FieldNode, requirementLabelKey, requirementOf } from '../_types'
 
 export type MegaRole = 'source' | 'target'
 
@@ -66,10 +66,8 @@ const Row = ({ field, role, depth, status, shouldShowRequirement }: RowProps) =>
   const rowClass = `flex items-center gap-2 py-0.5 text-xs ${status === 'incompatible' ? 'opacity-40' : ''}`
 
   if (role === 'target') {
-    const isLookupField = field.primaryKey || field.name === 'thingReference' || field.name === 'datastreamReference'
-    const requirement = field.frostRequirement ?? (field.required ? (isLookupField ? 'lookup' : 'always') : undefined)
-    const requirementLabel =
-      requirement === 'lookup' ? 'requiredForLookup' : requirement === 'create' ? 'requiredForCreate' : 'required'
+    const requirement = requirementOf(field)
+    const requirementLabel = requirement ? requirementLabelKey(requirement) : undefined
     const marker =
       shouldShowRequirement && requirement && !field.children?.length ? (
         <span

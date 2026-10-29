@@ -18,7 +18,6 @@ import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.StaTarget;
 import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.TargetKind;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConstNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConvertNode;
-import de.civitascore.configadapter.nifi.mapping.ValueNode.CopyNode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -306,8 +305,7 @@ public class FrostMappingCompiler {
         flatProperties,
         new FrostPortPlan(
             List.copyOf(flatKeyByPath.values()),
-            renderPortBody(
-                port, normalizedMapping, properties, flatKeyByPath, targetsByPath)),
+            renderPortBody(port, normalizedMapping, properties, flatKeyByPath, targetsByPath)),
         fork);
   }
 
@@ -337,10 +335,7 @@ public class FrostMappingCompiler {
         yield renderObject(
             entityTree(mapping, StaEntity.THING, properties, flatKeyByPath, targetsByPath));
       }
-      case THING_TREE ->
-          renderObject(
-              portTree(
-                  mapping, properties, flatKeyByPath, targetsByPath));
+      case THING_TREE -> renderObject(portTree(mapping, properties, flatKeyByPath, targetsByPath));
       case DATASTREAM -> {
         yield renderObject(portDatastream(mapping, properties, flatKeyByPath, targetsByPath));
       }
