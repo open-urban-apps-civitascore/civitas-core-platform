@@ -58,7 +58,7 @@ class PortStructureGeneratorTest {
   void coversEveryPort() {
     assertThat(PortStructureCatalog.all())
         .extracting(PortStructure::port)
-        .containsExactly("Things", "Observations", "ThingTree");
+        .containsExactly("Things", "Observations", "Datastream", "ThingTree");
   }
 
   @Test

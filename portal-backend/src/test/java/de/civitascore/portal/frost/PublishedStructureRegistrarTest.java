@@ -66,7 +66,8 @@ class PublishedStructureRegistrarTest {
 
     registrar.run(null);
 
-    assertThat(rows.keySet()).containsExactlyInAnyOrder("Things", "Observations", "ThingTree");
+    assertThat(rows.keySet())
+        .containsExactlyInAnyOrder("Things", "Observations", "Datastream", "ThingTree");
     PublishedStructure thingTree = rows.get("ThingTree");
     assertThat(thingTree.getLogicalUrn()).isEqualTo(PortStructureGenerator.logicalUrn("ThingTree"));
     // The version the registry assigned is what an import pins.
@@ -81,7 +82,7 @@ class PublishedStructureRegistrarTest {
     registrar.run(null);
 
     ArgumentCaptor<VersionBump> bump = ArgumentCaptor.forClass(VersionBump.class);
-    verify(modelRegistryGateway, org.mockito.Mockito.times(3))
+    verify(modelRegistryGateway, org.mockito.Mockito.times(4))
         .storeModel(any(), any(), any(), any(), eq(null), bump.capture(), eq(null));
     assertThat(bump.getAllValues()).containsOnly(VersionBump.MAJOR);
   }
@@ -94,9 +95,9 @@ class PublishedStructureRegistrarTest {
 
     registrar.run(null);
 
-    // Three writes in total, from the first run. A restart that minted a version would move every
+    // Four writes in total, from the first run. A restart that minted a version would move every
     // pin and make each Dataset look changed.
-    verify(modelRegistryGateway, org.mockito.Mockito.times(3))
+    verify(modelRegistryGateway, org.mockito.Mockito.times(4))
         .storeModel(any(), any(), any(), any(), any(), any(), any());
   }
 
