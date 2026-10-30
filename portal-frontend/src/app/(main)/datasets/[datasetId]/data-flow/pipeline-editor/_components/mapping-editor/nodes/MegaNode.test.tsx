@@ -58,17 +58,16 @@ describe('MegaNode', () => {
     handles.forEach(handle => expect(handle).toHaveAttribute('data-side', 'left'))
   })
 
-  it('marks lookup and creation requirements on target leaves only', () => {
+  it('marks required target leaves only', () => {
     const targetFields = [
-      { ...field('$.properties.reference', 'reference', 'str', true), frostRequirement: 'lookup' as const },
-      { ...field('$.name', 'name', 'str', false), frostRequirement: 'create' as const },
+      field('$.properties.reference', 'reference', 'str', true),
+      field('$.name', 'name', 'str', true),
       field('$.optional', 'optional', 'str', false),
     ]
     renderNode({ role: 'target', schemaName: 'Datastream', fields: targetFields })
 
-    expect(screen.getByLabelText('requiredForLookup')).toHaveClass('text-blue-600')
-    expect(screen.getByLabelText('requiredForCreate')).toHaveClass('text-destructive')
-    expect(screen.getAllByText('*')).toHaveLength(4) // two field markers and two legend markers
+    expect(screen.getAllByLabelText('required')).toHaveLength(2)
+    expect(screen.getAllByText('*')).toHaveLength(3) // two field markers and the legend marker
   })
 
   it('shows requirements below an optional class only after a target field is connected', () => {

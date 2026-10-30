@@ -14,7 +14,7 @@
 import { useTranslations } from 'next-intl'
 import { useMemo } from 'react'
 
-import { type FieldNode, requirementLabelKey, requirementOf } from '../../mapping-editor/_types'
+import type { FieldNode } from '../../mapping-editor/_types'
 import { ModelResolutionError, modelToSchemaTree } from '../../mapping-editor/schema/modelAdapter'
 
 interface PortStructureTreeProps {
@@ -22,6 +22,18 @@ interface PortStructureTreeProps {
   model: Record<string, unknown>
   /** The name of the port, used when the document carries no title. */
   name: string
+}
+
+/** Paths read by the NiFi FROST port planners to find existing entities. */
+const LOOKUP_PATHS: Record<string, ReadonlySet<string>> = {
+  Things: new Set(['$.properties.reference']),
+  Datastream: new Set(['$.properties.reference', '$.properties.thingReference']),
+  Observations: new Set(['$.parameters.reference', '$.parameters.thingReference', '$.parameters.datastreamReference']),
+  ThingTree: new Set([
+    '$.properties.reference',
+    '$.Locations[].properties.reference',
+    '$.Datastreams[].properties.reference',
+  ]),
 }
 
 export const PortStructureTree: React.FC<PortStructureTreeProps> = ({ model, name }) => {
@@ -45,22 +57,20 @@ export const PortStructureTree: React.FC<PortStructureTreeProps> = ({ model, nam
   return (
     <div className="space-y-1">
       <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{t('structure')}</h4>
-      <FieldList fields={fields} />
-      <p className="text-muted-foreground text-xs">
-        {name === 'Datastream' ? t('datastreamStructureHelp') : t('structureHelp')}
-      </p>
+      <FieldList fields={fields} lookupPaths={LOOKUP_PATHS[name] ?? new Set()} />
+      <p className="text-muted-foreground text-xs">{t('structureHelp')}</p>
     </div>
   )
 }
 
-const FieldList: React.FC<{ fields: FieldNode[] }> = ({ fields }) => (
+const FieldList: React.FC<{ fields: FieldNode[]; lookupPaths: ReadonlySet<string> }> = ({ fields, lookupPaths }) => (
   <ul className="space-y-0.5">
     {fields.map(field => (
       <li key={field.path}>
-        <FieldRow field={field} />
+        <FieldRow field={field} isLookup={lookupPaths.has(field.path)} />
         {field.children && field.children.length > 0 && (
           <div className="border-border ml-1 border-l pl-3">
-            <FieldList fields={field.children} />
+            <FieldList fields={field.children} lookupPaths={lookupPaths} />
           </div>
         )}
       </li>
@@ -68,25 +78,18 @@ const FieldList: React.FC<{ fields: FieldNode[] }> = ({ fields }) => (
   </ul>
 )
 
-const FieldRow: React.FC<{ field: FieldNode }> = ({ field }) => {
+const FieldRow: React.FC<{ field: FieldNode; isLookup: boolean }> = ({ field, isLookup }) => {
   const t = useTranslations('pipelineEditor.frostPanel')
-  const requirement = requirementOf(field)
 
   return (
     <div className="flex items-baseline gap-2 text-xs">
       <span className="font-mono">{field.name}</span>
       <span className="text-muted-foreground">{field.type}</span>
-      {requirement && (
-        // The mandatory fields are the reason to read this at all: without them the port rejects
-        // the record.
-        <span
-          className={requirement === 'lookup' ? 'text-blue-600' : 'text-destructive'}
-          title={t(requirementLabelKey(requirement))}
-        >
+      {(isLookup || field.required) && (
+        <span className={isLookup ? 'text-blue-600' : 'text-destructive'} title={t(isLookup ? 'lookup' : 'required')}>
           *
         </span>
       )}
-      {field.primaryKey && <span className="text-muted-foreground">{t('reference')}</span>}
     </div>
   )
 }

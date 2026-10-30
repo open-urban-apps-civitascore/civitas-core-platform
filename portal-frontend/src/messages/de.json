@@ -1632,12 +1632,9 @@
         }
       },
       "structure": "Was ein Datensatz enthalten muss",
-      "structureHelp": "Blaues * kennzeichnet einen Referenzschlüssel. Rotes * kennzeichnet ein Pflichtfeld.",
-      "datastreamStructureHelp": "Blaues *: Referenzschlüssel. Rotes *: bei Neuanlage erforderlich.",
-      "requiredForLookup": "Erforderlich, um den Datastream oder das Thing zu finden",
-      "requiredForCreate": "Erforderlich, wenn der Datastream noch nicht existiert",
-      "required": "Pflichtfeld",
-      "reference": "Referenz"
+      "structureHelp": "Blaues * kennzeichnet einen Referenzschlüssel für die Suche. Rotes * kennzeichnet ein Pflichtfeld.",
+      "lookup": "Referenzschlüssel für die Suche",
+      "required": "Pflichtfeld"
     },
     "geoPersistencePanel": {
       "title": "Geodaten-Speicher",
@@ -1810,11 +1807,7 @@
       "node": {
         "input": "EINGANG",
         "output": "AUSGANG",
-        "lookupLegend": "Referenzschlüssel",
-        "createLegend": "bei Neuanlage",
         "requiredLegend": "Pflichtfeld",
-        "requiredForLookup": "Erforderlich, um die Entität zu finden",
-        "requiredForCreate": "Erforderlich, wenn die Entität neu angelegt wird",
         "required": "Pflichtfeld"
       },
       "errors": {

@@ -1645,12 +1645,9 @@
         }
       },
       "structure": "What a record must carry",
-      "structureHelp": "Blue * marks a reference key. Red * marks a required field.",
-      "datastreamStructureHelp": "Blue *: reference key. Red *: required when creating a Datastream.",
-      "requiredForLookup": "Required to find the Datastream or Thing",
-      "requiredForCreate": "Required when the Datastream does not yet exist",
-      "required": "Mandatory",
-      "reference": "Reference"
+      "structureHelp": "Blue * marks a reference key used for lookup. Red * marks a required field.",
+      "lookup": "Reference key used for lookup",
+      "required": "Mandatory"
     },
     "geoPersistencePanel": {
       "title": "Geospatial Data storage",
@@ -1823,11 +1820,7 @@
       "node": {
         "input": "INPUT",
         "output": "OUTPUT",
-        "lookupLegend": "reference key",
-        "createLegend": "on creation",
         "requiredLegend": "required",
-        "requiredForLookup": "Required to find the entity",
-        "requiredForCreate": "Required when creating the entity",
         "required": "Required field"
       },
       "errors": {

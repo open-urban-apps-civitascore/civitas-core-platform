@@ -44,29 +44,7 @@ export interface FieldNode {
   required?: boolean
   /** Whether the field carries the x-core-primaryKey marker (UML {id}); absent = no. */
   primaryKey?: boolean
-  /** FROST port rule; independent of JSON Schema's unconditional required list. */
-  frostRequirement?: 'lookup' | 'create' | 'always'
   children?: FieldNode[]
-}
-
-export type FrostRequirement = NonNullable<FieldNode['frostRequirement']>
-
-/** Derive the FROST lookup or creation requirement shown for a target field. */
-export const requirementOf = (field: FieldNode): FrostRequirement | undefined => {
-  if (field.frostRequirement) return field.frostRequirement
-  if (!field.required) return undefined
-
-  const isLookupField = field.primaryKey || field.name === 'thingReference' || field.name === 'datastreamReference'
-  return isLookupField ? 'lookup' : 'always'
-}
-
-/** Return the translation key that describes a FROST requirement marker. */
-export const requirementLabelKey = (
-  requirement: FrostRequirement,
-): 'requiredForLookup' | 'requiredForCreate' | 'required' => {
-  if (requirement === 'lookup') return 'requiredForLookup'
-  if (requirement === 'create') return 'requiredForCreate'
-  return 'required'
 }
 
 /**

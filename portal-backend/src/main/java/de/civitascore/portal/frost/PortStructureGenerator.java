@@ -22,8 +22,7 @@ import tools.jackson.databind.ObjectMapper;
  * <p>The output is the same document a modeller's own Data structure carries, so the mapping editor
  * and the deploy engine read it with the components they already have: a wrapper root pointing at
  * the record class, the classes under {@code $defs}, {@code required} for unconditional fields and
- * {@code x-core-primaryKey} for the reference. The standalone Datastream port also marks fields
- * needed for lookup or creation with {@code x-core-frost-requirement}.
+ * {@code x-core-primaryKey} for the reference.
  *
  * <p>The rendering is a pure function of the declaration. The same declaration gives the same bytes
  * — key order follows the declaration, and the printer is pinned — which is what lets the generated
@@ -67,7 +66,7 @@ public final class PortStructureGenerator {
 
     Map<String, Object> defs = new LinkedHashMap<>();
     for (StaClass declared : structure.classes()) {
-      defs.put(declared.title(), definition(declared, structure.port().equals("Datastream")));
+      defs.put(declared.title(), definition(declared));
     }
     document.put("$defs", defs);
     return document;
@@ -112,7 +111,7 @@ public final class PortStructureGenerator {
     return port.replaceAll("(?<=[a-z])(?=[A-Z])", "-").toLowerCase(Locale.ROOT);
   }
 
-  private static Map<String, Object> definition(StaClass declared, boolean standaloneDatastream) {
+  private static Map<String, Object> definition(StaClass declared) {
     Map<String, Object> definition = new LinkedHashMap<>();
     definition.put("type", "object");
     definition.put("title", declared.title());
@@ -120,13 +119,8 @@ public final class PortStructureGenerator {
     Map<String, Object> properties = new LinkedHashMap<>();
     List<String> required = new ArrayList<>();
     for (Member member : declared.members()) {
-      Map<String, Object> shape = property(member);
-      String requirement = requirement(declared.title(), member, standaloneDatastream);
-      if (requirement != null) {
-        shape.put("x-core-frost-requirement", requirement);
-      }
-      properties.put(member.name(), shape);
-      if (member.required() && !"create".equals(requirement)) {
+      properties.put(member.name(), property(member));
+      if (member.required()) {
         required.add(member.name());
       }
     }
@@ -135,31 +129,6 @@ public final class PortStructureGenerator {
       definition.put("required", required);
     }
     return definition;
-  }
-
-  private static String requirement(String owner, Member member, boolean standaloneDatastream) {
-    if (!standaloneDatastream) {
-      return null;
-    }
-    if (owner.equals("DatastreamProperties")) {
-      return "lookup";
-    }
-    if (owner.equals("Datastream") && member.name().equals("properties")) {
-      return "lookup";
-    }
-    if (owner.equals("Datastream")
-        && (member.required()
-            || member.name().equals("Sensor")
-            || member.name().equals("ObservedProperty"))) {
-      return "create";
-    }
-    if ((owner.equals("UnitOfMeasurement")
-            || owner.equals("Sensor")
-            || owner.equals("ObservedProperty"))
-        && member.required()) {
-      return "create";
-    }
-    return member.required() ? "always" : null;
   }
 
   private static Map<String, Object> property(Member member) {

@@ -9,7 +9,7 @@ import { Fragment, useEffect } from 'react'
 import type { PortStatus } from '@/components/node-editor'
 import { PORT_HANDLE_SIZE, PortHandle } from '@/components/node-editor'
 
-import { type FieldNode, requirementLabelKey, requirementOf } from '../_types'
+import type { FieldNode } from '../_types'
 
 export type MegaRole = 'source' | 'target'
 
@@ -66,14 +66,9 @@ const Row = ({ field, role, depth, status, shouldShowRequirement }: RowProps) =>
   const rowClass = `flex items-center gap-2 py-0.5 text-xs ${status === 'incompatible' ? 'opacity-40' : ''}`
 
   if (role === 'target') {
-    const requirement = requirementOf(field)
     const marker =
-      shouldShowRequirement && requirement && !field.children?.length ? (
-        <span
-          className={requirement === 'lookup' ? 'font-bold text-blue-600' : 'font-bold text-destructive'}
-          title={t(requirementLabelKey(requirement))}
-          aria-label={t(requirementLabelKey(requirement))}
-        >
+      shouldShowRequirement && field.required && !field.children?.length ? (
+        <span className="font-bold text-destructive" title={t('required')} aria-label={t('required')}>
           *
         </span>
       ) : null
@@ -116,7 +111,7 @@ const renderRows = (
     const isConnected = connectedTargetPaths.some(
       path => isAtOrBelow(path, field.path) || isAtOrBelow(field.path, path),
     )
-    const isOptionalClass = isEntityField(field) && !field.required && field.frostRequirement !== 'create'
+    const isOptionalClass = isEntityField(field) && !field.required
     const isActive = isParentActive && (!isOptionalClass || isConnected)
     return (
       <Fragment key={field.path}>
@@ -143,9 +138,6 @@ export const MegaNode = ({ id, data }: NodeProps) => {
   const title = [d.role === 'source' ? t('input') : t('output'), d.schemaName, d.version ? `v${d.version}` : null]
     .filter(Boolean)
     .join(' · ')
-  const hasCreateRequirement = (fields: FieldNode[]): boolean =>
-    fields.some(field => field.frostRequirement === 'create' || hasCreateRequirement(field.children ?? []))
-
   // React Flow caches each handle's position on first mount, dividing by the zoom
   // active at that moment. The editor mounts at zoom 1 and `fitView` then animates to
   // the fitted zoom, so the cached handle Y values stay scaled for the wrong zoom —
@@ -168,9 +160,7 @@ export const MegaNode = ({ id, data }: NodeProps) => {
       <div className={HEADER_CLASS[d.role]}>{title}</div>
       {d.role === 'target' && (
         <div className="border-b border-border px-3 py-1 text-[10px] text-muted-foreground">
-          <span className="font-bold text-blue-600">*</span> {t('lookupLegend')}
-          <span className="ml-2 font-bold text-destructive">*</span>{' '}
-          {t(hasCreateRequirement(d.fields) ? 'createLegend' : 'requiredLegend')}
+          <span className="font-bold text-destructive">*</span> {t('requiredLegend')}
         </div>
       )}
       <div className="py-1">{renderRows(d.fields, d.role, 0, d.portStatus, d.connectedTargetPaths)}</div>

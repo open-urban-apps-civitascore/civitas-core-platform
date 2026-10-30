@@ -122,12 +122,12 @@ describe('FrostPanel', () => {
     expect(screen.getByText('thingReference')).toBeInTheDocument()
     // The data type of a field.
     expect(screen.getByText('datetime')).toBeInTheDocument()
-    // The field the port finds the entity by is marked as such. Under the test's identity
-    // translator the marker renders as the same word as the field's own name, so it appears twice.
-    expect(screen.getAllByText('reference')).toHaveLength(2)
-    // Three mandatory fields: result, parameters and thingReference.
+    expect(screen.getByText('reference')).toBeInTheDocument()
+    // The optional Observation reference and required Thing reference are lookup keys.
     const structureTree = screen.getAllByRole('list')[0]
-    expect(within(structureTree).getAllByText('*')).toHaveLength(3)
+    expect(within(structureTree).getAllByText('*')).toHaveLength(4)
+    expect(within(structureTree).getAllByTitle('lookup')).toHaveLength(2)
+    expect(within(structureTree).getAllByTitle('required')).toHaveLength(2)
   })
 
   it('names the references while the structure is not there', () => {
