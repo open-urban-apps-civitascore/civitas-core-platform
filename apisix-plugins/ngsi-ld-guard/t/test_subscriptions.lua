@@ -5,13 +5,13 @@
 
 -- Subscriptions (AC-24 to AC-32; regression H1 for subscription members).
 return function(T)
-    local rules, idx, DS, OTHER = T.rules, T.idx, T.DS, T.OTHER
+    local rules, idx, DS = T.rules, T.idx, T.DS
     local NOW = 1760522400  -- 2025-10-15T10:00:00Z
     local OWNER = "5b0f3c1e-1111-4222-8333-444455556666"
 
-    -- D10: prepare_subscription checks the form and returns the facts for OPA; OPA decides the
-    -- ID, the selectors, the contexts, the target and the lifetime (Rego test_create_*,
-    -- test_target_*, test_jsonld_context); finish_subscription applies the decision.
+    -- prepare_subscription checks the form, the @context and the notification target; OPA decides
+    -- the owner of the ID and the lifetime (Rego test_create_*, test_anonymous_*);
+    -- finish_subscription applies the decision.
     local function prep(body, opts)
         opts = opts or {}
         return rules.prepare_subscription(T.json(body), idx, {
@@ -19,6 +19,7 @@ return function(T)
             owner = opts.owner or OWNER,
             path_id = opts.path_id,
             local_id = "L1",
+            allowlist = opts.allowlist or T.conf.notification_allowlist,
         })
     end
 
@@ -28,37 +29,32 @@ return function(T)
         if not b then
             return nil, facts, select(3, prep(body, opts))
         end
-        local out, st, r = rules.finish_subscription(b, idx, facts, decision or { allow = true })
-        if not out then
-            return nil, st, r
-        end
-        return out, facts
+        return rules.finish_subscription(b, facts, decision or { allow = true }), facts
     end
 
     local NOTI = '"notification":{"endpoint":{"uri":"https://hooks.stadt-x.de/n","accept":"application/json"}}'
 
-    T.test("subscription id: build and parse", function()
-        local id = rules.build_subscription_id(DS, OWNER, "L1")
-        T.eq(id, "urn:ngsi-ld:Subscription:" .. DS .. ":" .. OWNER .. ":L1")
-        local ds, owner, l = rules.parse_subscription_id(id)
-        T.eq(ds, DS)
-        T.eq(owner, OWNER)
-        T.eq(l, "L1")
-        T.eq(rules.parse_subscription_id("urn:ngsi-ld:Subscription:x"), nil)
+    T.test("subscription id: owner and local ID", function()
+        T.eq(rules.build_subscription_id(OWNER, "L1"),
+            "urn:ngsi-ld:Subscription:" .. OWNER .. ":L1")
+        T.ok(rules.valid_owner(OWNER, false))
+        T.ok(rules.valid_owner("anonymous", true))
+        T.ok(not rules.valid_owner("anonymous", false), "a user must not be named anonymous")
+        T.ok(not rules.valid_owner("a:b", false), "no ':' in an owner")
     end)
 
-    T.test("create: the plugin sets the ID with dataset and owner (AC-24)", function()
+    T.test("create: the plugin sets the ID with the owner (AC-24)", function()
         local b, f = prep_finish('{"type":"Subscription","entities":[{"type":"ParkingSpot"}],'
             .. NOTI .. '}')
-        T.eq(b.id, "urn:ngsi-ld:Subscription:" .. DS .. ":" .. OWNER .. ":L1")
+        T.eq(b.id, "urn:ngsi-ld:Subscription:" .. OWNER .. ":L1")
         T.eq(f.id, b.id)
-        T.eq(b.entities[1].idPattern, "^urn:ngsi-ld:" .. DS .. ":.*")
+        T.eq(b.entities, { { type = "ParkingSpot" } }, "the selectors stay as sent")
     end)
 
-    T.test("create: a client ID is a fact; OPA decides it (AC-24)", function()
+    T.test("create: a client ID goes to OPA, which decides its owner (AC-24)", function()
         for _, id in ipairs({
-            "urn:ngsi-ld:Subscription:" .. DS .. ":" .. OWNER .. ":mine",
-            "urn:ngsi-ld:Subscription:" .. DS .. ":other-user:mine",
+            "urn:ngsi-ld:Subscription:" .. OWNER .. ":mine",
+            "urn:ngsi-ld:Subscription:other-user:mine",
             "urn:ngsi-ld:Subscription:mine",
         }) do
             local b, f = prep('{"id":"' .. id .. '","entities":[{"type":"ParkingSpot"}],'
@@ -69,48 +65,41 @@ return function(T)
         T.denied(400, prep('{"id":5,"entities":[{"type":"ParkingSpot"}],' .. NOTI .. '}'))
     end)
 
-    T.test("create: selector facts, then the entities are limited to the dataset (AC-28)",
+    T.test("create: entity selectors go to the broker as sent; their form is checked (AC-28)",
         function()
-        local b, f = prep_finish('{"entities":[{"type":"ParkingSpot","id":"' .. T.id("ParkingSpot:1")
-            .. '"},{"type":"ParkingSpot","idPattern":"^urn:ngsi-ld:' .. DS .. ':P.*"}],'
-            .. NOTI .. '}')
+        local b = prep_finish('{"entities":[{"type":"ParkingSpot","id":"' .. T.id("ParkingSpot:1")
+            .. '"},{"type":"ParkingSpot","idPattern":"^urn:ngsi-ld:P.*"}],' .. NOTI .. '}')
         T.eq(b.entities[1].idPattern, nil)
-        T.eq(b.entities[2].idPattern, "^urn:ngsi-ld:" .. DS .. ":(?:P.*)")
-        T.eq(f.ids, { T.id("ParkingSpot:1") })
-        T.eq(f.id_patterns, { "urn:ngsi-ld:" .. DS .. ":P" })
-        local _
-        _, f = prep('{"entities":[{"type":"W","id":"' .. T.id("W:1", OTHER) .. '"},'
-            .. '{"type":"W","idPattern":".*"}],' .. NOTI .. '}')
-        T.eq(f.ids, { T.id("W:1", OTHER) })
-        T.eq(f.id_patterns, { "" })
-        T.denied(400, prep('{"entities":[{"type":"W","idPattern":"^urn:ngsi-ld:' .. DS
-            .. ':x|.*"}],' .. NOTI .. '}'))
-        -- a pattern outside the Dataset is never wrapped (OPA denies it first)
-        T.denied(400, prep_finish('{"entities":[{"type":"W","idPattern":".*"}],' .. NOTI .. '}'))
+        T.eq(b.entities[2].idPattern, "^urn:ngsi-ld:P.*")
+        T.denied(400, prep('{"entities":[{"type":"W","ngsi-ld:id":"x"}],' .. NOTI .. '}'))
+        T.denied(400, prep('{"entities":[{"type":"W","id":5}],' .. NOTI .. '}'))
+        T.denied(400, prep('{"entities":[],' .. NOTI .. '}'))
     end)
 
-    T.test("create: watchedAttributes only gives one entry per type of the dataset", function()
+    T.test("create: watchedAttributes alone are enough; one of the two is needed", function()
         local b = prep_finish('{"watchedAttributes":["status"],' .. NOTI .. '}')
-        T.eq(#b.entities, 2)
-        T.eq(b.entities[1], { type = "ParkingSpot", idPattern = "^urn:ngsi-ld:" .. DS .. ":.*" })
+        T.eq(b.entities, nil)
         T.denied(400, prep('{' .. NOTI .. '}'))
     end)
 
-    T.test("create: the target is a fact; its form is checked (AC-29, AC-30)", function()
-        local _, f = prep('{"entities":[{"type":"ParkingSpot"}],"notification":{"endpoint":'
-            .. '{"uri":"https://evil.example/"}}}')
-        T.eq(f.target, "https://evil.example/")
-        T.eq(f.parsed_target.host, "evil.example")
-        _, f = prep('{"entities":[{"type":"ParkingSpot"}],"notification":{"endpoint":'
-            .. '{"uri":"http://localhost:8080/"}}}')
-        T.eq(f.target, "http://localhost:8080/")
+    T.test("create: the target must be in the allowlist of the API (AC-29, AC-30)", function()
+        local function target(uri)
+            return prep('{"entities":[{"type":"ParkingSpot"}],"notification":{"endpoint":'
+                .. '{"uri":"' .. uri .. '"}}}')
+        end
+        local _, f = target("https://hooks.stadt-x.de/n")
+        T.eq(f.target, "https://hooks.stadt-x.de/n")
+        T.denied_m(403, "not in the allowlist", target("https://evil.example/"))
+        T.denied_m(403, "not in the allowlist", target("http://localhost:8080/"))
         for _, uri in ipairs({ "ftp://a.stadt-x.de/", "https://user@a.stadt-x.de/",
                                "https://a.stadt-x.de/../x", "https://a.stadt-x.de/%2e%2e/",
-                               "https://a.stadt-x.de:99999/", "not a url" }) do
-            T.denied_m(403, uri, prep('{"entities":[{"type":"ParkingSpot"}],"notification":'
-                .. '{"endpoint":{"uri":"' .. uri .. '"}}}'))
+                               "https://a.stadt-x.de:99999/", "not a url",
+                               "https://a.stadt-x.de/n#f", "https://a.stadt-x.de/\195\164" }) do
+            T.denied_m(400, uri, target(uri))
         end
         T.denied(400, prep('{"entities":[{"type":"ParkingSpot"}],"notification":{}}'))
+        T.denied_m(403, "empty allowlist", prep('{"entities":[{"type":"ParkingSpot"}],' .. NOTI
+            .. '}', { allowlist = {} }))
     end)
 
     T.test("create: compact members only; hidden endpoint forms blocked (regression H1)",
@@ -134,26 +123,19 @@ return function(T)
         end
     end)
 
-    T.test("create: platform marker and notification join are blocked; contexts are facts",
-        function()
-        for _, key in ipairs({ "X-Civitas-Paused-By-Platform", "x-civitas-paused-by-platform",
-                               " X-CIVITAS-PAUSED-BY-PLATFORM " }) do
-            T.denied_m(400, key, prep('{"entities":[{"type":"ParkingSpot"}],"notification":'
-                .. '{"endpoint":{"uri":"https://hooks.stadt-x.de/n","receiverInfo":['
-                .. '{"key":"X-Api","value":"1"},{"key":"' .. key .. '","value":"true"}]}}}'))
-        end
+    T.test("create: receiverInfo passes; only @context documents of the Dataset", function()
         T.ok(prep('{"entities":[{"type":"ParkingSpot"}],"notification":{"endpoint":{"uri":'
             .. '"https://hooks.stadt-x.de/n","receiverInfo":[{"key":"X-Api","value":"1"}]}}}'))
         T.denied(400, prep('{"entities":[{"type":"ParkingSpot"}],' .. NOTI
             .. ',"civitasPausedByPlatform":true}'))
+        T.denied(400, prep('{"entities":[{"type":"ParkingSpot"}],' .. NOTI
+            .. ',"@context":"https://evil.example/d"}'))
+        -- jsonldContext is checked by subscription_context
         local _, f = prep('{"entities":[{"type":"ParkingSpot"}],' .. NOTI
-            .. ',"jsonldContext":"https://evil.example/c","@context":"https://evil.example/d"}')
+            .. ',"jsonldContext":"https://evil.example/c"}')
         T.eq(f.jsonld_context, "https://evil.example/c")
-        T.eq(f.contexts, { "https://evil.example/d" })
         T.denied(400, prep('{"entities":[{"type":"ParkingSpot"}],' .. NOTI
             .. ',"jsonldContext":5}'))
-        T.denied(400, prep('{"entities":[{"type":"ParkingSpot"}],"notification":{"join":"inline",'
-            .. '"endpoint":{"uri":"https://hooks.stadt-x.de/n"}}}'))
         local b = prep('{"entities":[{"type":"ParkingSpot"}],' .. NOTI .. ',"jsonldContext":'
             .. '"http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"}')
         -- Q23: jsonldContext stays as the client sent it (the public URL).
@@ -274,43 +256,44 @@ return function(T)
         T.eq(b.expiresAt, "2030-01-01T00:00:00Z")
     end)
 
-    T.test("patch: ID must stay, members are checked, the rest are facts", function()
-        local id = rules.build_subscription_id(DS, OWNER, "L1")
+    T.test("patch: ID must stay, members and the target are checked", function()
+        local id = rules.build_subscription_id(OWNER, "L1")
         local patch = { mode = "patch", path_id = id }
         T.ok(prep('{"isActive":false}', patch))
         T.ok(prep('{"notification":{"endpoint":{"uri":"https://x.stadt-x.de/"}}}', patch))
-        T.denied(400, prep('{"id":"' .. rules.build_subscription_id(DS, "x", "L1") .. '"}', patch))
-        local _, f = prep('{"notification":{"endpoint":{"uri":"http://[::1]/"}}}', patch)
-        T.eq(f.target, "http://[::1]/")
+        T.denied(400, prep('{"id":"' .. rules.build_subscription_id("x", "L1") .. '"}', patch))
+        T.denied(403, prep('{"notification":{"endpoint":{"uri":"http://[::1]/"}}}', patch))
+        local _, f = prep('{"notification":{"endpoint":{"uri":"https://x.stadt-x.de/a"}}}', patch)
+        T.eq(f.target, "https://x.stadt-x.de/a")
         T.eq(f.id, nil, "a PATCH has no new ID")
-        T.denied(400, prep('{"notification":{"endpoint":{"uri":"https://x.stadt-x.de/",'
-            .. '"receiverInfo":[{"key":"X-Civitas-Paused-By-Platform","value":"false"}]}}}', patch))
         T.ok(prep('{"notification":{"endpoint":{"uri":"https://x.stadt-x.de/",'
             .. '"receiverInfo":[{"key":"X-Other","value":"false"}]}}}', patch))
-        _, f = prep('{"entities":[{"type":"W","idPattern":".*"}]}', patch)
-        T.eq(f.id_patterns, { "" })
+    end)
+
+    T.test("timeInterval subscriptions are rejected on create and PATCH", function()
+        T.denied_m(400, "timeInterval", prep('{"entities":[{"type":"ParkingSpot"}],' .. NOTI
+            .. ',"timeInterval":60}'))
+        T.denied_m(400, "timeInterval", prep('{"timeInterval":60}',
+            { mode = "patch", path_id = rules.build_subscription_id(OWNER, "L1") }))
     end)
 
     T.test("list: the plugin keeps the subscriptions that OPA allowed (AC-26)", function()
         local function list()
-            return T.json('[{"id":"' .. rules.build_subscription_id(DS, OWNER, "1")
-                .. '","notification":{"endpoint":{"uri":"https://a.stadt-x.de/","receiverInfo":'
-                .. '[{"key":"X-Civitas-Paused-By-Platform","value":"true"}]}}},{"id":"'
-                .. rules.build_subscription_id(DS, "other", "2") .. '"},{"id":"'
-                .. rules.build_subscription_id(DS, "anonymous", "3") .. '"},{"id":"'
-                .. rules.build_subscription_id(OTHER, OWNER, "4") .. '"},{"id":"urn:x"},{"x":1}]')
+            return T.json('[{"id":"' .. rules.build_subscription_id(OWNER, "1")
+                .. '","notification":{"endpoint":{"uri":"https://a.stadt-x.de/"}}},{"id":"'
+                .. rules.build_subscription_id("other", "2") .. '"},{"id":"'
+                .. rules.build_subscription_id("anonymous", "3") .. '"},{"id":"urn:x"},{"x":1}]')
         end
         T.eq(rules.subscription_ids(list()), {
-            rules.build_subscription_id(DS, OWNER, "1"), rules.build_subscription_id(DS, "other", "2"),
-            rules.build_subscription_id(DS, "anonymous", "3"),
-            rules.build_subscription_id(OTHER, OWNER, "4"), "urn:x" })
+            rules.build_subscription_id(OWNER, "1"), rules.build_subscription_id("other", "2"),
+            rules.build_subscription_id("anonymous", "3"), "urn:x" })
         -- visible_subscriptions of OPA (Rego test_response_subscriptions_of_owner_only)
-        local own = rules.keep_subscriptions(list(), { rules.build_subscription_id(DS, OWNER, "1") })
+        local own = rules.keep_subscriptions(list(), { rules.build_subscription_id(OWNER, "1") })
         T.eq(#own, 1)
-        T.eq(own[1].notification.endpoint.receiverInfo, nil, "marker removed")
+        T.eq(own[1].id, rules.build_subscription_id(OWNER, "1"))
         local out = rules.new_array()
-        rules.keep_subscriptions(list(), { rules.build_subscription_id(DS, "other", "2") }, out)
-        rules.keep_subscriptions(list(), { rules.build_subscription_id(DS, "anonymous", "3") }, out)
+        rules.keep_subscriptions(list(), { rules.build_subscription_id("other", "2") }, out)
+        rules.keep_subscriptions(list(), { rules.build_subscription_id("anonymous", "3") }, out)
         T.eq(#out, 2, "pages are added to one list")
         T.eq(T.cjson.encode(rules.keep_subscriptions(list(), nil)), "[]")
     end)
@@ -325,96 +308,6 @@ return function(T)
         T.eq(T.cjson.encode((rules.paginate(l, { offset = "9" }))), "[]")
         T.denied(400, rules.paginate(l, { limit = "1001" }, 1000))
         T.denied(400, rules.paginate(l, { offset = "-1" }))
-    end)
-
-    T.test("marker: pause entry removed from responses, other entries kept", function()
-        local one = T.json('{"id":"x","notification":{"endpoint":{"uri":"https://a.stadt-x.de/",'
-            .. '"receiverInfo":[{"key":"X-Api","value":"1"},'
-            .. '{"key":"x-civitas-paused-by-platform","value":"true"}]}}}')
-        T.ok(rules.strip_marker(one))
-        T.eq(one.notification.endpoint.receiverInfo, { { key = "X-Api", value = "1" } })
-        local list = T.json('[{"id":"a","notification":{"endpoint":{"receiverInfo":'
-            .. '[{"key":"X-Civitas-Paused-By-Platform","value":"true"}]}}},{"id":"b"}]')
-        T.ok(rules.strip_marker(list))
-        T.eq(list[1].notification.endpoint.receiverInfo, nil)
-        T.ok(not rules.strip_marker(T.json('{"id":"x","notification":{"endpoint":{"receiverInfo":'
-            .. '[{"key":"X-Api","value":"1"}]}}}')))
-        T.ok(not rules.strip_marker({ id = "x" }))
-    end)
-
-    T.test("create and patch: the plugin resolves only targets that can pass (E2, AC-30)",
-        function()
-        local _, f = prep('{"entities":[{"type":"ParkingSpot"}],"notification":{"endpoint":'
-            .. '{"uri":"https://hooks.stadt-x.de/n"}}}')
-        T.ok(rules.target_needs_lookup(f.parsed_target, { "https://*.stadt-x.de/" }))
-        T.ok(not rules.target_needs_lookup(f.parsed_target, { "https://*.example.org/" }))
-        local id = rules.build_subscription_id(DS, OWNER, "L1")
-        _, f = prep('{"isActive":true}', { mode = "patch", path_id = id })
-        T.eq(f.parsed_target, nil, "a PATCH without endpoint has no target")
-    end)
-
-    T.test("marker: receiverInfo as a single object is detected in requests (F-4)", function()
-        local id = rules.build_subscription_id(DS, OWNER, "L1")
-        local b = '{"notification":{"endpoint":{"uri":"https://hooks.stadt-x.de/n",'
-            .. '"receiverInfo":{"key":"X-Civitas-Paused-By-Platform","value":"true"}}}}'
-        T.denied(400, prep(b, { mode = "patch", path_id = id }))
-        T.denied(400, prep('{"entities":[{"type":"ParkingSpot"}],"notification":{"endpoint":'
-            .. '{"uri":"https://hooks.stadt-x.de/n","receiverInfo":{"key":'
-            .. '"x-civitas-paused-by-platform","value":"false"}}}}'))
-        T.ok(prep('{"entities":[{"type":"ParkingSpot"}],"notification":{"endpoint":{"uri":'
-            .. '"https://hooks.stadt-x.de/n","receiverInfo":{"key":"X-Api","value":"1"}}}}'))
-    end)
-
-    T.test("marker: receiverInfo as a single object is removed from responses (F-4)", function()
-        local one = T.json('{"id":"x","notification":{"endpoint":{"uri":"https://a.stadt-x.de/",'
-            .. '"receiverInfo":{"key":"X-Civitas-Paused-By-Platform","value":"true"}}}}')
-        T.ok(rules.strip_marker(one))
-        T.eq(one.notification.endpoint.receiverInfo, nil)
-        T.eq(one.notification.endpoint.uri, "https://a.stadt-x.de/")
-        local other = T.json('{"id":"x","notification":{"endpoint":{"receiverInfo":'
-            .. '{"key":"X-Api","value":"1"}}}}')
-        T.ok(not rules.strip_marker(other))
-        T.eq(other.notification.endpoint.receiverInfo, { key = "X-Api", value = "1" })
-        local id1 = rules.build_subscription_id(DS, OWNER, "1")
-        local own = rules.keep_subscriptions(T.json('[{"id":"' .. id1 .. '","notification":'
-            .. '{"endpoint":{"receiverInfo":{"key":"X-Civitas-Paused-By-Platform",'
-            .. '"value":"true"}}}}]'), { id1 })
-        T.eq(own[1].notification.endpoint.receiverInfo, nil)
-    end)
-
-    T.test("unpause: PATCH of isActive sends the notification without the marker (E7)",
-        function()
-        for _, ri in ipairs({
-            '[{"key":"X-Api","value":"1"},{"key":"X-Civitas-Paused-By-Platform","value":"true"}]',
-            '{"key":"X-Civitas-Paused-By-Platform","value":"true"}',
-        }) do
-            local stored = T.json('{"id":"s","isActive":false,"notification":{"attributes":'
-                .. '["status"],"format":"normalized","status":"ok","timesSent":3,'
-                .. '"timesFailed":1,"lastNotification":"2026-10-15T10:00:00Z",'
-                .. '"lastSuccess":"2026-10-15T10:00:00Z","lastFailure":"2026-10-14T10:00:00Z",'
-                .. '"endpoint":{"uri":"https://hooks.stadt-x.de/n","accept":"application/json",'
-                .. '"receiverInfo":' .. ri .. '}}}')
-            local n = rules.notification_without_marker(stored)
-            T.ok(n, ri)
-            T.eq(n.status, nil)
-            T.eq(n.timesSent, nil)
-            T.eq(n.timesFailed, nil)
-            T.eq(n.lastNotification, nil)
-            T.eq(n.lastSuccess, nil)
-            T.eq(n.lastFailure, nil)
-            T.eq(n.attributes, { "status" })
-            T.eq(n.format, "normalized")
-            T.eq(n.endpoint.uri, "https://hooks.stadt-x.de/n")
-            T.ok(not rules.has_pause_entry({ notification = n }), "marker removed")
-        end
-        local kept = rules.notification_without_marker(T.json('{"notification":{"endpoint":'
-            .. '{"uri":"https://hooks.stadt-x.de/n","receiverInfo":[{"key":"X-Api","value":"1"},'
-            .. '{"key":"X-Civitas-Paused-By-Platform","value":"true"}]}}}'))
-        T.eq(kept.endpoint.receiverInfo, { { key = "X-Api", value = "1" } })
-        -- no marker: nothing to change, the PATCH stays as the client sent it
-        T.eq(rules.notification_without_marker(T.json('{"notification":{"endpoint":'
-            .. '{"uri":"https://hooks.stadt-x.de/n"}}}')), nil)
-        T.eq(rules.notification_without_marker({ id = "s" }), nil)
     end)
 
     T.test("time: ISO 8601 parse and format", function()

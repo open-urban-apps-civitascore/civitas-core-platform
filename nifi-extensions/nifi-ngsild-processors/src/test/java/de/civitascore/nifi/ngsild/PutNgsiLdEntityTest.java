@@ -11,7 +11,6 @@ package de.civitascore.nifi.ngsild;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -30,8 +29,7 @@ class PutNgsiLdEntityTest {
 
   private static final String WEB_CLIENT = "web-client";
   private static final String DATASET_ID = "5f0c2a8e-3b1d-4c6e-9a7f-0d2e4b6c8a10";
-  private static final String OTHER_DATASET_ID = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a";
-  private static final String PREFIX = "urn:ngsi-ld:" + DATASET_ID + ":";
+  private static final String PREFIX = "urn:ngsi-ld:";
   private static final String CONTEXT = "http://portal/contexts/ds-1/v1.jsonld";
   private static final String TYPES =
       "{\"temperature\":\"Property\",\"refStation\":\"Relationship\","
@@ -110,7 +108,7 @@ class PutNgsiLdEntityTest {
       BrokerEndpoint.Request request = broker.requests().get(0);
       assertEquals("options=update", request.query());
       assertEquals("application/ld+json", request.contentType());
-      assertNull(request.tenant());
+      assertEquals(DATASET_ID, request.tenant(), "the Dataset is the broker tenant");
 
       JsonNode entity = request.body().get(0);
       assertEquals(PREFIX + "Sensor:A", entity.get("id").asText());
@@ -130,92 +128,20 @@ class PutNgsiLdEntityTest {
   }
 
   @Test
-  void onTrigger_withAPlainKey_buildsAnNgsiLdUrnInTheDataset() throws InitializationException {
+  void onTrigger_withAPlainKey_buildsAnNgsiLdUrnOfTheType() throws InitializationException {
     JsonNode entity = upsertedEntity("{\"sensorId\":7,\"refStation\":\"1\"}");
 
-    assertEquals(PREFIX + "Sensor:7", entity.get("id").asText());
-    assertEquals(PREFIX + "Station:1", entity.at("/refStation/object").asText());
+    assertEquals("urn:ngsi-ld:Sensor:7", entity.get("id").asText());
+    assertEquals("urn:ngsi-ld:Station:1", entity.at("/refStation/object").asText());
   }
 
   @Test
-  void onTrigger_withAKeyThatIsNoUrn_prefixesTheWholeKey() throws InitializationException {
-    JsonNode entity = upsertedEntity("{\"sensorId\":\"urn:x:7\",\"refStation\":\"a:b\"}");
-
-    assertEquals(PREFIX + "Sensor:urn:x:7", entity.get("id").asText());
-    assertEquals(PREFIX + "Station:a:b", entity.at("/refStation/object").asText());
-  }
-
-  @Test
-  void onTrigger_withAnIdOfTheDataset_keepsIt() throws InitializationException {
+  void onTrigger_withAnAbsoluteUri_keepsIt() throws InitializationException {
     JsonNode entity =
-        upsertedEntity(
-            "{\"sensorId\":\"" + PREFIX + "Sensor:A\",\"refStation\":\"" + PREFIX + "Station:1\"}");
+        upsertedEntity("{\"sensorId\":\"urn:ngsi-ld:Device:A\",\"refStation\":\"urn:x:7\"}");
 
-    assertEquals(PREFIX + "Sensor:A", entity.get("id").asText());
-    assertEquals(PREFIX + "Station:1", entity.at("/refStation/object").asText());
-  }
-
-  @Test
-  void onTrigger_withAnIdOfAnotherDataset_putsItIntoThisDataset() throws InitializationException {
-    String other = "urn:ngsi-ld:" + OTHER_DATASET_ID + ":";
-    JsonNode entity =
-        upsertedEntity(
-            "{\"sensorId\":\"" + other + "Sensor:A\",\"refStation\":\"" + other + "Station:1\"}");
-
-    // Inside this Dataset, with the type as type part of the ID (G-3).
-    assertEquals(PREFIX + "Sensor:" + other + "Sensor:A", entity.get("id").asText());
-    assertEquals(
-        PREFIX + "Station:" + other + "Station:1", entity.at("/refStation/object").asText());
-  }
-
-  @Test
-  void onTrigger_withAUrnOfAnotherType_keepsTheEntityTypeAsTypePart()
-      throws InitializationException {
-    JsonNode entity = upsertedEntity("{\"sensorId\":\"urn:ngsi-ld:Device:A\"}");
-
-    assertEquals(PREFIX + "Sensor:urn:ngsi-ld:Device:A", entity.get("id").asText());
-  }
-
-  @Test
-  void onTrigger_withAnIdOfTheDatasetWithAnotherTypePart_keepsTheEntityTypeAsTypePart()
-      throws InitializationException {
-    JsonNode entity =
-        upsertedEntity(
-            "{\"sensorId\":\"" + PREFIX + "Other:1\",\"refStation\":\"" + PREFIX + "Sensor:2\"}");
-
-    // H-3: the own prefix is stripped and rule 3 applies to the rest.
-    assertEquals(PREFIX + "Sensor:Other:1", entity.get("id").asText());
-    assertEquals(PREFIX + "Station:Sensor:2", entity.at("/refStation/object").asText());
-  }
-
-  @Test
-  void onTrigger_withAnIdOfTheDatasetWithoutLocalPart_keepsTheEntityTypeAsTypePart()
-      throws InitializationException {
-    JsonNode entity =
-        upsertedEntity(
-            "{\"sensorId\":\"" + PREFIX + "Sensor\",\"refStation\":\"" + PREFIX + "Station:\"}");
-
-    assertEquals(PREFIX + "Sensor:Sensor", entity.get("id").asText());
-    assertEquals(PREFIX + "Station:Station:", entity.at("/refStation/object").asText());
-  }
-
-  @Test
-  void onTrigger_withAUrnOfTheTypeWithoutLocalPart_prefixesTheWholeValue()
-      throws InitializationException {
-    JsonNode entity = upsertedEntity("{\"sensorId\":\"urn:ngsi-ld:Sensor:\"}");
-
-    assertEquals(PREFIX + "Sensor:urn:ngsi-ld:Sensor:", entity.get("id").asText());
-  }
-
-  @Test
-  void onTrigger_withOnlyTheDatasetPrefix_routesOnlyThatRecordToFailure()
-      throws InitializationException {
-    assertIdRejected(
-        "{\"sensorId\":\"" + PREFIX + "\"}",
-        "the field 'sensorId' is not a valid entity id: nothing follows the Dataset prefix");
-    assertIdRejected(
-        "{\"sensorId\":\"A\",\"refStation\":\"" + PREFIX + "\"}",
-        "the field 'refStation' is not a valid entity id: nothing follows the Dataset prefix");
+    assertEquals("urn:ngsi-ld:Device:A", entity.get("id").asText());
+    assertEquals("urn:x:7", entity.at("/refStation/object").asText());
   }
 
   @Test
@@ -939,7 +865,7 @@ class PutNgsiLdEntityTest {
       runner.run();
 
       runner.assertAllFlowFilesTransferred(PutNgsiLdEntity.SUCCESS, 1);
-      assertNull(broker.requests().get(0).tenant());
+      assertEquals(DATASET_ID, broker.requests().get(0).tenant());
       return broker.requests().get(0).body().get(0);
     }
   }

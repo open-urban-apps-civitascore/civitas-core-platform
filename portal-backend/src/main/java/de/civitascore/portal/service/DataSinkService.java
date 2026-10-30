@@ -65,7 +65,10 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
    */
   private static final int MAX_TABLE_NAME_LENGTH = 63;
 
-  /** An NGSI-LD entity type is a short term that is part of every entity ID. */
+  /**
+   * An NGSI-LD entity type is a short term: the term in the {@code @context} and part of the entity
+   * IDs the Data storage builds ({@code urn:ngsi-ld:<type>:<value>}).
+   */
   private static final Pattern ENTITY_TYPE_PATTERN = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,62}");
 
   private static final String ENTITY_TYPE = "entityType";

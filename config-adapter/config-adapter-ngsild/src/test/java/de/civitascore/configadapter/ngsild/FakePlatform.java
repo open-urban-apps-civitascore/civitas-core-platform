@@ -25,8 +25,9 @@ import mockwebserver3.RecordedRequest;
 import okhttp3.HttpUrl;
 
 /**
- * A fake of Scorpio (default tenant), of the two authz-repository endpoints and of the write
- * listener of the context backend (NGINX WebDAV with Basic Auth, C12), in memory, for {@link
+ * A fake of Scorpio (one store per tenant, selected by the {@code NGSILD-Tenant} header; a request
+ * without it is rejected with 400), of the two authz-repository endpoints and of the write listener
+ * of the context backend (NGINX WebDAV with Basic Auth, C12), in memory, for {@link
  * mockwebserver3.MockWebServer}. Records every request as "METHOD path".
  */
 final class FakePlatform extends Dispatcher {
@@ -59,14 +60,20 @@ final class FakePlatform extends Dispatcher {
   /** Every request to the context backend: "METHOD path Content-Type Depth". */
   final List<String> storeRequests = new ArrayList<>();
 
-  /** Subscriptions by ID, in creation order. */
-  final Map<String, Map<String, Object>> subscriptions = new LinkedHashMap<>();
+  /** The data of one broker tenant. */
+  static final class Tenant {
+    /** Subscriptions by ID, in creation order. */
+    final Map<String, Map<String, Object>> subscriptions = new LinkedHashMap<>();
 
-  /** Entity type by entity ID. */
-  final Map<String, String> entities = new LinkedHashMap<>();
+    /** Entity type by entity ID. */
+    final Map<String, String> entities = new LinkedHashMap<>();
 
-  /** Entity type by entity ID, for entities with history (also of deleted entities). */
-  final Map<String, String> temporal = new LinkedHashMap<>();
+    /** Entity type by entity ID, for entities with history (also of deleted entities). */
+    final Map<String, String> temporal = new LinkedHashMap<>();
+  }
+
+  /** The tenants by name, created on first use like Scorpio in schema mode. */
+  final Map<String, Tenant> tenants = new LinkedHashMap<>();
 
   /** Status of every temporal call when the history is off; 0 = history on. */
   int historyOffStatus;
@@ -76,9 +83,6 @@ final class FakePlatform extends Dispatcher {
    * errors} entry per listed ID, like Scorpio; an entity with a "not found" type is removed anyway.
    */
   final Map<String, String> batchDeleteErrors = new LinkedHashMap<>();
-
-  /** Whether entity queries ignore the idPattern, like a broken broker. */
-  boolean ignoreIdPattern;
 
   /** Body of the 500 answers, to check that it never reaches logs or saga errors. */
   static final String FAILURE_BODY = "{\"detail\":\"broker internals urn:secret\"}";
@@ -97,37 +101,21 @@ final class FakePlatform extends Dispatcher {
 
   final List<String> requests = new ArrayList<>();
 
-  /** A PATCH body by subscription ID, the last one. */
-  final Map<String, Map<String, Object>> patches = new LinkedHashMap<>();
+  /** The tenant of a dataset. */
+  Tenant tenant(String datasetId) {
+    return tenants.computeIfAbsent(datasetId, name -> new Tenant());
+  }
 
-  /** The {@code Link} header of the last PATCH by subscription ID; null for none. */
-  final Map<String, String> patchLinks = new LinkedHashMap<>();
-
-  /** Subscription members Scorpio accepts in a PATCH; anything else is rejected with 400. */
-  static final Set<String> PATCHABLE =
-      Set.of(
-          "isActive",
-          "notification",
-          "expiresAt",
-          "entities",
-          "watchedAttributes",
-          "q",
-          "geoQ",
-          "description",
-          "subscriptionName",
-          "throttling",
-          "timeInterval",
-          "lang",
-          "notificationTrigger",
-          "@context");
-
-  /** Adds a subscription; without a notification it gets one like Scorpio returns it. */
-  void subscription(String id, Map<String, Object> members) {
+  /**
+   * Adds a subscription to the tenant of a dataset; without a notification it gets one like Scorpio
+   * returns it.
+   */
+  void subscription(String datasetId, String id, Map<String, Object> members) {
     Map<String, Object> subscription = new LinkedHashMap<>(members);
     subscription.put("id", id);
     subscription.put("type", "Subscription");
     subscription.putIfAbsent("notification", notification(List.of(otherReceiverInfo())));
-    subscriptions.put(id, subscription);
+    tenant(datasetId).subscriptions.put(id, subscription);
   }
 
   /** A notification as Scorpio returns it, with read-only members and the receiverInfo given. */
@@ -148,17 +136,6 @@ final class FakePlatform extends Dispatcher {
 
   static Map<String, Object> otherReceiverInfo() {
     return Map.of("key", "X-Client", "value", "keep");
-  }
-
-  /** The members of a subscription the platform paused. */
-  static Map<String, Object> pausedByPlatform() {
-    return Map.of(
-        "isActive",
-        false,
-        "notification",
-        notification(
-            List.of(
-                otherReceiverInfo(), Map.of("key", Subscriptions.MARKER_KEY, "value", "true"))));
   }
 
   @Override
@@ -187,12 +164,21 @@ final class FakePlatform extends Dispatcher {
     if (path.startsWith(DATASET_STATE)) {
       return json(datasetStates.get(path.substring(DATASET_STATE.length())));
     }
+    String tenant = request.getHeaders().get("NGSILD-Tenant");
+    if (tenant == null) {
+      return status(400);
+    }
     String rest = "/" + decoded;
-    return scorpio(request, rest.substring(SCORPIO.length()), url);
+    return scorpio(tenant(tenant), request, rest.substring(SCORPIO.length()), url);
   }
 
-  private MockResponse scorpio(RecordedRequest request, String rest, HttpUrl url) {
+  // One branch per Scorpio endpoint of the fake.
+  @SuppressWarnings("PMD.CognitiveComplexity")
+  private MockResponse scorpio(Tenant tenant, RecordedRequest request, String rest, HttpUrl url) {
     String method = request.getMethod();
+    Map<String, Map<String, Object>> subscriptions = tenant.subscriptions;
+    Map<String, String> entities = tenant.entities;
+    Map<String, String> temporal = tenant.temporal;
     if ("types".equals(rest)) {
       return json(
           Map.of(
@@ -204,7 +190,7 @@ final class FakePlatform extends Dispatcher {
       return json(page(new ArrayList<>(subscriptions.values()), url));
     }
     if (rest.startsWith("subscriptions/")) {
-      return subscription(method, rest.substring("subscriptions/".length()), request);
+      return subscription(subscriptions, method, rest.substring("subscriptions/".length()));
     }
     if ("entities".equals(rest)) {
       return json(
@@ -222,7 +208,7 @@ final class FakePlatform extends Dispatcher {
       return json(page(matching(entities, (String) selector.get("idPattern"), null), url));
     }
     if ("entityOperations/delete".equals(rest)) {
-      return batchDelete(readList(request));
+      return batchDelete(entities, readList(request));
     }
     if (rest.startsWith("temporal/") && historyOffStatus != 0) {
       return status(historyOffStatus);
@@ -303,7 +289,7 @@ final class FakePlatform extends Dispatcher {
     return entry;
   }
 
-  private MockResponse batchDelete(List<?> ids) {
+  private MockResponse batchDelete(Map<String, String> entities, List<?> ids) {
     List<Map<String, Object>> errors = new ArrayList<>();
     for (Object id : ids) {
       String type = batchDeleteErrors.get(id);
@@ -338,14 +324,15 @@ final class FakePlatform extends Dispatcher {
     }
   }
 
-  private MockResponse subscription(String method, String id, RecordedRequest request) {
+  private static MockResponse subscription(
+      Map<String, Map<String, Object>> subscriptions, String method, String id) {
     Map<String, Object> subscription = subscriptions.get(id);
     if (subscription == null) {
       return status(404);
     }
     if ("PATCH".equals(method)) {
-      patchLinks.put(id, request.getHeaders().get("Link"));
-      return patch(subscription, body(request));
+      // The platform never changes a client subscription; it only deletes.
+      return status(405);
     }
     if ("DELETE".equals(method)) {
       subscriptions.remove(id);
@@ -354,45 +341,12 @@ final class FakePlatform extends Dispatcher {
     return json(subscription);
   }
 
-  /**
-   * Like Scorpio 6: unknown members and read-only notification members are rejected with 400; a
-   * notification replaces the whole object, and Scorpio keeps its own counters.
-   */
-  @SuppressWarnings("unchecked")
-  private MockResponse patch(Map<String, Object> subscription, Map<String, Object> patch) {
-    if (!PATCHABLE.containsAll(patch.keySet())) {
-      return status(400);
-    }
-    if (patch.get("notification") instanceof Map<?, ?> notification) {
-      for (String readOnly : Subscriptions.READ_ONLY) {
-        if (notification.containsKey(readOnly)) {
-          return status(400);
-        }
-      }
-      Map<String, Object> stored = new LinkedHashMap<>((Map<String, Object>) notification);
-      Map<String, Object> old = (Map<String, Object>) subscription.get("notification");
-      for (String readOnly : Subscriptions.READ_ONLY) {
-        if (old != null && old.containsKey(readOnly)) {
-          stored.put(readOnly, old.get(readOnly));
-        }
-      }
-      patch = new LinkedHashMap<>(patch);
-      patch.put("notification", stored);
-    }
-    patches.put((String) subscription.get("id"), patch);
-    subscription.putAll(patch);
-    if (patch.get("isActive") instanceof Boolean active) {
-      subscription.put("status", active ? "active" : "paused");
-    }
-    return status(204);
-  }
-
-  private List<Object> matching(Map<String, String> store, String idPattern, String type) {
-    Pattern pattern = Pattern.compile(idPattern);
+  private static List<Object> matching(Map<String, String> store, String idPattern, String type) {
+    Pattern pattern = idPattern == null ? null : Pattern.compile(idPattern);
     List<Object> result = new ArrayList<>();
     store.forEach(
         (id, entityType) -> {
-          if ((ignoreIdPattern || pattern.matcher(id).find())
+          if ((pattern == null || pattern.matcher(id).find())
               && (type == null || type.equals(entityType))) {
             result.add(Map.of("id", id, "type", entityType));
           }

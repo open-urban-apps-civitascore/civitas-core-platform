@@ -11,7 +11,6 @@ package de.civitascore.configadapter.nifi.flow.stage.sink;
 
 import de.civitascore.configadapter.model.dataset.CoreUrn;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextUrls;
-import de.civitascore.configadapter.model.dataset.NgsiLdIds;
 import de.civitascore.configadapter.nifi.flow.SinkType;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -20,11 +19,11 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * An NGSI-LD sink's resolved configuration: one entity type of the dataset's NGSI-LD storage. All
- * datasets share one broker tenant; the dataset is part of every entity ID.
+ * An NGSI-LD sink's resolved configuration: one entity type of the dataset's NGSI-LD storage. Each
+ * dataset is one broker tenant.
  *
- * @param datasetId the dataset id, a UUID; the processor puts it into every entity ID, and it is
- *     the folder of the context URL (C12)
+ * @param datasetId the dataset id, a UUID; the broker tenant of the processor, and the folder of
+ *     the context URL (C12)
  * @param entityType the NGSI-LD entity type the sink writes
  * @param element the versioned URN of the data structure version; names the JSON-LD context
  * @param entityIdField the record field that holds the entity id
@@ -49,11 +48,9 @@ public record NgsiLdSinkSpec(
   public NgsiLdSinkSpec {
     if (datasetId == null || datasetId.isBlank()) {
       throw new IllegalArgumentException(
-          "NGSI_LD sink requires the saga's 'datasetId' (part of every entity ID)");
+          "NGSI_LD sink requires the saga's 'datasetId' (the broker tenant)");
     }
-    // Throws when the dataset id cannot be part of an entity ID.
-    NgsiLdIds.datasetPrefix(datasetId);
-    // The dataset id is a folder of the context URL: a UUID only.
+    // The dataset id is the broker tenant and a folder of the context URL: a UUID only.
     NgsiLdContextUrls.requireDatasetId(datasetId);
     requireEntityType(entityType, "NGSI_LD");
     // The element becomes the path of the context URL, so only a well-formed CORE URN may pass.

@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared test vectors for notification allowlist entries and targets (G-14). Read by the plugin test (t/test_target_cases.lua), the portal backend (NotificationAllowlistPatternTest) and the portal frontend (ngsiLdService.test.ts). 'valid' is the result of rules.lua: the entry parses (parse_allowlist_entry) and its host is not forbidden (host_is_forbidden), so it can allow a target. 'portalValid': false marks a case where the portal is deliberately stricter; without it the portal result is 'valid'. 'targets' are checked by the plugin only.",
+  "_comment": "Shared test vectors for notification allowlist entries and targets (G-14). 'entries' are read by the portal backend (NotificationAllowlistPatternTest) and the portal frontend (ngsiLdService.test.ts), which decide when an API is saved whether an entry is valid: 'valid' means that the entry parses and its host is not internal; 'portalValid': false marks a case where the portal is deliberately stricter, without it the portal result is 'valid'. 'targets' are read by the plugin test (t/test_targets.lua): rules.check_target matches a target against the stored entries, without host checks.",
   "entries": [
     {
       "entry": "https://*.stadt-x.de/",
@@ -632,29 +632,6 @@
       "target": "https://evilallowed.example.com/",
       "entries": [
         "https://*.allowed.example.com/"
-      ],
-      "allowed": false
-    },
-    {
-      "target": "http://localhost:8080/",
-      "entries": [
-        "http://localhost:8080/"
-      ],
-      "allowed": false
-    },
-    {
-      "target": "http://127.0.0.1/",
-      "entries": [
-        "http://*",
-        "https://*"
-      ],
-      "allowed": false
-    },
-    {
-      "target": "https://[::ffff:0:7f00:1]/",
-      "entries": [
-        "http://*",
-        "https://*"
       ],
       "allowed": false
     },

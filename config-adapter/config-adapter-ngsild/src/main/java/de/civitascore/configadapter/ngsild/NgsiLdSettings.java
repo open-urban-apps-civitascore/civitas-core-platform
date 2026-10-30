@@ -29,12 +29,6 @@ import java.time.format.DateTimeParseException;
  *     dataset ID is appended
  * @param historyEnabled whether Scorpio keeps the history ({@code ngsild.history.enabled}, default
  *     true, D-e); when true, a temporal API that answers 400 is an error and not "history off"
- * @param contextInternalBase root URL of the read listener of the context backend, the base of the
- *     {@code @context} documents that Scorpio resolves ({@code ngsild.context.internal.base};
- *     without it the value of {@code apisix.ngsild.context.internal.base}, so that the two values
- *     cannot differ, T-4); a PATCH of a subscription sends the internal URL of its context, {@code
- *     <base>/<datasetId>/<context ID>}, because Scorpio replaces the stored context on each PATCH
- *     (Q23, D16)
  * @param contextStore the write listener of the context backend (C12, D11)
  * @param contextReconcileGrace how long RECONCILE keeps the folder of a Dataset that is not
  *     released, counted from the modification time of the folder ({@code
@@ -47,14 +41,12 @@ record NgsiLdSettings(
     String userContextUrl,
     String datasetStateUrl,
     boolean historyEnabled,
-    String contextInternalBase,
     ContextStore contextStore,
     Duration contextReconcileGrace) {
 
   static final String SCORPIO_URL = "ngsild.scorpio.url";
 
   private static final String PREFIX = "ngsild.";
-  private static final String CONTEXT_INTERNAL_BASE = "context.internal.base";
   private static final String CONTEXT_RECONCILE_GRACE = "context.reconcile.grace";
 
   /** Default of {@code ngsild.context.reconcile.grace} (D17). */
@@ -94,7 +86,6 @@ record NgsiLdSettings(
         trimSlash(require(config, "authz.user-context.url")),
         trimSlash(require(config, "portal.dataset-state.url")),
         historyEnabled(trim(config.getProperty(PREFIX + "history.enabled"))),
-        trimSlash(contextInternalBase(config)),
         new ContextStore(
             trimSlash(require(config, "context.store.url")),
             require(config, "context.store.username").trim(),
@@ -119,26 +110,6 @@ record NgsiLdSettings(
       throw new IllegalStateException(PREFIX + CONTEXT_RECONCILE_GRACE + " must not be negative");
     }
     return grace;
-  }
-
-  /** The own internal context base, else the one of the NGSI_LD routes (T-4). */
-  private static String contextInternalBase(AdapterConfig config) {
-    String own = config.getProperty(PREFIX + CONTEXT_INTERNAL_BASE);
-    if (own != null && !own.isBlank()) {
-      return own;
-    }
-    String routes = config.getProperty("apisix." + PREFIX + CONTEXT_INTERNAL_BASE);
-    if (routes != null && !routes.isBlank()) {
-      return routes;
-    }
-    throw new IllegalStateException(
-        "Required ngsild property missing: "
-            + PREFIX
-            + CONTEXT_INTERNAL_BASE
-            + " (or apisix."
-            + PREFIX
-            + CONTEXT_INTERNAL_BASE
-            + ")");
   }
 
   /** D-e (R-42): the history is on unless the value is {@code false}. */

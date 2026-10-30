@@ -17,7 +17,6 @@ import de.civitascore.configadapter.model.dataset.ApiStandards;
 import de.civitascore.configadapter.model.dataset.NamedApi;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextUrls;
-import de.civitascore.configadapter.model.dataset.NgsiLdIds;
 import de.civitascore.configadapter.model.dataset.NgsiLdSinks;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -28,25 +27,22 @@ import java.util.Set;
 import org.owasp.encoder.Encode;
 
 /**
- * Saga command handler for the NGSI-LD storage of a dataset (adapter {@code ngsild}). All datasets
- * share the default tenant of Scorpio; the dataset is part of every entity and subscription ID.
+ * Saga command handler for the NGSI-LD storage of a dataset (adapter {@code ngsild}). Each dataset
+ * is one Scorpio tenant: every request carries {@code NGSILD-Tenant: <datasetId>}.
  *
  * <ul>
  *   <li>{@code PROVISION} (create saga, that is release, before the route, D13): checks that
- *       Scorpio is reachable and writes the {@code @context} documents of the dataset to the
- *       context backend ({@link ContextStoreClient}, D11, D12). It deletes the folder of the
- *       dataset first and then writes one document for each {@code NGSI_LD} sink of the payload, so
- *       the folder holds exactly the documents of this release and a repeated step gives the same
- *       result. Its compensation deletes the folder, never data in Scorpio. When no {@code NGSI_LD}
- *       named API of the payload has {@code subscriptionsEnabled} true, it pauses every active
- *       subscription of the dataset like {@code PAUSE} (AC-56). When the switch is on, it changes
- *       no subscription; the next {@code RECONCILE} resumes the ones the platform paused.
- *   <li>{@code PAUSE} (unrelease saga): deactivates every active subscription of the dataset and
- *       marks it as paused by the platform, and deletes the folder of the dataset in the context
- *       backend. The data stays.
- *   <li>{@code PAUSE_SUBSCRIPTIONS} (unrelease saga, instead of {@code PAUSE} when an earlier step
- *       failed): pauses the subscriptions like {@code PAUSE} but keeps the folder, because the
- *       Dataset stays released and its route can still serve requests (D11 point 4, K-1).
+ *       Scorpio is reachable in the tenant of the dataset, which creates the tenant, and writes the
+ *       {@code @context} documents of the dataset to the context backend ({@link
+ *       ContextStoreClient}, D11, D12). It deletes the folder of the dataset first and then writes
+ *       one document for each {@code NGSI_LD} sink of the payload, so the folder holds exactly the
+ *       documents of this release and a repeated step gives the same result. Its compensation
+ *       deletes the folder, never data in Scorpio. When no {@code NGSI_LD} named API of the payload
+ *       has {@code subscriptionsEnabled} true, it deletes every subscription of the dataset
+ *       (AC-56).
+ *   <li>{@code REMOVE_CONTEXTS} (unrelease saga): deletes the folder of the dataset in the context
+ *       backend. Data and subscriptions stay: without the route and the Pipelines, the data does
+ *       not change and no notification fires.
  *   <li>{@code PRUNE} (create saga, after {@code PROVISION}, only for a dataset with an {@code
  *       NGSI_LD} data sink): deletes the entities and the history of entity types the dataset no
  *       longer has an {@code NGSI_LD} data sink for, for example after a change of the entity type
@@ -54,6 +50,7 @@ import org.owasp.encoder.Encode;
  *       nothing.
  *   <li>{@code UNPROVISION} (delete saga): deletes the subscriptions, the entities and their
  *       history of the dataset, and its folder in the context backend. Best effort and idempotent.
+ *       The empty tenant stays; Scorpio has no API to delete it.
  *   <li>{@code RECONCILE} (timer, no dataset): see {@link SubscriptionReconciler} and {@link
  *       ContextReconciler}.
  * </ul>
@@ -101,8 +98,7 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
     return switch (command.operation()) {
       case "PROVISION" -> provision(command);
       case "PRUNE" -> prune(command);
-      case "PAUSE" -> pause(command);
-      case "PAUSE_SUBSCRIPTIONS" -> pauseKeepingContexts(command);
+      case "REMOVE_CONTEXTS" -> removeContexts(command);
       case "UNPROVISION" -> compensation ? compensateProvision(command) : unprovision(command);
       case "RECONCILE" -> reconcile(command);
       default -> unknownOperation(command);
@@ -111,7 +107,7 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
 
   private SagaCommandResult provision(SagaCommandMessage command) {
     String datasetId = datasetId(command);
-    ScorpioClient scorpio = scorpio();
+    ScorpioClient scorpio = scorpio(datasetId);
     scorpio.checkReachable();
     log.info(
         "NGSI-LD broker reachable for dataset {}, saga={}",
@@ -124,11 +120,11 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
         written,
         Encode.forJava(command.sagaId()));
     if (!subscriptionsEnabled(command)) {
-      int paused = pauseSubscriptions(scorpio, datasetId);
+      int deleted = deleteSubscriptions(scorpio);
       log.info(
-          "NGSI-LD dataset {}: subscriptions off, {} subscription(s) paused, saga={}",
+          "NGSI-LD dataset {}: subscriptions off, {} subscription(s) deleted, saga={}",
           Encode.forJava(datasetId),
-          paused,
+          deleted,
           Encode.forJava(command.sagaId()));
     }
     return SagaCommandResult.success(command.sagaId(), command.stepId(), Map.of(), Map.of());
@@ -147,26 +143,6 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
                         && api.get("standard") instanceof String standard
                         && ApiStandards.NGSI_LD.equalsIgnoreCase(standard)
                         && NamedApi.subscriptionsEnabled(api));
-  }
-
-  /**
-   * Pauses every active subscription of the dataset with the platform marker, so that it sends no
-   * notifications (AC-56). A failure of one subscription does not stop the others; at the end the
-   * failures fail the step. The compensation of PROVISION does not resume them: a paused
-   * subscription is the secure state, and RECONCILE resumes it when the switch is on again.
-   *
-   * @return the number of paused subscriptions
-   */
-  private int pauseSubscriptions(ScorpioClient scorpio, String datasetId) {
-    List<Map<String, Object>> active =
-        SubscriptionReconciler.activeOfDataset(scorpio.subscriptions(), datasetId);
-    Failures failures = new Failures();
-    for (Map<String, Object> subscription : active) {
-      failures.run(
-          () -> scorpio.patchSubscription(subscription, Subscriptions.pausePatch(subscription)));
-    }
-    failures.throwIfAny("Pause of the NGSI-LD subscriptions of dataset " + datasetId);
-    return active.size();
   }
 
   /**
@@ -202,42 +178,9 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
     return SagaCommandResult.compensationSuccess(command.sagaId(), command.stepId());
   }
 
-  /** Pauses the subscriptions and deletes the folder; runs both parts, then reports failures. */
-  private SagaCommandResult pause(SagaCommandMessage command) {
-    String datasetId = datasetId(command);
-    Failures failures = new Failures();
-    failures.run(
-        () -> {
-          ScorpioClient scorpio = scorpio();
-          List<Map<String, Object>> active =
-              SubscriptionReconciler.activeOfDataset(scorpio.subscriptions(), datasetId);
-          for (Map<String, Object> subscription : active) {
-            scorpio.patchSubscription(subscription, Subscriptions.pausePatch(subscription));
-          }
-          log.info(
-              "NGSI-LD dataset {}: {} subscription(s) paused, saga={}",
-              Encode.forJava(datasetId),
-              active.size(),
-              Encode.forJava(command.sagaId()));
-        });
-    failures.run(() -> deleteContexts(datasetId, command.sagaId()));
-    failures.throwIfAny("Unrelease of the NGSI-LD dataset " + datasetId);
-    return SagaCommandResult.success(command.sagaId(), command.stepId(), Map.of(), Map.of());
-  }
-
-  /**
-   * Pauses the subscriptions and keeps the folder: an earlier unrelease step failed, so the Dataset
-   * stays released (D11 point 4).
-   */
-  private SagaCommandResult pauseKeepingContexts(SagaCommandMessage command) {
-    String datasetId = datasetId(command);
-    int paused = pauseSubscriptions(scorpio(), datasetId);
-    log.warn(
-        "NGSI-LD dataset {}: {} subscription(s) paused, @context folder kept because an earlier"
-            + " unrelease step failed, saga={}",
-        Encode.forJava(datasetId),
-        paused,
-        Encode.forJava(command.sagaId()));
+  /** Deletes the folder of the dataset in the context backend; data and subscriptions stay. */
+  private SagaCommandResult removeContexts(SagaCommandMessage command) {
+    deleteContexts(datasetId(command), command.sagaId());
     return SagaCommandResult.success(command.sagaId(), command.stepId(), Map.of(), Map.of());
   }
 
@@ -260,7 +203,7 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
           Encode.forJava(datasetId),
           Encode.forJava(command.sagaId()));
     } else {
-      int deleted = new EntityCleanup(scorpio()).deleteExcept(datasetId, Set.copyOf(types));
+      int deleted = new EntityCleanup(scorpio(datasetId)).deleteExcept(Set.copyOf(types));
       log.info(
           "NGSI-LD dataset {}: {} entity(ies) or histories of removed types deleted, saga={}",
           Encode.forJava(datasetId),
@@ -272,7 +215,7 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
 
   private SagaCommandResult unprovision(SagaCommandMessage command) {
     String datasetId = datasetId(command);
-    removeAll(scorpio(), datasetId, command.sagaId());
+    removeAll(scorpio(datasetId), datasetId, command.sagaId());
     log.info(
         "NGSI-LD data of dataset {} removed, saga={}",
         Encode.forJava(datasetId),
@@ -282,12 +225,12 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
 
   /**
    * Deletes subscriptions, entities, history and the {@code @context} folder; runs every part, then
-   * reports the failures.
+   * reports the failures. The empty tenant stays: Scorpio has no API to delete a tenant.
    */
   private void removeAll(ScorpioClient scorpio, String datasetId, String sagaId) {
     Failures failures = new Failures();
-    failures.run(() -> deleteSubscriptions(scorpio, datasetId));
-    failures.run(() -> new EntityCleanup(scorpio).deleteExcept(datasetId, Set.of()));
+    failures.run(() -> deleteSubscriptions(scorpio));
+    failures.run(() -> new EntityCleanup(scorpio).deleteExcept(Set.of()));
     failures.run(() -> deleteContexts(datasetId, sagaId));
     failures.throwIfAny("Removal of the NGSI-LD data of dataset " + datasetId);
   }
@@ -304,7 +247,7 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
     failures.run(
         () -> {
           SubscriptionReconciler.Result result =
-              new SubscriptionReconciler(scorpio(), authz, clock).run();
+              new SubscriptionReconciler(this::releasedDatasets, this::scorpio, authz, clock).run();
           counts.putAll(result.toMap());
           if (result.failed() > 0) {
             throw new IllegalStateException(result.failed() + " subscription(s) failed, " + result);
@@ -324,27 +267,49 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
     return SagaCommandResult.success(command.sagaId(), command.stepId(), counts, Map.of());
   }
 
-  private static void deleteSubscriptions(ScorpioClient scorpio, String datasetId) {
-    String prefix = NgsiLdIds.subscriptionPrefix(datasetId);
+  /**
+   * Deletes every subscription of the dataset. A failure of one subscription does not stop the
+   * others; at the end the failures fail the step.
+   *
+   * @return the number of deleted subscriptions
+   */
+  private int deleteSubscriptions(ScorpioClient scorpio) {
+    int[] deleted = {0};
+    Failures failures = new Failures();
     for (Map<String, Object> subscription : scorpio.subscriptions()) {
       String id = Subscriptions.idOf(subscription);
-      if (id != null && id.startsWith(prefix)) {
-        scorpio.deleteSubscription(id);
+      if (id != null) {
+        failures.run(
+            () -> {
+              if (scorpio.deleteSubscription(id)) {
+                deleted[0]++;
+              }
+            });
       }
     }
+    failures.throwIfAny("Deletion of the NGSI-LD subscriptions");
+    return deleted[0];
+  }
+
+  /**
+   * The datasets whose subscriptions RECONCILE visits: the folders of the context backend, one for
+   * each released dataset with an NGSI-LD storage.
+   */
+  private List<String> releasedDatasets() {
+    return store().folders().stream()
+        .map(ContextStoreClient.Folder::name)
+        .filter(NgsiLdContextUrls::isDatasetId)
+        .toList();
   }
 
   private static String datasetId(SagaCommandMessage command) {
-    // The dataset ID becomes part of IDs, regular expressions and URL paths: a UUID only.
+    // The dataset ID is the broker tenant and a URL path segment: a UUID only.
     return NgsiLdContextUrls.requireDatasetId(requireString(command, "datasetId"));
   }
 
-  private ScorpioClient scorpio() {
+  private ScorpioClient scorpio(String datasetId) {
     return new ScorpioClient(
-        this::client,
-        settings.scorpioUrl(),
-        settings.historyEnabled(),
-        settings.contextInternalBase());
+        this::client, settings.scorpioUrl(), datasetId, settings.historyEnabled());
   }
 
   private ContextStoreClient store() {

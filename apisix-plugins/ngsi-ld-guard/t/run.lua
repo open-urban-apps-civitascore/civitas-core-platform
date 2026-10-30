@@ -115,6 +115,7 @@ function T.validator(schema, value)
 end
 
 T.DS = "3f6c2a1e-0000-4000-8000-000000000001"
+-- Another Dataset: its @context folder is not a folder of this route.
 T.OTHER = "9a8b7c6d-0000-4000-8000-000000000002"
 
 -- C3 (design 11.11, D16): the internal base is the folder of the Dataset on the read listener of
@@ -154,17 +155,16 @@ T.conf = {
     },
     notification_allowlist = { "https://*.stadt-x.de/" },
     anonymous_max_lifetime_seconds = 3600,
-    max_join_level = 1,
 }
 T.idx = rules.build_index(T.conf)
 
-function T.id(local_part, ds)
-    return "urn:ngsi-ld:" .. (ds or T.DS) .. ":" .. local_part
+function T.id(local_part)
+    return "urn:ngsi-ld:" .. local_part
 end
 
 local files = { "test_path_query", "test_context_keys", "test_entities", "test_responses",
                 "test_targets", "test_subscriptions", "test_handlers",
-                "test_target_cases", "test_format_cases", "test_attribute_cases" }
+                "test_format_cases", "test_attribute_cases" }
 for _, f in ipairs(files) do
     print("== " .. f)
     require(f)(T)

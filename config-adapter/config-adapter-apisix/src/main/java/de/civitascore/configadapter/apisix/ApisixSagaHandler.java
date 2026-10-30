@@ -83,6 +83,7 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
   private static final String KEY_ROUTE_IDS = "routeIds";
   private static final String KEY_SERVICE_ID = "serviceId";
   private static final String KEY_GUARD_BEFORE = "ngsiLdGuardBefore";
+  private static final String KEY_SWITCHES_BEFORE = "ngsiLdSwitchesBefore";
 
   private ApisixHandlerSettings settings;
   private ApisixAdminClient adminClient;
@@ -216,17 +217,18 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
       for (String slug : routePayload.slugs()) {
         RouteUpstreamKind kind = kindBySlug.get(slug);
         String routeId = NamedApiHelper.derive(datasetId, slug);
-        adminClient.putRoute(
-            routeId,
+        boolean ngsiLd = kind == RouteUpstreamKind.NGSI_LD;
+        Map<String, Object> body =
             authConfigurer.newRouteBody(
                 DATASETS_PATH_PREFIX + datasetId + "/" + slug,
                 upstreamId(datasetId, kind),
                 targets.get(kind).path(),
                 kind,
-                kind == RouteUpstreamKind.NGSI_LD
-                    ? NgsiLdGuardConfig.forRoute(guardConfig, routePayload, slug)
-                    : Map.of()),
-            "CREATE route");
+                ngsiLd ? NgsiLdGuardConfig.forRoute(guardConfig, routePayload, slug) : Map.of());
+        if (ngsiLd) {
+          NgsiLdGuardConfig.applySwitches(body, NgsiLdGuardConfig.switches(routePayload, slug));
+        }
+        adminClient.putRoute(routeId, body, "CREATE route");
         routeIds.put(slug, routeId);
       }
     } catch (RuntimeException e) {
@@ -368,17 +370,10 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
               + ") — no auth change applied (possible routeId mismatch)");
     }
 
-    Map<String, Object> guardBefore = guardConfigsBySlug(loadedRoutes);
+    Map<String, Object> compensationData = updateCompensation(routeIds, serviceId, loadedRoutes);
     applyAuthStateToRoutes(payload, loadedRoutes, guardConfig);
 
     Map<String, Object> resultData = Map.of(KEY_ROUTE_IDS, routeIds, KEY_SERVICE_ID, serviceId);
-    Map<String, Object> compensationData = new HashMap<>();
-    compensationData.put(KEY_ROUTE_IDS, routeIds);
-    compensationData.put(KEY_SERVICE_ID, serviceId);
-    // RESTORE_ROUTE puts the guard configuration of before the update back.
-    if (!guardBefore.isEmpty()) {
-      compensationData.put(KEY_GUARD_BEFORE, guardBefore);
-    }
 
     log.info(
         "APISIX routes updated: serviceId={}, slugs={}, saga={}",
@@ -397,9 +392,9 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
    * slug missing from {@code loadedRoutes} is reachable only on a compensation re-run (the route is
    * already gone) and is skipped.
    *
-   * <p>An NGSI_LD route always gets {@code subscriptions_enabled}, {@code writes_enabled} and
-   * {@code notification_allowlist} of its named API from the payload. Without {@code NGSI_LD} sinks
-   * in the payload the route keeps the rest of its guard configuration.
+   * <p>An NGSI_LD route always gets the switch labels and the {@code notification_allowlist} of its
+   * named API from the payload. Without {@code NGSI_LD} sinks in the payload the route keeps the
+   * rest of its guard configuration.
    */
   private void applyAuthStateToRoutes(
       RoutePayload payload,
@@ -414,6 +409,9 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
           guardConfig.isEmpty() ? NgsiLdGuardConfig.current(route) : guardConfig;
       authConfigurer.applyAuthState(
           route, NgsiLdGuardConfig.forRoute(datasetGuard, payload, entry.getKey()));
+      if (!NgsiLdGuardConfig.current(route).isEmpty()) {
+        NgsiLdGuardConfig.applySwitches(route, NgsiLdGuardConfig.switches(payload, entry.getKey()));
+      }
       adminClient.putRoute(entry.getValue(), route, "UPDATE route");
     }
   }
@@ -430,6 +428,51 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
           }
         });
     return bySlug;
+  }
+
+  /**
+   * The compensation data of UPDATE_ROUTE, read before any change: RESTORE_ROUTE puts the guard
+   * configuration and the switch labels of before the update back.
+   */
+  private static Map<String, Object> updateCompensation(
+      Map<String, String> routeIds,
+      String serviceId,
+      Map<String, Map<String, Object>> loadedRoutes) {
+    Map<String, Object> compensationData = new HashMap<>();
+    compensationData.put(KEY_ROUTE_IDS, routeIds);
+    compensationData.put(KEY_SERVICE_ID, serviceId);
+    Map<String, Object> guardBefore = guardConfigsBySlug(loadedRoutes);
+    if (!guardBefore.isEmpty()) {
+      compensationData.put(KEY_GUARD_BEFORE, guardBefore);
+    }
+    Map<String, Object> switchesBefore = switchesBySlug(loadedRoutes);
+    if (!switchesBefore.isEmpty()) {
+      compensationData.put(KEY_SWITCHES_BEFORE, switchesBefore);
+    }
+    return compensationData;
+  }
+
+  /** The switch labels of each loaded route that has them, by slug. */
+  private static Map<String, Object> switchesBySlug(Map<String, Map<String, Object>> loadedRoutes) {
+    Map<String, Object> bySlug = new LinkedHashMap<>();
+    loadedRoutes.forEach(
+        (slug, route) -> {
+          Map<String, String> switches = NgsiLdGuardConfig.currentSwitches(route);
+          if (!switches.isEmpty()) {
+            bySlug.put(slug, switches);
+          }
+        });
+    return bySlug;
+  }
+
+  /** The switch labels of a slug saved by UPDATE_ROUTE, or empty to keep the current ones. */
+  @SuppressWarnings("unchecked")
+  private static Map<String, String> switchesBefore(SagaCommandMessage command, String slug) {
+    if (command.payload().get(KEY_SWITCHES_BEFORE) instanceof Map<?, ?> bySlug
+        && bySlug.get(slug) instanceof Map<?, ?> switches) {
+      return (Map<String, String>) switches;
+    }
+    return Map.of();
   }
 
   /** The guard configuration of a slug saved by UPDATE_ROUTE, or empty to keep the current one. */
@@ -554,6 +597,7 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
         continue;
       }
       authConfigurer.applyAuthState(route.get(), guardBefore(command, entry.getKey()));
+      NgsiLdGuardConfig.applySwitches(route.get(), switchesBefore(command, entry.getKey()));
       adminClient.putRoute(entry.getValue(), route.get(), "RESTORE route");
     }
     log.info(

@@ -196,7 +196,11 @@ ngsi_ld_request(method, rest) := {
 		},
 	},
 	"service": {"name": "frost-server"},
-	"route": {"labels": {"civitas-named-api-standard": "NGSI_LD"}},
+	"route": {"labels": {
+		"civitas-named-api-standard": "NGSI_LD",
+		"civitas-ngsild-writes-enabled": "true",
+		"civitas-ngsild-subscriptions-enabled": "true",
+	}},
 }
 
 # method, <rest>, required permissions

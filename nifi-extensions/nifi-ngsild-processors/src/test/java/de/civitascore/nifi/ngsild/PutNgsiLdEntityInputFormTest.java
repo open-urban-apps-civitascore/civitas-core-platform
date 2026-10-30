@@ -35,7 +35,7 @@ class PutNgsiLdEntityInputFormTest {
   private static final String WEB_CLIENT = "web-client";
   private static final String DATASET_ID = "5f0c2a8e-3b1d-4c6e-9a7f-0d2e4b6c8a10";
   private static final String OTHER_DATASET_ID = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a";
-  private static final String PREFIX = "urn:ngsi-ld:" + DATASET_ID + ":";
+  private static final String PREFIX = "urn:ngsi-ld:";
   private static final String CONTEXT_ID =
       "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:1.0.0:"
           + "ParkingSpot";

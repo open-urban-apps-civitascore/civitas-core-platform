@@ -10,23 +10,24 @@
 -- Copyright (c) 2026 Civitas Connect e. V. and others.
 --
 
+
 -- ngsi-ld-guard: the Policy Enforcement Point of an NGSI-LD named API route.
 --
--- All Datasets share one tenant of the NGSI-LD broker (Scorpio). The boundary is the Dataset in
--- the entity ID (urn:ngsi-ld:<datasetId>:...) and in the subscription ID. The `opa` plugin decides
--- the Permission before this plugin runs (priority 2001). This plugin parses and normalizes the
--- request, checks its form and its values, and sends the facts with the route configuration to
--- OPA (policy civitas/ngsild/decision, contract C11). OPA decides the boundary, the closed world,
--- the switches and the rules of subscriptions (spec epic-295 lean, 11.0, 11.4, D10). The plugin
--- enforces the decision: it answers, rewrites and filters. It fails closed when OPA cannot be
--- asked (503).
+-- Each Dataset is one tenant of the NGSI-LD broker (Scorpio): the plugin sets the tenant header to
+-- the Dataset of the route on every request, so a client never reaches another Dataset. The `opa`
+-- plugin decides the Permission on the Dataset before this plugin runs (priority 2001), with the
+-- switches of the named API. This plugin validates the input like a backend validates a body: the
+-- form and the values, the entity types, attributes and @context documents of the Dataset, the
+-- notification target against the allowlist of the API, the history switch (400, 403, 405, 503).
+-- It asks OPA (policy civitas/ngsild/decision, contract C11) only who may use which subscription
+-- (spec epic-295 lean, 11.0, 11.4, D10) and enforces that decision. It rewrites the @context URLs
+-- between their public and their internal form. It fails closed when OPA cannot be asked (503).
 --
 -- The parsing, the facts and the rewrites are in apisix/plugins/ngsi-ld-guard/rules.lua. This
 -- file does the I/O.
 
 local core   = require("apisix.core")
 local http   = require("resty.http")
-local lrucache = require("resty.lrucache")
 local rules  = require("apisix.plugins.ngsi-ld-guard.rules")
 
 local ngx      = ngx
@@ -35,10 +36,8 @@ local pairs    = pairs
 local ipairs   = ipairs
 local tonumber = tonumber
 local tostring = tostring
-local pcall    = pcall
 local require  = require
 local unpack   = unpack
-local tab_concat = table.concat
 
 -- Own cjson instance: no escaped '/', arrays keep their type, numbers with 16 digits.
 local cjson = require("cjson.safe").new()
@@ -54,6 +53,10 @@ local ATTRIBUTE_TYPES = {
     "Property", "Relationship", "GeoProperty", "LanguageProperty", "JsonProperty",
     "ListProperty", "ListRelationship", "VocabProperty",
 }
+
+
+-- The header that selects the broker tenant: the Dataset of the route.
+local TENANT_HEADER = "NGSILD-Tenant"
 
 local schema = {
     type = "object",
@@ -96,25 +99,16 @@ local schema = {
         },
         notification_allowlist = { type = "array", items = { type = "string" } },
         anonymous_max_lifetime_seconds = { type = "integer", minimum = 1, default = 3600 },
-        max_join_level = { type = "integer", minimum = 0, default = 1 },
         -- D-e (R-42): the history is on by default, as the Helm value of the broker.
         history_enabled = { type = "boolean", default = true },
-        -- D10 (C11): OPA decides the rules of this plugin.
+        -- D10 (C11): OPA decides who may use which subscription.
         opa_url = { type = "string", pattern = "^https?://" },
         opa_policy = { type = "string", default = "civitas/ngsild/decision" },
         max_body_bytes = { type = "integer", minimum = 1, default = 1048576 },
         max_batch_entities = { type = "integer", minimum = 1, default = 1000 },
+        -- The answers the plugin reads itself: subscriptions, @context documents.
         max_response_bytes = { type = "integer", minimum = 1, default = 10485760 },
-        -- R-14: broker count queries of one /types or /attributes request (details=true).
-        max_count_queries = { type = "integer", minimum = 1, default = 100 },
         timeout_ms = { type = "integer", minimum = 1, default = 10000 },
-        resolve_targets = { type = "boolean", default = true },
-        -- R-43 (AC-55, AC-56): "Enable subscriptions" of this named API. Off: no create, no
-        -- change of subscriptions; reading and deleting stay possible.
-        subscriptions_enabled = { type = "boolean", default = false },
-        -- R-41 (AC-50, AC-51): "Enable data writes" of this named API. Off: OPA rejects every
-        -- write (403); reads stay possible.
-        writes_enabled = { type = "boolean", default = false },
     },
     required = { "dataset_id", "broker_url", "entity_types", "opa_url" },
 }
@@ -238,18 +232,6 @@ local function get_sub(ctx)
 end
 
 
--- The query the broker gets is always rebuilt from the checked arguments.
-local function set_args(ctx, args)
-    core.request.set_uri_args(ctx, args)
-    local up = ctx.var.upstream_uri
-    if type(up) == "string" and up ~= "" then
-        local path = up:match("^[^?]*")
-        local qs = ngx.encode_args(args)
-        ctx.var.upstream_uri = qs ~= "" and (path .. "?" .. qs) or path
-    end
-end
-
-
 local function read_body(conf, ctx)
     local body, err = core.request.get_body(conf.max_body_bytes, ctx)
     if err then
@@ -308,9 +290,11 @@ local function http_call(conf, url, params)
 end
 
 
+-- A call of the plugin to the broker, always in the tenant of the Dataset.
 local function broker_request(conf, ctx, method, rest, query, body, extra_headers)
     local headers = {
         ["Accept"] = "application/json",
+        [TENANT_HEADER] = conf.dataset_id,
     }
     local link = core.request.header(ctx, "Link")
     if link then
@@ -346,35 +330,12 @@ end
 -- Decision (OPA, D10, contract C11)
 -- -----------------------------------------------------------------------------------------------
 
--- The configuration in the OPA input: C3 without the broker URL, the OPA settings and the value
--- schemas (OPA does not need them). Built once per configuration object.
-local OPA_CONFIG_SKIP = { broker_url = true, opa_url = true, opa_policy = true,
-                          entity_types = true }
-local opa_config_cache = setmetatable({}, { __mode = "k" })
-
+-- The configuration in the OPA input: what the subscription rules read.
 local function opa_config(conf)
-    local c = opa_config_cache[conf]
-    if c then
-        return c
-    end
-    c = {}
-    for k, v in pairs(conf) do
-        if not OPA_CONFIG_SKIP[k] then
-            c[k] = v
-        end
-    end
-    local types = rules.new_array()
-    for i, et in ipairs(conf.entity_types or {}) do
-        types[i] = { type = et.type, context_url = et.context_url, attributes = et.attributes }
-    end
-    c.entity_types = types
-    local allowlist = rules.new_array()
-    for i, e in ipairs(conf.notification_allowlist or {}) do
-        allowlist[i] = e
-    end
-    c.notification_allowlist = allowlist
-    opa_config_cache[conf] = c
-    return c
+    return {
+        dataset_id = conf.dataset_id,
+        anonymous_max_lifetime_seconds = conf.anonymous_max_lifetime_seconds,
+    }
 end
 
 
@@ -419,15 +380,12 @@ local function decide(conf, ctx, facts, response)
 end
 
 
--- Adds the facts of the path and the common parameters, asks OPA and answers the request when
--- OPA denies it, or when OPA cannot be asked (503). Returns the decision when the request is
--- allowed, else nil and the answer.
+-- Asks OPA about a subscription request and answers the request when OPA denies it, or when OPA
+-- cannot be asked (503). Returns the decision when the request is allowed, else nil and the
+-- answer.
 local function authorize(conf, ctx, facts)
     local g = ctx.ngsi_guard
     facts.kind = g.route.kind
-    facts.path_dataset = g.path_dataset
-    facts.link_context = g.link_context
-    facts.join_level = g.join_level
     g.facts = facts
     local d = decide(conf, ctx, facts)
     if not d then
@@ -442,293 +400,37 @@ local function authorize(conf, ctx, facts)
 end
 
 
--- G-2: a response that crosses the Dataset boundary (entities, also with join or as GeoJSON,
--- and a subscription) is fetched here and filtered before the client gets it. When it cannot
--- be checked (not JSON, cannot be decoded or encoded), the client gets 502 and never the
--- unfiltered body. This is not done in the body filter, because there the status of the
--- response is already sent and cannot become 502.
-local FORWARDED_RESPONSE_HEADERS = { "Content-Type", "Content-Language", "NGSILD-Results-Count" }
-
-local function forward_filtered(conf, ctx, kind, args, body)
-    local g = ctx.ngsi_guard
-    local segs = {}
-    for i, seg in ipairs(g.segs) do
-        segs[i] = ngx.escape_uri(seg)
-    end
-    local headers = { ["Accept"] = core.request.header(ctx, "Accept") or "application/json" }
-    if body then
-        headers["Content-Type"] = core.request.header(ctx, "Content-Type") or "application/json"
-    end
-    local res, _, too_large = broker_request(conf, ctx, ngx.req.get_method(),
-        tab_concat(segs, "/"), args, body, headers)
-    if not res then
-        return deny_broker(conf, ctx, too_large)
-    end
-    local opts = { inline = g.inline, joined = g.joined, rels = get_index(conf).rels }
-    if kind == "entities" then
-        -- D10: OPA decides which entities of the answer the client gets (allowed_ids).
-        local ids, why = rules.response_ids(res.status, res.headers["Content-Type"], res.body,
-            opts, cjson)
-        if not ids then
-            return deny(conf, ctx, 502, why, "InternalError", "response could not be checked")
-        end
-        local allowed = {}
-        if #ids > 0 then
-            local d = decide(conf, ctx, g.facts, { ids = ids })
-            if not d or d.allow ~= true then
-                return deny(conf, ctx, 502, "the response could not be checked",
-                    "InternalError", "response could not be checked")
-            end
-            allowed = d.allowed_ids
-        end
-        opts.own = rules.own_predicate(allowed)
-    end
-    local out, reason = rules.filter_response(kind, res.status, res.headers["Content-Type"],
-        res.body, opts, cjson)
-    if out == nil then
-        return deny(conf, ctx, 502, reason, "InternalError", "response could not be checked")
-    end
-    g.own_response = true
-    for _, h in ipairs(FORWARDED_RESPONSE_HEADERS) do
-        if res.headers[h] then
-            core.response.set_header(h, res.headers[h])
-        end
-    end
-    -- H-4: broker links rel=next/prev hold the internal path; they are removed.
-    local link = rules.strip_paging_links(res.headers["Link"])
-    if type(link) == "table" then
-        local list = {}
-        for i, v in ipairs(link) do
-            list[i] = to_public(conf, ctx, v)
-        end
-        core.response.set_header("Link", list)
-    elseif link then
-        core.response.set_header("Link", to_public(conf, ctx, link))
-    end
-    if out == "" then
-        return core.response.exit(res.status)
-    end
-    return core.response.exit(res.status, to_public(conf, ctx, out))
-end
-
-
--- -----------------------------------------------------------------------------------------------
--- DNS lookup of notification targets (E2, F-1)
--- -----------------------------------------------------------------------------------------------
-
--- Nameservers, search domains and ndots of /etc/resolv.conf.
-local resolv_conf
-
-local function read_resolv_conf()
-    if resolv_conf then
-        return resolv_conf
-    end
-    local rc = { nameservers = {}, search = {}, ndots = 1 }
-    local f = io.open("/etc/resolv.conf", "r")
-    if f then
-        for line in f:lines() do
-            local ns = line:match("^%s*nameserver%s+([^%s#;]+)")
-            if ns then
-                rc.nameservers[#rc.nameservers + 1] = ns
-            end
-            local search = line:match("^%s*search%s+(.+)$") or line:match("^%s*domain%s+(.+)$")
-            if search then
-                rc.search = {}
-                for d in search:gmatch("[^%s#;]+") do
-                    rc.search[#rc.search + 1] = d
-                end
-            end
-            local nd = line:match("^%s*options%s.*ndots:(%d+)")
-            if nd then
-                rc.ndots = tonumber(nd)
-            end
-        end
-        f:close()
-    end
-    resolv_conf = rc
-    return rc
-end
-
-
--- The nameservers APISIX uses (config.yaml dns_resolver or resolv.conf), else resolv.conf.
-local function nameservers()
-    local ok, utils = pcall(require, "apisix.core.utils")
-    local list
-    if ok and type(utils) == "table" and utils.get_resolver then
-        list = utils.get_resolver()
-    end
-    if type(list) ~= "table" or #list == 0 then
-        list = read_resolv_conf().nameservers
-    end
-    -- resty.dns.resolver wants "ip" or {ip, port}.
-    local out = {}
-    for _, ns in ipairs(list) do
-        if type(ns) == "string" then
-            local ip, port = ns:match("^%[(.+)%]:(%d+)$")
-            if not ip then
-                ip, port = ns:match("^([^:]+):(%d+)$")
-            end
-            if ip then
-                out[#out + 1] = { ip, tonumber(port) }
-            else
-                out[#out + 1] = (ns:gsub("^%[(.*)%]$", "%1"))
-            end
-        elseif type(ns) == "table" then
-            out[#out + 1] = ns
-        end
-    end
-    return out
-end
-
-
--- A and AAAA answers of one name. Returns the addresses, or nil and an error. NXDOMAIN and an
--- empty answer give an empty list with err "not found".
-local function query_name(r, name)
-    local addrs = {}
-    local found = false
-    for _, qtype in ipairs({ r.TYPE_A, r.TYPE_AAAA }) do
-        local answers, err = r:query(name, { qtype = qtype }, {})
-        if not answers then
-            return nil, err
-        end
-        if answers.errcode and answers.errcode ~= 3 then
-            return nil, "DNS error " .. answers.errcode .. " " .. tostring(answers.errstr)
-        end
-        for _, a in ipairs(answers) do
-            if a.address and (a.type == r.TYPE_A or a.type == r.TYPE_AAAA) then
-                addrs[#addrs + 1] = a.address
-                found = true
-            end
-        end
-    end
-    return addrs, not found and "not found" or nil
-end
-
-
--- Resolves a notification target host. The broker resolves names with the search domains of
--- its resolv.conf first (fewer dots than ndots), so the addresses of these names count too.
--- The name itself must resolve; else the target is rejected (fail closed).
-local function resolve_host(conf, host)
-    local resolver = require("resty.dns.resolver")
-    local servers = nameservers()
-    if not servers or #servers == 0 then
-        return nil, "no nameserver"
-    end
-    local r, err = resolver:new({
-        nameservers = servers,
-        retrans = 2,
-        timeout = math.min(conf.timeout_ms or 10000, 2000),
-    })
-    if not r then
-        return nil, err
-    end
-    local addrs, qerr = query_name(r, host)
-    if not addrs then
-        return nil, qerr
-    end
-    if #addrs == 0 then
-        return nil, qerr
-    end
-    local rc = read_resolv_conf()
-    local _, dots = host:gsub("%.", "")
-    if dots < rc.ndots then
-        for _, d in ipairs(rc.search) do
-            local more, merr = query_name(r, host .. "." .. d)
-            if not more then
-                return nil, merr
-            end
-            for _, a in ipairs(more) do
-                addrs[#addrs + 1] = a
-            end
-        end
-    end
-    return addrs
-end
-
-
--- G-8: answers are cached per worker for 60 s, keyed by host. Only answers are cached (also
--- "not found"); a timeout or another error is asked again next time.
-local DNS_CACHE_TTL = 60
-local dns_cache = lrucache.new(1000)
-
-local function resolve_host_cached(conf, host)
-    local hit = dns_cache:get(host)
-    if hit then
-        return hit.addrs, hit.err
-    end
-    local addrs, err = resolve_host(conf, host)
-    if addrs or err == "not found" then
-        dns_cache:set(host, { addrs = addrs, err = err }, DNS_CACHE_TTL)
-    end
-    return addrs, err
-end
-
-
--- The A and AAAA answers for the host of a notification target, as facts for OPA (E2, F-1).
--- nil when the plugin does not resolve it: resolve_targets off, an IP literal, or a target that
--- OPA rejects anyway (rules.target_needs_lookup). OPA rejects a host name without addresses.
-local function target_addresses(conf, parsed_target)
-    if conf.resolve_targets == false
-            or not rules.target_needs_lookup(parsed_target, conf.notification_allowlist) then
-        return nil
-    end
-    local ok, addrs, err = pcall(resolve_host_cached, conf, parsed_target.host)
-    if not ok then
-        addrs, err = nil, addrs
-    end
-    if type(addrs) ~= "table" or #addrs == 0 then
-        core.log.warn("ngsi-ld-guard: notification target not resolved: ", tostring(err))
-        return rules.new_array()
-    end
-    local out = rules.new_array()
-    for i, a in ipairs(addrs) do
-        out[i] = a
-    end
-    return out
-end
-
-
 -- -----------------------------------------------------------------------------------------------
 -- Handlers (one per kind of request, see rules.classify)
 -- -----------------------------------------------------------------------------------------------
 
 local handlers = {}
 
--- Every handler checks the form, collects the facts, asks OPA (authorize) and then forwards the
--- request with the rewrites of the decision. A handler returns the result of an answer.
+-- Every handler validates the request and then lets APISIX forward it with the rewrites. The
+-- subscription handlers also ask OPA (authorize). A handler that answers itself returns the
+-- result of the answer.
 
-function handlers.query_entities(conf, ctx, idx, route, args)
-    local scope, st, reason = rules.query_scope(args)
-    if not scope then
-        return deny(conf, ctx, st, reason)
-    end
-    local d, s2, b2 = authorize(conf, ctx, { ids = scope.ids, id_patterns = scope.id_patterns })
-    if not d then
-        return s2, b2
-    end
-    local scoped
-    scoped, st, reason = rules.scope_query_args(args, conf.dataset_id, scope)
-    if not scoped then
-        return deny(conf, ctx, st, reason)
-    end
-    return forward_filtered(conf, ctx, "entities", scoped)
+-- Reads: the broker answers in the tenant of the Dataset.
+function handlers.forward()
 end
 
-
-function handlers.retrieve_entity(conf, ctx, idx, route, args)
-    local d, st, body = authorize(conf, ctx, { path_id = route.id })
-    if not d then
-        return st, body
-    end
-    return forward_filtered(conf, ctx, "entities", args)
-end
+handlers.query_entities = handlers.forward
+handlers.retrieve_entity = handlers.forward
+handlers.delete_entity = handlers.forward
+handlers.types = handlers.forward
+handlers.attributes = handlers.forward
+-- The temporal paths have the same rules as the entity paths; access checks the history switch
+-- and that the Temporal API is read-only (rules.check_temporal).
+handlers.temporal_query = handlers.forward
+handlers.temporal_entity = handlers.forward
 
 
 -- Requests on /entities/{id}/attrs[/{attr}].
 local ATTRS_KINDS = { append_attrs = true, update_attrs = true, patch_attr = true,
                       replace_attr = true, delete_attr = true }
 
--- The @context URLs of a body must have an internal form after OPA allowed them (fail closed).
+-- The @context URLs of a body must be contexts of the Dataset; they go to the broker in their
+-- internal form.
 local function rewrite_contexts(conf, ctx, data, idx, urls)
     if not rules.contexts_mappable(urls, idx) then
         return nil, deny(conf, ctx, 400, "@context is not a context of this dataset")
@@ -742,10 +444,10 @@ local function write_entity(mode, conf, ctx, idx, route, args)
     if data == nil then
         return deny(conf, ctx, raw, reason, err_type)
     end
+    -- A fragment without type is validated against all types of the Dataset.
     local fact, st
     if route.attr then
         fact, st, reason = rules.validate_attribute_fragment(route.attr, data, idx, {
-            id = route.id,
             partial = mode == "partial",
             validator = validator,
         })
@@ -760,19 +462,13 @@ local function write_entity(mode, conf, ctx, idx, route, args)
     if not fact then
         return deny(conf, ctx, st, reason)
     end
-    local entities = rules.new_array()
-    entities[1] = fact
-    local d, s2, b2 = authorize(conf, ctx, { path_id = route.id, entities = entities })
-    if not d then
-        return s2, b2
-    end
     -- E4 (AC-43): without @context and without Link header the entity gets the context of
-    -- its type, else the broker uses the default vocabulary. On /attrs[/{attr}] it goes into
-    -- the Link header (type from the ID).
+    -- its type (for a fragment: the only type of the Dataset), else the broker would use the
+    -- default vocabulary. On /attrs[/{attr}] it goes into the Link header.
     if not ctx.ngsi_guard.has_link and ATTRS_KINDS[route.kind] then
         if data["@context"] == nil then
             local link
-            link, st, reason = rules.default_context_link(idx, route.id)
+            link, st, reason = rules.default_context_link(idx, fact.types)
             if not link then
                 return deny(conf, ctx, st, reason)
             end
@@ -780,7 +476,7 @@ local function write_entity(mode, conf, ctx, idx, route, args)
         end
     elseif not ctx.ngsi_guard.has_link then
         local added
-        added, st, reason = rules.add_default_context(data, idx, route.id, route.attr ~= nil)
+        added, st, reason = rules.add_default_context(data, idx, fact.types, route.attr ~= nil)
         if added == nil then
             return deny(conf, ctx, st, reason)
         end
@@ -797,7 +493,6 @@ local function write_entity(mode, conf, ctx, idx, route, args)
         raw = cjson.encode(data)
     end
     set_body(raw)
-    set_args(ctx, args)
 end
 
 
@@ -810,40 +505,20 @@ function handlers.patch_attr(...)     return write_entity("partial", ...) end
 function handlers.replace_attr(...)   return write_entity("replace", ...) end
 
 
-function handlers.delete_entity(conf, ctx, idx, route, args)
-    local d, st, body = authorize(conf, ctx, { path_id = route.id })
-    if not d then
-        return st, body
-    end
-    set_args(ctx, args)
-end
-
-
--- DELETE /entities/{id}/attrs/{attr}: without a Link header the context of the type in the ID,
--- so OPA checks that type (entity fact with the ID of the path).
+-- DELETE /entities/{id}/attrs/{attr}: without a Link header the context of the only type of
+-- the Dataset.
 function handlers.delete_attr(conf, ctx, idx, route, args)
-    local facts = { path_id = route.id }
     if not ctx.ngsi_guard.has_link then
-        local entities = rules.new_array()
-        entities[1] = { ref_id = route.id, attributes = rules.new_array(),
-                        contexts = rules.new_array() }
-        facts.entities = entities
-    end
-    local d, st, body = authorize(conf, ctx, facts)
-    if not d then
-        return st, body
-    end
-    if not ctx.ngsi_guard.has_link then
-        local link, s2, reason = rules.default_context_link(idx, route.id)
+        local link, st, reason = rules.default_context_link(idx)
         if not link then
-            return deny(conf, ctx, s2, reason)
+            return deny(conf, ctx, st, reason)
         end
         core.request.set_header(ctx, "Link", link)
     end
-    set_args(ctx, args)
 end
 
 
+-- A batch is valid as a whole or not at all: an invalid item stops the whole request.
 function handlers.batch(conf, ctx, idx, route, args)
     local data, raw, reason, err_type = read_body(conf, ctx)
     if data == nil then
@@ -856,59 +531,41 @@ function handlers.batch(conf, ctx, idx, route, args)
         return deny(conf, ctx, 400, "a batch must not have more than "
             .. conf.max_batch_entities .. " entries")
     end
-    local prepared = rules.batch_facts(route.op, data, idx, {
+    local facts, st
+    facts, st, reason = rules.batch_facts(route.op, data, {
+        idx = idx,
         key_values = rules.is_key_values(args),
         update_only = rules.has_option(args, "update"),
         validator = validator,
     })
-    local d, s2, b2 = authorize(conf, ctx, { entities = rules.batch_entity_facts(prepared) })
-    if not d then
-        return s2, b2
+    if not facts then
+        return deny(conf, ctx, st, reason)
     end
-    local valid, valid_ids, errors, added = rules.batch_apply(prepared, d.entries, idx, {
-        add_context = not ctx.ngsi_guard.has_link,
-    })
-    -- The @context URLs of the forwarded items must have an internal form (fail closed).
-    for _, en in ipairs(prepared.entries) do
-        if not rules.contexts_mappable(en.fact.contexts, idx) then
-            return deny(conf, ctx, 400, "@context is not a context of this dataset")
-        end
-    end
-    local content_type = core.request.header(ctx, "Content-Type") or "application/json"
-    if added then
-        content_type = "application/ld+json"
-    end
-    if #errors == 0 then
-        if added then
-            core.request.set_header(ctx, "Content-Type", content_type)
-        end
-        if rules.internal_contexts(data, idx) or added then
-            raw = cjson.encode(data)
-        end
-        set_body(raw)
-        set_args(ctx, args)
+    if route.op == "delete" then
         return
     end
-    local status, body
-    if #valid > 0 then
-        rules.internal_contexts(valid, idx)
-        local res, _, too_large = broker_request(conf, ctx, "POST",
-            "entityOperations/" .. route.op, args, cjson.encode(valid),
-            { ["Content-Type"] = content_type })
-        if res then
-            status = res.status
-            body = res.body and res.body ~= "" and cjson.decode(res.body) or nil
-        elseif too_large then
-            return deny_broker(conf, ctx, true)
-        else
-            status = 503
+    local added = false
+    for i, item in ipairs(data) do
+        if not ctx.ngsi_guard.has_link then
+            local set
+            set, st, reason = rules.add_default_context(item, idx)
+            if set == nil then
+                return deny(conf, ctx, st, "entry " .. i .. ": " .. reason)
+            end
+            added = added or set
         end
     end
-    local st, merged = rules.merge_batch_result(valid_ids, status, body, errors)
-    return own_response(conf, ctx, st, merged)
+    if added then
+        core.request.set_header(ctx, "Content-Type", "application/ld+json")
+    end
+    if rules.internal_contexts(data, idx) or added then
+        raw = cjson.encode(data)
+    end
+    set_body(raw)
 end
 
 
+-- POST /entityOperations/query: a read through POST. Only its @context is rewritten.
 function handlers.query_post(conf, ctx, idx, route, args)
     local data, raw, reason, err_type = read_body(conf, ctx)
     if data == nil then
@@ -919,163 +576,19 @@ function handlers.query_post(conf, ctx, idx, route, args)
     if not facts then
         return deny(conf, ctx, st, reason)
     end
-    local ok
-    ok, st, reason = rules.check_pick_join(args, data)
-    if not ok then
-        return deny(conf, ctx, st, reason)
-    end
-    local d, s2, b2 = authorize(conf, ctx, { contexts = facts.contexts, ids = facts.ids,
-                                             id_patterns = facts.id_patterns })
-    if not d then
-        return s2, b2
-    end
-    local body
-    body, st, reason = rules.apply_query_body(data, idx, facts)
-    if not body then
-        return deny(conf, ctx, st, reason)
-    end
-    local changed, s3, b3 = rewrite_contexts(conf, ctx, body, idx, facts.contexts)
+    local changed, s3, b3 = rewrite_contexts(conf, ctx, data, idx, facts.contexts)
     if changed == nil then
         return s3, b3
     end
-    local encoded = cjson.encode(body)
-    if not encoded then
-        return deny(conf, ctx, 400, "the query cannot be encoded")
+    if changed then
+        raw = cjson.encode(data)
     end
-    return forward_filtered(conf, ctx, "entities", args, encoded)
-end
-
-
--- The temporal paths have the same rules as the entity paths. OPA decides the history switch
--- and that the Temporal API is read-only (route kinds temporal_*).
-function handlers.temporal_query(conf, ctx, idx, route, args)
-    return handlers.query_entities(conf, ctx, idx, route, args)
+    set_body(raw)
 end
 
 
 -- POST /temporal/entityOperations/query (E8): a read, same rules as /entityOperations/query.
-function handlers.temporal_query_post(conf, ctx, idx, route, args)
-    return handlers.query_post(conf, ctx, idx, route, args)
-end
-
-
-function handlers.temporal_entity(conf, ctx, idx, route, args)
-    return handlers.retrieve_entity(conf, ctx, idx, route, args)
-end
-
-
--- Number of entities of the Dataset of one type (and with one attribute).
-local function count_entities(conf, ctx, idx, type_name, attr)
-    local t = idx.types[type_name]
-    local res, _, too_large = broker_request(conf, ctx, "GET", "entities", {
-        type = type_name,
-        idPattern = rules.default_id_pattern(conf.dataset_id),
-        q = attr,
-        count = "true",
-        -- Scorpio 6.0.1 answers NGSILD-Results-Count: 0 for limit=0; limit=1 gives the real count.
-        limit = "1",
-    }, nil, { ["Link"] = rules.link_value(rules.to_internal(idx, t.context_url)) })
-    if not res or res.status ~= 200 then
-        return nil, too_large
-    end
-    return tonumber(res.headers["NGSILD-Results-Count"]) or 0
-end
-
-
-local function count_types(conf, ctx, idx, only)
-    local counts = {}
-    for _, tn in ipairs(idx.type_names) do
-        if not only or only == tn then
-            local n, too_large = count_entities(conf, ctx, idx, tn)
-            if not n then
-                return nil, too_large
-            end
-            counts[tn] = n
-        end
-    end
-    return counts
-end
-
-
-function handlers.types(conf, ctx, idx, route, args)
-    local d, s2, b2 = authorize(conf, ctx, { type_name = route.name })
-    if not d then
-        return s2, b2
-    end
-    if route.name and not idx.types[route.name] then
-        return deny(conf, ctx, 404, "the entity type is not in this dataset")
-    end
-    local counts, too_large = count_types(conf, ctx, idx, route.name)
-    if not counts then
-        return deny_broker(conf, ctx, too_large)
-    end
-    local body
-    if route.name then
-        body = rules.entity_type_info(idx, counts, route.name)
-        if not body then
-            return deny(conf, ctx, 404, "the entity type has no entities in this dataset")
-        end
-    elseif args.details == "true" then
-        body = rules.entity_types_details(idx, counts)
-    else
-        body = rules.entity_type_list(idx, counts)
-    end
-    return own_response(conf, ctx, 200, body)
-end
-
-
-function handlers.attributes(conf, ctx, idx, route, args)
-    local d, s2, b2 = authorize(conf, ctx, { attribute_name = route.name })
-    if not d then
-        return s2, b2
-    end
-    if route.name and not idx.attrs[route.name] then
-        return deny(conf, ctx, 404, "the attribute is not in this dataset")
-    end
-    local counts, too_large = count_types(conf, ctx, idx)
-    if not counts then
-        return deny_broker(conf, ctx, too_large)
-    end
-    if not route.name and args.details ~= "true" then
-        return own_response(conf, ctx, 200, rules.attribute_list(idx, counts))
-    end
-    -- R-14: one count query per type and attribute; at most max_count_queries for one request.
-    local with_entities = rules.types_with_entities(idx, counts)
-    local needed = 0
-    for _, tn in ipairs(with_entities) do
-        for name in pairs(idx.types[tn].attributes) do
-            if not route.name or route.name == name then
-                needed = needed + 1
-            end
-        end
-    end
-    if needed > (conf.max_count_queries or 100) then
-        return deny(conf, ctx, 400, "the dataset has too many attributes for details=true; "
-            .. "ask for one attribute with /attributes/{name}")
-    end
-    local attr_counts = {}
-    for _, tn in ipairs(with_entities) do
-        attr_counts[tn] = {}
-        for name in pairs(idx.types[tn].attributes) do
-            if not route.name or route.name == name then
-                local n
-                n, too_large = count_entities(conf, ctx, idx, tn, name)
-                if not n then
-                    return deny_broker(conf, ctx, too_large)
-                end
-                attr_counts[tn][name] = n
-            end
-        end
-    end
-    if route.name then
-        local body = rules.attribute_info(idx, counts, attr_counts, route.name)
-        if not body then
-            return deny(conf, ctx, 404, "the attribute has no entities in this dataset")
-        end
-        return own_response(conf, ctx, 200, body)
-    end
-    return own_response(conf, ctx, 200, rules.attributes_details(idx, counts, attr_counts))
-end
+handlers.temporal_query_post = handlers.query_post
 
 
 local function owner_of(ctx)
@@ -1127,24 +640,9 @@ local function set_subscription_context(ctx, link_url)
 end
 
 
--- The facts of a subscription body for OPA (C11), from rules.prepare_subscription.
-local function subscription_facts(conf, sub_facts, path_id)
-    local subscription = {
-        path_id = path_id,
-        id = sub_facts.id,
-        jsonld_context = sub_facts.jsonld_context,
-        target = sub_facts.target,
-        now = ngx.time(),
-    }
-    if sub_facts.parsed_target then
-        subscription.addresses = target_addresses(conf, sub_facts.parsed_target)
-    end
-    return {
-        contexts = sub_facts.contexts,
-        ids = sub_facts.ids,
-        id_patterns = sub_facts.id_patterns,
-        subscription = subscription,
-    }
+-- The facts of a subscription request for OPA (C11).
+local function subscription_facts(path_id, id)
+    return { subscription = { path_id = path_id, id = id, now = ngx.time() } }
 end
 
 
@@ -1165,38 +663,31 @@ function handlers.create_subscription(conf, ctx, idx, route, args)
         mode = "create",
         owner = owner,
         local_id = require("resty.jit-uuid").generate_v4(),
+        allowlist = conf.notification_allowlist,
     })
     if not body then
         return deny(conf, ctx, st, reason)
     end
     local sub_facts = st
-    local d, s2, b2 = authorize(conf, ctx, subscription_facts(conf, sub_facts))
-    if not d then
-        return s2, b2
-    end
-    local ok
-    ok, st, reason = rules.finish_subscription(body, idx, sub_facts, d)
-    if not ok then
-        return deny(conf, ctx, st, reason)
-    end
-    -- Q18 (AC-44): anonymous subscriptions are limited in time only (max_expires_at of OPA),
-    -- not in number. Thus no count of the broker list and no lock (no shared dict).
-    if not rules.contexts_mappable(sub_facts.contexts, idx) then
-        return deny(conf, ctx, 400, "@context is not a context of this dataset")
-    end
     local link_url
     link_url, st, reason = rules.subscription_context(body, idx, internal_link_url(idx, ctx.ngsi_guard),
         ctx.ngsi_guard.slug, "create")
     if link_url == nil then
         return deny(conf, ctx, st, reason)
     end
+    local d, s2, b2 = authorize(conf, ctx, subscription_facts(nil, sub_facts.id))
+    if not d then
+        return s2, b2
+    end
+    -- Q18 (AC-44): anonymous subscriptions are limited in time only (max_expires_at of OPA),
+    -- not in number. Thus no count of the broker list and no lock (no shared dict).
+    rules.finish_subscription(body, sub_facts, d)
     set_subscription_context(ctx, link_url)
     local encoded = cjson.encode(body)
     if not encoded then
         return deny(conf, ctx, 400, "the subscription cannot be encoded")
     end
     set_body(encoded)
-    set_args(ctx, args)
 end
 
 
@@ -1249,37 +740,27 @@ function handlers.subscription(conf, ctx, idx, route, args)
             mode = "patch",
             owner = owner,
             path_id = route.id,
+            allowlist = conf.notification_allowlist,
         })
         if not body then
             return deny(conf, ctx, st, reason)
         end
         sub_facts = st
     end
-    local facts = sub_facts and subscription_facts(conf, sub_facts, route.id)
-        or { subscription = { path_id = route.id } }
-    local d, s2, b2 = authorize(conf, ctx, facts)
+    local d, s2, b2 = authorize(conf, ctx, subscription_facts(route.id))
     if not d then
         return s2, b2
     end
-    local patch
+    -- GET and DELETE go to the broker as they are.
     if body then
-        local ok, st, reason = rules.finish_subscription(body, idx, sub_facts, d)
-        if not ok then
-            return deny(conf, ctx, st, reason)
-        end
-        if not rules.contexts_mappable(sub_facts.contexts, idx) then
-            return deny(conf, ctx, 400, "@context is not a context of this dataset")
-        end
+        rules.finish_subscription(body, sub_facts, d)
+        local st, reason
         local g = ctx.ngsi_guard
         local link_url = internal_link_url(idx, g)
-        -- E7: a client PATCH of isActive removes the platform pause marker. A client
-        -- notification replaces the stored one (it cannot carry the marker); without one the
-        -- plugin sends the stored notification without the marker.
         -- Q23: the broker replaces the stored compaction context with the context of every
         -- PATCH, so a PATCH without a context gets the one of the stored jsonldContext, and the
         -- stored entity selectors must fit a new context.
-        local need_marker = body.isActive ~= nil and body.notification == nil
-        local need_stored = need_marker or body.entities == nil
+        local need_stored = body.entities == nil
             or (body.jsonldContext == nil and body["@context"] == nil and not link_url)
         local stored
         if need_stored then
@@ -1299,9 +780,6 @@ function handlers.subscription(conf, ctx, idx, route, args)
                 return deny(conf, ctx, 502, "the broker sent an invalid subscription")
             end
         end
-        if need_marker then
-            body.notification = rules.notification_without_marker(stored)
-        end
         local target
         target, st, reason = rules.subscription_context(body, idx, link_url, g.slug,
             "patch", stored)
@@ -1309,27 +787,24 @@ function handlers.subscription(conf, ctx, idx, route, args)
             return deny(conf, ctx, st, reason)
         end
         set_subscription_context(ctx, target)
-        patch = cjson.encode(body)
+        local patch = cjson.encode(body)
         if not patch then
             return deny(conf, ctx, 400, "the subscription cannot be encoded")
         end
+        set_body(patch)
+        return
     end
-    return forward_filtered(conf, ctx, "subscription", args, patch)
 end
 
 
 -- D1 (AC-3, AC-12): GET jsonldContexts/{id} serves the @context of an entity type of the
 -- Dataset; the ID is <URN of the Data structure version>:<entity type> (V-2). The `opa` plugin
--- has checked READ on the Dataset (anonymous only on open data); OPA decides that the ID is a
--- context of the Dataset (D10). The document comes from the read listener of the context
--- backend, <read base>/<dataset ID>/<context ID> (C3, C12, D16), and holds no internal URL (D2).
+-- has checked READ on the Dataset (anonymous only on open data); any other ID is 404. The
+-- document comes from the read listener of the context backend,
+-- <read base>/<dataset ID>/<context ID> (C3, C12, D16), and holds no internal URL (D2).
 local CONTEXT_MAX_AGE = "private, max-age=86400"
 
 function handlers.serve_context(conf, ctx, idx, route, args)
-    local d, s2, b2 = authorize(conf, ctx, { context_id = route.id })
-    if not d then
-        return s2, b2
-    end
     local url = rules.context_of(idx, route.id)
     if not url then
         return deny(conf, ctx, 404, "the @context is not a context of this dataset")
@@ -1378,15 +853,15 @@ function _M.access(conf, ctx)
     local g = {}
     ctx.ngsi_guard = g
 
-    -- A client must not select a broker tenant. Compressed responses cannot be filtered.
-    core.request.set_header(ctx, "NGSILD-Tenant", nil)
+    -- The tenant is always the Dataset of the route; a client value never reaches the broker.
+    -- Compressed responses cannot be rewritten.
+    core.request.set_header(ctx, TENANT_HEADER, conf.dataset_id)
     core.request.set_header(ctx, "Accept-Encoding", nil)
 
     local p, st, reason = rules.parse_path(ctx.var.uri)
     if not p then
         return deny(conf, ctx, st, reason)
     end
-    g.path_dataset = p.dataset
     g.slug = p.slug
     g.segs = p.segs
     g.sub = get_sub(ctx)
@@ -1398,13 +873,19 @@ function _M.access(conf, ctx)
     end
     g.route = route
 
+    local ok
+    ok, st, reason = rules.check_temporal(route.kind, ngx.req.get_method(), conf.history_enabled)
+    if not ok then
+        return deny(conf, ctx, st, reason)
+    end
+
     local length = tonumber(ctx.var.http_content_length)
     if length and length > conf.max_body_bytes then
         return deny(conf, ctx, 413, "the request body is too large")
     end
 
-    -- The context of the Link header: OPA decides it (link_context); the broker gets the internal
-    -- form. Other link values are dropped.
+    -- The context of the Link header must be a context of the Dataset; the broker gets its
+    -- internal form. Other link values are dropped.
     local link = core.request.headers(ctx)["Link"]
     if link then
         local url
@@ -1412,28 +893,24 @@ function _M.access(conf, ctx)
         if url == nil then
             return deny(conf, ctx, st, reason)
         end
+        if url and not rules.context_internal(idx, url) then
+            return deny(conf, ctx, 400, "the @context link is not a context of this dataset")
+        end
         g.has_link = url and true or false
         g.link_context = url or nil
-        if url and not rules.context_internal(idx, url) then
-            -- Not a context of the Dataset: OPA rejects it; the header must not reach the broker.
-            core.request.set_header(ctx, "Link", nil)
-        else
-            core.request.set_header(ctx, "Link",
-                url and rules.link_value(rules.to_internal(idx, url)) or nil)
-        end
+        core.request.set_header(ctx, "Link",
+            url and rules.link_value(rules.to_internal(idx, url)) or nil)
     end
 
-    local args, join_level
-    args, join_level, reason = rules.check_common_args(core.request.get_uri_args(ctx))
-    if not args then
-        return deny(conf, ctx, join_level, reason)
+    local args = core.request.get_uri_args(ctx)
+    ok, st, reason = rules.check_common_args(args)
+    if not ok then
+        return deny(conf, ctx, st, reason)
     end
-    g.join_level = join_level
-    g.joined, g.inline = rules.join_mode(args)
 
     local code, body = handlers[route.kind](conf, ctx, idx, route, args)
     -- H-7: credentials of the client never go to the broker. Removed after the handler, because
-    -- the OPA call (decide) sends the identity header (X-Userinfo) like the opa plugin does.
+    -- the OPA call of a subscription request sends the identity header (X-Userinfo).
     for _, h in ipairs(CREDENTIAL_HEADERS) do
         core.request.set_header(ctx, h, nil)
     end
@@ -1485,8 +962,7 @@ function _M.body_filter(conf, ctx)
     if not g or not g.rewrite_body then
         return
     end
-    -- Only the context URLs are rewritten here. Responses that must be filtered do not come
-    -- this way (forward_filtered, G-2).
+    -- Only the context URLs are rewritten here.
     local body = core.response.hold_body_chunk(ctx)
     if not body then
         return

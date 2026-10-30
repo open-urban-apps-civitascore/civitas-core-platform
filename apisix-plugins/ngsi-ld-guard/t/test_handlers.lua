@@ -3,10 +3,11 @@
 -- Copyright (c) 2026 Civitas Connect e. V. and others.
 --
 
--- The handlers of the plugin (ngsi-ld-guard.lua) with stubs for apisix.core, resty.http, the DNS
--- resolver and ngx. D10 (contract C11): the plugin sends the facts of a request to OPA and
--- enforces the decision. A fake OPA records the input and answers with the decision of the test;
--- the rules themselves are tested in Rego (authz/rego/test/policy/ngsild_test.rego).
+-- The handlers of the plugin (ngsi-ld-guard.lua) with stubs for apisix.core, resty.http and
+-- ngx. The plugin validates every request itself; for subscription requests it asks OPA who may
+-- use which subscription (D10, contract C11) and enforces the decision. A fake OPA records the
+-- input and answers with the decision of the test; the owner rules are tested in Rego
+-- (authz/rego/test/policy/ngsild_test.rego).
 return function(T)
     local cjson, rules, DS, OTHER = T.cjson, T.rules, T.DS, T.OTHER
     local OWNER = "5b0f3c1e-1111-4222-8333-444455556666"
@@ -15,7 +16,7 @@ return function(T)
     local req, out, calls, opa_inputs, logs
     local opa_answer       -- function(input) -> decision table, or nil (OPA not reachable)
     local broker_answer    -- function(params) -> status, body, headers
-    local dns_answers      -- host -> list of addresses
+    local held             -- the response body that body_filter sees
 
     local core_stub = {
         log = {
@@ -42,7 +43,7 @@ return function(T)
                 return status, body
             end,
             clear_header_as_body_modified = function() end,
-            hold_body_chunk = function() end,
+            hold_body_chunk = function() return held end,
         },
     }
 
@@ -93,29 +94,6 @@ return function(T)
         end,
     }
 
-    local resolver_stub = {
-        TYPE_A = 1, TYPE_AAAA = 28,
-        new = function(self)
-            return {
-                TYPE_A = 1, TYPE_AAAA = 28,
-                query = function(_, name, o)
-                    local list = dns_answers[name]
-                    if not list then
-                        return { errcode = 3, errstr = "name error" }
-                    end
-                    local answers = {}
-                    for _, a in ipairs(list) do
-                        local v6 = a:find(":", 1, true) ~= nil
-                        if (o.qtype == 28) == v6 then
-                            answers[#answers + 1] = { address = a, type = o.qtype }
-                        end
-                    end
-                    return answers
-                end,
-            }
-        end,
-    }
-
     local ngx_stub = {
         req = {
             get_method = function() return req.method end,
@@ -137,10 +115,7 @@ return function(T)
     -- Load the plugin with the stubs; the module keeps them (local ngx = ngx at load time).
     local stubbed = {
         ["apisix.core"] = core_stub, ["resty.http"] = http_stub,
-        ["resty.lrucache"] = { new = function() return { get = function() end,
-                                                         set = function() end } end },
         ["resty.jit-uuid"] = { generate_v4 = function() return "L1" end },
-        ["resty.dns.resolver"] = resolver_stub,
     }
     local saved = {}
     for name in pairs(stubbed) do
@@ -155,11 +130,8 @@ return function(T)
     _G.ngx = ngx_stub
     local ok, plugin = pcall(require, "apisix.plugins.ngsi-ld-guard")
     _G.ngx = saved_ngx
-    -- The resolver is required at call time: it stays stubbed while the tests run.
     for name, mod in pairs(saved) do
-        if name ~= "resty.dns.resolver" then
-            package.loaded[name] = mod
-        end
+        package.loaded[name] = mod
     end
     if not ok then
         T.test("handlers: the plugin loads with the stubs", function() error(plugin) end)
@@ -176,16 +148,15 @@ return function(T)
         c.max_body_bytes = 1048576
         c.max_batch_entities = 1000
         c.max_response_bytes = 10485760
-        c.max_count_queries = 100
-        c.subscriptions_enabled = true
-        c.writes_enabled = false
+        c.history_enabled = true            -- the schema default
         for k, v in pairs(changes or {}) do
             c[k] = v
         end
         return c
     end
 
-    local ALLOW = function() return { allow = true, entries = {} } end
+    local ALLOW = function() return { allow = true } end
+    local ctx
 
     local function call(c, method, path, opts)
         opts = opts or {}
@@ -197,9 +168,7 @@ return function(T)
         out, calls, opa_inputs, logs = {}, {}, {}, {}
         opa_answer = opts.opa or ALLOW
         broker_answer = opts.broker or function() return 200, "[]" end
-        dns_answers = opts.dns or {}
-        local ctx = { var = { uri = "/v1/datasets/" .. (opts.ds or DS) .. "/parking-api/ngsi-ld/v1/"
-                              .. path } }
+        ctx = { var = { uri = "/v1/datasets/" .. DS .. "/parking-api/ngsi-ld/v1/" .. path } }
         plugin.access(c or conf(), ctx)
         return out
     end
@@ -209,51 +178,82 @@ return function(T)
     end
 
     local logged_in = { ["X-Userinfo"] = "OWNER" }
-    local own_sub = rules.build_subscription_id(DS, OWNER, "L1")
+    local own_sub = rules.build_subscription_id(OWNER, "L1")
     local NOTI = '"notification":{"endpoint":{"uri":"https://hooks.stadt-x.de/n",'
         .. '"accept":"application/json"}}'
+    local SPOT_PUB = "http://api.localhost:9080/v1/datasets/" .. DS
+        .. "/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"
+    local SPOT_INT = T.CTX_BASE .. "/urn:ds:parking:1.0.0:ParkingSpot"
+    local SITE_INT = T.CTX_BASE .. "/urn:ds:site:1.0.0:ParkingSite"
+    local spot_link = { Link = '<' .. SPOT_PUB .. '>; rel="' .. rules.CONTEXT_REL .. '"' }
+
+    -- -------------------------------------------------------------------------------------------
+    -- The tenant: the Dataset of the route
+    -- -------------------------------------------------------------------------------------------
+
+    T.test("handlers: the request goes to the tenant of the Dataset, never to one of the client",
+        function()
+        local res = call(conf(), "GET", "entities", { headers = { ["NGSILD-Tenant"] = OTHER },
+            args = { idPattern = ".*", join = "inline", joinLevel = "5" } })
+        T.eq(res.status, nil, "the plugin forwards the request")
+        T.eq(req.headers["NGSILD-Tenant"], DS)
+        T.eq(#calls, 0, "no own broker call for a read")
+        T.eq(req.sent_args, nil, "the query goes to the broker as sent")
+    end)
+
+    T.test("handlers: own broker calls of the plugin carry the tenant of the Dataset", function()
+        call(conf(), "GET", "subscriptions", { headers = logged_in })
+        T.eq(#calls, 1)
+        T.eq(calls[1].headers["NGSILD-Tenant"], DS)
+        -- a PATCH without entities reads the stored subscription
+        call(conf(), "PATCH", "subscriptions/" .. own_sub,
+            { headers = { ["X-Userinfo"] = logged_in["X-Userinfo"], ["NGSILD-Tenant"] = OTHER },
+              body = '{"isActive":false}',
+              broker = function() return 200, '{"id":"' .. own_sub .. '","entities":'
+                  .. '[{"type":"ParkingSpot"}]}' end })
+        T.eq(#calls, 1)
+        T.eq(calls[1].headers["NGSILD-Tenant"], DS)
+    end)
 
     -- -------------------------------------------------------------------------------------------
     -- The OPA input (C11)
     -- -------------------------------------------------------------------------------------------
 
-    T.test("handlers: the OPA input has the facts, the identity and the configuration (C11)",
-        function()
-        call(conf(), "GET", "entities", { headers = { ["X-Userinfo"] = "OWNER",
+    T.test("handlers: only subscription requests ask OPA (C11)", function()
+        call(conf(), "GET", "subscriptions/" .. own_sub, { headers = { ["X-Userinfo"] = "OWNER",
             ["Authorization"] = "Bearer secret", Cookie = "c=1" },
-            args = { id = T.id("ParkingSpot:1") .. "," .. T.id("ParkingSpot:2", OTHER),
-                     idPattern = "^urn:ngsi-ld:" .. DS .. ":P.*", joinLevel = "1",
-                     join = "inline", q = "status==\"secret\"" } })
+            broker = function() return 200, '{"id":"' .. own_sub .. '"}' end })
         T.eq(#opa_inputs, 1)
         local input = opa_inputs[1]
         T.eq(input.request.method, "GET")
-        T.eq(input.request.path, "/v1/datasets/" .. DS .. "/parking-api/ngsi-ld/v1/entities")
+        T.eq(input.request.path, "/v1/datasets/" .. DS .. "/parking-api/ngsi-ld/v1/subscriptions/"
+            .. own_sub)
         T.eq(input.request.headers, { ["X-Userinfo"] = "OWNER" },
             "only the identity header goes to OPA")
-        local f = input.ngsild.request
-        T.eq(f.kind, "query_entities")
-        T.eq(f.path_dataset, DS)
-        T.eq(f.ids, { T.id("ParkingSpot:1"), T.id("ParkingSpot:2", OTHER) })
-        T.eq(f.id_patterns, { "urn:ngsi-ld:" .. DS .. ":P" })
-        T.eq(f.join_level, 1)
+        T.eq(input.ngsild.request, { kind = "subscription",
+            subscription = { path_id = own_sub, now = 1760522400 } })
+        T.eq(input.ngsild.config, { dataset_id = DS, anonymous_max_lifetime_seconds = 3600 })
         local enc = cjson.encode(input)
-        T.ok(not enc:find("secret", 1, true), "no query values and no credentials: " .. enc)
-        local c = input.ngsild.config
-        T.eq(c.dataset_id, DS)
-        T.eq(c.broker_url, nil, "no broker URL")
-        T.eq(c.opa_url, nil)
-        T.eq(c.entity_types[1].value_schemas, nil, "no value schemas")
-        T.eq(c.entity_types[1].attributes.status, "Property")
-        T.eq(c.notification_allowlist, { "https://*.stadt-x.de/" })
-        T.eq(c.subscriptions_enabled, true)
-        T.eq(c.writes_enabled, false, "the switch of the route goes to OPA (R-41)")
+        T.ok(not enc:find("secret", 1, true), "no credentials: " .. enc)
+        T.ok(not req.headers.Authorization and not req.headers.Cookie,
+            "no credentials to the broker (H-7)")
+        -- reads, writes, queries and contexts make no OPA call
+        for _, c in ipairs({
+            { "GET", "entities" }, { "GET", "types" }, { "GET", "temporal/entities" },
+            { "POST", "entityOperations/query", '{"type":"Query"}' },
+            { "POST", "entities", '{"id":"' .. T.id("ParkingSpot:1")
+                .. '","type":"ParkingSpot","status":"free"}' },
+            { "GET", "jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot" },
+        }) do
+            local res = call(conf(), c[1], c[2], { headers = logged_in, body = c[3],
+                broker = function() return 200, "{}" end })
+            T.ok(res.status == nil or res.status == 200, c[2])
+            T.eq(#opa_inputs, 0, c[1] .. " " .. c[2])
+        end
     end)
 
-    T.test("handlers: secure defaults of the switches; the history is on by default (R-42)",
-        function()
+    T.test("handlers: the history is on by default (R-42); OPA is required", function()
         local p = plugin.schema.properties
-        T.eq(p.writes_enabled.default, false)
-        T.eq(p.subscriptions_enabled.default, false)
         T.eq(p.history_enabled.default, true, "D-e")
         T.eq(p.opa_policy.default, "civitas/ngsild/decision")
         local required = {}
@@ -261,59 +261,70 @@ return function(T)
             required[k] = true
         end
         T.ok(required.opa_url, "without OPA no decision")
+        T.ok(required.dataset_id, "without the Dataset no tenant")
     end)
 
-    T.test("handlers: the Dataset of the path is a fact (also another one)", function()
-        call(conf(), "GET", "entities", { ds = OTHER })
-        T.eq(facts().path_dataset, OTHER)
-    end)
-
-    T.test("handlers: write facts: the entity, the path ID and the Link context", function()
-        local pub = "http://api.localhost:9080/v1/datasets/" .. DS
-            .. "/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"
-        call(conf(), "PATCH", "entities/" .. T.id("ParkingSpot:1") .. "/attrs", {
-            headers = { ["X-Userinfo"] = "OWNER", Link = '<' .. pub .. '>; rel="'
-                .. rules.CONTEXT_REL .. '"' },
-            body = '{"status":{"value":"free"},"colour":{"value":"red"}}' })
-        local f = facts()
-        T.eq(f.kind, "update_attrs")
-        T.eq(f.path_id, T.id("ParkingSpot:1"))
-        T.eq(f.link_context, pub)
-        T.eq(f.entities[1].ref_id, T.id("ParkingSpot:1"))
-        T.eq(f.entities[1].attributes, { "colour", "status" })
-        T.eq(#calls, 0, "the plugin forwards the request; it makes no own broker call")
-        T.ok(req.sent_body, "the body goes to the broker")
-        T.eq(req.headers.Link, rules.link_value(
-            "http://civitas-ngsild-contexts:8080/3f6c2a1e-0000-4000-8000-000000000001/urn:ds:parking:1.0.0:ParkingSpot"),
-            "internal form of the Link context")
-    end)
-
-    T.test("handlers: subscription facts: ID, target with addresses, time (C11)", function()
-        call(conf(), "POST", "subscriptions", { headers = logged_in,
-            body = '{"entities":[{"type":"ParkingSpot"}],' .. NOTI .. '}',
-            dns = { ["hooks.stadt-x.de"] = { "93.184.215.14", "2606:2800:21f:cb07::1" } } })
-        local s = facts().subscription
-        T.eq(s.id, own_sub)
-        T.eq(s.target, "https://hooks.stadt-x.de/n")
-        T.eq(s.addresses, { "93.184.215.14", "2606:2800:21f:cb07::1" })
-        T.eq(s.now, 1760522400)
-    end)
-
-    T.test("handlers: no DNS lookup for a target that cannot pass, or with resolve_targets off",
+    T.test("handlers: a write is validated by the plugin; the Link context goes internal",
         function()
+        local path = "entities/" .. T.id("ParkingSpot:1") .. "/attrs"
+        local res = call(conf(), "PATCH", path, { headers = { Link = spot_link.Link },
+            body = '{"status":{"value":"free"}}' })
+        T.eq(res.status, nil, "forwarded")
+        T.ok(req.sent_body, "the body goes to the broker")
+        T.eq(req.headers.Link, rules.link_value(SPOT_INT), "internal form of the Link context")
+        res = call(conf(), "PATCH", path, { headers = { Link = spot_link.Link },
+            body = '{"status":{"value":"free"},"colour":{"value":"red"}}' })
+        T.eq(res.status, 400)
+        T.ok(res.body:find("attribute colour is not defined for this dataset", 1, true), res.body)
+        T.eq(req.sent_body, nil)
+        T.eq(#opa_inputs, 0)
+    end)
+
+    T.test("handlers: a Link context of another dataset is 400 for every request", function()
+        local foreign = { Link = '<https://example.org/c.jsonld>; rel="' .. rules.CONTEXT_REL .. '"' }
+        for _, c in ipairs({ { "GET", "entities" }, { "GET", "subscriptions" } }) do
+            local res = call(conf(), c[1], c[2], { headers = { Link = foreign.Link,
+                ["X-Userinfo"] = "OWNER" } })
+            T.eq(res.status, 400, c[2])
+            T.ok(res.body:find("the @context link is not a context of this dataset", 1, true))
+            T.eq(#calls, 0)
+            T.eq(#opa_inputs, 0)
+        end
+    end)
+
+    T.test("handlers: a fragment without type is checked against all types; no broker call",
+        function()
+        -- capacity: any integer in ParkingSite, so -1 passes; the Link context is required,
+        -- because the Dataset has two types
+        local res = call(conf(), "PATCH", "entities/" .. T.id("ParkingSite:1") .. "/attrs", {
+            headers = spot_link, body = '{"capacity":{"value":-1}}' })
+        T.eq(res.status, nil, "allowed: one type of the Dataset accepts the value")
+        T.eq(#calls, 0, "no lookup of the stored entity")
+        res = call(conf(), "PATCH", "entities/" .. T.id("ParkingSite:1") .. "/attrs", {
+            body = '{"capacity":{"value":-1}}' })
+        T.eq(res.status, 400, "without context and with two types")
+        T.ok(res.body:find("send @context or a Link header", 1, true), res.body)
+        -- refParkingSite is a Relationship in every type that declares it
+        res = call(conf(), "PATCH", "entities/" .. T.id("ParkingSpot:1") .. "/attrs", {
+            headers = spot_link, body = '{"refParkingSite":{"type":"Property","value":1}}' })
+        T.eq(res.status, 400)
+        T.eq(#opa_inputs, 0)
+    end)
+
+    T.test("handlers: DELETE of an attribute without Link needs a Dataset with one type",
+        function()
+        local path = "entities/" .. T.id("ParkingSpot:1") .. "/attrs/status"
+        T.eq(call(conf(), "DELETE", path).status, 400)
+        T.eq(call(conf(), "DELETE", path, { headers = spot_link }).status, nil)
+        T.eq(#calls, 0)
+        T.eq(#opa_inputs, 0)
+    end)
+
+    T.test("handlers: subscription facts: the new ID and the time (C11)", function()
         call(conf(), "POST", "subscriptions", { headers = logged_in,
-            body = '{"entities":[{"type":"ParkingSpot"}],"notification":{"endpoint":'
-                .. '{"uri":"https://evil.example.org/"}}}',
-            dns = { ["evil.example.org"] = { "93.184.215.14" } } })
-        T.eq(facts().subscription.addresses, nil)
-        call(conf({ resolve_targets = false }), "POST", "subscriptions", { headers = logged_in,
-            body = '{"entities":[{"type":"ParkingSpot"}],' .. NOTI .. '}',
-            dns = { ["hooks.stadt-x.de"] = { "93.184.215.14" } } })
-        T.eq(facts().subscription.addresses, nil)
-        -- a name without answer: an empty list (OPA rejects it, fail closed)
-        call(conf(), "POST", "subscriptions", { headers = logged_in,
-            body = '{"entities":[{"type":"ParkingSpot"}],' .. NOTI .. '}', dns = {} })
-        T.eq(cjson.encode(facts().subscription.addresses), "[]")
+            body = '{"entities":[{"type":"ParkingSpot"}],' .. NOTI .. '}' })
+        T.eq(facts(), { kind = "create_subscription",
+            subscription = { id = own_sub, now = 1760522400 } })
     end)
 
     -- -------------------------------------------------------------------------------------------
@@ -326,63 +337,73 @@ return function(T)
 
     T.test("handlers: a denial of OPA is the answer; nothing reaches the broker", function()
         for _, c in ipairs({
-            { "GET", "entities" }, { "GET", "entities/" .. T.id("ParkingSpot:1") },
-            { "POST", "entityOperations/query", '{"type":"Query"}' },
-            { "GET", "types" }, { "GET", "attributes/status" },
-            { "GET", "jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot" },
-            { "GET", "temporal/entities" },
-            { "POST", "entities", '{"id":"' .. T.id("ParkingSpot:1")
-                .. '","type":"ParkingSpot","status":"free"}' },
-            { "DELETE", "entities/" .. T.id("ParkingSpot:1") .. "/attrs/status" },
-            { "GET", "subscriptions" }, { "DELETE", "subscriptions/" .. own_sub },
+            { "GET", "subscriptions" }, { "GET", "subscriptions/" .. own_sub },
+            { "DELETE", "subscriptions/" .. own_sub },
+            { "PATCH", "subscriptions/" .. own_sub, '{"isActive":false}' },
             { "POST", "subscriptions", '{"entities":[{"type":"ParkingSpot"}],' .. NOTI .. '}' },
         }) do
-            local res = call(conf(), c[1], c[2], { headers = logged_in, body = c[3],
-                opa = denied_by(404, "the entity is not in this dataset") })
+            local res = call(conf(), c[1], c[2], { headers = { ["X-Userinfo"] = "OWNER",
+                Link = spot_link.Link }, body = c[3],
+                opa = denied_by(404, "the subscription belongs to another client") })
             T.eq(res.status, 404, c[1] .. " " .. c[2])
-            T.ok(res.body:find("the entity is not in this dataset", 1, true), c[2])
+            T.ok(res.body:find("the subscription belongs to another client", 1, true), c[2])
             T.eq(#calls, 0, c[2] .. ": no broker call")
             T.eq(req.sent_body, nil, c[2] .. ": no body for the broker")
         end
     end)
 
-    T.test("handlers: the status of OPA is kept (403, 405, 503)", function()
-        T.eq(call(conf(), "PATCH", "temporal/entities/" .. T.id("ParkingSpot:1"),
-            { opa = denied_by(405, "the temporal API is read-only") }).status, 405)
-        T.eq(call(conf(), "GET", "temporal/entities",
-            { opa = denied_by(503, "the history is not available for this dataset") }).status, 503)
-        local res = call(conf(), "POST", "subscriptions", { body = '{"entities":[{"type":'
-            .. '"ParkingSpot"}],' .. NOTI .. '}',
-            opa = denied_by(403, "subscriptions are not enabled for this API") })
+    T.test("handlers: the Temporal API: history switch and read-only (AC-21 to AC-23)", function()
+        T.eq(call(conf(), "GET", "temporal/entities").status, nil)
+        T.eq(call(conf(), "POST", "temporal/entityOperations/query",
+            { body = '{"type":"Query"}' }).status, nil)
+        T.eq(call(conf(), "PATCH", "temporal/entities/" .. T.id("ParkingSpot:1")).status, 405)
+        T.eq(call(conf(), "GET", "temporal/entityOperations/query").status, 405)
+        local off = conf({ history_enabled = false })
+        local res = call(off, "GET", "temporal/entities")
+        T.eq(res.status, 503)
+        T.ok(res.body:find("the history is not available for this dataset", 1, true))
+        T.eq(call(off, "PATCH", "temporal/entities/" .. T.id("ParkingSpot:1")).status, 503,
+            "503 before 405")
+        T.eq(call(off, "GET", "entities").status, nil, "the history switch is for temporal only")
+        T.eq(#opa_inputs, 0)
+    end)
+
+    T.test("handlers: a target outside the allowlist is 403 without OPA (AC-29)", function()
+        local res = call(conf(), "POST", "subscriptions", { headers = logged_in,
+            body = '{"entities":[{"type":"ParkingSpot"}],"notification":{"endpoint":'
+                .. '{"uri":"https://evil.example/n"}}}' })
         T.eq(res.status, 403)
-        T.ok(res.body:find("subscriptions are not enabled", 1, true))
+        T.ok(res.body:find("not in the allowlist", 1, true))
+        T.eq(#opa_inputs, 0)
         T.eq(#calls, 0)
     end)
 
     T.test("handlers: fail closed when OPA cannot be asked or sends no decision", function()
         for _, answer in ipairs({ function() return nil end, function() return {} end,
                                   function() return { allow = "yes" } end }) do
-            local res = call(conf(), "GET", "entities", { opa = answer })
+            local res = call(conf(), "GET", "subscriptions", { headers = logged_in, opa = answer })
             T.eq(res.status, 503)
             T.ok(res.body:find("authorization service is not available", 1, true))
             T.eq(#calls, 0)
         end
         -- without opa_url
-        local res = call(conf({ opa_url = false }), "GET", "entities")
+        local res = call(conf({ opa_url = false }), "GET", "subscriptions", { headers = logged_in })
         T.eq(res.status, 503)
         T.eq(#opa_inputs, 0)
     end)
 
     T.test("handlers: form errors are answered before OPA is asked", function()
-        T.eq(call(conf(), "GET", "entities", { args = { idPattern = "^x|y" } }).status, 400)
+        T.eq(call(conf(), "GET", "entities", { args = { entityMap = "true" } }).status, 400)
         T.eq(#opa_inputs, 0)
         T.eq(call(conf(), "POST", "entities", { body = "{" }).status, 400)
+        T.eq(#opa_inputs, 0)
+        T.eq(call(conf(), "GET", "entityMap").status, 403)
         T.eq(#opa_inputs, 0)
     end)
 
     T.test("handlers: no denial is logged with the user ID or query values (R-21)", function()
-        call(conf(), "GET", "entities", { headers = logged_in, args = { q = "a==\"q-secret\"" },
-            opa = denied_by(400, "every entity ID must start with x") })
+        call(conf(), "GET", "subscriptions", { headers = logged_in, args = { q = "a==\"q-secret\"" },
+            opa = denied_by(403, "the user ID cannot be used in a subscription ID") })
         for _, l in ipairs(logs) do
             T.ok(not l:find(OWNER, 1, true) and not l:find("q-secret", 1, true), l)
         end
@@ -409,7 +430,7 @@ return function(T)
         T.eq(calls[1].method, "GET")
         T.eq(calls[1].host, "civitas-ngsild-contexts:8080")
         T.eq(calls[1].path, "/" .. DS .. "/" .. CTX_ID)
-        T.eq(facts().context_id, CTX_ID, "OPA decides the context ID")
+        T.eq(#opa_inputs, 0)
     end)
 
     T.test("handlers: jsonldContexts/{id} not in C3 is 404 without a backend call (AC-4)",
@@ -453,89 +474,94 @@ return function(T)
         function()
         local own = T.CTX_BASE .. "/" .. CTX_ID
         local foreign = T.CTX_READ .. "/" .. OTHER .. "/" .. CTX_ID
-        local body = '[{"id":"' .. T.id("ParkingSpot:1") .. '","type":"ParkingSpot",'
-            .. '"note":{"type":"Property","value":"' .. own .. ' ' .. foreign .. '"}}]'
-        local res = call(conf(), "GET", "entities", {
-            broker = function() return 200, body end,
-            opa = function() return { allow = true, allowed_ids = { T.id("ParkingSpot:1") } } end })
-        T.eq(res.status, 200)
-        local v = T.json(res.body)[1].note.value
-        T.eq(v, "http://api.localhost:9080/v1/datasets/" .. DS
+        call(conf(), "GET", "entities")
+        ngx_stub.header = { ["Content-Type"] = "application/json",
+                            Link = '<' .. own .. '>; rel="' .. rules.CONTEXT_REL .. '", '
+                                .. '</ngsi-ld/v1/entities?offset=20>; rel="next"' }
+        plugin.header_filter(conf(), ctx)
+        T.eq(ngx_stub.header.Link, '<http://api.localhost:9080/v1/datasets/' .. DS
+            .. '/parking-api/ngsi-ld/v1/jsonldContexts/' .. CTX_ID .. '>; rel="'
+            .. rules.CONTEXT_REL .. '"', "public form, paging link removed (H-4)")
+        held = '[{"id":"x","note":{"type":"Property","value":"' .. own .. ' ' .. foreign .. '"}}]'
+        plugin.body_filter(conf(), ctx)
+        held = nil
+        T.eq(T.json(ngx_stub.arg[1])[1].note.value, "http://api.localhost:9080/v1/datasets/" .. DS
             .. "/parking-api/ngsi-ld/v1/jsonldContexts/" .. CTX_ID .. " " .. foreign,
             "only the folder of this Dataset is rewritten")
+        ngx_stub.header, ngx_stub.arg = {}, {}
+    end)
+
+    T.test("handlers: the Location of a created resource is below the named API", function()
+        call(conf(), "POST", "entities", { body = '{"id":"' .. T.id("ParkingSpot:1")
+            .. '","type":"ParkingSpot","status":"free"}' })
+        ngx_stub.header = { Location = "/ngsi-ld/v1/entities/" .. T.id("ParkingSpot:1") }
+        plugin.header_filter(conf(), ctx)
+        T.eq(ngx_stub.header.Location, "/v1/datasets/" .. DS .. "/parking-api/ngsi-ld/v1/entities/"
+            .. T.id("ParkingSpot:1"))
+        ngx_stub.header = {}
     end)
 
     -- -------------------------------------------------------------------------------------------
-    -- Rewrites and filters after the decision
+    -- Rewrites after the decision
     -- -------------------------------------------------------------------------------------------
 
-    T.test("handlers: the response is filtered with the allowed IDs of OPA (H-1, AC-41)",
+    T.test("handlers: a write without @context gets the internal context of its type (E4)",
         function()
-        local own, foreign = T.id("ParkingSpot:1"), T.id("ParkingSpot:2", OTHER)
-        local body = '[{"id":"' .. own .. '","type":"ParkingSpot"},{"id":"' .. foreign
-            .. '","type":"ParkingSpot"}]'
-        local res = call(conf(), "GET", "entities", {
-            broker = function() return 200, body end,
-            opa = function(input)
-                if input.ngsild.response then
-                    T.eq(input.ngsild.response.ids, { own, foreign })
-                    return { allow = true, allowed_ids = { own } }
-                end
-                return { allow = true }
-            end })
-        T.eq(res.status, 200)
-        T.eq(T.json(res.body), T.json('[{"id":"' .. own .. '","type":"ParkingSpot"}]'))
-        T.eq(#opa_inputs, 2, "a second decision for the response")
-        T.eq(opa_inputs[2].ngsild.request.kind, "query_entities", "with the same facts")
-        T.eq(calls[1].query.idPattern, "^urn:ngsi-ld:" .. DS .. ":.*", "query scoped")
+        call(conf(), "POST", "entities", { body = '{"id":"' .. T.id("ParkingSpot:1")
+            .. '","type":"ParkingSpot","status":"free"}' })
+        T.eq(T.json(req.sent_body)["@context"], SPOT_INT)
+        T.eq(req.headers["Content-Type"], "application/ld+json")
+        call(conf(), "POST", "entities", { body = '{"@context":"' .. SPOT_PUB .. '","id":"'
+            .. T.id("ParkingSpot:1") .. '","type":"ParkingSpot","status":"free"}' })
+        T.eq(T.json(req.sent_body)["@context"], SPOT_INT, "public form becomes internal")
     end)
 
-    T.test("handlers: a response that cannot be checked is 502", function()
-        local res = call(conf(), "GET", "entities", {
-            broker = function() return 200, '[{"id":"x"}]' end,
-            opa = function(input)
-                if input.ngsild.response then
-                    return nil
-                end
-                return { allow = true }
-            end })
-        T.eq(res.status, 502)
-        res = call(conf(), "GET", "entities", {
-            broker = function() return 200, "not json", { ["Content-Type"] = "text/plain" } end })
-        T.eq(res.status, 502)
-    end)
-
-    T.test("handlers: batch entries that OPA denies are errors of the 207 result", function()
-        local body = '[{"id":"' .. T.id("ParkingSpot:1") .. '","type":"ParkingSpot","status":"free"},'
-            .. '{"id":"' .. T.id("ParkingSpot:2", OTHER) .. '","type":"ParkingSpot","status":"free"}]'
+    T.test("handlers: a batch is valid as a whole or not at all (AC-19)", function()
+        local body = '[{"id":"' .. T.id("ParkingSpot:1") .. '","type":"ParkingSpot",'
+            .. '"status":"free"},{"id":"' .. T.id("ParkingSite:1") .. '","type":"ParkingSite"}]'
         local res = call(conf(), "POST", "entityOperations/create", { headers = logged_in,
-            body = body,
-            broker = function() return 201, '["' .. T.id("ParkingSpot:1") .. '"]' end,
-            opa = function() return { allow = true, entries = { ["1"] = "foreign" } } end })
-        T.eq(#facts().entities, 2)
-        T.eq(res.status, 207)
-        local r = T.json(res.body)
-        T.eq(r.success, { T.id("ParkingSpot:1") })
-        T.eq(r.errors[1].entityId, T.id("ParkingSpot:2", OTHER))
-        T.eq(r.errors[1].error.detail, "foreign")
-        T.eq(#calls, 1)
-        T.eq(#T.json(calls[1].body), 1, "only the allowed entry goes to the broker")
+            body = body })
+        T.eq(res.status, nil, "forwarded as one request")
+        local sent = T.json(req.sent_body)
+        T.eq(sent[1]["@context"], SPOT_INT)
+        T.eq(sent[2]["@context"], SITE_INT)
+        T.eq(#calls, 0)
+        -- one invalid entry: the whole batch is 400
+        res = call(conf(), "POST", "entityOperations/create", { body = '[{"id":"'
+            .. T.id("ParkingSpot:1") .. '","type":"ParkingSpot","status":{"type":"Relationship",'
+            .. '"object":"x"}},{"id":"'
+            .. T.id("ParkingSite:1") .. '","type":"ParkingSite"}]' })
+        T.eq(res.status, 400)
+        T.eq(#opa_inputs, 0)
+        T.eq(req.sent_body, nil)
+        -- an undeclared attribute in one entry rejects the whole batch
+        res = call(conf(), "POST", "entityOperations/create", { body = '[{"id":"'
+            .. T.id("ParkingSpot:1") .. '","type":"ParkingSpot","status":"free"},{"id":"'
+            .. T.id("ParkingSite:1") .. '","type":"ParkingSite","colour":"red"}]' })
+        T.eq(res.status, 400)
+        T.ok(res.body:find("entry 2: attribute colour is not defined for this dataset", 1, true),
+            res.body)
+        T.eq(req.sent_body, nil)
+        -- a batch delete goes to the broker as sent
+        res = call(conf(), "POST", "entityOperations/delete",
+            { body = '["' .. T.id("ParkingSpot:1") .. '"]' })
+        T.eq(res.status, nil)
+        T.eq(req.sent_body, nil, "the body is not changed")
     end)
 
     T.test("handlers: the lifetime of OPA caps an anonymous subscription (AC-31)", function()
         call(conf(), "POST", "subscriptions", {
             body = '{"entities":[{"type":"ParkingSpot"}],' .. NOTI
                 .. ',"expiresAt":"2030-01-01T00:00:00Z"}',
-            dns = { ["hooks.stadt-x.de"] = { "93.184.215.14" } },
             opa = function() return { allow = true, max_expires_at = 1760522400 + 3600 } end })
         local sent = T.json(req.sent_body)
         T.eq(sent.expiresAt, "2025-10-15T11:00:00Z")
         T.ok(sent.id:find(":anonymous:L1", 1, true))
-        T.eq(sent.entities[1].idPattern, "^urn:ngsi-ld:" .. DS .. ":.*")
+        T.eq(sent.entities, { { type = "ParkingSpot" } }, "the selectors stay as sent")
     end)
 
     T.test("handlers: the list has only the subscriptions that OPA shows (AC-26)", function()
-        local other = rules.build_subscription_id(DS, "someone-else", "L2")
+        local other = rules.build_subscription_id("someone-else", "L2")
         local res = call(conf(), "GET", "subscriptions", { headers = logged_in,
             broker = function() return 200, '[{"id":"' .. own_sub .. '"},{"id":"' .. other .. '"}]' end,
             opa = function(input)
@@ -551,34 +577,22 @@ return function(T)
         T.eq(T.json(res.body)[1].id, own_sub)
     end)
 
-    T.test("handlers: /attributes?details=true has a limit of count queries (R-14)", function()
-        local res = call(conf({ max_count_queries = 2 }), "GET", "attributes",
-            { args = { details = "true" },
-              broker = function() return 200, "[]", { ["NGSILD-Results-Count"] = "3",
-                                                      ["Content-Type"] = "application/json" } end })
-        T.eq(res.status, 400)
-        T.eq(#calls, 2, "only the counts of the types")
-        res = call(conf(), "GET", "attributes",
-            { args = { details = "true" },
-              broker = function() return 200, "[]", { ["NGSILD-Results-Count"] = "3",
-                                                      ["Content-Type"] = "application/json" } end })
-        T.eq(res.status, 200)
+    T.test("handlers: GET and DELETE of one subscription go to the broker after the decision",
+        function()
+        for _, method in ipairs({ "GET", "DELETE" }) do
+            local res = call(conf(), method, "subscriptions/" .. own_sub, { headers = logged_in })
+            T.eq(res.status, nil, method)
+            T.eq(#calls, 0, method)
+            T.eq(req.headers["NGSILD-Tenant"], DS, method)
+        end
     end)
 
-    T.test("handlers: switch off: the plugin enforces OPA without a broker call (AC-55)",
-        function()
-        -- the decision itself: Rego test_switch_off_blocks_create_and_patch
-        local off = denied_by(403, "subscriptions are not enabled for this API")
-        for _, c in ipairs({
-            { "POST", "subscriptions", '{"type":"Subscription","entities":[{"type":"ParkingSpot"}],'
-                .. NOTI .. '}' },
-            { "PATCH", "subscriptions/" .. own_sub, '{"isActive":true}' },
-        }) do
-            local res = call(conf({ subscriptions_enabled = false }), c[1], c[2],
-                { headers = logged_in, body = c[3], opa = off })
-            T.eq(res.status, 403, c[1])
-            T.eq(#calls, 0)
-            T.eq(opa_inputs[1].ngsild.config.subscriptions_enabled, false)
+    T.test("handlers: /types and /attributes are answered by the broker of the tenant", function()
+        for _, path in ipairs({ "types", "types/ParkingSpot", "attributes", "attributes/status" }) do
+            local res = call(conf(), "GET", path, { args = { details = "true" } })
+            T.eq(res.status, nil, path)
+            T.eq(#calls, 0, path)
+            T.eq(req.headers["NGSILD-Tenant"], DS)
         end
     end)
 end

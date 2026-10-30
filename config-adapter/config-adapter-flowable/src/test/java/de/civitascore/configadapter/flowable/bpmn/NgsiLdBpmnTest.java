@@ -10,6 +10,7 @@
 package de.civitascore.configadapter.flowable.bpmn;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -36,8 +37,8 @@ import org.junit.jupiter.api.Test;
  * The NGSI-LD steps of the dataset sagas, gated by {@code hasNgsiLdSink}: PROVISION and PRUNE
  * before the route in create (D13: the {@code @context} documents exist before the route and the
  * pipelines), UNPROVISION (delete the folder of the dataset) as the compensation of PROVISION after
- * the route is deleted, PAUSE after the route deletion in unrelease (PAUSE_SUBSCRIPTIONS, which
- * keeps the folder, when an earlier unrelease step failed), UNPROVISION best effort in delete. The
+ * the route is deleted, REMOVE_CONTEXTS after the route deletion in unrelease (skipped when an
+ * earlier unrelease step failed, so the folder stays), UNPROVISION best effort in delete. The
  * update saga has no NGSI-LD step, so it never depends on the broker.
  */
 class NgsiLdBpmnTest {
@@ -293,7 +294,7 @@ class NgsiLdBpmnTest {
 
   @Test
   void updateDoesNotDependOnTheBroker() {
-    for (String operation : List.of("PROVISION", "PRUNE", "UNPROVISION", "PAUSE")) {
+    for (String operation : List.of("PROVISION", "PRUNE", "UNPROVISION", "REMOVE_CONTEXTS")) {
       failing.add("ngsild:" + operation);
     }
 
@@ -314,21 +315,21 @@ class NgsiLdBpmnTest {
   }
 
   @Test
-  void unreleasePausesAfterRouteDeletion() {
+  void unreleaseRemovesTheContextsAfterRouteDeletion() {
     ProcessInstance instance = start("dataset-unrelease", true, true);
 
     assertEquals(
         List.of(
             "nifi:EXECUTE_STEP:DELETE_PIPELINES",
             "apisix:EXECUTE_STEP:DELETE_ROUTE",
-            "ngsild:EXECUTE_STEP:PAUSE"),
+            "ngsild:EXECUTE_STEP:REMOVE_CONTEXTS"),
         calls);
     assertEquals(List.of("publish-success"), published(instance));
   }
 
   /**
-   * K-1 (D11 point 4): after a failed route deletion the Dataset stays released, so the step only
-   * pauses the subscriptions and keeps the {@code @context} folder; the failure is reported.
+   * D11 point 4: after a failed route deletion the Dataset stays released, so the {@code @context}
+   * folder stays and the NGSI-LD step is skipped; the failure is reported.
    */
   @Test
   void unreleaseKeepsTheContextFolderWhenRouteDeletionFailsAndReportsFailure() {
@@ -336,14 +337,12 @@ class NgsiLdBpmnTest {
 
     ProcessInstance instance = start("dataset-unrelease", true, false);
 
-    assertEquals(
-        List.of("apisix:EXECUTE_STEP:DELETE_ROUTE", "ngsild:EXECUTE_STEP:PAUSE_SUBSCRIPTIONS"),
-        calls);
+    assertEquals(List.of("apisix:EXECUTE_STEP:DELETE_ROUTE"), calls);
     assertEquals(List.of("publish-failure"), published(instance));
     assertEquals("delete-route", failedStep(instance));
   }
 
-  /** K-1: the same after a failed pipeline deletion, also when the route deletion succeeds. */
+  /** The same after a failed pipeline deletion, also when the route deletion succeeds. */
   @Test
   void unreleaseKeepsTheContextFolderWhenPipelineDeletionFailsAndReportsFailure() {
     failing.add("nifi:DELETE_PIPELINES");
@@ -351,25 +350,21 @@ class NgsiLdBpmnTest {
     ProcessInstance instance = start("dataset-unrelease", true, true);
 
     assertEquals(
-        List.of(
-            "nifi:EXECUTE_STEP:DELETE_PIPELINES",
-            "apisix:EXECUTE_STEP:DELETE_ROUTE",
-            "ngsild:EXECUTE_STEP:PAUSE_SUBSCRIPTIONS"),
-        calls);
+        List.of("nifi:EXECUTE_STEP:DELETE_PIPELINES", "apisix:EXECUTE_STEP:DELETE_ROUTE"), calls);
     assertEquals(List.of("publish-failure"), published(instance));
     assertEquals("delete-pipelines", failedStep(instance));
-    assertEquals("pause-ngsild", ngsildCommands.get(0).stepId());
+    assertTrue(ngsildCommands.isEmpty());
   }
 
   @Test
-  void unreleaseSkipsPauseWithoutNgsiLdSink() {
+  void unreleaseSkipsRemoveContextsWithoutNgsiLdSink() {
     start("dataset-unrelease", false, false);
 
     verify(handlers.get("ngsild"), never()).handle(any());
   }
 
   @Test
-  void unreleaseSkipsPauseWithoutNgsildAdapter() {
+  void unreleaseSkipsRemoveContextsWithoutNgsildAdapter() {
     withoutNgsildHandler(true);
 
     ProcessInstance instance = start("dataset-unrelease", true, true);
@@ -428,7 +423,7 @@ class NgsiLdBpmnTest {
 
     assertEquals(List.of("apisix:EXECUTE_STEP:DELETE_ROUTE"), calls);
     assertEquals(List.of("publish-failure"), published(instance));
-    assertEquals("pause-ngsild", failedStep(instance));
+    assertEquals("remove-contexts-ngsild", failedStep(instance));
   }
 
   /** H-8: the delete does not skip UNPROVISION silently when the handler failed to start. */

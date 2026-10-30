@@ -177,10 +177,9 @@ final class RouteAuthConfigurer {
     // STA routes inject the FROST upstream credential; OWS map-service routes carry none.
     mergeProxyRewriteHeaders(proxyRewrite, managedHeader, sta);
 
-    // NGSI_LD routes strip the tenant header. The guard plugin rewrites the @context links of the
-    // responses itself, so they need no response rewrite.
+    // The guard plugin of an NGSI_LD route sets the tenant and rewrites the @context links of the
+    // responses itself, so the route needs no response rewrite.
     if (kind == RouteUpstreamKind.NGSI_LD) {
-      NgsiLdGuardConfig.stripTenantHeader(proxyRewrite);
       return;
     }
 

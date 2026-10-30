@@ -10,7 +10,7 @@
 package de.civitascore.configadapter.ngsild;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.civitascore.configadapter.ngsild.AuthzClient.DatasetState;
@@ -34,15 +34,17 @@ class AuthzClientTest {
   @Test
   void readsSubscriptionsEnabled() {
     assertEquals(new DatasetState("p", true, true, true), DatasetState.from(body(true)));
-    assertFalse(DatasetState.from(body(false)).subscriptionsEnabled());
+    assertEquals(Boolean.FALSE, DatasetState.from(body(false)).subscriptionsEnabled());
   }
 
+  /** An absent or malformed flag is unknown (null), so that RECONCILE deletes nothing on it. */
   @Test
-  void subscriptionsEnabledIsFalseWhenAbsentOrNotABoolean() {
+  void aFlagIsUnknownWhenAbsentOrNotABoolean() {
     DatasetState absent = DatasetState.from(body(null));
 
-    assertFalse(absent.subscriptionsEnabled());
+    assertNull(absent.subscriptionsEnabled());
     assertTrue(absent.released(), "the other fields stay readable");
-    assertFalse(DatasetState.from(body("true")).subscriptionsEnabled());
+    assertNull(DatasetState.from(body("true")).subscriptionsEnabled());
+    assertNull(DatasetState.from(Map.of("status", "AVAILABLE")).openData());
   }
 }

@@ -30,8 +30,6 @@ class NgsiLdSettingsTest {
         "ngsild.authz.user-context.url", "http://authz-repository:8091/api/v1/user-context/");
     properties.put(
         "ngsild.portal.dataset-state.url", "http://authz-repository:8091/api/v1/dataset-pool");
-    properties.put(
-        "ngsild.context.internal.base", "http://civitas-portal-backend:8089/v1/contexts/");
     properties.put("ngsild.context.store.url", " http://civitas-context-backend:8081/ ");
     properties.put("ngsild.context.store.username", " ngsild ");
     properties.put("ngsild.context.store.password", " pass word ");
@@ -45,47 +43,6 @@ class NgsiLdSettingsTest {
     assertEquals("http://civitas-scorpio:9090", settings.scorpioUrl());
     assertEquals("http://authz-repository:8091/api/v1/user-context", settings.userContextUrl());
     assertEquals("http://authz-repository:8091/api/v1/dataset-pool", settings.datasetStateUrl());
-    assertEquals("http://civitas-portal-backend:8089/v1/contexts", settings.contextInternalBase());
-  }
-
-  /**
-   * T-4: without an own value the adapter uses the internal context base of the routes, so that the
-   * two values cannot differ (the Helm deployment sets only the APISIX value).
-   */
-  @Test
-  void usesTheContextBaseOfTheRoutesWithoutAnOwnValue() {
-    Map<String, String> properties = properties();
-    properties.remove("ngsild.context.internal.base");
-    properties.put(
-        "apisix.ngsild.context.internal.base",
-        "http://apisix-gateway.apisix.svc.cluster.local/v1/contexts/");
-
-    assertEquals(
-        "http://apisix-gateway.apisix.svc.cluster.local/v1/contexts",
-        NgsiLdSettings.from(NgsiLdSagaHandlerTest.config(properties)).contextInternalBase());
-  }
-
-  @Test
-  void prefersTheOwnContextBase() {
-    Map<String, String> properties = properties();
-    properties.put("apisix.ngsild.context.internal.base", "http://other/v1/contexts");
-
-    assertEquals(
-        "http://civitas-portal-backend:8089/v1/contexts",
-        NgsiLdSettings.from(NgsiLdSagaHandlerTest.config(properties)).contextInternalBase());
-  }
-
-  @Test
-  void requiresTheInternalContextBase() {
-    Map<String, String> properties = properties();
-    properties.remove("ngsild.context.internal.base");
-    properties.put("apisix.ngsild.context.internal.base", " ");
-
-    IllegalStateException e =
-        assertThrows(
-            IllegalStateException.class,
-            () -> NgsiLdSettings.from(NgsiLdSagaHandlerTest.config(properties)));
-    assertTrue(e.getMessage().contains("ngsild.context.internal.base"));
   }
 
   /** D-e (R-42): the history is on by default, as in the Helm chart and the plugin. */

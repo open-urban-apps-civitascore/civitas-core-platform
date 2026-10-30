@@ -365,7 +365,11 @@ ngsi_ld_anon_request(method, rest) := {
 		"headers": {"host": "api.localhost"},
 	},
 	"service": {"name": "frost-server"},
-	"route": {"labels": {"civitas-named-api-standard": "NGSI_LD"}},
+	"route": {"labels": {
+		"civitas-named-api-standard": "NGSI_LD",
+		"civitas-ngsild-writes-enabled": "true",
+		"civitas-ngsild-subscriptions-enabled": "true",
+	}},
 }
 
 # Reads that an open dataset opens to anonymous callers, including the POST query.
@@ -441,7 +445,11 @@ ngsi_ld_auth_request(method, rest) := {
 		},
 	},
 	"service": {"name": "frost-server"},
-	"route": {"labels": {"civitas-named-api-standard": "NGSI_LD"}},
+	"route": {"labels": {
+		"civitas-named-api-standard": "NGSI_LD",
+		"civitas-ngsild-writes-enabled": "true",
+		"civitas-ngsild-subscriptions-enabled": "true",
+	}},
 }
 
 test_logged_in_without_permission_cannot_subscribe_on_open_data if {

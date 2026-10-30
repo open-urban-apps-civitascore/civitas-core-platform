@@ -11,7 +11,6 @@ package de.civitascore.configadapter.ngsild;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -47,18 +46,16 @@ class NgsiLdSagaHandlerTest {
   private FakePlatform platform;
   private NgsiLdSagaHandler handler;
 
-  static String sub(String datasetId, String owner, String local) {
-    return "urn:ngsi-ld:Subscription:" + datasetId + ":" + owner + ":" + local;
+  static String sub(String owner, String local) {
+    return "urn:ngsi-ld:Subscription:" + owner + ":" + local;
   }
 
-  static String entity(String datasetId, String type, String local) {
-    return "urn:ngsi-ld:" + datasetId + ":" + type + ":" + local;
+  static String entity(String type, String local) {
+    return "urn:ngsi-ld:" + type + ":" + local;
   }
 
-  private static final String CONTEXT_INTERNAL_BASE = "http://civitas-context-backend:8080";
   static final String ELEMENT =
       "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0";
-  private static final String CONTEXT_ID = ELEMENT + ":WeatherObserved";
 
   static AdapterConfig config(Map<String, String> properties) {
     AdapterConfig config = mock(AdapterConfig.class);
@@ -89,8 +86,6 @@ class NgsiLdSagaHandlerTest {
                 base + "authz/dataset-pool/",
                 "ngsild.history.enabled",
                 historyEnabled,
-                "ngsild.context.internal.base",
-                CONTEXT_INTERNAL_BASE + "/",
                 "ngsild.context.store.url",
                 base + "context-store/",
                 "ngsild.context.store.username",
@@ -113,7 +108,6 @@ class NgsiLdSagaHandlerTest {
     properties.put("ngsild.scorpio.url", base);
     properties.put("ngsild.authz.user-context.url", base + "authz/user-context");
     properties.put("ngsild.portal.dataset-state.url", base + "authz/dataset-pool/");
-    properties.put("ngsild.context.internal.base", CONTEXT_INTERNAL_BASE);
     properties.put("ngsild.context.store.url", base + "context-store");
     properties.put("ngsild.context.store.username", FakePlatform.STORE_USER);
     properties.put("ngsild.context.store.password", FakePlatform.STORE_PASSWORD);
@@ -166,7 +160,7 @@ class NgsiLdSagaHandlerTest {
 
   @Test
   void rejectsADatasetIdThatIsNoUuid() {
-    SagaCommandResult result = execute("PAUSE", dataset("x.*|urn"));
+    SagaCommandResult result = execute("REMOVE_CONTEXTS", dataset("x.*|urn"));
 
     assertEquals("STEP_FAILED", result.type());
     assertTrue(platform.requests.isEmpty());
@@ -297,65 +291,61 @@ class NgsiLdSagaHandlerTest {
     }
 
     @Test
-    void releaseWithSubscriptionsOffPausesTheActiveSubscriptionsOfTheDataset() {
-      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
-      platform.subscription(sub(DS, "anonymous", "2"), Map.of());
-      platform.subscription(sub(DS, ALICE, "self-paused"), Map.of("isActive", false));
-      platform.subscription(sub(OTHER, ALICE, "1"), Map.of("isActive", true));
+    void releaseWithSubscriptionsOffDeletesTheSubscriptionsOfTheDataset() {
+      platform.subscription(DS, sub(ALICE, "1"), Map.of("isActive", true));
+      platform.subscription(DS, sub("anonymous", "2"), Map.of());
+      platform.subscription(DS, sub(ALICE, "self-paused"), Map.of("isActive", false));
+      platform.subscription(OTHER, sub(ALICE, "1"), Map.of("isActive", true));
 
       SagaCommandResult result =
           execute("PROVISION", release(api("a", "NGSI_LD", false), api("m", "OWS", true)));
 
       assertEquals("STEP_COMPLETED", result.type());
-      for (String id : List.of(sub(DS, ALICE, "1"), sub(DS, "anonymous", "2"))) {
-        assertEquals(false, platform.subscriptions.get(id).get("isActive"));
-        assertTrue(Subscriptions.pausedByPlatform(platform.subscriptions.get(id)));
-      }
+      assertTrue(platform.tenant(DS).subscriptions.isEmpty());
       assertEquals(
-          List.of(sub(DS, ALICE, "1"), sub(DS, "anonymous", "2")),
-          List.copyOf(platform.patches.keySet()),
-          "no client-paused subscription, no other dataset");
+          List.of(sub(ALICE, "1")),
+          List.copyOf(platform.tenant(OTHER).subscriptions.keySet()),
+          "no other dataset");
       assertEquals(Map.of(), result.compensationData());
     }
 
     @Test
-    void releaseWithoutTheFlagOrWithoutNamedApisPausesToo() {
-      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
+    void releaseWithoutTheFlagOrWithoutNamedApisDeletesToo() {
+      platform.subscription(DS, sub(ALICE, "1"), Map.of("isActive", true));
 
       assertEquals(
           "STEP_COMPLETED",
           execute("PROVISION", release(api("a", "NGSI_LD", null), api("b", "NGSI_LD", "true")))
               .type());
-      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "1")).get("isActive"));
+      assertTrue(platform.tenant(DS).subscriptions.isEmpty());
 
-      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
-      platform.patches.clear();
+      platform.subscription(DS, sub(ALICE, "1"), Map.of("isActive", true));
       assertEquals("STEP_COMPLETED", execute("PROVISION", dataset(DS)).type());
-      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "1")).get("isActive"));
+      assertTrue(platform.tenant(DS).subscriptions.isEmpty());
     }
 
     @Test
     void releaseWithSubscriptionsOnChangesNoSubscription() {
-      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
-      platform.subscription(sub(DS, ALICE, "2"), FakePlatform.pausedByPlatform());
+      platform.subscription(DS, sub(ALICE, "1"), Map.of("isActive", true));
+      platform.subscription(DS, sub(ALICE, "2"), Map.of("isActive", false));
 
       SagaCommandResult result =
           execute("PROVISION", release(api("a", "ngsi_ld", true), api("b", "NGSI_LD", false)));
 
       assertEquals("STEP_COMPLETED", result.type());
-      assertTrue(platform.patches.isEmpty(), "RECONCILE resumes, not the release");
+      assertEquals(2, platform.tenant(DS).subscriptions.size());
       assertFalse(platform.requests.stream().anyMatch(r -> r.contains("subscriptions")));
     }
 
     @Test
     void aFailingSubscriptionDoesNotStopTheOthersAndFailsTheStep() {
-      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
-      platform.subscription(sub(DS, ALICE, "2"), Map.of("isActive", true));
+      platform.subscription(DS, sub(ALICE, "1"), Map.of("isActive", true));
+      platform.subscription(DS, sub(ALICE, "2"), Map.of("isActive", true));
       platform.failing.add(
           server
               .url(FakePlatform.SCORPIO + "subscriptions/")
               .newBuilder()
-              .addPathSegment(sub(DS, ALICE, "1"))
+              .addPathSegment(sub(ALICE, "1"))
               .build()
               .encodedPath());
 
@@ -364,7 +354,7 @@ class NgsiLdSagaHandlerTest {
       assertEquals("STEP_FAILED", result.type());
       assertTrue(result.error().contains("HTTP 500"), result.error());
       assertFalse(result.error().contains(ALICE), result.error());
-      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "2")).get("isActive"));
+      assertFalse(platform.tenant(DS).subscriptions.containsKey(sub(ALICE, "2")));
     }
 
     @Test
@@ -376,7 +366,7 @@ class NgsiLdSagaHandlerTest {
 
     @Test
     void compensationDeletesOnlyTheContextFolder() {
-      platform.entities.put(entity(DS, "T", "1"), "T");
+      platform.tenant(DS).entities.put(entity("T", "1"), "T");
       platform.contextFolders.put(DS, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
       platform.contextFolders.put(OTHER, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
 
@@ -384,7 +374,7 @@ class NgsiLdSagaHandlerTest {
 
       assertEquals("COMPENSATION_COMPLETED", result.type());
       assertEquals(List.of("DELETE /context-store/" + DS + "/"), platform.requests);
-      assertEquals(1, platform.entities.size(), "never the data in Scorpio");
+      assertEquals(1, platform.tenant(DS).entities.size(), "never the data in Scorpio");
       assertEquals(List.of(OTHER), List.copyOf(platform.contextFolders.keySet()));
     }
 
@@ -404,124 +394,36 @@ class NgsiLdSagaHandlerTest {
   }
 
   @Nested
-  class Pause {
-
-    @Test
-    void pausesActiveSubscriptionsOfTheDatasetWithTheMarker() {
-      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
-      platform.subscription(sub(DS, "anonymous", "2"), Map.of());
-
-      assertEquals("STEP_COMPLETED", execute("PAUSE", dataset(DS)).type());
-
-      for (String id : List.of(sub(DS, ALICE, "1"), sub(DS, "anonymous", "2"))) {
-        Map<String, Object> subscription = platform.subscriptions.get(id);
-        assertEquals(false, subscription.get("isActive"));
-        assertTrue(Subscriptions.pausedByPlatform(subscription));
-        @SuppressWarnings("unchecked")
-        Map<String, Object> notification = (Map<String, Object>) subscription.get("notification");
-        assertEquals("keyValues", notification.get("format"), "other members stay");
-        assertEquals(3, notification.get("timesSent"));
-        assertTrue(notification.toString().contains("X-Client"), "other receiverInfo stays");
-      }
-    }
-
-    @Test
-    void sendsTheInternalContextOfTheSubscriptionWithThePatch() {
-      platform.subscription(
-          sub(DS, ALICE, "typed"),
-          Map.of(
-              "jsonldContext",
-              "https://api.stadt-x.de/weather/ngsi-ld/v1/jsonldContexts/" + CONTEXT_ID));
-      platform.subscription(
-          sub(DS, ALICE, "core"),
-          Map.of(
-              "jsonldContext", "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld"));
-      platform.subscription(
-          sub(DS, ALICE, "forged"),
-          Map.of(
-              "jsonldContext", "https://evil.example/x>, <https://evil.example/jsonldContexts/x"));
-
-      assertEquals("STEP_COMPLETED", execute("PAUSE", dataset(DS)).type());
-
-      assertEquals(
-          "<"
-              + CONTEXT_INTERNAL_BASE
-              + "/"
-              + DS
-              + "/"
-              + CONTEXT_ID
-              + ">; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
-          platform.patchLinks.get(sub(DS, ALICE, "typed")),
-          "Scorpio replaces the stored context on PATCH (Q23)");
-      assertNull(platform.patchLinks.get(sub(DS, ALICE, "core")), "core context: no Link");
-      assertNull(platform.patchLinks.get(sub(DS, ALICE, "forged")), "no valid context ID: no Link");
-      assertEquals(3, platform.patchLinks.size());
-    }
+  class RemoveContexts {
 
     @Test
     void deletesTheContextFolderOfTheDatasetOnly() {
       platform.contextFolders.put(DS, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
       platform.contextFolders.put(OTHER, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
 
-      assertEquals("STEP_COMPLETED", execute("PAUSE", dataset(DS)).type());
+      assertEquals("STEP_COMPLETED", execute("REMOVE_CONTEXTS", dataset(DS)).type());
 
       assertEquals(List.of(OTHER), List.copyOf(platform.contextFolders.keySet()));
     }
 
+    /** Unrelease keeps the data and the subscriptions and does not call the broker. */
     @Test
-    void pausesTheSubscriptionsAlsoWhenTheFolderDeleteFailsAndReportsIt() {
-      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
+    void keepsTheSubscriptionsAndTheData() {
+      platform.subscription(DS, sub(ALICE, "1"), Map.of("isActive", true));
+      platform.tenant(DS).entities.put(entity("WeatherObserved", "1"), "WeatherObserved");
+
+      assertEquals("STEP_COMPLETED", execute("REMOVE_CONTEXTS", dataset(DS)).type());
+
+      assertEquals(1, platform.tenant(DS).subscriptions.size());
+      assertEquals(1, platform.tenant(DS).entities.size());
+      assertTrue(platform.requests.stream().noneMatch(r -> r.contains("/ngsi-ld/")));
+    }
+
+    @Test
+    void failsWhenTheFolderDeleteFails() {
       platform.failing.add(FakePlatform.CONTEXT_STORE);
 
-      SagaCommandResult result = execute("PAUSE", dataset(DS));
-
-      assertEquals("STEP_FAILED", result.type());
-      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "1")).get("isActive"));
-    }
-
-    @Test
-    void deletesTheFolderAlsoWhenScorpioFails() {
-      platform.contextFolders.put(DS, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
-      platform.failing.add("/ngsi-ld/v1/subscriptions");
-
-      assertEquals("STEP_FAILED", execute("PAUSE", dataset(DS)).type());
-      assertTrue(platform.contextFolders.isEmpty());
-    }
-
-    /**
-     * K-1 (D11 point 4): an earlier unrelease step failed, so the Dataset stays released. The step
-     * pauses the subscriptions (RECONCILE resumes them) and keeps the {@code @context} folder.
-     */
-    @Test
-    void pauseSubscriptions_afterAFailedUnreleaseStep_keepsTheContextFolder() {
-      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
-      platform.contextFolders.put(DS, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
-
-      assertEquals("STEP_COMPLETED", execute("PAUSE_SUBSCRIPTIONS", dataset(DS)).type());
-
-      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "1")).get("isActive"));
-      assertEquals(List.of(DS), List.copyOf(platform.contextFolders.keySet()));
-      assertTrue(platform.storeRequests.isEmpty(), "no call to the context backend");
-    }
-
-    @Test
-    void pauseSubscriptions_whenScorpioFails_failsAndKeepsTheContextFolder() {
-      platform.contextFolders.put(DS, new java.util.LinkedHashMap<>(Map.of("x:T", "{}")));
-      platform.failing.add("/ngsi-ld/v1/subscriptions");
-
-      assertEquals("STEP_FAILED", execute("PAUSE_SUBSCRIPTIONS", dataset(DS)).type());
-      assertEquals(List.of(DS), List.copyOf(platform.contextFolders.keySet()));
-    }
-
-    @Test
-    void leavesSubscriptionsOfOtherDatasetsAndClientPausedOnesAlone() {
-      platform.subscription(sub(OTHER, ALICE, "1"), Map.of("isActive", true));
-      platform.subscription(sub(DS, ALICE, "self-paused"), Map.of("isActive", false));
-      platform.subscription("urn:ngsi-ld:Subscription:foreign", Map.of());
-
-      assertEquals("STEP_COMPLETED", execute("PAUSE", dataset(DS)).type());
-
-      assertTrue(platform.patches.isEmpty(), "no other dataset, no client-paused subscription");
+      assertEquals("STEP_FAILED", execute("REMOVE_CONTEXTS", dataset(DS)).type());
     }
   }
 
@@ -530,17 +432,17 @@ class NgsiLdSagaHandlerTest {
 
     @BeforeEach
     void data() {
-      platform.subscription(sub(DS, ALICE, "1"), Map.of());
-      platform.subscription(sub(OTHER, ALICE, "1"), Map.of());
+      platform.subscription(DS, sub(ALICE, "1"), Map.of());
+      platform.subscription(OTHER, sub(ALICE, "1"), Map.of());
       for (int i = 0; i < 2500; i++) {
-        platform.entities.put(entity(DS, "WeatherObserved", "w" + i), "WeatherObserved");
+        platform.tenant(DS).entities.put(entity("WeatherObserved", "w" + i), "WeatherObserved");
       }
-      platform.entities.put(entity(DS, "Device", "d1"), "Device");
-      platform.entities.put(entity(OTHER, "WeatherObserved", "w1"), "WeatherObserved");
-      platform.temporal.put(entity(DS, "WeatherObserved", "w1"), "WeatherObserved");
-      platform.temporal.put(entity(OTHER, "WeatherObserved", "w1"), "WeatherObserved");
+      platform.tenant(DS).entities.put(entity("Device", "d1"), "Device");
+      platform.tenant(OTHER).entities.put(entity("WeatherObserved", "w1"), "WeatherObserved");
+      platform.tenant(DS).temporal.put(entity("WeatherObserved", "w1"), "WeatherObserved");
+      platform.tenant(OTHER).temporal.put(entity("WeatherObserved", "w1"), "WeatherObserved");
       // History of an entity that no longer exists as a current entity (F-10).
-      platform.temporal.put(entity(DS, "WeatherObserved", "gone"), "WeatherObserved");
+      platform.tenant(DS).temporal.put(entity("WeatherObserved", "gone"), "WeatherObserved");
     }
 
     private Map<String, Object> payload() {
@@ -557,16 +459,22 @@ class NgsiLdSagaHandlerTest {
       SagaCommandResult result = execute("UNPROVISION", payload());
 
       assertEquals("STEP_COMPLETED", result.type());
-      assertEquals(List.of(sub(OTHER, ALICE, "1")), List.copyOf(platform.subscriptions.keySet()));
       assertEquals(
-          List.of(entity(OTHER, "WeatherObserved", "w1")), List.copyOf(platform.entities.keySet()));
+          List.of(sub(ALICE, "1")), List.copyOf(platform.tenant(OTHER).subscriptions.keySet()));
       assertEquals(
-          List.of(entity(OTHER, "WeatherObserved", "w1")),
-          List.copyOf(platform.temporal.keySet()),
+          List.of(entity("WeatherObserved", "w1")),
+          List.copyOf(platform.tenant(OTHER).entities.keySet()));
+      assertEquals(
+          List.of(entity("WeatherObserved", "w1")),
+          List.copyOf(platform.tenant(OTHER).temporal.keySet()));
+      assertTrue(platform.tenant(DS).subscriptions.isEmpty());
+      assertTrue(platform.tenant(DS).entities.isEmpty());
+      assertTrue(
+          platform.tenant(DS).temporal.isEmpty(),
           "also the history of an entity that no longer exists");
       assertTrue(
           platform.requests.contains("POST /ngsi-ld/v1/entityOperations/query"),
-          "the entities are found by the ID prefix, without type");
+          "the entities are found without type");
     }
 
     @Test
@@ -584,7 +492,7 @@ class NgsiLdSagaHandlerTest {
       platform.failing.add(FakePlatform.CONTEXT_STORE);
 
       assertEquals("STEP_FAILED", execute("UNPROVISION", payload()).type());
-      assertEquals(1, platform.entities.size());
+      assertTrue(platform.tenant(DS).entities.isEmpty());
     }
 
     @Test
@@ -600,7 +508,8 @@ class NgsiLdSagaHandlerTest {
 
       assertEquals("STEP_COMPLETED", execute("UNPROVISION", dataset(DS)).type());
       assertEquals(
-          List.of(entity(OTHER, "WeatherObserved", "w1")), List.copyOf(platform.entities.keySet()));
+          List.of(entity("WeatherObserved", "w1")),
+          List.copyOf(platform.tenant(OTHER).entities.keySet()));
       assertTrue(platform.requests.contains("GET /ngsi-ld/v1/types"));
     }
 
@@ -610,7 +519,8 @@ class NgsiLdSagaHandlerTest {
 
       assertEquals("STEP_COMPLETED", execute("UNPROVISION", payload()).type());
       assertEquals(
-          List.of(entity(OTHER, "WeatherObserved", "w1")), List.copyOf(platform.entities.keySet()));
+          List.of(entity("WeatherObserved", "w1")),
+          List.copyOf(platform.tenant(OTHER).entities.keySet()));
     }
 
     @Test
@@ -618,7 +528,7 @@ class NgsiLdSagaHandlerTest {
       platform.historyOffStatus = 404;
 
       assertEquals("STEP_COMPLETED", execute("UNPROVISION", payload()).type());
-      assertEquals(1, platform.entities.size());
+      assertTrue(platform.tenant(DS).entities.isEmpty());
     }
 
     @Test
@@ -627,7 +537,8 @@ class NgsiLdSagaHandlerTest {
 
       assertEquals("STEP_COMPLETED", execute("UNPROVISION", payload()).type());
       assertEquals(
-          List.of(entity(OTHER, "WeatherObserved", "w1")), List.copyOf(platform.temporal.keySet()));
+          List.of(entity("WeatherObserved", "w1")),
+          List.copyOf(platform.tenant(OTHER).temporal.keySet()));
     }
 
     @Test
@@ -644,14 +555,14 @@ class NgsiLdSagaHandlerTest {
     @Test
     void failsWhenTheHistoryIsOnAndTheTemporalQueryAnswers400() {
       historyOn();
-      platform.entities.clear();
+      platform.tenant(DS).entities.clear();
       platform.historyOffStatus = 400;
 
       SagaCommandResult result = execute("UNPROVISION", payload());
 
       assertEquals("STEP_FAILED", result.type());
       assertTrue(
-          result.error().contains("Query Scorpio temporal entities by idPattern failed: HTTP 400"),
+          result.error().contains("Query Scorpio temporal entities failed: HTTP 400"),
           result.error());
     }
 
@@ -659,21 +570,21 @@ class NgsiLdSagaHandlerTest {
     @Test
     void failsWhenTheHistoryIsOnAndTheTemporalQueryAnswers404() {
       historyOn();
-      platform.entities.clear();
+      platform.tenant(DS).entities.clear();
       platform.historyOffStatus = 404;
 
       SagaCommandResult result = execute("UNPROVISION", payload());
 
       assertEquals("STEP_FAILED", result.type());
       assertTrue(
-          result.error().contains("Query Scorpio temporal entities by idPattern failed: HTTP 404"),
+          result.error().contains("Query Scorpio temporal entities failed: HTTP 404"),
           result.error());
     }
 
     @Test
     void failsWhenABatchDeleteAnswers207WithAnErrorOtherThanNotFound() {
       platform.batchDeleteErrors.put(
-          entity(DS, "Device", "d1"), "https://uri.etsi.org/ngsi-ld/errors/InternalError");
+          entity("Device", "d1"), "https://uri.etsi.org/ngsi-ld/errors/InternalError");
 
       SagaCommandResult result = execute("UNPROVISION", payload());
 
@@ -682,32 +593,18 @@ class NgsiLdSagaHandlerTest {
       assertFalse(result.error().contains("broker internals"), result.error());
       assertFalse(result.error().contains("InternalError"), result.error());
       assertFalse(result.error().contains(ALICE), result.error());
-      assertTrue(platform.entities.containsKey(entity(DS, "Device", "d1")));
+      assertTrue(platform.tenant(DS).entities.containsKey(entity("Device", "d1")));
     }
 
     @Test
     void acceptsABatchDeleteThatAnswers207WithNotFoundOnly() {
       platform.batchDeleteErrors.put(
-          entity(DS, "Device", "d1"), "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound");
+          entity("Device", "d1"), "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound");
 
       assertEquals("STEP_COMPLETED", execute("UNPROVISION", payload()).type());
       assertEquals(
-          List.of(entity(OTHER, "WeatherObserved", "w1")), List.copyOf(platform.entities.keySet()));
-    }
-
-    @Test
-    void neverDeletesEntitiesOutsideTheDatasetWhenTheBrokerIgnoresTheIdPattern() {
-      platform.ignoreIdPattern = true;
-
-      assertEquals("STEP_COMPLETED", execute("UNPROVISION", payload()).type());
-
-      assertEquals(
-          List.of(entity(OTHER, "WeatherObserved", "w1")), List.copyOf(platform.entities.keySet()));
-      assertEquals(
-          List.of(entity(OTHER, "WeatherObserved", "w1")), List.copyOf(platform.temporal.keySet()));
-      assertFalse(
-          platform.requests.contains(
-              "DELETE /ngsi-ld/v1/temporal/entities/" + entity(OTHER, "WeatherObserved", "w1")));
+          List.of(entity("WeatherObserved", "w1")),
+          List.copyOf(platform.tenant(OTHER).entities.keySet()));
     }
 
     @Test
@@ -731,7 +628,9 @@ class NgsiLdSagaHandlerTest {
 
       assertEquals("STEP_FAILED", result.type());
       assertTrue(result.error().contains("UNPROVISION"));
-      assertEquals(1, platform.entities.size(), "entities are deleted although subscriptions fail");
+      assertTrue(
+          platform.tenant(DS).entities.isEmpty(),
+          "entities are deleted although subscriptions fail");
     }
   }
 
@@ -740,17 +639,17 @@ class NgsiLdSagaHandlerTest {
 
     @BeforeEach
     void data() {
-      platform.subscription(sub(DS, ALICE, "1"), Map.of());
+      platform.subscription(DS, sub(ALICE, "1"), Map.of());
       for (int i = 0; i < 1500; i++) {
-        platform.entities.put(entity(DS, "WeatherObserved", "w" + i), "WeatherObserved");
+        platform.tenant(DS).entities.put(entity("WeatherObserved", "w" + i), "WeatherObserved");
       }
-      platform.entities.put(entity(DS, "Device", "d1"), "Device");
-      platform.entities.put(entity(OTHER, "Device", "d1"), "Device");
-      platform.temporal.put(entity(DS, "Device", "d1"), "Device");
-      platform.temporal.put(entity(DS, "WeatherObserved", "w1"), "WeatherObserved");
+      platform.tenant(DS).entities.put(entity("Device", "d1"), "Device");
+      platform.tenant(OTHER).entities.put(entity("Device", "d1"), "Device");
+      platform.tenant(DS).temporal.put(entity("Device", "d1"), "Device");
+      platform.tenant(DS).temporal.put(entity("WeatherObserved", "w1"), "WeatherObserved");
       // History of entities that no longer exist as current entities (F-10).
-      platform.temporal.put(entity(DS, "Device", "gone"), "Device");
-      platform.temporal.put(entity(DS, "WeatherObserved", "gone"), "WeatherObserved");
+      platform.tenant(DS).temporal.put(entity("Device", "gone"), "Device");
+      platform.tenant(DS).temporal.put(entity("WeatherObserved", "gone"), "WeatherObserved");
     }
 
     private Map<String, Object> payload(String... entityTypes) {
@@ -771,25 +670,16 @@ class NgsiLdSagaHandlerTest {
       SagaCommandResult result = execute("PRUNE", payload("WeatherObserved"));
 
       assertEquals("STEP_COMPLETED", result.type());
-      assertEquals(1501, platform.entities.size());
-      assertFalse(platform.entities.containsKey(entity(DS, "Device", "d1")));
-      assertTrue(platform.entities.containsKey(entity(OTHER, "Device", "d1")), "other dataset");
+      assertEquals(1500, platform.tenant(DS).entities.size());
+      assertFalse(platform.tenant(DS).entities.containsKey(entity("Device", "d1")));
+      assertTrue(
+          platform.tenant(OTHER).entities.containsKey(entity("Device", "d1")), "other dataset");
       assertEquals(
-          List.of(entity(DS, "WeatherObserved", "w1"), entity(DS, "WeatherObserved", "gone")),
-          List.copyOf(platform.temporal.keySet()),
+          List.of(entity("WeatherObserved", "w1"), entity("WeatherObserved", "gone")),
+          List.copyOf(platform.tenant(DS).temporal.keySet()),
           "the history of removed types goes, also of entities that no longer exist");
-      assertEquals(1, platform.subscriptions.size(), "subscriptions stay");
+      assertEquals(1, platform.tenant(DS).subscriptions.size(), "subscriptions stay");
       assertFalse(platform.requests.stream().anyMatch(r -> r.contains("subscriptions")));
-    }
-
-    @Test
-    void neverDeletesEntitiesOutsideTheDatasetWhenTheBrokerIgnoresTheIdPattern() {
-      platform.ignoreIdPattern = true;
-
-      assertEquals("STEP_COMPLETED", execute("PRUNE", payload("WeatherObserved")).type());
-
-      assertTrue(platform.entities.containsKey(entity(OTHER, "Device", "d1")), "other dataset");
-      assertFalse(platform.entities.containsKey(entity(DS, "Device", "d1")));
     }
 
     @Test
@@ -797,7 +687,7 @@ class NgsiLdSagaHandlerTest {
       platform.historyOffStatus = 404;
 
       assertEquals("STEP_COMPLETED", execute("PRUNE", payload("WeatherObserved")).type());
-      assertFalse(platform.entities.containsKey(entity(DS, "Device", "d1")));
+      assertFalse(platform.tenant(DS).entities.containsKey(entity("Device", "d1")));
     }
 
     @Test
@@ -805,8 +695,8 @@ class NgsiLdSagaHandlerTest {
       platform.rejectUntypedQuery = true;
 
       assertEquals("STEP_COMPLETED", execute("PRUNE", payload("WeatherObserved")).type());
-      assertEquals(1501, platform.entities.size());
-      assertFalse(platform.entities.containsKey(entity(DS, "Device", "d1")));
+      assertEquals(1500, platform.tenant(DS).entities.size());
+      assertFalse(platform.tenant(DS).entities.containsKey(entity("Device", "d1")));
     }
 
     @Test
@@ -816,16 +706,16 @@ class NgsiLdSagaHandlerTest {
 
       assertEquals("STEP_COMPLETED", execute("PRUNE", payload).type());
 
-      assertEquals(1502, platform.entities.size());
-      assertEquals(4, platform.temporal.size());
+      assertEquals(1501, platform.tenant(DS).entities.size());
+      assertEquals(4, platform.tenant(DS).temporal.size());
       assertTrue(platform.requests.isEmpty());
     }
 
     @Test
     void keepsEverythingWhenAllTypesRemain() {
       assertEquals("STEP_COMPLETED", execute("PRUNE", payload("WeatherObserved", "Device")).type());
-      assertEquals(1502, platform.entities.size());
-      assertEquals(4, platform.temporal.size());
+      assertEquals(1501, platform.tenant(DS).entities.size());
+      assertEquals(4, platform.tenant(DS).temporal.size());
       assertFalse(platform.requests.stream().anyMatch(r -> r.startsWith("DELETE")));
       assertFalse(platform.requests.stream().anyMatch(r -> r.contains("delete")));
     }
@@ -835,7 +725,7 @@ class NgsiLdSagaHandlerTest {
       platform.failing.add("/ngsi-ld/v1/");
 
       assertEquals("STEP_FAILED", execute("PRUNE", payload("WeatherObserved")).type());
-      assertEquals(1502, platform.entities.size());
+      assertEquals(1501, platform.tenant(DS).entities.size());
     }
   }
 
@@ -866,8 +756,12 @@ class NgsiLdSagaHandlerTest {
       dataset(id, openData, status, true);
     }
 
-    /** {@code subscriptionsEnabled} null leaves the field out, like an older authz-repository. */
+    /**
+     * {@code subscriptionsEnabled} null leaves the field out, like an older authz-repository. The
+     * dataset gets a folder in the context backend, so RECONCILE visits its tenant.
+     */
     private void dataset(String id, boolean openData, String status, Boolean subscriptions) {
+      folder(id);
       Map<String, Object> state = new HashMap<>();
       state.put("poolId", POOL);
       state.put("openDataAccess", openData);
@@ -879,199 +773,146 @@ class NgsiLdSagaHandlerTest {
     }
 
     @Test
-    void pausesAndNeverResumesWhileSubscriptionsAreOff() {
+    void deletesEverySubscriptionWhileSubscriptionsAreOff() {
       dataset(DS, true, "AVAILABLE", false);
       user(ALICE, assignment("DATAPOOL", POOL, "DATASET_PAYLOAD_READ"));
-      platform.subscription(sub(DS, ALICE, "active"), Map.of("isActive", true));
-      platform.subscription(sub(DS, ALICE, "paused"), FakePlatform.pausedByPlatform());
-      platform.subscription(sub(DS, ALICE, "self"), Map.of("isActive", false));
+      platform.subscription(DS, sub(ALICE, "active"), Map.of("isActive", true));
+      platform.subscription(DS, sub(ALICE, "self"), Map.of("isActive", false));
       platform.subscription(
-          sub(DS, "anonymous", "valid"), Map.of("expiresAt", "2026-10-15T12:30:00Z"));
+          DS, sub("anonymous", "valid"), Map.of("expiresAt", "2026-10-15T12:30:00Z"));
 
       SagaCommandResult result = execute("RECONCILE", Map.of());
 
       assertEquals("STEP_COMPLETED", result.type());
-      assertEquals(
-          List.of(sub(DS, ALICE, "active"), sub(DS, "anonymous", "valid")),
-          List.copyOf(platform.patches.keySet()));
-      assertTrue(
-          Subscriptions.pausedByPlatform(platform.subscriptions.get(sub(DS, ALICE, "active"))));
-      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "paused")).get("isActive"));
-      assertEquals(2, result.resultData().get("paused"));
-      assertEquals(0, result.resultData().get("resumed"));
+      assertTrue(platform.tenant(DS).subscriptions.isEmpty());
+      assertEquals(3, result.resultData().get("deleted"));
+      assertEquals(3, result.resultData().get("checked"));
       assertFalse(
           platform.requests.stream().anyMatch(r -> r.contains("/user-context/")),
           "the rights cannot change the decision");
     }
 
+    /** Only a known fact deletes: a dataset state without the flag changes nothing. */
     @Test
-    void treatsADatasetStateWithoutTheFlagAsOff() {
+    void keepsTheSubscriptionsWhenTheFlagIsUnknown() {
       dataset(DS, false, "AVAILABLE", null);
       user(ALICE, assignment("DATAPOOL", POOL, "DATASET_PAYLOAD_READ"));
-      platform.subscription(sub(DS, ALICE, "active"), Map.of("isActive", true));
-      platform.subscription(sub(DS, ALICE, "paused"), FakePlatform.pausedByPlatform());
-
-      execute("RECONCILE", Map.of());
-
-      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "active")).get("isActive"));
-      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "paused")).get("isActive"));
-    }
-
-    @Test
-    void deletesEndedAnonymousSubscriptionsAlsoWhileSubscriptionsAreOff() {
-      dataset(DS, false, "AVAILABLE", false);
-      dataset(OTHER, true, "AVAILABLE", false);
-      platform.subscription(sub(DS, "anonymous", "closed"), Map.of());
-      platform.subscription(
-          sub(OTHER, "anonymous", "expired"), Map.of("expiresAt", "2026-10-15T11:59:59Z"));
+      platform.subscription(DS, sub(ALICE, "active"), Map.of("isActive", true));
 
       SagaCommandResult result = execute("RECONCILE", Map.of());
 
-      assertTrue(platform.subscriptions.isEmpty());
-      assertEquals(2, result.resultData().get("deleted"));
+      assertEquals(1, platform.tenant(DS).subscriptions.size());
+      assertEquals(0, result.resultData().get("deleted"));
     }
 
     @Test
-    void resumesAPlatformPausedAnonymousSubscriptionWhenSubscriptionsAreOn() {
-      dataset(DS, true, "AVAILABLE", true);
-      Map<String, Object> paused = new HashMap<>(FakePlatform.pausedByPlatform());
-      paused.put("expiresAt", "2026-10-15T12:30:00Z");
-      platform.subscription(sub(DS, "anonymous", "1"), paused);
-
-      SagaCommandResult result = execute("RECONCILE", Map.of());
-
-      assertEquals(true, platform.subscriptions.get(sub(DS, "anonymous", "1")).get("isActive"));
-      assertEquals(1, result.resultData().get("resumed"));
-    }
-
-    @Test
-    void resumesAPlatformPausedSubscriptionOfAReleasedDatasetWithRights() {
+    void keepsTheSubscriptionsOfAnOwnerWithTheReadPermission() {
       dataset(DS, false, "AVAILABLE");
       user(ALICE, assignment("DATAPOOL", POOL, "DATASET_PAYLOAD_READ"));
-      platform.subscription(sub(DS, ALICE, "1"), FakePlatform.pausedByPlatform());
-      platform.subscription(sub(DS, ALICE, "self"), Map.of("isActive", false));
+      platform.subscription(DS, sub(ALICE, "1"), Map.of("isActive", true));
+      platform.subscription(DS, sub(ALICE, "self"), Map.of("isActive", false));
 
       SagaCommandResult result = execute("RECONCILE", Map.of());
 
       assertEquals("STEP_COMPLETED", result.type());
-      Map<String, Object> resumed = platform.subscriptions.get(sub(DS, ALICE, "1"));
-      assertEquals(true, resumed.get("isActive"));
-      assertFalse(Subscriptions.pausedByPlatform(resumed));
-      assertTrue(resumed.get("notification").toString().contains("X-Client"), "other entry stays");
-      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "self")).get("isActive"));
-      assertEquals(1, result.resultData().get("resumed"));
+      assertEquals(2, platform.tenant(DS).subscriptions.size());
+      assertEquals(
+          false, platform.tenant(DS).subscriptions.get(sub(ALICE, "self")).get("isActive"));
+      assertEquals(0, result.resultData().get("deleted"));
     }
 
     @Test
-    void resumeSendsTheInternalContextOfTheSubscription() {
-      dataset(DS, false, "AVAILABLE");
-      user(ALICE, assignment("DATAPOOL", POOL, "DATASET_PAYLOAD_READ"));
-      Map<String, Object> paused = new HashMap<>(FakePlatform.pausedByPlatform());
-      paused.put(
-          "jsonldContext",
-          "https://api.stadt-x.de/weather/ngsi-ld/v1/jsonldContexts/" + CONTEXT_ID);
-      platform.subscription(sub(DS, ALICE, "1"), paused);
+    void keepsAValidAnonymousSubscriptionOfOpenData() {
+      dataset(DS, true, "AVAILABLE", true);
+      platform.subscription(DS, sub("anonymous", "1"), Map.of("expiresAt", "2026-10-15T12:30:00Z"));
 
       execute("RECONCILE", Map.of());
 
-      assertTrue(
-          platform
-              .patchLinks
-              .get(sub(DS, ALICE, "1"))
-              .startsWith("<" + CONTEXT_INTERNAL_BASE + "/" + DS + "/" + CONTEXT_ID + ">;"));
+      assertEquals(1, platform.tenant(DS).subscriptions.size());
     }
 
     @Test
-    void neverResumesAnExpiredSubscription() {
+    void deletesWhenTheOwnerLostTheReadPermission() {
       dataset(DS, false, "AVAILABLE");
-      user(ALICE, assignment("DATAPOOL", POOL, "DATASET_PAYLOAD_READ"));
-      Map<String, Object> expired = new HashMap<>(FakePlatform.pausedByPlatform());
-      expired.put("expiresAt", "2026-10-15T11:59:59Z");
-      Map<String, Object> valid = new HashMap<>(FakePlatform.pausedByPlatform());
-      valid.put("expiresAt", "2026-10-15T12:30:00Z");
-      platform.subscription(sub(DS, ALICE, "expired"), expired);
-      platform.subscription(sub(DS, ALICE, "valid"), valid);
+      user(ALICE, assignment("DATASET", OTHER, "DATASET_PAYLOAD_READ"));
+      platform.subscription(DS, sub(ALICE, "1"), Map.of("isActive", true));
 
       SagaCommandResult result = execute("RECONCILE", Map.of());
 
-      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "expired")).get("isActive"));
-      assertEquals(true, platform.subscriptions.get(sub(DS, ALICE, "valid")).get("isActive"));
-      assertEquals(1, result.resultData().get("resumed"));
+      assertTrue(platform.tenant(DS).subscriptions.isEmpty());
+      assertEquals(1, result.resultData().get("deleted"));
     }
 
     @Test
-    void pausesWhenTheOwnerLostTheReadPermission() {
+    void deletesWhenTheOwnerNoLongerExists() {
       dataset(DS, false, "AVAILABLE");
-      user(ALICE, assignment("DATASET", OTHER, "DATASET_PAYLOAD_READ"));
-      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
+      platform.subscription(DS, sub(ALICE, "1"), Map.of());
 
       execute("RECONCILE", Map.of());
 
-      assertEquals(false, platform.patches.get(sub(DS, ALICE, "1")).get("isActive"));
-      assertTrue(Subscriptions.pausedByPlatform(platform.subscriptions.get(sub(DS, ALICE, "1"))));
+      assertTrue(platform.tenant(DS).subscriptions.isEmpty());
     }
 
+    /**
+     * The platform never pauses: a dataset that is not released keeps its subscriptions (no route,
+     * no Pipeline, so no notification), and a dataset without a known state changes nothing.
+     */
     @Test
-    void pausesWhenTheOwnerNoLongerExists() {
-      dataset(DS, false, "AVAILABLE");
-      platform.subscription(sub(DS, ALICE, "1"), Map.of());
-
-      execute("RECONCILE", Map.of());
-
-      assertEquals(false, platform.subscriptions.get(sub(DS, ALICE, "1")).get("isActive"));
-    }
-
-    @Test
-    void pausesSubscriptionsOfAnUnreleasedOrDeletedDataset() {
+    void keepsTheSubscriptionsOfAnUnreleasedOrUnknownDataset() {
       dataset(DS, true, "READY");
-      platform.subscription(sub(DS, "anonymous", "1"), Map.of());
-      platform.subscription(sub(OTHER, ALICE, "1"), Map.of());
+      folder(OTHER);
+      platform.subscription(DS, sub("anonymous", "1"), Map.of());
+      platform.subscription(OTHER, sub(ALICE, "1"), Map.of());
 
-      execute("RECONCILE", Map.of());
+      SagaCommandResult result = execute("RECONCILE", Map.of());
 
-      assertEquals(false, platform.subscriptions.get(sub(DS, "anonymous", "1")).get("isActive"));
-      assertEquals(false, platform.subscriptions.get(sub(OTHER, ALICE, "1")).get("isActive"));
+      assertEquals(1, platform.tenant(DS).subscriptions.size());
+      assertEquals(1, platform.tenant(OTHER).subscriptions.size());
+      assertEquals(0, result.resultData().get("deleted"));
     }
 
     @Test
     void deletesAnonymousSubscriptionsWhenOpenDataEndsOrTheyExpire() {
       dataset(DS, false, "AVAILABLE");
       dataset(OTHER, true, "AVAILABLE");
-      platform.subscription(sub(DS, "anonymous", "closed"), Map.of());
+      platform.subscription(DS, sub("anonymous", "closed"), Map.of());
       platform.subscription(
-          sub(OTHER, "anonymous", "expired"), Map.of("expiresAt", "2026-10-15T11:59:59Z"));
+          OTHER, sub("anonymous", "expired"), Map.of("expiresAt", "2026-10-15T11:59:59Z"));
       platform.subscription(
-          sub(OTHER, "anonymous", "valid"), Map.of("expiresAt", "2026-10-15T12:30:00Z"));
+          OTHER, sub("anonymous", "valid"), Map.of("expiresAt", "2026-10-15T12:30:00Z"));
 
       SagaCommandResult result = execute("RECONCILE", Map.of());
 
+      assertTrue(platform.tenant(DS).subscriptions.isEmpty());
       assertEquals(
-          List.of(sub(OTHER, "anonymous", "valid")), List.copyOf(platform.subscriptions.keySet()));
+          List.of(sub("anonymous", "valid")),
+          List.copyOf(platform.tenant(OTHER).subscriptions.keySet()));
       assertEquals(2, result.resultData().get("deleted"));
     }
 
     @Test
-    void neverResumesWhenTheDatasetStateHasNoStatus() {
-      dataset(DS, false, null);
-      user(ALICE, assignment("TENANT", null, "DATASET_PAYLOAD_READ"));
-      platform.subscription(sub(DS, ALICE, "1"), FakePlatform.pausedByPlatform());
+    void keepsAnAnonymousSubscriptionWhenTheOpenDataFlagIsUnknown() {
+      folder(DS);
+      platform.datasetStates.put(
+          DS, Map.of("poolId", POOL, "status", "AVAILABLE", "subscriptionsEnabled", true));
+      platform.subscription(DS, sub("anonymous", "1"), Map.of());
 
       execute("RECONCILE", Map.of());
 
-      assertTrue(platform.patches.isEmpty());
+      assertEquals(1, platform.tenant(DS).subscriptions.size());
     }
 
     @Test
     void changesNothingWhenTheAuthzRepositoryFailsAndReportsIt() {
       dataset(DS, false, "AVAILABLE");
       platform.failing.add(FakePlatform.USER_CONTEXT);
-      platform.subscription(sub(DS, ALICE, "1"), Map.of("isActive", true));
-      platform.subscription(sub(DS, ALICE, "2"), FakePlatform.pausedByPlatform());
+      platform.subscription(DS, sub(ALICE, "1"), Map.of("isActive", true));
+      platform.subscription(DS, sub(ALICE, "2"), Map.of("isActive", false));
 
       SagaCommandResult result = execute("RECONCILE", Map.of());
 
       assertEquals("STEP_FAILED", result.type());
-      assertTrue(platform.patches.isEmpty());
+      assertEquals(2, platform.tenant(DS).subscriptions.size());
     }
 
     private void folder(String datasetId) {
@@ -1206,26 +1047,29 @@ class NgsiLdSagaHandlerTest {
     }
 
     @Test
-    void reconcilesTheSubscriptionsAlsoWhenTheContextBackendFails() {
-      dataset(DS, true, "READY");
-      platform.subscription(sub(DS, "anonymous", "1"), Map.of());
+    void changesNoSubscriptionWhenTheContextBackendCannotListTheDatasets() {
+      dataset(DS, true, "AVAILABLE", false);
+      platform.subscription(DS, sub("anonymous", "1"), Map.of());
       platform.failing.add(FakePlatform.CONTEXT_STORE);
 
       SagaCommandResult result = execute("RECONCILE", Map.of());
 
       assertEquals("STEP_FAILED", result.type());
-      assertEquals(false, platform.subscriptions.get(sub(DS, "anonymous", "1")).get("isActive"));
+      assertEquals(
+          1, platform.tenant(DS).subscriptions.size(), "the datasets to visit are the folders");
     }
 
     @Test
-    void ignoresSubscriptionsWithoutDatasetInTheId() {
-      platform.subscription("urn:ngsi-ld:Subscription:legacy", Map.of());
+    void ignoresSubscriptionsOfAnotherIdForm() {
+      folder(DS);
+      platform.contextMtimes.put(DS, YOUNG);
+      platform.subscription(DS, "urn:ngsi-ld:Subscription:legacy", Map.of());
 
       SagaCommandResult result = execute("RECONCILE", Map.of());
 
       assertEquals("STEP_COMPLETED", result.type());
       assertEquals(0, result.resultData().get("checked"));
-      assertNull(platform.patches.get("urn:ngsi-ld:Subscription:legacy"));
+      assertTrue(platform.tenant(DS).subscriptions.containsKey("urn:ngsi-ld:Subscription:legacy"));
       assertFalse(platform.requests.stream().anyMatch(r -> r.contains("/authz/")));
     }
   }

@@ -41,7 +41,8 @@ import java.util.regex.Pattern;
  *   <li>A ready entity keeps its own {@code observedAt}; only its format is checked (D4).
  * </ul>
  *
- * <p>Entity ids and Relationship objects carry the Dataset: {@code urn:ngsi-ld:<datasetId>:...}.
+ * <p>Entity ids and Relationship objects are absolute URIs: a value without a scheme becomes {@code
+ * urn:ngsi-ld:<type>:<value>}. The Dataset is the broker tenant, not a part of the id.
  */
 final class EntityMapper {
 
@@ -50,6 +51,10 @@ final class EntityMapper {
       "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld";
 
   private static final String URN_PREFIX = "urn:ngsi-ld:";
+
+  /** The scheme of an absolute URI (RFC 3986, section 3.1), with its colon. */
+  private static final Pattern SCHEME = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*:");
+
   private static final String RELATIONSHIP_NAME_PREFIX = "ref";
   private static final String TYPE = "type";
   private static final String CONTEXT = "@context";
@@ -100,7 +105,6 @@ final class EntityMapper {
   private static final String SLUG = "(?:[a-z0-9]|[a-z0-9][a-z0-9-]{0,30}[a-z0-9])";
 
   private final ObjectMapper mapper;
-  private final String datasetPrefix;
   private final String entityType;
   private final String idField;
   private final String contextUrl;
@@ -117,7 +121,6 @@ final class EntityMapper {
       Map<String, AttributeType> types,
       String observedAtField) {
     this.mapper = mapper;
-    this.datasetPrefix = URN_PREFIX + datasetId + ":";
     this.entityType = entityType;
     this.idField = idField;
     this.contextUrl = contextUrl;
@@ -162,7 +165,7 @@ final class EntityMapper {
     String observedAt = observedAt(record);
 
     ObjectNode entity = mapper.createObjectNode();
-    entity.put("id", datasetId(idField, entityType, id.asText()));
+    entity.put("id", entityId(idField, entityType, id.asText()));
     entity.put(TYPE, entityType);
     JsonNode scope = record.get(SCOPE);
     if (scope != null && !scope.isNull() && !SCOPE.equals(idField)) {
@@ -450,7 +453,7 @@ final class EntityMapper {
       if (!value.isValueNode() || value.asText().isBlank()) {
         throw new IllegalArgumentException("the field '" + name + "' holds no entity id");
       }
-      return mapper.getNodeFactory().textNode(datasetId(name, targetType(name), value.asText()));
+      return mapper.getNodeFactory().textNode(entityId(name, targetType(name), value.asText()));
     }
     if (type != AttributeType.GEO_PROPERTY) {
       return value;
@@ -483,44 +486,19 @@ final class EntityMapper {
   }
 
   /**
-   * Builds an id within the Dataset, the same rule as {@code NgsiLdIds.entityId} of the config
-   * adapter (contract section 12, H-3 and H-9):
-   *
-   * <ol>
-   *   <li>a value with the Dataset prefix whose type part is the type and whose local part is not
-   *       empty stays. Any other value with the Dataset prefix loses the prefix, and rule 3 applies
-   *       to the rest;
-   *   <li>{@code urn:ngsi-ld:<type>:<local>} gets the Dataset after {@code urn:ngsi-ld:};
-   *   <li>any other value becomes {@code urn:ngsi-ld:<datasetId>:<type>:<value>}.
-   * </ol>
-   *
-   * <p>So the type part of the id is always the type (G-3).
+   * Builds an entity id: a value that is already an absolute URI (it has a scheme) stays, any other
+   * value becomes {@code urn:ngsi-ld:<type>:<value>}.
    *
    * @param field the record field the value comes from, for the error message
    * @throws IllegalArgumentException when the value has whitespace, a character not allowed in a
-   *     URI or one of {@code / ? # % [ ]} (R-26), or when nothing follows the Dataset prefix
+   *     URI or one of {@code / ? # % [ ]} (R-26)
    */
-  private String datasetId(String field, String type, String value) {
+  private static String entityId(String field, String type, String value) {
     requireIdCharacters(field, value);
-    String typePart = type + ":";
-    String local = value;
-    if (value.startsWith(datasetPrefix)) {
-      String rest = value.substring(datasetPrefix.length());
-      if (rest.startsWith(typePart) && rest.length() > typePart.length()) {
-        return value;
-      }
-      if (rest.isEmpty()) {
-        throw new IllegalArgumentException(
-            "the field '"
-                + field
-                + "' is not a valid entity id: nothing follows the Dataset prefix");
-      }
-      local = rest;
-    } else if (value.startsWith(URN_PREFIX + typePart)
-        && value.length() > URN_PREFIX.length() + typePart.length()) {
-      return datasetPrefix + value.substring(URN_PREFIX.length());
+    if (SCHEME.matcher(value).lookingAt()) {
+      return value;
     }
-    return datasetPrefix + typePart + local;
+    return URN_PREFIX + type + ":" + value;
   }
 
   /**

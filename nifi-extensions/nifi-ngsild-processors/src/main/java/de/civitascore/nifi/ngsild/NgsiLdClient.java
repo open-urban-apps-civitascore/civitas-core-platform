@@ -21,13 +21,16 @@ import org.apache.nifi.web.client.api.WebClientService;
 import org.apache.nifi.web.client.api.WebClientServiceException;
 
 /**
- * Sends one batch upsert to the broker and reads the answer.
+ * Sends one batch upsert to the broker tenant of the Dataset and reads the answer.
  *
  * <p>The transport belongs to the web client service: TLS, proxy and timeouts are its properties.
  */
 final class NgsiLdClient {
 
   private static final String UPSERT_PATH = "/ngsi-ld/v1/entityOperations/upsert?options=update";
+
+  /** The header that selects the broker tenant. */
+  static final String TENANT_HEADER = "NGSILD-Tenant";
 
   /**
    * The largest answer the client reads (R-27). A 207 for 1000 entities with an error each is about
@@ -39,10 +42,15 @@ final class NgsiLdClient {
   private final WebClientService webClient;
   private final ObjectMapper mapper;
   private final URI upsertUri;
+  private final String tenant;
 
-  NgsiLdClient(WebClientService webClient, ObjectMapper mapper, String brokerUrl) {
+  /**
+   * @param tenant the Dataset ID, the broker tenant of every request
+   */
+  NgsiLdClient(WebClientService webClient, ObjectMapper mapper, String brokerUrl, String tenant) {
     this.webClient = webClient;
     this.mapper = mapper;
+    this.tenant = tenant;
     String base =
         brokerUrl.endsWith("/") ? brokerUrl.substring(0, brokerUrl.length() - 1) : brokerUrl;
     this.upsertUri = URI.create(base + UPSERT_PATH);
@@ -64,6 +72,7 @@ final class NgsiLdClient {
             .uri(upsertUri)
             .header("Content-Type", "application/ld+json")
             .header("Accept", "application/json")
+            .header(TENANT_HEADER, tenant)
             .body(new ByteArrayInputStream(entities), OptionalLong.of(entities.length))
             .retrieve()) {
       return new Exchange(response.statusCode(), read(response));

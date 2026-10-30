@@ -176,6 +176,35 @@ ngsi_ld_parts := parts if {
 
 path_pattern := concat("/", ["/v1/datasets/{id}/ngsi-ld", ngsi_ld_endpoint]) if {
 	ngsi_ld_endpoint
+	not ngsi_ld_switched_off
+}
+
+# The switches "Enable data writes" and "Enable subscriptions" of the named API, as route labels
+# with the value "true" or "false". A missing label is off. A request that a switch turns off gets
+# no pattern and is denied. Reads stay; so do reading and deleting a subscription.
+ngsi_ld_switch_on(label) if input.route.labels[label] == "true"
+
+# Writes of entities and attributes: everything but GET on the entity endpoints, and the batch
+# operations except query.
+ngsi_ld_write_endpoints := {"entities", "entity", "attrs", "attr", "create", "upsert", "update", "delete"}
+
+ngsi_ld_switched_off if {
+	ngsi_ld_endpoint in ngsi_ld_write_endpoints
+	input.request.method != "GET"
+	not ngsi_ld_switch_on("civitas-ngsild-writes-enabled")
+}
+
+# Create and change a subscription.
+ngsi_ld_switched_off if {
+	ngsi_ld_endpoint == "subscriptions"
+	input.request.method == "POST"
+	not ngsi_ld_switch_on("civitas-ngsild-subscriptions-enabled")
+}
+
+ngsi_ld_switched_off if {
+	ngsi_ld_endpoint == "subscription"
+	input.request.method == "PATCH"
+	not ngsi_ld_switch_on("civitas-ngsild-subscriptions-enabled")
 }
 
 # The collection and the item of a resource get separate patterns, so that each one allows only

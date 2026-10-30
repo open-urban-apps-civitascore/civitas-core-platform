@@ -40,10 +40,10 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * NGSI-LD sink: {@code PutNgsiLdEntity} upserts one entity type into the shared tenant of the
- * context broker, with the dataset id in every entity ID ({@code Dataset ID} property). Like FROST
- * it reads one JSON object per FlowFile, so the record array of the writer is split in front of it;
- * a record mapping writes the entity's record shape directly.
+ * NGSI-LD sink: {@code PutNgsiLdEntity} upserts one entity type into the broker tenant of the
+ * dataset ({@code Dataset ID} property). Like FROST it reads one JSON object per FlowFile, so the
+ * record array of the writer is split in front of it; a record mapping writes the entity's record
+ * shape directly.
  */
 public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
 

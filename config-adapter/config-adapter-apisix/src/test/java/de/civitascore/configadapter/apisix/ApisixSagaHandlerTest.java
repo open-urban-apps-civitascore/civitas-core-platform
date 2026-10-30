@@ -2286,8 +2286,7 @@ class ApisixSagaHandlerTest {
               "/ngsi-ld/$1",
               "^/v1/datasets/" + DS + "/ctx(/.*)?$",
               "/not-found"));
-      proxyRewrite.put(
-          "headers", Map.of("set", Map.of("NGSILD-Tenant", "other-tenant", "X-Foreign", "kept")));
+      proxyRewrite.put("headers", Map.of("set", Map.of("X-Foreign", "kept")));
       Map<String, Object> plugins = new HashMap<>();
       plugins.put("proxy-rewrite", proxyRewrite);
       if (guard != null) {
@@ -2330,7 +2329,7 @@ class ApisixSagaHandlerTest {
     }
 
     @Test
-    @DisplayName("builds the route with label, regex_uri, tenant-header strip and no credential")
+    @DisplayName("builds the route with labels, regex_uri and no credential")
     void shouldBuildNgsiLdRouteBody() {
       try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
         server.enqueue(created()); // ngsild upstream
@@ -2347,7 +2346,15 @@ class ApisixSagaHandlerTest {
         assertEquals(DS + "-ngsild", route.get("upstream_id"));
         assertEquals("auth-plugin-default", route.get("plugin_config_id"));
         assertNull(route.get("methods"), "all methods; OPA decides per request");
-        assertEquals(Map.of("civitas-named-api-standard", "NGSI_LD"), route.get("labels"));
+        assertEquals(
+            Map.of(
+                "civitas-named-api-standard",
+                "NGSI_LD",
+                "civitas-ngsild-writes-enabled",
+                "false",
+                "civitas-ngsild-subscriptions-enabled",
+                "false"),
+            route.get("labels"));
         assertEquals(
             List.of(
                 "^/v1/datasets/" + DS + "/ctx/ngsi-ld/(.*)$",
@@ -2357,9 +2364,7 @@ class ApisixSagaHandlerTest {
             proxyRewriteOf(route).get("regex_uri"));
         Map<String, Object> headers = headersOf(route);
         assertNull(headers.get("set"), "no FROST credential, no gateway headers");
-        assertEquals(
-            List.of("X-Allowed-Scope-Ids", "X-Allowed-Pool-Ids", "NGSILD-Tenant"),
-            headers.get("remove"));
+        assertEquals(List.of("X-Allowed-Scope-Ids", "X-Allowed-Pool-Ids"), headers.get("remove"));
         assertNull(pluginsOf(route).get("response-rewrite"), "no FROST/OWS response rewrite");
       }
     }
@@ -2407,15 +2412,11 @@ class ApisixSagaHandlerTest {
         expected.put("entity_types", List.of(expectedType));
         expected.put("notification_allowlist", List.of("https://*.stadt-x.de/"));
         expected.put("anonymous_max_lifetime_seconds", 3600);
-        expected.put("resolve_targets", true);
-        expected.put("max_join_level", 1);
         expected.put("history_enabled", true);
         expected.put("opa_url", "http://civitas-opa:8181");
         expected.put("opa_policy", "civitas/ngsild/decision");
         expected.put("max_body_bytes", 1048576);
         expected.put("max_batch_entities", 1000);
-        expected.put("subscriptions_enabled", false);
-        expected.put("writes_enabled", false);
         assertEquals(expected, guard);
       }
     }
@@ -2426,9 +2427,7 @@ class ApisixSagaHandlerTest {
       AdapterConfig config = ngsiLdConfig(BROKER);
       when(config.getProperty("apisix.ngsild.history.enabled")).thenReturn("false");
       when(config.getProperty("apisix.ngsild.anonymous-max-lifetime")).thenReturn("PT30M");
-      when(config.getProperty("apisix.ngsild.max-join-level")).thenReturn("2");
       when(config.getProperty("apisix.ngsild.opa.policy")).thenReturn("civitas/other");
-      when(config.getProperty("apisix.ngsild.resolve-targets")).thenReturn("false");
       try (ApisixSagaHandler handler = new ApisixSagaHandler()) {
         handler.initialize(config);
         server.enqueue(created());
@@ -2440,39 +2439,8 @@ class ApisixSagaHandlerTest {
         Map<String, Object> guard = guardOf(requestBodyAsMap(takeRequest()));
         assertEquals(false, guard.get("history_enabled"), "D-e: on by default, can be off");
         assertEquals(1800, guard.get("anonymous_max_lifetime_seconds"));
-        assertEquals(2, guard.get("max_join_level"));
         assertEquals("civitas/other", guard.get("opa_policy"));
         assertFalse(guard.containsKey("max_anonymous_subscriptions"), "no number limit (Q18)");
-        assertEquals(false, guard.get("resolve_targets"), "dev environment only");
-      }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"true", "TRUE", " "})
-    @DisplayName("resolves notification targets unless switched off explicitly")
-    void shouldResolveTargetsByDefault(String value) {
-      AdapterConfig config = ngsiLdConfig(BROKER);
-      when(config.getProperty("apisix.ngsild.resolve-targets")).thenReturn(value);
-      try (ApisixSagaHandler handler = new ApisixSagaHandler()) {
-        handler.initialize(config);
-        server.enqueue(created());
-        server.enqueue(created());
-
-        handler.handle(createNgsiLdCommand());
-
-        takeRequest();
-        assertEquals(true, guardOf(requestBodyAsMap(takeRequest())).get("resolve_targets"));
-      }
-    }
-
-    @ParameterizedTest
-    @CsvSource({"apisix.ngsild.resolve-targets, no", "apisix.ngsild.max-join-level, -1"})
-    @DisplayName("rejects an invalid resolve-targets or join level")
-    void shouldRejectInvalidGuardLimits(String key, String value) {
-      AdapterConfig config = ngsiLdConfig(BROKER);
-      when(config.getProperty(key)).thenReturn(value);
-      try (ApisixSagaHandler handler = new ApisixSagaHandler()) {
-        assertThrows(RuntimeException.class, () -> handler.initialize(config));
       }
     }
 
@@ -2569,7 +2537,7 @@ class ApisixSagaHandlerTest {
     }
 
     @Test
-    @DisplayName("UPDATE rebuilds the guard from the payload and strips the tenant header")
+    @DisplayName("UPDATE rebuilds the guard from the payload")
     void shouldRebuildGuardOnUpdate() {
       try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
         Map<String, Object> oldGuard = Map.of("dataset_id", DS, "entity_types", List.of());
@@ -2593,9 +2561,6 @@ class ApisixSagaHandlerTest {
         assertEquals("Device", types.get(0).get("type"));
         Map<String, Object> headers = headersOf(route);
         assertEquals(Map.of("X-Foreign", "kept"), headers.get("set"));
-        @SuppressWarnings("unchecked")
-        List<String> remove = (List<String>) headers.get("remove");
-        assertTrue(remove.contains("NGSILD-Tenant"));
         assertFalse(
             authSetHeadersOf(route).containsKey("Authorization"), "no FROST credential on NGSI_LD");
       }
@@ -2635,16 +2600,10 @@ class ApisixSagaHandlerTest {
     void shouldKeepGuardOnUpdateWithoutSinks() {
       try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
         Map<String, Object> oldGuard =
-            Map.of(
-                "dataset_id",
-                DS,
-                "subscriptions_enabled",
-                true,
-                "writes_enabled",
-                true,
-                "notification_allowlist",
-                List.of("https://old.example.org/"));
-        server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(oldGuard))));
+            Map.of("dataset_id", DS, "notification_allowlist", List.of("https://old.example.org/"));
+        Map<String, Object> existing = existingNgsiLdRoute(oldGuard);
+        existing.put("labels", switchLabels("true", "true"));
+        server.enqueue(jsonResponse(200, Map.of("value", existing)));
         server.enqueue(new MockResponse.Builder().code(200).build());
 
         SagaCommandResult result =
@@ -2652,25 +2611,22 @@ class ApisixSagaHandlerTest {
 
         assertEquals("STEP_COMPLETED", result.type());
         takeRequest();
+        Map<String, Object> route = requestBodyAsMap(takeRequest());
         assertEquals(
-            Map.of(
-                "dataset_id",
-                DS,
-                "subscriptions_enabled",
-                false,
-                "writes_enabled",
-                false,
-                "notification_allowlist",
-                List.of()),
-            guardOf(requestBodyAsMap(takeRequest())),
-            "a payload without the flags switches subscriptions and data writes off (AC-50, AC-56)"
-                + " and empties the allowlist (R-49)");
+            Map.of("dataset_id", DS, "notification_allowlist", List.of()),
+            guardOf(route),
+            "a payload without the allowlist empties it (R-49)");
+        assertEquals(
+            switchLabels("false", "false"),
+            route.get("labels"),
+            "a payload without the flags switches subscriptions and data writes off (AC-50,"
+                + " AC-56)");
       }
     }
 
     @Test
-    @DisplayName("CREATE writes subscriptions_enabled of each named API into its route (AC-55)")
-    void shouldWriteSubscriptionsEnabledPerRoute() {
+    @DisplayName("CREATE writes the switch labels of each named API into its route (AC-51, AC-55)")
+    void shouldWriteSwitchLabelsPerRoute() {
       try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
         server.enqueue(created()); // ngsild upstream
         server.enqueue(created()); // route "open"
@@ -2682,38 +2638,45 @@ class ApisixSagaHandlerTest {
             .put(
                 "namedApis",
                 List.of(
-                    Map.of("slug", "open", "standard", "NGSI_LD", "subscriptionsEnabled", true),
-                    Map.of("slug", "closed", "standard", "NGSI_LD", "subscriptionsEnabled", false),
+                    Map.of("slug", "open", "standard", "NGSI_LD", "writesEnabled", true),
+                    Map.of("slug", "closed", "standard", "NGSI_LD", "subscriptionsEnabled", true),
                     Map.of("slug", "legacy", "standard", "NGSI_LD")));
 
         SagaCommandResult result = handler.handle(command);
 
         assertEquals("STEP_COMPLETED", result.type());
         takeRequest(); // upstream
-        Map<String, Boolean> bySlug = new HashMap<>();
+        Map<String, Object> labelsBySlug = new HashMap<>();
         for (int i = 0; i < 3; i++) {
           RecordedRequest request = takeRequest();
-          Map<String, Object> guard = guardOf(requestBodyAsMap(request));
+          Map<String, Object> route = requestBodyAsMap(request);
           String path = request.getUrl().encodedPath();
           for (String slug : List.of("open", "closed", "legacy")) {
             if (path.endsWith(NamedApiHelper.derive(DS, slug))) {
-              bySlug.put(slug, (Boolean) guard.get("subscriptions_enabled"));
+              labelsBySlug.put(slug, route.get("labels"));
             }
           }
-          assertEquals(DS, guard.get("dataset_id"), "same Dataset configuration");
+          assertEquals(DS, guardOf(route).get("dataset_id"), "same Dataset configuration");
         }
-        assertEquals(Map.of("open", true, "closed", false, "legacy", false), bySlug);
+        assertEquals(
+            Map.of(
+                "open", switchLabels("true", "false"),
+                "closed", switchLabels("false", "true"),
+                "legacy", switchLabels("false", "false")),
+            labelsBySlug,
+            "the two switches are independent; missing means off");
       }
     }
 
     @Test
-    @DisplayName("UPDATE writes subscriptions_enabled from the payload (AC-55, AC-56)")
-    void shouldWriteSubscriptionsEnabledOnUpdate() {
+    @DisplayName("UPDATE writes the switch labels from the payload, RESTORE puts the old back")
+    void shouldWriteSwitchLabelsOnUpdate() {
       for (boolean enabled : List.of(true, false)) {
         try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
-          Map<String, Object> oldGuard =
-              Map.of("dataset_id", DS, "subscriptions_enabled", !enabled);
-          server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(oldGuard))));
+          String old = Boolean.toString(!enabled);
+          Map<String, Object> existing = existingNgsiLdRoute(Map.of("dataset_id", DS));
+          existing.put("labels", switchLabels(old, old));
+          server.enqueue(jsonResponse(200, Map.of("value", existing)));
           server.enqueue(new MockResponse.Builder().code(200).build());
 
           SagaCommandResult result =
@@ -2729,106 +2692,46 @@ class ApisixSagaHandlerTest {
                                   "ctx",
                                   "standard",
                                   "NGSI_LD",
+                                  "writesEnabled",
+                                  enabled,
                                   "subscriptionsEnabled",
                                   enabled)),
                           "datasinks",
                           List.of(ngsiLdSink("Device")))));
 
           assertEquals("STEP_COMPLETED", result.type());
+          Map<String, Object> switchesBefore =
+              Map.of(
+                  "civitas-ngsild-writes-enabled", old,
+                  "civitas-ngsild-subscriptions-enabled", old);
           assertEquals(
-              Map.of("ctx", oldGuard),
-              result.compensationData().get("ngsiLdGuardBefore"),
-              "RESTORE puts the old switch back");
+              Map.of("ctx", switchesBefore),
+              result.compensationData().get("ngsiLdSwitchesBefore"),
+              "RESTORE puts the old switches back");
           takeRequest(); // GET
-          assertEquals(
-              enabled, guardOf(requestBodyAsMap(takeRequest())).get("subscriptions_enabled"));
-        }
-      }
-    }
+          String now = Boolean.toString(enabled);
+          assertEquals(switchLabels(now, now), requestBodyAsMap(takeRequest()).get("labels"));
 
-    @Test
-    @DisplayName("CREATE writes writes_enabled of each named API into its route (AC-50, AC-51)")
-    void shouldWriteWritesEnabledPerRoute() {
-      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
-        server.enqueue(created()); // ngsild upstream
-        server.enqueue(created()); // route "open"
-        server.enqueue(created()); // route "closed"
-        server.enqueue(created()); // route "legacy"
-        SagaCommandMessage command = createNgsiLdCommand();
-        command
-            .payload()
-            .put(
-                "namedApis",
-                List.of(
-                    Map.of("slug", "open", "standard", "NGSI_LD", "writesEnabled", true),
-                    Map.of(
-                        "slug",
-                        "closed",
-                        "standard",
-                        "NGSI_LD",
-                        "writesEnabled",
-                        false,
-                        "subscriptionsEnabled",
-                        true),
-                    Map.of("slug", "legacy", "standard", "NGSI_LD")));
-
-        SagaCommandResult result = handler.handle(command);
-
-        assertEquals("STEP_COMPLETED", result.type());
-        takeRequest(); // upstream
-        Map<String, Boolean> writesBySlug = new HashMap<>();
-        Map<String, Boolean> subscriptionsBySlug = new HashMap<>();
-        for (int i = 0; i < 3; i++) {
-          RecordedRequest request = takeRequest();
-          Map<String, Object> guard = guardOf(requestBodyAsMap(request));
-          String path = request.getUrl().encodedPath();
-          for (String slug : List.of("open", "closed", "legacy")) {
-            if (path.endsWith(NamedApiHelper.derive(DS, slug))) {
-              writesBySlug.put(slug, (Boolean) guard.get("writes_enabled"));
-              subscriptionsBySlug.put(slug, (Boolean) guard.get("subscriptions_enabled"));
-            }
-          }
-          assertEquals(DS, guard.get("dataset_id"), "same Dataset configuration");
-        }
-        assertEquals(Map.of("open", true, "closed", false, "legacy", false), writesBySlug);
-        assertEquals(
-            Map.of("open", false, "closed", true, "legacy", false),
-            subscriptionsBySlug,
-            "the two switches are independent");
-      }
-    }
-
-    @Test
-    @DisplayName("UPDATE writes writes_enabled from the payload (AC-51)")
-    void shouldWriteWritesEnabledOnUpdate() {
-      for (boolean enabled : List.of(true, false)) {
-        try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
-          Map<String, Object> oldGuard = Map.of("dataset_id", DS, "writes_enabled", !enabled);
-          server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(oldGuard))));
+          Map<String, Object> updated = existingNgsiLdRoute(Map.of("dataset_id", DS));
+          updated.put("labels", switchLabels(now, now));
+          server.enqueue(jsonResponse(200, Map.of("value", updated)));
           server.enqueue(new MockResponse.Builder().code(200).build());
-
-          SagaCommandResult result =
-              handler.handle(
-                  routeCommand(
-                      "EXECUTE_STEP",
-                      "UPDATE_ROUTE",
-                      Map.of(
-                          "namedApis",
-                          List.of(
-                              Map.of(
-                                  "slug", "ctx", "standard", "NGSI_LD", "writesEnabled", enabled)),
-                          "datasinks",
-                          List.of(ngsiLdSink("Device")))));
-
-          assertEquals("STEP_COMPLETED", result.type());
-          assertEquals(
-              Map.of("ctx", oldGuard),
-              result.compensationData().get("ngsiLdGuardBefore"),
-              "RESTORE puts the old switch back");
+          Map<String, Object> compensation = new HashMap<>(result.compensationData());
+          handler.handle(routeCommand("COMPENSATE_STEP", "RESTORE_ROUTE", compensation));
           takeRequest(); // GET
-          assertEquals(enabled, guardOf(requestBodyAsMap(takeRequest())).get("writes_enabled"));
+          assertEquals(switchLabels(old, old), requestBodyAsMap(takeRequest()).get("labels"));
         }
       }
+    }
+
+    private static Map<String, Object> switchLabels(String writes, String subscriptions) {
+      return Map.of(
+          "civitas-named-api-standard",
+          "NGSI_LD",
+          "civitas-ngsild-writes-enabled",
+          writes,
+          "civitas-ngsild-subscriptions-enabled",
+          subscriptions);
     }
 
     @Test
@@ -2957,8 +2860,8 @@ class ApisixSagaHandlerTest {
     @DisplayName("RESTORE puts the guard of before the update back")
     void shouldRestoreGuardBefore() {
       try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
-        Map<String, Object> newGuard = Map.of("dataset_id", DS, "max_join_level", 1);
-        Map<String, Object> oldGuard = Map.of("dataset_id", DS, "max_join_level", 0);
+        Map<String, Object> newGuard = Map.of("dataset_id", DS, "history_enabled", true);
+        Map<String, Object> oldGuard = Map.of("dataset_id", DS, "history_enabled", false);
         server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(newGuard))));
         server.enqueue(new MockResponse.Builder().code(200).build());
 

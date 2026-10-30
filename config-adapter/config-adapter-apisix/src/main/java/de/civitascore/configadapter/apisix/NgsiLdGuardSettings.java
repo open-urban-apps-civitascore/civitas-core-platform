@@ -22,9 +22,7 @@ import java.util.List;
  *
  * <p>All settings are optional at startup, so an installation without NGSI-LD needs none of them.
  * {@link #requireRoutable()} checks the required ones when an NGSI_LD slug is routed. The defaults
- * are the secure ones: history off, anonymous subscriptions live at most one hour and at most 100
- * exist for each Dataset, {@code joinLevel} at most 1, notification target hosts are resolved and
- * private addresses rejected.
+ * are the secure ones: anonymous subscriptions live at most one hour.
  *
  * @param brokerUrl NGSI-LD broker (Scorpio) base URL, upstream of NGSI_LD routes ({@code
  *     apisix.ngsild.broker.url}, required for routing)
@@ -39,15 +37,10 @@ import java.util.List;
  *     apisix.ngsild.history.enabled}, default true, D-e)
  * @param anonymousMaxLifetime maximum lifetime of an anonymous subscription ({@code
  *     apisix.ngsild.anonymous-max-lifetime}, ISO-8601, default {@code PT1H})
- * @param maxJoinLevel maximum {@code joinLevel} of a query ({@code apisix.ngsild.max-join-level},
- *     default 1)
  * @param opaUrl OPA base URL for the decisions of the plugin ({@code apisix.ngsild.opa.url},
  *     required for routing). OPA decides the rules of the plugin (D10, contract C11)
  * @param opaPolicy OPA policy path of these decisions ({@code apisix.ngsild.opa.policy}, default
  *     {@code civitas/ngsild/decision})
- * @param resolveTargets whether the plugin resolves the host of a notification target and rejects
- *     private, cluster-internal and reserved addresses ({@code apisix.ngsild.resolve-targets},
- *     default true; false only in a local dev environment)
  */
 record NgsiLdGuardSettings(
     String brokerUrl,
@@ -55,10 +48,8 @@ record NgsiLdGuardSettings(
     String contextInternalBase,
     boolean historyEnabled,
     Duration anonymousMaxLifetime,
-    int maxJoinLevel,
     String opaUrl,
-    String opaPolicy,
-    boolean resolveTargets) {
+    String opaPolicy) {
 
   /** The NGSI-LD core context that clients may send next to the contexts of the Dataset. */
   static final String CORE_CONTEXT =
@@ -72,7 +63,6 @@ record NgsiLdGuardSettings(
 
   static final String OPA_POLICY_DEFAULT = "civitas/ngsild/decision";
   static final Duration ANONYMOUS_MAX_LIFETIME_DEFAULT = Duration.ofHours(1);
-  static final int MAX_JOIN_LEVEL_DEFAULT = 1;
 
   private static final String PREFIX = "apisix.ngsild.";
   private static final String BROKER_URL = PREFIX + "broker.url";
@@ -91,10 +81,8 @@ record NgsiLdGuardSettings(
         url(config.getProperty(CONTEXT_INTERNAL_BASE)),
         historyEnabled(trimmed(config.getProperty(PREFIX + "history.enabled"))),
         lifetime(trimmed(config.getProperty(PREFIX + "anonymous-max-lifetime"))),
-        joinLevel(trimmed(config.getProperty(PREFIX + "max-join-level"))),
         url(config.getProperty(OPA_URL)),
-        orDefault(trimmed(config.getProperty(PREFIX + "opa.policy")), OPA_POLICY_DEFAULT),
-        resolveTargets(trimmed(config.getProperty(PREFIX + "resolve-targets"))));
+        orDefault(trimmed(config.getProperty(PREFIX + "opa.policy")), OPA_POLICY_DEFAULT));
   }
 
   /**
@@ -137,22 +125,6 @@ record NgsiLdGuardSettings(
     return duration;
   }
 
-  private static int joinLevel(String value) {
-    if (value.isEmpty()) {
-      return MAX_JOIN_LEVEL_DEFAULT;
-    }
-    try {
-      int level = Integer.parseInt(value);
-      if (level < 0) {
-        throw new IllegalArgumentException(PREFIX + "max-join-level must not be negative");
-      }
-      return level;
-    } catch (NumberFormatException e) {
-      throw new IllegalArgumentException(PREFIX + "max-join-level must be an integer", e);
-    }
-  }
-
-  /** Blank → true (the secure default); only {@code true} or {@code false} are accepted. */
   /** D-e (R-42): the history is on unless the value is {@code false}. */
   private static boolean historyEnabled(String value) {
     if (value.isEmpty()) {
@@ -163,17 +135,6 @@ record NgsiLdGuardSettings(
       throw new IllegalArgumentException(PREFIX + "history.enabled must be true or false");
     }
     return enabled;
-  }
-
-  private static boolean resolveTargets(String value) {
-    if (value.isEmpty()) {
-      return true;
-    }
-    boolean resolve = Boolean.parseBoolean(value);
-    if (!resolve && !Boolean.FALSE.toString().equalsIgnoreCase(value)) {
-      throw new IllegalArgumentException(PREFIX + "resolve-targets must be true or false");
-    }
-    return resolve;
   }
 
   private static String url(String value) {

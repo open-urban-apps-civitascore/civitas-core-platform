@@ -11,7 +11,6 @@ package de.civitascore.configadapter.apisix;
 
 import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextUrls;
-import de.civitascore.configadapter.model.dataset.NgsiLdIds;
 import de.civitascore.configadapter.model.dataset.NgsiLdSinks;
 import de.civitascore.configadapter.model.dataset.NgsiLdValueSchemas;
 import java.util.ArrayList;
@@ -22,8 +21,9 @@ import java.util.Map;
 
 /**
  * Builds the configuration of the {@code ngsi-ld-guard} APISIX plugin on an {@link
- * RouteUpstreamKind#NGSI_LD} route (contract C3). The plugin enforces the boundary of the Dataset
- * and validates writes against the Data structures; it reads only this configuration.
+ * RouteUpstreamKind#NGSI_LD} route (contract C3). The plugin selects the broker tenant of the
+ * Dataset ({@code NGSILD-Tenant: <dataset_id>}), maps the {@code @context} URLs and validates
+ * writes against the Data structures; it reads only this configuration.
  *
  * <p>{@code context_internal_base} is the folder of the Dataset on the read listener of the context
  * backend, {@code <apisix.ngsild.context.internal.base>/<datasetId>} (C12, D16). Per entity type
@@ -38,18 +38,17 @@ import java.util.Map;
  * URL from it and the slug of the route: {@code
  * <context_public_base>/<slug>/ngsi-ld/v1/jsonldContexts/<element URN>:<entity type>}.
  *
- * <p>{@link #build} gives the configuration of the Dataset. {@link #forRoute} adds the values that
- * are different for each named API:
+ * <p>{@link #build} gives the configuration of the Dataset. {@link #forRoute} adds {@code
+ * notification_allowlist}, the allowlist of notification targets of the named API (AC-49, R-49).
+ * The plugin accepts a subscription only with a target that an entry matches; an empty list accepts
+ * no target. There is no union across the named APIs.
+ *
+ * <p>The switches of the named API are route labels, which the OPA decision of the route reads
+ * ({@link #applySwitches}):
  *
  * <ul>
- *   <li>{@code subscriptions_enabled}, the switch "Enable subscriptions" (AC-55). When it is false,
- *       the plugin rejects {@code POST /subscriptions} and {@code PATCH /subscriptions/{id}} with
- *       403.
- *   <li>{@code writes_enabled}, the switch "Enable data writes" (AC-50, AC-51). When it is false,
- *       the plugin rejects the write operations on entities with 403.
- *   <li>{@code notification_allowlist}, the allowlist of notification targets of the named API
- *       (AC-49, R-49). The plugin accepts a subscription only with a target that an entry matches;
- *       an empty list accepts no target. There is no union across the named APIs.
+ *   <li>{@value #SUBSCRIPTIONS_ENABLED_LABEL}, the switch "Enable subscriptions" (AC-55).
+ *   <li>{@value #WRITES_ENABLED_LABEL}, the switch "Enable data writes" (AC-50, AC-51).
  * </ul>
  */
 final class NgsiLdGuardConfig {
@@ -57,25 +56,16 @@ final class NgsiLdGuardConfig {
   /** Name of the plugin in the route's {@code plugins}. */
   static final String PLUGIN_NAME = "ngsi-ld-guard";
 
-  /**
-   * NGSI-LD tenant header. A client must not select a broker tenant: all Datasets share the default
-   * tenant, so NGSI_LD routes always strip it.
-   */
-  static final String TENANT_HEADER = "NGSILD-Tenant";
+  /** Route label of the switch "Enable subscriptions" of the named API, "true" or "false". */
+  static final String SUBSCRIPTIONS_ENABLED_LABEL = "civitas-ngsild-subscriptions-enabled";
 
-  /** Guard key of the switch "Enable subscriptions" of the named API of the route. */
-  static final String SUBSCRIPTIONS_ENABLED = "subscriptions_enabled";
-
-  /** Guard key of the switch "Enable data writes" of the named API of the route. */
-  static final String WRITES_ENABLED = "writes_enabled";
+  /** Route label of the switch "Enable data writes" of the named API, "true" or "false". */
+  static final String WRITES_ENABLED_LABEL = "civitas-ngsild-writes-enabled";
 
   /** Guard key of the allowlist of notification targets of the named API of the route. */
   static final String NOTIFICATION_ALLOWLIST = "notification_allowlist";
 
   private static final String PLUGINS = "plugins";
-  private static final String HEADERS = "headers";
-  private static final String HEADERS_SET = "set";
-  private static final String HEADERS_REMOVE = "remove";
 
   /** The path of the Datasets below the public API base URL. */
   private static final String DATASETS_PATH = "/v1/datasets/";
@@ -85,13 +75,11 @@ final class NgsiLdGuardConfig {
   /**
    * The plugin configuration of a Dataset.
    *
-   * @throws IllegalArgumentException if the Dataset ID is no UUID (it is a folder in the context
-   *     backend and part of every NGSI-LD ID), or a Data structure cannot be mapped onto NGSI-LD
+   * @throws IllegalArgumentException if the Dataset ID is no UUID (it is the broker tenant and a
+   *     folder in the context backend), or a Data structure cannot be mapped onto NGSI-LD
    */
   static Map<String, Object> build(
       String datasetId, NgsiLdSinks sinks, NgsiLdGuardSettings settings) {
-    // The plugin builds the ID prefix from the Dataset ID; reject one that cannot be a prefix.
-    NgsiLdIds.datasetPrefix(datasetId);
     String contextBase = NgsiLdContextUrls.datasetBase(settings.contextInternalBase(), datasetId);
     List<Map<String, Object>> entityTypes = new ArrayList<>();
     for (NgsiLdSinks.Sink sink : sinks.sinks()) {
@@ -112,8 +100,7 @@ final class NgsiLdGuardConfig {
     config.put("context_internal_base", contextBase);
     config.put("core_context", NgsiLdGuardSettings.CORE_CONTEXT);
     config.put("entity_types", entityTypes);
-    putSubscriptionLimits(config, settings);
-    config.put("max_join_level", settings.maxJoinLevel());
+    config.put("anonymous_max_lifetime_seconds", settings.anonymousMaxLifetime().toSeconds());
     config.put("history_enabled", settings.historyEnabled());
     config.put("opa_url", settings.opaUrl());
     config.put("opa_policy", settings.opaPolicy());
@@ -122,17 +109,9 @@ final class NgsiLdGuardConfig {
     return config;
   }
 
-  /** The rules for client subscriptions: anonymous lifetime and count, target resolution. */
-  private static void putSubscriptionLimits(
-      Map<String, Object> config, NgsiLdGuardSettings settings) {
-    config.put("anonymous_max_lifetime_seconds", settings.anonymousMaxLifetime().toSeconds());
-    config.put("resolve_targets", settings.resolveTargets());
-  }
-
   /**
    * The plugin configuration of one route: {@code datasetConfig} plus {@code
-   * subscriptions_enabled}, {@code writes_enabled} and {@code notification_allowlist} of the named
-   * API {@code slug} in {@code payload}. The three keys are always written. An empty {@code
+   * notification_allowlist} of the named API {@code slug} in {@code payload}. An empty {@code
    * datasetConfig} stays empty, so that {@link #applyTo} keeps the configuration of the route.
    */
   static Map<String, Object> forRoute(
@@ -141,8 +120,6 @@ final class NgsiLdGuardConfig {
       return Map.of();
     }
     Map<String, Object> config = new LinkedHashMap<>(datasetConfig);
-    config.put(SUBSCRIPTIONS_ENABLED, payload.subscriptionsEnabled(slug));
-    config.put(WRITES_ENABLED, payload.writesEnabled(slug));
     config.put(NOTIFICATION_ALLOWLIST, payload.notificationAllowlist(slug));
     return config;
   }
@@ -159,8 +136,8 @@ final class NgsiLdGuardConfig {
 
   /**
    * Sets the plugin on an NGSI_LD route, or keeps the one the route has when {@code guardConfig} is
-   * empty. An NGSI_LD route without the plugin would expose the shared broker tenant, so it is
-   * never written.
+   * empty. Without the plugin a client could select any broker tenant, so an NGSI_LD route without
+   * it is never written.
    *
    * @throws IllegalStateException if the route would carry no plugin configuration
    */
@@ -183,29 +160,28 @@ final class NgsiLdGuardConfig {
     route.put(PLUGINS, plugins);
   }
 
-  /**
-   * Removes {@link #TENANT_HEADER} from {@code headers.set} and adds it to {@code headers.remove}.
-   */
-  @SuppressWarnings("unchecked")
-  static void stripTenantHeader(Map<String, Object> proxyRewrite) {
-    Map<String, Object> headers = new HashMap<>();
-    if (proxyRewrite.get(HEADERS) instanceof Map<?, ?> existing) {
-      headers.putAll((Map<String, Object>) existing);
-    }
-    if (headers.get(HEADERS_SET) instanceof Map<?, ?> set && set.containsKey(TENANT_HEADER)) {
-      Map<String, Object> remaining = new HashMap<>((Map<String, Object>) set);
-      remaining.remove(TENANT_HEADER);
-      if (remaining.isEmpty()) {
-        headers.remove(HEADERS_SET);
-      } else {
-        headers.put(HEADERS_SET, remaining);
+  /** The switch labels of the named API {@code slug} in {@code payload}, by label. */
+  static Map<String, String> switches(RoutePayload payload, String slug) {
+    Map<String, String> switches = new LinkedHashMap<>();
+    switches.put(WRITES_ENABLED_LABEL, Boolean.toString(payload.writesEnabled(slug)));
+    switches.put(SUBSCRIPTIONS_ENABLED_LABEL, Boolean.toString(payload.subscriptionsEnabled(slug)));
+    return switches;
+  }
+
+  /** The switch labels a route has, by label; empty if it has none. */
+  static Map<String, String> currentSwitches(Map<String, Object> route) {
+    Map<String, String> switches = new LinkedHashMap<>();
+    for (String label : List.of(WRITES_ENABLED_LABEL, SUBSCRIPTIONS_ENABLED_LABEL)) {
+      String value = RouteLabels.read(route, label);
+      if (value != null) {
+        switches.put(label, value);
       }
     }
-    List<String> remove = RouteAuthConfigurer.readStringList(headers.get(HEADERS_REMOVE));
-    if (!remove.contains(TENANT_HEADER)) {
-      remove.add(TENANT_HEADER);
-    }
-    headers.put(HEADERS_REMOVE, remove);
-    proxyRewrite.put(HEADERS, headers);
+    return switches;
+  }
+
+  /** Sets the switch labels on a route; an empty map keeps the labels the route has. */
+  static void applySwitches(Map<String, Object> route, Map<String, String> switches) {
+    switches.forEach((label, value) -> RouteLabels.put(route, label, value));
   }
 }

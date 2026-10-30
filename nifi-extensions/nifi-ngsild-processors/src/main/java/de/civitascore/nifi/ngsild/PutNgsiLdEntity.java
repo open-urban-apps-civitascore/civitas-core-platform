@@ -87,8 +87,9 @@ public class PutNgsiLdEntity extends AbstractProcessor {
           .name("Dataset ID")
           .displayName("Dataset ID")
           .description(
-              "The id of the Dataset the entities belong to, a UUID in lower case. Entity ids and"
-                  + " Relationship objects start with urn:ngsi-ld:<Dataset ID>:.")
+              "The id of the Dataset the entities belong to, a UUID in lower case. It is the"
+                  + " broker tenant: every request carries the header NGSILD-Tenant: <Dataset"
+                  + " ID>.")
           .required(true)
           .addValidator(
               StandardValidators.createRegexMatchingValidator(
@@ -368,7 +369,8 @@ public class PutNgsiLdEntity extends AbstractProcessor {
                 .asControllerService(WebClientServiceProvider.class)
                 .getWebClientService(),
             mapper,
-            context.getProperty(BROKER_URL).getValue());
+            context.getProperty(BROKER_URL).getValue(),
+            context.getProperty(DATASET_ID).getValue());
     for (List<Pending> round : rounds(pending)) {
       send(client, session, round);
     }

@@ -11,10 +11,9 @@ return function(T)
     local core_ctx = T.conf.core_context
     local foreign = "https://evil.example/context.jsonld"
 
-    -- D10: OPA decides that a URL is a context of the Dataset (Rego test_link_context_*,
-    -- test_body_contexts, test_entity_context_checked). The plugin checks the form, sends the
-    -- URLs, and rewrites only URLs with an internal form.
-    T.test("@context: the URLs of the member are facts (own and foreign)", function()
+    -- A URL is accepted when it is a context of the Dataset (contexts_mappable); the plugin then
+    -- rewrites it to its internal form.
+    T.test("@context: only the contexts of the Dataset are accepted", function()
         T.eq(rules.context_urls(pub), { pub })
         T.eq(rules.context_urls(T.json('["' .. pub .. '","' .. foreign .. '"]')), { pub, foreign })
         T.ok(rules.contexts_mappable({ pub, int, core_ctx }, idx))
@@ -137,7 +136,7 @@ return function(T)
         T.eq(rules.internal_contexts("x", idx), false)
     end)
 
-    T.test("Link header: the context URL is a fact; the broker gets the internal form", function()
+    T.test("Link header: the context URL; the broker gets the internal form", function()
         local url = rules.parse_link_header('<' .. pub .. '>; rel="' .. rules.CONTEXT_REL
             .. '"; type="application/ld+json"')
         T.eq(url, pub)
@@ -148,7 +147,7 @@ return function(T)
         T.eq(rules.parse_link_header('<https://x.example/>; rel="next"'), false)
     end)
 
-    T.test("Link header: a foreign context goes to OPA and has no internal form", function()
+    T.test("Link header: a foreign context has no internal form (the plugin rejects it)", function()
         T.eq(rules.parse_link_header('<' .. foreign .. '>; rel="' .. rules.CONTEXT_REL .. '"'),
             foreign)
         T.eq(rules.context_internal(idx, foreign), nil)

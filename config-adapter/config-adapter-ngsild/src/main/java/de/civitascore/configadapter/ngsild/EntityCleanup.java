@@ -9,7 +9,6 @@
  */
 package de.civitascore.configadapter.ngsild;
 
-import de.civitascore.configadapter.model.dataset.NgsiLdIds;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -17,29 +16,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import org.owasp.encoder.Encode;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
- * Deletes the entities of a dataset, and their history, whose type is not kept. The dataset's
- * entities are found by the ID prefix alone, so the types come from Scorpio and not from the
- * payload: first with a query without type ({@code POST /entityOperations/query} with an {@code
- * idPattern}); if Scorpio rejects it, per type of {@code GET /types} with the {@code idPattern}.
+ * Deletes the entities of a dataset, and their history, whose type is not kept. The client works in
+ * the tenant of the dataset, so every entity it finds is one of the dataset. The types come from
+ * Scorpio and not from the payload: first with a query without type ({@code POST
+ * /entityOperations/query} with an {@code idPattern} for every ID); if Scorpio rejects it, per type
+ * of {@code GET /types}.
  *
  * <p>The history is also deleted for entities that no longer exist as current entities: their IDs
- * come from the temporal API ({@code POST /temporal/entityOperations/query} with the {@code
- * idPattern}). Without a temporal API (history off) this part does nothing.
+ * come from the temporal API ({@code POST /temporal/entityOperations/query}). Without a temporal
+ * API (history off) this part does nothing.
  *
  * <p>Scorpio returns a type as a full IRI when it is not a term of the core context, so a kept type
  * also matches an IRI that ends with {@code /} or {@code #} and the type name.
- *
- * <p>Defence in depth: an ID that the broker returns without the dataset prefix is never deleted,
- * even if the broker ignored the {@code idPattern}; it is logged and skipped.
  */
 final class EntityCleanup {
-
-  private static final Logger LOG = LoggerFactory.getLogger(EntityCleanup.class);
 
   private final ScorpioClient scorpio;
 
@@ -53,9 +45,8 @@ final class EntityCleanup {
    *
    * @return the number of deleted entities and histories, each ID counted once
    */
-  int deleteExcept(String datasetId, Set<String> keptTypes) {
-    String prefix = NgsiLdIds.datasetPrefix(datasetId);
-    List<String> ids = selected(datasetId, entities(prefix), keptTypes);
+  int deleteExcept(Set<String> keptTypes) {
+    List<String> ids = selected(entities(), keptTypes);
     for (int from = 0; from < ids.size(); from += ScorpioClient.PAGE_SIZE) {
       List<String> batch = ids.subList(from, Math.min(from + ScorpioClient.PAGE_SIZE, ids.size()));
       for (String id : batch) {
@@ -63,8 +54,7 @@ final class EntityCleanup {
       }
       scorpio.deleteEntities(batch);
     }
-    Set<String> historyOnly =
-        new LinkedHashSet<>(selected(datasetId, histories(prefix), keptTypes));
+    Set<String> historyOnly = new LinkedHashSet<>(selected(histories(), keptTypes));
     ids.forEach(historyOnly::remove);
     for (String id : historyOnly) {
       scorpio.deleteTemporalEntity(id);
@@ -72,21 +62,12 @@ final class EntityCleanup {
     return ids.size() + historyOnly.size();
   }
 
-  /** The IDs of the dataset whose type is not kept; IDs without the dataset prefix are skipped. */
-  private static List<String> selected(
-      String datasetId, List<Map<String, Object>> entities, Set<String> keptTypes) {
+  /** The IDs whose type is not kept. */
+  private static List<String> selected(List<Map<String, Object>> entities, Set<String> keptTypes) {
     List<String> ids = new ArrayList<>();
     for (Map<String, Object> entity : entities) {
-      if (!(entity.get("id") instanceof String id) || kept(entity.get("type"), keptTypes)) {
-        continue;
-      }
-      if (NgsiLdIds.isOfDataset(datasetId, id)) {
+      if (entity.get("id") instanceof String id && !kept(entity.get("type"), keptTypes)) {
         ids.add(id);
-      } else {
-        LOG.warn(
-            "NGSI-LD broker returned entity {} outside dataset {}; not deleted",
-            Encode.forJava(id),
-            Encode.forJava(datasetId));
       }
     }
     return ids;
@@ -126,12 +107,12 @@ final class EntityCleanup {
   }
 
   /** All entities of the dataset (ID and type), page by page. */
-  private List<Map<String, Object>> entities(String prefix) {
+  private List<Map<String, Object>> entities() {
     List<Map<String, Object>> all = new ArrayList<>();
     for (int offset = 0; ; offset += ScorpioClient.PAGE_SIZE) {
-      Optional<List<Map<String, Object>>> page = scorpio.entitiesByIdPattern(prefix, offset);
+      Optional<List<Map<String, Object>>> page = scorpio.entities(offset);
       if (page.isEmpty()) {
-        return entitiesPerType(prefix);
+        return entitiesPerType();
       }
       all.addAll(page.get());
       if (page.get().size() < ScorpioClient.PAGE_SIZE) {
@@ -141,11 +122,10 @@ final class EntityCleanup {
   }
 
   /** All entities of the dataset with history (ID and type), page by page; none without history. */
-  private List<Map<String, Object>> histories(String prefix) {
+  private List<Map<String, Object>> histories() {
     List<Map<String, Object>> all = new ArrayList<>();
     for (int offset = 0; ; offset += ScorpioClient.PAGE_SIZE) {
-      Optional<List<Map<String, Object>>> page =
-          scorpio.temporalEntitiesByIdPattern(prefix, offset);
+      Optional<List<Map<String, Object>>> page = scorpio.temporalEntities(offset);
       if (page.isEmpty()) {
         return all;
       }
@@ -157,11 +137,11 @@ final class EntityCleanup {
   }
 
   /** The fallback when Scorpio rejects a query without type. */
-  private List<Map<String, Object>> entitiesPerType(String prefix) {
+  private List<Map<String, Object>> entitiesPerType() {
     List<Map<String, Object>> all = new ArrayList<>();
     for (String type : scorpio.types()) {
       for (int offset = 0; ; offset += ScorpioClient.PAGE_SIZE) {
-        List<Map<String, Object>> page = scorpio.entitiesOfType(prefix, type, offset);
+        List<Map<String, Object>> page = scorpio.entitiesOfType(type, offset);
         all.addAll(page);
         if (page.size() < ScorpioClient.PAGE_SIZE) {
           break;

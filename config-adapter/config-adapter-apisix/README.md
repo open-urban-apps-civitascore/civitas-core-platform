@@ -78,29 +78,28 @@ Publication is per named API, not per dataset.
   GeoServer 2.28 answered anyway — on 3.0.1 it would instead be served, unthrottled, by the admin service.
 - An `NGSI_LD` route matches `{routePath}` and `{routePath}/*` and rewrites with
   `["^{routePath}/ngsi-ld/(.*)$", "/ngsi-ld/$1", "^{routePath}(/.*)?$", "/not-found"]`: only the NGSI-LD API
-  reaches the broker, every other address under the slug is mapped onto `/not-found`. All Datasets share the
-  one broker tenant, so the route adds `NGSILD-Tenant` to `proxy-rewrite.headers.remove` and carries the
-  `ngsi-ld-guard` plugin, which keeps the Datasets apart. Its configuration (Dataset ID, per entity type the
+  reaches the broker, every other address under the slug is mapped onto `/not-found`. Each Dataset is one
+  broker tenant. The route carries the `ngsi-ld-guard` plugin, which sets `NGSILD-Tenant` to the Dataset ID on
+  every request to the broker (a client value is overwritten). Its configuration (Dataset ID, per entity type the
   internal `@context` URL `{context_internal_base}/{element URN}:{entity type}` (`context_internal_base` is
   `{apisix.ngsild.context.internal.base}/{datasetId}`, the folder of the Dataset on the read listener of the context
   backend, spec D16; the Dataset ID must be a UUID), attribute types, value schemas and required
   attributes, broker, context and OPA URLs, limits) is built from the `NGSI_LD`
   entries of the payload's `datasinks` (see `NgsiLdGuardConfig`). `context_public_base` is the public URL of
   the Dataset, `{apisix.api.public.url}/v1/datasets/{datasetId}`; the plugin builds the public `@context` URL
-  `{context_public_base}/{slug}/ngsi-ld/v1/jsonldContexts/{element URN}:{entity type}` from it. The guard key
-  `subscriptions_enabled` (boolean, always written) is the switch "Enable subscriptions" of the named API of
-  the route: the `subscriptionsEnabled` flag of its `namedApis` entry, false when absent. When it is false,
-  the plugin rejects `POST /subscriptions` and `PATCH /subscriptions/{id}` with 403; `GET` and `DELETE` stay
-  allowed. The guard key `writes_enabled` (boolean, always written) is the switch "Enable data writes" of the
-  named API of the route: the `writesEnabled` flag of its `namedApis` entry, false when absent. When it is
-  false, the plugin rejects the write operations on entities with 403 (AC-50, AC-51). The guard key
+  `{context_public_base}/{slug}/ngsi-ld/v1/jsonldContexts/{element URN}:{entity type}` from it. The route
+  labels `civitas-ngsild-subscriptions-enabled` and `civitas-ngsild-writes-enabled` (`"true"` or `"false"`,
+  always written) are the switches "Enable subscriptions" and "Enable data writes" of the named API of the
+  route: the `subscriptionsEnabled` and `writesEnabled` flags of its `namedApis` entry, false when absent. The
+  OPA decision of the route reads them (AC-50, AC-51, AC-55). The guard key
   `notification_allowlist` (list, always written) is the allowlist of notification targets of the named API
   of the route: the `notificationAllowlist` of its `namedApis` entry, empty when absent (AC-49, R-49). An
   empty list accepts no notification target. There is no union across named APIs or Data storages; a
-  `notificationAllowlist` in a stored sink configuration from before R-49 is not read. `UPDATE_ROUTE` writes
-  the two flags and the allowlist from the payload also when it keeps the rest of the configuration. `CREATE_ROUTE` fails an `NGSI_LD` slug without such a sink. `UPDATE_ROUTE`
+  `notificationAllowlist` in a stored sink configuration is not read. `UPDATE_ROUTE` writes
+  the two switch labels and the allowlist from the payload also when it keeps the rest of the configuration. `CREATE_ROUTE` fails an `NGSI_LD` slug without such a sink. `UPDATE_ROUTE`
   rebuilds the configuration when the payload has `NGSI_LD` sinks, else keeps it, and saves the previous one in
-  the compensation data (`ngsiLdGuardBefore`), which `RESTORE_ROUTE` puts back. An `NGSI_LD` route without
+  the compensation data (`ngsiLdGuardBefore`, the switch labels in `ngsiLdSwitchesBefore`), which
+  `RESTORE_ROUTE` puts back. An `NGSI_LD` route without
   the plugin is never written. It carries no upstream credential and no `response-rewrite`.
 - In an `STA` route, both patterns accept an optional version segment `(?:/v\d+\.\d+)?` after
   `{routePath}`. STA clients such as the Masterportal add `/v1.0` after the named-API address, but the
@@ -189,8 +188,6 @@ Keys carry the `apisix.` prefix. The values that ship, env-var names and gateway
 | `apisix.ngsild.opa.policy` | default `civitas/ngsild/decision` (D10: OPA decides the rules of the plugin) | saga |
 | `apisix.ngsild.history.enabled` | default `true` (D-e); the same value as the history switch of the broker | saga |
 | `apisix.ngsild.anonymous-max-lifetime` | ISO-8601, default `PT1H` | saga |
-| `apisix.ngsild.resolve-targets` | default `true` (guard key `resolve_targets`); never `false` outside a local dev environment | saga |
-| `apisix.ngsild.max-join-level` | default `1` | saga |
 | `apisix.proxy.rewrite.headers.remove` | | saga |
 
 Either `apisix.frost.basic.auth.username` (with its password) or `apisix.frost.api.key` MUST be set, and
@@ -198,8 +195,7 @@ Either `apisix.frost.basic.auth.username` (with its password) or `apisix.frost.a
 each missing required saga setting fail initialization with a message naming the key, so the adapter never
 starts with a partial gateway configuration. `apisix.geoserver.url` is validated when an `OWS` slug is
 routed, not at startup; the required `apisix.ngsild.*` keys have no default and are validated when an
-`NGSI_LD` slug is routed. An invalid `apisix.ngsild.anonymous-max-lifetime` or `apisix.ngsild.max-join-level`
-fails initialization. Trailing slashes are stripped from `apisix.api.public.url`, `apisix.geoserver.url` and
+`NGSI_LD` slug is routed. An invalid `apisix.ngsild.anonymous-max-lifetime` fails initialization. Trailing slashes are stripped from `apisix.api.public.url`, `apisix.geoserver.url` and
 the `apisix.ngsild.*` URLs.
 
 ## Error codes

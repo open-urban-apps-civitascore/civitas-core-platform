@@ -11,7 +11,6 @@ package de.civitascore.configadapter.ngsild;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import de.civitascore.configadapter.adapter.AbstractSagaCommandHandler.SagaApiException;
-import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextUrls;
 import de.civitascore.configadapter.model.dataset.NgsiLdIds;
 import de.civitascore.configadapter.util.OkHttpJson;
@@ -30,8 +29,9 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 
 /**
- * The calls to Scorpio's NGSI-LD API. All datasets share the default tenant, so no request carries
- * an {@code NGSILD-Tenant} header; the dataset prefix of the IDs selects the data of a dataset.
+ * The calls to Scorpio's NGSI-LD API for one dataset. Each dataset is one broker tenant, so every
+ * request carries the header {@code NGSILD-Tenant: <datasetId>}. Scorpio creates the tenant on its
+ * first use.
  */
 // One method per Scorpio call plus the shared request helpers.
 @SuppressWarnings("PMD.TooManyMethods")
@@ -49,46 +49,46 @@ class ScorpioClient {
   private static final String BATCH_QUERY_PATH = API + "entityOperations/query";
   private static final String TEMPORAL_QUERY_PATH = API + "temporal/entityOperations/query";
   private static final String LIMIT = "limit";
-  private static final String CONTEXTS_SEGMENT = "/jsonldContexts/";
   private static final int BAD_REQUEST = 400;
   private static final int NOT_FOUND = 404;
   private static final int MULTI_STATUS = 207;
 
+  /** A query without type that matches every entity ID. */
+  private static final Map<String, Object> ALL_IDS_QUERY =
+      Map.of("type", "Query", "entities", List.of(Map.of("idPattern", ".*")));
+
   private final Supplier<OkHttpClient> client;
   private final String baseUrl;
+  private final String datasetId;
   private final boolean historyEnabled;
-  private final String contextInternalBase;
 
   /**
+   * @param datasetId the dataset, a UUID: the broker tenant of every request
    * @param historyEnabled whether Scorpio keeps the history; then a temporal API that answers 400
    *     or 404 is an error and not "history off"
-   * @param contextInternalBase root URL of the read listener of the context backend, where Scorpio
-   *     resolves the {@code @context} documents ({@code <base>/<datasetId>/<context ID>})
    */
   ScorpioClient(
-      Supplier<OkHttpClient> client,
-      String baseUrl,
-      boolean historyEnabled,
-      String contextInternalBase) {
+      Supplier<OkHttpClient> client, String baseUrl, String datasetId, boolean historyEnabled) {
     this.client = client;
     this.baseUrl = baseUrl;
+    this.datasetId = NgsiLdContextUrls.requireDatasetId(datasetId);
     this.historyEnabled = historyEnabled;
-    this.contextInternalBase = contextInternalBase;
   }
 
   /**
-   * Checks that Scorpio answers {@code GET /ngsi-ld/v1/types} with 200.
+   * Checks that Scorpio answers {@code GET /ngsi-ld/v1/types} of the tenant with 200. This also
+   * creates the tenant, so reads of a dataset without data return empty results.
    *
    * @throws SagaApiException otherwise
    */
   void checkReachable() {
-    Request request = OkHttpJson.jsonRequest(url(TYPES_PATH).build()).get().build();
+    Request request = request(url(TYPES_PATH).build()).get().build();
     try (Response response = OkHttpJson.execute(client.get(), request)) {
       check(response, "Scorpio reachability check");
     }
   }
 
-  /** All subscriptions of the broker, read page by page. */
+  /** All subscriptions of the dataset, read page by page. */
   List<Map<String, Object>> subscriptions() {
     List<Map<String, Object>> all = new ArrayList<>();
     for (int offset = 0; ; offset += PAGE_SIZE) {
@@ -98,26 +98,6 @@ class ScorpioClient {
       if (page.size() < PAGE_SIZE) {
         return all;
       }
-    }
-  }
-
-  /**
-   * Changes members of a subscription ({@code PATCH}, JSON without {@code @context}). Scorpio
-   * replaces the stored context of the subscription with the context of each PATCH, so the request
-   * carries the internal URL of its context in the {@code Link} header, like the guard plugin does
-   * (Q23). Without one, Scorpio compacts the notifications with the core context.
-   *
-   * @param subscription the subscription as Scorpio returns it
-   */
-  void patchSubscription(Map<String, Object> subscription, Map<String, Object> members) {
-    String id = Subscriptions.idOf(subscription);
-    HttpUrl url = url(SUBSCRIPTIONS_PATH).addPathSegment(id).build();
-    Request.Builder builder = OkHttpJson.jsonRequest(url).patch(scorpioBody(members));
-    internalContext(subscription, contextInternalBase)
-        .ifPresent(context -> builder.header("Link", contextLink(context)));
-    Request request = builder.build();
-    try (Response response = OkHttpJson.execute(client.get(), request)) {
-      check(response, "Patch Scorpio subscription " + Subscriptions.masked(id));
     }
   }
 
@@ -134,62 +114,52 @@ class ScorpioClient {
   }
 
   /**
-   * One page of the entities whose ID starts with the prefix, of any type, with {@code POST
-   * /entityOperations/query} and only an {@code idPattern}.
+   * One page of the entities of the dataset, of any type, with {@code POST /entityOperations/query}
+   * and only an {@code idPattern} that matches every ID.
    *
    * @return empty if Scorpio rejects a query without type (HTTP 400)
    */
-  Optional<List<Map<String, Object>>> entitiesByIdPattern(String idPrefix, int offset) {
+  Optional<List<Map<String, Object>>> entities(int offset) {
     HttpUrl url = page(url(BATCH_QUERY_PATH), offset).build();
-    Request request =
-        OkHttpJson.jsonRequest(url).post(scorpioBody(idPatternQuery(idPrefix))).build();
+    Request request = request(url).post(scorpioBody(ALL_IDS_QUERY)).build();
     try (Response response = OkHttpJson.execute(client.get(), request)) {
       if (response.code() == BAD_REQUEST) {
         return Optional.empty();
       }
-      check(response, "Query Scorpio entities by idPattern");
+      check(response, "Query Scorpio entities");
       return Optional.of(readList(response));
     }
   }
 
   /**
-   * One page of the entities with history whose ID starts with the prefix, of any type, also of
-   * entities that no longer exist, with {@code POST /temporal/entityOperations/query} and only an
-   * {@code idPattern}. {@code lastN=1} keeps the answer small; only the ID and type are used.
+   * One page of the entities of the dataset with history, of any type, also of entities that no
+   * longer exist, with {@code POST /temporal/entityOperations/query} and only an {@code idPattern}
+   * that matches every ID. {@code lastN=1} keeps the answer small; only the ID and type are used.
    *
    * @return empty if Scorpio has no temporal API (HTTP 400 or 404) and the history is off
    * @throws SagaApiException for HTTP 400 or 404 when the history is on
    */
-  Optional<List<Map<String, Object>>> temporalEntitiesByIdPattern(String idPrefix, int offset) {
+  Optional<List<Map<String, Object>>> temporalEntities(int offset) {
     HttpUrl url = page(url(TEMPORAL_QUERY_PATH), offset).addQueryParameter("lastN", "1").build();
-    Request request =
-        OkHttpJson.jsonRequest(url).post(scorpioBody(idPatternQuery(idPrefix))).build();
+    Request request = request(url).post(scorpioBody(ALL_IDS_QUERY)).build();
     try (Response response = OkHttpJson.execute(client.get(), request)) {
       if (!historyEnabled && (response.code() == BAD_REQUEST || response.code() == NOT_FOUND)) {
         return Optional.empty();
       }
-      check(response, "Query Scorpio temporal entities by idPattern");
+      check(response, "Query Scorpio temporal entities");
       return Optional.of(readList(response));
     }
   }
 
-  private static Map<String, Object> idPatternQuery(String idPrefix) {
-    return Map.of("type", "Query", "entities", List.of(Map.of("idPattern", "^" + idPrefix + ".*")));
-  }
-
-  /** One page of the entities of a type whose ID starts with the prefix. */
-  List<Map<String, Object>> entitiesOfType(String idPrefix, String type, int offset) {
-    HttpUrl url =
-        page(url(ENTITIES_PATH), offset)
-            .addQueryParameter("type", type)
-            .addQueryParameter("idPattern", "^" + idPrefix + ".*")
-            .build();
+  /** One page of the entities of a type. */
+  List<Map<String, Object>> entitiesOfType(String type, int offset) {
+    HttpUrl url = page(url(ENTITIES_PATH), offset).addQueryParameter("type", type).build();
     return getList(url, "Query Scorpio entities of type " + type);
   }
 
-  /** The entity types of the whole broker, {@code GET /types} ({@code typeList}). */
+  /** The entity types of the dataset, {@code GET /types} ({@code typeList}). */
   List<String> types() {
-    Request request = OkHttpJson.jsonRequest(url(TYPES_PATH).build()).get().build();
+    Request request = request(url(TYPES_PATH).build()).get().build();
     try (Response response = OkHttpJson.execute(client.get(), request)) {
       check(response, "List Scorpio entity types");
       Object typeList = OkHttpJson.readJsonMap(response).get("typeList");
@@ -213,7 +183,7 @@ class ScorpioClient {
    */
   void deleteEntities(List<String> ids) {
     RequestBody body = scorpioBody(ids);
-    Request request = OkHttpJson.jsonRequest(url(BATCH_DELETE_PATH).build()).post(body).build();
+    Request request = request(url(BATCH_DELETE_PATH).build()).post(body).build();
     String operation = "Batch delete of " + ids.size() + " Scorpio entities";
     try (Response response = OkHttpJson.execute(client.get(), request)) {
       check(response, operation);
@@ -268,7 +238,7 @@ class ScorpioClient {
   }
 
   private boolean delete(HttpUrl url, String operation, boolean badRequestIsAbsent) {
-    Request request = OkHttpJson.jsonRequest(url).delete().build();
+    Request request = request(url).delete().build();
     try (Response response = OkHttpJson.execute(client.get(), request)) {
       if (response.code() == NOT_FOUND || badRequestIsAbsent && response.code() == BAD_REQUEST) {
         return false;
@@ -279,7 +249,7 @@ class ScorpioClient {
   }
 
   private List<Map<String, Object>> getList(HttpUrl url, String operation) {
-    Request request = OkHttpJson.jsonRequest(url).get().build();
+    Request request = request(url).get().build();
     try (Response response = OkHttpJson.execute(client.get(), request)) {
       check(response, operation);
       return readList(response);
@@ -308,6 +278,10 @@ class ScorpioClient {
         .addQueryParameter("offset", String.valueOf(offset));
   }
 
+  private Request.Builder request(HttpUrl url) {
+    return OkHttpJson.jsonRequest(url).header(NgsiLdIds.TENANT_HEADER, datasetId);
+  }
+
   private HttpUrl.Builder url(String path) {
     return OkHttpJson.url(baseUrl, path).newBuilder();
   }
@@ -326,44 +300,8 @@ class ScorpioClient {
   }
 
   /**
-   * The internal URL of the {@code @context} of the subscription (Q23, D16). Its {@code
-   * jsonldContext} is the public URL {@code <public base>/<slug>/ngsi-ld/v1/jsonldContexts/<context
-   * ID>}; the internal URL is {@code <internal base>/<datasetId>/<context ID>}, with the Dataset of
-   * the subscription ID. Scorpio replaces the stored context of a subscription on each PATCH, so a
-   * PATCH must send it again.
-   *
-   * @return empty for the core context, for a {@code jsonldContext} of another form, or for a
-   *     subscription ID without a Dataset that is a UUID
-   */
-  private static Optional<String> internalContext(
-      Map<String, Object> subscription, String internalBase) {
-    if (!(subscription.get("jsonldContext") instanceof String url)) {
-      return Optional.empty();
-    }
-    int at = url.lastIndexOf(CONTEXTS_SEGMENT);
-    if (at < 0) {
-      return Optional.empty();
-    }
-    Optional<String> datasetId =
-        NgsiLdIds.parseSubscriptionId(Subscriptions.idOf(subscription))
-            .map(NgsiLdIds.SubscriptionId::datasetId)
-            .filter(NgsiLdContextUrls::isDatasetId);
-    if (datasetId.isEmpty()) {
-      return Optional.empty();
-    }
-    return NgsiLdContextId.parse(url.substring(at + CONTEXTS_SEGMENT.length()))
-        .map(id -> NgsiLdContextUrls.contextUrl(internalBase, datasetId.get(), id));
-  }
-
-  private static String contextLink(String context) {
-    return "<"
-        + context
-        + ">; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"";
-  }
-
-  /**
    * JSON body with the content type {@code application/json} and no charset parameter. OkHttp adds
-   * {@code ; charset=utf-8} to a String body, and Scorpio rejects that with 415 on PATCH.
+   * {@code ; charset=utf-8} to a String body, which Scorpio can reject with 415.
    */
   private static RequestBody scorpioBody(Object value) {
     try {
