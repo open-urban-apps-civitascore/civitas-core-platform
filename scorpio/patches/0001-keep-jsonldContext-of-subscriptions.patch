@@ -1,0 +1,298 @@
+CIVITAS/CORE patch of Scorpio 6.0.1 (spec epic-295, Q23 option A). See README.md.
+
+Keep the jsonldContext of a subscription as the URL of its notifications, never load it, set the
+Link header after a PATCH, and send the tenant header only for a named tenant.
+
+Applies to the source of Scorpio (BSD-3-Clause), commit 59675831.
+---
+diff --git a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/tools/SubscriptionTools.java b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/tools/SubscriptionTools.java
+index 3397ffd..67235b8 100644
+--- a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/tools/SubscriptionTools.java
++++ b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/tools/SubscriptionTools.java
+@@ -381,11 +381,8 @@ public class SubscriptionTools {
+ 	}
+ 
+ 	public static Uni<Context> getContextForNotification(JsonLDService ldService, SubscriptionRequest potentialSub) {
+-		if (potentialSub.getPayload().containsKey(NGSIConstants.NGSI_LD_JSONLD_CONTEXT)) {
+-			Object payloadAtContext = ((List<Map<String, Object>>) potentialSub.getPayload()
+-					.get(NGSIConstants.NGSI_LD_JSONLD_CONTEXT)).get(0).get(JsonLdConsts.VALUE);
+-			return ldService.parse(payloadAtContext);
+-		}
++		// CIVITAS/CORE: compact with the stored context of the subscription. jsonldContext is only
++		// the URL that the notification announces; it is not loaded (it can need credentials).
+ 		return Uni.createFrom().item(potentialSub.getContext());
+ 	}
+ 
+diff --git a/SubscriptionManager/src/main/java/eu/neclab/ngsildbroker/subscriptionmanager/controller/SubscriptionController.java b/SubscriptionManager/src/main/java/eu/neclab/ngsildbroker/subscriptionmanager/controller/SubscriptionController.java
+index 2f9b384..1933cf7 100644
+--- a/SubscriptionManager/src/main/java/eu/neclab/ngsildbroker/subscriptionmanager/controller/SubscriptionController.java
++++ b/SubscriptionManager/src/main/java/eu/neclab/ngsildbroker/subscriptionmanager/controller/SubscriptionController.java
+@@ -105,12 +105,10 @@ public class SubscriptionController {
+ 
+ 		return HttpUtils.expandBody(request, map, AppConstants.SUBSCRIPTION_CREATE_PAYLOAD, ldService).onItem()
+ 				.transformToUni(tuple -> {
+-					Uni<Context> contextLink;
+-					if (map.containsKey(NGSIConstants.JSONLD_CONTEXT)) {
+-						contextLink = ldService.parse(map.get(NGSIConstants.JSONLD_CONTEXT));
+-					} else {
+-						contextLink = Uni.createFrom().item(tuple.getItem1());
+-					}
++					// CIVITAS/CORE: the context of the request is the context of the subscription.
++					// jsonldContext is only the URL that the notifications announce; it is not loaded
++					// (it can be a public URL that needs credentials).
++					Uni<Context> contextLink = Uni.createFrom().item(tuple.getItem1());
+ 					return contextLink.onItem().transformToUni(ctx -> {
+ 						return subService
+ 								.createSubscription(otherHead, tenant, tuple.getItem2(),
+diff --git a/SubscriptionManager/src/main/java/eu/neclab/ngsildbroker/subscriptionmanager/service/SubscriptionService.java b/SubscriptionManager/src/main/java/eu/neclab/ngsildbroker/subscriptionmanager/service/SubscriptionService.java
+index 5804e03..924af60 100644
+--- a/SubscriptionManager/src/main/java/eu/neclab/ngsildbroker/subscriptionmanager/service/SubscriptionService.java
++++ b/SubscriptionManager/src/main/java/eu/neclab/ngsildbroker/subscriptionmanager/service/SubscriptionService.java
+@@ -395,7 +395,7 @@ public class SubscriptionService implements CSourceHandler, BaseRequestHandler {
+ 						request.getSubscription().addOtherHead(NGSIConstants.LINK_HEADER,
+ 								"<%s>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\""
+ 										.formatted(request.getSubscription().getJsonldContext()));
+-						request.getSubscription().addOtherHead(NGSIConstants.TENANT_HEADER, request.getTenant());
++						addTenantHeader(request.getSubscription(), request.getTenant());
+ 						request.setSendTimestamp(-1);
+ 						if (isIntervalSub(request)) {
+ 							synchronized (tableLock) {
+@@ -454,6 +454,14 @@ public class SubscriptionService implements CSourceHandler, BaseRequestHandler {
+ 		this.microServiceUtils.registerCSourceReceiver(this);
+ 	}
+ 
++	// CIVITAS/CORE: like a create, send the tenant header only for a tenant that the client named.
++	// Upstream sends the internal key of the default tenant to the receiver after a reload.
++	private static void addTenantHeader(Subscription subscription, String tenant) {
++		if (!AppConstants.INTERNAL_NULL_KEY.equals(tenant)) {
++			subscription.addOtherHead(NGSIConstants.TENANT_HEADER, tenant);
++		}
++	}
++
+ 	private boolean isIntervalSub(SubscriptionRequest request) {
+ 		return request.getSubscription().getTimeInterval() > 0;
+ 	}
+@@ -475,7 +483,12 @@ public class SubscriptionService implements CSourceHandler, BaseRequestHandler {
+ 		Map<String, Object> tmp = request.getContext().serialize();
+ 
+ 		return localContextService.createImplicitly(tenant, tmp).onItem().transformToUni(contextId -> {
+-			String ctxUrl = microServiceUtils.getGatewayString() + NGSIConstants.JSONLD_CONTEXTS + contextId;
++			// CIVITAS/CORE: keep the jsonldContext of the client as the URL of the notifications.
++			// Without one, the URL of the implicit context (upstream behaviour).
++			String givenCtxUrl = request.getSubscription().getJsonldContext();
++			String ctxUrl = givenCtxUrl != null && !givenCtxUrl.isBlank() ? givenCtxUrl
++					: microServiceUtils.getGatewayString() + NGSIConstants.JSONLD_CONTEXTS + contextId;
++			request.getSubscription().setJsonldContext(ctxUrl);
+ 			request.getSubscription().getOtherHead().add(NGSIConstants.LINK_HEADER,
+ 					"<%s>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\""
+ 							.formatted(ctxUrl));
+@@ -649,6 +662,12 @@ public class SubscriptionService implements CSourceHandler, BaseRequestHandler {
+ 							try {
+ 								updatedRequest = new SubscriptionRequest(tenant, subscriptionId, tup.getItem1(), ctx,
+ 										false);
++								// CIVITAS/CORE: the same headers as after a reload (startup,
++								// syncUpdateSubscription); upstream sends no Link header after a PATCH.
++								updatedRequest.getSubscription().addOtherHead(NGSIConstants.LINK_HEADER,
++										"<%s>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\""
++												.formatted(updatedRequest.getSubscription().getJsonldContext()));
++								addTenantHeader(updatedRequest.getSubscription(), tenant);
+ 							} catch (Exception e) {
+ 								return Uni.createFrom().failure(e);
+ 							}
+@@ -1837,7 +1856,7 @@ public class SubscriptionService implements CSourceHandler, BaseRequestHandler {
+ 					request.getSubscription().addOtherHead(NGSIConstants.LINK_HEADER,
+ 							"<%s>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\""
+ 									.formatted(request.getSubscription().getJsonldContext()));
+-					request.getSubscription().addOtherHead(NGSIConstants.TENANT_HEADER, request.getTenant());
++					addTenantHeader(request.getSubscription(), request.getTenant());
+ 					request.setSendTimestamp(-1);
+ 					if (isIntervalSub(request)) {
+ 						synchronized (tableLock) {
+diff --git a/SubscriptionManager/src/test/java/eu/neclab/ngsildbroker/subscriptionmanager/service/CivitasJsonldContextTest.java b/SubscriptionManager/src/test/java/eu/neclab/ngsildbroker/subscriptionmanager/service/CivitasJsonldContextTest.java
+new file mode 100644
+index 0000000..89d37d0
+--- /dev/null
++++ b/SubscriptionManager/src/test/java/eu/neclab/ngsildbroker/subscriptionmanager/service/CivitasJsonldContextTest.java
+@@ -0,0 +1,182 @@
++package eu.neclab.ngsildbroker.subscriptionmanager.service;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertNull;
++import static org.junit.jupiter.api.Assertions.assertSame;
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.verifyNoInteractions;
++import static org.mockito.Mockito.when;
++
++import java.lang.reflect.Field;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++
++import com.fasterxml.jackson.databind.ObjectMapper;
++import com.github.jsonldjava.core.Context;
++import com.github.jsonldjava.core.JsonLDService;
++import com.google.common.collect.Table;
++
++import eu.neclab.ngsildbroker.commons.constants.AppConstants;
++import eu.neclab.ngsildbroker.commons.constants.NGSIConstants;
++import eu.neclab.ngsildbroker.commons.datatypes.requests.subscription.SubscriptionRequest;
++import eu.neclab.ngsildbroker.commons.tools.MicroServiceUtils;
++import eu.neclab.ngsildbroker.commons.tools.SubscriptionTools;
++import eu.neclab.ngsildbroker.subscriptionmanager.repository.SubscriptionInfoDAO;
++import io.smallrye.mutiny.Uni;
++import io.smallrye.mutiny.tuples.Tuple2;
++import io.vertx.core.http.impl.headers.HeadersMultiMap;
++
++/**
++ * CIVITAS/CORE patch (spec epic-295, Q23): the jsonldContext of a subscription is the URL that the
++ * notifications announce. Scorpio keeps it and never loads it; it compacts with the context of the
++ * request. Plain unit test, no Quarkus (the other tests of the module need Dev Services).
++ */
++public class CivitasJsonldContextTest {
++
++	private static final String PUBLIC_CTX = "https://api.example.org/weather/ngsi-ld/v1/jsonldContexts/"
++			+ "urn:civitas:ds:WeatherObserved:WeatherObserved";
++	private static final String GATEWAY = "http://localhost:9090/";
++	private static final String SUB_ID = "urn:ngsi-ld:Subscription:1";
++
++	private SubscriptionService service;
++	private SubscriptionInfoDAO subDAO;
++	private LocalContextService localContextService;
++	private JsonLDService ldService;
++	private Context context;
++
++	@BeforeEach
++	void setUp() throws Exception {
++		service = new SubscriptionService();
++		subDAO = mock(SubscriptionInfoDAO.class);
++		localContextService = mock(LocalContextService.class);
++		ldService = mock(JsonLDService.class);
++		MicroServiceUtils microServiceUtils = mock(MicroServiceUtils.class);
++		context = mock(Context.class);
++		when(microServiceUtils.getGatewayString()).thenReturn(GATEWAY);
++		when(localContextService.createImplicitly(any(), any())).thenReturn(Uni.createFrom().item("ctx-1"));
++		when(subDAO.createSubscription(any(), any())).thenReturn(Uni.createFrom().voidItem());
++		set("subDAO", subDAO);
++		set("localContextService", localContextService);
++		set("ldService", ldService);
++		set("microServiceUtils", microServiceUtils);
++	}
++
++	private void set(String name, Object value) throws Exception {
++		Field field = SubscriptionService.class.getDeclaredField(name);
++		field.setAccessible(true);
++		field.set(service, value);
++	}
++
++	@SuppressWarnings("unchecked")
++	private <T> T get(String name) throws Exception {
++		Field field = SubscriptionService.class.getDeclaredField(name);
++		field.setAccessible(true);
++		return (T) field.get(service);
++	}
++
++	@SuppressWarnings("unchecked")
++	private static Map<String, Object> expandedSubscription(String jsonldContext) throws Exception {
++		String json = "{\"https://uri.etsi.org/ngsi-ld/entities\":[{\"@type\":"
++				+ "[\"https://uri.etsi.org/ngsi-ld/default-context/WeatherObserved\"]}],\"@id\":\"" + SUB_ID + "\","
++				+ "\"https://uri.etsi.org/ngsi-ld/notification\":[{\"https://uri.etsi.org/ngsi-ld/endpoint\":"
++				+ "[{\"https://uri.etsi.org/ngsi-ld/accept\":[{\"@value\":\"application/json\"}],"
++				+ "\"https://uri.etsi.org/ngsi-ld/uri\":[{\"@value\":\"https://receiver.example.org/notify\"}]}],"
++				+ "\"https://uri.etsi.org/ngsi-ld/format\":[{\"@value\":\"normalized\"}]}],"
++				+ "\"@type\":[\"https://uri.etsi.org/ngsi-ld/Subscription\"]}";
++		Map<String, Object> payload = new ObjectMapper().readValue(json, Map.class);
++		if (jsonldContext != null) {
++			Map<String, Object> value = new HashMap<>();
++			value.put(NGSIConstants.JSON_LD_VALUE, jsonldContext);
++			payload.put(NGSIConstants.NGSI_LD_JSONLD_CONTEXT, List.of(value));
++		}
++		return payload;
++	}
++
++	private static String linkTo(String url) {
++		return "<" + url + ">; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"";
++	}
++
++	private SubscriptionRequest stored(String tenant) throws Exception {
++		Table<String, String, SubscriptionRequest> subs = get("tenant2subscriptionId2Subscription");
++		return subs.get(tenant, SUB_ID);
++	}
++
++	@SuppressWarnings("unchecked")
++	private static Object storedJsonldContext(SubscriptionRequest request) {
++		return ((List<Map<String, Object>>) request.getPayload().get(NGSIConstants.NGSI_LD_JSONLD_CONTEXT)).get(0)
++				.get(NGSIConstants.JSON_LD_VALUE);
++	}
++
++	@Test
++	void createKeepsTheJsonldContextOfTheClient() throws Exception {
++		service.createSubscription(new HeadersMultiMap(), AppConstants.INTERNAL_NULL_KEY,
++				expandedSubscription(PUBLIC_CTX), context, null).await().indefinitely();
++
++		SubscriptionRequest request = stored(AppConstants.INTERNAL_NULL_KEY);
++		assertEquals(PUBLIC_CTX, request.getSubscription().getJsonldContext());
++		assertEquals(PUBLIC_CTX, storedJsonldContext(request));
++		assertEquals(List.of(linkTo(PUBLIC_CTX)),
++				request.getSubscription().getOtherHead().getAll(NGSIConstants.LINK_HEADER));
++		// not loaded
++		verifyNoInteractions(ldService);
++	}
++
++	@Test
++	void createWithoutJsonldContextKeepsTheUpstreamUrl() throws Exception {
++		service.createSubscription(new HeadersMultiMap(), AppConstants.INTERNAL_NULL_KEY,
++				expandedSubscription(null), context, null).await().indefinitely();
++
++		SubscriptionRequest request = stored(AppConstants.INTERNAL_NULL_KEY);
++		String upstream = GATEWAY + NGSIConstants.JSONLD_CONTEXTS + "ctx-1";
++		assertEquals(upstream, request.getSubscription().getJsonldContext());
++		assertEquals(upstream, storedJsonldContext(request));
++		assertEquals(List.of(linkTo(upstream)),
++				request.getSubscription().getOtherHead().getAll(NGSIConstants.LINK_HEADER));
++	}
++
++	@Test
++	void notificationsCompactWithTheStoredContextAndDoNotLoadTheUrl() throws Exception {
++		SubscriptionRequest request = new SubscriptionRequest(AppConstants.INTERNAL_NULL_KEY,
++				expandedSubscription(PUBLIC_CTX), context);
++
++		Context used = SubscriptionTools.getContextForNotification(ldService, request).await().indefinitely();
++
++		assertSame(context, used);
++		verifyNoInteractions(ldService);
++	}
++
++	@SuppressWarnings({ "unchecked", "rawtypes" })
++	private SubscriptionRequest patch(String tenant) throws Exception {
++		Context patchContext = mock(Context.class);
++		when(patchContext.serialize()).thenReturn(new HashMap<>(Map.of("@context", List.of("internal"))));
++		when(subDAO.updateSubscription(any(), any())).thenReturn(
++				Uni.createFrom().item((Tuple2) Tuple2.of(expandedSubscription(PUBLIC_CTX), List.of("internal"))));
++		when(ldService.parsePure(any())).thenReturn(Uni.createFrom().item(context));
++		Map<String, Object> update = new HashMap<>();
++		update.put("@type", List.of("https://uri.etsi.org/ngsi-ld/Subscription"));
++		service.updateSubscription(tenant, SUB_ID, update, patchContext, null).await().indefinitely();
++		return stored(tenant);
++	}
++
++	@Test
++	void patchSetsTheLinkHeaderOfTheStoredJsonldContext() throws Exception {
++		SubscriptionRequest request = patch(AppConstants.INTERNAL_NULL_KEY);
++
++		assertEquals(List.of(linkTo(PUBLIC_CTX)),
++				request.getSubscription().getOtherHead().getAll(NGSIConstants.LINK_HEADER));
++		// default tenant: no tenant header to the receiver
++		assertNull(request.getSubscription().getOtherHead().get(NGSIConstants.TENANT_HEADER));
++	}
++
++	@Test
++	void patchSendsTheTenantHeaderOfANamedTenant() throws Exception {
++		SubscriptionRequest request = patch("city");
++
++		assertEquals("city", request.getSubscription().getOtherHead().get(NGSIConstants.TENANT_HEADER));
++	}
++}

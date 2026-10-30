@@ -1,0 +1,89 @@
+# Patches to Scorpio
+
+The image build applies every `*.patch` in this directory to the pinned Scorpio source
+(`git apply`, in name order) and runs the tests that the patches add (`Civitas*Test`). A patch
+that does not fit the source stops the build. Check every patch again when you update Scorpio.
+
+| Patch | Why | Spec |
+|---|---|---|
+| `0001-keep-jsonldContext-of-subscriptions.patch` | The context URL of a subscription is the same in both directions: the `jsonldContext` that the client sends is the URL in the notifications (`Link` header, `@context`) and in `GET /subscriptions/{id}`. Scorpio does not load it, because the public URL needs credentials; it compacts with the context of the request, which the guard plugin sets to the internal form of the same document. Also: the `Link` header after a PATCH (upstream sends none), and the tenant header only for a named tenant (upstream sends its internal key of the default tenant after a restart) | epic-295, Q23 (option A) |
+| `0002-tenant-schema-isolation.patch` | One PostgreSQL schema for each tenant instead of one database, selected with `SCORPIO_TENANT_ISOLATION`. Each Dataset is one tenant (the gateway sets `NGSILD-Tenant`). The Scorpio user needs no `CREATEDB` | epic-295, D18 |
+| `0003-load-subscription-context-of-tenants.patch` | Upstream fault: a subscription in a named tenant stops Scorpio at the next start (NullPointerException), in both isolation modes. Scorpio stores every context in the default tenant, but loads it from the tenant | epic-295, D18 |
+| `0004-blocking-subscription-sync-handlers.patch` | Upstream fault: the Kafka handlers of the subscription sync run on the event loop. When the first sync or alive message arrives while Scorpio starts, it creates the subscription service there, whose start blocks; the start fails and the readiness stays DOWN. With many tenants the start takes longer, so this happens often. The handlers now run on a worker thread (`@Blocking`) | epic-295, D18 |
+
+## Changes of patch 0001
+
+| File | Change |
+|---|---|
+| `SubscriptionController` (create) | The context of the subscription is the context of the request. Upstream loads `jsonldContext` and uses it instead |
+| `SubscriptionService.createSubscription` | Keeps the `jsonldContext` of the client as the URL of the notifications. Without one, the URL of the implicit context (upstream) |
+| `SubscriptionService.updateSubscription` | Sets the `Link` header (stored `jsonldContext`) and the tenant header, as a reload does |
+| `SubscriptionService` reload and sync | Tenant header only for a named tenant |
+| `SubscriptionTools.getContextForNotification` | Always the stored context of the subscription; never loads `jsonldContext` |
+| `CivitasJsonldContextTest` (new) | Plain unit tests: create with and without `jsonldContext`, notification context not loaded, PATCH headers for the default and a named tenant |
+
+Contract with the `ngsi-ld-guard` plugin: on create and PATCH the plugin sends `jsonldContext`
+(the public URL) in the body, no `@context` in the body, and the internal URL of the same
+document in the `Link` header (`Content-Type: application/json`). A PATCH without a context
+replaces the stored compaction context with the core context.
+
+## Changes of patch 0002
+
+`SCORPIO_TENANT_ISOLATION` (`scorpio.tenant.isolation`):
+
+| Value | Behaviour |
+|---|---|
+| `database` (default) | Upstream: Scorpio creates one database `ngb<hash>` for each tenant |
+| `schema` | Scorpio creates one schema `ngb_<32 hex>` for each tenant in the configured database (`DBNAME`) |
+
+Any other value stops the start. In schema mode, the first access to a tenant (read or write, header
+`NGSILD-Tenant`) creates its schema, so a tenant without data reads as empty, not as 404
+`TenantNotFound` (database mode: upstream, only a write creates the tenant). The gateway sets the
+tenant from the route, so a client cannot create schemas. The
+default tenant (no header) stays in the schema `public`.
+
+| File | Change |
+|---|---|
+| `ConnectionManager` | In schema mode: `CREATE SCHEMA IF NOT EXISTS` instead of `CREATE DATABASE` (a parallel create by another instance counts as success). All named tenants share one pool of the configured database, without a cache of prepared statements (a cached plan keeps the row types of its schema): each use sets `search_path TO <schema>,public` on the connection, and the statements run as upstream, each in its own transaction. One pool for each tenant would need connections in the number of tenants. The first access of a tenant creates and migrates its schema once (parallel requests share it), with Flyway on a worker thread and a JDBC data source that is closed afterwards. A schema with the last migration of the default tenant needs no Flyway run, so the start stays fast with many tenants. The table `tenant` keeps the schema name in `database_name`. Database mode is unchanged |
+| `CivitasTenantSchema` (new) | Schema name: `ngb_` and the first 16 bytes of the SHA-256 of the tenant name. Upstream uses `String.hashCode()`, so two tenant names with the same hash code (for example `Aa` and `BB`) would share one database. Resource provider for Flyway that replaces `public.` in the migrations with the tenant schema (the migrations name the Scorpio tables and functions with `public.`) |
+| `CivitasTenantSchemaTest` (new) | Plain unit tests: mode, schema name, `search_path`, JDBC URL, rewrite of the migrations |
+
+Fail closed: the `search_path` of a tenant ends with `public`, because PostGIS is in `public`. An
+object that is missing in the tenant schema would resolve to the object of the default tenant.
+So after the migration, Scorpio compares the tables, views and functions of the tenant schema
+with those of `public` (objects of extensions do not count). When the migration fails or an object
+is missing, Scorpio does not use the tenant: at start, Scorpio does not start (tested); when the
+tenant is created at run time, the request fails with an internal error (not tested). Do not create other tables or functions in `public` of the Scorpio database.
+
+Rights of the database user (`DBUSER`):
+
+| Mode | Rights |
+|---|---|
+| `database` | `CREATEDB`. The new databases need PostGIS (`CREATE EXTENSION postgis` in every new database: superuser, or PostGIS in `template1`) |
+| `schema` | Owner of the database `DBNAME`, or `CREATE` on it. No `CREATEDB`, no superuser. PostGIS once in `DBNAME` (as for the default tenant). The owner of a schema may drop it: `DROP SCHEMA <schema> CASCADE` and `DELETE FROM tenant WHERE tenant_id = '<tenant>'`. Scorpio has no API to delete a tenant |
+
+For example (as the administrator of the database server):
+
+```sql
+CREATE ROLE scorpio LOGIN PASSWORD '...' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE DATABASE ngb OWNER scorpio;
+\c ngb
+CREATE EXTENSION IF NOT EXISTS postgis;
+```
+
+In the deployment (civitas-core-deployment, `components/scorpio/databases.yaml`), the user
+`ngsild` is the owner of its database; schema mode needs no other right.
+
+Not changed: a switch of the mode does not move existing tenants. A tenant created in database
+mode is not found in schema mode, and the reverse. Switch only on an empty broker, or move the
+data yourself.
+
+## Changes of patch 0003
+
+| File | Change |
+|---|---|
+| `SubscriptionInfoDAO.loadSubscriptions` | When the context of a subscription is not in the tenant, read it from the table `contexts` of the default tenant (as `RegistrySubscriptionInfoDAO` does for the registry subscriptions) |
+
+Without the patch, Scorpio 6.0.1 does not start again after a subscription was created in a named
+tenant: `Failed to read context for subscription … on tenant …`, then a NullPointerException.
+Verified with the unpatched source and the in-memory build (2026-10-28).
