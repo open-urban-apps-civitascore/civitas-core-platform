@@ -67,13 +67,12 @@ const Row = ({ field, role, depth, status, shouldShowRequirement }: RowProps) =>
 
   if (role === 'target') {
     const requirement = requirementOf(field)
-    const requirementLabel = requirement ? requirementLabelKey(requirement) : undefined
     const marker =
       shouldShowRequirement && requirement && !field.children?.length ? (
         <span
           className={requirement === 'lookup' ? 'font-bold text-blue-600' : 'font-bold text-destructive'}
-          title={t(requirementLabel)}
-          aria-label={t(requirementLabel)}
+          title={t(requirementLabelKey(requirement))}
+          aria-label={t(requirementLabelKey(requirement))}
         >
           *
         </span>
