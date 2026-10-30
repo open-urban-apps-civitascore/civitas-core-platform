@@ -163,6 +163,70 @@ class PutFrostRecordIT {
   }
 
   @Test
+  void datastreamPort_createsAndUpdatesAStreamAndAppendsItsObservations() throws Exception {
+    String thingReference = "IT-DATASTREAM-1-THING";
+    String datastreamReference = "IT-DATASTREAM-1";
+    provisionThingWithLocation(thingReference);
+    TestRunner runner = runner("Datastream");
+
+    runner.enqueue(
+        MAPPER.writeValueAsBytes(
+            datastream(thingReference, datastreamReference, "Temperature", "S1", "21.5")));
+    runner.run();
+    runner.assertTransferCount(PutFrostRecord.SUCCESS, 1);
+
+    JsonNode created = frost.query(datastreams(datastreamReference, thingReference));
+    assertEquals(1, created.size(), "the Datastream must be created under the named Thing");
+    long datastreamId = created.get(0).path("@iot.id").asLong();
+    assertEquals("Temperature", created.get(0).path("name").asText());
+    assertEquals(1, frost.count("/Datastreams(" + datastreamId + ")/Observations"));
+    assertEquals(
+        "21.5",
+        frost
+            .query("/Datastreams(" + datastreamId + ")/Observations")
+            .get(0)
+            .path("result")
+            .asText());
+    assertEquals(1, frost.count(projectSensors(datastreamId)), "the Sensor must be in the project");
+
+    runner.clearTransferState();
+    runner.enqueue(
+        MAPPER.writeValueAsBytes(
+            datastream(thingReference, datastreamReference, "Air temperature", "S2", "21.7")));
+    runner.run();
+    runner.assertTransferCount(PutFrostRecord.SUCCESS, 1);
+
+    JsonNode updated = frost.query(datastreams(datastreamReference, thingReference));
+    assertEquals(1, updated.size(), "a second delivery must update the same Datastream");
+    assertEquals("Air temperature", updated.get(0).path("name").asText());
+    assertEquals(
+        "S2", frost.get("/Datastreams(" + datastreamId + ")/Sensor").path("name").asText());
+    assertEquals(
+        2,
+        frost.count("/Datastreams(" + datastreamId + ")/Observations"),
+        "each delivery must append one Observation to the named Datastream");
+  }
+
+  @Test
+  void datastreamPort_retriesWhenTheThingReferenceDoesNotExist() throws Exception {
+    TestRunner runner = runner("Datastream");
+    String thingReference = "IT-DATASTREAM-ABSENT-THING";
+    String datastreamReference = "IT-DATASTREAM-ABSENT";
+
+    runner.enqueue(
+        MAPPER.writeValueAsBytes(
+            datastream(thingReference, datastreamReference, "Temperature", "S1", "21.5")));
+    runner.run();
+
+    runner.assertTransferCount(PutFrostRecord.SUCCESS, 0);
+    runner.assertTransferCount(PutFrostRecord.RETRY, 1);
+    assertEquals(
+        0,
+        frost.count(datastreams(datastreamReference, thingReference)),
+        "the port must not create a Datastream without its Thing");
+  }
+
+  @Test
   void thingTreePort_assignsALocationAndASensorWrittenWithoutTheProject() throws Exception {
     String reference = "IT-TREE-3";
     // The tree as the port wrote it before it assigned anything but the Thing.
@@ -460,6 +524,56 @@ class PutFrostRecordIT {
         .get(0)
         .path("@iot.id")
         .asLong();
+  }
+
+  private void provisionThingWithLocation(String reference) throws Exception {
+    String thingBody =
+        "{\"name\":\"Datastream host\",\"description\":\"provisioned by the IT\","
+            + "\"properties\":{\"reference\":\""
+            + reference
+            + "\"},\"Locations\":[{\"name\":\"loc\",\"description\":\"loc\","
+            + "\"encodingType\":\"application/geo+json\","
+            + "\"location\":{\"type\":\"Point\",\"coordinates\":[8.4,49.0]}}]}";
+    frost.post("/Projects(" + projectId + ")/Things", thingBody);
+  }
+
+  private static ObjectNode datastream(
+      String thingReference,
+      String datastreamReference,
+      String name,
+      String sensorName,
+      String result) {
+    ObjectNode record = MAPPER.createObjectNode();
+    record.put("name", name);
+    record.put("description", "written by the IT");
+    record.put(
+        "observationType", "http://www.opengis.net/def/observationType/OGC-OM/2.0/OM_Measurement");
+    record
+        .putObject("unitOfMeasurement")
+        .put("name", "degree Celsius")
+        .put("symbol", "Cel")
+        .put("definition", "ucum:Cel");
+    record
+        .putObject("properties")
+        .put("reference", datastreamReference)
+        .put("thingReference", thingReference);
+    record
+        .putObject("Sensor")
+        .put("name", sensorName)
+        .put("description", "temperature sensor")
+        .put("encodingType", "application/pdf")
+        .put("metadata", "http://example.org/sensor");
+    record
+        .putObject("ObservedProperty")
+        .put("name", "Temperature")
+        .put("definition", "http://example.org/temperature")
+        .put("description", "Air temperature");
+    record
+        .putArray("Observations")
+        .addObject()
+        .put("result", result)
+        .put("phenomenonTime", "2026-01-01T00:00:00Z");
+    return record;
   }
 
   private static String thing(String reference, String name) {
