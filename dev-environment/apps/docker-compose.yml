@@ -173,7 +173,8 @@ services:
       KEYCLOAK_ENFORCE_OTP: "false"
       SERVER_PORT: 8089
       SPRING_PROFILES_ACTIVE: local,postgres,init
-      # NGSI-LD Data storage and named API (lean variant; dev-environment/ngsi-ld). Off by default.
+      # NGSI-LD Data storage and named API (lean variant; dev-environment/ngsi-ld). On in the dev
+      # environment (NGSILD_ENABLED=false switches it off); off by default in Helm.
       CIVITAS_NGSILD_ENABLED: ${NGSILD_ENABLED:-true}
     networks:
       - civitas-network
