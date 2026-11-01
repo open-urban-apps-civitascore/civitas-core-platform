@@ -171,35 +171,17 @@ routes.
 
 ### Helm (apache/apisix chart)
 
-Put both files into a ConfigMap and use the chart's custom plugin
-mechanism:
+The plugin goes into an installation in an image of its own (`Dockerfile`:
+Alpine, only the two Lua files, world-readable). The pipeline
+(`.gitlab/ci/apisix-plugins.yml`) tests, builds, scans and publishes it as
+`ngsi-ld-guard` with the version of the repository. The deployment
+(civitas-core-deployment, component `apisix`) copies the files out of it in an
+init container into `/usr/local/apisix/custom_plugins` and enables the plugin
+with the chart's custom plugin mechanism; the APISIX image stays the one
+Apache publishes.
 
-```yaml
-apisix:
-  customPlugins:
-    enabled: true
-    luaPath: "/opts/custom_plugins/?.lua"
-    plugins:
-      - name: ngsi-ld-guard
-        attrs: {}
-        configMap:
-          name: ngsi-ld-guard
-          mounts:
-            - key: ngsi-ld-guard.lua
-              path: /opts/custom_plugins/apisix/plugins/ngsi-ld-guard.lua
-            - key: rules.lua
-              path: /opts/custom_plugins/apisix/plugins/ngsi-ld-guard/rules.lua
-```
-
-```bash
-kubectl create configmap ngsi-ld-guard \
-  --from-file=ngsi-ld-guard.lua=apisix/plugins/ngsi-ld-guard.lua \
-  --from-file=rules.lua=apisix/plugins/ngsi-ld-guard/rules.lua
-```
-
-Check the value names against the chart version in use. The plugin uses only
-libraries that ship with APISIX and OpenResty (`apisix.core`, `resty.http`,
-`cjson`, `resty.jit-uuid`).
+The plugin uses only libraries that ship with APISIX and OpenResty
+(`apisix.core`, `resty.http`, `cjson`, `resty.jit-uuid`).
 
 ## Tests
 

@@ -18,6 +18,7 @@ include:
   - .gitlab/ci/portal-model.yml
   - .gitlab/ci/authz.yml
   - .gitlab/ci/apisix-plugins.yml
+  - .gitlab/ci/scorpio.yml
   - .gitlab/ci/model-forge.yml
   - .gitlab/ci/openapi.yml
   - template: Jobs/SAST.gitlab-ci.yml
