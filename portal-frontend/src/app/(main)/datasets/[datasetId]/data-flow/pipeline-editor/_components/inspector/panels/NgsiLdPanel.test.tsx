@@ -44,6 +44,7 @@ const renderPanel = (
   pipelineWithOtherNgsiLdVersion: ActivePipelineContextValue['pipelineWithOtherNgsiLdVersion'] = () => null,
   overrides: Partial<NgsiLdNodeData> = {},
   onUpdate: (data: Partial<NgsiLdNodeData>) => void = vi.fn(),
+  isLocked = false,
 ) => {
   const contextValue = {
     selectedNode,
@@ -54,7 +55,7 @@ const renderPanel = (
 
   render(
     <ActivePipelineContext.Provider value={contextValue}>
-      <NgsiLdPanel data={{ ...nodeData, ...overrides }} onUpdate={onUpdate} />
+      <NgsiLdPanel data={{ ...nodeData, ...overrides }} onUpdate={onUpdate} isLocked={isLocked} />
     </ActivePipelineContext.Provider>,
   )
 }
@@ -92,6 +93,13 @@ describe('NgsiLdPanel', () => {
       expect(entityTypeInput()).toHaveAttribute('aria-invalid', 'true')
       expect(entityTypeInput()).toHaveAccessibleDescription('ngsiLdPanel.entityTypeInvalid')
     })
+  })
+
+  it('disables every control in a locked Pipeline', () => {
+    renderPanel(() => null, {}, vi.fn(), true)
+
+    expect(entityTypeInput()).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'geoPersistencePanel.changeDataStructure' })).toBeDisabled()
   })
 
   it('has no notification allowlist: the allowlist is a setting of the named API (R-49)', () => {

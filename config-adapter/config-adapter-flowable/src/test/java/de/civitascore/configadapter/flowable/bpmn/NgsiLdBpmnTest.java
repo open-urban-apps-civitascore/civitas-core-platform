@@ -20,6 +20,7 @@ import de.civitascore.configadapter.adapter.SagaCommandHandler;
 import de.civitascore.configadapter.adapter.SagaCommandMessage;
 import de.civitascore.configadapter.adapter.SagaCommandResult;
 import de.civitascore.configadapter.flowable.FlowableTestSupport;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -29,6 +30,7 @@ import java.util.Set;
 import org.flowable.engine.HistoryService;
 import org.flowable.engine.ProcessEngine;
 import org.flowable.engine.runtime.ProcessInstance;
+import org.flowable.job.api.Job;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -119,6 +121,16 @@ class NgsiLdBpmnTest {
   }
 
   private ProcessInstance start(String process, boolean hasNgsiLdSink, boolean hasPipelines) {
+    ProcessInstance instance =
+        processEngine
+            .getRuntimeService()
+            .startProcessInstanceByKey(process, variables(hasNgsiLdSink, hasPipelines));
+    FlowableTestSupport.executeAllJobs(processEngine);
+    FlowableTestSupport.assertProcessFinished(historyService, instance.getId());
+    return instance;
+  }
+
+  private static Map<String, Object> variables(boolean hasNgsiLdSink, boolean hasPipelines) {
     Map<String, Object> variables = new HashMap<>();
     variables.put("sagaId", "saga-ngsild");
     variables.put("datasetId", "ds-456");
@@ -139,11 +151,7 @@ class NgsiLdBpmnTest {
           "datasinks",
           List.of(Map.of("type", "NGSI_LD", "configuration", Map.of("entityType", "T"))));
     }
-    ProcessInstance instance =
-        processEngine.getRuntimeService().startProcessInstanceByKey(process, variables);
-    FlowableTestSupport.executeAllJobs(processEngine);
-    FlowableTestSupport.assertProcessFinished(historyService, instance.getId());
-    return instance;
+    return variables;
   }
 
   private List<String> published(ProcessInstance instance) {
@@ -324,6 +332,29 @@ class NgsiLdBpmnTest {
             "apisix:EXECUTE_STEP:DELETE_ROUTE",
             "ngsild:EXECUTE_STEP:REMOVE_CONTEXTS"),
         calls);
+    assertEquals(List.of("publish-success"), published(instance));
+  }
+
+  /**
+   * AC-57: a write that the route took before its deletion can still change data, so the unrelease
+   * waits for the request timeout of the route (APISIX default 60 s) before it goes on.
+   */
+  @Test
+  void unreleaseWaitsForRunningWritesAfterRouteDeletion() {
+    Instant before = Instant.now();
+    ProcessInstance instance =
+        processEngine
+            .getRuntimeService()
+            .startProcessInstanceByKey("dataset-unrelease", variables(true, true));
+
+    Job timer = processEngine.getManagementService().createTimerJobQuery().singleResult();
+    assertEquals(
+        List.of("nifi:EXECUTE_STEP:DELETE_PIPELINES", "apisix:EXECUTE_STEP:DELETE_ROUTE"), calls);
+    assertTrue(
+        !timer.getDuedate().toInstant().isBefore(before.plusSeconds(65)), "" + timer.getDuedate());
+
+    FlowableTestSupport.executeAllJobs(processEngine);
+    assertTrue(calls.contains("ngsild:EXECUTE_STEP:REMOVE_CONTEXTS"));
     assertEquals(List.of("publish-success"), published(instance));
   }
 

@@ -36,6 +36,7 @@ import { EntityMetadata } from '../components/EntityMetadata'
 interface NgsiLdPanelProps {
   data: NgsiLdNodeData
   onUpdate: (data: Partial<NgsiLdNodeData>) => void
+  isLocked: boolean
 }
 
 /** The ids of the shown error messages for `aria-describedby`, or undefined when no message shows. */
@@ -44,7 +45,7 @@ const describedBy = (...ids: (string | false)[]): string | undefined => {
   return shownIds.length > 0 ? shownIds.join(' ') : undefined
 }
 
-export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate }) => {
+export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate, isLocked }) => {
   const t = useTranslations('pipelineEditor')
   const tStatus = useTranslations('common.status')
   const { datasetId } = useParams<{ datasetId: string }>()
@@ -104,7 +105,13 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate }) => {
     <div className="space-y-4 p-4">
       <div className="space-y-2">
         <Label>{t('ngsiLdPanel.dataStructureVersion')}</Label>
-        <Button variant="outline" size="sm" className="w-full" onClick={() => setIsImportModalOpen(true)}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full"
+          onClick={() => setIsImportModalOpen(true)}
+          disabled={isLocked}
+        >
           {data.dataStructureVersionId
             ? t('geoPersistencePanel.changeDataStructure')
             : t('geoPersistencePanel.importDataStructure')}
@@ -133,6 +140,7 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate }) => {
           onChange={e => update({ ngsiLdEntityType: e.target.value })}
           placeholder={t('ngsiLdPanel.entityTypePlaceholder')}
           maxLength={MAX_NGSI_LD_ENTITY_TYPE_LENGTH}
+          disabled={isLocked}
           aria-invalid={hasInvalidEntityType || conflictingPipeline !== null}
           aria-describedby={describedBy(
             hasInvalidEntityType && entityTypeInvalidId,
@@ -154,7 +162,13 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate }) => {
             <p className="text-xs text-muted-foreground">
               {t('ngsiLdPanel.shareStorageHint', { pipeline: storageToShare.pipelineName })}
             </p>
-            <Button type="button" variant="outline" size="sm" onClick={() => onUpdate(storageToShare.fields)}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onUpdate(storageToShare.fields)}
+              disabled={isLocked}
+            >
               {t('ngsiLdPanel.shareStorage')}
             </Button>
           </div>

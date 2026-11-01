@@ -9,8 +9,10 @@
  */
 package de.civitascore.configadapter.ngsild;
 
+import de.civitascore.configadapter.adapter.AbstractSagaCommandHandler.SagaApiException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +35,11 @@ import java.util.Set;
  */
 final class EntityCleanup {
 
+  /** Passes until the cleanup gives up; one pass normally finds all, the next confirms it. */
+  static final int MAX_PASSES = 10;
+
+  private static final int CONFLICT = 409;
+
   private final ScorpioClient scorpio;
 
   EntityCleanup(ScorpioClient scorpio) {
@@ -43,23 +50,48 @@ final class EntityCleanup {
    * Deletes every entity of the dataset whose type is not in {@code keptTypes}, and its history; an
    * empty set deletes all. Idempotent.
    *
+   * <p>Scorpio pages with limit and offset but keeps no stable order when timestamps are equal (for
+   * example after a batch write), so one read of all pages can return an ID twice and miss another.
+   * The cleanup therefore repeats until a read finds nothing more to delete.
+   *
    * @return the number of deleted entities and histories, each ID counted once
+   * @throws SagaApiException if entities remain after {@link #MAX_PASSES} passes
    */
   int deleteExcept(Set<String> keptTypes) {
-    List<String> ids = selected(entities(), keptTypes);
-    for (int from = 0; from < ids.size(); from += ScorpioClient.PAGE_SIZE) {
-      List<String> batch = ids.subList(from, Math.min(from + ScorpioClient.PAGE_SIZE, ids.size()));
+    Set<String> deleted = new HashSet<>();
+    for (int pass = 0; pass < MAX_PASSES; pass++) {
+      if (!deletePass(keptTypes, deleted)) {
+        return deleted.size();
+      }
+    }
+    throw new SagaApiException(
+        "Scorpio entities remain after " + MAX_PASSES + " cleanup passes", CONFLICT);
+  }
+
+  /**
+   * One read of all entities and histories, and the deletion of those whose type is not kept.
+   *
+   * @return whether the read found something to delete
+   */
+  private boolean deletePass(Set<String> keptTypes, Set<String> deleted) {
+    Set<String> ids = new LinkedHashSet<>(selected(entities(), keptTypes));
+    List<String> idList = new ArrayList<>(ids);
+    for (int from = 0; from < idList.size(); from += ScorpioClient.PAGE_SIZE) {
+      List<String> batch =
+          idList.subList(from, Math.min(from + ScorpioClient.PAGE_SIZE, idList.size()));
       for (String id : batch) {
         scorpio.deleteTemporalEntity(id);
       }
       scorpio.deleteEntities(batch);
     }
     Set<String> historyOnly = new LinkedHashSet<>(selected(histories(), keptTypes));
-    ids.forEach(historyOnly::remove);
+    historyOnly.removeAll(ids);
     for (String id : historyOnly) {
       scorpio.deleteTemporalEntity(id);
     }
-    return ids.size() + historyOnly.size();
+    deleted.addAll(ids);
+    deleted.addAll(historyOnly);
+    return !ids.isEmpty() || !historyOnly.isEmpty();
   }
 
   /** The IDs whose type is not kept. */

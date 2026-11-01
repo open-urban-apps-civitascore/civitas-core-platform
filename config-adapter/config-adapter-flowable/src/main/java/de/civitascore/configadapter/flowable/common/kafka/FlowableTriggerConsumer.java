@@ -229,9 +229,9 @@ public class FlowableTriggerConsumer {
     // project.
     variables.put("hasGeoSink", hasDataSinkOfType(trigger, SINKS, DATASINK_TYPE_POSTGIS));
     variables.put("hasFrostSink", hasDataSinkOfType(trigger, SINKS, DATASINK_TYPE_FROST));
-    // Any NGSI-LD sink gates the NGSI-LD storage steps (broker check, pause, removal of entities
-    // and subscriptions). The unrelease trigger carries no datasinks; there an NGSI-LD named API
-    // gates the pause step, because client subscriptions exist only behind such an API.
+    // Any NGSI-LD sink gates the NGSI-LD storage steps (broker check, removal of entities and
+    // subscriptions). The unrelease trigger carries no datasinks; there an NGSI-LD named API gates
+    // the wait for running writes and the removal of the @context folder.
     variables.put(
         "hasNgsiLdSink",
         hasDataSinkOfType(trigger, SINKS, DATASINK_TYPE_NGSI_LD)
