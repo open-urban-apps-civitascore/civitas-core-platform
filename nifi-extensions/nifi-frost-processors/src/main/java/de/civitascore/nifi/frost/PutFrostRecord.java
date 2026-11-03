@@ -182,8 +182,8 @@ public class PutFrostRecord extends AbstractProcessor {
           .description(
               "The record may succeed when it comes again: the request did not complete, FROST"
                   + " answered with a server error, or a parent the record refers to — a"
-                  + " Datastream, or the Location of its Thing — is not there yet, because the"
-                  + " Pipeline that writes it has not run. The record is unchanged; the error"
+                  + " Thing or Datastream — is not there yet because the Pipeline that writes it"
+                  + " has not run. The record is unchanged; the error"
                   + " attributes say why it was retried.")
           .build();
 

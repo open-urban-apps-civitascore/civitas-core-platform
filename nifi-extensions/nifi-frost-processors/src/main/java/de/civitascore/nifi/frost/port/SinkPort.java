@@ -37,8 +37,9 @@ public enum SinkPort {
 
   THING_TREE(
       "ThingTree",
-      "Upserts a Thing with its Location, its Datastream, the Sensor and the ObservedProperty, and"
-          + " appends one measurement. Six entities per record.",
+      "Upserts a Thing with optional Locations and Datastreams, and appends their Observations."
+          + " A Datastream needs no Thing Location; an Observation without one needs an explicit"
+          + " FeatureOfInterest.",
       ThingTreePort::new);
 
   private final String label;

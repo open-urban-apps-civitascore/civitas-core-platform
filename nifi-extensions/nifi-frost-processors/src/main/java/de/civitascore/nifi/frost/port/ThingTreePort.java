@@ -295,6 +295,16 @@ public final class ThingTreePort implements PortPlanner {
     ObjectNode body = observation.deepCopy();
     StaEntities.assignNestedToProject(body, projectId);
     StaEntities.link(body, StaEntities.DATASTREAM, SubRequest.reference(plan.id(datastreamId)));
-    plan.write(entity, observationId, BatchMethod.POST, "Observations", null, body, true);
+    String gate =
+        ObservationFeatureGate.requiredRequest(
+            body, plan, datastreamId, observationId + "-loc", entity);
+    plan.write(
+        entity,
+        observationId,
+        BatchMethod.POST,
+        "Observations",
+        SubRequest.ifResolved(plan.id(gate)),
+        body,
+        true);
   }
 }

@@ -95,7 +95,7 @@ class ResponseDivisionTest {
   }
 
   @Test
-  void divide_whenTheThingHasNoPositionYet_retriesWithTheReason() {
+  void divide_whenTheThingHasNoLocation_failsTheObservationWithTheReason() {
     BatchDocument document = document(SinkPort.OBSERVATIONS, OBSERVATION);
 
     Map<Integer, RecordOutcome> outcomes =
@@ -105,13 +105,15 @@ class ResponseDivisionTest {
                 answer("r0-ds", 200, "{\"value\":[{\"@iot.id\":19}]}"),
                 answer("r0-ds-loc", 200, "{\"value\":[]}")));
 
-    // Without a Location FROST would refuse the write with a 400 and no reason. The check before
-    // it names the reason, and the master data may still bring the Location.
+    // FROST cannot derive a FeatureOfInterest without a Location. This is a data error for the
+    // Observation, not a missing parent that another Pipeline must create.
     RecordOutcome outcome = outcomes.get(0);
     assertFalse(outcome.successful());
-    assertTrue(outcome.retryable());
-    assertEquals("Location", outcome.entity());
+    assertFalse(outcome.retryable());
+    assertEquals(400, outcome.status());
+    assertEquals("Observation", outcome.entity());
     assertTrue(outcome.message().contains("FeatureOfInterest"), outcome.message());
+    assertTrue(outcome.message().contains("Thing has no Location"), outcome.message());
   }
 
   @Test

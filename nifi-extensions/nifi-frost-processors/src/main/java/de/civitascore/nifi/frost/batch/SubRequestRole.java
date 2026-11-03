@@ -13,10 +13,13 @@ package de.civitascore.nifi.frost.batch;
 public enum SubRequestRole {
 
   /**
-   * Resolves a reference the record does not own. An empty result is a data error: the port creates
-   * only its own entity, so the record goes to the error sink.
+   * Resolves a reference the record does not own. An empty result can mean another Pipeline has not
+   * written the entity yet, so the record is retried.
    */
   PARENT_LOOKUP,
+
+  /** Checks data needed for this record. An empty result fails it without a retry. */
+  PRECONDITION_LOOKUP,
 
   /**
    * Resolves the record's own reference. An empty result is the usual condition of an upsert and

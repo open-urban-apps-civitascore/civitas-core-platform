@@ -183,8 +183,15 @@
       }
     }
   }, {
+    "id" : "r0-obs-loc",
+    "atomicityGroup" : "r0",
+    "if" : "$r0-ds",
+    "method" : "get",
+    "url" : "$r0-ds/Thing/Locations?$select=id&$top=1"
+  }, {
     "id" : "r0-obs",
     "atomicityGroup" : "r0",
+    "if" : "$r0-obs-loc",
     "method" : "post",
     "url" : "Observations",
     "body" : {

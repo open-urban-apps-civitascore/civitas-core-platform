@@ -69,6 +69,20 @@ public final class RecordPlan {
         missReason);
   }
 
+  /** Adds a conditional lookup whose empty result is a permanent data error. */
+  public void preconditionLookup(
+      String entity, String idSuffix, String url, String condition, String missReason) {
+    add(
+        SubRequestRole.PRECONDITION_LOOKUP,
+        entity,
+        idSuffix,
+        BatchMethod.GET,
+        url,
+        condition,
+        null,
+        missReason);
+  }
+
   /** Adds a lookup of the record's own reference. An empty result lets the create run. */
   public void ownLookup(String entity, String idSuffix, String url) {
     ownLookup(entity, idSuffix, url, null);

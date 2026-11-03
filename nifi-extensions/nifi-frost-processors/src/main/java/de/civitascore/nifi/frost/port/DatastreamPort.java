@@ -100,12 +100,16 @@ public final class DatastreamPort implements PortPlanner {
       StaEntities.assignNestedToProject(observation, projectId);
       StaEntities.link(
           observation, StaEntities.DATASTREAM, SubRequest.reference(plan.id(DATASTREAM)));
+      String observationId = "obs" + index;
+      String gate =
+          ObservationFeatureGate.requiredRequest(
+              observation, plan, DATASTREAM, observationId + "-loc", StaEntities.OBSERVATION);
       plan.write(
           StaEntities.OBSERVATION,
-          "obs" + index,
+          observationId,
           BatchMethod.POST,
           "Observations",
-          SubRequest.ifResolved(plan.id(DATASTREAM)),
+          SubRequest.ifResolved(plan.id(gate)),
           observation,
           true);
     }
