@@ -51,11 +51,7 @@ public final class DatastreamPort implements PortPlanner {
           "Datastream does not exist; creation requires: " + String.join(", ", missingForCreate));
     }
 
-    ObjectNode body = StaEntities.withoutNavigation(record);
-    ReferenceBlock.write(
-        body, ReferenceBlock.PROPERTIES, ReferenceBlock.REFERENCE, datastreamReference);
-    ReferenceBlock.write(
-        body, ReferenceBlock.PROPERTIES, ReferenceBlock.THING_REFERENCE, thingReference);
+    ObjectNode body = DatastreamWriteSupport.body(record, datastreamReference, thingReference);
 
     plan.write(
         StaEntities.DATASTREAM,
@@ -70,14 +66,22 @@ public final class DatastreamPort implements PortPlanner {
     // shares that reference: after the create the reference resolves to the created Datastream,
     // not to the result of the lookup. The Observation writes can then safely use the created
     // Datastream reference, just as ThingTreePort does.
-    planNestedUpdate(record, StaEntities.SENSOR, SENSOR, plan, projectId);
-    planNestedUpdate(record, StaEntities.OBSERVED_PROPERTY, OBSERVED_PROPERTY, plan, null);
+    DatastreamWriteSupport.planNestedUpdate(
+        record, DATASTREAM, StaEntities.SENSOR, StaEntities.SENSOR, SENSOR, plan, projectId);
+    DatastreamWriteSupport.planNestedUpdate(
+        record,
+        DATASTREAM,
+        StaEntities.OBSERVED_PROPERTY,
+        StaEntities.OBSERVED_PROPERTY,
+        OBSERVED_PROPERTY,
+        plan,
+        null);
 
     if (missingForCreate.isEmpty()) {
       ObjectNode created = body.deepCopy();
       StaEntities.link(created, StaEntities.THING, SubRequest.reference(plan.id(THING)));
-      copyNested(record, created, StaEntities.SENSOR);
-      copyNested(record, created, StaEntities.OBSERVED_PROPERTY);
+      DatastreamWriteSupport.copyNested(record, created, StaEntities.SENSOR);
+      DatastreamWriteSupport.copyNested(record, created, StaEntities.OBSERVED_PROPERTY);
       StaEntities.assignNestedToProject(created, projectId);
       plan.write(
           StaEntities.DATASTREAM,
@@ -129,39 +133,5 @@ public final class DatastreamPort implements PortPlanner {
     if (!value.isTextual() || value.asText().isBlank()) {
       missing.add(path);
     }
-  }
-
-  private static void copyNested(ObjectNode source, ObjectNode target, String name) {
-    if (source.get(name) instanceof ObjectNode nested) {
-      target.set(name, nested.deepCopy());
-    }
-  }
-
-  private static void planNestedUpdate(
-      ObjectNode datastream,
-      String navigation,
-      String idSuffix,
-      RecordPlan plan,
-      String projectId) {
-    if (!(datastream.get(navigation) instanceof ObjectNode nested)) {
-      return;
-    }
-    ObjectNode body = StaEntities.withoutNavigation(nested);
-    if (projectId != null) {
-      StaEntities.assignToProject(body, projectId);
-    }
-    plan.ownLookup(
-        navigation,
-        idSuffix,
-        FrostUrls.navigation(SubRequest.reference(plan.id(DATASTREAM)), navigation),
-        SubRequest.ifResolved(plan.id(DATASTREAM)));
-    plan.write(
-        navigation,
-        idSuffix + "-update",
-        BatchMethod.PATCH,
-        SubRequest.reference(plan.id(idSuffix)),
-        SubRequest.ifResolved(plan.id(idSuffix)),
-        body,
-        false);
   }
 }

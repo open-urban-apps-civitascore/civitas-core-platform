@@ -75,6 +75,43 @@ class FrostMappingCompilerTest {
               new FreeAttribute("thingReference", StaJsonType.ANY),
               new FreeAttribute("datastreamReference", StaJsonType.ANY)));
 
+  private static final StaProperties STANDALONE_DATASTREAM =
+      new StaProperties(
+          List.of(),
+          List.of(),
+          List.of(
+              new KeyAttribute("reference"), new FreeAttribute("thingReference", StaJsonType.ANY)),
+          List.of(),
+          List.of());
+
+  @Test
+  void compile_intoTheDatastreamPort_rendersAStandaloneRecord() throws Exception {
+    MappingConfig datastream =
+        mapping(
+            "$.properties.reference", new CopyNode("$.channel"),
+            "$.properties.thingReference", new CopyNode("$.station"));
+
+    String body =
+        compiler.compile(datastream, STANDALONE_DATASTREAM, SinkPort.DATASTREAM).plan().body();
+
+    assertTrue(body.contains("\"properties\""), body);
+    assertTrue(body.contains("\"thingReference\""), body);
+    assertFalse(body.contains("\"Datastreams\""), body);
+  }
+
+  @Test
+  void compile_intoTheDatastreamPort_withoutThingReference_usesAuthorPathInError() {
+    MappingConfig datastream = mapping("$.properties.reference", new CopyNode("$.channel"));
+
+    Exception error =
+        assertThrows(
+            Exception.class,
+            () -> compiler.compile(datastream, STANDALONE_DATASTREAM, SinkPort.DATASTREAM));
+
+    assertTrue(error.getMessage().contains("$.properties.thingReference"), error.getMessage());
+    assertFalse(error.getMessage().contains("$.Datastreams[]"), error.getMessage());
+  }
+
   /** A mapping into the Observations port, written against the measurement as the record root. */
   private static MappingConfig measurementMapping() {
     return mapping(

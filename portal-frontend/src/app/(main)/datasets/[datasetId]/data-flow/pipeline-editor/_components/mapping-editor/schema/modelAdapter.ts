@@ -228,9 +228,6 @@ const resolveRecordRoot = (root: SchemaNode, defs: Record<string, SchemaNode>): 
 
 const scalarTypeOf = (node: SchemaNode): FieldType => {
   const type = asString(node.type)
-  // FROST's standard Observation.result is a string. A schema without a declared type uses the
-  // same mapping-editor type so users can connect a toString transform before writing the result.
-  if (!type) return 'str'
   if (type === 'integer') return 'int'
   if (type === 'number') return 'number'
   if (type === 'boolean') return 'bool'

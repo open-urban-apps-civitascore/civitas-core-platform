@@ -413,16 +413,16 @@ public class FrostMappingCompiler {
 
   /**
    * Rebases a mapping written against the port's own record root onto the catalog, which is rooted
-   * at the Thing. Only the {@code Observations} port needs it: its published structure is the
-   * measurement itself, so {@code $.result} means {@code $.Datastreams[].Observations[].result}.
-   * Everything after this point — validation, the body tree, the template — sees one vocabulary.
+   * at the Thing. The {@code Observations} and {@code Datastream} ports publish a record at their
+   * own root, so their target paths must be rebased onto the Thing-rooted catalog. Everything after
+   * this point — validation, the body tree, the template — sees one vocabulary.
    */
   private MappingConfig rootAtPort(MappingConfig mapping, SinkPort port)
       throws FatalAdapterException {
-    if (port != SinkPort.OBSERVATIONS && port != SinkPort.DATASTREAM) {
+    if (port.rootPath().equals("$")) {
       return mapping;
     }
-    String root = port == SinkPort.OBSERVATIONS ? OBSERVATION_ROOT : DATASTREAM_ROOT;
+    String root = port.rootPath();
     Map<String, ValueNode> rebased = new LinkedHashMap<>();
     for (Map.Entry<String, ValueNode> field : mapping.fields().entrySet()) {
       String path = field.getKey();
@@ -436,9 +436,8 @@ public class FrostMappingCompiler {
 
   /** A target path as the mapping author wrote it — the inverse of {@link #rootAtPort}. */
   private static String display(String path, SinkPort port) {
-    String root = port == SinkPort.OBSERVATIONS ? OBSERVATION_ROOT : DATASTREAM_ROOT;
-    if ((port != SinkPort.OBSERVATIONS && port != SinkPort.DATASTREAM)
-        || !path.startsWith(root + ".")) {
+    String root = port.rootPath();
+    if (root.equals("$") || !path.startsWith(root + ".")) {
       return path;
     }
     return "$" + path.substring(root.length());
@@ -599,7 +598,9 @@ public class FrostMappingCompiler {
       throw reject(
           port == SinkPort.OBSERVATIONS
               ? "a FROST mapping must map at least the measurement and its references"
-              : "a FROST mapping must map at least the Thing's match key");
+              : port == SinkPort.DATASTREAM
+                  ? "a FROST mapping must map at least the Datastream's reference keys"
+                  : "a FROST mapping must map at least the Thing's match key");
     }
     validateFieldEntries(mapping, targetsByPath, port);
 
@@ -742,6 +743,7 @@ public class FrostMappingCompiler {
     String missing =
         required.stream()
             .filter(target -> !mapping.fields().containsKey(target))
+            .map(target -> display(target, port))
             .collect(Collectors.joining(", "));
     if (!missing.isEmpty()) {
       throw reject(
@@ -845,8 +847,8 @@ public class FrostMappingCompiler {
 
   /**
    * The vocabulary the message offers, written the way the author writes it. For the {@code
-   * Observations} port that is the measurement's own tier alone — a Thing path is not a typo there
-   * but a different port.
+   * Observations} port that is the measurement's own tier alone; for the {@code Datastream} port it
+   * is the Datastream and its nested entities. A Thing path belongs to another port.
    */
   private String supportedPaths(Map<String, StaTarget> targetsByPath, SinkPort port) {
     if (port != SinkPort.OBSERVATIONS && port != SinkPort.DATASTREAM) {

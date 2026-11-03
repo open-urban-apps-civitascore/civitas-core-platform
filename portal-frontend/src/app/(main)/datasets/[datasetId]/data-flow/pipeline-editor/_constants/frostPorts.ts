@@ -43,3 +43,35 @@ export const portsOfLogic = (logic: FrostPortLogic): FrostSinkPort[] =>
 /** Whether a stored value names a port the schema publishes. */
 export const isFrostSinkPort = (value: unknown): value is FrostSinkPort =>
   typeof value === 'string' && (FROST_SINK_PORTS as readonly string[]).includes(value)
+
+/** Fields needed when a Mapping can create a Datastream, beyond its lookup references. */
+export interface FrostCreateRequirements {
+  rootPath: string
+  lookupPaths: readonly string[]
+  requiredContainerPaths: readonly string[]
+}
+
+export const FROST_CREATE_REQUIREMENTS: Partial<Record<FrostSinkPort, FrostCreateRequirements>> = {
+  Datastream: {
+    rootPath: '$',
+    lookupPaths: ['$.properties.reference', '$.properties.thingReference'],
+    requiredContainerPaths: ['$.Sensor', '$.ObservedProperty'],
+  },
+  ThingTree: {
+    rootPath: '$.Datastreams[]',
+    lookupPaths: ['$.Datastreams[].properties.reference'],
+    requiredContainerPaths: ['$.Datastreams[].Sensor', '$.Datastreams[].ObservedProperty'],
+  },
+}
+
+/** Activate the creation fields when a Mapping uses a field beyond the lookup references. */
+export const activeCreateRequirementContainers = (
+  requirements: FrostCreateRequirements | undefined,
+  connectedPaths: readonly string[] | undefined,
+): readonly string[] => {
+  if (!requirements || !connectedPaths) return []
+  const isCreateFieldMapped = connectedPaths.some(
+    path => path.startsWith(`${requirements.rootPath}.`) && !requirements.lookupPaths.includes(path),
+  )
+  return isCreateFieldMapped ? requirements.requiredContainerPaths : []
+}

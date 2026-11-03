@@ -22,6 +22,8 @@ export interface MegaNodeData extends Record<string, unknown> {
   portStatus?: Record<string, PortStatus>
   /** Target handles with an actual mapping edge, supplied for display only. */
   connectedTargetPaths?: string[]
+  /** Optional classes whose required children are active because a create set is mapped. */
+  activeRequiredContainers?: string[]
 }
 
 interface RowProps {
@@ -101,6 +103,7 @@ const renderRows = (
   depth: number,
   status?: Record<string, PortStatus>,
   connectedTargetPaths: readonly string[] = [],
+  activeRequiredContainers: readonly string[] = [],
   isParentActive = true,
 ): ReactNode => {
   const attributes = fields.filter(field => !isEntityField(field))
@@ -112,14 +115,16 @@ const renderRows = (
       path => isAtOrBelow(path, field.path) || isAtOrBelow(field.path, path),
     )
     const isOptionalClass = isEntityField(field) && !field.required
-    const isActive = isParentActive && (!isOptionalClass || isConnected)
+    const isActive =
+      isParentActive && (!isOptionalClass || isConnected || activeRequiredContainers.includes(field.path))
     return (
       <Fragment key={field.path}>
         {index > 0 && isEntityField(field) && (
           <div className="border-t border-border" style={{ marginLeft: dividerInset(role, depth) }} />
         )}
         <Row field={field} role={role} depth={depth} status={status?.[field.path]} shouldShowRequirement={isActive} />
-        {field.children && renderRows(field.children, role, depth + 1, status, connectedTargetPaths, isActive)}
+        {field.children &&
+          renderRows(field.children, role, depth + 1, status, connectedTargetPaths, activeRequiredContainers, isActive)}
       </Fragment>
     )
   })
@@ -163,7 +168,9 @@ export const MegaNode = ({ id, data }: NodeProps) => {
           <span className="font-bold text-destructive">*</span> {t('requiredLegend')}
         </div>
       )}
-      <div className="py-1">{renderRows(d.fields, d.role, 0, d.portStatus, d.connectedTargetPaths)}</div>
+      <div className="py-1">
+        {renderRows(d.fields, d.role, 0, d.portStatus, d.connectedTargetPaths, d.activeRequiredContainers)}
+      </div>
     </div>
   )
 }

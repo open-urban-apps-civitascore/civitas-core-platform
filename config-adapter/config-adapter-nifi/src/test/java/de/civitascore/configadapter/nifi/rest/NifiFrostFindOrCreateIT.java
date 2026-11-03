@@ -76,6 +76,7 @@ class NifiFrostFindOrCreateIT extends AbstractNifiIT {
   private static final String THINGS_TOPIC = "civitas/it/frost-things";
   private static final String TREE_TOPIC = "civitas/it/frost-tree";
   private static final String OBS_TOPIC = "civitas/it/frost-obs";
+  private static final String DATASTREAM_TOPIC = "civitas/it/frost-datastream";
   private static final String NO_DS_TOPIC = "civitas/it/frost-obs-nods";
 
   private static final String THING_REFERENCE = "STATION-IT-1";
@@ -303,6 +304,38 @@ class NifiFrostFindOrCreateIT extends AbstractNifiIT {
   }
 
   @Test
+  void datastreamPort_appendsAnObservationToAnExistingDatastream() throws Exception {
+    String thingReference = "T-REF-IT-DS-PORT";
+    String datastreamReference = "DS-REF-IT-DS-PORT";
+    long datastreamId = createDatastream(thingReference, datastreamReference);
+    int before = countObservations(datastreamId);
+
+    deploy("pipeline-frost-datastream-it", DATASTREAM_TOPIC, SinkPort.DATASTREAM);
+
+    String record =
+        "{\"properties\":{\"reference\":\""
+            + datastreamReference
+            + "\",\"thingReference\":\""
+            + thingReference
+            + "\"},\"Observations\":[{\"result\":\"21.5\","
+            + "\"phenomenonTime\":\"2026-01-01T00:00:00Z\"}]}";
+    try (MqttPublisher publisher = publisher("civitas-it-frost-datastream")) {
+      await()
+          .atMost(Duration.ofSeconds(120))
+          .pollInterval(Duration.ofSeconds(3))
+          .ignoreExceptions()
+          .until(
+              () -> {
+                publisher.publish(DATASTREAM_TOPIC, records(record));
+                return countObservations(datastreamId) > before;
+              });
+    } catch (ConditionTimeoutException e) {
+      throw new AssertionError(
+          "Datastream port did not append an Observation. NiFi bulletins:\n" + bulletins(), e);
+    }
+  }
+
+  @Test
   void observationsPort_withoutAMatchingDatastream_writesNothing() throws Exception {
     // The port writes its own entity only. With no Datastream behind the reference the record goes
     // to the error sink; it must never provoke a Datastream nobody modelled. A shared FROST means
@@ -500,10 +533,15 @@ class NifiFrostFindOrCreateIT extends AbstractNifiIT {
    * reference block, because that is what the Observations port resolves it by.
    */
   private long createDatastream() throws Exception {
+    return createDatastream(DS_THING_REFERENCE, DS_REFERENCE);
+  }
+
+  private long createDatastream(String thingReference, String datastreamReference)
+      throws Exception {
     String thingBody =
         "{\"name\":\"T-IT\",\"description\":\"obs-port IT thing\","
             + "\"properties\":{\"reference\":\""
-            + DS_THING_REFERENCE
+            + thingReference
             + "\"},"
             // a Location lets FROST auto-generate the Observation's FeatureOfInterest
             + "\"Locations\":[{\"name\":\"loc\",\"description\":\"loc\","
@@ -526,9 +564,9 @@ class NifiFrostFindOrCreateIT extends AbstractNifiIT {
             + "\"unitOfMeasurement\":{\"name\":\"Celsius\",\"symbol\":\"degC\","
             + "\"definition\":\"ucum:Cel\"},"
             + "\"properties\":{\"reference\":\""
-            + DS_REFERENCE
+            + datastreamReference
             + "\",\"thingReference\":\""
-            + DS_THING_REFERENCE
+            + thingReference
             + "\"},"
             + "\"Sensor\":{\"name\":\"Sensor-IT\",\"description\":\"s\","
             + "\"encodingType\":\"application/pdf\",\"metadata\":\"http://example.org/s\"},"

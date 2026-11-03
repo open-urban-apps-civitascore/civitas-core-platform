@@ -83,8 +83,6 @@ export interface CanvasScaffoldProps {
   onDropNode?: (type: string, position: { x: number; y: number }) => void
   /** Fired when a node is clicked (id) or the pane is clicked (null). */
   onSelectionChange?: (nodeId: string | null) => void
-  /** Fired when an edge is clicked. */
-  onEdgeClick?: (edge: Edge) => void
   /** Raw React Flow selection-change callback (nodes + edges). */
   onReactFlowSelectionChange?: (params: OnSelectionChangeParams) => void
   /** Key(s) that trigger deletion of selected elements. Defaults to ['Delete','Backspace']. */
@@ -169,7 +167,6 @@ const CanvasInner = (props: CanvasScaffoldProps) => {
         isValidConnection={props.isValidConnection}
         onBeforeDelete={props.onBeforeDelete}
         onNodeClick={(_, node) => props.onSelectionChange?.(node.id)}
-        onEdgeClick={(_, edge) => props.onEdgeClick?.(edge)}
         onPaneClick={() => props.onSelectionChange?.(null)}
         nodesDraggable={canEdit}
         nodesConnectable={canEdit}

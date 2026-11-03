@@ -101,6 +101,20 @@ class PortStructureGeneratorTest {
   }
 
   @Test
+  @DisplayName("Declares both reference keys on the standalone Datastream")
+  void declaresDatastreamReferenceKeys() throws Exception {
+    JsonNode defs = model("Datastream").path("$defs");
+    JsonNode properties = defs.path("DatastreamProperties");
+    JsonNode fields = properties.path("properties");
+
+    assertThat(fields.path("reference").path("x-core-primaryKey").asBoolean()).isTrue();
+    assertThat(fields.path("thingReference").path("type").asText()).isEqualTo("string");
+    assertThat(properties.path("required")).hasSize(2);
+    assertThat(properties.path("required").get(0).asText()).isEqualTo("reference");
+    assertThat(properties.path("required").get(1).asText()).isEqualTo("thingReference");
+  }
+
+  @Test
   @DisplayName("Expresses the six entities of the ThingTree chain and their references")
   void expressesTheChain() throws Exception {
     JsonNode defs = model("ThingTree").path("$defs");

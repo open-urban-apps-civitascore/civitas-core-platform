@@ -1,6 +1,14 @@
 import { FrostDataSinkSchema } from '@/generated/core/datasink'
 
-import { FROST_PORT_LOGIC, FROST_SINK_PORTS, isFrostSinkPort, logicOf, portsOfLogic } from './frostPorts'
+import {
+  activeCreateRequirementContainers,
+  FROST_CREATE_REQUIREMENTS,
+  FROST_PORT_LOGIC,
+  FROST_SINK_PORTS,
+  isFrostSinkPort,
+  logicOf,
+  portsOfLogic,
+} from './frostPorts'
 
 describe('frostPorts', () => {
   it('takes the set of ports from the generated schema', () => {
@@ -27,5 +35,29 @@ describe('frostPorts', () => {
     expect(isFrostSinkPort('ThingTree')).toBe(true)
     expect(isFrostSinkPort('Everything')).toBe(false)
     expect(isFrostSinkPort(undefined)).toBe(false)
+  })
+
+  it('keeps creation fields inactive for a Datastream reference mapping', () => {
+    expect(
+      activeCreateRequirementContainers(FROST_CREATE_REQUIREMENTS.Datastream, [
+        '$.properties.reference',
+        '$.properties.thingReference',
+      ]),
+    ).toEqual([])
+  })
+
+  it('activates Sensor and ObservedProperty when a Datastream can be created', () => {
+    expect(
+      activeCreateRequirementContainers(FROST_CREATE_REQUIREMENTS.Datastream, [
+        '$.properties.reference',
+        '$.name',
+      ]),
+    ).toEqual(['$.Sensor', '$.ObservedProperty'])
+  })
+
+  it('does not activate ThingTree Datastream fields for a Thing-only Mapping', () => {
+    expect(
+      activeCreateRequirementContainers(FROST_CREATE_REQUIREMENTS.ThingTree, ['$.name', '$.properties.reference']),
+    ).toEqual([])
   })
 })

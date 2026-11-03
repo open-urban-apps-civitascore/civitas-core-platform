@@ -518,6 +518,33 @@ class FrostSinkStageTest {
   }
 
   @Test
+  void parseSpec_intoTheDatastreamPort_readsTheDatastreamAtTheRoot() throws Exception {
+    Map<String, Object> datasink =
+        json(
+            """
+            { "configuration": { "port": "Datastream" },
+              "dataStructure": {
+                "title": "Datastream",
+                "$ref": "#/$defs/Datastream",
+                "$defs": {
+                  "Datastream": { "type": "object", "properties": {
+                    "name": { "type": "string" },
+                    "properties": { "type": "object", "properties": {
+                      "reference": { "type": "string", "x-core-primaryKey": true },
+                      "thingReference": { "type": "string" } } },
+                    "Observations": { "type": "array", "items": { "$ref": "#/$defs/Observation" } } } },
+                  "Observation": { "type": "object", "properties": {
+                    "result": { "type": "string" } } } } } }
+            """);
+
+    FrostSinkSpec spec = stage.parseSpec(datasink, ctx);
+
+    assertEquals(SinkPort.DATASTREAM, spec.port());
+    assertEquals(List.of("reference"), spec.staProperties().datastreamKeys());
+    assertEquals(List.of(), spec.staProperties().thingKeys());
+  }
+
+  @Test
   void parseSpec_withClassesThatDeclareNoType_expandsThemInsteadOfTakingThemForValues()
       throws Exception {
     // An inline class needs no 'type: object', and an allOf class has no 'properties' of its own.

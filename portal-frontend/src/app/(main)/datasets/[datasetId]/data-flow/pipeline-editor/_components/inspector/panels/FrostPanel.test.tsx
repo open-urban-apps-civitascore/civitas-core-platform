@@ -45,6 +45,27 @@ const observationsModel = {
   },
 }
 
+const datastreamModel = {
+  title: 'Datastream',
+  type: 'object',
+  properties: { datastream: { $ref: '#/$defs/Datastream' } },
+  $defs: {
+    Datastream: {
+      type: 'object',
+      properties: { properties: { $ref: '#/$defs/DatastreamProperties' } },
+      required: ['properties'],
+    },
+    DatastreamProperties: {
+      type: 'object',
+      properties: {
+        reference: { type: 'string', 'x-core-primaryKey': true },
+        thingReference: { type: 'string' },
+      },
+      required: ['reference', 'thingReference'],
+    },
+  },
+}
+
 // The select is a Radix listbox, and jsdom implements neither pointer capture nor scrollIntoView.
 // Without these the list never opens and every interaction test fails for the environment rather
 // than for the component. Kept local: this is the first Radix select under test here.
@@ -125,9 +146,18 @@ describe('FrostPanel', () => {
     expect(screen.getByText('reference')).toBeInTheDocument()
     // The optional Observation reference and required Thing reference are lookup keys.
     const structureTree = screen.getAllByRole('list')[0]
-    expect(within(structureTree).getAllByText('*')).toHaveLength(4)
+    expect(within(structureTree).getAllByText('*')).toHaveLength(5)
     expect(within(structureTree).getAllByTitle('lookup')).toHaveLength(2)
-    expect(within(structureTree).getAllByTitle('required')).toHaveLength(2)
+    expect(within(structureTree).getAllByTitle('required')).toHaveLength(3)
+  })
+
+  it('shows both lookup and required markers for Datastream reference keys', () => {
+    portStructure.mockReturnValue({ data: { data: datastreamModel } })
+    renderPanel({ port: 'Datastream', configured: true })
+
+    const structureTree = screen.getAllByRole('list')[0]
+    expect(within(structureTree).getAllByTitle('lookup')).toHaveLength(2)
+    expect(within(structureTree).getAllByTitle('required')).toHaveLength(3)
   })
 
   it('names the references while the structure is not there', () => {

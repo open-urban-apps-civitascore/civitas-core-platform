@@ -119,23 +119,14 @@ export const decompileConfig = (
   let autoRow = 0
   const positionFor = (id: string) => config.positions[id] ?? { x: AUTO_X, y: 40 + autoRow++ * 90 }
 
-  const addEdge = (
-    srcNode: string,
-    srcHandle: string,
-    tgtNode: string,
-    tgtHandle: string,
-    isArray: boolean,
-    data?: Record<string, unknown>,
-    id?: string,
-  ) => {
+  const addEdge = (srcNode: string, srcHandle: string, tgtNode: string, tgtHandle: string, isArray: boolean) => {
     edges.push({
-      id: id ?? makeEdgeId(srcNode, srcHandle, tgtNode, tgtHandle),
+      id: makeEdgeId(srcNode, srcHandle, tgtNode, tgtHandle),
       source: srcNode,
       sourceHandle: srcHandle,
       target: tgtNode,
       targetHandle: tgtHandle,
       ...(isArray ? { style: ARRAY_EDGE_STYLE } : {}),
-      ...(data ? { data } : {}),
     })
   }
 

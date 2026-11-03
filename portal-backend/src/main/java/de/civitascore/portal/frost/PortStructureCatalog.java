@@ -111,14 +111,17 @@ public final class PortStructureCatalog {
           text("validTime", false),
           one("FeatureOfInterest", "FeatureOfInterest", false));
 
-  private static final StaClass DATASTREAM_OBSERVATION =
+  private static final StaClass DATASTREAM_CLASS =
       StaClass.of(
-          "Observation",
-          text("result", true),
-          text("phenomenonTime", false),
-          timestamp("resultTime"),
-          text("validTime", false),
-          one("FeatureOfInterest", "FeatureOfInterest", false));
+          "Datastream",
+          text("name", true),
+          text("description", true),
+          text("observationType", true),
+          one("unitOfMeasurement", "UnitOfMeasurement", true),
+          one("properties", "DatastreamProperties", true),
+          one("Sensor", "Sensor", false),
+          one("ObservedProperty", "ObservedProperty", false),
+          many("Observations", "Observation"));
 
   private static final PortStructure THINGS =
       new PortStructure(
@@ -182,16 +185,7 @@ public final class PortStructureCatalog {
                   point("location", true),
                   one("properties", "LocationProperties", false)),
               LOCATION_PROPERTIES,
-              StaClass.of(
-                  "Datastream",
-                  text("name", true),
-                  text("description", true),
-                  text("observationType", true),
-                  one("unitOfMeasurement", "UnitOfMeasurement", true),
-                  one("properties", "DatastreamProperties", true),
-                  one("Sensor", "Sensor", false),
-                  one("ObservedProperty", "ObservedProperty", false),
-                  many("Observations", "Observation")),
+              DATASTREAM_CLASS,
               DATASTREAM_PROPERTIES,
               UNIT_OF_MEASUREMENT,
               SENSOR,
@@ -204,21 +198,12 @@ public final class PortStructureCatalog {
           FrostSinkPort.DATASTREAM.label(),
           "Datastream",
           List.of(
-              StaClass.of(
-                  "Datastream",
-                  text("name", true),
-                  text("description", true),
-                  text("observationType", true),
-                  one("unitOfMeasurement", "UnitOfMeasurement", true),
-                  one("properties", "DatastreamProperties", true),
-                  one("Sensor", "Sensor", false),
-                  one("ObservedProperty", "ObservedProperty", false),
-                  many("Observations", "Observation")),
+              DATASTREAM_CLASS,
               STANDALONE_DATASTREAM_PROPERTIES,
               UNIT_OF_MEASUREMENT,
               SENSOR,
               OBSERVED_PROPERTY,
-              DATASTREAM_OBSERVATION,
+              TREE_OBSERVATION,
               FEATURE_OF_INTEREST));
 
   private static final List<PortStructure> STRUCTURES =

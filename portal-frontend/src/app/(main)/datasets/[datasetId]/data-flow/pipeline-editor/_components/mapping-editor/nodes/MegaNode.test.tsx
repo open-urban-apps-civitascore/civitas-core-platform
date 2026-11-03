@@ -70,6 +70,41 @@ describe('MegaNode', () => {
     expect(screen.getAllByText('*')).toHaveLength(3) // two field markers and the legend marker
   })
 
+  it('marks children of a connected required object but not the object row', () => {
+    const targetFields = [
+      field('$.unitOfMeasurement', 'unitOfMeasurement', 'object', true, [
+        field('$.unitOfMeasurement.name', 'name', 'str', true),
+      ]),
+    ]
+    renderNode({
+      role: 'target',
+      schemaName: 'Datastream',
+      fields: targetFields,
+      connectedTargetPaths: ['$.unitOfMeasurement.name'],
+    })
+
+    expect(screen.getAllByLabelText('required')).toHaveLength(1)
+  })
+
+  it('marks required children of creation containers when another field starts creation', () => {
+    const targetFields = [
+      field('$.name', 'name', 'str', true),
+      field('$.Sensor', 'Sensor', 'object', false, [field('$.Sensor.name', 'sensorName', 'str', true)]),
+      field('$.ObservedProperty', 'ObservedProperty', 'object', false, [
+        field('$.ObservedProperty.name', 'propertyName', 'str', true),
+      ]),
+    ]
+    renderNode({
+      role: 'target',
+      schemaName: 'Datastream',
+      fields: targetFields,
+      connectedTargetPaths: ['$.name'],
+      activeRequiredContainers: ['$.Sensor', '$.ObservedProperty'],
+    })
+
+    expect(screen.getAllByLabelText('required')).toHaveLength(3)
+  })
+
   it('shows requirements below an optional class only after a target field is connected', () => {
     const stream = field('$.Datastreams', 'Datastreams', 'array', false, [
       field('$.Datastreams[].name', 'name', 'str', true),

@@ -21,6 +21,10 @@ vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))
 
+vi.mock('../../../_hooks/use-active-pipeline', () => ({
+  useActivePipeline: () => ({ pipeline: null, selectedNode: null }),
+}))
+
 vi.mock('sonner', () => ({
   toast: { warning: vi.fn(), error: vi.fn(), success: vi.fn() },
 }))

@@ -9,6 +9,7 @@
  */
 package de.civitascore.configadapter.nifi.mapping;
 
+import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.StaEntity;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -28,29 +29,38 @@ import java.util.Optional;
  * none of the sink's.
  */
 public enum SinkPort {
-  THINGS("Things", List.of("$.properties.reference")),
+  THINGS("Things", "$", List.of("$.properties.reference")),
 
   OBSERVATIONS(
       "Observations",
+      StaEntity.OBSERVATION.pathPrefix(),
       List.of("$.parameters.thingReference", "$.parameters.datastreamReference", "$.result")),
 
   DATASTREAM(
       "Datastream",
+      StaEntity.DATASTREAM.pathPrefix(),
       List.of("$.Datastreams[].properties.reference", "$.Datastreams[].properties.thingReference")),
 
-  THING_TREE("ThingTree", List.of("$.properties.reference"));
+  THING_TREE("ThingTree", "$", List.of("$.properties.reference"));
 
   private final String label;
+  private final String rootPath;
   private final List<String> requiredTargets;
 
-  SinkPort(String label, List<String> requiredTargets) {
+  SinkPort(String label, String rootPath, List<String> requiredTargets) {
     this.label = label;
+    this.rootPath = rootPath;
     this.requiredTargets = List.copyOf(requiredTargets);
   }
 
   /** The value of the processor property and of the Dataset configuration. */
   public String label() {
     return label;
+  }
+
+  /** The root of this port's record in the Thing-rooted Mapping vocabulary. */
+  public String rootPath() {
+    return rootPath;
   }
 
   /**

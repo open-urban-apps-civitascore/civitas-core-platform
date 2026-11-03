@@ -85,8 +85,13 @@ const FieldRow: React.FC<{ field: FieldNode; isLookup: boolean }> = ({ field, is
     <div className="flex items-baseline gap-2 text-xs">
       <span className="font-mono">{field.name}</span>
       <span className="text-muted-foreground">{field.type}</span>
-      {(isLookup || field.required) && (
-        <span className={isLookup ? 'text-blue-600' : 'text-destructive'} title={t(isLookup ? 'lookup' : 'required')}>
+      {isLookup && (
+        <span className="text-blue-600" title={t('lookup')}>
+          *
+        </span>
+      )}
+      {field.required && (
+        <span className="text-destructive" title={t('required')}>
           *
         </span>
       )}

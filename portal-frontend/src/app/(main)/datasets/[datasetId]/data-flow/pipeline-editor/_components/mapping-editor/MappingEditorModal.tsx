@@ -24,6 +24,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { rootFailureMessage } from '@/components/uml-modeler/services/rootFailureMessage'
 import type { DatastructureVersion } from '@/types/datastructures'
 
+import { activeCreateRequirementContainers, type FrostCreateRequirements } from '../../_constants/frostPorts'
 import type { StaTargetVocabulary } from '../../_constants/staTargetCatalog'
 import { deriveStaMatchKeys } from '../../_constants/staTargetCatalog'
 import type { MappingConfig } from './_types'
@@ -66,6 +67,7 @@ interface MappingEditorModalProps {
   config: MappingConfig
   onSave: (config: MappingConfig, targetRequiredFields: string[], staMatchKeys: StaTargetVocabulary) => void
   isReadOnly?: boolean
+  createRequirements?: FrostCreateRequirements
 }
 
 const FULLSCREEN =
@@ -90,6 +92,7 @@ export const MappingEditorModal = ({
   config,
   onSave,
   isReadOnly = false,
+  createRequirements,
 }: MappingEditorModalProps) => {
   const t = useTranslations('pipelineEditor.mappingEditor')
   const tCommon = useTranslations('common')
@@ -435,6 +438,7 @@ export const MappingEditorModal = ({
               ...node.data,
               portStatus: dragOverride ? { ...baseStatus, ...dragOverride } : baseStatus,
               connectedTargetPaths,
+              activeRequiredContainers: activeCreateRequirementContainers(createRequirements, connectedTargetPaths),
             },
           }
         }
@@ -448,7 +452,7 @@ export const MappingEditorModal = ({
           },
         }
       }),
-    [nodes, edges, status, configErrors, dragHighlight],
+    [nodes, edges, status, configErrors, dragHighlight, createRequirements],
   )
 
   const displayEdges = useMemo(() => {

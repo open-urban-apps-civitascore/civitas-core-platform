@@ -55,4 +55,45 @@ class DatastreamPortTest {
     assertTrue(requests.toString().contains("\"method\":\"post\""));
     assertTrue(requests.toString().contains("\"if\":\"not $r0-ds\""));
   }
+
+  @Test
+  void incompleteSensorDoesNotCreateADatastream() {
+    String record = CREATABLE.replace("\"metadata\":\"device-1\"", "\"metadata\":\" \"");
+    RecordPlan plan = new RecordPlan(0);
+
+    new DatastreamPort().plan(BatchDocuments.parse(record), plan, BatchDocuments.PROJECT_ID);
+
+    assertEquals(SubRequestRole.PARENT_LOOKUP, plan.requests().get(1).role());
+    assertTrue(plan.requests().get(1).missReason().contains("Sensor.metadata"));
+    assertFalse(
+        BatchDocuments.of(SinkPort.DATASTREAM, record).toString().contains("\"method\":\"post\""));
+  }
+
+  @Test
+  void nestedLookupsPrecedeDatastreamCreate() {
+    JsonNode requests = BatchDocuments.of(SinkPort.DATASTREAM, CREATABLE).path("requests");
+    int createIndex = requests.size() - 1;
+
+    assertEquals("post", requests.get(createIndex).path("method").asText());
+    boolean foundNestedLookup = false;
+    for (int index = 0; index < createIndex; index++) {
+      if (requests.get(index).path("url").asText().contains("ObservedProperty")) {
+        foundNestedLookup = true;
+      }
+    }
+    assertTrue(foundNestedLookup);
+  }
+
+  @Test
+  void observationFeatureOfInterestIsAssignedToProject() {
+    String record =
+        CREATABLE.replace(
+            "\"ObservedProperty\":{",
+            "\"Observations\":[{\"result\":\"18\",\"FeatureOfInterest\":{\"name\":\"site\"}}],\"ObservedProperty\":{");
+    JsonNode requests = BatchDocuments.of(SinkPort.DATASTREAM, record).path("requests");
+    JsonNode observation = requests.get(requests.size() - 1);
+
+    assertEquals("post", observation.path("method").asText());
+    assertFalse(observation.at("/body/FeatureOfInterest/Projects/0/@iot.id").isMissingNode());
+  }
 }
