@@ -65,8 +65,6 @@ public class FrostMappingCompiler {
    */
   private static final String OBSERVATION_ROOT = StaEntity.OBSERVATION.pathPrefix();
 
-  private static final String DATASTREAM_ROOT = StaEntity.DATASTREAM.pathPrefix();
-
   private final RecordPathCompiler recordPathCompiler;
 
   /**
@@ -419,7 +417,7 @@ public class FrostMappingCompiler {
    */
   private MappingConfig rootAtPort(MappingConfig mapping, SinkPort port)
       throws FatalAdapterException {
-    if (port.rootPath().equals("$")) {
+    if ("$".equals(port.rootPath())) {
       return mapping;
     }
     String root = port.rootPath();
@@ -437,7 +435,7 @@ public class FrostMappingCompiler {
   /** A target path as the mapping author wrote it — the inverse of {@link #rootAtPort}. */
   private static String display(String path, SinkPort port) {
     String root = port.rootPath();
-    if (root.equals("$") || !path.startsWith(root + ".")) {
+    if ("$".equals(root) || !path.startsWith(root + ".")) {
       return path;
     }
     return "$" + path.substring(root.length());
