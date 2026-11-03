@@ -78,26 +78,7 @@ public final class ResponseDivision {
     SubResponse answer = pair.answer();
     if (request.role() == SubRequestRole.PARENT_LOOKUP
         || request.role() == SubRequestRole.PRECONDITION_LOOKUP) {
-      if (answer.resolvedEntity() || answer.skippedByCondition()) {
-        // A lookup whose condition did not hold did not run; the request it depends on has
-        // already reported the reason.
-        return null;
-      }
-      if (!answer.successful()) {
-        return temporary(answer)
-            ? RecordOutcome.retry(recordIndex, request.entity(), answer.status(), reasonOf(answer))
-            : RecordOutcome.failed(
-                recordIndex, request.entity(), answer.status(), reasonOf(answer));
-      }
-      // A missing parent may be written by another Pipeline later. A missing precondition instead
-      // means this record lacks data FROST needs, so it fails without a retry.
-      String reason =
-          request.missReason() != null
-              ? request.missReason()
-              : "no " + request.entity() + " matches the reference of the record";
-      return request.role() == SubRequestRole.PRECONDITION_LOOKUP
-          ? RecordOutcome.failed(recordIndex, request.entity(), 400, reason)
-          : RecordOutcome.retry(recordIndex, request.entity(), 404, reason);
+      return lookupFailure(recordIndex, request, answer);
     }
     if (answer.successful()) {
       return null;
@@ -107,6 +88,29 @@ public final class ResponseDivision {
     return temporary(answer)
         ? RecordOutcome.retry(recordIndex, request.entity(), answer.status(), reasonOf(answer))
         : RecordOutcome.failed(recordIndex, request.entity(), answer.status(), reasonOf(answer));
+  }
+
+  private static RecordOutcome lookupFailure(
+      int recordIndex, SubRequest request, SubResponse answer) {
+    if (answer.resolvedEntity() || answer.skippedByCondition()) {
+      // A lookup whose condition did not hold did not run; the request it depends on has
+      // already reported the reason.
+      return null;
+    }
+    if (!answer.successful()) {
+      return temporary(answer)
+          ? RecordOutcome.retry(recordIndex, request.entity(), answer.status(), reasonOf(answer))
+          : RecordOutcome.failed(recordIndex, request.entity(), answer.status(), reasonOf(answer));
+    }
+    // A missing parent may be written by another Pipeline later. A missing precondition instead
+    // means this record lacks data FROST needs, so it fails without a retry.
+    String reason =
+        request.missReason() != null
+            ? request.missReason()
+            : "no " + request.entity() + " matches the reference of the record";
+    return request.role() == SubRequestRole.PRECONDITION_LOOKUP
+        ? RecordOutcome.failed(recordIndex, request.entity(), 400, reason)
+        : RecordOutcome.retry(recordIndex, request.entity(), 404, reason);
   }
 
   /**

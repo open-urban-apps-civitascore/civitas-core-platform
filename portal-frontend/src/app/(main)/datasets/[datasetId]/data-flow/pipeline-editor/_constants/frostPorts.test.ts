@@ -48,10 +48,7 @@ describe('frostPorts', () => {
 
   it('activates Sensor and ObservedProperty when a Datastream can be created', () => {
     expect(
-      activeCreateRequirementContainers(FROST_CREATE_REQUIREMENTS.Datastream, [
-        '$.properties.reference',
-        '$.name',
-      ]),
+      activeCreateRequirementContainers(FROST_CREATE_REQUIREMENTS.Datastream, ['$.properties.reference', '$.name']),
     ).toEqual(['$.Sensor', '$.ObservedProperty'])
   })
 
