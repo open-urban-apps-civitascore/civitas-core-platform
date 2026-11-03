@@ -48,10 +48,9 @@ RUN mkdir /out && \
     printf '{\n  "authz_repository_url": "http://civitas-authz-repository:8091/api/v1/user-context",\n  "dataset_pool_membership_url": "http://civitas-authz-repository:8091/api/v1/dataset-pool",\n  "authz_cache_duration_seconds": 0\n}\n' > /out/config.json
 
 
-# Pinned: openpolicyagent/opa:1.21.0-static (2026-09-24). Update digest on base image updates.
-# Bumps golang.org/x/crypto to v0.55.0 (CVE-2026-56854) and google.golang.org/grpc
-# to v1.83.2 (CVE-2026-84304, CVE-2026-84445).
-FROM openpolicyagent/opa:1.21.0-static@sha256:9eb36ac3ceb3b855e776e60926a8a5142f96109a219a5fcd490fa1744c755bec AS opa
+# Pinned: openpolicyagent/opa:1.22.0-static (2026-11-03). Update digest on base image updates.
+# Built with go1.27.3 (CVE-2026-111943 crypto/x509 fixed; 1.21.x was built with go1.27.1).
+FROM openpolicyagent/opa:1.22.0-static@sha256:906bfc9904b2693733e7959d71773dd073e6c135cf06f26d955abe94603e82b3 AS opa
 
 COPY --from=fetcher /out/config.json /data/config.json
 COPY --from=fetcher /out/bundle/policy /policies
