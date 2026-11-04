@@ -1220,7 +1220,8 @@
       "reenterSecret": "The address changed. Enter this value again.",
       "storedSecretRefused": "The address changed. Enter the secrets again.",
       "parameterApiTokenDuplicate": "The API token already has this name.",
-      "rejectedByServer": "This value cannot be saved."
+      "rejectedByServer": "This value cannot be saved.",
+      "nextLinkChoice": "Select a next link field."
     },
     "connection": {
       "active": "active",
@@ -1331,6 +1332,7 @@
           "label": "Pagination type",
           "pageNumber": "Page Number",
           "cursor": "Cursor",
+          "nextLink": "Next Link",
           "limitOffset": "Limit/Offset"
         },
         "pageParameter": {
@@ -1375,6 +1377,13 @@
         },
         "countPath": {
           "label": "Count path"
+        },
+        "nextLinkPath": {
+          "label": "Next link field",
+          "placeholder": "Select a field"
+        },
+        "maxLinks": {
+          "label": "Max links"
         }
       },
       "count": "{count, plural, one {# call} other {# calls}}"

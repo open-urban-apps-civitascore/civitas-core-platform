@@ -12,6 +12,7 @@ import {
   MAX_HTTP_BODY_LENGTH,
   MAX_JSON_PATH_LENGTH,
   MAX_PAGE_NUMBER,
+  NEXT_LINK_OPTIONS,
 } from '@/const/connectors'
 import type { MessageKey } from '@/i18n/messageKeys'
 import type { HttpAuthenticationForm } from '@/types/connectors'
@@ -50,11 +51,18 @@ const HttpCursorPaginationApiResponseSchema = z.object({
   limit: z.number().nullable().optional(),
 })
 
+const HttpNextLinkPaginationApiResponseSchema = z.object({
+  type: z.literal(HTTP_PAGINATION_TYPES.NEXT_LINK),
+  nextLinkPath: z.string().nullable().optional(),
+  maxLinks: z.number().nullable().optional(),
+})
+
 const HttpPaginationApiResponseSchema = z
   .discriminatedUnion('type', [
     HttpPageNumberPaginationApiResponseSchema,
     HttpLimitOffsetPaginationApiResponseSchema,
     HttpCursorPaginationApiResponseSchema,
+    HttpNextLinkPaginationApiResponseSchema,
   ])
   .transform(pagination => {
     switch (pagination.type) {
@@ -80,6 +88,15 @@ const HttpPaginationApiResponseSchema = z
           limitParameter: limitParameter ?? '',
           limit: limit == null ? '' : String(limit),
           countPath: countPath ?? '',
+        }
+      }
+      case HTTP_PAGINATION_TYPES.NEXT_LINK: {
+        const { type, nextLinkPath, maxLinks } = pagination
+        return {
+          isEnabled: true,
+          type,
+          nextLinkPath: nextLinkPath ?? '',
+          maxLinks: maxLinks == null ? '' : String(maxLinks),
         }
       }
       case HTTP_PAGINATION_TYPES.CURSOR: {
@@ -233,10 +250,20 @@ const HttpCursorPaginationFormSchema = z.object({
 
 export type HttpCursorPaginationForm = z.input<typeof HttpCursorPaginationFormSchema>
 
+const HttpNextLinkPaginationFormSchema = z.object({
+  isEnabled: z.boolean(),
+  type: z.literal(HTTP_PAGINATION_TYPES.NEXT_LINK),
+  nextLinkPath: z.string().trim(),
+  maxLinks: z.string().trim(),
+})
+
+export type HttpNextLinkPaginationForm = z.input<typeof HttpNextLinkPaginationFormSchema>
+
 const HttpPaginationFormSchema = z.discriminatedUnion('type', [
   HttpPageNumberPaginationFormSchema,
   HttpLimitOffsetPaginationFormSchema,
   HttpCursorPaginationFormSchema,
+  HttpNextLinkPaginationFormSchema,
 ])
 
 export type HttpPaginationForm = z.input<typeof HttpPaginationFormSchema>
@@ -320,6 +347,24 @@ const validateCursorPagination = (pagination: HttpCursorPaginationForm, ctx: z.R
   validateLimit(pagination, ctx)
 }
 
+const validateNextLinkPagination = (pagination: HttpNextLinkPaginationForm, ctx: z.RefinementCtx) => {
+  if (pagination.nextLinkPath && !NEXT_LINK_OPTIONS.some(option => option.value === pagination.nextLinkPath)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['nextLinkPath'],
+      message: 'datasources.errors.nextLinkChoice' satisfies MessageKey,
+    })
+  }
+  if (
+    pagination.maxLinks &&
+    (!NON_NEGATIVE_INTEGER.test(pagination.maxLinks) ||
+      !Number.isInteger(Number(pagination.maxLinks)) ||
+      Number(pagination.maxLinks) < 1)
+  ) {
+    ctx.addIssue({ code: 'custom', path: ['maxLinks'], message: 'datasources.errors.limitInteger' satisfies MessageKey })
+  }
+}
+
 const validatePagination = (pagination: HttpPaginationForm, ctx: z.RefinementCtx) => {
   if (!pagination.isEnabled) return
   switch (pagination.type) {
@@ -328,6 +373,9 @@ const validatePagination = (pagination: HttpPaginationForm, ctx: z.RefinementCtx
       break
     case HTTP_PAGINATION_TYPES.LIMIT_OFFSET:
       validateLimitOffsetPagination(pagination, ctx)
+      break
+    case HTTP_PAGINATION_TYPES.NEXT_LINK:
+      validateNextLinkPagination(pagination, ctx)
       break
     case HTTP_PAGINATION_TYPES.CURSOR:
       validateCursorPagination(pagination, ctx)
@@ -361,6 +409,9 @@ const requirePagination = (pagination: HttpPaginationForm, ctx: z.RefinementCtx)
       requireFields(pagination, REQUIRED_LIMIT_OFFSET_FIELDS, ctx)
       requireLimitPair(pagination, ctx)
       break
+    case HTTP_PAGINATION_TYPES.NEXT_LINK:
+      requireFields(pagination, ['nextLinkPath'], ctx)
+      break
     case HTTP_PAGINATION_TYPES.CURSOR:
       requireFields(pagination, REQUIRED_CURSOR_FIELDS, ctx)
       requireLimitPair(pagination, ctx)
@@ -386,6 +437,8 @@ const getPaginationParameters = (pagination: HttpPaginationForm): PaginationPara
       ]
       return paginationParameters.filter(parameter => parameter.name)
     }
+    case HTTP_PAGINATION_TYPES.NEXT_LINK:
+      return []
     case HTTP_PAGINATION_TYPES.CURSOR: {
       const paginationParameters: PaginationParameter[] = [
         { field: 'cursorParameter', name: pagination.cursorParameter, location: pagination.cursorIn },

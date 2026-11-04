@@ -70,6 +70,12 @@ export const toPaginationApi = (pagination: HttpPaginationForm) => {
         limit: toNumber(pagination.limit),
         countPath: pagination.countPath || null,
       }
+    case HTTP_PAGINATION_TYPES.NEXT_LINK:
+      return {
+        type: pagination.type,
+        nextLinkPath: pagination.nextLinkPath || null,
+        maxLinks: toNumber(pagination.maxLinks),
+      }
     case HTTP_PAGINATION_TYPES.CURSOR:
       return {
         type: pagination.type,

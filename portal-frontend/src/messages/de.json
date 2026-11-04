@@ -1220,7 +1220,8 @@
       "reenterSecret": "Die Adresse hat sich geändert. Bitte geben Sie diesen Wert erneut ein.",
       "storedSecretRefused": "Die Adresse hat sich geändert. Bitte geben Sie die Secrets erneut ein.",
       "parameterApiTokenDuplicate": "Das API-Token hat bereits diesen Namen.",
-      "rejectedByServer": "Dieser Wert kann nicht gespeichert werden."
+      "rejectedByServer": "Dieser Wert kann nicht gespeichert werden.",
+      "nextLinkChoice": "Feld für den nächsten Link auswählen."
     },
     "connection": {
       "active": "aktiv",
@@ -1331,6 +1332,7 @@
           "label": "Art der Paginierung",
           "pageNumber": "Seitennummer",
           "cursor": "Cursor",
+          "nextLink": "Next Link",
           "limitOffset": "Limit/Offset"
         },
         "pageParameter": {
@@ -1375,6 +1377,13 @@
         },
         "countPath": {
           "label": "Pfad zur Anzahl"
+        },
+        "nextLinkPath": {
+          "label": "Feld für den nächsten Link",
+          "placeholder": "Feld auswählen"
+        },
+        "maxLinks": {
+          "label": "Maximale Anzahl Links"
         }
       },
       "count": "{count, plural, one {# Aufruf} other {# Aufrufe}}"

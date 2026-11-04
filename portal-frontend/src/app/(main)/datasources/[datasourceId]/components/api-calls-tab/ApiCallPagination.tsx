@@ -10,7 +10,12 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { FormField } from '@/components/ui/form'
 import { Label } from '@/components/ui/label'
-import { EMPTY_PAGINATIONS, HTTP_PAGINATION_TYPES, HTTP_PARAMETER_LOCATIONS } from '@/const/connectors'
+import {
+  EMPTY_PAGINATIONS,
+  HTTP_PAGINATION_TYPES,
+  HTTP_PARAMETER_LOCATIONS,
+  NEXT_LINK_OPTIONS,
+} from '@/const/connectors'
 import { cn } from '@/lib/utils'
 import {
   getParameterNameCollisionPaths,
@@ -63,6 +68,7 @@ const PAGINATION_TYPE_LABELS = {
   [HTTP_PAGINATION_TYPES.PAGE_NUMBER]: 'type.pageNumber',
   [HTTP_PAGINATION_TYPES.LIMIT_OFFSET]: 'type.limitOffset',
   [HTTP_PAGINATION_TYPES.CURSOR]: 'type.cursor',
+  [HTTP_PAGINATION_TYPES.NEXT_LINK]: 'type.nextLink',
 } as const satisfies Record<HttpPaginationType, string>
 
 const CURSOR_IN_LABELS = {
@@ -88,9 +94,14 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
   const paginationPath = `configuration.apiCalls.${index}.pagination` as const
   const isEnabled = useWatch({ control: form.control, name: `${paginationPath}.isEnabled` })
   const type = useWatch({ control: form.control, name: `${paginationPath}.type` })
-  const isCursor = type === HTTP_PAGINATION_TYPES.CURSOR
+  const hasResponseHint = type === HTTP_PAGINATION_TYPES.CURSOR || type === HTTP_PAGINATION_TYPES.NEXT_LINK
   const entriesPath = useWatch({ control: form.control, name: `configuration.apiCalls.${index}.entriesPath` })
   const hasEntriesPath = !!entriesPath?.trim()
+  const nextLinkPath = useWatch({ control: form.control, name: `${paginationPath}.nextLinkPath` })
+  const nextLinkOptions = [...NEXT_LINK_OPTIONS]
+  if (isDisabled && nextLinkPath && !nextLinkOptions.some(option => option.value === nextLinkPath)) {
+    nextLinkOptions.push({ label: nextLinkPath, value: nextLinkPath })
+  }
 
   const revalidateParameterNameCollisions = (editedPath: string) =>
     void triggerKeepingServerErrors(form, [...getParameterNameCollisionPaths(index)], [editedPath])
@@ -120,7 +131,9 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
     label: t(CURSOR_IN_LABELS[location]),
   }))
 
-  const renderTextField = (config: PaginationFieldConfig<PageNumberField | CursorField | LimitOffsetField>) => {
+  const renderTextField = (
+    config: PaginationFieldConfig<PageNumberField | CursorField | LimitOffsetField | 'maxLinks'>,
+  ) => {
     const { name, isRequired, isNumeric } = config
     return (
       <TextField
@@ -143,6 +156,27 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
         return <>{PAGE_NUMBER_FIELDS.map(renderTextField)}</>
       case HTTP_PAGINATION_TYPES.LIMIT_OFFSET:
         return <>{LIMIT_OFFSET_FIELDS.map(renderTextField)}</>
+      case HTTP_PAGINATION_TYPES.NEXT_LINK:
+        return (
+          <>
+            <FormSelect
+              id={`${paginationPath}.nextLinkPath`}
+              form={form}
+              name={`${paginationPath}.nextLinkPath`}
+              label={t('nextLinkPath.label')}
+              placeholder={t('nextLinkPath.placeholder')}
+              options={nextLinkOptions}
+              required
+              disabled={isDisabled}
+              formItemProps={{ className: ROW_CLASS_NAME }}
+              onChange={value => {
+                form.setValue(`${paginationPath}.nextLinkPath`, value, { shouldDirty: true })
+                revalidateParameterNameCollisions(`${paginationPath}.nextLinkPath`)
+              }}
+            />
+            {renderTextField({ name: 'maxLinks', isRequired: false, isNumeric: true })}
+          </>
+        )
       case HTTP_PAGINATION_TYPES.CURSOR:
         return (
           <>
@@ -206,7 +240,7 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
                 formItemProps={{ className: 'contents' }}
                 onChange={value => handleTypeChange(value as HttpPaginationType)}
               />
-              {!hasEntriesPath && isCursor && (
+              {!hasEntriesPath && hasResponseHint && (
                 <p className="col-start-2 text-sm text-muted-foreground">{t('cursorHint')}</p>
               )}
             </div>

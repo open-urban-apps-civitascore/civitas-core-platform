@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import { EMPTY_PAGINATION } from '@/const/connectors'
+import { NEXT_LINK_PAGINATION_API } from '@/test-support/paginationFixtures'
 import { HttpAuthenticationType } from '@/types/connectors'
 import { DATAPOOL_SCOPE_TYPES, Datasource, DatasourceFormDraft, DatasourceStatusType } from '@/types/datasources'
 
@@ -12,11 +13,12 @@ import { useDatasourceForm } from './useDatasourceForm'
 
 const mockUpdateDatasource = vi.fn()
 const mockUpdateDatasourceReleased = vi.fn()
+const mockReleaseDatasource = vi.fn()
 
 vi.mock('@/app/services/api/datasources/clientRequests', () => ({
   useUpdateDatasource: () => ({ mutateAsync: mockUpdateDatasource, isPending: false }),
   useUpdateDatasourceReleased: () => ({ mutateAsync: mockUpdateDatasourceReleased, isPending: false }),
-  useReleaseDatasource: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useReleaseDatasource: () => ({ mutateAsync: mockReleaseDatasource, isPending: false }),
   useUnreleaseDatasource: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 
@@ -85,6 +87,53 @@ const createHttpDatasource = (): Datasource => ({
 describe('useDatasourceForm', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it.each([
+    ['nextLinkPath', { nextLinkPath: null }, 'common.errors.required'],
+    ['maxLinks', { maxLinks: 0 }, 'datasources.errors.limitInteger'],
+  ])('shows the next link %s field error on save without prior edits', async (field, pagination, message) => {
+    const datasource = createHttpDatasource()
+    if (datasource.connector)
+      datasource.connector.apiCalls = [
+        { name: 'stations', path: '/stations', pagination: { ...NEXT_LINK_PAGINATION_API, ...pagination } },
+      ]
+    const { result } = renderDatasourceForm(datasource)
+    let didSubmit: boolean | undefined
+    await act(async () => {
+      didSubmit = await result.current.submitDatasource()
+    })
+    expect(didSubmit).toBe(false)
+    expect(mockUpdateDatasource).not.toHaveBeenCalled()
+    expect(result.current.form.getFieldState(`configuration.apiCalls.0.pagination.${field}`).error?.message).toBe(
+      message,
+    )
+  })
+
+  it.each([
+    ['nextLinkPath', 'datasources.errors.nextLinkChoice'],
+    ['maxLinks', 'datasources.errors.limitInteger'],
+  ])('maps a backend release error to the next link %s field', async (field, message) => {
+    const datasource = createHttpDatasource()
+    if (datasource.connector)
+      datasource.connector.apiCalls = [{ name: 'stations', path: '/stations', pagination: NEXT_LINK_PAGINATION_API }]
+    mockReleaseDatasource.mockRejectedValueOnce(
+      mockApiError(400, 'Input validation failed', 'urn:problem:VALIDATION_FAILED', {
+        fieldErrors: [{ field: `connector.apiCalls[0].pagination.${field}`, message: 'Backend validation message' }],
+      }),
+    )
+    const { result } = renderDatasourceForm(datasource)
+    await act(async () => result.current.handleStatusChange('AVAILABLE'))
+    let didSubmit: boolean | undefined
+    await act(async () => {
+      didSubmit = await result.current.submitDatasource()
+    })
+    expect(didSubmit).toBe(false)
+    expect(mockReleaseDatasource).toHaveBeenCalledWith({ id: datasource.id })
+    expect(result.current.form.getFieldState(`configuration.apiCalls.0.pagination.${field}`).error).toMatchObject({
+      type: 'server',
+      message,
+    })
   })
 
   it('sends only metadata to the released endpoint for an AVAILABLE data source', async () => {

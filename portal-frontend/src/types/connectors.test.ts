@@ -2,6 +2,7 @@ import {
   CONNECTOR_TYPES,
   EMPTY_CURSOR_PAGINATION,
   EMPTY_LIMIT_OFFSET_PAGINATION,
+  EMPTY_NEXT_LINK_PAGINATION,
   EMPTY_PAGINATION,
 } from '@/const/connectors'
 import { DataSourceDraftSchema } from '@/generated/core'
@@ -10,6 +11,8 @@ import {
   CURSOR_PAGINATION_FORM,
   LIMIT_OFFSET_PAGINATION_API,
   LIMIT_OFFSET_PAGINATION_FORM,
+  NEXT_LINK_PAGINATION_API,
+  NEXT_LINK_PAGINATION_FORM,
   PAGINATION_API,
   PAGINATION_FORM,
 } from '@/test-support/paginationFixtures'
@@ -1197,6 +1200,117 @@ describe('HTTP API call schemas', () => {
     ] as const)('ignores invalid values of a disabled pagination in the %s schema', (_name, schema) => {
       const pagination = { ...EMPTY_PAGINATION, pageSize: '0', startPage: '5', endPage: '4' }
       expect(issues(schema, [{ ...API_CALL, pagination }])).toEqual([])
+    })
+  })
+
+  describe('next link pagination', () => {
+    it.each([
+      ['$.links.next', 50],
+      ['$._links.next.href', null],
+      ["$['@odata.nextLink']", 1],
+      ["$['@iot.nextLink']", 10],
+      ['$.custom.next', 20],
+    ])('loads the stored path %s without losing it', (nextLinkPath, maxLinks) => {
+      const result = ConnectorApiToFormSchema.parse({
+        connectorType: 'HTTP',
+        configuration: { apiCalls: [{ pagination: { type: 'NEXT_LINK', nextLinkPath, maxLinks } }] },
+      })
+      expect(result.configuration).toMatchObject({
+        apiCalls: [
+          {
+            pagination: {
+              isEnabled: true,
+              type: 'NEXT_LINK',
+              nextLinkPath,
+              maxLinks: maxLinks == null ? '' : String(maxLinks),
+            },
+          },
+        ],
+      })
+    })
+
+    it('maps empty API fields to empty form values', () => {
+      const result = ConnectorApiToFormSchema.parse({
+        connectorType: 'HTTP',
+        configuration: { apiCalls: [{ pagination: { type: 'NEXT_LINK', nextLinkPath: null, maxLinks: null } }] },
+      })
+      expect(result.configuration).toMatchObject({
+        apiCalls: [{ pagination: { ...EMPTY_NEXT_LINK_PAGINATION, isEnabled: true } }],
+      })
+    })
+
+    it('sends only the next link fields', () => {
+      const result = ConnectorFormToApiSchema.parse({
+        connectorType: 'HTTP',
+        configuration: {
+          apiCalls: [{ ...API_CALL, pagination: { ...PAGINATION_FORM, ...NEXT_LINK_PAGINATION_FORM } }],
+        },
+      })
+      expect(result).toMatchObject({ apiCalls: [{ pagination: NEXT_LINK_PAGINATION_API }] })
+    })
+
+    it('sends empty fields as null', () => {
+      const result = ConnectorFormToApiSchema.parse({
+        connectorType: 'HTTP',
+        configuration: { apiCalls: [{ ...API_CALL, pagination: { ...EMPTY_NEXT_LINK_PAGINATION, isEnabled: true } }] },
+      })
+      expect(result).toMatchObject({
+        apiCalls: [{ pagination: { type: 'NEXT_LINK', nextLinkPath: null, maxLinks: null } }],
+      })
+    })
+
+    it('requires a next link path for release', () => {
+      const apiCall = { ...API_CALL, pagination: { ...EMPTY_NEXT_LINK_PAGINATION, isEnabled: true } }
+      expect(issues(HttpLooseSchema, [apiCall])).toEqual([])
+      expect(issues(HttpStrictSchema, [apiCall])).toEqual([
+        expect.objectContaining({ path: [0, 'pagination', 'nextLinkPath'], message: 'common.errors.required' }),
+      ])
+    })
+
+    it.each(['$.links.next', '$._links.next.href', "$['@odata.nextLink']", "$['@iot.nextLink']"])(
+      'accepts the selectable path %s for release',
+      nextLinkPath => {
+        expect(
+          issues(HttpStrictSchema, [{ ...API_CALL, pagination: { ...NEXT_LINK_PAGINATION_FORM, nextLinkPath } }]),
+        ).toEqual([])
+      },
+    )
+
+    it('requires a choice for an unsupported stored path', () => {
+      expect(
+        issues(HttpLooseSchema, [
+          { ...API_CALL, pagination: { ...NEXT_LINK_PAGINATION_FORM, nextLinkPath: '$.custom.next' } },
+        ]),
+      ).toEqual([
+        expect.objectContaining({
+          path: [0, 'pagination', 'nextLinkPath'],
+          message: 'datasources.errors.nextLinkChoice',
+        }),
+      ])
+    })
+
+    it.each(['0', '-1', '1.5', 'abc', '1e3'])('rejects max links %s', maxLinks => {
+      expect(
+        issues(HttpLooseSchema, [{ ...API_CALL, pagination: { ...NEXT_LINK_PAGINATION_FORM, maxLinks } }]),
+      ).toEqual([
+        expect.objectContaining({ path: [0, 'pagination', 'maxLinks'], message: 'datasources.errors.limitInteger' }),
+      ])
+    })
+
+    it.each(['', '1', '50'])('accepts max links %s', maxLinks => {
+      expect(
+        issues(HttpStrictSchema, [{ ...API_CALL, pagination: { ...NEXT_LINK_PAGINATION_FORM, maxLinks } }]),
+      ).toEqual([])
+    })
+
+    it('ignores disabled fields and sends null', () => {
+      const apiCall = {
+        ...API_CALL,
+        pagination: { ...NEXT_LINK_PAGINATION_FORM, isEnabled: false, nextLinkPath: 'invalid', maxLinks: '-1' },
+      }
+      expect(issues(HttpStrictSchema, [apiCall])).toEqual([])
+      const result = ConnectorFormToApiSchema.parse({ connectorType: 'HTTP', configuration: { apiCalls: [apiCall] } })
+      expect(result).toMatchObject({ apiCalls: [{ pagination: null }] })
     })
   })
 
