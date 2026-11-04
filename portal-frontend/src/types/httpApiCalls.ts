@@ -287,13 +287,12 @@ const validateJsonPath = (value: string, field: string, message: string, ctx: z.
   }
 }
 
-const validateLimit = (pagination: { limit: string }, ctx: z.RefinementCtx) => {
-  const { limit } = pagination
-  if (!limit) return
-  if (!NON_NEGATIVE_INTEGER.test(limit) || Number(limit) === 0) {
-    ctx.addIssue({ code: 'custom', path: ['limit'], message: 'datasources.errors.limitInteger' satisfies MessageKey })
-  } else if (Number(limit) > MAX_PAGE_NUMBER) {
-    ctx.addIssue({ code: 'custom', path: ['limit'], message: 'datasources.errors.pageNumberMax' satisfies MessageKey })
+const validateLimit = (value: string, field: 'limit' | 'maxLinks', ctx: z.RefinementCtx) => {
+  if (!value) return
+  if (!NON_NEGATIVE_INTEGER.test(value) || !Number.isInteger(Number(value)) || Number(value) === 0) {
+    ctx.addIssue({ code: 'custom', path: [field], message: 'datasources.errors.limitInteger' satisfies MessageKey })
+  } else if (field === 'limit' && Number(value) > MAX_PAGE_NUMBER) {
+    ctx.addIssue({ code: 'custom', path: [field], message: 'datasources.errors.pageNumberMax' satisfies MessageKey })
   }
 }
 
@@ -333,7 +332,7 @@ const validateLimitOffsetPagination = (pagination: HttpLimitOffsetPaginationForm
   if (offsetError) {
     ctx.addIssue({ code: 'custom', path: ['offset'], message: offsetError })
   }
-  validateLimit(pagination, ctx)
+  validateLimit(pagination.limit, 'limit', ctx)
   validateJsonPath(pagination.countPath, 'countPath', 'datasources.errors.invalidCountPath' satisfies MessageKey, ctx)
 }
 
@@ -344,7 +343,7 @@ const validateCursorPagination = (pagination: HttpCursorPaginationForm, ctx: z.R
     'datasources.errors.invalidCursorPath' satisfies MessageKey,
     ctx,
   )
-  validateLimit(pagination, ctx)
+  validateLimit(pagination.limit, 'limit', ctx)
 }
 
 const validateNextLinkPagination = (pagination: HttpNextLinkPaginationForm, ctx: z.RefinementCtx) => {
@@ -355,14 +354,7 @@ const validateNextLinkPagination = (pagination: HttpNextLinkPaginationForm, ctx:
       message: 'datasources.errors.nextLinkChoice' satisfies MessageKey,
     })
   }
-  if (
-    pagination.maxLinks &&
-    (!NON_NEGATIVE_INTEGER.test(pagination.maxLinks) ||
-      !Number.isInteger(Number(pagination.maxLinks)) ||
-      Number(pagination.maxLinks) < 1)
-  ) {
-    ctx.addIssue({ code: 'custom', path: ['maxLinks'], message: 'datasources.errors.limitInteger' satisfies MessageKey })
-  }
+  validateLimit(pagination.maxLinks, 'maxLinks', ctx)
 }
 
 const validatePagination = (pagination: HttpPaginationForm, ctx: z.RefinementCtx) => {
