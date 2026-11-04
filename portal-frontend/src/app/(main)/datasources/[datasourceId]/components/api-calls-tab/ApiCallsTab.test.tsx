@@ -1324,7 +1324,8 @@ describe('ApiCallsTab', () => {
         const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [API_CALL] })
         await openPagination(user, 'type.nextLink')
 
-        expect(screen.getByText('cursorHint')).toBeInTheDocument()
+        expect(screen.getByText('nextLinkHint')).toBeInTheDocument()
+        expect(screen.queryByText('cursorHint')).not.toBeInTheDocument()
         expect(screen.getByRole('combobox', { name: 'nextLinkPath.label' })).toHaveTextContent(
           'nextLinkPath.placeholder',
         )
@@ -1365,13 +1366,12 @@ describe('ApiCallsTab', () => {
         expect(getApiCalls()?.[0].pagination).toEqual({ ...NEXT_LINK_PAGINATION_FORM, nextLinkPath })
       })
 
-      it('shows the missing next link error at its field on save validation', async () => {
-        const { user, validate } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      it('allows an empty next link field in a draft', async () => {
+        const { user, getApiCalls, validate } = renderApiCallsTab({ apiCalls: [API_CALL] })
         await openPagination(user, 'type.nextLink')
         await validate()
-        expect(screen.getByRole('combobox', { name: 'nextLinkPath.label' })).toHaveAccessibleDescription(
-          'common.errors.required',
-        )
+        expect(screen.queryByText('common.errors.required')).not.toBeInTheDocument()
+        expect(getApiCalls()?.[0].pagination).toEqual({ ...EMPTY_NEXT_LINK_PAGINATION, isEnabled: true })
       })
 
       it.each(['0', '-1', '1.5'])('shows the max links error at its field for %s', async value => {
@@ -1422,19 +1422,25 @@ describe('ApiCallsTab', () => {
         expect(screen.getByRole('combobox', { name: 'nextLinkPath.label' })).toHaveTextContent('$.custom.next')
       })
 
-      it('asks for a choice for an unsupported path and restores it on cancel', async () => {
+      it('keeps an unsupported path unchanged until a choice is made', async () => {
         const pagination = { ...NEXT_LINK_PAGINATION_FORM, nextLinkPath: '$.custom.next' }
-        const { user, getApiCalls, validate } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, pagination }] })
+        const { user, getApiCalls, isDirty, validate } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, pagination }] })
         await openApiCall(user)
-        expect(screen.getByRole('combobox', { name: 'nextLinkPath.label' })).toHaveTextContent(
-          'nextLinkPath.placeholder',
-        )
+        const field = screen.getByRole('combobox', { name: 'nextLinkPath.label' })
+        expect(field).not.toHaveTextContent('$.custom.next')
+        expect(getApiCalls()?.[0].pagination).toEqual(pagination)
+        expect(isDirty()).toBe(false)
         await validate()
-        expect(screen.getByRole('combobox', { name: 'nextLinkPath.label' })).toHaveAccessibleDescription(
-          'common.errors.required',
-        )
+        expect(screen.getByText('datasources.errors.nextLinkChoice')).toBeInTheDocument()
+        await user.click(field)
+        expect(screen.queryByRole('option', { name: '$.custom.next' })).not.toBeInTheDocument()
+        await user.click(screen.getByRole('option', { name: 'links.next' }))
+        await waitFor(() => expect(screen.queryByText('datasources.errors.nextLinkChoice')).not.toBeInTheDocument())
+        expect(getApiCalls()?.[0].pagination).toEqual({ ...pagination, nextLinkPath: '$.links.next' })
+        expect(isDirty()).toBe(true)
         await user.click(screen.getByRole('button', { name: 'discard' }))
         expect(getApiCalls()?.[0].pagination).toEqual(pagination)
+        expect(isDirty()).toBe(false)
       })
 
       it.each([

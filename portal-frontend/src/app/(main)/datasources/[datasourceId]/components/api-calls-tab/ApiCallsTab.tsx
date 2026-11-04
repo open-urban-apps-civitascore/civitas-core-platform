@@ -11,7 +11,7 @@ import { SubHeader } from '@/components/page-header/sub-header/SubHeader'
 import { InfoBox } from '@/components/text-box/TextBox'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
-import { EMPTY_PAGINATION, HTTP_METHODS, HTTP_PAGINATION_TYPES, NEXT_LINK_OPTIONS } from '@/const/connectors'
+import { EMPTY_PAGINATION, HTTP_METHODS } from '@/const/connectors'
 import { hasMessage } from '@/i18n/messageKeys'
 import { DatasourceFormDraft } from '@/types/datasources'
 import {
@@ -149,19 +149,8 @@ export const ApiCallsTab = (props: ApiCallsTabProps) => {
   }
 
   // getValues returns the live form objects, which change on input.
-  const handleEdit = (index: number) => {
-    const apiCall = apiCallsForm.getValues(`configuration.apiCalls.${index}`)
-    openEditView(index, structuredClone(apiCall))
-    const { pagination } = apiCall
-    if (
-      !isDisabled &&
-      pagination.type === HTTP_PAGINATION_TYPES.NEXT_LINK &&
-      pagination.nextLinkPath &&
-      !NEXT_LINK_OPTIONS.some(option => option.value === pagination.nextLinkPath)
-    ) {
-      apiCallsForm.setValue(`configuration.apiCalls.${index}.pagination.nextLinkPath`, '', { shouldDirty: true })
-    }
-  }
+  const handleEdit = (index: number) =>
+    openEditView(index, structuredClone(apiCallsForm.getValues(`configuration.apiCalls.${index}`)))
 
   const handleClose = (index: number) => onEditingApiCallsChange(removeEntry(editingApiCalls, index))
 

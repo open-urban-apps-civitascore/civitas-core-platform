@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl'
 import { DetailedHTMLProps, HTMLAttributes } from 'react'
 import { FieldValues, Path, UseFormReturn } from 'react-hook-form'
 
-import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
+import { FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Select as ShadcnSelect, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
@@ -73,23 +73,21 @@ export const FormSelect = <T extends FieldValues>(props: AccessibleSelectProps<T
               value={field.value ?? ''}
               onValueChange={onChange ?? field.onChange}
             >
-              <FormControl>
-                <SelectTrigger
-                  id={id}
-                  data-testid={`${name}SelectTrigger`}
-                  data-test-element="formField"
-                  aria-label={label}
-                  className={cn(
-                    'w-full',
-                    DISABLED_INPUT_CLASS_NAME,
-                    'disabled:pointer-events-none',
-                    selectTriggerProps?.className,
-                  )}
-                  disabled={disabled}
-                >
-                  <SelectValue placeholder={disabled && !hasPlaceholderWhenDisabled ? undefined : placeholder} />
-                </SelectTrigger>
-              </FormControl>
+              <SelectTrigger
+                id={id}
+                data-testid={`${name}SelectTrigger`}
+                data-test-element="formField"
+                aria-label={label}
+                className={cn(
+                  'w-full',
+                  DISABLED_INPUT_CLASS_NAME,
+                  'disabled:pointer-events-none',
+                  selectTriggerProps?.className,
+                )}
+                disabled={disabled}
+              >
+                <SelectValue placeholder={disabled && !hasPlaceholderWhenDisabled ? undefined : placeholder} />
+              </SelectTrigger>
               <SelectContent data-testid={`${name}SelectContent`}>
                 {placeholder && (
                   <SelectItem

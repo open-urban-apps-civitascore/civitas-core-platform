@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { AxiosError, isAxiosError } from 'axios'
+import { AxiosError } from 'axios'
 import { useTranslations } from 'next-intl'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { get, useForm, useWatch } from 'react-hook-form'
@@ -376,7 +376,6 @@ export const useDatasourceForm = (
       ? DatasourceFormDraftSchema.safeParse(values)
       : DatasourceFormAvailableSchema.safeParse(values)
     if (!parsed.success) {
-      await form.trigger()
       handleFormValidationError(parsed.error)
       return false
     }
@@ -458,20 +457,6 @@ export const useDatasourceForm = (
       onSuccess?.()
       return true
     } catch (error) {
-      if (isAxiosError(error)) {
-        const fieldErrors: unknown = error.response?.data?.fieldErrors
-        if (Array.isArray(fieldErrors)) {
-          for (const fieldError of fieldErrors) {
-            if (typeof fieldError?.field !== 'string') continue
-            const match = /^connector\.apiCalls\[(\d+)\]\.pagination\.(nextLinkPath|maxLinks)$/.exec(fieldError.field)
-            if (!match) continue
-            const [, index, field] = match
-            const message =
-              field === 'nextLinkPath' ? 'datasources.errors.nextLinkChoice' : 'datasources.errors.limitInteger'
-            form.setError(`configuration.apiCalls.${index}.pagination.${field}`, { type: 'server', message })
-          }
-        }
-      }
       console.error('An error occurred while submitting datasource data.', (error as AxiosError).message)
       return false
     }

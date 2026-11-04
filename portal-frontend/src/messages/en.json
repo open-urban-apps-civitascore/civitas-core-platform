@@ -1352,6 +1352,7 @@
         },
         "cursorHint": "The Data structure describes the whole response, cursor included.",
         "entriesNotice": "Pagination paths refer to the entire response, not the selected entries.",
+        "nextLinkHint": "The Data structure describes the whole response, next link included.",
         "cursorPath": {
           "label": "Cursor path"
         },

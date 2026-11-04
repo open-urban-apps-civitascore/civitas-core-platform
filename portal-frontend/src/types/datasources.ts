@@ -2,7 +2,7 @@ import type { Messages } from 'next-intl'
 import { HTMLInputAutoCompleteAttribute } from 'react'
 import z from 'zod'
 
-import { CONNECTOR_TYPES, HTTP_PAGINATION_TYPES } from '@/const/connectors'
+import { CONNECTOR_TYPES } from '@/const/connectors'
 import type { MessageKey, MessageKeysOf } from '@/i18n/messageKeys'
 
 import { AssignmentScopedInput } from './assignments'
@@ -20,7 +20,6 @@ import {
   ConnectorFormToApiSchema,
   ConnectorLooseSchema,
   ConnectorStrictSchema,
-  HttpLooseSchema,
   toConnectorFormShape,
 } from './connectors'
 import { DatastructureVersionSummaryApiResponseSchema } from './datastructures'
@@ -145,21 +144,6 @@ export const DatasourceFormDraftSchema = DatasourceBaseFormSchema.superRefine((d
   const result = ConnectorLooseSchema.safeParse(data)
   if (!result.success) {
     result.error.issues.forEach(issue => ctx.addIssue({ ...issue }))
-    return
-  }
-  if (data.connectorType === CONNECTOR_TYPES.HTTP) {
-    const http = HttpLooseSchema.safeParse(data.configuration)
-    if (!http.success) return
-    http.data.apiCalls?.forEach((apiCall, index) => {
-      const { pagination } = apiCall
-      if (pagination.isEnabled && pagination.type === HTTP_PAGINATION_TYPES.NEXT_LINK && !pagination.nextLinkPath) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['configuration', 'apiCalls', index, 'pagination', 'nextLinkPath'],
-          message: 'common.errors.required',
-        })
-      }
-    })
   }
 })
 

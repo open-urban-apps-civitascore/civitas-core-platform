@@ -1352,6 +1352,7 @@
         },
         "cursorHint": "Die Datenstruktur beschreibt die ganze Antwort, einschließlich Cursor.",
         "entriesNotice": "Pagination-Pfade beziehen sich auf die gesamte Response, nicht auf die ausgewählten Einträge.",
+        "nextLinkHint": "Die Datenstruktur beschreibt die ganze Antwort, einschließlich nächstem Link.",
         "cursorPath": {
           "label": "Cursor-Pfad"
         },

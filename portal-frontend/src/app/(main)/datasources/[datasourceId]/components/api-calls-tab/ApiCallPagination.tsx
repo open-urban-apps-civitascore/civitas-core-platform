@@ -94,7 +94,6 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
   const paginationPath = `configuration.apiCalls.${index}.pagination` as const
   const isEnabled = useWatch({ control: form.control, name: `${paginationPath}.isEnabled` })
   const type = useWatch({ control: form.control, name: `${paginationPath}.type` })
-  const hasResponseHint = type === HTTP_PAGINATION_TYPES.CURSOR || type === HTTP_PAGINATION_TYPES.NEXT_LINK
   const entriesPath = useWatch({ control: form.control, name: `configuration.apiCalls.${index}.entriesPath` })
   const hasEntriesPath = !!entriesPath?.trim()
   const nextLinkPath = useWatch({ control: form.control, name: `${paginationPath}.nextLinkPath` })
@@ -240,8 +239,11 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
                 formItemProps={{ className: 'contents' }}
                 onChange={value => handleTypeChange(value as HttpPaginationType)}
               />
-              {!hasEntriesPath && hasResponseHint && (
+              {!hasEntriesPath && type === HTTP_PAGINATION_TYPES.CURSOR && (
                 <p className="col-start-2 text-sm text-muted-foreground">{t('cursorHint')}</p>
+              )}
+              {!hasEntriesPath && type === HTTP_PAGINATION_TYPES.NEXT_LINK && (
+                <p className="col-start-2 text-sm text-muted-foreground">{t('nextLinkHint')}</p>
               )}
             </div>
 
