@@ -168,10 +168,6 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
               required
               disabled={isDisabled}
               formItemProps={{ className: ROW_CLASS_NAME }}
-              onChange={value => {
-                form.setValue(`${paginationPath}.nextLinkPath`, value, { shouldDirty: true })
-                revalidateParameterNameCollisions(`${paginationPath}.nextLinkPath`)
-              }}
             />
             {renderTextField({ name: 'maxLinks', isRequired: false, isNumeric: true })}
           </>
