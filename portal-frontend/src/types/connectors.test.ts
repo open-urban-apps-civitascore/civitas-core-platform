@@ -1297,7 +1297,17 @@ describe('HTTP API call schemas', () => {
       ])
     })
 
-    it.each(['', '1', '50'])('accepts max links %s', maxLinks => {
+    it('rejects max links above the maximum', () => {
+      expect(
+        issues(HttpLooseSchema, [
+          { ...API_CALL, pagination: { ...NEXT_LINK_PAGINATION_FORM, maxLinks: '2147483648' } },
+        ]),
+      ).toEqual([
+        expect.objectContaining({ path: [0, 'pagination', 'maxLinks'], message: 'datasources.errors.pageNumberMax' }),
+      ])
+    })
+
+    it.each(['', '1', '50', '2147483647'])('accepts max links %s', maxLinks => {
       expect(
         issues(HttpStrictSchema, [{ ...API_CALL, pagination: { ...NEXT_LINK_PAGINATION_FORM, maxLinks } }]),
       ).toEqual([])

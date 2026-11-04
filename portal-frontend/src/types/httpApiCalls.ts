@@ -289,9 +289,9 @@ const validateJsonPath = (value: string, field: string, message: string, ctx: z.
 
 const validateLimit = (value: string, field: 'limit' | 'maxLinks', ctx: z.RefinementCtx) => {
   if (!value) return
-  if (!NON_NEGATIVE_INTEGER.test(value) || !Number.isInteger(Number(value)) || Number(value) === 0) {
+  if (!NON_NEGATIVE_INTEGER.test(value) || Number(value) === 0) {
     ctx.addIssue({ code: 'custom', path: [field], message: 'datasources.errors.limitInteger' satisfies MessageKey })
-  } else if (field === 'limit' && Number(value) > MAX_PAGE_NUMBER) {
+  } else if (Number(value) > MAX_PAGE_NUMBER) {
     ctx.addIssue({ code: 'custom', path: [field], message: 'datasources.errors.pageNumberMax' satisfies MessageKey })
   }
 }
