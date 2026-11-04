@@ -1246,7 +1246,7 @@ describe('HTTP API call schemas', () => {
           apiCalls: [{ ...API_CALL, pagination: { ...PAGINATION_FORM, ...NEXT_LINK_PAGINATION_FORM } }],
         },
       })
-      expect(result).toMatchObject({ apiCalls: [{ pagination: NEXT_LINK_PAGINATION_API }] })
+      expect(result).toMatchObject({ apiCalls: [expect.objectContaining({ pagination: NEXT_LINK_PAGINATION_API })] })
     })
 
     it('sends empty fields as null', () => {
