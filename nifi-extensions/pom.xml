@@ -23,6 +23,7 @@
 	<modules>
 		<module>nifi-frost-processors</module>
 		<module>nifi-frost-nar</module>
+		<module>nifi-jdbc-drivers</module>
 	</modules>
 
 	<properties>

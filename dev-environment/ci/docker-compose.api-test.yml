@@ -337,16 +337,15 @@ services:
       # first when starting this stack by hand.
       additional_contexts:
         frostnar: ../../nifi-extensions/nifi-frost-nar/target
+        # The PostgreSQL JDBC driver, built by the same job.
+        jdbcdrivers: ../../nifi-extensions/nifi-jdbc-drivers/target/drivers
       dockerfile_inline: |
         FROM apache/nifi:2.9.0
         # lib/, not the auto-load directory: NiFi loads lib/ before it answers a request, so the
         # first deployment already finds PutFrostRecord.
         COPY --from=frostnar --chown=nifi:nifi *.nar /opt/nifi/nifi-current/lib/
+        COPY --from=jdbcdrivers --chown=nifi:nifi *.jar /opt/nifi/drivers/
         USER root
-        RUN mkdir -p /opt/nifi/drivers \
-          && curl -fsSL -o /opt/nifi/drivers/postgresql.jar \
-               https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.4/postgresql-42.7.4.jar \
-          && chown -R nifi:nifi /opt/nifi/drivers
         # AUTH=oidc needs an explicit keystore/truststore (single-user's auto-generation is gone).
         # Bake a throwaway self-signed pair; the config-adapter trusts all certs (NIFI_TLS_INSECURE).
         RUN mkdir -p /opt/nifi/certs \
