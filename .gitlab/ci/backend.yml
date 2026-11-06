@@ -286,8 +286,8 @@ saga-e2e-test-backend:
     reports:
       junit: portal-backend/target/failsafe-reports/TEST-*.xml
 
-# The FROST NAR for the NiFi of the API test. The saga collections deploy FROST Pipelines, and a
-# FROST flow writes through PutFrostRecord, so NiFi has to carry the NAR. It is built here on the
+# The FROST NAR and the JDBC driver for the NiFi of the API test. The saga collections deploy FROST
+# Pipelines, and a FROST flow writes through PutFrostRecord, so NiFi has to carry the NAR. It is built here on the
 # rules of the API test, not taken from the extensions lane: that lane runs only when the
 # extensions change, and the API test would then lose its FROST Pipelines in every other MR.
 build-frost-nar-api-test:
@@ -311,6 +311,7 @@ build-frost-nar-api-test:
     expire_in: 1 day
     paths:
       - nifi-extensions/nifi-frost-nar/target/*.nar
+      - nifi-extensions/nifi-jdbc-drivers/target/drivers/*.jar
 
 # Bruno API smoke tests — spins up a real backend stack (PostgreSQL, Keycloak,
 # Kafka, Portal Backend) via Docker Compose and runs the full Bruno CLI test
