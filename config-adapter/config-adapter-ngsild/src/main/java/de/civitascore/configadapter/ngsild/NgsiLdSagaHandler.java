@@ -13,10 +13,9 @@ import de.civitascore.configadapter.adapter.AbstractSagaCommandHandler;
 import de.civitascore.configadapter.adapter.SagaCommandMessage;
 import de.civitascore.configadapter.adapter.SagaCommandResult;
 import de.civitascore.configadapter.configuration.AdapterConfig;
-import de.civitascore.configadapter.model.dataset.ApiStandards;
-import de.civitascore.configadapter.model.dataset.NamedApi;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextUrls;
+import de.civitascore.configadapter.model.dataset.NgsiLdIds;
 import de.civitascore.configadapter.model.dataset.NgsiLdSinks;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -24,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.owasp.encoder.Encode;
 
 /**
@@ -37,9 +37,10 @@ import org.owasp.encoder.Encode;
  *       ContextStoreClient}, D11, D12). It deletes the folder of the dataset first and then writes
  *       one document for each {@code NGSI_LD} sink of the payload, so the folder holds exactly the
  *       documents of this release and a repeated step gives the same result. Its compensation
- *       deletes the folder, never data in Scorpio. When no {@code NGSI_LD} named API of the payload
- *       has {@code subscriptionsEnabled} true, it deletes every subscription of the dataset
- *       (AC-56).
+ *       deletes the folder, never data in Scorpio. When the {@code NGSI_LD} named API of the
+ *       payload does not have {@code subscriptionsEnabled} true, it deletes every subscription of
+ *       the dataset (AC-56). Else it deletes the subscriptions whose target the allowlist of the
+ *       API no longer allows, and those made through an API with another slug.
  *   <li>{@code REMOVE_CONTEXTS} (unrelease saga): deletes the folder of the dataset in the context
  *       backend. Data and subscriptions stay: without the route and the Pipelines, the data does
  *       not change and no notification fires.
@@ -120,30 +121,30 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
         Encode.forJava(datasetId),
         written,
         Encode.forJava(command.sagaId()));
-    if (!subscriptionsEnabled(command)) {
-      int deleted = deleteSubscriptions(scorpio);
+    SubscriptionSettings subscriptions = SubscriptionSettings.fromPayload(command.payload());
+    if (subscriptions.off()) {
+      int deleted = deleteSubscriptions(scorpio, subscription -> true);
       log.info(
           "NGSI-LD dataset {}: subscriptions off, {} subscription(s) deleted, saga={}",
           Encode.forJava(datasetId),
           deleted,
           Encode.forJava(command.sagaId()));
+    } else {
+      // Only subscriptions that clients made through the platform; the gateway checked them.
+      int deleted =
+          deleteSubscriptions(
+              scorpio,
+              subscription ->
+                  NgsiLdIds.parseSubscriptionId(Subscriptions.idOf(subscription)).isPresent()
+                      && subscriptions.deletes(subscription, datasetId));
+      log.info(
+          "NGSI-LD dataset {}: {} subscription(s) outside the allowlist or of another API deleted,"
+              + " saga={}",
+          Encode.forJava(datasetId),
+          deleted,
+          Encode.forJava(command.sagaId()));
     }
     return SagaCommandResult.success(command.sagaId(), command.stepId(), Map.of(), Map.of());
-  }
-
-  /**
-   * Whether at least one {@code NGSI_LD} named API of the payload has the switch "Enable
-   * subscriptions" on (AC-55). A payload without named APIs or without the flag has it off.
-   */
-  private static boolean subscriptionsEnabled(SagaCommandMessage command) {
-    return command.payload().get("namedApis") instanceof List<?> namedApis
-        && namedApis.stream()
-            .anyMatch(
-                item ->
-                    item instanceof Map<?, ?> api
-                        && api.get("standard") instanceof String standard
-                        && ApiStandards.NGSI_LD.equalsIgnoreCase(standard)
-                        && NamedApi.subscriptionsEnabled(api));
   }
 
   /**
@@ -230,7 +231,7 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
    */
   private void removeAll(ScorpioClient scorpio, String datasetId, String sagaId) {
     Failures failures = new Failures();
-    failures.run(() -> deleteSubscriptions(scorpio));
+    failures.run(() -> deleteSubscriptions(scorpio, subscription -> true));
     failures.run(() -> new EntityCleanup(scorpio).deleteExcept(Set.of()));
     failures.run(() -> deleteContexts(datasetId, sagaId));
     failures.throwIfAny("Removal of the NGSI-LD data of dataset " + datasetId);
@@ -269,17 +270,17 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
   }
 
   /**
-   * Deletes every subscription of the dataset. A failure of one subscription does not stop the
-   * others; at the end the failures fail the step.
+   * Deletes the subscriptions of the dataset that {@code which} selects. A failure of one
+   * subscription does not stop the others; at the end the failures fail the step.
    *
    * @return the number of deleted subscriptions
    */
-  private int deleteSubscriptions(ScorpioClient scorpio) {
+  private int deleteSubscriptions(ScorpioClient scorpio, Predicate<Map<String, Object>> which) {
     int[] deleted = {0};
     Failures failures = new Failures();
     for (Map<String, Object> subscription : scorpio.subscriptions()) {
       String id = Subscriptions.idOf(subscription);
-      if (id != null) {
+      if (id != null && which.test(subscription)) {
         failures.run(
             () -> {
               if (scorpio.deleteSubscription(id)) {

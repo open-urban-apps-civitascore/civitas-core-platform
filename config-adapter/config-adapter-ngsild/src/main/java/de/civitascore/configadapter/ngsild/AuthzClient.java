@@ -11,6 +11,8 @@ package de.civitascore.configadapter.ngsild;
 
 import de.civitascore.configadapter.adapter.AbstractSagaCommandHandler.SagaApiException;
 import de.civitascore.configadapter.util.OkHttpJson;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -22,7 +24,8 @@ import okhttp3.Response;
 /**
  * Reads the two facts OPA bases its decisions on, from the same authz-repository endpoints: the
  * user context (groups, Assignments, Permissions) and the authorization attributes of a dataset
- * (Data pool, open data flag, and the dataset status when the endpoint provides it).
+ * (Data pool, open data flag, and when the endpoint provides them the dataset status, whether a
+ * saga runs, and the settings of its {@code NGSI_LD} named API).
  */
 class AuthzClient {
 
@@ -41,7 +44,8 @@ class AuthzClient {
 
   /**
    * The state of a dataset: {@code GET {datasetStateUrl}/{datasetId}} → {@code {"poolId",
-   * "openDataAccess", "status"?, "subscriptionsEnabled"?}}.
+   * "openDataAccess", "status"?, "subscriptionsEnabled"?, "ngsiLdSlug"?, "notificationAllowlist"?,
+   * "sagaInFlight"?}}.
    *
    * @return empty if the dataset does not exist (404, 400 for an ID that is no UUID)
    * @throws SagaApiException on any other error, so the caller changes nothing
@@ -84,9 +88,19 @@ class AuthzClient {
    * @param released true if released, false if not, or null
    * @param subscriptionsEnabled whether at least one {@code NGSI_LD} named API of the dataset has
    *     the switch "Enable subscriptions" on (AC-55), or null
+   * @param notificationAllowlist the allowlist of notification targets of the {@code NGSI_LD} named
+   *     API, or null without such an API or when unknown
+   * @param slug the slug of the {@code NGSI_LD} named API, or null
+   * @param sagaInFlight whether a saga of the dataset runs, or null
    */
   record DatasetState(
-      String poolId, Boolean openData, Boolean released, Boolean subscriptionsEnabled) {
+      String poolId,
+      Boolean openData,
+      Boolean released,
+      Boolean subscriptionsEnabled,
+      List<String> notificationAllowlist,
+      String slug,
+      Boolean sagaInFlight) {
 
     /** The dataset status of a released dataset. */
     static final String RELEASED_STATUS = "AVAILABLE";
@@ -96,11 +110,33 @@ class AuthzClient {
       Object status = body.get("status");
       Object openData = body.get("openDataAccess");
       Object subscriptions = body.get("subscriptionsEnabled");
+      Object slug = body.get("ngsiLdSlug");
+      Object saga = body.get("sagaInFlight");
       return new DatasetState(
           poolId instanceof String pool ? pool : null,
           openData instanceof Boolean flag ? flag : null,
           status instanceof String value ? RELEASED_STATUS.equals(value) : null,
-          subscriptions instanceof Boolean flag ? flag : null);
+          subscriptions instanceof Boolean flag ? flag : null,
+          allowlistOf(body.get("notificationAllowlist")),
+          slug instanceof String value ? value : null,
+          saga instanceof Boolean flag ? flag : null);
+    }
+
+    /** The entries of a JSON array of strings; null for any other value, which is unknown. */
+    // Null is "unknown" and deletes nothing; an empty allowlist deletes every subscription.
+    @SuppressWarnings("PMD.ReturnEmptyCollectionRatherThanNull")
+    private static List<String> allowlistOf(Object value) {
+      if (!(value instanceof List<?> raw)) {
+        return null;
+      }
+      List<String> entries = new ArrayList<>(raw.size());
+      for (Object item : raw) {
+        if (!(item instanceof String entry)) {
+          return null;
+        }
+        entries.add(entry);
+      }
+      return List.copyOf(entries);
     }
   }
 }

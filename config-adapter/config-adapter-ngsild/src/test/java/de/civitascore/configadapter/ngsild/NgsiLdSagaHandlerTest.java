@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
+import java.util.Set;
 import mockwebserver3.MockWebServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -184,6 +185,29 @@ class NgsiLdSagaHandlerTest {
     return api;
   }
 
+  /** An NGSI_LD named API with subscriptions on and the given allowlist. */
+  private static Map<String, Object> ngsiLdApi(String slug, List<String> allowlist) {
+    Map<String, Object> api = api(slug, "NGSI_LD", true);
+    api.put("notificationAllowlist", allowlist);
+    return api;
+  }
+
+  /** The members of a subscription to the target, made through the API {@code slug} of DS. */
+  static Map<String, Object> to(String target, String slug) {
+    Map<String, Object> members = new HashMap<>();
+    members.put("notification", Map.of("endpoint", Map.of("uri", target)));
+    if (slug != null) {
+      members.put(
+          "jsonldContext",
+          "https://api.example.org/v1/datasets/"
+              + DS
+              + "/"
+              + slug
+              + "/ngsi-ld/v1/jsonldContexts/urn:x:1.0.0:T");
+    }
+    return members;
+  }
+
   /** Adds one complete NGSI_LD sink with a context document for each entity type (C13). */
   static Map<String, Object> withSinks(Map<String, Object> payload, String... entityTypes) {
     List<Object> sinks = new java.util.ArrayList<>();
@@ -209,13 +233,16 @@ class NgsiLdSagaHandlerTest {
     @Test
     void checksThatScorpioAnswersAndCreatesNothingInScorpio() {
       SagaCommandResult result =
-          execute("PROVISION", release(api("a", "NGSI_LD", false), api("b", "NGSI_LD", true)));
+          execute("PROVISION", release(ngsiLdApi("b", List.of("https://*.stadt-x.de/"))));
 
       assertEquals("STEP_COMPLETED", result.type());
       assertEquals(
-          List.of("GET /ngsi-ld/v1/types", "DELETE /context-store/" + DS + "/"),
+          List.of(
+              "GET /ngsi-ld/v1/types",
+              "DELETE /context-store/" + DS + "/",
+              "GET /ngsi-ld/v1/subscriptions"),
           platform.requests,
-          "switch on: no change; no NGSI_LD sink: an empty folder");
+          "switch on: the subscriptions are only read; no NGSI_LD sink: an empty folder");
       assertEquals(Map.of(), result.compensationData());
     }
 
@@ -325,16 +352,69 @@ class NgsiLdSagaHandlerTest {
     }
 
     @Test
-    void releaseWithSubscriptionsOnChangesNoSubscription() {
+    void releaseWithSubscriptionsOnKeepsTheAllowedSubscriptions() {
       platform.subscription(DS, sub(ALICE, "1"), Map.of("isActive", true));
-      platform.subscription(DS, sub(ALICE, "2"), Map.of("isActive", false));
+      platform.subscription(DS, sub(ALICE, "2"), to("https://hook.stadt-x.de/n", "ngsi-ld"));
 
       SagaCommandResult result =
-          execute("PROVISION", release(api("a", "ngsi_ld", true), api("b", "NGSI_LD", false)));
+          execute(
+              "PROVISION",
+              release(
+                  ngsiLdApi("ngsi-ld", List.of("https://*.stadt-x.de/")), api("m", "OWS", false)));
 
       assertEquals("STEP_COMPLETED", result.type());
       assertEquals(2, platform.tenant(DS).subscriptions.size());
-      assertFalse(platform.requests.stream().anyMatch(r -> r.contains("subscriptions")));
+      assertFalse(platform.requests.stream().anyMatch(r -> r.startsWith("DELETE /ngsi-ld/")));
+    }
+
+    /** A host removed from the allowlist: its subscriptions go at the next release. */
+    @Test
+    void releaseDeletesTheSubscriptionsWhoseTargetTheAllowlistNoLongerAllows() {
+      platform.subscription(DS, sub(ALICE, "removed-host"), to("https://hook.stadt-x.de/n", null));
+      platform.subscription(
+          DS, sub("anonymous", "kept"), to("https://partner.example.org/n", null));
+      platform.subscription(DS, "urn:ngsi-ld:Subscription:legacy", Map.of());
+      platform.subscription(OTHER, sub(ALICE, "removed-host"), Map.of());
+
+      SagaCommandResult result =
+          execute(
+              "PROVISION", release(ngsiLdApi("ngsi-ld", List.of("https://partner.example.org/"))));
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(
+          Set.of(sub("anonymous", "kept"), "urn:ngsi-ld:Subscription:legacy"),
+          platform.tenant(DS).subscriptions.keySet(),
+          "a subscription of another ID form was not made through the platform");
+      assertEquals(1, platform.tenant(OTHER).subscriptions.size(), "no other dataset");
+    }
+
+    @Test
+    void releaseWithAnEmptyAllowlistDeletesEverySubscriptionOfThePlatform() {
+      platform.subscription(DS, sub(ALICE, "1"), Map.of());
+      platform.subscription(DS, sub("anonymous", "2"), Map.of());
+
+      assertEquals(
+          "STEP_COMPLETED", execute("PROVISION", release(ngsiLdApi("ngsi-ld", List.of()))).type());
+      assertTrue(platform.tenant(DS).subscriptions.isEmpty());
+    }
+
+    /** The API was removed and another one added under a new slug. */
+    @Test
+    void releaseDeletesTheSubscriptionsOfAnApiWithAnotherSlug() {
+      platform.subscription(DS, sub(ALICE, "old"), to("https://hook.stadt-x.de/n", "old-api"));
+      platform.subscription(DS, sub(ALICE, "current"), to("https://hook.stadt-x.de/n", "ngsi-ld"));
+      Map<String, Object> core = new HashMap<>(to("https://hook.stadt-x.de/n", null));
+      core.put("jsonldContext", "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld");
+      platform.subscription(DS, sub(ALICE, "core"), core);
+
+      SagaCommandResult result =
+          execute("PROVISION", release(ngsiLdApi("ngsi-ld", List.of("https://*.stadt-x.de/"))));
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(
+          Set.of(sub(ALICE, "current"), sub(ALICE, "core")),
+          platform.tenant(DS).subscriptions.keySet(),
+          "a context without the slug of an API tells nothing");
     }
 
     @Test
@@ -913,6 +993,46 @@ class NgsiLdSagaHandlerTest {
 
       assertEquals("STEP_FAILED", result.type());
       assertEquals(2, platform.tenant(DS).subscriptions.size());
+    }
+
+    /** The settings of the NGSI_LD named API in the state of a dataset. */
+    private void settings(String id, List<String> allowlist, String slug) {
+      Map<String, Object> state = new HashMap<>(platform.datasetStates.get(id));
+      state.put("notificationAllowlist", allowlist);
+      state.put("ngsiLdSlug", slug);
+      platform.datasetStates.put(id, state);
+    }
+
+    @Test
+    void deletesTheSubscriptionsOutsideTheAllowlistOrOfAnotherApi() {
+      dataset(DS, false, "AVAILABLE");
+      settings(DS, List.of("https://*.stadt-x.de/"), "ngsi-ld");
+      user(ALICE, assignment("DATAPOOL", POOL, "DATASET_PAYLOAD_READ"));
+      platform.subscription(DS, sub(ALICE, "allowed"), to("https://hook.stadt-x.de/n", "ngsi-ld"));
+      platform.subscription(DS, sub(ALICE, "outside"), to("https://evil.example/n", "ngsi-ld"));
+      platform.subscription(DS, sub(ALICE, "removed-api"), to("https://hook.stadt-x.de/n", "old"));
+
+      SagaCommandResult result = execute("RECONCILE", Map.of());
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(Set.of(sub(ALICE, "allowed")), platform.tenant(DS).subscriptions.keySet());
+      assertEquals(2, result.resultData().get("deleted"));
+    }
+
+    /** An unrelease sets the status at once; its saga removes the folder after the wait. */
+    @Test
+    void keepsTheFolderOfADatasetWhileASagaRuns() {
+      dataset(OTHER, false, "READY");
+      Map<String, Object> state = new HashMap<>(platform.datasetStates.get(OTHER));
+      state.put("sagaInFlight", true);
+      platform.datasetStates.put(OTHER, state);
+      platform.contextMtimes.put(OTHER, OLDER);
+
+      SagaCommandResult result = execute("RECONCILE", Map.of());
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertTrue(platform.contextFolders.containsKey(OTHER));
+      assertEquals(0, result.resultData().get("contextFoldersDeleted"));
     }
 
     private void folder(String datasetId) {

@@ -30,7 +30,8 @@ import org.slf4j.LoggerFactory;
  *   <li>Folder name is no UUID → not touched (not written by the platform).
  *   <li>Dataset unknown (404) → delete.
  *   <li>Dataset status is not {@code AVAILABLE} (the released status, as for the subscriptions) →
- *       delete.
+ *       delete, unless a saga of the Dataset runs: an unrelease sets the status at once and removes
+ *       the folder itself, after the wait for running writes.
  *   <li>Dataset released, or the state has no status → keep. Without a status the run cannot
  *       decide, and a deleted folder of a released Dataset breaks its writes.
  *   <li>Folder younger than the grace period, or without a modification time → keep (D17). The
@@ -76,7 +77,9 @@ final class ContextReconciler {
    * @param dataset the state; empty if the Dataset does not exist
    */
   static boolean delete(Optional<DatasetState> dataset) {
-    return dataset.isEmpty() || Boolean.FALSE.equals(dataset.get().released());
+    return dataset.isEmpty()
+        || Boolean.FALSE.equals(dataset.get().released())
+            && !Boolean.TRUE.equals(dataset.get().sagaInFlight());
   }
 
   // One folder must not stop the run: the next folders and the next run repeat the work.

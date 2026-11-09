@@ -34,6 +34,8 @@ import org.slf4j.LoggerFactory;
  *
  * <ol>
  *   <li>No {@code NGSI_LD} named API of the dataset has "Enable subscriptions" on → delete (AC-56).
+ *   <li>No entry of the allowlist of the API allows the notification target → delete.
+ *   <li>Made through an API with another slug, that is, through a removed API → delete.
  *   <li>Anonymous, and the dataset is no longer open data, or the subscription expired → delete.
  *   <li>Owner without {@code DATASET_PAYLOAD_READ} on the dataset → delete.
  * </ol>
@@ -76,11 +78,13 @@ final class SubscriptionReconciler {
   /**
    * Whether RECONCILE deletes one subscription.
    *
+   * @param datasetId its dataset
    * @param dataset the state of its dataset; empty if the dataset does not exist
    * @param ownerRights whether the owner has the read Permission; null if unknown or anonymous
    */
   static boolean delete(
       Map<String, Object> subscription,
+      String datasetId,
       boolean anonymous,
       Optional<DatasetState> dataset,
       Boolean ownerRights,
@@ -89,7 +93,7 @@ final class SubscriptionReconciler {
       return false;
     }
     DatasetState state = dataset.get();
-    if (Boolean.FALSE.equals(state.subscriptionsEnabled())) {
+    if (SubscriptionSettings.fromState(state).deletes(subscription, datasetId)) {
       return true;
     }
     if (anonymous) {
@@ -162,7 +166,7 @@ final class SubscriptionReconciler {
                           PayloadReadRights.granted(context, datasetId, dataset.get().poolId()))
                   .orElse(Boolean.FALSE);
         }
-        if (delete(subscription, parsed.anonymous(), dataset, rights, now)) {
+        if (delete(subscription, datasetId, parsed.anonymous(), dataset, rights, now)) {
           broker.deleteSubscription(id);
           deleted++;
           LOG.info("NGSI-LD subscription {} deleted", Encode.forJava(Subscriptions.masked(id)));

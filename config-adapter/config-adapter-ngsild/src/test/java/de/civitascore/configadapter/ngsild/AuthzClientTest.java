@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.civitascore.configadapter.ngsild.AuthzClient.DatasetState;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -33,8 +34,37 @@ class AuthzClientTest {
 
   @Test
   void readsSubscriptionsEnabled() {
-    assertEquals(new DatasetState("p", true, true, true), DatasetState.from(body(true)));
+    assertEquals(
+        new DatasetState("p", true, true, true, null, null, null), DatasetState.from(body(true)));
     assertEquals(Boolean.FALSE, DatasetState.from(body(false)).subscriptionsEnabled());
+  }
+
+  @Test
+  void readsTheSettingsOfTheNgsiLdApiAndTheSagaFlag() {
+    Map<String, Object> body = body(true);
+    body.put("ngsiLdSlug", "ngsi-ld");
+    body.put("notificationAllowlist", List.of("https://*.stadt-x.de/"));
+    body.put("sagaInFlight", true);
+
+    DatasetState state = DatasetState.from(body);
+
+    assertEquals("ngsi-ld", state.slug());
+    assertEquals(List.of("https://*.stadt-x.de/"), state.notificationAllowlist());
+    assertEquals(Boolean.TRUE, state.sagaInFlight());
+  }
+
+  /** An allowlist that is absent, null or holds something else than strings is unknown. */
+  @Test
+  void anAllowlistIsUnknownWhenAbsentOrMalformed() {
+    Map<String, Object> malformed = body(true);
+    malformed.put("notificationAllowlist", List.of("https://a.de/", 7));
+    Map<String, Object> empty = body(true);
+    empty.put("notificationAllowlist", List.of());
+
+    assertNull(DatasetState.from(body(true)).notificationAllowlist());
+    assertNull(DatasetState.from(malformed).notificationAllowlist());
+    assertEquals(List.of(), DatasetState.from(empty).notificationAllowlist());
+    assertNull(DatasetState.from(body(true)).sagaInFlight());
   }
 
   /** An absent or malformed flag is unknown (null), so that RECONCILE deletes nothing on it. */
