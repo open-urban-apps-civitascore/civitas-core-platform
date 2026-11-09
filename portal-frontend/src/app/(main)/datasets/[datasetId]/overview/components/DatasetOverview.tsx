@@ -8,6 +8,7 @@ import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 
 import {
+  useMoveDataset,
   usePatchDataset,
   useReleaseDataset,
   useStageDataset,
@@ -30,9 +31,12 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Form, FormControl, FormField, FormItem, FormLabel } from '@/components/ui/form'
 import { useDatasetPermissions } from '@/hooks/use-dataset-permissions'
 import { useError } from '@/hooks/use-error'
+import { usePermissions } from '@/hooks/use-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { cn } from '@/lib/utils'
+import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { SelectOption } from '@/types/common'
+import { PERMISSION_NAMES } from '@/types/currentUser'
 import {
   CompletionStepData,
   Dataset,
@@ -44,10 +48,17 @@ import {
   DatasetUpdateApiData,
   DatasetUpdateApiSchema,
 } from '@/types/datasets'
-import { isDatapoolScopeViolationError, isPipelineClosureInvalidError, isSagaInFlightError } from '@/utils/errors'
+import {
+  isDatapoolScopeViolationError,
+  isDatasetPoolChangedError,
+  isNotFoundError,
+  isPermissionsError,
+  isPipelineClosureInvalidError,
+  isSagaInFlightError,
+} from '@/utils/errors'
 import { pickDirtyValues } from '@/utils/form'
 
-import { mapDatasetToFormData } from '../../../utils/mappers'
+import { mapDatasetToFormData, omitDatapoolId } from '../../../utils/mappers'
 import { BaseInfoForm } from '../../components/BaseInfoForm'
 import { CompletionStep } from '../../components/CompletionStep'
 import { ApiList } from './ApiList'
@@ -67,6 +78,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
 
   const router = useRouter()
   const { handleFormValidationError } = useError()
+  const { hasScopedPermission } = usePermissions()
 
   const serverStatus = dataset.dataSetStatus ?? DATASET_STATUS_TYPES.DRAFT
   const [dataSetStatus, setDataSetStatus] = useState<DatasetStatusTypes>(serverStatus)
@@ -90,6 +102,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   const [isReleaseBlockedModalOpen, setIsReleaseBlockedModalOpen] = useState(false)
 
   const updateDataset = usePatchDataset()
+  const moveDataset = useMoveDataset()
   const updateReadyMeta = useUpdateReadyDatasetMeta()
   const updateReleasedMeta = useUpdateReleasedDatasetMeta()
   const stageDataset = useStageDataset()
@@ -99,6 +112,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
 
   const isLoading =
     updateDataset.isPending ||
+    moveDataset.isPending ||
     updateReadyMeta.isPending ||
     updateReleasedMeta.isPending ||
     stageDataset.isPending ||
@@ -172,7 +186,45 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
     return transitions[`${oldStatus}->${newStatus}`] ?? []
   }
 
+  const showMoveError = (error: unknown) => {
+    if (isPermissionsError(error)) {
+      toast.error(t('messages.moveForbidden'))
+    } else if (isNotFoundError(error)) {
+      toast.error(t('messages.moveTargetNotFound'))
+    } else if (isDatasetPoolChangedError(error)) {
+      toast.error(t('messages.poolChangedError'))
+    } else if (isSagaInFlightError(error)) {
+      toast.error(t('messages.sagaInFlightError'))
+    } else if (isDatapoolScopeViolationError(error)) {
+      toast.error(t('messages.datasourceScopeViolation'))
+    } else {
+      toast.error(t('messages.moveError'))
+    }
+  }
+
+  // In the new Data pool the user may lack read access.
+  const reloadAfterMove = (movedPoolId: string | undefined) => {
+    const canRead = hasScopedPermission(
+      PERMISSION_NAMES.DATASET_READ,
+      ASSIGNMENT_SCOPE_TYPES.DATASET,
+      dataset.id,
+      movedPoolId,
+    )
+    if (canRead) {
+      router.refresh()
+    } else {
+      router.push('/datasets')
+    }
+  }
+
   const handleSaveAndTransition = async (formData: DatasetFormDraft) => {
+    const oldPoolId = dataset.datapool?.id ?? null
+    const newPoolId = formData.datapoolId ?? null
+    const hasPoolChanged = newPoolId !== oldPoolId
+    let hasMoved = false
+    let movedPoolId: string | undefined
+    let hasFieldChanges = false
+
     try {
       // Step 1: Save form data if dirty
       if (form.formState.isDirty) {
@@ -187,23 +239,43 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
           return false
         }
 
-        const fieldsToUpdate = pickDirtyValues(parsed.data, dirtyFields)
-        const updateData: DatasetUpdateApiData = {
-          id: dataset.id,
-          name: formData.name,
-          ...fieldsToUpdate,
-        }
+        hasFieldChanges = Object.keys(dirtyFields).some(key => key !== 'datapoolId')
 
-        if (isServerDraftState) {
-          await updateDataset.mutateAsync(updateData)
-        } else if (isServerReadyState) {
-          await updateReadyMeta.mutateAsync({ ...parsed.data, id: dataset.id })
-        } else {
-          await updateReleasedMeta.mutateAsync({ ...parsed.data, id: dataset.id })
+        if (hasFieldChanges) {
+          const fieldsToUpdate = pickDirtyValues(parsed.data, dirtyFields)
+          const updateData: DatasetUpdateApiData = {
+            id: dataset.id,
+            name: formData.name,
+            ...fieldsToUpdate,
+          }
+
+          if (isServerDraftState) {
+            await updateDataset.mutateAsync(omitDatapoolId(updateData))
+          } else if (isServerReadyState) {
+            await updateReadyMeta.mutateAsync(omitDatapoolId({ ...parsed.data, id: dataset.id }))
+          } else {
+            await updateReleasedMeta.mutateAsync(omitDatapoolId({ ...parsed.data, id: dataset.id }))
+          }
         }
       }
 
-      // Step 2: Execute status transitions
+      // Step 2: Move to the selected Data pool
+      if (hasPoolChanged) {
+        try {
+          const { data: movedDataset } = await moveDataset.mutateAsync({ id: dataset.id, datapoolId: newPoolId })
+          hasMoved = true
+          movedPoolId = movedDataset.datapool?.id
+          toast.success(t('messages.moveSuccess'))
+        } catch (moveError) {
+          if (hasFieldChanges) toast.success(t('messages.updateSuccess'))
+          showMoveError(moveError)
+          form.reset({ ...formData, datapoolId: oldPoolId })
+          router.refresh()
+          return false
+        }
+      }
+
+      // Step 3: Execute status transitions
       const steps = getTransitionSteps(serverStatus, dataSetStatus)
       for (const step of steps) {
         await step(dataset.id)
@@ -220,17 +292,26 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
           'AVAILABLE->DRAFT': t('messages.unstageSuccess'),
         }
         toast.success(messageMap[`${serverStatus}->${dataSetStatus}`] ?? t('messages.updateSuccess'))
-      } else {
+      } else if (hasFieldChanges) {
         toast.success(t('messages.updateSuccess'))
       }
 
       form.reset(formData)
-      router.refresh()
+      if (hasMoved) {
+        reloadAfterMove(movedPoolId)
+      } else {
+        router.refresh()
+      }
       return true
     } catch (error) {
-      if (isPipelineClosureInvalidError(error)) {
-        setDataSetStatus(serverStatus)
+      const isClosureInvalid = isPipelineClosureInvalidError(error)
+      if (hasMoved) {
+        reloadAfterMove(movedPoolId)
+      } else if (isClosureInvalid) {
         router.refresh()
+      }
+      if (isClosureInvalid) {
+        setDataSetStatus(serverStatus)
         setIsReleaseBlockedModalOpen(true)
       } else if (isDatapoolScopeViolationError(error)) {
         toast.error(t('messages.datasourceScopeViolation'))

@@ -583,7 +583,12 @@
       "unreleaseSuccess": "Dataset has been successfully unreleased.",
       "transitionError": "An error occurred while changing the Dataset status. Please try again.",
       "sagaInFlightError": "The Dataset is currently being processed. Please try again later.",
-      "datasourceScopeViolation": "The selected Data pool is not compatible with the Data sources used by this Dataset. One or more Data sources are not approved for the selected Data pool."
+      "datasourceScopeViolation": "The selected Data pool is not compatible with the Data sources used by this Dataset. One or more Data sources are not approved for the selected Data pool.",
+      "moveSuccess": "Dataset has been successfully moved.",
+      "moveForbidden": "The Dataset cannot be moved. A Permission is missing.",
+      "poolChangedError": "The Data pool of the Dataset was changed in the meantime. The Dataset was reloaded.",
+      "moveTargetNotFound": "The selected Data pool does not exist.",
+      "moveError": "An error occurred while moving the Dataset. Please try again."
     },
     "warningModal": {
       "title": "Delete Dataset?",

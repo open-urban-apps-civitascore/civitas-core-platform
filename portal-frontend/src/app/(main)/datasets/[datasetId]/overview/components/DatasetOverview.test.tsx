@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +11,9 @@ import { Dataset } from '@/types/datasets'
 import { DatasetOverview } from './DatasetOverview'
 
 const mockPatchDataset = vi.fn().mockResolvedValue(undefined)
+const mockMoveDataset = vi.fn()
+const mockPush = vi.fn()
+const mockRefresh = vi.fn()
 const mockStageDataset = vi.fn().mockResolvedValue(undefined)
 const mockUnstageDataset = vi.fn().mockResolvedValue(undefined)
 const mockReleaseDataset = vi.fn().mockResolvedValue(undefined)
@@ -20,6 +23,7 @@ const mockUpdateReleasedDatasetMeta = vi.fn().mockResolvedValue(undefined)
 
 vi.mock('@/app/services/api/datasets/clientRequests', () => ({
   usePatchDataset: () => ({ mutateAsync: mockPatchDataset, isPending: false }),
+  useMoveDataset: () => ({ mutateAsync: mockMoveDataset, isPending: false }),
   useStageDataset: () => ({ mutateAsync: mockStageDataset, isPending: false }),
   useUnstageDataset: () => ({ mutateAsync: mockUnstageDataset, isPending: false }),
   useReleaseDataset: () => ({ mutateAsync: mockReleaseDataset, isPending: false }),
@@ -82,7 +86,7 @@ const mockCurrentUserWithDatapoolScope = (permissions: PermissionName[], datapoo
 let mockSearchParams = new URLSearchParams()
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
   useSearchParams: () => mockSearchParams,
   usePathname: () => '/datasets/ds-1',
 }))
@@ -632,6 +636,302 @@ describe('DatasetOverview', () => {
         expect(toast.error).toHaveBeenCalledWith('messages.transitionError')
       })
       expect(toast.error).not.toHaveBeenCalledWith('messages.datasourceScopeViolation')
+    })
+  })
+
+  describe('Moving the dataset to another Data pool', () => {
+    const MOVE_PERMISSIONS: PermissionName[] = [
+      PERMISSION_NAMES.DATASET_READ,
+      PERMISSION_NAMES.DATASET_UPDATE,
+      PERMISSION_NAMES.DATASET_RELEASE,
+      PERMISSION_NAMES.DATASET_CREATE,
+      PERMISSION_NAMES.DATAPOOL_READ,
+      PERMISSION_NAMES.DATAPOOL_UPDATE,
+    ]
+    const datasetInPool1 = makeDraftDataset({ datapool: { id: 'datapool-1', name: 'Datapool 1' } })
+
+    const movedTo = (poolId: string | null) => ({
+      data: { id: 'test-id', datapool: poolId ? { id: poolId, name: poolId } : null },
+    })
+
+    const confirmPoolChange = () => fireEvent.click(screen.getByText('confirmButton'))
+
+    const selectDatapool = (label: string) => {
+      fireEvent.click(screen.getByRole('combobox'))
+      fireEvent.click(within(screen.getByTestId('datapoolIdSelectContent')).getByText(label))
+      confirmPoolChange()
+    }
+
+    const selectNoDatapool = () => {
+      fireEvent.click(screen.getByRole('combobox'))
+      fireEvent.click(screen.getByTestId('datapoolIdSelectItemPlaceholder'))
+      confirmPoolChange()
+    }
+
+    const submitForm = () => fireEvent.submit(screen.getByTestId('datasetBaseInfoForm'))
+
+    const startEditing = (dataset: Dataset = datasetInPool1) => {
+      renderComponent({ dataset })
+      clickEditButton()
+    }
+
+    beforeEach(() => {
+      mockTenantPermissions(MOVE_PERMISSIONS)
+      mockMoveDataset.mockResolvedValue(movedTo('datapool-2'))
+    })
+
+    it('calls the move once with the selected pool', async () => {
+      startEditing()
+      selectDatapool('Datapool 2')
+      submitForm()
+
+      await waitFor(() => {
+        expect(mockMoveDataset).toHaveBeenCalledTimes(1)
+      })
+      expect(mockMoveDataset).toHaveBeenCalledWith({ id: 'test-id', datapoolId: 'datapool-2' })
+    })
+
+    it('calls the move with null for "no pool"', async () => {
+      mockMoveDataset.mockResolvedValue(movedTo(null))
+      startEditing()
+      selectNoDatapool()
+      submitForm()
+
+      await waitFor(() => {
+        expect(mockMoveDataset).toHaveBeenCalledWith({ id: 'test-id', datapoolId: null })
+      })
+    })
+
+    it('does not save fields and shows only the move toast when only the pool changed', async () => {
+      startEditing()
+      selectDatapool('Datapool 2')
+      submitForm()
+
+      await waitFor(() => {
+        expect(toast.success).toHaveBeenCalledWith('messages.moveSuccess')
+      })
+      expect(mockPatchDataset).not.toHaveBeenCalled()
+      expect(toast.success).not.toHaveBeenCalledWith('messages.updateSuccess')
+    })
+
+    it('does not call the move when the pool did not change', async () => {
+      startEditing()
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Updated Name' } })
+      })
+      submitForm()
+
+      await waitFor(() => {
+        expect(mockPatchDataset).toHaveBeenCalled()
+      })
+      expect(mockMoveDataset).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['DRAFT', mockPatchDataset],
+      ['READY', mockUpdateReadyDatasetMeta],
+      ['AVAILABLE', mockUpdateReleasedDatasetMeta],
+    ] as const)('never sends datapoolId when saving fields of a %s dataset', async (dataSetStatus, saveMock) => {
+      startEditing({ ...datasetInPool1, dataSetStatus, pipelines: [{ id: 'p1', name: 'Pipeline 1' }] })
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Updated Name' } })
+      })
+      selectDatapool('Datapool 2')
+      submitForm()
+
+      await waitFor(() => {
+        expect(saveMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'Updated Name' }))
+      })
+      expect(saveMock.mock.calls[0][0]).not.toHaveProperty('datapoolId')
+    })
+
+    it('saves the fields first, then moves, then runs the status steps', async () => {
+      startEditing({ ...datasetInPool1, pipelines: [{ id: 'p1', name: 'Pipeline 1' }] })
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Updated Name' } })
+      })
+      selectDatapool('Datapool 2')
+      await openStatusDropdown()
+      await userEvent.click(getStatusOption('READY'))
+      submitForm()
+
+      await waitFor(() => {
+        expect(mockStageDataset).toHaveBeenCalledWith('test-id')
+      })
+      const saveOrder = mockPatchDataset.mock.invocationCallOrder[0]
+      const moveOrder = mockMoveDataset.mock.invocationCallOrder[0]
+      const stageOrder = mockStageDataset.mock.invocationCallOrder[0]
+      expect(saveOrder).toBeLessThan(moveOrder)
+      expect(moveOrder).toBeLessThan(stageOrder)
+    })
+
+    it('skips the status steps and keeps the old pool when the move fails', async () => {
+      mockMoveDataset.mockRejectedValueOnce(new Error('boom'))
+      startEditing({ ...datasetInPool1, pipelines: [{ id: 'p1', name: 'Pipeline 1' }] })
+      selectDatapool('Datapool 2')
+      await openStatusDropdown()
+      await userEvent.click(getStatusOption('READY'))
+      submitForm()
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith('messages.moveError')
+      })
+      expect(mockStageDataset).not.toHaveBeenCalled()
+      expect(screen.getByRole('combobox')).toHaveTextContent('Datapool 1')
+      expect(mockRefresh).toHaveBeenCalled()
+    })
+
+    it.each([
+      ['a missing permission', mockApiError(403, 'forbidden'), 'messages.moveForbidden'],
+      ['a missing target pool', mockApiError(404, 'not found'), 'messages.moveTargetNotFound'],
+      [
+        'a pool changed in the meantime',
+        mockApiError(409, 'changed', 'urn:civitas:error:DATASET_POOL_CHANGED'),
+        'messages.poolChangedError',
+      ],
+      ['a running saga', mockApiError(409, 'saga', 'urn:civitas:error:SAGA_IN_FLIGHT'), 'messages.sagaInFlightError'],
+      [
+        'a Data source scope violation',
+        mockApiError(422, 'scope', 'urn:civitas:error:DATASOURCE_SCOPE_VIOLATION'),
+        'messages.datasourceScopeViolation',
+      ],
+      ['any other error', new Error('boom'), 'messages.moveError'],
+    ])('shows the message for %s and keeps the old pool', async (_name, error, message) => {
+      mockMoveDataset.mockRejectedValueOnce(error)
+      startEditing()
+      selectDatapool('Datapool 2')
+      submitForm()
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(message)
+      })
+      expect(screen.getByRole('combobox')).toHaveTextContent('Datapool 1')
+      expect(mockRefresh).toHaveBeenCalled()
+    })
+
+    it('reloads when a status step fails after the move', async () => {
+      mockStageDataset.mockRejectedValueOnce(new Error('boom'))
+      startEditing({ ...datasetInPool1, pipelines: [{ id: 'p1', name: 'Pipeline 1' }] })
+      selectDatapool('Datapool 2')
+      await openStatusDropdown()
+      await userEvent.click(getStatusOption('READY'))
+      submitForm()
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith('messages.transitionError')
+      })
+      expect(mockMoveDataset).toHaveBeenCalledTimes(1)
+      expect(mockRefresh).toHaveBeenCalled()
+    })
+
+    it('reloads the dataset after a move when the user may still read it', async () => {
+      startEditing()
+      selectDatapool('Datapool 2')
+      submitForm()
+
+      await waitFor(() => {
+        expect(mockRefresh).toHaveBeenCalled()
+      })
+      expect(mockPush).not.toHaveBeenCalled()
+    })
+
+    const mockReadOnlyInPool = (poolId: string) => {
+      const withoutRead = MOVE_PERMISSIONS.filter(permission => permission !== PERMISSION_NAMES.DATASET_READ)
+      vi.mocked(useGetCurrentUser).mockReturnValue({
+        data: {
+          username: 'current',
+          email: 'current@test.com',
+          title: 'MR' as const,
+          firstName: 'Current',
+          lastName: 'User',
+          assignments: [
+            { scopeType: 'TENANT', scopeId: null, permissions: withoutRead },
+            { scopeType: 'DATAPOOL', scopeId: poolId, permissions: [PERMISSION_NAMES.DATASET_READ] },
+          ],
+        },
+      } as unknown as ReturnType<typeof useGetCurrentUser>)
+    }
+
+    it('reloads when the user may read the dataset only in the pool it was moved to', async () => {
+      mockReadOnlyInPool('datapool-2')
+      startEditing()
+      selectDatapool('Datapool 2')
+      submitForm()
+
+      await waitFor(() => {
+        expect(mockRefresh).toHaveBeenCalled()
+      })
+      expect(mockPush).not.toHaveBeenCalled()
+    })
+
+    it('opens the dataset list when the user may read the dataset only in the old pool', async () => {
+      mockReadOnlyInPool('datapool-1')
+      startEditing()
+      selectDatapool('Datapool 2')
+      submitForm()
+
+      await waitFor(() => {
+        expect(mockPush).toHaveBeenCalledWith('/datasets')
+      })
+      expect(mockRefresh).not.toHaveBeenCalled()
+    })
+
+    it('shows the update toast for the saved fields when the move then fails', async () => {
+      mockMoveDataset.mockRejectedValueOnce(mockApiError(403, 'forbidden'))
+      startEditing()
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Updated Name' } })
+      })
+      selectDatapool('Datapool 2')
+      submitForm()
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith('messages.moveForbidden')
+      })
+      expect(toast.success).toHaveBeenCalledWith('messages.updateSuccess')
+    })
+
+    it('reloads once when a status step fails with an invalid pipeline closure after the move', async () => {
+      mockStageDataset.mockRejectedValueOnce(mockApiError(422, 'closure', 'urn:civitas:error:PIPELINE_CLOSURE_INVALID'))
+      startEditing({ ...datasetInPool1, pipelines: [{ id: 'p1', name: 'Pipeline 1' }] })
+      selectDatapool('Datapool 2')
+      await openStatusDropdown()
+      await userEvent.click(getStatusOption('READY'))
+      submitForm()
+
+      await waitFor(() => {
+        expect(mockStageDataset).toHaveBeenCalled()
+      })
+      await waitFor(() => {
+        expect(mockRefresh).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    it('opens the dataset list when a status step fails after a move without read access', async () => {
+      mockTenantPermissions(MOVE_PERMISSIONS.filter(permission => permission !== PERMISSION_NAMES.DATASET_READ))
+      mockStageDataset.mockRejectedValueOnce(new Error('boom'))
+      startEditing({ ...datasetInPool1, pipelines: [{ id: 'p1', name: 'Pipeline 1' }] })
+      selectDatapool('Datapool 2')
+      await openStatusDropdown()
+      await userEvent.click(getStatusOption('READY'))
+      submitForm()
+
+      await waitFor(() => {
+        expect(mockPush).toHaveBeenCalledWith('/datasets')
+      })
+      expect(mockRefresh).not.toHaveBeenCalled()
+    })
+
+    it('opens the dataset list after a move when the user may no longer read the dataset', async () => {
+      mockTenantPermissions(MOVE_PERMISSIONS.filter(permission => permission !== PERMISSION_NAMES.DATASET_READ))
+      startEditing()
+      selectDatapool('Datapool 2')
+      submitForm()
+
+      await waitFor(() => {
+        expect(mockPush).toHaveBeenCalledWith('/datasets')
+      })
+      expect(mockRefresh).not.toHaveBeenCalled()
     })
   })
 

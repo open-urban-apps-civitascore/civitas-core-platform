@@ -10,3 +10,8 @@ export const mapDatasetToFormData = (dataset: Dataset) => {
     datapoolId: dataset.datapool?.id ?? null,
   }
 }
+
+export const omitDatapoolId = <T extends { datapoolId?: unknown }>(payload: T): Omit<T, 'datapoolId'> => {
+  const { datapoolId: _datapoolId, ...rest } = payload
+  return rest
+}

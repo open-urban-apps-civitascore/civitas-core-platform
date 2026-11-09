@@ -581,7 +581,12 @@
       "unreleaseSuccess": "Die Freigabe des Datensatzes wurde erfolgreich aufgehoben.",
       "transitionError": "Beim Ändern des Datensatzstatus ist ein Fehler aufgetreten. Bitte versuche es erneut.",
       "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte versuche es später erneut.",
-      "datasourceScopeViolation": "Der ausgewählte Datenpool ist nicht mit den verwendeten Datenquellen kompatibel. Eine oder mehrere Datenquellen sind für diesen Datenpool nicht freigegeben."
+      "datasourceScopeViolation": "Der ausgewählte Datenpool ist nicht mit den verwendeten Datenquellen kompatibel. Eine oder mehrere Datenquellen sind für diesen Datenpool nicht freigegeben.",
+      "moveSuccess": "Der Datensatz wurde erfolgreich verschoben.",
+      "moveForbidden": "Der Datensatz kann nicht verschoben werden. Eine Berechtigung fehlt.",
+      "poolChangedError": "Der Datenpool des Datensatzes wurde zwischenzeitlich geändert. Der Datensatz wurde neu geladen.",
+      "moveTargetNotFound": "Der ausgewählte Datenpool existiert nicht.",
+      "moveError": "Beim Verschieben des Datensatzes ist ein Fehler aufgetreten. Bitte versuche es erneut."
     },
     "warningModal": {
       "title": "Datensatz löschen?",
