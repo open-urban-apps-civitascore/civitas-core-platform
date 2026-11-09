@@ -1,5 +1,7 @@
 'use client'
 
+import { useCallback } from 'react'
+
 import { useGetDataset } from '@/app/services/api/datasets/clientRequests'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
@@ -15,6 +17,7 @@ export interface DatasetPermissions {
   canRelease: boolean
   canReadDatastructures: boolean
   canEditMetadata: boolean
+  canChangePool: boolean
   canViewApis: boolean
   canEditApis: boolean
   canEditPipeline: boolean
@@ -44,6 +47,12 @@ export const useDatasetPermissions = (dataset: DatasetPermissionSubject | undefi
   // Metadata stays editable after release. Updating the released dataset needs DATASET_RELEASE.
   const canEditMetadata = canUpdate && (!isAvailable || canRelease)
 
+  // Moving needs the metadata edit and, for a dataset inside a pool, the right to update that pool.
+  const poolId = dataset?.datapool?.id
+  const canUpdateCurrentPool =
+    !!poolId && hasScopedPermission(PERMISSION_NAMES.DATAPOOL_UPDATE, ASSIGNMENT_SCOPE_TYPES.DATAPOOL, poolId)
+  const canChangePool = canEditMetadata && (!poolId || canUpdateCurrentPool)
+
   // The api layer config additionally needs data structures permissions
   const canViewApis = canRead && canReadDatastructures
   const canEditApis = canViewApis && canUpdate && isDraft
@@ -60,12 +69,31 @@ export const useDatasetPermissions = (dataset: DatasetPermissionSubject | undefi
     canRelease,
     canReadDatastructures,
     canEditMetadata,
+    canChangePool,
     canViewApis,
     canEditApis,
     canEditPipeline,
     canCreatePipeline,
     canDeletePipeline,
   }
+}
+
+export interface DatasetCreatePermissions {
+  canCreateInPool: (poolId: string) => boolean
+  canCreateWithoutPool: boolean
+}
+
+// Creating a dataset in a pool needs DATASET_CREATE on that pool. Creating one without a pool needs it tenant-wide.
+export const useDatasetCreatePermissions = (): DatasetCreatePermissions => {
+  const { hasScopedPermission, hasPermissionInScope } = usePermissions()
+
+  const canCreateInPool = useCallback(
+    (poolId: string) => hasScopedPermission(PERMISSION_NAMES.DATASET_CREATE, ASSIGNMENT_SCOPE_TYPES.DATAPOOL, poolId),
+    [hasScopedPermission],
+  )
+  const canCreateWithoutPool = hasPermissionInScope(PERMISSION_NAMES.DATASET_CREATE, ASSIGNMENT_SCOPE_TYPES.TENANT)
+
+  return { canCreateInPool, canCreateWithoutPool }
 }
 
 export const useDatasetPermissionsById = (datasetId: string): DatasetPermissions & { isLoading: boolean } => {
