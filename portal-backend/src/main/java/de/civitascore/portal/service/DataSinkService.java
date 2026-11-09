@@ -350,7 +350,9 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
       return;
     }
 
-    dataSinkRepository.findByDataSetId(entity.getDataSet().getId()).stream()
+    dataSinkRepository
+        .findByDataSetIdAndState(entity.getDataSet().getId(), DataSinkState.ACTIVE)
+        .stream()
         .filter(sibling -> !Objects.equals(sibling.getId(), entity.getId()))
         .filter(sibling -> sibling.getDataSinkType() == DataSinkType.NGSI_LD)
         .filter(sibling -> entityType.equals(storedStringOf(sibling, ENTITY_TYPE)))

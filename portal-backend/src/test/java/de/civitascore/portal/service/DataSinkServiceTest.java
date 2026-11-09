@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.configuration.NgsiLdProperties;
 import de.civitascore.portal.mapper.DataSinkMapper;
+import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.ScopeType;
 import de.civitascore.portal.model.entity.DataSet;
@@ -1128,7 +1129,8 @@ class DataSinkServiceTest {
               DataSinkType.NGSI_LD,
               Map.of("element", ELEMENT_URN, "entityType", "WeatherObserved"));
       stubCreate(dataSetId, input);
-      when(dataSinkRepository.findByDataSetId(dataSetId)).thenReturn(List.of());
+      when(dataSinkRepository.findByDataSetIdAndState(dataSetId, DataSinkState.ACTIVE))
+          .thenReturn(List.of());
 
       dataSinkService.create(input);
 
@@ -1268,7 +1270,7 @@ class DataSinkServiceTest {
       UUID dataSetId = UUID.randomUUID();
       DataSinkInputDTO input = ngsiLdInput(dataSetId, "WeatherObserved");
       stubCreate(dataSetId, input);
-      when(dataSinkRepository.findByDataSetId(dataSetId))
+      when(dataSinkRepository.findByDataSetIdAndState(dataSetId, DataSinkState.ACTIVE))
           .thenReturn(
               List.of(
                   storedSink(
@@ -1299,7 +1301,8 @@ class DataSinkServiceTest {
       when(dataSinkRepository.findByIdWithRelations(existing.getId()))
           .thenReturn(Optional.of(existing));
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
-      when(dataSinkRepository.findByDataSetId(dataSetId)).thenReturn(List.of(existing, sibling));
+      when(dataSinkRepository.findByDataSetIdAndState(dataSetId, DataSinkState.ACTIVE))
+          .thenReturn(List.of(existing, sibling));
 
       assertThatThrownBy(() -> dataSinkService.update(existing.getId(), input))
           .isInstanceOf(UniqueConstraintViolationException.class)
@@ -1328,7 +1331,7 @@ class DataSinkServiceTest {
       UUID dataSetId = UUID.randomUUID();
       DataSinkInputDTO input = ngsiLdInput(dataSetId, "WeatherObserved");
       stubCreate(dataSetId, input);
-      when(dataSinkRepository.findByDataSetId(dataSetId))
+      when(dataSinkRepository.findByDataSetIdAndState(dataSetId, DataSinkState.ACTIVE))
           .thenReturn(List.of(storedSink(dataSetId, DataSinkType.NGSI_LD, "EVChargingStation")));
 
       assertThat(dataSinkService.create(input)).isNotNull();
@@ -1345,7 +1348,8 @@ class DataSinkServiceTest {
       when(dataSinkRepository.findByIdWithRelations(existing.getId()))
           .thenReturn(Optional.of(existing));
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
-      when(dataSinkRepository.findByDataSetId(dataSetId)).thenReturn(List.of(existing));
+      when(dataSinkRepository.findByDataSetIdAndState(dataSetId, DataSinkState.ACTIVE))
+          .thenReturn(List.of(existing));
       when(dataSinkRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       assertThat(dataSinkService.update(existing.getId(), input)).isNotNull();
@@ -1382,7 +1386,8 @@ class DataSinkServiceTest {
       when(dataSinkRepository.findByIdWithRelations(existing.getId()))
           .thenReturn(Optional.of(existing));
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
-      when(dataSinkRepository.findByDataSetId(dataSetId)).thenReturn(List.of(existing));
+      when(dataSinkRepository.findByDataSetIdAndState(dataSetId, DataSinkState.ACTIVE))
+          .thenReturn(List.of(existing));
       when(dataSinkRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       DataSinkInputDTO input = ngsiLdInput(dataSetId, "TrafficFlowObserved");
@@ -1425,7 +1430,8 @@ class DataSinkServiceTest {
       when(dataSinkRepository.findByIdWithRelations(existing.getId()))
           .thenReturn(Optional.of(existing));
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
-      when(dataSinkRepository.findByDataSetId(dataSetId)).thenReturn(List.of(existing));
+      when(dataSinkRepository.findByDataSetIdAndState(dataSetId, DataSinkState.ACTIVE))
+          .thenReturn(List.of(existing));
       when(dataSinkRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       DataSinkInputDTO input = ngsiLdInput(dataSetId, "WeatherObserved");
@@ -1453,7 +1459,8 @@ class DataSinkServiceTest {
       when(dataSinkRepository.findByIdWithRelations(existing.getId()))
           .thenReturn(Optional.of(existing));
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
-      when(dataSinkRepository.findByDataSetId(dataSetId)).thenReturn(List.of(existing));
+      when(dataSinkRepository.findByDataSetIdAndState(dataSetId, DataSinkState.ACTIVE))
+          .thenReturn(List.of(existing));
       when(dataSinkRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       DataSinkInputDTO input = ngsiLdInput(dataSetId, "WeatherObserved");

@@ -4,6 +4,7 @@ import de.civitascore.configadapter.model.dataset.CoreUrn;
 import de.civitascore.configadapter.model.dataset.DataStructureSchema;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
 import de.civitascore.configadapter.model.dataset.NgsiLdCoreTerms;
+import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataSet;
@@ -112,7 +113,9 @@ public class NgsiLdContextService {
    *     an element and an entity type
    */
   public List<ContextType> contextTypes(DataSet dataSet) {
-    return dataSinkRepository.findByDataSetId(dataSet.getId()).stream()
+    return dataSinkRepository
+        .findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE)
+        .stream()
         .filter(sink -> sink.getDataSinkType() == DataSinkType.NGSI_LD)
         .map(this::contextType)
         .filter(Objects::nonNull)

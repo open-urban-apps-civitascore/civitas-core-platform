@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataSet;
@@ -234,7 +235,8 @@ class NgsiLdContextServiceTest {
               sink(DataSinkType.POSTGIS, null),
               sink(DataSinkType.NGSI_LD, null),
               sink(DataSinkType.NGSI_LD, Map.of("element", ELEMENT_URN)));
-      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(sinks);
+      when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
+          .thenReturn(sinks);
 
       assertThat(service.contextTypes(dataSet))
           .containsExactly(new NgsiLdContextService.ContextType(ELEMENT_URN, "WeatherObserved"));
@@ -250,7 +252,8 @@ class NgsiLdContextServiceTest {
       List<DataSink> sinks =
           List.of(
               sink(DataSinkType.NGSI_LD, configuration), sink(DataSinkType.NGSI_LD, configuration));
-      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(sinks);
+      when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
+          .thenReturn(sinks);
 
       assertThat(service.contextTypes(dataSet))
           .containsExactly(new NgsiLdContextService.ContextType(ELEMENT_URN, "WeatherObserved"));
