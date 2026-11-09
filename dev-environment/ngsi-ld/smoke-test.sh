@@ -12,7 +12,7 @@
 # delete), unrelease (subscriptions kept, no notification) and delete.
 #
 # Prerequisites: ./start-portal-dev.sh with --authz=full, NiFi and the NGSI-LD stack running, with
-# the patched Scorpio image of the platform (civitas/scorpio:6.0.1-patch8, scorpio/patches) in schema
+# the patched Scorpio image of the platform (civitas/scorpio:6.0.1-patch9, scorpio/patches) in schema
 # mode. The unpatched image has no tenant schemas and loads the public jsonldContext of a
 # subscription itself: sections 7 and 8 then fail.
 # Usage:  ./smoke-test.sh            # runs everything and deletes the Datasets at the end

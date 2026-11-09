@@ -1,0 +1,576 @@
+CIVITAS/CORE patch of Scorpio 6.0.1. See README.md.
+
+Write the history of a tenant in the order of its events. Upstream splits a flush of the history
+buffer by kind, writes all parts at the same time, and starts the next flush while the last one still
+writes. An update can reach the database before the create of its entity; the update batch then fails
+on the foreign key, every update in it is lost, and the failure is logged at DEBUG. Now one flush of a
+tenant runs at a time and its steps run one after the other; consecutive events of the same kind stay
+one batch. A failed batch is written again entity by entity; what stays lost is logged at WARN.
+
+Applies to the source of Scorpio (BSD-3-Clause), commit 59675831, after patches 0001 to 0004.
+---
+diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlush.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlush.java
+new file mode 100644
+index 0000000..9884fc3
+--- /dev/null
++++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlush.java
+@@ -0,0 +1,151 @@
++package eu.neclab.ngsildbroker.historyentitymanager.messaging;
++
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Map.Entry;
++import java.util.Set;
++
++import org.slf4j.Logger;
++import org.slf4j.LoggerFactory;
++
++import eu.neclab.ngsildbroker.commons.constants.AppConstants;
++import eu.neclab.ngsildbroker.commons.datatypes.requests.BaseRequest;
++import eu.neclab.ngsildbroker.commons.datatypes.requests.BatchRequest;
++import eu.neclab.ngsildbroker.commons.tools.MicroServiceUtils;
++import eu.neclab.ngsildbroker.historyentitymanager.service.HistoryEntityService;
++import io.smallrye.mutiny.Uni;
++
++/**
++ * CIVITAS/CORE patch 0005: writes one flush of the history buffer of a tenant in the order of its
++ * events. Upstream runs all batches of a flush at the same time, so an update can reach the database
++ * before the create of its entity and fail. Here, consecutive events of the same kind form one batch
++ * (as upstream), and each step starts when the previous one has ended. A batch that fails is written
++ * again entity by entity, so that one entity does not drop the history of the others.
++ */
++final class CivitasHistoryFlush {
++
++	private static final Logger logger = LoggerFactory.getLogger(CivitasHistoryFlush.class);
++
++	/** The kind of a step that holds one event, written alone. */
++	static final int SINGLE = -1;
++
++	/** One batch of consecutive events of the same kind, or one event written alone. */
++	record Step(int kind, List<BaseRequest> events) {
++	}
++
++	private CivitasHistoryFlush() {
++	}
++
++	/** Writes the events of one flush, step after step, and recovers from every failure. */
++	static Uni<Void> write(HistoryEntityService service, String tenant, List<BaseRequest> events) {
++		Uni<Void> flush = Uni.createFrom().voidItem();
++		for (Step step : steps(events)) {
++			flush = flush.chain(() -> write(service, tenant, step));
++		}
++		return flush;
++	}
++
++	/** The steps of a flush, in the order of the events. Events the history does not record are left out. */
++	static List<Step> steps(List<BaseRequest> events) {
++		List<Step> steps = new ArrayList<>();
++		Step current = null;
++		for (BaseRequest event : events) {
++			Integer kind = kind(event.getRequestType());
++			if (kind == null) {
++				continue;
++			}
++			if (current == null || kind == SINGLE || current.kind() != kind) {
++				current = new Step(kind, new ArrayList<>());
++				steps.add(current);
++			}
++			current.events().add(event);
++		}
++		return steps;
++	}
++
++	/** The batch request type of an event, {@link #SINGLE}, or null when the history does not record it. */
++	static Integer kind(int requestType) {
++		switch (requestType) {
++			case AppConstants.CREATE_REQUEST:
++				return AppConstants.BATCH_CREATE_REQUEST;
++			case AppConstants.UPSERT_REQUEST:
++				return AppConstants.BATCH_UPSERT_REQUEST;
++			case AppConstants.APPEND_REQUEST:
++			case AppConstants.UPDATE_REQUEST:
++				return AppConstants.BATCH_UPDATE_REQUEST;
++			case AppConstants.DELETE_REQUEST:
++				return AppConstants.BATCH_DELETE_REQUEST;
++			case AppConstants.DELETE_ATTRIBUTE_REQUEST:
++			case AppConstants.REPLACE_ATTRIBUTE_REQUEST:
++			case AppConstants.REPLACE_ENTITY_REQUEST:
++			case AppConstants.MERGE_PATCH_REQUEST:
++			case AppConstants.PARTIAL_UPDATE_REQUEST:
++				return SINGLE;
++			default:
++				return null;
++		}
++	}
++
++	/**
++	 * The batch request of events of one kind. The payloads are copies: the history DAO changes the maps
++	 * it gets, and a retry needs the original ones.
++	 */
++	static BatchRequest batch(String tenant, int kind, List<BaseRequest> events) {
++		if (kind == AppConstants.BATCH_DELETE_REQUEST) {
++			Set<String> ids = new LinkedHashSet<>();
++			for (BaseRequest event : events) {
++				ids.addAll(event.getIds());
++			}
++			return new BatchRequest(tenant, ids, null, kind, false);
++		}
++		Map<String, List<Map<String, Object>>> payloads = new LinkedHashMap<>();
++		for (BaseRequest event : events) {
++			for (Entry<String, List<Map<String, Object>>> entry : event.getPayload().entrySet()) {
++				List<Map<String, Object>> entityPayloads = payloads.computeIfAbsent(entry.getKey(),
++						id -> new ArrayList<>());
++				for (Map<String, Object> payload : entry.getValue()) {
++					entityPayloads.add(MicroServiceUtils.deepCopyMap(payload));
++				}
++			}
++		}
++		return new BatchRequest(tenant, payloads.keySet(), payloads, kind, false);
++	}
++
++	private static Uni<Void> write(HistoryEntityService service, String tenant, Step step) {
++		if (step.kind() == SINGLE) {
++			BaseRequest event = step.events().get(0);
++			return Uni.createFrom().deferred(() -> service.handleInternalRequest(event)).onFailure()
++					.recoverWithUni(e -> lost(tenant, event.getIds(), e));
++		}
++		return writeBatch(service, tenant, step.kind(), step.events()).onFailure().recoverWithUni(e -> {
++			Map<Set<String>, List<BaseRequest>> byEntity = new LinkedHashMap<>();
++			for (BaseRequest event : step.events()) {
++				byEntity.computeIfAbsent(event.getIds(), ids -> new ArrayList<>()).add(event);
++			}
++			if (byEntity.size() == 1) {
++				return lost(tenant, byEntity.keySet().iterator().next(), e);
++			}
++			logger.warn("Failed to write a history batch of " + byEntity.size() + " entities in tenant " + tenant
++					+ "; writing them one by one", e);
++			Uni<Void> each = Uni.createFrom().voidItem();
++			for (Entry<Set<String>, List<BaseRequest>> entity : byEntity.entrySet()) {
++				each = each.chain(() -> writeBatch(service, tenant, step.kind(), entity.getValue()).onFailure()
++						.recoverWithUni(e2 -> lost(tenant, entity.getKey(), e2)));
++			}
++			return each;
++		});
++	}
++
++	private static Uni<Void> writeBatch(HistoryEntityService service, String tenant, int kind,
++			List<BaseRequest> events) {
++		return Uni.createFrom().deferred(() -> service.handleInternalBatchRequest(batch(tenant, kind, events)));
++	}
++
++	private static Uni<Void> lost(String tenant, Set<String> ids, Throwable e) {
++		logger.warn("Failed to write the history of " + ids + " in tenant " + tenant, e);
++		return Uni.createFrom().voidItem();
++	}
++}
+diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/HistoryMessagingBase.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/HistoryMessagingBase.java
+index 729396a..b5ea6bb 100644
+--- a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/HistoryMessagingBase.java
++++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/HistoryMessagingBase.java
+@@ -3,6 +3,7 @@ package eu.neclab.ngsildbroker.historyentitymanager.messaging;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Map.Entry;
++import java.util.Set;
+ import java.util.concurrent.ConcurrentHashMap;
+ import java.util.concurrent.ConcurrentLinkedQueue;
+ import java.util.concurrent.Executor;
+@@ -15,11 +16,9 @@ import org.slf4j.LoggerFactory;
+ import com.fasterxml.jackson.core.JsonProcessingException;
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import com.google.common.collect.Lists;
+-import com.google.common.collect.Maps;
+ 
+ import eu.neclab.ngsildbroker.commons.constants.AppConstants;
+ import eu.neclab.ngsildbroker.commons.datatypes.requests.BaseRequest;
+-import eu.neclab.ngsildbroker.commons.datatypes.requests.BatchRequest;
+ import eu.neclab.ngsildbroker.commons.datatypes.requests.CSourceBaseRequest;
+ import eu.neclab.ngsildbroker.commons.datatypes.requests.DeleteEntityRequest;
+ import eu.neclab.ngsildbroker.commons.datatypes.requests.UpsertEntityRequest;
+@@ -38,6 +37,8 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
+ 	protected static Logger logger = LoggerFactory.getLogger(HistoryMessagingBase.class);
+ 	private ConcurrentHashMap<String, ConcurrentLinkedQueue<BaseRequest>> tenant2Buffer = new ConcurrentHashMap<>();
+ 	private ConcurrentHashMap<String, Long> tenant2LastReceived = new ConcurrentHashMap<>();
++	// CIVITAS/CORE patch 0005: the tenants whose history flush still runs
++	private Set<String> tenantsInFlush = ConcurrentHashMap.newKeySet();
+ 
+ 	@Inject
+ 	HistoryEntityService historyService;
+@@ -173,8 +174,6 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
+ 		if (!autoRecording) {
+ 			return;
+ 		}
+-		List<Uni<Void>> unis = Lists.newArrayList();
+-
+ 		for (Entry<String, ConcurrentLinkedQueue<BaseRequest>> tenant2BufferEntry : tenant2Buffer.entrySet()) {
+ 			ConcurrentLinkedQueue<BaseRequest> buffer = tenant2BufferEntry.getValue();
+ 			String tenant = tenant2BufferEntry.getKey();
+@@ -184,97 +183,20 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
+ 				lastReceived = -1l;
+ 			}
+ 
+-			if (buffer.size() >= maxSize || (lastReceived < System.currentTimeMillis() - 1000 && !buffer.isEmpty())) {
+-				Map<Integer, Map<String, List<Map<String, Object>>>> opType2Payload = Maps.newHashMap();
+-				List<BaseRequest> notBatch = Lists.newArrayList();
+-				while (!buffer.isEmpty()) {
+-
+-					BaseRequest request = buffer.poll();
+-
+-					if (request.getRequestType() == AppConstants.DELETE_ATTRIBUTE_REQUEST
+-							|| request.getRequestType() == AppConstants.REPLACE_ATTRIBUTE_REQUEST
+-							|| request.getRequestType() == AppConstants.REPLACE_ENTITY_REQUEST
+-							|| request.getRequestType() == AppConstants.MERGE_PATCH_REQUEST
+-							|| request.getRequestType() == AppConstants.PARTIAL_UPDATE_REQUEST) {
+-						notBatch.add(request);
+-						continue;
+-					}
+-					int regTypeToUse;
+-
+-					switch (request.getRequestType()) {
+-						case AppConstants.UPSERT_REQUEST:
+-							regTypeToUse = AppConstants.BATCH_UPSERT_REQUEST;
+-							break;
+-						case AppConstants.CREATE_REQUEST:
+-							regTypeToUse = AppConstants.BATCH_CREATE_REQUEST;
+-							break;
+-
+-						case AppConstants.APPEND_REQUEST:
+-						case AppConstants.UPDATE_REQUEST:
+-							regTypeToUse = AppConstants.BATCH_UPDATE_REQUEST;
+-							break;
+-
+-						case AppConstants.MERGE_PATCH_REQUEST:
+-							regTypeToUse = AppConstants.BATCH_MERGE_REQUEST;
+-							break;
+-
+-						case AppConstants.DELETE_REQUEST:
+-							regTypeToUse = AppConstants.BATCH_DELETE_REQUEST;
+-							break;
+-
+-						default:
+-							continue;
+-					}
+-
+-					Map<String, List<Map<String, Object>>> payloads = opType2Payload.get(regTypeToUse);
+-					if (payloads == null) {
+-						payloads = Maps.newHashMap();
+-						opType2Payload.put(regTypeToUse, payloads);
+-					}
+-					if (regTypeToUse == AppConstants.BATCH_DELETE_REQUEST) {
+-						for (String id : request.getIds()) {
+-							payloads.put(id, null);
+-						}
+-					} else {
+-						Map<String, List<Map<String, Object>>> payload = request.getPayload();
+-						for (Entry<String, List<Map<String, Object>>> pEntry : payload.entrySet()) {
+-							List<Map<String, Object>> tmp = payloads.get(pEntry.getKey());
+-							if (tmp == null) {
+-								tmp = Lists.newArrayList();
+-								payloads.put(pEntry.getKey(), tmp);
+-							}
+-							tmp.addAll(pEntry.getValue());
+-						}
+-					}
+-
+-				}
+-
+-				for (Entry<Integer, Map<String, List<Map<String, Object>>>> entry : opType2Payload.entrySet()) {
+-					if (entry.getKey() == AppConstants.BATCH_DELETE_REQUEST) {
+-						unis.add(historyService.handleInternalBatchRequest(
+-								new BatchRequest(tenant, entry.getValue().keySet(), null, entry.getKey(), false)));
+-					} else {
+-						unis.add(historyService.handleInternalBatchRequest(new BatchRequest(tenant,
+-								entry.getValue().keySet(), entry.getValue(), entry.getKey(), false)));
+-					}
+-
+-				}
+-				for (BaseRequest entry : notBatch) {
+-					unis.add(historyService.handleInternalRequest(entry));
++			// CIVITAS/CORE patch 0005: one flush of a tenant at a time, written in the order of the events.
++			// Events that arrive while a flush runs wait for the next one.
++			if ((buffer.size() >= maxSize || (lastReceived < System.currentTimeMillis() - 1000 && !buffer.isEmpty()))
++					&& tenantsInFlush.add(tenant)) {
++				List<BaseRequest> events = Lists.newArrayList();
++				for (BaseRequest event = buffer.poll(); event != null; event = buffer.poll()) {
++					events.add(event);
+ 				}
+-
++				CivitasHistoryFlush.write(historyService, tenant, events).runSubscriptionOn(histRecordingExecutor)
++						.onTermination().invoke(() -> tenantsInFlush.remove(tenant)).subscribe()
++						.with(v -> logger.debug("history of tenant " + tenant + " written"),
++								e -> logger.warn("Failed to write the history of tenant " + tenant, e));
+ 			}
+ 		}
+-
+-		if (unis.isEmpty()) {
+-			return;
+-		}
+-
+-		Uni.combine().all().unis(unis).with(list -> null).onItem().transformToUni(list -> {
+-			return Uni.createFrom().voidItem();
+-		}).runSubscriptionOn(histRecordingExecutor).subscribe().with(v -> {
+-			logger.debug("running hist recording on threadpool");
+-		});
+ 	}
+ 
+ 	public int getInstancesNr() {
+diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
+index e7894a0..79f9c99 100644
+--- a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
++++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
+@@ -482,15 +482,14 @@ public class HistoryEntityService implements CSourceHandler {
+ 		return result;
+ 	}
+ 
++	// CIVITAS/CORE patch 0005: a failure goes to the caller (CivitasHistoryFlush), which retries a batch
++	// entity by entity and logs what is lost at WARN. Upstream logged it at DEBUG and went on.
+ 	public Uni<Void> handleInternalRequest(BaseRequest request) {
+ 		switch (request.getRequestType()) {
+ 			case AppConstants.CREATE_REQUEST:
+ 				return historyDAO.createHistoryEntity(new CreateHistoryEntityRequest(request)).onItem()
+ 						.transformToUni(b -> {
+ 							return Uni.createFrom().voidItem();
+-						}).onFailure().recoverWithUni(e -> {
+-							logger.debug("Failed to record create", e);
+-							return Uni.createFrom().voidItem();
+ 						});
+ 			case AppConstants.APPEND_REQUEST:
+ 			case AppConstants.UPDATE_REQUEST:
+@@ -500,25 +499,13 @@ public class HistoryEntityService implements CSourceHandler {
+ 				return historyDAO.appendToHistoryEntity(new AppendHistoryEntityRequest(request)).onItem()
+ 						.transformToUni(resultTable -> {
+ 							return Uni.createFrom().voidItem();
+-						}).onFailure().recoverWithUni(e -> {
+-							logger.debug("Failed to record update", e);
+-							return Uni.createFrom().voidItem();
+ 						});
+ 			case AppConstants.DELETE_REQUEST:
+-				return historyDAO.setEntityDeleted(request).onFailure().recoverWithUni(e -> {
+-					logger.debug("Failed to record delete", e);
+-					return Uni.createFrom().voidItem();
+-				});
++				return historyDAO.setEntityDeleted(request);
+ 			case AppConstants.DELETE_ATTRIBUTE_REQUEST:
+-				return historyDAO.setAttributeDeleted(request).onFailure().recoverWithUni(e -> {
+-					logger.debug("Failed to record delete attrs", e);
+-					return Uni.createFrom().voidItem();
+-				});
++				return historyDAO.setAttributeDeleted(request);
+ 			case AppConstants.MERGE_PATCH_REQUEST:
+-				return historyDAO.setMergePatch(request).onFailure().recoverWithUni(e -> {
+-					logger.debug("Failed to record merge patch", e);
+-					return Uni.createFrom().voidItem();
+-				});
++				return historyDAO.setMergePatch(request);
+ 			default:
+ 				return Uni.createFrom().voidItem();
+ 		}
+@@ -533,16 +520,10 @@ public class HistoryEntityService implements CSourceHandler {
+ 			case AppConstants.BATCH_CREATE_REQUEST:
+ 			case AppConstants.BATCH_UPSERT_REQUEST:
+ 			case AppConstants.BATCH_UPDATE_REQUEST:
+-				return historyDAO.batchUpsertHistoryEntity(request).onFailure().recoverWithUni(e -> {
+-					logger.debug("Failed to record create", e);
+-					return Uni.createFrom().voidItem();
+-				});
++				return historyDAO.batchUpsertHistoryEntity(request);
+ 			case AppConstants.DELETE_REQUEST:
+ 			case AppConstants.BATCH_DELETE_REQUEST:
+-				return historyDAO.setDeletedBatchHistoryEntity(request).onFailure().recoverWithUni(e -> {
+-					logger.debug("Failed to record delete", e);
+-					return Uni.createFrom().voidItem();
+-				});
++				return historyDAO.setDeletedBatchHistoryEntity(request);
+ 			default:
+ 				return Uni.createFrom().voidItem();
+ 		}
+diff --git a/HistoryEntityManager/src/test/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlushTest.java b/HistoryEntityManager/src/test/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlushTest.java
+new file mode 100644
+index 0000000..96eb72c
+--- /dev/null
++++ b/HistoryEntityManager/src/test/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlushTest.java
+@@ -0,0 +1,181 @@
++package eu.neclab.ngsildbroker.historyentitymanager.messaging;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.CompletableFuture;
++
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++
++import eu.neclab.ngsildbroker.commons.constants.AppConstants;
++import eu.neclab.ngsildbroker.commons.constants.NGSIConstants;
++import eu.neclab.ngsildbroker.commons.datatypes.requests.BaseRequest;
++import eu.neclab.ngsildbroker.commons.datatypes.requests.BatchRequest;
++import eu.neclab.ngsildbroker.commons.datatypes.requests.CreateEntityRequest;
++import eu.neclab.ngsildbroker.commons.datatypes.requests.DeleteAttributeRequest;
++import eu.neclab.ngsildbroker.commons.datatypes.requests.DeleteEntityRequest;
++import eu.neclab.ngsildbroker.commons.datatypes.requests.UpdateEntityRequest;
++import eu.neclab.ngsildbroker.historyentitymanager.service.HistoryEntityService;
++import io.smallrye.mutiny.Uni;
++
++/**
++ * CIVITAS/CORE patch 0005: the history of a tenant is written in the order of its events, one flush
++ * at a time, and a failed batch does not drop the other entities. Plain unit test, no Quarkus (the
++ * other tests of the module need Dev Services).
++ */
++public class CivitasHistoryFlushTest {
++
++	private static final String TENANT = "dataset-1";
++	private static final String E1 = "urn:ngsi-ld:ParkingSpot:1";
++	private static final String E2 = "urn:ngsi-ld:ParkingSpot:2";
++	private static final String OCCUPANCY = "https://example.org/occupancy";
++	private static final int CREATE = AppConstants.BATCH_CREATE_REQUEST;
++	private static final int UPDATE = AppConstants.BATCH_UPDATE_REQUEST;
++	private static final int DELETE = AppConstants.BATCH_DELETE_REQUEST;
++
++	private HistoryEntityService service;
++	/** The requests the history service got, in call order: request type and IDs. */
++	private List<String> calls;
++
++	@BeforeEach
++	void setUp() {
++		service = mock(HistoryEntityService.class);
++		calls = new ArrayList<>();
++	}
++
++	@Test
++	void stepsKeepTheOrderOfTheEvents() {
++		List<CivitasHistoryFlush.Step> steps = CivitasHistoryFlush.steps(List.of(create(E1), update(E1, 2),
++				update(E1, 3), create(E2), deleteAttribute(E1), update(E2, 2), delete(E1), delete(E2)));
++
++		assertEquals(List.of(CREATE + " [" + E1 + "]", UPDATE + " [" + E1 + ", " + E1 + "]", CREATE + " [" + E2 + "]",
++				CivitasHistoryFlush.SINGLE + " [" + E1 + "]", UPDATE + " [" + E2 + "]", DELETE + " [" + E1 + ", " + E2 + "]"),
++				steps.stream().map(step -> step.kind() + " "
++						+ step.events().stream().map(BaseRequest::getFirstId).toList()).toList());
++	}
++
++	@Test
++	void aStepStartsWhenThePreviousOneHasEnded() {
++		CompletableFuture<Void> create = new CompletableFuture<>();
++		when(service.handleInternalBatchRequest(any())).thenAnswer(invocation -> {
++			calls.add(describe(invocation.getArgument(0)));
++			return calls.size() == 1 ? Uni.createFrom().completionStage(create) : Uni.createFrom().voidItem();
++		});
++		CompletableFuture<Void> done = CivitasHistoryFlush
++				.write(service, TENANT, List.of(create(E1), update(E1, 2), update(E1, 3))).subscribeAsCompletionStage()
++				.toCompletableFuture();
++
++		assertEquals(List.of(CREATE + " [" + E1 + "]"), calls);
++		create.complete(null);
++		assertEquals(List.of(CREATE + " [" + E1 + "]", UPDATE + " [" + E1 + "]"), calls);
++		assertTrue(done.isDone());
++	}
++
++	@Test
++	void aFailedBatchIsWrittenAgainEntityByEntity() {
++		List<Boolean> fullPayloads = new ArrayList<>();
++		when(service.handleInternalBatchRequest(any())).thenAnswer(invocation -> {
++			BatchRequest batch = invocation.getArgument(0);
++			calls.add(describe(batch));
++			fullPayloads.add(batch.getPayload().values().stream().flatMap(List::stream)
++					.allMatch(payload -> payload.containsKey(OCCUPANCY)));
++			// as the history DAO does: it takes the members out of the payload it writes
++			batch.getPayload().values().forEach(payloads -> payloads.forEach(payload -> payload.remove(OCCUPANCY)));
++			if (batch.getIds().contains(E1)) {
++				return Uni.createFrom().failure(new IllegalStateException("no history entity for " + E1));
++			}
++			return Uni.createFrom().voidItem();
++		});
++		CompletableFuture<Void> done = CivitasHistoryFlush
++				.write(service, TENANT, List.of(update(E1, 2), update(E2, 2))).subscribeAsCompletionStage()
++				.toCompletableFuture();
++
++		assertEquals(List.of(UPDATE + " [" + E1 + ", " + E2 + "]", UPDATE + " [" + E1 + "]", UPDATE + " [" + E2 + "]"),
++				calls);
++		assertEquals(List.of(true, true, true), fullPayloads, "each try gets the payload of the event");
++		assertTrue(done.isDone() && !done.isCompletedExceptionally());
++	}
++
++	@Test
++	void aFailedSingleEventDoesNotStopTheFlush() {
++		when(service.handleInternalRequest(any())).thenAnswer(invocation -> {
++			calls.add("single " + ((BaseRequest) invocation.getArgument(0)).getFirstId());
++			return Uni.createFrom().failure(new IllegalStateException("broken"));
++		});
++		when(service.handleInternalBatchRequest(any())).thenAnswer(invocation -> {
++			calls.add(describe(invocation.getArgument(0)));
++			return Uni.createFrom().voidItem();
++		});
++		CivitasHistoryFlush.write(service, TENANT, List.of(deleteAttribute(E1), update(E2, 2)))
++				.await().indefinitely();
++
++		assertEquals(List.of("single " + E1, UPDATE + " [" + E2 + "]"), calls);
++	}
++
++	@Test
++	void theNextFlushOfATenantWaitsForTheRunningOne() {
++		CompletableFuture<Void> first = new CompletableFuture<>();
++		when(service.handleInternalBatchRequest(any())).thenAnswer(invocation -> {
++			calls.add(describe(invocation.getArgument(0)));
++			return calls.size() == 1 ? Uni.createFrom().completionStage(first) : Uni.createFrom().voidItem();
++		});
++		HistoryMessagingString messaging = new HistoryMessagingString();
++		messaging.historyService = service;
++		messaging.autoRecording = true;
++		messaging.maxSize = 1;
++		messaging.histRecordingExecutor = Runnable::run;
++
++		messaging.baseHandleEntity(create(E1));
++		messaging.checkBuffer();
++		messaging.baseHandleEntity(update(E1, 2));
++		messaging.checkBuffer();
++		assertEquals(List.of(CREATE + " [" + E1 + "]"), calls);
++
++		first.complete(null);
++		messaging.checkBuffer();
++		assertEquals(List.of(CREATE + " [" + E1 + "]", UPDATE + " [" + E1 + "]"), calls);
++	}
++
++	private static String describe(BatchRequest batch) {
++		return batch.getRequestType() + " " + batch.getIds();
++	}
++
++	private static BaseRequest create(String id) {
++		Map<String, Object> entity = new HashMap<>();
++		entity.put(NGSIConstants.JSON_LD_ID, id);
++		entity.put(NGSIConstants.JSON_LD_TYPE, new ArrayList<>(List.of("https://example.org/ParkingSpot")));
++		entity.put(OCCUPANCY, occupancy(1));
++		return new CreateEntityRequest(TENANT, entity, false);
++	}
++
++	private static BaseRequest update(String id, int value) {
++		Map<String, Object> payload = new HashMap<>();
++		payload.put(NGSIConstants.JSON_LD_ID, id);
++		payload.put(OCCUPANCY, occupancy(value));
++		return new UpdateEntityRequest(TENANT, id, payload, null, false);
++	}
++
++	private static BaseRequest deleteAttribute(String id) {
++		return new DeleteAttributeRequest(TENANT, id, OCCUPANCY, null, false, false);
++	}
++
++	private static BaseRequest delete(String id) {
++		return new DeleteEntityRequest(TENANT, id, false);
++	}
++
++	private static List<Object> occupancy(int value) {
++		Map<String, Object> property = new HashMap<>();
++		property.put(NGSIConstants.JSON_LD_TYPE, new ArrayList<>(List.of(NGSIConstants.NGSI_LD_PROPERTY)));
++		property.put(NGSIConstants.NGSI_LD_HAS_VALUE,
++				new ArrayList<>(List.of(new HashMap<>(Map.of(NGSIConstants.JSON_LD_VALUE, value)))));
++		return new ArrayList<>(List.of(property));
++	}
++}

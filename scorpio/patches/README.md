@@ -10,6 +10,11 @@ that does not fit the source stops the build. Check every patch again when you u
 | `0002-tenant-schema-isolation.patch` | One PostgreSQL schema for each tenant instead of one database, selected with `SCORPIO_TENANT_ISOLATION`. Each Dataset is one tenant (the gateway sets `NGSILD-Tenant`). The Scorpio user needs no `CREATEDB` | epic-295, D18 |
 | `0003-load-subscription-context-of-tenants.patch` | Upstream fault: a subscription in a named tenant stops Scorpio at the next start (NullPointerException), in both isolation modes. Scorpio stores every context in the default tenant, but loads it from the tenant | epic-295, D18 |
 | `0004-blocking-subscription-sync-handlers.patch` | Upstream fault: the Kafka handlers of the subscription sync run on the event loop. When the first sync or alive message arrives while Scorpio starts, it creates the subscription service there, whose start blocks; the start fails and the readiness stays DOWN. With many tenants the start takes longer, so this happens often. The handlers now run on a worker thread (`@Blocking`) | epic-295, D18 |
+| `0005-history-in-order.patch` | Upstream fault: the history loses updates. It writes the buffered events of a tenant in batches by kind, all at the same time, and starts the next flush while the last one still writes. An update that reaches the database before the create of its entity fails, takes the other updates of its batch with it, and is logged at DEBUG only. The history now writes the events of a tenant in their order | epic-295, D-d |
+| `0006-delete-removes-history.patch` | Deleting an entity deletes its history; deleting an attribute deletes its values from the history. Upstream keeps the values and adds `deletedAt` marks (NGSI-LD), so personal data cannot be erased | epic-295, decision of 2026-11-05 |
+| `0007-stable-page-order.patch` | Upstream fault: a query without `orderBy` sorts by `createdAt` only. The entities of a batch write share it, so pages with `limit` and `offset` return some entities twice and miss others. The ID now breaks the tie | epic-295, C5 |
+
+The image test (`../test/`) checks the patches in the built image, against PostgreSQL and Kafka.
 
 ## Changes of patch 0001
 
@@ -87,3 +92,36 @@ data yourself.
 Without the patch, Scorpio 6.0.1 does not start again after a subscription was created in a named
 tenant: `Failed to read context for subscription … on tenant …`, then a NullPointerException.
 Verified with the unpatched source and the in-memory build (2026-10-28).
+
+## Changes of patch 0005
+
+| File | Change |
+|---|---|
+| `HistoryMessagingBase.checkBuffer` | One flush of a tenant at a time: while a flush runs, the events of the tenant wait for the next one. Upstream starts a flush every 5 s, also while the last one still writes |
+| `CivitasHistoryFlush` (new) | Splits the events of a flush into steps in their order: consecutive events of the same kind (create, upsert, update and append, delete) are one batch, as upstream; attribute delete, replace, merge patch and partial update are one step each. A step starts when the previous one has ended. A batch gets copies of the payloads (the DAO changes the maps it gets); when it fails, its entities are written again one by one. What stays lost is logged at WARN with tenant and entity ID |
+| `HistoryEntityService.handleInternal(Batch)Request` | A failure goes to the flush. Upstream logs it at DEBUG and goes on |
+| `CivitasHistoryFlushTest` (new) | Plain unit tests: order of the steps, a step waits for the previous one, retry of a failed batch with the original payloads, a failed single event does not stop the flush, the next flush of a tenant waits |
+
+Upstream, a create and an update of the same entity in one flush race; the update loses when its
+batch runs before the create has committed (foreign key `temporalentityattrinstance_temporalentity_id_fkey`).
+A delete in the same flush can run before the create, so the entity keeps its history.
+
+## Changes of patch 0006
+
+| File | Change |
+|---|---|
+| `HistoryDAO.deleteBatchHistoryEntity` | Entity delete and batch delete: `DELETE FROM temporalentity`; the attribute instances go by `ON DELETE CASCADE`. Upstream (`setDeletedBatchHistoryEntity`, `setEntityDeleted`) sets `deletedat` |
+| `HistoryDAO.deleteAttributeHistory` | Attribute delete: deletes the instances of the attribute with the rules of `DELETE /temporal/entities/{id}/attrs/{attr}` (`datasetId`, `deleteAll`). Upstream (`setAttributeDeleted`) adds an instance with `deletedAt` |
+| `HistoryDAO.setMergePatch` | Calls `deleteAttributeHistory` instead of `setAttributeDeleted`. A merge patch through the API reaches the history as an attribute delete for each attribute set to `urn:ngsi-ld:null` and an append for the others |
+| `HistoryEntityService.handleInternalRequest` | Calls the methods above |
+
+Deviates from NGSI-LD, which keeps the temporal evolution of a deleted entity or attribute with a
+`deletedAt` mark. The Temporal API answers 404 for a deleted entity.
+
+## Changes of patch 0007
+
+| File | Change |
+|---|---|
+| `QueryDAO.generateWherePart` | Without `orderBy`: `ORDER BY createdAt, id` instead of `ORDER BY createdAt`. A client `orderBy` stays as it is |
+
+The Temporal API already sorts by `createdat DESC, id ASC`.
