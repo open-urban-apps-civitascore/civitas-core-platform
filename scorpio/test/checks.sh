@@ -1,0 +1,325 @@
+#!/usr/bin/env bash
+# Checks of the broker image, run by run.sh in a container on the network of the test stack:
+#   checks.sh before   all checks; leaves a subscription for the restart
+#   checks.sh after    after the restart of Scorpio: the subscription still notifies
+# Each tenant stands for one Dataset (the gateway sets NGSILD-Tenant from the route).
+set -uo pipefail
+
+PHASE=${1:?before or after}
+RUN=${RUN_ID:?}
+SCORPIO=http://scorpio:9090
+WIREMOCK=http://wiremock:8080
+# The context document of the requests (the internal URL, as the gateway sets it) and the public URL
+# that the client gives as jsonldContext of a subscription. Scorpio never loads the public URL
+# (patch 0001); it does not resolve here.
+CTX_INTERNAL="$WIREMOCK/contexts/parking.jsonld"
+CTX_PUBLIC="https://contexts.example.org/$RUN/parking.jsonld"
+TENANT_A="image-test-a-$RUN"
+TENANT_B="image-test-b-$RUN"
+TENANT_PAGES="image-test-pages-$RUN"
+TENANT_HISTORY="image-test-history-$RUN"
+SUB="urn:ngsi-ld:Subscription:image-test-$RUN"
+WATCHED="urn:ngsi-ld:ParkingSpot:watched-$RUN"
+FAILURES=0
+MARKERS=0
+
+pass() { echo "  PASS  $*"; }
+fail() { echo "  FAIL  $*"; FAILURES=$((FAILURES + 1)); }
+check() { # check <description> <expected> <actual>
+    if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi
+}
+
+# ld <tenant> <method> <path> [body]: NGSI-LD request; prints the status, the body is in /tmp/body.
+ld() {
+    local args=(-s -o /tmp/body -w '%{http_code}' -X "$2" -H "NGSILD-Tenant: $1" -H 'Accept: application/json'
+        -H "Link: <$CTX_INTERNAL>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"")
+    if [ -n "${4-}" ]; then
+        args+=(-H 'Content-Type: application/json' --data "$4")
+    fi
+    curl "${args[@]}" "$SCORPIO/ngsi-ld/v1$3"
+}
+
+spot() { # spot <id> <occupancy> <hour of observedAt>
+    printf '{"id":"%s","type":"ParkingSpot","occupancy":{"type":"Property","value":%s,"observedAt":"2026-01-01T%02d:00:00Z"},"floor":{"type":"Property","value":"B1","observedAt":"2026-01-01T00:00:00Z"}}' \
+        "$1" "$2" "$3"
+}
+occupancy() { # occupancy <value> <hour of observedAt>
+    printf '{"occupancy":{"type":"Property","value":%s,"observedAt":"2026-01-01T%02d:00:00Z"}}' "$1" "$2"
+}
+
+# The current value of occupancy: "<status> <value>".
+current() {
+    local code
+    code=$(ld "$1" GET "/entities/$2")
+    echo "$code $(jq -r '.occupancy.value // empty' /tmp/body 2>/dev/null)"
+}
+
+# history <tenant> <id> <attribute>: the values of the attribute in the history, by observedAt and
+# comma-separated; empty when the history has no value of it; the status when it is not 200.
+history() {
+    local code
+    code=$(ld "$1" GET "/temporal/entities/$2")
+    if [ "$code" != 200 ]; then
+        echo "$code"
+        return
+    fi
+    jq -r --arg a "$3" '[(.[$a] // []) | if type == "array" then .[] else . end
+        | {at: .observedAt, v: (.value | tostring)}] | sort_by(.at) | map(.v) | join(",")' /tmp/body
+}
+
+# wait_history <tenant> <id> <attribute> <expected>: waits up to 20 s for the expected history and
+# prints the last one read.
+wait_history() {
+    local got
+    for _ in $(seq 1 20); do
+        got=$(history "$1" "$2" "$3")
+        [ "$got" = "$4" ] && break
+        sleep 1
+    done
+    echo "$got"
+}
+
+# flushed <tenant>: waits until the history holds every write of the tenant made so far. It writes a
+# marker entity and waits for its history: the broker writes the history of a tenant in the order of
+# the writes.
+flushed() {
+    MARKERS=$((MARKERS + 1))
+    local marker="urn:ngsi-ld:ParkingSpot:marker-$RUN-$MARKERS"
+    ld "$1" POST /entities "$(spot "$marker" 0 0)" >/dev/null
+    for _ in $(seq 1 30); do
+        [ "$(ld "$1" GET "/temporal/entities/$marker")" = 200 ] && return
+        sleep 1
+    done
+    fail "history of tenant $1 not written within 30 s"
+}
+
+# notification_link <value> <seconds>: the Link header of the notification for the occupancy value;
+# empty when none arrived in time.
+notification_link() {
+    local link
+    for _ in $(seq 1 "$2"); do
+        link=$(curl -s "$WIREMOCK/__admin/requests" | jq -r --arg url "/notify/$RUN" --argjson v "$1" '
+            [.requests[] | .request | select(.url == $url)
+             | select((.body | fromjson | .data[0].occupancy.value) == $v)
+             | (.headers | to_entries[] | select(.key | ascii_downcase == "link") | .value)] | first // empty')
+        if [ -n "$link" ]; then
+            echo "$link"
+            return
+        fi
+        sleep 1
+    done
+}
+
+check_notification() { # check_notification <description> <occupancy value> <seconds to wait>
+    local link
+    link=$(notification_link "$2" "$3")
+    check "$1: a notification arrives" "true" "$([ -n "$link" ] && echo true || echo false)"
+    case "$link" in
+        *"<$CTX_PUBLIC>"*) pass "$1: the notification carries the public context URL" ;;
+        *) fail "$1: the notification carries the public context URL (Link: '$link')" ;;
+    esac
+}
+
+wait_ready() {
+    for _ in $(seq 1 120); do
+        [ "$(curl -s -o /dev/null -w '%{http_code}' "$SCORPIO/q/health/ready")" = 200 ] && return
+        sleep 2
+    done
+    echo "Scorpio is not ready after 240 s"
+    exit 1
+}
+
+# wait_history_live: waits until a write reaches the history. On its first start, Scorpio reads its
+# Kafka topic of entity changes only from the moment it is assigned the topic, which can be after it
+# reports ready; the changes before are not in the history and send no notification.
+wait_history_live() {
+    local tenant="image-test-warmup-$RUN" i j code
+    for i in $(seq 1 60); do
+        code=$(ld "$tenant" POST /entities "$(spot "urn:ngsi-ld:ParkingSpot:warmup-$RUN-$i" 0 0)")
+        if [ "$code" != 201 ]; then
+            echo "A write failed with $code: $(cat /tmp/body)"
+            exit 1
+        fi
+        sleep 2
+        for ((j = i > 5 ? i - 5 : 1; j <= i; j++)); do
+            [ "$(ld "$tenant" GET "/temporal/entities/urn:ngsi-ld:ParkingSpot:warmup-$RUN-$j")" = 200 ] && return
+        done
+    done
+    echo "No write reached the history within 120 s"
+    exit 1
+}
+
+stubs() {
+    local ctx
+    ctx='{"@context":{"ParkingSpot":"https://example.org/parking#ParkingSpot","occupancy":"https://example.org/parking#occupancy","floor":"https://example.org/parking#floor"}}'
+    jq -nc --arg body "$ctx" '{request: {method: "GET", url: "/contexts/parking.jsonld"},
+        response: {status: 200, headers: {"Content-Type": "application/ld+json"}, body: $body}}' |
+        curl -sf -o /dev/null -X POST -H 'Content-Type: application/json' --data @- "$WIREMOCK/__admin/mappings"
+    curl -sf -o /dev/null -X POST -H 'Content-Type: application/json' "$WIREMOCK/__admin/mappings" \
+        --data '{"request":{"method":"POST","urlPathPattern":"/notify/.*"},"response":{"status":200}}'
+}
+
+isolation() {
+    echo "== The same entity ID in two tenants"
+    local id="urn:ngsi-ld:ParkingSpot:same-$RUN"
+    check "create in tenant A" 201 "$(ld "$TENANT_A" POST /entities "$(spot "$id" 1 1)")"
+    check "create of the same ID in tenant B" 201 "$(ld "$TENANT_B" POST /entities "$(spot "$id" 2 1)")"
+    check "tenant A reads its value" "200 1" "$(current "$TENANT_A" "$id")"
+    check "tenant B reads its value" "200 2" "$(current "$TENANT_B" "$id")"
+    check "a query of tenant A finds only its entity" "1 1" \
+        "$(ld "$TENANT_A" GET "/entities?id=$id" >/dev/null; jq -r '"\(length) \(.[0].occupancy.value)"' /tmp/body)"
+    check "delete in tenant A" 204 "$(ld "$TENANT_A" DELETE "/entities/$id")"
+    check "tenant A no longer has the entity" 404 "$(ld "$TENANT_A" GET "/entities/$id")"
+    check "tenant B keeps the entity" "200 2" "$(current "$TENANT_B" "$id")"
+    flushed "$TENANT_A"
+    check "tenant B keeps the history" "2" "$(wait_history "$TENANT_B" "$id" occupancy "2")"
+}
+
+subscription() {
+    echo "== Subscription with the public context URL"
+    local body
+    body=$(jq -nc --arg id "$SUB" --arg uri "$WIREMOCK/notify/$RUN" --arg ctx "$CTX_PUBLIC" '{id: $id,
+        type: "Subscription", entities: [{type: "ParkingSpot"}], watchedAttributes: ["occupancy"],
+        notification: {endpoint: {uri: $uri, accept: "application/json"}}, jsonldContext: $ctx}')
+    check "create the subscription" 201 "$(ld "$TENANT_A" POST /subscriptions "$body")"
+    check "create the watched entity" 201 "$(ld "$TENANT_A" POST /entities "$(spot "$WATCHED" 1 1)")"
+    check "update the watched entity" 204 "$(ld "$TENANT_A" PATCH "/entities/$WATCHED/attrs" "$(occupancy 5 5)")"
+    check_notification "before the restart" 5 30
+}
+
+subscription_after_restart() {
+    echo "== Subscription after the restart"
+    check "the subscription is kept, with the public context URL" "200 $CTX_PUBLIC" \
+        "$(code=$(ld "$TENANT_A" GET "/subscriptions/$SUB"); echo "$code $(jq -r '.jsonldContext // empty' /tmp/body)")"
+    check "update the watched entity" 204 "$(ld "$TENANT_A" PATCH "/entities/$WATCHED/attrs" "$(occupancy 7 7)")"
+    # Scorpio stops slower than the stop timeout, so its Kafka consumer does not leave the group: the
+    # new one reads the topic only after the session of the old one has ended (45 s). Nothing is lost.
+    check_notification "after the restart" 7 120
+}
+
+paging() {
+    echo "== Paged read"
+    local total=1000 page=100 ids
+    ids=$(jq -nc --argjson n "$total" --arg run "$RUN" '[range($n) | {id: "urn:ngsi-ld:ParkingSpot:page-\($run)-\(.)",
+        type: "ParkingSpot", occupancy: {type: "Property", value: .}}]')
+    check "batch create of $total entities" 201 "$(ld "$TENANT_PAGES" POST /entityOperations/create "$ids")"
+    : > /tmp/ids
+    for ((offset = 0; offset < total + page; offset += page)); do
+        ld "$TENANT_PAGES" GET "/entities?type=ParkingSpot&limit=$page&offset=$offset" >/dev/null
+        jq -r '.[].id' /tmp/body >> /tmp/ids
+    done
+    check "the pages hold every entity once" "$total $total" "$(wc -l < /tmp/ids | tr -d ' ') $(sort -u /tmp/ids | wc -l | tr -d ' ')"
+}
+
+history_early_updates() {
+    echo "== History: two updates right after the create, 20 tries"
+    local ok=0 i id codes started took got
+    for i in $(seq 1 20); do
+        id="urn:ngsi-ld:ParkingSpot:early-$RUN-$i"
+        started=${EPOCHREALTIME/./}
+        codes="$(ld "$TENANT_HISTORY" POST /entities "$(spot "$id" 1 1)")"
+        codes="$codes $(ld "$TENANT_HISTORY" PATCH "/entities/$id/attrs" "$(occupancy 2 2)")"
+        codes="$codes $(ld "$TENANT_HISTORY" PATCH "/entities/$id/attrs" "$(occupancy 3 3)")"
+        took=$(((${EPOCHREALTIME/./} - started) / 1000))
+        got=$(wait_history "$TENANT_HISTORY" "$id" occupancy "1,2,3")
+        if [ "$codes $got" = "201 204 204 1,2,3" ] && [ "$took" -lt 2000 ]; then
+            ok=$((ok + 1))
+        else
+            echo "        try $i: writes $codes in $took ms, history '$got'"
+        fi
+    done
+    check "tries with all three values in the history" 20 "$ok"
+}
+
+history_delete() {
+    echo "== History: delete"
+    local id="urn:ngsi-ld:ParkingSpot:delete-$RUN"
+    ld "$TENANT_HISTORY" POST /entities "$(spot "$id" 1 1)" >/dev/null
+    ld "$TENANT_HISTORY" PATCH "/entities/$id/attrs" "$(occupancy 2 2)" >/dev/null
+    check "history before the delete" "1,2" "$(wait_history "$TENANT_HISTORY" "$id" occupancy "1,2")"
+    check "delete the entity" 204 "$(ld "$TENANT_HISTORY" DELETE "/entities/$id")"
+    flushed "$TENANT_HISTORY"
+    check "the Temporal API answers 404 after the delete" 404 "$(ld "$TENANT_HISTORY" GET "/temporal/entities/$id")"
+
+    id="urn:ngsi-ld:ParkingSpot:delete-early-$RUN"
+    ld "$TENANT_HISTORY" POST /entities "$(spot "$id" 1 1)" >/dev/null
+    ld "$TENANT_HISTORY" PATCH "/entities/$id/attrs" "$(occupancy 2 2)" >/dev/null
+    check "delete the entity right after its create" 204 "$(ld "$TENANT_HISTORY" DELETE "/entities/$id")"
+    flushed "$TENANT_HISTORY"
+    check "the Temporal API answers 404 after a delete right after the create" 404 \
+        "$(ld "$TENANT_HISTORY" GET "/temporal/entities/$id")"
+
+    local batch=("urn:ngsi-ld:ParkingSpot:batch-$RUN-1" "urn:ngsi-ld:ParkingSpot:batch-$RUN-2" "urn:ngsi-ld:ParkingSpot:batch-$RUN-3")
+    check "batch create" 201 "$(ld "$TENANT_HISTORY" POST /entityOperations/create \
+        "[$(spot "${batch[0]}" 1 1),$(spot "${batch[1]}" 1 1),$(spot "${batch[2]}" 1 1)]")"
+    ld "$TENANT_HISTORY" PATCH "/entities/${batch[0]}/attrs" "$(occupancy 2 2)" >/dev/null
+    flushed "$TENANT_HISTORY"
+    check "batch delete" 204 "$(ld "$TENANT_HISTORY" POST /entityOperations/delete \
+        "$(printf '%s\n' "${batch[@]}" | jq -R . | jq -sc .)")"
+    flushed "$TENANT_HISTORY"
+    check "the Temporal API answers 404 for each entity of a batch delete" "404 404 404" \
+        "$(for b in "${batch[@]}"; do ld "$TENANT_HISTORY" GET "/temporal/entities/$b"; echo; done | xargs)"
+}
+
+history_failed_write() {
+    echo "== History: a failed write of one entity keeps the updates of the others"
+    local broken="urn:ngsi-ld:ParkingSpot:broken-$RUN" other="urn:ngsi-ld:ParkingSpot:other-$RUN"
+    ld "$TENANT_HISTORY" POST /entities "$(spot "$broken" 1 1)" >/dev/null
+    ld "$TENANT_HISTORY" POST /entities "$(spot "$other" 1 1)" >/dev/null
+    flushed "$TENANT_HISTORY"
+    # Without its history entity, the next update of the entity fails in the history.
+    check "delete the history of one entity through the Temporal API" 204 \
+        "$(ld "$TENANT_HISTORY" DELETE "/temporal/entities/$broken")"
+    ld "$TENANT_HISTORY" PATCH "/entities/$broken/attrs" "$(occupancy 2 2)" >/dev/null
+    ld "$TENANT_HISTORY" PATCH "/entities/$other/attrs" "$(occupancy 2 2)" >/dev/null
+    flushed "$TENANT_HISTORY"
+    check "the update of the other entity is in the history" "1,2" "$(history "$TENANT_HISTORY" "$other" occupancy)"
+}
+
+history_attribute_delete() {
+    echo "== History: attribute delete and merge patch"
+    local id="urn:ngsi-ld:ParkingSpot:attr-$RUN"
+    ld "$TENANT_HISTORY" POST /entities "$(spot "$id" 1 1)" >/dev/null
+    ld "$TENANT_HISTORY" PATCH "/entities/$id/attrs" "$(occupancy 2 2)" >/dev/null
+    check "history before the attribute delete" "1,2" "$(wait_history "$TENANT_HISTORY" "$id" occupancy "1,2")"
+    check "delete the attribute" 204 "$(ld "$TENANT_HISTORY" DELETE "/entities/$id/attrs/occupancy")"
+    flushed "$TENANT_HISTORY"
+    check "the Temporal API shows no value of the deleted attribute" "" "$(history "$TENANT_HISTORY" "$id" occupancy)"
+    check "the Temporal API keeps the other attribute" "B1" "$(history "$TENANT_HISTORY" "$id" floor)"
+
+    id="urn:ngsi-ld:ParkingSpot:merge-$RUN"
+    ld "$TENANT_HISTORY" POST /entities "$(spot "$id" 1 1)" >/dev/null
+    flushed "$TENANT_HISTORY"
+    check "merge patch with a new value" 204 "$(ld "$TENANT_HISTORY" PATCH "/entities/$id" "$(occupancy 5 5)")"
+    flushed "$TENANT_HISTORY"
+    check "the history has the value of the merge patch" "1,5" "$(history "$TENANT_HISTORY" "$id" occupancy)"
+    check "merge patch with null for the attribute" 204 \
+        "$(ld "$TENANT_HISTORY" PATCH "/entities/$id" '{"occupancy":{"type":"Property","value":"urn:ngsi-ld:null"}}')"
+    flushed "$TENANT_HISTORY"
+    check "the Temporal API shows no value of the attribute deleted by merge patch" "" \
+        "$(history "$TENANT_HISTORY" "$id" occupancy)"
+}
+
+wait_ready
+case "$PHASE" in
+    before)
+        stubs
+        wait_history_live
+        isolation
+        subscription
+        paging
+        history_early_updates
+        history_delete
+        history_failed_write
+        history_attribute_delete
+        ;;
+    after)
+        subscription_after_restart
+        ;;
+    *)
+        echo "unknown phase $PHASE"
+        exit 2
+        ;;
+esac
+echo "$FAILURES failure(s) in phase $PHASE"
+[ "$FAILURES" -eq 0 ]
