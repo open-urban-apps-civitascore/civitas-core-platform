@@ -17,7 +17,13 @@ import de.civitascore.nifi.frost.batch.SubRequest;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Upserts one Datastream under an existing Thing and appends the record's Observations. */
+/**
+ * Upserts one Datastream under an existing Thing and appends the record's Observations. A record
+ * with only references can update an existing Datastream, so an incomplete create set must not
+ * create one. Observation writes wait until that Datastream is resolved. ThingTreePort receives a
+ * complete create set and does not have this reference-only mode; the common body and nested-entity
+ * operations live in {@link DatastreamWriteSupport}.
+ */
 public final class DatastreamPort implements PortPlanner {
 
   private static final String THING = "thing";
