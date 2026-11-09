@@ -1,5 +1,6 @@
 package de.civitascore.portal.service.validation;
 
+import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataSet;
@@ -15,13 +16,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * Checks the NGSI_LD sinks of a dataset before its release.
+ * Checks the active NGSI_LD sinks of a dataset before its release.
  *
  * <ul>
- *   <li>Each NGSI_LD sink must name a data structure version that is AVAILABLE, with exactly the
- *       pinned URN (R-8). The broker, the guard plugin and the Pipeline load the {@code @context}
- *       of this URN, and the context endpoint serves only AVAILABLE versions. A dataset without a
- *       Pipeline gets no check from {@link PipelineClosureValidator}, so this check is necessary.
+ *   <li>Each of them must name a data structure version that is AVAILABLE, with exactly the pinned
+ *       URN (R-8). The broker, the guard plugin and the Pipeline load the {@code @context} of this
+ *       URN, and the context endpoint serves only AVAILABLE versions. A dataset without a Pipeline
+ *       gets no check from {@link PipelineClosureValidator}, so this check is necessary.
  *   <li>All NGSI_LD sinks of one entity type must use the same data structure version (spec D6).
  *       The save of a sink checks this too; no database constraint backs it, so the release checks
  *       it again.
@@ -38,7 +39,8 @@ public class NgsiLdSinkReleaseValidator {
   private final ModelRegistryGateway modelRegistryGateway;
 
   /**
-   * Validates the NGSI_LD sinks of the dataset.
+   * Validates the active NGSI_LD sinks of the dataset. A removed sink waits for this release and
+   * has no configuration left to check.
    *
    * @param dataSet the dataset to release
    * @throws InvalidInputException if an NGSI_LD sink names no AVAILABLE data structure version
@@ -47,7 +49,8 @@ public class NgsiLdSinkReleaseValidator {
    */
   public void validate(DataSet dataSet) {
     Map<String, String> elementByEntityType = new HashMap<>();
-    for (DataSink sink : dataSinkRepository.findByDataSetId(dataSet.getId())) {
+    for (DataSink sink :
+        dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE)) {
       if (sink.getDataSinkType() != DataSinkType.NGSI_LD) {
         continue;
       }

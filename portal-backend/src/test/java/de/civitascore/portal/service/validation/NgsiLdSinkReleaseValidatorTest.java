@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
+import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataSet;
@@ -85,7 +86,7 @@ class NgsiLdSinkReleaseValidatorTest {
   @DisplayName("Should pass an NGSI_LD sink pinned to an AVAILABLE data structure version (R-8)")
   void passesSinkPinnedToAvailableVersion() {
     available(VERSION_1_0, true);
-    when(dataSinkRepository.findByDataSetId(dataSet.getId()))
+    when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
         .thenReturn(List.of(sink(DataSinkType.NGSI_LD, "ParkingSpot", VERSION_1_0)));
 
     assertThatCode(() -> validator.validate(dataSet)).doesNotThrowAnyException();
@@ -95,7 +96,7 @@ class NgsiLdSinkReleaseValidatorTest {
   @DisplayName("Should reject an NGSI_LD sink pinned to a DRAFT data structure version (R-8)")
   void rejectsSinkPinnedToDraftVersion() {
     available(VERSION_1_0, false);
-    when(dataSinkRepository.findByDataSetId(dataSet.getId()))
+    when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
         .thenReturn(List.of(sink(DataSinkType.NGSI_LD, "ParkingSpot", VERSION_1_0)));
 
     assertThatThrownBy(() -> validator.validate(dataSet))
@@ -109,7 +110,8 @@ class NgsiLdSinkReleaseValidatorTest {
   void rejectsSinkWithoutConfiguration() {
     DataSink sink = sink(DataSinkType.NGSI_LD, "ParkingSpot", VERSION_1_0);
     sink.setConfigurationUrn(null);
-    when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(sink));
+    when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
+        .thenReturn(List.of(sink));
 
     assertThatThrownBy(() -> validator.validate(dataSet))
         .isInstanceOf(InvalidInputException.class)
@@ -117,9 +119,27 @@ class NgsiLdSinkReleaseValidatorTest {
   }
 
   @Test
+  @DisplayName("Should not check a removed NGSI_LD sink that waits for the release")
+  void ignoresSinkPendingUnprovision() {
+    available(VERSION_1_0, true);
+    DataSink active = sink(DataSinkType.NGSI_LD, "ParkingSpot", VERSION_1_0);
+    DataSink pending = sink(DataSinkType.NGSI_LD, "WeatherObserved", VERSION_1_0);
+    pending.setProvisioned(true);
+    pending.markPendingUnprovision(null);
+    lenient()
+        .when(dataSinkRepository.findByDataSetId(dataSet.getId()))
+        .thenReturn(List.of(active, pending));
+    lenient()
+        .when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
+        .thenReturn(List.of(active));
+
+    assertThatCode(() -> validator.validate(dataSet)).doesNotThrowAnyException();
+  }
+
+  @Test
   @DisplayName("Should not check the pin of a POSTGIS or FROST sink")
   void ignoresOtherSinkTypes() {
-    when(dataSinkRepository.findByDataSetId(dataSet.getId()))
+    when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
         .thenReturn(List.of(sink(DataSinkType.POSTGIS, null, VERSION_1_0)));
 
     assertThatCode(() -> validator.validate(dataSet)).doesNotThrowAnyException();
@@ -129,7 +149,7 @@ class NgsiLdSinkReleaseValidatorTest {
   @DisplayName("Should pass two NGSI_LD sinks of one entity type with the same version (D5)")
   void passesTwoSinksOfOneTypeWithSameVersion() {
     available(VERSION_1_0, true);
-    when(dataSinkRepository.findByDataSetId(dataSet.getId()))
+    when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
         .thenReturn(
             List.of(
                 sink(DataSinkType.NGSI_LD, "ParkingSpot", VERSION_1_0),
@@ -143,7 +163,7 @@ class NgsiLdSinkReleaseValidatorTest {
   void rejectsTwoSinksOfOneTypeWithOtherVersions() {
     available(VERSION_1_0, true);
     available(VERSION_1_1, true);
-    when(dataSinkRepository.findByDataSetId(dataSet.getId()))
+    when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
         .thenReturn(
             List.of(
                 sink(DataSinkType.NGSI_LD, "ParkingSpot", VERSION_1_0),
