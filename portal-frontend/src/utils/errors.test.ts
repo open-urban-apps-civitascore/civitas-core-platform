@@ -7,10 +7,12 @@ import {
   getConnectorFieldErrorPaths,
   getCqlFilterApiError,
   isDatapoolScopeViolationError,
+  isDatasetPoolChangedError,
   isDatastructureNotAvailableError,
   isModelRootMissingError,
   isNameConflictError,
   isNotDraftError,
+  isNotFoundError,
   isPermissionsError,
   isPipelineClosureInvalidError,
   isResourceInUseError,
@@ -254,6 +256,47 @@ describe('isDatastructureNotAvailableError', () => {
       'urn:civitas:error:INVALID_INPUT',
     )
     expect(isDatastructureNotAvailableError(error)).toBe(false)
+  })
+})
+
+const DATASET_POOL_CHANGED = 'urn:civitas:error:DATASET_POOL_CHANGED'
+
+describe('isDatasetPoolChangedError', () => {
+  it('returns true for a 409 error with the pool changed type', () => {
+    const error = mockApiError(409, 'Data pool changed', DATASET_POOL_CHANGED)
+    expect(isDatasetPoolChangedError(error)).toBe(true)
+  })
+
+  it('returns false for a 409 error with a different type', () => {
+    const error = mockApiError(409, 'Conflict', 'urn:civitas:error:SAGA_IN_FLIGHT')
+    expect(isDatasetPoolChangedError(error)).toBe(false)
+  })
+
+  it('returns false for a 409 error without a type field', () => {
+    expect(isDatasetPoolChangedError(mockApiError(409, 'Conflict'))).toBe(false)
+  })
+
+  it('returns false for other status codes', () => {
+    const error = mockApiError(400, 'Data pool changed', DATASET_POOL_CHANGED)
+    expect(isDatasetPoolChangedError(error)).toBe(false)
+  })
+
+  it('returns false for non-axios errors', () => {
+    expect(isDatasetPoolChangedError(new Error('plain error'))).toBe(false)
+  })
+})
+
+describe('isNotFoundError', () => {
+  it('returns true for a 404 error', () => {
+    expect(isNotFoundError(mockApiError(404, 'Not found'))).toBe(true)
+  })
+
+  it('returns false for other status codes', () => {
+    expect(isNotFoundError(mockApiError(403, 'Forbidden'))).toBe(false)
+  })
+
+  it('returns false for non-axios errors', () => {
+    expect(isNotFoundError(new Error('plain error'))).toBe(false)
   })
 })
 

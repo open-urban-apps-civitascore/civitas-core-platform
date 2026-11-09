@@ -109,6 +109,10 @@ export const DatasetUpdateApiSchema = DatasetBaseInputSchema.partial().required(
 
 export type DatasetUpdateApiData = z.infer<typeof DatasetUpdateApiSchema> & WithId
 
+// ---------- API Move ----------
+
+export type DatasetMoveApiData = { datapoolId: string | null } & WithId
+
 // ---------- API Patch ----------
 
 export const DatasetPatchApiSchema = DatasetBaseInputSchema.partial()

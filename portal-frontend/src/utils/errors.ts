@@ -108,6 +108,13 @@ export const isSagaInFlightError = (error: unknown) => {
   return !!problem && hasErrorType(problem, 'SAGA_IN_FLIGHT')
 }
 
+export const isDatasetPoolChangedError = (error: unknown) => {
+  const problem = problemWithStatus(error, 409)
+  return !!problem && hasErrorType(problem, 'DATASET_POOL_CHANGED')
+}
+
+export const isNotFoundError = (error: unknown) => problemWithStatus(error, 404) !== null
+
 export const isResourceInUseError = (error: unknown) => {
   const problem = problemWithStatus(error, 409)
   return !!problem && hasErrorType(problem, 'RESOURCE_IN_USE')
