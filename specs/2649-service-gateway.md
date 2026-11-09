@@ -1,5 +1,5 @@
 ---
-id: service-gateway
+id: 2649
 title: Service gateway with modules
 summary: The Operator runs one HTTP service gateway between APISIX and the platform backends whose image contains only the modules that its build profile selects; the shared core gives every module login, OPA check, limits, audit and health.
 source: work-items
@@ -10,19 +10,19 @@ ai_label: AI::AMBER
 created: 2026-11-09
 updated: 2026-11-09
 work_items:
-  - work_item: local:SG-1
+  - work_item: civitas-core-platform#2649
     title: Service gateway core and the module health
     depends_on: []
     phase: planned
-  - work_item: local:SG-2
+  - work_item: civitas-core-deployment#413
     title: Helm component and APISIX upstream of the service gateway
-    depends_on: [SG-1]
+    depends_on: [2649]
     phase: planned
 ---
 
-# service-gateway · Service gateway with modules
+# 2649 · Service gateway with modules
 
-> AI:AMBER. Specified in the interview of 2026-11-09 and approved by the product architect on 2026-11-09. The spec lives on the branch `feat/service-gateway`; it reaches `develop` with the MR of SG-1. The work items exist only locally (`local:SG-n`, see [service-gateway.work-items.md](service-gateway.work-items.md)). They get a GitLab iid when they are filed; then the file name changes to `<iid>-service-gateway.md`.
+> AI:AMBER. Specified in the interview of 2026-11-09 and approved by the product architect on 2026-11-09. The spec lives on the branch `feat/service-gateway`; it reaches `develop` with the MR of SG-1. Work items: civitas-core-platform#2649 (SG-1) and civitas-core-deployment#413 (SG-2). The drafts they were filed from are in [2649-service-gateway.work-items.md](2649-service-gateway.work-items.md).
 
 ## 1. Problem and goal
 
@@ -66,8 +66,8 @@ After this feature, one service gateway exists. It holds the shared parts once: 
 
 | Work item | Delivers | Depends on | After the merge |
 |---|---|---|---|
-| local:SG-1 | Core, module contract, build profiles, module `health`, image, CI | — | `develop` builds the image. The gateway runs in docker compose and answers on the health endpoint. Nothing in a cluster changes. |
-| local:SG-2 | Helm component, APISIX upstream with health check, network policies, values | SG-1 | The Operator can switch on the gateway. Off by default. No public route yet. |
+| civitas-core-platform#2649 (SG-1) | Core, module contract, build profiles, module `health`, image, CI | — | `develop` builds the image. The gateway runs in docker compose and answers on the health endpoint. Nothing in a cluster changes. |
+| civitas-core-deployment#413 (SG-2) | Helm component, APISIX upstream with health check, network policies, values | #2649 | The Operator can switch on the gateway. Off by default. No public route yet. |
 
 No source work items stay outside the spec.
 

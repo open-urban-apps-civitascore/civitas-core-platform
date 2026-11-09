@@ -1,6 +1,6 @@
-# Local work items of the spec service-gateway
+# Work items of the spec 2649 service gateway
 
-> AI:AMBER. Approved by the product architect on 2026-11-09. Not filed in GitLab. File them with the `work-items` skill when the product architect says so, then replace `local:SG-n` in [service-gateway.md](service-gateway.md) with the iid.
+> AI:AMBER. Drafts approved by the product architect on 2026-11-09 and filed as civitas-core-platform#2649 (SG-1) and civitas-core-deployment#413 (SG-2). GitLab holds the current text.
 
 ## SG-1 · Service gateway core and the module health
 
@@ -21,7 +21,7 @@ Some interfaces (first the metadata interfaces DCAT-AP and CSW, later for exampl
 - Container image after the container image guidelines; CI jobs for build, test and image.
 - Runs in docker compose of the dev environment.
 
-Spec: `specs/service-gateway.md`, acceptance criteria AC-1 to AC-13.
+Spec: `specs/2649-service-gateway.md`, acceptance criteria AC-1 to AC-13.
 
 ### Not part of this work item
 
@@ -41,4 +41,4 @@ The Operator can switch on the service gateway in a cluster. It is off by defaul
 - APISIX upstream of the gateway with an active health check on the internal health endpoint. No public route; modules bring their routes under `api.<domain>/v1/<module>/…`.
 - Network policies: only APISIX and the kubelet reach the gateway; the gateway reaches only OPA and, later, the services of its modules.
 
-Spec: `specs/service-gateway.md`, acceptance criteria AC-14 and AC-15.
+Spec: `specs/2649-service-gateway.md`, acceptance criteria AC-14 and AC-15.
