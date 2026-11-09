@@ -1,6 +1,6 @@
 # Local work items of the spec service-gateway
 
-> AI:AMBER. Approved by the product architect on 2026-11-09. Not filed in GitLab. File them with the `work-items` skill before the docs-only MR, then replace `local:SG-n` in [service-gateway.md](service-gateway.md) with the iid.
+> AI:AMBER. Approved by the product architect on 2026-11-09. Not filed in GitLab. File them with the `work-items` skill when the product architect says so, then replace `local:SG-n` in [service-gateway.md](service-gateway.md) with the iid.
 
 ## SG-1 · Service gateway core and the module health
 

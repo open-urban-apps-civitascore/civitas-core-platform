@@ -22,7 +22,7 @@ work_items:
 
 # service-gateway · Service gateway with modules
 
-> AI:AMBER. Specified in the interview of 2026-11-09 and approved by the product architect on 2026-11-09. The Product Owner approves it in the docs-only MR. The work items exist only locally (`local:SG-n`, see [service-gateway.work-items.md](service-gateway.work-items.md)). They get a GitLab iid before the spec goes to review; then the file name changes to `<iid>-service-gateway.md`.
+> AI:AMBER. Specified in the interview of 2026-11-09 and approved by the product architect on 2026-11-09. The spec stays on the feature branch; it reaches `develop` with the MR of SG-1. The work items exist only locally (`local:SG-n`, see [service-gateway.work-items.md](service-gateway.work-items.md)). They get a GitLab iid when they are filed; then the file name changes to `<iid>-service-gateway.md`.
 
 ## 1. Problem and goal
 
@@ -268,7 +268,7 @@ The gateway is not Tenant-specific in SG-1. The modules of later features (metad
 - **Authentication and authorization:** the core checks tokens and asks OPA for every module.
 - **New external integration and plugin mechanism:** the gateway is a new entry point behind APISIX, and the module contract is a plugin mechanism.
 
-The security team reviews the spec in the docs-only MR and the core in the MR of SG-1.
+The security team reviews the spec and the core in the MR of SG-1.
 
 ### Personal data
 
@@ -315,7 +315,7 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 | 2026-11-09 | A test module proves login and OPA check of the core (AC-6, AC-7). It is only on the test classpath and in no image | The shared security is the main reason for the early MR to `develop`; it must be tested and reviewed there. The test module is also the example of the module contract, as `config-adapter-examples`. It opens no public route. | Product architect |
 | 2026-11-09 | The core gives write modules: Operation `write` to OPA, body size limit per route, one audit entry per write without the body, a hook for facts from the body to OPA. Idempotency and transactions stay with the module. The test module has a POST route (AC-10) | The same rules for every write module, and they cannot be forgotten. Idempotency and transactions depend on the domain of the module. | Product architect |
 | 2026-11-09 | Audit entries are structured log entries with their own marker, no separate audit store | Same way as the backend (`ScopeAccessAuthorizer` logs each decision). The Operator collects logs. A separate audit store would be a topic for the architecture board. | Product architect |
-| 2026-11-09 | First a docs-only MR with the spec to `develop`; then the MR of SG-1 with the code and the design (section 11) | Approval of the spec is the documented gate (SSDLC, TR-03187). The security team reviews before code exists. "For now": can change. | Product architect |
+| 2026-11-09 | ~~First a docs-only MR with the spec to `develop`~~ Changed the same day: no docs-only MR to `develop`. The spec stays on the feature branch (`feat/service-gateway`, merged into `feat/metadata-integration`) and reaches `develop` together with the code and the design in the MR of SG-1 | The spec is to be worked on together with the metadata feature first. The approval gate of the spec (SSDLC, TR-03187) moves into the review of the SG-1 MR: Product Owner and security team review spec and code there. | Product architect |
 | 2026-11-09 | Name: service gateway (`service-gateway`), not "edge gateway" | APISIX is at the edge of the platform, and the project already calls APISIX "the gateway". "Service gateway" keeps "gateway" and avoids the wrong "edge". The name is fixed from SG-1 on (Maven modules, image, Helm component, logs). | Product architect |
 | 2026-11-09 | Taken from TR-03187 into the core: deny by default (W-1), access log of every decision and failed login (L-2), CORS off by default (W-4), no token in the URL (W-21), hardened XML parser (W-12). The audit entry of a write is the access log entry of the write | Section 7. The backend already logs each decision. One log for all decisions instead of a separate write audit. | Product architect |
 | 2026-11-09 | First module `health`; metadata modules later on `feat/metadata-integration` | The core goes to `develop` first, so that other features can use it. | Product architect |
