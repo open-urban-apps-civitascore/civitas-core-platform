@@ -97,6 +97,98 @@ return function(T)
             { mode = "partial", path_id = id1 }))
     end)
 
+    local site_pub = "http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:site:1.0.0:ParkingSite"
+    local core = T.conf.core_context
+
+    -- validate_entity and check_contexts as the plugin calls them for a write.
+    local function write(body, opts)
+        opts = opts or {}
+        local fact, st, reason = rules.validate_entity(T.json(body), idx, {
+            mode = opts.mode or "create", path_id = opts.path_id, validator = T.validator,
+            link_url = opts.link,
+        })
+        if not fact then
+            return nil, st, reason
+        end
+        local ok
+        ok, st, reason = rules.check_contexts(fact, idx, opts.link)
+        if not ok then
+            return nil, st, reason
+        end
+        return fact
+    end
+
+    T.test("entity: a fragment without type is checked against the types of its @context", function()
+        local partial = { mode = "partial", path_id = id1 }
+        -- capacity: integer >= 0 in ParkingSpot, any integer in ParkingSite; the broker stores it
+        -- under the term of the context of the request
+        T.denied(400, write('{"capacity":-1,"@context":"' .. pub .. '"}', partial))
+        T.ok(write('{"capacity":-1,"@context":"' .. site_pub .. '"}', partial))
+        T.ok(write('{"capacity":-1}', { mode = "partial", path_id = id1, link = site_pub }))
+        T.denied(400, write('{"capacity":-1}', { mode = "partial", path_id = id1, link = pub }))
+    end)
+
+    T.test("entity: the contexts of a write define its type and every attribute (closed world)",
+        function()
+        local spot = '"id":"' .. id1 .. '","type":"ParkingSpot","status":{"value":"free"}'
+        -- only the core context, or the context of another type: the broker would use the
+        -- default vocabulary
+        local _, st, reason = write('{' .. spot .. ',"@context":"' .. core .. '"}')
+        T.eq(st, 400)
+        T.ok(reason:find("does not define the entity type ParkingSpot", 1, true), reason)
+        T.denied(400, write('{' .. spot .. '}', { link = site_pub }))
+        T.denied(400, write('{' .. spot .. '}', { link = core }))
+        -- the own context, also together with the core context or the Link header
+        T.ok(write('{' .. spot .. ',"@context":["' .. pub .. '","' .. core .. '"]}'))
+        T.ok(write('{' .. spot .. '}', { link = pub }))
+        -- without any context the plugin adds the context of the type
+        T.ok(write('{' .. spot .. '}'))
+        -- a fragment without type: the context of a type that declares the attribute
+        local partial = { mode = "partial", path_id = id1 }
+        T.denied(400, write('{"address":{"value":"Main St 1"},"@context":"' .. pub .. '"}', partial))
+        T.ok(write('{"address":{"value":"Main St 1"},"@context":"' .. site_pub .. '"}', partial))
+        T.denied(400, write('{"status":{"value":"free"},"@context":"' .. core .. '"}', partial))
+        -- the contexts in one place: the broker expands the write with one of them
+        _, st, reason = write('{' .. spot .. ',"@context":"' .. core .. '"}', { link = pub })
+        T.eq(st, 400)
+        T.ok(reason:find("either in the body or as a Link header", 1, true), reason)
+        T.denied(400, write('{' .. spot .. ',"@context":"' .. pub .. '"}', { link = pub }))
+        T.denied(400, rules.validate_attribute_fragment("status",
+            T.json('{"value":"free","@context":"' .. pub .. '"}'), idx,
+            { partial = true, validator = T.validator, link_url = pub }))
+        T.denied(400, rules.batch_facts("upsert", T.json('[{' .. spot .. ',"@context":"' .. pub
+            .. '"}]'), { idx = idx, validator = T.validator, link_url = pub }))
+    end)
+
+    T.test("entity: objectType names a type of the Dataset that the contexts define (join)",
+        function()
+        local site_ref = '"refParkingSite":{"type":"Relationship","object":"'
+            .. T.id("ParkingSite:1") .. '","objectType":%s}'
+        local function spot(object_type, ctx)
+            return '{"id":"' .. id1 .. '","type":"ParkingSpot","status":{"value":"free"},'
+                .. site_ref:format(object_type) .. (ctx and (',"@context":' .. ctx) or '') .. '}'
+        end
+        local both = '["' .. pub .. '","' .. site_pub .. '"]'
+        local fact = write(spot('"ParkingSite"', both))
+        T.ok(fact)
+        T.eq(fact.object_types, { "ParkingSite" })
+        T.ok(write(spot('["ParkingSite"]', both)))
+        -- the context of ParkingSpot alone does not define ParkingSite: no join would follow it
+        local _, st, reason = write(spot('"ParkingSite"', '"' .. pub .. '"'))
+        T.eq(st, 400)
+        T.ok(reason:find("ParkingSite of objectType", 1, true), reason)
+        T.denied_m(400, "the added context is the one of ParkingSpot", write(spot('"ParkingSite"')))
+        -- the own type is defined by the own context
+        T.ok(write(spot('"ParkingSpot"', '"' .. pub .. '"')))
+        T.ok(write(spot('"ParkingSpot"')))
+        -- not a type of the Dataset, not a name, or not on a link
+        T.denied(400, write(spot('"Device"', both)))
+        T.denied(400, write(spot('1', both)))
+        T.denied(400, write(spot('[]', both)))
+        T.denied(400, write('{"id":"' .. id1 .. '","type":"ParkingSpot","status":{"value":"free",'
+            .. '"objectType":"ParkingSite"},"@context":' .. both .. '}'))
+    end)
+
 
     T.test("entity: only declared attributes of the types (AC-15)", function()
         local f = create('{"id":"' .. id1 .. '","type":"ParkingSpot","status":"free","capacity":2}')
@@ -181,6 +273,8 @@ return function(T)
         T.eq(f.types, {})
         T.denied(400, frag("colour", '{"value":"red"}', true))
         T.denied(400, frag("capacity", '{"value":1,"@context":"https://evil/c"}', true))
+        -- the client sends the standard fragment; the plugin adds the attribute name as key
+        T.denied(400, frag("capacity", '{"capacity":{"type":"Property","value":4}}', false))
     end)
 
     T.test("attribute fragment: checked against all types of the Dataset", function()

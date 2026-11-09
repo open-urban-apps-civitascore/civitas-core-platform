@@ -34,6 +34,29 @@ return function(T)
 
     local NOTI = '"notification":{"endpoint":{"uri":"https://hooks.stadt-x.de/n","accept":"application/json"}}'
 
+    T.test("change of a subscription: description, active flag, expiry, watched attributes, "
+        .. "target", function()
+        local id = rules.build_subscription_id(OWNER, "L1")
+        local patch = { mode = "patch", path_id = id }
+        for _, body in ipairs({ '{"description":"d"}', '{"isActive":false}',
+                                '{"expiresAt":"2030-01-01T00:00:00Z"}',
+                                '{"watchedAttributes":["status"]}', '{' .. NOTI .. '}',
+                                '{"id":"' .. id .. '","type":"Subscription","isActive":true}' }) do
+            local b, st = prep(body, patch)
+            T.ok(b, body .. " " .. tostring(st))
+        end
+        -- other members: a new subscription instead
+        for _, m in ipairs({ '"entities":[{"type":"ParkingSpot"}]', '"q":"status==\\"free\\""',
+                             '"geoQ":{}', '"throttling":5', '"subscriptionName":"n"',
+                             '"notificationTrigger":["entityCreated"]' }) do
+            local b, st, reason = prep('{' .. m .. '}', patch)
+            T.denied(400, b, st, reason, m)
+            T.ok(reason:find("create a new subscription", 1, true), reason)
+        end
+        -- the target of a change is checked like on create
+        T.denied(403, prep('{"notification":{"endpoint":{"uri":"https://evil.example/n"}}}', patch))
+    end)
+
     T.test("subscription id: owner and local ID", function()
         T.eq(rules.build_subscription_id(OWNER, "L1"),
             "urn:ngsi-ld:Subscription:" .. OWNER .. ":L1")
@@ -211,19 +234,34 @@ return function(T)
         -- allowed: selectors without type (id or idPattern only) and watchedAttributes only
         b, l = ctx_of('{"jsonldContext":"' .. SPOT_PUB .. '","entities":[{"idPattern":".*"}]}')
         T.eq(l, SPOT_INT)
-        -- patch: the stored jsonldContext; the stored selectors must fit
-        local stored = { jsonldContext = SPOT_PUB, entities = { { type = "ParkingSpot" } } }
-        b, l = ctx_of('{"expiresAt":"2030-01-01T00:00:00Z"}', nil, "patch", stored)
-        T.eq(b.jsonldContext, SPOT_PUB)
+        -- patch: the stored jsonldContext goes as Link, the body keeps no context member (the
+        -- broker rejects jsonldContext in a change); the broker returns the stored selectors
+        -- expanded, so they are not compared
+        local stored = { jsonldContext = SPOT_PUB,
+                         entities = { { type = "urn:ds:parking#ParkingSpot" } } }
+        b, l = ctx_of('{"isActive":false}', nil, "patch", stored)
+        T.eq(b.jsonldContext, nil)
         T.eq(l, SPOT_INT)
+        -- the same context may be repeated in any accepted form
+        for _, same in ipairs({ '{"jsonldContext":"' .. SPOT_PUB .. '"}',
+                                '{"jsonldContext":"' .. SPOT_OTHER_SLUG .. '"}',
+                                '{"@context":["' .. SPOT_PUB .. '","' .. CORE .. '"]}' }) do
+            b, l = ctx_of(same, nil, "patch", stored)
+            T.eq(l, SPOT_INT, same)
+            T.eq(b.jsonldContext, nil, same)
+            T.eq(b["@context"], nil, same)
+        end
+        b, l = ctx_of('{"description":"x"}', SPOT_INT, "patch", stored)
+        T.eq(l, SPOT_INT)
+        -- blocked: another context, in the body or as Link
         T.denied(400, select(2, ctx_of('{"jsonldContext":"' .. SITE_PUB .. '"}', nil, "patch", stored)))
-        b, l = ctx_of('{"jsonldContext":"' .. SITE_PUB .. '","entities":[{"type":"ParkingSite"}]}',
-            nil, "patch", stored)
-        T.eq(b.jsonldContext, SITE_PUB)
-        T.eq(l, SITE_INT)
+        T.denied(400, select(2, ctx_of('{"@context":"' .. SITE_PUB .. '"}', nil, "patch", stored)))
+        T.denied(400, select(2, ctx_of('{}', SITE_INT, "patch", stored)))
+        T.denied(400, select(2, ctx_of('{"jsonldContext":"https://example.org/c"}', nil, "patch",
+            stored)))
         -- patch: a stored value that is no context of the dataset (old broker URL) → core
         b, l = ctx_of('{}', nil, "patch", { jsonldContext = "http://localhost:9090/ngsi-ld/v1/jsonldContexts/x" })
-        T.eq(b.jsonldContext, CORE)
+        T.eq(b.jsonldContext, nil)
         T.eq(l, false)
 
         -- 4. core context: jsonldContext is the public core URL, no Link header

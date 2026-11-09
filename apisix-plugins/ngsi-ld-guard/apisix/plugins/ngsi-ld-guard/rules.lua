@@ -964,14 +964,40 @@ end
 -- multi-attribute).
 local ATTRIBUTE_METADATA = { observedAt = true, unitCode = true, datasetId = true, lang = true }
 
+-- The value members of the attributes that link entities. Only they may carry `objectType`, the
+-- entity type of the target, which the broker needs to follow the link (join).
+local LINK_VALUE_KEYS = { object = true, objectList = true }
+
+-- `objectType`: an entity type name or a non-empty list of them.
+local function object_type_names(v)
+    if type(v) == "string" then
+        return { v }
+    end
+    if type(v) == "table" and is_array(v) and #v > 0 then
+        for _, item in ipairs(v) do
+            if type(item) ~= "string" then
+                return nil
+            end
+        end
+        return v
+    end
+    return nil
+end
+
 local function check_members(name, raw, value_key, partial)
     for k, v in pairs(raw) do
-        if k ~= "type" and k ~= value_key and not ATTRIBUTE_METADATA[k]
+        local link_type = k == "objectType" and LINK_VALUE_KEYS[value_key]
+        if k ~= "type" and k ~= value_key and not ATTRIBUTE_METADATA[k] and not link_type
                 and not (partial and k == "instanceId") then
             return nil, 400, "attribute " .. name .. " has the member " .. tostring(k)
                 .. ", which the Data structure does not define"
         end
-        if k == "observedAt" then
+        if link_type then
+            if not object_type_names(v) then
+                return nil, 400, "the objectType of attribute " .. name
+                    .. " must be an entity type or a list of entity types"
+            end
+        elseif k == "observedAt" then
             if type(v) ~= "string" or not FORMATS["date-time"](v) then
                 return nil, 400, "the observedAt of attribute " .. name .. " is not a date-time"
             end
@@ -1058,6 +1084,80 @@ local function entity_types_of(e)
 end
 
 
+-- The entity types that the attributes of `t` name in `objectType` (members in `skip` are no
+-- attributes), sorted and without doubles. Each must be an entity type of the Dataset. Returns
+-- the list, or nil, 400, reason.
+local function object_types_of(t, idx, skip)
+    local seen, list = {}, new_array()
+    local function add(raw)
+        if type(raw) ~= "table" or is_array(raw) or raw.objectType == nil then
+            return
+        end
+        for _, tn in ipairs(object_type_names(raw.objectType) or {}) do
+            if not seen[tn] then
+                seen[tn] = true
+                list[#list + 1] = tn
+            end
+        end
+    end
+    for name, raw in pairs(t) do
+        if not (skip and skip[name]) then
+            if is_instance_list(raw) then
+                for _, inst in ipairs(raw) do
+                    add(inst)
+                end
+            else
+                add(raw)
+            end
+        end
+    end
+    tab_sort(list)
+    for _, tn in ipairs(list) do
+        if not idx.types[tn] then
+            return nil, 400, "objectType " .. tn .. " is not an entity type of this dataset"
+        end
+    end
+    return list
+end
+
+
+-- The internal URLs of the accepted contexts among `urls` (the body) and `link_url` (the Link
+-- header) as a set, and whether there is one.
+local function context_set(idx, urls, link_url)
+    local have, any = {}, false
+    local function add(url)
+        local n = _M.context_internal(idx, url)
+        if n then
+            have[n] = true
+            any = true
+        end
+    end
+    for _, url in ipairs(urls or {}) do
+        add(url)
+    end
+    if link_url then
+        add(link_url)
+    end
+    return have, any
+end
+
+
+-- The entity types whose @context is among `urls` (the body) and `link_url` (the Link header),
+-- in configuration order, or nil when there is none. The broker expands the names of a fragment
+-- without type with these contexts.
+function _M.context_types(idx, urls, link_url)
+    local have = context_set(idx, urls, link_url)
+    local out
+    for _, tn in ipairs(idx.type_names) do
+        if have[_M.to_internal(idx, idx.types[tn].context_url)] then
+            out = out or new_array()
+            out[#out + 1] = tn
+        end
+    end
+    return out
+end
+
+
 -- Declarations of an attribute name for the given entity types (or for all types of the
 -- dataset when the request does not name a type, as in a PATCH).
 function _M.decls_for(idx, name, type_names)
@@ -1080,6 +1180,11 @@ function _M.decls_for(idx, name, type_names)
 end
 
 
+-- A write names its contexts in one place: the broker expands it with one of them, and the
+-- closed world is checked against the same one.
+local MIXED_CONTEXT = "send the @context either in the body or as a Link header, not both"
+
+
 -- Checks an entity body and returns its facts: { id, types, attributes, contexts }. The form, the
 -- values, and the closed world of the Dataset (check_entity) are checked. opts:
 --   mode         "create" (id, type and required attributes needed), "replace" (type and required
@@ -1100,6 +1205,9 @@ function _M.validate_entity(e, idx, opts)
         contexts, st, r = _M.context_urls(e["@context"])
         if not contexts then
             return nil, st, r
+        end
+        if opts.link_url then
+            return nil, 400, MIXED_CONTEXT
         end
     end
     if e.id ~= nil and type(e.id) ~= "string" then
@@ -1125,15 +1233,17 @@ function _M.validate_entity(e, idx, opts)
     elseif opts.mode ~= "partial" then
         return nil, 400, "the entity type is missing"
     end
-    -- A fragment without type (PATCH /entities/{id}) is checked against all types of the Dataset.
+    -- A fragment without type (PATCH /entities/{id}) is checked against the types whose
+    -- @context the request names, else against all types of the Dataset.
     if e.scope ~= nil and type(e.scope) ~= "string" and not is_array(e.scope) then
         return nil, 400, "scope must be a string or a list of strings"
     end
+    local decl_types = type_names or _M.context_types(idx, contexts, opts.link_url)
     local attributes = new_array()
     for name, raw in pairs(e) do
         if not ENTITY_MEMBERS[name] then
             attributes[#attributes + 1] = name
-            local decls = _M.decls_for(idx, name, type_names)
+            local decls = _M.decls_for(idx, name, decl_types)
             if decls and #decls > 0 then
                 ok, st, r = _M.validate_attribute(name, raw, decls, {
                     key_values = opts.key_values,
@@ -1147,6 +1257,13 @@ function _M.validate_entity(e, idx, opts)
         end
     end
     tab_sort(attributes)
+    local object_types = new_array()
+    if not opts.key_values then
+        object_types, st, r = object_types_of(e, idx, ENTITY_MEMBERS)
+        if not object_types then
+            return nil, st, r
+        end
+    end
     if opts.mode ~= "partial" and type_names then
         for _, tn in ipairs(type_names) do
             local t = idx.types[tn]
@@ -1164,7 +1281,8 @@ function _M.validate_entity(e, idx, opts)
             types[i] = tn
         end
     end
-    local fact = { id = e.id, types = types, attributes = attributes, contexts = contexts }
+    local fact = { id = e.id, types = types, attributes = attributes, contexts = contexts,
+                   object_types = object_types }
     ok, st, r = _M.check_entity(fact, idx)
     if not ok then
         return nil, st, r
@@ -1279,6 +1397,61 @@ function _M.default_context_link(idx, types)
 end
 
 
+-- The contexts of a write must define every name it uses (AC-43), else the broker expands the
+-- name with the default vocabulary: the entity types of the body, the types named in
+-- `objectType`, and for a fragment without type a type that declares each attribute. The core
+-- context alone defines none of them. The contexts are those of the body (`fact.contexts`) and of
+-- the Link header (`link_url`); without both, the context the plugin adds (add_default_context,
+-- default_context_link) counts. Returns true, or nil, 400, reason.
+function _M.check_contexts(fact, idx, link_url)
+    local have, any = context_set(idx, fact.contexts, link_url)
+    if not any then
+        local names = fact.types and #fact.types > 0 and fact.types or only_type(idx)
+        if not names then
+            return true    -- the plugin answers NO_CONTEXT when it adds the context
+        end
+        for _, tn in ipairs(names) do
+            local t = idx.types[tn]
+            if t then
+                have[_M.to_internal(idx, t.context_url)] = true
+            end
+        end
+    end
+    local function defined(tn)
+        local t = idx.types[tn]
+        return t ~= nil and have[_M.to_internal(idx, t.context_url)] == true
+    end
+    for _, tn in ipairs(fact.types or {}) do
+        if not defined(tn) then
+            return nil, 400, "the @context of the request does not define the entity type " .. tn
+                .. "; send the @context of " .. tn
+        end
+    end
+    if not fact.types or #fact.types == 0 then
+        for _, name in ipairs(fact.attributes or {}) do
+            local found = false
+            for _, d in ipairs(idx.attrs[name] or {}) do
+                if defined(d.type_name) then
+                    found = true
+                    break
+                end
+            end
+            if not found then
+                return nil, 400, "the @context of the request does not define the attribute "
+                    .. name .. "; send the @context of its entity type"
+            end
+        end
+    end
+    for _, tn in ipairs(fact.object_types or {}) do
+        if not defined(tn) then
+            return nil, 400, "the @context of the request does not define the entity type " .. tn
+                .. " of objectType; send the @context of " .. tn .. " as well"
+        end
+    end
+    return true
+end
+
+
 -- Checks the body of PATCH/PUT /entities/{id}/attrs/{attr}: one attribute fragment, and returns
 -- its facts (as validate_entity). The attribute must be declared for a type of the Dataset, and
 -- its value must be valid for one of these declarations.
@@ -1296,6 +1469,9 @@ function _M.validate_attribute_fragment(name, body, idx, opts)
         if not contexts then
             return nil, st, r
         end
+        if opts.link_url then
+            return nil, 400, MIXED_CONTEXT
+        end
     end
     local copy = {}
     for k, v in pairs(body) do
@@ -1303,7 +1479,7 @@ function _M.validate_attribute_fragment(name, body, idx, opts)
             copy[k] = v
         end
     end
-    local decls = _M.decls_for(idx, name, nil)
+    local decls = _M.decls_for(idx, name, _M.context_types(idx, contexts, opts.link_url))
     if decls and #decls > 0 then
         ok, st, r = _M.validate_attribute(name, copy, decls, opts)
         if not ok then
@@ -1312,7 +1488,13 @@ function _M.validate_attribute_fragment(name, body, idx, opts)
     end
     local attributes = new_array()
     attributes[1] = name
-    local fact = { types = new_array(), attributes = attributes, contexts = contexts }
+    local object_types
+    object_types, st, r = object_types_of({ [name] = copy }, idx)
+    if not object_types then
+        return nil, st, r
+    end
+    local fact = { types = new_array(), attributes = attributes, contexts = contexts,
+                   object_types = object_types }
     ok, st, r = _M.check_entity(fact, idx)
     if not ok then
         return nil, st, r
@@ -1343,12 +1525,20 @@ function _M.batch_facts(op, list, opts)
         else
             local fact, st, reason = _M.validate_entity(item, opts.idx, {
                 mode = mode, key_values = opts.key_values, validator = opts.validator,
+                link_url = opts.link_url,
             })
             if fact and fact.id == nil then
                 fact, st, reason = nil, 400, "the entity ID is missing"
             end
             if fact and fact.types == nil then
                 fact, st, reason = nil, 400, "the entity type is missing"
+            end
+            if fact then
+                local ok
+                ok, st, reason = _M.check_contexts(fact, opts.idx, opts.link_url)
+                if not ok then
+                    fact = nil
+                end
             end
             if not fact then
                 return nil, st, "entry " .. i .. ": " .. tostring(reason)
@@ -1711,6 +1901,13 @@ local SUBSCRIPTION_KEYS = {
     ["@context"] = true, status = true,
 }
 
+-- The members an owner may change. The entity type and the @context stay: the broker keeps the
+-- context URL of the notifications. An unchanged ID, type or context may be repeated.
+local PATCH_KEYS = {
+    description = true, isActive = true, expiresAt = true, watchedAttributes = true,
+    notification = true, id = true, type = true, jsonldContext = true, ["@context"] = true,
+}
+
 local NOTIFICATION_KEYS = {
     attributes = true, sysAttrs = true, format = true, endpoint = true, status = true,
     timesSent = true, lastNotification = true, lastFailure = true, lastSuccess = true,
@@ -1762,6 +1959,19 @@ function _M.prepare_subscription(body, idx, opts)
     ok, st, r = only_keys(body, SUBSCRIPTION_KEYS, "subscription")
     if not ok then
         return nil, st, r
+    end
+    if opts.mode == "patch" then
+        local names = {}
+        for k in pairs(body) do
+            if not PATCH_KEYS[k] then
+                names[#names + 1] = tostring(k)
+            end
+        end
+        if #names > 0 then
+            tab_sort(names)
+            return nil, 400, "the subscription member " .. names[1] .. " cannot be changed; "
+                .. "create a new subscription"
+        end
     end
     local facts = { contexts = new_array() }
     if body["@context"] ~= nil then
@@ -1853,20 +2063,20 @@ end
 -- Q23 (V-1): the @context of a subscription. The patched broker announces `jsonldContext` in
 -- notifications and in GET without loading it, and compacts with the context of the request.
 -- Thus both must be the same document, and `jsonldContext` must be the public URL that the
--- client uses. The target context is, in this order:
+-- client uses. On create the target context is, in this order:
 --   1. the jsonldContext of the client (the request context, if any, must be the same),
 --   2. the one context of an entity type in the request (body @context or Link header),
---   3. create: the context of the type when the entity selectors name exactly one type of the
---      dataset; patch: the jsonldContext of `stored`, the stored subscription,
+--   3. the context of the type when the entity selectors name exactly one type of the dataset,
 --   4. the core context.
--- Every entity selector (of the body, else of `stored`) must name the type of that context:
--- the broker expands the type with it, and an entity type is a term only in its own context
--- (D8). Else the subscription would never match (400).
+-- Every entity selector must name the type of that context: the broker expands the type with it,
+-- and an entity type is a term only in its own context (D8). Else the subscription would never
+-- match (400). On a change (patch) the context of `stored`, the stored subscription, stays; a
+-- request context must be the same.
 -- `link_url` is the internal URL of the Link header (or nil), `slug` the named API of the
--- request. Changes body: jsonldContext is set to the public URL of the target below the named API
--- of the request, also when the client sent another accepted form: the plugin never passes a
--- client string to the broker, which writes jsonldContext into the Link header of the
--- notifications (X-2). @context is removed.
+-- request. Changes body on create: jsonldContext is set to the public URL of the target below the
+-- named API of the request, also when the client sent another accepted form: the plugin never
+-- passes a client string to the broker, which writes jsonldContext into the Link header of the
+-- notifications (X-2). On a change jsonldContext is removed. @context is always removed.
 -- Returns the internal URL for the Link header (false for the core context: no Link header), or
 -- nil, 400, reason.
 function _M.subscription_context(body, idx, link_url, slug, mode, stored)
@@ -1892,6 +2102,26 @@ function _M.subscription_context(body, idx, link_url, slug, mode, stored)
     if #requested > 1 then
         return nil, 400, "a subscription can use the @context of one entity type only"
     end
+    if mode == "patch" then
+        -- The broker rejects jsonldContext in a change and compacts with the Link context, so
+        -- the stored context goes as Link and the body keeps no context member.
+        local target = type(stored) == "table" and _M.context_internal(idx, stored.jsonldContext)
+            or core_ctx
+        local changed = requested[1] ~= nil and requested[1] ~= target
+        if body.jsonldContext ~= nil then
+            changed = changed or _M.context_internal(idx, body.jsonldContext) ~= target
+        end
+        if changed then
+            return nil, 400, "the @context of a subscription cannot change; create a new "
+                .. "subscription"
+        end
+        body.jsonldContext = nil
+        body["@context"] = nil
+        if target == core_ctx then
+            return false
+        end
+        return target
+    end
     local target
     if body.jsonldContext ~= nil then
         target = _M.context_internal(idx, body.jsonldContext)
@@ -1903,7 +2133,7 @@ function _M.subscription_context(body, idx, link_url, slug, mode, stored)
         end
     elseif requested[1] then
         target = requested[1]
-    elseif mode == "create" then
+    else
         local only
         for _, sel in ipairs(body.entities or {}) do
             local t = type(sel) == "table" and idx.types[sel.type]
@@ -1914,8 +2144,6 @@ function _M.subscription_context(body, idx, link_url, slug, mode, stored)
             only = t
         end
         target = only and _M.to_internal(idx, only.context_url)
-    elseif type(stored) == "table" then
-        target = _M.context_internal(idx, stored.jsonldContext)
     end
     target = target or core_ctx
     local target_type
@@ -1924,11 +2152,8 @@ function _M.subscription_context(body, idx, link_url, slug, mode, stored)
             target_type = name
         end
     end
-    local selectors = body.entities
-    if selectors == nil and type(stored) == "table" then
-        selectors = stored.entities
-    end
-    for _, sel in ipairs(type(selectors) == "table" and selectors or {}) do
+    local selectors = type(body.entities) == "table" and body.entities or {}
+    for _, sel in ipairs(selectors) do
         if type(sel) == "table" and sel.type ~= nil and sel.type ~= target_type then
             return nil, 400, "each entity selector must name the entity type of the @context of "
                 .. "the subscription; create one subscription for each type"

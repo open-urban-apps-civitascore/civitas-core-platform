@@ -204,6 +204,8 @@ return function(T)
         .. "/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"
     local SPOT_INT = T.CTX_BASE .. "/urn:ds:parking:1.0.0:ParkingSpot"
     local SITE_INT = T.CTX_BASE .. "/urn:ds:site:1.0.0:ParkingSite"
+    local SITE_PUB = "http://api.localhost:9080/v1/datasets/" .. DS
+        .. "/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:site:1.0.0:ParkingSite"
     local spot_link = { Link = '<' .. SPOT_PUB .. '>; rel="' .. rules.CONTEXT_REL .. '"' }
 
     -- -------------------------------------------------------------------------------------------
@@ -310,6 +312,54 @@ return function(T)
         T.eq(#opa_inputs, 0)
     end)
 
+    T.test("handlers: a replaced attribute goes to the broker with its name as key", function()
+        local path = "entities/" .. T.id("ParkingSpot:1") .. "/attrs/capacity"
+        local res = call(conf(), "PUT", path, { headers = { Link = spot_link.Link },
+            body = '{"type":"Property","value":4}' })
+        T.eq(res.status, nil, "forwarded")
+        T.eq(T.json(req.sent_body), { capacity = { type = "Property", value = 4 } })
+        -- a body context stays at the top, in its internal form
+        res = call(conf(), "PUT", path, {
+            body = '{"type":"Property","value":4,"@context":"' .. SPOT_PUB .. '"}' })
+        T.eq(res.status, nil)
+        T.eq(T.json(req.sent_body), { capacity = { type = "Property", value = 4 },
+                                      ["@context"] = SPOT_INT })
+    end)
+
+    T.test("handlers: the owner changes the own subscription; the context stays the stored one",
+        function()
+        local stored = '{"id":"' .. own_sub .. '","type":"Subscription","jsonldContext":"'
+            .. SPOT_PUB .. '","entities":[{"type":"urn:ds:parking#ParkingSpot"}]}'
+        local function patch(body, headers)
+            local h = { ["X-Userinfo"] = "OWNER" }
+            for k, v in pairs(headers or {}) do
+                h[k] = v
+            end
+            return call(conf(), "PATCH", "subscriptions/" .. own_sub, { headers = h, body = body,
+                broker = function() return 200, stored end })
+        end
+        for _, body in ipairs({ '{"isActive":false}', '{"description":"d"}',
+                                '{"description":"d","@context":"' .. SPOT_PUB .. '"}',
+                                '{"description":"d","jsonldContext":"' .. SPOT_PUB .. '"}' }) do
+            local res = patch(body)
+            T.eq(res.status, nil, body)
+            T.eq(req.headers.Link, rules.link_value(SPOT_INT), "the stored context as Link")
+            T.eq(req.headers["Content-Type"], "application/json")
+            local sent = T.json(req.sent_body)
+            T.eq(sent.jsonldContext, nil, "the broker rejects jsonldContext in a change")
+            T.eq(sent["@context"], nil)
+            T.eq(#calls, 1, "one read of the stored subscription")
+        end
+        T.eq(patch('{"isActive":false}', { Link = spot_link.Link }).status, nil)
+        -- another context, or a member that only a new subscription can set
+        local res = patch('{"jsonldContext":"' .. SITE_PUB .. '"}')
+        T.eq(res.status, 400)
+        T.ok(res.body:find("cannot change", 1, true), res.body)
+        res = patch('{"entities":[{"type":"ParkingSpot"}]}')
+        T.eq(res.status, 400)
+        T.ok(res.body:find("create a new subscription", 1, true), res.body)
+    end)
+
     T.test("handlers: a Link context of another dataset is 400 for every request", function()
         local foreign = { Link = '<https://example.org/c.jsonld>; rel="' .. rules.CONTEXT_REL .. '"' }
         for _, c in ipairs({ { "GET", "entities" }, { "GET", "subscriptions" } }) do
@@ -322,14 +372,18 @@ return function(T)
         end
     end)
 
-    T.test("handlers: a fragment without type is checked against all types; no broker call",
-        function()
-        -- capacity: any integer in ParkingSite, so -1 passes; the Link context is required,
-        -- because the Dataset has two types
+    T.test("handlers: a fragment without type is checked against the types of its context; no "
+        .. "broker call", function()
+        -- The values are checked in test_entities (this stub of core.schema accepts any value).
+        local site_link = { Link = '<' .. SITE_INT .. '>; rel="' .. rules.CONTEXT_REL .. '"' }
         local res = call(conf(), "PATCH", "entities/" .. T.id("ParkingSite:1") .. "/attrs", {
-            headers = spot_link, body = '{"capacity":{"value":-1}}' })
-        T.eq(res.status, nil, "allowed: one type of the Dataset accepts the value")
+            headers = site_link, body = '{"capacity":{"value":-1}}' })
+        T.eq(res.status, nil, "allowed: the context defines the attribute")
         T.eq(#calls, 0, "no lookup of the stored entity")
+        res = call(conf(), "PATCH", "entities/" .. T.id("ParkingSite:1") .. "/attrs", {
+            headers = spot_link, body = '{"address":{"value":"Main St 1"}}' })
+        T.eq(res.status, 400, "the context does not define the attribute")
+        T.ok(res.body:find("does not define the attribute address", 1, true), res.body)
         res = call(conf(), "PATCH", "entities/" .. T.id("ParkingSite:1") .. "/attrs", {
             body = '{"capacity":{"value":-1}}' })
         T.eq(res.status, 400, "without context and with two types")

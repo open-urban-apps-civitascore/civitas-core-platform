@@ -313,14 +313,20 @@ Feature: NGSI-LD API for Datasets, lean variant
     When a Data Consumer of P requests GET /attributes on the API of P
     Then the response lists only attributes of entities of P
 
-  # AC-41 · #2544
-  Scenario: Linked entities of another Dataset are not embedded
-    Given the entity "urn:ngsi-ld:ParkingSpot:42" of P has a Relationship to "urn:ngsi-ld:ParkingSite:1" of P
-    And a Relationship to "urn:ngsi-ld:WeatherObserved:1", which only Dataset W holds
+  # AC-41 · #2637
+  Scenario: Linked entities of the own Dataset are embedded
+    Given the entity "urn:ngsi-ld:ParkingSpot:42" of P has a Relationship to "urn:ngsi-ld:ParkingSite:1" of P with objectType "ParkingSite"
+    And the write named the @context of ParkingSpot and of ParkingSite
     When a Data Consumer of P requests the entity with join=inline on the API of P
     Then the response embeds "urn:ngsi-ld:ParkingSite:1"
-    And the Relationship to "urn:ngsi-ld:WeatherObserved:1" contains only the ID
-    And with join=flat the list contains no entity of Dataset W
+    And with join=flat the list contains "urn:ngsi-ld:ParkingSite:1"
+
+  # AC-59 · #2637
+  Scenario: A join never returns an entity of another Dataset
+    Given the entity "urn:ngsi-ld:ParkingSpot:42" of P has a Relationship with objectType to "urn:ngsi-ld:ParkingSite:7"
+    And Dataset W holds "urn:ngsi-ld:ParkingSite:7", and P holds it too or not at all
+    When a Data Consumer of P requests the entity with join=inline or join=flat on the API of P
+    Then the response contains no entity of Dataset W
 
   # AC-14 · #2545
   Scenario: Create an entity
@@ -635,10 +641,12 @@ Feature: NGSI-LD API for Datasets, lean variant
   `urn:ngsi-ld:<entityType>:<localId>` from a local ID that is no URI.
 - **Client sends its own `idPattern`:** the broker applies it inside the tenant
   of the Dataset. The gateway does not check or change it (AC-11).
-- **Linked entity retrieval (`join`, `joinLevel`):** a Relationship can name an
-  entity that only another Dataset holds. The broker does not find it in the
-  tenant, so `join=inline` keeps only the ID and `join=flat` does not list it
-  (AC-41).
+- **Linked entity retrieval (`join`, `joinLevel`):** the broker follows a
+  Relationship only when it has `objectType`, and looks for the target with the
+  expanded type IRI; the write must therefore name the @context of the target
+  type too (AC-41). A Relationship can name an entity that only another
+  Dataset holds. The broker does not find it in the tenant, so `join=inline`
+  keeps only the ID and `join=flat` does not list it (AC-59).
 - **`/types` and `/attributes`:** the broker answers them for the tenant of the
   Dataset (AC-39, AC-40).
 - **One Pipeline has exactly one Data storage node** (config adapter
@@ -672,10 +680,12 @@ Feature: NGSI-LD API for Datasets, lean variant
 - **Batch with an invalid entry:** the whole batch is rejected with 400 and the
   violations; nothing of it is written (AC-19).
 - **Write without a type in the body** (`/attrs`, a PATCH of an entity without
-  `type`): the gateway checks each attribute against all entity types of the
-  Dataset (declared in one of them, value valid against its C4 schema). The
+  `type`): the gateway checks each attribute against the entity types whose
+  `@context` the request names (declared in one of them, value valid against its
+  C4 schema); the broker stores the attribute under the term of that context. The
   default `@context` (AC-43) is added only when the Dataset has one entity type;
-  with several types the client sends `Link` or `@context`, else 400 (D23).
+  with several types the client sends `Link` or `@context`, else 400 (D23). A
+  write names its `@context` in the body or as `Link`, not both (400).
 - **Mapping before a Data storage:** the Mapping outputs only its target fields;
   source fields that it does not map are not passed on (H-12). Known gaps: a
   nested or array target keeps its whole top-level field; a Mapping without
@@ -816,6 +826,9 @@ Feature: NGSI-LD API for Datasets, lean variant
   without a release); the public API base URL goes to the config adapter
   (context base of the plugin, `previewUrl` of the context links). The Helm
   chart sets each from one value, so they cannot differ.
+- The access log of the gateway shows the owner part of a subscription ID (the
+  user ID) as `***`: a log format with two `map` variables of the APISIX
+  configuration (dev environment: `apisix_conf/config.yaml`; deployment value).
 - The egress NetworkPolicy of the broker (no private, link-local and cluster
   ranges) is required, not optional.
 - The Operator provides **one** PostgreSQL database with PostGIS for the
@@ -1240,7 +1253,7 @@ of Datasets, patches of a third-party component).
 | AC-3, AC-4 | Integration (portal-backend), smoke | |
 | AC-5, AC-6 | Unit (processor: tenant header, ID rule C1), integration (NiFi in dev environment) | |
 | AC-7 to AC-13, AC-39 to AC-41 | Unit (Rego: `frost_server` mapping; Lua: tenant header set and overwritten, parser, OPA call and fail closed), integration (APISIX + Scorpio in dev environment, two Datasets), E2E | Isolation of two Datasets in the smoke test |
-| AC-14 to AC-20, AC-43, AC-50, AC-51 | Unit (Rego: validation rules, switch labels; Lua: parser, values against C4, checks against all types for `/attrs`; schema generator in Java), integration, E2E | Allowed and blocked for each Payload Permission and each switch |
+| AC-14 to AC-20, AC-43, AC-50, AC-51 | Unit (Rego: validation rules, switch labels; Lua: parser, values against C4, checks against the types of the request context for `/attrs`; schema generator in Java), integration, E2E | Allowed and blocked for each Payload Permission and each switch |
 | AC-21 to AC-23 | Integration, E2E | History on and off |
 | AC-24 to AC-32, AC-44, AC-55, AC-56 | Unit (Rego: owner, manager, allowlist, lifetime, switch label; Lua: subscription ID), integration, E2E | Manager allowed and blocked; anonymous allowed and blocked |
 | AC-33 to AC-38, AC-45, AC-57 | Unit (adapter: tenant header on every call, RECONCILE over the folders), integration (saga), E2E, manual UAT | RECONCILE with a short interval in tests |
@@ -1600,7 +1613,7 @@ Not verified in this design yet. `/verify` must cover:
 - Owner model, manager, anonymous subscriptions (AC-24 to AC-32, AC-44).
 - Allowlist match without DNS (AC-29, AC-30) and the egress NetworkPolicy.
 - Validation and the whole-batch rule (AC-19, AC-20, AC-43, AC-49), writes
-  without a type checked against all types (D23).
+  without a type checked against the types of the request context (D23).
 - Subscriptions over unrelease and release (AC-33, AC-34), deletion on loss of
   rights, end of open data and switch off (AC-35, AC-36, AC-56), `timeInterval`
   rejected (D22).

@@ -367,20 +367,10 @@ ngsi_ld_pattern_with(method, rest, labels) := p if {
 		with data.backends.frost_server.api_host as api_host
 }
 
-ngsi_ld_writes := [
-	["POST", "entities"], ["PATCH", "entities/urn:ngsi-ld:WeatherObserved:1"],
-	["PUT", "entities/urn:ngsi-ld:WeatherObserved:1"], ["DELETE", "entities/urn:ngsi-ld:WeatherObserved:1"],
-	["POST", "entities/urn:ngsi-ld:WeatherObserved:1/attrs"], ["PATCH", "entities/urn:ngsi-ld:WeatherObserved:1/attrs"],
-	["PATCH", "entities/urn:ngsi-ld:WeatherObserved:1/attrs/temperature"],
-	["PUT", "entities/urn:ngsi-ld:WeatherObserved:1/attrs/temperature"],
-	["DELETE", "entities/urn:ngsi-ld:WeatherObserved:1/attrs/temperature"],
-	["POST", "entityOperations/create"], ["POST", "entityOperations/upsert"],
-	["POST", "entityOperations/update"], ["POST", "entityOperations/merge"], ["POST", "entityOperations/delete"],
-]
-
-ngsi_ld_reads := [
-	["GET", "entities"], ["GET", "entities/urn:ngsi-ld:WeatherObserved:1"], ["GET", "types"],
-	["POST", "entityOperations/query"], ["GET", "temporal/entities"], ["POST", "temporal/entityOperations/query"],
+# The writes of the operation list shared with the plugin (t/operation-cases.json).
+ngsi_ld_writes := [[c.method, c.rest] |
+	some c in data.ngsi_ld_operation_cases
+	c.switch == "writes"
 ]
 
 test_ngsi_ld_writes_switch_off_has_no_pattern if {
@@ -393,28 +383,6 @@ test_ngsi_ld_writes_switch_off_has_no_pattern if {
 			ngsi_ld_pattern_with(w[0], w[1], labels) == ""
 		}
 	}
-}
-
-test_ngsi_ld_writes_switch_on_has_pattern if {
-	every w in ngsi_ld_writes {
-		ngsi_ld_pattern_with(w[0], w[1], {}) != ""
-	}
-}
-
-test_ngsi_ld_writes_switch_off_keeps_reads if {
-	every r in ngsi_ld_reads {
-		ngsi_ld_pattern_with(r[0], r[1], {"civitas-ngsild-writes-enabled": "false"}) != ""
-	}
-}
-
-test_ngsi_ld_subscriptions_switch_off if {
-	off := {"civitas-ngsild-subscriptions-enabled": "false"}
-	ngsi_ld_pattern_with("POST", "subscriptions", off) == ""
-	ngsi_ld_pattern_with("PATCH", "subscriptions/urn:ngsi-ld:Subscription:u:1", off) == ""
-	ngsi_ld_pattern_with("GET", "subscriptions", off) != ""
-	ngsi_ld_pattern_with("GET", "subscriptions/urn:ngsi-ld:Subscription:u:1", off) != ""
-	ngsi_ld_pattern_with("DELETE", "subscriptions/urn:ngsi-ld:Subscription:u:1", off) != ""
-	ngsi_ld_pattern_with("POST", "entities", off) != ""
 }
 
 # A route without the switch labels has writes and subscription changes off.

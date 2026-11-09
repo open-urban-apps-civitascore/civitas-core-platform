@@ -184,7 +184,7 @@ end
 
 local files = { "test_path_query", "test_context_keys", "test_entities", "test_responses",
                 "test_targets", "test_subscriptions", "test_handlers", "test_config",
-                "test_format_cases", "test_attribute_cases" }
+                "test_format_cases", "test_attribute_cases", "test_operation_cases" }
 for _, f in ipairs(files) do
     print("== " .. f)
     require(f)(T)

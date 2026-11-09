@@ -13,8 +13,9 @@ docker run --rm \
   -v "${SCRIPT_DIR}/providers:/rego/providers:ro" \
   -v "${SCRIPT_DIR}/data/backends:/rego/data/backends:ro" \
   -v "${SCRIPT_DIR}/test:/rego/test:ro" \
+  -v "${SCRIPT_DIR}/../../apisix-plugins/ngsi-ld-guard/t/operation-cases.json:/rego/shared/operation-cases.json:ro" \
   openpolicyagent/opa:1.21.1-static \
-  test /rego/policy /rego/lib /rego/providers /rego/test /rego/data -v
+  test /rego/policy /rego/lib /rego/providers /rego/test /rego/data /rego/shared/operation-cases.json -v
 
 echo ""
 echo "All tests passed!"

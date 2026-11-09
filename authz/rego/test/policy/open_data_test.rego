@@ -395,11 +395,12 @@ test_anonymous_open_ngsi_ld_reads_allowed if {
 	}
 }
 
-# Writes, the listing and changing of subscriptions and the management view stay closed.
-ngsi_ld_closed_requests := {
-	["POST", "entities"],
-	["PATCH", "entities/urn:ngsi-ld:WeatherObserved:1/attrs"],
-	["POST", "entityOperations/upsert"],
+# Writes, the listing and changing of subscriptions and the management view stay closed. The
+# writes come from the operation list shared with the plugin (t/operation-cases.json).
+ngsi_ld_closed_requests := {[c.method, c.rest] |
+	some c in data.ngsi_ld_operation_cases
+	c.switch == "writes"
+} | {
 	["POST", "notifications"],
 	["GET", "subscriptions"],
 	["DELETE", "subscriptions/urn:ngsi-ld:Subscription:1"],

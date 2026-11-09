@@ -23,7 +23,7 @@
       "attribute": { "type": "Property", "value": "broken" }, "valid": false },
     { "note": "Relationship", "declared": "Relationship",
       "attribute": { "type": "Relationship", "object": "urn:ngsi-ld:ParkingSite:1" }, "valid": true },
-    { "note": "Relationship with objectType", "declared": "Relationship",
+    { "note": "Relationship with an objectType that is no entity type of the dataset", "declared": "Relationship",
       "attribute": { "type": "Relationship", "object": "urn:ngsi-ld:ParkingSite:1", "objectType": "ParkingSite" }, "valid": false },
     { "note": "Property where a Relationship is declared", "declared": "Relationship",
       "attribute": { "type": "Property", "value": "urn:ngsi-ld:ParkingSite:1" }, "valid": false },

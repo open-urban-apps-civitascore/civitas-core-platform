@@ -498,12 +498,14 @@ local function write_entity(mode, conf, ctx, idx, route, args)
     if data == nil then
         return deny(conf, ctx, raw, reason, err_type)
     end
-    -- A fragment without type is validated against all types of the Dataset.
+    -- A fragment without type is validated against the types of its @context.
     local fact, st
+    local link_url = ctx.ngsi_guard.link_context
     if route.attr then
         fact, st, reason = rules.validate_attribute_fragment(route.attr, data, idx, {
             partial = mode == "partial",
             validator = validator,
+            link_url = link_url,
         })
     else
         fact, st, reason = rules.validate_entity(data, idx, {
@@ -511,9 +513,15 @@ local function write_entity(mode, conf, ctx, idx, route, args)
             path_id = route.id,
             key_values = rules.is_key_values(args),
             validator = validator,
+            link_url = link_url,
         })
     end
     if not fact then
+        return deny(conf, ctx, st, reason)
+    end
+    local ok
+    ok, st, reason = rules.check_contexts(fact, idx, link_url)
+    if not ok then
         return deny(conf, ctx, st, reason)
     end
     -- E4 (AC-43): without @context and without Link header the entity gets the context of
@@ -543,7 +551,16 @@ local function write_entity(mode, conf, ctx, idx, route, args)
     if changed == nil then
         return s3, b3
     end
-    if changed then
+    if route.kind == "replace_attr" then
+        -- Scorpio files a replaced attribute without its name as key under a wrong key, so the
+        -- checked fragment goes to the broker with the attribute name as key.
+        local wrapped = { [route.attr] = data, ["@context"] = data["@context"] }
+        data["@context"] = nil
+        raw = cjson.encode(wrapped)
+        if not raw then
+            return deny(conf, ctx, 400, "the attribute cannot be encoded")
+        end
+    elseif changed then
         raw = cjson.encode(data)
     end
     set_body(raw)
@@ -591,6 +608,7 @@ function handlers.batch(conf, ctx, idx, route, args)
         key_values = rules.is_key_values(args),
         update_only = rules.has_option(args, "update"),
         validator = validator,
+        link_url = ctx.ngsi_guard.link_context,
     })
     if not facts then
         return deny(conf, ctx, st, reason)
@@ -812,27 +830,22 @@ function handlers.subscription(conf, ctx, idx, route, args)
         local g = ctx.ngsi_guard
         local link_url = internal_link_url(idx, g)
         -- Q23: the broker replaces the stored compaction context with the context of every
-        -- PATCH, so a PATCH without a context gets the one of the stored jsonldContext, and the
-        -- stored entity selectors must fit a new context.
-        local need_stored = body.entities == nil
-            or (body.jsonldContext == nil and body["@context"] == nil and not link_url)
-        local stored
-        if need_stored then
-            local res, _, too_large = broker_request(conf, ctx, "GET",
-                "subscriptions/" .. route.id, nil)
-            if not res then
-                return deny_broker(conf, ctx, too_large)
-            end
-            if res.status == 404 then
-                return deny(conf, ctx, 404, "the subscription does not exist")
-            end
-            if res.status ~= 200 then
-                return deny(conf, ctx, 502, "the broker did not return the subscription")
-            end
-            stored = cjson.decode(res.body)
-            if type(stored) ~= "table" then
-                return deny(conf, ctx, 502, "the broker sent an invalid subscription")
-            end
+        -- PATCH, so every PATCH gets the context of the stored jsonldContext (a URL, the same in
+        -- any compaction).
+        local res, _, too_large = broker_request(conf, ctx, "GET",
+            "subscriptions/" .. route.id, nil)
+        if not res then
+            return deny_broker(conf, ctx, too_large)
+        end
+        if res.status == 404 then
+            return deny(conf, ctx, 404, "the subscription does not exist")
+        end
+        if res.status ~= 200 then
+            return deny(conf, ctx, 502, "the broker did not return the subscription")
+        end
+        local stored = cjson.decode(res.body)
+        if type(stored) ~= "table" then
+            return deny(conf, ctx, 502, "the broker sent an invalid subscription")
         end
         local target
         target, st, reason = rules.subscription_context(body, idx, link_url, g.slug,

@@ -27,10 +27,12 @@ The image test (`../test/`) checks the patches in the built image, against Postg
 | `SubscriptionTools.getContextForNotification` | Always the stored context of the subscription; never loads `jsonldContext` |
 | `CivitasJsonldContextTest` (new) | Plain unit tests: create with and without `jsonldContext`, notification context not loaded, PATCH headers for the default and a named tenant |
 
-Contract with the `ngsi-ld-guard` plugin: on create and PATCH the plugin sends `jsonldContext`
-(the public URL) in the body, no `@context` in the body, and the internal URL of the same
-document in the `Link` header (`Content-Type: application/json`). A PATCH without a context
-replaces the stored compaction context with the core context.
+Contract with the `ngsi-ld-guard` plugin: on create the plugin sends `jsonldContext` (the public
+URL) in the body, no `@context` in the body, and the internal URL of the same document in the
+`Link` header (`Content-Type: application/json`). On PATCH it sends no `jsonldContext` (Scorpio
+rejects the member in an update) and the internal URL of the stored `jsonldContext` in the `Link`
+header, because a PATCH without a context replaces the stored compaction context with the core
+context. The context of a subscription never changes.
 
 ## Changes of patch 0002
 

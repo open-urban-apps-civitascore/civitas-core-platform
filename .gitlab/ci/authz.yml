@@ -10,6 +10,7 @@
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - authz/**/*
+        - apisix-plugins/ngsi-ld-guard/t/operation-cases.json
         - portal-model/**/*
         - .gitlab-ci.yml
         - .gitlab/ci/docker.yml
@@ -44,7 +45,8 @@ test-authz-rego:
     - cd authz/rego
     - opa fmt --fail --diff policy lib providers || FAILED=1
     - opa check --strict policy lib providers || FAILED=1
-    - opa test policy lib providers test data -v || FAILED=1
+    # The NGSI-LD operations are shared with the tests of the ngsi-ld-guard plugin.
+    - opa test policy lib providers test data ../../apisix-plugins/ngsi-ld-guard/t/operation-cases.json -v || FAILED=1
     - test -z "$FAILED"
     - echo "Building OPA bundle (revision ${REVISION:-$CI_COMMIT_SHORT_SHA})..."
     # Create bundle directory structure at /bundle (not /tmp/bundle) so that

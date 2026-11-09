@@ -18,9 +18,22 @@ apisix:
 # Increase buffer sizes for large X-Allowed-Scope-Ids headers
 # When users have access to many datasets, the scope ID list can be large.
 nginx_config:
+  # The owner part of an NGSI-LD subscription ID is the user ID of the owner. The access log shows
+  # *** instead, in the request line and in the upstream URI (also percent-encoded).
+  http_configuration_snippet: |
+    map $request $civitas_log_request {
+        "~*^(?<civitas_req_head>.*?urn(?::|%3A)ngsi-ld(?::|%3A)Subscription(?::|%3A))[^:/?#% ]+(?<civitas_req_tail>.*)" "${civitas_req_head}***${civitas_req_tail}";
+        default $request;
+    }
+    map $upstream_uri $civitas_log_upstream_uri {
+        "~*^(?<civitas_up_head>.*?urn(?::|%3A)ngsi-ld(?::|%3A)Subscription(?::|%3A))[^:/?#% ]+(?<civitas_up_tail>.*)" "${civitas_up_head}***${civitas_up_tail}";
+        default $upstream_uri;
+    }
   http:
     proxy_buffer_size: 32k
     proxy_buffers: 4 32k
+    # The default format of APISIX with the two masked variables above.
+    access_log_format: '$remote_addr - $remote_user [$time_local] $http_host "$civitas_log_request" $status $body_bytes_sent $request_time "$http_referer" "$http_user_agent" $upstream_addr $upstream_status $upstream_response_time "$upstream_scheme://$upstream_host$civitas_log_upstream_uri" "$apisix_request_id"'
 
 deployment:
   role: traditional

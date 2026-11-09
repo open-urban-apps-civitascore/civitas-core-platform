@@ -32,3 +32,25 @@ mask contains "/input/request/headers/Authorization"
 mask contains "/input/ngsild/request/subscription"
 
 mask contains "/input/ngsild/response/subscription_ids"
+
+# The same owner part in the request path of every decision (the opa plugin of a route and the
+# guard both send it), in the visible subscriptions and in the reason of a guard decision.
+mask contains {"op": "upsert", "path": "/input/request/path", "value": masked} if {
+	masked := without_subscription_owner(input.input.request.path)
+	masked != input.input.request.path
+}
+
+mask contains {"op": "upsert", "path": "/result/reason", "value": masked} if {
+	masked := without_subscription_owner(input.result.reason)
+	masked != input.result.reason
+}
+
+mask contains "/result/visible_subscriptions" if input.result.visible_subscriptions
+
+# A text with the owner part of each subscription ID replaced by ***, also in the
+# percent-encoded form of a path.
+without_subscription_owner(s) := regex.replace(
+	s,
+	`(?i)(urn(:|%3A)ngsi-ld(:|%3A)Subscription(:|%3A))[^:/?#%]+`,
+	"${1}***",
+) if is_string(s)

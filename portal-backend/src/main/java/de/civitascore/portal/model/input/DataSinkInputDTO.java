@@ -24,7 +24,7 @@ public class DataSinkInputDTO extends DataSetOwnedInputDTO {
       description =
           "Acknowledges that this update rebuilds the sink's table and discards all stored data."
               + " Required (true) when tableName or the referenced element changes on a"
-              + " provisioned sink, and when the element or entityType of a provisioned NGSI_LD sink"
-              + " changes; ignored otherwise.")
+              + " provisioned sink, and when the entityType of a provisioned NGSI_LD sink changes;"
+              + " ignored otherwise.")
   private boolean confirmDataLoss;
 }
