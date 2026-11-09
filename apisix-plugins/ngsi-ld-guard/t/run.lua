@@ -123,12 +123,11 @@ T.OTHER = "9a8b7c6d-0000-4000-8000-000000000002"
 T.CTX_READ = "http://civitas-ngsild-contexts:8080"
 T.CTX_BASE = T.CTX_READ .. "/" .. T.DS
 
-T.conf = {
+-- The route configuration: the facts of the Dataset.
+T.route_conf = {
     dataset_id = T.DS,
-    broker_url = "http://civitas-scorpio:9090",
     context_public_base = "http://api.localhost:9080/v1/datasets/" .. T.DS,
     context_internal_base = T.CTX_BASE,
-    core_context = "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
     entity_types = {
         {
             type = "ParkingSpot",
@@ -154,8 +153,29 @@ T.conf = {
         },
     },
     notification_allowlist = { "https://*.stadt-x.de/" },
-    anonymous_max_lifetime_seconds = 3600,
 }
+
+-- The plugin metadata: the settings of the gateway, with the defaults of the schema.
+T.settings = {
+    broker_url = "http://civitas-scorpio:9090",
+    opa_url = "http://civitas-opa:8181",
+    opa_policy = "civitas/ngsild/decision",
+    history_enabled = true,
+    anonymous_max_lifetime_seconds = 3600,
+    core_context = "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    max_body_bytes = 1048576,
+    max_batch_entities = 1000,
+    max_response_bytes = 10485760,
+    timeout_ms = 10000,
+}
+
+-- What the plugin works with: both together.
+T.conf = {}
+for _, part in ipairs({ T.settings, T.route_conf }) do
+    for k, v in pairs(part) do
+        T.conf[k] = v
+    end
+end
 T.idx = rules.build_index(T.conf)
 
 function T.id(local_part)
@@ -163,7 +183,7 @@ function T.id(local_part)
 end
 
 local files = { "test_path_query", "test_context_keys", "test_entities", "test_responses",
-                "test_targets", "test_subscriptions", "test_handlers",
+                "test_targets", "test_subscriptions", "test_handlers", "test_config",
                 "test_format_cases", "test_attribute_cases" }
 for _, f in ipairs(files) do
     print("== " .. f)

@@ -9,6 +9,7 @@
  */
 package de.civitascore.configadapter.apisix;
 
+import de.civitascore.configadapter.model.dataset.NgsiLdIds;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -34,8 +35,9 @@ import java.util.Map;
  * #MANAGED_STANDARD_LABEL} so UPDATE/RESTORE (which read the route back from APISIX without the
  * standard in their payload) re-apply the credential correctly. {@link RouteUpstreamKind#NGSI_LD}
  * routes carry no upstream credential either. They carry the {@code ngsi-ld-guard} plugin (see
- * {@link NgsiLdGuardConfig}) and strip any client {@code NGSILD-Tenant} header, so every request
- * stays in the one shared broker tenant.
+ * {@link NgsiLdGuardConfig}), and their {@code proxy-rewrite} sets {@code NGSILD-Tenant} to the
+ * Dataset of the route, so a request stays in the broker tenant of its Dataset also when APISIX
+ * does not run the plugin.
  *
  * <p>Internal trust headers are always stripped via {@code proxy-rewrite.headers.remove} (see
  * {@link ApisixHandlerSettings#ALWAYS_STRIPPED_HEADERS}).
@@ -62,6 +64,8 @@ final class RouteAuthConfigurer {
   static final String MANAGED_STANDARD_LABEL = "civitas-named-api-standard";
 
   /** {@code proxy-rewrite.headers} sub-map of request headers to set on the upstream. */
+  private static final String HEADERS_KEY = "headers";
+
   private static final String HEADERS_SET_KEY = "set";
 
   private final ApisixHandlerSettings settings;
@@ -177,9 +181,10 @@ final class RouteAuthConfigurer {
     // STA routes inject the FROST upstream credential; OWS map-service routes carry none.
     mergeProxyRewriteHeaders(proxyRewrite, managedHeader, sta);
 
-    // The guard plugin of an NGSI_LD route sets the tenant and rewrites the @context links of the
-    // responses itself, so the route needs no response rewrite.
+    // The guard plugin of an NGSI_LD route rewrites the @context links of the responses itself, so
+    // the route needs no response rewrite.
     if (kind == RouteUpstreamKind.NGSI_LD) {
+      setTenantHeader(proxyRewrite, NgsiLdGuardConfig.datasetId(route));
       return;
     }
 
@@ -209,7 +214,7 @@ final class RouteAuthConfigurer {
   @SuppressWarnings("unchecked")
   private void mergeProxyRewriteHeaders(
       Map<String, Object> proxyRewrite, String managedHeader, boolean sta) {
-    Map<String, Object> headers = mutableMap((Map<String, Object>) proxyRewrite.get("headers"));
+    Map<String, Object> headers = mutableMap((Map<String, Object>) proxyRewrite.get(HEADERS_KEY));
 
     if (sta) {
       mergeAuthSetEntries(headers, managedHeader);
@@ -219,9 +224,9 @@ final class RouteAuthConfigurer {
     mergeStripList(headers);
 
     if (headers.isEmpty()) {
-      proxyRewrite.remove("headers");
+      proxyRewrite.remove(HEADERS_KEY);
     } else {
-      proxyRewrite.put("headers", headers);
+      proxyRewrite.put(HEADERS_KEY, headers);
     }
   }
 
@@ -262,6 +267,24 @@ final class RouteAuthConfigurer {
     } else {
       headers.put(HEADERS_SET_KEY, mutable);
     }
+  }
+
+  /**
+   * {@code headers.set} of an NGSI_LD route: the broker tenant is the Dataset of the route. The
+   * guard plugin sets it too; the route keeps the Datasets apart when APISIX runs without it.
+   *
+   * @throws IllegalStateException if the plugin configuration names no Dataset
+   */
+  @SuppressWarnings("unchecked")
+  private static void setTenantHeader(Map<String, Object> proxyRewrite, String datasetId) {
+    if (datasetId == null) {
+      throw new IllegalStateException("NGSI_LD route has no dataset_id for the broker tenant");
+    }
+    Map<String, Object> headers = mutableMap((Map<String, Object>) proxyRewrite.get(HEADERS_KEY));
+    Map<String, Object> set = mutableMap((Map<String, Object>) headers.get(HEADERS_SET_KEY));
+    set.put(NgsiLdIds.TENANT_HEADER, datasetId);
+    headers.put(HEADERS_SET_KEY, set);
+    proxyRewrite.put(HEADERS_KEY, headers);
   }
 
   /** {@code headers.remove} — union with the adapter's strip list. Foreign entries stay. */

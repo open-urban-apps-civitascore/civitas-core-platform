@@ -60,7 +60,8 @@ services:
       SCORPIO_TENANT_ISOLATION: schema
       BUSHOST: kafka
       BUSPORT: "29092"
-      # Must match APISIX_NGSILD_HISTORY_ENABLED of the config adapter (dev default: on, to test the
+      # Must match history_enabled of the ngsi-ld-guard metadata (apisix/seed-routes.sh) and
+      # NGSILD_HISTORY_ENABLED of the config adapter (dev default: on, to test the
       # Temporal API; the Helm default is on too).
       SCORPIO_HISTORY_AUTORECORDING: "${NGSILD_HISTORY_ENABLED:-true}"
       # Scorpio shares the platform Kafka: prefix its topics.

@@ -17,6 +17,16 @@ return function(T)
     local opa_answer       -- function(input) -> decision table, or nil (OPA not reachable)
     local broker_answer    -- function(params) -> status, body, headers
     local held             -- the response body that body_filter sees
+    local metadata         -- what apisix.plugin.plugin_metadata returns, or nil (not written)
+
+    local plugin_stub = {
+        plugin_metadata = function(name)
+            if name ~= "ngsi-ld-guard" then
+                error("metadata of another plugin: " .. tostring(name))
+            end
+            return metadata
+        end,
+    }
 
     local core_stub = {
         log = {
@@ -114,7 +124,7 @@ return function(T)
 
     -- Load the plugin with the stubs; the module keeps them (local ngx = ngx at load time).
     local stubbed = {
-        ["apisix.core"] = core_stub, ["resty.http"] = http_stub,
+        ["apisix.core"] = core_stub, ["apisix.plugin"] = plugin_stub, ["resty.http"] = http_stub,
         ["resty.jit-uuid"] = { generate_v4 = function() return "L1" end },
     }
     local saved = {}
@@ -137,22 +147,30 @@ return function(T)
         T.test("handlers: the plugin loads with the stubs", function() error(plugin) end)
         return
     end
+    T.plugin = plugin
 
+    -- The route configuration of the Dataset.
     local function conf(changes)
         local c = {}
-        for k, v in pairs(T.conf) do
+        for k, v in pairs(T.route_conf) do
             c[k] = v
         end
-        c.opa_url = "http://" .. OPA_HOST
-        c.opa_policy = "civitas/ngsild/decision"
-        c.max_body_bytes = 1048576
-        c.max_batch_entities = 1000
-        c.max_response_bytes = 10485760
-        c.history_enabled = true            -- the schema default
         for k, v in pairs(changes or {}) do
             c[k] = v
         end
         return c
+    end
+
+    -- The plugin metadata (settings of the gateway); false removes a key.
+    local function settings(changes)
+        local s = { id = "ngsi-ld-guard" }
+        for k, v in pairs(T.settings) do
+            s[k] = v
+        end
+        for k, v in pairs(changes or {}) do
+            s[k] = v or nil
+        end
+        return s
     end
 
     local ALLOW = function() return { allow = true } end
@@ -166,6 +184,7 @@ return function(T)
         end
         req = { method = method, headers = headers, body = opts.body, args = opts.args }
         out, calls, opa_inputs, logs = {}, {}, {}, {}
+        metadata = opts.metadata ~= false and { value = opts.metadata or settings() } or nil
         opa_answer = opts.opa or ALLOW
         broker_answer = opts.broker or function() return 200, "[]" end
         ctx = { var = { uri = "/v1/datasets/" .. DS .. "/parking-api/ngsi-ld/v1/" .. path } }
@@ -252,16 +271,27 @@ return function(T)
         end
     end)
 
-    T.test("handlers: the history is on by default (R-42); OPA is required", function()
-        local p = plugin.schema.properties
-        T.eq(p.history_enabled.default, true, "D-e")
-        T.eq(p.opa_policy.default, "civitas/ngsild/decision")
-        local required = {}
-        for _, k in ipairs(plugin.schema.required) do
-            required[k] = true
+    T.test("handlers: without the plugin metadata every request is 503, in the tenant of the "
+        .. "Dataset", function()
+        for _, c in ipairs({ { "GET", "entities" }, { "GET", "subscriptions" },
+                             { "GET", "jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot" } }) do
+            local res = call(conf(), c[1], c[2], { metadata = false, headers = {
+                ["NGSILD-Tenant"] = OTHER, ["X-Userinfo"] = "OWNER" } })
+            T.eq(res.status, 503, c[2])
+            T.ok(res.body:find("the NGSI-LD settings of the gateway are missing", 1, true), res.body)
+            T.eq(req.headers["NGSILD-Tenant"], DS, "the tenant is set before the check")
+            T.eq(#calls, 0)
+            T.eq(#opa_inputs, 0)
+            T.ok(logs[1] and logs[1]:find("plugin metadata is missing", 1, true), "logged")
         end
-        T.ok(required.opa_url, "without OPA no decision")
-        T.ok(required.dataset_id, "without the Dataset no tenant")
+    end)
+
+    T.test("handlers: a changed setting applies to the next request of the same route", function()
+        local route = conf()
+        T.eq(call(route, "GET", "temporal/entities").status, nil, "history on")
+        T.eq(call(route, "GET", "temporal/entities",
+            { metadata = settings({ history_enabled = false }) }).status, 503, "history off")
+        T.eq(call(route, "GET", "temporal/entities").status, nil, "history on again")
     end)
 
     T.test("handlers: a write is validated by the plugin; the Link context goes internal",
@@ -358,13 +388,14 @@ return function(T)
             { body = '{"type":"Query"}' }).status, nil)
         T.eq(call(conf(), "PATCH", "temporal/entities/" .. T.id("ParkingSpot:1")).status, 405)
         T.eq(call(conf(), "GET", "temporal/entityOperations/query").status, 405)
-        local off = conf({ history_enabled = false })
-        local res = call(off, "GET", "temporal/entities")
+        local off = { metadata = settings({ history_enabled = false }) }
+        local res = call(conf(), "GET", "temporal/entities", off)
         T.eq(res.status, 503)
         T.ok(res.body:find("the history is not available for this dataset", 1, true))
-        T.eq(call(off, "PATCH", "temporal/entities/" .. T.id("ParkingSpot:1")).status, 503,
+        T.eq(call(conf(), "PATCH", "temporal/entities/" .. T.id("ParkingSpot:1"), off).status, 503,
             "503 before 405")
-        T.eq(call(off, "GET", "entities").status, nil, "the history switch is for temporal only")
+        T.eq(call(conf(), "GET", "entities", off).status, nil,
+            "the history switch is for temporal only")
         T.eq(#opa_inputs, 0)
     end)
 
@@ -387,7 +418,8 @@ return function(T)
             T.eq(#calls, 0)
         end
         -- without opa_url
-        local res = call(conf({ opa_url = false }), "GET", "subscriptions", { headers = logged_in })
+        local res = call(conf(), "GET", "subscriptions", { headers = logged_in,
+            metadata = settings({ opa_url = false }) })
         T.eq(res.status, 503)
         T.eq(#opa_inputs, 0)
     end)

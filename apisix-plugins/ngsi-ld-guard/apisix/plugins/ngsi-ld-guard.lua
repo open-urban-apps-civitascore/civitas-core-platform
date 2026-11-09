@@ -21,14 +21,19 @@
 -- notification target against the allowlist of the API, the history switch (400, 403, 405, 503).
 -- It asks OPA (policy civitas/ngsild/decision, contract C11) only who may use which subscription
 -- (spec epic-295 lean, 11.0, 11.4, D10) and enforces that decision. It rewrites the @context URLs
--- between their public and their internal form. It fails closed when OPA cannot be asked (503).
+-- between their public and their internal form. It fails closed when OPA cannot be asked or the
+-- plugin metadata is missing (503).
+--
+-- The route configuration holds the facts of the Dataset; the settings of the gateway (broker, OPA,
+-- history switch, limits) are the plugin metadata, which applies to every route.
 --
 -- The parsing, the facts and the rewrites are in apisix/plugins/ngsi-ld-guard/rules.lua. This
 -- file does the I/O.
 
-local core   = require("apisix.core")
-local http   = require("resty.http")
-local rules  = require("apisix.plugins.ngsi-ld-guard.rules")
+local core          = require("apisix.core")
+local apisix_plugin = require("apisix.plugin")
+local http          = require("resty.http")
+local rules         = require("apisix.plugins.ngsi-ld-guard.rules")
 
 local ngx      = ngx
 local type     = type
@@ -58,6 +63,8 @@ local ATTRIBUTE_TYPES = {
 -- The header that selects the broker tenant: the Dataset of the route.
 local TENANT_HEADER = "NGSILD-Tenant"
 
+-- The route configuration: the facts of one Dataset (contract C3). Unknown and missing keys are
+-- rejected, so a renamed key fails when the route is written instead of taking a default.
 local schema = {
     type = "object",
     properties = {
@@ -65,17 +72,12 @@ local schema = {
             type = "string",
             pattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
         },
-        broker_url = { type = "string", pattern = "^https?://[^/]+$" },
         -- Public prefix of the Dataset: <api base>/v1/datasets/<dataset_id> (D1).
         context_public_base = { type = "string" },
         -- Internal base of the @context documents: the folder of the Dataset on the read listener of
         -- the context backend, <read base>/<dataset ID>; a document is <base>/<URN>:<entity type>.
         -- Only Scorpio, NiFi and this plugin load them; APISIX does not route to it (D11, D16).
         context_internal_base = { type = "string" },
-        core_context = {
-            type = "string",
-            default = "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
-        },
         entity_types = {
             type = "array",
             minItems = 1,
@@ -94,23 +96,44 @@ local schema = {
                     value_schemas = { type = "object" },
                     required = { type = "array", items = { type = "string" } },
                 },
-                required = { "type", "context_url", "attributes" },
+                required = { "type", "context_url", "attributes", "value_schemas", "required" },
+                additionalProperties = false,
             },
         },
         notification_allowlist = { type = "array", items = { type = "string" } },
-        anonymous_max_lifetime_seconds = { type = "integer", minimum = 1, default = 3600 },
-        -- D-e (R-42): the history is on by default, as the Helm value of the broker.
-        history_enabled = { type = "boolean", default = true },
+    },
+    required = { "dataset_id", "context_public_base", "context_internal_base", "entity_types",
+                 "notification_allowlist" },
+    additionalProperties = false,
+}
+
+-- The settings of the gateway, the same for every route: the plugin metadata, which the deployment
+-- writes (Admin API, plugin_metadata/ngsi-ld-guard). A changed value applies to every route at
+-- once, without a release of the Datasets. The values of the operator have no default.
+local metadata_schema = {
+    type = "object",
+    properties = {
+        -- APISIX stores the plugin name with the metadata.
+        id = { type = "string" },
+        broker_url = { type = "string", pattern = "^https?://[^/]+$" },
         -- D10 (C11): OPA decides who may use which subscription.
         opa_url = { type = "string", pattern = "^https?://" },
         opa_policy = { type = "string", default = "civitas/ngsild/decision" },
+        -- The same value as the history switch of the broker (D-e).
+        history_enabled = { type = "boolean" },
+        anonymous_max_lifetime_seconds = { type = "integer", minimum = 1 },
+        core_context = {
+            type = "string",
+            default = "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+        },
         max_body_bytes = { type = "integer", minimum = 1, default = 1048576 },
         max_batch_entities = { type = "integer", minimum = 1, default = 1000 },
         -- The answers the plugin reads itself: subscriptions, @context documents.
         max_response_bytes = { type = "integer", minimum = 1, default = 10485760 },
         timeout_ms = { type = "integer", minimum = 1, default = 10000 },
     },
-    required = { "dataset_id", "broker_url", "entity_types", "opa_url" },
+    required = { "broker_url", "opa_url", "history_enabled", "anonymous_max_lifetime_seconds" },
+    additionalProperties = false,
 }
 
 local _M = {
@@ -118,11 +141,42 @@ local _M = {
     priority = 1990,
     name = plugin_name,
     schema = schema,
+    metadata_schema = metadata_schema,
 }
 
 
-function _M.check_schema(conf)
+function _M.check_schema(conf, schema_type)
+    if schema_type == core.schema.TYPE_METADATA then
+        return core.schema.check(metadata_schema, conf)
+    end
     return core.schema.check(schema, conf)
+end
+
+
+-- The route configuration together with the plugin metadata, one table per route configuration
+-- and metadata version. Nil when the metadata is missing.
+local settings_cache = setmetatable({}, { __mode = "k" })
+
+local function with_settings(route_conf)
+    local metadata = apisix_plugin.plugin_metadata(plugin_name)
+    local settings = metadata and metadata.value
+    if type(settings) ~= "table" then
+        return nil
+    end
+    local cached = settings_cache[route_conf]
+    if cached and cached.settings == settings then
+        return cached.conf
+    end
+    local conf = {}
+    for k, v in pairs(settings) do
+        conf[k] = v
+    end
+    conf.id = nil
+    for k, v in pairs(route_conf) do
+        conf[k] = v
+    end
+    settings_cache[route_conf] = { settings = settings, conf = conf }
+    return conf
 end
 
 
@@ -848,15 +902,22 @@ end
 local CREDENTIAL_HEADERS = { "Authorization", "Cookie", "X-Userinfo", "X-Access-Token",
                              "X-Id-Token" }
 
-function _M.access(conf, ctx)
-    local idx = get_index(conf)
+function _M.access(route_conf, ctx)
     local g = {}
     ctx.ngsi_guard = g
 
     -- The tenant is always the Dataset of the route; a client value never reaches the broker.
     -- Compressed responses cannot be rewritten.
-    core.request.set_header(ctx, TENANT_HEADER, conf.dataset_id)
+    core.request.set_header(ctx, TENANT_HEADER, route_conf.dataset_id)
     core.request.set_header(ctx, "Accept-Encoding", nil)
+
+    local conf = with_settings(route_conf)
+    if not conf then
+        core.log.error("ngsi-ld-guard: the plugin metadata is missing")
+        return deny(route_conf, ctx, 503, "the NGSI-LD settings of the gateway are missing")
+    end
+    g.conf = conf
+    local idx = get_index(conf)
 
     local p, st, reason = rules.parse_path(ctx.var.uri)
     if not p then
@@ -918,11 +979,12 @@ function _M.access(conf, ctx)
 end
 
 
-function _M.header_filter(conf, ctx)
+function _M.header_filter(_, ctx)
     local g = ctx.ngsi_guard
-    if not g or g.own_response then
+    if not g or g.own_response or not g.conf then
         return
     end
+    local conf = g.conf
     local link = ngx.header["Link"]
     if link ~= nil then
         link = rules.strip_paging_links(link)       -- H-4
@@ -957,7 +1019,7 @@ function _M.header_filter(conf, ctx)
 end
 
 
-function _M.body_filter(conf, ctx)
+function _M.body_filter(_, ctx)
     local g = ctx.ngsi_guard
     if not g or not g.rewrite_body then
         return
@@ -967,7 +1029,7 @@ function _M.body_filter(conf, ctx)
     if not body then
         return
     end
-    ngx.arg[1] = to_public(conf, ctx, body)
+    ngx.arg[1] = to_public(g.conf, ctx, body)
 end
 
 

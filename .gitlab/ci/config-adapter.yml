@@ -7,6 +7,8 @@
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - config-adapter/**/*
+        # The route configuration of the ngsi-ld-guard plugin; ApisixSagaHandlerTest builds it
+        - apisix-plugins/ngsi-ld-guard/t/route-config.json
         - .gitlab-ci.yml
         - .gitlab/ci/docker.yml
         - .gitlab/ci/maven.yml

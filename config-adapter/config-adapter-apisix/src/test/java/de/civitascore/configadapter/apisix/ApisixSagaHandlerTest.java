@@ -27,6 +27,8 @@ import de.civitascore.configadapter.util.PayloadConverter;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -2217,6 +2219,10 @@ class ApisixSagaHandlerTest {
     private static final String DS = "3f6c2a1e-0000-4000-8000-000000000001";
     private static final String BROKER = "http://civitas-scorpio:9090";
 
+    /** The route configuration of {@link #createNgsiLdCommand()}, shared with the plugin tests. */
+    private static final Path ROUTE_CONFIG_CONTRACT =
+        Path.of("..", "..", "apisix-plugins", "ngsi-ld-guard", "t", "route-config.json");
+
     private static Map<String, Object> ngsiLdSink(String entityType) {
       Map<String, Object> configuration = new HashMap<>();
       configuration.put(
@@ -2363,15 +2369,18 @@ class ApisixSagaHandlerTest {
                 "/not-found"),
             proxyRewriteOf(route).get("regex_uri"));
         Map<String, Object> headers = headersOf(route);
-        assertNull(headers.get("set"), "no FROST credential, no gateway headers");
+        assertEquals(
+            Map.of("NGSILD-Tenant", DS),
+            headers.get("set"),
+            "the broker tenant of the Dataset, also without the plugin; no FROST credential");
         assertEquals(List.of("X-Allowed-Scope-Ids", "X-Allowed-Pool-Ids"), headers.get("remove"));
         assertNull(pluginsOf(route).get("response-rewrite"), "no FROST/OWS response rewrite");
       }
     }
 
     @Test
-    @DisplayName("writes the ngsi-ld-guard configuration (contract C3)")
-    void shouldWriteGuardConfig() {
+    @DisplayName("writes the ngsi-ld-guard configuration of the shared contract file (C3)")
+    void shouldWriteGuardConfig() throws IOException {
       try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
         server.enqueue(created());
         server.enqueue(created());
@@ -2380,78 +2389,8 @@ class ApisixSagaHandlerTest {
 
         takeRequest();
         Map<String, Object> guard = guardOf(requestBodyAsMap(takeRequest()));
-        Map<String, Object> expectedType = new LinkedHashMap<>();
-        expectedType.put("type", "WeatherObserved");
-        expectedType.put(
-            "context_url",
-            "http://portal-backend:8080/v1/contexts/"
-                + DS
-                + "/urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0:WeatherObserved");
-        expectedType.put(
-            "attributes",
-            Map.of(
-                "temperature", "Property", "refDevice", "Relationship", "location", "GeoProperty"));
-        expectedType.put(
-            "value_schemas",
-            Map.of(
-                "temperature",
-                Map.of("type", "number"),
-                "refDevice",
-                Map.of("type", "string"),
-                "location",
-                Map.of("type", "object", "required", List.of("type"))));
-        expectedType.put("required", List.of("temperature"));
-
-        Map<String, Object> expected = new LinkedHashMap<>();
-        expected.put("dataset_id", DS);
-        expected.put("broker_url", BROKER);
-        expected.put("context_public_base", "https://api.example.test/v1/datasets/" + DS);
-        expected.put("context_internal_base", "http://portal-backend:8080/v1/contexts/" + DS);
-        expected.put(
-            "core_context", "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld");
-        expected.put("entity_types", List.of(expectedType));
-        expected.put("notification_allowlist", List.of("https://*.stadt-x.de/"));
-        expected.put("anonymous_max_lifetime_seconds", 3600);
-        expected.put("history_enabled", true);
-        expected.put("opa_url", "http://civitas-opa:8181");
-        expected.put("opa_policy", "civitas/ngsild/decision");
-        expected.put("max_body_bytes", 1048576);
-        expected.put("max_batch_entities", 1000);
-        assertEquals(expected, guard);
-      }
-    }
-
-    @Test
-    @DisplayName("takes optional guard settings from the configuration")
-    void shouldTakeConfiguredGuardSettings() {
-      AdapterConfig config = ngsiLdConfig(BROKER);
-      when(config.getProperty("apisix.ngsild.history.enabled")).thenReturn("false");
-      when(config.getProperty("apisix.ngsild.anonymous-max-lifetime")).thenReturn("PT30M");
-      when(config.getProperty("apisix.ngsild.opa.policy")).thenReturn("civitas/other");
-      try (ApisixSagaHandler handler = new ApisixSagaHandler()) {
-        handler.initialize(config);
-        server.enqueue(created());
-        server.enqueue(created());
-
-        handler.handle(createNgsiLdCommand());
-
-        takeRequest();
-        Map<String, Object> guard = guardOf(requestBodyAsMap(takeRequest()));
-        assertEquals(false, guard.get("history_enabled"), "D-e: on by default, can be off");
-        assertEquals(1800, guard.get("anonymous_max_lifetime_seconds"));
-        assertEquals("civitas/other", guard.get("opa_policy"));
-        assertFalse(guard.containsKey("max_anonymous_subscriptions"), "no number limit (Q18)");
-      }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"P1X", "-PT1H", "PT0S"})
-    @DisplayName("rejects an invalid anonymous lifetime at initialization")
-    void shouldRejectInvalidLifetime(String lifetime) {
-      AdapterConfig config = ngsiLdConfig(BROKER);
-      when(config.getProperty("apisix.ngsild.anonymous-max-lifetime")).thenReturn(lifetime);
-      try (ApisixSagaHandler handler = new ApisixSagaHandler()) {
-        assertThrows(RuntimeException.class, () -> handler.initialize(config));
+        // The plugin tests check the same file against the plugin schema (t/test_config.lua).
+        assertEquals(PayloadConverter.readMap(Files.readAllBytes(ROUTE_CONFIG_CONTRACT)), guard);
       }
     }
 
@@ -2519,7 +2458,7 @@ class ApisixSagaHandlerTest {
         assertTrue(
             result.error().contains("apisix.ngsild.broker.url"),
             "error should name the missing NGSI-LD broker configuration");
-        assertTrue(result.error().contains("apisix.ngsild.opa.url"));
+        assertTrue(result.error().contains("apisix.ngsild.context.internal.base"));
         assertEquals(0, server.getRequestCount());
       }
     }
@@ -2560,7 +2499,7 @@ class ApisixSagaHandlerTest {
             (List<Map<String, Object>>) guardOf(route).get("entity_types");
         assertEquals("Device", types.get(0).get("type"));
         Map<String, Object> headers = headersOf(route);
-        assertEquals(Map.of("X-Foreign", "kept"), headers.get("set"));
+        assertEquals(Map.of("X-Foreign", "kept", "NGSILD-Tenant", DS), headers.get("set"));
         assertFalse(
             authSetHeadersOf(route).containsKey("Authorization"), "no FROST credential on NGSI_LD");
       }
@@ -2860,8 +2799,10 @@ class ApisixSagaHandlerTest {
     @DisplayName("RESTORE puts the guard of before the update back")
     void shouldRestoreGuardBefore() {
       try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
-        Map<String, Object> newGuard = Map.of("dataset_id", DS, "history_enabled", true);
-        Map<String, Object> oldGuard = Map.of("dataset_id", DS, "history_enabled", false);
+        Map<String, Object> newGuard =
+            Map.of("dataset_id", DS, "notification_allowlist", List.of("https://new.example.org/"));
+        Map<String, Object> oldGuard =
+            Map.of("dataset_id", DS, "notification_allowlist", List.of("https://old.example.org/"));
         server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(newGuard))));
         server.enqueue(new MockResponse.Builder().code(200).build());
 
@@ -2896,6 +2837,82 @@ class ApisixSagaHandlerTest {
         assertEquals("COMPENSATION_COMPLETED", result.type());
         takeRequest();
         assertEquals(guard, guardOf(requestBodyAsMap(takeRequest())));
+      }
+    }
+
+    /** A guard configuration as earlier versions wrote it: with the settings of the gateway. */
+    private static Map<String, Object> guardWithGatewaySettings(List<String> allowlist) {
+      Map<String, Object> guard = new HashMap<>();
+      guard.put("dataset_id", DS);
+      guard.put("context_internal_base", "http://portal-backend:8080/v1/contexts/" + DS);
+      guard.put("notification_allowlist", allowlist);
+      guard.put("broker_url", BROKER);
+      guard.put("opa_url", "http://civitas-opa:8181");
+      guard.put("history_enabled", true);
+      guard.put("anonymous_max_lifetime_seconds", 3600);
+      return guard;
+    }
+
+    @Test
+    @DisplayName("UPDATE writes a guard of an earlier version back without the gateway settings")
+    void shouldDropGatewaySettingsOnUpdate() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        Map<String, Object> existing =
+            existingNgsiLdRoute(guardWithGatewaySettings(List.of("https://old.example.org/")));
+        server.enqueue(jsonResponse(200, Map.of("value", existing)));
+        server.enqueue(new MockResponse.Builder().code(200).build());
+
+        SagaCommandResult result =
+            handler.handle(routeCommand("EXECUTE_STEP", "UPDATE_ROUTE", Map.of()));
+
+        assertEquals("STEP_COMPLETED", result.type());
+        takeRequest();
+        Map<String, Object> route = requestBodyAsMap(takeRequest());
+        assertEquals(
+            Map.of(
+                "dataset_id",
+                DS,
+                "context_internal_base",
+                "http://portal-backend:8080/v1/contexts/" + DS,
+                "notification_allowlist",
+                List.of()),
+            guardOf(route));
+        assertEquals(
+            Map.of("X-Foreign", "kept", "NGSILD-Tenant", DS),
+            headersOf(route).get("set"),
+            "the route sets the tenant; foreign entries stay");
+      }
+    }
+
+    @Test
+    @DisplayName("RESTORE writes a saved guard of an earlier version without the gateway settings")
+    void shouldDropGatewaySettingsOnRestore() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        server.enqueue(
+            jsonResponse(200, Map.of("value", existingNgsiLdRoute(Map.of("dataset_id", DS)))));
+        server.enqueue(new MockResponse.Builder().code(200).build());
+
+        SagaCommandResult result =
+            handler.handle(
+                routeCommand(
+                    "COMPENSATE_STEP",
+                    "RESTORE_ROUTE",
+                    Map.of(
+                        "ngsiLdGuardBefore", Map.of("ctx", guardWithGatewaySettings(List.of())))));
+
+        assertEquals("COMPENSATION_COMPLETED", result.type());
+        takeRequest();
+        Map<String, Object> route = requestBodyAsMap(takeRequest());
+        assertEquals(
+            Map.of(
+                "dataset_id",
+                DS,
+                "context_internal_base",
+                "http://portal-backend:8080/v1/contexts/" + DS,
+                "notification_allowlist",
+                List.of()),
+            guardOf(route));
+        assertEquals(Map.of("X-Foreign", "kept", "NGSILD-Tenant", DS), headersOf(route).get("set"));
       }
     }
   }
@@ -3109,7 +3126,6 @@ class ApisixSagaHandlerTest {
     when(mockConfig.getProperty("apisix.ngsild.broker.url")).thenReturn(brokerUrl);
     when(mockConfig.getProperty("apisix.ngsild.context.internal.base"))
         .thenReturn("http://portal-backend:8080/v1/contexts/");
-    when(mockConfig.getProperty("apisix.ngsild.opa.url")).thenReturn("http://civitas-opa:8181");
     return mockConfig;
   }
 

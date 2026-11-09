@@ -79,13 +79,19 @@ Publication is per named API, not per dataset.
 - An `NGSI_LD` route matches `{routePath}` and `{routePath}/*` and rewrites with
   `["^{routePath}/ngsi-ld/(.*)$", "/ngsi-ld/$1", "^{routePath}(/.*)?$", "/not-found"]`: only the NGSI-LD API
   reaches the broker, every other address under the slug is mapped onto `/not-found`. Each Dataset is one
-  broker tenant. The route carries the `ngsi-ld-guard` plugin, which sets `NGSILD-Tenant` to the Dataset ID on
-  every request to the broker (a client value is overwritten). Its configuration (Dataset ID, per entity type the
+  broker tenant: the route's `proxy-rewrite` sets `NGSILD-Tenant` to the Dataset ID (`headers.set`, a client value
+  is overwritten), and the `ngsi-ld-guard` plugin of the route sets it again on every request to the broker, so
+  the Datasets stay apart also when APISIX does not run the plugin. The plugin configuration holds only the facts
+  of the Dataset: the Dataset ID, per entity type the
   internal `@context` URL `{context_internal_base}/{element URN}:{entity type}` (`context_internal_base` is
   `{apisix.ngsild.context.internal.base}/{datasetId}`, the folder of the Dataset on the read listener of the context
   backend, spec D16; the Dataset ID must be a UUID), attribute types, value schemas and required
-  attributes, broker, context and OPA URLs, limits) is built from the `NGSI_LD`
-  entries of the payload's `datasinks` (see `NgsiLdGuardConfig`). `context_public_base` is the public URL of
+  attributes. It is built from the `NGSI_LD`
+  entries of the payload's `datasinks` (see `NgsiLdGuardConfig`); the plugin rejects unknown and missing keys,
+  and `apisix-plugins/ngsi-ld-guard/t/route-config.json` pins the shape for both sides. The settings of the
+  gateway (broker and OPA for the plugin's own calls, history switch, lifetime of anonymous subscriptions,
+  limits) are the plugin metadata, which the deployment writes. UPDATE and RESTORE write an existing guard
+  configuration back with only the keys the plugin accepts. `context_public_base` is the public URL of
   the Dataset, `{apisix.api.public.url}/v1/datasets/{datasetId}`; the plugin builds the public `@context` URL
   `{context_public_base}/{slug}/ngsi-ld/v1/jsonldContexts/{element URN}:{entity type}` from it. The route
   labels `civitas-ngsild-subscriptions-enabled` and `civitas-ngsild-writes-enabled` (`"true"` or `"false"`,
@@ -184,10 +190,6 @@ Keys carry the `apisix.` prefix. The values that ship, env-var names and gateway
 | `apisix.geoserver.url` | | saga |
 | `apisix.ngsild.broker.url` | for `NGSI_LD` named APIs | saga |
 | `apisix.ngsild.context.internal.base` | for `NGSI_LD` named APIs | saga |
-| `apisix.ngsild.opa.url` | for `NGSI_LD` named APIs | saga |
-| `apisix.ngsild.opa.policy` | default `civitas/ngsild/decision` (D10: OPA decides the rules of the plugin) | saga |
-| `apisix.ngsild.history.enabled` | default `true` (D-e); the same value as the history switch of the broker | saga |
-| `apisix.ngsild.anonymous-max-lifetime` | ISO-8601, default `PT1H` | saga |
 | `apisix.proxy.rewrite.headers.remove` | | saga |
 
 Either `apisix.frost.basic.auth.username` (with its password) or `apisix.frost.api.key` MUST be set, and
@@ -195,7 +197,7 @@ Either `apisix.frost.basic.auth.username` (with its password) or `apisix.frost.a
 each missing required saga setting fail initialization with a message naming the key, so the adapter never
 starts with a partial gateway configuration. `apisix.geoserver.url` is validated when an `OWS` slug is
 routed, not at startup; the required `apisix.ngsild.*` keys have no default and are validated when an
-`NGSI_LD` slug is routed. An invalid `apisix.ngsild.anonymous-max-lifetime` fails initialization. Trailing slashes are stripped from `apisix.api.public.url`, `apisix.geoserver.url` and
+`NGSI_LD` slug is routed. Trailing slashes are stripped from `apisix.api.public.url`, `apisix.geoserver.url` and
 the `apisix.ngsild.*` URLs.
 
 ## Error codes

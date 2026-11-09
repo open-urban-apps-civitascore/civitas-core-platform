@@ -198,4 +198,19 @@ curl -sf -X PUT "$ADMIN_URL/apisix/admin/routes/ngsi-ld-contexts-deny" \
     "status": 1
   }' > /dev/null && echo " OK" || echo " FAILED"
 
+# 6. Settings of the gateway for the ngsi-ld-guard plugin (plugin metadata, the same for every
+# NGSI-LD route; the routes carry only the facts of their Dataset). history_enabled must match
+# SCORPIO_HISTORY_AUTORECORDING in ngsi-ld/docker-compose.yml. Without the metadata every NGSI-LD
+# route answers 503. Schema: apisix-plugins/ngsi-ld-guard (metadata_schema).
+echo "Setting plugin metadata: ngsi-ld-guard..."
+curl -sf -X PUT "$ADMIN_URL/apisix/admin/plugin_metadata/ngsi-ld-guard" \
+  -H "X-API-KEY: $ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "broker_url": "http://civitas-scorpio:9090",
+    "opa_url": "http://civitas-opa:8181",
+    "history_enabled": '"${NGSILD_HISTORY_ENABLED:-true}"',
+    "anonymous_max_lifetime_seconds": 3600
+  }' > /dev/null && echo " OK" || echo " FAILED"
+
 echo "APISIX route seeding complete."

@@ -115,9 +115,9 @@ final class RouteUpstreams {
 
   /**
    * The NGSI-LD broker upstream target: host/port/scheme from the configured {@code
-   * apisix.ngsild.broker.url}. All Datasets share the one broker tenant; the {@code ngsi-ld-guard}
-   * plugin keeps them apart. The target carries no path, because the route rewrite maps onto {@code
-   * /ngsi-ld/...} at the root, so a base URL with a path is rejected.
+   * apisix.ngsild.broker.url}. Each Dataset is one broker tenant, which its route selects. The
+   * target carries no path, because the route rewrite maps onto {@code /ngsi-ld/...} at the root,
+   * so a base URL with a path is rejected.
    */
   Target ngsiLd() {
     if (ngsiLdBrokerUrl == null || ngsiLdBrokerUrl.isBlank()) {

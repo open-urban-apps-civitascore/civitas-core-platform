@@ -5,8 +5,10 @@ The plugin is the Policy Enforcement Point of an NGSI-LD named API route.
 Each Dataset is one tenant of the NGSI-LD broker (Scorpio, one PostgreSQL
 schema per tenant). The plugin sets the header `NGSILD-Tenant` to the Dataset
 of the route on every request to the broker, also on its own calls. A client
-value of the header never reaches the broker. So the broker keeps the
-Datasets apart, and any entity ID is allowed.
+value of the header never reaches the broker. The `proxy-rewrite` of the route
+sets the same header, so the Datasets stay apart also when APISIX does not run
+the plugin. So the broker keeps the Datasets apart, and any entity ID is
+allowed.
 
 The `opa` plugin decides the Permission on the Dataset before this plugin runs
 (`opa` has priority 2001, this plugin 1990), as on the FROST and OWS routes:
@@ -40,7 +42,7 @@ The table below lists the rules; "OPA" marks the decisions of OPA.
 
 | Request | Rule |
 |---|---|
-| Every request | Sets `NGSILD-Tenant` to `dataset_id`; removes `Accept-Encoding` (the response is rewritten). Works on the decoded path (`ctx.var.uri`). Rejects `;`, `%` and `\` in the decoded path (400). Rejects bodies above `max_body_bytes` (413). At most one `rel=context` value in the `Link` header; it must be a context of the Dataset (else 400). The plugin rewrites it to the internal URL. Credentials of the client (`Authorization`, `Cookie`, `X-Userinfo`, …) never go to the broker |
+| Every request | Sets `NGSILD-Tenant` to `dataset_id`; removes `Accept-Encoding` (the response is rewritten). Without the plugin metadata → 503 (fail closed). Works on the decoded path (`ctx.var.uri`). Rejects `;`, `%` and `\` in the decoded path (400). Rejects bodies above `max_body_bytes` (413). At most one `rel=context` value in the `Link` header; it must be a context of the Dataset (else 400). The plugin rewrites it to the internal URL. Credentials of the client (`Authorization`, `Cookie`, `X-Userinfo`, …) never go to the broker |
 | Reads (`GET /entities[/{id}]`, `GET /types`, `GET /attributes`, `GET /temporal/entities[/{id}]`), `DELETE /entities/{id}` | Forwarded to the broker; the broker answers in the tenant of the Dataset. The query goes as sent (`id`, `idPattern`, `join`, …) |
 | Context URLs (D1, R-7) | Accepted: the core context, the internal URL `<context_internal_base>/<context ID>` of an entity type, and the public URL `<context_public_base>/<slug>/ngsi-ld/v1/jsonldContexts/<context ID>` of such a context, where `<slug>` has the shape of a named API slug (lower-case letters, digits, inner hyphens, at most 32 characters; X-2). The context ID is `<URN of the Data structure version>:<entity type>`: each entity type has its own context, with an explicit term for the type (V-2). In requests only `@context` members and the `Link` header are rewritten to the internal URL, never other strings (a notification target keeps its URL). In responses (headers and body) the internal base becomes the public path of the named API of the request; `Location` is rewritten to the path of the named API; paging links (`rel=next`, `prev`) are removed (H-4) |
 | `GET /jsonldContexts/{id}` (D1, AC-3, AC-12) | The plugin answers it: for the context ID of an entity type of the Dataset it loads the document from `<context_internal_base>/<context ID>` (the read listener of the context backend, D16) and returns it as `application/ld+json`, `Cache-Control: private`. Any other ID → 404 without a call to the backend. When the backend answers 404 for an ID of the configuration, the document is missing on the backend (for example a lost volume): the client gets **502** `InternalError` and the plugin logs an error with the context ID (D14; repair: unrelease and release the Dataset). Other backend errors → 502; backend not reachable → 503. The `opa` plugin checks READ first (anonymous only on open data) |
@@ -78,53 +80,62 @@ never the user ID, query values or payloads (D10, R-21).
 
 ## Configuration
 
-The config adapter (`config-adapter-apisix`) writes the configuration into
-`plugins["ngsi-ld-guard"]` of each NGSI-LD route.
+The configuration has two parts. Both schemas reject unknown and missing
+keys, so a renamed or misspelled key fails when it is written, not later with
+a default.
+
+### Route configuration (facts of the Dataset)
+
+The config adapter (`config-adapter-apisix`) writes it into
+`plugins["ngsi-ld-guard"]` of each NGSI-LD route. All keys are required.
+
+| Key | Meaning |
+|---|---|
+| `dataset_id` | Dataset UUID (lower case); also the broker tenant |
+| `entity_types` | List of `{type, context_url, attributes{name: NGSI-LD type}, value_schemas{name: JSON Schema of the value}, required[]}`, at least one entry. `context_url` is the internal form `<context_internal_base>/<URN>:<entity type>` |
+| `context_public_base` | Public prefix of the Dataset, `<api base>/v1/datasets/<dataset_id>`; the public context URL is `<prefix>/<slug>/ngsi-ld/v1/jsonldContexts/<URN>:<entity type>` |
+| `context_internal_base` | Internal base of the context documents: the folder of the Dataset on the read listener of the context backend, `<read base>/<dataset_id>` (C3, C12). The broker, NiFi and the plugin load them from here; APISIX does not route to it |
+| `notification_allowlist` | Entries `scheme://host[:port]/path`; `*` is a whole host label and matches one or more labels. Empty: no subscription possible |
+
+Value schemas use only draft-07 keywords (`core.schema` of APISIX is draft-07).
+`t/route-config.json` is an example; the config adapter test builds exactly
+this file.
+
+The route needs `proxy-rewrite` with
+`regex_uri: ["^/v1/datasets/<id>/<slug>/ngsi-ld/(.*)$", "/ngsi-ld/$1"]` and
+`headers.set: {"NGSILD-Tenant": "<dataset_id>"}`. The plugin reads the client
+path from `ctx.var.uri`.
+
+### Plugin metadata (settings of the gateway)
+
+The deployment writes it once for all NGSI-LD routes:
+`PUT /apisix/admin/plugin_metadata/ngsi-ld-guard`. A changed value applies to
+every route at once, without a release of the Datasets. Without the metadata
+every NGSI-LD request gets 503.
 
 | Key | Required | Default | Meaning |
 |---|---|---|---|
-| `dataset_id` | yes | | Dataset UUID (lower case); also the broker tenant |
 | `broker_url` | yes | | Internal broker URL, e.g. `http://civitas-scorpio:9090` (no path). Own calls go to `<broker_url>/ngsi-ld/v1/<rest>` |
-| `entity_types` | yes | | List of `{type, context_url, attributes{name: NGSI-LD type}, value_schemas{name: JSON Schema of the value}, required[]}`. `context_url` is the internal form `<context_internal_base>/<URN>:<entity type>` |
-| `context_public_base` | no | | Public prefix of the Dataset, `<api base>/v1/datasets/<dataset_id>`; the public context URL is `<prefix>/<slug>/ngsi-ld/v1/jsonldContexts/<URN>:<entity type>` |
-| `context_internal_base` | no | | Internal base of the context documents: the folder of the Dataset on the read listener of the context backend, `<read base>/<dataset_id>` (C3, C12). The broker, NiFi and the plugin load them from here; APISIX does not route to it |
-| `core_context` | no | NGSI-LD core context v1.9 | Accepted core context URL |
-| `notification_allowlist` | no | empty (no subscription possible) | Entries `scheme://host[:port]/path`; `*` is a whole host label and matches one or more labels |
-| `anonymous_max_lifetime_seconds` | no | 3600 | Maximum lifetime of anonymous subscriptions |
-| `history_enabled` | no | true | Temporal API on or off (D-e: on by default); the same value as the history switch of the broker |
 | `opa_url` | yes | | OPA base URL for the subscription decisions (D10). OPA not reachable → 503 for subscription requests |
+| `history_enabled` | yes | | Temporal API on or off; the same value as the history switch of the broker |
+| `anonymous_max_lifetime_seconds` | yes | | Maximum lifetime of anonymous subscriptions |
 | `opa_policy` | no | `civitas/ngsild/decision` | OPA policy path of the decisions (contract C11) |
+| `core_context` | no | NGSI-LD core context v1.9 | Accepted core context URL |
 | `max_body_bytes` | no | 1048576 | Request body limit |
 | `max_batch_entities` | no | 1000 | Batch size limit |
 | `timeout_ms` | no | 10000 | Timeout of the plugin's own calls (broker, OPA, context backend) |
 | `max_response_bytes` | no | 10485760 | Size limit of the answers the plugin reads itself (subscriptions, `@context` documents, OPA). Checked against `Content-Length` and the real size. Larger → 502 `InternalError` (fail closed) |
 
-Value schemas use only draft-07 keywords (`core.schema` of APISIX is draft-07).
-The plugin schema needs at least one entry in `entity_types`.
-
-Example route plugin block:
+`t/metadata.json` is an example with the required keys:
 
 ```json
-"ngsi-ld-guard": {
-  "dataset_id": "3f6c2a1e-0000-4000-8000-000000000001",
+{
   "broker_url": "http://civitas-scorpio:9090",
-  "context_public_base": "http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001",
-  "context_internal_base": "http://civitas-ngsild-contexts:8080/3f6c2a1e-0000-4000-8000-000000000001",
-  "entity_types": [
-    { "type": "ParkingSpot",
-      "context_url": "http://civitas-ngsild-contexts:8080/3f6c2a1e-0000-4000-8000-000000000001/urn:…:1.0.0:ParkingSpot",
-      "attributes": { "status": "Property", "refParkingSite": "Relationship" },
-      "value_schemas": { "status": { "type": "string" } },
-      "required": ["status"] }
-  ],
-  "notification_allowlist": ["https://*.stadt-x.de/"],
-  "opa_url": "http://civitas-opa:8181"
+  "opa_url": "http://civitas-opa:8181",
+  "history_enabled": true,
+  "anonymous_max_lifetime_seconds": 3600
 }
 ```
-
-The route needs `proxy-rewrite` with
-`regex_uri: ["^/v1/datasets/<id>/<slug>/ngsi-ld/(.*)$", "/ngsi-ld/$1"]`. The plugin
-reads the client path from `ctx.var.uri`.
 
 The route must also carry the `opa` plugin with `with_route: true` and
 `with_service: true` (as the shared `plugin_config` does): it decides the
@@ -158,9 +169,10 @@ volumes:
 ```
 
 `plugins` replaces the default list: keep all plugins that are already in use.
+`dev-environment/apisix/seed-routes.sh` writes the plugin metadata.
 
 The plugin needs no shared dict. Its configuration index is cached per
-configuration object.
+route configuration and metadata version.
 
 ### Rate limiting (operator task)
 
@@ -178,7 +190,8 @@ Alpine, only the two Lua files, world-readable). The pipeline
 (civitas-core-deployment, component `apisix`) copies the files out of it in an
 init container into `/usr/local/apisix/custom_plugins` and enables the plugin
 with the chart's custom plugin mechanism; the APISIX image stays the one
-Apache publishes.
+Apache publishes. The configuration job of the deployment writes the plugin
+metadata, as it writes the shared `plugin_config` and the global rules.
 
 The plugin uses only libraries that ship with APISIX and OpenResty
 (`apisix.core`, `resty.http`, `cjson`, `resty.jit-uuid`).
@@ -193,8 +206,11 @@ portal (entries).
 
 Unit tests for `rules.lua` (parsing, input validation, allowlist, rewrites) run with `resty`
 in the APISIX image (no nginx server, no extra library).
+`t/test_config.lua` checks `t/route-config.json` and `t/metadata.json` against
+the two schemas of the plugin, and that unknown and missing keys are rejected.
 `t/test_handlers.lua` loads the plugin itself with stubs for `apisix.core`,
-`resty.http` and `ngx` and a fake OPA: it checks the tenant header, that only
+`apisix.plugin` (the metadata), `resty.http` and `ngx` and a fake OPA: it
+checks the tenant header, 503 without metadata, that only
 subscription requests ask OPA and what they send, the input validation (writes, batch, `Link`, Temporal API,
 targets), that a denial of OPA is the answer without a broker call, fail
 closed, and the use of the decision (lifetime, subscription list, rewrites of

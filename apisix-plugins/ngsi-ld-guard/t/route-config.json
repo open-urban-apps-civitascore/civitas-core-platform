@@ -1,0 +1,23 @@
+{
+  "dataset_id": "3f6c2a1e-0000-4000-8000-000000000001",
+  "context_public_base": "https://api.example.test/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001",
+  "context_internal_base": "http://portal-backend:8080/v1/contexts/3f6c2a1e-0000-4000-8000-000000000001",
+  "entity_types": [
+    {
+      "type": "WeatherObserved",
+      "context_url": "http://portal-backend:8080/v1/contexts/3f6c2a1e-0000-4000-8000-000000000001/urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0:WeatherObserved",
+      "attributes": {
+        "temperature": "Property",
+        "refDevice": "Relationship",
+        "location": "GeoProperty"
+      },
+      "value_schemas": {
+        "temperature": { "type": "number" },
+        "refDevice": { "type": "string" },
+        "location": { "type": "object", "required": ["type"] }
+      },
+      "required": ["temperature"]
+    }
+  ],
+  "notification_allowlist": ["https://*.stadt-x.de/"]
+}
