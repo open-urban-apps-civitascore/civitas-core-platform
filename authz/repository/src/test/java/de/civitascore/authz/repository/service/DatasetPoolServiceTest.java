@@ -7,10 +7,13 @@ import de.civitascore.authz.repository.data.DataSetRepository;
 import de.civitascore.authz.repository.model.dto.DatasetPoolResponse;
 import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.DataSetStatus;
+import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.NamedApi;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -182,6 +185,54 @@ class DatasetPoolServiceTest {
 
       assertThat(
               datasetPoolService.getDatasetPool(DATASET_ID).orElseThrow().isSubscriptionsEnabled())
+          .isFalse();
+    }
+
+    @Test
+    @DisplayName("returns the slug and the allowlist of the NGSI_LD named API")
+    void ngsiLdApi_slugAndAllowlist() {
+      NamedApi api = namedApi("ngsi-ld", ApiStandard.NGSI_LD, true);
+      api.setNotificationAllowlist(new ArrayList<>(List.of("https://partner.example.org/hook")));
+      DataSet dataSet = dataSetWith(api, namedApi("sta", ApiStandard.STA, false));
+      when(dataSetRepository.findWithNamedApisById(DATASET_ID)).thenReturn(Optional.of(dataSet));
+
+      DatasetPoolResponse result = datasetPoolService.getDatasetPool(DATASET_ID).orElseThrow();
+
+      assertThat(result.getNgsiLdSlug()).isEqualTo("ngsi-ld");
+      assertThat(result.getNotificationAllowlist())
+          .containsExactly("https://partner.example.org/hook");
+    }
+
+    @Test
+    @DisplayName("returns no slug and no allowlist without an NGSI_LD named API")
+    void noNgsiLdApi_noSlugNoAllowlist() {
+      DataSet dataSet = dataSetWith(namedApi("sta", ApiStandard.STA, false));
+      when(dataSetRepository.findWithNamedApisById(DATASET_ID)).thenReturn(Optional.of(dataSet));
+
+      DatasetPoolResponse result = datasetPoolService.getDatasetPool(DATASET_ID).orElseThrow();
+
+      assertThat(result.getNgsiLdSlug()).isNull();
+      assertThat(result.getNotificationAllowlist()).isNull();
+    }
+
+    @Test
+    @DisplayName("returns sagaInFlight=true while a saga of the dataset runs")
+    void pendingSaga_sagaInFlight() {
+      DataSet dataSet = dataSetWith();
+      dataSet.setPendingSagaType(PendingSagaType.UNRELEASE);
+      when(dataSetRepository.findWithNamedApisById(DATASET_ID)).thenReturn(Optional.of(dataSet));
+
+      assertThat(datasetPoolService.getDatasetPool(DATASET_ID).orElseThrow().isSagaInFlight())
+          .isTrue();
+    }
+
+    @Test
+    @DisplayName("returns sagaInFlight=false when no saga of the dataset runs")
+    void noPendingSaga_noSagaInFlight() {
+      when(dataSetRepository.findWithNamedApisById(DATASET_ID))
+          .thenReturn(Optional.of(dataSetWith()));
+
+      assertThat(datasetPoolService.getDatasetPool(DATASET_ID).orElseThrow().isSagaInFlight())
           .isFalse();
     }
 

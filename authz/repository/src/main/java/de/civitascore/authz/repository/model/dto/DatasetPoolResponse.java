@@ -1,5 +1,6 @@
 package de.civitascore.authz.repository.model.dto;
 
+import java.util.List;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -27,6 +28,13 @@ import lombok.NoArgsConstructor;
  *       dataset has "Enable subscriptions" on (AC-55, AC-56). Read by the NGSI-LD reconciliation of
  *       the config adapter: when it is {@code false}, the subscriptions of the dataset send no
  *       notifications. Never {@code null}; defaults to {@code false} (secure default).
+ *   <li>{@link #ngsiLdSlug} and {@link #notificationAllowlist} — the slug and the allowlist of
+ *       notification targets of the NGSI_LD named API, or {@code null} without one. Read by the
+ *       NGSI-LD reconciliation: it deletes the subscriptions of another API and those whose target
+ *       the allowlist no longer allows. OPA ignores them.
+ *   <li>{@link #sagaInFlight} — whether a saga of the dataset runs. Read by the NGSI-LD
+ *       reconciliation, which keeps the {@code @context} folder of the dataset until the saga has
+ *       ended. OPA ignores it.
  * </ul>
  */
 @Data
@@ -38,4 +46,7 @@ public class DatasetPoolResponse {
   private boolean openDataAccess;
   private String status;
   private boolean subscriptionsEnabled;
+  private String ngsiLdSlug;
+  private List<String> notificationAllowlist;
+  private boolean sagaInFlight;
 }
