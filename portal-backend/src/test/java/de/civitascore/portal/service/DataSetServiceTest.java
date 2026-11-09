@@ -3355,6 +3355,29 @@ class DataSetServiceTest {
     }
 
     @Test
+    @DisplayName("rejects releasing a dataset with a removed NGSI_LD sink when NGSI-LD is off")
+    void rejectsReleaseWithRemovedNgsiLdSinkWhenDisabled() {
+      ngsiLdEnabled = false;
+      UUID id = UUID.randomUUID();
+      DataSink removed = new DataSink();
+      removed.setDataSinkType(DataSinkType.NGSI_LD);
+      removed.setProvisioned(true);
+      removed.markPendingUnprovision(null);
+      when(dataSetRepository.findByIdWithPipelineDataSources(id))
+          .thenReturn(Optional.of(readyDataSet(id)));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
+          .thenReturn(activeSinks(DataSinkType.FROST));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.PENDING_UNPROVISION))
+          .thenReturn(List.of(removed));
+
+      assertThatThrownBy(() -> createService().release(id))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("NGSI-LD is not enabled")
+          .hasMessageContaining("removed NGSI_LD data sink");
+      verify(sagaPublisher, never()).publishCreateRequested(any());
+    }
+
+    @Test
     @DisplayName("releases a dataset without NGSI-LD when NGSI-LD is off")
     void releasesDatasetWithoutNgsiLdWhenDisabled() {
       ngsiLdEnabled = false;

@@ -842,9 +842,10 @@ public class DataSetService
   }
 
   /**
-   * With the NGSI-LD feature off there is no broker, so a dataset with an NGSI_LD sink or named API
-   * must not start a saga for it. Unrelease and delete stay allowed (AC-45): the config adapter
-   * skips their NGSI-LD steps, so the Data Owner can always clean up.
+   * With the NGSI-LD feature off there is no broker, so a dataset with an NGSI_LD sink, a removed
+   * one that waits for the deletion of its data, or an NGSI_LD named API must not start a saga for
+   * it. Unrelease and delete stay allowed (AC-45): the config adapter skips their NGSI-LD steps, so
+   * the Data Owner can always clean up.
    *
    * @param action what the dataset cannot be, for the message
    */
@@ -866,6 +867,21 @@ public class DataSetService
           "NGSI-LD is not enabled on this platform; a DataSet with an NGSI_LD data sink cannot be "
               + action);
     }
+    if (hasRemovedNgsiLdSink(dataSet)) {
+      throw new InvalidInputException(
+          "dataSinks",
+          dataSet.getId(),
+          "NGSI-LD is not enabled on this platform; a removed NGSI_LD data sink of this DataSet"
+              + " waits for the release that deletes its data, so the DataSet cannot be "
+              + action);
+    }
+  }
+
+  private boolean hasRemovedNgsiLdSink(DataSet dataSet) {
+    return dataSinkRepository
+        .findByDataSetIdAndState(dataSet.getId(), DataSinkState.PENDING_UNPROVISION)
+        .stream()
+        .anyMatch(sink -> sink.getDataSinkType() == DataSinkType.NGSI_LD);
   }
 
   private boolean isFedThroughNgsiLdApi(DataSet dataSet) {
