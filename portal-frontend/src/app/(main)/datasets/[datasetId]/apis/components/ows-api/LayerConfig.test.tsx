@@ -251,6 +251,33 @@ describe('LayerConfig', () => {
       expect(screen.getByTestId('layers.0.layerNameTextField')).toBeInTheDocument()
     })
 
+    it('renders the CQL filter field with label, hint and placeholder', () => {
+      render(<Wrapper layers={[makeLayer()]} selectedLayerIndex={0} />)
+      expect(screen.getByText('dataSelection.filter')).toBeInTheDocument()
+      expect(screen.getByText('dataSelection.filterHint')).toBeInTheDocument()
+      expect(screen.getByTestId('layers.0.cqlFilterTextField')).toHaveAttribute(
+        'placeholder',
+        'dataSelection.filterPlaceholder',
+      )
+    })
+
+    it('links the CQL filter hint to the input for screen readers', () => {
+      render(<Wrapper layers={[makeLayer()]} selectedLayerIndex={0} />)
+      const hintId = screen.getByTestId('layers.0.cqlFilterHint').id
+      expect(hintId).not.toBe('')
+      expect(screen.getByTestId('layers.0.cqlFilterTextField').getAttribute('aria-describedby')).toContain(hintId)
+    })
+
+    it('hides the CQL filter hint in read-only mode', () => {
+      render(<Wrapper layers={[makeLayer()]} selectedLayerIndex={0} isReadOnly />)
+      expect(screen.queryByTestId('layers.0.cqlFilterHint')).not.toBeInTheDocument()
+    })
+
+    it('renders no hint at a field without a hint', () => {
+      render(<Wrapper layers={[makeLayer()]} selectedLayerIndex={0} />)
+      expect(screen.queryByTestId('layers.0.titleHint')).not.toBeInTheDocument()
+    })
+
     it('shows delete button when not read-only and onDeleteLayer is provided', () => {
       render(
         <Wrapper layers={[makeLayer()]} selectedLayerIndex={0} onDeleteLayer={vi.fn().mockResolvedValue(undefined)} />,

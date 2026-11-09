@@ -243,7 +243,8 @@ export const LayerConfig = (props: LayerConfigProps) => {
                     form={form}
                     label={t('dataSelection.filter')}
                     name={layerPath('cqlFilter')}
-                    placeholder={t('dataSelection.filter')}
+                    hint={t('dataSelection.filterHint')}
+                    placeholder={t('dataSelection.filterPlaceholder')}
                     disabled={isReadOnly}
                     formItemProps={wideField}
                   />

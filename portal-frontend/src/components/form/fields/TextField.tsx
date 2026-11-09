@@ -1,7 +1,7 @@
 import { DetailedHTMLProps, HTMLAttributes, useMemo } from 'react'
 import { FieldValues, Path, UseFormReturn } from 'react-hook-form'
 
-import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
+import { FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
@@ -14,6 +14,7 @@ interface TextFieldProps<T extends FieldValues> extends InputPropsWithoutForm {
   name: Path<T>
   placeholder?: string
   label: string
+  hint?: string
   // eslint-disable-next-line react/boolean-prop-naming
   required?: boolean
   formItemProps?: DetailedHTMLProps<HTMLAttributes<HTMLDivElement>, HTMLDivElement>
@@ -32,6 +33,7 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
     name,
     placeholder,
     label,
+    hint,
     required = false,
     formItemProps,
     disabled,
@@ -49,6 +51,13 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
   const isMobile = useIsMobile()
   const fieldValue = form.watch(name)
   const characterCount = useMemo(() => (fieldValue as string)?.length || 0, [fieldValue])
+  const isHintShown = !!hint && !disabled
+  const formLabel = (
+    <FormLabel>
+      {label}
+      {required && <span className="text-red-500 ml-1">*</span>}
+    </FormLabel>
+  )
   return (
     <FormField
       control={form.control}
@@ -60,10 +69,16 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
             formItemProps?.className,
           )}
         >
-          <FormLabel>
-            {label}
-            {required && <span className="text-red-500 ml-1">*</span>}
-          </FormLabel>
+          {isHintShown ? (
+            <div>
+              {formLabel}
+              <FormDescription data-testid={`${name}Hint`} className="mt-1">
+                {hint}
+              </FormDescription>
+            </div>
+          ) : (
+            formLabel
+          )}
           <div>
             <FormControl>
               <Input

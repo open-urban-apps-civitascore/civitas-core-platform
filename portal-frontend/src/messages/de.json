@@ -471,8 +471,9 @@
                 "tablePlaceHolder": "Tabelle auswählen ...",
                 "attributes": "Attribute",
                 "attributesPlaceHolder": "Attribute auswählen ...",
-                "filter": "CQL-Filter definieren",
-                "filterHint": "mit CQL, z. B. attribut='wert'"
+                "filter": "CQL-Filter",
+                "filterHint": "attribute='value'. Bedingungen mit AND/OR verknüpfen.",
+                "filterPlaceholder": "attribute='value'"
               },
               "geometry": {
                 "sectionTitle": "Geometrie",
