@@ -488,14 +488,11 @@ public final class FrostSinkStage implements SinkStage<FrostSinkSpec> {
   public void build(
       BuildContext ctx, Processor upstreamTail, List<Processor> upstreamFailureSources)
       throws FatalAdapterException {
-    Processor errorSink = ctx.loadProcessor(Fragment.LOG_MESSAGE, null);
     // A record rejected by the processor carries the entity, the status and the reason FROST gave.
-    setExpression(
-        errorSink,
-        "log-message",
-        "Pipeline record dropped: entity=${frost.error.entity} status=${frost.error.status}"
-            + " reason=${frost.error.message} file=${uuid}");
-    ctx.addProcessor(errorSink);
+    Processor errorSink =
+        ctx.addErrorSink(
+            "entity=${frost.error.entity} status=${frost.error.status}"
+                + " reason=${frost.error.message} file=${uuid}");
     for (Processor failureSource : upstreamFailureSources) {
       ctx.addConnection(failureSource, errorSink, "failure");
     }

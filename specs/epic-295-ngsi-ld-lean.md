@@ -611,6 +611,17 @@ Feature: NGSI-LD API for Datasets, lean variant
     Then the sink writes it into the tenant of P, after the validation against "ParkingSpot 1.0"
     But an entity of another type, with another @context or with invalid values goes to the failure relationship
 
+  # AC-60 · #2641
+  Scenario: A Pipeline links entities of two types of the Dataset
+    Given Dataset P has NGSI-LD Data storages with the types Quay and StopPlace
+    And the Data structure of Quay has the Relationship refStopPlace
+    And P holds the entity "urn:ngsi-ld:StopPlace:de:08111:6115"
+    When a Pipeline writes a Quay record with refStopPlace "de:08111:6115"
+    Then refStopPlace has the object "urn:ngsi-ld:StopPlace:de:08111:6115" and the objectType StopPlace
+    And the entity names the @context of StopPlace and, last, of Quay
+    And a request with join=inline on the API of P embeds the StopPlace
+    But a Relationship to a type without a Data storage in P gets no objectType
+
   # AC-47 · #2549
   Scenario: A Pipeline write has the time of observation
     Given the history is on
@@ -637,16 +648,21 @@ Feature: NGSI-LD API for Datasets, lean variant
   returns an empty list, not an error. The first access to a tenant creates its
   schema (patch 0002), also a read.
 - **Entity IDs:** a client sends any absolute URI as the ID (C1). The same ID in
-  two Datasets gives two independent entities (AC-17). The Pipeline makes
-  `urn:ngsi-ld:<entityType>:<localId>` from a local ID that is no URI.
+  two Datasets gives two independent entities (AC-17). The Pipeline keeps a
+  local ID that is a URN and makes `urn:ngsi-ld:<entityType>:<localId>` from
+  any other local ID, so `de:08111:6115` gives a separate entity for each type.
+  The Pipeline rejects a local ID with whitespace or one of `/ ? # % [ ]`, so a
+  URL is no local ID.
 - **Client sends its own `idPattern`:** the broker applies it inside the tenant
   of the Dataset. The gateway does not check or change it (AC-11).
 - **Linked entity retrieval (`join`, `joinLevel`):** the broker follows a
   Relationship only when it has `objectType`, and looks for the target with the
   expanded type IRI; the write must therefore name the @context of the target
-  type too (AC-41). A Relationship can name an entity that only another
-  Dataset holds. The broker does not find it in the tenant, so `join=inline`
-  keeps only the ID and `join=flat` does not list it (AC-59).
+  type too (AC-41). The Pipeline does both for a Relationship `ref<Type>` when
+  the Dataset has a Data storage of `<Type>` (AC-60). A Relationship can name an
+  entity that only another Dataset holds. The broker does not find it in the
+  tenant, so `join=inline` keeps only the ID and `join=flat` does not list it
+  (AC-59).
 - **`/types` and `/attributes`:** the broker answers them for the tenant of the
   Dataset (AC-39, AC-40).
 - **One Pipeline has exactly one Data storage node** (config adapter
@@ -888,7 +904,7 @@ Answered questions are in the Decision log.
 |---|---|---|---|
 | 2026-10-14 | Scorpio completely, including the Temporal API and the subscriptions | No own history store, no own temporal adapter | Developer (concept owner) |
 | 2026-10-30 | D18: each Dataset is one NGSI-LD tenant of Scorpio; the tenant name is the Dataset ID. All tenants are schemas in one database (patch 0002, `SCORPIO_TENANT_ISOLATION=schema`); the database user owns the database and needs no `CREATEDB`. In schema mode the first access to a tenant, read or write, creates its schema, so a Dataset without data reads as empty. A tenant schema that does not have all objects of `public` is never used (fail closed). The guard plugin sets `NGSILD-Tenant` on every request to the broker and overwrites the client value; config-adapter-ngsild and the NiFi sink send it themselves. Patch 0003 makes subscriptions of a named tenant survive a restart of Scorpio. Rejected: one database for each tenant (upstream; Operators cannot manage it); one shared tenant with the Dataset in every ID (prefix rules for path, query, `idPattern`, body, batch and response, response filters for `join`, own answers for `/types` and `/attributes` at the gateway: much security-relevant code) | The broker separates the Datasets itself; the gateway decides the Permission like for STA and OWS; one database for the Operator | User |
-| 2026-10-30 | D19: entity IDs and subscription IDs carry no Dataset. An entity ID is any absolute URI (C1); the Pipeline makes `urn:ngsi-ld:<entityType>:<localId>` from a local ID that is no URI. Subscription ID `urn:ngsi-ld:Subscription:<owner>:<localId>` (C2) | The tenant separates the Datasets; standard IDs from v1 brokers and Smart Data Models examples work unchanged | User |
+| 2026-10-30 | D19: entity IDs and subscription IDs carry no Dataset. An entity ID is any absolute URI (C1); the Pipeline keeps a local ID that is a URN and makes `urn:ngsi-ld:<entityType>:<localId>` from any other local ID. Subscription ID `urn:ngsi-ld:Subscription:<owner>:<localId>` (C2) | The tenant separates the Datasets; standard IDs from v1 brokers and Smart Data Models examples work unchanged | User |
 | 2026-10-14 | Enforcement in an own APISIX plugin in Lua for what the path and method cannot decide (D10) | No extra service | Developer |
 | 2026-10-14 | The config adapter writes the data of the plugin into the route: Dataset ID, allowlist, maximum lifetime, entity types, validation schemas (C3) | No call to OPA or portal-backend for the configuration of each request | Developer |
 | 2026-10-14 | Client writes are validated against the Data structure; schemas come from Model Forge | Same data quality as through the Pipeline | Developer |
@@ -1053,7 +1069,7 @@ The Architecture board approved this exception on 2026-10-22 (Q9). Content:
 | config-adapter | `config-adapter-api` | Entity ID rule (C1), subscription ID (C2), generator of validation schemas from a Data structure version (C4). Reuse: `NgsiLdSchema`, `ApiStandard.NGSI_LD` |
 | config-adapter | `config-adapter-nifi` | NGSI-LD sink stage passes the Dataset ID (tenant) and the internal context URL to the processor |
 | config-adapter | `config-adapter-flowable` | Steps in create, unrelease and delete workflows; timer workflow for RECONCILE |
-| nifi-extensions | `nifi-ngsild-processors` | `PutNgsiLdEntity`: property Dataset ID, sent as the tenant header; ID rule C1; validation against C4 |
+| nifi-extensions | `nifi-ngsild-processors` | `PutNgsiLdEntity`: property Dataset ID, sent as the tenant header; ID rule C1; `objectType` of links (AC-60); validation against C4 |
 | portal-model | enums | `DataSinkType.NGSI_LD`, `ApiStandard.NGSI_LD`, `PermissionName.DATASET_SUBSCRIPTION_MANAGE`, `RoleDefault` (Data Steward, Data Owner) |
 | portal-backend | sinks, named APIs, contexts | NGSI-LD sink configuration; named API standard with the switches and the allowlist (R-49); `@context` builder and documents in the release payload (C13); context links |
 | model-forge | runtime schemas | NGSI-LD sink in `datasink.schema.json`; no connector |
@@ -1070,12 +1086,12 @@ GS CIM 009 V1.9.1 with the deviations D-a to D-h.
 
 | # | Contract | Content | Consumers |
 |---|---|---|---|
-| C1 | Entity ID | Any absolute URI (with a scheme, RFC 3986). The Pipeline keeps a value that is a URI and makes `urn:ngsi-ld:<entityType>:<localId>` from any other value; Relationship objects the same with the target type of `ref<Type>`. A client sends the complete ID. The ID is unique only in the tenant of the Dataset | Clients, NiFi, adapter |
+| C1 | Entity ID | Any absolute URI (with a scheme, RFC 3986). The Pipeline keeps a value that is a URN and makes `urn:ngsi-ld:<entityType>:<localId>` from any other value without whitespace and without `/ ? # % [ ]` (others are rejected); Relationship objects the same with the target type of `ref<Type>`. A client sends the complete ID. The ID is unique only in the tenant of the Dataset | Clients, NiFi, adapter |
 | C2 | Subscription ID | `urn:ngsi-ld:Subscription:<owner>:<localId>`; `<owner>` = `sub` of the token, or `anonymous`. The plugin sets it; a client ID with another owner is rejected | Clients, plugin, OPA, adapter |
 | C3 | Guard plugin configuration (on each NGSI-LD route) and plugin metadata (once for the gateway) | Route: `dataset_id` (the tenant); `context_public_base`, `context_internal_base` (`<read base>/<datasetId>`); `entity_types[]` with `type`, `context_url` (internal form), `attributes`, `value_schemas`, `required`; for each slug the `notification_allowlist`. Metadata: `broker_url`, `opa_url`, `history_enabled`, `anonymous_max_lifetime_seconds` (required), `opa_policy` (`civitas/ngsild/decision`), `core_context`, `max_body_bytes`, `max_batch_entities`, `max_response_bytes`, `timeout_ms`. Both schemas reject unknown and missing keys; without metadata the plugin answers 503. The route's `proxy-rewrite` also sets `NGSILD-Tenant`. The plugin sends `dataset_id` and `anonymous_max_lifetime_seconds` in the OPA input (C11) | Route: config adapter (writes); metadata: deployment (writes); plugin (reads); OPA (in the input) |
 | C4 | Validation schemas | JSON Schema 2020-12 (ADR 045, 048), one per entity type and payload form (normalized, concise, keyValues for writes where the standard allows it; partial forms for PATCH). Generated by the config adapter from the inlined Data structure version and the NGSI-LD attribute types | plugin, NiFi processor |
 | C5 | Saga commands, adapter `ngsild` (when the handler is not registered, the orchestrator skips the NGSI-LD steps of unrelease and delete with a warning, AC-45) | Every broker call with `NGSILD-Tenant: <datasetId>`. PROVISION (check the broker, write the context folder, delete the subscriptions of the tenant when no API has "Enable subscriptions" on); PRUNE (create saga after PROVISION, only with an NGSI-LD Data storage: delete the entities and history of types that are no longer in the Data storages); REMOVE_CONTEXTS (unrelease, after a wait of 65 s for running writes, AC-57: delete the context folder; skipped after a failed earlier step); UNPROVISION (delete the subscriptions, entities and history of the tenant, in pages, idempotent; then the folder). PRUNE and UNPROVISION repeat the read and delete until a read finds nothing more to delete, at most 10 times: Scorpio keeps no stable page order when timestamps are equal; RECONCILE (flow 4) | Flowable orchestrator |
-| C6 | NiFi processor `PutNgsiLdEntity` | Property Dataset ID (required, UUID) → header `NGSILD-Tenant`; property Context URL (internal form); failure relationship with the cause for invalid entities | config adapter NiFi stage |
+| C6 | NiFi processor `PutNgsiLdEntity` | Property Dataset ID (required, UUID) → header `NGSILD-Tenant`; property Context URL (internal form); property Linked Contexts (internal form of the other entity types of the Dataset, for `objectType`, AC-60); failure relationship with the cause for invalid entities | config adapter NiFi stage |
 | C7 | Helm values | `ngsild.enabled` (false), `ngsild.history.enabled` (true), `ngsild.database.*` (required when enabled), `ngsild.subscriptions.anonymousMaxLifetime` (1h), `ngsild.subscriptions.reconcileInterval` (1m, interim until Q17), Kafka topic prefix. The chart sets `SCORPIO_TENANT_ISOLATION=schema` | Operator |
 | C8 | Public API path | `https://api.<domain>/v1/datasets/{datasetId}/{slug}/ngsi-ld/v1/…` (ADR 039, 040) | Clients |
 | C11 | OPA input and result of `civitas/ngsild/decision` (subscription requests only) | Input: `request` (method, path, `X-Userinfo`) and `ngsild` with `config` (`dataset_id`, `anonymous_max_lifetime_seconds`) and the facts of the subscription request: `kind` and `subscription` (`path_id`, `id`, `now` and the other facts the owner rules read). For `GET /subscriptions`: `response.subscription_ids`. Result: `allow`, `reason`; for a new anonymous subscription the `expiresAt` maximum; for a list the visible IDs. Never attribute values or query values | plugin (sends), authz (decides) |

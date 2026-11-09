@@ -123,6 +123,20 @@ public class PutNgsiLdEntity extends AbstractProcessor {
           .addValidator(StandardValidators.URL_VALIDATOR)
           .build();
 
+  static final PropertyDescriptor LINKED_CONTEXTS =
+      new PropertyDescriptor.Builder()
+          .name("Linked Contexts")
+          .displayName("Linked Contexts")
+          .description(
+              "A JSON object from entity type to the URL of its JSON-LD @context, for the other"
+                  + " entity types"
+                  + " with a Data storage in the Dataset. A Relationship ref<Type> to one of these"
+                  + " types gets objectType <Type>, and the entity names the @context of <Type>"
+                  + " before the Context URL.")
+          .required(false)
+          .addValidator(StandardValidators.NON_BLANK_VALIDATOR)
+          .build();
+
   static final PropertyDescriptor ATTRIBUTE_TYPES =
       new PropertyDescriptor.Builder()
           .name("Attribute Types")
@@ -243,6 +257,7 @@ public class PutNgsiLdEntity extends AbstractProcessor {
           ENTITY_TYPE,
           ENTITY_ID_FIELD,
           CONTEXT_URL,
+          LINKED_CONTEXTS,
           ATTRIBUTE_TYPES,
           VALUE_SCHEMAS,
           REQUIRED_ATTRIBUTES,
@@ -295,6 +310,18 @@ public class PutNgsiLdEntity extends AbstractProcessor {
                 .build());
       }
     }
+    String linkedContexts = context.getProperty(LINKED_CONTEXTS).getValue();
+    try {
+      EntityMapper.linkedContexts(mapper, linkedContexts);
+    } catch (IllegalArgumentException e) {
+      results.add(
+          new ValidationResult.Builder()
+              .subject(LINKED_CONTEXTS.getDisplayName())
+              .input(linkedContexts)
+              .valid(false)
+              .explanation(e.getMessage())
+              .build());
+    }
     try {
       ValueSchemas.parse(
           mapper,
@@ -327,7 +354,8 @@ public class PutNgsiLdEntity extends AbstractProcessor {
             context.getProperty(ENTITY_ID_FIELD).getValue(),
             context.getProperty(CONTEXT_URL).getValue(),
             types,
-            context.getProperty(OBSERVED_AT_FIELD).getValue());
+            context.getProperty(OBSERVED_AT_FIELD).getValue(),
+            EntityMapper.linkedContexts(mapper, context.getProperty(LINKED_CONTEXTS).getValue()));
     ValueSchemas valueSchemas =
         ValueSchemas.parse(
             mapper,

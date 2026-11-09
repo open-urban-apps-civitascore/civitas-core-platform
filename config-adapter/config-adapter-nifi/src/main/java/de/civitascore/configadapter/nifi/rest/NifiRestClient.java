@@ -19,6 +19,7 @@ import de.civitascore.configadapter.exception.RetryableAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
 import de.civitascore.configadapter.nifi.auth.NifiTokenProvider;
 import de.civitascore.configadapter.nifi.flow.DeploymentPlan;
+import de.civitascore.configadapter.nifi.flow.stage.BuildContext;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttSourceStage;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttTruststoreConfig;
 import de.civitascore.configadapter.util.OkHttpJson;
@@ -54,9 +55,6 @@ import org.slf4j.LoggerFactory;
  * as success (idempotent teardown).
  */
 public class NifiRestClient implements AutoCloseable {
-
-  /** The start of the message that the error sink of a Data sink logs for a dropped record. */
-  public static final String ERROR_SINK_MESSAGE = "Pipeline record dropped";
 
   /** The name of the processor whose bulletin means that the platform stops the Pipeline. */
   public static final String STOP_SINK = "PipelineStop";
@@ -344,12 +342,12 @@ public class NifiRestClient implements AutoCloseable {
    * fired — and a record reaching the error sink is the only thing this branch can catch, because
    * NiFi raises that bulletin at warn level. Both spellings are accepted so the check does not
    * depend on which one a NiFi version reports. The error sinks of the Data sinks log every dropped
-   * record with {@value #ERROR_SINK_MESSAGE}; such a bulletin is a failure whatever reason follows
-   * (the reason of an NGSI-LD rejection names none of the failure words).
+   * record with {@value BuildContext#DROPPED_RECORD_MESSAGE}; such a bulletin is a failure whatever
+   * reason follows (the reason of an NGSI-LD rejection names none of the failure words).
    */
   private static boolean isRuntimeFailure(String level, String message) {
     return "ERROR".equalsIgnoreCase(level)
-        || (isWarnLevel(level) && message.contains(ERROR_SINK_MESSAGE))
+        || (isWarnLevel(level) && message.contains(BuildContext.DROPPED_RECORD_MESSAGE))
         || (isWarnLevel(level)
             && message.matches(
                 "(?is).*\\b(error|failed|exception|connection refused|unable to connect|yielding)\\b.*"));

@@ -93,15 +93,8 @@ class NgsiLdSinkStageTest {
   }
 
   @Test
-  void parseSpecRejectsADatasetIdThatCannotBePartOfAnEntityId() {
-    FatalAdapterException ex =
-        assertThrows(FatalAdapterException.class, () -> parse("WeatherObserved", "ds:1"));
-    assertEquals(AdapterErrorCode.INVALID_PAYLOAD, ex.getErrorCode());
-  }
-
-  @Test
   void parseSpecRejectsADatasetIdThatIsNoUuid() {
-    for (String id : List.of("ds-1", "..", "1-1-1-1-1")) {
+    for (String id : List.of("ds:1", "ds-1", "..", "1-1-1-1-1")) {
       FatalAdapterException ex =
           assertThrows(FatalAdapterException.class, () -> parse("WeatherObserved", id), id);
       assertEquals(AdapterErrorCode.INVALID_PAYLOAD, ex.getErrorCode());
@@ -152,7 +145,7 @@ class NgsiLdSinkStageTest {
     Map<String, String> properties = out.sinkProperties();
     assertEquals("http://civitas-scorpio:9090", properties.get("Broker URL"));
     assertEquals(DS, properties.get("Dataset ID"));
-    assertFalse(properties.containsKey("NGSI-LD Tenant"), "no tenant: one shared broker tenant");
+    assertFalse(properties.containsKey("NGSI-LD Tenant"), "the Dataset ID is the broker tenant");
     assertEquals("WeatherObserved", properties.get("Entity Type"));
     assertEquals("stationCode", properties.get("Entity Id Field"));
     assertEquals(
@@ -164,6 +157,31 @@ class NgsiLdSinkStageTest {
         properties.get("Attribute Types"));
     assertEquals("50", properties.get("Records per Request"));
     assertTrue(out.sensitive().isEmpty());
+    assertFalse(properties.containsKey("Linked Contexts"), "no other entity type in the dataset");
+  }
+
+  @Test
+  void bindNamesTheContextOfEachOtherEntityTypeOfTheDataset() throws Exception {
+    String deviceElement =
+        "urn:core:dataset:acme:element:device:0b6e2d4c-1a3f-4e5d-8c7b-9a0f1e2d3c4b:2.0.0";
+    Map<String, String> elements = new LinkedHashMap<>();
+    elements.put("WeatherObserved", ELEMENT);
+    elements.put("Device", deviceElement);
+    PlanContext out = new PlanContext();
+
+    stage.bind(
+        stage.parseSpec(
+            datasink(Map.of("element", ELEMENT, "entityType", "WeatherObserved")),
+            new SinkResolutionContext(null, DS, 1, elements)),
+        out);
+
+    assertEquals(
+        "{\"Device\":\"http://portal-backend:8080/v1/contexts/"
+            + DS
+            + "/"
+            + deviceElement
+            + ":Device\"}",
+        out.sinkProperties().get("Linked Contexts"));
   }
 
   @Test

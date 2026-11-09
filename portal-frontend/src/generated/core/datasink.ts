@@ -72,7 +72,7 @@ export const PostgisDataSinkSchema = z
   })
   .strict()
 
-/** Writes the entities of one NGSI-LD entity type into the NGSI-LD context broker; the entity IDs carry the dataset ID. */
+/** Writes the entities of one NGSI-LD entity type into the NGSI-LD context broker, in the broker tenant of the dataset. */
 export const NgsiLdDataSinkSchema = z
   .object({
     $schema: z.enum([

@@ -13,6 +13,7 @@
     "Entity Type": null,
     "Entity Id Field": null,
     "Context URL": null,
+    "Linked Contexts": null,
     "Attribute Types": null,
     "Value Schemas": null,
     "Required Attributes": null,
@@ -52,6 +53,13 @@
     "Context URL": {
       "name": "Context URL",
       "displayName": "Context URL",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+    },
+    "Linked Contexts": {
+      "name": "Linked Contexts",
+      "displayName": "Linked Contexts",
       "identifiesControllerService": false,
       "sensitive": false,
       "dynamic": false

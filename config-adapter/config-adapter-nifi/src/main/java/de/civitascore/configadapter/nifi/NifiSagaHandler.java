@@ -21,6 +21,7 @@ import de.civitascore.configadapter.exception.RetryableAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
 import de.civitascore.configadapter.model.dataset.CoreUrn;
 import de.civitascore.configadapter.model.dataset.Datasource;
+import de.civitascore.configadapter.model.dataset.NgsiLdSinks;
 import de.civitascore.configadapter.nifi.auth.NifiTokenProvider;
 import de.civitascore.configadapter.nifi.auth.OidcClientCredentialsTokenProvider;
 import de.civitascore.configadapter.nifi.credentials.CredentialResolver;
@@ -448,21 +449,40 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
 
   /**
    * What every pipeline of one saga command shares: the inlined artifacts, the saga's project and
-   * dataset, and all pipelines of the command. A sink needs all pipelines to know how many write
-   * into it (spec E10).
+   * dataset, all pipelines of the command, and the element per entity type of the dataset's NGSI_LD
+   * sinks. A sink needs all pipelines to know how many write into it (spec E10), and an NGSI_LD
+   * sink the other entity types to give its links their objectType.
    */
   private record SagaInput(
       Map<String, Map<String, Object>> artifacts,
       String projectId,
       String datasetId,
-      List<Map<String, Object>> pipelines) {}
+      List<Map<String, Object>> pipelines,
+      Map<String, String> ngsiLdElements) {}
 
   private static SagaInput sagaInput(SagaCommandMessage command) throws FatalAdapterException {
     return new SagaInput(
         extractArtifacts(command),
         optionalProjectId(command),
         optionalDatasetId(command),
-        extractMaps(command, FIELD_DATA_PIPELINES));
+        extractMaps(command, FIELD_DATA_PIPELINES),
+        ngsiLdElements(command));
+  }
+
+  /** The element per entity type of the {@code NGSI_LD} entries of {@code datasinks}. */
+  private static Map<String, String> ngsiLdElements(SagaCommandMessage command)
+      throws FatalAdapterException {
+    Map<String, String> elements = new LinkedHashMap<>();
+    try {
+      for (NgsiLdSinks.Sink sink : NgsiLdSinks.from(command.payload(), false).sinks()) {
+        if (sink.element() != null) {
+          elements.put(sink.entityType(), sink.element());
+        }
+      }
+    } catch (IllegalArgumentException e) {
+      throw new FatalAdapterException(AdapterErrorCode.INVALID_PAYLOAD, e, e.getMessage());
+    }
+    return elements;
   }
 
   /**
@@ -653,7 +673,8 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
             new SinkResolutionContext(
                 input.projectId(),
                 input.datasetId(),
-                writerCount(type, sinkRef, configuration, input)));
+                writerCount(type, sinkRef, configuration, input),
+                input.ngsiLdElements()));
   }
 
   /**

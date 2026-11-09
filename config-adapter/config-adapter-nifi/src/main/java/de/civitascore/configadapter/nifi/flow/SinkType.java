@@ -16,7 +16,7 @@ import java.util.Optional;
 public enum SinkType {
   POSTGIS,
   FROST,
-  /** The NGSI-LD context broker, one entity type per sink, entity IDs with the Dataset. */
+  /** The NGSI-LD context broker, one entity type per sink, in the broker tenant of the Dataset. */
   NGSI_LD;
 
   /**

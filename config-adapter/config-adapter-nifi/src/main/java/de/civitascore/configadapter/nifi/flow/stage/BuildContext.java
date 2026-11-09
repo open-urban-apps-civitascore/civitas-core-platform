@@ -41,6 +41,11 @@ public final class BuildContext {
   /** The attribute that holds the cause of a fatal error on its way to the stop sink. */
   public static final String STOP_CAUSE_ATTRIBUTE = "core.stop.cause";
 
+  /**
+   * The start of each error sink message; the runtime check counts such a bulletin as a failure.
+   */
+  public static final String DROPPED_RECORD_MESSAGE = "Pipeline record dropped";
+
   private final ObjectMapper mapper;
   private final String pgId;
   private final FlowBuildSpec spec;
@@ -132,6 +137,17 @@ public final class BuildContext {
 
   public void addConnection(Processor from, Processor to, String relationship) {
     connections.add(connection(from, to, relationship));
+  }
+
+  /**
+   * Adds the error sink of a Data sink. It logs each dropped record as {@value
+   * #DROPPED_RECORD_MESSAGE}, followed by the details.
+   */
+  public Processor addErrorSink(String details) throws FatalAdapterException {
+    Processor errorSink = loadProcessor(Fragment.LOG_MESSAGE, null);
+    setExpression(errorSink, "log-message", DROPPED_RECORD_MESSAGE + ": " + details);
+    addProcessor(errorSink);
+    return errorSink;
   }
 
   /**

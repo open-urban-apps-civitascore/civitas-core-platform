@@ -185,8 +185,8 @@ public final class PostgisSinkStage implements SinkStage<PostgisSinkSpec> {
     ctx.addProcessor(sink);
     ctx.addChainConnection(upstreamTail, sink);
 
-    Processor errorSink = ctx.loadProcessor(Fragment.LOG_MESSAGE, null);
-    ctx.addProcessor(errorSink);
+    // The cause is in the bulletin of the failing processor.
+    Processor errorSink = ctx.addErrorSink("recordCount=${record.count} file=${uuid}");
     for (Processor failureSource : upstreamFailureSources) {
       ctx.addConnection(failureSource, errorSink, "failure");
     }

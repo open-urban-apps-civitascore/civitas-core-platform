@@ -136,7 +136,7 @@ class PutNgsiLdEntityTest {
   }
 
   @Test
-  void onTrigger_withAnAbsoluteUri_keepsIt() throws InitializationException {
+  void onTrigger_withAUrn_keepsIt() throws InitializationException {
     JsonNode entity =
         upsertedEntity("{\"sensorId\":\"urn:ngsi-ld:Device:A\",\"refStation\":\"urn:x:7\"}");
 
@@ -174,6 +174,36 @@ class PutNgsiLdEntityTest {
           PREFIX + "Station:1",
           broker.requests().get(0).body().get(0).at("/Station/object").asText());
     }
+  }
+
+  @Test
+  void onTrigger_withALinkedContext_givesTheLinkItsObjectTypeAndNamesTheContextFirst()
+      throws InitializationException {
+    String station = "http://portal/contexts/ds-1/station.jsonld";
+    try (BrokerEndpoint broker = BrokerEndpoint.answering(201, "")) {
+      TestRunner runner = runner(broker.baseUrl());
+      runner.setProperty(PutNgsiLdEntity.LINKED_CONTEXTS, "{\"Station\":\"" + station + "\"}");
+      runner.enqueue("{\"sensorId\":\"A\",\"refStation\":\"1\"}".getBytes(StandardCharsets.UTF_8));
+
+      runner.run();
+
+      runner.assertAllFlowFilesTransferred(PutNgsiLdEntity.SUCCESS, 1);
+      JsonNode entity = broker.requests().get(0).body().get(0);
+      assertEquals("Station", entity.at("/refStation/objectType").asText());
+      assertEquals(station, entity.at("/@context/0").asText());
+      assertEquals(CONTEXT, entity.at("/@context/1").asText());
+    }
+  }
+
+  @Test
+  void validate_withLinkedContextsThatAreNoMapOfTypeToUrl_isInvalid()
+      throws InitializationException {
+    TestRunner runner = runner("http://localhost:9090");
+    runner.setProperty(PutNgsiLdEntity.LINKED_CONTEXTS, "{\"Station\":\"station.jsonld\"}");
+    runner.assertNotValid();
+
+    runner.setProperty(PutNgsiLdEntity.LINKED_CONTEXTS, "{\"Station\":\"http://c/station\"}");
+    runner.assertValid();
   }
 
   @Test

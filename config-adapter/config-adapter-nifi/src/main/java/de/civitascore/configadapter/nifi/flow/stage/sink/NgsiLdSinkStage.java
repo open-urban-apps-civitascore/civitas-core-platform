@@ -10,7 +10,6 @@
 package de.civitascore.configadapter.nifi.flow.stage.sink;
 
 import static de.civitascore.configadapter.nifi.flow.stage.BuildContext.removeAutoTerminated;
-import static de.civitascore.configadapter.nifi.flow.stage.BuildContext.setExpression;
 import static de.civitascore.configadapter.nifi.flow.stage.BuildContext.setProp;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -35,6 +34,7 @@ import de.civitascore.configadapter.nifi.flow.stage.PlanContext;
 import de.civitascore.configadapter.nifi.flow.stage.Processor;
 import de.civitascore.configadapter.nifi.flow.stage.SinkStage;
 import de.civitascore.configadapter.nifi.mapping.GeometryEncoding;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -52,6 +52,7 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
   static final String ENTITY_TYPE = "Entity Type";
   static final String ENTITY_ID_FIELD = "Entity Id Field";
   static final String CONTEXT_URL = "Context URL";
+  static final String LINKED_CONTEXTS = "Linked Contexts";
   static final String ATTRIBUTE_TYPES = "Attribute Types";
   static final String VALUE_SCHEMAS = "Value Schemas";
   static final String REQUIRED_ATTRIBUTES = "Required Attributes";
@@ -141,7 +142,8 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
           // one entity type (spec D5): each writes only part of the attributes and the upsert
           // (options=update) merges them, so no pipeline can require all of them. A single
           // pipeline must deliver the required attributes itself.
-          ctx.sharedSink() ? List.of() : schemas.required());
+          ctx.sharedSink() ? List.of() : schemas.required(),
+          ctx.ngsiLdElements());
     } catch (UnresolvableDataStructureException e) {
       throw new FatalAdapterException(
           AdapterErrorCode.UNRESOLVABLE_DATA_STRUCTURE, e, e.getMessage());
@@ -172,6 +174,16 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
     out.putSinkProperty(ENTITY_ID_FIELD, spec.entityIdField());
     out.putSinkProperty(
         CONTEXT_URL, contextUrl(contextBase, spec.datasetId(), spec.element(), spec.entityType()));
+    if (!spec.linkedElements().isEmpty()) {
+      // The context of each other entity type defines its name for the objectType of a link.
+      Map<String, String> linked = new LinkedHashMap<>();
+      for (Map.Entry<String, String> type : spec.linkedElements().entrySet()) {
+        linked.put(
+            type.getKey(),
+            contextUrl(contextBase, spec.datasetId(), type.getValue(), type.getKey()));
+      }
+      out.putSinkProperty(LINKED_CONTEXTS, toJson(MAPPER.writer(), linked));
+    }
     out.putSinkProperty(ATTRIBUTE_TYPES, toJson(MAPPER.writer(), spec.attributeTypes()));
     if (!spec.valueSchemas().isEmpty()) {
       out.putSinkProperty(VALUE_SCHEMAS, toJson(SORTED, spec.valueSchemas()));
@@ -234,12 +246,7 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
             "NGSI_LD sink requires the '" + key + "' property");
       }
     }
-    Processor errorSink = ctx.loadProcessor(Fragment.LOG_MESSAGE, null);
-    setExpression(
-        errorSink,
-        "log-message",
-        "Pipeline record dropped: reason=${ngsild.error.message} file=${uuid}");
-    ctx.addProcessor(errorSink);
+    Processor errorSink = ctx.addErrorSink("reason=${ngsild.error.message} file=${uuid}");
     for (Processor failureSource : upstreamFailureSources) {
       ctx.addConnection(failureSource, errorSink, "failure");
     }

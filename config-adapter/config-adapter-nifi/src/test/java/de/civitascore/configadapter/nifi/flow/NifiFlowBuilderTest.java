@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.nifi.flow.NifiFlowBuilder.FlowBuildSpec;
+import de.civitascore.configadapter.nifi.flow.stage.BuildContext;
 import de.civitascore.configadapter.nifi.flow.stage.sink.FrostSinkStage;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttSourceStage;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttTruststoreConfig;
@@ -928,5 +929,16 @@ class NifiFlowBuilderTest {
     assertTrue(hasConnection(flow, putId, log.get("identifier").asText(), "failure"));
     assertTrue(hasConnection(flow, putId, putId, "retry"));
     assertFalse(hasConnection(flow, putId, log.get("identifier").asText(), "retry"));
+  }
+
+  @Test
+  void everyDataSinkLogsADroppedRecordWithTheTextThatTheFailureCheckMatches() throws Exception {
+    for (FlowBuildSpec spec :
+        List.of(mqttToPostgis(mapping()), frostSink(), NifiTestFixtures.mqttToNgsiLd())) {
+      JsonNode log = component(build(spec), "processors", "LogMessage");
+      String message = log.path("properties").path("log-message").asText();
+      assertTrue(
+          message.startsWith(BuildContext.DROPPED_RECORD_MESSAGE + ": "), spec + ": " + message);
+    }
   }
 }

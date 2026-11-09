@@ -1325,6 +1325,36 @@ class NifiSagaHandlerTest {
     assertTrue(properties.path("Value Schemas").asText().contains("temperature"));
   }
 
+  @Test
+  void anNgsiLdProcessorGetsTheContextsOfTheOtherEntityTypesOfTheDataset() throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-a");
+    String deviceElement =
+        "urn:core:dataset:acme:element:device:0b6e2d4c-1a3f-4e5d-8c7b-9a0f1e2d3c4b:2.0.0";
+    Map<String, Object> command =
+        ngsiLdCommandMap("DEPLOY_PIPELINES", ngsiLdPipeline("p-a", "ADD", "ds-a"));
+    command.put(
+        "datasinks",
+        List.of(
+            Map.of(
+                "id", "sk-weather",
+                "type", "NGSI_LD",
+                "configuration", Map.of("element", NGSI_ELEMENT, "entityType", "WeatherObserved")),
+            Map.of(
+                "id", "sk-device",
+                "type", "NGSI_LD",
+                "configuration", Map.of("element", deviceElement, "entityType", "Device")),
+            Map.of("id", "sk-table", "type", "POSTGIS", "configuration", Map.of())));
+
+    ngsiLdHandler().handle(SagaCommandMessage.fromMap(command));
+
+    JsonNode properties = deployedNgsiLdProcessors(1).get("pipeline-p-a").get("properties");
+    assertEquals(
+        "{\"Device\":\"http://portal-backend:8080/v1/contexts/3f2b8c1e-6a4d-4e2f-9b7a-1c5d8e9f0a12/"
+            + deviceElement
+            + ":Device\"}",
+        properties.path("Linked Contexts").asText());
+  }
+
   /**
    * R-17: only the processor counts the retries (Max Retries). A framework retry of the
    * relationship retry would multiply the attempts (about 66 instead of 6).

@@ -16,6 +16,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 /**
@@ -31,6 +32,8 @@ import java.util.regex.Pattern;
  * @param valueSchemas the JSON Schema of the value per attribute name, the same as the guard plugin
  *     validates API writes with; an attribute without an entry is not validated
  * @param requiredAttributes the attribute names a record must have a value for
+ * @param linkedElements the element per other entity type with an NGSI-LD storage in the dataset,
+ *     sorted by type; a link to one of these types gets its objectType
  */
 public record NgsiLdSinkSpec(
     String datasetId,
@@ -39,7 +42,8 @@ public record NgsiLdSinkSpec(
     String entityIdField,
     Map<String, String> attributeTypes,
     Map<String, Map<String, Object>> valueSchemas,
-    List<String> requiredAttributes)
+    List<String> requiredAttributes,
+    Map<String, String> linkedElements)
     implements SinkSpec {
 
   /** The entity type rule of the data storage configuration. */
@@ -71,6 +75,11 @@ public record NgsiLdSinkSpec(
             ? Map.of()
             : Collections.unmodifiableMap(new LinkedHashMap<>(valueSchemas));
     requiredAttributes = requiredAttributes == null ? List.of() : List.copyOf(requiredAttributes);
+    // Sorted, so that the property value does not change between runs (snapshot bytes).
+    Map<String, String> linked =
+        linkedElements == null ? new TreeMap<>() : new TreeMap<>(linkedElements);
+    linked.remove(entityType);
+    linkedElements = Collections.unmodifiableMap(linked);
   }
 
   /** Rejects an entity type outside {@code ^[A-Za-z][A-Za-z0-9_]{0,62}$}. */

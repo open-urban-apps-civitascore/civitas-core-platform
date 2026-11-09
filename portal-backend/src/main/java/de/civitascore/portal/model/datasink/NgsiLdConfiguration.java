@@ -5,7 +5,7 @@ import lombok.Data;
 
 /**
  * Input configuration shape for an {@code NGSI_LD} DataSink. One sink holds the entities of one
- * NGSI-LD entity type; the entity IDs carry the dataset ID. The allowlist of notification targets
+ * NGSI-LD entity type, in the broker tenant of the dataset. The allowlist of notification targets
  * is on the named NGSI-LD API (R-49), not here.
  */
 @Schema(description = "Configuration for an NGSI_LD data sink")
