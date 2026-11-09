@@ -9,6 +9,11 @@ import { FormTextArea } from '@/components/form/fields/FormTextArea'
 import { TextField } from '@/components/form/fields/TextField'
 import { LoadingSpinner } from '@/components/loading-spinner/LoadingSpinner'
 import { SubHeader } from '@/components/page-header/sub-header/SubHeader'
+import {
+  DatasetPermissionSubject,
+  useDatasetCreatePermissions,
+  useDatasetPermissions,
+} from '@/hooks/use-dataset-permissions'
 import { usePermissions } from '@/hooks/use-permissions'
 import { cn } from '@/lib/utils'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
@@ -23,14 +28,17 @@ interface BaseInfoFormProps {
   isReadOnly: boolean
   isLoading: boolean
   datapoolOptions: SelectOption[]
+  dataset: DatasetPermissionSubject
 }
 export const BaseInfoForm = (props: BaseInfoFormProps) => {
-  const { form, isReadOnly, isLoading, datapoolOptions } = props
+  const { form, isReadOnly, isLoading, datapoolOptions, dataset } = props
   const t = useTranslations('datasets')
   const tCommon = useTranslations('common')
 
   const { hasPermission, hasScopedPermission } = usePermissions()
   const canReadDatapools = hasPermission(PERMISSION_NAMES.DATAPOOL_READ)
+  const { canChangePool } = useDatasetPermissions(dataset)
+  const { canCreateInPool, canCreateWithoutPool } = useDatasetCreatePermissions()
 
   const [isWarningModalOpen, setIsWarningModalOpen] = useState(false)
   const [pendingDatapoolId, setPendingDatapoolId] = useState<string | null>(null)
@@ -41,9 +49,19 @@ export const BaseInfoForm = (props: BaseInfoFormProps) => {
   const isAssignedDatapoolAnonymous =
     !!datapoolId && !hasScopedPermission(PERMISSION_NAMES.DATAPOOL_READ, ASSIGNMENT_SCOPE_TYPES.DATAPOOL, datapoolId)
 
+  // The list shows only the pools the user may move the dataset into (pools they may create datasets in).
+  // The pool the dataset is in now is always shown too, even without that permission.
+  const currentDatapoolId = dataset.datapool?.id
+  const allowedDatapoolOptions = datapoolOptions.filter(
+    option => option.value === currentDatapoolId || canCreateInPool(option.value),
+  )
+
   const permissionGuardedDatapoolOptions = isAssignedDatapoolAnonymous
-    ? [{ value: datapoolId, label: t('anonymousDatapool') }, ...datapoolOptions.filter(o => o.value !== datapoolId)]
-    : datapoolOptions
+    ? [
+        { value: datapoolId, label: t('anonymousDatapool') },
+        ...allowedDatapoolOptions.filter(option => option.value !== datapoolId),
+      ]
+    : allowedDatapoolOptions
 
   return (
     <>
@@ -80,7 +98,8 @@ export const BaseInfoForm = (props: BaseInfoFormProps) => {
                   options={permissionGuardedDatapoolOptions}
                   form={form}
                   name="datapoolId"
-                  disabled={isReadOnly || !canReadDatapools}
+                  disabled={isReadOnly || !canReadDatapools || !canChangePool}
+                  isPlaceholderDisabled={!!currentDatapoolId && !canCreateWithoutPool}
                   data-testid="datapoolSelect"
                   onChange={value => {
                     setPendingDatapoolId(value === 'none' ? null : value)

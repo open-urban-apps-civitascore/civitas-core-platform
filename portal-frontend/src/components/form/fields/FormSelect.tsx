@@ -24,6 +24,7 @@ export interface AccessibleSelectProps<T extends FieldValues> {
   // eslint-disable-next-line react/boolean-prop-naming
   disabled?: boolean
   hasPlaceholderWhenDisabled?: boolean
+  isPlaceholderDisabled?: boolean
   selectTriggerProps?: SelectTriggerProps
   onChange?: (value: string) => void
   formItemProps?: DetailedHTMLProps<HTMLAttributes<HTMLDivElement>, HTMLDivElement>
@@ -40,6 +41,7 @@ export const FormSelect = <T extends FieldValues>(props: AccessibleSelectProps<T
     required = false,
     disabled = false,
     hasPlaceholderWhenDisabled = false,
+    isPlaceholderDisabled = false,
     selectTriggerProps,
     onChange,
     formItemProps,
@@ -88,7 +90,11 @@ export const FormSelect = <T extends FieldValues>(props: AccessibleSelectProps<T
               </SelectTrigger>
               <SelectContent data-testid={`${name}SelectContent`}>
                 {placeholder && (
-                  <SelectItem data-testid={`${name}SelectItemPlaceholder`} value="none" disabled={required}>
+                  <SelectItem
+                    data-testid={`${name}SelectItemPlaceholder`}
+                    value="none"
+                    disabled={required || isPlaceholderDisabled}
+                  >
                     {placeholder}
                   </SelectItem>
                 )}

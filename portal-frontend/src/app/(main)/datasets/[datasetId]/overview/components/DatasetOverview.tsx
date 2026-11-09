@@ -433,6 +433,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
                 isReadOnly={isReadOnly}
                 isLoading={isLoading}
                 datapoolOptions={datapoolOptions}
+                dataset={dataset}
               />
             </ContentCard>
 

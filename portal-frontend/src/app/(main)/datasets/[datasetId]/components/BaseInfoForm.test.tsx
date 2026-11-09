@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { FormProvider, useForm } from 'react-hook-form'
 import { vi } from 'vitest'
 
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
+import { DatasetPermissionSubject } from '@/hooks/use-dataset-permissions'
 import { PERMISSION_NAMES, PermissionName } from '@/types/currentUser'
-import { DatasetFormDraft } from '@/types/datasets'
+import { DATASET_STATUS_TYPES, DatasetFormDraft } from '@/types/datasets'
 
 import { BaseInfoForm } from './BaseInfoForm'
 
@@ -20,10 +21,15 @@ vi.mock('@/app/services/api/users/clientRequests', () => ({
   useGetCurrentUser: vi.fn(),
 }))
 
-const mockCurrentUser = (
-  permissions: PermissionName[],
-  scopeType: 'TENANT' | 'DATAPOOL' = 'TENANT',
-  scopeId: string | null = null,
+// Lets the user edit the dataset and move it into every pool.
+const MOVE_PERMISSIONS: PermissionName[] = [
+  PERMISSION_NAMES.DATASET_UPDATE,
+  PERMISSION_NAMES.DATASET_CREATE,
+  PERMISSION_NAMES.DATAPOOL_UPDATE,
+]
+
+const mockAssignments = (
+  assignments: { scopeType: string; scopeId: string | null; permissions: PermissionName[] }[],
 ) => {
   vi.mocked(useGetCurrentUser).mockReturnValue({
     data: {
@@ -32,15 +38,32 @@ const mockCurrentUser = (
       title: 'MR' as const,
       firstName: 'Test',
       lastName: 'User',
-      assignments: [{ scopeType, scopeId, permissions }],
+      assignments,
     },
   } as ReturnType<typeof useGetCurrentUser>)
 }
+
+const mockCurrentUser = (
+  permissions: PermissionName[],
+  scopeType: 'TENANT' | 'DATAPOOL' = 'TENANT',
+  scopeId: string | null = null,
+  tenantPermissions: PermissionName[] = MOVE_PERMISSIONS,
+) =>
+  mockAssignments([
+    { scopeType, scopeId, permissions },
+    { scopeType: 'TENANT', scopeId: null, permissions: tenantPermissions },
+  ])
 
 const mockedDatapoolOptions = [
   { value: 'datapool-1', label: 'Datapool 1' },
   { value: 'datapool-2', label: 'Datapool 2' },
 ]
+
+const mockedDataset: DatasetPermissionSubject = {
+  id: '1',
+  dataSetStatus: DATASET_STATUS_TYPES.DRAFT,
+  datapool: { id: 'datapool-1', name: 'Datapool 1' },
+}
 
 const TestWrapper = ({ isReadOnly = true, isLoading = false }: { isReadOnly?: boolean; isLoading?: boolean }) => {
   const form = useForm<DatasetFormDraft>({
@@ -54,7 +77,13 @@ const TestWrapper = ({ isReadOnly = true, isLoading = false }: { isReadOnly?: bo
   })
   return (
     <FormProvider {...form}>
-      <BaseInfoForm form={form} isReadOnly={isReadOnly} isLoading={isLoading} datapoolOptions={mockedDatapoolOptions} />
+      <BaseInfoForm
+        form={form}
+        isReadOnly={isReadOnly}
+        isLoading={isLoading}
+        datapoolOptions={mockedDatapoolOptions}
+        dataset={mockedDataset}
+      />
     </FormProvider>
   )
 }
@@ -93,7 +122,7 @@ describe('BaseInfoForm', () => {
       const form = useForm<DatasetFormDraft>({ defaultValues: { id: '1', name: '' } })
       return (
         <FormProvider {...form}>
-          <BaseInfoForm form={form} isReadOnly={true} isLoading={false} datapoolOptions={[]} />
+          <BaseInfoForm form={form} isReadOnly={true} isLoading={false} datapoolOptions={[]} dataset={mockedDataset} />
         </FormProvider>
       )
     }
@@ -136,7 +165,7 @@ describe('BaseInfoForm', () => {
       const form = useForm<DatasetFormDraft>({ defaultValues: { id: '1', name: 'Dataset 1' } })
       return (
         <FormProvider {...form}>
-          <BaseInfoForm form={form} isReadOnly={true} isLoading={false} datapoolOptions={[]} />
+          <BaseInfoForm form={form} isReadOnly={true} isLoading={false} datapoolOptions={[]} dataset={mockedDataset} />
         </FormProvider>
       )
     }
@@ -163,7 +192,13 @@ describe('BaseInfoForm', () => {
         const form = useForm<DatasetFormDraft>({ defaultValues: { id: '1', name: 'Dataset 1', datapoolId: null } })
         return (
           <FormProvider {...form}>
-            <BaseInfoForm form={form} isReadOnly={false} isLoading={false} datapoolOptions={[]} />
+            <BaseInfoForm
+              form={form}
+              isReadOnly={false}
+              isLoading={false}
+              datapoolOptions={[]}
+              dataset={mockedDataset}
+            />
           </FormProvider>
         )
       }
@@ -184,6 +219,159 @@ describe('BaseInfoForm', () => {
       expect(screen.getAllByText('anonymousDatapool').length).toBeGreaterThan(0)
       expect(screen.queryByText('Datapool 1')).not.toBeInTheDocument()
       expect(screen.getByText('Datapool 2')).toBeInTheDocument()
+    })
+  })
+
+  describe('Datapool move permissions', () => {
+    const POOL_OPTIONS = [
+      { value: 'datapool-1', label: 'Datapool 1' },
+      { value: 'datapool-2', label: 'Datapool 2' },
+      { value: 'datapool-3', label: 'Datapool 3' },
+    ]
+
+    const renderForm = (dataset = mockedDataset) => {
+      const Wrapper = () => {
+        const form = useForm<DatasetFormDraft>({
+          defaultValues: { id: '1', name: 'Dataset 1', description: 'Description', datapoolId: 'datapool-1' },
+        })
+        return (
+          <FormProvider {...form}>
+            <BaseInfoForm
+              form={form}
+              isReadOnly={false}
+              isLoading={false}
+              datapoolOptions={POOL_OPTIONS}
+              dataset={dataset}
+            />
+          </FormProvider>
+        )
+      }
+      render(<Wrapper />)
+    }
+
+    it('lists only the pools the user may create datasets in, and keeps the current pool', () => {
+      mockAssignments([
+        {
+          scopeType: 'TENANT',
+          scopeId: null,
+          permissions: [
+            PERMISSION_NAMES.DATAPOOL_READ,
+            PERMISSION_NAMES.DATASET_UPDATE,
+            PERMISSION_NAMES.DATAPOOL_UPDATE,
+          ],
+        },
+        { scopeType: 'DATAPOOL', scopeId: 'datapool-2', permissions: [PERMISSION_NAMES.DATASET_CREATE] },
+      ])
+      renderForm()
+      fireEvent.click(screen.getByRole('combobox'))
+      const list = within(screen.getByTestId('datapoolIdSelectContent'))
+      expect(list.getByText('Datapool 1')).toBeInTheDocument()
+      expect(list.getByText('Datapool 2')).toBeInTheDocument()
+      expect(list.queryByText('Datapool 3')).not.toBeInTheDocument()
+    })
+
+    it('enables the select when the user may change the pool', () => {
+      mockCurrentUser([PERMISSION_NAMES.DATAPOOL_READ])
+      renderForm()
+      expect(screen.getByRole('combobox')).not.toBeDisabled()
+    })
+
+    it.each([
+      ['DATASET_UPDATE', PERMISSION_NAMES.DATASET_UPDATE],
+      ['DATAPOOL_UPDATE on the current pool', PERMISSION_NAMES.DATAPOOL_UPDATE],
+    ])('disables the select without %s', (_name, missing) => {
+      mockCurrentUser(
+        [PERMISSION_NAMES.DATAPOOL_READ],
+        'TENANT',
+        null,
+        MOVE_PERMISSIONS.filter(permission => permission !== missing),
+      )
+      renderForm()
+      expect(screen.getByRole('combobox')).toBeDisabled()
+    })
+
+    it('disables the select for a released dataset without DATASET_RELEASE', () => {
+      mockCurrentUser([PERMISSION_NAMES.DATAPOOL_READ])
+      renderForm({ ...mockedDataset, dataSetStatus: DATASET_STATUS_TYPES.AVAILABLE })
+      expect(screen.getByRole('combobox')).toBeDisabled()
+    })
+
+    it('enables the select for a released dataset with DATASET_RELEASE', () => {
+      mockCurrentUser([PERMISSION_NAMES.DATAPOOL_READ], 'TENANT', null, [
+        ...MOVE_PERMISSIONS,
+        PERMISSION_NAMES.DATASET_RELEASE,
+      ])
+      renderForm({ ...mockedDataset, dataSetStatus: DATASET_STATUS_TYPES.AVAILABLE })
+      expect(screen.getByRole('combobox')).not.toBeDisabled()
+    })
+
+    it('enables the "no pool" item with a tenant-wide DATASET_CREATE', () => {
+      mockCurrentUser([PERMISSION_NAMES.DATAPOOL_READ])
+      renderForm()
+      fireEvent.click(screen.getByRole('combobox'))
+      expect(screen.getByTestId('datapoolIdSelectItemPlaceholder')).not.toHaveAttribute('aria-disabled', 'true')
+    })
+
+    it('disables the "no pool" item without a tenant-wide DATASET_CREATE', () => {
+      mockAssignments([
+        {
+          scopeType: 'TENANT',
+          scopeId: null,
+          permissions: [
+            PERMISSION_NAMES.DATAPOOL_READ,
+            PERMISSION_NAMES.DATASET_UPDATE,
+            PERMISSION_NAMES.DATAPOOL_UPDATE,
+          ],
+        },
+        {
+          scopeType: 'DATAPOOL',
+          scopeId: 'datapool-2',
+          permissions: [PERMISSION_NAMES.DATASET_CREATE],
+        },
+      ])
+      renderForm()
+      fireEvent.click(screen.getByRole('combobox'))
+      expect(screen.getByTestId('datapoolIdSelectItemPlaceholder')).toHaveAttribute('aria-disabled', 'true')
+    })
+  })
+
+  describe('Datapool move permissions for a dataset without a pool', () => {
+    const renderWithoutPool = () => {
+      const Wrapper = () => {
+        const form = useForm<DatasetFormDraft>({
+          defaultValues: { id: '1', name: 'Dataset 1', description: 'Description', datapoolId: null },
+        })
+        return (
+          <FormProvider {...form}>
+            <BaseInfoForm
+              form={form}
+              isReadOnly={false}
+              isLoading={false}
+              datapoolOptions={mockedDatapoolOptions}
+              dataset={{ ...mockedDataset, datapool: null }}
+            />
+          </FormProvider>
+        )
+      }
+      render(<Wrapper />)
+    }
+
+    it('keeps the "no pool" item enabled without a tenant-wide DATASET_CREATE, as it is the current state', () => {
+      mockAssignments([
+        {
+          scopeType: 'TENANT',
+          scopeId: null,
+          permissions: [
+            PERMISSION_NAMES.DATAPOOL_READ,
+            PERMISSION_NAMES.DATASET_UPDATE,
+            PERMISSION_NAMES.DATAPOOL_UPDATE,
+          ],
+        },
+        { scopeType: 'DATAPOOL', scopeId: 'datapool-2', permissions: [PERMISSION_NAMES.DATASET_CREATE] },
+      ])
+      renderWithoutPool()
+      fireEvent.click(screen.getByRole('combobox'))
+      expect(screen.getByTestId('datapoolIdSelectItemPlaceholder')).not.toHaveAttribute('aria-disabled', 'true')
     })
   })
 
@@ -223,7 +411,13 @@ describe('BaseInfoForm', () => {
         capturedForm = form
         return (
           <FormProvider {...form}>
-            <BaseInfoForm form={form} isReadOnly={false} isLoading={false} datapoolOptions={mockedDatapoolOptions} />
+            <BaseInfoForm
+              form={form}
+              isReadOnly={false}
+              isLoading={false}
+              datapoolOptions={mockedDatapoolOptions}
+              dataset={mockedDataset}
+            />
           </FormProvider>
         )
       }

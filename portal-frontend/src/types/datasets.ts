@@ -150,6 +150,13 @@ export const DatasetCreateFormSchema = z.object({
     .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
 })
 
+// Without a tenant-wide DATASET_CREATE the user must choose a pool. The API would answer 403 otherwise.
+export const getDatasetCreateFormSchema = (canCreateWithoutPool: boolean) =>
+  DatasetCreateFormSchema.refine(data => canCreateWithoutPool || !!data.datapoolId, {
+    message: 'common.errors.required',
+    path: ['datapoolId'],
+  })
+
 export type DatasetCreateFormData = z.input<typeof DatasetCreateFormSchema>
 
 // ---------- Draft Mode (minimal validation) ----------
