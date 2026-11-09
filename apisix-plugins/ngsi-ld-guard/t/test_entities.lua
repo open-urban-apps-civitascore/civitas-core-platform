@@ -181,6 +181,14 @@ return function(T)
         -- the own type is defined by the own context
         T.ok(write(spot('"ParkingSpot"', '"' .. pub .. '"')))
         T.ok(write(spot('"ParkingSpot"')))
+        -- a later context redefines the names it shares with an earlier one (JSON-LD): the
+        -- context of the entity type must define its attributes, so it comes after the other
+        local with_capacity = '{"id":"' .. id1 .. '","type":"ParkingSpot","status":{"value":"free"},'
+            .. '"capacity":{"value":3},' .. site_ref:format('"ParkingSite"') .. ',"@context":%s}'
+        _, st, reason = write(with_capacity:format(both))
+        T.eq(st, 400, "capacity would expand with the context of ParkingSite")
+        T.ok(reason:find("capacity", 1, true), reason)
+        T.ok(write(with_capacity:format('["' .. site_pub .. '","' .. pub .. '"]')))
         -- not a type of the Dataset, not a name, or not on a link
         T.denied(400, write(spot('"Device"', both)))
         T.denied(400, write(spot('1', both)))

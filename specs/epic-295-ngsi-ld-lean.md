@@ -316,7 +316,7 @@ Feature: NGSI-LD API for Datasets, lean variant
   # AC-41 · #2637
   Scenario: Linked entities of the own Dataset are embedded
     Given the entity "urn:ngsi-ld:ParkingSpot:42" of P has a Relationship to "urn:ngsi-ld:ParkingSite:1" of P with objectType "ParkingSite"
-    And the write named the @context of ParkingSpot and of ParkingSite
+    And the write named the @context of ParkingSite and, last, of ParkingSpot
     When a Data Consumer of P requests the entity with join=inline on the API of P
     Then the response embeds "urn:ngsi-ld:ParkingSite:1"
     And with join=flat the list contains "urn:ngsi-ld:ParkingSite:1"
@@ -680,9 +680,9 @@ Feature: NGSI-LD API for Datasets, lean variant
 - **Batch with an invalid entry:** the whole batch is rejected with 400 and the
   violations; nothing of it is written (AC-19).
 - **Write without a type in the body** (`/attrs`, a PATCH of an entity without
-  `type`): the gateway checks each attribute against the entity types whose
-  `@context` the request names (declared in one of them, value valid against its
-  C4 schema); the broker stores the attribute under the term of that context. The
+  `type`): the gateway checks each attribute against the entity type whose
+  `@context` of the request defines it last (declared there, value valid against
+  its C4 schema); the broker stores the attribute under the term of that context. The
   default `@context` (AC-43) is added only when the Dataset has one entity type;
   with several types the client sends `Link` or `@context`, else 400 (D23). A
   write names its `@context` in the body or as `Link`, not both (400).

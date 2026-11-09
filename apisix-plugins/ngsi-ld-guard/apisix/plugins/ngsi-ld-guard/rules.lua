@@ -367,6 +367,7 @@ function _M.build_index(conf)
         attrs = {},          -- attribute name -> list of { type_name, ngsi, schema }
         core_context = conf.core_context,
         contexts = {},       -- internal @context URLs of the entity types
+        type_of_context = {},  -- internal @context URL -> entity type name
         context_ids = {},    -- context ID <URN>:<entity type> -> its internal @context URL
         public_base = conf.context_public_base,
         internal_base = conf.context_internal_base,
@@ -398,6 +399,9 @@ function _M.build_index(conf)
         idx.types[et.type] = t
         idx.type_names[#idx.type_names + 1] = et.type
         add_context(et.context_url)
+        if type(et.context_url) == "string" then
+            idx.type_of_context[et.context_url] = et.type
+        end
         for name, ngsi in pairs(t.attributes) do
             local list = idx.attrs[name]
             if not list then
@@ -1121,40 +1125,42 @@ local function object_types_of(t, idx, skip)
 end
 
 
--- The internal URLs of the accepted contexts among `urls` (the body) and `link_url` (the Link
--- header) as a set, and whether there is one.
-local function context_set(idx, urls, link_url)
-    local have, any = {}, false
-    local function add(url)
-        local n = _M.context_internal(idx, url)
-        if n then
-            have[n] = true
-            any = true
-        end
-    end
+-- The internal URLs of the accepted contexts of a request, in their order: `urls` (the body)
+-- or `link_url` (the Link header).
+local function context_order(idx, urls, link_url)
+    local order = new_array()
     for _, url in ipairs(urls or {}) do
-        add(url)
+        order[#order + 1] = _M.context_internal(idx, url)
     end
     if link_url then
-        add(link_url)
+        order[#order + 1] = _M.context_internal(idx, link_url)
     end
-    return have, any
+    return order
 end
 
 
--- The entity types whose @context is among `urls` (the body) and `link_url` (the Link header),
--- in configuration order, or nil when there is none. The broker expands the names of a fragment
--- without type with these contexts.
-function _M.context_types(idx, urls, link_url)
-    local have = context_set(idx, urls, link_url)
-    local out
-    for _, tn in ipairs(idx.type_names) do
-        if have[_M.to_internal(idx, idx.types[tn].context_url)] then
-            out = out or new_array()
-            out[#out + 1] = tn
+-- The entity type whose context defines the attribute `name` for the broker: the last context
+-- in `order` whose type declares it, because a later JSON-LD context redefines a term.
+local function defining_type(idx, order, name)
+    local found
+    for _, url in ipairs(order) do
+        local tn = idx.type_of_context[url]
+        if tn and idx.types[tn].attributes[name] then
+            found = tn
         end
     end
-    return out
+    return found
+end
+
+
+-- The types whose declarations of `name` apply: the types of the entity, else the type whose
+-- context of the request defines it, else (no context) all types of the Dataset.
+local function decl_types_for(idx, name, type_names, order)
+    if type_names or #order == 0 then
+        return type_names
+    end
+    local tn = defining_type(idx, order, name)
+    return tn and { tn } or {}
 end
 
 
@@ -1233,17 +1239,17 @@ function _M.validate_entity(e, idx, opts)
     elseif opts.mode ~= "partial" then
         return nil, 400, "the entity type is missing"
     end
-    -- A fragment without type (PATCH /entities/{id}) is checked against the types whose
-    -- @context the request names, else against all types of the Dataset.
+    -- A fragment without type (PATCH /entities/{id}) is checked against the type whose @context
+    -- of the request defines each attribute, else against all types of the Dataset.
     if e.scope ~= nil and type(e.scope) ~= "string" and not is_array(e.scope) then
         return nil, 400, "scope must be a string or a list of strings"
     end
-    local decl_types = type_names or _M.context_types(idx, contexts, opts.link_url)
+    local order = context_order(idx, contexts, opts.link_url)
     local attributes = new_array()
     for name, raw in pairs(e) do
         if not ENTITY_MEMBERS[name] then
             attributes[#attributes + 1] = name
-            local decls = _M.decls_for(idx, name, decl_types)
+            local decls = _M.decls_for(idx, name, decl_types_for(idx, name, type_names, order))
             if decls and #decls > 0 then
                 ok, st, r = _M.validate_attribute(name, raw, decls, {
                     key_values = opts.key_values,
@@ -1399,47 +1405,52 @@ end
 
 -- The contexts of a write must define every name it uses (AC-43), else the broker expands the
 -- name with the default vocabulary: the entity types of the body, the types named in
--- `objectType`, and for a fragment without type a type that declares each attribute. The core
--- context alone defines none of them. The contexts are those of the body (`fact.contexts`) and of
--- the Link header (`link_url`); without both, the context the plugin adds (add_default_context,
--- default_context_link) counts. Returns true, or nil, 400, reason.
+-- `objectType`, and each attribute with the context of a type that declares it for the entity.
+-- The core context alone defines none of them. A later context redefines the names it shares
+-- with an earlier one, so the context of the entity type comes after the others. The contexts
+-- are those of the body (`fact.contexts`) or of the Link header (`link_url`); without both, the
+-- context the plugin adds (add_default_context, default_context_link) counts. Returns true, or
+-- nil, 400, reason.
 function _M.check_contexts(fact, idx, link_url)
-    local have, any = context_set(idx, fact.contexts, link_url)
-    if not any then
-        local names = fact.types and #fact.types > 0 and fact.types or only_type(idx)
+    local typed = fact.types and #fact.types > 0
+    local order = context_order(idx, fact.contexts, link_url)
+    if #order == 0 then
+        local names = typed and fact.types or only_type(idx)
         if not names then
             return true    -- the plugin answers NO_CONTEXT when it adds the context
         end
         for _, tn in ipairs(names) do
             local t = idx.types[tn]
             if t then
-                have[_M.to_internal(idx, t.context_url)] = true
+                order[#order + 1] = _M.to_internal(idx, t.context_url)
             end
         end
+    end
+    local have = {}
+    for _, url in ipairs(order) do
+        have[url] = true
     end
     local function defined(tn)
         local t = idx.types[tn]
         return t ~= nil and have[_M.to_internal(idx, t.context_url)] == true
     end
+    local own = {}
     for _, tn in ipairs(fact.types or {}) do
         if not defined(tn) then
             return nil, 400, "the @context of the request does not define the entity type " .. tn
                 .. "; send the @context of " .. tn
         end
+        own[tn] = true
     end
-    if not fact.types or #fact.types == 0 then
-        for _, name in ipairs(fact.attributes or {}) do
-            local found = false
-            for _, d in ipairs(idx.attrs[name] or {}) do
-                if defined(d.type_name) then
-                    found = true
-                    break
-                end
-            end
-            if not found then
-                return nil, 400, "the @context of the request does not define the attribute "
-                    .. name .. "; send the @context of its entity type"
-            end
+    for _, name in ipairs(fact.attributes or {}) do
+        local tn = defining_type(idx, order, name)
+        if not tn then
+            return nil, 400, "the @context of the request does not define the attribute "
+                .. name .. "; send the @context of its entity type"
+        end
+        if typed and not own[tn] then
+            return nil, 400, "the @context of " .. tn .. " redefines the attribute " .. name
+                .. "; send the @context of the entity type last"
         end
     end
     for _, tn in ipairs(fact.object_types or {}) do
@@ -1479,7 +1490,8 @@ function _M.validate_attribute_fragment(name, body, idx, opts)
             copy[k] = v
         end
     end
-    local decls = _M.decls_for(idx, name, _M.context_types(idx, contexts, opts.link_url))
+    local decls = _M.decls_for(idx, name,
+        decl_types_for(idx, name, nil, context_order(idx, contexts, opts.link_url)))
     if decls and #decls > 0 then
         ok, st, r = _M.validate_attribute(name, copy, decls, opts)
         if not ok then
