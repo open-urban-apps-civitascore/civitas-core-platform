@@ -97,7 +97,7 @@ teardown is the exception, because the table it drops is named only in the sink 
   deployment runs, and their absence fails startup — every delete saga runs `DELETE_PROJECT`, whatever the dataset's
   sinks are. `nifi`, `geoserver`, `postgis` and `ngsild` resolve lazily per step, so a deployment without them boots; a
   forward step reaching an absent handler raises a saga failure routed through the normal path rather than crashing.
-  Exception: a step with the field `skipWithoutHandler=true` is skipped with a WARN. The NGSI-LD `REMOVE_CONTEXTS` (unrelease) and
+  Exception: a step with the field `skipWithoutHandler=true` is skipped with a WARN when its handler is switched off on purpose (for `ngsild`: `ngsild.scorpio.url` unset); a handler that failed to start fails the step. The NGSI-LD `REMOVE_CONTEXTS` (unrelease) and
   `UNPROVISION` (delete) steps use it, so a Data Owner can clean up a dataset after NGSI-LD was switched off.
 - **Compensation is best-effort.** A teardown that fails or finds no handler is recorded in `compensationErrors` and
   the chain continues; the result then reports `FAILED` rather than `COMPENSATED`. Each step records what it created

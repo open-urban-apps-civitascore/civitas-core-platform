@@ -76,7 +76,7 @@ class ScorpioClient {
   }
 
   /**
-   * Checks that Scorpio answers {@code GET /ngsi-ld/v1/types} of the tenant with 200. This also
+   * Checks that Scorpio answers {@code GET /ngsi-ld/v1/types} of the tenant with 2xx. This also
    * creates the tenant, so reads of a dataset without data return empty results.
    *
    * @throws SagaApiException otherwise

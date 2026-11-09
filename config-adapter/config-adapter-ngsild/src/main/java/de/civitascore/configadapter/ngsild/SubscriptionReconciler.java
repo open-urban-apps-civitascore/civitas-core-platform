@@ -38,9 +38,9 @@ import org.slf4j.LoggerFactory;
  *   <li>Owner without {@code DATASET_PAYLOAD_READ} on the dataset → delete.
  * </ol>
  *
- * <p>Only a known fact deletes: a fact that cannot be read (authz-repository error, a dataset that
- * does not exist, a dataset state without {@code subscriptionsEnabled}, unknown owner rights)
- * changes nothing. A failure of one subscription does not stop the others.
+ * <p>Only a known fact deletes: an authz-repository error, a dataset that does not exist or unknown
+ * owner rights change nothing, and a dataset state without {@code subscriptionsEnabled} skips only
+ * rule 1. A failure of one subscription does not stop the others.
  */
 final class SubscriptionReconciler {
 

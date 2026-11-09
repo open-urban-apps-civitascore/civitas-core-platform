@@ -48,7 +48,7 @@ final class EntityCleanup {
 
   /**
    * Deletes every entity of the dataset whose type is not in {@code keptTypes}, and its history; an
-   * empty set deletes all. Idempotent.
+   * empty set deletes every entity whose type can be read (see {@link #kept}). Idempotent.
    *
    * <p>Scorpio pages with limit and offset but keeps no stable order when timestamps are equal (for
    * example after a batch write), so one read of all pages can return an ID twice and miss another.

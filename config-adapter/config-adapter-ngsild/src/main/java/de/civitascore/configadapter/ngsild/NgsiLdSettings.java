@@ -112,7 +112,7 @@ record NgsiLdSettings(
     return grace;
   }
 
-  /** D-e (R-42): the history is on unless the value is {@code false}. */
+  /** D-e (R-42): the history is on for no value or {@code true} (any case), else off. */
   private static boolean historyEnabled(String value) {
     return value == null || value.isEmpty() || Boolean.parseBoolean(value);
   }
