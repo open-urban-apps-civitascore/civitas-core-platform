@@ -9,7 +9,9 @@
 # write, API reads and writes with validation, the Dataset boundary (the gateway sets the tenant from
 # the route, also over a tenant header of the client), subscriptions, the Temporal API, the public
 # @context and the context backend (folder of a Dataset after release, gone after unrelease and
-# delete), unrelease (subscriptions kept, no notification) and delete.
+# delete), unrelease (subscriptions kept, no notification), the deletion of subscriptions that the
+# settings of the named API no longer allow, and delete. Each release and unrelease waits for the end
+# of its saga.
 #
 # Prerequisites: ./start-portal-dev.sh with --authz=full, NiFi and the NGSI-LD stack running, with
 # the patched Scorpio image of the platform (civitas/scorpio:6.0.1-patch9, scorpio/patches) in schema
@@ -219,32 +221,29 @@ P2=$(pipeline "Locations to NGSI-LD" "$LOC_SRC_ID" "$LOC_SRC_URN")
 check "second Pipeline on the same NGSI-LD Data storage accepted (AC-46)" "True" "$([ -n "$P2" ] && echo True || echo False)"
 
 echo "== 5. Stage and release (saga)"
+# Waits until no saga of the Dataset runs, at most 5 minutes. The portal sets the status when it
+# accepts a release or an unrelease; only the end of the saga shows its result.
+wait_saga() { # wait_saga <dataset>
+    for _ in $(seq 1 100); do
+        [ "$(mgmt GET "/datasets/$1" | jget 'd.get("pendingSagaType") or ""')" = "" ] && return 0
+        sleep 3
+    done
+}
+# Release and wait for the end of the saga; prints the status.
 release() {
+    wait_saga "$1"
     mgmt POST "/datasets/$1/stage" >/dev/null
     mgmt POST "/datasets/$1/release" >/dev/null
-    local status=""
-    for _ in $(seq 1 60); do
-        status=$(mgmt GET "/datasets/$1" | jget 'd["dataSetStatus"] if not d.get("pendingSagaType") else "PENDING"')
-        [ "$status" = "AVAILABLE" ] && break
-        sleep 5
-    done
-    echo "$status"
+    wait_saga "$1"
+    mgmt GET "/datasets/$1" | jget 'd["dataSetStatus"]'
 }
-# Unrelease, repeated until the Dataset is READY: the portal rejects an unrelease while the saga
-# of the previous release is still pending.
+# Unrelease and wait for the end of the saga, which first waits for running NGSI-LD writes (the
+# request timeout of the route, AC-57); prints the status.
 unrelease() {
-    local status=""
-    for _ in $(seq 1 12); do
-        mgmt POST "/datasets/$1/unrelease" >/dev/null
-        for _ in $(seq 1 20); do
-            [ "$(mgmt GET "/datasets/$1" | jget 'd.get("pendingSagaType") or ""')" = "" ] && break
-            sleep 3
-        done
-        status=$(mgmt GET "/datasets/$1" | jget 'd["dataSetStatus"]')
-        [ "$status" = "READY" ] && break
-        sleep 5
-    done
-    echo "$status"
+    wait_saga "$1"
+    mgmt POST "/datasets/$1/unrelease" >/dev/null
+    wait_saga "$1"
+    mgmt GET "/datasets/$1" | jget 'd["dataSetStatus"]'
 }
 check "P AVAILABLE after release saga" "AVAILABLE" "$(release "$P")"
 check "W AVAILABLE after release saga" "AVAILABLE" "$(release "$W")"
@@ -308,6 +307,12 @@ check "old public @context path blocked at the gateway (D7)" "404" \
     "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $API_HOST" "$API/v1/contexts/$CTX_ID")"
 check "old public @context path blocked also with a login (D7)" "404" \
     "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $API_HOST" -H "$AUTH" "$API/v1/contexts/$CTX_ID")"
+routes_of() { # routes_of <dataset>: the number of APISIX routes of the Dataset
+    curl -s -H "X-API-KEY: ${APISIX_ADMIN_KEY:-edd1c9f034335f136f87ad84b625c8f1}" \
+        "${APISIX_ADMIN:-http://localhost:9180}/apisix/admin/routes" | python3 -c "
+import json,sys; d=json.load(sys.stdin)
+print(sum(1 for r in d.get('list', []) if '$1' in json.dumps(r['value'].get('uris', r['value'].get('uri')))))"
+}
 check "guard plugin on the route of P" "1" "$(curl -s -H "X-API-KEY: ${APISIX_ADMIN_KEY:-edd1c9f034335f136f87ad84b625c8f1}" \
     "${APISIX_ADMIN:-http://localhost:9180}/apisix/admin/routes" | python3 -c "
 import json,sys; d=json.load(sys.stdin)
@@ -491,8 +496,7 @@ echo "== 11. Unrelease keeps the subscriptions of P; no change, no notification"
 check "P READY after unrelease" "READY" "$(unrelease "$P")"
 check "folder of P removed from the context backend after unrelease (D11)" "404" "$(ctx_read "/$P/$CTX_ID")"
 check "folder of W kept on the context backend" "200" "$(ctx_read "/$W/$CTX_ID")"
-# Without the NGSI-LD route the request falls to the protected management route /v1/* (401).
-check "NGSI-LD route of P removed" "401" "$(ngsi "$P" GET "/entities/$PE:api-1" "" -H "$LINK")"
+check "NGSI-LD route of P removed" "0" "$(routes_of "$P")"
 check "data of P kept in Scorpio" "200" "$(scorpio "$P" "/entities/$PE:api-1")"
 check "own subscription kept and active" "True" \
     "$(scorpio "$P" "/subscriptions/$SUB_ID" >/dev/null; jget 'd.get("isActive", True)' < /tmp/scorpio-body)"
@@ -516,14 +520,23 @@ check "notification after the release again, with the short attribute names (Q23
     "$(case "$NEW" in *23.75*) case "$NEW" in *"#temperature"*) echo False ;; *) echo True ;; esac ;; *) echo False ;; esac)"
 check "P READY after unrelease" "READY" "$(unrelease "$P")"
 
-echo "== 11c. \"Enable subscriptions\" and \"Enable data writes\" off on P (AC-55, AC-56, AC-50)"
+echo "== 11c. Allowlist, \"Enable subscriptions\" and \"Enable data writes\" of P (AC-55, AC-56, AC-50)"
 # T-5: a named API changes only in DRAFT (DataSetMutationGuard). After the unrelease the Dataset is
 # READY: unstage it first, and check that the PATCH is accepted.
-switch() { # switch <dataset> <subscriptionsEnabled> <writesEnabled>
+switch() { # switch <dataset> <subscriptionsEnabled> <writesEnabled> [allowlist]
     check "$1 back to DRAFT" "200" "$(mgmt_code POST "/datasets/$1/unstage")"
     check "named API of $1: subscriptions $2, data writes $3" "200" \
-        "$(mgmt_code PATCH "/datasets/$1" "{\"namedApis\":[{\"name\":\"NGSI-LD\",\"slug\":\"ngsi-ld\",\"standard\":\"NGSI_LD\",\"version\":\"1.9\",\"subscriptionsEnabled\":$2,\"writesEnabled\":$3,\"notificationAllowlist\":$ALLOWLIST}]}")"
+        "$(mgmt_code PATCH "/datasets/$1" "{\"namedApis\":[{\"name\":\"NGSI-LD\",\"slug\":\"ngsi-ld\",\"standard\":\"NGSI_LD\",\"version\":\"1.9\",\"subscriptionsEnabled\":$2,\"writesEnabled\":$3,\"notificationAllowlist\":${4:-$ALLOWLIST}}]}")"
 }
+# The allowlist keeps only the target of the own subscription: the release deletes the
+# subscriptions to the other targets, the anonymous ones of section 8.
+switch "$P" true true '["http://hook.example.test/notify"]'
+check "second NGSI-LD API of P rejected" "409" \
+    "$(mgmt_code PATCH "/datasets/$P" "{\"namedApis\":[{\"name\":\"NGSI-LD\",\"slug\":\"ngsi-ld\",\"standard\":\"NGSI_LD\",\"notificationAllowlist\":$ALLOWLIST},{\"name\":\"Partner\",\"slug\":\"partner\",\"standard\":\"NGSI_LD\",\"notificationAllowlist\":$ALLOWLIST}]}")"
+check "P AVAILABLE with a smaller allowlist" "AVAILABLE" "$(release "$P")"
+check "subscriptions to targets outside the allowlist deleted at the release" "[\"$SUB_ID\"]" \
+    "$(scorpio "$P" "/subscriptions?limit=1000" >/dev/null; jget "json.dumps([s['id'] for s in d])" < /tmp/scorpio-body)"
+check "P READY after unrelease" "READY" "$(unrelease "$P")"
 switch "$P" false false
 check "P AVAILABLE with subscriptions and data writes off" "AVAILABLE" "$(release "$P")"
 check "subscriptions of P deleted when \"Enable subscriptions\" is off (AC-56)" "0" \
