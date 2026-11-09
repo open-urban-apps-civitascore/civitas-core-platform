@@ -240,6 +240,8 @@ public class FlowableTriggerConsumer {
         "hasPendingGeoSink", hasDataSinkOfType(trigger, PENDING_SINKS, DATASINK_TYPE_POSTGIS));
     variables.put(
         "hasPendingFrostSink", hasDataSinkOfType(trigger, PENDING_SINKS, DATASINK_TYPE_FROST));
+    variables.put(
+        "hasPendingNgsiLdSink", hasDataSinkOfType(trigger, PENDING_SINKS, DATASINK_TYPE_NGSI_LD));
     variables.put("hasLayers", deriveHasLayers(trigger));
 
     ProcessInstance instance =

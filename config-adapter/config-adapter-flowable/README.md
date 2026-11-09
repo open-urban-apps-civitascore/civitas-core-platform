@@ -40,6 +40,7 @@ The create saga then removes the storage of the pending sinks, the Data sinks th
 | GeoServer `DELETE_WORKSPACE` | `hasPendingGeoSink` and not `hasGeoSink` |
 | PostGIS `UNPROVISION_SINKS` | `hasPendingGeoSink` |
 | FROST `DELETE_PROJECT` with the trigger's recorded `projectId` | `hasPendingFrostSink` and not `hasFrostSink` |
+| NGSI-LD `UNPROVISION` of the Dataset's data | `hasPendingNgsiLdSink` and not `hasNgsiLdSink` |
 
 These steps follow the prune for the same reason: what they remove cannot be restored, so they have no
 compensation. A failing one fails the release and compensates the earlier steps; the portal keeps the pending
@@ -84,6 +85,7 @@ teardown is the exception, because the table it drops is named only in the sink 
 | `hasNgsiLdSink` | `datasinks` is a list holding an entry whose `type` is `NGSI_LD`, or `namedApis` holds an entry whose `standard` is `NGSI_LD` (the unrelease trigger carries no `datasinks`) |
 | `hasPendingFrostSink` | `pendingUnprovisionDatasinks` is a list holding an entry whose `type` is `FROST` |
 | `hasPendingGeoSink` | `pendingUnprovisionDatasinks` is a list holding an entry whose `type` is `POSTGIS` |
+| `hasPendingNgsiLdSink` | `pendingUnprovisionDatasinks` is a list holding an entry whose `type` is `NGSI_LD` |
 | `hasLayers` | `layers` is a non-empty list |
 | `hasPipelines` | `dataPipelines` or `pipelineIds` is a non-empty list |
 

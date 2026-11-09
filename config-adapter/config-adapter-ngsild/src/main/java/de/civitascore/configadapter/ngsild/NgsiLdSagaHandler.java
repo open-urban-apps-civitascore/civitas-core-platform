@@ -48,9 +48,10 @@ import org.owasp.encoder.Encode;
  *       longer has an {@code NGSI_LD} data sink for, for example after a change of the entity type
  *       (AC-37). Subscriptions stay. Without an {@code NGSI_LD} sink in the payload it deletes
  *       nothing.
- *   <li>{@code UNPROVISION} (delete saga): deletes the subscriptions, the entities and their
- *       history of the dataset, and its folder in the context backend. Best effort and idempotent.
- *       The empty tenant stays; Scorpio has no API to delete it.
+ *   <li>{@code UNPROVISION} (delete saga, and create saga once the last {@code NGSI_LD} sink of the
+ *       dataset is removed): deletes the subscriptions, the entities and their history of the
+ *       dataset, and its folder in the context backend. Best effort and idempotent. The empty
+ *       tenant stays; Scorpio has no API to delete it.
  *   <li>{@code RECONCILE} (timer, no dataset): see {@link SubscriptionReconciler} and {@link
  *       ContextReconciler}.
  * </ul>

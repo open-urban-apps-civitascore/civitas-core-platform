@@ -484,6 +484,71 @@ class NgsiLdBpmnTest {
     assertEquals("provision-ngsild", failedStep(instance));
   }
 
+  @Test
+  void createRemovesTheNgsiLdDataWhenTheLastNgsiLdSinkWasRemoved() {
+    ProcessInstance instance = startWithPendingNgsiLdSink(false);
+
+    assertEquals(
+        List.of("apisix:EXECUTE_STEP:CREATE_ROUTE", "ngsild:EXECUTE_STEP:UNPROVISION"), calls);
+    assertEquals(List.of("publish-success"), published(instance));
+  }
+
+  @Test
+  void createKeepsTheNgsiLdDataWhileAnActiveNgsiLdSinkRemains() {
+    ProcessInstance instance = startWithPendingNgsiLdSink(true);
+
+    assertEquals(
+        List.of(
+            "ngsild:EXECUTE_STEP:PROVISION",
+            "ngsild:EXECUTE_STEP:PRUNE",
+            "apisix:EXECUTE_STEP:CREATE_ROUTE"),
+        calls);
+    assertEquals(List.of("publish-success"), published(instance));
+  }
+
+  /** The portal refuses this release while NGSI-LD is off; the saga keeps the data waiting too. */
+  @Test
+  void createFailsTheNgsiLdRemovalWithoutNgsildAdapter() {
+    withoutNgsildHandler(true);
+
+    ProcessInstance instance = startWithPendingNgsiLdSink(false);
+
+    assertEquals(
+        List.of("apisix:EXECUTE_STEP:CREATE_ROUTE", "apisix:COMPENSATE_STEP:DELETE_ROUTE"), calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+    assertEquals("delete-pending-ngsild", failedStep(instance));
+  }
+
+  @Test
+  void createFailedNgsiLdRemovalCompensatesTheRoute() {
+    failing.add("ngsild:UNPROVISION");
+
+    ProcessInstance instance = startWithPendingNgsiLdSink(false);
+
+    assertEquals(
+        List.of(
+            "apisix:EXECUTE_STEP:CREATE_ROUTE",
+            "ngsild:EXECUTE_STEP:UNPROVISION",
+            "apisix:COMPENSATE_STEP:DELETE_ROUTE"),
+        calls);
+    assertEquals(List.of("publish-failure"), published(instance));
+  }
+
+  /**
+   * A create with a removed NGSI_LD sink that waits for its data removal, next to an active one or
+   * not.
+   */
+  private ProcessInstance startWithPendingNgsiLdSink(boolean hasNgsiLdSink) {
+    Map<String, Object> variables = variables(hasNgsiLdSink, false);
+    variables.put("hasPendingNgsiLdSink", true);
+    variables.put("pendingUnprovisionDatasinks", List.of(Map.of("type", "NGSI_LD")));
+    ProcessInstance instance =
+        processEngine.getRuntimeService().startProcessInstanceByKey("dataset-create", variables);
+    FlowableTestSupport.executeAllJobs(processEngine);
+    FlowableTestSupport.assertProcessFinished(historyService, instance.getId());
+    return instance;
+  }
+
   /**
    * Rebuilds the engine without the ngsild handler.
    *

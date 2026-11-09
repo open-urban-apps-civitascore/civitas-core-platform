@@ -228,17 +228,28 @@ class FlowableTriggerConsumerHasPipelinesTest {
     assertEquals(expected, capturedVariables().get("hasPendingFrostSink"));
   }
 
+  @ParameterizedTest(name = "hasPendingNgsiLdSink={1} when pendingUnprovisionDatasinks={0}")
+  @MethodSource("ngsiLdSinkCases")
+  void deriveHasPendingNgsiLdSink(Object pendingSinks, boolean expected) throws Exception {
+    TriggerTestSupport.processTrigger(
+        consumer, triggerWith("pendingUnprovisionDatasinks", pendingSinks));
+
+    assertEquals(expected, capturedVariables().get("hasPendingNgsiLdSink"));
+  }
+
   @Test
   void pendingSinksDoNotSetTheActiveSinkFlags() throws Exception {
     TriggerTestSupport.processTrigger(
         consumer,
         triggerWith(
             "pendingUnprovisionDatasinks",
-            List.of(Map.of("type", "FROST"), Map.of("type", "POSTGIS"))));
+            List.of(
+                Map.of("type", "FROST"), Map.of("type", "POSTGIS"), Map.of("type", "NGSI_LD"))));
 
     Map<String, Object> variables = capturedVariables();
     assertEquals(Boolean.FALSE, variables.get("hasGeoSink"));
     assertEquals(Boolean.FALSE, variables.get("hasFrostSink"));
+    assertEquals(Boolean.FALSE, variables.get("hasNgsiLdSink"));
   }
 
   @Test

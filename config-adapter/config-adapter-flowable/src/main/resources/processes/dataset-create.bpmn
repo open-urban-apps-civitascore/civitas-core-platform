@@ -257,6 +257,7 @@
       <incoming>flow-delete-pending-workspace-error</incoming>
       <incoming>flow-unprovision-sinks-error</incoming>
       <incoming>flow-delete-pending-project-error</incoming>
+      <incoming>flow-delete-pending-ngsild-error</incoming>
       <outgoing>flow-prune-comp-pipelines</outgoing>
       <outgoing>flow-prune-comp-geo</outgoing>
       <outgoing>flow-prune-comp-apisix</outgoing>
@@ -318,12 +319,31 @@
       <outgoing>flow-delete-pending-project-error</outgoing>
       <errorEventDefinition id="ErrorEventDefinition_11" errorRef="stepFailedError"/>
     </boundaryEvent>
+    <exclusiveGateway id="pending-ngsild-gateway" name="Pending NGSI-LD Sink Only?" default="flow-pending-ngsild-skip">
+      <incoming>flow-pending-project-skip</incoming>
+      <incoming>flow-pending-project-success</incoming>
+      <outgoing>flow-pending-ngsild-delete</outgoing>
+      <outgoing>flow-pending-ngsild-skip</outgoing>
+    </exclusiveGateway>
+    <serviceTask id="delete-pending-ngsild" flowable:class="de.civitascore.configadapter.flowable.common.delegate.SagaStepDelegate" name="Remove NGSI-LD Data of Pending Sinks">
+      <extensionElements>
+        <flowable:field xsi:type="xs:anyType" name="adapterName" stringValue="ngsild"/>
+        <flowable:field xsi:type="xs:anyType" name="operation" stringValue="UNPROVISION"/>
+        <flowable:field xsi:type="xs:anyType" name="stepId" stringValue="delete-pending-ngsild"/>
+      </extensionElements>
+      <incoming>flow-pending-ngsild-delete</incoming>
+      <outgoing>flow-pending-ngsild-success</outgoing>
+    </serviceTask>
+    <boundaryEvent id="delete-pending-ngsild-error" name="Step Failed" attachedToRef="delete-pending-ngsild">
+      <outgoing>flow-delete-pending-ngsild-error</outgoing>
+      <errorEventDefinition id="ErrorEventDefinition_ngsild_pending" errorRef="stepFailedError"/>
+    </boundaryEvent>
     <serviceTask id="publish-success" flowable:async="true" flowable:class="de.civitascore.configadapter.flowable.common.delegate.ResultPublishDelegate" name="Publish Success Result">
       <extensionElements>
         <flowable:field xsi:type="xs:anyType" name="resultType" stringValue="success"/>
       </extensionElements>
-      <incoming>flow-pending-project-skip</incoming>
-      <incoming>flow-pending-project-success</incoming>
+      <incoming>flow-pending-ngsild-skip</incoming>
+      <incoming>flow-pending-ngsild-success</incoming>
       <outgoing>flow-publish-success-end</outgoing>
     </serviceTask>
     <serviceTask id="publish-failure" flowable:async="true" flowable:class="de.civitascore.configadapter.flowable.common.delegate.ResultPublishDelegate" name="Publish Failure Result">
@@ -382,11 +402,17 @@
     <sequenceFlow id="flow-pending-project-delete" name="yes" sourceRef="pending-project-gateway" targetRef="delete-pending-project">
       <conditionExpression xsi:type="tFormalExpression" id="FormalExpression_12">${execution.getVariable('hasPendingFrostSink') == true and execution.getVariable('hasFrostSink') != true}</conditionExpression>
     </sequenceFlow>
-    <sequenceFlow id="flow-pending-project-skip" name="no" sourceRef="pending-project-gateway" targetRef="publish-success"/>
-    <sequenceFlow id="flow-pending-project-success" sourceRef="delete-pending-project" targetRef="publish-success"/>
+    <sequenceFlow id="flow-pending-project-skip" name="no" sourceRef="pending-project-gateway" targetRef="pending-ngsild-gateway"/>
+    <sequenceFlow id="flow-pending-project-success" sourceRef="delete-pending-project" targetRef="pending-ngsild-gateway"/>
     <sequenceFlow id="flow-delete-pending-workspace-error" sourceRef="delete-pending-workspace-error" targetRef="prune-comp-gateway"/>
     <sequenceFlow id="flow-unprovision-sinks-error" sourceRef="unprovision-sinks-error" targetRef="prune-comp-gateway"/>
     <sequenceFlow id="flow-delete-pending-project-error" sourceRef="delete-pending-project-error" targetRef="prune-comp-gateway"/>
+    <sequenceFlow id="flow-pending-ngsild-delete" name="yes" sourceRef="pending-ngsild-gateway" targetRef="delete-pending-ngsild">
+      <conditionExpression xsi:type="tFormalExpression" id="FormalExpression_ngsild_pending">${execution.getVariable('hasPendingNgsiLdSink') == true and execution.getVariable('hasNgsiLdSink') != true}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="flow-pending-ngsild-skip" name="no" sourceRef="pending-ngsild-gateway" targetRef="publish-success"/>
+    <sequenceFlow id="flow-pending-ngsild-success" sourceRef="delete-pending-ngsild" targetRef="publish-success"/>
+    <sequenceFlow id="flow-delete-pending-ngsild-error" sourceRef="delete-pending-ngsild-error" targetRef="prune-comp-gateway"/>
     <sequenceFlow id="flow-prune-error" sourceRef="prune-error" targetRef="prune-comp-gateway"/>
     <sequenceFlow id="flow-prune-comp-pipelines" name="pipelines" sourceRef="prune-comp-gateway" targetRef="compensate-pipelines">
       <conditionExpression xsi:type="tFormalExpression" id="FormalExpression_8">${hasPipelines == true}</conditionExpression>
@@ -533,9 +559,9 @@
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_ServiceTask_10" bpmnElement="publish-success">
-        <dc:Bounds height="50.0" width="110.0" x="3063.0" y="400.0"/>
+        <dc:Bounds height="50.0" width="110.0" x="3323.0" y="400.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_14" labelStyle="BPMNLabelStyle_1">
-          <dc:Bounds height="28.0" width="99.0" x="3068.0" y="411.0"/>
+          <dc:Bounds height="28.0" width="99.0" x="3328.0" y="411.0"/>
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_ServiceTask_11" bpmnElement="publish-failure">
@@ -545,9 +571,9 @@
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_EndEvent_1" bpmnElement="end">
-        <dc:Bounds height="36.0" width="36.0" x="3223.0" y="407.0"/>
+        <dc:Bounds height="36.0" width="36.0" x="3483.0" y="407.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_16" labelStyle="BPMNLabelStyle_1">
-          <dc:Bounds height="28.0" width="60.0" x="3211.0" y="443.0"/>
+          <dc:Bounds height="28.0" width="60.0" x="3471.0" y="443.0"/>
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_EndEvent_2" bpmnElement="error-end">
@@ -831,9 +857,9 @@
         <bpmndi:BPMNLabel id="BPMNLabel_39"/>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_23" bpmnElement="flow-publish-success-end" sourceElement="BPMNShape_ServiceTask_10" targetElement="BPMNShape_EndEvent_1">
-        <di:waypoint xsi:type="dc:Point" x="3173.0" y="425.0"/>
-        <di:waypoint xsi:type="dc:Point" x="3198.0" y="425.0"/>
-        <di:waypoint xsi:type="dc:Point" x="3223.0" y="425.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3433.0" y="425.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3458.0" y="425.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3483.0" y="425.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_40"/>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_24" bpmnElement="flow-publish-failure-end" sourceElement="BPMNShape_ServiceTask_11" targetElement="BPMNShape_EndEvent_2">
@@ -1095,16 +1121,16 @@
           <dc:Bounds height="14.0" width="19.0" x="2855.0" y="426.0"/>
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_48" bpmnElement="flow-pending-project-skip" sourceElement="BPMNShape_pending_project_gateway" targetElement="BPMNShape_ServiceTask_10">
+      <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_48" bpmnElement="flow-pending-project-skip" sourceElement="BPMNShape_pending_project_gateway" targetElement="BPMNShape_pending_ngsild_gateway">
         <di:waypoint xsi:type="dc:Point" x="2828.0" y="450.0"/>
         <di:waypoint xsi:type="dc:Point" x="2828.0" y="500.0"/>
-        <di:waypoint xsi:type="dc:Point" x="3118.0" y="500.0"/>
-        <di:waypoint xsi:type="dc:Point" x="3118.0" y="450.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3088.0" y="500.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3088.0" y="450.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_91">
           <dc:Bounds height="14.0" width="14.0" x="2863.0" y="501.0"/>
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_49" bpmnElement="flow-pending-project-success" sourceElement="BPMNShape_delete_pending_project" targetElement="BPMNShape_ServiceTask_10">
+      <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_49" bpmnElement="flow-pending-project-success" sourceElement="BPMNShape_delete_pending_project" targetElement="BPMNShape_pending_ngsild_gateway">
         <di:waypoint xsi:type="dc:Point" x="3013.0" y="425.0"/>
         <di:waypoint xsi:type="dc:Point" x="3063.0" y="425.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_92"/>
@@ -1140,7 +1166,51 @@
           <dc:Bounds height="14.0" width="14.0" x="2265.0" y="700.0"/>
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      </bpmndi:BPMNPlane>
+      <bpmndi:BPMNShape id="BPMNShape_pending_ngsild_gateway" bpmnElement="pending-ngsild-gateway" isMarkerVisible="true">
+        <dc:Bounds height="50.0" width="50.0" x="3063.0" y="400.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_pending_ngsild_gateway" labelStyle="BPMNLabelStyle_1">
+          <dc:Bounds height="28.0" width="70.0" x="3053.0" y="345.0"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_delete_pending_ngsild" bpmnElement="delete-pending-ngsild">
+        <dc:Bounds height="50.0" width="110.0" x="3163.0" y="400.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_delete_pending_ngsild" labelStyle="BPMNLabelStyle_1">
+          <dc:Bounds height="42.0" width="110.0" x="3163.0" y="404.0"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_delete_pending_ngsild_error" bpmnElement="delete-pending-ngsild-error">
+        <dc:Bounds height="36.0" width="36.0" x="3200.0" y="432.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_delete_pending_ngsild_error" labelStyle="BPMNLabelStyle_1">
+          <dc:Bounds height="14.0" width="62.0" x="3187.0" y="468.0"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_pending_ngsild_delete" bpmnElement="flow-pending-ngsild-delete" sourceElement="BPMNShape_pending_ngsild_gateway" targetElement="BPMNShape_delete_pending_ngsild">
+        <di:waypoint xsi:type="dc:Point" x="3113.0" y="425.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3163.0" y="425.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_flow_pending_ngsild_delete">
+          <dc:Bounds height="14.0" width="19.0" x="3115.0" y="426.0"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_pending_ngsild_skip" bpmnElement="flow-pending-ngsild-skip" sourceElement="BPMNShape_pending_ngsild_gateway" targetElement="BPMNShape_ServiceTask_10">
+        <di:waypoint xsi:type="dc:Point" x="3088.0" y="450.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3088.0" y="510.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3378.0" y="510.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3378.0" y="450.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_flow_pending_ngsild_skip">
+          <dc:Bounds height="14.0" width="14.0" x="3123.0" y="511.0"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_pending_ngsild_success" bpmnElement="flow-pending-ngsild-success" sourceElement="BPMNShape_delete_pending_ngsild" targetElement="BPMNShape_ServiceTask_10">
+        <di:waypoint xsi:type="dc:Point" x="3273.0" y="425.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3323.0" y="425.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_delete_pending_ngsild_error" bpmnElement="flow-delete-pending-ngsild-error" sourceElement="BPMNShape_delete_pending_ngsild_error" targetElement="BPMNShape_ExclusiveGateway_8">
+        <di:waypoint xsi:type="dc:Point" x="3218.0" y="468.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3218.0" y="640.0"/>
+        <di:waypoint xsi:type="dc:Point" x="2198.0" y="640.0"/>
+        <di:waypoint xsi:type="dc:Point" x="2198.0" y="663.0"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
     <bpmndi:BPMNLabelStyle id="BPMNLabelStyle_1">
       <dc:Font name="arial" size="9.0"/>
     </bpmndi:BPMNLabelStyle>
