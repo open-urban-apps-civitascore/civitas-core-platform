@@ -90,8 +90,7 @@ Publication is per named API, not per dataset.
   entries of the payload's `datasinks` (see `NgsiLdGuardConfig`); the plugin rejects unknown and missing keys,
   and `apisix-plugins/ngsi-ld-guard/t/route-config.json` pins the shape for both sides. The settings of the
   gateway (broker and OPA for the plugin's own calls, history switch, lifetime of anonymous subscriptions,
-  limits) are the plugin metadata, which the deployment writes. UPDATE and RESTORE write an existing guard
-  configuration back with only the keys the plugin accepts. `context_public_base` is the public URL of
+  limits) are the plugin metadata, which the deployment writes. `context_public_base` is the public URL of
   the Dataset, `{apisix.api.public.url}/v1/datasets/{datasetId}`; the plugin builds the public `@context` URL
   `{context_public_base}/{slug}/ngsi-ld/v1/jsonldContexts/{element URN}:{entity type}` from it. The route
   labels `civitas-ngsild-subscriptions-enabled` and `civitas-ngsild-writes-enabled` (`"true"` or `"false"`,

@@ -69,15 +69,6 @@ final class NgsiLdGuardConfig {
 
   private static final String DATASET_ID = "dataset_id";
 
-  /** The keys of the route configuration; the plugin schema rejects any other key. */
-  private static final List<String> ROUTE_KEYS =
-      List.of(
-          DATASET_ID,
-          "context_public_base",
-          "context_internal_base",
-          "entity_types",
-          NOTIFICATION_ALLOWLIST);
-
   private static final String PLUGINS = "plugins";
 
   /** The path of the Datasets below the public API base URL. */
@@ -129,11 +120,12 @@ final class NgsiLdGuardConfig {
     return config;
   }
 
-  /** The plugin configuration a route has, or empty if it has none (see {@link #routeKeys}). */
+  /** The plugin configuration a route has, or empty if it has none. */
+  @SuppressWarnings("unchecked")
   static Map<String, Object> current(Map<String, Object> route) {
     if (route.get(PLUGINS) instanceof Map<?, ?> plugins
         && plugins.get(PLUGIN_NAME) instanceof Map<?, ?> guard) {
-      return routeKeys(guard);
+      return (Map<String, Object>) guard;
     }
     return Map.of();
   }
@@ -152,34 +144,21 @@ final class NgsiLdGuardConfig {
    */
   @SuppressWarnings("unchecked")
   static void applyTo(Map<String, Object> route, Map<String, Object> guardConfig) {
-    Map<String, Object> config = guardConfig.isEmpty() ? current(route) : routeKeys(guardConfig);
-    if (config.isEmpty()) {
+    Map<String, Object> plugins = new HashMap<>();
+    if (route.get(PLUGINS) instanceof Map<?, ?> existing) {
+      plugins.putAll((Map<String, Object>) existing);
+    }
+    if (!guardConfig.isEmpty()) {
+      plugins.put(PLUGIN_NAME, guardConfig);
+    }
+    if (!(plugins.get(PLUGIN_NAME) instanceof Map<?, ?>)) {
       throw new IllegalStateException(
           "NGSI_LD route has no "
               + PLUGIN_NAME
               + " configuration and the payload carries no NGSI_LD data sink to build it — an"
               + " unguarded NGSI_LD route is not written");
     }
-    Map<String, Object> plugins = new HashMap<>();
-    if (route.get(PLUGINS) instanceof Map<?, ?> existing) {
-      plugins.putAll((Map<String, Object>) existing);
-    }
-    plugins.put(PLUGIN_NAME, config);
     route.put(PLUGINS, plugins);
-  }
-
-  /**
-   * The keys of a plugin configuration that the plugin accepts. Any other key of a stored route or
-   * of saved compensation data is dropped, because the plugin schema rejects it.
-   */
-  private static Map<String, Object> routeKeys(Map<?, ?> guard) {
-    Map<String, Object> config = new LinkedHashMap<>();
-    for (String key : ROUTE_KEYS) {
-      if (guard.containsKey(key)) {
-        config.put(key, guard.get(key));
-      }
-    }
-    return config;
   }
 
   /** The switch labels of the named API {@code slug} in {@code payload}, by label. */
