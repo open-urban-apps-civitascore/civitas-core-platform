@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
+import { toAriaDescribedBy } from '@/utils/common'
 
 import { useActivePipeline } from '../../../_hooks/use-active-pipeline'
 import { parseCompositeKey, useDatastructureVersionInfo } from '../../../_hooks/use-datastructure-version-info'
@@ -38,12 +39,6 @@ interface NgsiLdPanelProps {
   data: NgsiLdNodeData
   onUpdate: (data: Partial<NgsiLdNodeData>) => void
   isLocked: boolean
-}
-
-/** The ids of the shown error messages for `aria-describedby`, or undefined when no message shows. */
-const describedBy = (...ids: (string | false)[]): string | undefined => {
-  const shownIds = ids.filter(id => id !== false)
-  return shownIds.length > 0 ? shownIds.join(' ') : undefined
 }
 
 export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate, isLocked }) => {
@@ -143,7 +138,7 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate, isLock
           maxLength={MAX_NGSI_LD_ENTITY_TYPE_LENGTH}
           disabled={isLocked}
           aria-invalid={hasInvalidEntityType || conflictingPipeline !== null}
-          aria-describedby={describedBy(
+          aria-describedby={toAriaDescribedBy(
             hasInvalidEntityType && entityTypeInvalidId,
             conflictingPipeline !== null && entityTypeConflictId,
           )}

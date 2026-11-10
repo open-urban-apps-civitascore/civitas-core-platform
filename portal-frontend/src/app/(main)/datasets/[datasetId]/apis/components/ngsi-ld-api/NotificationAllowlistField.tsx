@@ -10,28 +10,23 @@ import { X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useId, useState } from 'react'
 
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { cn } from '@/lib/utils'
+import { toAriaDescribedBy } from '@/utils/common'
 import {
   hasNotificationAllowlistPattern,
   isValidNotificationAllowlistPattern,
   MAX_NOTIFICATION_ALLOWLIST_PATTERN_LENGTH,
   MAX_NOTIFICATION_ALLOWLIST_PATTERNS,
   notificationAllowlistPatternProblem,
-} from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_services/ngsiLdService'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { cn } from '@/lib/utils'
+} from '@/utils/notificationAllowlist'
 
 interface NotificationAllowlistFieldProps {
   allowlist: string[]
   onChange: (allowlist: string[]) => void
   isReadOnly: boolean
-}
-
-/** The ids of the shown error messages for `aria-describedby`, or undefined when no message shows. */
-const describedBy = (...ids: (string | false)[]): string | undefined => {
-  const shownIds = ids.filter(id => id !== false)
-  return shownIds.length > 0 ? shownIds.join(' ') : undefined
 }
 
 export const NotificationAllowlistField = (props: NotificationAllowlistFieldProps) => {
@@ -115,7 +110,7 @@ export const NotificationAllowlistField = (props: NotificationAllowlistFieldProp
               placeholder="https://*.example.org/"
               maxLength={MAX_NOTIFICATION_ALLOWLIST_PATTERN_LENGTH}
               aria-invalid={hasInvalidNewPattern}
-              aria-describedby={describedBy(
+              aria-describedby={toAriaDescribedBy(
                 newPatternProblem !== null && patternProblemId,
                 isDuplicatePattern && patternDuplicateId,
               )}
