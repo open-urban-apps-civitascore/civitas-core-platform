@@ -388,14 +388,14 @@
                 "deleteError": "Beim Löschen der API ist ein Fehler aufgetreten. Bitte versuche es erneut."
               },
               "contexts": "@context",
-              "subscriptions": "Abonnements",
+              "subscriptions": "Subscriptions",
               "subscriptionsOn": "An",
               "subscriptionsOff": "Aus",
               "writes": "Datenschreibzugriffe",
               "writesOn": "An",
               "writesOff": "Aus",
               "allowlist": "Benachrichtigungsziele",
-              "allowlistNone": "Keine: keine Subscription möglich"
+              "allowlistNone": "Keine Ziel-URLs: neue Subscriptions werden abgelehnt"
             },
             "ngsiLd": "NGSI-LD API",
             "ngsiLdSubtitle": "Kontextdaten"
@@ -576,12 +576,12 @@
             "ngsiLd": {
               "contextsTitle": "JSON-LD-Kontexte",
               "contextsHint": "Verwende diese @context-URLs, um die Entitäten der einzelnen Entitätstypen zu lesen und zu schreiben.",
-              "subscriptionsEnabled": "Abonnements aktivieren",
-              "subscriptionsEnabledHint": "Clients können über diese API Änderungen der Entitäten abonnieren. Aus: Das Anlegen von Abonnements wird abgelehnt, und bestehende Abonnements des Datensatzes senden keine Benachrichtigungen, wenn keine NGSI-LD-API des Datensatzes Abonnements aktiviert hat.",
+              "subscriptionsEnabled": "Subscriptions aktivieren",
+              "subscriptionsEnabledHint": "Clients können über diese API Subscriptions auf Änderungen der Entitäten anlegen. Aus: Das Anlegen von Subscriptions wird abgelehnt. Bestehende Subscriptions werden bei der nächsten Freigabe gelöscht, wenn keine API dieses Datensatzes Subscriptions aktiviert hat. Sie können danach nicht wiederhergestellt werden.",
               "writesEnabled": "Datenschreibzugriffe aktivieren",
               "writesEnabledHint": "Angemeldete Clients mit Schreibberechtigung können über diese API Entitäten anlegen, ändern und löschen. Aus: Schreibanfragen werden abgelehnt. Lesen bleibt möglich. Die Änderung gilt nach der Freigabe.",
               "allowlist": "Erlaubte Benachrichtigungsziele",
-              "allowlistHint": "URLs, die Subscriptions über diese API benachrichtigen dürfen. Leer: Es sind keine Subscriptions möglich. Verwende https, oder http nur, wenn der Empfänger kein TLS hat. Verwende \"*\" nur als ganzes Host-Label, z. B. https://*.example.org/. Lokale, private, reservierte und clusterinterne Hosts sind nicht erlaubt. Die Änderung gilt nach der Freigabe.",
+              "allowlistHint": "Ziel-URLs, an die Subscriptions über diese API Benachrichtigungen senden dürfen. Ohne Eintrag werden neue Subscriptions abgelehnt, auch wenn Subscriptions aktiviert sind. Verwende https, oder http nur, wenn der Empfänger kein TLS hat. Verwende \"*\" nur als ganzes Host-Label, z. B. https://*.example.org/. Lokale, private, reservierte und clusterinterne Hosts sind nicht erlaubt. Die Änderung gilt nach der Freigabe.",
               "addPattern": "Hinzufügen",
               "removePattern": "{pattern} entfernen",
               "allowlistFull": "Die Liste enthält die maximale Anzahl von {max} URL-Mustern.",
@@ -600,7 +600,7 @@
                 "wildcardDomain": "Das URL-Muster muss eine Domain enthalten. \"*\" ist in den letzten zwei Host-Labels nicht erlaubt.",
                 "internalAddress": "Das URL-Muster darf keine Loopback-, private oder andere interne Adresse enthalten."
               },
-              "allowlistEmpty": "Keine URL-Muster. Subscriptions über diese API sind nicht möglich."
+              "allowlistEmpty": "Keine Ziel-URLs. Neue Subscriptions über diese API werden abgelehnt."
             }
           }
         }

@@ -396,7 +396,7 @@
               "writesOn": "On",
               "writesOff": "Off",
               "allowlist": "Notification targets",
-              "allowlistNone": "None: no subscription possible"
+              "allowlistNone": "No target URLs: new subscriptions are rejected"
             },
             "ngsiLd": "NGSI-LD API",
             "ngsiLdSubtitle": "Context Data"
@@ -578,11 +578,11 @@
               "contextsTitle": "JSON-LD Contexts",
               "contextsHint": "Use these @context URLs to read and write the entities of each entity type.",
               "subscriptionsEnabled": "Enable subscriptions",
-              "subscriptionsEnabledHint": "Clients can subscribe to changes of the entities through this API. Off: creating subscriptions is rejected, and existing subscriptions of the Dataset send no notifications when no NGSI-LD API of the Dataset has subscriptions on.",
+              "subscriptionsEnabledHint": "Clients can subscribe to changes of the entities through this API. Off: creating subscriptions is rejected. Existing subscriptions are deleted at the next release if no API of this Dataset has subscriptions on. They cannot be restored.",
               "writesEnabled": "Enable data writes",
               "writesEnabledHint": "Logged-in clients with the write permission can create, change and delete entities through this API. Off: write requests are rejected. Reading stays possible. The change applies after the release.",
               "allowlist": "Notification Allowlist",
-              "allowlistHint": "URLs that subscriptions through this API may notify. Empty: no subscription is possible. Use https, or http only when the receiver has no TLS. Use \"*\" only as a whole host label, e.g. https://*.example.org/. Local, private, reserved and cluster-internal hosts are not allowed. The change applies after the release.",
+              "allowlistHint": "Target URLs that subscriptions through this API may send notifications to. Without an entry, new subscriptions are rejected, also when subscriptions are enabled. Use https, or http only when the receiver has no TLS. Use \"*\" only as a whole host label, e.g. https://*.example.org/. Local, private, reserved and cluster-internal hosts are not allowed. The change applies after the release.",
               "addPattern": "Add",
               "removePattern": "Remove {pattern}",
               "allowlistFull": "The allowlist has the maximum of {max} URL patterns.",
@@ -601,7 +601,7 @@
                 "wildcardDomain": "The URL pattern must name a domain. \"*\" is not allowed in the last two host labels.",
                 "internalAddress": "The URL pattern must not name a loopback, private or other internal address."
               },
-              "allowlistEmpty": "No URL patterns. Subscriptions through this API are not possible."
+              "allowlistEmpty": "No target URLs. New subscriptions through this API are rejected."
             }
           }
         }
