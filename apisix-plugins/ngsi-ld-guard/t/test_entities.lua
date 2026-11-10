@@ -322,6 +322,24 @@ return function(T)
         T.ok(reason:find("entry 2", 1, true), reason)
     end)
 
+    T.test("batch: the contexts of each entry define its type and attributes", function()
+        local opts = { idx = idx, validator = T.validator }
+        local spot = '{"id":"' .. T.id("ParkingSpot:1") .. '","type":"ParkingSpot","status":"free"'
+        local site = '{"id":"' .. T.id("ParkingSite:3") .. '","type":"ParkingSite","capacity":4'
+        T.ok(rules.batch_facts("upsert", T.json('[' .. spot .. ',"@context":"' .. pub .. '"},'
+            .. site .. ',"@context":"' .. site_pub .. '"}]'), opts))
+        -- one entry with only the core context
+        local facts, st, reason = rules.batch_facts("upsert", T.json('[' .. spot .. ',"@context":"'
+            .. pub .. '"},' .. site .. ',"@context":"' .. core .. '"}]'), opts)
+        T.denied(400, facts, st, reason)
+        T.ok(reason:find("entry 2", 1, true), reason)
+        -- one Link header for two types defines only one of them
+        facts, st, reason = rules.batch_facts("upsert", T.json('[' .. spot .. '},' .. site .. '}]'),
+            { idx = idx, validator = T.validator, link_url = pub })
+        T.denied(400, facts, st, reason)
+        T.ok(reason:find("entry 2", 1, true), reason)
+    end)
+
     T.test("batch: update needs an ID and a type", function()
         T.ok(rules.batch_facts("update", T.json('[{"id":"' .. T.id("ParkingSpot:1")
             .. '","type":"ParkingSpot","capacity":2}]'), { idx = idx, validator = T.validator }))

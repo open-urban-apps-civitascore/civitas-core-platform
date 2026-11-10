@@ -161,14 +161,19 @@ return function(T)
         return c
     end
 
-    -- The plugin metadata (settings of the gateway); false removes a key.
+    -- The plugin metadata (settings of the gateway); REMOVE drops a key.
+    local REMOVE = {}
     local function settings(changes)
         local s = { id = "ngsi-ld-guard" }
         for k, v in pairs(T.settings) do
             s[k] = v
         end
         for k, v in pairs(changes or {}) do
-            s[k] = v or nil
+            if v == REMOVE then
+                s[k] = nil
+            else
+                s[k] = v
+            end
         end
         return s
     end
@@ -473,7 +478,7 @@ return function(T)
         end
         -- without opa_url
         local res = call(conf(), "GET", "subscriptions", { headers = logged_in,
-            metadata = settings({ opa_url = false }) })
+            metadata = settings({ opa_url = REMOVE }) })
         T.eq(res.status, 503)
         T.eq(#opa_inputs, 0)
     end)
