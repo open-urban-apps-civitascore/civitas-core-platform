@@ -1142,6 +1142,10 @@ describe('NGSI-LD sinks', () => {
     expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', 'Weather-Observed')]))).toEqual(['ngsiLdEntityTypeInvalid'])
   })
 
+  it('rejects an entity type that is a term of the NGSI-LD core context', () => {
+    expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', 'Feature')]))).toEqual(['ngsiLdEntityTypeCoreTerm'])
+  })
+
   const OTHER_URN = NGSI_URN.replace('1.0.0', '2.0.0')
   const withVersion = (node: TestNode, dataStructureVersionId: string, dataStructureUrn: string): TestNode => ({
     ...node,

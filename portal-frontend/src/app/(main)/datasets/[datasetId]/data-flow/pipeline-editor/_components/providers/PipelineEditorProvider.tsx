@@ -56,6 +56,7 @@ import {
   isSagaInFlightError,
   isTableNameConflictError,
   isUnconfirmedDataLossError,
+  ngsiLdCoreTermEntityType,
   ngsiLdEntityTypeOfVersionConflict,
   unconfirmedRemoval,
 } from '@/utils/errors'
@@ -820,6 +821,8 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     const tableNameConflictNames: string[] = []
     const ngsiLdVersionConflictNames: string[] = []
     const ngsiLdVersionConflictTypes = new Set<string>()
+    const ngsiLdCoreTermNames: string[] = []
+    const ngsiLdCoreTermTypes = new Set<string>()
     const sinkInUsePipelineNames: string[] = []
     const dataLossPipelineNames: string[] = []
     const missingDataStructureUrnNames: string[] = []
@@ -835,6 +838,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     const classifySaveError = (name: string, error: unknown) => {
       // Another NGSI-LD Data storage has this entity type with another data structure version (D6).
       const versionConflictEntityType = ngsiLdEntityTypeOfVersionConflict(error)
+      const coreTermEntityType = ngsiLdCoreTermEntityType(error)
       if (isNotDraftError(error)) {
         notDraftNames.push(name)
       } else if (isSagaInFlightError(error)) {
@@ -846,6 +850,9 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       } else if (versionConflictEntityType !== null) {
         ngsiLdVersionConflictNames.push(name)
         ngsiLdVersionConflictTypes.add(versionConflictEntityType)
+      } else if (coreTermEntityType !== null) {
+        ngsiLdCoreTermNames.push(name)
+        ngsiLdCoreTermTypes.add(coreTermEntityType)
       } else if (isResourceInUseError(error)) {
         sinkInUsePipelineNames.push(name)
       } else if (isUnconfirmedDataLossError(error)) {
@@ -1125,6 +1132,14 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
           }),
         )
       }
+      if (ngsiLdCoreTermNames.length > 0) {
+        toast.error(
+          t('header.ngsiLdEntityTypeCoreTerm', {
+            names: ngsiLdCoreTermNames.join(', '),
+            entityTypes: [...ngsiLdCoreTermTypes].join(', '),
+          }),
+        )
+      }
       if (sinkInUsePipelineNames.length > 0) {
         toast.error(t('header.dataSinkInUseError', { names: sinkInUsePipelineNames.join(', ') }))
       }
@@ -1151,6 +1166,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
         scopeViolationNames.length > 0 ||
         tableNameConflictNames.length > 0 ||
         ngsiLdVersionConflictNames.length > 0 ||
+        ngsiLdCoreTermNames.length > 0 ||
         sinkInUsePipelineNames.length > 0 ||
         dataLossPipelineNames.length > 0 ||
         missingDataStructureUrnNames.length > 0 ||

@@ -1798,6 +1798,7 @@
         "edgeFormIncompatible": "{label} cannot consume {form} from {upstreamLabel}; it accepts: {accepted}",
         "mappingChainStructureMismatch": "The output data structure in mapping node {upstreamLabel} and the input data structure in mapping node {label} are incompatible",
         "ngsiLdEntityTypeInvalid": "The entity type of {label} is not valid",
+        "ngsiLdEntityTypeCoreTerm": "The entity type of {label} is a term of the NGSI-LD core context. Choose another name",
         "ngsiLdEntityTypeVersionConflict": "The entity type \"{entityType}\" uses another data structure version in pipeline \"{pipeline}\". All Data storages of one entity type must use the same data structure version"
       }
     },
@@ -1848,6 +1849,7 @@
       "datasourceScopeViolation": "Cannot save \"{name}\": one or more Data sources are not permitted for this Data pool.",
       "tableNameConflict": "Cannot save {names}: a geo persistence table name is already used by another data storage of this Dataset.",
       "ngsiLdEntityTypeVersionConflict": "Cannot save {names}: another NGSI-LD Data storage of this Dataset uses the entity type {entityTypes} with another data structure version. All Data storages of one entity type must use the same data structure version.",
+      "ngsiLdEntityTypeCoreTerm": "Cannot save {names}: the entity type {entityTypes} is a reserved NGSI-LD term. Choose another entity type.",
       "dataSinkInUseError": "Cannot save {names}: a data storage is still used by at least one layer.",
       "unconfirmedDataLossError": "Cannot save {names}: the change would discard stored data.",
       "missingDataStructureUrn": "Cannot save {names}: the geo persistence node is not valid. Assign its data structure again, or delete it and add it again.",
@@ -1986,6 +1988,7 @@
       "entityType": "Entity Type",
       "entityTypePlaceholder": "e.g. WeatherObserved",
       "entityTypeInvalid": "Use 1 to 63 letters (a–z, A–Z), digits and underscores. The first character must be a letter.",
+      "entityTypeCoreTerm": "This name is a term of the NGSI-LD core context. Choose another name.",
       "shareStorageHint": "Pipeline \"{pipeline}\" writes this entity type into an NGSI-LD storage. This pipeline can write into the same storage. The entities then get the attributes of both pipelines.",
       "shareStorage": "Write into this storage",
       "sharedStorageHint": "Pipeline {pipelines} also writes into this storage. A change here applies to all of these pipelines."

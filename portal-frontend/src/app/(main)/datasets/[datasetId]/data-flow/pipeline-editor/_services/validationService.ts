@@ -33,6 +33,7 @@ import { type Pipeline, PIPELINE_NODE_TYPES, type PipelineNode } from '../_types
 import { normalizeTableName, type TableNameOwners } from './dataSinkNameService'
 import {
   conflictingNgsiLdUsage,
+  isNgsiLdCoreTerm,
   isValidNgsiLdEntityType,
   type NgsiLdEntityTypeUsage,
   type NgsiLdEntityTypeUsages,
@@ -416,7 +417,15 @@ const validateNgsiLdSinks: ValidationRule = {
       if (isNgsiLdNodeData(node.data)) {
         const { ngsiLdEntityType: entityType } = node.data
         if (entityType !== '' && !isValidNgsiLdEntityType(entityType)) {
-          errors.push(errorAt(node, 'validation.messages.ngsiLdEntityTypeInvalid', { label: nodeLabel(node, context) }))
+          errors.push(
+            errorAt(
+              node,
+              isNgsiLdCoreTerm(entityType)
+                ? 'validation.messages.ngsiLdEntityTypeCoreTerm'
+                : 'validation.messages.ngsiLdEntityTypeInvalid',
+              { label: nodeLabel(node, context) },
+            ),
+          )
         } else if (entityType !== '') {
           const usages = [...(seen[entityType] ?? []), ...(usagesElsewhere[entityType] ?? [])]
           const conflict = conflictingNgsiLdUsage(usages, node.data)

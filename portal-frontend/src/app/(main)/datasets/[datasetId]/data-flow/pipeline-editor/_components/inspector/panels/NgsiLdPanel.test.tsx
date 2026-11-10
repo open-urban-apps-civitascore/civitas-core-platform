@@ -93,6 +93,13 @@ describe('NgsiLdPanel', () => {
       expect(entityTypeInput()).toHaveAttribute('aria-invalid', 'true')
       expect(entityTypeInput()).toHaveAccessibleDescription('ngsiLdPanel.entityTypeInvalid')
     })
+
+    it('links the core term error to the field', () => {
+      renderPanel(() => null, { ngsiLdEntityType: 'Feature' })
+
+      expect(entityTypeInput()).toHaveAttribute('aria-invalid', 'true')
+      expect(entityTypeInput()).toHaveAccessibleDescription('ngsiLdPanel.entityTypeCoreTerm')
+    })
   })
 
   it('disables every control in a locked Pipeline', () => {

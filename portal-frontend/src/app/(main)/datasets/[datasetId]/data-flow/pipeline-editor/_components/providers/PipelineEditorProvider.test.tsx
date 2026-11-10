@@ -3067,6 +3067,37 @@ describe('PipelineEditorProviderComponent', () => {
       expect(toast.error).not.toHaveBeenCalledWith('header.tableNameConflict')
     })
 
+    it('shows the core term refusal of the backend instead of a generic save failure', async () => {
+      mockUpdateDataSink(
+        vi
+          .fn()
+          .mockRejectedValue(
+            mockApiError(
+              400,
+              "entityType 'Feature' is a term of the NGSI-LD core context; choose another name",
+              'urn:civitas:error:INVALID_INPUT',
+            ),
+          ),
+      )
+      vi.mocked(buildDataSinkPayloads).mockReturnValue([
+        { nodeId: 'ngsi-1', entityId: 'sink-1', payload: { dataSinkType: 'NGSI_LD' } as never },
+      ])
+      vi.mocked(hasDataSinkChanged).mockReturnValue(true)
+      vi.mocked(isDataSinkSavedInSnapshots).mockReturnValueOnce(false)
+
+      renderProviderWithSessions([sessionWithNgsiLdNode('session-1', makeNgsiLdNode('ngsi-1', 'sink-1'), true)])
+
+      let result: boolean | undefined
+      await act(async () => {
+        result = await contextRef.current?.saveAllPipelines()
+      })
+
+      expect(result).toBe(false)
+      expect(mockUpdatePipelineMutateAsync).not.toHaveBeenCalled()
+      expect(toast.error).toHaveBeenCalledWith('header.ngsiLdEntityTypeCoreTerm')
+      expect(toast.error).not.toHaveBeenCalledWith('header.saveFailed')
+    })
+
     it('gives the node the configurationUrn of the saved Data storage when the update is skipped (R-16)', async () => {
       const mockUpdateDataSinkMutateAsync = vi.fn()
       mockUpdateDataSink(mockUpdateDataSinkMutateAsync)

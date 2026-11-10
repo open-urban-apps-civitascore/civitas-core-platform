@@ -60,6 +60,14 @@ export const ngsiLdEntityTypeOfVersionConflict = (error: unknown): string | null
   return NGSI_LD_ENTITY_TYPE_IN_DETAIL.exec(problem.detail)?.[1] ?? null
 }
 
+/** The entity type when the backend rejects an NGSI-LD Data storage because it is a core context term, else null. */
+export const ngsiLdCoreTermEntityType = (error: unknown): string | null => {
+  const problem = problemWithStatus(error, 400)
+  if (!problem || !hasErrorType(problem, 'INVALID_INPUT')) return null
+  if (!problem.detail.includes('is a term of the NGSI-LD core context')) return null
+  return NGSI_LD_ENTITY_TYPE_IN_DETAIL.exec(problem.detail)?.[1] ?? null
+}
+
 export const isNotDraftError = (error: unknown) => {
   const problem = problemWithStatus(error, 400)
   return !!problem && hasErrorType(problem, 'DATASET_NOT_EDITABLE')

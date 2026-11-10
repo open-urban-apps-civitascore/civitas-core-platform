@@ -25,6 +25,7 @@ import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
 import { useActivePipeline } from '../../../_hooks/use-active-pipeline'
 import { parseCompositeKey, useDatastructureVersionInfo } from '../../../_hooks/use-datastructure-version-info'
 import {
+  isNgsiLdCoreTerm,
   isNgsiLdNodeConfigured,
   isValidNgsiLdEntityType,
   MAX_NGSI_LD_ENTITY_TYPE_LENGTH,
@@ -149,7 +150,7 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate, isLock
         />
         {hasInvalidEntityType && (
           <p id={entityTypeInvalidId} className="text-xs text-destructive">
-            {t('ngsiLdPanel.entityTypeInvalid')}
+            {t(isNgsiLdCoreTerm(entityType) ? 'ngsiLdPanel.entityTypeCoreTerm' : 'ngsiLdPanel.entityTypeInvalid')}
           </p>
         )}
         {conflictingPipeline !== null && (
