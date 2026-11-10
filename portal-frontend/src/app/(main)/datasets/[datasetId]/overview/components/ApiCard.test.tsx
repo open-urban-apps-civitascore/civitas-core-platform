@@ -33,7 +33,8 @@ vi.mock('next/navigation', () => ({
 }))
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
+    values ? `${key} ${JSON.stringify(values)}` : key,
 }))
 
 vi.mock('sonner', () => ({
@@ -109,15 +110,28 @@ describe('ApiCard', () => {
   })
 
   describe('Enable subscriptions (AC-55)', () => {
-    const ngsiLdApi = (subscriptionsEnabled?: boolean) => makeApi({ standard: 'NGSI_LD', subscriptionsEnabled })
+    const ngsiLdApi = (subscriptionsEnabled?: boolean, notificationAllowlist?: string[]) =>
+      makeApi({ standard: 'NGSI_LD', subscriptionsEnabled, notificationAllowlist })
 
-    it('shows "on" for an NGSI_LD API with subscriptions on', () => {
-      renderComponent({ api: ngsiLdApi(true) })
-      expect(screen.getByTestId('apiCardSubscriptions-my-api')).toHaveTextContent('subscriptionsOn')
+    it('shows "on" with the number of target URLs when subscriptions are on and a target exists', () => {
+      renderComponent({ api: ngsiLdApi(true, ['https://a.example.org/', 'https://b.example.org/']) })
+      const line = screen.getByTestId('apiCardSubscriptions-my-api')
+      expect(line).toHaveTextContent('subscriptionsOn')
+      expect(line).toHaveTextContent('"count":2')
     })
 
-    it('shows "off" for an NGSI_LD API without the flag', () => {
-      renderComponent({ api: ngsiLdApi(undefined) })
+    it('shows "on, no target URLs" when subscriptions are on and the allowlist is missing', () => {
+      renderComponent({ api: ngsiLdApi(true, undefined) })
+      expect(screen.getByTestId('apiCardSubscriptions-my-api')).toHaveTextContent('subscriptionsOnNoTargets')
+    })
+
+    it('shows "on, no target URLs" when subscriptions are on and the allowlist is empty', () => {
+      renderComponent({ api: ngsiLdApi(true, []) })
+      expect(screen.getByTestId('apiCardSubscriptions-my-api')).toHaveTextContent('subscriptionsOnNoTargets')
+    })
+
+    it('shows "off" when subscriptions are off, also with target URLs', () => {
+      renderComponent({ api: ngsiLdApi(undefined, ['https://a.example.org/']) })
       expect(screen.getByTestId('apiCardSubscriptions-my-api')).toHaveTextContent('subscriptionsOff')
     })
 
@@ -204,29 +218,16 @@ describe('ApiCard', () => {
   })
 
   describe('Notification allowlist (R-49)', () => {
-    const ngsiLdApi = (notificationAllowlist?: string[]) => makeApi({ standard: 'NGSI_LD', notificationAllowlist })
-
-    it('shows the entries of an NGSI_LD API', () => {
-      renderComponent({ api: ngsiLdApi(['https://*.stadt-x.de/', 'https://partner.example.org/hook']) })
-      const allowlist = screen.getByTestId('apiCardAllowlist-my-api')
-      expect(allowlist).toHaveTextContent('https://*.stadt-x.de/')
-      expect(allowlist).toHaveTextContent('https://partner.example.org/hook')
-      expect(allowlist).not.toHaveTextContent('allowlistNone')
-    })
-
-    it('shows "none" for an NGSI_LD API with an empty allowlist or without the field', () => {
-      renderComponent({ api: ngsiLdApi(undefined) })
-      expect(screen.getByTestId('apiCardAllowlist-my-api')).toHaveTextContent('allowlistNone')
-    })
-
-    it('shows nothing for another standard', () => {
-      renderComponent({ api: makeApi({ notificationAllowlist: ['https://*.stadt-x.de/'] }) })
-      expect(screen.queryByTestId('apiCardAllowlist-my-api')).not.toBeInTheDocument()
-    })
-
-    it('shows nothing when the NGSI-LD feature is off', () => {
-      mockIsNgsiLdEnabled = false
-      renderComponent({ api: ngsiLdApi(['https://*.stadt-x.de/']) })
+    it('does not list the target URLs on the card', () => {
+      renderComponent({
+        api: makeApi({
+          standard: 'NGSI_LD',
+          subscriptionsEnabled: true,
+          notificationAllowlist: ['https://*.stadt-x.de/', 'https://partner.example.org/hook'],
+        }),
+      })
+      expect(screen.getByTestId('apiCardSubscriptions-my-api')).toHaveTextContent('subscriptionsOn')
+      expect(screen.queryByText(/stadt-x\.de/)).not.toBeInTheDocument()
       expect(screen.queryByTestId('apiCardAllowlist-my-api')).not.toBeInTheDocument()
     })
 
@@ -252,6 +253,27 @@ describe('ApiCard', () => {
           }),
         )
       })
+    })
+  })
+
+  describe('Context links', () => {
+    const links = [1, 2, 3].map(n => ({
+      rel: 'ngsi-ld-context',
+      href: `https://example.org/contexts/type-${n}.jsonld`,
+      title: `Type${n}`,
+    }))
+
+    it('shows the number of entity types and no URLs', () => {
+      renderComponent({ api: makeApi({ standard: 'NGSI_LD', links }) })
+      const line = screen.getByTestId('apiCardContexts-my-api')
+      expect(line).toHaveTextContent('contexts')
+      expect(line).toHaveTextContent('"count":3')
+      expect(screen.queryByText(/type-1\.jsonld/)).not.toBeInTheDocument()
+    })
+
+    it('shows no context line without links', () => {
+      renderComponent({ api: makeApi({ standard: 'NGSI_LD' }) })
+      expect(screen.queryByTestId('apiCardContexts-my-api')).not.toBeInTheDocument()
     })
   })
 

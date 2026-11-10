@@ -388,15 +388,12 @@
                 "deleteSuccess": "API has been successfully deleted.",
                 "deleteError": "An error occurred while deleting the API. Please try again."
               },
-              "contexts": "@context",
-              "subscriptions": "Subscriptions",
-              "subscriptionsOn": "On",
-              "subscriptionsOff": "Off",
-              "writes": "Data writes",
-              "writesOn": "On",
-              "writesOff": "Off",
-              "allowlist": "Notification targets",
-              "allowlistNone": "No target URLs: new subscriptions are rejected"
+              "contexts": "{count, plural, one {@context: # entity type} other {@context: # entity types}}",
+              "subscriptionsOn": "Subscriptions: On ({count, plural, one {# target URL} other {# target URLs}})",
+              "subscriptionsOnNoTargets": "Subscriptions: On (no target URLs)",
+              "subscriptionsOff": "Subscriptions: Off",
+              "writesOn": "Data writes: On",
+              "writesOff": "Data writes: Off"
             },
             "ngsiLd": "NGSI-LD API",
             "ngsiLdSubtitle": "Context Data"

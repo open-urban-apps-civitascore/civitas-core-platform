@@ -55,8 +55,14 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
   const typeLabel = tStandard(api.standard)
   const pathPrefix = namedApiPathPrefix(datasetId)
   const contextLinks = getContextLinks(api)
-  // An empty allowlist means that no subscription through this API is possible.
-  const notificationAllowlist = api.notificationAllowlist ?? []
+  const hasNgsiLdSettings = isNgsiLdEnabled && api.standard === API_STANDARDS.NGSI_LD
+  const hasNgsiLdLines = contextLinks.length > 0 || hasNgsiLdSettings
+  const targetUrlCount = api.notificationAllowlist?.length ?? 0
+  const getSubscriptionsText = () => {
+    if (!api.subscriptionsEnabled) return t('subscriptionsOff')
+    if (targetUrlCount === 0) return t('subscriptionsOnNoTargets')
+    return t('subscriptionsOn', { count: targetUrlCount })
+  }
 
   const viewUrl = `/datasets/${datasetId}/apis/${api.slug}`
   const editUrl = `/datasets/${datasetId}/apis/${api.slug}?mode=edit`
@@ -194,46 +200,16 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
           </Button>
         </div>
 
-        {contextLinks.length > 0 && (
-          <div className="border-t pl-17 pr-4 py-4 text-sm" data-testid={`apiCardContexts-${api.slug}`}>
-            <span className="font-medium">{t('contexts')}</span>
-            <ul className="mt-1 space-y-1">
-              {contextLinks.map(link => (
-                <li key={link.href} className="break-all">
-                  <span className="text-muted-foreground">{link.title}: </span>
-                  {link.href}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {isNgsiLdEnabled && api.standard === API_STANDARDS.NGSI_LD && (
-          <div className="border-t pl-17 pr-4 py-4 text-sm" data-testid={`apiCardSubscriptions-${api.slug}`}>
-            <span className="font-medium">{t('subscriptions')}: </span>
-            <span className="text-muted-foreground">
-              {api.subscriptionsEnabled ? t('subscriptionsOn') : t('subscriptionsOff')}
-            </span>
-          </div>
-        )}
-        {isNgsiLdEnabled && api.standard === API_STANDARDS.NGSI_LD && (
-          <div className="border-t pl-17 pr-4 py-4 text-sm" data-testid={`apiCardWrites-${api.slug}`}>
-            <span className="font-medium">{t('writes')}: </span>
-            <span className="text-muted-foreground">{api.writesEnabled ? t('writesOn') : t('writesOff')}</span>
-          </div>
-        )}
-        {isNgsiLdEnabled && api.standard === API_STANDARDS.NGSI_LD && (
-          <div className="border-t pl-17 pr-4 py-4 text-sm" data-testid={`apiCardAllowlist-${api.slug}`}>
-            <span className="font-medium">{t('allowlist')}: </span>
-            {notificationAllowlist.length > 0 ? (
-              <ul className="mt-1 space-y-1">
-                {notificationAllowlist.map(pattern => (
-                  <li key={pattern} className="break-all text-muted-foreground">
-                    {pattern}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <span className="text-muted-foreground">{t('allowlistNone')}</span>
+        {hasNgsiLdLines && (
+          <div className="border-t pl-17 pr-4 py-4 text-sm text-muted-foreground space-y-1">
+            {contextLinks.length > 0 && (
+              <p data-testid={`apiCardContexts-${api.slug}`}>{t('contexts', { count: contextLinks.length })}</p>
+            )}
+            {hasNgsiLdSettings && (
+              <>
+                <p data-testid={`apiCardSubscriptions-${api.slug}`}>{getSubscriptionsText()}</p>
+                <p data-testid={`apiCardWrites-${api.slug}`}>{api.writesEnabled ? t('writesOn') : t('writesOff')}</p>
+              </>
             )}
           </div>
         )}
