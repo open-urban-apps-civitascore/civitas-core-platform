@@ -13,7 +13,7 @@ work_items:
   - work_item: civitas-core-platform#2649
     title: Service gateway core and the module health
     depends_on: []
-    phase: verified
+    phase: delivered
   - work_item: civitas-core-deployment#413
     title: Helm component and APISIX upstream of the service gateway
     depends_on: [2649]
@@ -1064,3 +1064,30 @@ _Written by `/verify`, one sub-section for each work item._
 ## 14. Delivery
 
 _Written by `/deliver`, one sub-section for each work item._
+
+### civitas-core-platform#2649
+
+> AI:AMBER. Written by `/deliver` on 2026-11-10.
+
+- **MR:** https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/-/merge_requests/1111 (draft, `feat/2649-service-gateway-core` → `feat/service-gateway`), labels `AI::AMBER`, `cop it-sec`, `cop backend`. The Product Owner approves the refined acceptance criteria (AC-18 to AC-24, changed AC-3, AC-10, AC-12, AC-13) in it; the security team reviews the core.
+- **Work item:** https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/-/issues/2649. It closes only when the feature branch reaches the default branch (after Q-8).
+- **Follow-up work items (proposals, not filed):**
+  - "Service gateway: start checks and edge cases" for the twelve open Low findings of section 13 (X6-1, C6-1, C6-4 to C6-7, C7-2, C8-1, C8-2, C8-4, C10-1, C10-2). C6-1 is the reason why AC-23 is not passed.
+  - SG-2 (civitas-core-deployment#413) takes over: the API test routes for AC-19 and AC-24, at least two replicas or an HPA, `limit-conn` in APISIX, and `-XX:+ExitOnOutOfMemoryError` in `JAVA_OPTS` (accepted risk X5-1).
+
+**Operator notes**
+
+- New image `service-gateway`. The Helm component comes with SG-2 and is off by default; this MR changes nothing in a cluster.
+- Configuration with secure defaults: `GATEWAY_OPA_URL` (required; must point to OPA directly, a redirect gives 503), `GATEWAY_OPA_TIMEOUT` (2s), `GATEWAY_LIMITS_BODY_SIZE` (64KB), `GATEWAY_LIMITS_MAX_PAGE_SIZE` (500), `GATEWAY_LIMITS_BUFFERED_BODIES` (a quarter of the heap), `GATEWAY_MODULES_DISABLED` (empty), `gateway.modules.<name>.*` (settings and CORS origins per module; empty, so CORS off).
+- The log format must stay structured (`LOGGING_STRUCTURED_FORMAT_CONSOLE`, default `ecs`), else the gateway does not start. Liveness is down while stdout fails. The image sets `-XX:+ExitOnOutOfMemoryError`; a Helm value that sets `JAVA_OPTS` must keep it.
+- Ports: 8080 (module routes, `/health`), 8081 (liveness, readiness, Prometheus; no APISIX route).
+- Upgrade: the component is new. No migration, no data.
+- Dev environment: `start-portal-dev.sh` always starts the gateway (ports 8093, 8094); `update-portal-dev.sh -g` rebuilds it.
+
+**Documentation impact**
+
+- Developers: `service-gateway/README.md` documents the module contract, the configuration and the access log.
+- Operators: the configuration and the ports above need a page in the operator documentation when SG-2 makes the component available. Proposal: a work item in the documentation repository together with SG-2.
+- Users: none. SG-1 has no route that a user can call.
+
+**For the tester:** the scenarios marked SG-1 (`#2649`) in section 4 are the UAT test case: AC-1, AC-2, AC-4 to AC-13, AC-17, AC-18, AC-20, AC-21, AC-23. AC-3 moved to SG-2.
