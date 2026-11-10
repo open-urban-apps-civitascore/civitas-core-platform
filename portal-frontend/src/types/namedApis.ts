@@ -96,14 +96,11 @@ export const NamedApiSchema = z.object({
   version: z.string().optional(),
   description: z.string().optional(),
   previewUrl: z.string().optional(),
-  /** "Enable subscriptions" (AC-55, AC-56). Only an NGSI_LD API can have it on. */
+  /** "Enable subscriptions". Only an NGSI_LD API can have it on. */
   subscriptionsEnabled: z.boolean().optional(),
-  /** "Enable data writes" (AC-50, AC-51). Only an NGSI_LD API can have it on. */
+  /** "Enable data writes". Only an NGSI_LD API can have it on. */
   writesEnabled: z.boolean().optional(),
-  /**
-   * The URL patterns that client subscriptions through this API can notify (R-49). Only an NGSI_LD
-   * API can have entries. Empty means that no subscription is possible.
-   */
+  /** URL patterns that subscriptions can notify. Only an NGSI_LD API can have entries. */
   notificationAllowlist: z.array(z.string()).optional(),
   /** Computed by the backend; for NGSI_LD the @context URL of each entity type, else empty. */
   links: z.array(NamedApiLinkSchema).optional(),
@@ -127,11 +124,7 @@ export const NamedApiPayloadSchema = z.object({
 
 export type NamedApiPayload = z.infer<typeof NamedApiPayloadSchema>
 
-/**
- * The input form of a named API that the user does not change. A PATCH replaces the full list of
- * named APIs, so each field must stay, also "Enable subscriptions", "Enable data writes" and the
- * notification allowlist.
- */
+// Keeps all fields of an unchanged API
 export const toNamedApiPayload = (api: NamedApi): NamedApiPayload => ({
   name: api.name,
   slug: api.slug,

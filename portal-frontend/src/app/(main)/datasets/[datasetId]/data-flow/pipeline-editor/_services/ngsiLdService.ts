@@ -6,6 +6,7 @@ import type { PipelineSession } from '../_types/session'
 const NGSI_LD_ENTITY_TYPE_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,62}$/
 export const MAX_NGSI_LD_ENTITY_TYPE_LENGTH = 63
 
+// Terms of the NGSI-LD core context v1.9
 const NGSI_LD_CORE_TERMS = new Set([
   'ngsi-ld',
   'geojson',
@@ -230,17 +231,10 @@ export const toNgsiLdEntityType = (name: string): string => {
   return pascalCase.replace(/^[^A-Za-z]+/, '').slice(0, MAX_NGSI_LD_ENTITY_TYPE_LENGTH)
 }
 
-/**
- * The data structure version of an NGSI-LD storage node. The versioned URN is the `element` of the
- * sink configuration, which the backend compares (D6). The composite key identifies the version too.
- */
+// The versioned URN or the composite key identifies the version
 export type NgsiLdDataStructureVersion = Pick<NgsiLdNodeData, 'dataStructureVersionId' | 'dataStructureUrn'>
 
-/**
- * Whether two nodes use the same data structure version. The check compares the versioned URNs when
- * both nodes have one, else the composite keys. A node without a version has no conflict yet: the
- * rule "node not configured" reports it.
- */
+// Nodes without a comparable version count as the same
 export const isSameDataStructureVersion = (a: NgsiLdDataStructureVersion, b: NgsiLdDataStructureVersion): boolean => {
   if (a.dataStructureUrn && b.dataStructureUrn) return a.dataStructureUrn === b.dataStructureUrn
   if (a.dataStructureVersionId && b.dataStructureVersionId) return a.dataStructureVersionId === b.dataStructureVersionId
@@ -284,11 +278,7 @@ const ngsiLdUsages = (sessions: readonly PipelineSession[]): NgsiLdUsage[] =>
     ),
   )
 
-/**
- * Several NGSI-LD Data storages of a dataset can have the same entity type (decision D5), but they
- * must all use the same data structure version (decision D6). This gives the first use with another
- * version, or null.
- */
+// The first use with another version, or null
 export const conflictingNgsiLdUsage = (
   usages: readonly NgsiLdEntityTypeUsage[] | undefined,
   version: NgsiLdDataStructureVersion,
@@ -311,10 +301,7 @@ export const ngsiLdEntityTypeUsagesOutsideSession = (
   return usages
 }
 
-/**
- * The pipeline with another NGSI-LD storage node that uses this entity type with another data
- * structure version than the given node (decision D6), or null.
- */
+// The pipeline with another version of this entity type, or null
 export const ngsiLdEntityTypeVersionConflictOutsideNode = (
   sessions: readonly PipelineSession[],
   nodeId: string,
@@ -326,7 +313,7 @@ export const ngsiLdEntityTypeVersionConflictOutsideNode = (
   return conflictingNgsiLdUsage(usages, version)?.pipelineName ?? null
 }
 
-/** The fields of an NGSI-LD storage node that describe its Data storage, the same in every pipeline using it. */
+/** The fields of a node that describe its Data storage */
 export type NgsiLdStorageFields = Pick<
   NgsiLdNodeData,
   'entityId' | 'configurationUrn' | 'dataStructureVersionId' | 'dataStructureUrn' | 'ngsiLdEntityType' | 'configured'
@@ -347,10 +334,7 @@ export interface SharableNgsiLdStorage {
   fields: NgsiLdStorageFields
 }
 
-/**
- * The saved NGSI-LD Data storage with this entity type that another pipeline writes into, or null.
- * Only a node without its own saved Data storage can join it.
- */
+// Only a node without its own saved Data storage can use it
 export const sharableNgsiLdStorage = (
   sessions: readonly PipelineSession[],
   sessionId: string | null,
@@ -365,10 +349,6 @@ export const sharableNgsiLdStorage = (
   return usage ? { pipelineName: usage.pipelineName, fields: ngsiLdStorageFields(usage.data) } : null
 }
 
-/**
- * Whether a node update changes the Data storage of an NGSI-LD storage node. Other pipelines that
- * write into the same Data storage then take the same change.
- */
 export const isNgsiLdStorageChange = (updates: Record<string, unknown>): boolean =>
   ['dataStructureVersionId', 'dataStructureUrn', 'ngsiLdEntityType'].some(key => key in updates)
 
@@ -385,10 +365,6 @@ export const pipelinesSharingNgsiLdStorage = (
   return [...new Set(sharing.map(usage => usage.pipelineName))]
 }
 
-/**
- * The configurationUrn of the saved NGSI-LD Data storage, from the first node of these pipelines
- * that writes into it, or undefined.
- */
 export const ngsiLdStorageConfigurationUrn = (
   pipelines: readonly Pipeline[],
   dataSinkId: string,
@@ -403,10 +379,7 @@ export const ngsiLdStorageConfigurationUrn = (
   return undefined
 }
 
-/**
- * The pipeline with these Data storage fields on every NGSI-LD storage node that writes into the
- * same Data storage. The same pipeline object when no node changes.
- */
+// Gives the same pipeline object when no node changes
 export const withSharedNgsiLdStorage = (pipeline: Pipeline, fields: NgsiLdStorageFields): Pipeline => {
   const fieldsJson = JSON.stringify(fields)
   let hasChanged = false

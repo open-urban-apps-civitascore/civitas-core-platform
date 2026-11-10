@@ -28,7 +28,10 @@ const INTERNAL_SUFFIXES = [
 const MIN_PORT = 1
 const MAX_PORT = 65535
 
-// An IPv4 address outside all internal and reserved ranges
+/**
+ * A dotted-quad IPv4 address outside the loopback, private, link-local, CGNAT, documentation,
+ * benchmark and reserved ranges.
+ */
 const isPublicIpv4 = (host: string): boolean => {
   if (!DOTTED_QUAD.test(host)) return false
   const parts = host.split('.')
@@ -53,7 +56,16 @@ const isPublicIpv4 = (host: string): boolean => {
   return !isInternal
 }
 
-// Same rules as the backend and the NGSI-LD guard plugin
+/**
+ * Whether a notification allowlist entry follows the rules of the backend and of the NGSI-LD
+ * guard plugin: scheme `https` or `http`, `*` only as a whole host label and not in the last two
+ * labels, a port from 1 to 65535, no `..`, `.` segment, `%2e`, `%2f`, `%5c` or `\` in the path,
+ * at most 2048 characters, and no loopback, private, reserved or local host (`localhost`,
+ * `*.localhost`, `*.local`, `*.internal`, `*.localdomain`, `*.home.arpa`, `*.svc`,
+ * `*.cluster.local`, single-label names, internal IPv4 literals, other numeric hosts, IPv6 literals,
+ * so also IPv4-mapped and SIIT addresses), and only printable ASCII. The shared test vectors are in
+ * `apisix-plugins/ngsi-ld-guard/t/target-cases.json`.
+ */
 export const isValidNotificationAllowlistPattern = (pattern: string): boolean =>
   notificationAllowlistPatternProblem(pattern) === null
 
@@ -72,7 +84,10 @@ export type NotificationAllowlistProblem =
   | 'wildcardDomain'
   | 'internalAddress'
 
-// The reason an entry is not valid, or null. Same reasons as the backend
+/**
+ * The reason why an allowlist entry is not valid, or `null` for a valid entry. Gives the same reason
+ * as the backend (`NotificationAllowlistPattern.problemOf`), so the user sees the specific rule.
+ */
 export const notificationAllowlistPatternProblem = (pattern: string): NotificationAllowlistProblem | null => {
   if (pattern.length > MAX_NOTIFICATION_ALLOWLIST_PATTERN_LENGTH) return 'tooLong'
   if (NOT_PRINTABLE_ASCII.test(pattern)) return 'notAscii'
@@ -86,6 +101,7 @@ export const notificationAllowlistPatternProblem = (pattern: string): Notificati
   const labels = host.split('.')
   if (labels.some(label => label === '')) return 'invalidHost'
   if (labels.some(label => label.includes('*') && label !== '*')) return 'wildcardLabel'
+  // The internal names first, so that "localhost" gets this reason and not the '*' reason.
   if (INTERNAL_SUFFIXES.some(suffix => host === suffix || host.endsWith(`.${suffix}`))) return 'internalHost'
   if (labels.length < 2 && !host.includes('*')) return 'singleLabel'
   if (labels.length < 2 || labels.slice(-2).some(label => label.includes('*'))) return 'wildcardDomain'
@@ -99,7 +115,12 @@ export const isValidNotificationAllowlist = (allowlist: readonly string[]): bool
 
 const ALLOWLIST_PATTERN_ANY_CASE = new RegExp(ALLOWLIST_PATTERN.source, 'i')
 
-// Scheme and host in lower case; port and path keep their case
+/**
+ * The form of an allowlist entry for the duplicate check: scheme and host in lower case, because
+ * their case has no meaning in a URL. The port and the path keep their case. The check uses the
+ * same pattern as the validation (without case), so it does not need the `URL` parser, which does
+ * not accept '*' in a host. An entry that does not match the pattern stays as it is.
+ */
 const allowlistPatternKey = (pattern: string): string => {
   const match = ALLOWLIST_PATTERN_ANY_CASE.exec(pattern)
   if (!match) return pattern

@@ -95,7 +95,7 @@ export class DataSinkDocumentValidationError extends Error {
   }
 }
 
-/** Thrown for a geo persistence or NGSI-LD node whose version was selected before `dataStructureUrn` existed. */
+/** Thrown for a node whose version was selected before `dataStructureUrn` existed */
 export class MissingDataStructureUrnError extends Error {
   constructor(public readonly nodeId: string) {
     super('Geo persistence node has no data structure URN')
@@ -348,7 +348,6 @@ export const buildDataSinkPayloads = (pipeline: Pipeline): DataSinkNodePayload[]
       entityId = node.data.entityId ?? null
       const { dataStructureUrn, ngsiLdEntityType } = node.data
       if (!dataStructureUrn) throw new MissingDataStructureUrnError(node.id)
-      // The notification allowlist is a setting of the named NGSI-LD API, not of the Data storage (R-49).
       payload = {
         dataSinkType: DATASINK_TYPES.NGSI_LD,
         configuration: {
@@ -451,10 +450,8 @@ export const hasDataSinkChanged = (nodeId: string, payload: DataSinkPayload, sna
  * Whether saving this sink would rebuild its backing storage, discarding stored data. For a POSTGIS
  * sink any change to `tableName` or the referenced `element` is destructive (PostGIS has no ALTER
  * TABLE — a column change is drop+recreate); for a FROST sink only `element` applies (there is no
- * `tableName`). For an NGSI_LD sink only a change of `entityType` is destructive: the next release
- * deletes the entities of the old type; a changed `element` keeps them. Only an UPDATE of an
- * existing sink (present in the snapshot) can lose data — a brand-new sink has no storage yet, so it
- * never triggers the warning.
+ * `tableName`). For an NGSI_LD sink only a change of `entityType` is destructive. Only an UPDATE of
+ * an existing sink (present in the snapshot) can lose data.
  */
 export const isDestructiveDataSinkChange = (
   nodeId: string,
@@ -478,10 +475,6 @@ const tableNameOf = (payload: Pick<DataSinkPayload, 'configuration'>): string | 
 
 const elementOf = (payload: Pick<DataSinkPayload, 'configuration'>): string | undefined => payload.configuration.element
 
-/**
- * Whether one of these snapshots of other pipelines holds this data sink with this configuration.
- * The backend then has it already: the pipelines write into the same NGSI_LD data sink.
- */
 export const isDataSinkSavedInSnapshots = (
   entityId: string,
   payload: DataSinkPayload,

@@ -95,7 +95,7 @@ export interface PipelineNodeDef<D extends PipelineNodeData = PipelineNodeData> 
   inspectorKey: string
   /** When true, only one instance per pipeline is allowed. */
   singleUse?: boolean
-  /** Platform feature the palette needs before it offers this node. Existing nodes always render. */
+  /** Platform feature the palette needs to offer this node */
   requiresFeature?: 'ngsiLd'
   /** When true, the user names the node and its label is shown instead of the translated type name. */
   hasEditableLabel?: boolean

@@ -143,11 +143,6 @@ export interface GeoPersistenceNodeData extends BasePipelineNodeData {
   dataStructureUrn?: string
 }
 
-/**
- * Data specific to NGSI-LD storage nodes (sink type NGSI_LD).
- * One node stores the entities of one NGSI-LD entity type, described by one data structure version.
- *
- */
 export interface NgsiLdNodeData extends BasePipelineNodeData {
   entityType: typeof ENTITY_TYPES.NgsiLd
   entityId?: string
@@ -157,10 +152,7 @@ export interface NgsiLdNodeData extends BasePipelineNodeData {
   dataStructureVersionId?: string
   /** Versioned CORE URN of the selected data structure version (the sink's `element`) */
   dataStructureUrn?: string
-  /**
-   * The NGSI-LD entity type (the sink configuration's `entityType`). Named differently here because
-   * `entityType` is the discriminator of the node data.
-   */
+  /** The `entityType` of the sink configuration. `entityType` is already the node discriminator. */
   ngsiLdEntityType: string
 }
 
@@ -277,9 +269,6 @@ export const isGeoPersistenceNodeData = (data: PipelineNodeData): data is GeoPer
   return 'entityType' in data && (data as EntityNodeData).entityType === ENTITY_TYPES.Persistence
 }
 
-/**
- * Type guard to check if node data is for an NGSI-LD storage node.
- */
 export const isNgsiLdNodeData = (data: PipelineNodeData): data is NgsiLdNodeData => {
   return 'entityType' in data && (data as EntityNodeData).entityType === ENTITY_TYPES.NgsiLd
 }

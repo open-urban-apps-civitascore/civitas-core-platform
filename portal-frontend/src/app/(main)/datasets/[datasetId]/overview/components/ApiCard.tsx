@@ -55,7 +55,7 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
   const typeLabel = tStandard(api.standard)
   const pathPrefix = namedApiPathPrefix(datasetId)
   const contextLinks = getContextLinks(api)
-  // An empty allowlist means that no subscription through this API is possible (R-49).
+  // An empty allowlist means that no subscription through this API is possible.
   const notificationAllowlist = api.notificationAllowlist ?? []
 
   const viewUrl = `/datasets/${datasetId}/apis/${api.slug}`

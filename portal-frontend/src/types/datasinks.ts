@@ -70,7 +70,7 @@ export type NgsiLdDataSinkPayload = {
     element: string
     /**
      * NGSI-LD entity type. Several NGSI_LD sinks of a dataset can have it; they must use the same data
-     * structure version (D5, D6).
+     * structure version.
      */
     entityType: string
   }

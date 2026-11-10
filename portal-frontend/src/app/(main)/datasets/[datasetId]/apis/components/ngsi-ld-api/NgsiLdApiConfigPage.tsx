@@ -56,11 +56,11 @@ export const NgsiLdApiConfigPage = ({ dataset, existingApi, testId }: NgsiLdApiC
       description: existingApi?.description ?? '',
       persistence: defaults.persistenceValue,
     },
-    // Off by default (AC-55). Hidden with the NGSI-LD feature off, but the saved value stays.
+    // Off by default. Hidden with the NGSI-LD feature off, but the saved value stays.
     subscriptionsEnabled: existingApi?.subscriptionsEnabled ?? false,
-    // Off by default (AC-50). Hidden with the NGSI-LD feature off, but the saved value stays.
+    // Off by default. Hidden with the NGSI-LD feature off, but the saved value stays.
     writesEnabled: existingApi?.writesEnabled ?? false,
-    // Empty by default: no subscription is possible until the Data Owner adds a target (R-49).
+    // Empty by default: no subscription is possible until the Data Owner adds a target.
     notificationAllowlist: existingApi?.notificationAllowlist ?? [],
   }
 

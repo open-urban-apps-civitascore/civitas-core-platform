@@ -30,6 +30,7 @@ export const canCreateStaApi = (apis: NamedApi[], dataSinks: DataSink[]): boolea
 export const canCreateOwsApi = (apis: NamedApi[], dataSinks: DataSink[]): boolean =>
   !hasApiType(apis, API_STANDARDS.OWS) && dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.POSTGIS)
 
+// No NGSI-LD API yet and at least one NGSI_LD sink that a pipeline writes into
 export const canCreateNgsiLdApi = (apis: NamedApi[], dataSinks: DataSink[]): boolean =>
   !hasApiType(apis, API_STANDARDS.NGSI_LD) &&
   dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.NGSI_LD && dataSink.pipelineIds.length > 0)

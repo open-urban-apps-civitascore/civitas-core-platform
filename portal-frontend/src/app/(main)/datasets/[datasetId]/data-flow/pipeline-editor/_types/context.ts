@@ -94,7 +94,7 @@ export interface ActivePipelineContextValue {
   pipelineUsingTableName: (nodeId: string, tableName: string) => string | null
   /**
    * Name of the pipeline with another NGSI-LD storage node that uses this entity type with another
-   * data structure version, or null. The same entity type with the same version is allowed (D5, D6).
+   * data structure version, or null. The same entity type with the same version is allowed.
    */
   pipelineWithOtherNgsiLdVersion: (
     nodeId: string,

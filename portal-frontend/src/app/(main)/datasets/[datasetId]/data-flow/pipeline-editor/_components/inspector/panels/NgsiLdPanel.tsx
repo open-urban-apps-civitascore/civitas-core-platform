@@ -1,14 +1,5 @@
 'use client'
 
-/**
- * NgsiLdPanel Component
- *
- * Inspector panel for NGSI-LD storage nodes. Configures the data structure version that describes
- * the entities and the NGSI-LD entity type. The notification allowlist is a setting of the named
- * NGSI-LD API (R-49).
- *
- */
-
 import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
@@ -57,10 +48,10 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate, isLock
 
   const entityType = data.ngsiLdEntityType ?? ''
   const hasInvalidEntityType = entityType !== '' && !isValidNgsiLdEntityType(entityType)
-  // Several Data storages can have the same entity type (D5), but only with one data structure version (D6).
+  // Several Data storages can have the same entity type, but only with one data structure version.
   const conflictingPipeline =
     selectedNode && !hasInvalidEntityType ? pipelineWithOtherNgsiLdVersion(selectedNode.id, entityType, data) : null
-  // Several pipelines can write into one NGSI-LD Data storage (decision E10).
+  // Several pipelines can write into one NGSI-LD Data storage.
   const storageToShare = selectedNode && !hasInvalidEntityType ? ngsiLdStorageToShare(selectedNode.id) : null
   const sharingPipelines = pipelinesSharingNgsiLdStorage(data.entityId)
 

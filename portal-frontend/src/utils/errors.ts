@@ -46,12 +46,12 @@ export const isTableNameConflictError = (error: unknown) => {
   return problem.detail.includes('tableName') && /already use[sd]/.test(problem.detail)
 }
 
-// The entity type in the message of the backend; the pattern of an entity type allows no quote.
+// The entity type in the message of the backend
 const NGSI_LD_ENTITY_TYPE_IN_DETAIL = /entityType '([A-Za-z][A-Za-z0-9_]*)'/
 
 /**
  * The entity type when the backend rejects an NGSI-LD Data storage because another Data storage of
- * the dataset uses this entity type with another data structure version (decision D6), else null.
+ * the dataset uses this entity type with another data structure version, else null.
  */
 export const ngsiLdEntityTypeOfVersionConflict = (error: unknown): string | null => {
   const problem = problemWithStatus(error, 409)
@@ -60,7 +60,7 @@ export const ngsiLdEntityTypeOfVersionConflict = (error: unknown): string | null
   return NGSI_LD_ENTITY_TYPE_IN_DETAIL.exec(problem.detail)?.[1] ?? null
 }
 
-/** The entity type when the backend rejects an NGSI-LD Data storage because it is a core context term, else null. */
+/** The entity type when the backend refuses a core context term, else null */
 export const ngsiLdCoreTermEntityType = (error: unknown): string | null => {
   const problem = problemWithStatus(error, 400)
   if (!problem || !hasErrorType(problem, 'INVALID_INPUT')) return null

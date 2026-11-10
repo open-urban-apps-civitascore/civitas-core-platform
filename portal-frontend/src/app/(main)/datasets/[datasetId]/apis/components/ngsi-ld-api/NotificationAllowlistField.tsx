@@ -1,9 +1,9 @@
 'use client'
 
 /**
- * The notification allowlist of a named NGSI-LD API (R-49): the URL patterns that client
+ * The notification allowlist of a named NGSI-LD API: the URL patterns that client
  * subscriptions through this API can notify. An empty list means that no subscription is possible.
- * The entry rules are the rules of the backend and of the NGSI-LD guard plugin (E5).
+ * The entry rules are the rules of the backend and of the NGSI-LD guard plugin.
  */
 
 import { X } from 'lucide-react'
@@ -40,7 +40,7 @@ export const NotificationAllowlistField = (props: NotificationAllowlistFieldProp
 
   const trimmedPattern = newPattern.trim()
   const newPatternProblem = trimmedPattern === '' ? null : notificationAllowlistPatternProblem(trimmedPattern)
-  // Only a valid entry can be a duplicate. Scheme and host are compared without case (R-32).
+  // Only a valid entry can be a duplicate. Scheme and host are compared without case.
   const isDuplicatePattern =
     trimmedPattern !== '' && newPatternProblem === null && hasNotificationAllowlistPattern(allowlist, trimmedPattern)
   const hasInvalidNewPattern = newPatternProblem !== null || isDuplicatePattern

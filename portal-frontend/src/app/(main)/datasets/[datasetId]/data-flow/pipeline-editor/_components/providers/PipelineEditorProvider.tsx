@@ -273,11 +273,8 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
   const mappingSnapshotsRef = useRef<Record<string, MappingSnapshot>>({})
 
   // ===== Data-loss confirmation dialog =====
-  // A destructive sink change (tableName / referenced element) on an already-provisioned
-  // dataset discards its stored data (the sink's storage is rebuilt on the next release).
-  // For an NGSI_LD sink only an entityType change is destructive: the next release deletes the
-  // entities of the old type. Save-All pauses on such a change and awaits an explicit confirmation
-  // via this promise before sending confirmDataLoss to the backend.
+  // Destructive sink change on a provisioned dataset: tableName or element, for NGSI_LD entityType.
+  // Save All waits for this confirmation before it sends confirmDataLoss.
   const { confirm: confirmDataLoss, dialog: dataLossDialog } = useConfirmation()
   const [isNgsiLdDataLoss, setIsNgsiLdDataLoss] = useState(false)
 
@@ -434,9 +431,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     [dispatch],
   )
 
-  // Several pipelines can write into one NGSI-LD Data storage (decision E10). A change of that Data
-  // storage goes to the nodes of the other pipelines too, so that every pipeline saves the same
-  // configuration.
+  // A change of a shared Data storage goes to the nodes of the other pipelines too.
   const shareNgsiLdStorageChange = useCallback(
     (nodeId: string, updates: Partial<PipelineNodeData>) => {
       const node = pipeline.nodes.find(candidate => candidate.id === nodeId)
@@ -588,8 +583,6 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
   )
 
   // ===== NGSI-LD entity types =====
-  // Several NGSI-LD Data storages of a dataset can have the same entity type (D5). They must all use
-  // the same data structure version (D6). Several pipelines can write into one Data storage (E10).
   const pipelineWithOtherNgsiLdVersion = useCallback(
     (nodeId: string, entityType: string, version: NgsiLdDataStructureVersion) =>
       ngsiLdEntityTypeVersionConflictOutsideNode(sessionManager.sessions, nodeId, entityType, version),
@@ -830,13 +823,11 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     const sagaInFlightNames: string[] = []
     const mappingInUseNames: string[] = []
     const mappingCleanupFailedNames: string[] = []
-    // An NGSI-LD Data storage can be the target of several pipelines (E10). Such a Data storage is
-    // saved once per Save All; the other pipelines take the stored configuration.
+    // A shared NGSI-LD Data storage is saved once per Save All.
     const savedDataSinks = new Map<string, { configJson: string; configurationUrn?: string }>()
     let isAborted = false
 
     const classifySaveError = (name: string, error: unknown) => {
-      // Another NGSI-LD Data storage has this entity type with another data structure version (D6).
       const versionConflictEntityType = ngsiLdEntityTypeOfVersionConflict(error)
       const coreTermEntityType = ngsiLdCoreTermEntityType(error)
       if (isNotDraftError(error)) {
@@ -1016,8 +1007,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
                 .filter(([sessionId]) => sessionId !== session.id)
                 .map(([, otherSnapshot]) => otherSnapshot)
               if (isDataSinkSavedInSnapshots(entityId, payload, otherSnapshots)) {
-                // Another pipeline saved this configuration before. The node takes the
-                // configurationUrn of that save, so that the pipeline does not keep an old sinkRef.
+                // The node takes the configurationUrn of the save by the other pipeline.
                 const savedPipelines = sessionManager.sessions.flatMap(other =>
                   other.id === session.id || other.isDirty ? [] : [other.pipeline],
                 )

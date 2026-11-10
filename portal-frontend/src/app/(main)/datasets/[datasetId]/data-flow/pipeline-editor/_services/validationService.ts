@@ -397,12 +397,6 @@ const validateUniqueGeoPersistenceTableNames: ValidationRule = {
   },
 }
 
-/**
- * Rule: an NGSI-LD storage node has a valid entity type.
- * Several NGSI-LD Data storages of the dataset can have the same entity type (decision D5), but
- * they must all use the same data structure version (decision D6). The backend rejects another
- * version with HTTP 409.
- */
 const validateNgsiLdSinks: ValidationRule = {
   id: 'ngsi-ld-sinks',
   name: 'NGSI-LD Sinks',
