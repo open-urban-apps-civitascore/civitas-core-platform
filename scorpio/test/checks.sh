@@ -46,12 +46,27 @@ spot() { # spot <id> <occupancy> <hour of observedAt>
 occupancy() { # occupancy <value> <hour of observedAt>
     printf '{"occupancy":{"type":"Property","value":%s,"observedAt":"2026-01-01T%02d:00:00Z"}}' "$1" "$2"
 }
+stop_place() { # stop_place <id> <label>
+    printf '{"id":"%s","type":"StopPlace","label":{"type":"Property","value":"%s"}}' "$1" "$2"
+}
+quay() { # quay <id> <id of the stop place>; a join follows a relationship only when it has an objectType
+    printf '{"id":"%s","type":"Quay","refStopPlace":{"type":"Relationship","object":"%s","objectType":"StopPlace"}}' "$1" "$2"
+}
 
 # The current value of occupancy: "<status> <value>".
 current() {
     local code
     code=$(ld "$1" GET "/entities/$2")
     echo "$code $(jq -r '.occupancy.value // empty' /tmp/body 2>/dev/null)"
+}
+
+# joined <tenant> <id> <join>: "<status> <entities>"; the entities of the response, also the inline
+# ones, as id or id=label, in the order of the response.
+joined() {
+    local code
+    code=$(ld "$1" GET "/entities/$2?join=$3")
+    echo "$code $(jq -r '[.. | objects | select(has("id") and has("type"))
+        | .id + (if .label then "=" + .label.value else "" end)] | join(" ")' /tmp/body)"
 }
 
 # history <tenant> <id> <attribute>: the values of the attribute in the history, by observedAt and
@@ -151,7 +166,7 @@ wait_history_live() {
 
 stubs() {
     local ctx
-    ctx='{"@context":{"ParkingSpot":"https://example.org/parking#ParkingSpot","occupancy":"https://example.org/parking#occupancy","floor":"https://example.org/parking#floor"}}'
+    ctx='{"@context":{"ParkingSpot":"https://example.org/parking#ParkingSpot","occupancy":"https://example.org/parking#occupancy","floor":"https://example.org/parking#floor","StopPlace":"https://example.org/transit#StopPlace","Quay":"https://example.org/transit#Quay","refStopPlace":"https://example.org/transit#refStopPlace","label":"https://example.org/transit#label"}}'
     jq -nc --arg body "$ctx" '{request: {method: "GET", url: "/contexts/parking.jsonld"},
         response: {status: 200, headers: {"Content-Type": "application/ld+json"}, body: $body}}' |
         curl -sf -o /dev/null -X POST -H 'Content-Type: application/json' --data @- "$WIREMOCK/__admin/mappings"
@@ -173,6 +188,23 @@ isolation() {
     check "tenant B keeps the entity" "200 2" "$(current "$TENANT_B" "$id")"
     flushed "$TENANT_A"
     check "tenant B keeps the history" "2" "$(wait_history "$TENANT_B" "$id" occupancy "2")"
+}
+
+joins() {
+    echo "== A join reads only entities of the tenant of the request"
+    local same="urn:ngsi-ld:StopPlace:same-$RUN" only_a="urn:ngsi-ld:StopPlace:only-a-$RUN"
+    local quay_a="urn:ngsi-ld:Quay:a-$RUN" quay_b="urn:ngsi-ld:Quay:b-$RUN" join
+    check "create the stop place in tenant A" 201 "$(ld "$TENANT_A" POST /entities "$(stop_place "$same" in-a)")"
+    check "create the same stop place ID in tenant B" 201 "$(ld "$TENANT_B" POST /entities "$(stop_place "$same" in-b)")"
+    check "create a stop place only in tenant A" 201 "$(ld "$TENANT_A" POST /entities "$(stop_place "$only_a" in-a)")"
+    check "create in tenant A a quay of the stop place" 201 "$(ld "$TENANT_A" POST /entities "$(quay "$quay_a" "$same")")"
+    check "create in tenant B a quay of the stop place of tenant A only" 201 \
+        "$(ld "$TENANT_B" POST /entities "$(quay "$quay_b" "$only_a")")"
+    for join in inline flat; do
+        check "join=$join in tenant A returns the stop place of tenant A" "200 $quay_a $same=in-a" \
+            "$(joined "$TENANT_A" "$quay_a" "$join")"
+        check "join=$join in tenant B returns no entity of tenant A" "200 $quay_b" "$(joined "$TENANT_B" "$quay_b" "$join")"
+    done
 }
 
 subscription() {
@@ -306,6 +338,7 @@ case "$PHASE" in
         stubs
         wait_history_live
         isolation
+        joins
         subscription
         paging
         history_early_updates

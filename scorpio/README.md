@@ -42,7 +42,7 @@ it (schema mode, history on, read-only root file system), and checks it through 
 
 | Area | Check |
 |---|---|
-| Datasets apart | The same entity ID in two tenants keeps its own value and history; a delete in one leaves the other |
+| Datasets apart | The same entity ID in two tenants keeps its own value and history; a delete in one leaves the other; a join (`inline`, `flat`) returns only entities of the tenant of the request, also when the other tenant has the same ID |
 | Subscriptions | A subscription with a public `jsonldContext` notifies with that URL in the `Link` header, also after a restart of Scorpio |
 | Paging | 1000 entities of one batch write, read in pages of 100, return each entity once |
 | History | Two updates within 2 s after the create are in the history, 20 of 20 tries; after an entity delete (alone, right after the create, in a batch) the Temporal API answers 404; a failed write of one entity keeps the updates of the others; after an attribute delete or a merge patch to `urn:ngsi-ld:null` the attribute has no value in the history |
