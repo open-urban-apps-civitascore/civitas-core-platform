@@ -119,6 +119,14 @@ export const LayerConfig = (props: LayerConfigProps) => {
   const attributeOptions = getDatastructureFieldOptions(currentDatastructure)
 
   const layerErrors = form.formState.errors.layers
+  const isLayerErrorShown = (index: number) => {
+    const errors = layerErrors?.[index]
+    if (!errors) return false
+    const { cqlFilter, ...otherErrors } = errors
+    if (Object.keys(otherErrors).length > 0) return true
+    const isCqlFilterTouched = !!form.formState.touchedFields.layers?.[index]?.cqlFilter
+    return !!cqlFilter && (isCqlFilterTouched || form.formState.isSubmitted)
+  }
   const layerLabels = allLayers.map(layer => layer.title)
   const sidebarListLayers = allLayers.map((layer, index) => {
     const fallbackKey = isNewItem(layer) ? 'newLayer' : 'untitledLayer'
@@ -127,7 +135,7 @@ export const LayerConfig = (props: LayerConfigProps) => {
       label: layer.title,
       value: layer.id,
       displayTitle: layer.title || t(fallbackKey, { index: untitledIndex }),
-      hasError: !!layerErrors?.[index],
+      hasError: isLayerErrorShown(index),
     }
   })
 
@@ -247,6 +255,7 @@ export const LayerConfig = (props: LayerConfigProps) => {
                     placeholder={t('dataSelection.filterPlaceholder')}
                     disabled={isReadOnly}
                     formItemProps={wideField}
+                    shouldDelayErrorsUntilBlur
                   />
                 </DetailsFieldContainer>
 

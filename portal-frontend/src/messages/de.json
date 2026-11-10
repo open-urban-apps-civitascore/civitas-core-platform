@@ -550,6 +550,12 @@
               },
               "layerName": {
                 "tooLong": "Technischer Name darf maximal 80 Zeichen lang sein"
+              },
+              "cqlFilter": {
+                "unclosedQuote": "Ein Text in Anführungszeichen ist nicht geschlossen.",
+                "unbalancedBrackets": "Die Klammern sind nicht ausgeglichen.",
+                "incomplete": "Der Filter ist unvollständig. Am Ende fehlt ein Wert oder eine Bedingung.",
+                "tooLong": "Der Filter darf höchstens 500 Zeichen lang sein."
               }
             }
           }
