@@ -22,7 +22,7 @@ work_items:
 
 # 2649 · Service gateway with modules
 
-> AI:AMBER. Specified in the interview of 2026-11-09 and approved by the product architect on 2026-11-09. The spec lives on the branch `feat/service-gateway`. The MRs of SG-1 and SG-2 merge into `feat/service-gateway` (in each repository), not into `develop`. Work items: civitas-core-platform#2649 (SG-1) and civitas-core-deployment#413 (SG-2). The drafts they were filed from are in [2649-service-gateway.work-items.md](2649-service-gateway.work-items.md).
+> AI:AMBER. Specified in the interview of 2026-11-09 and approved by the product architect on 2026-11-09. Design and the refinements of 2026-11-10 (AC-6, AC-7, AC-10, AC-11, AC-12, AC-16, AC-17) approved by the product architect on 2026-11-10. The spec lives on the branch `feat/service-gateway`. The MRs of SG-1 and SG-2 merge into `feat/service-gateway` (in each repository), not into `develop`. Work items: civitas-core-platform#2649 (SG-1) and civitas-core-deployment#413 (SG-2). The drafts they were filed from are in [2649-service-gateway.work-items.md](2649-service-gateway.work-items.md).
 
 ## 1. Problem and goal
 
@@ -356,6 +356,7 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 | 2026-11-10 | Access log as JSON under the logger `civitas.access`, with the structured logging of Spring Boot; written synchronously; a write gets 503 when the appender does not run | No new dependency (principle 7). Implements the edge case "audit entry cannot be written". | Product architect |
 | 2026-11-10 | AC-6 split: SG-1 tests the gateway part (no or a malformed `X-Userinfo` gives 401, token in the URL gives 401); new AC-16 (SG-2): APISIX removes a forged `X-Userinfo`. The token check of APISIX is proven with the first module route that needs a caller | APISIX keeps the authentication. SG-1 and SG-2 have no route that needs a caller; the internal route of SG-2 uses the public plugin set and so can prove AC-16. | Product architect |
 | 2026-11-10 | APISIX checks the call (route check with `opa`; facts from the body after documentation#199). The gateway asks OPA only for result lists and filters with them (documentation#203). This replaces the route check `civitas/gateway/<module>/allow` and the hook for facts from the body of the entries of 2026-11-09 and 2026-11-10. AC-7, AC-10, AC-11 and AC-12 changed; new AC-17 | #199 works on the way into the platform, #203 on the way out. One place for each check. ADR 023 stays true for the call. | Product architect |
+| 2026-11-10 | Spec approved with the design (section 11) and the refinements of 2026-11-10 | The approval is given in the conversation, not in an MR: no MR exists yet. The review of the SG-1 MR stays the place for the review by the security team. | Product architect |
 | 2026-11-10 | No new runtime library. The HTTP client of Spring for OPA; no Spring Security resource server, because APISIX checks the token | AR-12 and the Secure Development Guide, "Dependencies". | Product architect |
 
 ---
