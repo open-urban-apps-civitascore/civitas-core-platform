@@ -492,10 +492,8 @@ public final class FrostSinkStage implements SinkStage<FrostSinkSpec> {
     Processor errorSink =
         ctx.addErrorSink(
             "entity=${frost.error.entity} status=${frost.error.status}"
-                + " reason=${frost.error.message} file=${uuid}");
-    for (Processor failureSource : upstreamFailureSources) {
-      ctx.addConnection(failureSource, errorSink, "failure");
-    }
+                + " reason=${frost.error.message} file=${uuid}",
+            upstreamFailureSources);
 
     String base = requireSinkProperty(ctx, FROST_BASE_URL);
     String projectId = requireSinkProperty(ctx, FROST_PROJECT_ID);

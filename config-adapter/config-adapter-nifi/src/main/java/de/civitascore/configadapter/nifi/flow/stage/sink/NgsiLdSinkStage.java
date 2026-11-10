@@ -246,10 +246,8 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
             "NGSI_LD sink requires the '" + key + "' property");
       }
     }
-    Processor errorSink = ctx.addErrorSink("reason=${ngsild.error.message} file=${uuid}");
-    for (Processor failureSource : upstreamFailureSources) {
-      ctx.addConnection(failureSource, errorSink, "failure");
-    }
+    Processor errorSink =
+        ctx.addErrorSink("reason=${ngsild.error.message} file=${uuid}", upstreamFailureSources);
 
     Processor split = ctx.loadProcessor(Fragment.SPLIT_JSON, "split", "ngsiLdRecordSplit");
     setProp(split, "JsonPath Expression", "$[*]");

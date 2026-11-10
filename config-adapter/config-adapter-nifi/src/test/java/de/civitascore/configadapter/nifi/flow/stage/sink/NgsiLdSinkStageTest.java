@@ -61,7 +61,7 @@ class NgsiLdSinkStageTest {
   private NgsiLdSinkSpec parse(String entityType, String datasetId) throws FatalAdapterException {
     return stage.parseSpec(
         datasink(Map.of("element", ELEMENT, "entityType", entityType)),
-        new SinkResolutionContext(null, datasetId, 1));
+        new SinkResolutionContext(null, datasetId, 1, Map.of()));
   }
 
   @Test
@@ -121,7 +121,7 @@ class NgsiLdSinkStageTest {
             () ->
                 stage.parseSpec(
                     datasink(Map.of("element", "../../admin", "entityType", "WeatherObserved")),
-                    new SinkResolutionContext(null, DS, 1)));
+                    new SinkResolutionContext(null, DS, 1, Map.of())));
     assertEquals(AdapterErrorCode.INVALID_PAYLOAD, ex.getErrorCode());
   }
 
@@ -133,7 +133,7 @@ class NgsiLdSinkStageTest {
     FatalAdapterException ex =
         assertThrows(
             FatalAdapterException.class,
-            () -> stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 1)));
+            () -> stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 1, Map.of())));
     assertEquals(AdapterErrorCode.INVALID_PAYLOAD, ex.getErrorCode());
   }
 
@@ -191,7 +191,8 @@ class NgsiLdSinkStageTest {
     @SuppressWarnings("unchecked")
     Map<String, Object> structure = (Map<String, Object>) datasink.get("dataStructure");
     structure.put("required", List.of("temperature", "stationCode"));
-    NgsiLdSinkSpec spec = stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 1));
+    NgsiLdSinkSpec spec =
+        stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 1, Map.of()));
     PlanContext out = new PlanContext();
 
     stage.bind(spec, out);
@@ -217,8 +218,8 @@ class NgsiLdSinkStageTest {
     PlanContext shared = new PlanContext();
     PlanContext single = new PlanContext();
 
-    stage.bind(stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 2)), shared);
-    stage.bind(stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 1)), single);
+    stage.bind(stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 2, Map.of())), shared);
+    stage.bind(stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 1, Map.of())), single);
 
     assertFalse(
         shared.sinkProperties().containsKey("Required Attributes"),

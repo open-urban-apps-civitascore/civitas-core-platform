@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -140,13 +141,18 @@ public final class BuildContext {
   }
 
   /**
-   * Adds the error sink of a Data sink. It logs each dropped record as {@value
-   * #DROPPED_RECORD_MESSAGE}, followed by the details.
+   * Adds the error sink of a Data sink and connects the {@code failure} relationship of each
+   * failure source to it. It logs each dropped record as {@value #DROPPED_RECORD_MESSAGE}, followed
+   * by the details.
    */
-  public Processor addErrorSink(String details) throws FatalAdapterException {
+  public Processor addErrorSink(String details, List<Processor> failureSources)
+      throws FatalAdapterException {
     Processor errorSink = loadProcessor(Fragment.LOG_MESSAGE, null);
     setExpression(errorSink, "log-message", DROPPED_RECORD_MESSAGE + ": " + details);
     addProcessor(errorSink);
+    for (Processor failureSource : failureSources) {
+      addConnection(failureSource, errorSink, "failure");
+    }
     return errorSink;
   }
 

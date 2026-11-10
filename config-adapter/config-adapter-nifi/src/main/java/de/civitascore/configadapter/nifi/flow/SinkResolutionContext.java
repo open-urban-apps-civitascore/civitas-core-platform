@@ -38,10 +38,6 @@ public record SinkResolutionContext(
     ngsiLdElements = ngsiLdElements == null ? Map.of() : Map.copyOf(ngsiLdElements);
   }
 
-  public SinkResolutionContext(String frostProjectId, String datasetId, int sinkPipelineCount) {
-    this(frostProjectId, datasetId, sinkPipelineCount, Map.of());
-  }
-
   /** Whether more than one pipeline of the saga writes into this datasink. */
   public boolean sharedSink() {
     return sinkPipelineCount > 1;
