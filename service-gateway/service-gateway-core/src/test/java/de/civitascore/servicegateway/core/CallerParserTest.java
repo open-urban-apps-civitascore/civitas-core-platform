@@ -44,4 +44,19 @@ class CallerParserTest {
     assertThat(parser.parse(encode("{\"sub\":\" \"}"))).isNull();
     assertThat(parser.parse(encode("{\"sub\":42}"))).isNull();
   }
+
+  @Test
+  void parse_whenAClaimIsNull_shouldDropTheClaimAndKeepTheCaller() {
+    String header =
+        java.util.Base64.getEncoder()
+            .encodeToString(
+                "{\"sub\":\"alice\",\"email\":null}"
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    de.civitascore.servicegateway.api.Caller caller = parser.parse(header);
+
+    assertThat(caller).isNotNull();
+    assertThat(caller.id()).isEqualTo("alice");
+    assertThat(caller.claims()).doesNotContainKey("email");
+  }
 }

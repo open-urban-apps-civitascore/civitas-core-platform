@@ -12,9 +12,19 @@ class RouteDescriptorTest {
     RouteDescriptor route = RouteDescriptor.get("/v1/x/items").build();
 
     assertThat(route.accessMode()).isEqualTo(AccessMode.AUTHENTICATED);
-    assertThat(route.corsOrigins()).isEmpty();
+    assertThat(route.cors()).isFalse();
+    assertThat(route.errorRenderer()).isNull();
     assertThat(route.bodyLimitBytes()).isEmpty();
     assertThat(route.operation()).isEqualTo(Operation.READ);
+  }
+
+  @Test
+  void builder_whenPostDeclaredAsReadAndOptional_shouldKeepPostAsARead() {
+    RouteDescriptor route = RouteDescriptor.post("/v1/x/search").read().optionalAccess().build();
+
+    assertThat(route.methods()).containsExactly("POST");
+    assertThat(route.operation()).isEqualTo(Operation.READ);
+    assertThat(route.accessMode()).isEqualTo(AccessMode.OPTIONAL);
   }
 
   @Test

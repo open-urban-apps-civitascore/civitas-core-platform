@@ -67,4 +67,38 @@ class ModuleRegistryTest {
     assertThat(registry.activeNames()).containsExactly("health");
     assertThat(registry.isDisabled("search")).isTrue();
   }
+
+  @Test
+  void of_whenADeleteIsDeclaredAsARead_shouldFail() {
+    RouteDescriptor route =
+        new RouteDescriptor(
+            "/v1/x/items",
+            java.util.Set.of("DELETE"),
+            de.civitascore.servicegateway.api.Operation.READ,
+            de.civitascore.servicegateway.api.AccessMode.PUBLIC,
+            java.util.OptionalLong.empty(),
+            false,
+            null);
+
+    assertThatThrownBy(
+            () ->
+                ModuleRegistry.of(
+                    java.util.List.of(new ModuleDescriptor("x", java.util.List.of(route), null)),
+                    java.util.List.of()))
+        .isInstanceOf(GatewayStartException.class)
+        .hasMessageContaining("only GET, HEAD and POST can be a read");
+  }
+
+  @Test
+  void of_whenABodyLimitIsNotPositive_shouldFail() {
+    RouteDescriptor route = RouteDescriptor.post("/v1/x/items").bodyLimitBytes(0).build();
+
+    assertThatThrownBy(
+            () ->
+                ModuleRegistry.of(
+                    java.util.List.of(new ModuleDescriptor("x", java.util.List.of(route), null)),
+                    java.util.List.of()))
+        .isInstanceOf(GatewayStartException.class)
+        .hasMessageContaining("body limit");
+  }
 }

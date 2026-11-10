@@ -3,6 +3,7 @@ package de.civitascore.servicegateway.core;
 import de.civitascore.servicegateway.api.DependencyCheck;
 import de.civitascore.servicegateway.api.OpaListQuery;
 import de.civitascore.servicegateway.api.OpaUnavailableException;
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -11,7 +12,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.springframework.http.HttpRequest;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -27,6 +30,9 @@ import org.springframework.web.servlet.HandlerMapping;
  * OpaUnavailableException}: the caller gets 503, never an unfiltered result.
  */
 final class OpaClient implements OpaListQuery, DependencyCheck {
+
+  /** Start of the message for an answer that is not 2xx. */
+  static final String STATUS_MESSAGE = "OPA answered with HTTP ";
 
   private static final Pattern RULE = Pattern.compile("[a-z][a-z0-9_]*");
 
@@ -58,6 +64,37 @@ final class OpaClient implements OpaListQuery, DependencyCheck {
     }
     ResolvedRoute route = state.route();
     String method = currentMethod();
+    Map<String, Object> input = input(state, method);
+
+    // A package path segment of Rego cannot contain '-': module "metadata-csw" is
+    // civitas/gateway/metadata_csw.
+    String path = "/v1/data/civitas/gateway/" + route.module().replace('-', '_') + "/" + rule;
+    // Record the rule before the call, so that the access log entry of a failed query names it.
+    state.recordListQuery(rule, null);
+    Map<?, ?> response;
+    try {
+      response =
+          restClient
+              .post()
+              .uri(path)
+              .contentType(MediaType.APPLICATION_JSON)
+              .body(Map.of("input", input))
+              .retrieve()
+              .onStatus(status -> !status.is2xxSuccessful(), OpaClient::rejectStatus)
+              .body(Map.class);
+    } catch (RestClientException | IllegalStateException e) {
+      throw new OpaUnavailableException("OPA list query " + path + " failed", e);
+    }
+    if (response == null || !response.containsKey("result")) {
+      throw new OpaUnavailableException("OPA list query " + path + " has an undefined result");
+    }
+    Object result = response.get("result");
+    state.recordListQuery(rule, result instanceof List<?> list ? list.size() : null);
+    return result;
+  }
+
+  private static Map<String, Object> input(RequestState state, String method) {
+    ResolvedRoute route = state.route();
     Map<String, Object> caller = new LinkedHashMap<>();
     caller.put("id", state.caller().id());
     caller.put("claims", state.caller().claims());
@@ -70,28 +107,7 @@ final class OpaClient implements OpaListQuery, DependencyCheck {
     input.put("pathParameters", pathParameters());
     input.put("correlationId", state.correlationId());
 
-    // A package path segment of Rego cannot contain '-': module "metadata-csw" is
-    // civitas/gateway/metadata_csw.
-    String path = "/v1/data/civitas/gateway/" + route.module().replace('-', '_') + "/" + rule;
-    Map<?, ?> response;
-    try {
-      response =
-          restClient
-              .post()
-              .uri(path)
-              .contentType(MediaType.APPLICATION_JSON)
-              .body(Map.of("input", input))
-              .retrieve()
-              .body(Map.class);
-    } catch (RestClientException | IllegalStateException e) {
-      throw new OpaUnavailableException("OPA list query " + path + " failed", e);
-    }
-    if (response == null || !response.containsKey("result")) {
-      throw new OpaUnavailableException("OPA list query " + path + " has an undefined result");
-    }
-    Object result = response.get("result");
-    state.recordListQuery(rule, result instanceof List<?> list ? list.size() : null);
-    return result;
+    return input;
   }
 
   @Override
@@ -107,11 +123,25 @@ final class OpaClient implements OpaListQuery, DependencyCheck {
   @Override
   public boolean isUp() {
     try {
-      restClient.get().uri("/health").retrieve().toBodilessEntity();
+      restClient
+          .get()
+          .uri("/health")
+          .retrieve()
+          .onStatus(status -> !status.is2xxSuccessful(), OpaClient::rejectStatus)
+          .toBodilessEntity();
       return true;
     } catch (RestClientException | IllegalStateException e) {
       return false;
     }
+  }
+
+  /**
+   * Only a 2xx answer of OPA counts. {@code retrieve()} treats only 4xx and 5xx as errors, so a 3xx
+   * answer with a body would otherwise count as a decision.
+   */
+  private static void rejectStatus(HttpRequest request, ClientHttpResponse response)
+      throws IOException {
+    throw new RestClientException(STATUS_MESSAGE + response.getStatusCode().value());
   }
 
   private static String currentMethod() {

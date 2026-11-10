@@ -2,6 +2,7 @@ package de.civitascore.servicegateway.core;
 
 import de.civitascore.servicegateway.api.DependencyCheck;
 import de.civitascore.servicegateway.api.ModuleDescriptor;
+import de.civitascore.servicegateway.api.Operation;
 import de.civitascore.servicegateway.api.RouteDescriptor;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -48,6 +49,10 @@ public final class ModuleRegistry {
     }
     Map<String, ModuleDescriptor> byName = new LinkedHashMap<>();
     for (ModuleDescriptor descriptor : descriptors) {
+      if (ModuleSettings.SWITCH.equals(descriptor.name())) {
+        throw new GatewayStartException(
+            "The module name '" + ModuleSettings.SWITCH + "' is reserved for the switch");
+      }
       if (byName.putIfAbsent(descriptor.name(), descriptor) != null) {
         throw new GatewayStartException(
             "Two modules claim the path prefix "
@@ -58,6 +63,7 @@ public final class ModuleRegistry {
       }
       for (RouteDescriptor route : descriptor.routes()) {
         checkRoutePath(descriptor, route.pathPattern());
+        checkRouteDeclaration(descriptor, route);
       }
     }
     Set<String> disabled = new TreeSet<>();
@@ -85,6 +91,33 @@ public final class ModuleRegistry {
    * @param pathPattern a route or controller path
    * @throws GatewayStartException when the path is outside the prefix of the module
    */
+  /**
+   * Checks what the builder of a route ensures, also for a route made with the constructor: only
+   * GET, HEAD and POST can be a read, and a body limit is larger than 0.
+   */
+  private static void checkRouteDeclaration(ModuleDescriptor module, RouteDescriptor route) {
+    if (route.operation() == Operation.READ
+        && !Set.of("GET", "HEAD", "POST").containsAll(route.methods())) {
+      throw new GatewayStartException(
+          "Module '"
+              + module.name()
+              + "' declares "
+              + route.pathPattern()
+              + " as a read with the methods "
+              + route.methods()
+              + "; only GET, HEAD and POST can be a read");
+    }
+    if (route.bodyLimitBytes().isPresent() && route.bodyLimitBytes().getAsLong() <= 0) {
+      throw new GatewayStartException(
+          "Module '"
+              + module.name()
+              + "' declares a body limit of "
+              + route.bodyLimitBytes().getAsLong()
+              + " for "
+              + route.pathPattern());
+    }
+  }
+
   static void checkRoutePath(ModuleDescriptor module, String pathPattern) {
     if (HEALTH_PATH.equals(pathPattern)) {
       if (!HEALTH_MODULE.equals(module.name())) {

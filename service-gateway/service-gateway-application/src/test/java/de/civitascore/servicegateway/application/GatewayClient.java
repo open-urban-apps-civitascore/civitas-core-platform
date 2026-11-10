@@ -28,6 +28,14 @@ final class GatewayClient {
     return HttpRequest.newBuilder(URI.create(base + path));
   }
 
+  HttpRequest.Builder requestAs(String sub, String path) {
+    return request(path).header("X-Userinfo", userinfo(sub));
+  }
+
+  HttpRequest.Builder requestAs(String sub, String path, String correlationId) {
+    return requestAs(sub, path).header("X-Request-Id", correlationId);
+  }
+
   HttpResponse<String> send(HttpRequest.Builder request) {
     try {
       return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
@@ -44,21 +52,17 @@ final class GatewayClient {
   }
 
   HttpResponse<String> getAs(String sub, String path) {
-    return send(request(path).header("X-Userinfo", userinfo(sub)).GET());
+    return send(requestAs(sub, path).GET());
   }
 
   HttpResponse<String> postAs(String sub, String path, byte[] body) {
-    return send(
-        request(path)
-            .header("X-Userinfo", userinfo(sub))
-            .POST(HttpRequest.BodyPublishers.ofByteArray(body)));
+    return send(requestAs(sub, path).POST(HttpRequest.BodyPublishers.ofByteArray(body)));
   }
 
   /** POST without Content-Length (chunked). */
   HttpResponse<String> postChunkedAs(String sub, String path, byte[] body) {
     return send(
-        request(path)
-            .header("X-Userinfo", userinfo(sub))
+        requestAs(sub, path)
             .POST(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body))));
   }
 }

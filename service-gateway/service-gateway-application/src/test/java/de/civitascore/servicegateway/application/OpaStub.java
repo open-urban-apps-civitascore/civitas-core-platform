@@ -28,6 +28,7 @@ final class OpaStub implements AutoCloseable {
   private final Map<String, List<String>> lists = new ConcurrentHashMap<>();
   private volatile boolean healthy = true;
   private volatile Duration delay = Duration.ZERO;
+  private volatile int status = 200;
   private volatile String lastInput = "";
 
   private OpaStub(HttpServer server) {
@@ -56,12 +57,18 @@ final class OpaStub implements AutoCloseable {
   void reset() {
     healthy = true;
     delay = Duration.ZERO;
+    status = 200;
     lists.clear();
     lastInput = "";
   }
 
   void healthy(boolean value) {
     healthy = value;
+  }
+
+  /** HTTP status of every answer, for example 302 with the body of a valid answer. */
+  void status(int value) {
+    status = value;
   }
 
   void delay(Duration value) {
@@ -77,7 +84,7 @@ final class OpaStub implements AutoCloseable {
   }
 
   private void health(HttpExchange exchange) throws IOException {
-    respond(exchange, healthy ? 200 : 500, "{}");
+    respond(exchange, healthy ? status : 500, "{}");
   }
 
   private void readableItems(HttpExchange exchange) throws IOException {
@@ -100,7 +107,7 @@ final class OpaStub implements AutoCloseable {
             .reduce((a, b) -> a + "," + b)
             .map(joined -> "{\"result\":[" + joined + "]}")
             .orElse("{\"result\":[]}");
-    respond(exchange, 200, json);
+    respond(exchange, status, json);
   }
 
   private static void respond(HttpExchange exchange, int status, String body) throws IOException {

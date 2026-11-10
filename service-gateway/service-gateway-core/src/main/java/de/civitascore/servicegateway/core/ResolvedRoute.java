@@ -1,6 +1,7 @@
 package de.civitascore.servicegateway.core;
 
 import de.civitascore.servicegateway.api.AccessMode;
+import de.civitascore.servicegateway.api.ErrorRenderer;
 import de.civitascore.servicegateway.api.Operation;
 import java.util.Map;
 import java.util.Set;
@@ -17,6 +18,7 @@ import org.springframework.web.util.pattern.PathPattern;
  * @param accessMode who can call the route
  * @param bodyLimitBytes body size limit
  * @param cors CORS configuration, or {@code null} when CORS is off
+ * @param errorRenderer format of the error answers, or {@code null} for RFC 9457
  * @param disabled true when the module is switched off
  */
 record ResolvedRoute(
@@ -27,6 +29,7 @@ record ResolvedRoute(
     AccessMode accessMode,
     long bodyLimitBytes,
     CorsConfiguration cors,
+    ErrorRenderer errorRenderer,
     boolean disabled) {
 
   /**

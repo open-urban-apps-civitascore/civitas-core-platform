@@ -3,6 +3,7 @@ package de.civitascore.servicegateway.core;
 import de.civitascore.servicegateway.api.Caller;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
@@ -55,6 +56,18 @@ final class CallerParser {
     if (claims == null || !(claims.get("sub") instanceof String sub) || sub.isBlank()) {
       return null;
     }
-    return new Caller(sub, claims);
+    // A claim with the value null (for example "email": null) is a claim that is not there.
+    Map<String, Object> present = new LinkedHashMap<>();
+    claims.forEach(
+        (name, value) -> {
+          if (name != null && value != null) {
+            present.put(name, value);
+          }
+        });
+    try {
+      return new Caller(sub, present);
+    } catch (RuntimeException e) {
+      return null;
+    }
   }
 }

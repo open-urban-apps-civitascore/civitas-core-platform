@@ -256,7 +256,7 @@ services:
       - "8093:8080"   # module routes and /health
       - "8094:8081"   # liveness, readiness, metrics
     environment:
-      JAVA_OPTS: "-XX:InitialRAMPercentage=20 -XX:MaxRAMPercentage=65"
+      JAVA_OPTS: "-XX:InitialRAMPercentage=20 -XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError"
       GATEWAY_OPA_URL: http://civitas-opa:8181
     read_only: true
     tmpfs:

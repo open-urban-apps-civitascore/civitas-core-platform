@@ -20,6 +20,8 @@ USER civitas
 EXPOSE 8080 8081
 
 # Probes come from Kubernetes (management port 8081), so the image needs no curl and no HEALTHCHECK.
-ENV JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"
+# ExitOnOutOfMemoryError: a pod whose heap is full stops, so that Kubernetes restarts it
+# (liveness alone cannot see a hanging application port; spec 2649, accepted risk X5-1).
+ENV JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError"
 
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /civitas/service-gateway.jar"]

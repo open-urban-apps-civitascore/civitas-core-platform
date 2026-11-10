@@ -8,6 +8,10 @@ spring:
       enabled: true
   main:
     banner-mode: off
+  autoconfigure:
+    # No /error page of Spring Boot: Tomcat errors go to ProblemErrorReportValve, which answers
+    # with an RFC 9457 problem (AC-8).
+    exclude: org.springframework.boot.webmvc.autoconfigure.error.ErrorMvcAutoConfiguration
 
 server:
   port: 8080
@@ -20,14 +24,14 @@ server:
     whitelabel:
       enabled: false
 
-# Probes and metrics on their own port. APISIX has no route to it.
+# Probes and Prometheus on their own port. APISIX has no route to it.
 management:
   server:
     port: 8081
   endpoints:
     web:
       exposure:
-        include: health,metrics
+        include: health,prometheus
   endpoint:
     health:
       show-details: never
@@ -36,6 +40,9 @@ management:
       group:
         readiness:
           include: readinessState,moduleDependencies
+        # Down when stdout fails: writes get 503 until a restart, so Kubernetes restarts the pod.
+        liveness:
+          include: livenessState,accessLog
 
 logging:
   structured:
@@ -49,5 +56,8 @@ gateway:
     # No default address: the Helm values set it (GATEWAY_OPA_URL).
     timeout: 2s
   limits:
-    body-size: 1MB
+    body-size: 64KB
     max-page-size: 500
+    # All request bodies that the core holds in memory at the same time; a request whose body
+    # does not fit gets 503. Default (when not set): a quarter of the maximum heap.
+    # buffered-bodies: 64MB

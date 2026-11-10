@@ -18,6 +18,12 @@
             <groupId>de.civitas-core</groupId>
             <artifactId>service-gateway-core</artifactId>
         </dependency>
+        <!-- Prometheus endpoint on the management port (spec 2649, Q-12). Version from the Spring Boot BOM. -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+            <scope>runtime</scope>
+        </dependency>
 
         <!-- The test module is in no image: test scope only. -->
         <dependency>

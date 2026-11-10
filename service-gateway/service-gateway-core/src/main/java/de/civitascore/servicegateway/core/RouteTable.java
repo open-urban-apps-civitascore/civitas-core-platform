@@ -52,6 +52,23 @@ public final class RouteTable {
    */
   public static RouteTable build(
       ModuleRegistry registry, Collection<Mapping> mappings, long defaultBodyLimitBytes) {
+    return build(registry, mappings, defaultBodyLimitBytes, ModuleSettings.empty());
+  }
+
+  /**
+   * Builds the table with the settings of the modules (CORS origins).
+   *
+   * @param registry the modules
+   * @param mappings the controller mappings
+   * @param defaultBodyLimitBytes default body size limit
+   * @param settings the settings of the modules
+   * @return the table
+   */
+  static RouteTable build(
+      ModuleRegistry registry,
+      Collection<Mapping> mappings,
+      long defaultBodyLimitBytes,
+      ModuleSettings settings) {
     Map<String, Set<String>> mappedMethods = new LinkedHashMap<>();
     Map<String, ModuleDescriptor> owners = new HashMap<>();
     for (Mapping mapping : mappings) {
@@ -75,6 +92,42 @@ public final class RouteTable {
           .addAll(mapping.methods());
     }
 
+    Map<String, RouteDescriptor> declared = declarations(registry, mappedMethods);
+
+    PathPatternParser parser = new PathPatternParser();
+    List<ResolvedRoute> routes = new ArrayList<>();
+    for (Map.Entry<String, Set<String>> entry : mappedMethods.entrySet()) {
+      String path = entry.getKey();
+      ModuleDescriptor owner = owners.get(path);
+      RouteDescriptor route = declared.get(path);
+      Set<String> methods = Set.copyOf(entry.getValue());
+      Map<String, Operation> operations = new HashMap<>();
+      for (String method : methods) {
+        operations.put(method, route == null ? Operation.ofMethod(method) : route.operation());
+      }
+      AccessMode accessMode = route == null ? AccessMode.AUTHENTICATED : route.accessMode();
+      long bodyLimit =
+          route == null
+              ? defaultBodyLimitBytes
+              : route.bodyLimitBytes().orElse(defaultBodyLimitBytes);
+      routes.add(
+          new ResolvedRoute(
+              owner.name(),
+              parser.parse(path),
+              methods,
+              Map.copyOf(operations),
+              accessMode,
+              bodyLimit,
+              route == null ? null : cors(route, methods, settings.corsOrigins(owner.name())),
+              route == null ? null : route.errorRenderer(),
+              registry.isDisabled(owner.name())));
+    }
+    routes.sort(Comparator.comparing(ResolvedRoute::pattern, PathPattern.SPECIFICITY_COMPARATOR));
+    return new RouteTable(List.copyOf(routes));
+  }
+
+  private static Map<String, RouteDescriptor> declarations(
+      ModuleRegistry registry, Map<String, Set<String>> mappedMethods) {
     Map<String, RouteDescriptor> declared = new HashMap<>();
     for (ModuleDescriptor module : registry.modules()) {
       for (RouteDescriptor route : module.routes()) {
@@ -102,44 +155,22 @@ public final class RouteTable {
       }
     }
 
-    PathPatternParser parser = new PathPatternParser();
-    List<ResolvedRoute> routes = new ArrayList<>();
-    for (Map.Entry<String, Set<String>> entry : mappedMethods.entrySet()) {
-      String path = entry.getKey();
-      ModuleDescriptor owner = owners.get(path);
-      RouteDescriptor route = declared.get(path);
-      Set<String> methods = Set.copyOf(entry.getValue());
-      Map<String, Operation> operations = new HashMap<>();
-      for (String method : methods) {
-        operations.put(method, route == null ? Operation.ofMethod(method) : route.operation());
-      }
-      AccessMode accessMode = route == null ? AccessMode.AUTHENTICATED : route.accessMode();
-      long bodyLimit =
-          route == null
-              ? defaultBodyLimitBytes
-              : route.bodyLimitBytes().orElse(defaultBodyLimitBytes);
-      routes.add(
-          new ResolvedRoute(
-              owner.name(),
-              parser.parse(path),
-              methods,
-              Map.copyOf(operations),
-              accessMode,
-              bodyLimit,
-              route == null ? null : cors(route, methods),
-              registry.isDisabled(owner.name())));
-    }
-    routes.sort(Comparator.comparing(ResolvedRoute::pattern, PathPattern.SPECIFICITY_COMPARATOR));
-    return new RouteTable(List.copyOf(routes));
+    return declared;
   }
 
-  private static CorsConfiguration cors(RouteDescriptor route, Set<String> methods) {
-    if (route.corsOrigins().isEmpty()) {
+  private static CorsConfiguration cors(
+      RouteDescriptor route, Set<String> methods, List<String> origins) {
+    if (!route.cors() || origins.isEmpty()) {
       return null;
     }
     CorsConfiguration cors = new CorsConfiguration();
-    cors.setAllowedOrigins(route.corsOrigins());
-    cors.setAllowedMethods(List.copyOf(methods));
+    cors.setAllowedOrigins(origins);
+    // HEAD is allowed wherever GET is, also for a browser.
+    Set<String> allowed = new java.util.TreeSet<>(methods);
+    if (allowed.contains("GET")) {
+      allowed.add("HEAD");
+    }
+    cors.setAllowedMethods(List.copyOf(allowed));
     cors.addAllowedHeader("Authorization");
     cors.addAllowedHeader("Content-Type");
     cors.setAllowCredentials(false);

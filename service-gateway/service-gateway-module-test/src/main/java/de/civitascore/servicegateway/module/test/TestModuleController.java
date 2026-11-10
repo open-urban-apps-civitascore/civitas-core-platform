@@ -8,8 +8,10 @@ import java.io.ByteArrayInputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.slf4j.MDC;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,12 +28,85 @@ class TestModuleController {
   private final PageLimits pageLimits;
   private final TestModuleCalls calls;
 
+  private final TestModuleSettings settings;
+
   TestModuleController(
-      RequestContext context, OpaListQuery opa, PageLimits pageLimits, TestModuleCalls calls) {
+      RequestContext context,
+      OpaListQuery opa,
+      PageLimits pageLimits,
+      TestModuleCalls calls,
+      TestModuleSettings settings) {
     this.context = context;
     this.opa = opa;
     this.pageLimits = pageLimits;
     this.calls = calls;
+    this.settings = settings;
+  }
+
+  /** Access mode optional: the caller or anonymous; the list from OPA filters for both. */
+  @GetMapping("/v1/test/optional/items")
+  Map<String, Object> optionalItems() {
+    calls.called();
+    Set<String> readable = Set.copyOf(opa.queryStrings("readable_items"));
+    return Map.of(
+        "caller",
+        context.caller().id(),
+        "items",
+        ITEMS.stream().filter(readable::contains).toList());
+  }
+
+  /** A POST that only reads, for example a search with a body. */
+  @PostMapping("/v1/test/search")
+  Map<String, Object> search(@RequestBody byte[] body) {
+    calls.called();
+    Set<String> readable = Set.copyOf(opa.queryStrings("readable_items"));
+    return Map.of("items", ITEMS.stream().filter(readable::contains).toList());
+  }
+
+  /** Public, but only with the parameter "format": a mapping condition (C7-1). */
+  @GetMapping(path = "/v1/test/cond/open", params = "format")
+  Map<String, String> conditionalOpen() {
+    calls.called();
+    return Map.of("caller", context.caller().id());
+  }
+
+  /** Needs a caller. Spring MVC falls back to it when the condition above does not match. */
+  @GetMapping("/v1/test/cond/{id}")
+  Map<String, String> conditionalItem() {
+    calls.called();
+    return Map.of("caller", context.caller().id());
+  }
+
+  @GetMapping("/v1/test/settings")
+  Map<String, String> settings() {
+    calls.called();
+    return Map.of("greeting", String.valueOf(settings.greeting()));
+  }
+
+  /** Errors of this route use the renderer of the test module; the list query can give 503. */
+  @GetMapping("/v1/test/rendered")
+  Map<String, Object> rendered() {
+    calls.called();
+    return Map.of("items", opa.queryStrings("readable_items"));
+  }
+
+  @GetMapping("/v1/test/rendered-error")
+  Map<String, String> renderedError() {
+    calls.called();
+    return Map.of("ok", "true");
+  }
+
+  /** A renderer with an invalid content type; the list query can give 503. */
+  @GetMapping("/v1/test/rendered-badtype")
+  Map<String, Object> renderedBadType() {
+    calls.called();
+    return Map.of("items", opa.queryStrings("readable_items"));
+  }
+
+  @GetMapping("/v1/test/rendered-broken")
+  Map<String, String> renderedBroken() {
+    calls.called();
+    return Map.of("ok", "true");
   }
 
   @GetMapping("/v1/test/caller")
@@ -62,6 +137,39 @@ class TestModuleController {
   Map<String, Integer> create(@RequestBody byte[] body) {
     calls.called();
     return Map.of("received", body.length);
+  }
+
+  @PostMapping("/v1/test/form")
+  Map<String, String> form(@RequestParam String name) {
+    calls.called();
+    return Map.of("name", name);
+  }
+
+  @PostMapping("/v1/test/public/new")
+  Map<String, Integer> publicCreate(@RequestBody byte[] body) {
+    calls.called();
+    return Map.of("received", body.length);
+  }
+
+  @PutMapping("/v1/test/form-put")
+  Map<String, String> formPut(@RequestParam String name) {
+    calls.called();
+    return Map.of("name", name);
+  }
+
+  @GetMapping("/v1/test/mdc")
+  Map<String, String> mdc() {
+    calls.called();
+    // A module that uses MDC keys with the names of access log fields.
+    MDC.put("route", "module-value");
+    MDC.put("caller", "module-value");
+    return Map.of("mdc", "set");
+  }
+
+  @PostMapping("/v1/test/fail")
+  Map<String, String> fail() {
+    calls.called();
+    throw new AssertionError("module code failed");
   }
 
   @GetMapping("/v1/test/public")

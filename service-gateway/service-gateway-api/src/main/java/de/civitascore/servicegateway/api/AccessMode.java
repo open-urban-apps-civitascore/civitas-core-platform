@@ -7,6 +7,14 @@ package de.civitascore.servicegateway.api;
 public enum AccessMode {
   /** Default. The request must carry the caller that APISIX sets ({@code X-Userinfo}). */
   AUTHENTICATED,
-  /** No caller. The core ignores {@code X-Userinfo}. A module must declare this explicitly. */
+  /**
+   * The caller from APISIX when the request had a token, else {@code anonymous}. A malformed {@code
+   * X-Userinfo} gives 401. A module must declare this explicitly.
+   */
+  OPTIONAL,
+  /**
+   * Always {@code anonymous}: APISIX checks no token, and the core ignores {@code X-Userinfo}. Says
+   * nothing about the reach from outside. A module must declare this explicitly.
+   */
   PUBLIC
 }

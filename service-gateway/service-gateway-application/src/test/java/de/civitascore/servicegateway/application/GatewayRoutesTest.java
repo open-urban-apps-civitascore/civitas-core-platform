@@ -7,17 +7,24 @@ import static org.mockito.Mockito.verify;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.Appender;
+import ch.qos.logback.core.AppenderBase;
 import de.civitascore.servicegateway.api.GatewayStatus;
+import de.civitascore.servicegateway.module.test.TestDependency;
 import de.civitascore.servicegateway.module.test.TestModuleCalls;
 import de.civitascore.servicegateway.module.test.TestModuleConfiguration;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +36,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -41,14 +49,21 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 @SpringBootTest(
     classes = {ServiceGatewayApplication.class, TestModuleConfiguration.class},
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = {"management.server.port=0", "gateway.opa.timeout=500ms"})
+    properties = {
+      "management.server.port=0",
+      "gateway.opa.timeout=500ms",
+      "gateway.modules.test.greeting=hello",
+      "gateway.modules.test.cors.allowed-origins=https://allowed.example"
+    })
 @ExtendWith(OutputCaptureExtension.class)
 class GatewayRoutesTest {
 
   private static final OpaStub OPA = OpaStub.start();
 
   @LocalServerPort int port;
+  @LocalManagementPort int managementPort;
   @Autowired TestModuleCalls calls;
+  @Autowired TestDependency testDependency;
   @MockitoSpyBean GatewayStatus gatewayStatus;
 
   private GatewayClient client;
@@ -68,6 +83,7 @@ class GatewayRoutesTest {
     client = new GatewayClient(port);
     OPA.reset();
     calls.reset();
+    testDependency.up(true);
   }
 
   // AC-4
@@ -113,7 +129,12 @@ class GatewayRoutesTest {
     HttpResponse<String> withCaller =
         client.getAs("alice", "/v1/test/caller?access_token=" + token);
     HttpResponse<String> publicRoute = client.get("/v1/test/public?x=1&access_token=" + token);
+    HttpResponse<String> encoded = client.getAs("alice", "/v1/test/caller?access%5Ftoken=" + token);
+    HttpResponse<String> encodedLetter =
+        client.getAs("alice", "/v1/test/caller?%61ccess_token=" + token);
 
+    assertThat(encoded.statusCode()).isEqualTo(401);
+    assertThat(encodedLetter.statusCode()).isEqualTo(401);
     assertThat(withCaller.statusCode()).isEqualTo(401);
     assertThat(withCaller.body()).contains("urn:civitas:error:token-in-url");
     assertThat(publicRoute.statusCode()).isEqualTo(401);
@@ -129,12 +150,7 @@ class GatewayRoutesTest {
     String correlationId = UUID.randomUUID().toString();
 
     HttpResponse<String> response =
-        client.send(
-            client
-                .request("/v1/test/items")
-                .header("X-Userinfo", GatewayClient.userinfo("alice"))
-                .header("X-Request-Id", correlationId)
-                .GET());
+        client.send(client.requestAs("alice", "/v1/test/items", correlationId).GET());
 
     assertThat(response.statusCode()).isEqualTo(503);
     assertThat(response.body())
@@ -182,22 +198,24 @@ class GatewayRoutesTest {
 
   // AC-10
   @Test
-  void writeRoute_whenWithinLimit_shouldWriteOneAuditEntryWithoutBody(CapturedOutput output) {
+  void writeRoute_whenWithinLimit_shouldWriteTheAuditEntriesWithoutBody(CapturedOutput output) {
     String secret = "BODY-" + UUID.randomUUID();
     String correlationId = UUID.randomUUID().toString();
 
     HttpResponse<String> response =
         client.send(
             client
-                .request("/v1/test/items/new")
-                .header("X-Userinfo", GatewayClient.userinfo("alice"))
-                .header("X-Request-Id", correlationId)
+                .requestAs("alice", "/v1/test/items/new", correlationId)
                 .POST(HttpRequest.BodyPublishers.ofString(secret)));
 
     assertThat(response.statusCode()).isEqualTo(200);
     List<String> entries = accessEntries(output, correlationId);
-    assertThat(entries).hasSize(1);
+    assertThat(entries).hasSize(2);
     assertThat(entries.getFirst())
+        .contains("\"caller\":\"alice\"")
+        .contains("\"operation\":\"write\"")
+        .contains("\"result\":\"started\"");
+    assertThat(entries.getLast())
         .contains("\"caller\":\"alice\"")
         .contains("\"route\":\"/v1/test/items/new\"")
         .contains("\"operation\":\"write\"")
@@ -221,18 +239,10 @@ class GatewayRoutesTest {
   // Edge case: the audit entry cannot be written
   @Test
   void writeRoute_whenAccessLogCannotBeWritten_shouldAnswer503WithoutModuleCall() {
-    LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
-    Logger root = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
-    List<Appender<ILoggingEvent>> appenders = new ArrayList<>();
-    root.iteratorForAppenders().forEachRemaining(appenders::add);
-    appenders.forEach(Appender::stop);
-    HttpResponse<String> response;
-    try {
-      response = client.postAs("alice", "/v1/test/items/new", "x".getBytes(StandardCharsets.UTF_8));
-    } finally {
-      appenders.forEach(Appender::start);
-    }
-
+    HttpResponse<String> response =
+        withFailingStdout(
+            () ->
+                client.postAs("alice", "/v1/test/items/new", "x".getBytes(StandardCharsets.UTF_8)));
     assertThat(response.statusCode()).isEqualTo(503);
     assertThat(response.body()).contains("urn:civitas:error:audit-unavailable");
     assertThat(calls.count()).isZero();
@@ -272,8 +282,7 @@ class GatewayRoutesTest {
 
     client.send(
         client
-            .request("/v1/test/items")
-            .header("X-Userinfo", GatewayClient.userinfo("alice"))
+            .requestAs("alice", "/v1/test/items")
             .header("Authorization", bearer)
             .header("X-Request-Id", granted)
             .GET());
@@ -378,6 +387,615 @@ class GatewayRoutesTest {
     assertThat(replaced.headers().firstValue("X-Request-Id").orElseThrow()).hasSize(36);
   }
 
+  // AC-7: only a 2xx answer of OPA counts
+  @Test
+  void listQuery_whenOpaAnswersWithRedirect_shouldAnswer503WithoutData(CapturedOutput output) {
+    OPA.list("alice", List.of("A", "C"));
+    OPA.status(302);
+
+    HttpResponse<String> response = client.getAs("alice", "/v1/test/items");
+    HttpResponse<String> health = client.get("/health");
+
+    assertThat(response.statusCode()).isEqualTo(503);
+    assertThat(response.body()).doesNotContain("\"items\"");
+    assertThat(health.body()).contains("\"opa\":\"DOWN\"");
+    assertThat(output.getAll())
+        .contains("OPA answered with HTTP 302")
+        .contains("\"listRule\":\"readable_items\"");
+  }
+
+  // A failing Logback appender (any logger) neither blocks writes nor loses the audit entries
+  @Test
+  void writeRoute_whenALogbackAppenderFails_shouldStillWriteAndAudit(CapturedOutput output) {
+    LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+    Logger root = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+    AppenderBase<ILoggingEvent> failing =
+        new AppenderBase<>() {
+          @Override
+          protected void append(ILoggingEvent event) {
+            throw new IllegalStateException("output blocked");
+          }
+        };
+    failing.setContext(context);
+    failing.start();
+    root.addAppender(failing);
+    String correlationId = UUID.randomUUID().toString();
+    HttpResponse<String> response;
+    try {
+      for (int i = 0; i < 5; i++) {
+        LoggerFactory.getLogger("other").info("read before the write");
+      }
+      response =
+          client.send(
+              client
+                  .requestAs("alice", "/v1/test/items/new", correlationId)
+                  .POST(HttpRequest.BodyPublishers.ofString("x")));
+    } finally {
+      root.detachAppender(failing);
+      failing.stop();
+    }
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(accessEntries(output, correlationId)).hasSize(2);
+  }
+
+  // An error that escapes the module code is 500 in the audit entry
+  @Test
+  void writeRoute_whenModuleCodeThrowsAnError_shouldAuditStatus500(CapturedOutput output) {
+    String correlationId = UUID.randomUUID().toString();
+
+    HttpResponse<String> response =
+        client.send(
+            client
+                .requestAs("alice", "/v1/test/fail", correlationId)
+                .POST(HttpRequest.BodyPublishers.noBody()));
+
+    assertThat(response.statusCode()).isEqualTo(500);
+    assertThat(response.body()).doesNotContain("module code failed");
+    assertThat(accessEntries(output, correlationId).getLast())
+        .contains("\"result\":\"error\"")
+        .contains("\"status\":500");
+  }
+
+  // A form with a bad escape or too many parameters gets 400 from the core
+  @Test
+  void writeRoute_whenFormInvalid_shouldAnswer400WithoutModuleCall() {
+    String tooMany = formWithParameters(1001);
+
+    for (String body : List.of("name=%GG", "name=%", "name=ok&other=%zz", tooMany)) {
+      HttpResponse<String> response =
+          client.send(
+              client
+                  .requestAs("alice", "/v1/test/form")
+                  .header("Content-Type", "application/x-www-form-urlencoded")
+                  .POST(HttpRequest.BodyPublishers.ofString(body)));
+
+      assertThat(response.statusCode()).isEqualTo(400);
+      assertThat(response.body()).contains("urn:civitas:error:invalid-form");
+    }
+    assertThat(calls.count()).isZero();
+  }
+
+  // C6-2: the limit counts the pairs in the charset of the request, not the byte 0x26
+  @Test
+  void putForm_whenCharsetEncodesTheAmpersandOtherwise_shouldStillCountThePairs() {
+    org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.charset.Charset.isSupported("IBM037"));
+    byte[] body = formWithParameters(1001).getBytes(java.nio.charset.Charset.forName("IBM037"));
+
+    HttpResponse<String> response =
+        client.send(
+            client
+                .request("/v1/test/form-put")
+                .header("X-Userinfo", GatewayClient.userinfo("alice"))
+                .header("Content-Type", "application/x-www-form-urlencoded;charset=IBM037")
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(body)));
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.body()).contains("urn:civitas:error:invalid-form");
+    assertThat(calls.count()).isZero();
+  }
+
+  // Empty segments ("&&") are no parameters and do not count against the limit
+  @Test
+  void postForm_whenManyEmptySegments_shouldNotCountThem() {
+    HttpResponse<String> response =
+        client.send(
+            client
+                .request("/v1/test/form")
+                .header("X-Userinfo", GatewayClient.userinfo("alice"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("&".repeat(2000) + "name=x")));
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.body()).contains("\"name\":\"x\"");
+  }
+
+  // R-1, R-8: forms of PUT are checked by the core before Spring parses them
+  @Test
+  void putForm_whenInvalid_shouldAnswer400AndWhenValidReachTheModule() {
+    String tooMany = formWithParameters(1001);
+
+    for (String[] form :
+        List.of(
+            new String[] {"application/x-www-form-urlencoded", tooMany},
+            new String[] {"application/x-www-form-urlencoded", "name=%GG"},
+            new String[] {"application/x-www-form-urlencoded;charset=foo", "name=x"})) {
+      HttpResponse<String> response = putForm(form[0], form[1]);
+      String testCase = form[0] + " " + form[1].substring(0, Math.min(10, form[1].length()));
+
+      assertThat(response.statusCode()).as(testCase).isEqualTo(400);
+      assertThat(response.body()).as(testCase).contains("urn:civitas:error:invalid-form");
+    }
+    assertThat(calls.count()).isZero();
+    HttpResponse<String> valid = putForm("application/x-www-form-urlencoded", "name=Gr%C3%BCn");
+    assertThat(valid.statusCode()).isEqualTo(200);
+    assertThat(valid.body()).contains("\"name\":\"Grün\"");
+  }
+
+  // R-2: the limit counts the values of the query and of the form together
+  @Test
+  void postForm_whenQueryAndFormTogetherAboveTheLimit_shouldAnswer400() {
+    String query = IntStream.range(0, 1000).mapToObj(i -> "a=1").collect(Collectors.joining("&"));
+
+    HttpResponse<String> response =
+        client.send(
+            client
+                .request("/v1/test/form?" + query)
+                .header("X-Userinfo", GatewayClient.userinfo("alice"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("name=x")));
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(calls.count()).isZero();
+  }
+
+  // R-6: MDC keys of a module do not remove the access log entry
+  @Test
+  void accessLog_whenModuleSetsMdcKeysWithFieldNames_shouldStillWriteTheEntry(
+      CapturedOutput output) {
+    String correlationId = UUID.randomUUID().toString();
+
+    HttpResponse<String> response =
+        client.send(client.requestAs("alice", "/v1/test/mdc", correlationId).GET());
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(accessEntries(output, correlationId))
+        .singleElement()
+        .asString()
+        .contains("\"route\":\"/v1/test/mdc\"")
+        .contains("\"caller\":\"alice\"");
+  }
+
+  // R-5: liveness is down while stdout fails, so Kubernetes restarts the pod
+  @Test
+  void liveness_whenStdoutFails_shouldBeDown() {
+    HttpResponse<String> liveness =
+        withFailingStdout(
+            () -> {
+              client.postAs("alice", "/v1/test/items/new", "x".getBytes(StandardCharsets.UTF_8));
+              return new GatewayClient(managementPort).get("/actuator/health/liveness");
+            });
+
+    assertThat(liveness.statusCode()).isEqualTo(503);
+    assertThat(new GatewayClient(managementPort).get("/actuator/health/liveness").statusCode())
+        .isEqualTo(200);
+  }
+
+  // AC-18: access mode optional
+  @Test
+  void optionalRoute_shouldTakeTheCallerOrAnonymousAndFilterWithTheListOfOpa(
+      CapturedOutput output) {
+    OPA.list("alice", List.of("A", "C"));
+    OPA.list("anonymous", List.of("A"));
+    String anonymousRead = UUID.randomUUID().toString();
+
+    HttpResponse<String> withCaller = client.getAs("alice", "/v1/test/optional/items");
+    HttpResponse<String> anonymous =
+        client.send(
+            client.request("/v1/test/optional/items").header("X-Request-Id", anonymousRead).GET());
+    String anonymousInput = OPA.lastInput();
+    HttpResponse<String> malformed =
+        client.send(client.request("/v1/test/optional/items").header("X-Userinfo", "%%%").GET());
+
+    assertThat(withCaller.body()).contains("\"caller\":\"alice\"").contains("[\"A\",\"C\"]");
+    assertThat(anonymous.statusCode()).isEqualTo(200);
+    assertThat(anonymous.body()).contains("\"caller\":\"anonymous\"").contains("[\"A\"]");
+    assertThat(anonymousInput).contains("\"id\":\"anonymous\"").contains("\"claims\":{}");
+    assertThat(malformed.statusCode()).isEqualTo(401);
+    assertThat(calls.count()).isEqualTo(2);
+    // C4-6: an anonymous request gets an entry because OPA decided its list.
+    assertThat(accessEntries(output, anonymousRead))
+        .singleElement()
+        .asString()
+        .contains("\"caller\":\"anonymous\"")
+        .contains("\"listRule\":\"readable_items\"");
+  }
+
+  // AC-20: a POST declared as a read
+  @Test
+  void postRead_shouldBeAReadWithoutAuditButWithTheBodyLimit(CapturedOutput output) {
+    OPA.list("alice", List.of("B"));
+    String correlationId = UUID.randomUUID().toString();
+
+    HttpResponse<String> search =
+        client.send(
+            client
+                .requestAs("alice", "/v1/test/search", correlationId)
+                .POST(HttpRequest.BodyPublishers.ofString("query")));
+    String input = OPA.lastInput();
+    HttpResponse<String> withoutLog =
+        withFailingStdout(
+            () -> client.postAs("alice", "/v1/test/search", "q".getBytes(StandardCharsets.UTF_8)));
+    HttpResponse<String> tooLarge =
+        client.postAs(
+            "alice",
+            "/v1/test/search",
+            new byte[(int) TestModuleConfiguration.ITEMS_BODY_LIMIT + 1]);
+
+    assertThat(search.statusCode()).isEqualTo(200);
+    assertThat(search.body()).contains("[\"B\"]");
+    assertThat(input).contains("\"operation\":\"read\"").contains("\"method\":\"POST\"");
+    assertThat(accessEntries(output, correlationId))
+        .singleElement()
+        .asString()
+        .contains("\"operation\":\"read\"")
+        .doesNotContain("\"result\":\"started\"");
+    assertThat(withoutLog.statusCode()).isEqualTo(200);
+    assertThat(tooLarge.statusCode()).isEqualTo(413);
+  }
+
+  // AC-21: settings per module; a required dependency of a module controls the readiness
+  @Test
+  void moduleSettings_shouldReachTheModuleAndItsDependencyTheReadiness() {
+    GatewayClient management = new GatewayClient(managementPort);
+
+    HttpResponse<String> settings = client.getAs("alice", "/v1/test/settings");
+    testDependency.up(false);
+    HttpResponse<String> notReady = management.get("/actuator/health/readiness");
+    HttpResponse<String> health = client.get("/health");
+    testDependency.up(true);
+    HttpResponse<String> ready = management.get("/actuator/health/readiness");
+
+    assertThat(settings.body()).contains("\"greeting\":\"hello\"");
+    assertThat(notReady.statusCode()).isEqualTo(503);
+    assertThat(health.statusCode()).isEqualTo(503);
+    assertThat(health.body()).contains("\"test-db\":\"DOWN\"");
+    assertThat(ready.statusCode()).isEqualTo(200);
+  }
+
+  // AC-23: the error renderer of a route
+  @Test
+  void renderedRoute_shouldAnswerErrorsInTheFormatOfItsRenderer() {
+    OPA.list("alice", List.of("A"));
+    HttpResponse<String> unauthenticated = client.get("/v1/test/rendered");
+    HttpResponse<String> method =
+        client.send(
+            client
+                .requestAs("alice", "/v1/test/rendered")
+                .POST(HttpRequest.BodyPublishers.noBody()));
+    HttpResponse<String> tooLarge =
+        client.send(
+            client
+                .requestAs("alice", "/v1/test/rendered")
+                .method("GET", HttpRequest.BodyPublishers.ofByteArray(new byte[1024 * 1024 + 1])));
+    OPA.delay(Duration.ofSeconds(2));
+    HttpResponse<String> opaDown = client.getAs("alice", "/v1/test/rendered");
+    OPA.delay(Duration.ZERO);
+    HttpResponse<String> container =
+        client.send(
+            client
+                .requestAs("alice", "/v1/test/rendered")
+                .header("X-Large", "a".repeat(40_000))
+                .GET());
+
+    assertRendered(unauthenticated, 401, "unauthenticated");
+    assertRendered(method, 405, "method-not-allowed");
+    assertRendered(tooLarge, 413, "content-too-large");
+    assertRendered(opaDown, 503, "opa-unavailable");
+    assertRendered(container, 400, "http-400");
+  }
+
+  // AC-23: a renderer that fails, and a route without renderer, answer in RFC 9457
+  @Test
+  void brokenRenderer_shouldFallBackToRfc9457() {
+    HttpResponse<String> broken = client.get("/v1/test/rendered-broken");
+    HttpResponse<String> error = client.get("/v1/test/rendered-error");
+    HttpResponse<String> other = client.get("/v1/test/caller");
+
+    for (HttpResponse<String> response : List.of(broken, error, other)) {
+      assertThat(response.statusCode()).isEqualTo(401);
+      assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+          .startsWith("application/problem+json");
+    }
+  }
+
+  // Q-12: Prometheus endpoint on the management port
+  @Test
+  void prometheus_shouldAnswerOnTheManagementPort() {
+    HttpResponse<String> response = new GatewayClient(managementPort).get("/actuator/prometheus");
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.body()).contains("jvm_memory");
+    // C4-5: only health and prometheus on the management port
+    assertThat(new GatewayClient(managementPort).get("/actuator/metrics").statusCode())
+        .isEqualTo(404);
+  }
+
+  private static void assertRendered(HttpResponse<String> response, int status, String code) {
+    assertThat(response.statusCode()).as(code).isEqualTo(status);
+    assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+        .as(code)
+        .startsWith(TestModuleConfiguration.RENDERED_TYPE);
+    assertThat(response.body())
+        .as(code)
+        .contains("status=\"" + status + "\"")
+        .contains("code=\"" + code + "\"")
+        .contains("correlationId=\"");
+  }
+
+  private static String formWithParameters(int count) {
+    return IntStream.range(0, count).mapToObj(i -> "p" + i + "=1").collect(Collectors.joining("&"));
+  }
+
+  // C5-2: a renderer with an invalid content type falls back to RFC 9457 and keeps the status
+  @Test
+  void renderer_whenContentTypeInvalid_shouldKeepTheStatusInRfc9457() {
+    OPA.list("alice", List.of("A"));
+    OPA.delay(Duration.ofSeconds(2));
+    HttpResponse<String> opaDown = client.getAs("alice", "/v1/test/rendered-badtype");
+    OPA.delay(Duration.ZERO);
+    HttpResponse<String> unauthenticated = client.get("/v1/test/rendered-badtype");
+
+    assertThat(opaDown.statusCode()).isEqualTo(503);
+    assertThat(unauthenticated.statusCode()).isEqualTo(401);
+    for (HttpResponse<String> response : List.of(opaDown, unauthenticated)) {
+      assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+          .startsWith("application/problem+json");
+    }
+  }
+
+  // C7-1: the rules of one route never apply to the handler of another route
+  @Test
+  void mappingCondition_whenSpringFallsBackToAnotherHandler_shouldAnswer404WithoutModuleCall() {
+    HttpResponse<String> withCondition = client.get("/v1/test/cond/open?format=json");
+    HttpResponse<String> fallback = client.get("/v1/test/cond/open");
+
+    assertThat(withCondition.statusCode()).isEqualTo(200);
+    assertThat(withCondition.body()).contains("\"caller\":\"anonymous\"");
+    assertThat(fallback.statusCode()).isEqualTo(404);
+    assertThat(fallback.body()).contains("urn:civitas:error:not-found");
+    assertThat(calls.count()).isEqualTo(1);
+  }
+
+  // X4-2: the default body limit is 64 KB
+  @Test
+  void anyRoute_whenBodyAtAndAboveTheDefaultLimitOf64Kb_shouldAcceptAndThenAnswer413() {
+    HttpResponse<String> atLimit = getWithBody("/v1/test/caller", 64 * 1024);
+    HttpResponse<String> aboveLimit = getWithBody("/v1/test/caller", 64 * 1024 + 1);
+
+    assertThat(atLimit.statusCode()).isEqualTo(200);
+    assertThat(aboveLimit.statusCode()).isEqualTo(413);
+  }
+
+  // X4-1: HEAD is allowed from a CORS origin where GET is
+  @Test
+  void cors_whenHeadFromAllowedOrigin_shouldBeAllowed() {
+    HttpResponse<String> head =
+        client.send(
+            client
+                .request("/v1/test/cors")
+                .header("X-Userinfo", GatewayClient.userinfo("alice"))
+                .header("Origin", "https://allowed.example")
+                .method("HEAD", HttpRequest.BodyPublishers.noBody()));
+
+    assertThat(head.statusCode()).isEqualTo(200);
+    assertThat(head.headers().firstValue("Access-Control-Allow-Origin"))
+        .hasValue("https://allowed.example");
+  }
+
+  // C4-2: a claim with the value null is a missing claim, not an error
+  @Test
+  void caller_whenAClaimIsNull_shouldStillBeTheCaller() {
+    String userinfo =
+        Base64.getEncoder()
+            .encodeToString("{\"sub\":\"alice\",\"email\":null}".getBytes(StandardCharsets.UTF_8));
+
+    HttpResponse<String> response =
+        client.send(client.request("/v1/test/caller").header("X-Userinfo", userinfo).GET());
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.body()).contains("\"caller\":\"alice\"");
+  }
+
+  private HttpResponse<String> getWithBody(String path, int size) {
+    return client.send(
+        client
+            .request(path)
+            .header("X-Userinfo", GatewayClient.userinfo("alice"))
+            .method("GET", HttpRequest.BodyPublishers.ofByteArray(new byte[size])));
+  }
+
+  private HttpResponse<String> putForm(String contentType, String body) {
+    return client.send(
+        client
+            .requestAs("alice", "/v1/test/form-put")
+            .header("Content-Type", contentType)
+            .PUT(HttpRequest.BodyPublishers.ofString(body)));
+  }
+
+  // AC-8: framework errors carry the type and the correlation id of the core
+  @Test
+  void writeRoute_whenParameterMissing_shouldAnswer400AsProblemOfTheCore() {
+    HttpResponse<String> response =
+        client.send(
+            client
+                .requestAs("alice", "/v1/test/form")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("other=1")));
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.body())
+        .contains("urn:civitas:error:http-400")
+        .contains("correlationId")
+        .contains("urn:civitas:request:")
+        .doesNotContain("/v1/test/form")
+        .doesNotContain("name");
+  }
+
+  // Decision of 2026-11-10: an anonymous write is audited like every write
+  @Test
+  void anonymousWrite_shouldHaveTheAuditEntriesWithCallerAnonymous(CapturedOutput output) {
+    String correlationId = UUID.randomUUID().toString();
+
+    HttpResponse<String> response =
+        client.send(
+            client
+                .request("/v1/test/public/new")
+                .header("X-Request-Id", correlationId)
+                .POST(HttpRequest.BodyPublishers.ofString("x")));
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    List<String> entries = accessEntries(output, correlationId);
+    assertThat(entries).hasSize(2);
+    assertThat(entries.getFirst())
+        .contains("\"caller\":\"anonymous\"")
+        .contains("\"operation\":\"write\"")
+        .contains("\"result\":\"started\"");
+    assertThat(entries.getLast())
+        .contains("\"caller\":\"anonymous\"")
+        .contains("\"result\":\"ok\"");
+  }
+
+  @Test
+  void anonymousWrite_whenAccessLogCannotBeWritten_shouldAnswer503WithoutModuleCall() {
+    HttpResponse<String> response =
+        withFailingStdout(
+            () ->
+                client.send(
+                    client
+                        .request("/v1/test/public/new")
+                        .POST(HttpRequest.BodyPublishers.ofString("x"))));
+    assertThat(response.statusCode()).isEqualTo(503);
+    assertThat(calls.count()).isZero();
+  }
+
+  // AC-8: the limit applies to every request with a body
+  @Test
+  void readRoute_whenBodyAboveDefaultLimit_shouldAnswer413() {
+    byte[] body = new byte[1024 * 1024 + 1];
+
+    HttpResponse<String> response =
+        client.send(
+            client
+                .requestAs("alice", "/v1/test/caller")
+                .method("GET", HttpRequest.BodyPublishers.ofByteArray(body)));
+
+    assertThat(response.statusCode()).isEqualTo(413);
+    assertThat(calls.count()).isZero();
+  }
+
+  // A form POST reaches the module with its parameters
+  @Test
+  void writeRoute_whenFormBody_shouldGiveTheParametersToTheModule() {
+    HttpResponse<String> response =
+        client.send(
+            client
+                .requestAs("alice", "/v1/test/form")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("name=Gr%C3%BCn+gelb")));
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.body()).contains("\"name\":\"Grün gelb\"");
+  }
+
+  // L-4: a parser message can contain body text
+  @Test
+  void xmlRoute_whenMalformed_shouldNotLogBodyText(CapturedOutput output) {
+    String secret = "BODYSECRET" + UUID.randomUUID().toString().replace("-", "");
+
+    HttpResponse<String> response =
+        client.postAs(
+            "alice",
+            "/v1/test/xml",
+            ("<" + secret + "></mismatch>").getBytes(StandardCharsets.UTF_8));
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(output.getAll()).contains("XML rejected").doesNotContain(secret);
+  }
+
+  // AC-8: errors that Tomcat or Spring answer are RFC 9457 problems
+  @Test
+  void anyRoute_whenContainerRejectsTheRequest_shouldAnswerWithAProblem() {
+    HttpResponse<String> trace =
+        client.send(client.request("/health").method("TRACE", HttpRequest.BodyPublishers.noBody()));
+    HttpResponse<String> encodedSlash = client.getAs("alice", "/v1/test%2Fcaller");
+    HttpResponse<String> largeHeader =
+        client.send(client.request("/health").header("X-Large", "a".repeat(40_000)).GET());
+    HttpResponse<String> lowerCaseMethod =
+        client.send(client.request("/health").method("get", HttpRequest.BodyPublishers.noBody()));
+    HttpResponse<String> badParameter = client.getAs("alice", "/v1/test/items?pageSize=abc123xyz");
+
+    for (HttpResponse<String> response :
+        List.of(trace, encodedSlash, largeHeader, lowerCaseMethod, badParameter)) {
+      assertThat(response.statusCode()).isBetween(400, 499);
+      assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+          .startsWith("application/problem+json");
+      assertThat(response.body())
+          .contains("urn:civitas:error:")
+          .contains("urn:civitas:request:")
+          .contains("correlationId")
+          .doesNotContain("Tomcat")
+          .doesNotContain("abc123xyz");
+    }
+    assertThat(trace.statusCode()).isEqualTo(405);
+    assertThat(lowerCaseMethod.statusCode()).isEqualTo(405);
+    assertThat(lowerCaseMethod.headers().firstValue("Allow")).hasValue("GET, HEAD");
+  }
+
+  // AC-13: a request from another origin gets a problem, not plain text
+  @Test
+  void cors_whenRequestFromOtherOrigin_shouldAnswer403AsProblem() {
+    HttpResponse<String> response =
+        client.send(
+            client
+                .requestAs("alice", "/v1/test/cors")
+                .header("Origin", "https://other.example")
+                .GET());
+
+    assertThat(response.statusCode()).isEqualTo(403);
+    assertThat(response.body()).contains("urn:civitas:error:cors-not-allowed");
+    assertThat(calls.count()).isZero();
+  }
+
+  // AC-12: requests that the core rejects also get an entry
+  @Test
+  void accessLog_whenMethodOrOriginRejected_shouldHaveAnEntry(CapturedOutput output) {
+    String method = UUID.randomUUID().toString();
+    String origin = UUID.randomUUID().toString();
+
+    client.send(
+        client
+            .requestAs("alice", "/v1/test/caller", method)
+            .method("OPTIONS", HttpRequest.BodyPublishers.noBody()));
+    client.send(
+        client
+            .requestAs("alice", "/v1/test/cors", origin)
+            .header("Origin", "https://other.example")
+            .GET());
+
+    assertThat(accessEntries(output, method))
+        .singleElement()
+        .asString()
+        .contains("\"caller\":\"alice\"")
+        .contains("\"result\":\"rejected\"")
+        .contains("\"status\":405");
+    assertThat(accessEntries(output, origin))
+        .singleElement()
+        .asString()
+        .contains("\"result\":\"rejected\"")
+        .contains("\"status\":403");
+  }
+
   private HttpResponse<String> preflight(String path, String origin) {
     return client.send(
         client
@@ -385,6 +1003,25 @@ class GatewayRoutesTest {
             .header("Origin", origin)
             .header("Access-Control-Request-Method", "GET")
             .method("OPTIONS", HttpRequest.BodyPublishers.noBody()));
+  }
+
+  /** Runs a request while stdout fails, as a broken log pipe does. */
+  private static HttpResponse<String> withFailingStdout(Supplier<HttpResponse<String>> request) {
+    PrintStream original = System.out;
+    System.setOut(
+        new PrintStream(
+            new OutputStream() {
+              @Override
+              public void write(int b) throws IOException {
+                throw new IOException("stdout closed");
+              }
+            },
+            true));
+    try {
+      return request.get();
+    } finally {
+      System.setOut(original);
+    }
   }
 
   private static List<String> accessEntries(CapturedOutput output, String correlationId) {
