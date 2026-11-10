@@ -34,7 +34,7 @@ mask contains "/input/ngsild/request/subscription"
 mask contains "/input/ngsild/response/subscription_ids"
 
 # The same owner part in the request path of every decision (the opa plugin of a route and the
-# guard both send it), in the visible subscriptions and in the reason of a guard decision.
+# guard both send it) and in the reason of a guard decision. The visible subscriptions are removed.
 mask contains {"op": "upsert", "path": "/input/request/path", "value": masked} if {
 	masked := without_subscription_owner(input.input.request.path)
 	masked != input.input.request.path

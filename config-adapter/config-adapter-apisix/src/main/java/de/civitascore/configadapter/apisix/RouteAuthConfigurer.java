@@ -63,9 +63,10 @@ final class RouteAuthConfigurer {
    */
   static final String MANAGED_STANDARD_LABEL = "civitas-named-api-standard";
 
-  /** {@code proxy-rewrite.headers} sub-map of request headers to set on the upstream. */
+  /** {@code proxy-rewrite.headers}, the header changes of the upstream request. */
   private static final String HEADERS_KEY = "headers";
 
+  /** {@code proxy-rewrite.headers} sub-map of request headers to set on the upstream. */
   private static final String HEADERS_SET_KEY = "set";
 
   private final ApisixHandlerSettings settings;

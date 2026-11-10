@@ -23,7 +23,7 @@ import java.util.Map;
  * Builds the configuration of the {@code ngsi-ld-guard} APISIX plugin on an {@link
  * RouteUpstreamKind#NGSI_LD} route (contract C3). The plugin selects the broker tenant of the
  * Dataset ({@code NGSILD-Tenant: <dataset_id>}), maps the {@code @context} URLs and validates
- * writes against the Data structures; it reads only this configuration.
+ * writes against the Data structures.
  *
  * <p>{@code context_internal_base} is the folder of the Dataset on the read listener of the context
  * backend, {@code <apisix.ngsild.context.internal.base>/<datasetId>} (C12, D16). Per entity type

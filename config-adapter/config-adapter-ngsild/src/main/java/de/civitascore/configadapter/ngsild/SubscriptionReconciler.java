@@ -39,8 +39,8 @@ import org.slf4j.LoggerFactory;
  * </ol>
  *
  * <p>Only a known fact deletes: an authz-repository error, a dataset that does not exist or unknown
- * owner rights change nothing, and a dataset state without {@code subscriptionsEnabled} skips only
- * rule 1. A failure of one subscription does not stop the others.
+ * owner rights change nothing, and a dataset state without {@code subscriptionsEnabled} skips rules
+ * 1 and 3. A failure of one subscription does not stop the others.
  */
 final class SubscriptionReconciler {
 
