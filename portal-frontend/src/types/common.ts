@@ -78,6 +78,8 @@ export type CreateMutationInput<TData> = BaseMutationInput<TData>
 
 export type UpdateMutationInput<TData> = BaseMutationInput<TData> & {
   method: UpdateMutationMethod
+  // Adjusts the request body after the id has been taken out of it
+  transformBody?: (body: Omit<TData, 'id'>) => unknown
 }
 
 export type DeleteMutationInput<TData> = BaseMutationInput<TData>

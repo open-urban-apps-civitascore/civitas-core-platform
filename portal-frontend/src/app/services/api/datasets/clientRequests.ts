@@ -19,6 +19,12 @@ import { NamedApi, NamedApiPayload } from '@/types/namedApis'
 
 export const DATASETS_QUERY_KEY = 'datasets'
 
+// A Data pool change goes through the move endpoint, the save endpoints reject datapoolId
+const withoutDatapoolId = <T extends { datapoolId?: unknown }>(body: T): Omit<T, 'datapoolId'> => {
+  const { datapoolId: _datapoolId, ...rest } = body
+  return rest
+}
+
 export const useGetDataset = ({ id, isEnabled }: GetItemInput) =>
   useDataQuery<Dataset>({
     id,
@@ -48,6 +54,7 @@ export const useUpdateDataset = () =>
   useUpdateMutation<Dataset, DatasetUpdateApiData>({
     method: 'PUT',
     key: DATASETS_QUERY_KEY,
+    transformBody: withoutDatapoolId,
     headers: { 'x-api-request': 'true' },
     errorMessage: 'An error occured while updating dataset',
   })
@@ -56,6 +63,7 @@ export const usePatchDataset = () =>
   useUpdateMutation<Dataset, DatasetPatchApiData>({
     method: 'PATCH',
     key: DATASETS_QUERY_KEY,
+    transformBody: withoutDatapoolId,
     headers: { 'x-api-request': 'true' },
     errorMessage: 'An error occured while updating dataset',
   })
@@ -157,7 +165,7 @@ export const useUpdateReadyDatasetMeta = () => {
         method: 'PATCH',
         endpoint: `/datasets/${id}/ready/meta`,
         headers: { 'x-api-request': 'true' },
-        data: body,
+        data: withoutDatapoolId(body),
         errorMessage: 'An error occurred while updating ready dataset metadata',
       }),
     onSuccess: () => {
@@ -177,7 +185,7 @@ export const useUpdateReleasedDatasetMeta = () => {
         method: 'PATCH',
         endpoint: `/datasets/${id}/released/meta`,
         headers: { 'x-api-request': 'true' },
-        data: body,
+        data: withoutDatapoolId(body),
         errorMessage: 'An error occurred while updating released dataset metadata',
       }),
     onSuccess: () => {

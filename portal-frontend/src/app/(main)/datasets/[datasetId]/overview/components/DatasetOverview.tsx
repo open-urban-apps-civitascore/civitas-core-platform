@@ -58,7 +58,7 @@ import {
 } from '@/utils/errors'
 import { pickDirtyValues } from '@/utils/form'
 
-import { mapDatasetToFormData, omitDatapoolId } from '../../../utils/mappers'
+import { mapDatasetToFormData } from '../../../utils/mappers'
 import { BaseInfoForm } from '../../components/BaseInfoForm'
 import { CompletionStep } from '../../components/CompletionStep'
 import { ApiList } from './ApiList'
@@ -133,6 +133,11 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
     setDataSetStatus(serverStatus)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataset])
+
+  // After a move the user may no longer be allowed to edit in the new Data pool
+  useEffect(() => {
+    if (!canEditMetadata) setIsReadOnly(true)
+  }, [canEditMetadata])
 
   const hasUnsavedChanges = form.formState.isDirty || hasStatusChanged
   const hasOnlyStatusChanges = !form.formState.isDirty && hasStatusChanged
@@ -250,11 +255,11 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
           }
 
           if (isServerDraftState) {
-            await updateDataset.mutateAsync(omitDatapoolId(updateData))
+            await updateDataset.mutateAsync(updateData)
           } else if (isServerReadyState) {
-            await updateReadyMeta.mutateAsync(omitDatapoolId({ ...parsed.data, id: dataset.id }))
+            await updateReadyMeta.mutateAsync({ ...parsed.data, id: dataset.id })
           } else {
-            await updateReleasedMeta.mutateAsync(omitDatapoolId({ ...parsed.data, id: dataset.id }))
+            await updateReleasedMeta.mutateAsync({ ...parsed.data, id: dataset.id })
           }
         }
       }

@@ -727,24 +727,6 @@ describe('DatasetOverview', () => {
       expect(mockMoveDataset).not.toHaveBeenCalled()
     })
 
-    it.each([
-      ['DRAFT', mockPatchDataset],
-      ['READY', mockUpdateReadyDatasetMeta],
-      ['AVAILABLE', mockUpdateReleasedDatasetMeta],
-    ] as const)('never sends datapoolId when saving fields of a %s dataset', async (dataSetStatus, saveMock) => {
-      startEditing({ ...datasetInPool1, dataSetStatus, pipelines: [{ id: 'p1', name: 'Pipeline 1' }] })
-      await act(async () => {
-        fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Updated Name' } })
-      })
-      selectDatapool('Datapool 2')
-      submitForm()
-
-      await waitFor(() => {
-        expect(saveMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'Updated Name' }))
-      })
-      expect(saveMock.mock.calls[0][0]).not.toHaveProperty('datapoolId')
-    })
-
     it('saves the fields first, then moves, then runs the status steps', async () => {
       startEditing({ ...datasetInPool1, pipelines: [{ id: 'p1', name: 'Pipeline 1' }] })
       await act(async () => {

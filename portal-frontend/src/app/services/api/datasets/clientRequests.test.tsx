@@ -8,7 +8,9 @@ import { DatasetUpdateApiData } from '@/types/datasets'
 import { apiRequest } from '../request/apiRequest'
 import {
   useMoveDataset,
+  usePatchDataset,
   useUnstageDataset,
+  useUpdateDataset,
   useUpdateReadyDatasetMeta,
   useUpdateReleasedDatasetMeta,
 } from './clientRequests'
@@ -45,6 +47,28 @@ describe('dataset metadata mutations', () => {
         endpoint: `/datasets/dataset-1/${stage}/meta`,
         data: { name: 'Name', description: 'Description' },
       }),
+    )
+  })
+})
+
+describe('dataset saves never send datapoolId', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(apiRequest).mockResolvedValue({ data: {} } as never)
+  })
+
+  it.each([
+    ['PUT', 'update', useUpdateDataset],
+    ['PATCH', 'patch', usePatchDataset],
+    ['PATCH', 'ready meta', useUpdateReadyDatasetMeta],
+    ['PATCH', 'released meta', useUpdateReleasedDatasetMeta],
+  ])('%s: %s request body has no datapoolId', async (_method, _name, useSave) => {
+    const { result } = renderHook(() => useSave(), { wrapper })
+
+    await result.current.mutateAsync({ ...metaPatch, datapoolId: 'pool-2' })
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { name: 'Name', description: 'Description' } }),
     )
   })
 })

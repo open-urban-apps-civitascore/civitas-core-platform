@@ -12,6 +12,7 @@ export const useUpdateMutation = <TResponse, TData extends WithId<string>>({
   endpoint,
   errorMessage,
   headers,
+  transformBody,
 }: UpdateMutationInput<TData>) => {
   const queryClient = useQueryClient()
 
@@ -24,7 +25,7 @@ export const useUpdateMutation = <TResponse, TData extends WithId<string>>({
         method: method,
         endpoint: url || `/${mutationKey}/${id}`,
         headers,
-        data: body,
+        data: transformBody ? transformBody(body) : body,
         errorMessage: errorMessage,
       })
     },
