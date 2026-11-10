@@ -1,14 +1,14 @@
 ---
 id: 2649
 title: Service gateway with modules
-summary: The Operator runs one HTTP service gateway between APISIX and the platform backends whose image contains only the modules that its build profile selects; the shared core gives every module login, OPA check, limits, audit and health.
+summary: The Operator runs one HTTP service gateway between APISIX and the platform backends whose image contains only the modules that its build profile selects; APISIX authenticates, and the shared core gives every module the caller, the OPA check, limits, audit and health.
 source: work-items
 epic: none
 areas: [service-gateway, helm, ci]
-phase: specified
+phase: designed
 ai_label: AI::AMBER
 created: 2026-11-09
-updated: 2026-11-09
+updated: 2026-11-10
 work_items:
   - work_item: civitas-core-platform#2649
     title: Service gateway core and the module health
@@ -22,13 +22,13 @@ work_items:
 
 # 2649 · Service gateway with modules
 
-> AI:AMBER. Specified in the interview of 2026-11-09 and approved by the product architect on 2026-11-09. The spec lives on the branch `feat/service-gateway`; it reaches `develop` with the MR of SG-1. Work items: civitas-core-platform#2649 (SG-1) and civitas-core-deployment#413 (SG-2). The drafts they were filed from are in [2649-service-gateway.work-items.md](2649-service-gateway.work-items.md).
+> AI:AMBER. Specified in the interview of 2026-11-09 and approved by the product architect on 2026-11-09. The spec lives on the branch `feat/service-gateway`. The MRs of SG-1 and SG-2 merge into `feat/service-gateway` (in each repository), not into `develop`. Work items: civitas-core-platform#2649 (SG-1) and civitas-core-deployment#413 (SG-2). The drafts they were filed from are in [2649-service-gateway.work-items.md](2649-service-gateway.work-items.md).
 
 ## 1. Problem and goal
 
 Several features need an HTTP service between APISIX and a backend or a database that the portal backend must not serve: first the metadata interfaces (DCAT-AP, CSW, search; NGSI-Interfaces, ...), later other interfaces that read or write. Today each such feature would need its own service with its own security setup, image, chart and pipeline, or it would go into the portal backend and put external load on the management API.
 
-After this feature, one service gateway exists. It holds the shared parts once: login (optional), the access check through OPA, limits, error format, logging, health and metrics. Each functional interface is a module. A build profile selects the modules of an image. The first module, `health`, proves the module contract and gives an internal status endpoint.
+After this feature, one service gateway exists. Authentication stays in APISIX, as for the portal backend. The gateway holds the shared parts once: the caller that APISIX gives, the access check through OPA, limits, error format, logging, health and metrics. Each functional interface is a module. A build profile selects the modules of an image. The first module, `health`, proves the module contract and gives an internal status endpoint.
 
 ## 2. User stories
 
@@ -41,21 +41,22 @@ After this feature, one service gateway exists. It holds the shared parts once: 
 ### In scope
 
 - The service gateway as a new Spring Boot application in `civitas-core-platform`, with:
-  - the core: module contract, optional login with a token, access check through OPA, request limits, error format, logging, liveness and readiness, metrics;
-  - secure defaults of the core: a route needs login and an OPA check unless its module declares it as public; every access decision (grant and deny) and every failed login goes into the access log; CORS is off unless a module switches it on for a route with a list of origins; a token in the URL is rejected; a hardened XML parser (no external entities, no DTD) for modules that read XML;
+  - the core: module contract, the caller from the header `X-Userinfo` that APISIX sets after its token check (the gateway checks no token), access check through OPA, request limits, error format, logging, liveness and readiness, metrics;
+  - secure defaults of the core: a route needs a caller and an OPA check unless its module declares it as public; every access decision (grant and deny) and every request without a caller on such a route goes into the access log; CORS is off unless a module switches it on for a route with a list of origins; a token in the URL is rejected; a hardened XML parser (no external entities, no DTD) for modules that read XML;
   - module selection: a build profile selects the modules in the image; a configuration switch can switch off a module in the image, but cannot add one;
   - read and write requests: the core accepts all HTTP methods; each module declares its routes and methods, and the access check gets the Operation (read or write) for each route;
   - rules for writes in the core: a body size limit per route with a secure default; for each write, the entry in the access log is the audit entry (caller, route, Operation, result, correlation id, no body); the access log is a structured log with its own marker, not a separate store; a hook through which a module gives facts from the body to OPA (#2501). Idempotency and transactions over more than one backend are the task of each module;
   - the module `health`: an internal status endpoint, not reachable through APISIX;
-  - a test module, only on the test classpath and in no image: one route with login, one route with an OPA check, one POST route, one route declared as public, one route without a declaration, one route with CORS. It proves AC-6, AC-7 and AC-10 to AC-13 and is the example of the module contract;
+  - a test module, only on the test classpath and in no image: one route that needs a caller, one route with an OPA check, one POST route, one route declared as public, one route without a declaration, one route with CORS. It proves AC-6, AC-7 and AC-10 to AC-13 and is the example of the module contract;
   - container image and CI jobs.
-- The Helm component in `civitas-core-deployment`, with the APISIX upstream and its health check.
+- The Helm component in `civitas-core-deployment`, with the APISIX upstream and its health check, and the APISIX plugin sets for routes to the gateway: with a caller (`openid-connect` checks the token and sets `X-Userinfo`) and public (APISIX removes `X-Userinfo`).
 
 ### Out of scope
 
 - The metadata modules (DCAT-AP feeds, CSW, search) — `specs/metadata-integration/`, on `feat/metadata-integration`.
 - Write operations of the metadata modules. The metadata modules only read; metadata changes go through the portal backend and the config adapter (metadata spec, decision D8). This rule is for metadata only. Other modules can write.
 - A productive write module in SG-1. The module `health` only reads; the test module proves the write path of the core (AC-10). The first productive write module comes with the feature that needs it, and brings its own idempotency and transaction rules.
+- The token check of APISIX on a module route (expired or wrongly signed token gives 401). It is proven with the first module route that needs a caller; SG-1 and SG-2 have no such route.
 - A move of the NGSI-LD routes (#2544, #2639) or other APISIX plugins into the gateway. That is a decision of its own.
 - Load of modules at runtime (plugins from outside the image).
 - A health view in the portal frontend, and a public status endpoint.
@@ -64,10 +65,12 @@ After this feature, one service gateway exists. It holds the shared parts once: 
 
 ### Work items
 
-| Work item | Delivers | Depends on | After the merge |
-|---|---|---|---|
-| civitas-core-platform#2649 (SG-1) | Core, module contract, build profiles, module `health`, image, CI | — | `develop` builds the image. The gateway runs in docker compose and answers on the health endpoint. Nothing in a cluster changes. |
-| civitas-core-deployment#413 (SG-2) | Helm component, APISIX upstream with health check, network policies, values | #2649 | The Operator can switch on the gateway. Off by default. No public route yet. |
+| Work item | Delivers | Depends on | Merges into | After the merge |
+|---|---|---|---|---|
+| civitas-core-platform#2649 (SG-1) | Core, module contract, build profiles, module `health`, image, CI | — | `feat/service-gateway` of `civitas-core-platform` | The branch builds the image. The gateway runs in docker compose and answers on the health endpoint. Nothing in a cluster changes. |
+| civitas-core-deployment#413 (SG-2) | Helm component, APISIX upstream with health check, APISIX plugin sets, network policies, values | #2649 | `feat/service-gateway` of `civitas-core-deployment` | The Operator can switch on the gateway. Off by default. No public route yet. |
+
+`develop` does not change through this feature. The merge of the feature branches into `develop` is a separate decision later (Q-8).
 
 No source work items stay outside the spec.
 
@@ -118,13 +121,14 @@ Feature: Service gateway with modules
     And the status of the dependency OPA is "DOWN"
 
   # AC-6 · SG-1
-  Scenario: Invalid token on a route that needs login
-    Given the test module with a route that needs login
-    And the caller sends an expired or wrongly signed token
-    When the caller requests the route
+  Scenario: No caller on a route that needs a caller
+    Given the test module with a route that needs a caller
+    When a request without the header "X-Userinfo" reaches the gateway
     Then the caller gets 401
     And the gateway does not fall back to anonymous access
-    When the caller sends a valid token as a query parameter in the URL
+    When a request with a malformed "X-Userinfo" reaches the gateway
+    Then the caller gets 401
+    When a request with a token as a query parameter in the URL reaches the gateway
     Then the caller gets 401
     And the access log does not contain the token
 
@@ -162,17 +166,17 @@ Feature: Service gateway with modules
   # AC-11 · SG-1
   Scenario: Deny by default
     Given the test module has a route without a declaration of access
-    When a caller sends no token
+    When a request without a caller reaches the route
     Then the caller gets 401
-    When the caller sends a valid token
+    When a request with a caller from APISIX reaches the route
     Then the gateway asks OPA before the module code is called
-    And a route that the test module declares as public answers without a token
+    And a route that the test module declares as public answers without a caller
 
   # AC-12 · SG-1
   Scenario: Every access decision is in the access log
     When OPA grants a request
     And OPA denies another request
-    And a third caller sends an invalid token
+    And a third request without a caller reaches a route that needs a caller
     Then the access log contains one entry for each of the three requests
     And each entry contains caller (or "anonymous"), route, Operation, result and correlation id
     And no entry contains a token, the Authorization header or a body
@@ -201,6 +205,12 @@ Feature: Service gateway with modules
     Then the APISIX upstream of the gateway uses the internal health endpoint as its health check
     And the health endpoint is not reachable through APISIX from outside
     And in the cluster network only APISIX and the kubelet probes can reach the gateway
+
+  # AC-16 · SG-2
+  Scenario: APISIX removes a forged caller
+    Given the Operator switched on the service gateway
+    When a caller outside the cluster sends a request with the header "X-Userinfo" on a public route to the gateway
+    Then the request reaches the gateway without the header "X-Userinfo"
 ```
 
 ## 5. Edge cases
@@ -240,18 +250,18 @@ The gateway is not Tenant-specific in SG-1. The modules of later features (metad
 | AR-1, AUT-3 | Own service account and own Kubernetes identity. Each module gets its own database role with only the rights it needs (for example read-only for the metadata modules). | SG-2, module | AC-15 |
 | AR-3, CT-1 | The build profile puts only the selected modules into the image. The test module is in no image. | core | AC-1 |
 | AR-4, ORG-6 | Versions pinned in Maven and in the image digest; Renovate and the SBOM (CycloneDX) as for the portal backend. | core | CI |
-| AR-8 | The token check tests signature, `exp`, `iss` and `aud`. No own sessions. | core | AC-6 |
-| AR-12 | Login, token check and input validation with Spring Security and the framework, no own code for these. | core | review |
-| AR-14, W-1 | All mechanisms on by default. A route that does not say otherwise needs login and an OPA check. A public route must be declared as public in the module. | core | AC-11 |
-| AR-15, CT-9, AR-13 | Traffic between pods is encrypted by the service mesh (ADR 024). The gateway fetches the signing keys of Keycloak only over TLS with a check of the full chain. | SG-2, core | AC-15 |
-| AR-16, DH-3 | Only APISIX and the kubelet reach the gateway. The gateway reaches only OPA, Keycloak (keys) and the services of its active modules. | SG-2 | AC-15 |
+| AR-8 | APISIX checks the token (`openid-connect`, as for the portal backend). The gateway takes the caller only from `X-Userinfo` and keeps no sessions. | SG-2, module, core | AC-6, AC-16 |
+| AR-12 | Token check with the APISIX plugin `openid-connect`; input validation with the framework. No own code for these. | SG-2, core | review |
+| AR-14, W-1 | All mechanisms on by default. A route that does not say otherwise needs a caller and an OPA check. A public route must be declared as public in the module. | core | AC-11 |
+| AR-15, CT-9, AR-13 | Traffic between pods is encrypted by the service mesh (ADR 024). The gateway has no connection to Keycloak. | SG-2 | AC-15 |
+| AR-16, DH-3 | Only APISIX and the kubelet reach the gateway. The gateway trusts `X-Userinfo` only because of this. APISIX removes a `X-Userinfo` that a caller sends. The gateway reaches only OPA and the services of its active modules. | SG-2 | AC-15, AC-16 |
 | AR-17 | Image built and signed by the existing CI pipeline. | core | CI |
-| AUT-1 | Same Keycloak realm and the same trust level as the portal backend. No other login method (no API keys, no basic auth). | core | AC-6 |
+| AUT-1 | APISIX checks tokens of the same Keycloak realm with the same trust level as for the portal backend. No other login method (no API keys, no basic auth). | SG-2, module | AC-6 |
 | AUT-6, W-8 | The gateway keeps no sessions and cannot revoke a token. It relies on short-lived tokens from Keycloak. A revoked Assignment takes effect at once, because OPA decides on each request. | core, Operator | AC-7 |
 | AR-5, AR-6, W-7 | Not applicable: the gateway creates no sessions. | — | — |
 | CT-2, CT-3, CT-4, CT-8 | Image from the pinned Temurin Alpine base, as the other Java images; Trivy scan in CI; runs as a non-root user. | core | CI |
 | CT-5, DH-2 | No secrets in the image. Secrets (for example database passwords of modules) come at runtime from Kubernetes Secrets. | SG-2 | AC-15 |
-| L-1, L-2 | The core logs every access decision, grant and deny, and every failed login, with caller, route, Operation and correlation id. The audit entry of a write (AC-10) is one of these entries. | core | AC-12 |
+| L-1, L-2 | The core logs every access decision, grant and deny, and every request without a caller, with caller, route, Operation and correlation id. APISIX logs the failed logins (invalid token). The audit entry of a write (AC-10) is one of these entries. | core, SG-2 | AC-12 |
 | L-3 | Logs go to stdout. The Operator collects and protects them. | Operator | — |
 | L-4, W-21 | No token, no `Authorization` header and no body in the logs. A token in the URL (query parameter) is rejected. | core | AC-6, AC-12 |
 | W-2, W-3, AUT-5 | One access control mechanism: OPA, as for the portal backend and APISIX. The module declares the Operation per route; it does not decide itself. | core | AC-7, AC-10 |
@@ -265,7 +275,7 @@ The gateway is not Tenant-specific in SG-1. The modules of later features (metad
 
 ### Triggers from the Secure Development Guide ("When to involve security")
 
-- **Authentication and authorization:** the core checks tokens and asks OPA for every module.
+- **Authentication and authorization:** APISIX checks the tokens; the core takes the caller from APISIX and asks OPA for every module.
 - **New external integration and plugin mechanism:** the gateway is a new entry point behind APISIX, and the module contract is a plugin mechanism.
 
 The security team reviews the spec and the core in the MR of SG-1.
@@ -277,8 +287,9 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 ### Secure defaults
 
 - The gateway is off in the Helm values.
-- A route needs login and an OPA check, unless the module declares it as public.
-- An invalid token gives 401, never anonymous access.
+- A route needs a caller and an OPA check, unless the module declares it as public.
+- An invalid token gives 401 in APISIX; a missing caller gives 401 in the gateway; never anonymous access.
+- APISIX removes a `X-Userinfo` that a caller sends.
 - OPA timeout or error gives "deny".
 - Request limits and the maximum page size are on.
 - CORS is off.
@@ -300,6 +311,10 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 - [x] Q-6: Which rules does the core give to write modules? — Decided 2026-11-09, see the Decision log. The security team must still confirm the content of the audit entry.
 - [x] Q-7: How does SG-1 prove the shared login and the OPA check of the core? — Decided 2026-11-09, see the Decision log.
 - [x] Q-5: Name of the component? — Decided 2026-11-09: service gateway (`service-gateway`).
+- [ ] Q-8: ADR amendment to ADR 023: the service gateway is a second PEP and calls OPA directly (OPA stays the only PDP); its module routes use `/v1/<module>/` on `api.<domain>` (ADR 040). Owner: architecture board. Proposed as a `type::adr` work item on 2026-11-10, not filed yet. The merge of `feat/service-gateway` into `develop` waits for the decision.
+- [x] Q-9: Audience of the gateway? — Not needed: APISIX checks the token (Decision log, 2026-11-10).
+- [ ] Q-10: Section 7 does not match the CI of today: AR-17 says "image signed", but the CI has no image signing; AR-4/ORG-6 say "SBOM (CycloneDX)", and Syft writes it, but its upload is off (issue 728). Correct section 7 with `/refine-spec`, or the security team confirms that this is enough for level 1.
+- [x] Q-11: APISIX keeps the authentication, and the work items merge into `feat/service-gateway` (Decision log, 2026-11-10). With `/refine-spec`: sections 1 and 3 (no login in the core; the caller comes from APISIX; the Work items table names the target branch), AC-6 (token check in APISIX, the gateway checks `X-Userinfo`), AC-11 ("no token" becomes "no caller"), AC-12 (the failed login is in the APISIX log), section 7 (AR-8, AR-12, AUT-1, AR-15 and L-2 move from "core" to APISIX and SG-2). → Done with `/refine-spec`: sections 1, 3, 4 (AC-6, AC-11, AC-12, new AC-16), 6 unchanged, 7 (2026-11-10).
 
 ## 10. Decision log
 
@@ -320,13 +335,212 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 | 2026-11-09 | Taken from TR-03187 into the core: deny by default (W-1), access log of every decision and failed login (L-2), CORS off by default (W-4), no token in the URL (W-21), hardened XML parser (W-12). The audit entry of a write is the access log entry of the write | Section 7. The backend already logs each decision. One log for all decisions instead of a separate write audit. | Product architect |
 | 2026-11-09 | First module `health`; metadata modules later on `feat/metadata-integration` | The core goes to `develop` first, so that other features can use it. | Product architect |
 | 2026-11-09 | Work on `feat/service-gateway`, local first. The spec of the gateway lives on this branch, not on `feat/metadata-integration`. The metadata modules use the core when SG-1 is on `develop` (or by merge of this branch, if the metadata work needs the core earlier) | The gateway is a feature of its own. | Product architect |
+| 2026-11-10 | The direct OPA call of the gateway is a deviation from ADR 023. A `type::adr` work item proposes an amendment; the merge of `feat/service-gateway` into `develop` waits for the decision of the architecture board | ADR 023 makes APISIX the only PEP. A second PEP and a new network path to OPA change the authorization architecture. | Product architect |
+| 2026-11-10 | AC-15 through an internal APISIX route `service-gateway-upstream-check` (internal host, path without a handler, 404) and one request from the configuration Job after its creation | APISIX starts an active health check only with the first request on an upstream. Without a route, the check would be configured but not run. | Product architect |
+| 2026-11-10 | Own Maven build `service-gateway/` with the modules api, core, module-health, module-test and application; modules depend only on the api (Maven Enforcer) | Same layout as `config-adapter`; no root pom in the repository. The rule makes "a module cannot reach another module" a build error. | Product architect |
+| 2026-11-10 | APISIX keeps the authentication (`openid-connect`); the gateway checks no token and takes the caller from `X-Userinfo`. Only the authorization is new code in the gateway | Same split as for the portal backend and in ADR 023. No Keycloak connection and no token code in the gateway. Needs two controls in SG-2: only APISIX reaches the gateway, and APISIX removes a forged `X-Userinfo`. | Product architect |
+| 2026-11-10 | Access modes only `authenticated` (default) and `public`; no mode `optional` | With the authentication in APISIX, the gateway sees only "caller or no caller". Whether the CSW serves callers with and without a token (metadata D7) is decided by its APISIX route. The metadata spec adds a mode if it needs one; the contract needs no backward compatibility. | Product architect |
+| 2026-11-10 | SG-1 and SG-2 merge only into `feat/service-gateway` of their repository, also the code; `develop` does not change through this feature | The feature stays together until the ADR amendment and the corrected spec are ready. | Product architect |
+| 2026-11-10 | OPA input with the caller from `X-Userinfo`, module, route, Operation and facts; policy `civitas/gateway/<module>/allow`; a query with a result for rules such as `readable_scopes`; timeout 2 s, no retry, no cache | Fits metadata O-01. Only `true` is allow (fail closed). No production Rego in SG-1: an undefined result is deny. | Product architect |
+| 2026-11-10 | `/health` on the application port in the module `health`; probes and metrics with Actuator on a separate management port; OPA down gives `DEGRADED` and does not change readiness | The APISIX check needs the upstream port. Public routes still work without OPA. Readiness depends only on required dependencies of modules. | Product architect |
+| 2026-11-10 | Access log as JSON under the logger `civitas.access`, with the structured logging of Spring Boot; written synchronously; a write gets 503 when the appender does not run | No new dependency (principle 7). Implements the edge case "audit entry cannot be written". | Product architect |
+| 2026-11-10 | AC-6 split: SG-1 tests the gateway part (no or a malformed `X-Userinfo` gives 401, token in the URL gives 401); new AC-16 (SG-2): APISIX removes a forged `X-Userinfo`. The token check of APISIX is proven with the first module route that needs a caller | APISIX keeps the authentication. SG-1 and SG-2 have no route that needs a caller; the internal route of SG-2 uses the public plugin set and so can prove AC-16. | Product architect |
+| 2026-11-10 | No new runtime library. The HTTP client of Spring for OPA; no Spring Security resource server, because APISIX checks the token | AR-12 and the Secure Development Guide, "Dependencies". | Product architect |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->
 
 ## 11. Design
 
-_Written by `/design`._
+> AI:AMBER. Written by `/design` on 2026-11-10 from the code of `develop` (245cf0d5c) and of `civitas-core-deployment`. Changed the same day: APISIX keeps the authentication; no access mode `optional`; merges only into `feat/service-gateway`. Depends on the ADR amendment in Q-8. Sections 1, 3, 4 and 7 follow the authentication change since `/refine-spec` of 2026-11-10 (Q-11).
+
+### Affected components
+
+| Area | Component | Kind of change | Work item |
+|---|---|---|---|
+| service-gateway | `service-gateway/` in `civitas-core-platform`, an own Maven build like `config-adapter` (no root pom) | New | SG-1 |
+| service-gateway | `service-gateway-api`: the module contract | New | SG-1 |
+| service-gateway | `service-gateway-core`: caller from APISIX, OPA client, route table, limits, CORS, errors, access log, correlation id, XML parser, health of the core | New | SG-1 |
+| service-gateway | `service-gateway-module-health`: the module `health` | New | SG-1 |
+| service-gateway | `service-gateway-module-test`: the test module, a test dependency only | New | SG-1 |
+| service-gateway | `service-gateway-application`: main class, build profiles, Dockerfile | New | SG-1 |
+| ci | `.gitlab/ci/service-gateway.yml`, an include in `.gitlab-ci.yml`, a `.maven-service-gateway` cache in `maven.yml`, an entry in the `setup-version` loop | New and changed | SG-1 |
+| dev-environment | A compose file that starts the gateway with the OPA of `docker-compose.authz.yml` | New | SG-1 |
+| authz | No change. No Rego for the gateway in SG-1 (see Contracts, OPA) | — | — |
+| helm | `components/service-gateway/` in `civitas-core-deployment`, made from `template-component/`: chart, values, `images.yaml`, `apisix-routes.yaml`, `networkpolicies.yaml` and `networkpolicies-linkerd.yaml` | New | SG-2 |
+| helm | `defaults/environment/global.yaml`: list the component, off by default | Changed | SG-2 |
+| helm | `components/apisix/charts/configuration`: optional health check of an upstream; one request through a route after its creation | Changed, backward compatible | SG-2 |
+| helm | `components/service-gateway/apisix-plugins.yaml`: the plugin sets for routes to the gateway (authenticated and public) | New | SG-2 |
+| helm | `components/authz/networkpolicies.yaml`: OPA accepts the service gateway as a second client | Changed | SG-2 |
+
+### Contracts
+
+**1. Module contract** (`service-gateway-api`, for the developers of modules). New. It is internal to the build, and all modules are released together with the core, so it needs no backward compatibility (AGENTS.md, one release).
+
+- A module is one Maven module with one Spring Boot auto-configuration. It depends on `service-gateway-api` only, never on `service-gateway-core` or on another module. A Maven Enforcer rule in the build of each module stops a build that breaks this.
+- A module gives the core one module descriptor:
+  - the name (short, kebab-case, the same as in the switch and in the start log);
+  - the path prefix `/v1/<name>/`; the core reserves `/health` and everything outside `/v1/`;
+  - the routes: path pattern, HTTP methods, Operation (`read` or `write`), access mode (`authenticated` or `public`), body size limit (only when it differs from the default), allowed CORS origins (empty by default);
+  - the dependencies of the module for health and readiness (for example its database).
+- Access modes: `authenticated` (default: a caller from APISIX and an OPA check) and `public` (no caller, no OPA check). The gateway checks no token; APISIX authenticates (see 4).
+- The module code are normal Spring MVC controllers. At start, the core compares the controller mappings with the descriptors. The gateway does not start when a mapping is outside the prefix of its module, when two modules claim the same prefix, or when a module maps a reserved path. A mapping without a route declaration gets the default (`authenticated`, Operation from the method: `GET`/`HEAD` = `read`, all others = `write`), as AC-11 requires.
+- The core gives the module these services: the caller from APISIX (id and claims, or anonymous on a public route), the correlation id, an OPA query with a result (see 3), the hook for facts from the body (see 3), the hardened XML parser, and the maximum page size.
+
+**2. Module selection.** New.
+
+- Build profile: a Maven profile in `service-gateway-application` per combination. `health` is the default profile. Later features add for example `metadata` and `all`. A Maven Enforcer rule stops a build without a module profile.
+- Switch: the value `gateway.modules.disabled` (environment `GATEWAY_MODULES_DISABLED`), a list of names. Empty by default. An unknown name stops the start and names the value (same as `adapters` in the config adapter). There is no switch to add a module.
+
+**3. OPA** (gateway → OPA). New for the platform: today only APISIX calls OPA (ADR 023). This is the ADR amendment of Q-8.
+
+- The core calls the OPA data API at the configured address with a timeout (default 2 seconds, no retry, no cache, so a revoked Assignment takes effect at once).
+- Route check: the policy `civitas/gateway/<module>/allow`. Input: the caller (id and claims from `X-Userinfo`), the module, the route pattern, the Operation, the method, the path with its path parameters, the correlation id, and the facts that the module gives through the hook (#2501). OPA reads Groups and Assignments through the existing `user_context_fetcher`, not from the token.
+- Result check: allow only when OPA answers in time with `true`. No answer, an error, an undefined result or a result that is not `true` is deny. Deny gives 403, an OPA timeout or error gives 503 (AC-7).
+- Query with a result: a module can ask a named rule `civitas/gateway/<module>/<rule>` and gets the result in the response body (for example `readable_scopes` of the metadata, O-01). No answer is an error, and the module must then fail closed.
+- SG-1 adds no Rego to `authz/`. Without a policy for a module, OPA gives an undefined result, and that is deny. The first productive module brings its Rego and its OPA tests. The tests of SG-1 use their own test policy.
+
+**4. HTTP behaviour for callers** (APISIX → gateway). New.
+
+- Errors in RFC 9457 (`application/problem+json`, type `urn:civitas:error:<CODE>`, as `SecurityExceptionHandler` of the portal backend), without stack trace, class names or versions. No `Server` header with a version.
+- Correlation id: the core takes `X-Request-Id` from APISIX when it is a UUID; otherwise it makes a new one. It is in the response header, in each problem response and in each log entry.
+- A query parameter `access_token` gives 401 on every route, also on public routes (W-21).
+- Undeclared method on a declared path: 405. `TRACE` is off. A body above the limit: 413 before the module code (default 1 MB).
+- Authentication: APISIX checks the token with the plugin `openid-connect`, as for the portal backend (ADR 023), and sets `X-Userinfo` (claims as Base64 JSON). The gateway checks no token and has no connection to Keycloak. It takes the caller only from `X-Userinfo`: id from `sub`, the claims for OPA. On an `authenticated` route, a missing or malformed `X-Userinfo` gives 401 before OPA. On a `public` route, the core ignores `X-Userinfo`.
+- The gateway trusts `X-Userinfo` only because of two controls in SG-2: only APISIX can reach the gateway (network policy, Linkerd identity), and every APISIX route to the gateway that has no `openid-connect` removes `X-Userinfo` from the request (`proxy-rewrite`); on routes with `openid-connect` the plugin sets the header.
+
+**5. Health endpoint** (APISIX, kubelet → gateway). New.
+
+- `GET /health` on the application port, served by the module `health`. Access mode `public`; it is protected by the network policy and by the missing public route.
+- Answer: overall status `UP`, `DEGRADED` or `DOWN`, and the status of each dependency (today OPA; later the dependencies of the active modules). HTTP 200 for `UP` and `DEGRADED`, 503 for `DOWN`. No versions, no addresses, no error texts.
+- Rule: OPA down gives `DEGRADED`, because public routes still work and protected routes answer 503. A dependency that a module declares as required gives `DOWN`.
+- Liveness and readiness: Spring Boot Actuator on a separate management port, with only `health` (probes) and `prometheus`. Readiness is "not ready" while a required dependency of a module does not answer. OPA does not change readiness.
+
+**6. Access log** (gateway → log collection of the Operator). New.
+
+- One JSON entry for each access decision and for each failed login, under the logger `civitas.access`: time, correlation id, caller id or `anonymous`, module, route pattern, method, Operation, result (`granted`, `denied`, `unauthenticated`, `error`), HTTP status, duration. Never a token, an `Authorization` header, a query string or a body. Values are escaped (`Encode.forJava`, as the backend).
+- All logs are JSON on stdout, through the structured logging of Spring Boot (no new dependency), with the fields of ADR 034.
+- For a write, this entry is the audit entry. The core writes it synchronously. When the access log appender does not run, a write request gets 503 before the module code.
+
+**7. Helm values** (`civitas-core-deployment`, SG-2). New, backward compatible: the component is off.
+
+- `service-gateway.service-gateway.enabled: false`.
+- Values: disabled modules, OPA address, OPA timeout, body limit, maximum page size, resources, replicas.
+- Secure default for each value as in section 7.
+
+**8. APISIX** (SG-2). Changed and backward compatible.
+
+- The configuration chart gets an optional health check block per route entry: active check, path, interval, healthy and unhealthy thresholds. Entries without the block stay as today.
+- The service gateway gets one internal route `service-gateway-upstream-check`: the host `service-gateway.internal` (no DNS entry, no certificate), the URI `/upstream-check`, and the plugin `request-id`. The gateway answers 404 on this path, because no module declares it. The route only gives APISIX an upstream on which it can run the health check on `/health`.
+- After it creates this route, the configuration Job sends one request through the route, so that APISIX starts the check (APISIX starts a check only with the first request on the upstream).
+- Plugin sets for the routes of later modules, in `apisix-plugins.yaml`: `authenticated` = `openid-connect` (bearer only, sets `X-Userinfo`) and `request-id`; `public` = `proxy-rewrite` (removes `X-Userinfo`) and `request-id`. No `opa` plugin, because the gateway asks OPA (Q-8). The internal route uses the set `public`.
+
+### Data and migration
+
+The gateway stores nothing. It has no database, no files and no state between requests. The upgrade adds a component that is off. No migration and no data to keep. The access log goes to stdout; the Operator keeps it (L-3, ADR 034).
+
+### Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Caller
+    participant A as APISIX
+    participant G as Service gateway (core)
+    participant K as Keycloak
+    participant O as OPA
+    participant M as Module
+
+    C->>A: request on api.<domain>/v1/<module>/... (later modules)
+    alt authenticated route
+        A->>K: check token (openid-connect, 401 if invalid)
+        A->>G: forward with X-Request-Id and X-Userinfo
+    else public route
+        A->>G: forward with X-Request-Id, X-Userinfo removed
+    end
+    G->>G: route table: 404 unknown, 405 method, 413 size, 401 token in URL
+    alt route is not public
+        G->>G: caller from X-Userinfo (401 if missing)
+        G->>O: civitas/gateway/<module>/allow (caller, route, Operation, facts)
+        O-->>G: true / false / no answer
+        G->>G: access log entry (granted / denied / error)
+    end
+    G->>M: call module code (only when allowed)
+    M-->>G: result
+    G-->>A: answer or RFC 9457 problem
+    A-->>C: answer
+
+    Note over A,G: Internal only: APISIX health check and kubelet<br/>GET /health on the gateway, no public route
+```
+
+### Architecture check
+
+| ADR or principle | How the design follows it |
+|---|---|
+| ADR 009 Spring Boot | Same framework and version as the portal backend (Spring Boot 4.1.2, Java 25). |
+| ADR 014 APISIX | All external access goes through APISIX. The gateway has no Ingress. |
+| ADR 023 OPA as PDP, APISIX as PEP | APISIX keeps the authentication (`openid-connect`), as the ADR says. **Deviation:** for the authorization, the gateway is a second PEP and calls OPA directly instead of the APISIX plugin `opa`. OPA stays the only PDP, and the gateway has no authorization logic of its own. Reason: the decision of the metadata spec (07, O-01). Scopes in headers fail at about 700–800 scopes per user, and a revocation must take effect at once. Decision: the architecture board, through the ADR amendment (Q-8). |
+| ADR 024 Linkerd | The gateway uses no mesh API. Traffic to OPA and from APISIX is mTLS when the mesh is on. The Linkerd variant of the network policies opens the proxy ports, as for the portal backend. |
+| ADR 034 Logging | JSON on stdout, correlation id, no secrets, consistent levels. |
+| ADR 035 Interface standards | REST, JSON, RFC 9457. Each module uses the standard of its domain (for example DCAT-AP, CSW). |
+| ADR 040 Data and management APIs | Later module routes on `api.<domain>`, data plane. The prefix `/v1/<module>/` is not the form `/v1/datasets/{uuid}/{api}` of ADR 040, because a module like a catalog feed is not about one Dataset. Recorded in the Decision log of 2026-11-09; the ADR amendment (Q-8) names it too. |
+| ADR 044 Rules in the backend | Not affected. The gateway puts no business rules into Java; OPA decides. |
+| Principle 3, modular design | The core is minimal; each function is a module, it can be switched off, and a module cannot reach another module. |
+| Principle 6, cloud native | Stateless, so it scales horizontally. Probes, a container image, Helm. |
+| Principle 7, standard before custom | Authentication with the APISIX plugin `openid-connect`; Actuator and the structured logging of Spring Boot. Own code only for the route table, the caller from `X-Userinfo`, the OPA client (a few calls with the HTTP client of Spring) and the access log. No new library in the runtime. |
+| Principle 9, consistency | Same stack, same image base and same CI chain as the portal backend. |
+| Principle 11 and the Security Architecture Principles | See the threat check. |
+
+### Threat check
+
+| Entry point or data flow | Who can reach it | What an attacker gains | Control | TR-03187 |
+|---|---|---|---|---|
+| Module routes (from the first module on) | Anyone on the internet, through APISIX | Data of a module without permission | Token check in APISIX (`openid-connect`); in the gateway deny by default, 401 without a caller, OPA per request, fail closed on timeout | AR-8, AR-14, W-1, W-2, AUT-1 |
+| `X-Userinfo` | Anyone who sends the header to APISIX; any pod that reaches the gateway | The identity of another user | APISIX sets the header after the token check or removes it (`proxy-rewrite`); only APISIX reaches the gateway (network policy, Linkerd identity); OPA reads Groups and Assignments from the authz repository, not from the header | AR-16, AR-8, DH-3 |
+| Same | Same | Denial of service | Body limit, maximum page size, timeouts; rate limits stay in APISIX | W-13, W-20 |
+| Same | Same | Token theft through logs or URL | Token in the URL is rejected; no token, header or body in the log | L-4, W-21 |
+| Same | Same | Code execution through input | Only declared types, no polymorphic deserialization, hardened XML parser | W-10, W-12, W-15 |
+| Same | Browser of a third party | Requests with the session of a user | CORS off; only per route with a list of origins. Bearer token, no cookie | W-4 |
+| Internal route `service-gateway-upstream-check` | Anyone who sets the host header `service-gateway.internal` | Nothing: the gateway answers 404 | No module declares the path; the reserved paths are outside `/v1/` | AR-16 |
+| `GET /health` | APISIX and the kubelet (network policy) | Status of dependencies | No public route; no versions, addresses or error texts in the answer | W-18, W-19, AR-16 |
+| Management port (probes, metrics) | The kubelet; Prometheus only when the Operator opens it | Internal metrics | Separate port, not in the APISIX upstream, network policy | AR-16, DH-3 |
+| Gateway → OPA | The gateway pod only | A forged decision | Fixed address from configuration, mTLS through the mesh, `true` is the only allow | W-16, AR-15 |
+| Module contract (plugin mechanism) | Developers at build time | Code in the image | Modules only from the build profile, no load at runtime, test module in no image, normal code review | AR-3, CT-1 |
+
+### Test approach
+
+| AC | Level | How |
+|---|---|---|
+| AC-1 | Integration | Start test of the application with the profile `health`: the start log lists `health`; a path of a module that is not in the image gives 404. A build test without a module profile fails. |
+| AC-2 | Integration | Start with `GATEWAY_MODULES_DISABLED=health`: `/health` gives 404, the start log says "off". An unknown name stops the start (edge case). |
+| AC-3 | E2E | API test stack of the dev environment (APISIX, gateway): request on `api.localhost/health` gives 404, the access log of the gateway has no entry. |
+| AC-4 | Integration | OPA as a test container. Answer with the status of each dependency; 200 for `UP`. A required test dependency that is down gives 503. |
+| AC-5 | Integration | OPA container stopped: `DEGRADED`, OPA `DOWN`, HTTP 200. |
+| AC-6 | Integration | `authenticated` route without or with a malformed `X-Userinfo` gives 401; `access_token` in the URL gives 401; the access log has no token. The token check of APISIX is out of scope (section 3). |
+| AC-7 | Integration | OPA test container with a delayed answer above the timeout: 503, no data, log entry with correlation id. Allowed and blocked test of the test route. |
+| AC-8 | Integration | Body above the default limit: 413 as RFC 9457, no stack trace. |
+| AC-9 | Integration | POST, PUT, PATCH, DELETE on `/health`: 405; a counter in the module shows that its code was not called. |
+| AC-10 | Integration | POST route of the test module: OPA gets `write` (OPA decision log of the test policy); one access log entry without the body; body above the route limit gives 413 and no module call. Allowed and blocked test. Unit test: the access log appender is down, so 503. |
+| AC-11 | Integration | Undeclared route: no `X-Userinfo` gives 401; with `X-Userinfo` an OPA call before the module (allowed and blocked). Public route without `X-Userinfo` gives 200; a sent `X-Userinfo` is ignored there. |
+| AC-12 | Integration | Three requests (grant, deny, missing caller): three entries with the fields; a check that no entry contains a token, the `Authorization` header or a body. |
+| AC-13 | Integration | Preflight from the allowed origin, from another origin, and on another route. |
+| AC-14 | E2E (deployment) | `helmfile template` without changed values: no gateway resources, no APISIX entry for the gateway. |
+| AC-15 | E2E (deployment) | Deployment with the gateway on: the APISIX admin API shows the internal route with the active check on `/health`; the check runs (APISIX status of the upstream is healthy; it becomes unhealthy when the gateway answers 503). A request on `/health` through APISIX from outside gives 404. A pod outside the allowed ones cannot connect to the gateway. |
+| AC-16 | E2E (deployment and dev environment) | The APISIX admin API shows the public plugin set with `proxy-rewrite` that removes `X-Userinfo` on the internal route. In the API test stack of the dev environment, the same plugin set in front of an echo service returns a request with a forged `X-Userinfo` without the header. |
+| Edge cases | Unit and integration | Same prefix twice, reserved path, XML with an external entity or a DTD (400), OPA slow, write on a read-only route. |
+
+The test module is the only place with OPA allowed and blocked tests in SG-1. The module `health` has no Permission; its protection is the network policy (AC-15).
+
+### Merge plan
+
+Both work items merge into the feature branch `feat/service-gateway` of their repository, also the code, not into `develop`. The merge of the feature branches into `develop` is a later, separate decision; it needs the ADR amendment (Q-8).
+
+| Order | Work item | Target branch | Changes | Contract for the next work items | State of the target branch after the merge |
+|---|---|---|---|---|---|
+| 1 | civitas-core-platform#2649 (SG-1) | `feat/service-gateway` in `civitas-core-platform` | `service-gateway/` (api, core, health, test module, application), CI jobs, dev environment, this spec | The module contract, the OPA input, `X-Userinfo` as the caller, the health endpoint, the image `service-gateway` | The CI builds, scans and publishes the image with the tag of the branch. The gateway runs in docker compose. |
+| 2 | civitas-core-deployment#413 (SG-2) | `feat/service-gateway` in `civitas-core-deployment` | `components/service-gateway/`, `global.yaml`, the APISIX configuration chart, the OPA network policy | The Helm component, the plugin sets and the upstream for the routes of later modules | The gateway is off. When it is switched on, it runs with `health`, and APISIX checks it. No public route. |
+
+`develop` does not change through this feature. The metadata work gets the core by a merge of `feat/service-gateway` into `feat/metadata-integration` (Decision log, 2026-11-09).
 
 ## 12. Implementation notes
 
