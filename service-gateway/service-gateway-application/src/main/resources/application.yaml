@@ -1,0 +1,53 @@
+# Service gateway, spec specs/2649-service-gateway.md. Every value has the secure default of
+# section 7; the Helm values of civitas-core-deployment override them.
+spring:
+  application:
+    name: service-gateway
+  threads:
+    virtual:
+      enabled: true
+  main:
+    banner-mode: off
+
+server:
+  port: 8080
+  # Room for X-Userinfo with the claims of the caller, as portal-backend
+  max-http-request-header-size: 32KB
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-exception: false
+    whitelabel:
+      enabled: false
+
+# Probes and metrics on their own port. APISIX has no route to it.
+management:
+  server:
+    port: 8081
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,moduleDependencies
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+gateway:
+  modules:
+    disabled: []
+  opa:
+    # No default address: the Helm values set it (GATEWAY_OPA_URL).
+    timeout: 2s
+  limits:
+    body-size: 1MB
+    max-page-size: 500

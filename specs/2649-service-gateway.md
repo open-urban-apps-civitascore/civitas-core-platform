@@ -13,7 +13,7 @@ work_items:
   - work_item: civitas-core-platform#2649
     title: Service gateway core and the module health
     depends_on: []
-    phase: planned
+    phase: implemented
   - work_item: civitas-core-deployment#413
     title: Helm component and APISIX upstream of the service gateway
     depends_on: [2649]
@@ -325,6 +325,7 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 - [x] Q-9: Audience of the gateway? — Not needed: APISIX checks the token (Decision log, 2026-11-10).
 - [ ] Q-10: Section 7 does not match the CI of today: AR-17 says "image signed", but the CI has no image signing; AR-4/ORG-6 say "SBOM (CycloneDX)", and Syft writes it, but its upload is off (issue 728). Correct section 7 with `/refine-spec`, or the security team confirms that this is enough for level 1.
 - [x] Q-11: APISIX keeps the authentication, and the work items merge into `feat/service-gateway` (Decision log, 2026-11-10). With `/refine-spec`: sections 1 and 3 (no login in the core; the caller comes from APISIX; the Work items table names the target branch), AC-6 (token check in APISIX, the gateway checks `X-Userinfo`), AC-11 ("no token" becomes "no caller"), AC-12 (the failed login is in the APISIX log), section 7 (AR-8, AR-12, AUT-1, AR-15 and L-2 move from "core" to APISIX and SG-2). → Done with `/refine-spec`: sections 1, 3, 4 (AC-6, AC-11, AC-12, new AC-16), 6 unchanged, 7 (2026-11-10).
+- [ ] Q-12: Prometheus endpoint of the gateway. It needs the new dependency `micrometer-registry-prometheus`; SG-1 exposes the Actuator endpoint `metrics` instead (section 12). Decide: add the dependency (and the same for the portal backend?), or keep `metrics`.
 
 ## 10. Decision log
 
@@ -566,6 +567,55 @@ Both work items merge into the feature branch `feat/service-gateway` of their re
 ## 12. Implementation notes
 
 _Written by `/implement`, one sub-section for each work item:_ _`### <project>#<iid>`_
+
+### civitas-core-platform#2649
+
+> AI:AMBER. Implemented on 2026-11-10 on the branch `feat/2649-service-gateway-core` (from `feat/service-gateway`). The MR goes to `feat/service-gateway`.
+
+**What was built**
+
+- `service-gateway/`: an own Maven build (Spring Boot 4.1.2, Java 25), version `0.1.0`, with the modules `service-gateway-api`, `-core`, `-module-health`, `-module-test` and `-application`. [service-gateway/README.md](../service-gateway/README.md) documents the module contract (user story 3).
+- api: `ModuleDescriptor`, `RouteDescriptor` (secure defaults: caller required, core body limit, no CORS), `RequestContext`, `OpaListQuery`, `DependencyCheck`, `GatewayStatus`, `PageLimits`, `SecureXml`. Plain Java, no framework dependency.
+- core: `ModuleRegistry` and `RouteTable` validate the modules and the controller mappings at start; `GatewayFilter` enforces in this order: correlation id, token in the URL (401), unknown path or switched-off module (404), CORS, method (405), caller from `X-Userinfo` (401), body size (413, also for a body without `Content-Length`), access log of a write (503); `OpaClient` is the list query (fail closed); `GatewayExceptionHandler` gives RFC 9457 problems; `AccessLog` writes the entries under `civitas.access`.
+- module `health`: `GET /health`. module `test`: the routes of section 3; it is not an auto-configuration, so a test imports it.
+- application: build profile `health` (default); the Maven Enforcer stops a build without a module profile, and the module poms ban a dependency on the core or another module. `application.yaml` with the secure defaults; probes and metrics on port 8081.
+- `service-gateway/Dockerfile` (same pinned base as `config-adapter`, user 1001, no curl, no `HEALTHCHECK`); `.gitlab/ci/service-gateway.yml` (dependency graph, build with a check that the test module is not in the jar, `mvn verify` with Testcontainers in `.dind`, image, Trivy scan, deploy), registered in `.gitlab-ci.yml`, `maven.yml` and the `setup-version` loop; service `service-gateway` in `dev-environment/apps/docker-compose.yml`, always started by `start-portal-dev.sh` (host ports 8093 and 8094), rebuilt by `update-portal-dev.sh -g`.
+
+**Tests** — 57 tests, all green on 2026-11-10: 52 without Docker (`mvn verify -DskipITs`), and `OpaContainerIT` (5) against a real OPA 1.22.0.
+
+| AC | Test |
+|---|---|
+| AC-1 | `GatewayStartTest` (start log, 404 for the test module); the CI job `build-service-gateway` checks that the jar has no test module; a build with `-P!health` fails |
+| AC-2 | `GatewayStartTest` |
+| AC-3 | not tested in SG-1, see deviations |
+| AC-4 | `OpaContainerIT`, `GatewayRoutesTest` |
+| AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13 | `GatewayRoutesTest` |
+| AC-17 | `OpaContainerIT` (allowed and blocked, real Rego), `GatewayRoutesTest` (stub) |
+| Edge cases | `ModuleRegistryTest`, `RouteTableTest`, `GatewayStartTest` (no module, same prefix, unknown name, reserved path, controller outside a module), `SecureXmlTest` and `GatewayRoutesTest` (XML with a DTD gives 400), `GatewayRoutesTest` (access log cannot be written gives 503, OPA slow, write on a read-only route) |
+
+Smoke test of the jar: `/health` UP with OPA, `TRACE` 405, liveness and readiness UP, no `Server` header, no actuator on port 8080, `/actuator/env` and `/actuator/prometheus` 404.
+
+**Deviations from the design**
+
+- **OPA in the tests.** The sandbox has no usable Docker daemon (no network namespaces), so `OpaContainerIT` ran locally against the OPA binary 1.22.0 (`IT_OPA_URL`); in CI it starts an OPA container. AC-5 and AC-7 use an OPA stub (`OpaStub`, JDK HTTP server) instead of a container, because they need a slow or failing OPA. No behaviour change.
+- **AC-3 not tested in SG-1.** SG-1 has no APISIX route to the gateway, so the API test stack has nothing to call. AC-15 of SG-2 checks the same ("the health endpoint is not reachable through APISIX from outside"). Proposal: prove AC-3 with the E2E test of SG-2.
+- **Metrics endpoint `metrics`, not `prometheus`.** A Prometheus endpoint needs `micrometer-registry-prometheus`, a dependency that section 11 does not name (the portal backend exposes `prometheus` without it, so it has no Prometheus endpoint either). Open: Q-12.
+- **OPA path of a module with `-` in its name:** `civitas/gateway/<name with _>/<rule>`, because a Rego package segment cannot contain `-`.
+- **Correlation id in the access log** only through the MDC. As a key-value pair as well, the structured writer of Logback dropped the whole entry without an error (duplicate key). Found by AC-10/AC-12.
+- **Framework errors** (for example 404 of Spring) get the type `urn:civitas:error:http-<status>`; the core's own errors have named codes (`unauthenticated`, `token-in-url`, `not-found`, `method-not-allowed`, `content-too-large`, `audit-unavailable`, `opa-unavailable`, `xml-rejected`, `cors-not-allowed`, `internal-error`).
+- **Defaults** that section 11 did not give a number: maximum page size 500; header size 32 KB, as the portal backend (room for `X-Userinfo`).
+
+**Notes for SG-2**
+
+- Resource footprint, measured locally (arm64, JDK 25, `-Xmx256m`, 200 requests): 286 MB RSS, start 1.1 s. Section 8 estimated 150–250 MB. Proposal: request 256Mi, limit 384Mi.
+- The image needs a writable `/tmp` (Tomcat) when `readOnlyRootFilesystem` is on: an `emptyDir`.
+- Ports: 8080 (APISIX, `/health`), 8081 (probes `/actuator/health/liveness` and `/readiness`, metrics). Environment: `GATEWAY_OPA_URL` (required), `GATEWAY_MODULES_DISABLED`, `GATEWAY_OPA_TIMEOUT`, `GATEWAY_LIMITS_BODY_SIZE`, `GATEWAY_LIMITS_MAX_PAGE_SIZE`.
+- CI runs on merge requests and protected branches only, so a push to `feat/service-gateway` alone builds no image. SG-2 uses the image of the MR pipeline of SG-1 (tag `$REVISION`).
+
+**Follow-up**
+
+- Q-12 (Prometheus endpoint).
+- The first MR pipeline checks the CI file with its includes; locally only the YAML syntax was checked.
 
 ## 13. Verification
 

@@ -62,3 +62,11 @@
       prefix: nifi-extensions-maven
       files:
         - nifi-extensions/pom.xml
+
+.maven-service-gateway:
+  extends: .maven
+  cache:
+    key:
+      prefix: service-gateway-maven
+      files:
+        - service-gateway/pom.xml
