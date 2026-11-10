@@ -520,6 +520,7 @@
               "deleteLayerSuccess": "Layer has been successfully deleted.",
               "deleteLayerError": "An error occurred while deleting the layer. Please try again.",
               "layerNameExists": "For the selected table a layer with the name \"{name}\" already exists.",
+              "cqlFilterInvalid": "The layer was not saved. The CQL filter is not valid.",
               "createStyleSuccess": "Style has been successfully created.",
               "updateStyleSuccess": "Style has been successfully updated.",
               "saveStyleError": "An error occurred while saving the style. Please try again.",
@@ -556,7 +557,8 @@
                 "unclosedQuote": "A quoted value is not closed.",
                 "unbalancedBrackets": "The brackets are not balanced.",
                 "incomplete": "The filter is incomplete. A value or condition is missing at the end.",
-                "tooLong": "The filter must be at most 500 characters."
+                "tooLong": "The filter must be at most 500 characters.",
+                "apiInvalid": "The filter is not valid: {message}"
               }
             }
           }

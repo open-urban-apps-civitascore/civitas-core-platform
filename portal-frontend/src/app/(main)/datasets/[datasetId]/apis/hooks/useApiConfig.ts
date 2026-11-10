@@ -16,7 +16,13 @@ import { Dataset } from '@/types/datasets'
 import { LayerApiPayload, LayerFormData } from '@/types/layers'
 import { API_TYPE_QUERY, NamedApi, NamedApiPayload, OwsApiFormData, StaApiFormData } from '@/types/namedApis'
 import { StyleFormData } from '@/types/styles'
-import { isLayerNameError, isNotDraftError, isSagaInFlightError, LayerSaveError } from '@/utils/errors'
+import {
+  getCqlFilterApiError,
+  isLayerNameError,
+  isNotDraftError,
+  isSagaInFlightError,
+  LayerSaveError,
+} from '@/utils/errors'
 import { hasDirtyField } from '@/utils/form'
 import { buildOwsPayload, buildStaPayloadData, mapFormLayerToPayload, mapFormStyleToPayload } from '@/utils/namedApis'
 
@@ -195,6 +201,14 @@ export const useApiConfig = <TFormData extends FormData>({
     })
   }
 
+  const handleCqlFilterError = (layerIndex: number, apiMessage: string) => {
+    toast.error(t('messages.cqlFilterInvalid'))
+    form.setError(`layers.${layerIndex}.cqlFilter` as Path<TFormData>, {
+      type: 'manual',
+      message: t('errors.cqlFilter.apiInvalid', { message: apiMessage }),
+    })
+  }
+
   const handleSave = async (): Promise<boolean> => {
     if (isReadOnly) return false
     let isSaved = false
@@ -209,9 +223,12 @@ export const useApiConfig = <TFormData extends FormData>({
           isSaved = true
         } catch (error) {
           const cause = error instanceof LayerSaveError ? error.originalError : error
+          const cqlFilterApiError = getCqlFilterApiError(cause)
 
           if (error instanceof LayerSaveError && isLayerNameError(cause)) {
             handleLayerNameError(error)
+          } else if (error instanceof LayerSaveError && cqlFilterApiError !== null) {
+            handleCqlFilterError(error.layerIndex, cqlFilterApiError)
           } else if (isNotDraftError(cause)) {
             toast.error(t('messages.notDraftError'))
           } else if (isSagaInFlightError(cause)) {
