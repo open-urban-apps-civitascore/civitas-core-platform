@@ -41,7 +41,7 @@ const ApisPage = async (props: ApisPageProps) => {
 
   if (type === API_TYPE_QUERY.NGSI_LD) {
     const currentUser = await getCurrentUser()
-    if (currentUser.features?.ngsiLd !== true || !canCreateNgsiLdApi(dataSinks)) {
+    if (currentUser.features?.ngsiLd !== true || !canCreateNgsiLdApi(apis, dataSinks)) {
       redirect(`/datasets/${datasetId}`)
     }
   }

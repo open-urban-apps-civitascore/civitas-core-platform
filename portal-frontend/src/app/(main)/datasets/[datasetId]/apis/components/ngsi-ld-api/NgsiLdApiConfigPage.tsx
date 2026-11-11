@@ -20,7 +20,7 @@ import {
   NgsiLdApiFormSchema,
   StaApiFormData,
 } from '@/types/namedApis'
-import { getContextLinks, nextFreeSlug } from '@/utils/namedApis'
+import { getContextLinks } from '@/utils/namedApis'
 
 import { useApiConfig } from '../../hooks/useApiConfig'
 import { ApiConfigTab, ApiConfigWrapper } from '../ApiConfigWrapper'
@@ -45,8 +45,7 @@ export const NgsiLdApiConfigPage = ({ dataset, existingApi, testId }: NgsiLdApiC
   )
   const existingSlugs = useMemo(() => otherNamedApis.map(a => a.slug), [otherNamedApis])
   const formSchema = useMemo(() => NgsiLdApiFormSchema({ existingSlugs }), [existingSlugs])
-  // A dataset may have several NGSI-LD APIs, so the default slug must not collide with an existing one.
-  const initialSlug = existingApi?.slug ?? nextFreeSlug(defaults.defaultSlug, existingSlugs)
+  const initialSlug = existingApi?.slug ?? defaults.defaultSlug
   const contextLinks = existingApi ? getContextLinks(existingApi) : []
 
   const ngsiLdDefaults: NgsiLdApiFormData = {

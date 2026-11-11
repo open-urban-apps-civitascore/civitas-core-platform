@@ -28,7 +28,7 @@ export const ApiList = ({ datasetId, apis, canEdit, canView, isOpenDataAccess }:
 
   const canCreateSta = canCreateStaApi(apis, dataSinks)
   const canCreateOws = canCreateOwsApi(apis, dataSinks)
-  const canCreateNgsiLd = canCreateNgsiLdApi(dataSinks)
+  const canCreateNgsiLd = canCreateNgsiLdApi(apis, dataSinks)
   const { isNgsiLdEnabled } = usePlatformFeatures()
 
   return (

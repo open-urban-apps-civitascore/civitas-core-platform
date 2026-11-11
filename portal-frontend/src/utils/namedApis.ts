@@ -30,18 +30,9 @@ export const canCreateStaApi = (apis: NamedApi[], dataSinks: DataSink[]): boolea
 export const canCreateOwsApi = (apis: NamedApi[], dataSinks: DataSink[]): boolean =>
   !hasApiType(apis, API_STANDARDS.OWS) && dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.POSTGIS)
 
-// Several NGSI-LD APIs may exist; one NGSI_LD sink of a pipeline is enough to serve them.
-export const canCreateNgsiLdApi = (dataSinks: DataSink[]): boolean =>
+export const canCreateNgsiLdApi = (apis: NamedApi[], dataSinks: DataSink[]): boolean =>
+  !hasApiType(apis, API_STANDARDS.NGSI_LD) &&
   dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.NGSI_LD && dataSink.pipelineIds.length > 0)
-
-/** The first slug `base`, `base-2`, `base-3`, … that no existing API uses. */
-export const nextFreeSlug = (base: string, existingSlugs: string[]): string => {
-  const usedSlugs = new Set(existingSlugs.map(slug => slug.toLowerCase()))
-  if (!usedSlugs.has(base)) return base
-  let index = 2
-  while (usedSlugs.has(`${base}-${index}`)) index++
-  return `${base}-${index}`
-}
 
 /** The JSON-LD @context links of a named API (one per NGSI-LD entity type). */
 export const getContextLinks = (api: NamedApi): NamedApiLink[] =>

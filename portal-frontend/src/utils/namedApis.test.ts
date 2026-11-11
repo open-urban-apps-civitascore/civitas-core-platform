@@ -14,7 +14,6 @@ import {
   getContextLinks,
   getNativeCRSFromDataSink,
   mapFormLayerToPayload,
-  nextFreeSlug,
 } from './namedApis'
 
 const makeLayer = (overrides: Partial<LayerFormData> = {}): LayerFormData => ({
@@ -232,16 +231,17 @@ describe('NGSI-LD named APIs', () => {
     ({ id: `${dataSinkType}-1`, dataSinkType, pipelineIds: pipelineId ? [pipelineId] : [] }) as DataSink
 
   it('canCreateNgsiLdApi needs an NGSI_LD sink of a pipeline', () => {
-    expect(canCreateNgsiLdApi([sink(DATASINK_TYPES.NGSI_LD)])).toBe(true)
-    expect(canCreateNgsiLdApi([sink(DATASINK_TYPES.NGSI_LD, '')])).toBe(false)
-    expect(canCreateNgsiLdApi([sink(DATASINK_TYPES.POSTGIS), sink(DATASINK_TYPES.FROST)])).toBe(false)
-    expect(canCreateNgsiLdApi([])).toBe(false)
+    expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.NGSI_LD)])).toBe(true)
+    expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.NGSI_LD, '')])).toBe(false)
+    expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.POSTGIS), sink(DATASINK_TYPES.FROST)])).toBe(false)
+    expect(canCreateNgsiLdApi([], [])).toBe(false)
   })
 
-  it('nextFreeSlug returns the first slug no API uses', () => {
-    expect(nextFreeSlug('ngsi-ld', ['sta'])).toBe('ngsi-ld')
-    expect(nextFreeSlug('ngsi-ld', ['ngsi-ld'])).toBe('ngsi-ld-2')
-    expect(nextFreeSlug('ngsi-ld', ['NGSI-LD', 'ngsi-ld-2'])).toBe('ngsi-ld-3')
+  it('canCreateNgsiLdApi allows one NGSI-LD API per dataset', () => {
+    const ngsiLdApi = { slug: 'ngsi-ld', standard: API_STANDARDS.NGSI_LD } as NamedApi
+    const staApi = { slug: 'sta', standard: API_STANDARDS.STA } as NamedApi
+    expect(canCreateNgsiLdApi([ngsiLdApi], [sink(DATASINK_TYPES.NGSI_LD)])).toBe(false)
+    expect(canCreateNgsiLdApi([staApi], [sink(DATASINK_TYPES.NGSI_LD)])).toBe(true)
   })
 
   it('getContextLinks returns only the ngsi-ld-context links', () => {
