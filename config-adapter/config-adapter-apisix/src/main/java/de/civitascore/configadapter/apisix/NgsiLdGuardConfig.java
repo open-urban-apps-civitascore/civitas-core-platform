@@ -137,8 +137,8 @@ final class NgsiLdGuardConfig {
 
   /**
    * Sets the plugin on an NGSI_LD route, or keeps the one the route has when {@code guardConfig} is
-   * empty. Without the plugin a client could select any broker tenant, so an NGSI_LD route without
-   * it is never written.
+   * empty. The route takes its Dataset from the plugin configuration, and the plugin checks the
+   * requests, so an NGSI_LD route without it is never written.
    *
    * @throws IllegalStateException if the route would carry no plugin configuration
    */

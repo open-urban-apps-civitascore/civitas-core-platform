@@ -175,7 +175,6 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
     out.putSinkProperty(
         CONTEXT_URL, contextUrl(contextBase, spec.datasetId(), spec.element(), spec.entityType()));
     if (!spec.linkedElements().isEmpty()) {
-      // The context of each other entity type defines its name for the objectType of a link.
       Map<String, String> linked = new LinkedHashMap<>();
       for (Map.Entry<String, String> type : spec.linkedElements().entrySet()) {
         linked.put(

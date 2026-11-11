@@ -121,7 +121,7 @@ every NGSI-LD request gets 503.
 
 | Key | Required | Default | Meaning |
 |---|---|---|---|
-| `broker_url` | yes | | Internal broker URL, e.g. `http://civitas-scorpio:9090` (no path). Own calls go to `<broker_url>/ngsi-ld/v1/<rest>` |
+| `broker_url` | yes | | Internal broker URL, e.g. `http://civitas-scorpio:9090` (no path). Own calls go to `<broker_url>/ngsi-ld/v1/<rest>`. The same URL as the upstream of the NGSI-LD routes (`apisix.ngsild.broker.url` of the config adapter) |
 | `opa_url` | yes | | OPA base URL for the subscription decisions (D10). OPA not reachable → 503 for subscription requests |
 | `history_enabled` | yes | | Temporal API on or off; the same value as the history switch of the broker |
 | `anonymous_max_lifetime_seconds` | yes | | Maximum lifetime of anonymous subscriptions |

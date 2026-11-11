@@ -36,8 +36,7 @@ import java.util.Map;
  * standard in their payload) re-apply the credential correctly. {@link RouteUpstreamKind#NGSI_LD}
  * routes carry no upstream credential either. They carry the {@code ngsi-ld-guard} plugin (see
  * {@link NgsiLdGuardConfig}), and their {@code proxy-rewrite} sets {@code NGSILD-Tenant} to the
- * Dataset of the route, so a request stays in the broker tenant of its Dataset also when APISIX
- * does not run the plugin.
+ * Dataset of the route.
  *
  * <p>Internal trust headers are always stripped via {@code proxy-rewrite.headers.remove} (see
  * {@link ApisixHandlerSettings#ALWAYS_STRIPPED_HEADERS}).
