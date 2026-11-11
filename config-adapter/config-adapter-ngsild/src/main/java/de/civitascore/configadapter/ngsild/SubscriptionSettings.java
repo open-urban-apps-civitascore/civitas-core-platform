@@ -19,7 +19,8 @@ import java.util.Optional;
 /**
  * The settings of the {@code NGSI_LD} named API of a dataset that decide which subscriptions stay:
  * the switch "Enable subscriptions", the allowlist of notification targets and the slug. A dataset
- * has at most one such API. A setting that is null is unknown and deletes nothing.
+ * has at most one such API. In the state of a dataset, a setting that is null is unknown and
+ * deletes nothing. In a release payload, a missing switch is off and a missing allowlist is empty.
  *
  * @param subscriptionsEnabled false deletes every subscription
  * @param allowlist a subscription whose target no entry allows is deleted
