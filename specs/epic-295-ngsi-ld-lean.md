@@ -1461,7 +1461,7 @@ sequenceDiagram
     C->>A: POST /entities (Link: public URL)
     A->>S: Link: internal URL, NGSILD-Tenant: P
     S->>B: GET /P/<URN>:<type> (read listener)
-    Note over F,B: Unrelease: DELETE_PIPELINES, DELETE_ROUTE, wait (route timeout + 5 s), REMOVE_CONTEXTS → DELETE /P/
+    Note over F,B: Unrelease: DELETE_PIPELINES, DELETE_ROUTE, wait 65 s, REMOVE_CONTEXTS → DELETE /P/
     Note over N,B: RECONCILE: GET / → tenants of the folders; folder of a Dataset that is not released and has no saga running → DELETE
 ```
 
