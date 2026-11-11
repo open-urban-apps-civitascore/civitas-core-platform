@@ -228,6 +228,7 @@ wait_saga() { # wait_saga <dataset>
         [ "$(mgmt GET "/datasets/$1" | jget 'd.get("pendingSagaType") or ""')" = "" ] && return 0
         sleep 3
     done
+    fail "saga of $1 still running after 5 min"
 }
 # Release and wait for the end of the saga; prints the status.
 release() {
@@ -520,13 +521,13 @@ check "notification after the release again, with the short attribute names (Q23
     "$(case "$NEW" in *23.75*) case "$NEW" in *"#temperature"*) echo False ;; *) echo True ;; esac ;; *) echo False ;; esac)"
 check "P READY after unrelease" "READY" "$(unrelease "$P")"
 
-echo "== 11c. Allowlist, \"Enable subscriptions\" and \"Enable data writes\" of P (AC-55, AC-56, AC-50)"
+echo "== 11c. Allowlist, slug, \"Enable subscriptions\" and \"Enable data writes\" of P (AC-55, AC-56, AC-50)"
 # T-5: a named API changes only in DRAFT (DataSetMutationGuard). After the unrelease the Dataset is
 # READY: unstage it first, and check that the PATCH is accepted.
-switch() { # switch <dataset> <subscriptionsEnabled> <writesEnabled> [allowlist]
+switch() { # switch <dataset> <subscriptionsEnabled> <writesEnabled> [allowlist] [slug]
     check "$1 back to DRAFT" "200" "$(mgmt_code POST "/datasets/$1/unstage")"
     check "named API of $1: subscriptions $2, data writes $3" "200" \
-        "$(mgmt_code PATCH "/datasets/$1" "{\"namedApis\":[{\"name\":\"NGSI-LD\",\"slug\":\"ngsi-ld\",\"standard\":\"NGSI_LD\",\"version\":\"1.9\",\"subscriptionsEnabled\":$2,\"writesEnabled\":$3,\"notificationAllowlist\":${4:-$ALLOWLIST}}]}")"
+        "$(mgmt_code PATCH "/datasets/$1" "{\"namedApis\":[{\"name\":\"NGSI-LD\",\"slug\":\"${5:-ngsi-ld}\",\"standard\":\"NGSI_LD\",\"version\":\"1.9\",\"subscriptionsEnabled\":$2,\"writesEnabled\":$3,\"notificationAllowlist\":${4:-$ALLOWLIST}}]}")"
 }
 # The allowlist keeps only the target of the own subscription: the release deletes the
 # subscriptions to the other targets, the anonymous ones of section 8.
@@ -558,6 +559,14 @@ switch "$P" true true
 check "P AVAILABLE with subscriptions and data writes on" "AVAILABLE" "$(release "$P")"
 check "subscription again with the switch on (AC-55)" "201" \
     "$(ngsi "$P" POST /subscriptions "$(sub http://hook.example.test/on)" -H "$AUTH")"
+check "broker lists the subscriptions with the jsonldContext of the API" "True" \
+    "$(scorpio "$P" "/subscriptions?limit=1000" >/dev/null; jget "len(d) > 0 and all('/$P/ngsi-ld/ngsi-ld/' in s.get('jsonldContext', '') for s in d)" < /tmp/scorpio-body)"
+check "P READY after unrelease" "READY" "$(unrelease "$P")"
+# A new slug removes the API the subscriptions were made through: the release deletes them.
+switch "$P" true true "$ALLOWLIST" ngsi-ld-2
+check "P AVAILABLE with another slug" "AVAILABLE" "$(release "$P")"
+check "subscriptions made through the old slug deleted at the release" "0" \
+    "$(scorpio "$P" "/subscriptions?limit=1000" >/dev/null; jget "len(d)" < /tmp/scorpio-body)"
 check "P READY after unrelease" "READY" "$(unrelease "$P")"
 
 if [ "${KEEP:-false}" != "true" ]; then
