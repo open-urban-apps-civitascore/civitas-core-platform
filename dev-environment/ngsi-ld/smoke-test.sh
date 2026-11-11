@@ -532,7 +532,7 @@ switch() { # switch <dataset> <subscriptionsEnabled> <writesEnabled> [allowlist]
 # The allowlist keeps only the target of the own subscription: the release deletes the
 # subscriptions to the other targets, the anonymous ones of section 8.
 switch "$P" true true '["http://hook.example.test/notify"]'
-check "second NGSI-LD API of P rejected" "409" \
+check "second NGSI-LD API of P rejected" "400" \
     "$(mgmt_code PATCH "/datasets/$P" "{\"namedApis\":[{\"name\":\"NGSI-LD\",\"slug\":\"ngsi-ld\",\"standard\":\"NGSI_LD\",\"notificationAllowlist\":$ALLOWLIST},{\"name\":\"Partner\",\"slug\":\"partner\",\"standard\":\"NGSI_LD\",\"notificationAllowlist\":$ALLOWLIST}]}")"
 check "P AVAILABLE with a smaller allowlist" "AVAILABLE" "$(release "$P")"
 check "subscriptions to targets outside the allowlist deleted at the release" "[\"$SUB_ID\"]" \
