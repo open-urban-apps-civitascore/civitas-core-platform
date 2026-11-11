@@ -9,6 +9,8 @@
         - config-adapter/**/*
         # The route configuration of the ngsi-ld-guard plugin; ApisixSagaHandlerTest builds it
         - apisix-plugins/ngsi-ld-guard/t/route-config.json
+        # The notification targets of the ngsi-ld-guard plugin; NotificationTargetsTest matches them
+        - apisix-plugins/ngsi-ld-guard/t/target-cases.json
         - .gitlab-ci.yml
         - .gitlab/ci/docker.yml
         - .gitlab/ci/maven.yml
