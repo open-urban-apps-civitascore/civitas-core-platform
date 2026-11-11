@@ -35,7 +35,7 @@ public record SinkResolutionContext(
 
   public SinkResolutionContext {
     sinkPipelineCount = Math.max(1, sinkPipelineCount);
-    ngsiLdElements = ngsiLdElements == null ? Map.of() : Map.copyOf(ngsiLdElements);
+    ngsiLdElements = Map.copyOf(ngsiLdElements);
   }
 
   /** Whether more than one pipeline of the saga writes into this datasink. */

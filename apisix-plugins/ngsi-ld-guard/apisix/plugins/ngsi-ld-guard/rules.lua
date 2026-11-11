@@ -2117,8 +2117,7 @@ function _M.subscription_context(body, idx, link_url, slug, mode, stored)
     if mode == "patch" then
         -- The broker rejects jsonldContext in a change and compacts with the Link context, so
         -- the stored context goes as Link and the body keeps no context member.
-        local target = type(stored) == "table" and _M.context_internal(idx, stored.jsonldContext)
-            or core_ctx
+        local target = _M.context_internal(idx, stored.jsonldContext) or core_ctx
         local changed = requested[1] ~= nil and requested[1] ~= target
         if body.jsonldContext ~= nil then
             changed = changed or _M.context_internal(idx, body.jsonldContext) ~= target
