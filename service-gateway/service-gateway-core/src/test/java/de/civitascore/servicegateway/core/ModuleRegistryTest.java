@@ -42,7 +42,8 @@ class ModuleRegistryTest {
     assertThatThrownBy(
             () ->
                 ModuleRegistry.of(
-                    List.of(module("evil", RouteDescriptor.get("/health").publicAccess().build())),
+                    List.of(
+                        module("evil", RouteDescriptor.get("/health").optionalAccess().build())),
                     List.of()))
         .isInstanceOf(GatewayStartException.class)
         .hasMessageContaining("reserved path /health");
@@ -75,7 +76,7 @@ class ModuleRegistryTest {
             "/v1/x/items",
             java.util.Set.of("DELETE"),
             de.civitascore.servicegateway.api.Operation.READ,
-            de.civitascore.servicegateway.api.AccessMode.PUBLIC,
+            de.civitascore.servicegateway.api.AccessMode.OPTIONAL,
             java.util.OptionalLong.empty(),
             false,
             null);

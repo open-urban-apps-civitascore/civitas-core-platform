@@ -102,7 +102,7 @@ final class GatewayFilter extends OncePerRequestFilter {
     if (hasTokenInUrl(request.getQueryString())) {
       if (route != null
           && !route.disabled()
-          && AccessLog.required(route, method, callers.forLog(request, route.accessMode()))) {
+          && AccessLog.required(route, method, callers.forLog(request))) {
         log(
             route,
             method,
@@ -269,19 +269,19 @@ final class GatewayFilter extends OncePerRequestFilter {
       chain.doFilter(forwarded, response);
       failed = false;
     } finally {
-      // Also an anonymous request gets an entry when OPA decided its list (L-2).
-      if (AccessLog.required(route, method, caller) || state.listRule() != null) {
+      // Also an anonymous request gets an entry when its module read the scopes (L-2).
+      if (AccessLog.required(route, method, caller) || state.scopesUsed()) {
         // An error that escapes the module code becomes 500 later; the entry must say so.
         int status = failed ? 500 : response.getStatus();
-        log(
-            route,
-            method,
-            caller,
-            correlationId,
-            state,
-            status >= 500 ? AccessLog.Result.ERROR : AccessLog.Result.OK,
-            status,
-            start);
+        AccessLog.Result result;
+        if (status >= 500) {
+          result = AccessLog.Result.ERROR;
+        } else if (state.scopesRejected()) {
+          result = AccessLog.Result.REJECTED;
+        } else {
+          result = AccessLog.Result.OK;
+        }
+        log(route, method, caller, correlationId, state, result, status, start);
       }
     }
   }
@@ -328,7 +328,7 @@ final class GatewayFilter extends OncePerRequestFilter {
       String correlationId,
       int status,
       long start) {
-    Caller caller = callers.forLog(request, route.accessMode());
+    Caller caller = callers.forLog(request);
     if (!AccessLog.required(route, method, caller)) {
       return;
     }

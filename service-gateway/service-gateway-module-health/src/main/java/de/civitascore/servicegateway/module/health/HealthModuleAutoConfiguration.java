@@ -21,6 +21,6 @@ public class HealthModuleAutoConfiguration {
   @Bean
   ModuleDescriptor healthModule() {
     return new ModuleDescriptor(
-        NAME, List.of(RouteDescriptor.get("/health").publicAccess().build()), List.of());
+        NAME, List.of(RouteDescriptor.get("/health").optionalAccess().build()), List.of());
   }
 }

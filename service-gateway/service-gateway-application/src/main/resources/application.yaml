@@ -15,8 +15,9 @@ spring:
 
 server:
   port: 8080
-  # Room for X-Userinfo with the claims of the caller, as portal-backend
-  max-http-request-header-size: 32KB
+  # Room for X-Userinfo and the scope headers of OPA (about 7,000 scope ids). Tomcat keeps a buffer
+  # of this size per connection, so do not raise it without need. Above it: 400.
+  max-http-request-header-size: 256KB
   error:
     include-stacktrace: never
     include-message: never
@@ -52,9 +53,6 @@ logging:
 gateway:
   modules:
     disabled: []
-  opa:
-    # No default address: the Helm values set it (GATEWAY_OPA_URL).
-    timeout: 2s
   limits:
     body-size: 64KB
     max-page-size: 500

@@ -6,7 +6,7 @@ public interface RequestContext {
   /**
    * The caller of the current request.
    *
-   * @return the caller from APISIX, or an anonymous caller on a public route
+   * @return the caller from APISIX, or an anonymous caller on an optional route without a token
    */
   Caller caller();
 

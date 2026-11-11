@@ -30,8 +30,8 @@ public class AsyncRuntimeProbeConfiguration {
     return new ModuleDescriptor(
         "probe",
         List.of(
-            RouteDescriptor.get("/v1/probe/object").publicAccess().build(),
-            RouteDescriptor.get("/v1/probe/start").publicAccess().build()),
+            RouteDescriptor.get("/v1/probe/object").optionalAccess().build(),
+            RouteDescriptor.get("/v1/probe/start").optionalAccess().build()),
         List.of());
   }
 

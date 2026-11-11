@@ -2,24 +2,20 @@ package de.civitascore.servicegateway.core;
 
 import de.civitascore.servicegateway.api.DependencyCheck;
 import de.civitascore.servicegateway.api.GatewayStatus;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Status of the gateway: OPA and the dependencies of the modules that are on. OPA down gives {@code
- * DEGRADED}; a required dependency of a module down gives {@code DOWN}.
+ * Status of the gateway: the dependencies of the modules that are on. A required dependency down
+ * gives {@code DOWN}, another one {@code DEGRADED}. The gateway has no connection to OPA.
  */
 final class DefaultGatewayStatus implements GatewayStatus {
 
   private final List<DependencyCheck> checks;
 
-  DefaultGatewayStatus(DependencyCheck opa, ModuleRegistry registry) {
-    List<DependencyCheck> all = new ArrayList<>();
-    all.add(opa);
-    all.addAll(registry.activeDependencies());
-    this.checks = List.copyOf(all);
+  DefaultGatewayStatus(ModuleRegistry registry) {
+    this.checks = List.copyOf(registry.activeDependencies());
   }
 
   @Override

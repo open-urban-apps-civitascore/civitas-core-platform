@@ -1,7 +1,7 @@
 package de.civitascore.servicegateway.core;
 
 import de.civitascore.servicegateway.api.ErrorRenderer;
-import de.civitascore.servicegateway.api.OpaUnavailableException;
+import de.civitascore.servicegateway.api.ScopesMissingException;
 import de.civitascore.servicegateway.api.XmlRejectedException;
 import java.net.URI;
 import org.apache.tomcat.util.http.InvalidParameterException;
@@ -35,17 +35,17 @@ class GatewayExceptionHandler extends ResponseEntityExceptionHandler {
   private static final Logger LOG = LoggerFactory.getLogger(GatewayExceptionHandler.class);
 
   /**
-   * OPA gave no usable answer. Never an unfiltered result.
+   * The scope header from APISIX is missing or invalid. Never an unfiltered result.
    *
    * @param e the exception
-   * @return 503
+   * @return 403
    */
-  @ExceptionHandler(OpaUnavailableException.class)
-  ResponseEntity<Object> opaUnavailable(OpaUnavailableException e) {
-    // The cause names the kind of failure (timeout, HTTP status, parse error), not the answer.
-    LOG.warn("List query failed: {} ({})", e.getMessage(), cause(e));
+  @ExceptionHandler(ScopesMissingException.class)
+  ResponseEntity<Object> scopesMissing(ScopesMissingException e) {
+    // The message names the header and the kind of fault, never its value.
+    LOG.warn("Allowed scopes rejected: {}", e.getMessage());
     return problem(
-        HttpStatus.SERVICE_UNAVAILABLE, "opa-unavailable", "The access data is not available now.");
+        HttpStatus.FORBIDDEN, "scopes-missing", "The access data of this request is missing.");
   }
 
   /**
@@ -123,23 +123,6 @@ class GatewayExceptionHandler extends ResponseEntityExceptionHandler {
     return answer != null && answer.getBody() instanceof ProblemDetail problem
         ? rendered(problem, answer.getHeaders())
         : answer;
-  }
-
-  private static String cause(Throwable e) {
-    Throwable cause = e.getCause();
-    if (cause == null) {
-      return "no cause";
-    }
-    Throwable root = cause;
-    while (root.getCause() != null && root.getCause() != root) {
-      root = root.getCause();
-    }
-    // Only class names and the HTTP status: a parser message can repeat parts of the answer.
-    String text = cause.getClass().getSimpleName();
-    if (cause.getMessage() != null && cause.getMessage().startsWith(OpaClient.STATUS_MESSAGE)) {
-      text = text + ": " + cause.getMessage();
-    }
-    return root == cause ? text : text + ", root " + root.getClass().getSimpleName();
   }
 
   private static String position(@Nullable Throwable cause) {

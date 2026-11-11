@@ -1,5 +1,6 @@
 package de.civitascore.servicegateway.core;
 
+import de.civitascore.servicegateway.api.AllowedScopes;
 import de.civitascore.servicegateway.api.ModuleDescriptor;
 import de.civitascore.servicegateway.api.PageLimits;
 import de.civitascore.servicegateway.api.RequestContext;
@@ -77,13 +78,10 @@ public class ServiceGatewayAutoConfiguration {
     return new BodyBudget(properties.limits().bufferedBodies().toBytes());
   }
 
-  /**
-   * The OPA client is also the {@link de.civitascore.servicegateway.api.OpaListQuery} of the
-   * modules.
-   */
+  /** The allowed scopes from the headers of APISIX (contract 3). */
   @Bean
-  OpaClient serviceGatewayOpaClient(GatewayProperties properties) {
-    return new OpaClient(properties.opa().url(), properties.opa().timeout());
+  AllowedScopes serviceGatewayAllowedScopes() {
+    return new HeaderAllowedScopes();
   }
 
   @Bean
@@ -98,8 +96,8 @@ public class ServiceGatewayAutoConfiguration {
   }
 
   @Bean
-  DefaultGatewayStatus serviceGatewayStatus(OpaClient opaClient, ModuleRegistry registry) {
-    return new DefaultGatewayStatus(opaClient, registry);
+  DefaultGatewayStatus serviceGatewayStatus(ModuleRegistry registry) {
+    return new DefaultGatewayStatus(registry);
   }
 
   /** Readiness: not ready while a required dependency of a module does not answer. */

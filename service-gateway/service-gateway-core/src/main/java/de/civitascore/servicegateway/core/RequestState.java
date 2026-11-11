@@ -1,5 +1,6 @@
 package de.civitascore.servicegateway.core;
 
+import de.civitascore.servicegateway.api.AllowedScopes;
 import de.civitascore.servicegateway.api.Caller;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.context.request.RequestAttributes;
@@ -14,8 +15,8 @@ final class RequestState {
   private final ResolvedRoute route;
   private final Caller caller;
   private final String correlationId;
-  private String listRule;
-  private Integer listSize;
+  private AllowedScopes.Scopes scopes;
+  private boolean scopesRejected;
 
   RequestState(ResolvedRoute route, Caller caller, String correlationId) {
     this.route = route;
@@ -56,16 +57,29 @@ final class RequestState {
     return correlationId;
   }
 
-  void recordListQuery(String rule, Integer size) {
-    this.listRule = rule;
-    this.listSize = size;
+  void recordScopes(AllowedScopes.Scopes scopes) {
+    this.scopes = scopes;
   }
 
-  String listRule() {
-    return listRule;
+  void recordScopesRejected() {
+    this.scopesRejected = true;
   }
 
-  Integer listSize() {
-    return listSize;
+  /**
+   * The scopes that the module read.
+   *
+   * @return the scopes, or {@code null} when the module did not read them or they were rejected
+   */
+  AllowedScopes.Scopes scopes() {
+    return scopes;
+  }
+
+  boolean scopesRejected() {
+    return scopesRejected;
+  }
+
+  /** The module read the scopes, or tried to: the access log needs an entry (L-2). */
+  boolean scopesUsed() {
+    return scopes != null || scopesRejected;
   }
 }

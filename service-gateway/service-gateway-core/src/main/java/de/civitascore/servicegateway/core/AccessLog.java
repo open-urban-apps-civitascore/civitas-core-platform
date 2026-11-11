@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.LoggingEvent;
 import de.civitascore.servicegateway.api.AccessMode;
+import de.civitascore.servicegateway.api.AllowedScopes;
 import de.civitascore.servicegateway.api.Caller;
 import de.civitascore.servicegateway.api.Operation;
 import java.io.PrintStream;
@@ -58,7 +59,7 @@ public final class AccessLog {
     STARTED,
     OK,
     UNAUTHENTICATED,
-    /** Method or origin not allowed on the route. */
+    /** Method or origin not allowed on the route, or the scope header is missing or invalid. */
     REJECTED,
     ERROR
   }
@@ -76,8 +77,9 @@ public final class AccessLog {
    * @param route route pattern, or {@code null}
    * @param method HTTP method
    * @param operation Operation, lower case
-   * @param listRule rule of the list query, or {@code null}
-   * @param listSize number of entries in the list, or {@code null}
+   * @param scopes {@code *} or the number of allowed scope ids, or {@code null} when the module did
+   *     not read the scopes
+   * @param pools number of allowed pool ids, or {@code null}
    * @param result result
    * @param status HTTP status
    * @param durationMillis duration
@@ -89,8 +91,8 @@ public final class AccessLog {
       String route,
       String method,
       String operation,
-      String listRule,
-      Integer listSize,
+      String scopes,
+      Integer pools,
       Result result,
       int status,
       long durationMillis) {}
@@ -118,11 +120,20 @@ public final class AccessLog {
         route.pattern().getPatternString(),
         method,
         route.operation(method).name().toLowerCase(Locale.ROOT),
-        state == null ? null : state.listRule(),
-        state == null ? null : state.listSize(),
+        scopes(state),
+        state == null || state.scopes() == null ? null : state.scopes().poolIds().size(),
         result,
         status,
         (System.nanoTime() - start) / 1_000_000);
+  }
+
+  /** {@code *} or the number of scope ids; never the ids. */
+  private static String scopes(RequestState state) {
+    if (state == null || state.scopes() == null) {
+      return null;
+    }
+    AllowedScopes.Scopes scopes = state.scopes();
+    return scopes.all() ? "*" : Integer.toString(scopes.scopeIds().size());
   }
 
   /**
@@ -200,11 +211,11 @@ public final class AccessLog {
       event.addKeyValuePair(new KeyValuePair("status", entry.status()));
       event.addKeyValuePair(new KeyValuePair("durationMs", entry.durationMillis()));
     }
-    if (entry.listRule() != null) {
-      event.addKeyValuePair(new KeyValuePair("listRule", entry.listRule()));
+    if (entry.scopes() != null) {
+      event.addKeyValuePair(new KeyValuePair("scopes", entry.scopes()));
     }
-    if (entry.listSize() != null) {
-      event.addKeyValuePair(new KeyValuePair("listSize", entry.listSize()));
+    if (entry.pools() != null) {
+      event.addKeyValuePair(new KeyValuePair("pools", entry.pools()));
     }
     return event;
   }

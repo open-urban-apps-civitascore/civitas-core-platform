@@ -15,11 +15,11 @@ import org.springframework.context.annotation.Import;
  * a test imports it explicitly; it is on the test classpath only and in no image (spec 2649,
  * section 3).
  *
- * <p>Routes: {@code /v1/test/caller} needs a caller; {@code /v1/test/items} (GET) filters with a
- * list from OPA; {@code /v1/test/items} (POST) writes, with a body limit of 1 KB; {@code
- * /v1/test/public} is public; {@code /v1/test/public/new} (POST) writes without a caller; {@code
- * /v1/test/undeclared} has no declaration; {@code /v1/test/cors} allows CORS from {@code
- * https://allowed.example}; {@code /v1/test/xml} reads XML with the hardened parser; {@code
+ * <p>Routes: {@code /v1/test/caller} needs a caller; {@code /v1/test/items} (GET) filters with the
+ * allowed scopes; {@code /v1/test/items} (POST) writes, with a body limit of 1 KB; {@code
+ * /v1/test/public} needs no caller (optional); {@code /v1/test/public/new} (POST) writes without a
+ * caller; {@code /v1/test/undeclared} has no declaration; {@code /v1/test/cors} allows CORS from
+ * {@code https://allowed.example}; {@code /v1/test/xml} reads XML with the hardened parser; {@code
  * /v1/test/form} (POST) reads a form parameter; {@code /v1/test/optional/items} has the access mode
  * optional; {@code /v1/test/search} is a POST that reads; {@code /v1/test/settings} shows a
  * setting; {@code /v1/test/rendered} has its own error renderer, {@code /v1/test/rendered-broken}
@@ -52,13 +52,13 @@ public class TestModuleConfiguration {
             RouteDescriptor.get("/v1/test/caller").build(),
             RouteDescriptor.get("/v1/test/items").build(),
             RouteDescriptor.post("/v1/test/items/new").bodyLimitBytes(ITEMS_BODY_LIMIT).build(),
-            RouteDescriptor.get("/v1/test/public").publicAccess().build(),
-            RouteDescriptor.post("/v1/test/public/new").publicAccess().build(),
+            RouteDescriptor.get("/v1/test/public").optionalAccess().build(),
+            RouteDescriptor.post("/v1/test/public/new").optionalAccess().build(),
             RouteDescriptor.get("/v1/test/cors").cors().build(),
             RouteDescriptor.get("/v1/test/optional/items").optionalAccess().build(),
             RouteDescriptor.post("/v1/test/search").read().bodyLimitBytes(ITEMS_BODY_LIMIT).build(),
             RouteDescriptor.get("/v1/test/settings").build(),
-            RouteDescriptor.get("/v1/test/cond/open").publicAccess().build(),
+            RouteDescriptor.get("/v1/test/cond/open").optionalAccess().build(),
             RouteDescriptor.get("/v1/test/cond/{id}").build(),
             RouteDescriptor.get("/v1/test/rendered")
                 .errorRenderer(TestModuleConfiguration::render)

@@ -6,7 +6,7 @@ public interface DependencyCheck {
   /**
    * Name in the health answer.
    *
-   * @return short name, for example {@code opa}
+   * @return short name, for example {@code metadata-db}
    */
   String name();
 

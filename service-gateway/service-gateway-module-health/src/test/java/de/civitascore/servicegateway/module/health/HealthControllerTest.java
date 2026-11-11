@@ -13,14 +13,14 @@ class HealthControllerTest {
   @Test
   void health_whenDegraded_shouldAnswer200WithEachDependency() {
     HealthController controller =
-        new HealthController(() -> new Snapshot(Status.DEGRADED, Map.of("opa", Status.DOWN)));
+        new HealthController(() -> new Snapshot(Status.DEGRADED, Map.of("cache", Status.DOWN)));
 
     var response = controller.health();
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody())
         .containsEntry("status", "DEGRADED")
-        .containsEntry("dependencies", Map.of("opa", "DOWN"));
+        .containsEntry("dependencies", Map.of("cache", "DOWN"));
   }
 
   @Test

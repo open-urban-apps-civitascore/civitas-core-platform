@@ -11,7 +11,7 @@ import java.util.Objects;
  */
 public record Caller(String id, Map<String, Object> claims) {
 
-  /** Id of a caller on a public route. */
+  /** Id of a request without a caller. */
   public static final String ANONYMOUS_ID = "anonymous";
 
   /** Makes the claims unmodifiable. */
@@ -21,7 +21,7 @@ public record Caller(String id, Map<String, Object> claims) {
   }
 
   /**
-   * The caller of a public route.
+   * The caller of a request without a caller from APISIX.
    *
    * @return an anonymous caller
    */
@@ -32,7 +32,7 @@ public record Caller(String id, Map<String, Object> claims) {
   /**
    * Tells if the caller is anonymous.
    *
-   * @return true for the caller of a public route
+   * @return true for a request without a caller
    */
   public boolean isAnonymous() {
     return ANONYMOUS_ID.equals(id) && claims.isEmpty();

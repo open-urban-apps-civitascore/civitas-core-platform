@@ -67,7 +67,7 @@ class RouteTableTest {
   @Test
   void match_whenTwoPatternsMatch_shouldTakeTheMostSpecific() {
     ModuleRegistry registry =
-        registry(RouteDescriptor.get("/v1/x/items/new").publicAccess().build());
+        registry(RouteDescriptor.get("/v1/x/items/new").optionalAccess().build());
 
     RouteTable table =
         RouteTable.build(
@@ -75,7 +75,7 @@ class RouteTableTest {
             List.of(mapping("/v1/x/items/{id}", "GET"), mapping("/v1/x/items/new", "GET")),
             LIMIT);
 
-    assertThat(table.match("/v1/x/items/new").accessMode()).isEqualTo(AccessMode.PUBLIC);
+    assertThat(table.match("/v1/x/items/new").accessMode()).isEqualTo(AccessMode.OPTIONAL);
     assertThat(table.match("/v1/x/items/7").accessMode()).isEqualTo(AccessMode.AUTHENTICATED);
     assertThat(table.match("/v1/y")).isNull();
   }

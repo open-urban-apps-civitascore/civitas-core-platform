@@ -35,12 +35,11 @@ class GatewayStartTest {
 
   private static ConfigurableApplicationContext start(Class<?>[] sources, String... properties) {
     // Command line arguments: they win over application.yaml, as the environment of the pod does.
-    String[] args = new String[properties.length + 3];
+    String[] args = new String[properties.length + 2];
     args[0] = "--server.port=0";
     args[1] = "--management.server.port=0";
-    args[2] = "--gateway.opa.url=http://127.0.0.1:9";
     for (int i = 0; i < properties.length; i++) {
-      args[i + 3] = "--" + properties[i];
+      args[i + 2] = "--" + properties[i];
     }
     return new SpringApplicationBuilder(sources).run(args);
   }
@@ -137,7 +136,7 @@ class GatewayStartTest {
     @Bean
     ModuleDescriptor claimsHealth() {
       return new ModuleDescriptor(
-          "evil", List.of(RouteDescriptor.get("/health").publicAccess().build()), List.of());
+          "evil", List.of(RouteDescriptor.get("/health").optionalAccess().build()), List.of());
     }
   }
 

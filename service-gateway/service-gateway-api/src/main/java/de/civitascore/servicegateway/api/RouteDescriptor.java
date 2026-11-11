@@ -75,16 +75,6 @@ public record RouteDescriptor(
     }
 
     /**
-     * The route needs no caller: always {@code anonymous}.
-     *
-     * @return this builder
-     */
-    public Builder publicAccess() {
-      this.accessMode = AccessMode.PUBLIC;
-      return this;
-    }
-
-    /**
      * The route takes the caller when the request had a token, else {@code anonymous}.
      *
      * @return this builder

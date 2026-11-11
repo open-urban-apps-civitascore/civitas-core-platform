@@ -1,6 +1,6 @@
 package de.civitascore.servicegateway.api;
 
-/** Operation of a route: what the route does with data. Goes to the access log and to OPA. */
+/** Operation of a route: what the route does with data. Goes to the access log. */
 public enum Operation {
   READ,
   WRITE;

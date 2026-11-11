@@ -12,17 +12,17 @@ The core does these things for each route. Do not do them again in your module:
 - It rejects methods that the route does not declare (405), bodies above the limit (413), forms with too many values, a token in the URL, and CORS from origins that are not configured.
 - It writes the access log and the audit of each write (`started` before your code, the result after it).
 - It answers errors in RFC 9457, or in the format of your error renderer.
-- It asks OPA when your code calls `OpaListQuery`, and gives 503 when OPA does not answer. It never gives an unfiltered result.
+- It reads the allowed scopes that OPA sets through APISIX (`X-Allowed-Scope-Ids`, `X-Allowed-Pool-Ids`) when your code calls `AllowedScopes`, and gives 403 when the header is missing or invalid. It never gives an unfiltered result. The gateway has no connection to OPA.
 - It gives health, readiness and Prometheus metrics.
 
 Your module does these things:
 
 - It declares its routes, access modes, Operations and dependencies.
 - It runs the business logic in synchronous Spring MVC controllers.
-- It filters each result with the list that OPA gives for the caller.
+- It filters each result with the allowed scopes of the caller.
 - It brings its Rego rules, its permission map entries and its APISIX routes.
 
-APISIX checks the token and asks OPA if the caller may call the route. The gateway checks only that a caller is present. See "Who checks what" in the [README](../README.md).
+APISIX checks the token, asks OPA if the caller may call the route, and gives the allowed scopes from OPA in headers. The gateway checks only that a caller is present. See "Who checks what" in the [README](../README.md).
 
 ## Before you start
 
@@ -32,8 +32,8 @@ Decide these points first. Write them into the spec of your feature:
 |---|---|
 | Module name: kebab-case, `[a-z][a-z0-9]*(-[a-z0-9]+)*`. The routes are below `/v1/<name>/`. | `metadata`, `csw-catalog` |
 | Routes: path, HTTP method, Operation (read or write) | `GET /v1/metadata/records`, `POST /v1/metadata/csw` (a read) |
-| Access mode of each route: `authenticated` (default), `optional` or `public` | the CSW endpoint is `optional` |
-| Which OPA list filters the result of each route? | rule `readable_scopes` |
+| Access mode of each route: `authenticated` (default) or `optional` | the CSW endpoint is `optional` |
+| Which permission does each route need, and which scopes does OPA give for it (also for `anonymous`)? | read permission of the metadata; open scopes for `anonymous` |
 | Does a route need a body above 64 KB? | an upload of 1 MB |
 | Which services must the module reach? Is each one required? | CNPG database, required |
 | Which settings does the module need? | data source URL, CORS origins |
@@ -134,8 +134,7 @@ Use the package `de.civitascore.servicegateway.module.<name>`.
 | Builder method | Effect | Use it when |
 |---|---|---|
 | (none) | A caller is required; 401 without one. | Default. Most routes. |
-| `optionalAccess()` | The caller when the request had a token, else `anonymous`. A malformed `X-Userinfo` gives 401. | The same route serves callers with and without a token (for example CSW, feeds). |
-| `publicAccess()` | Always `anonymous`. The core ignores `X-Userinfo`. | The route never needs a caller. `public` says nothing about the reach from outside: APISIX and the network policy decide that. |
+| `optionalAccess()` | The caller when the request had a token, else `anonymous`. A malformed `X-Userinfo` gives 401. OPA decides whether `anonymous` may call the route. | The route serves callers without a token (for example CSW, feeds). There is no mode that ignores a sent caller. |
 | `read()` | A `POST` route becomes a read: no audit entries for writes. The body limit still applies. | A search with a body, for example CSW `GetRecords`. Only `GET`, `HEAD` and `POST` can be reads. |
 | `bodyLimitBytes(n)` | Own body limit instead of the default (64 KB). | The route must accept larger bodies. The limit must be above 0 and not above `gateway.limits.buffered-bodies`. |
 | `cors()` | The route allows CORS. The origins come from `gateway.modules.<name>.cors.allowed-origins`. Empty means no CORS. | A browser on another origin calls the route. |
@@ -152,7 +151,7 @@ new RouteDescriptor(
 Rules:
 
 - Declare every route. A controller mapping without a declaration gets the default: a caller is required, and the Operation follows from the method. Do not rely on this; declare the route.
-- A write is audited also on an `optional` or `public` route. The caller is then `anonymous`. Think twice before you allow an anonymous write.
+- A write is audited also on an `optional` route. The caller is then `anonymous`. Think twice before you allow an anonymous write.
 - `/health` is reserved for the module `health`.
 
 ## Step 4: Settings
@@ -180,15 +179,15 @@ Write the controller with Spring MVC. Inject the services of the core through th
 class ExampleController {
 
   private final RequestContext context;
-  private final OpaListQuery opa;
+  private final AllowedScopes scopes;
   private final PageLimits pageLimits;
   private final ExampleRepository repository;
 
   ExampleController(
-      RequestContext context, OpaListQuery opa, PageLimits pageLimits,
+      RequestContext context, AllowedScopes scopes, PageLimits pageLimits,
       ExampleRepository repository) {
     this.context = context;
-    this.opa = opa;
+    this.scopes = scopes;
     this.pageLimits = pageLimits;
     this.repository = repository;
   }
@@ -197,10 +196,10 @@ class ExampleController {
   Map<String, Object> items(
       @RequestParam(required = false) String filter,
       @RequestParam(required = false) Integer pageSize) {
-    // The list from OPA limits the result. The filter of the caller can only make it smaller.
-    Set<String> readable = Set.copyOf(opa.queryStrings("readable_scopes"));
+    // The scopes from OPA limit the result. The filter of the caller can only make it smaller.
+    AllowedScopes.Scopes allowed = scopes.get();
     List<Item> result =
-        repository.find(readable, filter, pageLimits.pageSize(pageSize));
+        repository.find(allowed, filter, pageLimits.pageSize(pageSize));
     return Map.of("items", result);
   }
 }
@@ -211,16 +210,16 @@ The services of the core:
 | Service | What it gives |
 |---|---|
 | `RequestContext` | `caller()` (id and claims, or `anonymous`) and `correlationId()`. |
-| `OpaListQuery` | `queryStrings(rule)`, `queryObject(rule)` or `query(rule)`: the result of the rule `civitas/gateway/<name>/<rule>` for the current caller. |
+| `AllowedScopes` | `get()`: the scopes of the current caller from the headers of APISIX. `all()` for `*` (the whole Tenant), else `scopeIds()` and `poolIds()`; `allows(scopeId, poolId)` checks one entry. An empty value is valid: show nothing. |
 | `PageLimits` | `pageSize(requested)`: the page size, at most `gateway.limits.max-page-size`. |
 | `SecureXml` | `parse(input)`: an XML parser without DTD and external entities. A rejected document gives 400. |
 
 Rules for the controller:
 
 - **Synchronous only.** An async return type (`Callable`, `DeferredResult`, `CompletionStage`, `StreamingResponseBody`, …) stops the start. Other ways (`startAsync()`, return type `Object` with an async value) give 500 at run time.
-- **Filter with the list from OPA, outside the filters of the caller.** Put the list into the query as its own condition (for example `scope IN (:readable)`), never into a filter that comes from the request. An empty list is a valid result: give an empty answer.
-- **Do not catch `OpaUnavailableException`.** The core answers 503. Never serve data when OPA does not answer.
-- **An anonymous caller is a normal caller.** Do not decide in the module what is open. Ask OPA as for any caller; the rule gives the list for `anonymous`.
+- **Filter with the allowed scopes, outside the filters of the caller.** Put them into the query as their own condition (for example `scope_id IN (:scopes) OR pool_id IN (:pools)`, nothing when `all()`), never into a filter that comes from the request. An empty list is a valid result: give an empty answer.
+- **Do not catch `ScopesMissingException`.** The core answers 403. Never serve data without valid scopes. Never read the scope headers yourself.
+- **An anonymous caller reads the scopes too.** OPA decides whether `anonymous` may call the route; it usually gives `anonymous` no scopes (empty scopes, also when the header is missing). An anonymous caller sees the entries of its scopes (usually none) and the entries that are open by a fact of the entry (for metadata: `openDataAccess`), as your spec defines. A caller with a token sees its scopes and the open entries.
 - **Mapping conditions** (`params`, `consumes`, `headers`) are allowed. When Spring MVC would fall back to the handler of another declared route, the core answers 404.
 - **Do not log** tokens, `X-Userinfo`, bodies or personal data. The access log already has the caller id and the correlation id.
 - **Parse XML** only with `SecureXml`.
@@ -302,10 +301,10 @@ Change the CI job in `.gitlab/ci/service-gateway.yml` and the comment in `servic
 ## Step 9: Tests
 
 - **Unit tests** in the module: the controller and the logic without Spring, as `HealthControllerTest`.
-- **Tests with the core** in `service-gateway-application`: a module cannot depend on the core, so these tests run in the application. Use `GatewayRoutesTest` as the pattern: `@SpringBootTest` with `ServiceGatewayApplication` and your configuration, `OpaStub` for OPA, and `GatewayClient` for requests with and without a caller. Add your module as a test dependency there.
-- **Tests with a real OPA** (`*IT`): as `OpaContainerIT`, with your Rego rules.
+- **Tests with the core** in `service-gateway-application`: a module cannot depend on the core, so these tests run in the application. Use `GatewayRoutesTest` as the pattern: `@SpringBootTest` with `ServiceGatewayApplication` and your configuration, and `GatewayClient` for requests with and without a caller and with the scope headers (`scopes(...)`). Add your module as a test dependency there.
+- **Tests of the Rego** that sets the scope headers: in `authz/rego/test/`, with `authz/rego/run-tests.sh`.
 
-Test each route with an allowed and a blocked case: a caller who sees the entry, a caller who does not see it, `anonymous` on an `optional` route, and OPA that does not answer (503). For a write, test the two audit entries.
+Test each route with an allowed and a blocked case: a caller who sees the entry, a caller who does not see it, `anonymous` on an `optional` route, and a missing scope header (403). For a write, test the two audit entries.
 
 Run the full reactor, never `-pl`: with `-pl`, Maven takes an old core from `~/.m2`.
 
@@ -319,25 +318,11 @@ A module is not complete without these parts:
 
 | Part | Where | Content |
 |---|---|---|
-| List rules | `authz/rego/policy/`, with tests in `authz/rego/test/` | Package `civitas.gateway.<name>` (a `-` in the name becomes `_`). One rule per list, for example `readable_scopes`. The result must be defined for every caller, also for `anonymous`; an undefined result gives 503. For `anonymous`, do not look up Groups or Assignments. |
-| Permission map | `authz/rego/data/backends/<backend id>/data.json` | One entry per route with a caller. Without an entry, OPA denies the route in APISIX. An `optional` route must allow every authenticated caller: the list decides what the caller sees. See "Adding a New Backend" in [authz/rego/README.md](../../authz/rego/README.md). |
-| APISIX routes | `civitas-core-deployment`, component `service-gateway` | Routes on `api.<domain>/v1/<name>/` with the plugin set of the access mode (`authenticated`, `optional`, `public`). Their priority must be above the FROST route `/v1/*`. |
+| Scope headers | `authz/rego/` (provider of the backend, `main.rego`), with tests in `authz/rego/test/` | OPA must allow each route and set `X-Allowed-Scope-Ids` (and `X-Allowed-Pool-Ids` where pools apply) for every caller with a token; without the header the gateway answers 403. For an `optional` route, OPA must also allow `anonymous`, as `_open_data` for the payload today; a scope header for `anonymous` is not needed. |
+| Permission map | `authz/rego/data/backends/<backend id>/data.json` | One entry per route with a caller. Without an entry, OPA denies the route in APISIX. An `optional` route must allow every authenticated caller and `anonymous`: the scopes decide what the caller sees. See "Adding a New Backend" in [authz/rego/README.md](../../authz/rego/README.md). |
+| APISIX routes | `civitas-core-deployment`, component `service-gateway` | Routes on `api.<domain>/v1/<name>/` with one plugin configuration for all access modes, the same as for the platform routes (`openid-connect` with `unauth_action: pass`, `opa` with `send_headers_upstream`, the headers from outside removed). Their priority must be above the FROST route `/v1/*`. |
 | Helm values | `civitas-core-deployment`, component `service-gateway` | `modules.<name>.*`, one Secret and one network policy per module (for example to the database). |
 | Documentation | `service-gateway/README.md`, the user documentation | The settings of the module with their defaults, and the operator notes in the MR. |
-
-The OPA input of a list query:
-
-```json
-{
-  "caller": { "id": "<sub or anonymous>", "claims": { } },
-  "module": "example",
-  "route": "/v1/example/items",
-  "operation": "read",
-  "method": "GET",
-  "pathParameters": { },
-  "correlationId": "<uuid>"
-}
-```
 
 OPA reads Groups and Assignments through the authz repository, not from the claims.
 
@@ -355,12 +340,12 @@ The gateway does not start when one of these is true. The start log gives the re
 
 ## Checklist for the merge request
 
-- [ ] Routes, access modes, Operations and lists are in the spec of the feature.
-- [ ] Each route is declared; no route is `optional` or `public` without a reason in the spec.
-- [ ] Each result is filtered with a list from OPA, outside the filters of the caller.
-- [ ] Rego rules with tests for every caller type, also `anonymous`.
+- [ ] Routes, access modes, Operations and the scopes per route are in the spec of the feature.
+- [ ] Each route is declared; no route is `optional` without a reason in the spec.
+- [ ] Each result is filtered with the allowed scopes, outside the filters of the caller.
+- [ ] Rego that sets the scope headers, with tests for every caller type, also `anonymous`.
 - [ ] Permission map entries for each route with a caller.
-- [ ] Tests: allowed and blocked case for each route, OPA down, audit of writes.
+- [ ] Tests: allowed and blocked case for each route, scope header missing, audit of writes.
 - [ ] Build profile, `requireActiveProfile` and CI updated.
 - [ ] Settings documented with secure defaults; operator notes in the MR.
-- [ ] Label `cop it-sec` when the module adds a public or `optional` route or a write.
+- [ ] Label `cop it-sec` when the module adds an `optional` route or a write.

@@ -23,11 +23,8 @@ final class CallerResolver {
     return Caller.anonymous();
   }
 
-  /** Early rejections use a valid header if available. Public routes always stay anonymous. */
-  Caller forLog(HttpServletRequest request, AccessMode mode) {
-    if (mode == AccessMode.PUBLIC) {
-      return Caller.anonymous();
-    }
+  /** Early rejections use a valid header if available. */
+  Caller forLog(HttpServletRequest request) {
     Caller caller = parser.parse(request.getHeader(CallerParser.HEADER));
     return caller == null ? Caller.anonymous() : caller;
   }

@@ -11,7 +11,7 @@
 
     <artifactId>service-gateway-core</artifactId>
     <name>service-gateway-core</name>
-    <description>Core of the service gateway: route table, caller, OPA list query, limits, CORS, errors, access log, health</description>
+    <description>Core of the service gateway: route table, caller, allowed scopes, limits, CORS, errors, access log, health</description>
 
     <dependencies>
         <dependency>

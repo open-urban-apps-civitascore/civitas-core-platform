@@ -974,7 +974,7 @@ if [ "$config_adapter_option" = "1" ] || [ "$backend_option" = "1" ] || [ "$STAR
 fi
 
 # ---- Service gateway (always, Docker) --------------------------------
-# Spec specs/2649-service-gateway.md. Needs only OPA, which is up at this point.
+# Spec specs/2649-service-gateway.md. No dependency: the scopes come from APISIX in headers.
 # The image copies the jar from service-gateway-application/target/.
 echo "Building and starting the service gateway..."
 if ! mvn_build "$SCRIPT_DIR/../service-gateway" $MVN_CLEAN package -DskipTests -DskipITs -q; then

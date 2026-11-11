@@ -9,12 +9,9 @@ public enum AccessMode {
   AUTHENTICATED,
   /**
    * The caller from APISIX when the request had a token, else {@code anonymous}. A malformed {@code
-   * X-Userinfo} gives 401. A module must declare this explicitly.
+   * X-Userinfo} gives 401. A module must declare this explicitly. OPA decides whether {@code
+   * anonymous} may call the route. There is no mode that ignores a sent caller: APISIX gives the
+   * scopes of the caller with its token, so the caller must stay known (spec 2649, 2026-11-11).
    */
-  OPTIONAL,
-  /**
-   * Always {@code anonymous}: APISIX checks no token, and the core ignores {@code X-Userinfo}. Says
-   * nothing about the reach from outside. A module must declare this explicitly.
-   */
-  PUBLIC
+  OPTIONAL
 }

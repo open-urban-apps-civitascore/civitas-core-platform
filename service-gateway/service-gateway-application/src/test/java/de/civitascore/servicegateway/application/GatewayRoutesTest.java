@@ -8,8 +8,10 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.AppenderBase;
+import de.civitascore.servicegateway.api.AllowedScopes;
 import de.civitascore.servicegateway.api.GatewayStatus;
 import de.civitascore.servicegateway.module.test.TestDependency;
+import de.civitascore.servicegateway.module.test.TestItem;
 import de.civitascore.servicegateway.module.test.TestModuleCalls;
 import de.civitascore.servicegateway.module.test.TestModuleConfiguration;
 import java.io.IOException;
@@ -18,14 +20,13 @@ import java.io.PrintStream;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import org.junit.jupiter.api.AfterAll;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,27 +39,22 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
- * Acceptance criteria of spec 2649 for the core, with the test module and an OPA stub. The tests
- * with a real OPA are in {@link OpaContainerIT}.
+ * Acceptance criteria of spec 2649 for the core, with the test module. The client sends the scope
+ * headers as APISIX gives them from OPA.
  */
 @SpringBootTest(
     classes = {ServiceGatewayApplication.class, TestModuleConfiguration.class},
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {
       "management.server.port=0",
-      "gateway.opa.timeout=500ms",
       "gateway.modules.test.greeting=hello",
       "gateway.modules.test.cors.allowed-origins=https://allowed.example"
     })
 @ExtendWith(OutputCaptureExtension.class)
 class GatewayRoutesTest {
-
-  private static final OpaStub OPA = OpaStub.start();
 
   @LocalServerPort int port;
   @LocalManagementPort int managementPort;
@@ -68,42 +64,21 @@ class GatewayRoutesTest {
 
   private GatewayClient client;
 
-  @DynamicPropertySource
-  static void opa(DynamicPropertyRegistry registry) {
-    registry.add("gateway.opa.url", OPA::url);
-  }
-
-  @AfterAll
-  static void stopOpa() {
-    OPA.close();
-  }
-
   @BeforeEach
   void setUp() {
     client = new GatewayClient(port);
-    OPA.reset();
     calls.reset();
     testDependency.up(true);
   }
 
   // AC-4
   @Test
-  void health_whenOpaAnswers_shouldBeUpWithEachDependency() {
+  void health_shouldBeUpWithEachDependency() {
     HttpResponse<String> response = client.get("/health");
 
     assertThat(response.statusCode()).isEqualTo(200);
-    assertThat(response.body()).contains("\"status\":\"UP\"").contains("\"opa\":\"UP\"");
-  }
-
-  // AC-5
-  @Test
-  void health_whenOpaDoesNotAnswer_shouldBeDegraded() {
-    OPA.healthy(false);
-
-    HttpResponse<String> response = client.get("/health");
-
-    assertThat(response.statusCode()).isEqualTo(200);
-    assertThat(response.body()).contains("\"status\":\"DEGRADED\"").contains("\"opa\":\"DOWN\"");
+    assertThat(response.body()).contains("\"status\":\"UP\"").contains("\"test-db\":\"UP\"");
+    assertThat(response.body()).doesNotContain("opa");
   }
 
   // AC-6
@@ -128,7 +103,7 @@ class GatewayRoutesTest {
 
     HttpResponse<String> withCaller =
         client.getAs("alice", "/v1/test/caller?access_token=" + token);
-    HttpResponse<String> publicRoute = client.get("/v1/test/public?x=1&access_token=" + token);
+    HttpResponse<String> openRoute = client.get("/v1/test/public?x=1&access_token=" + token);
     HttpResponse<String> encoded = client.getAs("alice", "/v1/test/caller?access%5Ftoken=" + token);
     HttpResponse<String> encodedLetter =
         client.getAs("alice", "/v1/test/caller?%61ccess_token=" + token);
@@ -137,35 +112,59 @@ class GatewayRoutesTest {
     assertThat(encodedLetter.statusCode()).isEqualTo(401);
     assertThat(withCaller.statusCode()).isEqualTo(401);
     assertThat(withCaller.body()).contains("urn:civitas:error:token-in-url");
-    assertThat(publicRoute.statusCode()).isEqualTo(401);
+    assertThat(openRoute.statusCode()).isEqualTo(401);
     assertThat(calls.count()).isZero();
     assertThat(output.getAll()).doesNotContain(token);
   }
 
   // AC-7
   @Test
-  void listQuery_whenOpaTooSlow_shouldAnswer503WithoutData(CapturedOutput output) {
-    OPA.list("alice", List.of("A", "B", "C"));
-    OPA.delay(Duration.ofSeconds(2));
+  void scopes_whenHeaderMissing_shouldAnswer403WithoutData(CapturedOutput output) {
     String correlationId = UUID.randomUUID().toString();
 
     HttpResponse<String> response =
         client.send(client.requestAs("alice", "/v1/test/items", correlationId).GET());
 
-    assertThat(response.statusCode()).isEqualTo(503);
+    assertThat(response.statusCode()).isEqualTo(403);
     assertThat(response.body())
-        .contains("urn:civitas:error:opa-unavailable")
+        .contains("urn:civitas:error:scopes-missing")
         .contains(correlationId)
         .doesNotContain("\"items\"");
-    assertThat(output.getAll()).contains("List query failed").contains(correlationId);
+    assertThat(output.getAll()).contains("Allowed scopes rejected");
+    assertThat(accessEntries(output, correlationId))
+        .singleElement()
+        .asString()
+        .contains("\"result\":\"rejected\"")
+        .contains("\"status\":403");
   }
 
-  // AC-7, undefined result
+  // AC-7, invalid values
   @Test
-  void listQuery_whenResultUndefined_shouldAnswer503() {
-    HttpResponse<String> response = client.getAs("carol", "/v1/test/items");
+  void scopes_whenHeaderInvalid_shouldAnswer403WithoutData(CapturedOutput output) {
+    String secret = "not-a-uuid-" + UUID.randomUUID();
+    for (String[] headers :
+        new String[][] {
+          {AllowedScopes.SCOPE_HEADER, secret},
+          {AllowedScopes.SCOPE_HEADER, "*," + TestItem.SCOPE_A},
+        }) {
+      HttpResponse<String> response =
+          client.send(
+              client.requestAs("alice", "/v1/test/items").header(headers[0], headers[1]).GET());
 
-    assertThat(response.statusCode()).isEqualTo(503);
+      assertThat(response.statusCode()).isEqualTo(403);
+      assertThat(response.body()).doesNotContain("\"items\"");
+    }
+    client.scopesOf("alice", "A");
+    HttpResponse<String> badPool =
+        client.send(
+            client
+                .requestAs("alice", "/v1/test/items")
+                .header(AllowedScopes.POOL_HEADER, "x")
+                .GET());
+
+    assertThat(badPool.statusCode()).isEqualTo(403);
+    assertThat(output.getAll()).doesNotContain(secret);
+    assertThat(calls.count()).isEqualTo(3);
   }
 
   // AC-8
@@ -262,19 +261,20 @@ class GatewayRoutesTest {
 
   // AC-11
   @Test
-  void publicRoute_shouldAnswerWithoutCallerAndIgnoreASentCaller() {
+  void openRoute_shouldAnswerWithoutCallerAndKeepASentCaller() {
     HttpResponse<String> without = client.get("/v1/test/public");
-    HttpResponse<String> forged = client.getAs("mallory", "/v1/test/public");
+    HttpResponse<String> withCaller = client.getAs("alice", "/v1/test/public");
 
     assertThat(without.statusCode()).isEqualTo(200);
     assertThat(without.body()).contains("\"caller\":\"anonymous\"");
-    assertThat(forged.body()).contains("\"caller\":\"anonymous\"");
+    // No mode ignores a sent caller: its scopes would reach the module as "anonymous" (C11-1).
+    assertThat(withCaller.body()).contains("\"caller\":\"alice\"");
   }
 
   // AC-12
   @Test
   void accessLog_shouldHaveOneEntryPerRequestWithoutSecrets(CapturedOutput output) {
-    OPA.list("alice", List.of("A"));
+    client.scopesOf("alice", "A");
     String granted = UUID.randomUUID().toString();
     String failed = UUID.randomUUID().toString();
     String missing = UUID.randomUUID().toString();
@@ -299,14 +299,15 @@ class GatewayRoutesTest {
         .asString()
         .contains("\"caller\":\"alice\"")
         .contains("\"result\":\"ok\"")
-        .contains("\"listRule\":\"readable_items\"")
-        .contains("\"listSize\":1");
+        .contains("\"scopes\":\"1\"")
+        .contains("\"pools\":0")
+        .doesNotContain(TestItem.SCOPE_A.toString());
     assertThat(accessEntries(output, failed))
         .singleElement()
         .asString()
         .contains("\"caller\":\"carol\"")
-        .contains("\"result\":\"error\"")
-        .contains("\"status\":503");
+        .contains("\"result\":\"rejected\"")
+        .contains("\"status\":403");
     assertThat(accessEntries(output, missing))
         .singleElement()
         .asString()
@@ -333,24 +334,46 @@ class GatewayRoutesTest {
     assertThat(otherRoute.statusCode()).isEqualTo(403);
   }
 
-  // AC-17, with the stub; the real OPA is in OpaContainerIT
+  // AC-17: the allowed scopes from the headers
   @Test
-  void listQuery_shouldShowOnlyWhatTheListAllows() {
-    OPA.list("alice", List.of("A", "C"));
-    OPA.list("bob", List.of());
+  void scopes_shouldShowOnlyWhatTheScopesAllow() {
+    client.scopesOf("alice", "A", "C");
+    client.scopes("bob", "");
+    client.scopes("tenant", "*");
 
     HttpResponse<String> alice = client.getAs("alice", "/v1/test/items");
     HttpResponse<String> bob = client.getAs("bob", "/v1/test/items");
+    HttpResponse<String> tenant = client.getAs("tenant", "/v1/test/items");
+    HttpResponse<String> pool =
+        client.send(
+            client
+                .requestAs("bob", "/v1/test/items")
+                .header(AllowedScopes.POOL_HEADER, TestItem.POOL_B.toString())
+                .GET());
     HttpResponse<String> widened = client.getAs("alice", "/v1/test/items?filter=B");
 
     assertThat(alice.body()).contains("[\"A\",\"C\"]");
     assertThat(bob.statusCode()).isEqualTo(200);
     assertThat(bob.body()).contains("\"items\":[]");
+    assertThat(tenant.body()).contains("[\"A\",\"B\",\"C\"]");
+    assertThat(pool.body()).contains("[\"B\"]");
     assertThat(widened.body()).contains("\"items\":[]");
-    assertThat(OPA.lastInput())
-        .contains("\"module\":\"test\"")
-        .contains("\"route\":\"/v1/test/items\"")
-        .contains("\"operation\":\"read\"");
+  }
+
+  // Edge case "very many scopes": 5,000 scope ids (about 185 KB) fit below the limit of 256 KB
+  @Test
+  void scopes_whenVeryManyScopes_shouldStillFilter() {
+    String many =
+        Stream.concat(
+                Stream.of(TestItem.SCOPE_A.toString()),
+                IntStream.range(0, 4_999).mapToObj(i -> UUID.randomUUID().toString()))
+            .collect(Collectors.joining(","));
+    client.scopes("alice", many);
+
+    HttpResponse<String> response = client.getAs("alice", "/v1/test/items");
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.body()).contains("[\"A\"]");
   }
 
   // Edge case: XML with a DTD
@@ -385,23 +408,6 @@ class GatewayRoutesTest {
 
     assertThat(kept.headers().firstValue("X-Request-Id")).hasValue(valid);
     assertThat(replaced.headers().firstValue("X-Request-Id").orElseThrow()).hasSize(36);
-  }
-
-  // AC-7: only a 2xx answer of OPA counts
-  @Test
-  void listQuery_whenOpaAnswersWithRedirect_shouldAnswer503WithoutData(CapturedOutput output) {
-    OPA.list("alice", List.of("A", "C"));
-    OPA.status(302);
-
-    HttpResponse<String> response = client.getAs("alice", "/v1/test/items");
-    HttpResponse<String> health = client.get("/health");
-
-    assertThat(response.statusCode()).isEqualTo(503);
-    assertThat(response.body()).doesNotContain("\"items\"");
-    assertThat(health.body()).contains("\"opa\":\"DOWN\"");
-    assertThat(output.getAll())
-        .contains("OPA answered with HTTP 302")
-        .contains("\"listRule\":\"readable_items\"");
   }
 
   // A failing Logback appender (any logger) neither blocks writes nor loses the audit entries
@@ -583,38 +589,43 @@ class GatewayRoutesTest {
 
   // AC-18: access mode optional
   @Test
-  void optionalRoute_shouldTakeTheCallerOrAnonymousAndFilterWithTheListOfOpa(
-      CapturedOutput output) {
-    OPA.list("alice", List.of("A", "C"));
-    OPA.list("anonymous", List.of("A"));
+  void optionalRoute_shouldTakeTheCallerOrAnonymousAndFilterWithTheScopes(CapturedOutput output) {
+    client.scopesOf("alice", "A", "C");
+    client.scopesOf("anonymous", "A");
     String anonymousRead = UUID.randomUUID().toString();
 
     HttpResponse<String> withCaller = client.getAs("alice", "/v1/test/optional/items");
     HttpResponse<String> anonymous =
         client.send(
             client.request("/v1/test/optional/items").header("X-Request-Id", anonymousRead).GET());
-    String anonymousInput = OPA.lastInput();
     HttpResponse<String> malformed =
         client.send(client.request("/v1/test/optional/items").header("X-Userinfo", "%%%").GET());
+    client.scopes("anonymous", null);
+    client.scopes("alice", null);
+    HttpResponse<String> anonymousWithoutScopes = client.get("/v1/test/optional/items");
+    HttpResponse<String> callerWithoutScopes = client.getAs("alice", "/v1/test/optional/items");
 
     assertThat(withCaller.body()).contains("\"caller\":\"alice\"").contains("[\"A\",\"C\"]");
     assertThat(anonymous.statusCode()).isEqualTo(200);
     assertThat(anonymous.body()).contains("\"caller\":\"anonymous\"").contains("[\"A\"]");
-    assertThat(anonymousInput).contains("\"id\":\"anonymous\"").contains("\"claims\":{}");
     assertThat(malformed.statusCode()).isEqualTo(401);
-    assertThat(calls.count()).isEqualTo(2);
-    // C4-6: an anonymous request gets an entry because OPA decided its list.
+    // An anonymous request without a scope header gets empty scopes; a caller gets 403.
+    assertThat(anonymousWithoutScopes.statusCode()).isEqualTo(200);
+    assertThat(anonymousWithoutScopes.body()).contains("\"items\":[]");
+    assertThat(callerWithoutScopes.statusCode()).isEqualTo(403);
+    assertThat(calls.count()).isEqualTo(4);
+    // C4-6: an anonymous request gets an entry because its module read the scopes.
     assertThat(accessEntries(output, anonymousRead))
         .singleElement()
         .asString()
         .contains("\"caller\":\"anonymous\"")
-        .contains("\"listRule\":\"readable_items\"");
+        .contains("\"scopes\":\"1\"");
   }
 
   // AC-20: a POST declared as a read
   @Test
   void postRead_shouldBeAReadWithoutAuditButWithTheBodyLimit(CapturedOutput output) {
-    OPA.list("alice", List.of("B"));
+    client.scopesOf("alice", "B");
     String correlationId = UUID.randomUUID().toString();
 
     HttpResponse<String> search =
@@ -622,7 +633,6 @@ class GatewayRoutesTest {
             client
                 .requestAs("alice", "/v1/test/search", correlationId)
                 .POST(HttpRequest.BodyPublishers.ofString("query")));
-    String input = OPA.lastInput();
     HttpResponse<String> withoutLog =
         withFailingStdout(
             () -> client.postAs("alice", "/v1/test/search", "q".getBytes(StandardCharsets.UTF_8)));
@@ -634,7 +644,6 @@ class GatewayRoutesTest {
 
     assertThat(search.statusCode()).isEqualTo(200);
     assertThat(search.body()).contains("[\"B\"]");
-    assertThat(input).contains("\"operation\":\"read\"").contains("\"method\":\"POST\"");
     assertThat(accessEntries(output, correlationId))
         .singleElement()
         .asString()
@@ -666,7 +675,6 @@ class GatewayRoutesTest {
   // AC-23: the error renderer of a route
   @Test
   void renderedRoute_shouldAnswerErrorsInTheFormatOfItsRenderer() {
-    OPA.list("alice", List.of("A"));
     HttpResponse<String> unauthenticated = client.get("/v1/test/rendered");
     HttpResponse<String> method =
         client.send(
@@ -678,20 +686,18 @@ class GatewayRoutesTest {
             client
                 .requestAs("alice", "/v1/test/rendered")
                 .method("GET", HttpRequest.BodyPublishers.ofByteArray(new byte[1024 * 1024 + 1])));
-    OPA.delay(Duration.ofSeconds(2));
-    HttpResponse<String> opaDown = client.getAs("alice", "/v1/test/rendered");
-    OPA.delay(Duration.ZERO);
+    HttpResponse<String> noScopes = client.getAs("alice", "/v1/test/rendered");
     HttpResponse<String> container =
         client.send(
             client
                 .requestAs("alice", "/v1/test/rendered")
-                .header("X-Large", "a".repeat(40_000))
+                .header("X-Large", "a".repeat(300_000))
                 .GET());
 
     assertRendered(unauthenticated, 401, "unauthenticated");
     assertRendered(method, 405, "method-not-allowed");
     assertRendered(tooLarge, 413, "content-too-large");
-    assertRendered(opaDown, 503, "opa-unavailable");
+    assertRendered(noScopes, 403, "scopes-missing");
     assertRendered(container, 400, "http-400");
   }
 
@@ -740,15 +746,12 @@ class GatewayRoutesTest {
   // C5-2: a renderer with an invalid content type falls back to RFC 9457 and keeps the status
   @Test
   void renderer_whenContentTypeInvalid_shouldKeepTheStatusInRfc9457() {
-    OPA.list("alice", List.of("A"));
-    OPA.delay(Duration.ofSeconds(2));
-    HttpResponse<String> opaDown = client.getAs("alice", "/v1/test/rendered-badtype");
-    OPA.delay(Duration.ZERO);
+    HttpResponse<String> noScopes = client.getAs("alice", "/v1/test/rendered-badtype");
     HttpResponse<String> unauthenticated = client.get("/v1/test/rendered-badtype");
 
-    assertThat(opaDown.statusCode()).isEqualTo(503);
+    assertThat(noScopes.statusCode()).isEqualTo(403);
     assertThat(unauthenticated.statusCode()).isEqualTo(401);
-    for (HttpResponse<String> response : List.of(opaDown, unauthenticated)) {
+    for (HttpResponse<String> response : List.of(noScopes, unauthenticated)) {
       assertThat(response.headers().firstValue("Content-Type").orElseThrow())
           .startsWith("application/problem+json");
     }
@@ -930,7 +933,7 @@ class GatewayRoutesTest {
         client.send(client.request("/health").method("TRACE", HttpRequest.BodyPublishers.noBody()));
     HttpResponse<String> encodedSlash = client.getAs("alice", "/v1/test%2Fcaller");
     HttpResponse<String> largeHeader =
-        client.send(client.request("/health").header("X-Large", "a".repeat(40_000)).GET());
+        client.send(client.request("/health").header("X-Large", "a".repeat(300_000)).GET());
     HttpResponse<String> lowerCaseMethod =
         client.send(client.request("/health").method("get", HttpRequest.BodyPublishers.noBody()));
     HttpResponse<String> badParameter = client.getAs("alice", "/v1/test/items?pageSize=abc123xyz");

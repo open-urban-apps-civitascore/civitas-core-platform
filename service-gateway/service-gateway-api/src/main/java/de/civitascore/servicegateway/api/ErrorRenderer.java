@@ -23,7 +23,7 @@ public interface ErrorRenderer {
    *
    * @param status HTTP status
    * @param code error code of the core, for example {@code unauthenticated}, {@code
-   *     method-not-allowed}, {@code content-too-large}, {@code opa-unavailable}, {@code http-404}
+   *     method-not-allowed}, {@code content-too-large}, {@code scopes-missing}, {@code http-404}
    * @param title generic text
    * @param correlationId correlation id of the request
    */
