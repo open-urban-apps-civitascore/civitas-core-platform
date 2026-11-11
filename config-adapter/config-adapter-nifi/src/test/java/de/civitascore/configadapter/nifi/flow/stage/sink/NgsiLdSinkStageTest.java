@@ -185,6 +185,42 @@ class NgsiLdSinkStageTest {
   }
 
   @Test
+  void bindNamesTheLinkedContextsSortedByType() throws Exception {
+    String deviceElement =
+        "urn:core:dataset:acme:element:device:0b6e2d4c-1a3f-4e5d-8c7b-9a0f1e2d3c4b:2.0.0";
+    String zoneElement =
+        "urn:core:dataset:acme:element:zone:5d1c7a2e-3b4f-4a6d-9e8f-0a1b2c3d4e5f:1.0.0";
+    Map<String, String> linked = new LinkedHashMap<>();
+    linked.put("Zone", zoneElement);
+    linked.put("Device", deviceElement);
+    PlanContext out = new PlanContext();
+
+    stage.bind(
+        new NgsiLdSinkSpec(
+            DS,
+            "WeatherObserved",
+            ELEMENT,
+            "stationCode",
+            Map.of("stationCode", "Property"),
+            Map.of(),
+            List.of(),
+            linked),
+        out);
+
+    String base = "http://portal-backend:8080/v1/contexts/" + DS + "/";
+    assertEquals(
+        "{\"Device\":\""
+            + base
+            + deviceElement
+            + ":Device\",\"Zone\":\""
+            + base
+            + zoneElement
+            + ":Zone\"}",
+        out.sinkProperties().get("Linked Contexts"),
+        "sorted by type, so the value is stable between runs");
+  }
+
+  @Test
   void bindFillsTheValueSchemasAndRequiredAttributesOfTheGuardPlugin() throws Exception {
     Map<String, Object> datasink =
         datasink(Map.of("element", ELEMENT, "entityType", "WeatherObserved"));

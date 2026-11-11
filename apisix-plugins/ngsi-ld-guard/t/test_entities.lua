@@ -297,6 +297,34 @@ return function(T)
         T.ok(frag("address", '{"value":"Main Street 1"}'))
     end)
 
+    T.test("attribute fragment: objectType names a type of the Dataset that the contexts define",
+        function()
+        -- validate_attribute_fragment and check_contexts as the plugin calls them for one attribute.
+        local function frag(object_type, ctx)
+            local body = '{"type":"Relationship","object":"' .. T.id("ParkingSite:1")
+                .. '","objectType":' .. object_type .. ',"@context":' .. ctx .. '}'
+            local fact, st, reason = rules.validate_attribute_fragment("refParkingSite",
+                T.json(body), idx, { validator = T.validator })
+            if not fact then
+                return nil, st, reason
+            end
+            local ok
+            ok, st, reason = rules.check_contexts(fact, idx)
+            if not ok then
+                return nil, st, reason
+            end
+            return fact
+        end
+        local both = '["' .. site_pub .. '","' .. pub .. '"]'
+        local fact = frag('"ParkingSite"', both)
+        T.ok(fact)
+        T.eq(fact.object_types, { "ParkingSite" })
+        local _, st, reason = frag('"ParkingSite"', '"' .. pub .. '"')
+        T.eq(st, 400)
+        T.ok(reason:find("ParkingSite of objectType", 1, true), reason)
+        T.denied(400, frag('"Device"', both))
+    end)
+
     T.test("batch: every entry is checked (AC-19)", function()
         local list = T.json('[{"id":"' .. T.id("ParkingSpot:1") .. '","type":"ParkingSpot",'
             .. '"status":"free"},{"id":"' .. T.id("ParkingSite:3") .. '","type":"ParkingSite",'

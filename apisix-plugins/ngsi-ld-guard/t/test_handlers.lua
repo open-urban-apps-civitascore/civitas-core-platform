@@ -365,6 +365,23 @@ return function(T)
         T.ok(res.body:find("create a new subscription", 1, true), res.body)
     end)
 
+    T.test("handlers: a change of a subscription stops when the stored one cannot be read",
+        function()
+        local error_body = '{"type":"https://uri.etsi.org/ngsi-ld/errors/InternalError",'
+            .. '"title":"x"}'
+        for _, c in ipairs({ { 404, "{}", 404, "does not exist" },
+                             { 500, error_body, 502, "did not return" },
+                             { 200, "not json", 502, "invalid subscription" },
+                             { 200, '"x"', 502, "invalid subscription" } }) do
+            local res = call(conf(), "PATCH", "subscriptions/" .. own_sub, {
+                headers = { ["X-Userinfo"] = "OWNER" }, body = '{"isActive":false}',
+                broker = function() return c[1], c[2] end })
+            T.eq(res.status, c[3], c[2])
+            T.ok(res.body:find(c[4], 1, true), res.body)
+            T.eq(req.sent_body, nil, "the change does not go to the broker")
+        end
+    end)
+
     T.test("handlers: a Link context of another dataset is 400 for every request", function()
         local foreign = { Link = '<https://example.org/c.jsonld>; rel="' .. rules.CONTEXT_REL .. '"' }
         for _, c in ipairs({ { "GET", "entities" }, { "GET", "subscriptions" } }) do

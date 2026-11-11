@@ -34,6 +34,11 @@ return function(T)
 
     local route = read("t/route-config.json")
     local metadata = read("t/metadata.json")
+    -- The keys without a default, named here and not read from the schema.
+    local ROUTE_KEYS = { "dataset_id", "context_public_base", "context_internal_base",
+                         "entity_types", "notification_allowlist" }
+    local OPERATOR_KEYS = { "broker_url", "opa_url", "history_enabled",
+                            "anonymous_max_lifetime_seconds" }
 
     T.test("config: the route configuration of the config adapter passes the plugin schema",
         function()
@@ -45,7 +50,7 @@ return function(T)
         local c = copy(route)
         c.broker_url = "http://civitas-scorpio:9090"
         T.ok(not valid(plugin.schema, c), "a gateway setting in the route")
-        for _, key in ipairs(plugin.schema.required) do
+        for _, key in ipairs(ROUTE_KEYS) do
             c = copy(route)
             c[key] = nil
             T.ok(not valid(plugin.schema, c), "without " .. key)
@@ -72,11 +77,14 @@ return function(T)
         m = copy(metadata)
         m.dataset_id = T.DS
         T.ok(not valid(plugin.metadata_schema, m), "a fact of a Dataset")
-        for _, key in ipairs(plugin.metadata_schema.required) do
+        for _, key in ipairs(OPERATOR_KEYS) do
             m = copy(metadata)
             m[key] = nil
             T.ok(not valid(plugin.metadata_schema, m), "without " .. key)
             T.eq(plugin.metadata_schema.properties[key].default, nil, key .. " has no default")
         end
+        m = copy(metadata)
+        m.anonymous_max_lifetime_seconds = 0
+        T.ok(not valid(plugin.metadata_schema, m), "an anonymous subscription lives 1 s or more")
     end)
 end
