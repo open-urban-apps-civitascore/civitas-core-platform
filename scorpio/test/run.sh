@@ -3,16 +3,15 @@
 # restarts Scorpio, runs the checks after the restart, and removes the stack.
 #   SCORPIO_IMAGE=<image> ./run.sh
 #   KEEP=true      keeps the stack for a look afterwards
-#   LOG_FILE=...   where the log of Scorpio goes (default ../target/image-test-scorpio.log)
+# The log of Scorpio goes to ../target/image-test-scorpio.log.
 set -uo pipefail
 cd "$(dirname "$0")"
 
 export SCORPIO_IMAGE=${SCORPIO_IMAGE:?SCORPIO_IMAGE is the image under test}
 export RUN_ID=${RUN_ID:-$(date +%s)}
-LOG_FILE=${LOG_FILE:-../target/image-test-scorpio.log}
-INITDB=${INITDB:-../../dev-environment/ngsi-ld/initdb/01-scorpio.sql}
+LOG_FILE=../target/image-test-scorpio.log
 
-compose() { docker compose -p "${COMPOSE_PROJECT:-scorpio-image-test}" "$@"; }
+compose() { docker compose -p scorpio-image-test "$@"; }
 
 finish() {
     mkdir -p "$(dirname "$LOG_FILE")"
@@ -28,10 +27,17 @@ if ! compose up -d --wait --wait-timeout 300 db kafka wiremock; then
     exit 1
 fi
 # The rights of the deployment: Scorpio owns its database and is no superuser.
-compose exec -T db psql -q -v ON_ERROR_STOP=1 -U ngb -d ngb < "$INITDB" || exit 1
+compose exec -T db psql -q -v ON_ERROR_STOP=1 -U ngb -d ngb < ../../dev-environment/ngsi-ld/initdb/01-scorpio.sql || exit 1
 compose up -d scorpio || exit 1
 rc=0
 compose run --rm --build checks before || rc=1
+# The failed-write check of checks.sh needs both updates in one batch, which then fails.
+if compose logs --no-color scorpio | grep -q "Failed to write a history batch of 2 entities in tenant image-test-history-$RUN_ID;"; then
+    echo "  PASS  the broker writes the failed batch again entity by entity"
+else
+    echo "  FAIL  the broker writes the failed batch again entity by entity (no failed batch of 2 entities in the log)"
+    rc=1
+fi
 compose restart scorpio
 compose run --rm checks after || rc=1
 exit "$rc"

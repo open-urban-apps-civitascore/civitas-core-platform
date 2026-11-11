@@ -46,6 +46,10 @@ spot() { # spot <id> <occupancy> <hour of observedAt>
 occupancy() { # occupancy <value> <hour of observedAt>
     printf '{"occupancy":{"type":"Property","value":%s,"observedAt":"2026-01-01T%02d:00:00Z"}}' "$1" "$2"
 }
+located() { # located <occupancy> <longitude> <hour of observedAt>: occupancy and location, as attributes
+    printf '"occupancy":{"type":"Property","value":%s,"observedAt":"2026-01-01T%02d:00:00Z"},"location":{"type":"GeoProperty","value":{"type":"Point","coordinates":[%s,53]},"observedAt":"2026-01-01T%02d:00:00Z"}' \
+        "$1" "$3" "$2" "$3"
+}
 stop_place() { # stop_place <id> <label>
     printf '{"id":"%s","type":"StopPlace","label":{"type":"Property","value":"%s"}}' "$1" "$2"
 }
@@ -70,7 +74,8 @@ joined() {
 }
 
 # history <tenant> <id> <attribute>: the values of the attribute in the history, by observedAt and
-# comma-separated; empty when the history has no value of it; the status when it is not 200.
+# comma-separated, a point as its coordinates; empty when the history has no value of it; the status
+# when it is not 200.
 history() {
     local code
     code=$(ld "$1" GET "/temporal/entities/$2")
@@ -79,7 +84,8 @@ history() {
         return
     fi
     jq -r --arg a "$3" '[(.[$a] // []) | if type == "array" then .[] else . end
-        | {at: .observedAt, v: (.value | tostring)}] | sort_by(.at) | map(.v) | join(",")' /tmp/body
+        | {at: .observedAt, v: (.value | if type == "object" then (.coordinates | map(tostring) | join(" "))
+            else tostring end)}] | sort_by(.at) | map(.v) | join(",")' /tmp/body
 }
 
 # wait_history <tenant> <id> <attribute> <expected>: waits up to 20 s for the expected history and
@@ -244,9 +250,12 @@ paging() {
 }
 
 history_early_updates() {
-    echo "== History: two updates right after the create, 20 tries"
-    local ok=0 i id codes started took got
-    for i in $(seq 1 20); do
+    echo "== History: two updates right after the create, 20 tries within 2 s"
+    local fast=0 wrong=0 i=0 id codes started took got
+    # A try whose writes take 2 s or more does not count towards the 20, as it does not test the first
+    # 2 s; its history must still be complete.
+    while [ "$fast" -lt 20 ] && [ "$i" -lt 40 ]; do
+        i=$((i + 1))
         id="urn:ngsi-ld:ParkingSpot:early-$RUN-$i"
         started=${EPOCHREALTIME/./}
         codes="$(ld "$TENANT_HISTORY" POST /entities "$(spot "$id" 1 1)")"
@@ -254,13 +263,17 @@ history_early_updates() {
         codes="$codes $(ld "$TENANT_HISTORY" PATCH "/entities/$id/attrs" "$(occupancy 3 3)")"
         took=$(((${EPOCHREALTIME/./} - started) / 1000))
         got=$(wait_history "$TENANT_HISTORY" "$id" occupancy "1,2,3")
-        if [ "$codes $got" = "201 204 204 1,2,3" ] && [ "$took" -lt 2000 ]; then
-            ok=$((ok + 1))
-        else
+        if [ "$codes $got" != "201 204 204 1,2,3" ]; then
+            wrong=$((wrong + 1))
             echo "        try $i: writes $codes in $took ms, history '$got'"
+        elif [ "$took" -lt 2000 ]; then
+            fast=$((fast + 1))
+        else
+            echo "        try $i: writes in $took ms, not counted"
         fi
     done
-    check "tries with all three values in the history" 20 "$ok"
+    check "tries with a value missing in the history" 0 "$wrong"
+    check "tries within 2 s with all three values in the history" 20 "$fast"
 }
 
 history_delete() {
@@ -286,6 +299,8 @@ history_delete() {
         "[$(spot "${batch[0]}" 1 1),$(spot "${batch[1]}" 1 1),$(spot "${batch[2]}" 1 1)]")"
     ld "$TENANT_HISTORY" PATCH "/entities/${batch[0]}/attrs" "$(occupancy 2 2)" >/dev/null
     flushed "$TENANT_HISTORY"
+    check "history of the batch before the delete" "1,2 1 1" \
+        "$(for b in "${batch[@]}"; do history "$TENANT_HISTORY" "$b" occupancy; echo; done | xargs)"
     check "batch delete" 204 "$(ld "$TENANT_HISTORY" POST /entityOperations/delete \
         "$(printf '%s\n' "${batch[@]}" | jq -R . | jq -sc .)")"
     flushed "$TENANT_HISTORY"
@@ -297,15 +312,19 @@ history_failed_write() {
     echo "== History: a failed write of one entity keeps the updates of the others"
     local broken="urn:ngsi-ld:ParkingSpot:broken-$RUN" other="urn:ngsi-ld:ParkingSpot:other-$RUN"
     ld "$TENANT_HISTORY" POST /entities "$(spot "$broken" 1 1)" >/dev/null
-    ld "$TENANT_HISTORY" POST /entities "$(spot "$other" 1 1)" >/dev/null
+    ld "$TENANT_HISTORY" POST /entities "{\"id\":\"$other\",\"type\":\"ParkingSpot\",$(located 1 9 1)}" >/dev/null
     flushed "$TENANT_HISTORY"
-    # Without its history entity, the next update of the entity fails in the history.
+    # Without its history entity, the next update of the entity fails in the history. Both updates go
+    # into one batch; run.sh finds the failed batch in the log of the broker.
     check "delete the history of one entity through the Temporal API" 204 \
         "$(ld "$TENANT_HISTORY" DELETE "/temporal/entities/$broken")"
-    ld "$TENANT_HISTORY" PATCH "/entities/$broken/attrs" "$(occupancy 2 2)" >/dev/null
-    ld "$TENANT_HISTORY" PATCH "/entities/$other/attrs" "$(occupancy 2 2)" >/dev/null
+    check "update both entities" "204 204" "$(ld "$TENANT_HISTORY" PATCH "/entities/$broken/attrs" "$(occupancy 2 2)") $(
+        ld "$TENANT_HISTORY" PATCH "/entities/$other/attrs" "{$(located 2 10 2)}")"
     flushed "$TENANT_HISTORY"
+    check "the entity without history entity gets no history" 404 "$(ld "$TENANT_HISTORY" GET "/temporal/entities/$broken")"
     check "the update of the other entity is in the history" "1,2" "$(history "$TENANT_HISTORY" "$other" occupancy)"
+    check "the history of the other entity has each location once" "9 53,10 53" \
+        "$(history "$TENANT_HISTORY" "$other" location)"
 }
 
 history_attribute_delete() {
@@ -330,6 +349,14 @@ history_attribute_delete() {
     flushed "$TENANT_HISTORY"
     check "the Temporal API shows no value of the attribute deleted by merge patch" "" \
         "$(history "$TENANT_HISTORY" "$id" occupancy)"
+
+    id="urn:ngsi-ld:ParkingSpot:dataset-$RUN"
+    ld "$TENANT_HISTORY" POST /entities "{\"id\":\"$id\",\"type\":\"ParkingSpot\",\"occupancy\":[{\"type\":\"Property\",\"value\":1,\"observedAt\":\"2026-01-01T01:00:00Z\"},{\"type\":\"Property\",\"value\":7,\"datasetId\":\"urn:ngsi-ld:Dataset:second\",\"observedAt\":\"2026-01-01T02:00:00Z\"}]}" >/dev/null
+    check "history of both instances of the attribute" "1,7" "$(wait_history "$TENANT_HISTORY" "$id" occupancy "1,7")"
+    check "delete the instance of one datasetId" 204 \
+        "$(ld "$TENANT_HISTORY" DELETE "/entities/$id/attrs/occupancy?datasetId=urn:ngsi-ld:Dataset:second")"
+    flushed "$TENANT_HISTORY"
+    check "the Temporal API keeps only the other instance" "1" "$(history "$TENANT_HISTORY" "$id" occupancy)"
 }
 
 wait_ready
