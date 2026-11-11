@@ -498,7 +498,13 @@ class HttpProberTest {
     ConnectionTestFailure failure =
         assertThrows(ConnectionTestFailure.class, () -> probe(call("slow", "/slow"), "slow"));
 
-    assertEquals("The API did not answer in time.", failure.getMessage());
+    // Either the outer deadline or the JDK request timeout can expire first.
+    assertTrue(
+        List.of(
+                "The API did not answer in time.",
+                "The API did not answer: The connection timed out.")
+            .contains(failure.getMessage()),
+        failure.getMessage());
     assertEquals(Reason.TIMEOUT, failure.reason());
     assertTrue(Duration.ofNanos(System.nanoTime() - begin).toSeconds() < 5);
   }
