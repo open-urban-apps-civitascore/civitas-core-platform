@@ -74,4 +74,3 @@ services:
       dockerfile: checks.Dockerfile
     environment:
       RUN_ID: ${RUN_ID:?}
-    entrypoint: ["bash", "/checks.sh"]

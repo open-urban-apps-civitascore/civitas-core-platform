@@ -37,16 +37,16 @@ so that `docker compose` builds it again. Behind a proxy:
 
 ## Limits
 
-- One replica: the history works with one replica of Scorpio only. Upstream shares the history
-  work between replicas with a hash of each change, while all replicas read the entity changes
-  through one Kafka consumer group; with two replicas, most changes get no history. The
-  subscription sync of the replicas runs through the same consumer group.
-- History buffer: Scorpio confirms an entity change to Kafka when it has put it into the history
-  buffer in memory, and writes the buffer about one second later. A stop without shutdown loses
-  the changes in the buffer.
+- One replica: the history works with one replica of Scorpio only (spec, decision of 2026-11-11).
+- History buffer: Scorpio confirms an entity change to Kafka when it is in the history buffer in
+  memory, and writes the buffer up to about 6 s later. A stop without shutdown loses the changes in
+  the buffer.
 - Erasure: deleting an entity or an attribute deletes its history in the database (patch 0006).
-  The Kafka topic of the entity changes keeps the changes for its retention time, which the
-  deployment sets.
+  The Kafka topic of the entity changes keeps the changes for its retention time.
+- First start: Scorpio reads the entity changes only once Kafka has assigned it the topic, which can
+  be after it reports ready. Changes before that get no history and send no notification.
+- Restart: Scorpio stops slower than the stop timeout, so the new instance reads Kafka only after
+  45 s. The changes of that time stay in Kafka; their notifications come late.
 
 ## Image test
 
@@ -60,12 +60,4 @@ the test. Locally, with any Docker (no buildx needed):
 SCORPIO_IMAGE=scorpio:local scorpio/test/run.sh   # KEEP=true keeps the stack afterwards
 ```
 
-The log of Scorpio goes to `scorpio/target/image-test-scorpio.log`. The test waits for two things
-that the readiness of Scorpio does not cover:
-
-- On its first start (no stored Kafka offsets), Scorpio reads the entity changes only from the
-  moment it is assigned the topic, which can be after it reports ready. The changes before are not
-  in the history and send no notification. The test starts when a write reaches the history.
-- After a restart, Scorpio reads Kafka again only when the session of the stopped instance has ended
-  (45 s): it stops slower than the stop timeout, so its consumer does not leave the group. The
-  changes of that time stay in Kafka; their notifications come late.
+The log of Scorpio goes to `scorpio/target/image-test-scorpio.log`.

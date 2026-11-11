@@ -102,12 +102,8 @@ Verified with the unpatched source and the in-memory build (2026-10-28).
 | `CivitasHistoryFlush` (new) | Splits the events of a flush into steps in their order: consecutive events of the same kind (create, upsert, update and append, delete) are one batch, as upstream; attribute delete, replace, merge patch and partial update are one step each. A step starts when the previous one has ended. A batch gets copies of the payloads (the DAO changes the maps it gets); when it fails, its entities are written again one by one. What stays lost is logged at WARN with tenant and entity ID |
 | `HistoryDAO.batchUpsertHistoryEntity` | The statements of a batch run one after the other in one transaction, so a failed batch writes nothing. Upstream runs them at the same time, each in its own transaction |
 | `ConnectionManager.inTransaction` (new) | Runs work in one transaction in the schema or database of a tenant |
-| `HistoryEntityService.handleInternal(Batch)Request` | A failure goes to the flush. Upstream logs it at DEBUG and goes on |
+| `HistoryEntityService.handleInternal(Batch)Request` | A failure of a batch, an attribute delete or an update goes to the flush. Upstream logs it at DEBUG and goes on |
 | `CivitasHistoryFlushTest` (new) | Plain unit tests: order of the steps, a step waits for the previous one, retry of a failed batch with the original payloads, a failed single event does not stop the flush, the next flush of a tenant waits, also after 60 s |
-
-Upstream, a create and an update of the same entity in one flush race; the update loses when its
-batch runs before the create has committed (foreign key `temporalentityattrinstance_temporalentity_id_fkey`).
-A delete in the same flush can run before the create, so the entity keeps its history.
 
 ## Changes of patch 0006
 
@@ -116,6 +112,3 @@ A delete in the same flush can run before the create, so the entity keeps its hi
 | `HistoryDAO.deleteBatchHistoryEntity` | Entity delete: `DELETE FROM temporalentity`; the attribute instances go by `ON DELETE CASCADE`. Upstream (`setDeletedBatchHistoryEntity`) sets `deletedat` |
 | `HistoryDAO.deleteAttributeHistory` | Attribute delete: deletes the instances of the attribute with the rules of `DELETE /temporal/entities/{id}/attrs/{attr}` (`datasetId`, `deleteAll`). Upstream (`setAttributeDeleted`) adds an instance with `deletedAt` |
 | `HistoryEntityService.handleInternal(Batch)Request` | Calls the methods above. The flush writes an entity delete always as a batch, and a merge patch reaches the history as an attribute delete and an append, so `setEntityDeleted` and `setMergePatch` stay as upstream |
-
-Deviates from NGSI-LD, which keeps the temporal evolution of a deleted entity or attribute with a
-`deletedAt` mark. The Temporal API answers 404 for a deleted entity.

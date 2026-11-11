@@ -45,19 +45,19 @@ index e6de134..81b133d 100644
  
  	public Uni<Void> deleteHistoryEntity(DeleteHistoryEntityRequest request) {
 diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
-index 79f9c99..4d4cb94 100644
+index 5914474..f9d84cd 100644
 --- a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
 +++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
-@@ -503,7 +503,7 @@ public class HistoryEntityService implements CSourceHandler {
- 			case AppConstants.DELETE_REQUEST:
- 				return historyDAO.setEntityDeleted(request);
+@@ -509,7 +509,7 @@ public class HistoryEntityService implements CSourceHandler {
+ 					return Uni.createFrom().voidItem();
+ 				});
  			case AppConstants.DELETE_ATTRIBUTE_REQUEST:
 -				return historyDAO.setAttributeDeleted(request);
 +				return historyDAO.deleteAttributeHistory(request);
  			case AppConstants.MERGE_PATCH_REQUEST:
- 				return historyDAO.setMergePatch(request);
- 			default:
-@@ -523,7 +523,7 @@ public class HistoryEntityService implements CSourceHandler {
+ 				return historyDAO.setMergePatch(request).onFailure().recoverWithUni(e -> {
+ 					logger.debug("Failed to record merge patch", e);
+@@ -532,7 +532,7 @@ public class HistoryEntityService implements CSourceHandler {
  				return historyDAO.batchUpsertHistoryEntity(request);
  			case AppConstants.DELETE_REQUEST:
  			case AppConstants.BATCH_DELETE_REQUEST:

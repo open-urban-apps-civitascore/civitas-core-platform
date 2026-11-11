@@ -81,8 +81,7 @@ container-scan-scorpio:
     reports:
       container_scanning: gl-container-scanning-report.json
 
-# The checks of the built image (scorpio/test): Datasets apart, a subscription over a restart, the
-# public context URL in notifications, paging, and the history. The release tags wait for this test.
+# The checks of the built image (scorpio/test/checks.sh). The release tags wait for this test.
 test-scorpio-image:
   extends:
     - .only-scorpio-changes
