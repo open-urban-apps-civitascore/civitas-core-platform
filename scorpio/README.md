@@ -35,20 +35,26 @@ The dev environment builds the same image (`dev-environment/ngsi-ld/docker-compo
 so that `docker compose` builds it again. Behind a proxy:
 `docker compose build --build-arg MAVEN_OPTS="-Dhttps.proxyHost=... -Dhttps.proxyPort=..."`.
 
+## Limits
+
+- One replica: the history works with one replica of Scorpio only. Upstream shares the history
+  work between replicas with a hash of each change, while all replicas read the entity changes
+  through one Kafka consumer group; with two replicas, most changes get no history. The
+  subscription sync of the replicas runs through the same consumer group.
+- History buffer: Scorpio confirms an entity change to Kafka when it has put it into the history
+  buffer in memory, and writes the buffer about one second later. A stop without shutdown loses
+  the changes in the buffer.
+- Erasure: deleting an entity or an attribute deletes its history in the database (patch 0006).
+  The Kafka topic of the entity changes keeps the changes for its retention time, which the
+  deployment sets.
+
 ## Image test
 
 `test/run.sh` starts the image with PostgreSQL (PostGIS), Kafka and WireMock, as the deployment runs
-it (schema mode, history on, read-only root file system), and checks it through the NGSI-LD API:
-
-| Area | Check |
-|---|---|
-| Datasets apart | The same entity ID in two tenants keeps its own value and history; a delete in one leaves the other; a join (`inline`, `flat`) returns only entities of the tenant of the request, also when the other tenant has the same ID |
-| Subscriptions | A subscription with a public `jsonldContext` notifies with that URL in the `Link` header, also after a restart of Scorpio |
-| Paging | 1000 entities of one batch write, read in pages of 100, return each entity once |
-| History | Two updates within 2 s after the create are in the history, 20 of 20 tries; after an entity delete (alone, right after the create, in a batch) the Temporal API answers 404; a failed write of one entity keeps the updates of the others; after an attribute delete or a merge patch to `urn:ngsi-ld:null` the attribute has no value in the history |
-
-The pipeline runs it (`test-scorpio-image`) against the image it has built; the image gets its
-release tags only after the test. Locally, with any Docker (no buildx needed):
+it (one replica, schema mode, history on, read-only root file system), and checks the patches
+through the NGSI-LD API; `test/checks.sh` has the checks. The pipeline runs it
+(`test-scorpio-image`) against the image it has built; the image gets its release tags only after
+the test. Locally, with any Docker (no buildx needed):
 
 ```bash
 SCORPIO_IMAGE=scorpio:local scorpio/test/run.sh   # KEEP=true keeps the stack afterwards
@@ -61,5 +67,5 @@ that the readiness of Scorpio does not cover:
   moment it is assigned the topic, which can be after it reports ready. The changes before are not
   in the history and send no notification. The test starts when a write reaches the history.
 - After a restart, Scorpio reads Kafka again only when the session of the stopped instance has ended
-  (45 s): it stops slower than the stop timeout, so its consumer does not leave the group. Nothing is
-  lost; the notifications come late.
+  (45 s): it stops slower than the stop timeout, so its consumer does not leave the group. The
+  changes of that time stay in Kafka; their notifications come late.

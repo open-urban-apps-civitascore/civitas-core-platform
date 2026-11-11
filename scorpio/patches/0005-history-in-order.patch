@@ -5,10 +5,34 @@ buffer by kind, writes all parts at the same time, and starts the next flush whi
 writes. An update can reach the database before the create of its entity; the update batch then fails
 on the foreign key, every update in it is lost, and the failure is logged at DEBUG. Now one flush of a
 tenant runs at a time and its steps run one after the other; consecutive events of the same kind stay
-one batch. A failed batch is written again entity by entity; what stays lost is logged at WARN.
+one batch, written in one transaction. A failed batch is written again entity by entity; what stays
+lost is logged at WARN. A flush that runs longer than 60 s is logged at WARN.
 
 Applies to the source of Scorpio (BSD-3-Clause), commit 59675831, after patches 0001 to 0004.
 ---
+diff --git a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
+index c22fbe1..c57fb1d 100644
+--- a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
++++ b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
+@@ -277,6 +277,18 @@ public class ConnectionManager {
+ 						.onItem().transformToUni(ignored -> work.apply(conn))));
+ 	}
+ 
++	// CIVITAS/CORE patch 0005: runs the work in one transaction in the database of the tenant.
++	public <T> Uni<T> inTransaction(String tenant, Function<SqlConnection, Uni<T>> work) {
++		if (isSchemaTenant(tenant)) {
++			return tenantSchema(tenant).onItem().transformToUni(schema -> tenantPool.withTransaction(
++					conn -> conn.query("SET search_path TO " + CivitasTenantSchema.searchPath(schema)).execute()
++							.onItem().transformToUni(ignored -> work.apply(conn))));
++		}
++		PgPool client = tenant == null ? pgClient : tenant2Client.get(tenant);
++		Uni<PgPool> pool = client != null ? Uni.createFrom().item(client) : getTenant(tenant, true);
++		return pool.onItem().transformToUni(found -> found.withTransaction(work));
++	}
++
+ 	// CIVITAS/CORE, schema mode: the schema of a tenant, created and migrated on the first access, read or write.
+ 	// A schema with the migrations of the default tenant needs no Flyway run: the start of Scorpio stays fast
+ 	// with many tenants.
 diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlush.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlush.java
 new file mode 100644
 index 0000000..9884fc3
@@ -167,18 +191,10 @@ index 0000000..9884fc3
 +	}
 +}
 diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/HistoryMessagingBase.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/HistoryMessagingBase.java
-index 729396a..b5ea6bb 100644
+index 729396a..c6f822b 100644
 --- a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/HistoryMessagingBase.java
 +++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/HistoryMessagingBase.java
-@@ -3,6 +3,7 @@ package eu.neclab.ngsildbroker.historyentitymanager.messaging;
- import java.util.List;
- import java.util.Map;
- import java.util.Map.Entry;
-+import java.util.Set;
- import java.util.concurrent.ConcurrentHashMap;
- import java.util.concurrent.ConcurrentLinkedQueue;
- import java.util.concurrent.Executor;
-@@ -15,11 +16,9 @@ import org.slf4j.LoggerFactory;
+@@ -15,11 +15,9 @@ import org.slf4j.LoggerFactory;
  import com.fasterxml.jackson.core.JsonProcessingException;
  import com.fasterxml.jackson.databind.ObjectMapper;
  import com.google.common.collect.Lists;
@@ -190,16 +206,18 @@ index 729396a..b5ea6bb 100644
  import eu.neclab.ngsildbroker.commons.datatypes.requests.CSourceBaseRequest;
  import eu.neclab.ngsildbroker.commons.datatypes.requests.DeleteEntityRequest;
  import eu.neclab.ngsildbroker.commons.datatypes.requests.UpsertEntityRequest;
-@@ -38,6 +37,8 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
+@@ -38,6 +36,10 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
  	protected static Logger logger = LoggerFactory.getLogger(HistoryMessagingBase.class);
  	private ConcurrentHashMap<String, ConcurrentLinkedQueue<BaseRequest>> tenant2Buffer = new ConcurrentHashMap<>();
  	private ConcurrentHashMap<String, Long> tenant2LastReceived = new ConcurrentHashMap<>();
-+	// CIVITAS/CORE patch 0005: the tenants whose history flush still runs
-+	private Set<String> tenantsInFlush = ConcurrentHashMap.newKeySet();
++	// CIVITAS/CORE patch 0005: the tenants whose history flush still runs, with the time of its start or of its
++	// last warning
++	ConcurrentHashMap<String, Long> tenant2FlushStart = new ConcurrentHashMap<>();
++	static final long LONG_FLUSH_MILLIS = 60000;
  
  	@Inject
  	HistoryEntityService historyService;
-@@ -173,8 +174,6 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
+@@ -173,8 +175,6 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
  		if (!autoRecording) {
  			return;
  		}
@@ -208,7 +226,7 @@ index 729396a..b5ea6bb 100644
  		for (Entry<String, ConcurrentLinkedQueue<BaseRequest>> tenant2BufferEntry : tenant2Buffer.entrySet()) {
  			ConcurrentLinkedQueue<BaseRequest> buffer = tenant2BufferEntry.getValue();
  			String tenant = tenant2BufferEntry.getKey();
-@@ -184,97 +183,20 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
+@@ -184,97 +184,28 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
  				lastReceived = -1l;
  			}
  
@@ -290,16 +308,24 @@ index 729396a..b5ea6bb 100644
 -				for (BaseRequest entry : notBatch) {
 -					unis.add(historyService.handleInternalRequest(entry));
 +			// CIVITAS/CORE patch 0005: one flush of a tenant at a time, written in the order of the events.
-+			// Events that arrive while a flush runs wait for the next one.
-+			if ((buffer.size() >= maxSize || (lastReceived < System.currentTimeMillis() - 1000 && !buffer.isEmpty()))
-+					&& tenantsInFlush.add(tenant)) {
++			// Events that arrive while a flush runs wait for the next one. A flush that runs long is logged
++			// once a minute; it keeps the lock, as a second flush could write before it.
++			long now = System.currentTimeMillis();
++			Long flushStart = tenant2FlushStart.get(tenant);
++			if (flushStart != null && flushStart < now - LONG_FLUSH_MILLIS
++					&& tenant2FlushStart.replace(tenant, flushStart, now)) {
++				logger.warn("The history write of tenant " + tenant + " runs for more than "
++						+ LONG_FLUSH_MILLIS / 1000 + " s; the next writes of the tenant wait for it");
++			}
++			if ((buffer.size() >= maxSize || (lastReceived < now - 1000 && !buffer.isEmpty()))
++					&& tenant2FlushStart.putIfAbsent(tenant, now) == null) {
 +				List<BaseRequest> events = Lists.newArrayList();
 +				for (BaseRequest event = buffer.poll(); event != null; event = buffer.poll()) {
 +					events.add(event);
  				}
 -
 +				CivitasHistoryFlush.write(historyService, tenant, events).runSubscriptionOn(histRecordingExecutor)
-+						.onTermination().invoke(() -> tenantsInFlush.remove(tenant)).subscribe()
++						.onTermination().invoke(() -> tenant2FlushStart.remove(tenant)).subscribe()
 +						.with(v -> logger.debug("history of tenant " + tenant + " written"),
 +								e -> logger.warn("Failed to write the history of tenant " + tenant, e));
  			}
@@ -317,6 +343,75 @@ index 729396a..b5ea6bb 100644
  	}
  
  	public int getInstancesNr() {
+diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java
+index 9e24839..e6de134 100644
+--- a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java
++++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java
+@@ -233,39 +233,36 @@ public class HistoryDAO {
+ 		}
+ 
+ 		typeSql.append("RETURNING (modifiedat = createdat)");
+-		List<Uni<RowSet<Row>>> tmpList = new ArrayList<>(2);
++		// CIVITAS/CORE patch 0005: the statements of a batch run one after the other in one transaction. A
++		// batch that fails writes nothing, so writing its entities again one by one writes no value twice.
++		List<Map.Entry<String, List<Tuple>>> statements = new ArrayList<>(4);
+ 		if (!batchType.isEmpty()) {
+-
+-			tmpList.add(
+-					connectionManager.executeBatchQuery(request.getTenant(), typeSql.toString(), batchType, true));
++			statements.add(Map.entry(typeSql.toString(), batchType));
+ 		}
+ 		if (!batchNoType.isEmpty()) {
+-			String noTypeSql = "UPDATE " + DBConstants.DBTABLE_TEMPORALENTITY
+-					+ " SET modifiedat = $1::text::timestamp, scopes = CASE WHEN $2 IS NULL THEN scopes ELSE getScopes($2::jsonb) END WHERE id=$3";
+-			tmpList.add(connectionManager.executeBatchQuery(request.getTenant(), noTypeSql.toString(), batchNoType,
+-					true));
++			// The cast gives $2 a type: upstream leaves it to the client to prepare the statement again after
++			// the error, which a transaction does not survive.
++			statements.add(Map.entry("UPDATE " + DBConstants.DBTABLE_TEMPORALENTITY
++					+ " SET modifiedat = $1::text::timestamp, scopes = CASE WHEN $2::jsonb IS NULL THEN scopes ELSE getScopes($2::jsonb) END WHERE id=$3",
++					batchNoType));
+ 		}
+-		return Uni.combine().all().unis(tmpList).with(l -> l).onItem().transformToUni(l -> {
+-			List<Uni<RowSet<Row>>> attribList = Lists.newArrayList();
+-			String sql;
+-			if (!batchAttribs.isEmpty()) {
+-				sql = "INSERT INTO " + DBConstants.DBTABLE_TEMPORALENTITY_ATTRIBUTEINSTANCE
+-						+ " (temporalentity_id, attributeid, data) VALUES ($1, $2, $3::jsonb)";
+-				logger.debug("batch " + sql);
+-
+-				attribList.add(connectionManager.executeBatchQuery(request.getTenant(), sql.toString(),
+-						batchAttribs, true));
+-			}
+-			if (!batchAttribsWtihLocation.isEmpty()) {
+-				sql = "INSERT INTO " + DBConstants.DBTABLE_TEMPORALENTITY_ATTRIBUTEINSTANCE
+-						+ " (temporalentity_id, attributeid, data, location) VALUES ($1, $2, $3::jsonb, ST_SetSRID(ST_GeomFromGeoJSON(getGeoJson($4)), 4326))";
+-				logger.debug("batch location " + sql);
+-				attribList.add(connectionManager.executeBatchQuery(request.getTenant(), sql.toString(),
+-						batchAttribsWtihLocation, true));
++		if (!batchAttribs.isEmpty()) {
++			statements.add(Map.entry("INSERT INTO " + DBConstants.DBTABLE_TEMPORALENTITY_ATTRIBUTEINSTANCE
++					+ " (temporalentity_id, attributeid, data) VALUES ($1, $2, $3::jsonb)", batchAttribs));
++		}
++		if (!batchAttribsWtihLocation.isEmpty()) {
++			statements.add(Map.entry("INSERT INTO " + DBConstants.DBTABLE_TEMPORALENTITY_ATTRIBUTEINSTANCE
++					+ " (temporalentity_id, attributeid, data, location) VALUES ($1, $2, $3::jsonb, ST_SetSRID(ST_GeomFromGeoJSON(getGeoJson($4)), 4326))",
++					batchAttribsWtihLocation));
++		}
++		return connectionManager.inTransaction(request.getTenant(), conn -> {
++			Uni<Void> chain = Uni.createFrom().voidItem();
++			for (Map.Entry<String, List<Tuple>> statement : statements) {
++				chain = chain.chain(() -> conn.preparedQuery(statement.getKey()).executeBatch(statement.getValue())
++						.replaceWithVoid());
+ 			}
+-			return Uni.combine().all().unis(attribList).with(l2 -> l2).onItem().transform(l1 -> l1);
+-
+-		}).onItem().transformToUni(t -> Uni.createFrom().voidItem());
++			return chain;
++		});
+ 	}
+ 
+ 	public Uni<Void> setDeletedBatchHistoryEntity(BatchRequest request) {
 diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
 index e7894a0..79f9c99 100644
 --- a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
@@ -389,10 +484,10 @@ index e7894a0..79f9c99 100644
  		}
 diff --git a/HistoryEntityManager/src/test/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlushTest.java b/HistoryEntityManager/src/test/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlushTest.java
 new file mode 100644
-index 0000000..96eb72c
+index 0000000..7781759
 --- /dev/null
 +++ b/HistoryEntityManager/src/test/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlushTest.java
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,204 @@
 +package eu.neclab.ngsildbroker.historyentitymanager.messaging;
 +
 +import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -537,6 +632,29 @@ index 0000000..96eb72c
 +		first.complete(null);
 +		messaging.checkBuffer();
 +		assertEquals(List.of(CREATE + " [" + E1 + "]", UPDATE + " [" + E1 + "]"), calls);
++	}
++
++	@Test
++	void aLongFlushKeepsTheNextFlushOfItsTenantWaiting() {
++		when(service.handleInternalBatchRequest(any())).thenAnswer(invocation -> {
++			calls.add(describe(invocation.getArgument(0)));
++			return Uni.createFrom().completionStage(new CompletableFuture<Void>());
++		});
++		HistoryMessagingString messaging = new HistoryMessagingString();
++		messaging.historyService = service;
++		messaging.autoRecording = true;
++		messaging.maxSize = 1;
++		messaging.histRecordingExecutor = Runnable::run;
++
++		messaging.baseHandleEntity(create(E1));
++		messaging.checkBuffer();
++		long longAgo = System.currentTimeMillis() - HistoryMessagingBase.LONG_FLUSH_MILLIS - 1;
++		messaging.tenant2FlushStart.put(TENANT, longAgo);
++		messaging.baseHandleEntity(update(E1, 2));
++		messaging.checkBuffer();
++
++		assertEquals(List.of(CREATE + " [" + E1 + "]"), calls);
++		assertTrue(messaging.tenant2FlushStart.get(TENANT) > longAgo, "the warning restarts the minute");
 +	}
 +
 +	private static String describe(BatchRequest batch) {

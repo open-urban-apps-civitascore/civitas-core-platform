@@ -836,8 +836,8 @@ Feature: NGSI-LD API for Datasets, lean variant
   that way sends those records to the error sink after the upgrade.
 - Migration and upgrade path: none; new component. Switching the history on
   later records from that time on, without back-fill.
-- Resource footprint: Scorpio all-in-one, at least two replicas for high
-  availability, topics in the existing Kafka. The first access to a tenant runs
+- Resource footprint: Scorpio all-in-one, one replica (the history works with
+  one replica only), topics in the existing Kafka. The first access to a tenant runs
   the migrations of Scorpio in its schema (about one second). Values come from
   the PoC.
 - Context backend (D11): new component with one replica and a PVC
@@ -947,6 +947,7 @@ Answered questions are in the Decision log.
 | 2026-10-30 | D22: the platform deletes subscriptions, it never pauses them. Unrelease does nothing to the subscriptions: the route and the Pipelines are stopped, so no data changes and no notification is sent. PROVISION and RECONCILE delete the subscriptions of a Dataset whose APIs have "Enable subscriptions" off, of an owner who lost `DATASET_PAYLOAD_READ` (a known loss only), and anonymous ones after the end of open data or after expiry. Subscriptions with `timeInterval` are rejected (400), because they notify without a change. Rejected: pause with a platform marker and resume (marker in `receiverInfo`, hidden from clients; resume logic in RECONCILE; more code for a state that the owner can restore with one request) | Less state and code; the same protection: no notification without Permission | User |
 | 2026-10-30 | D23: a write without a type in the body is checked against all entity types of the Dataset; the gateway does not read the stored entity. The default `@context` is added only for a Dataset with one entity type | No extra broker request for each write; the check stays a closed world over the types of the Dataset | User |
 | 2026-11-05 | Deleting an entity, alone or in a batch, deletes its history; deleting an attribute, also by a merge patch to `urn:ngsi-ld:null`, deletes its values from the history (Scorpio patch 0006). API and Pipeline behave the same; the Temporal API answers 404 for a deleted entity. Rejected: the `deletedAt` marks of NGSI-LD, which keep the values | Erasure requests; a deleted entity is gone with its history, as a deleted FROST Thing | User |
+| 2026-11-11 | Scorpio runs with one replica. With two, the replicas share the entity changes through one Kafka consumer group, and the history of Scorpio keeps only the changes that a hash assigns to the replica; most changes get no history. The subscription sync runs through the same consumer group. Several replicas: work item #2661. Rejected: a patch that drops the hash split (the order of the changes of one entity across replicas stays open) | The history is complete only with one writer | User |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->
@@ -1027,7 +1028,7 @@ The Architecture board approved this exception on 2026-10-22 (Q9). Content:
 | Area | Component | Change |
 |---|---|---|
 | scorpio | **new** image build `scorpio/` (civitas-core-platform) | Scorpio 6.0.1 from the pinned source with the patches 0001 (Q23), 0002 (one schema for each tenant, D18) and 0003 (contexts of tenant subscriptions); distroless, non-root; tests of the patches run in the build (Q22, S1) |
-| helm | new component `scorpio` (civitas-core-deployment) | Helm chart: the platform image, all-in-one with Kafka, at least 2 replicas, `SCORPIO_TENANT_ISOLATION=schema`, one database from the platform or the Operator with a user that owns it, Kafka (SASL/SCRAM postponed, Q10) with an installation prefix for topics, history switch, NetworkPolicy (ingress only from APISIX, NiFi, config adapter; egress to the database, Kafka, the context backend and the internet for notifications, no private or cluster ranges) |
+| helm | new component `scorpio` (civitas-core-deployment) | Helm chart: the platform image, all-in-one with Kafka, one replica, `SCORPIO_TENANT_ISOLATION=schema`, one database from the platform or the Operator with a user that owns it, Kafka (SASL/SCRAM postponed, Q10) with an installation prefix for topics, history switch, NetworkPolicy (ingress only from APISIX, NiFi, config adapter; egress to the database, Kafka, the context backend and the internet for notifications, no private or cluster ranges) |
 | helm | `apisix` | Install the guard plugin from the plugin image of the platform (init container, emptyDir, Lua path; Q22), add it to the plugin list |
 | helm | `config-adapters` | Values: broker URL, history switch, reconcile interval, maximum lifetime of anonymous subscriptions, context backend |
 | apisix | **new** plugin `ngsi-ld-guard` (Lua, `apisix-plugins/ngsi-ld-guard`) | PEP and input validation (D10): sets the tenant header, parses, normalizes and validates (11.4), asks OPA (`civitas/ngsild/decision`, C11) for the owner rules of subscriptions, serves and rewrites the context URLs, logs only technical errors (ADR 034) |
