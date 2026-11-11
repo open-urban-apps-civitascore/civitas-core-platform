@@ -60,12 +60,9 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
   const contextLinks = getContextLinks(api)
   const hasNgsiLdSettings = isNgsiLdEnabled && api.standard === API_STANDARDS.NGSI_LD
   const hasNgsiLdLines = contextLinks.length > 0 || hasNgsiLdSettings
-  const targetUrlCount = api.notificationAllowlist?.length ?? 0
-  const getSubscriptionsText = () => {
-    if (!api.subscriptionsEnabled) return t('subscriptionsOff')
-    if (targetUrlCount === 0) return t('subscriptionsOnNoTargets')
-    return t('subscriptionsOn', { count: targetUrlCount })
-  }
+  const allowedTargetCount = api.notificationAllowlist?.length ?? 0
+  const getSubscriptionsText = () =>
+    api.subscriptionsEnabled ? t('subscriptionsOn', { count: allowedTargetCount }) : t('subscriptionsOff')
 
   const viewUrl = `/datasets/${datasetId}/apis/${api.slug}`
   const editUrl = `/datasets/${datasetId}/apis/${api.slug}?mode=edit`

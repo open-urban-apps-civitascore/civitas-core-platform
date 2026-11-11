@@ -388,8 +388,7 @@
                 "deleteError": "Beim Löschen der API ist ein Fehler aufgetreten. Bitte versuche es erneut."
               },
               "contexts": "{count, plural, one {@context: # Entitätstyp} other {@context: # Entitätstypen}}",
-              "subscriptionsOn": "Subscriptions: An ({count, plural, one {# Ziel-URL} other {# Ziel-URLs}})",
-              "subscriptionsOnNoTargets": "Subscriptions: An (keine Ziel-URLs)",
+              "subscriptionsOn": "Subscriptions: An ({count, plural, one {# erlaubte URL} other {# erlaubte URLs}})",
               "subscriptionsOff": "Subscriptions: Aus",
               "writesOn": "Datenschreibzugriffe: An",
               "writesOff": "Datenschreibzugriffe: Aus"

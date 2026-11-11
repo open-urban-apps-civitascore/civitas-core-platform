@@ -389,8 +389,7 @@
                 "deleteError": "An error occurred while deleting the API. Please try again."
               },
               "contexts": "{count, plural, one {@context: # entity type} other {@context: # entity types}}",
-              "subscriptionsOn": "Subscriptions: On ({count, plural, one {# target URL} other {# target URLs}})",
-              "subscriptionsOnNoTargets": "Subscriptions: On (no target URLs)",
+              "subscriptionsOn": "Subscriptions: On ({count, plural, one {# allowed URL} other {# allowed URLs}})",
               "subscriptionsOff": "Subscriptions: Off",
               "writesOn": "Data writes: On",
               "writesOff": "Data writes: Off"

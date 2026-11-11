@@ -113,24 +113,28 @@ describe('ApiCard', () => {
     const ngsiLdApi = (subscriptionsEnabled?: boolean, notificationAllowlist?: string[]) =>
       makeApi({ standard: 'NGSI_LD', subscriptionsEnabled, notificationAllowlist })
 
-    it('shows "on" with the number of target URLs when subscriptions are on and a target exists', () => {
+    it('shows "on" with the number of allowed URLs when subscriptions are on and a target exists', () => {
       renderComponent({ api: ngsiLdApi(true, ['https://a.example.org/', 'https://b.example.org/']) })
       const line = screen.getByTestId('apiCardSubscriptions-my-api')
       expect(line).toHaveTextContent('subscriptionsOn')
       expect(line).toHaveTextContent('"count":2')
     })
 
-    it('shows "on, no target URLs" when subscriptions are on and the allowlist is missing', () => {
+    it('shows "on" with 0 allowed URLs when subscriptions are on and the allowlist is missing', () => {
       renderComponent({ api: ngsiLdApi(true, undefined) })
-      expect(screen.getByTestId('apiCardSubscriptions-my-api')).toHaveTextContent('subscriptionsOnNoTargets')
+      const line = screen.getByTestId('apiCardSubscriptions-my-api')
+      expect(line).toHaveTextContent('subscriptionsOn')
+      expect(line).toHaveTextContent('"count":0')
     })
 
-    it('shows "on, no target URLs" when subscriptions are on and the allowlist is empty', () => {
+    it('shows "on" with 0 allowed URLs when subscriptions are on and the allowlist is empty', () => {
       renderComponent({ api: ngsiLdApi(true, []) })
-      expect(screen.getByTestId('apiCardSubscriptions-my-api')).toHaveTextContent('subscriptionsOnNoTargets')
+      const line = screen.getByTestId('apiCardSubscriptions-my-api')
+      expect(line).toHaveTextContent('subscriptionsOn')
+      expect(line).toHaveTextContent('"count":0')
     })
 
-    it('shows "off" when subscriptions are off, also with target URLs', () => {
+    it('shows "off" when subscriptions are off, also with allowed URLs', () => {
       renderComponent({ api: ngsiLdApi(undefined, ['https://a.example.org/']) })
       expect(screen.getByTestId('apiCardSubscriptions-my-api')).toHaveTextContent('subscriptionsOff')
     })
@@ -218,7 +222,7 @@ describe('ApiCard', () => {
   })
 
   describe('Notification allowlist (R-49)', () => {
-    it('does not list the target URLs on the card', () => {
+    it('does not list the allowlist entries on the card', () => {
       renderComponent({
         api: makeApi({
           standard: 'NGSI_LD',
