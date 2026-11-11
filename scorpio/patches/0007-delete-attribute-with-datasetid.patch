@@ -4,7 +4,7 @@ Upstream fault: deleting the instance of an attribute with a datasetId always an
 condition of the update writes the parameters $1 and $3 into a string literal, where PostgreSQL does
 not replace them. The condition now binds them.
 
-Applies to the source of Scorpio (BSD-3-Clause), commit 59675831, after patches 0001 to 0007.
+Applies to the source of Scorpio (BSD-3-Clause), commit 59675831, after patches 0001 to 0006.
 ---
 diff --git a/EntityManager/src/main/java/eu/neclab/ngsildbroker/entityhandler/services/EntityInfoDAO.java b/EntityManager/src/main/java/eu/neclab/ngsildbroker/entityhandler/services/EntityInfoDAO.java
 index d908374..06be26f 100644

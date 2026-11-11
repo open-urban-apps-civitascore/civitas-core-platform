@@ -233,14 +233,16 @@ subscription_after_restart() {
 }
 
 paging() {
-    echo "== Paged read"
+    echo "== Paged read, sorted by ID"
+    # Without orderBy, Scorpio sorts by the creation time only, which the entities of one batch write
+    # share; a client that pages sorts by ID.
     local total=1000 page=100 ids
     ids=$(jq -nc --argjson n "$total" --arg run "$RUN" '[range($n) | {id: "urn:ngsi-ld:ParkingSpot:page-\($run)-\(.)",
         type: "ParkingSpot", occupancy: {type: "Property", value: .}}]')
     check "batch create of $total entities" 201 "$(ld "$TENANT_PAGES" POST /entityOperations/create "$ids")"
     : > /tmp/ids
     for ((offset = 0; offset < total + page; offset += page)); do
-        ld "$TENANT_PAGES" GET "/entities?type=ParkingSpot&limit=$page&offset=$offset" >/dev/null
+        ld "$TENANT_PAGES" GET "/entities?type=ParkingSpot&limit=$page&offset=$offset&orderBy=id" >/dev/null
         jq -r '.[].id' /tmp/body >> /tmp/ids
     done
     check "the pages hold every entity once" "$total $total" "$(wc -l < /tmp/ids | tr -d ' ') $(sort -u /tmp/ids | wc -l | tr -d ' ')"
