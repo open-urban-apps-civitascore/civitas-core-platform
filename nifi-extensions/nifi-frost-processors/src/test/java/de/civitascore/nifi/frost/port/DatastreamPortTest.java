@@ -17,83 +17,156 @@ import com.fasterxml.jackson.databind.JsonNode;
 import de.civitascore.nifi.frost.batch.RecordPlan;
 import de.civitascore.nifi.frost.batch.SubRequestRole;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class DatastreamPortTest {
 
+  /** The main case of the port: an existing Datastream and its new measurements. */
   private static final String REFERENCES =
       """
-      {"properties":{"reference":"temperature","thingReference":"sensor-1"}}
+      {
+        "properties": {"reference": "temperature", "thingReference": "sensor-1"},
+        "Observations": [{"phenomenonTime": "2026-09-18T07:00:00Z", "result": "18"}]
+      }
+      """;
+
+  /** Changes some fields of an existing Datastream and its Sensor, but cannot create one. */
+  private static final String UPDATE =
+      """
+      {
+        "description": "Air temperature at 2 m",
+        "properties": {"reference": "temperature", "thingReference": "sensor-1"},
+        "Sensor": {"name": "Thermometer v2"}
+      }
       """;
 
   private static final String CREATABLE =
       """
       {
-        "name":"Temperature","description":"Air temperature",
-        "observationType":"http://www.opengis.net/def/observationType/OGC-OM/2.0/OM_Measurement",
-        "unitOfMeasurement":{"name":"degree Celsius","symbol":"Cel","definition":"ucum:Cel"},
-        "properties":{"reference":"temperature","thingReference":"sensor-1"},
-        "Sensor":{"name":"Thermometer","description":"Thermometer","encodingType":"text/plain","metadata":"device-1"},
-        "ObservedProperty":{"name":"Temperature","definition":"temperature","description":"Air temperature"}
+        "name": "Temperature",
+        "description": "Air temperature",
+        "observationType": "http://www.opengis.net/def/observationType/OGC-OM/2.0/OM_Measurement",
+        "unitOfMeasurement": {"name": "degree Celsius", "symbol": "Cel", "definition": "ucum:Cel"},
+        "properties": {"reference": "temperature", "thingReference": "sensor-1"},
+        "Sensor": {
+          "name": "Thermometer", "description": "Thermometer",
+          "encodingType": "text/plain", "metadata": "device-1"
+        },
+        "ObservedProperty": {
+          "name": "Temperature", "definition": "temperature", "description": "Air temperature"
+        },
+        "Observations": [{"phenomenonTime": "2026-09-18T07:00:00Z", "result": "18"}]
       }
       """;
 
   @Test
-  void referenceOnlyRequiresAnExistingDatastream() {
-    JsonNode requests = BatchDocuments.of(SinkPort.DATASTREAM, REFERENCES).path("requests");
-    assertEquals(3, requests.size());
-    assertTrue(requests.get(1).path("url").asText().startsWith("Datastreams?"));
-    assertFalse(requests.toString().contains("\"method\":\"post\""));
+  void plan_withOnlyTheReferences_looksUpTheDatastreamAndAppendsTheMeasurements() {
+    BatchDocuments.assertMatches(
+        "datastream-references-port.json", BatchDocuments.of(SinkPort.DATASTREAM, REFERENCES));
+  }
+
+  @Test
+  void plan_withAnIncompleteCreateSet_updatesButDoesNotCreate() {
+    BatchDocuments.assertMatches(
+        "datastream-update-port.json", BatchDocuments.of(SinkPort.DATASTREAM, UPDATE));
+  }
+
+  @Test
+  void plan_withACompleteCreateSet_createsTheDatastreamWhenItIsMissing() {
+    BatchDocuments.assertMatches(
+        "datastream-create-port.json", BatchDocuments.of(SinkPort.DATASTREAM, CREATABLE));
+  }
+
+  @Test
+  void plan_withOnlyTheReferences_sendsNoUpdateAndNoThingLookup() {
+    // The Datastream lookup filters by the Thing reference and the project, and the record changes
+    // nothing on the Datastream. Every further request would cost FROST a round trip per record.
+    JsonNode requests = BatchDocuments.of(SinkPort.DATASTREAM, REFERENCES).get("requests");
+
+    for (JsonNode request : requests) {
+      assertFalse("patch".equals(request.path("method").asText()), request.toString());
+      assertFalse(request.path("id").asText().equals("r0-thing"), request.toString());
+    }
+  }
+
+  @Test
+  void plan_withACompleteCreateSet_looksUpTheThingOnlyWhenTheDatastreamIsMissing() {
+    JsonNode requests = BatchDocuments.of(SinkPort.DATASTREAM, CREATABLE).get("requests");
+
+    assertEquals("r0-ds", requests.get(0).get("id").asText());
+    assertEquals("r0-thing", requests.get(1).get("id").asText());
+    assertEquals("not $r0-ds", requests.get(1).get("if").asText());
+  }
+
+  @Test
+  void plan_withOnlyTheReferences_needsAnExistingDatastream() {
     RecordPlan plan = new RecordPlan(0);
     new DatastreamPort().plan(BatchDocuments.parse(REFERENCES), plan, BatchDocuments.PROJECT_ID);
-    assertEquals(SubRequestRole.PARENT_LOOKUP, plan.requests().get(1).role());
-    assertTrue(plan.requests().get(1).missReason().contains("Sensor.name"));
+
+    assertEquals(SubRequestRole.PARENT_LOOKUP, plan.requests().get(0).role());
+    assertTrue(plan.requests().get(0).missReason().contains("Sensor.name"));
+    assertFalse(plan.entitiesRequiringWrite().contains(StaEntities.DATASTREAM));
   }
 
-  @Test
-  void completeRecordCanCreateADatastream() {
-    JsonNode requests = BatchDocuments.of(SinkPort.DATASTREAM, CREATABLE).path("requests");
-    assertTrue(requests.toString().contains("\"method\":\"post\""));
-    assertTrue(requests.toString().contains("\"if\":\"not $r0-ds\""));
-  }
-
-  @Test
-  void incompleteSensorDoesNotCreateADatastream() {
-    String record = CREATABLE.replace("\"metadata\":\"device-1\"", "\"metadata\":\" \"");
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "\"name\": \"Temperature\"",
+        "\"symbol\": \"Cel\"",
+        "\"metadata\": \"device-1\"",
+        "\"description\": \"Thermometer\"",
+        "\"definition\": \"temperature\""
+      })
+  void plan_withOneBlankCreateField_doesNotCreateADatastream(String field) {
+    String record =
+        CREATABLE.replaceFirst(field, field.substring(0, field.indexOf(':')) + ": \" \"");
     RecordPlan plan = new RecordPlan(0);
 
     new DatastreamPort().plan(BatchDocuments.parse(record), plan, BatchDocuments.PROJECT_ID);
 
-    assertEquals(SubRequestRole.PARENT_LOOKUP, plan.requests().get(1).role());
-    assertTrue(plan.requests().get(1).missReason().contains("Sensor.metadata"));
-    assertFalse(
-        BatchDocuments.of(SinkPort.DATASTREAM, record).toString().contains("\"method\":\"post\""));
-  }
-
-  @Test
-  void nestedLookupsPrecedeDatastreamCreate() {
-    JsonNode requests = BatchDocuments.of(SinkPort.DATASTREAM, CREATABLE).path("requests");
-    int createIndex = requests.size() - 1;
-
-    assertEquals("post", requests.get(createIndex).path("method").asText());
-    boolean foundNestedLookup = false;
-    for (int index = 0; index < createIndex; index++) {
-      if (requests.get(index).path("url").asText().contains("ObservedProperty")) {
-        foundNestedLookup = true;
-      }
+    assertEquals(SubRequestRole.PARENT_LOOKUP, plan.requests().get(0).role(), record);
+    for (JsonNode request : BatchDocuments.of(SinkPort.DATASTREAM, record).get("requests")) {
+      assertFalse("Datastreams".equals(request.path("url").asText()), request.toString());
     }
-    assertTrue(foundNestedLookup);
   }
 
   @Test
-  void observationFeatureOfInterestIsAssignedToProject() {
+  void plan_withAMissingSensorMetadata_namesTheFieldInTheReason() {
+    String record = CREATABLE.replace(", \"metadata\": \"device-1\"", "");
+    RecordPlan plan = new RecordPlan(0);
+
+    new DatastreamPort().plan(BatchDocuments.parse(record), plan, BatchDocuments.PROJECT_ID);
+
+    assertEquals(
+        "Datastream does not exist; creation requires: Sensor.metadata",
+        plan.requests().get(0).missReason());
+  }
+
+  @Test
+  void plan_withAFeatureOfInterestInTheMeasurement_assignsItToTheProject() {
     String record =
-        CREATABLE.replace(
-            "\"ObservedProperty\":{",
-            "\"Observations\":[{\"result\":\"18\",\"FeatureOfInterest\":{\"name\":\"site\"}}],\"ObservedProperty\":{");
-    JsonNode requests = BatchDocuments.of(SinkPort.DATASTREAM, record).path("requests");
+        REFERENCES.replace(
+            "\"result\": \"18\"",
+            "\"result\": \"18\", \"FeatureOfInterest\": {\"name\": \"site\"}");
+    JsonNode requests = BatchDocuments.of(SinkPort.DATASTREAM, record).get("requests");
     JsonNode observation = requests.get(requests.size() - 1);
 
     assertEquals("post", observation.path("method").asText());
-    assertFalse(observation.at("/body/FeatureOfInterest/Projects/0/@iot.id").isMissingNode());
+    assertEquals(5, observation.at("/body/FeatureOfInterest/Projects/0/@iot.id").asLong());
+    // A measurement with its own feature needs no Location of the Thing.
+    assertEquals("$r0-ds", observation.get("if").asText());
+  }
+
+  @Test
+  void plan_withANullFeatureOfInterest_removesItAndWaitsForThePositionOfTheThing() {
+    // FROST refuses a null member, but derives a feature when the member is absent.
+    String record =
+        REFERENCES.replace("\"result\": \"18\"", "\"result\": \"18\", \"FeatureOfInterest\": null");
+    JsonNode requests = BatchDocuments.of(SinkPort.DATASTREAM, record).get("requests");
+    JsonNode observation = requests.get(requests.size() - 1);
+
+    assertFalse(observation.get("body").has("FeatureOfInterest"), observation.toString());
+    assertEquals("$r0-obs0-loc", observation.get("if").asText());
   }
 }

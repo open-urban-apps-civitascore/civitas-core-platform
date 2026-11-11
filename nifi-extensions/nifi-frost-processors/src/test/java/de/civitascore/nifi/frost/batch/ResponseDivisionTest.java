@@ -113,7 +113,77 @@ class ResponseDivisionTest {
     assertEquals(400, outcome.status());
     assertEquals("Observation", outcome.entity());
     assertTrue(outcome.message().contains("FeatureOfInterest"), outcome.message());
-    assertTrue(outcome.message().contains("Thing has no Location"), outcome.message());
+    assertTrue(outcome.message().contains("Thing has no GeoJSON Location"), outcome.message());
+  }
+
+  @Test
+  void divide_whenADatastreamRecordCarriesOnlyReferences_writesItWithoutADatastreamUpdate() {
+    String references =
+        "{\"properties\":{\"reference\":\"temp\",\"thingReference\":\"A7\"},"
+            + "\"Observations\":[{\"result\":\"1\"}]}";
+    BatchDocument document = document(SinkPort.DATASTREAM, references);
+
+    Map<Integer, RecordOutcome> outcomes =
+        ResponseDivision.divide(
+            document,
+            response(
+                answer("r0-ds", 200, "{\"value\":[{\"@iot.id\":19}]}"),
+                answer("r0-obs0-loc", 200, "{\"value\":[{\"@iot.id\":3}]}"),
+                answer("r0-obs0", 201, "{\"@iot.id\":40}")));
+
+    // No write ran for the Datastream, and none was planned: the record is written.
+    assertTrue(outcomes.get(0).successful());
+  }
+
+  @Test
+  void divide_whenTheDatastreamExists_skipsTheThingLookupWithoutAFailure() {
+    String creatable =
+        "{\"name\":\"T\",\"description\":\"T\",\"observationType\":\"m\","
+            + "\"unitOfMeasurement\":{\"name\":\"C\",\"symbol\":\"C\",\"definition\":\"C\"},"
+            + "\"properties\":{\"reference\":\"temp\",\"thingReference\":\"A7\"},"
+            + "\"Sensor\":{\"name\":\"S\",\"description\":\"S\",\"encodingType\":\"text/plain\","
+            + "\"metadata\":\"S\"},"
+            + "\"ObservedProperty\":{\"name\":\"P\",\"definition\":\"P\",\"description\":\"P\"}}";
+    BatchDocument document = document(SinkPort.DATASTREAM, creatable);
+    String skipped = "\"Skipped due to condition\"";
+
+    Map<Integer, RecordOutcome> outcomes =
+        ResponseDivision.divide(
+            document,
+            response(
+                answer("r0-ds", 200, "{\"value\":[{\"@iot.id\":19}]}"),
+                answer("r0-thing", 200, skipped),
+                answer("r0-ds-update", 200, null),
+                answer("r0-sensor", 200, "{\"@iot.id\":4}"),
+                answer("r0-sensor-update", 200, null),
+                answer("r0-op", 200, "{\"@iot.id\":5}"),
+                answer("r0-op-update", 200, null),
+                answer("r0-ds", 200, skipped)));
+
+    assertTrue(outcomes.get(0).successful(), String.valueOf(outcomes.get(0).message()));
+  }
+
+  @Test
+  void divide_whenNeitherTheDatastreamNorTheThingExist_retriesTheRecord() {
+    String creatable =
+        "{\"name\":\"T\",\"description\":\"T\",\"observationType\":\"m\","
+            + "\"unitOfMeasurement\":{\"name\":\"C\",\"symbol\":\"C\",\"definition\":\"C\"},"
+            + "\"properties\":{\"reference\":\"temp\",\"thingReference\":\"A7\"},"
+            + "\"Sensor\":{\"name\":\"S\",\"description\":\"S\",\"encodingType\":\"text/plain\","
+            + "\"metadata\":\"S\"},"
+            + "\"ObservedProperty\":{\"name\":\"P\",\"definition\":\"P\",\"description\":\"P\"}}";
+    BatchDocument document = document(SinkPort.DATASTREAM, creatable);
+
+    Map<Integer, RecordOutcome> outcomes =
+        ResponseDivision.divide(
+            document,
+            response(
+                answer("r0-ds", 200, "{\"value\":[]}"), answer("r0-thing", 200, "{\"value\":[]}")));
+
+    RecordOutcome outcome = outcomes.get(0);
+    assertFalse(outcome.successful());
+    assertEquals("Thing", outcome.entity());
+    assertTrue(outcome.retryable());
   }
 
   @Test

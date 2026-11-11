@@ -19,13 +19,25 @@ final class ObservationFeatureGate {
   private static final String FEATURE_OF_INTEREST = "FeatureOfInterest";
   private static final String MISSING_FEATURE =
       "Observation has no FeatureOfInterest, and none can be derived because the Datastream's"
-          + " Thing has no Location. Provide a FeatureOfInterest or add a Location to the Thing.";
+          + " Thing has no GeoJSON Location. Provide a FeatureOfInterest or add a Location with"
+          + " encodingType application/geo+json to the Thing.";
 
   private ObservationFeatureGate() {}
 
   /**
+   * Removes a FeatureOfInterest that is not an object, for example an explicit null. FROST refuses
+   * such a member, but derives a feature when the member is absent.
+   */
+  static void removeAbsentFeature(ObjectNode observation) {
+    if (!observation.path(FEATURE_OF_INTEREST).isObject()) {
+      observation.remove(FEATURE_OF_INTEREST);
+    }
+  }
+
+  /**
    * Returns the request whose resolved entity permits the Observation write. An explicit feature
-   * needs only the Datastream. Otherwise, FROST needs a Location of that Datastream's Thing.
+   * needs only the Datastream. Otherwise, FROST needs a GeoJSON Location of that Datastream's
+   * Thing. A Thing without one is a data error, so the record fails and is not retried.
    */
   static String requiredRequest(
       ObjectNode observation,

@@ -1,0 +1,39 @@
+{
+  "requests" : [ {
+    "id" : "r0-ds",
+    "atomicityGroup" : "r0",
+    "method" : "get",
+    "url" : "Datastreams?$select=id&$top=1&$filter=properties/reference eq 'temperature' and properties/thingReference eq 'sensor-1' and Thing/Projects/id eq 5"
+  }, {
+    "id" : "r0-ds-update",
+    "atomicityGroup" : "r0",
+    "if" : "$r0-ds",
+    "method" : "patch",
+    "url" : "$r0-ds",
+    "body" : {
+      "description" : "Air temperature at 2 m",
+      "properties" : {
+        "reference" : "temperature",
+        "thingReference" : "sensor-1"
+      }
+    }
+  }, {
+    "id" : "r0-sensor",
+    "atomicityGroup" : "r0",
+    "if" : "$r0-ds",
+    "method" : "get",
+    "url" : "$r0-ds/Sensor?$select=id"
+  }, {
+    "id" : "r0-sensor-update",
+    "atomicityGroup" : "r0",
+    "if" : "$r0-sensor",
+    "method" : "patch",
+    "url" : "$r0-sensor",
+    "body" : {
+      "name" : "Thermometer v2",
+      "Projects" : [ {
+        "@iot.id" : 5
+      } ]
+    }
+  } ]
+}

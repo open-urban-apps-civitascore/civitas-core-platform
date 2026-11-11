@@ -293,6 +293,7 @@ public final class ThingTreePort implements PortPlanner {
     // The tree appends: the mapped flow it replaces posts every measurement, and a measurement of
     // the tree carries no reference of its own.
     ObjectNode body = observation.deepCopy();
+    ObservationFeatureGate.removeAbsentFeature(body);
     StaEntities.assignNestedToProject(body, projectId);
     StaEntities.link(body, StaEntities.DATASTREAM, SubRequest.reference(plan.id(datastreamId)));
     String gate =

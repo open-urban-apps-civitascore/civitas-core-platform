@@ -94,11 +94,20 @@ public final class FrostUrls {
   }
 
   /**
-   * One Location of the Thing a Datastream belongs to — whether the Thing has a position at all.
-   * FROST derives the FeatureOfInterest of a measurement from it when the measurement brings none.
+   * One GeoJSON Location of the Thing a Datastream belongs to. FROST derives the FeatureOfInterest
+   * of a measurement only from a Location with a GeoJSON encoding type, when the measurement brings
+   * none. A Location with another encoding type does not count.
    */
   public static String positionOfThing(String datastreamBackReference) {
-    return datastreamBackReference + "/Thing/Locations?$select=id&$top=1";
+    return datastreamBackReference
+        + "/Thing/Locations"
+        + LOOKUP_OPTIONS
+        + "("
+        + String.join(
+            " or ",
+            term("encodingType", "application/geo+json"),
+            term("encodingType", "application/vnd.geo+json"))
+        + ")";
   }
 
   /**

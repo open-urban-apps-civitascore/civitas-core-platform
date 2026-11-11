@@ -176,6 +176,19 @@ class ThingTreePortTest {
   }
 
   @Test
+  void plan_withANullFeatureOfInterest_removesItAndWaitsForThePositionOfTheThing() {
+    // FROST refuses a null member, but derives a feature when the member is absent.
+    String withNull =
+        TREE.replace("\"result\": 21.5 }", "\"result\": 21.5, \"FeatureOfInterest\": null }");
+    JsonNode requests = BatchDocuments.of(SinkPort.THING_TREE, withNull).get("requests");
+    JsonNode observationCreate = requestWithUrl(requests, "Observations");
+
+    assertFalse(
+        observationCreate.get("body").has("FeatureOfInterest"), observationCreate.toString());
+    assertTrue(observationCreate.get("if").asText().endsWith("-loc"), observationCreate.toString());
+  }
+
+  @Test
   void plan_withoutADatastream_endsAfterTheMetadata() {
     String metadataOnly =
         """

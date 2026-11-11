@@ -187,7 +187,7 @@
     "atomicityGroup" : "r0",
     "if" : "$r0-ds",
     "method" : "get",
-    "url" : "$r0-ds/Thing/Locations?$select=id&$top=1"
+    "url" : "$r0-ds/Thing/Locations?$select=id&$top=1&$filter=(encodingType eq 'application/geo+json' or encodingType eq 'application/vnd.geo+json')"
   }, {
     "id" : "r0-obs",
     "atomicityGroup" : "r0",

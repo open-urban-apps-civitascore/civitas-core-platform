@@ -91,7 +91,9 @@ class ObservationsPortTest {
 
     JsonNode position = requests.get(1);
     assertEquals("r0-ds-loc", position.get("id").asText());
-    assertEquals("$r0-ds/Thing/Locations?$select=id&$top=1", position.get("url").asText());
+    assertEquals(
+        "$r0-ds/Thing/Locations?$select=id&$top=1&$filter=(encodingType eq 'application/geo+json' or encodingType eq 'application/vnd.geo+json')",
+        position.get("url").asText());
     assertEquals("$r0-ds", position.get("if").asText());
     assertEquals("$r0-ds-loc", requests.get(2).get("if").asText());
   }

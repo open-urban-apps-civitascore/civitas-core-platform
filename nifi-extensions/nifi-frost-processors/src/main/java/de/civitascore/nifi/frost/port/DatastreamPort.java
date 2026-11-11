@@ -16,13 +16,20 @@ import de.civitascore.nifi.frost.batch.RecordPlan;
 import de.civitascore.nifi.frost.batch.SubRequest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Upserts one Datastream under an existing Thing and appends the record's Observations. A record
- * with only references can update an existing Datastream, so an incomplete create set must not
- * create one. Observation writes wait until that Datastream is resolved. ThingTreePort receives a
- * complete create set and does not have this reference-only mode; the common body and nested-entity
- * operations live in {@link DatastreamWriteSupport}.
+ * Upserts one Datastream under an existing Thing and appends the record's Observations.
+ *
+ * <p>A record with a complete create set creates the Datastream when the lookup misses. Only then
+ * does the port look up the Thing, because only the create links it. A record with an incomplete
+ * create set must not create a Datastream: its lookup is a parent lookup, and a miss is retried. A
+ * record that carries only the two references changes nothing on the Datastream and sends no
+ * update; its lookup alone confirms the target of the Observations. Observation writes wait until
+ * the Datastream is resolved.
+ *
+ * <p>ThingTreePort receives a complete create set and does not have this reference-only mode; the
+ * common body and nested-entity operations live in {@link DatastreamWriteSupport}.
  */
 public final class DatastreamPort implements PortPlanner {
 
@@ -43,11 +50,19 @@ public final class DatastreamPort implements PortPlanner {
         ReferenceBlock.require(
             record, ReferenceBlock.PROPERTIES, ReferenceBlock.REFERENCE, StaEntities.DATASTREAM);
 
-    plan.parentLookup(StaEntities.THING, THING, FrostUrls.thingLookup(projectId, thingReference));
     String lookup = FrostUrls.datastreamLookup(projectId, datastreamReference, thingReference);
     List<String> missingForCreate = missingForCreate(record);
-    if (missingForCreate.isEmpty()) {
+    boolean creatable = missingForCreate.isEmpty();
+    if (creatable) {
       plan.ownLookup(StaEntities.DATASTREAM, DATASTREAM, lookup);
+      // Only the create needs the Thing. The Datastream lookup already filters by the Thing
+      // reference and the project, so the Thing is looked up only when that lookup misses.
+      plan.parentLookup(
+          StaEntities.THING,
+          THING,
+          FrostUrls.thingLookup(projectId, thingReference),
+          SubRequest.ifMissing(plan.id(DATASTREAM)),
+          null);
     } else {
       plan.parentLookup(
           StaEntities.DATASTREAM,
@@ -59,14 +74,18 @@ public final class DatastreamPort implements PortPlanner {
 
     ObjectNode body = DatastreamWriteSupport.body(record, datastreamReference, thingReference);
 
-    plan.write(
-        StaEntities.DATASTREAM,
-        DATASTREAM + "-update",
-        BatchMethod.PATCH,
-        SubRequest.reference(plan.id(DATASTREAM)),
-        SubRequest.ifResolved(plan.id(DATASTREAM)),
-        body,
-        true);
+    // A record with only the references and its Observations changes nothing on the Datastream,
+    // so it sends no update. Its Datastream lookup alone confirms the target of the Observations.
+    if (hasUpdateFields(body)) {
+      plan.write(
+          StaEntities.DATASTREAM,
+          DATASTREAM + "-update",
+          BatchMethod.PATCH,
+          SubRequest.reference(plan.id(DATASTREAM)),
+          SubRequest.ifResolved(plan.id(DATASTREAM)),
+          body,
+          true);
+    }
 
     // These lookups use the Datastream lookup reference. Keep them before the create below, which
     // shares that reference: after the create the reference resolves to the created Datastream,
@@ -83,7 +102,7 @@ public final class DatastreamPort implements PortPlanner {
         plan,
         null);
 
-    if (missingForCreate.isEmpty()) {
+    if (creatable) {
       ObjectNode created = body.deepCopy();
       StaEntities.link(created, StaEntities.THING, SubRequest.reference(plan.id(THING)));
       DatastreamWriteSupport.copyNested(record, created, StaEntities.SENSOR);
@@ -103,6 +122,7 @@ public final class DatastreamPort implements PortPlanner {
         StaEntities.membersOf(record, "Observations", StaEntities.OBSERVATION);
     for (int index = 0; index < observations.size(); index++) {
       ObjectNode observation = observations.get(index).deepCopy();
+      ObservationFeatureGate.removeAbsentFeature(observation);
       StaEntities.assignNestedToProject(observation, projectId);
       StaEntities.link(
           observation, StaEntities.DATASTREAM, SubRequest.reference(plan.id(DATASTREAM)));
@@ -119,6 +139,22 @@ public final class DatastreamPort implements PortPlanner {
           observation,
           true);
     }
+  }
+
+  /** Whether the body carries a Datastream field other than its two references. */
+  private static boolean hasUpdateFields(ObjectNode body) {
+    for (Map.Entry<String, JsonNode> field : body.properties()) {
+      if (!ReferenceBlock.PROPERTIES.equals(field.getKey())) {
+        return true;
+      }
+    }
+    for (Map.Entry<String, JsonNode> field : body.path(ReferenceBlock.PROPERTIES).properties()) {
+      String name = field.getKey();
+      if (!ReferenceBlock.REFERENCE.equals(name) && !ReferenceBlock.THING_REFERENCE.equals(name)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static List<String> missingForCreate(ObjectNode record) {

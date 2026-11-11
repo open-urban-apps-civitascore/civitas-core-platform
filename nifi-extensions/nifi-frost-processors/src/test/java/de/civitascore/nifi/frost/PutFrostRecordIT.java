@@ -30,8 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.DockerClientFactory;
 
 /**
- * Writes with each of the three ports against a <b>real FROST-Server</b> and reads back what
- * arrived.
+ * Writes with each port against a <b>real FROST-Server</b> and reads back what arrived.
  *
  * <p>The unit tests answer the processor from a loopback endpoint, which proves the document it
  * builds. They cannot prove that FROST accepts that document: the batch extension, the atomicity
@@ -157,7 +156,7 @@ class PutFrostRecordIT {
             .getFlowFilesForRelationship(PutFrostRecord.FAILURE)
             .get(0)
             .getAttribute(PutFrostRecord.ERROR_MESSAGE)
-            .contains("Thing has no Location"));
+            .contains("Thing has no GeoJSON Location"));
   }
 
   @Test
@@ -314,7 +313,39 @@ class PutFrostRecordIT {
             .getFlowFilesForRelationship(PutFrostRecord.FAILURE)
             .get(0)
             .getAttribute(PutFrostRecord.ERROR_MESSAGE)
-            .contains("Thing has no Location"));
+            .contains("Thing has no GeoJSON Location"));
+  }
+
+  @Test
+  void datastreamPort_failsANullFeatureWhenTheThingHasNoGeoJsonLocation() throws Exception {
+    // FROST derives a feature only from a GeoJSON Location. A text Location does not count, and a
+    // null FeatureOfInterest counts as absent.
+    String thingReference = "IT-DATASTREAM-TEXT-LOCATION";
+    String datastreamReference = "IT-DATASTREAM-TEXT-LOCATION-DS";
+    ObjectNode thing = (ObjectNode) MAPPER.readTree(thing(thingReference, "Text location"));
+    thing
+        .putArray("Locations")
+        .addObject()
+        .put("name", "Address")
+        .put("description", "Postal address")
+        .put("encodingType", "text/plain")
+        .put("location", "Main Street 1");
+    frost.post("/Projects(" + projectId + ")/Things", thing.toString());
+    ObjectNode record = datastream(thingReference, datastreamReference, "Temperature", "S", "21.5");
+    ((ObjectNode) record.at("/Observations/0")).putNull("FeatureOfInterest");
+    TestRunner runner = runner("Datastream");
+
+    runner.enqueue(MAPPER.writeValueAsBytes(record));
+    runner.run();
+
+    runner.assertTransferCount(PutFrostRecord.FAILURE, 1);
+    runner.assertTransferCount(PutFrostRecord.RETRY, 0);
+    assertTrue(
+        runner
+            .getFlowFilesForRelationship(PutFrostRecord.FAILURE)
+            .get(0)
+            .getAttribute(PutFrostRecord.ERROR_MESSAGE)
+            .contains("Thing has no GeoJSON Location"));
   }
 
   @Test
@@ -541,7 +572,10 @@ class PutFrostRecordIT {
     failed.assertAttributeEquals(PutFrostRecord.ERROR_ENTITY, "Observation");
     failed.assertAttributeEquals(PutFrostRecord.ERROR_STATUS, "400");
     assertTrue(failed.getAttribute(PutFrostRecord.ERROR_MESSAGE).contains("no FeatureOfInterest"));
-    assertTrue(failed.getAttribute(PutFrostRecord.ERROR_MESSAGE).contains("Thing has no Location"));
+    assertTrue(
+        failed
+            .getAttribute(PutFrostRecord.ERROR_MESSAGE)
+            .contains("Thing has no GeoJSON Location"));
   }
 
   @Test

@@ -1,0 +1,27 @@
+{
+  "requests" : [ {
+    "id" : "r0-ds",
+    "atomicityGroup" : "r0",
+    "method" : "get",
+    "url" : "Datastreams?$select=id&$top=1&$filter=properties/reference eq 'temperature' and properties/thingReference eq 'sensor-1' and Thing/Projects/id eq 5"
+  }, {
+    "id" : "r0-obs0-loc",
+    "atomicityGroup" : "r0",
+    "if" : "$r0-ds",
+    "method" : "get",
+    "url" : "$r0-ds/Thing/Locations?$select=id&$top=1&$filter=(encodingType eq 'application/geo+json' or encodingType eq 'application/vnd.geo+json')"
+  }, {
+    "id" : "r0-obs0",
+    "atomicityGroup" : "r0",
+    "if" : "$r0-obs0-loc",
+    "method" : "post",
+    "url" : "Observations",
+    "body" : {
+      "phenomenonTime" : "2026-09-18T07:00:00Z",
+      "result" : "18",
+      "Datastream" : {
+        "@iot.id" : "$r0-ds"
+      }
+    }
+  } ]
+}

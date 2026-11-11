@@ -104,9 +104,7 @@ public final class ObservationsPort implements PortPlanner {
    */
   private ObjectNode observation(ObjectNode record, RecordPlan plan, String projectId) {
     ObjectNode body = record.deepCopy();
-    if (!body.path("FeatureOfInterest").isObject()) {
-      body.remove("FeatureOfInterest");
-    }
+    ObservationFeatureGate.removeAbsentFeature(body);
     StaEntities.assignNestedToProject(body, projectId);
     StaEntities.link(body, StaEntities.DATASTREAM, SubRequest.reference(plan.id(PARENT)));
     return body;
