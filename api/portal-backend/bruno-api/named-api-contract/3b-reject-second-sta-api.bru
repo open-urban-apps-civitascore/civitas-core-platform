@@ -37,9 +37,8 @@ tests {
 docs {
   **Contract step 3b** — Reject a second `STA` API in one dataset.
 
-  A dataset has at most one `OWS` and at most one `STA` API. The FROST DataSink of step 1a backs
-  `STA`, so a 400 here can only come from the second `STA` entry. The database enforces the same
-  limit as a backstop.
+  A dataset has at most one `OWS`, one `STA` and one `NGSI_LD` API. The FROST DataSink of step 1a
+  backs `STA`, so a 400 here can only come from the second `STA` entry.
 
   **Precondition:** steps 1 to 1b ran.
 

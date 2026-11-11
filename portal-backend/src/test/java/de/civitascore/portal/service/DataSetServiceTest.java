@@ -981,6 +981,20 @@ class DataSetServiceTest {
     }
 
     @Test
+    @DisplayName("rejects a second NGSI_LD named API on the same dataset")
+    void rejectsSecondNgsiLdNamedApi() {
+      DataSet entity = new DataSet();
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setNamedApis(
+          List.of(
+              namedApi("ngsi-ld", ApiStandard.NGSI_LD), namedApi("partner", ApiStandard.NGSI_LD)));
+
+      assertThatThrownBy(() -> createService().postConvertToEntity(entity, input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("at most 1 NGSI_LD named API");
+    }
+
+    @Test
     @DisplayName("adds an OWS named API to a dataset that already has two STA named APIs")
     void addsOwsApiNextToExistingDuplicateStaApis() {
       UUID id = UUID.randomUUID();
@@ -1378,20 +1392,23 @@ class DataSetServiceTest {
     @Test
     @DisplayName("an absent or null notification allowlist is empty (secure default, R-49)")
     void notificationAllowlistEmptyByDefault() {
-      DataSet entity = dataSetWithActiveSinks(DataSinkType.NGSI_LD);
-      DataSetInputDTO input = new DataSetInputDTO();
       NamedApiInputDTO absent = namedApiInput("absent", ApiStandard.NGSI_LD, false);
       NamedApiInputDTO explicitNull = namedApiAllowlistInput("null", ApiStandard.NGSI_LD, null);
-      input.setNamedApis(List.of(absent, explicitNull));
       when(dataSetMapper.toNamedApiEntity(any()))
           .thenAnswer(inv -> new DataSetMapperImpl().toNamedApiEntity(inv.getArgument(0)));
 
-      createService().postConvertToEntity(entity, input);
+      for (NamedApiInputDTO api : List.of(absent, explicitNull)) {
+        DataSet entity = dataSetWithActiveSinks(DataSinkType.NGSI_LD);
+        DataSetInputDTO input = new DataSetInputDTO();
+        input.setNamedApis(List.of(api));
 
+        createService().postConvertToEntity(entity, input);
+
+        assertThat(entity.getNamedApis())
+            .extracting(NamedApi::getNotificationAllowlist)
+            .containsOnly(List.of());
+      }
       assertThat(absent.getNotificationAllowlist()).isEmpty();
-      assertThat(entity.getNamedApis())
-          .extracting(NamedApi::getNotificationAllowlist)
-          .containsOnly(List.of());
     }
 
     @Test
