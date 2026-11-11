@@ -1,18 +1,20 @@
 'use client'
 
-import { Copy, Globe, Layers, MoreVertical, Network, Timer } from 'lucide-react'
+import { Globe, Layers, MoreVertical, Network, Timer } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { ComponentType, MouseEvent, useState } from 'react'
 import { toast } from 'sonner'
 
 import { usePatchDataset } from '@/app/services/api/datasets/clientRequests'
+import { CopyButton } from '@/components/copy-button/CopyButton'
 import { GuardedLink } from '@/components/guarded-link/GuardedLink'
 import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { cn } from '@/lib/utils'
 import {
@@ -49,6 +51,7 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
 
   const router = useRouter()
   const patchDataset = usePatchDataset()
+  const copyToClipboard = useCopyToClipboard()
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
 
   const Icon = STANDARD_ICONS[api.standard]
@@ -72,14 +75,9 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
     e.stopPropagation()
   }
 
-  const handleCopyPath = async () => {
-    try {
-      await navigator.clipboard.writeText(api.previewUrl || `${window.location.origin}${pathPrefix}${api.slug}`)
-      toast.success(t('messages.copySuccess'))
-    } catch {
-      // Clipboard access can fail in insecure contexts; stay silent rather than misleading the user.
-    }
-  }
+  const getPathToCopy = () => api.previewUrl || `${window.location.origin}${pathPrefix}${api.slug}`
+
+  const handleCopyPath = () => copyToClipboard(getPathToCopy(), t('messages.copySuccess'))
 
   const handleConfirmDelete = async () => {
     const remainingInputs: NamedApiPayload[] = existingApis.filter(a => a.slug !== api.slug).map(toNamedApiPayload)
@@ -184,20 +182,13 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
             <span className="text-muted-foreground font-normal">{pathPrefix}</span>
             <strong>{api.slug}</strong>
           </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={e => {
-              suppressCardNavigation(e)
-              handleCopyPath()
-            }}
-            className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+          <CopyButton
+            text={getPathToCopy}
+            successMessage={t('messages.copySuccess')}
+            ariaLabel={t('actions.copyPath')}
+            onClick={suppressCardNavigation}
             data-testid={`apiCardCopy-${api.slug}`}
-            aria-label={t('actions.copyPath')}
-          >
-            <Copy className="h-4 w-4" />
-          </Button>
+          />
         </div>
 
         {hasNgsiLdLines && (

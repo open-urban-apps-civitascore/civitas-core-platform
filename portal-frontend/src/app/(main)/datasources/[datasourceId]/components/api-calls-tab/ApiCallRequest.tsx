@@ -1,8 +1,8 @@
-import { ChevronDown, Copy } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useFieldArray, UseFormReturn, useWatch } from 'react-hook-form'
-import { toast } from 'sonner'
 
+import { CopyButton } from '@/components/copy-button/CopyButton'
 import { TextField } from '@/components/form/fields/TextField'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -54,17 +54,6 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
     revalidateParameterNameCollisions()
   }
 
-  const handleCopyUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(
-        buildApiCallUrl(baseUrl ?? '', apiCall?.path ?? '', apiCall?.queryParameters ?? []),
-      )
-      toast.success(t('copySuccess'))
-    } catch {
-      // Clipboard access can fail in insecure contexts.
-    }
-  }
-
   return (
     <Collapsible open={isOpen} onOpenChange={onOpenChange} className="group/request">
       <div className="group/request-row flex items-center">
@@ -78,16 +67,12 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
         </CollapsibleTrigger>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={t('copyUrl')}
-              className="ml-2 size-8 text-muted-foreground opacity-0 hover:opacity-100 focus-visible:opacity-100 group-has-[[data-endpoint]:hover]/request-row:opacity-100"
-              onClick={handleCopyUrl}
-            >
-              <Copy />
-            </Button>
+            <CopyButton
+              text={() => buildApiCallUrl(baseUrl ?? '', apiCall?.path ?? '', apiCall?.queryParameters ?? [])}
+              successMessage={t('copySuccess')}
+              ariaLabel={t('copyUrl')}
+              className="ml-2 size-8 opacity-0 hover:opacity-100 focus-visible:opacity-100 group-has-[[data-endpoint]:hover]/request-row:opacity-100"
+            />
           </TooltipTrigger>
           <TooltipContent>{t('copyUrl')}</TooltipContent>
         </Tooltip>

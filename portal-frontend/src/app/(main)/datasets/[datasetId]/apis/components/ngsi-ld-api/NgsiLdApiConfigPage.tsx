@@ -6,6 +6,7 @@ import { useEffect, useMemo } from 'react'
 import { useForm, UseFormReturn } from 'react-hook-form'
 
 import { ContentCard } from '@/components/content-card/ContentCard'
+import { CopyButton } from '@/components/copy-button/CopyButton'
 import { DetailsFieldContainer } from '@/components/form/DetailsFieldContainer'
 import { Switch } from '@/components/form/fields/Switch'
 import { SubHeader } from '@/components/page-header/sub-header/SubHeader'
@@ -170,7 +171,15 @@ export const NgsiLdApiConfigPage = ({ dataset, existingApi, testId }: NgsiLdApiC
             {contextLinks.map(link => (
               <DetailsFieldContainer key={link.href} className="grid gap-1 last:border-b-0">
                 <span className="text-sm font-medium">{link.title}</span>
-                <span className="text-sm break-all text-muted-foreground">{link.href}</span>
+                <span className="flex items-center gap-2">
+                  <span className="flex-1 text-sm break-all text-muted-foreground">{link.href}</span>
+                  <CopyButton
+                    text={link.href}
+                    successMessage={t('ngsiLd.copyContextSuccess')}
+                    ariaLabel={t('ngsiLd.copyContext', { title: link.title ?? link.href })}
+                    data-testid={`ngsiLdCopyContext-${link.title ?? link.href}`}
+                  />
+                </span>
               </DetailsFieldContainer>
             ))}
           </ContentCard>

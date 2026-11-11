@@ -573,6 +573,8 @@
             "ngsiLd": {
               "contextsTitle": "JSON-LD-Kontexte",
               "contextsHint": "Verwende diese @context-URLs, um die Entitäten der einzelnen Entitätstypen zu lesen und zu schreiben.",
+              "copyContext": "@context-URL von {title} kopieren",
+              "copyContextSuccess": "URL wurde in die Zwischenablage kopiert.",
               "subscriptionsEnabled": "Subscriptions aktivieren",
               "subscriptionsEnabledHint": "Clients können über diese API Subscriptions auf Änderungen der Entitäten anlegen. Aus: Das Anlegen von Subscriptions wird abgelehnt. Bestehende Subscriptions werden bei der nächsten Freigabe gelöscht, wenn keine API dieses Datensatzes Subscriptions aktiviert hat. Sie können danach nicht wiederhergestellt werden.",
               "writesEnabled": "Datenschreibzugriffe aktivieren",

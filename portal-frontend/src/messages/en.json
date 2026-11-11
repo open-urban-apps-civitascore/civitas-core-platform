@@ -574,6 +574,8 @@
             "ngsiLd": {
               "contextsTitle": "JSON-LD Contexts",
               "contextsHint": "Use these @context URLs to read and write the entities of each entity type.",
+              "copyContext": "Copy @context URL of {title}",
+              "copyContextSuccess": "URL copied to clipboard.",
               "subscriptionsEnabled": "Enable subscriptions",
               "subscriptionsEnabledHint": "Clients can subscribe to changes of the entities through this API. Off: creating subscriptions is rejected. Existing subscriptions are deleted at the next release if no API of this Dataset has subscriptions on. They cannot be restored.",
               "writesEnabled": "Enable data writes",

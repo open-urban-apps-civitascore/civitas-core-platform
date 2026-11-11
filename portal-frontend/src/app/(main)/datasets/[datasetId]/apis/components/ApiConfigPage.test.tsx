@@ -751,4 +751,32 @@ describe('ApiConfigPage', () => {
       expect(namedApis.find(a => a.slug === 'other-api')?.notificationAllowlist).toEqual(['https://*.stadt-x.de/'])
     })
   })
+  describe('Context links', () => {
+    const ngsiLdApiWithLinks = () =>
+      makeExistingApi({
+        standard: 'NGSI_LD',
+        slug: 'existing-slug',
+        links: [
+          { rel: 'ngsi-ld-context', href: 'https://example.org/contexts/a.jsonld', title: 'TypeA' },
+          { rel: 'ngsi-ld-context', href: 'https://example.org/contexts/b.jsonld', title: 'TypeB' },
+        ],
+      })
+
+    it('copies the URL of a context and shows the success message', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: writeText }, configurable: true })
+      renderComponent({ apiType: API_TYPE_QUERY.NGSI_LD, existingApi: ngsiLdApiWithLinks() })
+
+      await userEvent.click(screen.getByTestId('ngsiLdCopyContext-TypeB'))
+
+      expect(writeText).toHaveBeenCalledWith('https://example.org/contexts/b.jsonld')
+      expect(toast.success).toHaveBeenCalledWith('ngsiLd.copyContextSuccess')
+    })
+
+    it('has one copy button for each context', () => {
+      renderComponent({ apiType: API_TYPE_QUERY.NGSI_LD, existingApi: ngsiLdApiWithLinks() })
+
+      expect(screen.getAllByRole('button', { name: 'ngsiLd.copyContext' })).toHaveLength(2)
+    })
+  })
 })
