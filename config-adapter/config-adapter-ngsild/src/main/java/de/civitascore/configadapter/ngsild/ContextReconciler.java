@@ -79,7 +79,7 @@ final class ContextReconciler {
   static boolean delete(Optional<DatasetState> dataset) {
     return dataset.isEmpty()
         || Boolean.FALSE.equals(dataset.get().released())
-            && !Boolean.TRUE.equals(dataset.get().sagaInFlight());
+            && Boolean.FALSE.equals(dataset.get().sagaInFlight());
   }
 
   // One folder must not stop the run: the next folders and the next run repeat the work.

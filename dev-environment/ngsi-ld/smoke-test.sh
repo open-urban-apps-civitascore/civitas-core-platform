@@ -308,11 +308,11 @@ check "old public @context path blocked at the gateway (D7)" "404" \
     "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $API_HOST" "$API/v1/contexts/$CTX_ID")"
 check "old public @context path blocked also with a login (D7)" "404" \
     "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $API_HOST" -H "$AUTH" "$API/v1/contexts/$CTX_ID")"
-routes_of() { # routes_of <dataset>: the number of APISIX routes of the Dataset
+routes_of() { # routes_of <dataset>: the number of APISIX routes of the Dataset; an error without a list
     curl -s -H "X-API-KEY: ${APISIX_ADMIN_KEY:-edd1c9f034335f136f87ad84b625c8f1}" \
         "${APISIX_ADMIN:-http://localhost:9180}/apisix/admin/routes" | python3 -c "
 import json,sys; d=json.load(sys.stdin)
-print(sum(1 for r in d.get('list', []) if '$1' in json.dumps(r['value'].get('uris', r['value'].get('uri')))))"
+print(sum(1 for r in d['list'] if '$1' in json.dumps(r['value'].get('uris', r['value'].get('uri')))) if isinstance(d.get('list'), list) else 'no route list: ' + json.dumps(d))"
 }
 check "guard plugin on the route of P" "1" "$(curl -s -H "X-API-KEY: ${APISIX_ADMIN_KEY:-edd1c9f034335f136f87ad84b625c8f1}" \
     "${APISIX_ADMIN:-http://localhost:9180}/apisix/admin/routes" | python3 -c "

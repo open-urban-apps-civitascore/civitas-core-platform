@@ -846,6 +846,7 @@ class NgsiLdSagaHandlerTest {
       state.put("poolId", POOL);
       state.put("openDataAccess", openData);
       state.put("status", status);
+      state.put("sagaInFlight", false);
       if (subscriptions != null) {
         state.put("subscriptionsEnabled", subscriptions);
       }
@@ -1026,6 +1027,19 @@ class NgsiLdSagaHandlerTest {
       Map<String, Object> state = new HashMap<>(platform.datasetStates.get(OTHER));
       state.put("sagaInFlight", true);
       platform.datasetStates.put(OTHER, state);
+      platform.contextMtimes.put(OTHER, OLDER);
+
+      SagaCommandResult result = execute("RECONCILE", Map.of());
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertTrue(platform.contextFolders.containsKey(OTHER));
+      assertEquals(0, result.resultData().get("contextFoldersDeleted"));
+    }
+
+    @Test
+    void keepsTheFolderWhenItIsUnknownWhetherASagaRuns() {
+      dataset(OTHER, false, "READY");
+      platform.datasetStates.get(OTHER).remove("sagaInFlight");
       platform.contextMtimes.put(OTHER, OLDER);
 
       SagaCommandResult result = execute("RECONCILE", Map.of());
