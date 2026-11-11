@@ -44,19 +44,17 @@ class PublishedStructureRegistrarTest {
 
   private void acceptWrites() {
     when(modelRegistryGateway.storeModel(any(), any(), any(), any(), any(), any(), any()))
-        .thenAnswer(
-            call -> {
-              String port = call.getArgument(2, String.class);
-              String logical = PortStructureGenerator.logicalUrn(port);
-              return new ModelPin(logical, logical + ":1.0.0", "1.0.0");
-            });
+        .thenAnswer(call -> {
+          String port = call.getArgument(2, String.class);
+          String logical = PortStructureGenerator.logicalUrn(port);
+          return new ModelPin(logical, logical + ":1.0.0", "1.0.0");
+        });
     when(publishedStructureRepository.save(any()))
-        .thenAnswer(
-            call -> {
-              PublishedStructure saved = call.getArgument(0, PublishedStructure.class);
-              rows.put(saved.getPort(), saved);
-              return saved;
-            });
+        .thenAnswer(call -> {
+          PublishedStructure saved = call.getArgument(0, PublishedStructure.class);
+          rows.put(saved.getPort(), saved);
+          return saved;
+        });
   }
 
   @Test

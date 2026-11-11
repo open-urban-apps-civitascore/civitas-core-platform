@@ -739,16 +739,15 @@ class DataStructureVersionServiceTest {
       dataStructure.setId(UUID.randomUUID());
       lenient()
           .when(dataStructureVersionMapper.toEntity(any()))
-          .thenAnswer(
-              invocation -> {
-                DataStructureVersionInputDTO input = invocation.getArgument(0);
-                DataStructureVersion entity = new DataStructureVersion();
-                entity.setDescription(input.getDescription());
-                entity.setModelName(input.getModelName());
-                entity.setImportedStructureUrns(input.getImportedStructureUrns());
-                entity.setDataStructureVersionStatus(input.getDataStructureVersionStatus());
-                return entity;
-              });
+          .thenAnswer(invocation -> {
+            DataStructureVersionInputDTO input = invocation.getArgument(0);
+            DataStructureVersion entity = new DataStructureVersion();
+            entity.setDescription(input.getDescription());
+            entity.setModelName(input.getModelName());
+            entity.setImportedStructureUrns(input.getImportedStructureUrns());
+            entity.setDataStructureVersionStatus(input.getDataStructureVersionStatus());
+            return entity;
+          });
       lenient()
           .when(dataStructureService.findByIdOrThrow(dataStructure.getId()))
           .thenReturn(dataStructure);

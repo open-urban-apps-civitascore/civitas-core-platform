@@ -126,24 +126,23 @@ public class KafkaCloudEventPublisher implements CloudEventPublisher {
 
   private void setupTimout(String topic, String messageId) {
     CompletableFuture.delayedExecutor(resultTimeoutMs, TimeUnit.MILLISECONDS)
-        .execute(
-            () -> {
-              CompletableFuture<ConfigResultEvent> pending = pendingRequests.remove(messageId);
-              if (pending != null && !pending.isDone()) {
-                pending.completeExceptionally(
-                    new CloudPublishException(
-                        "Timeout waiting for Config Adapter result: messageId="
-                            + messageId
-                            + ", timeout="
-                            + resultTimeoutMs
-                            + "ms"));
-                log.warn(
-                    "Timeout waiting for result: messageId={}, topic={}, timeout={}ms",
-                    messageId,
-                    topic,
-                    resultTimeoutMs);
-              }
-            });
+        .execute(() -> {
+          CompletableFuture<ConfigResultEvent> pending = pendingRequests.remove(messageId);
+          if (pending != null && !pending.isDone()) {
+            pending.completeExceptionally(
+                new CloudPublishException(
+                    "Timeout waiting for Config Adapter result: messageId="
+                        + messageId
+                        + ", timeout="
+                        + resultTimeoutMs
+                        + "ms"));
+            log.warn(
+                "Timeout waiting for result: messageId={}, topic={}, timeout={}ms",
+                messageId,
+                topic,
+                resultTimeoutMs);
+          }
+        });
   }
 
   private void publish(

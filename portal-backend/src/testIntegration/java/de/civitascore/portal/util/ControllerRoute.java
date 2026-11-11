@@ -31,14 +31,11 @@ public record ControllerRoute(String pattern, HttpMethod method, HandlerMethod h
     RequestMappingInfo info = entry.getKey();
     Set<RequestMethod> methods = info.getMethodsCondition().getMethods();
     return info.getPathPatternsCondition().getPatternValues().stream()
-        .flatMap(
-            pattern ->
-                methods.isEmpty()
-                    ? Stream.of(new ControllerRoute(pattern, null, entry.getValue()))
-                    : methods.stream()
-                        .map(
-                            method ->
-                                new ControllerRoute(
-                                    pattern, method.asHttpMethod(), entry.getValue())));
+        .flatMap(pattern ->
+            methods.isEmpty()
+                ? Stream.of(new ControllerRoute(pattern, null, entry.getValue()))
+                : methods.stream()
+                    .map(method ->
+                        new ControllerRoute(pattern, method.asHttpMethod(), entry.getValue())));
   }
 }

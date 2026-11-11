@@ -204,13 +204,12 @@ public class HttpConnectorRules implements ConnectorRules {
     }
     boolean collides =
         apiCalls.stream()
-            .flatMap(
-                apiCall ->
-                    Stream.concat(
-                        parameterNames(apiCall).stream(),
-                        apiCall.pagination() == null
-                            ? Stream.empty()
-                            : paginationNames(apiCall.pagination()).stream()))
+            .flatMap(apiCall ->
+                Stream.concat(
+                    parameterNames(apiCall).stream(),
+                    apiCall.pagination() == null
+                        ? Stream.empty()
+                        : paginationNames(apiCall.pagination()).stream()))
             .anyMatch(sent::collidesWith);
     if (collides) {
       violations.add(

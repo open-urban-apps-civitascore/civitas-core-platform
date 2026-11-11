@@ -392,18 +392,16 @@ class PipelineClosureValidatorTest {
       closureOf(PIPELINE_URN, Set.of(ELEMENT_URN), Set.of(ELEMENT_URN));
       closureOf(OTHER_PIPELINE_URN, Set.of(STRUCTURE_URN), Set.of(STRUCTURE_URN));
 
-      assertThatThrownBy(
-              () ->
-                  validator()
-                      .validate(
-                          List.of(
-                              pipeline(pipelineId, PIPELINE_URN),
-                              pipeline(otherPipeline, OTHER_PIPELINE_URN))))
-          .satisfies(
-              thrown ->
-                  assertThat(blockedPipelinesOf(thrown))
-                      .as("one attempt names everything that needs repairing")
-                      .containsExactly(pipelineId, otherPipeline));
+      assertThatThrownBy(() ->
+              validator()
+                  .validate(
+                      List.of(
+                          pipeline(pipelineId, PIPELINE_URN),
+                          pipeline(otherPipeline, OTHER_PIPELINE_URN))))
+          .satisfies(thrown ->
+              assertThat(blockedPipelinesOf(thrown))
+                  .as("one attempt names everything that needs repairing")
+                  .containsExactly(pipelineId, otherPipeline));
     }
   }
 
@@ -493,11 +491,10 @@ class PipelineClosureValidatorTest {
       denyEveryStructure();
 
       assertThatThrownBy(() -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN))))
-          .satisfies(
-              thrown ->
-                  assertThat(blockedPipelinesOf(thrown))
-                      .as("a draft reason would confirm the structure exists")
-                      .containsExactly(pipelineId));
+          .satisfies(thrown ->
+              assertThat(blockedPipelinesOf(thrown))
+                  .as("a draft reason would confirm the structure exists")
+                  .containsExactly(pipelineId));
     }
 
     @Test
@@ -517,10 +514,8 @@ class PipelineClosureValidatorTest {
 
       assertThat(infos)
           .extracting(ILoggingEvent::getFormattedMessage)
-          .anyMatch(
-              message ->
-                  message.contains(dataSource.getId().toString())
-                      && message.contains("still a draft"));
+          .anyMatch(message ->
+              message.contains(dataSource.getId().toString()) && message.contains("still a draft"));
     }
 
     @Test

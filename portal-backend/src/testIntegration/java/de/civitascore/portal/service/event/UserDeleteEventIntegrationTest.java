@@ -23,16 +23,11 @@ class UserDeleteEventIntegrationTest extends BaseEventPublishingIntegrationTest 
 
     await()
         .atMost(Duration.ofSeconds(5))
-        .untilAsserted(
-            () -> {
-              UserRepresentation keycloakUser =
-                  keycloakAdminClient
-                      .realm("civitas-core")
-                      .users()
-                      .get(externalId)
-                      .toRepresentation();
-              assertThat(keycloakUser).isNotNull();
-            });
+        .untilAsserted(() -> {
+          UserRepresentation keycloakUser =
+              keycloakAdminClient.realm("civitas-core").users().get(externalId).toRepresentation();
+          assertThat(keycloakUser).isNotNull();
+        });
 
     userService.deleteById(userId);
 
@@ -40,17 +35,16 @@ class UserDeleteEventIntegrationTest extends BaseEventPublishingIntegrationTest 
 
     await()
         .atMost(Duration.ofSeconds(10))
-        .untilAsserted(
-            () -> {
-              Assertions.assertThrows(
-                  Exception.class,
-                  () ->
-                      keycloakAdminClient
-                          .realm("civitas-core")
-                          .users()
-                          .get(externalId)
-                          .toRepresentation(),
-                  "User should be deleted from Keycloak");
-            });
+        .untilAsserted(() -> {
+          Assertions.assertThrows(
+              Exception.class,
+              () ->
+                  keycloakAdminClient
+                      .realm("civitas-core")
+                      .users()
+                      .get(externalId)
+                      .toRepresentation(),
+              "User should be deleted from Keycloak");
+        });
   }
 }

@@ -88,12 +88,11 @@ class GroupMemberBackfillIntegrationTest extends BaseEventPublishingIntegrationT
 
     await()
         .atMost(Duration.ofSeconds(15))
-        .untilAsserted(
-            () ->
-                assertThat(findKeycloakGroupMembers(externalId))
-                    .as("Backfill should re-add the portal member to the Keycloak group")
-                    .hasSize(1)
-                    .anyMatch(m -> m.getId().equals(user.getExternalId())));
+        .untilAsserted(() ->
+            assertThat(findKeycloakGroupMembers(externalId))
+                .as("Backfill should re-add the portal member to the Keycloak group")
+                .hasSize(1)
+                .anyMatch(m -> m.getId().equals(user.getExternalId())));
   }
 
   @Test
@@ -127,10 +126,9 @@ class GroupMemberBackfillIntegrationTest extends BaseEventPublishingIntegrationT
     await()
         .during(Duration.ofSeconds(3))
         .atMost(Duration.ofSeconds(5))
-        .untilAsserted(
-            () ->
-                assertThat(findKeycloakGroupMembers(externalId))
-                    .as("Disabled backfill must not touch Keycloak membership")
-                    .isEmpty());
+        .untilAsserted(() ->
+            assertThat(findKeycloakGroupMembers(externalId))
+                .as("Disabled backfill must not touch Keycloak membership")
+                .isEmpty());
   }
 }

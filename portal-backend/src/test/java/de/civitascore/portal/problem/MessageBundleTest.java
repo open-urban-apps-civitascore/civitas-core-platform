@@ -17,13 +17,10 @@ class MessageBundleTest {
   @Test
   void everyCatalogType_hasTitleAndDetail() {
     assertThat(ProblemType.values())
-        .allSatisfy(
-            type -> {
-              assertThat(message("problem." + type.name() + ".title")).as(type.name()).isNotBlank();
-              assertThat(message("problem." + type.name() + ".detail"))
-                  .as(type.name())
-                  .isNotBlank();
-            });
+        .allSatisfy(type -> {
+          assertThat(message("problem." + type.name() + ".title")).as(type.name()).isNotBlank();
+          assertThat(message("problem." + type.name() + ".detail")).as(type.name()).isNotBlank();
+        });
   }
 
   @Test
@@ -35,11 +32,10 @@ class MessageBundleTest {
 
     assertThat(freeForm)
         .isNotEmpty()
-        .allSatisfy(
-            type ->
-                assertThat(message("problem." + type.name() + ".example"))
-                    .as(type.name())
-                    .isNotBlank());
+        .allSatisfy(type ->
+            assertThat(message("problem." + type.name() + ".example"))
+                .as(type.name())
+                .isNotBlank());
   }
 
   /** Fails when a Spring upgrade adds a framework error whose detail would echo client input. */
@@ -53,11 +49,10 @@ class MessageBundleTest {
 
     assertThat(frameworkExceptions)
         .isNotEmpty()
-        .allSatisfy(
-            exception ->
-                assertThat(message("problemDetail." + exception.getName()))
-                    .as(exception.getName())
-                    .isNotBlank());
+        .allSatisfy(exception ->
+            assertThat(message("problemDetail." + exception.getName()))
+                .as(exception.getName())
+                .isNotBlank());
   }
 
   @Test

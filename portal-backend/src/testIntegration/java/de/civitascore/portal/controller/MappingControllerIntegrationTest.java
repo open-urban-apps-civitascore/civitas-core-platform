@@ -208,9 +208,8 @@ class MappingControllerIntegrationTest extends BaseKeycloakIntegrationTest {
         Map.of(
             "title", "Changed", "fields", Map.of(), "positions", Map.of("$.id", Map.of("x", 1.5)));
     return Stream.of("POST", "PUT")
-        .flatMap(
-            method ->
-                Stream.of(arguments(method, withoutFields), arguments(method, positionWithoutY)));
+        .flatMap(method ->
+            Stream.of(arguments(method, withoutFields), arguments(method, positionWithoutY)));
   }
 
   @Test

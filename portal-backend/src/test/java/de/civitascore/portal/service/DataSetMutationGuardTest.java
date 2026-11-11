@@ -108,10 +108,8 @@ class DataSetMutationGuardTest {
     @Test
     @DisplayName("Should pass when the parent dataset is DRAFT without a pending saga")
     void shouldPassWhenParentIsDraftWithoutSaga() {
-      assertThatCode(
-              () ->
-                  guard.requireMutable(
-                      subEntityOf(dataSet(DataSetStatus.DRAFT, null)), "update Layer"))
+      assertThatCode(() ->
+              guard.requireMutable(subEntityOf(dataSet(DataSetStatus.DRAFT, null)), "update Layer"))
           .doesNotThrowAnyException();
     }
 

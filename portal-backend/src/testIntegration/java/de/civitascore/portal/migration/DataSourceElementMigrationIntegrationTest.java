@@ -282,12 +282,11 @@ class DataSourceElementMigrationIntegrationTest {
 
   private static Map<String, Object> withoutNulls(Map<String, Object> row) {
     Map<String, Object> present = new LinkedHashMap<>();
-    row.forEach(
-        (column, value) -> {
-          if (value != null) {
-            present.put(column, value);
-          }
-        });
+    row.forEach((column, value) -> {
+      if (value != null) {
+        present.put(column, value);
+      }
+    });
     return present;
   }
 

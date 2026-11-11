@@ -30,13 +30,12 @@ class GroupSyncIntegrationTest extends BaseEventPublishingIntegrationTest {
 
     await()
         .atMost(Duration.ofSeconds(10))
-        .untilAsserted(
-            () -> {
-              List<GroupRepresentation> keycloakGroups = findKeycloakGroups();
-              assertThat(keycloakGroups)
-                  .as("Group should be created in Keycloak")
-                  .anyMatch(g -> g.getName().equals(createdGroup.getName()));
-            });
+        .untilAsserted(() -> {
+          List<GroupRepresentation> keycloakGroups = findKeycloakGroups();
+          assertThat(keycloakGroups)
+              .as("Group should be created in Keycloak")
+              .anyMatch(g -> g.getName().equals(createdGroup.getName()));
+        });
   }
 
   @Test
@@ -68,13 +67,12 @@ class GroupSyncIntegrationTest extends BaseEventPublishingIntegrationTest {
 
     await()
         .atMost(Duration.ofSeconds(10))
-        .untilAsserted(
-            () -> {
-              List<GroupRepresentation> keycloakGroups = findKeycloakGroups();
-              assertThat(keycloakGroups)
-                  .as("Group should be deleted from Keycloak")
-                  .noneMatch(g -> g.getName().equals(groupName));
-            });
+        .untilAsserted(() -> {
+          List<GroupRepresentation> keycloakGroups = findKeycloakGroups();
+          assertThat(keycloakGroups)
+              .as("Group should be deleted from Keycloak")
+              .noneMatch(g -> g.getName().equals(groupName));
+        });
   }
 
   @Test
@@ -87,10 +85,8 @@ class GroupSyncIntegrationTest extends BaseEventPublishingIntegrationTest {
 
     await()
         .atMost(Duration.ofSeconds(10))
-        .untilAsserted(
-            () ->
-                assertThat(findKeycloakGroups())
-                    .anyMatch(g -> g.getName().equals(group.getName())));
+        .untilAsserted(() ->
+            assertThat(findKeycloakGroups()).anyMatch(g -> g.getName().equals(group.getName())));
 
     var userInput = createValidUserInput();
     var user = userService.create(userInput);
@@ -102,14 +98,13 @@ class GroupSyncIntegrationTest extends BaseEventPublishingIntegrationTest {
 
     await()
         .atMost(Duration.ofSeconds(15))
-        .untilAsserted(
-            () -> {
-              var userGroups = findKeycloakUserGroups(user.getExternalId());
-              assertThat(userGroups)
-                  .as("User should be in group in Keycloak")
-                  .hasSize(1)
-                  .anyMatch(g -> g.getName().equals(group.getName()));
-            });
+        .untilAsserted(() -> {
+          var userGroups = findKeycloakUserGroups(user.getExternalId());
+          assertThat(userGroups)
+              .as("User should be in group in Keycloak")
+              .hasSize(1)
+              .anyMatch(g -> g.getName().equals(group.getName()));
+        });
   }
 
   @Test
@@ -142,14 +137,13 @@ class GroupSyncIntegrationTest extends BaseEventPublishingIntegrationTest {
 
     await()
         .atMost(Duration.ofSeconds(15))
-        .untilAsserted(
-            () -> {
-              var userGroups = findKeycloakUserGroups(user.getExternalId());
-              assertThat(userGroups)
-                  .as("User must still be a member after portal-side rename")
-                  .hasSize(1)
-                  .anyMatch(g -> g.getName().equals(newName));
-            });
+        .untilAsserted(() -> {
+          var userGroups = findKeycloakUserGroups(user.getExternalId());
+          assertThat(userGroups)
+              .as("User must still be a member after portal-side rename")
+              .hasSize(1)
+              .anyMatch(g -> g.getName().equals(newName));
+        });
   }
 
   @Test
@@ -166,12 +160,11 @@ class GroupSyncIntegrationTest extends BaseEventPublishingIntegrationTest {
 
     await()
         .atMost(Duration.ofSeconds(15))
-        .untilAsserted(
-            () ->
-                assertThat(findKeycloakGroupMembers(group.getExternalId()))
-                    .as("Created group should contain the member in Keycloak")
-                    .hasSize(1)
-                    .anyMatch(m -> m.getId().equals(user.getExternalId())));
+        .untilAsserted(() ->
+            assertThat(findKeycloakGroupMembers(group.getExternalId()))
+                .as("Created group should contain the member in Keycloak")
+                .hasSize(1)
+                .anyMatch(m -> m.getId().equals(user.getExternalId())));
   }
 
   @Test
@@ -188,11 +181,10 @@ class GroupSyncIntegrationTest extends BaseEventPublishingIntegrationTest {
 
     await()
         .atMost(Duration.ofSeconds(15))
-        .untilAsserted(
-            () ->
-                assertThat(findKeycloakGroupMembers(group.getExternalId()))
-                    .hasSize(1)
-                    .anyMatch(m -> m.getId().equals(user1.getExternalId())));
+        .untilAsserted(() ->
+            assertThat(findKeycloakGroupMembers(group.getExternalId()))
+                .hasSize(1)
+                .anyMatch(m -> m.getId().equals(user1.getExternalId())));
 
     // Replace members with user2 only: user1 must be removed, user2 added.
     GroupInputDTO updateInput = new GroupInputDTO();
@@ -202,12 +194,11 @@ class GroupSyncIntegrationTest extends BaseEventPublishingIntegrationTest {
 
     await()
         .atMost(Duration.ofSeconds(15))
-        .untilAsserted(
-            () ->
-                assertThat(findKeycloakGroupMembers(group.getExternalId()))
-                    .as("Update should add user2 and remove user1")
-                    .hasSize(1)
-                    .anyMatch(m -> m.getId().equals(user2.getExternalId())));
+        .untilAsserted(() ->
+            assertThat(findKeycloakGroupMembers(group.getExternalId()))
+                .as("Update should add user2 and remove user1")
+                .hasSize(1)
+                .anyMatch(m -> m.getId().equals(user2.getExternalId())));
   }
 
   @Test
@@ -238,12 +229,11 @@ class GroupSyncIntegrationTest extends BaseEventPublishingIntegrationTest {
 
     await()
         .atMost(Duration.ofSeconds(15))
-        .untilAsserted(
-            () ->
-                assertThat(findKeycloakGroupMembers(group.getExternalId()))
-                    .as("Only the synced member is added; the unsynced one is skipped")
-                    .hasSize(1)
-                    .anyMatch(m -> m.getId().equals(synced.getExternalId())));
+        .untilAsserted(() ->
+            assertThat(findKeycloakGroupMembers(group.getExternalId()))
+                .as("Only the synced member is added; the unsynced one is skipped")
+                .hasSize(1)
+                .anyMatch(m -> m.getId().equals(synced.getExternalId())));
   }
 
   @Test
@@ -268,10 +258,9 @@ class GroupSyncIntegrationTest extends BaseEventPublishingIntegrationTest {
 
     await()
         .atMost(Duration.ofSeconds(15))
-        .untilAsserted(
-            () ->
-                assertThat(findKeycloakUserGroups(user.getExternalId()))
-                    .as("All Keycloak memberships must be removed")
-                    .isEmpty());
+        .untilAsserted(() ->
+            assertThat(findKeycloakUserGroups(user.getExternalId()))
+                .as("All Keycloak memberships must be removed")
+                .isEmpty());
   }
 }

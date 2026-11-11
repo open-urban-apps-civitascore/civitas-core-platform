@@ -60,13 +60,12 @@ class ProblemResponsesCustomizerTest {
 
     assertThat(responses)
         .containsOnlyKeys("401", "403", "500")
-        .allSatisfy(
-            (code, response) ->
-                assertThat(response.get$ref())
-                    .isIn(
-                        "#/components/responses/Unauthorized",
-                        "#/components/responses/Forbidden",
-                        "#/components/responses/InternalServerError"));
+        .allSatisfy((code, response) ->
+            assertThat(response.get$ref())
+                .isIn(
+                    "#/components/responses/Unauthorized",
+                    "#/components/responses/Forbidden",
+                    "#/components/responses/InternalServerError"));
   }
 
   private ApiResponses customize(String fixtureMethod) {

@@ -413,11 +413,10 @@ public class DataSetService
             entity.getNamedApis().stream()
                 .filter(api -> incomingSlugs.contains(api.getSlug()))
                 .toList())
-        .ifPresent(
-            target ->
-                layerRepository
-                    .findByDataSetId(entity.getId())
-                    .forEach(layer -> layer.setNamedApi(target)));
+        .ifPresent(target ->
+            layerRepository
+                .findByDataSetId(entity.getId())
+                .forEach(layer -> layer.setNamedApi(target)));
   }
 
   /**
@@ -1091,26 +1090,25 @@ public class DataSetService
       if (resultHasRouteIds) {
         dataSet
             .getNamedApis()
-            .forEach(
-                api -> {
-                  String incomingRouteId = result.routeIds().get(api.getSlug());
-                  if (incomingRouteId == null) {
-                    // Already logged as unprovisioned above; preserve current routeId.
-                    return;
-                  }
-                  String currentRouteId = api.getRouteId();
-                  if (currentRouteId != null && !currentRouteId.equals(incomingRouteId)) {
-                    log.error(
-                        "drift={} dataset={} slug={} previous={} incoming={} — prior APISIX route"
-                            + " is likely leaked.",
-                        DRIFT_REPLACED_ROUTEID,
-                        dataSet.getId(),
-                        Encode.forJava(api.getSlug()),
-                        Encode.forJava(currentRouteId),
-                        Encode.forJava(incomingRouteId));
-                  }
-                  api.setRouteId(incomingRouteId);
-                });
+            .forEach(api -> {
+              String incomingRouteId = result.routeIds().get(api.getSlug());
+              if (incomingRouteId == null) {
+                // Already logged as unprovisioned above; preserve current routeId.
+                return;
+              }
+              String currentRouteId = api.getRouteId();
+              if (currentRouteId != null && !currentRouteId.equals(incomingRouteId)) {
+                log.error(
+                    "drift={} dataset={} slug={} previous={} incoming={} — prior APISIX route"
+                        + " is likely leaked.",
+                    DRIFT_REPLACED_ROUTEID,
+                    dataSet.getId(),
+                    Encode.forJava(api.getSlug()),
+                    Encode.forJava(currentRouteId),
+                    Encode.forJava(incomingRouteId));
+              }
+              api.setRouteId(incomingRouteId);
+            });
       }
     } else if (result.routeIds() != null && !result.routeIds().isEmpty()) {
       log.error(

@@ -492,15 +492,13 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
       document.put("user", "mqttuser");
       document.put("password", "ENC(previous-release-ciphertext)");
       DataSource dataSource =
-          portalData.dataSource(
-              b ->
-                  b.connectorType(ConnectorType.MQTT)
-                      .dataStructureVersion(
-                          portalData.dataStructureVersion(
-                              portalData.dataStructure(),
-                              v ->
-                                  v.dataStructureVersionStatus(
-                                      DataStructureVersionStatus.AVAILABLE))));
+          portalData.dataSource(b ->
+              b.connectorType(ConnectorType.MQTT)
+                  .dataStructureVersion(
+                      portalData.dataStructureVersion(
+                          portalData.dataStructure(),
+                          v ->
+                              v.dataStructureVersionStatus(DataStructureVersionStatus.AVAILABLE))));
       return portalData.attachSourceConfiguration(dataSource, document).getId().toString();
     }
 
@@ -548,19 +546,19 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
 
     private static String connector(String password) {
       return """
-            { "connectorType": "HTTP",
-              "baseUrl": "https://api.example.org/v1",
-              "authentication": { "type": "BASIC", "username": "reader", "password": "%s" },
-              "apiCalls": [ %s ] }
-            """
+      { "connectorType": "HTTP",
+        "baseUrl": "https://api.example.org/v1",
+        "authentication": { "type": "BASIC", "username": "reader", "password": "%s" },
+        "apiCalls": [ %s ] }
+      """
           .formatted(password, VALID_API_CALL);
     }
 
     private static String body(String name, String connector, UUID dsvId) {
       return """
-          { "name": "%s", "description": "contract — HTTP", "connector": %s,
-            "dataStructureVersionId": "%s" }
-          """
+      { "name": "%s", "description": "contract — HTTP", "connector": %s,
+        "dataStructureVersionId": "%s" }
+      """
           .formatted(name, connector, dsvId);
     }
 
@@ -686,12 +684,8 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
             JSONCompareMode.LENIENT);
       }
       assertThat(ciphertexts)
-          .allSatisfy(
-              ciphertext ->
-                  assertThat(ciphertext)
-                      .isNotBlank()
-                      .isNotEqualTo(PASSWORD)
-                      .isNotEqualTo("********"));
+          .allSatisfy(ciphertext ->
+              assertThat(ciphertext).isNotBlank().isNotEqualTo(PASSWORD).isNotEqualTo("********"));
       assertThat(storedSecrets(id, secrets)).isEqualTo(ciphertexts);
       assertThat((String) JsonPath.read(responses.getLast(), "$.dataSourceStatus"))
           .isEqualTo("AVAILABLE");

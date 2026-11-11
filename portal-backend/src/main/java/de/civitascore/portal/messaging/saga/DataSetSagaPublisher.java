@@ -184,12 +184,11 @@ public class DataSetSagaPublisher {
     return modelRegistryGateway
         .fetchPayload(urn)
         .map(ModelRegistryGateway.RegistryDocument::content)
-        .orElseThrow(
-            () ->
-                new InvalidInputException(
-                    entityName,
-                    entityId,
-                    "Stored configuration not found in the model registry: " + urn));
+        .orElseThrow(() ->
+            new InvalidInputException(
+                entityName,
+                entityId,
+                "Stored configuration not found in the model registry: " + urn));
   }
 
   /** The datasinks of the dataset in the given states, regardless of pipeline attachment. */
@@ -370,12 +369,11 @@ public class DataSetSagaPublisher {
     return modelRegistryGateway
         .fetchInlinedModel(urn)
         .filter(model -> !model.isEmpty())
-        .orElseThrow(
-            () ->
-                new InvalidInputException(
-                    resourceType,
-                    resourceInfo,
-                    "Referenced Data structure " + urn + " not found or has no model"));
+        .orElseThrow(() ->
+            new InvalidInputException(
+                resourceType,
+                resourceInfo,
+                "Referenced Data structure " + urn + " not found or has no model"));
   }
 
   /**
@@ -454,12 +452,11 @@ public class DataSetSagaPublisher {
         modelRegistryGateway
             .fetchPayload(urn)
             .map(ModelRegistryGateway.RegistryDocument::content)
-            .orElseThrow(
-                () ->
-                    new InvalidInputException(
-                        "Pipeline",
-                        pipeline.getId(),
-                        "Referenced artifact not found in the model registry: " + urn)));
+            .orElseThrow(() ->
+                new InvalidInputException(
+                    "Pipeline",
+                    pipeline.getId(),
+                    "Referenced artifact not found in the model registry: " + urn)));
     return modelRegistryGateway.dependencyUrns(urn);
   }
 
@@ -496,10 +493,9 @@ public class DataSetSagaPublisher {
 
   private static List<Pipeline> withoutStopped(Collection<Pipeline> pipelines) {
     return pipelines.stream()
-        .filter(
-            pipeline ->
-                pipeline.getRuntimeStatus() == null
-                    || pipeline.getRuntimeStatus().getState() != PipelineRuntimeState.STOPPED)
+        .filter(pipeline ->
+            pipeline.getRuntimeStatus() == null
+                || pipeline.getRuntimeStatus().getState() != PipelineRuntimeState.STOPPED)
         .toList();
   }
 
@@ -509,14 +505,13 @@ public class DataSetSagaPublisher {
       return null;
     }
     return dataset.getNamedApis().stream()
-        .map(
-            api ->
-                new NamedApi(
-                    api.getSlug(),
-                    api.getStandard().name(),
-                    api.getVersion(),
-                    api.getName(),
-                    api.getDescription()))
+        .map(api ->
+            new NamedApi(
+                api.getSlug(),
+                api.getStandard().name(),
+                api.getVersion(),
+                api.getName(),
+                api.getDescription()))
         .toList();
   }
 
@@ -580,13 +575,12 @@ public class DataSetSagaPublisher {
             : modelRegistryGateway
                 .fetchPayload(pipeline.getModelUrn())
                 .map(ModelRegistryGateway.RegistryDocument::content)
-                .orElseThrow(
-                    () ->
-                        new InvalidInputException(
-                            "Pipeline",
-                            pipeline.getId(),
-                            "Stored pipeline definition not found in the model registry: "
-                                + pipeline.getModelUrn()));
+                .orElseThrow(() ->
+                    new InvalidInputException(
+                        "Pipeline",
+                        pipeline.getId(),
+                        "Stored pipeline definition not found in the model registry: "
+                            + pipeline.getModelUrn()));
     return new DataPipeline(
         pipeline.getId().toString(),
         String.valueOf(pipeline.getVersion()),

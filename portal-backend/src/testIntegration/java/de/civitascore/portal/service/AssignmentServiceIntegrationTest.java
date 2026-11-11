@@ -46,9 +46,8 @@ class AssignmentServiceIntegrationTest extends BaseKeycloakIntegrationTest {
         portalData.role(
             b -> b.roleType(RoleType.DATA).description("Test DATA role for assignment testing"));
     testSystemRole =
-        portalData.role(
-            b ->
-                b.roleType(RoleType.SYSTEM).description("Test SYSTEM role for assignment testing"));
+        portalData.role(b ->
+            b.roleType(RoleType.SYSTEM).description("Test SYSTEM role for assignment testing"));
     testDataSet =
         portalData.dataSet(
             b -> b.description("Test dataset for assignment testing").openDataAccess(false));
@@ -642,11 +641,10 @@ class AssignmentServiceIntegrationTest extends BaseKeycloakIntegrationTest {
 
       assertThat(results).hasSize(2);
       assertThat(results)
-          .allSatisfy(
-              a -> {
-                assertThat(a.getScopeType()).isEqualTo(ScopeType.DATAPOOL);
-                assertThat(a.getDataPool().getId()).isEqualTo(testDataPool.getId());
-              });
+          .allSatisfy(a -> {
+            assertThat(a.getScopeType()).isEqualTo(ScopeType.DATAPOOL);
+            assertThat(a.getDataPool().getId()).isEqualTo(testDataPool.getId());
+          });
     }
 
     @Test
@@ -708,11 +706,10 @@ class AssignmentServiceIntegrationTest extends BaseKeycloakIntegrationTest {
 
       assertThat(results).hasSize(2);
       assertThat(results)
-          .allSatisfy(
-              a -> {
-                assertThat(a.getScopeType()).isEqualTo(ScopeType.DATASET);
-                assertThat(a.getDataset().getId()).isEqualTo(testDataSet.getId());
-              });
+          .allSatisfy(a -> {
+            assertThat(a.getScopeType()).isEqualTo(ScopeType.DATASET);
+            assertThat(a.getDataset().getId()).isEqualTo(testDataSet.getId());
+          });
     }
 
     @Test

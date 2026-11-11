@@ -322,15 +322,14 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
         .stream()
         .filter(result -> !result.getId().equals(entity.getId()))
         .findFirst()
-        .ifPresent(
-            _ -> {
-              throw new UniqueConstraintViolationException(
-                  Pipeline.class.getSimpleName(),
-                  "name",
-                  entity.getName(),
-                  "datasetId",
-                  entity.getDataSet().getId().toString());
-            });
+        .ifPresent(_ -> {
+          throw new UniqueConstraintViolationException(
+              Pipeline.class.getSimpleName(),
+              "name",
+              entity.getName(),
+              "datasetId",
+              entity.getDataSet().getId().toString());
+        });
   }
 
   /** Does not confirm data loss; see {@link #deleteById(UUID, boolean)}. */

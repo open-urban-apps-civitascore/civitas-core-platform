@@ -457,14 +457,12 @@ class DataSourceConnectionTestServiceTest {
 
     static Stream<Arguments> changedValuesInEveryStatus() {
       return Stream.of(DataSourceStatus.values())
-          .flatMap(
-              status ->
-                  changedValues()
-                      .map(
-                          values -> {
-                            Object[] each = values.get();
-                            return arguments(status, each[0], each[1], each[2], each[3]);
-                          }));
+          .flatMap(status ->
+              changedValues()
+                  .map(values -> {
+                    Object[] each = values.get();
+                    return arguments(status, each[0], each[1], each[2], each[3]);
+                  }));
     }
 
     @ParameterizedTest(name = "{0}: {1} with {2}")
@@ -596,16 +594,15 @@ class DataSourceConnectionTestServiceTest {
     void dsnRepeatingAParameter_isRefused() {
       UUID id = savedDataSource(DataSourceStatus.DRAFT, sql(PLAIN_PASSWORD));
 
-      assertThatThrownBy(
-              () ->
-                  service.test(
-                      id,
-                      input(
-                          "{'connectorType':'SQL','driver':'postgres','dsn':"
-                              + "'postgres://db.example:5432/city?sslmode=require&sslmode=disable',"
-                              + "'table':'readings','columns':['id'],'user':'reader',"
-                              + "'password':'********'}",
-                          null)))
+      assertThatThrownBy(() ->
+              service.test(
+                  id,
+                  input(
+                      "{'connectorType':'SQL','driver':'postgres','dsn':"
+                          + "'postgres://db.example:5432/city?sslmode=require&sslmode=disable',"
+                          + "'table':'readings','columns':['id'],'user':'reader',"
+                          + "'password':'********'}",
+                      null)))
           .isInstanceOf(ConnectorValidationException.class);
       verify(client, never()).test(any());
     }
@@ -671,9 +668,8 @@ class DataSourceConnectionTestServiceTest {
     @Test
     @DisplayName("UNAVAILABLE of config-adapter is a bad gateway")
     void adapterUnavailable_isBadGateway() {
-      answer(
-          request ->
-              ConnectionTestResult.failure(request.requestId(), Reason.UNAVAILABLE, "no NiFi", 0));
+      answer(request ->
+          ConnectionTestResult.failure(request.requestId(), Reason.UNAVAILABLE, "no NiFi", 0));
 
       assertThatThrownBy(() -> service.test(sql(PLAIN_PASSWORD)))
           .isInstanceOf(ExternalSystemRejectionException.class);
@@ -736,12 +732,11 @@ class DataSourceConnectionTestServiceTest {
       DataSourceConnectionTestService limited = service(Optional.of(client), 1);
       CountDownLatch running = new CountDownLatch(1);
       CountDownLatch release = new CountDownLatch(1);
-      answer(
-          request -> {
-            running.countDown();
-            await().atMost(Duration.ofSeconds(10)).until(() -> release.getCount() == 0);
-            return success(request);
-          });
+      answer(request -> {
+        running.countDown();
+        await().atMost(Duration.ofSeconds(10)).until(() -> release.getCount() == 0);
+        return success(request);
+      });
       CompletableFuture<ConnectionTestResultDTO> first =
           CompletableFuture.supplyAsync(() -> limited.test(sql(PLAIN_PASSWORD)));
       assertThat(running.await(5, TimeUnit.SECONDS)).isTrue();
@@ -763,12 +758,11 @@ class DataSourceConnectionTestServiceTest {
       DataSourceConnectionTestService limited = service(Optional.of(client), 1);
       CountDownLatch running = new CountDownLatch(1);
       CountDownLatch release = new CountDownLatch(1);
-      answer(
-          request -> {
-            running.countDown();
-            await().atMost(Duration.ofSeconds(10)).until(() -> release.getCount() == 0);
-            return success(request);
-          });
+      answer(request -> {
+        running.countDown();
+        await().atMost(Duration.ofSeconds(10)).until(() -> release.getCount() == 0);
+        return success(request);
+      });
       CompletableFuture<ConnectionTestResultDTO> first =
           CompletableFuture.supplyAsync(() -> limited.test(sql(PLAIN_PASSWORD)));
       assertThat(running.await(5, TimeUnit.SECONDS)).isTrue();
@@ -793,12 +787,11 @@ class DataSourceConnectionTestServiceTest {
     void secondConcurrentTest_isTooManyRequests() throws Exception {
       CountDownLatch running = new CountDownLatch(1);
       CountDownLatch release = new CountDownLatch(1);
-      answer(
-          request -> {
-            running.countDown();
-            await().atMost(Duration.ofSeconds(10)).until(() -> release.getCount() == 0);
-            return success(request);
-          });
+      answer(request -> {
+        running.countDown();
+        await().atMost(Duration.ofSeconds(10)).until(() -> release.getCount() == 0);
+        return success(request);
+      });
       CompletableFuture<ConnectionTestResultDTO> first =
           CompletableFuture.supplyAsync(() -> service.test(sql(PLAIN_PASSWORD)));
       assertThat(running.await(5, TimeUnit.SECONDS)).isTrue();
@@ -855,9 +848,8 @@ class DataSourceConnectionTestServiceTest {
     @Test
     @DisplayName("audit line says no data was shown when the answer has no preview")
     void auditLine_withoutPreview_saysNoData() {
-      answer(
-          request ->
-              ConnectionTestResult.failure(request.requestId(), Reason.SOURCE_ERROR, "no", 3));
+      answer(request ->
+          ConnectionTestResult.failure(request.requestId(), Reason.SOURCE_ERROR, "no", 3));
 
       service.test(sql(PLAIN_PASSWORD));
 

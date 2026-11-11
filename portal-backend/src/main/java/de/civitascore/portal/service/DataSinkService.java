@@ -204,10 +204,8 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
     DataSet dataSet =
         Optional.ofNullable(input.getDataSetId())
             .flatMap(dataSetRepository::findById)
-            .orElseThrow(
-                () ->
-                    new ResourceNotFoundException(
-                        DataSet.class.getSimpleName(), input.getDataSetId()));
+            .orElseThrow(() ->
+                new ResourceNotFoundException(DataSet.class.getSimpleName(), input.getDataSetId()));
     entity.setDataSet(dataSet);
 
     validateConfiguration(input.getDataSinkType(), input.getConfiguration());
@@ -252,11 +250,10 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
         .filter(sibling -> sibling.getDataSinkType() == DataSinkType.POSTGIS)
         .filter(sibling -> tableName.equalsIgnoreCase(dataSinkTableNames.of(sibling)))
         .findFirst()
-        .ifPresent(
-            sibling -> {
-              throw new UniqueConstraintViolationException(
-                  duplicateTableNameMessage(sibling, created, tableName));
-            });
+        .ifPresent(sibling -> {
+          throw new UniqueConstraintViolationException(
+              duplicateTableNameMessage(sibling, created, tableName));
+        });
   }
 
   /**

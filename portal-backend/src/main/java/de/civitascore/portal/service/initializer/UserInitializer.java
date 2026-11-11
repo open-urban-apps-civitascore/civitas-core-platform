@@ -111,18 +111,17 @@ public class UserInitializer {
 
       entry
           .getGroups()
-          .forEach(
-              groupName -> {
-                Group group = groupsByName.get(groupName);
-                if (group != null) {
-                  createdUser.addGroup(group);
-                } else {
-                  log.warn(
-                      "Group '{}' not found for user '{}' — skipping group assignment",
-                      groupName,
-                      entry.getEmail());
-                }
-              });
+          .forEach(groupName -> {
+            Group group = groupsByName.get(groupName);
+            if (group != null) {
+              createdUser.addGroup(group);
+            } else {
+              log.warn(
+                  "Group '{}' not found for user '{}' — skipping group assignment",
+                  groupName,
+                  entry.getEmail());
+            }
+          });
 
       log.info("Created user '{}'", entry.getEmail());
 

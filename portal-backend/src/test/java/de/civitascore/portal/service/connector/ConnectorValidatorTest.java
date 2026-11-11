@@ -433,22 +433,20 @@ class ConnectorValidatorTest {
     context
         .withBean(SqlRules.class)
         .withBean(MqttRules.class)
-        .run(
-            ctx ->
-                assertThat(
-                        ctx.getBean(ConnectorValidator.class)
-                            .validate(validConnector(), ConnectorValidator.Stage.RELEASE))
-                    .containsExactly(ConnectorViolation.at("name", "SQL rule broken at RELEASE")));
+        .run(ctx ->
+            assertThat(
+                    ctx.getBean(ConnectorValidator.class)
+                        .validate(validConnector(), ConnectorValidator.Stage.RELEASE))
+                .containsExactly(ConnectorViolation.at("name", "SQL rule broken at RELEASE")));
   }
 
   @Test
   void validate_withoutRulesBeans_startsAndAppliesOnlyTheAnnotations() {
-    context.run(
-        ctx ->
-            assertThat(
-                    ctx.getBean(ConnectorValidator.class)
-                        .validate(validConnector(), ConnectorValidator.Stage.RELEASE))
-                .isEmpty());
+    context.run(ctx ->
+        assertThat(
+                ctx.getBean(ConnectorValidator.class)
+                    .validate(validConnector(), ConnectorValidator.Stage.RELEASE))
+            .isEmpty());
   }
 
   @Test

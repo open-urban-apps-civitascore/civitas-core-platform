@@ -360,12 +360,11 @@ public class ModelRegistryGateway {
 
   private static List<ModelReference> toModelReferences(List<ForeignReference> references) {
     return references.stream()
-        .map(
-            reference ->
-                new ModelReference(
-                    reference.target(),
-                    ModelReference.Kind.valueOf(reference.kind().name()),
-                    reference.mintedBy()))
+        .map(reference ->
+            new ModelReference(
+                reference.target(),
+                ModelReference.Kind.valueOf(reference.kind().name()),
+                reference.mintedBy()))
         .toList();
   }
 
@@ -601,18 +600,15 @@ public class ModelRegistryGateway {
     ArtifactKind artifactKind = toArtifactKind(kind);
     ArtifactId root =
         existingLogicalUrn
-            .map(
-                logicalUrn ->
-                    saveVersion(
-                        logicalUrn, artifactKind, content, VersionBump.MINOR, dataSet, null))
-            .orElseGet(
-                () -> {
-                  ArtifactWriteResult result =
-                      modelForge.createArtifact(
-                          new CreateArtifactCommand(artifactKind, name, content, dataSet, id));
-                  logDependencies(result.artifactId(), result.dependencies());
-                  return result.artifactId();
-                });
+            .map(logicalUrn ->
+                saveVersion(logicalUrn, artifactKind, content, VersionBump.MINOR, dataSet, null))
+            .orElseGet(() -> {
+              ArtifactWriteResult result =
+                  modelForge.createArtifact(
+                      new CreateArtifactCommand(artifactKind, name, content, dataSet, id));
+              logDependencies(result.artifactId(), result.dependencies());
+              return result.artifactId();
+            });
     return toPin(root);
   }
 

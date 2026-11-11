@@ -44,14 +44,13 @@ class MalformedPathVariableIntegrationTest extends BaseKeycloakIntegrationTest {
 
   Stream<Arguments> uuidPathVariables() {
     return ControllerRoute.all(handlerMapping).stream()
-        .flatMap(
-            route ->
-                PATH_VARIABLE
-                    .matcher(route.pattern())
-                    .results()
-                    .map(match -> match.group(1))
-                    .filter(variable -> !boundToNonUuidParameter(route.handler(), variable))
-                    .map(variable -> Arguments.of(route.method(), route.pattern(), variable)));
+        .flatMap(route ->
+            PATH_VARIABLE
+                .matcher(route.pattern())
+                .results()
+                .map(match -> match.group(1))
+                .filter(variable -> !boundToNonUuidParameter(route.handler(), variable))
+                .map(variable -> Arguments.of(route.method(), route.pattern(), variable)));
   }
 
   /** A variable that no parameter binds is read raw from the path and must be a UUID too. */

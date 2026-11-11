@@ -100,13 +100,12 @@ public class DataSinkAssembler implements BaseAssembler<DataSink, DataSinkOutput
     return modelRegistryGateway
         .fetchPayload(entity.getConfigurationUrn())
         .map(ModelRegistryGateway.RegistryDocument::content)
-        .map(
-            content -> {
-              // Defensive copy: the registry read is mutable, but a stubbed Map.of(...) is not.
-              Map<String, Object> hostContent = new HashMap<>(content);
-              hostContent.remove("connectionType");
-              return hostContent;
-            })
+        .map(content -> {
+          // Defensive copy: the registry read is mutable, but a stubbed Map.of(...) is not.
+          Map<String, Object> hostContent = new HashMap<>(content);
+          hostContent.remove("connectionType");
+          return hostContent;
+        })
         .orElse(null);
   }
 

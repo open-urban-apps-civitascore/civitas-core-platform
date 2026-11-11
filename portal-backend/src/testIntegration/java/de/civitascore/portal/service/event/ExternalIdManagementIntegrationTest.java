@@ -27,12 +27,11 @@ class ExternalIdManagementIntegrationTest extends BaseEventPublishingIntegration
 
     await()
         .atMost(Duration.ofSeconds(10))
-        .untilAsserted(
-            () -> {
-              UserRepresentation keycloakUser = findKeycloakUserByEmail(input.getEmail());
-              assertThat(keycloakUser).isNotNull();
-              assertThat(createdUser.getExternalId()).isEqualTo(keycloakUser.getId());
-            });
+        .untilAsserted(() -> {
+          UserRepresentation keycloakUser = findKeycloakUserByEmail(input.getEmail());
+          assertThat(keycloakUser).isNotNull();
+          assertThat(createdUser.getExternalId()).isEqualTo(keycloakUser.getId());
+        });
   }
 
   @Test

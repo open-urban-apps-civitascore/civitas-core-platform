@@ -66,14 +66,13 @@ class OutputDtoCollectionInitializationTest {
 
     Set<Class<?>> classes =
         candidates.stream()
-            .map(
-                bd -> {
-                  try {
-                    return Class.forName(bd.getBeanClassName());
-                  } catch (ClassNotFoundException e) {
-                    throw new RuntimeException(e);
-                  }
-                })
+            .map(bd -> {
+              try {
+                return Class.forName(bd.getBeanClassName());
+              } catch (ClassNotFoundException e) {
+                throw new RuntimeException(e);
+              }
+            })
             .collect(Collectors.toSet());
     return classes;
   }

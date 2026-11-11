@@ -103,9 +103,8 @@ public class GroupInitializer {
   @EventListener(ApplicationReadyEvent.class)
   @Order(ORDER)
   public void initialize() {
-    initProperties.ifPresent(
-        properties ->
-            txTemplate.executeWithoutResult(status -> createGroupsFromConfig(properties)));
+    initProperties.ifPresent(properties ->
+        txTemplate.executeWithoutResult(status -> createGroupsFromConfig(properties)));
     // Backfill before the catch-up sweep so it only sees groups already synced on a previous boot:
     // the sweep syncs the remaining externalId-null groups, and its create path already carries
     // their members — so running first avoids a redundant GROUP_UPDATED for those.
@@ -131,15 +130,14 @@ public class GroupInitializer {
       Group group =
           groupRepository
               .findByName(entry.getName())
-              .orElseGet(
-                  () -> {
-                    Group newGroup = new Group();
-                    newGroup.setName(entry.getName());
-                    newGroup.setDescription(entry.getDescription());
-                    Group saved = groupRepository.save(newGroup);
-                    log.info("Created group '{}'", entry.getName());
-                    return saved;
-                  });
+              .orElseGet(() -> {
+                Group newGroup = new Group();
+                newGroup.setName(entry.getName());
+                newGroup.setDescription(entry.getDescription());
+                Group saved = groupRepository.save(newGroup);
+                log.info("Created group '{}'", entry.getName());
+                return saved;
+              });
 
       if (entry.getRoleName() != null) {
         createAssignmentIfAbsent(group, entry.getRoleName(), entry.getScopeType());

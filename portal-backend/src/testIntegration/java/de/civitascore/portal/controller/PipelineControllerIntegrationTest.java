@@ -103,10 +103,9 @@ class PipelineControllerIntegrationTest
 
   /** Create a test DataSet to associate pipelines with. */
   private DataSet createTestDataSet() {
-    return portalData.dataSet(
-        b ->
-            b.description("Test dataset for pipeline integration tests")
-                .dataSetStatus(DataSetStatus.DRAFT));
+    return portalData.dataSet(b ->
+        b.description("Test dataset for pipeline integration tests")
+            .dataSetStatus(DataSetStatus.DRAFT));
   }
 
   /** Create a test DataSource for pipeline associations. */
@@ -115,10 +114,9 @@ class PipelineControllerIntegrationTest
   }
 
   private DataSource createAvailableTestDataSource() {
-    return portalData.dataSource(
-        b ->
-            b.description("Test data source for pipelines")
-                .dataSourceStatus(DataSourceStatus.AVAILABLE));
+    return portalData.dataSource(b ->
+        b.description("Test data source for pipelines")
+            .dataSourceStatus(DataSourceStatus.AVAILABLE));
   }
 
   @Override
@@ -1127,12 +1125,11 @@ class PipelineControllerIntegrationTest
 
     /** Creates an AVAILABLE DataSource with the given datapool scope type and scoped pools. */
     private DataSource availableScopedDataSource(DatapoolScopeType scopeType, DataPool... pools) {
-      return portalData.dataSource(
-          b ->
-              b.description("scope test datasource")
-                  .dataSourceStatus(DataSourceStatus.AVAILABLE)
-                  .datapoolScopeType(scopeType)
-                  .scopedDataPools(new HashSet<>(Set.of(pools))));
+      return portalData.dataSource(b ->
+          b.description("scope test datasource")
+              .dataSourceStatus(DataSourceStatus.AVAILABLE)
+              .datapoolScopeType(scopeType)
+              .scopedDataPools(new HashSet<>(Set.of(pools))));
     }
 
     /** Points the endpoint at a fresh DRAFT dataset that belongs to the given pool. */

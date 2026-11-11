@@ -144,17 +144,15 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
     return (DataSetOwnedService<DataSetOwnedEntity, DataSetOwnedInputDTO>)
         Stream.of(applicationContext.getBeanNamesForType(DataSetOwnedService.class))
             .map(name -> applicationContext.getBean(name, DataSetOwnedService.class))
-            .filter(
-                service -> {
-                  ResolvableType resolved =
-                      ResolvableType.forClass(DataSetOwnedService.class, service.getClass());
-                  return entityType.equals(resolved.getGeneric(0).resolve());
-                })
+            .filter(service -> {
+              ResolvableType resolved =
+                  ResolvableType.forClass(DataSetOwnedService.class, service.getClass());
+              return entityType.equals(resolved.getGeneric(0).resolve());
+            })
             .findFirst()
-            .orElseThrow(
-                () ->
-                    new AssertionError(
-                        "No DataSetOwnedService found for " + entityType.getSimpleName()));
+            .orElseThrow(() ->
+                new AssertionError(
+                    "No DataSetOwnedService found for " + entityType.getSimpleName()));
   }
 
   private DataSet dataSetWith(DataSetStatus status, PendingSagaType pendingSagaType) {

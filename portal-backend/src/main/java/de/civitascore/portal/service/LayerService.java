@@ -82,15 +82,14 @@ public class LayerService extends DataSetOwnedService<Layer, LayerInputDTO> {
     layerRepository
         .findByDataSetIdAndLayerName(entity.getDataSet().getId(), entity.getLayerName())
         .filter(existing -> !existing.getId().equals(entity.getId()))
-        .ifPresent(
-            _ -> {
-              throw new UniqueConstraintViolationException(
-                  getEntityName(),
-                  "layerName",
-                  entity.getLayerName(),
-                  "dataSetId",
-                  entity.getDataSet().getId().toString());
-            });
+        .ifPresent(_ -> {
+          throw new UniqueConstraintViolationException(
+              getEntityName(),
+              "layerName",
+              entity.getLayerName(),
+              "dataSetId",
+              entity.getDataSet().getId().toString());
+        });
     return super.preSave(entity);
   }
 
@@ -141,10 +140,9 @@ public class LayerService extends DataSetOwnedService<Layer, LayerInputDTO> {
         Optional.ofNullable(input.getDataSinkId())
             .flatMap(dataSinkRepository::findById)
             .filter(DataSink::isActive)
-            .orElseThrow(
-                () ->
-                    new ResourceNotFoundException(
-                        DataSink.class.getSimpleName(), input.getDataSinkId()));
+            .orElseThrow(() ->
+                new ResourceNotFoundException(
+                    DataSink.class.getSimpleName(), input.getDataSinkId()));
     if (!entity.getDataSet().getId().equals(dataSink.getDataSet().getId())) {
       throw new ResourceNotFoundException(DataSink.class.getSimpleName(), input.getDataSinkId());
     }
@@ -155,10 +153,9 @@ public class LayerService extends DataSetOwnedService<Layer, LayerInputDTO> {
       Style defaultStyle =
           styleRepository
               .findById(input.getDefaultStyleId())
-              .orElseThrow(
-                  () ->
-                      new ResourceNotFoundException(
-                          Style.class.getSimpleName(), input.getDefaultStyleId()));
+              .orElseThrow(() ->
+                  new ResourceNotFoundException(
+                      Style.class.getSimpleName(), input.getDefaultStyleId()));
       entity.setDefaultStyle(defaultStyle);
     } else {
       entity.setDefaultStyle(null);
@@ -173,12 +170,11 @@ public class LayerService extends DataSetOwnedService<Layer, LayerInputDTO> {
 
   private NamedApi publishingApiOf(DataSet dataSet) {
     return NamedApiRules.layerPublishingApi(dataSet.getNamedApis())
-        .orElseThrow(
-            () ->
-                new InvalidInputException(
-                    getEntityName(),
-                    "namedApis",
-                    "The dataset has no named API that publishes Layers; add one first"));
+        .orElseThrow(() ->
+            new InvalidInputException(
+                getEntityName(),
+                "namedApis",
+                "The dataset has no named API that publishes Layers; add one first"));
   }
 
   private void validateStyleOwnership(Layer entity) {
@@ -195,13 +191,12 @@ public class LayerService extends DataSetOwnedService<Layer, LayerInputDTO> {
     entity.getAlternativeStyles().stream()
         .filter(style -> !dataSetId.equals(style.getDataSet().getId()))
         .findFirst()
-        .ifPresent(
-            _ -> {
-              throw new InvalidInputException(
-                  getEntityName(),
-                  "alternativeStyleIds",
-                  "all alternativeStyles must belong to the same dataset as the Layer");
-            });
+        .ifPresent(_ -> {
+          throw new InvalidInputException(
+              getEntityName(),
+              "alternativeStyleIds",
+              "all alternativeStyles must belong to the same dataset as the Layer");
+        });
   }
 
   private Set<Style> resolveAlternativeStyles(List<UUID> styleIds) {

@@ -176,12 +176,11 @@ class DataSetServiceTest {
 
   private static List<DataSink> activeSinks(DataSinkType... types) {
     return Arrays.stream(types)
-        .map(
-            type -> {
-              DataSink sink = new DataSink();
-              sink.setDataSinkType(type);
-              return sink;
-            })
+        .map(type -> {
+          DataSink sink = new DataSink();
+          sink.setDataSinkType(type);
+          return sink;
+        })
         .toList();
   }
 
@@ -534,10 +533,9 @@ class DataSetServiceTest {
 
       assertThatThrownBy(() -> createService().release(id))
           .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                      .containsExactly(offendingId));
+          .satisfies(ex ->
+              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
+                  .containsExactly(offendingId));
       verify(sagaPublisher, never()).publishCreateRequested(any());
     }
 
@@ -578,10 +576,9 @@ class DataSetServiceTest {
 
       assertThatThrownBy(() -> createService().stage(id))
           .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                      .containsExactly(offendingId));
+          .satisfies(ex ->
+              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
+                  .containsExactly(offendingId));
     }
 
     @Test
@@ -808,10 +805,9 @@ class DataSetServiceTest {
 
       assertThatThrownBy(() -> createService().updateReleasedMeta(id, input))
           .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                      .containsExactly(offendingId));
+          .satisfies(ex ->
+              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
+                  .containsExactly(offendingId));
       verify(sagaPublisher, never()).publishUpdateRequested(any(), any());
     }
 
@@ -1024,15 +1020,14 @@ class DataSetServiceTest {
 
     private void mapNamedApis() {
       when(dataSetMapper.toNamedApiEntity(any()))
-          .thenAnswer(
-              inv -> {
-                NamedApiInputDTO dto = inv.getArgument(0);
-                return NamedApi.builder()
-                    .name(dto.getName())
-                    .slug(dto.getSlug())
-                    .standard(dto.getStandard())
-                    .build();
-              });
+          .thenAnswer(inv -> {
+            NamedApiInputDTO dto = inv.getArgument(0);
+            return NamedApi.builder()
+                .name(dto.getName())
+                .slug(dto.getSlug())
+                .standard(dto.getStandard())
+                .build();
+          });
     }
 
     @Test
@@ -1053,15 +1048,14 @@ class DataSetServiceTest {
       DataSetInputDTO input = new DataSetInputDTO();
       input.setNamedApis(List.of(maps, sensors));
       when(dataSetMapper.toNamedApiEntity(any()))
-          .thenAnswer(
-              inv -> {
-                NamedApiInputDTO dto = inv.getArgument(0);
-                NamedApi api = new NamedApi();
-                api.setName(dto.getName());
-                api.setSlug(dto.getSlug());
-                api.setStandard(dto.getStandard());
-                return api;
-              });
+          .thenAnswer(inv -> {
+            NamedApiInputDTO dto = inv.getArgument(0);
+            NamedApi api = new NamedApi();
+            api.setName(dto.getName());
+            api.setSlug(dto.getSlug());
+            api.setStandard(dto.getStandard());
+            return api;
+          });
 
       assertThatCode(() -> createService().postConvertToEntity(entity, input))
           .doesNotThrowAnyException();
@@ -1295,10 +1289,9 @@ class DataSetServiceTest {
 
       assertThatThrownBy(() -> endpoint.update(createService(), id, input))
           .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                      .containsExactly(offendingId));
+          .satisfies(ex ->
+              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
+                  .containsExactly(offendingId));
     }
   }
 
@@ -1740,13 +1733,12 @@ class DataSetServiceTest {
           .extracting(NamedApi::getSlug, NamedApi::getRouteId)
           .containsExactly(tuple("traffic", "route-NEW"));
       assertThat(appender.list)
-          .anyMatch(
-              event ->
-                  event.getLevel() == Level.ERROR
-                      && event.getFormattedMessage().contains("drift=replaced-routeid")
-                      && event.getFormattedMessage().contains("traffic")
-                      && event.getFormattedMessage().contains("route-old")
-                      && event.getFormattedMessage().contains("route-NEW"));
+          .anyMatch(event ->
+              event.getLevel() == Level.ERROR
+                  && event.getFormattedMessage().contains("drift=replaced-routeid")
+                  && event.getFormattedMessage().contains("traffic")
+                  && event.getFormattedMessage().contains("route-old")
+                  && event.getFormattedMessage().contains("route-NEW"));
     }
 
     @Test
@@ -1820,11 +1812,10 @@ class DataSetServiceTest {
       }
 
       assertThat(appender.list)
-          .anyMatch(
-              event ->
-                  event.getLevel() == Level.ERROR
-                      && event.getFormattedMessage().contains("drift=unexpected-routeids")
-                      && event.getFormattedMessage().contains("ghost"));
+          .anyMatch(event ->
+              event.getLevel() == Level.ERROR
+                  && event.getFormattedMessage().contains("drift=unexpected-routeids")
+                  && event.getFormattedMessage().contains("ghost"));
     }
 
     @Test
@@ -2425,10 +2416,9 @@ class DataSetServiceTest {
 
       assertThatThrownBy(() -> createService().postConvertToEntity(entity, input))
           .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                      .containsExactly(offendingId));
+          .satisfies(ex ->
+              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
+                  .containsExactly(offendingId));
     }
 
     @Test
@@ -2656,13 +2646,12 @@ class DataSetServiceTest {
 
       // The infrastructure this dataset described is already gone. Letting the refusal out would
       // roll the row back with its pending saga type set, and every later delete refuses that.
-      assertThatCode(
-              () ->
-                  createService()
-                      .handleSagaCompleted(
-                          id,
-                          new SagaResultPayload(
-                              id.toString(), null, null, null, null, null, null, null, null, null)))
+      assertThatCode(() ->
+              createService()
+                  .handleSagaCompleted(
+                      id,
+                      new SagaResultPayload(
+                          id.toString(), null, null, null, null, null, null, null, null, null)))
           .doesNotThrowAnyException();
       verify(dataSetRepository).delete(ds);
     }
@@ -2709,15 +2698,14 @@ class DataSetServiceTest {
       // the mapper.
       lenient()
           .when(dataSetMapper.toNamedApiEntity(any()))
-          .thenAnswer(
-              inv -> {
-                NamedApiInputDTO dto = inv.getArgument(0);
-                return NamedApi.builder()
-                    .name(dto.getName())
-                    .slug(dto.getSlug())
-                    .standard(dto.getStandard())
-                    .build();
-              });
+          .thenAnswer(inv -> {
+            NamedApiInputDTO dto = inv.getArgument(0);
+            return NamedApi.builder()
+                .name(dto.getName())
+                .slug(dto.getSlug())
+                .standard(dto.getStandard())
+                .build();
+          });
     }
 
     private DataSetInputDTO inputWithApis(NamedApiInputDTO... apis) {

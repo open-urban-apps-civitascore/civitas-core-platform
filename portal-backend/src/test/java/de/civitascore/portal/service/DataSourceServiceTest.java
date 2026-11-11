@@ -156,11 +156,10 @@ class DataSourceServiceTest {
 
       when(dataSourceMapper.toEntity(any())).thenReturn(entity);
       when(dataSourceRepository.save(any()))
-          .thenAnswer(
-              invocation -> {
-                entity.setId(UUID.randomUUID());
-                return entity;
-              });
+          .thenAnswer(invocation -> {
+            entity.setId(UUID.randomUUID());
+            return entity;
+          });
 
       dataSourceService.create(input);
 
@@ -669,10 +668,9 @@ class DataSourceServiceTest {
 
       assertThatThrownBy(() -> dataSourceService.updateReleasedMeta(id, input))
           .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                      .containsExactly(id));
+          .satisfies(ex ->
+              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
+                  .containsExactly(id));
     }
 
     @Test
@@ -741,10 +739,9 @@ class DataSourceServiceTest {
 
       assertThatThrownBy(() -> dataSourceService.updateReleasedMeta(id, input))
           .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                      .containsExactly(id));
+          .satisfies(ex ->
+              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
+                  .containsExactly(id));
     }
   }
 

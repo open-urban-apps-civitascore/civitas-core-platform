@@ -169,21 +169,20 @@ public abstract class BaseControllerIntegrationTest<I extends BaseInputDTO, O ex
   @TestFactory
   Stream<DynamicTest> itemMethod_whenNotServed_answers405WithAllowAndProblem() {
     return unservedItemMethods().stream()
-        .map(
-            method ->
-                DynamicTest.dynamicTest(
-                    method.name(),
-                    () -> {
-                      ResponseEntity<ProblemDetail> response =
-                          exchangeForProblem(
-                              getEndpointPath() + "/" + createTestEntity(),
-                              method,
-                              createAuthHeaders(),
-                              createUpdateInput());
+        .map(method ->
+            DynamicTest.dynamicTest(
+                method.name(),
+                () -> {
+                  ResponseEntity<ProblemDetail> response =
+                      exchangeForProblem(
+                          getEndpointPath() + "/" + createTestEntity(),
+                          method,
+                          createAuthHeaders(),
+                          createUpdateInput());
 
-                      assertMethodNotAllowed(response, method);
-                      assertThat(response.getHeaders().getAllow()).contains(HttpMethod.GET);
-                    }));
+                  assertMethodNotAllowed(response, method);
+                  assertThat(response.getHeaders().getAllow()).contains(HttpMethod.GET);
+                }));
   }
 
   @Test
