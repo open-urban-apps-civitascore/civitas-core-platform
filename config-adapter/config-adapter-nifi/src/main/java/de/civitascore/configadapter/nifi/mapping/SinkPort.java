@@ -39,7 +39,7 @@ public enum SinkPort {
   DATASTREAM(
       "Datastream",
       StaEntity.DATASTREAM.pathPrefix(),
-      List.of("$.Datastreams[].properties.reference", "$.Datastreams[].properties.thingReference")),
+      List.of("$.properties.reference", "$.properties.thingReference")),
 
   THING_TREE("ThingTree", "$", List.of("$.properties.reference"));
 
@@ -64,8 +64,9 @@ public enum SinkPort {
   }
 
   /**
-   * The target paths a Mapping into this port must write. They are the references the port resolves
-   * — without them the lookup matches nothing and the write creates an entity under an empty key.
+   * The target paths a Mapping into this port must write, in the form the Mapping author writes
+   * them: relative to {@link #rootPath()}. They are the references the port resolves — without them
+   * the lookup matches nothing and the write creates an entity under an empty key.
    */
   public List<String> requiredTargets() {
     return requiredTargets;

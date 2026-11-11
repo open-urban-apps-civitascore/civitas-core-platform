@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -57,13 +59,6 @@ public class FrostMappingCompiler {
    * arbitrary.
    */
   private static final int MAX_LEAF_LENGTH = 40;
-
-  /**
-   * The path every target of the {@code Observations} port is written against: the record is one
-   * measurement, so a mapping addresses {@code $.result} and {@code $.parameters.thingReference},
-   * not the Thing above them.
-   */
-  private static final String OBSERVATION_ROOT = StaEntity.OBSERVATION.pathPrefix();
 
   private final RecordPathCompiler recordPathCompiler;
 
@@ -276,9 +271,7 @@ public class FrostMappingCompiler {
     Map<String, StaTarget> targetsByPath = targetsByPath(properties);
     MappingConfig normalizedMapping = rootAtPort(normalizeTargetPaths(mapping), port);
     validate(normalizedMapping, properties, targetsByPath, port);
-    if (port != SinkPort.OBSERVATIONS) {
-      requirePortReferences(normalizedMapping, port);
-    }
+    requirePortReferences(normalizedMapping, port);
 
     Map<String, String> flatKeyByPath = new LinkedHashMap<>();
     ForkPlan fork = ForkPlan.forMapping(normalizedMapping, false);
@@ -420,16 +413,20 @@ public class FrostMappingCompiler {
     if ("$".equals(port.rootPath())) {
       return mapping;
     }
-    String root = port.rootPath();
     Map<String, ValueNode> rebased = new LinkedHashMap<>();
     for (Map.Entry<String, ValueNode> field : mapping.fields().entrySet()) {
       String path = field.getKey();
       if (!path.startsWith("$.")) {
         throw reject("a FROST mapping target path must start with '$.', got: '" + path + "'");
       }
-      rebased.put(root + path.substring(1), field.getValue());
+      rebased.put(atPort(path, port), field.getValue());
     }
     return new MappingConfig(mapping.source(), mapping.target(), rebased);
+  }
+
+  /** A path the author wrote against the port's root, in the Thing-rooted catalog vocabulary. */
+  private static String atPort(String path, SinkPort port) {
+    return "$".equals(port.rootPath()) ? path : port.rootPath() + path.substring(1);
   }
 
   /** A target path as the mapping author wrote it — the inverse of {@link #rootAtPort}. */
@@ -519,24 +516,28 @@ public class FrostMappingCompiler {
 
   private void validateKeyNames(StaProperties properties, SinkPort port)
       throws FatalAdapterException {
-    if (port == SinkPort.OBSERVATIONS) {
-      // A measurement needs no key of its own: without one the port appends it, which is what a
-      // time series wants. A structure that declares one turns the append into an upsert.
-      return;
-    }
-    if (port == SinkPort.DATASTREAM) {
-      if (properties.datastreamKeys().isEmpty()) {
-        throw reject("the FROST Datastream structure declares no Datastream reference key");
-      }
-      return;
-    }
     // Attribute-name shape (safe identifier, not the reserved 'properties') is enforced at the
-    // StaBagAttribute boundary; the only domain rule left is that the Thing must declare a key.
-    if (properties.thingKeys().isEmpty()) {
-      throw reject(
-          "the FROST target structure declares no match key on its Thing's properties class; mark"
-              + " an attribute under properties with the UML {id} flag or add a 'reference'"
-              + " attribute under properties");
+    // StaBagAttribute boundary; the only domain rule left is which entity must declare a key.
+    Optional<String> missingKey =
+        switch (port) {
+          // A measurement needs no key of its own: without one the port appends it, which is what
+          // a time series wants. A structure that declares one turns the append into an upsert.
+          case OBSERVATIONS -> Optional.empty();
+          case DATASTREAM ->
+              properties.datastreamKeys().isEmpty()
+                  ? Optional.of(
+                      "the FROST Datastream structure declares no Datastream reference key")
+                  : Optional.empty();
+          case THINGS, THING_TREE ->
+              properties.thingKeys().isEmpty()
+                  ? Optional.of(
+                      "the FROST target structure declares no match key on its Thing's properties"
+                          + " class; mark an attribute under properties with the UML {id} flag or"
+                          + " add a 'reference' attribute under properties")
+                  : Optional.empty();
+        };
+    if (missingKey.isPresent()) {
+      throw reject(missingKey.get());
     }
   }
 
@@ -594,52 +595,58 @@ public class FrostMappingCompiler {
       throws FatalAdapterException {
     if (mapping.fields().isEmpty()) {
       throw reject(
-          port == SinkPort.OBSERVATIONS
-              ? "a FROST mapping must map at least the measurement and its references"
-              : port == SinkPort.DATASTREAM
-                  ? "a FROST mapping must map at least the Datastream's reference keys"
-                  : "a FROST mapping must map at least the Thing's match key");
+          switch (port) {
+            case OBSERVATIONS ->
+                "a FROST mapping must map at least the measurement and its references";
+            case DATASTREAM -> "a FROST mapping must map at least the Datastream's reference keys";
+            case THINGS, THING_TREE -> "a FROST mapping must map at least the Thing's match key";
+          });
     }
     validateFieldEntries(mapping, targetsByPath, port);
 
-    if (port == SinkPort.OBSERVATIONS) {
-      // The port writes the measurement and nothing else: the Thing and the Datastream are
-      // resolved from the references the record carries, so neither has a create set here.
-      requirePortTargets(mapping, port);
-      validateObservation(mapping);
-      validateFeatureOfInterest(mapping);
-      return;
-    }
-    if (port == SinkPort.DATASTREAM) {
-      requireKeys(mapping, properties.datastreamKeys(), StaEntity.DATASTREAM);
-      validateDatastream(mapping, properties);
-      validateObservation(mapping);
-      validateFeatureOfInterest(mapping);
-      return;
-    }
-    requireKeys(mapping, properties.thingKeys(), StaEntity.THING);
-    requireCompleteCreateSet(mapping, StaEntity.THING);
-    validateLocation(mapping);
-    validateDatastream(mapping, properties);
-    validateObservation(mapping);
-    validateFeatureOfInterest(mapping);
+    PortRules rules =
+        switch (port) {
+          case OBSERVATIONS ->
+              (measurement, bag, sinkPort) -> validateMeasurement(measurement, sinkPort);
+          case DATASTREAM -> this::validateStandaloneDatastream;
+          case THINGS, THING_TREE -> this::validateThingRooted;
+        };
+    rules.validate(mapping, properties, port);
   }
 
-  /** The paths the port cannot resolve a record without. */
-  private void requirePortTargets(MappingConfig mapping, SinkPort port)
+  /** The entity rules of one port. A switch selects them, so a new port must name its own. */
+  @FunctionalInterface
+  private interface PortRules {
+    void validate(MappingConfig mapping, StaProperties properties, SinkPort port)
+        throws FatalAdapterException;
+  }
+
+  /**
+   * The Observations port writes the measurement and nothing else: the Thing and the Datastream are
+   * resolved from the references the record carries, so neither has a create set here.
+   */
+  private void validateMeasurement(MappingConfig mapping, SinkPort port)
       throws FatalAdapterException {
-    String missing =
-        port.requiredTargets().stream()
-            .filter(target -> !mapping.fields().containsKey(OBSERVATION_ROOT + target.substring(1)))
-            .collect(Collectors.joining(", "));
-    if (!missing.isEmpty()) {
-      throw reject(
-          "a mapping into the "
-              + port.label()
-              + " port must map: "
-              + missing
-              + " — the port finds the Datastream of the measurement by those references");
-    }
+    validateObservation(mapping, port);
+    validateFeatureOfInterest(mapping, port);
+  }
+
+  private void validateStandaloneDatastream(
+      MappingConfig mapping, StaProperties properties, SinkPort port) throws FatalAdapterException {
+    requireKeys(mapping, properties.datastreamKeys(), StaEntity.DATASTREAM, port);
+    validateDatastream(mapping, properties, port);
+    validateObservation(mapping, port);
+    validateFeatureOfInterest(mapping, port);
+  }
+
+  private void validateThingRooted(MappingConfig mapping, StaProperties properties, SinkPort port)
+      throws FatalAdapterException {
+    requireKeys(mapping, properties.thingKeys(), StaEntity.THING, port);
+    requireCompleteCreateSet(mapping, StaEntity.THING, port);
+    validateLocation(mapping, port);
+    validateDatastream(mapping, properties, port);
+    validateObservation(mapping, port);
+    validateFeatureOfInterest(mapping, port);
   }
 
   private void validateFieldEntries(
@@ -663,17 +670,17 @@ public class FrostMappingCompiler {
     }
   }
 
-  private void validateLocation(MappingConfig mapping) throws FatalAdapterException {
+  private void validateLocation(MappingConfig mapping, SinkPort port) throws FatalAdapterException {
     if (!touches(mapping, StaEntity.LOCATION)) {
       return;
     }
     // A Location can be upserted through an already resolved Thing's navigation collection; the
     // Thing itself therefore need not be creatable. The Location set remains complete because a
     // navigation miss is handled by creating and linking it.
-    requireCompleteCreateSet(mapping, StaEntity.LOCATION);
+    requireCompleteCreateSet(mapping, StaEntity.LOCATION, port);
   }
 
-  private void validateDatastream(MappingConfig mapping, StaProperties properties)
+  private void validateDatastream(MappingConfig mapping, StaProperties properties, SinkPort port)
       throws FatalAdapterException {
     if (!touchesDatastreamTier(mapping)) {
       return;
@@ -684,21 +691,23 @@ public class FrostMappingCompiler {
               + " mark an attribute under properties with the UML {id} flag or add a 'reference'"
               + " attribute under properties");
     }
-    requireKeys(mapping, properties.datastreamKeys(), StaEntity.DATASTREAM);
-    requireCompleteCreateSet(mapping, StaEntity.DATASTREAM);
+    requireKeys(mapping, properties.datastreamKeys(), StaEntity.DATASTREAM, port);
+    requireCompleteCreateSet(mapping, StaEntity.DATASTREAM, port);
   }
 
-  private void validateObservation(MappingConfig mapping) throws FatalAdapterException {
+  private void validateObservation(MappingConfig mapping, SinkPort port)
+      throws FatalAdapterException {
     if (!touches(mapping, StaEntity.OBSERVATION)) {
       return;
     }
     String resultPath = "$.Datastreams[].Observations[].result";
     if (!mapping.fields().containsKey(resultPath)) {
-      throw reject("a mapped Observation must map " + resultPath);
+      throw reject("a mapped Observation must map " + display(resultPath, port));
     }
   }
 
-  private void validateFeatureOfInterest(MappingConfig mapping) throws FatalAdapterException {
+  private void validateFeatureOfInterest(MappingConfig mapping, SinkPort port)
+      throws FatalAdapterException {
     if (!touches(mapping, StaEntity.FEATURE_OF_INTEREST)) {
       return;
     }
@@ -707,7 +716,7 @@ public class FrostMappingCompiler {
           "mapping a FeatureOfInterest requires a mapped Observation — the feature is deep-inserted"
               + " into the observation body");
     }
-    requireCompleteCreateSet(mapping, StaEntity.FEATURE_OF_INTEREST);
+    requireCompleteCreateSet(mapping, StaEntity.FEATURE_OF_INTEREST, port);
     // FROST refuses a FeatureOfInterest without its feature, and the field is free in
     // SensorThings: it is mappable only when the structure models it, as a class or a geometry.
     String feature = StaEntity.FEATURE_OF_INTEREST.pathOf("feature");
@@ -723,21 +732,19 @@ public class FrostMappingCompiler {
   }
 
   /**
-   * The references the port resolves. The processor finds a Thing and a Datastream by {@code
-   * properties.reference}, whatever match key the target structure declares, so a Mapping that does
-   * not write it deploys a flow that refuses every record.
+   * The paths the port cannot resolve a record without. The processor finds a Thing and a
+   * Datastream by {@code properties.reference}, whatever match key the target structure declares,
+   * so a Mapping that does not write it deploys a flow that refuses every record.
    */
   private void requirePortReferences(MappingConfig mapping, SinkPort port)
       throws FatalAdapterException {
-    List<String> required = new ArrayList<>(port.requiredTargets());
+    List<String> required = new ArrayList<>();
+    for (String target : port.requiredTargets()) {
+      required.add(atPort(target, port));
+    }
     if (port == SinkPort.THING_TREE && touchesDatastreamTier(mapping)) {
       required.add(StaTargetCatalog.keyPath(StaEntity.DATASTREAM, "reference"));
     }
-    checkRequiredReferences(mapping, port, required);
-  }
-
-  private void checkRequiredReferences(MappingConfig mapping, SinkPort port, List<String> required)
-      throws FatalAdapterException {
     String missing =
         required.stream()
             .filter(target -> !mapping.fields().containsKey(target))
@@ -749,17 +756,19 @@ public class FrostMappingCompiler {
               + port.label()
               + " port must map: "
               + missing
-              + " — the port finds the entities by those references");
+              + " — the port finds the entities of a record by those paths");
     }
   }
 
   /** Every match-key path of the entity must be mapped once the entity is touched at all. */
-  private void requireKeys(MappingConfig mapping, List<String> keys, StaEntity entity)
+  private void requireKeys(
+      MappingConfig mapping, List<String> keys, StaEntity entity, SinkPort port)
       throws FatalAdapterException {
     String missing =
         keys.stream()
             .map(key -> StaTargetCatalog.keyPath(entity, key))
             .filter(path -> !mapping.fields().containsKey(path))
+            .map(path -> display(path, port))
             .collect(Collectors.joining(", "));
     if (!missing.isEmpty()) {
       throw reject(
@@ -774,7 +783,7 @@ public class FrostMappingCompiler {
    * The entity's create set is all-or-nothing: all present makes it creatable, none keeps it
    * lookup-only, anything in between is a mis-configured mapping.
    */
-  private void requireCompleteCreateSet(MappingConfig mapping, StaEntity entity)
+  private void requireCompleteCreateSet(MappingConfig mapping, StaEntity entity, SinkPort port)
       throws FatalAdapterException {
     List<StaTarget> createSet = createTargets(entity);
     long mapped = createSet.stream().filter(t -> mapping.fields().containsKey(t.path())).count();
@@ -790,6 +799,7 @@ public class FrostMappingCompiler {
           createSet.stream()
               .map(StaTarget::path)
               .filter(path -> !mapping.fields().containsKey(path))
+              .map(path -> display(path, port))
               .collect(Collectors.joining(", "));
       throw reject(
           "a partially mapped "
@@ -849,17 +859,22 @@ public class FrostMappingCompiler {
    * is the Datastream and its nested entities. A Thing path belongs to another port.
    */
   private String supportedPaths(Map<String, StaTarget> targetsByPath, SinkPort port) {
-    if (port != SinkPort.OBSERVATIONS && port != SinkPort.DATASTREAM) {
-      return String.join(", ", targetsByPath.keySet());
-    }
+    Predicate<StaTarget> offered =
+        switch (port) {
+          case OBSERVATIONS -> FrostMappingCompiler::isMeasurementTier;
+          case DATASTREAM ->
+              target -> target.entity() == StaEntity.DATASTREAM || isMeasurementTier(target);
+          case THINGS, THING_TREE -> target -> true;
+        };
     return targetsByPath.values().stream()
-        .filter(
-            target ->
-                (port == SinkPort.DATASTREAM && target.entity() == StaEntity.DATASTREAM)
-                    || target.entity() == StaEntity.OBSERVATION
-                    || target.entity() == StaEntity.FEATURE_OF_INTEREST)
+        .filter(offered)
         .map(target -> display(target.path(), port))
         .collect(Collectors.joining(", "));
+  }
+
+  private static boolean isMeasurementTier(StaTarget target) {
+    return target.entity() == StaEntity.OBSERVATION
+        || target.entity() == StaEntity.FEATURE_OF_INTEREST;
   }
 
   // ─── Body templates ─────────────────────────────────────────────────────────

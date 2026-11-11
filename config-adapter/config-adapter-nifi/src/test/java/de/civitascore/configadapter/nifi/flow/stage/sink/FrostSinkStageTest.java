@@ -545,6 +545,52 @@ class FrostSinkStageTest {
   }
 
   @Test
+  void parseSpec_intoTheDatastreamPort_derivesTheFreeFieldsBelowTheDatastream() throws Exception {
+    Map<String, Object> datasink =
+        json(
+            """
+            { "configuration": { "port": "Datastream" },
+              "dataStructure": {
+                "title": "Datastream",
+                "$ref": "#/$defs/Datastream",
+                "$defs": {
+                  "Datastream": { "type": "object", "properties": {
+                    "properties": { "type": "object", "properties": {
+                      "reference": { "type": "string", "x-core-primaryKey": true },
+                      "thingReference": { "type": "string" } } },
+                    "Sensor": { "type": "object", "properties": {
+                      "properties": { "type": "object", "properties": {
+                        "vendor": { "type": "string" } } } } },
+                    "ObservedProperty": { "type": "object", "properties": {
+                      "properties": { "type": "object", "properties": {
+                        "unit": { "type": "string" } } } } },
+                    "Observations": { "type": "array", "items": { "$ref": "#/$defs/Observation" } } } },
+                  "Observation": { "type": "object", "properties": {
+                    "result": { "type": "string" },
+                    "resultQuality": { "type": "object", "properties": {
+                      "accuracy": { "type": "number" } } } } } } } }
+            """);
+
+    FrostSinkSpec spec = stage.parseSpec(datasink, ctx);
+
+    // The record is the Datastream, so its nested classes sit directly below the root, and the
+    // targets keep the Thing-rooted form the compiler rebases the author's paths onto.
+    assertEquals(
+        List.of(
+            optional(
+                "$.Datastreams[].Sensor.properties.vendor", StaEntity.DATASTREAM, StaJsonType.ANY),
+            optional(
+                "$.Datastreams[].ObservedProperty.properties.unit",
+                StaEntity.DATASTREAM,
+                StaJsonType.ANY),
+            optional(
+                "$.Datastreams[].Observations[].resultQuality.accuracy",
+                StaEntity.OBSERVATION,
+                StaJsonType.ANY)),
+        spec.staProperties().modelled());
+  }
+
+  @Test
   void parseSpec_withClassesThatDeclareNoType_expandsThemInsteadOfTakingThemForValues()
       throws Exception {
     // An inline class needs no 'type: object', and an allOf class has no 'properties' of its own.
