@@ -1,8 +1,7 @@
 CIVITAS/CORE patch of Scorpio 6.0.1. See README.md.
 
 Order an entity query without orderBy by createdAt and then by ID. Upstream orders by createdAt only.
-The entities of a batch write share it, so pages with limit and offset return some entities twice and
-miss others.
+The entities of a batch write share it, so paged reads return some twice and miss others.
 
 Applies to the source of Scorpio (BSD-3-Clause), commit 59675831, after patches 0001 to 0006.
 ---

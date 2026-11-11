@@ -99,8 +99,7 @@ wait_history() {
 }
 
 # flushed <tenant>: waits until the history holds every write of the tenant made so far. It writes a
-# marker entity and waits for its history: the broker writes the history of a tenant in the order of
-# the writes.
+# marker entity and waits for its history: the broker writes the history of a tenant in order.
 flushed() {
     MARKERS=$((MARKERS + 1))
     local marker="urn:ngsi-ld:ParkingSpot:marker-$RUN-$MARKERS"
@@ -311,8 +310,7 @@ history_failed_write() {
     ld "$TENANT_HISTORY" POST /entities "$(spot "$other" 1 1)" >/dev/null
     flushed "$TENANT_HISTORY"
     # Without its history entity, the next update of the entity fails in the history. Both updates go
-    # into one batch, which writes the values with a location last; run.sh finds the failed batch in
-    # the log of the broker.
+    # into one batch, which writes the values with a location last; run.sh finds it in the log.
     check "delete the history of one entity through the Temporal API" 204 \
         "$(ld "$TENANT_HISTORY" DELETE "/temporal/entities/$broken")"
     check "update both entities" "204 204" "$(ld "$TENANT_HISTORY" PATCH "/entities/$broken/attrs" "{$(located 2 10 2)}") $(
