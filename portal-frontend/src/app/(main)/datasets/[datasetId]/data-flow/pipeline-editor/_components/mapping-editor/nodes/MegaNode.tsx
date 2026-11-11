@@ -23,7 +23,9 @@ export interface MegaNodeData extends Record<string, unknown> {
   /** Target handles with an actual mapping edge, supplied for display only. */
   connectedTargetPaths?: string[]
   /** Optional classes whose required children are active because a create set is mapped. */
-  activeRequiredContainers?: string[]
+  activeRequiredContainers?: readonly string[]
+  /** Required fields whose marker is hidden, because they apply only to a create that is not mapped. */
+  inactiveRequiredPaths?: readonly string[]
 }
 
 interface RowProps {
@@ -104,6 +106,7 @@ const renderRows = (
   status?: Record<string, PortStatus>,
   connectedTargetPaths: readonly string[] = [],
   activeRequiredContainers: readonly string[] = [],
+  inactiveRequiredPaths: readonly string[] = [],
   isParentActive = true,
 ): ReactNode => {
   const attributes = fields.filter(field => !isEntityField(field))
@@ -122,9 +125,24 @@ const renderRows = (
         {index > 0 && isEntityField(field) && (
           <div className="border-t border-border" style={{ marginLeft: dividerInset(role, depth) }} />
         )}
-        <Row field={field} role={role} depth={depth} status={status?.[field.path]} shouldShowRequirement={isActive} />
+        <Row
+          field={field}
+          role={role}
+          depth={depth}
+          status={status?.[field.path]}
+          shouldShowRequirement={isActive && !inactiveRequiredPaths.includes(field.path)}
+        />
         {field.children &&
-          renderRows(field.children, role, depth + 1, status, connectedTargetPaths, activeRequiredContainers, isActive)}
+          renderRows(
+            field.children,
+            role,
+            depth + 1,
+            status,
+            connectedTargetPaths,
+            activeRequiredContainers,
+            inactiveRequiredPaths,
+            isActive,
+          )}
       </Fragment>
     )
   })
@@ -169,7 +187,15 @@ export const MegaNode = ({ id, data }: NodeProps) => {
         </div>
       )}
       <div className="py-1">
-        {renderRows(d.fields, d.role, 0, d.portStatus, d.connectedTargetPaths, d.activeRequiredContainers)}
+        {renderRows(
+          d.fields,
+          d.role,
+          0,
+          d.portStatus,
+          d.connectedTargetPaths,
+          d.activeRequiredContainers,
+          d.inactiveRequiredPaths,
+        )}
       </div>
     </div>
   )

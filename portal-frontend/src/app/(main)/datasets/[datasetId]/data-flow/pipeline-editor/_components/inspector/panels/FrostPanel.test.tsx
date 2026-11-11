@@ -52,8 +52,8 @@ const datastreamModel = {
   $defs: {
     Datastream: {
       type: 'object',
-      properties: { properties: { $ref: '#/$defs/DatastreamProperties' } },
-      required: ['properties'],
+      properties: { name: { type: 'string' }, properties: { $ref: '#/$defs/DatastreamProperties' } },
+      required: ['name', 'properties'],
     },
     DatastreamProperties: {
       type: 'object',
@@ -158,6 +158,17 @@ describe('FrostPanel', () => {
     const structureTree = screen.getAllByRole('list')[0]
     expect(within(structureTree).getAllByTitle('lookup')).toHaveLength(2)
     expect(within(structureTree).getAllByTitle('required')).toHaveLength(3)
+  })
+
+  it('marks Datastream create fields as required only to create', () => {
+    portStructure.mockReturnValue({ data: { data: datastreamModel } })
+    renderPanel({ port: 'Datastream', configured: true })
+
+    // A record that refers to an existing Datastream does not need its name.
+    const structureTree = screen.getAllByRole('list')[0]
+    const nameRow = within(structureTree).getByText('name').parentElement as HTMLElement
+    expect(within(nameRow).getByTitle('requiredToCreate')).toBeInTheDocument()
+    expect(within(nameRow).queryByTitle('required')).not.toBeInTheDocument()
   })
 
   it('names the references while the structure is not there', () => {

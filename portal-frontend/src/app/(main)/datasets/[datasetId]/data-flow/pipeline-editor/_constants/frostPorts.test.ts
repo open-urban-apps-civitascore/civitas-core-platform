@@ -1,7 +1,7 @@
 import { FrostDataSinkSchema } from '@/generated/core/datasink'
 
 import {
-  activeCreateRequirementContainers,
+  createRequirementState,
   FROST_CREATE_REQUIREMENTS,
   FROST_PORT_LOGIC,
   FROST_SINK_PORTS,
@@ -37,24 +37,80 @@ describe('frostPorts', () => {
     expect(isFrostSinkPort(undefined)).toBe(false)
   })
 
+  it('groups the Datastream port with the ports that write more than one entity', () => {
+    expect(logicOf('Datastream')).toBe('composite')
+  })
+
+  const DATASTREAM_ROOT_CREATE_FIELDS = [
+    '$.name',
+    '$.description',
+    '$.observationType',
+    '$.unitOfMeasurement.name',
+    '$.unitOfMeasurement.symbol',
+    '$.unitOfMeasurement.definition',
+  ]
+
   it('keeps creation fields inactive for a Datastream reference mapping', () => {
     expect(
-      activeCreateRequirementContainers(FROST_CREATE_REQUIREMENTS.Datastream, [
+      createRequirementState(FROST_CREATE_REQUIREMENTS.Datastream, [
         '$.properties.reference',
         '$.properties.thingReference',
       ]),
-    ).toEqual([])
+    ).toEqual({ activeContainers: [], inactiveRequiredPaths: DATASTREAM_ROOT_CREATE_FIELDS })
   })
 
-  it('activates Sensor and ObservedProperty when a Datastream can be created', () => {
+  it('keeps creation fields inactive when a Datastream Mapping only appends Observations', () => {
+    // The compiler deploys this Mapping without a create set, so the editor must not ask for one.
     expect(
-      activeCreateRequirementContainers(FROST_CREATE_REQUIREMENTS.Datastream, ['$.properties.reference', '$.name']),
-    ).toEqual(['$.Sensor', '$.ObservedProperty'])
+      createRequirementState(FROST_CREATE_REQUIREMENTS.Datastream, [
+        '$.properties.reference',
+        '$.properties.thingReference',
+        '$.Observations[].result',
+        '$.Observations[].phenomenonTime',
+      ]),
+    ).toEqual({ activeContainers: [], inactiveRequiredPaths: DATASTREAM_ROOT_CREATE_FIELDS })
+  })
+
+  it('keeps creation fields inactive when a Datastream Mapping only updates the Sensor', () => {
+    expect(
+      createRequirementState(FROST_CREATE_REQUIREMENTS.Datastream, ['$.properties.reference', '$.Sensor.name']),
+    ).toEqual({ activeContainers: [], inactiveRequiredPaths: DATASTREAM_ROOT_CREATE_FIELDS })
+  })
+
+  it.each(DATASTREAM_ROOT_CREATE_FIELDS)('activates all creation fields when %s is mapped', path => {
+    expect(createRequirementState(FROST_CREATE_REQUIREMENTS.Datastream, ['$.properties.reference', path])).toEqual({
+      activeContainers: ['$.Sensor', '$.ObservedProperty'],
+      inactiveRequiredPaths: [],
+    })
+  })
+
+  it('activates the ThingTree Datastream fields when a Datastream create field is mapped', () => {
+    expect(
+      createRequirementState(FROST_CREATE_REQUIREMENTS.ThingTree, [
+        '$.properties.reference',
+        '$.Datastreams[].properties.reference',
+        '$.Datastreams[].name',
+      ]),
+    ).toEqual({
+      activeContainers: ['$.Datastreams[].Sensor', '$.Datastreams[].ObservedProperty'],
+      inactiveRequiredPaths: [],
+    })
   })
 
   it('does not activate ThingTree Datastream fields for a Thing-only Mapping', () => {
+    expect(createRequirementState(FROST_CREATE_REQUIREMENTS.ThingTree, ['$.name', '$.properties.reference'])).toEqual({
+      activeContainers: [],
+      inactiveRequiredPaths: [],
+    })
+  })
+
+  it('does not activate ThingTree Datastream fields for a Mapping that only appends Observations', () => {
     expect(
-      activeCreateRequirementContainers(FROST_CREATE_REQUIREMENTS.ThingTree, ['$.name', '$.properties.reference']),
-    ).toEqual([])
+      createRequirementState(FROST_CREATE_REQUIREMENTS.ThingTree, [
+        '$.properties.reference',
+        '$.Datastreams[].properties.reference',
+        '$.Datastreams[].Observations[].result',
+      ]),
+    ).toEqual({ activeContainers: [], inactiveRequiredPaths: [] })
   })
 })

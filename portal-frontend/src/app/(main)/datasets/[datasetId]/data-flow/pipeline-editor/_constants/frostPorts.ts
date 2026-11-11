@@ -29,7 +29,7 @@ export type FrostPortLogic = (typeof FROST_PORT_LOGIC)[number]
  */
 const LOGIC_BY_PORT: Partial<Record<FrostSinkPort, FrostPortLogic>> = {
   Things: 'ownKey',
-  Datastream: 'parentReference',
+  Datastream: 'composite',
   Observations: 'parentReference',
   ThingTree: 'composite',
 }
@@ -44,34 +44,73 @@ export const portsOfLogic = (logic: FrostPortLogic): FrostSinkPort[] =>
 export const isFrostSinkPort = (value: unknown): value is FrostSinkPort =>
   typeof value === 'string' && (FROST_SINK_PORTS as readonly string[]).includes(value)
 
+/**
+ * The Datastream fields that start a create. These are the Datastream create fields of the
+ * config-adapter's STA target catalog, without Sensor and ObservedProperty: the compiler treats a
+ * Mapping as a create only when one of these fields is mapped. A Mapping with only the references
+ * and Observations appends to an existing Datastream.
+ */
+const DATASTREAM_CREATE_INTENT_FIELDS = [
+  'name',
+  'description',
+  'observationType',
+  'unitOfMeasurement.name',
+  'unitOfMeasurement.symbol',
+  'unitOfMeasurement.definition',
+] as const
+
 /** Fields needed when a Mapping can create a Datastream, beyond its lookup references. */
 export interface FrostCreateRequirements {
-  rootPath: string
-  lookupPaths: readonly string[]
+  /** Mapped paths at or below one of these paths mean that the Mapping can create a Datastream. */
+  createIntentPaths: readonly string[]
+  /** Optional classes whose required fields apply only to a create. */
   requiredContainerPaths: readonly string[]
+  /** Required fields of an always-present class that apply only to a create. */
+  createOnlyRequiredPaths: readonly string[]
 }
+
+const createIntentPathsBelow = (rootPath: string): string[] =>
+  DATASTREAM_CREATE_INTENT_FIELDS.map(field => `${rootPath}.${field}`)
 
 export const FROST_CREATE_REQUIREMENTS: Partial<Record<FrostSinkPort, FrostCreateRequirements>> = {
   Datastream: {
-    rootPath: '$',
-    lookupPaths: ['$.properties.reference', '$.properties.thingReference'],
+    createIntentPaths: createIntentPathsBelow('$'),
     requiredContainerPaths: ['$.Sensor', '$.ObservedProperty'],
+    // The Datastream is the record class, so its create fields are not under an optional class.
+    createOnlyRequiredPaths: createIntentPathsBelow('$'),
   },
   ThingTree: {
-    rootPath: '$.Datastreams[]',
-    lookupPaths: ['$.Datastreams[].properties.reference'],
+    createIntentPaths: createIntentPathsBelow('$.Datastreams[]'),
     requiredContainerPaths: ['$.Datastreams[].Sensor', '$.Datastreams[].ObservedProperty'],
+    // The Datastream is an optional class here, and the editor activates it when it is mapped.
+    createOnlyRequiredPaths: [],
   },
 }
 
-/** Activate the creation fields when a Mapping uses a field beyond the lookup references. */
-export const activeCreateRequirementContainers = (
+/** Which conditional required fields apply to the current Mapping. */
+export interface CreateRequirementState {
+  /** Optional classes whose required fields apply. */
+  activeContainers: readonly string[]
+  /** Required fields that do not apply, because the Mapping cannot create a Datastream. */
+  inactiveRequiredPaths: readonly string[]
+}
+
+const NO_CREATE_REQUIREMENTS: CreateRequirementState = { activeContainers: [], inactiveRequiredPaths: [] }
+
+/** A path is at or below a parent object field, or is the parent of a field. */
+const touchesPath = (connected: string, path: string): boolean =>
+  connected === path || connected.startsWith(`${path}.`) || path.startsWith(`${connected}.`)
+
+/** Activate the creation fields when a Mapping maps one of the fields that start a create. */
+export const createRequirementState = (
   requirements: FrostCreateRequirements | undefined,
   connectedPaths: readonly string[] | undefined,
-): readonly string[] => {
-  if (!requirements || !connectedPaths) return []
-  const isCreateFieldMapped = connectedPaths.some(
-    path => path.startsWith(`${requirements.rootPath}.`) && !requirements.lookupPaths.includes(path),
+): CreateRequirementState => {
+  if (!requirements) return NO_CREATE_REQUIREMENTS
+  const isCreateIntent = (connectedPaths ?? []).some(connected =>
+    requirements.createIntentPaths.some(path => touchesPath(connected, path)),
   )
-  return isCreateFieldMapped ? requirements.requiredContainerPaths : []
+  return isCreateIntent
+    ? { activeContainers: requirements.requiredContainerPaths, inactiveRequiredPaths: [] }
+    : { activeContainers: [], inactiveRequiredPaths: requirements.createOnlyRequiredPaths }
 }

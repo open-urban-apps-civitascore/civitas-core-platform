@@ -24,7 +24,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { rootFailureMessage } from '@/components/uml-modeler/services/rootFailureMessage'
 import type { DatastructureVersion } from '@/types/datastructures'
 
-import { activeCreateRequirementContainers, type FrostCreateRequirements } from '../../_constants/frostPorts'
+import { createRequirementState, type FrostCreateRequirements } from '../../_constants/frostPorts'
 import type { StaTargetVocabulary } from '../../_constants/staTargetCatalog'
 import { deriveStaMatchKeys } from '../../_constants/staTargetCatalog'
 import type { MappingConfig } from './_types'
@@ -432,13 +432,16 @@ export const MappingEditorModal = ({
                   .filter(edge => edge.target === node.id && edge.targetHandle)
                   .map(edge => edge.targetHandle as string)
               : undefined
+          const requirementState =
+            node.data.role === 'target' ? createRequirementState(createRequirements, connectedTargetPaths) : undefined
           return {
             ...node,
             data: {
               ...node.data,
               portStatus: dragOverride ? { ...baseStatus, ...dragOverride } : baseStatus,
               connectedTargetPaths,
-              activeRequiredContainers: activeCreateRequirementContainers(createRequirements, connectedTargetPaths),
+              activeRequiredContainers: requirementState?.activeContainers,
+              inactiveRequiredPaths: requirementState?.inactiveRequiredPaths,
             },
           }
         }

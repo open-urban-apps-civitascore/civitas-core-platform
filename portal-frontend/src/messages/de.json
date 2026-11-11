@@ -1632,9 +1632,10 @@
         }
       },
       "structure": "Was ein Datensatz enthalten muss",
-      "structureHelp": "Blaues * kennzeichnet einen Referenzschlüssel für die Suche. Rotes * kennzeichnet ein Pflichtfeld.",
+      "structureHelp": "Blaues * kennzeichnet einen Referenzschlüssel für die Suche. Rotes * kennzeichnet ein Pflichtfeld. Oranges * kennzeichnet ein Feld, das nur zum Anlegen einer neuen Entität Pflicht ist.",
       "lookup": "Referenzschlüssel für die Suche",
-      "required": "Pflichtfeld"
+      "required": "Pflichtfeld",
+      "requiredToCreate": "Nur zum Anlegen einer neuen Entität Pflicht"
     },
     "geoPersistencePanel": {
       "title": "Geodaten-Speicher",

@@ -105,6 +105,26 @@ describe('MegaNode', () => {
     expect(screen.getAllByLabelText('required')).toHaveLength(3)
   })
 
+  it('hides the markers of create-only root fields while no create is mapped', () => {
+    const targetFields = [
+      field('$.properties.reference', 'reference', 'str', true),
+      field('$.name', 'name', 'str', true),
+      field('$.unitOfMeasurement', 'unitOfMeasurement', 'object', true, [
+        field('$.unitOfMeasurement.symbol', 'symbol', 'str', true),
+      ]),
+    ]
+    renderNode({
+      role: 'target',
+      schemaName: 'Datastream',
+      fields: targetFields,
+      connectedTargetPaths: ['$.properties.reference'],
+      inactiveRequiredPaths: ['$.name', '$.unitOfMeasurement.symbol'],
+    })
+
+    // Only the reference keeps its marker: the other fields apply only to a create.
+    expect(screen.getAllByLabelText('required')).toHaveLength(1)
+  })
+
   it('shows requirements below an optional class only after a target field is connected', () => {
     const stream = field('$.Datastreams', 'Datastreams', 'array', false, [
       field('$.Datastreams[].name', 'name', 'str', true),

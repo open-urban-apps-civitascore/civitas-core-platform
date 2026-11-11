@@ -1645,9 +1645,10 @@
         }
       },
       "structure": "What a record must carry",
-      "structureHelp": "Blue * marks a reference key used for lookup. Red * marks a required field.",
+      "structureHelp": "Blue * marks a reference key used for lookup. Red * marks a required field. Orange * marks a field that is required only to create a new entity.",
       "lookup": "Reference key used for lookup",
-      "required": "Mandatory"
+      "required": "Mandatory",
+      "requiredToCreate": "Required only to create a new entity"
     },
     "geoPersistencePanel": {
       "title": "Geospatial Data storage",
