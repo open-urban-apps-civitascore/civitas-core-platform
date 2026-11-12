@@ -61,8 +61,9 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
   const hasNgsiLdSettings = isNgsiLdEnabled && api.standard === API_STANDARDS.NGSI_LD
   const hasNgsiLdLines = contextLinks.length > 0 || hasNgsiLdSettings
   const allowedTargetCount = api.notificationAllowlist?.length ?? 0
-  const getSubscriptionsText = () =>
-    api.subscriptionsEnabled ? t('subscriptionsOn', { count: allowedTargetCount }) : t('subscriptionsOff')
+  const subscriptionsText = api.subscriptionsEnabled
+    ? t('subscriptionsOn', { count: allowedTargetCount })
+    : t('subscriptionsOff')
 
   const viewUrl = `/datasets/${datasetId}/apis/${api.slug}`
   const editUrl = `/datasets/${datasetId}/apis/${api.slug}?mode=edit`
@@ -195,7 +196,7 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
             )}
             {hasNgsiLdSettings && (
               <>
-                <p data-testid={`apiCardSubscriptions-${api.slug}`}>{getSubscriptionsText()}</p>
+                <p data-testid={`apiCardSubscriptions-${api.slug}`}>{subscriptionsText}</p>
                 <p data-testid={`apiCardWrites-${api.slug}`}>{api.writesEnabled ? t('writesOn') : t('writesOff')}</p>
               </>
             )}
