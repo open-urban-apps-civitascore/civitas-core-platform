@@ -173,7 +173,7 @@ return function(T)
         local SPOT_INT = "http://civitas-ngsild-contexts:8080/3f6c2a1e-0000-4000-8000-000000000001/urn:ds:parking:1.0.0:ParkingSpot"
         local SITE_INT = "http://civitas-ngsild-contexts:8080/3f6c2a1e-0000-4000-8000-000000000001/urn:ds:site:1.0.0:ParkingSite"
         local SITE_PUB = base .. "/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:site:1.0.0:ParkingSite"
-        local CORE = T.conf.core_context
+        local CORE = rules.CORE_CONTEXT
         local function ctx_of(json, link, mode, stored)
             local body = T.json(json)
             local link_url, st, reason = rules.subscription_context(body, idx, link,
@@ -259,10 +259,17 @@ return function(T)
         T.denied(400, select(2, ctx_of('{}', SITE_INT, "patch", stored)))
         T.denied(400, select(2, ctx_of('{"jsonldContext":"https://example.org/c"}', nil, "patch",
             stored)))
-        -- patch: a stored value that is no context of the dataset (old broker URL) → core
-        b, l = ctx_of('{}', nil, "patch", { jsonldContext = "http://localhost:9090/ngsi-ld/v1/jsonldContexts/x" })
+        -- patch: a subscription with the core context keeps it, without Link
+        b, l = ctx_of('{"isActive":false}', nil, "patch", { jsonldContext = CORE })
         T.eq(b.jsonldContext, nil)
         T.eq(l, false)
+        -- blocked: a stored context that is no context of the dataset any more (a new Data
+        -- structure version gives the entity type a new context ID)
+        local old = base .. "/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:parking:0.9.0:ParkingSpot"
+        local _, _, st, reason = ctx_of('{"isActive":false}', nil, "patch", { jsonldContext = old })
+        T.eq(st, 400)
+        T.ok(reason and reason:find("create a new subscription", 1, true), reason)
+        T.denied(400, select(2, ctx_of('{}', nil, "patch", {})))
 
         -- 4. core context: jsonldContext is the public core URL, no Link header
         b, l = ctx_of('{"jsonldContext":"' .. CORE .. '","@context":"' .. CORE .. '"}')

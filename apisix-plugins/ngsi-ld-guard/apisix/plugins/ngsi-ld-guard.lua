@@ -122,10 +122,6 @@ local metadata_schema = {
         -- The same value as the history switch of the broker (D-e).
         history_enabled = { type = "boolean" },
         anonymous_max_lifetime_seconds = { type = "integer", minimum = 1 },
-        core_context = {
-            type = "string",
-            default = "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
-        },
         max_body_bytes = { type = "integer", minimum = 1, default = 1048576 },
         max_batch_entities = { type = "integer", minimum = 1, default = 1000 },
         -- The answers the plugin reads itself: subscriptions, @context documents.

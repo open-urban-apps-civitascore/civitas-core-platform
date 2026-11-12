@@ -34,7 +34,7 @@ return function(T)
             error = function(...) logs[#logs + 1] = table.concat({ ... }) end,
         },
         json = { encode = function(v) return cjson.encode(v) end },
-        schema = { check = function() return true end },
+        schema = { TYPE_METADATA = T.TYPE_METADATA, check = T.validator },
         table = { deepcopy = function(t) return t end },
         request = {
             set_header = function(_, k, v) req.headers[k] = v end,

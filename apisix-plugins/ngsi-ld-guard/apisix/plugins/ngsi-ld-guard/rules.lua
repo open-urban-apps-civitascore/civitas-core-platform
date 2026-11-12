@@ -39,6 +39,8 @@ local _M = {}
 
 _M.CONTEXT_REL = "http://www.w3.org/ns/json-ld#context"
 _M.ERROR_BASE = "https://uri.etsi.org/ngsi-ld/errors/"
+-- The core context v1.9, the same as in the Pipelines, the config adapter and the broker.
+_M.CORE_CONTEXT = "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld"
 
 -- Array marker. The plugin replaces it with the cjson array metatable, so that an empty array
 -- encodes as `[]`. Tests use the default.
@@ -365,7 +367,7 @@ function _M.build_index(conf)
         types = {},          -- type name -> { name, context_url, attributes, value_schemas, required }
         type_names = {},     -- in configuration order
         attrs = {},          -- attribute name -> list of { type_name, ngsi, schema }
-        core_context = conf.core_context,
+        core_context = _M.CORE_CONTEXT,
         contexts = {},       -- internal @context URLs of the entity types
         type_of_context = {},  -- internal @context URL -> entity type name
         context_ids = {},    -- context ID <URN>:<entity type> -> its internal @context URL
@@ -2117,7 +2119,13 @@ function _M.subscription_context(body, idx, link_url, slug, mode, stored)
     if mode == "patch" then
         -- The broker rejects jsonldContext in a change and compacts with the Link context, so
         -- the stored context goes as Link and the body keeps no context member.
-        local target = _M.context_internal(idx, stored.jsonldContext) or core_ctx
+        -- A new Data structure version gives the entity type a new context ID; the broker keeps
+        -- the old jsonldContext, so such a subscription cannot be changed.
+        local target = _M.context_internal(idx, stored.jsonldContext)
+        if not target then
+            return nil, 400, "the @context of the subscription is no @context of this dataset "
+                .. "any more; create a new subscription"
+        end
         local changed = requested[1] ~= nil and requested[1] ~= target
         if body.jsonldContext ~= nil then
             changed = changed or _M.context_internal(idx, body.jsonldContext) ~= target

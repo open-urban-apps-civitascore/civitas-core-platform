@@ -114,6 +114,9 @@ function T.validator(schema, value)
     return f(value)
 end
 
+-- core.schema.TYPE_METADATA of APISIX: check_schema gets it for the plugin metadata.
+T.TYPE_METADATA = 2
+
 T.DS = "3f6c2a1e-0000-4000-8000-000000000001"
 -- Another Dataset: its @context folder is not a folder of this route.
 T.OTHER = "9a8b7c6d-0000-4000-8000-000000000002"
@@ -162,7 +165,6 @@ T.settings = {
     opa_policy = "civitas/ngsild/decision",
     history_enabled = true,
     anonymous_max_lifetime_seconds = 3600,
-    core_context = "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
     max_body_bytes = 1048576,
     max_batch_entities = 1000,
     max_response_bytes = 10485760,

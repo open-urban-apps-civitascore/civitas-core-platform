@@ -8,7 +8,7 @@ return function(T)
     local rules, idx = T.rules, T.idx
     local pub = "http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:parking:1.0.0:ParkingSpot"
     local int = "http://civitas-ngsild-contexts:8080/3f6c2a1e-0000-4000-8000-000000000001/urn:ds:parking:1.0.0:ParkingSpot"
-    local core_ctx = T.conf.core_context
+    local core_ctx = rules.CORE_CONTEXT
     local foreign = "https://evil.example/context.jsonld"
 
     -- A URL is accepted when it is a context of the Dataset (contexts_mappable); the plugin then
@@ -83,7 +83,6 @@ return function(T)
             dataset_id = T.OTHER,
             context_public_base = "http://api.localhost:9080/v1/datasets/" .. T.OTHER,
             context_internal_base = T.CTX_READ .. "/" .. T.OTHER,
-            core_context = T.conf.core_context,
             entity_types = { { type = "Weather",
                 context_url = T.CTX_READ .. "/" .. T.OTHER .. "/urn:ds:weather:1.0.0:Weather" } },
         })
@@ -107,7 +106,6 @@ return function(T)
             dataset_id = T.DS,
             context_public_base = T.conf.context_public_base,
             context_internal_base = T.CTX_BASE,
-            core_context = T.conf.core_context,
             entity_types = { { type = "Weather", attributes = {},
                 context_url = T.CTX_READ .. "/" .. T.OTHER .. "/urn:ds:weather:1.0.0:Weather" } },
         })

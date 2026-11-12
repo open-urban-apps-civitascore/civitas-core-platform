@@ -98,7 +98,7 @@ return function(T)
     end)
 
     local site_pub = "http://api.localhost:9080/v1/datasets/3f6c2a1e-0000-4000-8000-000000000001/parking-api/ngsi-ld/v1/jsonldContexts/urn:ds:site:1.0.0:ParkingSite"
-    local core = T.conf.core_context
+    local core = rules.CORE_CONTEXT
 
     -- validate_entity and check_contexts as the plugin calls them for a write.
     local function write(body, opts)

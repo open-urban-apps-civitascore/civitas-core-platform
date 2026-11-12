@@ -77,6 +77,9 @@ return function(T)
         m = copy(metadata)
         m.dataset_id = T.DS
         T.ok(not valid(plugin.metadata_schema, m), "a fact of a Dataset")
+        m = copy(metadata)
+        m.core_context = T.rules.CORE_CONTEXT
+        T.ok(not valid(plugin.metadata_schema, m), "the core context is fixed")
         for _, key in ipairs(OPERATOR_KEYS) do
             m = copy(metadata)
             m[key] = nil
@@ -86,5 +89,18 @@ return function(T)
         m = copy(metadata)
         m.anonymous_max_lifetime_seconds = 0
         T.ok(not valid(plugin.metadata_schema, m), "an anonymous subscription lives 1 s or more")
+    end)
+
+    T.test("config: APISIX checks the metadata with the metadata schema, which adds the defaults "
+        .. "that the handler tests use", function()
+        local m = copy(metadata)
+        local ok, err = plugin.check_schema(m, T.TYPE_METADATA)
+        T.ok(ok, err)
+        for key, value in pairs(T.settings) do
+            T.eq(m[key], value, key)
+        end
+        T.ok(not plugin.check_schema(copy(metadata)), "the route schema rejects the metadata")
+        ok, err = plugin.check_schema(copy(route))
+        T.ok(ok, err)
     end)
 end
