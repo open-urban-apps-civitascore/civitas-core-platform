@@ -1,8 +1,9 @@
-import type { MessageKeys, Messages, NestedKeyOf } from 'next-intl'
+import type { Messages } from 'next-intl'
 import { HTMLInputAutoCompleteAttribute } from 'react'
 import z from 'zod'
 
 import { CONNECTOR_TYPES } from '@/const/connectors'
+import type { MessageKeysOf } from '@/i18n/messageKeys'
 
 import { AssignmentScopedInput } from './assignments'
 import {
@@ -42,8 +43,7 @@ export type FormFieldType = 'input' | 'textArea' | 'select' | 'checkbox' | 'file
 
 export type FormInputType = 'text' | 'password'
 
-type ConnectorTabMessages = Messages['datasources']['connectorTab']
-type ConnectorTabKey = MessageKeys<ConnectorTabMessages, NestedKeyOf<ConnectorTabMessages>>
+type ConnectorTabKey = MessageKeysOf<Messages['datasources']['connectorTab']>
 
 export type ConnectorFieldLabel = { labelKey: ConnectorTabKey; hintKey?: ConnectorTabKey }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { routing } from './config'
+import type { MessageKey } from './messageKeys'
 
 type MessageTree = { [key: string]: string | MessageTree }
 
@@ -25,5 +26,12 @@ describe('messages', () => {
       missing: [...reference].filter(key => !keys.has(key)),
       extra: [...keys].filter(key => !reference.has(key)),
     }).toEqual({ missing: [], extra: [] })
+  })
+
+  it('rejects a key that the default locale does not define', () => {
+    // @ts-expect-error `pnpm typecheck` fails here when the message type no longer reaches next-intl.
+    const unknownKey: MessageKey = 'no.such.key'
+
+    expect(unknownKey).toBe('no.such.key')
   })
 })

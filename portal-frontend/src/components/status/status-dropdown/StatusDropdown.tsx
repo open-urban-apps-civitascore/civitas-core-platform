@@ -35,8 +35,8 @@ export const StatusDropdown = <T extends StatusTypes>(props: StatusDropdownProps
   } = props
   const t = useTranslations('common.status')
 
-  const getStatusLabel = (statusType: T): string => {
-    return t(statusType as Parameters<typeof t>[0])
+  const getStatusLabel = (statusType: StatusTypes): string => {
+    return t(statusType)
   }
 
   const getStatusIcon = (statusType: StatusTypes) => {

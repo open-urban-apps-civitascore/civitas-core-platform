@@ -1,6 +1,8 @@
 import type { MessageKeys, Messages, NestedKeyOf } from 'next-intl'
 
-export type MessageKey = MessageKeys<Messages, NestedKeyOf<Messages>>
+export type MessageKeysOf<Subtree> = MessageKeys<Subtree, NestedKeyOf<Subtree>>
+
+export type MessageKey = MessageKeysOf<Messages>
 
 /**
  * Narrows a key built from run-time data, such as a value from the backend, to a key the translator
