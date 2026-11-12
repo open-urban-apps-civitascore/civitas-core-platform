@@ -170,7 +170,10 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
     }),
     columnHelper.accessor('type', {
       header: tDatastructures('tableHeaders.type'),
-      cell: info => (info.getValue() ? tVersion(`type.${info.getValue()}`) : '-'),
+      cell: info => {
+        const type = info.getValue()
+        return type ? tVersion(`type.${type}`) : '-'
+      },
       meta: {
         style: {
           width: '10%',

@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useUnsavedChanges } from '@/contexts/unsaved-changes/UnsavedChangesContext'
 import { useIsTruncated } from '@/hooks/use-is-truncated'
+import { hasMessage } from '@/i18n/messageKeys'
 import { cn } from '@/lib/utils'
 
 export type Breadcrumb = {
@@ -63,10 +64,10 @@ const getBreadcrumbApiHref = (segments: string[], index: number): string | undef
 const getTitle = (
   breadcrumb: Breadcrumb,
   data: BreadcrumbApiResponse | undefined,
-  t: ReturnType<typeof useTranslations>,
+  t: ReturnType<typeof useTranslations<'sidebar'>>,
 ) => {
   if (!breadcrumb.isDynamic) {
-    return t(breadcrumb.title)
+    return hasMessage(t, breadcrumb.title) ? t(breadcrumb.title) : breadcrumb.title
   }
 
   return data?.name || getName(data?.firstName, data?.lastName) || data?.title || breadcrumb.title

@@ -50,7 +50,9 @@
       "assignItem": "Assign {item}",
       "assignTo": "to {item}",
       "back": "Back",
-      "import": "Import"
+      "import": "Import",
+      "selectAll": "Select all",
+      "select": "Select"
     },
     "errors": {
       "invalidPhone": "Invalid phone number",
@@ -66,7 +68,6 @@
       "itemNotFound": "{item} not found",
       "pageNotFound": "The requested page was not found.",
       "backToHome": "Back to homepage",
-      "notFound": "No {items} found",
       "loadingError": "Error while loading data",
       "unexpectedError": "An unexpected error occurred. Please try again.",
       "genericErrorTitle": "This page could not be loaded.",
@@ -616,7 +617,6 @@
       "updateSuccess": "Dataset has been successfully updated.",
       "deleteSuccess": "Dataset has been successfully deleted.",
       "deleteError": "An error occurred while deleting the Dataset. Please try again.",
-      "updateAccessManagementSuccess": "Access management has been successfully updated.",
       "stageSuccess": "Dataset has been successfully set to ready.",
       "unstageSuccess": "Dataset has been successfully reverted to draft.",
       "releaseSuccess": "Dataset has been successfully released.",
@@ -675,7 +675,6 @@
     },
     "roles": {
       "title": "Overview: Roles",
-      "noRolesAssigned": "No {roleType} assigned",
       "rolesTables": {
         "role": "Role",
         "inherited": "Inherited",
@@ -817,10 +816,6 @@
         "description": "This action can not be undone."
       }
     },
-    "messages": {
-      "createSuccess": "Group has been successfully created.",
-      "updateSuccess": "Group has been successfully updated."
-    },
     "errors": {
       "createError": "An error occurred while creating the Group",
       "updateError": "An error occurred while updating the Group",
@@ -949,8 +944,6 @@
       },
       "securityArea": {
         "heading": "Security Area",
-        "description": "Delete Role",
-        "note": "Instructions or description of what happens.",
         "deleteButton": "Delete Role"
       },
       "deleteConfirmModal": {
@@ -1147,11 +1140,6 @@
       "name": "Name",
       "namePlaceholder": "Name of the Data source",
       "description": "Description"
-    },
-    "exitModal": {
-      "title": "Save before exiting?",
-      "description": "There are unsaved changes. \"Discard\" cannot be undone.",
-      "discard": "Discard"
     },
     "apiCallsTab": {
       "title": "API calls",
@@ -2316,7 +2304,9 @@
           "contact": "Contact Person",
           "modifiedAt": "Updated",
           "status": "Status"
-        }
+        },
+        "search": "Search Datasets",
+        "noContact": "None"
       }
     },
     "accessManagementTab": {

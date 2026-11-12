@@ -6,6 +6,8 @@
  *
  */
 
+import type { MessageKeys, Messages, NestedKeyOf } from 'next-intl'
+
 import { CONNECTOR_TYPES } from '@/const/connectors'
 
 import { isFormAccepted, NODE_FLOW_DECLARATIONS, type NodeFlowDeclaration } from '../_config/nodeFlow'
@@ -110,11 +112,13 @@ export interface PipelineValidationResult {
   warnings: PipelineValidationWarning[]
 }
 
+type PipelineEditorMessageKey = MessageKeys<Messages['pipelineEditor'], NestedKeyOf<Messages['pipelineEditor']>>
+
 interface PipelineValidationIssue<S extends 'error' | 'warning'> {
   id: string
   type: 'node' | 'edge' | 'structure'
   elementId?: string
-  messageKey: string
+  messageKey: PipelineEditorMessageKey
   messageParams?: Record<string, string | number>
   severity: S
 }
@@ -528,7 +532,7 @@ const validateHttpSourceApiCall: ValidationRule = {
 
 const errorAt = (
   node: PipelineNode,
-  messageKey: string,
+  messageKey: PipelineEditorMessageKey,
   messageParams?: Record<string, string | number>,
 ): PipelineValidationError => ({
   id: crypto.randomUUID(),
@@ -539,7 +543,7 @@ const errorAt = (
   severity: 'error',
 })
 
-const structureError = (messageKey: string): PipelineValidationError => ({
+const structureError = (messageKey: PipelineEditorMessageKey): PipelineValidationError => ({
   id: crypto.randomUUID(),
   type: 'structure',
   messageKey,

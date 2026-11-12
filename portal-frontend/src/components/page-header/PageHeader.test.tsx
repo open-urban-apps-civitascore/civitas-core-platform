@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import { describe, expect, it } from 'vitest'
 
+import { Tab } from '@/components/segmented-control-bar/SegmentedControlBar'
 import messages from '@/messages/de.json'
 
 import { PageHeader } from './PageHeader'
@@ -13,10 +14,10 @@ vi.mock('@/hooks/use-is-truncated', () => ({
 }))
 
 const onTabClickMock = vi.fn()
-const tabsMock = [
-  { value: 'testTab1', label: 'Test Tab 1' },
-  { value: 'testTab2', label: 'Test Tab 2' },
-  { value: 'testTab3', label: 'Test Tab 3' },
+const tabsMock: Tab<string>[] = [
+  { value: 'testTab1', label: 'datapools.overview.tabs.basicInfo' },
+  { value: 'testTab2', label: 'datapools.overview.tabs.accessManagement' },
+  { value: 'testTab3', label: 'datapools.overview.tabs.datasets' },
 ]
 
 describe('PageHeader', () => {

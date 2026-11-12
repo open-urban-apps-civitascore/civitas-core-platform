@@ -1,6 +1,7 @@
 'use client'
 
 import { ChevronRight } from 'lucide-react'
+import type { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
 
 import { GuardedLink } from '@/components/guarded-link/GuardedLink'
@@ -18,7 +19,7 @@ import { NavItem } from '../appSidebarItems'
 interface CollapsibleNavItemProps {
   item: NavItem & { items: NavItem[] }
   pathname: string
-  tNav: (key: string) => string
+  tNav: ReturnType<typeof useTranslations<'sidebar'>>
 }
 
 export const CollapsibleNavItem = (props: CollapsibleNavItemProps) => {

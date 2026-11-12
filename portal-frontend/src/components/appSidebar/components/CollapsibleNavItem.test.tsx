@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react'
+import type { ComponentProps } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { SidebarProvider } from '@/components/ui/sidebar'
@@ -30,9 +31,10 @@ vi.mock('@/contexts/unsaved-changes/UnsavedChangesContext', () => ({
   }),
 }))
 
+import type { NavItem } from '../appSidebarItems'
 import { CollapsibleNavItem } from './CollapsibleNavItem'
 
-const testItem = {
+const testItem: NavItem & { items: NavItem[] } = {
   title: 'ourData',
   url: '',
   items: [
@@ -41,7 +43,7 @@ const testItem = {
   ],
 }
 
-const tNav = (key: string) => key
+const tNav = ((key: string) => key) as unknown as ComponentProps<typeof CollapsibleNavItem>['tNav']
 
 const renderItem = (pathname: string) =>
   render(

@@ -1,5 +1,5 @@
 import { CircleAlertIcon, CircleCheckIcon, Info } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { type Messages, useTranslations } from 'next-intl'
 import { ReactNode } from 'react'
 
 import { HttpMethodBadge } from '@/components/http-method-badge/HttpMethodBadge'
@@ -19,10 +19,10 @@ const PROBLEM_CODES = [
   'TOO_MANY_REQUESTS',
   'EXTERNAL_SYSTEM_ERROR',
   'EXTERNAL_SYSTEM_TIMEOUT',
-]
+] as const
 
-const toCause = (code: string | null, knownCodes: readonly string[]) =>
-  code && knownCodes.includes(code) ? code : UNKNOWN_CAUSE
+const toCause = <Code extends string>(code: string | null, knownCodes: readonly Code[]): Code | typeof UNKNOWN_CAUSE =>
+  knownCodes.find(known => known === code) ?? UNKNOWN_CAUSE
 
 export interface TestedApiCall {
   method: HttpMethod
@@ -95,7 +95,7 @@ const ResultDetails = (props: ResultDetailsProps) => {
 }
 
 interface FailureProps {
-  cause: string
+  cause: keyof Messages['datasources']['connectorTab']['connectionTest']['causes']
   details: string[]
   apiCall?: TestedApiCall
   httpStatus?: number | null

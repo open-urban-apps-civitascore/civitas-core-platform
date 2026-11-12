@@ -65,7 +65,7 @@ export const DataPermissionsGrid = (props: DataPermissionsGridProps): JSX.Elemen
         <div className="p-3 font-semibold" />
         {columns.map(col => (
           <div key={col} className="p-3 text-center font-semibold text-sm">
-            {tRoles(`dataPermissions.${col.toLowerCase()}`)}
+            {tRoles(`dataPermissions.${col.toLowerCase() as Lowercase<typeof col>}`)}
           </div>
         ))}
       </div>

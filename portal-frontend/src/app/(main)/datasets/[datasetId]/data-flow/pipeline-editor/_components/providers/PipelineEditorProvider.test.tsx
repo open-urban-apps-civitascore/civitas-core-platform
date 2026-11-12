@@ -2389,7 +2389,9 @@ describe('PipelineEditorProviderComponent', () => {
     it('returns false without API calls when a dirty pipeline fails validation', async () => {
       vi.mocked(validatePipelineWithNodeStatus).mockReturnValue({
         isValid: false,
-        errors: [{ id: 'err-1', type: 'structure', messageKey: 'test.error', severity: 'error' }],
+        errors: [
+          { id: 'err-1', type: 'structure', messageKey: 'validation.messages.startNodeRequired', severity: 'error' },
+        ],
         warnings: [],
         nodeStatuses: new Map(),
       })
@@ -3215,7 +3217,14 @@ describe('PipelineEditorProviderComponent', () => {
   describe('validation of all pipelines', () => {
     const INVALID_RESULT = {
       isValid: false,
-      errors: [{ id: 'error-1', type: 'structure' as const, messageKey: 'test', severity: 'error' as const }],
+      errors: [
+        {
+          id: 'error-1',
+          type: 'structure' as const,
+          messageKey: 'validation.messages.startNodeRequired' as const,
+          severity: 'error' as const,
+        },
+      ],
       warnings: [],
       nodeStatuses: new Map(),
     }

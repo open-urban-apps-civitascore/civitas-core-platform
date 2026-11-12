@@ -7,6 +7,7 @@ import { FormSelect } from '@/components/form/fields/FormSelect'
 import { FooterElement } from '@/components/form/FooterElement'
 import { SubHeader } from '@/components/page-header/sub-header/SubHeader'
 import { InfoBox } from '@/components/text-box/TextBox'
+import { CONNECTOR_TYPES } from '@/const/connectors'
 import { cn } from '@/lib/utils'
 import { SelectOption } from '@/types/common'
 import { CONNECTOR_FIELD_REVALIDATION_RULES, ConnectorType } from '@/types/connectors'
@@ -38,8 +39,8 @@ export const ConnectorTab = (props: ConnectorTabProps) => {
   } = props
   const isDisabled = isReadOnly || isDatasourceReleased
   const t = useTranslations('datasources.connectorTab')
-  const connectorTypeOptions: SelectOption[] = Object.keys(CONNECTOR_INPUTS).map(type => ({
-    value: type as ConnectorType,
+  const connectorTypeOptions: SelectOption[] = Object.values(CONNECTOR_TYPES).map(type => ({
+    value: type,
     label: t(`types.${type}`),
   }))
 

@@ -4,6 +4,7 @@ import { FieldPath, UseFormReturn } from 'react-hook-form'
 
 import { TextField } from '@/components/form/fields/TextField'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { hasMessage } from '@/i18n/messageKeys'
 import { cn } from '@/lib/utils'
 import { OwsApiFormData } from '@/types/namedApis'
 
@@ -49,7 +50,7 @@ export const BoundingBoxConfig = (props: BoundingBoxConfigProps) => {
         </div>
         {bboxError && (
           <p className="text-sm font-medium text-destructive mt-2" data-testid="nativeBoundingBoxFormMessage">
-            {tError(bboxError)}
+            {hasMessage(tError, bboxError) ? tError(bboxError) : bboxError}
           </p>
         )}
       </div>

@@ -17,7 +17,7 @@ vi.mock('next/navigation', async () => ({
 }))
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
 }))
 
 vi.mock('@/app/services/api/request/apiRequest', () => ({

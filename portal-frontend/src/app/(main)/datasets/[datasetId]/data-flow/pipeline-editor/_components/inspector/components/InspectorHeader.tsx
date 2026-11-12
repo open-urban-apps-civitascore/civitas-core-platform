@@ -9,7 +9,7 @@
  */
 
 import { Clock, Database, Network, Play, Radio, Square, Workflow } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { type Messages, useTranslations } from 'next-intl'
 import type { ReactNode } from 'react'
 
 import type { PipelineNodeType } from '../../../_types/pipeline'
@@ -40,7 +40,7 @@ const NODE_TYPE_ICONS: Record<PipelineNodeType, ReactNode> = {
 }
 
 // Mapping from PipelineNodeType to translation key
-const NODE_TYPE_TO_TRANSLATION_KEY: Record<PipelineNodeType, string> = {
+const NODE_TYPE_TO_TRANSLATION_KEY: Record<PipelineNodeType, keyof Messages['pipelineEditor']['nodeTypes']> = {
   start: 'start',
   end: 'end',
   dataSource: 'dataSource',

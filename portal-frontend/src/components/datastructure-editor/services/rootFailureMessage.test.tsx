@@ -8,7 +8,9 @@ import type { RootResolutionFailure } from './containment'
 import { rootFailureMessage } from './rootFailureMessage'
 
 const translator = () =>
-  vi.fn((key: string, values?: Record<string, string>) => (values ? `${key}:${JSON.stringify(values)}` : key))
+  vi.fn((key: string, values?: Record<string, string>) =>
+    values ? `${key}:${JSON.stringify(values)}` : key,
+  ) as unknown as Parameters<typeof rootFailureMessage>[0]
 
 describe('rootFailureMessage', () => {
   it('renders the noRoot key without values', () => {

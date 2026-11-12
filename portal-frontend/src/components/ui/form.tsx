@@ -1,5 +1,6 @@
 'use client'
 
+import { hasMessage } from '@/i18n/messageKeys'
 import * as React from 'react'
 import * as LabelPrimitive from '@radix-ui/react-label'
 import { Slot } from '@radix-ui/react-slot'
@@ -125,7 +126,8 @@ function FormMessage({ className, ...props }: React.ComponentProps<'p'>) {
   const t = useTranslations()
 
   const { error, formMessageId } = useFormField()
-  const body = error ? t(String(error?.message ?? '')) : props.children
+  const errorMessage = String(error?.message ?? '')
+  const body = error ? (hasMessage(t, errorMessage) ? t(errorMessage) : errorMessage) : props.children
 
   if (!body) {
     return null

@@ -151,7 +151,7 @@ describe('PermissionsTab', () => {
       mockPermissions([{ id: '1', name: 'USER_READ', category: 'TENANT_ADMINISTRATION', permissionType: 'SYSTEM' }])
       renderTab(ROLE_TYPES.SYSTEM)
 
-      expect(screen.getByText('permissionsTab.categories.TENANT_ADMINISTRATION')).toBeInTheDocument()
+      expect(screen.getByText('TENANT_ADMINISTRATION')).toBeInTheDocument()
     })
   })
 
@@ -163,8 +163,8 @@ describe('PermissionsTab', () => {
       ])
       renderTab(ROLE_TYPES.SYSTEM)
 
-      expect(screen.getByText('permissionsTab.categories.CATEGORY_A')).toBeInTheDocument()
-      expect(screen.getByText('permissionsTab.categories.CATEGORY_B')).toBeInTheDocument()
+      expect(screen.getByText('CATEGORY_A')).toBeInTheDocument()
+      expect(screen.getByText('CATEGORY_B')).toBeInTheDocument()
     })
   })
 

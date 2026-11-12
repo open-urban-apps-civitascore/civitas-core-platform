@@ -28,6 +28,7 @@ import { useError } from '@/hooks/use-error'
 import { usePermissions } from '@/hooks/use-permissions'
 import { useQueryParams } from '@/hooks/use-query-params'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
+import { type MessageKey } from '@/i18n/messageKeys'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import { FormRole, Role, ROLE_TYPES, RoleSchema, RoleTab, RoleType, RoleTypeEnum } from '@/types/roles'
@@ -39,7 +40,7 @@ import { BaseInfoTab } from './baseinfo-tab/BaseInfoTab'
 import { GroupAssignmentTab } from './group-assignment-tab/GroupAssignmentTab'
 import { PermissionsTab } from './permissions-tab/PermissionsTab'
 
-const permissionsTabLabels: Record<RoleType, string> = {
+const permissionsTabLabels: Record<RoleType, MessageKey> = {
   SYSTEM: 'roles.tabLabels.systemPermissions',
   DATA: 'roles.tabLabels.dataPermissions',
 }
@@ -379,7 +380,9 @@ export const RoleDetails = (props: RoleDetailsProps): JSX.Element => {
     }
   }, [subTabValue, setSubTabValueParam, defaultSubTab])
 
-  const badgeTitle = roleType ? tRoles(`${roleType.toLowerCase()}Roles`).slice(0, -1) : undefined
+  const badgeTitle = roleType
+    ? tRoles(`${roleType.toLowerCase() as Lowercase<typeof roleType>}Roles`).slice(0, -1)
+    : undefined
 
   const SaveAndExitButtons = (
     <ActionButtons

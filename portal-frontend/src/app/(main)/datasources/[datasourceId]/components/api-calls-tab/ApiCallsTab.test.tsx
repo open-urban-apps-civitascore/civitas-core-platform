@@ -31,7 +31,10 @@ import { ApiCallSnapshots, CollapsedApiCallSections, HttpApiCallForm } from '@/t
 import { ApiCallsTab } from './ApiCallsTab'
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string, values?: { name?: string }) => (values?.name ? `${key}:${values.name}` : key),
+  useTranslations: () =>
+    Object.assign((key: string, values?: { name?: string }) => (values?.name ? `${key}:${values.name}` : key), {
+      has: () => true,
+    }),
 }))
 
 vi.mock('@/app/services/api/request/apiRequest', () => ({

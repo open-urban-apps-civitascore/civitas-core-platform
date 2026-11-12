@@ -72,7 +72,10 @@ interface MultiSessionLayoutProps {
   getRemoveAction?: (sessionId: string) => RemoveTabAction | null
 }
 
-const getImportErrorMessage = (error: unknown, t: (key: string) => string): string => {
+const getImportErrorMessage = (
+  error: unknown,
+  t: ReturnType<typeof useTranslations<'datastructureEditor'>>,
+): string => {
   if (error instanceof DiagramImportError) {
     return t(`import.errors.${error.code}`)
   }

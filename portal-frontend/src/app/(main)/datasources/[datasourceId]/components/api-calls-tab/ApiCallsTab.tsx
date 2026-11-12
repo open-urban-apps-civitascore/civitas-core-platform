@@ -12,6 +12,7 @@ import { InfoBox } from '@/components/text-box/TextBox'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { EMPTY_PAGINATION, HTTP_METHODS } from '@/const/connectors'
+import { hasMessage } from '@/i18n/messageKeys'
 import { DatasourceFormDraft } from '@/types/datasources'
 import {
   ApiCallSection,
@@ -195,7 +196,11 @@ export const ApiCallsTab = (props: ApiCallsTabProps) => {
             className="pb-4 border-b-1"
             customElement={addButton}
           />
-          {arrayErrorMessage && <p className="pt-3 text-sm text-destructive">{t(arrayErrorMessage)}</p>}
+          {arrayErrorMessage && (
+            <p className="pt-3 text-sm text-destructive">
+              {hasMessage(t, arrayErrorMessage) ? t(arrayErrorMessage) : arrayErrorMessage}
+            </p>
+          )}
           <div className="flex flex-col pt-3">
             {fields.map((field, index) => (
               <Fragment key={field.id}>

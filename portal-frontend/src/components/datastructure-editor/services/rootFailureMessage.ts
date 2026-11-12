@@ -1,12 +1,17 @@
+import type { useTranslations } from 'next-intl'
+
 import type { RootResolutionFailure } from './containment'
 
 export type Translate = (key: string, values?: Record<string, string>) => string
 
 /**
- * Renders a {@link RootResolutionFailure} as user-facing text. Expects a translator scoped to the
- * `datastructureEditor` namespace so every export/save surface phrases the same failure identically.
+ * Renders a {@link RootResolutionFailure} as user-facing text, so every export/save surface phrases
+ * the same failure identically.
  */
-export const rootFailureMessage = (t: Translate, failure: RootResolutionFailure): string => {
+export const rootFailureMessage = (
+  t: ReturnType<typeof useTranslations<'datastructureEditor'>>,
+  failure: RootResolutionFailure,
+): string => {
   switch (failure.code) {
     case 'noRoot':
       return t('rootValidation.noRoot')

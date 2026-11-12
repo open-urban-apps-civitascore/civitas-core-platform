@@ -8,7 +8,10 @@ import { PermissionItem } from '@/types/permissions'
 import { CategoryList } from './CategoryList'
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string, params?: { count: number }) => (params ? `${params.count} selected` : ''),
+  useTranslations: () =>
+    Object.assign((key: string, params?: { count: number }) => (params ? `${params.count} selected` : ''), {
+      has: () => false,
+    }),
 }))
 
 describe('CategoryList', () => {
