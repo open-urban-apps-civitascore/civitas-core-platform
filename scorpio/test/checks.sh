@@ -349,6 +349,13 @@ history_attribute_delete() {
         "$(ld "$TENANT_HISTORY" DELETE "/entities/$id/attrs/occupancy?datasetId=urn:ngsi-ld:Dataset:second")"
     flushed "$TENANT_HISTORY"
     check "the Temporal API keeps only the other instance" "1" "$(history "$TENANT_HISTORY" "$id" occupancy)"
+
+    id="urn:ngsi-ld:ParkingSpot:delete-all-$RUN"
+    ld "$TENANT_HISTORY" POST /entities "{\"id\":\"$id\",\"type\":\"ParkingSpot\",\"occupancy\":[{\"type\":\"Property\",\"value\":1,\"observedAt\":\"2026-01-01T01:00:00Z\"},{\"type\":\"Property\",\"value\":7,\"datasetId\":\"urn:ngsi-ld:Dataset:second\",\"observedAt\":\"2026-01-01T02:00:00Z\"}],\"floor\":{\"type\":\"Property\",\"value\":\"B1\"}}" >/dev/null
+    check "history of both instances before deleteAll" "1,7" "$(wait_history "$TENANT_HISTORY" "$id" occupancy "1,7")"
+    check "delete all instances of the attribute" 204 "$(ld "$TENANT_HISTORY" DELETE "/entities/$id/attrs/occupancy?deleteAll=true")"
+    flushed "$TENANT_HISTORY"
+    check "the Temporal API shows no instance after deleteAll" "" "$(history "$TENANT_HISTORY" "$id" occupancy)"
 }
 
 wait_ready

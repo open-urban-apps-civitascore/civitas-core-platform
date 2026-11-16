@@ -37,11 +37,14 @@ so that `docker compose` builds it again. Behind a proxy:
 
 ## Limits
 
-- One replica: the history works with one replica only. With more, most changes get no history.
+- One replica, also during a deploy: with more, most changes get no history.
 - History buffer: Scorpio confirms an entity change to Kafka when it is in the history buffer in
-  memory, and writes the buffer up to about 6 s later. A stop without shutdown loses them.
-- Erasure: deleting an entity or an attribute deletes its history in the database (patch 0006).
-  The Kafka topic of the entity changes keeps the changes for its retention time.
+  memory. It writes the buffer after 1 s without a change, or at 1000 changes; a Dataset with a
+  steady stream of writes can keep changes there for minutes. Every stop of Scorpio loses them,
+  also deletes, whose history then stays.
+- Throughput: the history of one Dataset is written by one write run at a time, step by step.
+- Erasure: while the history switch is on, deleting an entity or an attribute deletes its history
+  in the database (patch 0006). Kafka keeps the entity changes for the retention time of the topic.
 - First start: Scorpio reads the entity changes only once Kafka has assigned it the topic, which can
   be after it reports ready. Changes before that get no history and send no notification.
 - Restart: Scorpio stops slower than the stop timeout, so the new instance reads Kafka only after

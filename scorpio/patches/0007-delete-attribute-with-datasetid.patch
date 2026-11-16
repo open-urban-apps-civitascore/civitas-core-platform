@@ -7,7 +7,7 @@ not replace them. The condition now binds them.
 Applies to the source of Scorpio (BSD-3-Clause), commit 59675831, after patches 0001 to 0006.
 ---
 diff --git a/EntityManager/src/main/java/eu/neclab/ngsildbroker/entityhandler/services/EntityInfoDAO.java b/EntityManager/src/main/java/eu/neclab/ngsildbroker/entityhandler/services/EntityInfoDAO.java
-index d908374..06be26f 100644
+index d908374..7729eab 100644
 --- a/EntityManager/src/main/java/eu/neclab/ngsildbroker/entityhandler/services/EntityInfoDAO.java
 +++ b/EntityManager/src/main/java/eu/neclab/ngsildbroker/entityhandler/services/EntityInfoDAO.java
 @@ -301,8 +301,11 @@ public class EntityInfoDAO {
@@ -16,7 +16,7 @@ index d908374..06be26f 100644
  		} else if (request.getDatasetId() != null) {
 -			sql.append("NGSILD_DELETEATTRIB(ENTITY, $1, $3) WHERE id=$2 AND ENTITY @> '{\"$1\": [{\""
 -					+ NGSIConstants.NGSI_LD_DATA_SET_ID + "\": [{\"@id\":\"$3\"}]}]}'");
-+			// CIVITAS/CORE patch 0008: the condition binds the attribute and the datasetId. Upstream writes $1 and
++			// CIVITAS/CORE patch 0007: the condition binds the attribute and the datasetId. Upstream writes $1 and
 +			// $3 into a string literal, where PostgreSQL does not replace them, so the delete finds nothing.
 +			sql.append("NGSILD_DELETEATTRIB(ENTITY, $1, $3) WHERE id=$2 AND ENTITY @> jsonb_build_object($1::text,"
 +					+ " jsonb_build_array(jsonb_build_object('" + NGSIConstants.NGSI_LD_DATA_SET_ID

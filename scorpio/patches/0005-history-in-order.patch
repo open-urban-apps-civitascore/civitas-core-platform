@@ -11,34 +11,44 @@ lost is logged at WARN. A flush that runs longer than 60 s is logged at WARN.
 Applies to the source of Scorpio (BSD-3-Clause), commit 59675831, after patches 0001 to 0004.
 ---
 diff --git a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
-index c22fbe1..c57fb1d 100644
+index c22fbe1..da693ea 100644
 --- a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
 +++ b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
-@@ -277,6 +277,18 @@ public class ConnectionManager {
- 						.onItem().transformToUni(ignored -> work.apply(conn))));
- 	}
- 
+@@ -272,9 +272,25 @@ public class ConnectionManager {
+ 	// connections in the number of tenants). Each use sets the search_path of the tenant on the connection; the
+ 	// statements then run as upstream, each in its own transaction.
+ 	private <T> Uni<T> inTenantSchema(String tenant, Function<SqlConnection, Uni<T>> work) {
+-		return tenantSchema(tenant).onItem().transformToUni(schema -> tenantPool.withConnection(
+-				conn -> conn.query("SET search_path TO " + CivitasTenantSchema.searchPath(schema)).execute()
+-						.onItem().transformToUni(ignored -> work.apply(conn))));
++		return tenantSchema(tenant).onItem()
++				.transformToUni(schema -> tenantPool.withConnection(conn -> inSchema(conn, schema, work)));
++	}
++
++	// CIVITAS/CORE patch 0005: the search_path of the tenant, then the work, on one connection.
++	private static <T> Uni<T> inSchema(SqlConnection conn, String schema, Function<SqlConnection, Uni<T>> work) {
++		return conn.query("SET search_path TO " + CivitasTenantSchema.searchPath(schema)).execute().onItem()
++				.transformToUni(ignored -> work.apply(conn));
++	}
++
 +	// CIVITAS/CORE patch 0005: runs the work in one transaction in the database of the tenant.
 +	public <T> Uni<T> inTransaction(String tenant, Function<SqlConnection, Uni<T>> work) {
 +		if (isSchemaTenant(tenant)) {
-+			return tenantSchema(tenant).onItem().transformToUni(schema -> tenantPool.withTransaction(
-+					conn -> conn.query("SET search_path TO " + CivitasTenantSchema.searchPath(schema)).execute()
-+							.onItem().transformToUni(ignored -> work.apply(conn))));
++			return tenantSchema(tenant).onItem()
++					.transformToUni(schema -> tenantPool.withTransaction(conn -> inSchema(conn, schema, work)));
 +		}
 +		PgPool client = tenant == null ? pgClient : tenant2Client.get(tenant);
 +		Uni<PgPool> pool = client != null ? Uni.createFrom().item(client) : getTenant(tenant, true);
 +		return pool.onItem().transformToUni(found -> found.withTransaction(work));
-+	}
-+
+ 	}
+ 
  	// CIVITAS/CORE, schema mode: the schema of a tenant, created and migrated on the first access, read or write.
- 	// A schema with the migrations of the default tenant needs no Flyway run: the start of Scorpio stays fast
- 	// with many tenants.
 diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlush.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlush.java
 new file mode 100644
-index 0000000..9884fc3
+index 0000000..3edc5e3
 --- /dev/null
 +++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlush.java
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,150 @@
 +package eu.neclab.ngsildbroker.historyentitymanager.messaging;
 +
 +import java.util.ArrayList;
@@ -122,7 +132,6 @@ index 0000000..9884fc3
 +			case AppConstants.DELETE_ATTRIBUTE_REQUEST:
 +			case AppConstants.REPLACE_ATTRIBUTE_REQUEST:
 +			case AppConstants.REPLACE_ENTITY_REQUEST:
-+			case AppConstants.MERGE_PATCH_REQUEST:
 +			case AppConstants.PARTIAL_UPDATE_REQUEST:
 +				return SINGLE;
 +			default:
@@ -186,26 +195,25 @@ index 0000000..9884fc3
 +	}
 +
 +	private static Uni<Void> lost(String tenant, Set<String> ids, Throwable e) {
-+		logger.warn("Failed to write the history of " + ids + " in tenant " + tenant, e);
++		logger.warn("Failed to write the history of " + ids.size() + " entities in tenant " + tenant, e);
 +		return Uni.createFrom().voidItem();
 +	}
 +}
 diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/HistoryMessagingBase.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/HistoryMessagingBase.java
-index 729396a..c45c205 100644
+index 729396a..44e8261 100644
 --- a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/HistoryMessagingBase.java
 +++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/HistoryMessagingBase.java
-@@ -38,6 +38,10 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
+@@ -38,6 +38,9 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
  	protected static Logger logger = LoggerFactory.getLogger(HistoryMessagingBase.class);
  	private ConcurrentHashMap<String, ConcurrentLinkedQueue<BaseRequest>> tenant2Buffer = new ConcurrentHashMap<>();
  	private ConcurrentHashMap<String, Long> tenant2LastReceived = new ConcurrentHashMap<>();
-+	// CIVITAS/CORE patch 0005: the tenants whose history flush still runs, with the time of its start or of its
-+	// last warning
++	// CIVITAS/CORE patch 0005: the tenants whose flush still runs, with its start or its last warning
 +	ConcurrentHashMap<String, Long> tenant2FlushStart = new ConcurrentHashMap<>();
 +	static final long LONG_FLUSH_MILLIS = 60000;
  
  	@Inject
  	HistoryEntityService historyService;
-@@ -173,8 +177,6 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
+@@ -173,8 +176,6 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
  		if (!autoRecording) {
  			return;
  		}
@@ -214,7 +222,7 @@ index 729396a..c45c205 100644
  		for (Entry<String, ConcurrentLinkedQueue<BaseRequest>> tenant2BufferEntry : tenant2Buffer.entrySet()) {
  			ConcurrentLinkedQueue<BaseRequest> buffer = tenant2BufferEntry.getValue();
  			String tenant = tenant2BufferEntry.getKey();
-@@ -184,97 +186,28 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
+@@ -184,97 +185,28 @@ public abstract class HistoryMessagingBase implements BaseRequestHandler {
  				lastReceived = -1l;
  			}
  
@@ -456,10 +464,10 @@ index e7894a0..5914474 100644
  		}
 diff --git a/HistoryEntityManager/src/test/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlushTest.java b/HistoryEntityManager/src/test/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlushTest.java
 new file mode 100644
-index 0000000..7781759
+index 0000000..5b105c6
 --- /dev/null
 +++ b/HistoryEntityManager/src/test/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlushTest.java
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,213 @@
 +package eu.neclab.ngsildbroker.historyentitymanager.messaging;
 +
 +import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -564,6 +572,15 @@ index 0000000..7781759
 +				calls);
 +		assertEquals(List.of(true, true, true), fullPayloads, "each try gets the payload of the event");
 +		assertTrue(done.isDone() && !done.isCompletedExceptionally());
++	}
++
++	@Test
++	void twoSingleEventsInARowAreTwoSteps() {
++		List<CivitasHistoryFlush.Step> steps = CivitasHistoryFlush.steps(List.of(deleteAttribute(E1), deleteAttribute(E2)));
++
++		assertEquals(2, steps.size());
++		assertEquals(List.of(E1), steps.get(0).events().stream().map(BaseRequest::getFirstId).toList());
++		assertEquals(List.of(E2), steps.get(1).events().stream().map(BaseRequest::getFirstId).toList());
 +	}
 +
 +	@Test
