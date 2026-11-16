@@ -68,10 +68,10 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
   private static final String COMPENSATE_TYPE = "COMPENSATE_STEP";
 
   /** Trigger field: the slug of the NGSI-LD API at the last release, recorded by the portal. */
-  static final String RELEASED_SLUG = "releasedNgsiLdSlug";
+  private static final String RELEASED_SLUG = "releasedNgsiLdSlug";
 
   /** Result field of {@code PROVISION}: the slug of the released NGSI-LD API. */
-  static final String RESULT_SLUG = "ngsiLdSlug";
+  private static final String RESULT_SLUG = "ngsiLdSlug";
 
   private final Clock clock;
   private NgsiLdSettings settings;
@@ -157,7 +157,7 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
       SubscriptionSettings settings,
       boolean slugChanged) {
     if (settings.off()) {
-      return Optional.of("subscriptions switched off");
+      return settings.deletion(subscription, datasetId);
     }
     if (NgsiLdIds.parseSubscriptionId(Subscriptions.idOf(subscription)).isEmpty()) {
       return Optional.empty();
@@ -252,7 +252,9 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
   private void removeAll(ScorpioClient scorpio, String datasetId, String sagaId) {
     Failures failures = new Failures();
     failures.run(
-        () -> deleteSubscriptions(scorpio, subscription -> Optional.of("dataset deleted")));
+        () ->
+            deleteSubscriptions(
+                scorpio, subscription -> Optional.of("NGSI-LD data of the dataset removed")));
     failures.run(() -> new EntityCleanup(scorpio).deleteExcept(Set.of()));
     failures.run(() -> deleteContexts(datasetId, sagaId));
     failures.throwIfAny("Removal of the NGSI-LD data of dataset " + datasetId);
@@ -291,12 +293,11 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
   }
 
   /**
-   * Deletes the subscriptions of the dataset that {@code which} selects. A failure of one
+   * Deletes each subscription that {@code rule} selects and logs it with the rule. A failure of one
    * subscription does not stop the others; at the end the failures fail the step.
    *
    * @return the number of deleted subscriptions
    */
-  /** Deletes each subscription that a rule selects and logs it with the rule; returns the count. */
   private int deleteSubscriptions(
       ScorpioClient scorpio, Function<Map<String, Object>, Optional<String>> rule) {
     int[] deleted = {0};

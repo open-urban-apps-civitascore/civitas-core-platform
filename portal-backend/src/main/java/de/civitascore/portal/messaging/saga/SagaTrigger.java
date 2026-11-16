@@ -62,8 +62,6 @@ public sealed interface SagaTrigger
       List<DataPipeline> dataPipelines,
       List<NamedApiPayload> namedApis,
       Map<String, Map<String, Object>> artifacts,
-      // the slug of the NGSI_LD named API at the last release; another slug now deletes its
-      // subscriptions
       String releasedNgsiLdSlug)
       implements SagaTrigger {
 

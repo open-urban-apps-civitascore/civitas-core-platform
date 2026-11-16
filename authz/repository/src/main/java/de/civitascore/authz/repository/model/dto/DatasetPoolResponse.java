@@ -24,10 +24,10 @@ import lombok.NoArgsConstructor;
  *   <li>{@link #status} — the lifecycle status of the dataset ({@code DRAFT}, {@code READY}, {@code
  *       AVAILABLE}). Read by the NGSI-LD reconciliation of the config adapter, which resumes
  *       subscriptions only of released datasets. OPA ignores it.
- *   <li>{@link #subscriptionsEnabled} — {@code true} when at least one NGSI_LD named API of the
- *       dataset has "Enable subscriptions" on (AC-55, AC-56). Read by the NGSI-LD reconciliation of
- *       the config adapter: when it is {@code false}, the subscriptions of the dataset send no
- *       notifications. Never {@code null}; defaults to {@code false} (secure default).
+ *   <li>{@link #subscriptionsEnabled} — {@code true} when the NGSI_LD named API of the dataset has
+ *       "Enable subscriptions" on (AC-55, AC-56). Read by the NGSI-LD reconciliation of the config
+ *       adapter: when it is {@code false}, it deletes the subscriptions of the dataset. Never
+ *       {@code null}; {@code false} without such an API (secure default).
  *   <li>{@link #ngsiLdSlug} and {@link #notificationAllowlist} — the slug and the allowlist of
  *       notification targets of the NGSI_LD named API, or {@code null} without one. Read by the
  *       NGSI-LD reconciliation: it deletes the subscriptions of another API and those whose target

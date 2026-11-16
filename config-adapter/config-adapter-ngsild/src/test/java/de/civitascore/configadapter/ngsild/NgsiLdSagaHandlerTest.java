@@ -426,14 +426,14 @@ class NgsiLdSagaHandlerTest {
       platform.subscription(DS, sub(ALICE, "core"), core);
       platform.subscription(DS, "urn:ngsi-ld:Subscription:legacy", Map.of());
       Map<String, Object> payload = release(ngsiLdApi("ngsi-ld", List.of("https://*.stadt-x.de/")));
-      payload.put(NgsiLdSagaHandler.RELEASED_SLUG, "old-api");
+      payload.put("releasedNgsiLdSlug", "old-api");
 
       SagaCommandResult result = execute("PROVISION", payload);
 
       assertEquals("STEP_COMPLETED", result.type());
       assertEquals(
           Set.of("urn:ngsi-ld:Subscription:legacy"), platform.tenant(DS).subscriptions.keySet());
-      assertEquals(Map.of(NgsiLdSagaHandler.RESULT_SLUG, "ngsi-ld"), result.resultData());
+      assertEquals(Map.of("ngsiLdSlug", "ngsi-ld"), result.resultData());
     }
 
     @Test
@@ -442,7 +442,7 @@ class NgsiLdSagaHandlerTest {
       core.put("jsonldContext", "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld");
       platform.subscription(DS, sub(ALICE, "core"), core);
       Map<String, Object> payload = release(ngsiLdApi("ngsi-ld", List.of("https://*.stadt-x.de/")));
-      payload.put(NgsiLdSagaHandler.RELEASED_SLUG, "ngsi-ld");
+      payload.put("releasedNgsiLdSlug", "ngsi-ld");
 
       SagaCommandResult result = execute("PROVISION", payload);
 
