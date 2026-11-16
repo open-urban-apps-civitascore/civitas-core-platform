@@ -43,8 +43,8 @@
 		     invoked directly from the CLI, without jacoco's prepare-agent setting it. -->
 		<argLine />
 
-		<!-- Must track the NiFi version the platform deploys to (the apache/nifi image). The NAR is
-		     compiled against this API and is installed into that image. -->
+		<!-- The NiFi release of the apache/nifi image that the platform deploys, into which the NARs
+		     are installed. nifi-bom of this release sets the nifi-api version. -->
 		<nifi.version>2.12.0</nifi.version>
 
 		<jackson.version>2.22.4</jackson.version>
