@@ -990,7 +990,7 @@ end
 
 function _M.header_filter(_, ctx)
     local g = ctx.ngsi_guard
-    if not g or g.own_response or not g.conf then
+    if not g or g.own_response then
         return
     end
     local conf = g.conf

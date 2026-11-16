@@ -16,9 +16,7 @@ import java.util.List;
 /**
  * The {@code apisix.ngsild.*} settings of {@code NGSI_LD} named-API routes: the NGSI-LD broker
  * upstream and the bases of the {@code @context} URLs the adapter writes into the {@code
- * ngsi-ld-guard} configuration of each route (see {@link NgsiLdGuardConfig}). The settings of the
- * gateway (broker and OPA for the plugin's own calls, history switch, limits) are the plugin
- * metadata, which the deployment writes.
+ * ngsi-ld-guard} configuration of each route (see {@link NgsiLdGuardConfig}).
  *
  * <p>All settings are optional at startup, so an installation without NGSI-LD needs none of them.
  * {@link #requireRoutable()} checks the required ones when an NGSI_LD slug is routed.

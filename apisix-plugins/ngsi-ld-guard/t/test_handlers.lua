@@ -609,6 +609,17 @@ return function(T)
         ngx_stub.header = {}
     end)
 
+    T.test("handlers: an absolute Location of the broker is below the named API", function()
+        call(conf(), "POST", "entities", { body = '{"id":"' .. T.id("ParkingSpot:1")
+            .. '","type":"ParkingSpot","status":"free"}' })
+        ngx_stub.header = { Location = T.settings.broker_url .. "/ngsi-ld/v1/entities/"
+            .. T.id("ParkingSpot:1") }
+        plugin.header_filter(conf(), ctx)
+        T.eq(ngx_stub.header.Location, "/v1/datasets/" .. DS .. "/parking-api/ngsi-ld/v1/entities/"
+            .. T.id("ParkingSpot:1"), "the internal broker URL never reaches the client")
+        ngx_stub.header = {}
+    end)
+
     -- -------------------------------------------------------------------------------------------
     -- Rewrites after the decision
     -- -------------------------------------------------------------------------------------------

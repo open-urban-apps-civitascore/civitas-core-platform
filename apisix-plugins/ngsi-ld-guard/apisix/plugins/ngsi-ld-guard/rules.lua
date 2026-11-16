@@ -1193,13 +1193,16 @@ end
 local MIXED_CONTEXT = "send the @context either in the body or as a Link header, not both"
 
 
--- Checks an entity body and returns its facts: { id, types, attributes, contexts }. The form, the
--- values, and the closed world of the Dataset (check_entity) are checked. opts:
+-- Checks an entity body and returns its facts: { id, types, attributes, contexts, object_types }.
+-- The form, the values, and the closed world of the Dataset (check_entity) are checked. opts:
 --   mode         "create" (id, type and required attributes needed), "replace" (type and required
 --                attributes needed, id optional), "partial" (fragment, nothing required)
 --   path_id      the ID from the path; a body id must be equal
 --   key_values   keyValues/simplified form
 --   validator    function(schema, value) -> ok, err
+--   link_url     internal URL of the Link header, or nil; a body @context with it gets 400, and it
+--                selects the declarations an attribute of a fragment without a type is checked
+--                against
 function _M.validate_entity(e, idx, opts)
     if type(e) ~= "table" or is_array(e) then
         return nil, 400, "an entity must be a JSON object"
@@ -1422,10 +1425,7 @@ function _M.check_contexts(fact, idx, link_url)
             return true    -- the plugin answers NO_CONTEXT when it adds the context
         end
         for _, tn in ipairs(names) do
-            local t = idx.types[tn]
-            if t then
-                order[#order + 1] = _M.to_internal(idx, t.context_url)
-            end
+            order[#order + 1] = _M.to_internal(idx, idx.types[tn].context_url)
         end
     end
     local have = {}
@@ -1433,8 +1433,7 @@ function _M.check_contexts(fact, idx, link_url)
         have[url] = true
     end
     local function defined(tn)
-        local t = idx.types[tn]
-        return t ~= nil and have[_M.to_internal(idx, t.context_url)] == true
+        return have[_M.to_internal(idx, idx.types[tn].context_url)] == true
     end
     local own = {}
     for _, tn in ipairs(fact.types or {}) do
