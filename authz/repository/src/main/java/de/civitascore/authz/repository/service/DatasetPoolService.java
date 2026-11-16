@@ -52,17 +52,11 @@ public class DatasetPoolService {
                   pool != null ? pool.getId() : null,
                   Boolean.TRUE.equals(dataSet.getOpenDataAccess()),
                   dataSet.getDataSetStatus() != null ? dataSet.getDataSetStatus().name() : null,
-                  hasSubscriptionsEnabled(dataSet),
+                  ngsiLdApi.isPresent() && ngsiLdApi.get().isSubscriptionsEnabled(),
                   ngsiLdApi.map(NamedApi::getSlug).orElse(null),
-                  ngsiLdApi.map(DatasetPoolService::allowlistOf).orElse(null),
+                  ngsiLdApi.map(api -> List.copyOf(api.getNotificationAllowlist())).orElse(null),
                   dataSet.getPendingSagaType() != null);
             });
-  }
-
-  private static List<String> allowlistOf(NamedApi api) {
-    return api.getNotificationAllowlist() != null
-        ? List.copyOf(api.getNotificationAllowlist())
-        : List.of();
   }
 
   /** A dataset has at most one NGSI_LD named API. */
@@ -70,11 +64,5 @@ public class DatasetPoolService {
     return dataSet.getNamedApis().stream()
         .filter(api -> api.getStandard() == ApiStandard.NGSI_LD)
         .findFirst();
-  }
-
-  /** Only an NGSI_LD named API has subscriptions; the flag of other standards does not count. */
-  private static boolean hasSubscriptionsEnabled(DataSet dataSet) {
-    return dataSet.getNamedApis().stream()
-        .anyMatch(api -> api.getStandard() == ApiStandard.NGSI_LD && api.isSubscriptionsEnabled());
   }
 }

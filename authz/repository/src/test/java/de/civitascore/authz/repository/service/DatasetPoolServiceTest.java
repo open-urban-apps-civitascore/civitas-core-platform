@@ -163,12 +163,11 @@ class DatasetPoolServiceTest {
     }
 
     @Test
-    @DisplayName("returns subscriptionsEnabled=true when one NGSI_LD API of several has it on")
-    void oneNgsiLdApiWithSubscriptionsOn_subscriptionsEnabled() {
+    @DisplayName("returns subscriptionsEnabled=true when the NGSI_LD API has it on")
+    void ngsiLdApiWithSubscriptionsOn_subscriptionsEnabled() {
       DataSet dataSet =
           dataSetWith(
-              namedApi("ld-1", ApiStandard.NGSI_LD, false),
-              namedApi("ld-2", ApiStandard.NGSI_LD, true));
+              namedApi("sta", ApiStandard.STA, false), namedApi("ld", ApiStandard.NGSI_LD, true));
       when(dataSetRepository.findWithNamedApisById(DATASET_ID)).thenReturn(Optional.of(dataSet));
 
       assertThat(
