@@ -30,7 +30,7 @@ export const pickDirtyValues = <T>(values: T, dirtyFields: Record<string, unknow
   return result
 }
 
-const isFieldError = (value: object): value is FieldError => 'type' in value && typeof value.type === 'string'
+export const isFieldError = (value: object): value is FieldError => 'type' in value && typeof value.type === 'string'
 
 export const findErrorPaths = (errors: unknown, type: string, path = ''): string[] => {
   if (!errors || typeof errors !== 'object') return []

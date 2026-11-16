@@ -23,7 +23,7 @@ import {
   isSagaInFlightError,
   LayerSaveError,
 } from '@/utils/errors'
-import { hasDirtyField } from '@/utils/form'
+import { hasDirtyField, SERVER_ERROR_TYPE } from '@/utils/form'
 import { buildOwsPayload, buildStaPayloadData, mapFormLayerToPayload, mapFormStyleToPayload } from '@/utils/namedApis'
 
 type FormData = StaApiFormData | OwsApiFormData
@@ -204,7 +204,7 @@ export const useApiConfig = <TFormData extends FormData>({
   const handleCqlFilterError = (layerIndex: number, apiMessage: string) => {
     toast.error(t('messages.cqlFilterInvalid'))
     form.setError(`layers.${layerIndex}.cqlFilter` as Path<TFormData>, {
-      type: 'manual',
+      type: SERVER_ERROR_TYPE,
       message: t('errors.cqlFilter.apiInvalid', { message: apiMessage }),
     })
   }

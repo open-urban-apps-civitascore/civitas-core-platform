@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { FieldPath, UseFormReturn } from 'react-hook-form'
 
 import { ContentCard } from '@/components/content-card/ContentCard'
+import { isDelayedErrorShown } from '@/components/form/delayedErrors'
 import { DetailsFieldContainer } from '@/components/form/DetailsFieldContainer'
 import { FormComboboxMulti } from '@/components/form/fields/FormComboboxMulti'
 import { FormSelect } from '@/components/form/fields/FormSelect'
@@ -20,13 +21,16 @@ import { crsOptions } from '@/const/crs'
 import { cn } from '@/lib/utils'
 import { DataSink } from '@/types/datasinks'
 import { DatastructureVersion } from '@/types/datastructures'
-import { LAYER_TITLE_MAX_LENGTH } from '@/types/layers'
+import { LAYER_TITLE_MAX_LENGTH, LayerFormData } from '@/types/layers'
 import { OwsApiFormData } from '@/types/namedApis'
 import { Style } from '@/types/styles'
 import { getEmptyLabelIndex, isNewItem } from '@/utils/common'
 import { getDatastructureFieldOptions } from '@/utils/datastructures'
+import { isFieldError } from '@/utils/form'
 
 import { BoundingBoxConfig } from './BoundingBoxConfig'
+
+const DELAYED_ERROR_FIELDS: ReadonlySet<keyof LayerFormData> = new Set(['cqlFilter'])
 
 interface LayerConfigProps {
   form: UseFormReturn<OwsApiFormData>
@@ -122,10 +126,14 @@ export const LayerConfig = (props: LayerConfigProps) => {
   const isLayerErrorShown = (index: number) => {
     const errors = layerErrors?.[index]
     if (!errors) return false
-    const { cqlFilter, ...otherErrors } = errors
-    if (Object.keys(otherErrors).length > 0) return true
-    const isCqlFilterTouched = !!form.formState.touchedFields.layers?.[index]?.cqlFilter
-    return !!cqlFilter && (isCqlFilterTouched || form.formState.isSubmitted)
+    const touchedFields: Record<string, unknown> = form.formState.touchedFields.layers?.[index] ?? {}
+    return Object.entries(errors).some(([field, error]) =>
+      isDelayedErrorShown({
+        isDelayed: DELAYED_ERROR_FIELDS.has(field as keyof LayerFormData),
+        isTouched: !!touchedFields[field],
+        errorType: error && typeof error === 'object' && isFieldError(error) ? error.type : undefined,
+      }),
+    )
   }
   const layerLabels = allLayers.map(layer => layer.title)
   const sidebarListLayers = allLayers.map((layer, index) => {
@@ -255,7 +263,7 @@ export const LayerConfig = (props: LayerConfigProps) => {
                     placeholder={t('dataSelection.filterPlaceholder')}
                     disabled={isReadOnly}
                     formItemProps={wideField}
-                    shouldDelayErrorsUntilBlur
+                    shouldDelayErrorsUntilBlur={DELAYED_ERROR_FIELDS.has('cqlFilter')}
                   />
                 </DetailsFieldContainer>
 

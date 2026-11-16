@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useState } from 'react'
-import { FormProvider, useForm } from 'react-hook-form'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useEffect, useState } from 'react'
+import { FormProvider, useForm, UseFormReturn } from 'react-hook-form'
 
 import { UMLDiagram } from '@/components/uml-modeler/types/diagram'
 import { CQL_FILTER_MAX_LENGTH } from '@/const/layers'
@@ -140,7 +140,15 @@ const Wrapper = ({
   )
 }
 
-const WrapperWithSchema = ({ layers, initialIndex }: { layers: LayerFormData[]; initialIndex: number }) => {
+const WrapperWithSchema = ({
+  layers,
+  initialIndex,
+  onForm,
+}: {
+  layers: LayerFormData[]
+  initialIndex: number
+  onForm?: (form: UseFormReturn<OwsApiFormData>) => void
+}) => {
   const [selectedLayerIndex, setSelectedLayerIndex] = useState<number | null>(initialIndex)
   const form = useForm<OwsApiFormData>({
     resolver: zodResolver(OwsApiFormSchema({ existingSlugs: [] })),
@@ -151,6 +159,9 @@ const WrapperWithSchema = ({ layers, initialIndex }: { layers: LayerFormData[]; 
       layers,
       styles: [],
     },
+  })
+  useEffect(() => {
+    onForm?.(form)
   })
   return (
     <FormProvider {...form}>
@@ -194,6 +205,7 @@ describe('LayerConfig', () => {
       expect(cqlFilterMessage()).not.toBeInTheDocument()
       expect(cqlFilterField()).toHaveAttribute('aria-invalid', 'false')
       expect(sidebarLayerButton()).not.toHaveClass('text-destructive')
+      expect(screen.getByText('dataSelection.filter')).toHaveAttribute('data-error', 'false')
     })
 
     it('shows the error after the user leaves the field', async () => {
@@ -231,6 +243,43 @@ describe('LayerConfig', () => {
       fireEvent.blur(cqlFilterField())
 
       expect(await screen.findByTestId('layers.0.cqlFilterFormMessage')).toHaveTextContent(errorKey(error))
+    })
+
+    it('keeps the delay until blur after a failed save', async () => {
+      let form: UseFormReturn<OwsApiFormData> | undefined
+      render(
+        <WrapperWithSchema
+          layers={[makeLayer()]}
+          initialIndex={0}
+          onForm={f => {
+            form = f
+          }}
+        />,
+      )
+      await act(() => form!.handleSubmit(vi.fn(), vi.fn())())
+
+      await typeFilter("status = 'frei")
+
+      expect(cqlFilterMessage()).not.toBeInTheDocument()
+      expect(sidebarLayerButton()).not.toHaveClass('text-destructive')
+    })
+
+    it('shows an API error at once, also in the sidebar', async () => {
+      let form: UseFormReturn<OwsApiFormData> | undefined
+      render(
+        <WrapperWithSchema
+          layers={[makeLayer()]}
+          initialIndex={0}
+          onForm={f => {
+            form = f
+          }}
+        />,
+      )
+
+      act(() => form!.setError('layers.0.cqlFilter', { type: 'server', message: 'API message' }))
+
+      expect(await screen.findByTestId('layers.0.cqlFilterFormMessage')).toHaveTextContent('API message')
+      expect(sidebarLayerButton()).toHaveClass('text-destructive')
     })
 
     it('shows an error at a field without delay at once, also in the sidebar', async () => {

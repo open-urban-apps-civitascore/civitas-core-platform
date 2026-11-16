@@ -1,6 +1,7 @@
 import { DetailedHTMLProps, HTMLAttributes, useMemo } from 'react'
 import { FieldValues, Path, UseFormReturn } from 'react-hook-form'
 
+import { isDelayedErrorShown } from '@/components/form/delayedErrors'
 import { FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -54,7 +55,8 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
   const fieldValue = form.watch(name)
   const characterCount = useMemo(() => (fieldValue as string)?.length || 0, [fieldValue])
   const isHintShown = !!hint && !disabled
-  const isErrorHidden = (isTouched: boolean) => shouldDelayErrorsUntilBlur && !isTouched && !form.formState.isSubmitted
+  const isErrorHidden = (isTouched: boolean, errorType?: string) =>
+    !isDelayedErrorShown({ isDelayed: shouldDelayErrorsUntilBlur, isTouched, errorType })
   const renderFormLabel = (isFieldErrorHidden: boolean) => (
     <FormLabel {...(isFieldErrorHidden && { 'data-error': false })}>
       {label}
@@ -66,7 +68,7 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
       control={form.control}
       name={name}
       render={({ field, fieldState }) => {
-        const isFieldErrorHidden = isErrorHidden(fieldState.isTouched)
+        const isFieldErrorHidden = isErrorHidden(fieldState.isTouched, fieldState.error?.type)
         return (
           <FormItem
             className={cn(
