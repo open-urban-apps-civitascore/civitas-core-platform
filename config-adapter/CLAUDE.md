@@ -71,7 +71,7 @@ Runtime config is `config-adapter-application/src/main/resources/application.pro
 
 ## Local Development
 
-`docker compose up -d` at the module root starts Zookeeper, Kafka, Keycloak and PostgreSQL; `docker-compose.yml` is the authority on ports and image versions. This stack is independent of `dev-environment/`.
+`docker compose up -d` at the module root starts Kafka (in KRaft mode, without Zookeeper), Keycloak and PostgreSQL; `docker-compose.yml` is the authority on ports and image versions. This stack is independent of `dev-environment/`.
 
 `config-adapter-flowable` needs its own `flowable` database and user, created by `docker/postgres/init-flowable.sql` mounted into `/docker-entrypoint-initdb.d/`. PostgreSQL runs init scripts **only when initializing an empty data volume**, so a volume carrying data from any earlier start has no `flowable` database and the adapter crash-loops on startup. `docker compose down -v && docker compose up -d` recreates the volume and re-runs the script.
 
