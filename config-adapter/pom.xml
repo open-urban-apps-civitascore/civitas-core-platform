@@ -51,7 +51,7 @@
 		<keycloak.version>26.0.12</keycloak.version>
 		<cloudevents.version>3.0.0</cloudevents.version>
 		<slf4j.version>2.0.20</slf4j.version>
-		<jackson.version>2.22.4</jackson.version>
+		<jackson.version>2.23.0</jackson.version>
 		<okhttp.version>5.5.1</okhttp.version>
 		<commons.configuration2.version>2.15.1</commons.configuration2.version>
 		<junit.version>5.14.4</junit.version>
@@ -62,9 +62,9 @@
 		<spotless.version>3.10.4</spotless.version>
 		<commons.beanutils.version>1.11.0</commons.beanutils.version>
 		<commons.io.version>2.22.0</commons.io.version>
-		<commons.lang.version>3.21.0</commons.lang.version>
+		<commons.lang.version>3.22.0</commons.lang.version>
 		<commons.compress.version>1.28.0</commons.compress.version>
-		<at.yawk.lz4.version>1.13.0</at.yawk.lz4.version>
+		<at.yawk.lz4.version>1.14.0</at.yawk.lz4.version>
 		<owasp.encoder.version>1.6.0</owasp.encoder.version>
 		<flowable.version>7.2.0</flowable.version>
 		<spring.version>6.2.19</spring.version>
