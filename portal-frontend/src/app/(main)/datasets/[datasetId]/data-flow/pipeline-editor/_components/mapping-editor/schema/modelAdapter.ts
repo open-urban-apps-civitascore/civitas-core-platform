@@ -256,7 +256,8 @@ const buildFields = (
 ): FieldNode[] => {
   const fields: FieldNode[] = []
   for (const [name, property] of Object.entries(definition.properties)) {
-    fields.push(fieldFor(name, property, defs, `${base}.${name}`, definition.required.has(name), visited))
+    const resolved = fieldFor(name, property, defs, `${base}.${name}`, definition.required.has(name), visited)
+    fields.push(resolved)
   }
   return fields
 }

@@ -58,7 +58,7 @@ class PortStructureGeneratorTest {
   void coversEveryPort() {
     assertThat(PortStructureCatalog.all())
         .extracting(PortStructure::port)
-        .containsExactly("Things", "Observations", "ThingTree");
+        .containsExactly("Things", "Observations", "Datastream", "ThingTree");
   }
 
   @Test
@@ -98,6 +98,20 @@ class PortStructureGeneratorTest {
     assertThat(parameters.has("thingReference")).isTrue();
     assertThat(parameters.has("datastreamReference")).isTrue();
     assertThat(parameters.has("Datastream")).isFalse();
+  }
+
+  @Test
+  @DisplayName("Declares both reference keys on the standalone Datastream")
+  void declaresDatastreamReferenceKeys() throws Exception {
+    JsonNode defs = model("Datastream").path("$defs");
+    JsonNode properties = defs.path("DatastreamProperties");
+    JsonNode fields = properties.path("properties");
+
+    assertThat(fields.path("reference").path("x-core-primaryKey").asBoolean()).isTrue();
+    assertThat(fields.path("thingReference").path("type").asText()).isEqualTo("string");
+    assertThat(properties.path("required")).hasSize(2);
+    assertThat(properties.path("required").get(0).asText()).isEqualTo("reference");
+    assertThat(properties.path("required").get(1).asText()).isEqualTo("thingReference");
   }
 
   @Test

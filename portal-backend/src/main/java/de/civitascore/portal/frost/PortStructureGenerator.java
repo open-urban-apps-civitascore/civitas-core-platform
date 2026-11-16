@@ -21,7 +21,7 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>The output is the same document a modeller's own Data structure carries, so the mapping editor
  * and the deploy engine read it with the components they already have: a wrapper root pointing at
- * the record class, the classes under {@code $defs}, {@code required} for the mandatory fields and
+ * the record class, the classes under {@code $defs}, {@code required} for unconditional fields and
  * {@code x-core-primaryKey} for the reference.
  *
  * <p>The rendering is a pure function of the declaration. The same declaration gives the same bytes
@@ -150,11 +150,6 @@ public final class PortStructureGenerator {
         property.put("format", "date-time");
       }
       case POINT -> property.put("$ref", GEOJSON_POINT);
-      // An empty schema is how JSON Schema says "any value". A declared type here would refuse
-      // valid data: a measurement result may be a number, a text, a boolean or an object.
-      case ANY -> {
-        // no keyword
-      }
     }
     if (field.primaryKey()) {
       property.put("x-core-primaryKey", true);

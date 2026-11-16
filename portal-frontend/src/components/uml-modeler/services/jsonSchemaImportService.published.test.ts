@@ -34,7 +34,7 @@ const publishedStructure = (name: string): Record<string, unknown> =>
     ),
   )
 
-describe.each(['things', 'observations', 'thing-tree'])('the published structure %s', name => {
+describe.each(['things', 'observations', 'datastream', 'thing-tree'])('the published structure %s', name => {
   const document = publishedStructure(name)
 
   it('reads into classes with a root', () => {

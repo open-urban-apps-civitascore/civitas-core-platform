@@ -212,7 +212,9 @@
       "type": "object",
       "title": "Observation",
       "properties": {
-        "result": { },
+        "result": {
+          "type": "string"
+        },
         "phenomenonTime": {
           "type": "string"
         },

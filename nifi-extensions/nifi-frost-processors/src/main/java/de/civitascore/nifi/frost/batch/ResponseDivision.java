@@ -76,29 +76,9 @@ public final class ResponseDivision {
   private static RecordOutcome failureOf(int recordIndex, Answered pair) {
     SubRequest request = pair.request();
     SubResponse answer = pair.answer();
-    if (request.role() == SubRequestRole.PARENT_LOOKUP) {
-      if (answer.resolvedEntity() || answer.skippedByCondition()) {
-        // A lookup whose condition did not hold did not run; the request it depends on has
-        // already reported the reason.
-        return null;
-      }
-      if (!answer.successful()) {
-        return temporary(answer)
-            ? RecordOutcome.retry(recordIndex, request.entity(), answer.status(), reasonOf(answer))
-            : RecordOutcome.failed(
-                recordIndex, request.entity(), answer.status(), reasonOf(answer));
-      }
-      // The port creates only its own entity, so it does not write the parent either. But a
-      // parent another Pipeline writes may simply not be there yet, and the record is retried —
-      // for a bounded time, after which a reference that still names nothing is a defect of the
-      // data and goes to the error sink.
-      return RecordOutcome.retry(
-          recordIndex,
-          request.entity(),
-          404,
-          request.missReason() != null
-              ? request.missReason()
-              : "no " + request.entity() + " matches the reference of the record");
+    if (request.role() == SubRequestRole.PARENT_LOOKUP
+        || request.role() == SubRequestRole.PRECONDITION_LOOKUP) {
+      return lookupFailure(recordIndex, request, answer);
     }
     if (answer.successful()) {
       return null;
@@ -108,6 +88,29 @@ public final class ResponseDivision {
     return temporary(answer)
         ? RecordOutcome.retry(recordIndex, request.entity(), answer.status(), reasonOf(answer))
         : RecordOutcome.failed(recordIndex, request.entity(), answer.status(), reasonOf(answer));
+  }
+
+  private static RecordOutcome lookupFailure(
+      int recordIndex, SubRequest request, SubResponse answer) {
+    if (answer.resolvedEntity() || answer.skippedByCondition()) {
+      // A lookup whose condition did not hold did not run; the request it depends on has
+      // already reported the reason.
+      return null;
+    }
+    if (!answer.successful()) {
+      return temporary(answer)
+          ? RecordOutcome.retry(recordIndex, request.entity(), answer.status(), reasonOf(answer))
+          : RecordOutcome.failed(recordIndex, request.entity(), answer.status(), reasonOf(answer));
+    }
+    // A missing parent may be written by another Pipeline later. A missing precondition instead
+    // means this record lacks data FROST needs, so it fails without a retry.
+    String reason =
+        request.missReason() != null
+            ? request.missReason()
+            : "no " + request.entity() + " matches the reference of the record";
+    return request.role() == SubRequestRole.PRECONDITION_LOOKUP
+        ? RecordOutcome.failed(recordIndex, request.entity(), 400, reason)
+        : RecordOutcome.retry(recordIndex, request.entity(), 404, reason);
   }
 
   /**

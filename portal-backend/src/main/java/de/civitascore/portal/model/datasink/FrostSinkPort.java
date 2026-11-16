@@ -19,6 +19,9 @@ public enum FrostSinkPort {
   /** Appends a measurement to a Datastream that must exist. One entity for each record. */
   OBSERVATIONS("Observations"),
 
+  /** Upserts a Datastream by its reference and Thing reference, then writes its Observations. */
+  DATASTREAM("Datastream"),
+
   /**
    * Upserts a Thing with its Location, Datastream, Sensor and ObservedProperty, and appends one
    * measurement. Six entities for each record.

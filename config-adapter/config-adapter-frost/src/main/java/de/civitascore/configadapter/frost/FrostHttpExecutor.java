@@ -71,9 +71,8 @@ final class FrostHttpExecutor {
       return resourceId;
     } catch (IOException e) {
       LOG.warn(
-          "Network error during {}: {}",
-          Encode.forJava(operation.getDescription()),
-          Encode.forJava(e.getMessage()));
+          "Network error during operation: {}",
+          Encode.forJava(operation.getDescription() + ": " + String.valueOf(e.getMessage())));
       throw new RetryableAdapterException(
           AdapterErrorCode.NETWORK_ERROR, e, FrostAdapter.ADAPTER_NAME, e.getMessage());
     } catch (RuntimeException e) {

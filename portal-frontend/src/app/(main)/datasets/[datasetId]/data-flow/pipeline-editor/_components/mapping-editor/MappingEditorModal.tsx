@@ -24,6 +24,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { rootFailureMessage } from '@/components/uml-modeler/services/rootFailureMessage'
 import type { DatastructureVersion } from '@/types/datastructures'
 
+import { createRequirementState, type FrostCreateRequirements } from '../../_constants/frostPorts'
 import type { StaTargetVocabulary } from '../../_constants/staTargetCatalog'
 import { deriveStaMatchKeys } from '../../_constants/staTargetCatalog'
 import type { MappingConfig } from './_types'
@@ -66,6 +67,7 @@ interface MappingEditorModalProps {
   config: MappingConfig
   onSave: (config: MappingConfig, targetRequiredFields: string[], staMatchKeys: StaTargetVocabulary) => void
   isReadOnly?: boolean
+  createRequirements?: FrostCreateRequirements
 }
 
 const FULLSCREEN =
@@ -90,6 +92,7 @@ export const MappingEditorModal = ({
   config,
   onSave,
   isReadOnly = false,
+  createRequirements,
 }: MappingEditorModalProps) => {
   const t = useTranslations('pipelineEditor.mappingEditor')
   const tCommon = useTranslations('common')
@@ -136,10 +139,9 @@ export const MappingEditorModal = ({
     () => versionToSchemaTree(sourceQuery.data?.data, source.name ?? 'source'),
     [sourceQuery.data, source.name],
   )
-  const targetResolution = useMemo(
-    () => versionToSchemaTree(targetQuery.data?.data, target.name ?? 'target'),
-    [targetQuery.data, target.name],
-  )
+  const targetResolution = useMemo(() => {
+    return versionToSchemaTree(targetQuery.data?.data, target.name ?? 'target')
+  }, [targetQuery.data, target.name])
   const sourceTree = sourceResolution.tree
   const targetTree = targetResolution.tree
   const sourceFields = useMemo(() => flattenTree(sourceTree), [sourceTree])
@@ -424,11 +426,22 @@ export const MappingEditorModal = ({
         const dragOverride = dragHighlight?.get(node.id)
         if (node.type === 'mega') {
           const baseStatus = node.data.role === 'source' ? status.sourcePortStatus : status.targetPortStatus
+          const connectedTargetPaths =
+            node.data.role === 'target'
+              ? edges
+                  .filter(edge => edge.target === node.id && edge.targetHandle)
+                  .map(edge => edge.targetHandle as string)
+              : undefined
+          const requirementState =
+            node.data.role === 'target' ? createRequirementState(createRequirements, connectedTargetPaths) : undefined
           return {
             ...node,
             data: {
               ...node.data,
               portStatus: dragOverride ? { ...baseStatus, ...dragOverride } : baseStatus,
+              connectedTargetPaths,
+              activeRequiredContainers: requirementState?.activeContainers,
+              inactiveRequiredPaths: requirementState?.inactiveRequiredPaths,
             },
           }
         }
@@ -442,7 +455,7 @@ export const MappingEditorModal = ({
           },
         }
       }),
-    [nodes, status, configErrors, dragHighlight],
+    [nodes, edges, status, configErrors, dragHighlight, createRequirements],
   )
 
   const displayEdges = useMemo(() => {

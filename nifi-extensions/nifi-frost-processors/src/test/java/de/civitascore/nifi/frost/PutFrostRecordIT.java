@@ -10,6 +10,8 @@
 package de.civitascore.nifi.frost;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -28,8 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.DockerClientFactory;
 
 /**
- * Writes with each of the three ports against a <b>real FROST-Server</b> and reads back what
- * arrived.
+ * Writes with each port against a <b>real FROST-Server</b> and reads back what arrived.
  *
  * <p>The unit tests answer the processor from a loopback endpoint, which proves the document it
  * builds. They cannot prove that FROST accepts that document: the batch extension, the atomicity
@@ -126,6 +127,58 @@ class PutFrostRecordIT {
   }
 
   @Test
+  void thingTreePort_createsADatastreamWithoutAThingLocation() throws Exception {
+    String reference = "IT-TREE-NO-LOCATION";
+    ObjectNode record = (ObjectNode) MAPPER.readTree(tree(reference, "No location", 1.0));
+    record.remove("Locations");
+    ((ObjectNode) record.at("/Datastreams/0")).remove("Observations");
+    TestRunner runner = runner("ThingTree");
+
+    runner.enqueue(MAPPER.writeValueAsBytes(record));
+    runner.run();
+    runner.assertTransferCount(PutFrostRecord.SUCCESS, 1);
+
+    long thingId = frost.query(things(reference)).get(0).path("@iot.id").asLong();
+    assertEquals(0, frost.count("/Things(" + thingId + ")/Locations"));
+    assertEquals(1, frost.count(datastreams(reference + "-DS", reference)));
+
+    ((ObjectNode) record.at("/Datastreams/0"))
+        .putArray("Observations")
+        .addObject()
+        .put("result", 21.5);
+    runner.clearTransferState();
+    runner.enqueue(MAPPER.writeValueAsBytes(record));
+    runner.run();
+    runner.assertTransferCount(PutFrostRecord.FAILURE, 1);
+    runner.assertTransferCount(PutFrostRecord.RETRY, 0);
+    assertTrue(
+        runner
+            .getFlowFilesForRelationship(PutFrostRecord.FAILURE)
+            .get(0)
+            .getAttribute(PutFrostRecord.ERROR_MESSAGE)
+            .contains("Thing has no GeoJSON Location"));
+  }
+
+  @Test
+  void thingTreePort_writesAnExplicitFeatureWithoutAThingLocation() throws Exception {
+    String reference = "IT-TREE-EXPLICIT-FEATURE";
+    ObjectNode record = (ObjectNode) MAPPER.readTree(tree(reference, "No location", 21.5));
+    record.remove("Locations");
+    addFeature((ObjectNode) record.at("/Datastreams/0/Observations/0"));
+    TestRunner runner = runner("ThingTree");
+
+    runner.enqueue(MAPPER.writeValueAsBytes(record));
+    runner.run();
+    runner.assertTransferCount(PutFrostRecord.SUCCESS, 1);
+
+    long thingId = frost.query(things(reference)).get(0).path("@iot.id").asLong();
+    long datastreamId =
+        frost.query(datastreams(reference + "-DS", reference)).get(0).path("@iot.id").asLong();
+    assertEquals(0, frost.count("/Things(" + thingId + ")/Locations"));
+    assertEquals(1, frost.count("/Datastreams(" + datastreamId + ")/Observations"));
+  }
+
+  @Test
   void thingTreePort_writesEveryDatastreamOfTheTreeAndReusesThemOnTheSecondDelivery()
       throws Exception {
     String reference = "IT-TREE-MANY";
@@ -160,6 +213,139 @@ class PutFrostRecordIT {
     assertEquals(
         "S", frost.get("/Datastreams(" + temperatureId + ")/Sensor").path("name").asText());
     assertEquals("S2", frost.get("/Datastreams(" + humidityId + ")/Sensor").path("name").asText());
+  }
+
+  @Test
+  void datastreamPort_createsAndUpdatesAStreamAndAppendsItsObservations() throws Exception {
+    String thingReference = "IT-DATASTREAM-1-THING";
+    String datastreamReference = "IT-DATASTREAM-1";
+    provisionThingWithLocation(thingReference);
+    TestRunner runner = runner("Datastream");
+
+    runner.enqueue(
+        MAPPER.writeValueAsBytes(
+            datastream(thingReference, datastreamReference, "Temperature", "S1", "21.5")));
+    runner.run();
+    runner.assertTransferCount(PutFrostRecord.SUCCESS, 1);
+
+    JsonNode created = frost.query(datastreams(datastreamReference, thingReference));
+    assertEquals(1, created.size(), "the Datastream must be created under the named Thing");
+    long datastreamId = created.get(0).path("@iot.id").asLong();
+    assertEquals("Temperature", created.get(0).path("name").asText());
+    assertEquals(1, frost.count("/Datastreams(" + datastreamId + ")/Observations"));
+    assertEquals(
+        "21.5",
+        frost
+            .query("/Datastreams(" + datastreamId + ")/Observations")
+            .get(0)
+            .path("result")
+            .asText());
+    assertEquals(1, frost.count(projectSensors(datastreamId)), "the Sensor must be in the project");
+
+    runner.clearTransferState();
+    runner.enqueue(
+        MAPPER.writeValueAsBytes(
+            datastream(thingReference, datastreamReference, "Air temperature", "S2", "21.7")));
+    runner.run();
+    runner.assertTransferCount(PutFrostRecord.SUCCESS, 1);
+
+    JsonNode updated = frost.query(datastreams(datastreamReference, thingReference));
+    assertEquals(1, updated.size(), "a second delivery must update the same Datastream");
+    assertEquals("Air temperature", updated.get(0).path("name").asText());
+    assertEquals(
+        "S2", frost.get("/Datastreams(" + datastreamId + ")/Sensor").path("name").asText());
+    assertEquals(
+        2,
+        frost.count("/Datastreams(" + datastreamId + ")/Observations"),
+        "each delivery must append one Observation to the named Datastream");
+  }
+
+  @Test
+  void datastreamPort_retriesWhenTheThingReferenceDoesNotExist() throws Exception {
+    TestRunner runner = runner("Datastream");
+    String thingReference = "IT-DATASTREAM-ABSENT-THING";
+    String datastreamReference = "IT-DATASTREAM-ABSENT";
+
+    runner.enqueue(
+        MAPPER.writeValueAsBytes(
+            datastream(thingReference, datastreamReference, "Temperature", "S1", "21.5")));
+    runner.run();
+
+    runner.assertTransferCount(PutFrostRecord.SUCCESS, 0);
+    runner.assertTransferCount(PutFrostRecord.RETRY, 1);
+    assertEquals(
+        0,
+        frost.count(datastreams(datastreamReference, thingReference)),
+        "the port must not create a Datastream without its Thing");
+  }
+
+  @Test
+  void datastreamPort_writesAnExplicitFeatureWithoutAThingLocation() throws Exception {
+    String thingReference = "IT-DATASTREAM-NO-LOCATION";
+    String datastreamReference = "IT-DATASTREAM-NO-LOCATION-DS";
+    frost.post("/Projects(" + projectId + ")/Things", thing(thingReference, "No location"));
+    ObjectNode record = datastream(thingReference, datastreamReference, "Temperature", "S", "21.5");
+    addFeature((ObjectNode) record.at("/Observations/0"));
+    TestRunner runner = runner("Datastream");
+
+    runner.enqueue(MAPPER.writeValueAsBytes(record));
+    runner.run();
+    runner.assertTransferCount(PutFrostRecord.SUCCESS, 1);
+
+    long thingId = frost.query(things(thingReference)).get(0).path("@iot.id").asLong();
+    long datastreamId =
+        frost
+            .query(datastreams(datastreamReference, thingReference))
+            .get(0)
+            .path("@iot.id")
+            .asLong();
+    assertEquals(0, frost.count("/Things(" + thingId + ")/Locations"));
+    assertEquals(1, frost.count("/Datastreams(" + datastreamId + ")/Observations"));
+
+    ((ObjectNode) record.at("/Observations/0")).remove("FeatureOfInterest");
+    runner.clearTransferState();
+    runner.enqueue(MAPPER.writeValueAsBytes(record));
+    runner.run();
+    runner.assertTransferCount(PutFrostRecord.FAILURE, 1);
+    runner.assertTransferCount(PutFrostRecord.RETRY, 0);
+    assertTrue(
+        runner
+            .getFlowFilesForRelationship(PutFrostRecord.FAILURE)
+            .get(0)
+            .getAttribute(PutFrostRecord.ERROR_MESSAGE)
+            .contains("Thing has no GeoJSON Location"));
+  }
+
+  @Test
+  void datastreamPort_failsANullFeatureWhenTheThingHasNoGeoJsonLocation() throws Exception {
+    // FROST derives a feature only from a GeoJSON Location. A text Location does not count, and a
+    // null FeatureOfInterest counts as absent.
+    String thingReference = "IT-DATASTREAM-TEXT-LOCATION";
+    String datastreamReference = "IT-DATASTREAM-TEXT-LOCATION-DS";
+    ObjectNode thing = (ObjectNode) MAPPER.readTree(thing(thingReference, "Text location"));
+    thing
+        .putArray("Locations")
+        .addObject()
+        .put("name", "Address")
+        .put("description", "Postal address")
+        .put("encodingType", "text/plain")
+        .put("location", "Main Street 1");
+    frost.post("/Projects(" + projectId + ")/Things", thing.toString());
+    ObjectNode record = datastream(thingReference, datastreamReference, "Temperature", "S", "21.5");
+    ((ObjectNode) record.at("/Observations/0")).putNull("FeatureOfInterest");
+    TestRunner runner = runner("Datastream");
+
+    runner.enqueue(MAPPER.writeValueAsBytes(record));
+    runner.run();
+
+    runner.assertTransferCount(PutFrostRecord.FAILURE, 1);
+    runner.assertTransferCount(PutFrostRecord.RETRY, 0);
+    assertTrue(
+        runner
+            .getFlowFilesForRelationship(PutFrostRecord.FAILURE)
+            .get(0)
+            .getAttribute(PutFrostRecord.ERROR_MESSAGE)
+            .contains("Thing has no GeoJSON Location"));
   }
 
   @Test
@@ -317,6 +503,82 @@ class PutFrostRecordIT {
   }
 
   @Test
+  void observationsPort_writesAnExplicitFeatureWithoutAThingLocation() throws Exception {
+    String thingReference = "IT-OBS-NO-LOCATION";
+    String datastreamReference = "IT-OBS-NO-LOCATION-DS";
+    frost.post("/Projects(" + projectId + ")/Things", thing(thingReference, "No location"));
+    long thingId = frost.query(things(thingReference)).get(0).path("@iot.id").asLong();
+    ObjectNode datastream =
+        datastream(thingReference, datastreamReference, "Temperature", "S", "21.5");
+    datastream.remove("Observations");
+    frost.post("/Things(" + thingId + ")/Datastreams", datastream.toString());
+    ObjectNode measurement =
+        (ObjectNode) MAPPER.readTree(observation(thingReference, datastreamReference, null, 21.5));
+    addFeature(measurement);
+    TestRunner runner = runner("Observations");
+
+    runner.enqueue(MAPPER.writeValueAsBytes(measurement));
+    runner.run();
+    runner.assertTransferCount(PutFrostRecord.SUCCESS, 1);
+
+    long datastreamId =
+        frost
+            .query(datastreams(datastreamReference, thingReference))
+            .get(0)
+            .path("@iot.id")
+            .asLong();
+    assertEquals(0, frost.count("/Things(" + thingId + ")/Locations"));
+    assertEquals(1, frost.count("/Datastreams(" + datastreamId + ")/Observations"));
+  }
+
+  @Test
+  void missingFeatureAndThingLocation_frostRejectsAndThePortReportsTheDataError() throws Exception {
+    String thingReference = "IT-OBS-NO-FEATURE";
+    String datastreamReference = "IT-OBS-NO-FEATURE-DS";
+    frost.post("/Projects(" + projectId + ")/Things", thing(thingReference, "No location"));
+    long thingId = frost.query(things(thingReference)).get(0).path("@iot.id").asLong();
+    ObjectNode datastream =
+        datastream(thingReference, datastreamReference, "Temperature", "S", "21.5");
+    datastream.remove("Observations");
+    frost.post("/Things(" + thingId + ")/Datastreams", datastream.toString());
+    long datastreamId =
+        frost
+            .query(datastreams(datastreamReference, thingReference))
+            .get(0)
+            .path("@iot.id")
+            .asLong();
+
+    IllegalStateException rejected =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                frost.post(
+                    "/Datastreams(" + datastreamId + ")/Observations",
+                    "{\"result\":21.5,\"phenomenonTime\":\"2026-01-01T00:00:00Z\"}"));
+
+    assertTrue(rejected.getMessage().contains("status 400"));
+    assertTrue(rejected.getMessage().contains("No FeatureOfInterest provided"));
+    assertEquals(0, frost.count("/Datastreams(" + datastreamId + ")/Observations"));
+
+    TestRunner runner = runner("Observations");
+    runner.enqueue(
+        observation(thingReference, datastreamReference, null, 21.5)
+            .getBytes(StandardCharsets.UTF_8));
+    runner.run();
+
+    runner.assertTransferCount(PutFrostRecord.FAILURE, 1);
+    runner.assertTransferCount(PutFrostRecord.RETRY, 0);
+    MockFlowFile failed = runner.getFlowFilesForRelationship(PutFrostRecord.FAILURE).get(0);
+    failed.assertAttributeEquals(PutFrostRecord.ERROR_ENTITY, "Observation");
+    failed.assertAttributeEquals(PutFrostRecord.ERROR_STATUS, "400");
+    assertTrue(failed.getAttribute(PutFrostRecord.ERROR_MESSAGE).contains("no FeatureOfInterest"));
+    assertTrue(
+        failed
+            .getAttribute(PutFrostRecord.ERROR_MESSAGE)
+            .contains("Thing has no GeoJSON Location"));
+  }
+
+  @Test
   void observationsPort_whenTheDatastreamIsUnknown_routesTheRecordToRetry() throws Exception {
     TestRunner runner = runner("Observations");
 
@@ -462,6 +724,56 @@ class PutFrostRecordIT {
         .asLong();
   }
 
+  private void provisionThingWithLocation(String reference) throws Exception {
+    String thingBody =
+        "{\"name\":\"Datastream host\",\"description\":\"provisioned by the IT\","
+            + "\"properties\":{\"reference\":\""
+            + reference
+            + "\"},\"Locations\":[{\"name\":\"loc\",\"description\":\"loc\","
+            + "\"encodingType\":\"application/geo+json\","
+            + "\"location\":{\"type\":\"Point\",\"coordinates\":[8.4,49.0]}}]}";
+    frost.post("/Projects(" + projectId + ")/Things", thingBody);
+  }
+
+  private static ObjectNode datastream(
+      String thingReference,
+      String datastreamReference,
+      String name,
+      String sensorName,
+      String result) {
+    ObjectNode record = MAPPER.createObjectNode();
+    record.put("name", name);
+    record.put("description", "written by the IT");
+    record.put(
+        "observationType", "http://www.opengis.net/def/observationType/OGC-OM/2.0/OM_Measurement");
+    record
+        .putObject("unitOfMeasurement")
+        .put("name", "degree Celsius")
+        .put("symbol", "Cel")
+        .put("definition", "ucum:Cel");
+    record
+        .putObject("properties")
+        .put("reference", datastreamReference)
+        .put("thingReference", thingReference);
+    record
+        .putObject("Sensor")
+        .put("name", sensorName)
+        .put("description", "temperature sensor")
+        .put("encodingType", "application/pdf")
+        .put("metadata", "http://example.org/sensor");
+    record
+        .putObject("ObservedProperty")
+        .put("name", "Temperature")
+        .put("definition", "http://example.org/temperature")
+        .put("description", "Air temperature");
+    record
+        .putArray("Observations")
+        .addObject()
+        .put("result", result)
+        .put("phenomenonTime", "2026-01-01T00:00:00Z");
+    return record;
+  }
+
   private static String thing(String reference, String name) {
     return "{\"name\":\""
         + name
@@ -514,6 +826,15 @@ class PutFrostRecordIT {
         + "\""
         + own
         + "}}";
+  }
+
+  private static void addFeature(ObjectNode observation) throws Exception {
+    observation
+        .putObject("FeatureOfInterest")
+        .put("name", "Garden")
+        .put("description", "The garden")
+        .put("encodingType", "application/geo+json")
+        .set("feature", MAPPER.readTree("{\"type\":\"Point\",\"coordinates\":[8.4,49.0]}"));
   }
 
   private TestRunner runner(String port) throws InitializationException {

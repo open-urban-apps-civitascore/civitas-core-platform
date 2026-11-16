@@ -20,6 +20,12 @@ export interface MegaNodeData extends Record<string, unknown> {
   version?: string | null
   fields: FieldNode[]
   portStatus?: Record<string, PortStatus>
+  /** Target handles with an actual mapping edge, supplied for display only. */
+  connectedTargetPaths?: string[]
+  /** Optional classes whose required children are active because a create set is mapped. */
+  activeRequiredContainers?: readonly string[]
+  /** Required fields whose marker is hidden, because they apply only to a create that is not mapped. */
+  inactiveRequiredPaths?: readonly string[]
 }
 
 interface RowProps {
@@ -27,10 +33,15 @@ interface RowProps {
   role: MegaRole
   depth: number
   status?: PortStatus
+  shouldShowRequirement: boolean
 }
 
 /** Object/array fields represent a nested entity rather than a plain attribute. */
 const isEntityField = (field: FieldNode): boolean => field.portType === 'object' || field.portType === 'array'
+
+/** Array children use `[]` after the parent path, while object children use `.`. */
+const isAtOrBelow = (path: string, parent: string): boolean =>
+  path === parent || path.startsWith(`${parent}.`) || path.startsWith(`${parent}[]`)
 
 const padFor = (depth: number): number => 8 + depth * 12
 
@@ -46,7 +57,8 @@ const ROW_GAP_PX = 8
 const dividerInset = (role: MegaRole, depth: number): number =>
   role === 'target' ? PORT_HANDLE_SIZE + ROW_GAP_PX + padFor(depth) : padFor(depth)
 
-const Row = ({ field, role, depth, status }: RowProps) => {
+const Row = ({ field, role, depth, status, shouldShowRequirement }: RowProps) => {
+  const t = useTranslations('pipelineEditor.mappingEditor.node')
   const pad = padFor(depth)
   const nameClass = `truncate leading-tight ${isEntityField(field) ? 'font-semibold' : ''}`
   // `field.type` already carries the concrete type, incl. geometries (Point, Polygon, …).
@@ -58,11 +70,17 @@ const Row = ({ field, role, depth, status }: RowProps) => {
   const rowClass = `flex items-center gap-2 py-0.5 text-xs ${status === 'incompatible' ? 'opacity-40' : ''}`
 
   if (role === 'target') {
+    const marker =
+      shouldShowRequirement && field.required && !field.children?.length ? (
+        <span className="font-bold text-destructive" title={t('required')} aria-label={t('required')}>
+          *
+        </span>
+      ) : null
     return (
       <div className={rowClass}>
         <PortHandle id={field.path} portType={field.portType} side="left" status={status} />
         <span className={nameClass} style={{ paddingLeft: pad }}>
-          {field.name}
+          {field.name} {marker}
         </span>
         <span className="ml-auto flex pr-2">{typeBadge}</span>
       </div>
@@ -86,20 +104,48 @@ const renderRows = (
   role: MegaRole,
   depth: number,
   status?: Record<string, PortStatus>,
+  connectedTargetPaths: readonly string[] = [],
+  activeRequiredContainers: readonly string[] = [],
+  inactiveRequiredPaths: readonly string[] = [],
+  isParentActive = true,
 ): ReactNode => {
   const attributes = fields.filter(field => !isEntityField(field))
   const entities = fields.filter(isEntityField)
   const ordered = [...attributes, ...entities]
 
-  return ordered.map((field, index) => (
-    <Fragment key={field.path}>
-      {index > 0 && isEntityField(field) && (
-        <div className="border-t border-border" style={{ marginLeft: dividerInset(role, depth) }} />
-      )}
-      <Row field={field} role={role} depth={depth} status={status?.[field.path]} />
-      {field.children && renderRows(field.children, role, depth + 1, status)}
-    </Fragment>
-  ))
+  return ordered.map((field, index) => {
+    const isConnected = connectedTargetPaths.some(
+      path => isAtOrBelow(path, field.path) || isAtOrBelow(field.path, path),
+    )
+    const isOptionalClass = isEntityField(field) && !field.required
+    const isActive =
+      isParentActive && (!isOptionalClass || isConnected || activeRequiredContainers.includes(field.path))
+    return (
+      <Fragment key={field.path}>
+        {index > 0 && isEntityField(field) && (
+          <div className="border-t border-border" style={{ marginLeft: dividerInset(role, depth) }} />
+        )}
+        <Row
+          field={field}
+          role={role}
+          depth={depth}
+          status={status?.[field.path]}
+          shouldShowRequirement={isActive && !inactiveRequiredPaths.includes(field.path)}
+        />
+        {field.children &&
+          renderRows(
+            field.children,
+            role,
+            depth + 1,
+            status,
+            connectedTargetPaths,
+            activeRequiredContainers,
+            inactiveRequiredPaths,
+            isActive,
+          )}
+      </Fragment>
+    )
+  })
 }
 
 const HEADER_CLASS: Record<MegaRole, string> = {
@@ -115,7 +161,6 @@ export const MegaNode = ({ id, data }: NodeProps) => {
   const title = [d.role === 'source' ? t('input') : t('output'), d.schemaName, d.version ? `v${d.version}` : null]
     .filter(Boolean)
     .join(' · ')
-
   // React Flow caches each handle's position on first mount, dividing by the zoom
   // active at that moment. The editor mounts at zoom 1 and `fitView` then animates to
   // the fitted zoom, so the cached handle Y values stay scaled for the wrong zoom —
@@ -136,7 +181,22 @@ export const MegaNode = ({ id, data }: NodeProps) => {
   return (
     <div className="min-w-[300px] rounded-md border border-border bg-background shadow-sm">
       <div className={HEADER_CLASS[d.role]}>{title}</div>
-      <div className="py-1">{renderRows(d.fields, d.role, 0, d.portStatus)}</div>
+      {d.role === 'target' && (
+        <div className="border-b border-border px-3 py-1 text-[10px] text-muted-foreground">
+          <span className="font-bold text-destructive">*</span> {t('requiredLegend')}
+        </div>
+      )}
+      <div className="py-1">
+        {renderRows(
+          d.fields,
+          d.role,
+          0,
+          d.portStatus,
+          d.connectedTargetPaths,
+          d.activeRequiredContainers,
+          d.inactiveRequiredPaths,
+        )}
+      </div>
     </div>
   )
 }

@@ -75,6 +75,135 @@ class FrostMappingCompilerTest {
               new FreeAttribute("thingReference", StaJsonType.ANY),
               new FreeAttribute("datastreamReference", StaJsonType.ANY)));
 
+  private static final StaProperties STANDALONE_DATASTREAM =
+      new StaProperties(
+          List.of(),
+          List.of(),
+          List.of(
+              new KeyAttribute("reference"), new FreeAttribute("thingReference", StaJsonType.ANY)),
+          List.of(),
+          List.of());
+
+  @Test
+  void compile_intoTheDatastreamPort_rendersAStandaloneRecord() throws Exception {
+    MappingConfig datastream =
+        mapping(
+            "$.properties.reference", new CopyNode("$.channel"),
+            "$.properties.thingReference", new CopyNode("$.station"));
+
+    String body =
+        compiler.compile(datastream, STANDALONE_DATASTREAM, SinkPort.DATASTREAM).plan().body();
+
+    assertTrue(body.contains("\"properties\""), body);
+    assertTrue(body.contains("\"thingReference\""), body);
+    assertFalse(body.contains("\"Datastreams\""), body);
+  }
+
+  @Test
+  void compile_intoTheDatastreamPort_withoutThingReference_usesAuthorPathInError() {
+    MappingConfig datastream = mapping("$.properties.reference", new CopyNode("$.channel"));
+
+    FatalAdapterException error =
+        assertThrows(
+            FatalAdapterException.class,
+            () -> compiler.compile(datastream, STANDALONE_DATASTREAM, SinkPort.DATASTREAM));
+
+    assertTrue(error.getMessage().contains("$.properties.thingReference"), error.getMessage());
+    assertFalse(error.getMessage().contains("$.Datastreams[]"), error.getMessage());
+  }
+
+  /** The two references every Mapping into the Datastream port carries, extended by more paths. */
+  private static MappingConfig datastreamWith(Object... extraPathsAndValues) {
+    Map<String, ValueNode> fields = new LinkedHashMap<>();
+    fields.put("$.properties.reference", new CopyNode("$.channel"));
+    fields.put("$.properties.thingReference", new CopyNode("$.station"));
+    for (int i = 0; i < extraPathsAndValues.length; i += 2) {
+      fields.put((String) extraPathsAndValues[i], (ValueNode) extraPathsAndValues[i + 1]);
+    }
+    return new MappingConfig(null, null, fields);
+  }
+
+  private FatalAdapterException rejectedByTheDatastreamPort(
+      MappingConfig mapping, StaProperties properties) {
+    FatalAdapterException error =
+        assertThrows(
+            FatalAdapterException.class,
+            () -> compiler.compile(mapping, properties, SinkPort.DATASTREAM));
+    // Every message speaks the paths the author wrote against the Datastream as the record root.
+    assertFalse(error.getMessage().contains("$.Datastreams[]"), error.getMessage());
+    return error;
+  }
+
+  @Test
+  void compile_intoTheDatastreamPort_withoutTheReference_namesTheAuthorsKeyPath() {
+    MappingConfig mapping = mapping("$.properties.thingReference", new CopyNode("$.station"));
+
+    FatalAdapterException error = rejectedByTheDatastreamPort(mapping, STANDALONE_DATASTREAM);
+
+    assertTrue(error.getMessage().contains("$.properties.reference"), error.getMessage());
+  }
+
+  @Test
+  void compile_intoTheDatastreamPort_withAPartialCreateSet_isRejected() {
+    // Without this check the flow deploys and the processor treats each record as reference-only.
+    FatalAdapterException error =
+        rejectedByTheDatastreamPort(
+            datastreamWith("$.name", new ConstNode("Level", null)), STANDALONE_DATASTREAM);
+
+    assertTrue(error.getMessage().contains("partially mapped"), error.getMessage());
+    assertTrue(error.getMessage().contains("$.description"), error.getMessage());
+    assertTrue(error.getMessage().contains("$.Sensor.name"), error.getMessage());
+  }
+
+  @Test
+  void compile_intoTheDatastreamPort_withAnObservationWithoutResult_isRejected() {
+    FatalAdapterException error =
+        rejectedByTheDatastreamPort(
+            datastreamWith("$.Observations[].phenomenonTime", new CopyNode("$.ts")),
+            STANDALONE_DATASTREAM);
+
+    assertTrue(error.getMessage().contains("$.Observations[].result"), error.getMessage());
+  }
+
+  @Test
+  void compile_intoTheDatastreamPort_withAFeatureOfInterestWithoutObservation_isRejected() {
+    StaProperties withFeature =
+        new StaProperties(
+            List.of(),
+            List.of(),
+            STANDALONE_DATASTREAM.datastream(),
+            List.of(),
+            List.of(
+                modelled(
+                    FEATURE + ".feature", StaEntity.FEATURE_OF_INTEREST, StaJsonType.RAW_JSON)));
+    MappingConfig mapping =
+        datastreamWith(
+            "$.Observations[].FeatureOfInterest.name", new ConstNode("foi", null),
+            "$.Observations[].FeatureOfInterest.description", new ConstNode("d", null),
+            "$.Observations[].FeatureOfInterest.encodingType",
+                new ConstNode("application/geo+json", null),
+            "$.Observations[].FeatureOfInterest.feature",
+                new GeoPointNode(new CopyNode("$.lon"), new CopyNode("$.lat")));
+
+    FatalAdapterException error = rejectedByTheDatastreamPort(mapping, withFeature);
+
+    assertTrue(error.getMessage().contains("requires a mapped Observation"), error.getMessage());
+  }
+
+  @Test
+  void compile_intoTheDatastreamPort_withAnUnsupportedPath_namesThePortsOwnVocabulary() {
+    FatalAdapterException error =
+        rejectedByTheDatastreamPort(
+            datastreamWith("$.serialNumber", new CopyNode("$.sn")), STANDALONE_DATASTREAM);
+
+    assertTrue(error.getMessage().contains("'$.serialNumber'"), error.getMessage());
+    // The Datastream itself, its nested entities and the measurement are offered; the Thing is not.
+    assertTrue(error.getMessage().contains("$.observationType"), error.getMessage());
+    assertTrue(error.getMessage().contains("$.Sensor.metadata"), error.getMessage());
+    assertTrue(error.getMessage().contains("$.Observations[].result"), error.getMessage());
+    assertFalse(error.getMessage().contains("$.Locations[]"), error.getMessage());
+  }
+
   /** A mapping into the Observations port, written against the measurement as the record root. */
   private static MappingConfig measurementMapping() {
     return mapping(

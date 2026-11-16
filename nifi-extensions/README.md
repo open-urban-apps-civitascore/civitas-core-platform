@@ -67,7 +67,7 @@ processor could not give back.
 
 | Property | Means |
 |---|---|
-| `Port` | The logic. Three values, no default. |
+| `Port` | The logic. Four values, no default. |
 | `FROST Base URL` | The SensorThings service root. |
 | `FROST Project Id` | The Dataset's project; it scopes every lookup and every write. |
 | `Web Client Service Provider` | The HTTP client. Its properties carry the TLS material, the proxy and the timeouts. |
@@ -85,6 +85,7 @@ settings on the relationship decide the backoff.
 | `Things` | One Thing, upserted on its `reference` | — |
 | `Observations` | One measurement | `thingReference` and `datastreamReference`; a miss is a data error |
 | `ThingTree` | A Thing with its Locations, its Datastreams with their Sensor and ObservedProperty, and their measurements | In an internal chain |
+| `Datastream` | One Datastream, upserted on its `reference`, with its Sensor and ObservedProperty, and its measurements | `thingReference`; a miss is retried. Only a complete create set creates a missing Datastream |
 
 The reference block lives in the entity's `properties` bag, and in `parameters` on an Observation:
 SensorThings gives the Observation that bag instead and rejects the other one.
@@ -156,15 +157,21 @@ get the same answer again:
 |---|---|
 | Transport error, timeout, batch answer 5xx, 408 or 429 | `retry` |
 | Datastream or Thing not found | `retry` |
-| Thing without a Location, so FROST cannot generate a FeatureOfInterest | `retry` |
 | 5xx for one sub-request | `retry` |
+| Thing without a GeoJSON Location, so FROST cannot generate a FeatureOfInterest | `failure` |
 | Validation error, record without a reference, document FROST cannot read | `failure` |
 
-The second and third rows are the case of two Pipelines on one Dataset: measurements may arrive
-before the Pipeline that writes the Things and Datastreams has run. The third one needs a check of
-its own. FROST refuses such a write with a 400 whose reason the batch drops — indistinguishable from
-a broken record — so the `Observations` port asks first, `$r0-ds/Thing/Locations?$top=1`, and the
-write waits for that answer. A measurement that brings its own FeatureOfInterest skips the check.
+The second row is the case of two Pipelines on one Dataset: measurements may arrive before the
+Pipeline that writes the Things and Datastreams has run.
+
+A Thing without a Location is a data error and is not retried. FROST generates the
+FeatureOfInterest of a measurement only from a Location with the encoding type
+`application/geo+json` or `application/vnd.geo+json`, and refuses the write with a 400 whose
+reason the batch drops. So the `Observations`, `Datastream` and `ThingTree` ports ask first,
+`$r0-ds/Thing/Locations?$select=id&$top=1&$filter=(encodingType eq 'application/geo+json' or
+encodingType eq 'application/vnd.geo+json')`, and the record fails with a clear message when no
+such Location exists. A measurement that brings its own FeatureOfInterest skips the check. A
+`FeatureOfInterest` that is not an object, for example `null`, counts as absent and is removed.
 
 The retry itself is NiFi's: the flow marks `retry` as a retried relationship with growing back-off
 (see `put_frost_record.json` in the config-adapter), and a record reaches the error sink only once

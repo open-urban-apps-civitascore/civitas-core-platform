@@ -21,6 +21,11 @@ vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))
 
+const activePipeline = vi.hoisted(() => ({ value: { pipeline: null, selectedNode: null } as unknown }))
+vi.mock('../../../_hooks/use-active-pipeline', () => ({
+  useActivePipeline: () => activePipeline.value,
+}))
+
 vi.mock('sonner', () => ({
   toast: { warning: vi.fn(), error: vi.fn(), success: vi.fn() },
 }))
@@ -100,7 +105,39 @@ const openEditorAndApply = async (data: MappingNodeData) => {
   return onUpdate.mock.calls[0][0].mappingConfig as MappingConfig
 }
 
+/** A target imported from the standard Datastream structure, reduced to one field of each kind. */
+const datastreamTargetVersion = () =>
+  ({
+    ...versionOf(TARGET),
+    model: {
+      $id: 'urn:example',
+      title: 'Datastream',
+      type: 'object',
+      properties: { datastream: { $ref: '#/$defs/Datastream' } },
+      $defs: {
+        Datastream: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            properties: { $ref: '#/$defs/DatastreamProperties' },
+            Sensor: { $ref: '#/$defs/Sensor' },
+            Observations: { type: 'array', items: { $ref: '#/$defs/Observation' } },
+          },
+          required: ['name', 'properties'],
+        },
+        DatastreamProperties: {
+          type: 'object',
+          properties: { reference: { type: 'string' }, thingReference: { type: 'string' } },
+          required: ['reference', 'thingReference'],
+        },
+        Sensor: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+        Observation: { type: 'object', properties: { result: { type: 'string' } }, required: ['result'] },
+      },
+    },
+  }) as unknown as DatastructureVersion
+
 beforeEach(() => {
+  activePipeline.value = { pipeline: null, selectedNode: null }
   vi.mocked(useGetDatastructureVersion).mockImplementation(({ datastructureId }) => {
     const structure = datastructureId === TARGET.datastructureId ? TARGET : SOURCE
     return { data: { data: versionOf(structure) } } as unknown as ReturnType<typeof useGetDatastructureVersion>
@@ -163,5 +200,55 @@ describe('Data structure selection of the Mapping node', () => {
       within(screen.getByText(label).parentElement as HTMLElement).getByTestId('statusBadge')
     expect(statusBadgeOf('inputStatus')).toHaveTextContent('status.DRAFT')
     expect(statusBadgeOf('outputStatus')).toHaveTextContent('status.AVAILABLE')
+  })
+})
+
+describe('required markers for the FROST sink behind the Mapping node', () => {
+  // The Mapping node feeds a FROST sink with the Datastream port. The panel finds that sink by the
+  // outgoing pipeline edge, and the editor activates the create fields from the incoming mapping
+  // edges of the target. Both directions must hold for the markers to change.
+  beforeEach(() => {
+    activePipeline.value = {
+      pipeline: {
+        nodes: [
+          { id: 'mapping-1', type: 'mapping', data: {} },
+          { id: 'sink-1', type: 'frost', data: { entityType: 'frost', port: 'Datastream' } },
+        ],
+        edges: [{ id: 'edge-1', source: 'mapping-1', target: 'sink-1' }],
+      },
+      selectedNode: { id: 'mapping-1' },
+    }
+    vi.mocked(useGetDatastructureVersion).mockImplementation(({ datastructureId }) => {
+      const version = datastructureId === TARGET.datastructureId ? datastreamTargetVersion() : versionOf(SOURCE)
+      return { data: { data: version } } as unknown as ReturnType<typeof useGetDatastructureVersion>
+    })
+  })
+
+  const openEditorWith = async (fields: Record<string, string>) => {
+    render(<MappingPanel data={mappingNode({ fields, positions: {} })} onUpdate={vi.fn()} isLocked={false} />)
+    await userEvent.click(screen.getByRole('button', { name: 'openMappingEditor' }))
+    await screen.findByRole('button', { name: 'actions.apply' })
+  }
+
+  it('marks only the references when the Mapping appends Observations', async () => {
+    await openEditorWith({
+      '$.properties.reference': '$.reading',
+      '$.properties.thingReference': '$.reading',
+      '$.Observations[].result': '$.reading',
+    })
+
+    // reference and thingReference; name, Sensor.name and result need a create or an Observation.
+    expect(await screen.findAllByLabelText('required')).toHaveLength(3)
+  })
+
+  it('marks the create fields when the Mapping can create the Datastream', async () => {
+    await openEditorWith({
+      '$.properties.reference': '$.reading',
+      '$.properties.thingReference': '$.reading',
+      '$.name': '$.reading',
+    })
+
+    // reference, thingReference, name and the Sensor name that the create needs.
+    expect(await screen.findAllByLabelText('required')).toHaveLength(4)
   })
 })
