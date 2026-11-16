@@ -96,8 +96,9 @@ if docker run --rm \
   -v "${SCRIPT_DIR}/data/backends:/rego/data/backends:ro" \
   -v "${SCRIPT_DIR}/test:/rego/test:ro" \
   -v "${SCRIPT_DIR}/../../apisix-plugins/ngsi-ld-guard/t/operation-cases.json:/rego/shared/operation-cases.json:ro" \
+  -v "${SCRIPT_DIR}/cases/payload-read-cases.json:/rego/shared/payload-read-cases.json:ro" \
   ${OPA_IMAGE} \
-  test /rego/policy /rego/lib /rego/providers /rego/test /rego/data /rego/shared/operation-cases.json > /dev/null 2>&1; then
+  test /rego/policy /rego/lib /rego/providers /rego/test /rego/data /rego/shared/operation-cases.json /rego/shared/payload-read-cases.json > /dev/null 2>&1; then
     echo "OK"
 else
     echo "FAILED"
@@ -109,8 +110,9 @@ else
       -v "${SCRIPT_DIR}/data/backends:/rego/data/backends:ro" \
       -v "${SCRIPT_DIR}/test:/rego/test:ro" \
       -v "${SCRIPT_DIR}/../../apisix-plugins/ngsi-ld-guard/t/operation-cases.json:/rego/shared/operation-cases.json:ro" \
+      -v "${SCRIPT_DIR}/cases/payload-read-cases.json:/rego/shared/payload-read-cases.json:ro" \
       ${OPA_IMAGE} \
-      test /rego/policy /rego/lib /rego/providers /rego/test /rego/data /rego/shared/operation-cases.json -v
+      test /rego/policy /rego/lib /rego/providers /rego/test /rego/data /rego/shared/operation-cases.json /rego/shared/payload-read-cases.json -v
     exit 1
 fi
 

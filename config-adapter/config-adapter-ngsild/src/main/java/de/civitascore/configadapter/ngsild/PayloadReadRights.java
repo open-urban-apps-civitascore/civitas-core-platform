@@ -16,7 +16,8 @@ import java.util.Map;
  * Whether a user context grants {@code DATASET_PAYLOAD_READ} on a dataset, with the rules of the
  * OPA policy {@code permission_eval.rego} for a DATASET resource: an Assignment that carries the
  * Permission and has no scope, the Platform scope ({@code TENANT}), the scope of the dataset, or
- * the scope of the Data pool of the dataset.
+ * the scope of the Data pool of the dataset. The policy tests check the same cases ({@code
+ * authz/rego/cases/payload-read-cases.json}).
  */
 final class PayloadReadRights {
 
@@ -48,8 +49,8 @@ final class PayloadReadRights {
     if (!(scopeId instanceof String id)) {
       return false;
     }
-    return "DATASET".equals(scopeType) && id.equalsIgnoreCase(datasetId)
-        || "DATAPOOL".equals(scopeType) && poolId != null && id.equalsIgnoreCase(poolId);
+    return "DATASET".equals(scopeType) && id.equals(datasetId)
+        || "DATAPOOL".equals(scopeType) && id.equals(poolId);
   }
 
   private static List<?> list(Object value) {

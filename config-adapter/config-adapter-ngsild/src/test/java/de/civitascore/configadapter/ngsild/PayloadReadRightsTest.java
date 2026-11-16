@@ -9,13 +9,23 @@
  */
 package de.civitascore.configadapter.ngsild;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class PayloadReadRightsTest {
 
@@ -30,12 +40,41 @@ class PayloadReadRightsTest {
     return Map.of("groups", List.of(Map.of("assignments", List.of(assignment))));
   }
 
+  /** The cases the tests of the OPA policy check. */
+  static Stream<Arguments> sharedCases() throws IOException {
+    ObjectMapper mapper = new ObjectMapper();
+    JsonNode cases =
+        mapper.readTree(Path.of("../../authz/rego/cases/payload-read-cases.json").toFile());
+    List<Arguments> arguments = new ArrayList<>();
+    for (JsonNode c : cases.get("payload_read_cases")) {
+      arguments.add(
+          Arguments.of(
+              c.get("name").asText(),
+              mapper.convertValue(c.get("userContext"), Map.class),
+              c.get("datasetId").asText(),
+              c.get("poolId").isNull() ? null : c.get("poolId").asText(),
+              c.get("allowed").asBoolean()));
+    }
+    return arguments.stream();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("sharedCases")
+  void decidesLikeTheOpaPolicy(
+      String name,
+      Map<String, Object> userContext,
+      String datasetId,
+      String poolId,
+      boolean allowed) {
+    assertEquals(allowed, PayloadReadRights.granted(userContext, datasetId, poolId));
+  }
+
   @Test
   void allowsPlatformUnscopedDatasetAndDataPoolScope() {
     String read = PayloadReadRights.PERMISSION;
     assertTrue(PayloadReadRights.granted(context("TENANT", null, read), DS, POOL));
     assertTrue(PayloadReadRights.granted(context(null, null, read), DS, POOL));
-    assertTrue(PayloadReadRights.granted(context("DATASET", DS.toUpperCase(), read), DS, POOL));
+    assertTrue(PayloadReadRights.granted(context("DATASET", DS, read), DS, POOL));
     assertTrue(PayloadReadRights.granted(context("DATAPOOL", POOL, read), DS, POOL));
   }
 

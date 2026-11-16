@@ -11,6 +11,8 @@
         - apisix-plugins/ngsi-ld-guard/t/route-config.json
         # The notification targets of the ngsi-ld-guard plugin; NotificationTargetsTest matches them
         - apisix-plugins/ngsi-ld-guard/t/target-cases.json
+        # The read right of the OPA policy on a dataset; PayloadReadRightsTest checks the same cases
+        - authz/rego/cases/payload-read-cases.json
         - .gitlab-ci.yml
         - .gitlab/ci/docker.yml
         - .gitlab/ci/maven.yml

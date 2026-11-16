@@ -136,7 +136,7 @@ Runs all unit tests via Docker (no local OPA installation required).
 Pre-flight checks:
 1. `opa fmt --diff` - Formatting
 2. `opa check --strict` - Type checking
-3. `opa test policy lib providers test data ../../apisix-plugins/ngsi-ld-guard/t/operation-cases.json -v` - Unit tests (the NGSI-LD operations are shared with the plugin tests)
+3. `opa test policy lib providers test data ../../apisix-plugins/ngsi-ld-guard/t/operation-cases.json cases/payload-read-cases.json -v` - Unit tests (the NGSI-LD operations are shared with the plugin tests, the read right on a dataset with the NGSI-LD config adapter)
 
 Output: `bundle.tar.gz` containing compiled policies and data.
 
