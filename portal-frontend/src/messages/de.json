@@ -471,8 +471,9 @@
                 "tablePlaceHolder": "Tabelle auswählen ...",
                 "attributes": "Attribute",
                 "attributesPlaceHolder": "Attribute auswählen ...",
-                "filter": "CQL-Filter definieren",
-                "filterHint": "mit CQL, z. B. attribut='wert'"
+                "filter": "CQL-Filter",
+                "filterHint": "attribute='value'. Bedingungen mit AND/OR verknüpfen.",
+                "filterPlaceholder": "attribute='value'"
               },
               "geometry": {
                 "sectionTitle": "Geometrie",
@@ -518,6 +519,7 @@
               "deleteLayerSuccess": "Layer wurde erfolgreich gelöscht.",
               "deleteLayerError": "Beim Löschen des Layers ist ein Fehler aufgetreten. Bitte versuche es erneut.",
               "layerNameExists": "Für die gewählte Tabelle existiert bereits ein Layer mit dem Namen \"{name}\".",
+              "cqlFilterInvalid": "Der Layer wurde nicht gespeichert. Der CQL-Filter ist ungültig.",
               "createStyleSuccess": "Stil wurde erfolgreich angelegt.",
               "updateStyleSuccess": "Stil wurde erfolgreich aktualisiert.",
               "saveStyleError": "Beim Speichern des Stils ist ein Fehler aufgetreten. Bitte versuche es erneut.",
@@ -549,6 +551,13 @@
               },
               "layerName": {
                 "tooLong": "Technischer Name darf maximal 80 Zeichen lang sein"
+              },
+              "cqlFilter": {
+                "unclosedQuote": "Ein Text in Anführungszeichen ist nicht geschlossen.",
+                "unbalancedBrackets": "Die Klammern sind nicht ausgeglichen.",
+                "incomplete": "Der Filter ist unvollständig. Am Ende fehlt ein Wert oder eine Bedingung.",
+                "tooLong": "Der Filter darf höchstens 500 Zeichen lang sein.",
+                "apiInvalid": "Der Filter ist ungültig: {message}"
               }
             }
           }

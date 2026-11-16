@@ -1,9 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useState } from 'react'
-import { FormProvider, useForm } from 'react-hook-form'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useEffect, useState } from 'react'
+import { FormProvider, useForm, UseFormReturn } from 'react-hook-form'
 
 import { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import { CQL_FILTER_MAX_LENGTH } from '@/const/layers'
 import { STATUS_TYPES } from '@/types/common'
 import { DataSink, DATASINK_TYPES } from '@/types/datasinks'
 import { DATASTRUCTURE_VERSION_SOURCE, DatastructureVersion } from '@/types/datastructures'
@@ -139,7 +140,15 @@ const Wrapper = ({
   )
 }
 
-const WrapperWithSchema = ({ layers, initialIndex }: { layers: LayerFormData[]; initialIndex: number }) => {
+const WrapperWithSchema = ({
+  layers,
+  initialIndex,
+  onForm,
+}: {
+  layers: LayerFormData[]
+  initialIndex: number
+  onForm?: (form: UseFormReturn<OwsApiFormData>) => void
+}) => {
   const [selectedLayerIndex, setSelectedLayerIndex] = useState<number | null>(initialIndex)
   const form = useForm<OwsApiFormData>({
     resolver: zodResolver(OwsApiFormSchema({ existingSlugs: [] })),
@@ -150,6 +159,9 @@ const WrapperWithSchema = ({ layers, initialIndex }: { layers: LayerFormData[]; 
       layers,
       styles: [],
     },
+  })
+  useEffect(() => {
+    onForm?.(form)
   })
   return (
     <FormProvider {...form}>
@@ -172,6 +184,112 @@ describe('LayerConfig', () => {
   beforeEach(() => {
     layerIdCounter = 0
     vi.clearAllMocks()
+  })
+
+  describe('CQL filter check', () => {
+    const errorKey = (error: string) => `datasets.overview.completion.apis.config.errors.cqlFilter.${error}`
+    const cqlFilterField = () => screen.getByTestId('layers.0.cqlFilterTextField')
+    const cqlFilterMessage = () => screen.queryByTestId('layers.0.cqlFilterFormMessage')
+    const sidebarLayerButton = () => screen.getByRole('button', { name: 'Test Layer' })
+
+    const typeFilter = async (value: string) => {
+      fireEvent.change(cqlFilterField(), { target: { value } })
+      await waitFor(() => expect(cqlFilterField()).toHaveValue(value))
+    }
+
+    it('shows no error while the user types and has not left the field', async () => {
+      render(<WrapperWithSchema layers={[makeLayer()]} initialIndex={0} />)
+
+      await typeFilter("status = 'frei")
+
+      expect(cqlFilterMessage()).not.toBeInTheDocument()
+      expect(cqlFilterField()).toHaveAttribute('aria-invalid', 'false')
+      expect(sidebarLayerButton()).not.toHaveClass('text-destructive')
+      expect(screen.getByText('dataSelection.filter')).toHaveAttribute('data-error', 'false')
+    })
+
+    it('shows the error after the user leaves the field', async () => {
+      render(<WrapperWithSchema layers={[makeLayer()]} initialIndex={0} />)
+      await typeFilter("status = 'frei")
+
+      fireEvent.blur(cqlFilterField())
+
+      expect(await screen.findByTestId('layers.0.cqlFilterFormMessage')).toHaveTextContent(errorKey('unclosedQuote'))
+      expect(cqlFilterField()).toHaveAttribute('aria-invalid', 'true')
+      expect(sidebarLayerButton()).toHaveClass('text-destructive')
+    })
+
+    it('removes the error when the user corrects the filter, without leaving the field again', async () => {
+      render(<WrapperWithSchema layers={[makeLayer()]} initialIndex={0} />)
+      await typeFilter("status = 'frei")
+      fireEvent.blur(cqlFilterField())
+      await screen.findByTestId('layers.0.cqlFilterFormMessage')
+
+      fireEvent.change(cqlFilterField(), { target: { value: "status = 'frei'" } })
+
+      await waitFor(() => expect(cqlFilterMessage()).not.toBeInTheDocument())
+      expect(cqlFilterField()).toHaveAttribute('aria-invalid', 'false')
+      expect(sidebarLayerButton()).not.toHaveClass('text-destructive')
+    })
+
+    it.each([
+      ["(status = 'frei' OR kapazitaet > 50", 'unbalancedBrackets'],
+      ['kapazitaet >', 'incomplete'],
+      [`a = '${'x'.repeat(CQL_FILTER_MAX_LENGTH)}'`, 'tooLong'],
+    ])('shows the error for %s after the user leaves the field', async (filter, error) => {
+      render(<WrapperWithSchema layers={[makeLayer()]} initialIndex={0} />)
+      await typeFilter(filter)
+
+      fireEvent.blur(cqlFilterField())
+
+      expect(await screen.findByTestId('layers.0.cqlFilterFormMessage')).toHaveTextContent(errorKey(error))
+    })
+
+    it('keeps the delay until blur after a failed save', async () => {
+      let form: UseFormReturn<OwsApiFormData> | undefined
+      render(
+        <WrapperWithSchema
+          layers={[makeLayer()]}
+          initialIndex={0}
+          onForm={f => {
+            form = f
+          }}
+        />,
+      )
+      await act(() => form!.handleSubmit(vi.fn(), vi.fn())())
+
+      await typeFilter("status = 'frei")
+
+      expect(cqlFilterMessage()).not.toBeInTheDocument()
+      expect(sidebarLayerButton()).not.toHaveClass('text-destructive')
+    })
+
+    it('shows an API error at once, also in the sidebar', async () => {
+      let form: UseFormReturn<OwsApiFormData> | undefined
+      render(
+        <WrapperWithSchema
+          layers={[makeLayer()]}
+          initialIndex={0}
+          onForm={f => {
+            form = f
+          }}
+        />,
+      )
+
+      act(() => form!.setError('layers.0.cqlFilter', { type: 'server', message: 'API message' }))
+
+      expect(await screen.findByTestId('layers.0.cqlFilterFormMessage')).toHaveTextContent('API message')
+      expect(sidebarLayerButton()).toHaveClass('text-destructive')
+    })
+
+    it('shows an error at a field without delay at once, also in the sidebar', async () => {
+      render(<WrapperWithSchema layers={[makeLayer()]} initialIndex={0} />)
+
+      fireEvent.change(screen.getByTestId('layers.0.titleTextField'), { target: { value: '' } })
+
+      await waitFor(() => expect(screen.getByTestId('layers.0.titleTextField')).toHaveAttribute('aria-invalid', 'true'))
+      expect(screen.getByRole('button', { name: 'untitledLayer' })).toHaveClass('text-destructive')
+    })
   })
 
   describe('Duplicate layer name', () => {
@@ -249,6 +367,33 @@ describe('LayerConfig', () => {
       render(<Wrapper layers={[makeLayer()]} selectedLayerIndex={0} />)
       expect(screen.getByTestId('layers.0.titleTextField')).toBeInTheDocument()
       expect(screen.getByTestId('layers.0.layerNameTextField')).toBeInTheDocument()
+    })
+
+    it('renders the CQL filter field with label, hint and placeholder', () => {
+      render(<Wrapper layers={[makeLayer()]} selectedLayerIndex={0} />)
+      expect(screen.getByText('dataSelection.filter')).toBeInTheDocument()
+      expect(screen.getByText('dataSelection.filterHint')).toBeInTheDocument()
+      expect(screen.getByTestId('layers.0.cqlFilterTextField')).toHaveAttribute(
+        'placeholder',
+        'dataSelection.filterPlaceholder',
+      )
+    })
+
+    it('links the CQL filter hint to the input for screen readers', () => {
+      render(<Wrapper layers={[makeLayer()]} selectedLayerIndex={0} />)
+      const hintId = screen.getByTestId('layers.0.cqlFilterHint').id
+      expect(hintId).not.toBe('')
+      expect(screen.getByTestId('layers.0.cqlFilterTextField').getAttribute('aria-describedby')).toContain(hintId)
+    })
+
+    it('hides the CQL filter hint in read-only mode', () => {
+      render(<Wrapper layers={[makeLayer()]} selectedLayerIndex={0} isReadOnly />)
+      expect(screen.queryByTestId('layers.0.cqlFilterHint')).not.toBeInTheDocument()
+    })
+
+    it('renders no hint at a field without a hint', () => {
+      render(<Wrapper layers={[makeLayer()]} selectedLayerIndex={0} />)
+      expect(screen.queryByTestId('layers.0.titleHint')).not.toBeInTheDocument()
     })
 
     it('shows delete button when not read-only and onDeleteLayer is provided', () => {
