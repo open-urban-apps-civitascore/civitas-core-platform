@@ -165,6 +165,11 @@ final class ConnectionTestDispatcher implements AutoCloseable {
     }
   }
 
+  /** The number of tests that can start now. */
+  int freePermits() {
+    return permits.availablePermits();
+  }
+
   @Override
   public void close() {
     executor.shutdownNow();

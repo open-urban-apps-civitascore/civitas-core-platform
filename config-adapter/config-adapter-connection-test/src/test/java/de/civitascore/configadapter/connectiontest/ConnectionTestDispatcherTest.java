@@ -249,7 +249,7 @@ class ConnectionTestDispatcherTest {
     // The timeout closes the hung test's resource, which ends its worker and frees the permit.
     await()
         .atMost(Duration.ofSeconds(5))
-        .until(() -> published.size() == 1 && hangsEnded.get() == 1);
+        .until(() -> published.size() == 1 && hangsEnded.get() == 1 && d.freePermits() == 1);
 
     d.dispatch(request("r2", EXPIRES, null));
 
