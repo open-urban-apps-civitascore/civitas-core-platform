@@ -1,32 +1,24 @@
 
 services:
-  zookeeper:
-    image: confluentinc/cp-zookeeper:7.9.10@sha256:1a870111c6e861f1e6015094fac902779981edb5cb1d2ad6b7437d2a6b8ba064
-    mem_limit: 256m
-    hostname: zookeeper
-    container_name: civitas-zookeeper
-    ports:
-      - "2181:2181"
-    environment:
-      ZOOKEEPER_CLIENT_PORT: 2181
-      ZOOKEEPER_TICK_TIME: 2000
-    networks:
-      - civitas-network
-
   kafka:
     image: confluentinc/cp-kafka:7.9.10@sha256:07c3d60362e67c296f7f34b690b1240e5ecdcde4a84f5e73cab320fb4041f58c
     mem_limit: 768m
     hostname: kafka
     container_name: civitas-kafka
-    depends_on:
-      - zookeeper
     ports:
       - "9092:9092"
       - "9094:9094"
     environment:
-      KAFKA_BROKER_ID: 1
-      KAFKA_ZOOKEEPER_CONNECT: 'zookeeper:2181'
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      # KRaft: one node is broker and controller, as the Strimzi KafkaNodePool of the deployment
+      # (no Zookeeper). The cluster id is fixed, so that the storage formats the same on each start.
+      CLUSTER_ID: 'q1Sh-9_ISia_zwGINzRvyQ'
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
@@ -35,6 +27,10 @@ services:
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
       KAFKA_JMX_PORT: 9094
       KAFKA_JMX_HOSTNAME: localhost
+    # A named volume of its own: the anonymous volume of the image may still hold the data of the
+    # earlier Zookeeper setup, with another cluster id, and KRaft refuses to start on it
+    volumes:
+      - civitas-kafka-kraft-data:/var/lib/kafka/data
     networks:
       - civitas-network
     healthcheck:
@@ -54,7 +50,6 @@ services:
     environment:
       KAFKA_CLUSTERS_0_NAME: civitas-local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
-      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
       # The image's JDK 17.0.6 does not detect the container limit on some cgroup v2 hosts and sizes itself from host memory and CPUs.
       JAVA_OPTS: -Xms32m -Xmx192m -XX:+UseSerialGC -XX:ActiveProcessorCount=2
     networks:
@@ -77,6 +72,9 @@ services:
       - civitas-network
     profiles:
       - consumer
+
+volumes:
+  civitas-kafka-kraft-data:
 
 networks:
   civitas-network:

@@ -170,7 +170,7 @@ A test's name decides its runner: `*Test` runs under Surefire in `mvn test`, `*I
 
 ## Local development
 
-`docker-compose.yml` in this directory starts Zookeeper, Kafka, Keycloak and Keycloak's PostgreSQL; that file is the authority on ports and image versions. The stack is identity-scoped: adapters targeting other backends need those backends supplied separately, for example from `dev-environment/`. The Flowable engine needs its own database and user in that PostgreSQL instance — an init script creates them, but a Postgres entrypoint init script runs only when the data volume is first initialized, so against an existing volume the database has to be created by hand before the application will start.
+`docker-compose.yml` in this directory starts Kafka (in KRaft mode, without Zookeeper), Keycloak and Keycloak's PostgreSQL; that file is the authority on ports and image versions. The stack is identity-scoped: adapters targeting other backends need those backends supplied separately, for example from `dev-environment/`. The Flowable engine needs its own database and user in that PostgreSQL instance — an init script creates them, but a Postgres entrypoint init script runs only when the data volume is first initialized, so against an existing volume the database has to be created by hand before the application will start.
 
 ```bash
 docker compose up -d
