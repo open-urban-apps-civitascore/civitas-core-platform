@@ -340,7 +340,7 @@ services:
       # `mvn -f nifi-extensions/pom.xml package` first when starting this stack by hand.
       context: ../../nifi-extensions
       dockerfile_inline: |
-        FROM apache/nifi:2.9.0
+        FROM apache/nifi:2.12.0
         # lib/, not the auto-load directory: NiFi loads lib/ before it answers a request, so the
         # first deployment already finds the processors of the extensions.
         COPY --chown=nifi:nifi nifi-*-nar/target/*.nar /opt/nifi/nifi-current/lib/
