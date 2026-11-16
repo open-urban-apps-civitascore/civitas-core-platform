@@ -203,12 +203,11 @@ public class ArtifactUsageLookup {
     Map<UUID, ArtifactUsage> fromOutside = new LinkedHashMap<>();
     versions.forEach(version -> fromOutside.put(version.getId(), usageFromOutside(version)));
     Map<UUID, ArtifactUsage> byVersion = new LinkedHashMap<>();
-    versions.forEach(
-        version ->
-            byVersion.put(
-                version.getId(),
-                withModelLineSharers(
-                    fromOutside.get(version.getId()), modelLineSharersAmong(version, versions))));
+    versions.forEach(version ->
+        byVersion.put(
+            version.getId(),
+            withModelLineSharers(
+                fromOutside.get(version.getId()), modelLineSharersAmong(version, versions))));
     return new DataStructureUsage(ArtifactUsage.anyOf(fromOutside.values()), byVersion);
   }
 
@@ -261,10 +260,8 @@ public class ArtifactUsageLookup {
     dataSourceRepository
         .findIdsByDataStructureVersionIdInAndStatus(
             Set.of(version.getId()), DataSourceStatus.AVAILABLE)
-        .forEach(
-            id ->
-                releasedReferrers.add(
-                    new ReleasedReferrer(ReferrerKind.DATA_SOURCE, id.toString())));
+        .forEach(id ->
+            releasedReferrers.add(new ReleasedReferrer(ReferrerKind.DATA_SOURCE, id.toString())));
     releasedReferrers.addAll(releasedAmong(registryReferrers, true));
     return new ArtifactUsage(!referrers.isEmpty(), referrers, releasedReferrers);
   }
@@ -403,32 +400,30 @@ public class ArtifactUsageLookup {
       releasedByHost.merge(state.logicalUrn(), state.released(), Boolean::logicalOr);
     }
     List<ReleasedReferrer> released = new ArrayList<>();
-    hostsByReferrer.forEach(
-        (referrer, hosts) -> {
-          Boolean state =
-              hosts.stream()
-                  .map(releasedByHost::get)
-                  .filter(Objects::nonNull)
-                  .reduce(Boolean::logicalOr)
-                  .orElse(null);
-          if (state == null) {
-            released.addAll(unknown(List.of(referrer)));
-          } else if (state) {
-            released.add(new ReleasedReferrer(kind, referrer));
-          }
-        });
+    hostsByReferrer.forEach((referrer, hosts) -> {
+      Boolean state =
+          hosts.stream()
+              .map(releasedByHost::get)
+              .filter(Objects::nonNull)
+              .reduce(Boolean::logicalOr)
+              .orElse(null);
+      if (state == null) {
+        released.addAll(unknown(List.of(referrer)));
+      } else if (state) {
+        released.add(new ReleasedReferrer(kind, referrer));
+      }
+    });
     return released;
   }
 
   private List<ReleasedReferrer> unknown(List<String> urns) {
     return urns.stream()
-        .map(
-            urn -> {
-              log.warn(
-                  "Usage check: referrer {} maps to no platform record and counts as released",
-                  Encode.forJava(urn));
-              return new ReleasedReferrer(ReferrerKind.UNKNOWN, urn);
-            })
+        .map(urn -> {
+          log.warn(
+              "Usage check: referrer {} maps to no platform record and counts as released",
+              Encode.forJava(urn));
+          return new ReleasedReferrer(ReferrerKind.UNKNOWN, urn);
+        })
         .toList();
   }
 

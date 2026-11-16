@@ -114,9 +114,8 @@ class AssignmentChangeAuthorizerTest {
     BaseDataEntity unknown = mock(BaseDataEntity.class);
     when(unknown.getAssignments()).thenReturn(new HashSet<>());
 
-    assertThatThrownBy(
-            () ->
-                authorizer.authorizeReplacement(unknown, List.of(requested(otherGroup, consumer))))
+    assertThatThrownBy(() ->
+            authorizer.authorizeReplacement(unknown, List.of(requested(otherGroup, consumer))))
         .isInstanceOf(AccessDeniedException.class);
   }
 
@@ -128,9 +127,8 @@ class AssignmentChangeAuthorizerTest {
     callerHolds(onEntity(owner, dataSet));
 
     for (Role granted : List.of(consumer, steward, owner)) {
-      assertThatCode(
-              () ->
-                  authorizer.authorizeReplacement(dataSet, List.of(requested(otherGroup, granted))))
+      assertThatCode(() ->
+              authorizer.authorizeReplacement(dataSet, List.of(requested(otherGroup, granted))))
           .doesNotThrowAnyException();
     }
   }
@@ -142,9 +140,8 @@ class AssignmentChangeAuthorizerTest {
     DataSet dataSet = dataSet(null);
     callerHolds(onEntity(steward, dataSet));
 
-    assertThatCode(
-            () ->
-                authorizer.authorizeReplacement(dataSet, List.of(requested(otherGroup, consumer))))
+    assertThatCode(() ->
+            authorizer.authorizeReplacement(dataSet, List.of(requested(otherGroup, consumer))))
         .doesNotThrowAnyException();
   }
 
@@ -192,11 +189,9 @@ class AssignmentChangeAuthorizerTest {
     DataSet dataSet = dataSet(null);
     callerHolds(onEntity(steward, dataSet));
 
-    assertThatThrownBy(
-            () ->
-                authorizer.authorizeReplacement(
-                    dataSet,
-                    List.of(requested(otherGroup, consumer), requested(callerGroup, owner))))
+    assertThatThrownBy(() ->
+            authorizer.authorizeReplacement(
+                dataSet, List.of(requested(otherGroup, consumer), requested(callerGroup, owner))))
         .isInstanceOf(AccessDeniedException.class);
   }
 
@@ -208,9 +203,8 @@ class AssignmentChangeAuthorizerTest {
     stored(dataSet, otherGroup, owner);
     callerHolds(onEntity(steward, dataSet));
 
-    assertThatThrownBy(
-            () ->
-                authorizer.authorizeReplacement(dataSet, List.of(requested(callerGroup, consumer))))
+    assertThatThrownBy(() ->
+            authorizer.authorizeReplacement(dataSet, List.of(requested(callerGroup, consumer))))
         .isInstanceOf(AccessDeniedException.class);
   }
 
@@ -245,9 +239,8 @@ class AssignmentChangeAuthorizerTest {
     DataSet dataSet = dataSet(null);
     callerHolds(onEntity(owner, dataSet(null)));
 
-    assertThatThrownBy(
-            () ->
-                authorizer.authorizeReplacement(dataSet, List.of(requested(otherGroup, consumer))))
+    assertThatThrownBy(() ->
+            authorizer.authorizeReplacement(dataSet, List.of(requested(otherGroup, consumer))))
         .isInstanceOf(AccessDeniedException.class);
   }
 
@@ -260,9 +253,8 @@ class AssignmentChangeAuthorizerTest {
     sameId.setId(dataSet.getId());
     callerHolds(onEntity(owner, sameId));
 
-    assertThatThrownBy(
-            () ->
-                authorizer.authorizeReplacement(dataSet, List.of(requested(otherGroup, consumer))))
+    assertThatThrownBy(() ->
+            authorizer.authorizeReplacement(dataSet, List.of(requested(otherGroup, consumer))))
         .isInstanceOf(AccessDeniedException.class);
   }
 
@@ -292,10 +284,8 @@ class AssignmentChangeAuthorizerTest {
     callerHolds(onEntity(owner, pool));
 
     for (DataSet dataSet : List.of(dataSet(dataPool()), dataSet(null))) {
-      assertThatThrownBy(
-              () ->
-                  authorizer.authorizeReplacement(
-                      dataSet, List.of(requested(otherGroup, consumer))))
+      assertThatThrownBy(() ->
+              authorizer.authorizeReplacement(dataSet, List.of(requested(otherGroup, consumer))))
           .isInstanceOf(AccessDeniedException.class);
     }
   }
@@ -308,9 +298,8 @@ class AssignmentChangeAuthorizerTest {
     dataSource.setId(UUID.randomUUID());
     callerHolds(onEntity(owner, dataPool()));
 
-    assertThatThrownBy(
-            () ->
-                authorizer.authorizeReplacement(dataSource, List.of(requested(otherGroup, owner))))
+    assertThatThrownBy(() ->
+            authorizer.authorizeReplacement(dataSource, List.of(requested(otherGroup, owner))))
         .isInstanceOf(AccessDeniedException.class);
   }
 
@@ -365,9 +354,8 @@ class AssignmentChangeAuthorizerTest {
     stored(dataSet, otherGroup, owner);
     callerHolds(unscoped(role(PermissionName.ASSIGNMENT_CREATE)));
 
-    assertThatThrownBy(
-            () ->
-                authorizer.authorizeReplacement(dataSet, List.of(requested(callerGroup, consumer))))
+    assertThatThrownBy(() ->
+            authorizer.authorizeReplacement(dataSet, List.of(requested(callerGroup, consumer))))
         .isInstanceOf(AccessDeniedException.class);
   }
 
@@ -390,13 +378,12 @@ class AssignmentChangeAuthorizerTest {
     DataSet dataSet = dataSet(null);
     callerHolds();
 
-    assertThatCode(
-            () ->
-                authorizer.authorizeReplacement(
-                    dataSet,
-                    List.of(
-                        requested(otherGroup, role(PermissionName.DATASOURCE_RELEASE)),
-                        requested(callerGroup, role()))))
+    assertThatCode(() ->
+            authorizer.authorizeReplacement(
+                dataSet,
+                List.of(
+                    requested(otherGroup, role(PermissionName.DATASOURCE_RELEASE)),
+                    requested(callerGroup, role()))))
         .doesNotThrowAnyException();
   }
 
@@ -412,9 +399,8 @@ class AssignmentChangeAuthorizerTest {
     logger.addAppender(appender);
     try {
       authorizer.authorizeReplacement(dataSet, List.of(requested(otherGroup, consumer)));
-      assertThatThrownBy(
-              () ->
-                  authorizer.authorizeReplacement(dataSet, List.of(requested(callerGroup, owner))))
+      assertThatThrownBy(() ->
+              authorizer.authorizeReplacement(dataSet, List.of(requested(callerGroup, owner))))
           .isInstanceOf(AccessDeniedException.class);
     } finally {
       logger.detachAppender(appender);
@@ -440,13 +426,10 @@ class AssignmentChangeAuthorizerTest {
     Role role = role(permission);
 
     assertThat(List.<BaseDataEntity>of(dataSet(null), dataSource, dataStructure, dataPool()))
-        .anySatisfy(
-            target ->
-                assertThatThrownBy(
-                        () ->
-                            authorizer.authorizeReplacement(
-                                target, List.of(requested(otherGroup, role))))
-                    .isInstanceOf(AccessDeniedException.class));
+        .anySatisfy(target ->
+            assertThatThrownBy(() ->
+                    authorizer.authorizeReplacement(target, List.of(requested(otherGroup, role))))
+                .isInstanceOf(AccessDeniedException.class));
   }
 
   static Stream<PermissionName> dataPermissions() {
@@ -482,12 +465,11 @@ class AssignmentChangeAuthorizerTest {
     role.setId(UUID.randomUUID());
     role.setPermissions(
         Arrays.stream(permissions)
-            .map(
-                name -> {
-                  Permission permission = new Permission();
-                  permission.setName(name.name());
-                  return permission;
-                })
+            .map(name -> {
+              Permission permission = new Permission();
+              permission.setName(name.name());
+              return permission;
+            })
             .collect(Collectors.toSet()));
     return role;
   }

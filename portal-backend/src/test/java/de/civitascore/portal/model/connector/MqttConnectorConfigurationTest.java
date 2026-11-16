@@ -33,10 +33,8 @@ class MqttConnectorConfigurationTest {
   void constructor_withNullTopic_throwsNamingTheElement() {
     List<String> topics = Arrays.asList("a/#", null);
 
-    assertThatThrownBy(
-            () ->
-                new MqttConnectorConfiguration(
-                    null, topics, null, null, null, null, null, null, null))
+    assertThatThrownBy(() ->
+            new MqttConnectorConfiguration(null, topics, null, null, null, null, null, null, null))
         .isInstanceOf(InvalidConnectorValueException.class)
         .hasMessage("topics[1]");
   }

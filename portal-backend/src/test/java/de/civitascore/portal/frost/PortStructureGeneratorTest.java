@@ -154,17 +154,15 @@ class PortStructureGeneratorTest {
     for (PortStructure structure : PortStructureCatalog.all()) {
       JsonNode defs = model(structure.port()).path("$defs");
       defs.properties()
-          .forEach(
-              declared ->
-                  declared
-                      .getValue()
-                      .path("properties")
-                      .properties()
-                      .forEach(
-                          member ->
-                              assertThat(member.getValue().path("type").asText())
-                                  .as("%s.%s", declared.getKey(), member.getKey())
-                                  .isNotEqualTo("object")));
+          .forEach(declared ->
+              declared
+                  .getValue()
+                  .path("properties")
+                  .properties()
+                  .forEach(member ->
+                      assertThat(member.getValue().path("type").asText())
+                          .as("%s.%s", declared.getKey(), member.getKey())
+                          .isNotEqualTo("object")));
     }
   }
 

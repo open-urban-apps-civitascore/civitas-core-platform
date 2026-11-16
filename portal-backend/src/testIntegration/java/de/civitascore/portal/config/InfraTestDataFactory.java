@@ -67,11 +67,10 @@ public class InfraTestDataFactory {
    */
   public DataSet createDataSet(String name) {
     DataSet dataSet =
-        portalData.dataSet(
-            b ->
-                b.name(name + " " + System.nanoTime())
-                    .description("Integration test dataset")
-                    .openDataAccess(true));
+        portalData.dataSet(b ->
+            b.name(name + " " + System.nanoTime())
+                .description("Integration test dataset")
+                .openDataAccess(true));
     NamedApi defaultApi = new NamedApi();
     defaultApi.setName("Traffic Sensor Readings");
     defaultApi.setSlug("traffic");
@@ -85,12 +84,11 @@ public class InfraTestDataFactory {
 
   public DataSource createMqttDataSource() {
     DataSource dataSource =
-        portalData.dataSource(
-            b ->
-                b.name("mqtt-datasource-" + System.nanoTime())
-                    .description("MQTT datasource for saga test")
-                    .connectorType(ConnectorType.MQTT)
-                    .dataSourceStatus(DataSourceStatus.AVAILABLE));
+        portalData.dataSource(b ->
+            b.name("mqtt-datasource-" + System.nanoTime())
+                .description("MQTT datasource for saga test")
+                .connectorType(ConnectorType.MQTT)
+                .dataSourceStatus(DataSourceStatus.AVAILABLE));
     return portalData.attachSourceConfiguration(
         dataSource,
         Map.of("urls", List.of("mqtt://mqtt-broker:1883"), "topics", List.of("sensors/e2e")));
@@ -106,12 +104,11 @@ public class InfraTestDataFactory {
     config.put("password", encryptCredential("testpass"));
 
     DataSource dataSource =
-        portalData.dataSource(
-            b ->
-                b.name("sql-datasource-" + System.nanoTime())
-                    .description("PostgreSQL datasource for saga test")
-                    .connectorType(ConnectorType.SQL)
-                    .dataSourceStatus(DataSourceStatus.AVAILABLE));
+        portalData.dataSource(b ->
+            b.name("sql-datasource-" + System.nanoTime())
+                .description("PostgreSQL datasource for saga test")
+                .connectorType(ConnectorType.SQL)
+                .dataSourceStatus(DataSourceStatus.AVAILABLE));
     return portalData.attachSourceConfiguration(dataSource, config);
   }
 

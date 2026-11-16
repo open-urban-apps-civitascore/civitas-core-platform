@@ -80,9 +80,8 @@ public class DataSinkRemovalService {
     Pipeline pipeline = prepared.pipeline();
     prepared
         .linksToRemove()
-        .forEach(
-            sink ->
-                sink.getPipelines().removeIf(linked -> linked.getId().equals(pipeline.getId())));
+        .forEach(sink ->
+            sink.getPipelines().removeIf(linked -> linked.getId().equals(pipeline.getId())));
     prepared.linksToAdd().forEach(sink -> sink.getPipelines().add(pipeline));
 
     DataSinkRemovalPlan plan = prepared.plan();

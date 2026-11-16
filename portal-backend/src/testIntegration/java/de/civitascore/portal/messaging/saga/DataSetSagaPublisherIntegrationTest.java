@@ -99,9 +99,8 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
             dataSinkRepository,
             modelRegistryGateway,
             closureProperties);
-    transactionTemplate.executeWithoutResult(
-        status ->
-            publisher.publishCreateRequested(dataSetRepository.findById(dataSetId).orElseThrow()));
+    transactionTemplate.executeWithoutResult(status ->
+        publisher.publishCreateRequested(dataSetRepository.findById(dataSetId).orElseThrow()));
     return objectMapper.readTree(trigger.getValue());
   }
 
@@ -115,10 +114,9 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
                 PrincipalUserDetails.builder().userId(UUID.randomUUID()).build(), null, List.of()));
     try {
       allowedScopes.setWildcard();
-      transactionTemplate.executeWithoutResult(
-          status ->
-              pipelineClosureValidator.validate(
-                  dataSetRepository.findById(dataSetId).orElseThrow().getPipelines()));
+      transactionTemplate.executeWithoutResult(status ->
+          pipelineClosureValidator.validate(
+              dataSetRepository.findById(dataSetId).orElseThrow().getPipelines()));
     } finally {
       SecurityContextHolder.clearContext();
       RequestContextHolder.resetRequestAttributes();
@@ -241,11 +239,10 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
     DataSet dataSet = portalData.dataSet();
     DataSource dataSource =
         portalData.attachSourceConfiguration(
-            portalData.dataSource(
-                b ->
-                    b.connectorType(ConnectorType.MQTT)
-                        .dataSourceStatus(DataSourceStatus.AVAILABLE)
-                        .dataStructureVersion(abandoned)),
+            portalData.dataSource(b ->
+                b.connectorType(ConnectorType.MQTT)
+                    .dataSourceStatus(DataSourceStatus.AVAILABLE)
+                    .dataStructureVersion(abandoned)),
             mqttConfiguration(abandoned));
     String firstSource = dataSource.getConfigurationUrn();
     Pipeline pipeline = portalData.pipeline(dataSet, b -> b.dataSources(Set.of(dataSource)));

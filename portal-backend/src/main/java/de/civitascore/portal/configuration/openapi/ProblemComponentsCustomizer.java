@@ -38,11 +38,9 @@ public class ProblemComponentsCustomizer implements OpenApiCustomizer {
           type.name(),
           new Example().summary(type.type().toString()).value(problemExamples.example(type)));
     }
-    ProblemResponsesCustomizer.SHARED_RESPONSES.forEach(
-        (status, shared) ->
-            components.addResponses(
-                shared.name(),
-                ProblemResponsesCustomizer.problemResponse(
-                    status.getReasonPhrase(), shared.types())));
+    ProblemResponsesCustomizer.SHARED_RESPONSES.forEach((status, shared) ->
+        components.addResponses(
+            shared.name(),
+            ProblemResponsesCustomizer.problemResponse(status.getReasonPhrase(), shared.types())));
   }
 }

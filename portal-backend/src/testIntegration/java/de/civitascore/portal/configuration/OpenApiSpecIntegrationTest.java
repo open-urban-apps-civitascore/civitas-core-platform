@@ -167,13 +167,12 @@ class OpenApiSpecIntegrationTest extends BaseKeycloakIntegrationTest {
     List<String> undescribed = new ArrayList<>();
     propertiesOf(component(schema))
         .properties()
-        .forEach(
-            property -> {
-              if (!Set.of("connectorType", "type").contains(property.getKey())
-                  && property.getValue().path("description").asString().isBlank()) {
-                undescribed.add(property.getKey());
-              }
-            });
+        .forEach(property -> {
+          if (!Set.of("connectorType", "type").contains(property.getKey())
+              && property.getValue().path("description").asString().isBlank()) {
+            undescribed.add(property.getKey());
+          }
+        });
 
     assertThat(component(schema).path("description").asString()).isNotBlank();
     assertThat(undescribed).isEmpty();
@@ -250,16 +249,15 @@ class OpenApiSpecIntegrationTest extends BaseKeycloakIntegrationTest {
   @Test
   void everyOperation_documentsExactlyOneSuccessResponse() {
     List<String> offenders = new ArrayList<>();
-    forEachOperation(
-        (name, operation) -> {
-          long successes =
-              operation.path("responses").propertyNames().stream()
-                  .filter(code -> code.startsWith("2"))
-                  .count();
-          if (successes != 1) {
-            offenders.add(name + " documents " + successes + " 2xx responses");
-          }
-        });
+    forEachOperation((name, operation) -> {
+      long successes =
+          operation.path("responses").propertyNames().stream()
+              .filter(code -> code.startsWith("2"))
+              .count();
+      if (successes != 1) {
+        offenders.add(name + " documents " + successes + " 2xx responses");
+      }
+    });
 
     assertThat(offenders).isEmpty();
   }
@@ -269,36 +267,33 @@ class OpenApiSpecIntegrationTest extends BaseKeycloakIntegrationTest {
     JsonNode examples = spec.path("components").path("examples");
 
     assertThat(ProblemType.values())
-        .allSatisfy(
-            type -> {
-              JsonNode example = examples.path(type.name()).path("value");
-              assertThat(example.path("type").asString())
-                  .as(type.name())
-                  .isEqualTo(type.type().toString());
-              assertThat(example.path("status").asInt())
-                  .as(type.name())
-                  .isEqualTo(type.status().value());
-              assertThat(example.path("title").asString()).as(type.name()).isNotBlank();
-              assertThat(example.path("detail").asString()).as(type.name()).isNotBlank();
-            });
+        .allSatisfy(type -> {
+          JsonNode example = examples.path(type.name()).path("value");
+          assertThat(example.path("type").asString())
+              .as(type.name())
+              .isEqualTo(type.type().toString());
+          assertThat(example.path("status").asInt())
+              .as(type.name())
+              .isEqualTo(type.status().value());
+          assertThat(example.path("title").asString()).as(type.name()).isNotBlank();
+          assertThat(example.path("detail").asString()).as(type.name()).isNotBlank();
+        });
   }
 
   @Test
   void everyErrorResponse_usesProblemJsonAndOnlyCatalogExamples() {
     List<String> offenders = new ArrayList<>();
-    forEachOperation(
-        (name, operation) ->
-            operation
-                .path("responses")
-                .properties()
-                .forEach(
-                    response -> {
-                      String code = response.getKey();
-                      if (code.startsWith("4") || code.startsWith("5")) {
-                        collectNonCatalogContent(
-                            name + " " + code, code, responseOf(response.getValue()), offenders);
-                      }
-                    }));
+    forEachOperation((name, operation) ->
+        operation
+            .path("responses")
+            .properties()
+            .forEach(response -> {
+              String code = response.getKey();
+              if (code.startsWith("4") || code.startsWith("5")) {
+                collectNonCatalogContent(
+                    name + " " + code, code, responseOf(response.getValue()), offenders);
+              }
+            }));
 
     assertThat(offenders).isEmpty();
   }
@@ -341,14 +336,13 @@ class OpenApiSpecIntegrationTest extends BaseKeycloakIntegrationTest {
     problemJson
         .path("examples")
         .values()
-        .forEach(
-            example -> {
-              JsonNode value = resolve(example.path("$ref").asString()).path("value");
-              if (!example.path("$ref").asString().startsWith(EXAMPLES_REF)
-                  || !String.valueOf(value.path("status").asInt()).equals(code)) {
-                offenders.add(location + " has the example " + example);
-              }
-            });
+        .forEach(example -> {
+          JsonNode value = resolve(example.path("$ref").asString()).path("value");
+          if (!example.path("$ref").asString().startsWith(EXAMPLES_REF)
+              || !String.valueOf(value.path("status").asInt()).equals(code)) {
+            offenders.add(location + " has the example " + example);
+          }
+        });
   }
 
   @ParameterizedTest
@@ -387,14 +381,13 @@ class OpenApiSpecIntegrationTest extends BaseKeycloakIntegrationTest {
     List<String> untyped = new ArrayList<>();
     spec.path("paths")
         .properties()
-        .forEach(
-            path -> {
-              collectUntypedParameters(path.getKey(), path.getValue(), untyped);
-              for (String method : OPERATION_METHODS) {
-                collectUntypedParameters(
-                    method + " " + path.getKey(), path.getValue().path(method), untyped);
-              }
-            });
+        .forEach(path -> {
+          collectUntypedParameters(path.getKey(), path.getValue(), untyped);
+          for (String method : OPERATION_METHODS) {
+            collectUntypedParameters(
+                method + " " + path.getKey(), path.getValue().path(method), untyped);
+          }
+        });
 
     assertThat(untyped).isEmpty();
   }
@@ -410,15 +403,14 @@ class OpenApiSpecIntegrationTest extends BaseKeycloakIntegrationTest {
   private void forEachOperation(BiConsumer<String, JsonNode> action) {
     spec.path("paths")
         .properties()
-        .forEach(
-            path -> {
-              for (String method : OPERATION_METHODS) {
-                JsonNode operation = path.getValue().path(method);
-                if (!operation.isMissingNode()) {
-                  action.accept(method.toUpperCase() + " " + path.getKey(), operation);
-                }
-              }
-            });
+        .forEach(path -> {
+          for (String method : OPERATION_METHODS) {
+            JsonNode operation = path.getValue().path(method);
+            if (!operation.isMissingNode()) {
+              action.accept(method.toUpperCase() + " " + path.getKey(), operation);
+            }
+          }
+        });
   }
 
   private static void collectUntypedParameters(

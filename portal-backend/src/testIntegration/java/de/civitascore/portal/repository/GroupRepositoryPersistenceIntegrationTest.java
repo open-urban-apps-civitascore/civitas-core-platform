@@ -36,12 +36,11 @@ class GroupRepositoryPersistenceIntegrationTest extends BaseKeycloakIntegrationT
     // Delete inside a transaction so removing a group also clears its group_members join rows
     // (deleting the owning side of the ManyToMany), then remove the users.
     new TransactionTemplate(txManager)
-        .executeWithoutResult(
-            status -> {
-              createdGroupIds.forEach(
-                  id -> groupRepository.findById(id).ifPresent(groupRepository::delete));
-              userRepository.deleteAllById(createdUserIds);
-            });
+        .executeWithoutResult(status -> {
+          createdGroupIds.forEach(
+              id -> groupRepository.findById(id).ifPresent(groupRepository::delete));
+          userRepository.deleteAllById(createdUserIds);
+        });
     createdGroupIds.clear();
     createdUserIds.clear();
   }

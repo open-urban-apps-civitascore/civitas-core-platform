@@ -219,15 +219,13 @@ class DataSinkControllerIntegrationTest
       assertThat(response.getBody().getDataSetId()).isEqualTo(testDataSetId);
       assertThat(response.getBody().getConfiguration())
           .asInstanceOf(type(PostgisConfigurationOutput.class))
-          .satisfies(
-              config -> {
-                assertThat(config.getTableName()).isEqualTo("sensor_data");
-                assertThat(config.getElement()).isEqualTo(modelUrn);
-                assertThat(config.getDataStructureVersion()).isNotNull();
-                assertThat(config.getDataStructureVersion().getId()).isEqualTo(versionId);
-                assertThat(config.getDataStructureVersion().getDataStructureId())
-                    .isEqualTo(ds.getId());
-              });
+          .satisfies(config -> {
+            assertThat(config.getTableName()).isEqualTo("sensor_data");
+            assertThat(config.getElement()).isEqualTo(modelUrn);
+            assertThat(config.getDataStructureVersion()).isNotNull();
+            assertThat(config.getDataStructureVersion().getId()).isEqualTo(versionId);
+            assertThat(config.getDataStructureVersion().getDataStructureId()).isEqualTo(ds.getId());
+          });
     }
 
     @Test
@@ -313,14 +311,12 @@ class DataSinkControllerIntegrationTest
       assertThat(response.getBody().getDataSetId()).isEqualTo(testDataSetId);
       assertThat(response.getBody().getConfiguration())
           .asInstanceOf(type(PostgisConfigurationOutput.class))
-          .satisfies(
-              config -> {
-                assertThat(config.getElement()).isEqualTo(elementUrn);
-                assertThat(config.getDataStructureVersion()).isNotNull();
-                assertThat(config.getDataStructureVersion().getId()).isEqualTo(versionId);
-                assertThat(config.getDataStructureVersion().getDataStructureId())
-                    .isEqualTo(ds.getId());
-              });
+          .satisfies(config -> {
+            assertThat(config.getElement()).isEqualTo(elementUrn);
+            assertThat(config.getDataStructureVersion()).isNotNull();
+            assertThat(config.getDataStructureVersion().getId()).isEqualTo(versionId);
+            assertThat(config.getDataStructureVersion().getDataStructureId()).isEqualTo(ds.getId());
+          });
     }
 
     @Test

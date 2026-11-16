@@ -75,15 +75,14 @@ public class StyleService extends DataSetOwnedService<Style, StyleInputDTO> {
     styleRepository
         .findByDataSetIdAndName(entity.getDataSet().getId(), entity.getName())
         .filter(existing -> !existing.getId().equals(entity.getId()))
-        .ifPresent(
-            _ -> {
-              throw new UniqueConstraintViolationException(
-                  Style.class.getSimpleName(),
-                  "name",
-                  entity.getName(),
-                  "datasetId",
-                  entity.getDataSet().getId().toString());
-            });
+        .ifPresent(_ -> {
+          throw new UniqueConstraintViolationException(
+              Style.class.getSimpleName(),
+              "name",
+              entity.getName(),
+              "datasetId",
+              entity.getDataSet().getId().toString());
+        });
     return super.preSave(entity);
   }
 

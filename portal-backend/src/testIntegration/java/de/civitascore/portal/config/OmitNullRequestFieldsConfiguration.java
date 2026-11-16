@@ -19,17 +19,15 @@ public class OmitNullRequestFieldsConfiguration {
     return restTemplate ->
         restTemplate
             .getMessageConverters()
-            .replaceAll(
-                converter ->
-                    converter instanceof JacksonJsonHttpMessageConverter jackson
-                        ? new JacksonJsonHttpMessageConverter(
-                            jackson
-                                .getMapper()
-                                .rebuild()
-                                .changeDefaultPropertyInclusion(
-                                    inclusion ->
-                                        inclusion.withValueInclusion(JsonInclude.Include.NON_NULL))
-                                .build())
-                        : converter);
+            .replaceAll(converter ->
+                converter instanceof JacksonJsonHttpMessageConverter jackson
+                    ? new JacksonJsonHttpMessageConverter(
+                        jackson
+                            .getMapper()
+                            .rebuild()
+                            .changeDefaultPropertyInclusion(inclusion ->
+                                inclusion.withValueInclusion(JsonInclude.Include.NON_NULL))
+                            .build())
+                    : converter);
   }
 }

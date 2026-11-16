@@ -297,9 +297,8 @@ public class DataSourceService
     List<DataSource> sources = List.of(dataSource);
     pipelineRepository
         .findByDataSourcesId(dataSource.getId())
-        .forEach(
-            pipeline ->
-                datapoolScopeValidator.validate(sources, pipeline.getDataSet().getDataPool()));
+        .forEach(pipeline ->
+            datapoolScopeValidator.validate(sources, pipeline.getDataSet().getDataPool()));
   }
 
   /**

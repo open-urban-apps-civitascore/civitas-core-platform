@@ -229,16 +229,15 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
 
   private DataSink linkFrostSinkToNewPipeline(DataSet dataSet) {
     Pipeline pipeline = data.createGeneratePipeline(dataSet, data.createSqlDataSource(), "frost");
-    return transactionTemplate.execute(
-        _ -> {
-          DataSink frost =
-              dataSinkRepository.findByDataSetId(dataSet.getId()).stream()
-                  .filter(sink -> sink.getDataSinkType() == DataSinkType.FROST)
-                  .findFirst()
-                  .orElseThrow();
-          frost.getPipelines().add(pipelineRepository.getReferenceById(pipeline.getId()));
-          return frost;
-        });
+    return transactionTemplate.execute(_ -> {
+      DataSink frost =
+          dataSinkRepository.findByDataSetId(dataSet.getId()).stream()
+              .filter(sink -> sink.getDataSinkType() == DataSinkType.FROST)
+              .findFirst()
+              .orElseThrow();
+      frost.getPipelines().add(pipelineRepository.getReferenceById(pipeline.getId()));
+      return frost;
+    });
   }
 
   /** Releases the Dataset, then unreleases and unstages it so that its sinks can change. */
@@ -257,10 +256,8 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
     await()
         .atMost(120, SECONDS)
         .pollInterval(2, SECONDS)
-        .until(
-            () ->
-                dataSetRepository.findById(dataSet.getId()).orElseThrow().getPendingSagaType()
-                    == null);
+        .until(() ->
+            dataSetRepository.findById(dataSet.getId()).orElseThrow().getPendingSagaType() == null);
   }
 
   private void release(DataSet dataSet) {

@@ -91,9 +91,8 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   private ArtifactUsage usageOf(DataStructureVersion version) {
-    return transactionTemplate.execute(
-        status ->
-            lookup.of(dataStructureVersionRepository.findById(version.getId()).orElseThrow()));
+    return transactionTemplate.execute(status ->
+        lookup.of(dataStructureVersionRepository.findById(version.getId()).orElseThrow()));
   }
 
   private DataSet withStatus(DataSet dataSet, DataSetStatus status) {
@@ -140,16 +139,14 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
                   s.setConfigurationLogicalUrn(
                       "urn:core:platform:civitas:datasink:common:00000000-0000-4000-8000-000000000022"));
       DataSource source =
-          portalData.dataSource(
-              b ->
-                  b.dataSourceStatus(DataSourceStatus.AVAILABLE)
-                      .configurationLogicalUrn(
-                          "urn:core:platform:civitas:datasource:common:00000000-0000-4000-8000-000000000023"));
+          portalData.dataSource(b ->
+              b.dataSourceStatus(DataSourceStatus.AVAILABLE)
+                  .configurationLogicalUrn(
+                      "urn:core:platform:civitas:datasource:common:00000000-0000-4000-8000-000000000023"));
       DataStructure structure =
-          portalData.dataStructure(
-              b ->
-                  b.modelLogicalUrn(
-                      "urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000024"));
+          portalData.dataStructure(b ->
+              b.modelLogicalUrn(
+                  "urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000024"));
 
       assertThat(
               dataSetRepository.findReleaseStatesByManifestLogicalUrnIn(

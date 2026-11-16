@@ -745,13 +745,12 @@ class DataSetControllerIntegrationTest
       // namedApis is FetchType.LAZY, so the read + mutation happens inside a transactional
       // boundary. Capture the entry id for later equality assertion.
       UUID originalEntryId =
-          txTemplate.execute(
-              status -> {
-                DataSet ds = dataSetRepository.findById(dataSetId).orElseThrow();
-                NamedApi traffic = ds.getNamedApis().iterator().next();
-                traffic.setRouteId("route-saga-1");
-                return traffic.getId();
-              });
+          txTemplate.execute(status -> {
+            DataSet ds = dataSetRepository.findById(dataSetId).orElseThrow();
+            NamedApi traffic = ds.getNamedApis().iterator().next();
+            traffic.setRouteId("route-saga-1");
+            return traffic.getId();
+          });
       assertThat(originalEntryId).isNotNull();
 
       // PATCH only the description — namedApis must stay intact (slug, id, AND routeId)
@@ -770,11 +769,10 @@ class DataSetControllerIntegrationTest
       assertThat(afterPatch.getNamedApis())
           .as("PATCH that omits namedApis must preserve entity rows (same id, same routeId)")
           .singleElement()
-          .satisfies(
-              api -> {
-                assertThat(api.getId()).isEqualTo(originalEntryId);
-                assertThat(api.getRouteId()).isEqualTo("route-saga-1");
-              });
+          .satisfies(api -> {
+            assertThat(api.getId()).isEqualTo(originalEntryId);
+            assertThat(api.getRouteId()).isEqualTo("route-saga-1");
+          });
     }
 
     @Test
@@ -795,17 +793,16 @@ class DataSetControllerIntegrationTest
       UUID dataSetId = created.getId();
 
       UUID trafficOriginalId =
-          txTemplate.execute(
-              status -> {
-                DataSet ds = dataSetRepository.findById(dataSetId).orElseThrow();
-                NamedApi traffic =
-                    ds.getNamedApis().stream()
-                        .filter(api -> "traffic".equals(api.getSlug()))
-                        .findFirst()
-                        .orElseThrow();
-                traffic.setRouteId("route-saga-traffic");
-                return traffic.getId();
-              });
+          txTemplate.execute(status -> {
+            DataSet ds = dataSetRepository.findById(dataSetId).orElseThrow();
+            NamedApi traffic =
+                ds.getNamedApis().stream()
+                    .filter(api -> "traffic".equals(api.getSlug()))
+                    .findFirst()
+                    .orElseThrow();
+            traffic.setRouteId("route-saga-traffic");
+            return traffic.getId();
+          });
 
       Map<String, Object> patchBody =
           Map.of(
@@ -823,17 +820,15 @@ class DataSetControllerIntegrationTest
 
       DataSet afterPatch = dataSetRepository.findById(dataSetId).orElseThrow();
       assertThat(afterPatch.getNamedApis())
-          .anySatisfy(
-              api -> {
-                assertThat(api.getSlug()).isEqualTo("traffic");
-                assertThat(api.getId()).isEqualTo(trafficOriginalId);
-                assertThat(api.getRouteId()).isEqualTo("route-saga-traffic");
-              })
-          .anySatisfy(
-              api -> {
-                assertThat(api.getSlug()).isEqualTo("air");
-                assertThat(api.getRouteId()).isNull();
-              })
+          .anySatisfy(api -> {
+            assertThat(api.getSlug()).isEqualTo("traffic");
+            assertThat(api.getId()).isEqualTo(trafficOriginalId);
+            assertThat(api.getRouteId()).isEqualTo("route-saga-traffic");
+          })
+          .anySatisfy(api -> {
+            assertThat(api.getSlug()).isEqualTo("air");
+            assertThat(api.getRouteId()).isNull();
+          })
           .extracting(NamedApi::getSlug)
           .doesNotContain("weather");
     }
@@ -1183,11 +1178,10 @@ class DataSetControllerIntegrationTest
               getOutputTypeReference());
       assertThat(unstageResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(dataSetRepository.findById(dataSetId).orElseThrow())
-          .satisfies(
-              persisted -> {
-                assertThat(persisted.getDataSetStatus()).isEqualTo(DataSetStatus.DRAFT);
-                assertThat(persisted.getPendingSagaType()).isEqualTo(PendingSagaType.UNRELEASE);
-              });
+          .satisfies(persisted -> {
+            assertThat(persisted.getDataSetStatus()).isEqualTo(DataSetStatus.DRAFT);
+            assertThat(persisted.getPendingSagaType()).isEqualTo(PendingSagaType.UNRELEASE);
+          });
 
       DataSetInputDTO updateInput = new DataSetInputDTO();
       updateInput.setName("Updated While Teardown Runs");
@@ -1843,11 +1837,10 @@ class DataSetControllerIntegrationTest
         String endpoint, DataSetStatus status) {
       DataSet dataSet = dataSetInPool(status);
       HttpHeaders poolOnlyHeaders =
-          withHeaders(
-              h -> {
-                h.set(AllowedScopesFilter.HEADER_NAME, "");
-                h.set(AllowedScopesFilter.HEADER_NAME_POOL, pool.getId().toString());
-              });
+          withHeaders(h -> {
+            h.set(AllowedScopesFilter.HEADER_NAME, "");
+            h.set(AllowedScopesFilter.HEADER_NAME_POOL, pool.getId().toString());
+          });
 
       ResponseEntity<ProblemDetail> response =
           exchangeForProblem(
@@ -2269,10 +2262,9 @@ class DataSetControllerIntegrationTest
       try {
         allowedScopes.setScopeIds(Set.of());
         allowedScopes.setPoolIds(Set.of(pool.getId()));
-        txTemplate.executeWithoutResult(
-            status ->
-                pipelineClosureValidator.validate(
-                    dataSetRepository.findById(dataSetId).orElseThrow().getPipelines()));
+        txTemplate.executeWithoutResult(status ->
+            pipelineClosureValidator.validate(
+                dataSetRepository.findById(dataSetId).orElseThrow().getPipelines()));
       } finally {
         SecurityContextHolder.clearContext();
         RequestContextHolder.resetRequestAttributes();
@@ -2293,11 +2285,10 @@ class DataSetControllerIntegrationTest
               portalData.dataStructureVersionModel("Sensor"));
       DataSource dataSource =
           portalData.attachSourceConfiguration(
-              portalData.dataSource(
-                  b ->
-                      b.connectorType(ConnectorType.MQTT)
-                          .dataSourceStatus(DataSourceStatus.AVAILABLE)
-                          .dataStructureVersion(version)),
+              portalData.dataSource(b ->
+                  b.connectorType(ConnectorType.MQTT)
+                      .dataSourceStatus(DataSourceStatus.AVAILABLE)
+                      .dataStructureVersion(version)),
               Map.of(
                   "urls",
                   List.of("mqtt://mqtt-broker:1883"),
@@ -2396,11 +2387,10 @@ class DataSetControllerIntegrationTest
       assertThat(persisted.getNamedApis())
           .as("Saga must reconcile routeId onto each NamedApi by slug")
           .singleElement()
-          .satisfies(
-              api -> {
-                assertThat(api.getSlug()).isEqualTo("things");
-                assertThat(api.getRouteId()).isEqualTo("route-test");
-              });
+          .satisfies(api -> {
+            assertThat(api.getSlug()).isEqualTo("things");
+            assertThat(api.getRouteId()).isEqualTo("route-test");
+          });
     }
 
     @Test
@@ -2497,12 +2487,11 @@ class DataSetControllerIntegrationTest
     }
 
     private void makeAvailable(UUID id) {
-      txTemplate.executeWithoutResult(
-          s -> {
-            DataSet ds = dataSetRepository.findById(id).orElseThrow();
-            ds.setDataSetStatus(DataSetStatus.AVAILABLE);
-            dataSetRepository.save(ds);
-          });
+      txTemplate.executeWithoutResult(s -> {
+        DataSet ds = dataSetRepository.findById(id).orElseThrow();
+        ds.setDataSetStatus(DataSetStatus.AVAILABLE);
+        dataSetRepository.save(ds);
+      });
     }
 
     @Test

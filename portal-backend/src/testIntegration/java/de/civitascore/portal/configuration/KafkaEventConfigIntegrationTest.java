@@ -83,13 +83,10 @@ class KafkaEventConfigIntegrationTest {
     assertThat(appender.list)
         .filteredOn(event -> event.getLevel() == Level.ERROR)
         .singleElement()
-        .satisfies(
-            event -> {
-              assertThat(event.getFormattedMessage())
-                  .contains("Discarded")
-                  .contains(RETRYABLE_TOPIC);
-              assertThat(event.getThrowableProxy().getSuppressed()).isNotEmpty();
-            });
+        .satisfies(event -> {
+          assertThat(event.getFormattedMessage()).contains("Discarded").contains(RETRYABLE_TOPIC);
+          assertThat(event.getThrowableProxy().getSuppressed()).isNotEmpty();
+        });
   }
 
   @Test

@@ -38,15 +38,14 @@ class ConfigEventPublisherServiceTest {
     UserConfig userConfig = createTestUserConfig();
 
     assertThatNoException()
-        .isThrownBy(
-            () ->
-                configEventPublisher.publishConfigEvent(
-                    Topics.USER_CREATED,
-                    "keycloak",
-                    "civitas-core",
-                    Operation.CREATE,
-                    "/users",
-                    userConfig));
+        .isThrownBy(() ->
+            configEventPublisher.publishConfigEvent(
+                Topics.USER_CREATED,
+                "keycloak",
+                "civitas-core",
+                Operation.CREATE,
+                "/users",
+                userConfig));
   }
 
   @Test

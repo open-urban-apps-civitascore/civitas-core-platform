@@ -104,12 +104,11 @@ class DataSourceConnectorStoreTest {
     when(modelRegistryGateway.fetchPayload(NEXT_VERSIONED_URN))
         .thenReturn(Optional.of(new RegistryDocument(written, null)));
     when(modelRegistryGateway.isUnchanged(any(RegistryDocument.class), any(), any()))
-        .thenAnswer(
-            invocation ->
-                invocation
-                    .<RegistryDocument>getArgument(0)
-                    .content()
-                    .equals(invocation.getArgument(1)));
+        .thenAnswer(invocation ->
+            invocation
+                .<RegistryDocument>getArgument(0)
+                .content()
+                .equals(invocation.getArgument(1)));
     clearInvocations(modelRegistryGateway);
   }
 

@@ -680,11 +680,10 @@ class GroupControllerIntegrationTest
   class AssignmentManagementTests {
 
     private Role createDataRole(String name) {
-      return portalData.role(
-          b ->
-              b.name(name + " " + UUID.randomUUID().toString().substring(0, 8))
-                  .description("Test role: " + name)
-                  .roleType(RoleType.DATA));
+      return portalData.role(b ->
+          b.name(name + " " + UUID.randomUUID().toString().substring(0, 8))
+              .description("Test role: " + name)
+              .roleType(RoleType.DATA));
     }
 
     @Test

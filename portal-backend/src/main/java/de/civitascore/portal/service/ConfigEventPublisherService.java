@@ -126,21 +126,19 @@ public class ConfigEventPublisherService {
 
       // Add logging callbacks
       future
-          .thenAccept(
-              result ->
-                  log.info(
-                      "Config Adapter processed event successfully: messageId={}, operation={}, status={}",
-                      messageId,
-                      result.operation(),
-                      result.status())) //
-          .exceptionally(
-              ex -> {
-                log.error(
-                    "Config Adapter processing failed: messageId={}, error={}",
-                    messageId,
-                    ex.getMessage());
-                return null;
-              });
+          .thenAccept(result ->
+              log.info(
+                  "Config Adapter processed event successfully: messageId={}, operation={}, status={}",
+                  messageId,
+                  result.operation(),
+                  result.status())) //
+          .exceptionally(ex -> {
+            log.error(
+                "Config Adapter processing failed: messageId={}, error={}",
+                messageId,
+                ex.getMessage());
+            return null;
+          });
 
       return future;
     } else {

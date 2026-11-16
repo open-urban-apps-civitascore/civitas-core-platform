@@ -118,12 +118,11 @@ class PipelineServiceTest {
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet));
       when(pipelineRepository.findAllByNameAndDataSetId(any(), any())).thenReturn(Set.of());
       when(pipelineRepository.save(any()))
-          .thenAnswer(
-              invocation -> {
-                Pipeline saved = invocation.getArgument(0);
-                saved.setId(pipelineId);
-                return saved;
-              });
+          .thenAnswer(invocation -> {
+            Pipeline saved = invocation.getArgument(0);
+            saved.setId(pipelineId);
+            return saved;
+          });
       when(modelRegistryGateway.storePayload(any(), any(), any(), any(), any(), any(), any()))
           .thenReturn(
               new ModelRegistryGateway.ModelPin(logicalUrn, logicalUrn + ":1.0.0", "1.0.0"));
@@ -195,10 +194,9 @@ class PipelineServiceTest {
 
       assertThatThrownBy(() -> pipelineService.create(input))
           .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                      .containsExactly(missingId))
+          .satisfies(ex ->
+              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
+                  .containsExactly(missingId))
           .hasMessageNotContaining("not found");
     }
 
@@ -368,12 +366,11 @@ class PipelineServiceTest {
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(draftDataSet(dataSetId)));
       when(pipelineRepository.findAllByNameAndDataSetId(any(), any())).thenReturn(Set.of());
       when(pipelineRepository.save(any()))
-          .thenAnswer(
-              invocation -> {
-                Pipeline saved = invocation.getArgument(0);
-                saved.setId(UUID.randomUUID());
-                return saved;
-              });
+          .thenAnswer(invocation -> {
+            Pipeline saved = invocation.getArgument(0);
+            saved.setId(UUID.randomUUID());
+            return saved;
+          });
       when(dataSinkRemovalService.prepare(any(), anyBoolean()))
           .thenThrow(new InvalidInputException("Pipeline", "dataSinkIds", "not found"));
 
@@ -472,10 +469,9 @@ class PipelineServiceTest {
 
       assertThatThrownBy(() -> pipelineService.create(createInput(dataSetId, dsId)))
           .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                      .containsExactly(dsId));
+          .satisfies(ex ->
+              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
+                  .containsExactly(dsId));
     }
 
     @Test
@@ -514,10 +510,9 @@ class PipelineServiceTest {
 
       assertThatThrownBy(() -> pipelineService.create(createInput(dataSetId, dsId)))
           .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                      .containsExactly(dsId));
+          .satisfies(ex ->
+              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
+                  .containsExactly(dsId));
     }
 
     @Test
@@ -558,10 +553,9 @@ class PipelineServiceTest {
 
       assertThatThrownBy(() -> pipelineService.create(createInput(dataSetId, dsId)))
           .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                      .containsExactly(dsId));
+          .satisfies(ex ->
+              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
+                  .containsExactly(dsId));
     }
 
     @Test
@@ -584,10 +578,9 @@ class PipelineServiceTest {
       assertThatThrownBy(
               () -> pipelineService.create(createInput(dataSetId, noneId, specificMismatchId)))
           .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                      .containsExactlyInAnyOrder(noneId, specificMismatchId));
+          .satisfies(ex ->
+              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
+                  .containsExactlyInAnyOrder(noneId, specificMismatchId));
     }
   }
 }

@@ -50,11 +50,10 @@ public class PipelineAssembler implements BaseAssembler<Pipeline, PipelineOutput
     if (entity.getModelUrn() != null) {
       modelRegistryGateway
           .fetchPayload(entity.getModelUrn())
-          .ifPresent(
-              document -> {
-                dto.setModel(document.content());
-                dto.setStyles(document.styles());
-              });
+          .ifPresent(document -> {
+            dto.setModel(document.content());
+            dto.setStyles(document.styles());
+          });
     }
     return dto;
   }
@@ -70,11 +69,10 @@ public class PipelineAssembler implements BaseAssembler<Pipeline, PipelineOutput
     if (entity.getModelUrn() != null) {
       modelRegistryGateway
           .fetchPayload(entity.getModelUrn())
-          .ifPresent(
-              document -> {
-                input.setModel(document.content());
-                input.setStyles(document.styles());
-              });
+          .ifPresent(document -> {
+            input.setModel(document.content());
+            input.setStyles(document.styles());
+          });
     }
     return input;
   }

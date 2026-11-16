@@ -89,9 +89,8 @@ class DataSourceDatapoolScopeValidatorTest {
 
     assertThatThrownBy(() -> validator.validate(List.of(none, specificMismatch), target))
         .isInstanceOf(DataSourceScopeViolationException.class)
-        .satisfies(
-            ex ->
-                assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                    .containsExactlyInAnyOrder(none.getId(), specificMismatch.getId()));
+        .satisfies(ex ->
+            assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
+                .containsExactlyInAnyOrder(none.getId(), specificMismatch.getId()));
   }
 }

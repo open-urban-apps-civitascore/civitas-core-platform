@@ -50,21 +50,19 @@ public class SecurityConfig {
     http.csrf(AbstractHttpConfigurer::disable)
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .authorizeHttpRequests(
-            auth ->
-                auth.requestMatchers(
-                        securityProperties.permitPaths().stream()
-                            .map(PathPatternRequestMatcher.withDefaults()::matcher)
-                            .toArray(PathPatternRequestMatcher[]::new))
-                    .permitAll()
-                    .anyRequest()
-                    .authenticated())
+        .authorizeHttpRequests(auth ->
+            auth.requestMatchers(
+                    securityProperties.permitPaths().stream()
+                        .map(PathPatternRequestMatcher.withDefaults()::matcher)
+                        .toArray(PathPatternRequestMatcher[]::new))
+                .permitAll()
+                .anyRequest()
+                .authenticated())
         .oauth2ResourceServer(
             oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(customJwtConverter)))
-        .exceptionHandling(
-            ex ->
-                ex.authenticationEntryPoint(securityExceptionHandler)
-                    .accessDeniedHandler(securityExceptionHandler));
+        .exceptionHandling(ex ->
+            ex.authenticationEntryPoint(securityExceptionHandler)
+                .accessDeniedHandler(securityExceptionHandler));
 
     return http.build();
   }

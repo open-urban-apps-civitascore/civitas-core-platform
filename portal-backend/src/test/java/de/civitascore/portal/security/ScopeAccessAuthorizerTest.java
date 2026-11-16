@@ -63,12 +63,11 @@ class ScopeAccessAuthorizerTest {
     Role role = new Role();
     Set<Permission> perms =
         java.util.Arrays.stream(permissions)
-            .map(
-                pn -> {
-                  Permission p = new Permission();
-                  p.setName(pn.name());
-                  return p;
-                })
+            .map(pn -> {
+              Permission p = new Permission();
+              p.setName(pn.name());
+              return p;
+            })
             .collect(java.util.stream.Collectors.toSet());
     role.setPermissions(perms);
     return role;
@@ -115,10 +114,9 @@ class ScopeAccessAuthorizerTest {
     allowedScopes.setWildcard();
     authenticateAs(userId);
 
-    assertThatCode(
-            () ->
-                authorizer.authorizeReferences(
-                    ScopeType.DATASOURCE, Set.of(UUID.randomUUID(), UUID.randomUUID())))
+    assertThatCode(() ->
+            authorizer.authorizeReferences(
+                ScopeType.DATASOURCE, Set.of(UUID.randomUUID(), UUID.randomUUID())))
         .doesNotThrowAnyException();
   }
 
@@ -175,11 +173,10 @@ class ScopeAccessAuthorizerTest {
     assertThatThrownBy(
             () -> authorizer.authorizeReferences(ScopeType.DATASOURCE, Set.of(inScope, outOfScope)))
         .isInstanceOf(AccessDeniedException.class)
-        .satisfies(
-            ex -> {
-              assertThat(ex.getMessage()).contains(outOfScope.toString());
-              assertThat(ex.getMessage()).doesNotContain(inScope.toString());
-            });
+        .satisfies(ex -> {
+          assertThat(ex.getMessage()).contains(outOfScope.toString());
+          assertThat(ex.getMessage()).doesNotContain(inScope.toString());
+        });
   }
 
   @Test
@@ -226,9 +223,8 @@ class ScopeAccessAuthorizerTest {
     when(assignmentService.findAllByUserExternalId(userId.toString()))
         .thenReturn(List.of(tenantAssignment(roleWith(PermissionName.DATASTRUCTURE_UPDATE))));
 
-    assertThatThrownBy(
-            () ->
-                authorizer.authorizeReadAccess(ScopeType.DATASTRUCTURE, Set.of(UUID.randomUUID())))
+    assertThatThrownBy(() ->
+            authorizer.authorizeReadAccess(ScopeType.DATASTRUCTURE, Set.of(UUID.randomUUID())))
         .isInstanceOf(AccessDeniedException.class);
   }
 
@@ -239,9 +235,8 @@ class ScopeAccessAuthorizerTest {
     when(assignmentService.findAllByUserExternalId(userId.toString()))
         .thenReturn(List.of(tenantAssignment(roleWith(PermissionName.DATASTRUCTURE_READ))));
 
-    assertThatCode(
-            () ->
-                authorizer.authorizeReadAccess(ScopeType.DATASTRUCTURE, Set.of(UUID.randomUUID())))
+    assertThatCode(() ->
+            authorizer.authorizeReadAccess(ScopeType.DATASTRUCTURE, Set.of(UUID.randomUUID())))
         .doesNotThrowAnyException();
   }
 
@@ -267,9 +262,8 @@ class ScopeAccessAuthorizerTest {
   @Test
   @DisplayName("Read access without a principal denies")
   void readAccessWithoutPrincipalDenies() {
-    assertThatThrownBy(
-            () ->
-                authorizer.authorizeReadAccess(ScopeType.DATASTRUCTURE, Set.of(UUID.randomUUID())))
+    assertThatThrownBy(() ->
+            authorizer.authorizeReadAccess(ScopeType.DATASTRUCTURE, Set.of(UUID.randomUUID())))
         .isInstanceOf(AccessDeniedException.class);
   }
 }

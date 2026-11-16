@@ -712,14 +712,13 @@ class ConnectorJsonTest {
       JsonNode root = MAPPER.readTree(schema);
       List<String> connectionTypes = new ArrayList<>();
       root.path("oneOf")
-          .forEach(
-              variant ->
-                  connectionTypes.add(
-                      root.at(variant.path("$ref").asString().substring(1))
-                          .path("properties")
-                          .path("connectionType")
-                          .path("const")
-                          .asString()));
+          .forEach(variant ->
+              connectionTypes.add(
+                  root.at(variant.path("$ref").asString().substring(1))
+                      .path("properties")
+                      .path("connectionType")
+                      .path("const")
+                      .asString()));
       return connectionTypes;
     }
   }

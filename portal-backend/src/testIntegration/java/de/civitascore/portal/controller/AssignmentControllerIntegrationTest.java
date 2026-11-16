@@ -587,9 +587,8 @@ class AssignmentControllerIntegrationTest
       assertThat(response.getBody().getContent())
           .as("Should only return assignments matching the search query")
           .hasSize(1)
-          .allSatisfy(
-              assignment ->
-                  assertThat(assignment.getRole().getName()).containsIgnoringCase(uniqueToken));
+          .allSatisfy(assignment ->
+              assertThat(assignment.getRole().getName()).containsIgnoringCase(uniqueToken));
     }
   }
 }

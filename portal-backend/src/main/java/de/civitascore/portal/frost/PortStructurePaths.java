@@ -50,17 +50,16 @@ public final class PortStructurePaths {
     JsonNode properties = declared.path("properties");
     properties
         .properties()
-        .forEach(
-            member -> {
-              String path = base + "." + member.getKey();
-              paths.add(path);
-              JsonNode value = member.getValue();
-              if ("array".equals(value.path("type").asText(null))) {
-                descend(defs, value.path("items"), path + "[]", paths, open);
-                return;
-              }
-              descend(defs, value, path, paths, open);
-            });
+        .forEach(member -> {
+          String path = base + "." + member.getKey();
+          paths.add(path);
+          JsonNode value = member.getValue();
+          if ("array".equals(value.path("type").asText(null))) {
+            descend(defs, value.path("items"), path + "[]", paths, open);
+            return;
+          }
+          descend(defs, value, path, paths, open);
+        });
   }
 
   /**

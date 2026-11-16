@@ -68,11 +68,10 @@ public class DataStructureVersionAssembler
     if (entity.getModelUrn() != null) {
       modelRegistryGateway
           .fetchStoredModel(entity.getModelUrn())
-          .ifPresent(
-              document -> {
-                input.setModel(document.content());
-                input.setStyles(document.styles());
-              });
+          .ifPresent(document -> {
+            input.setModel(document.content());
+            input.setStyles(document.styles());
+          });
     }
     return input;
   }

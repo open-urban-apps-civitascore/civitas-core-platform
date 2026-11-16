@@ -25,11 +25,10 @@ class MultipleUsersIntegrationTest extends BaseEventPublishingIntegrationTest {
 
     await()
         .atMost(Duration.ofSeconds(10))
-        .untilAsserted(
-            () -> {
-              assertThat(findKeycloakUserByEmail(user1.getEmail())).isNotNull();
-              assertThat(findKeycloakUserByEmail(user2.getEmail())).isNotNull();
-              assertThat(findKeycloakUserByEmail(user3.getEmail())).isNotNull();
-            });
+        .untilAsserted(() -> {
+          assertThat(findKeycloakUserByEmail(user1.getEmail())).isNotNull();
+          assertThat(findKeycloakUserByEmail(user2.getEmail())).isNotNull();
+          assertThat(findKeycloakUserByEmail(user3.getEmail())).isNotNull();
+        });
   }
 }

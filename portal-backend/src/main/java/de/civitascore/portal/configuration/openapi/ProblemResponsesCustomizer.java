@@ -69,9 +69,8 @@ public class ProblemResponsesCustomizer implements OperationCustomizer {
 
     ApiResponses responses = operation.getResponses();
     byStatus(problems)
-        .forEach(
-            (status, types) ->
-                responses.addApiResponse(String.valueOf(status.value()), response(status, types)));
+        .forEach((status, types) ->
+            responses.addApiResponse(String.valueOf(status.value()), response(status, types)));
     return operation;
   }
 
@@ -79,9 +78,8 @@ public class ProblemResponsesCustomizer implements OperationCustomizer {
   static ApiResponse problemResponse(String description, Collection<ProblemType> types) {
     MediaType problemJson =
         new MediaType().schema(new Schema<>().$ref("#/components/schemas/ProblemDetail"));
-    types.forEach(
-        type ->
-            problemJson.addExamples(type.name(), new Example().$ref(EXAMPLES_REF + type.name())));
+    types.forEach(type ->
+        problemJson.addExamples(type.name(), new Example().$ref(EXAMPLES_REF + type.name())));
     return new ApiResponse()
         .description(description)
         .content(new Content().addMediaType(PROBLEM_JSON, problemJson));

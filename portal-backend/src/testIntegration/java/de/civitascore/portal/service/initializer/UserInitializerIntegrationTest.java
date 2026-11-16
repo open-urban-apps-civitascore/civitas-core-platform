@@ -51,11 +51,10 @@ class UserInitializerIntegrationTest extends BaseEventPublishingIntegrationTest 
    */
   @BeforeEach
   void reseedAndRunInitializers() {
-    txTemplate.executeWithoutResult(
-        _ -> {
-          permissionInitializer.initialize();
-          roleInitializer.initialize();
-        });
+    txTemplate.executeWithoutResult(_ -> {
+      permissionInitializer.initialize();
+      roleInitializer.initialize();
+    });
     groupInitializer.initialize();
     userInitializer.initialize();
   }
@@ -67,12 +66,11 @@ class UserInitializerIntegrationTest extends BaseEventPublishingIntegrationTest 
   }
 
   private List<Assignment> assignmentsOf(Group group) {
-    return txTemplate.execute(
-        status ->
-            assignmentRepository.findAll().stream()
-                .filter(a -> a.getGroup().getId().equals(group.getId()))
-                .peek(a -> Hibernate.initialize(a.getRole()))
-                .toList());
+    return txTemplate.execute(status ->
+        assignmentRepository.findAll().stream()
+            .filter(a -> a.getGroup().getId().equals(group.getId()))
+            .peek(a -> Hibernate.initialize(a.getRole()))
+            .toList());
   }
 
   @Test

@@ -135,12 +135,11 @@ class ControllerConventionsTest {
         javaClass
             .getRawSuperclass()
             .filter(superclass -> !superclass.isEquivalentTo(Object.class))
-            .ifPresent(
-                superclass ->
-                    events.add(
-                        SimpleConditionEvent.violated(
-                            javaClass,
-                            "%s extends %s".formatted(javaClass.getName(), superclass.getName()))));
+            .ifPresent(superclass ->
+                events.add(
+                    SimpleConditionEvent.violated(
+                        javaClass,
+                        "%s extends %s".formatted(javaClass.getName(), superclass.getName()))));
       }
     };
   }

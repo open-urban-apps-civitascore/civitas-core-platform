@@ -87,11 +87,10 @@ public final class SpecFilterParameters {
     return Arrays.stream(specInterface.getAnnotationsByType(FilterParam.class))
         .filter(filterParam -> filterParam.name().equals(name))
         .findFirst()
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "%s reads the query parameter '%s' but has no @FilterParam for it"
-                        .formatted(specInterface.getName(), name)));
+        .orElseThrow(() ->
+            new IllegalStateException(
+                "%s reads the query parameter '%s' but has no @FilterParam for it"
+                    .formatted(specInterface.getName(), name)));
   }
 
   private static Class<?> valueType(Spec spec, Class<?> entity) {

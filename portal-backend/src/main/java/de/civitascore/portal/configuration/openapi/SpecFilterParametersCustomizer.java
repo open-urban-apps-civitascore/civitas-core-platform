@@ -31,10 +31,9 @@ public class SpecFilterParametersCustomizer implements OperationCustomizer {
   private static void add(Operation operation, Parameter parameter, HandlerMethod handlerMethod) {
     if (operation.getParameters() != null
         && operation.getParameters().stream()
-            .anyMatch(
-                existing ->
-                    "query".equals(existing.getIn())
-                        && parameter.getName().equals(existing.getName()))) {
+            .anyMatch(existing ->
+                "query".equals(existing.getIn())
+                    && parameter.getName().equals(existing.getName()))) {
       throw new IllegalStateException(
           "%s documents the filter parameter '%s' by hand; its @Spec interface documents it"
               .formatted(handlerMethod.getShortLogMessage(), parameter.getName()));
