@@ -647,6 +647,27 @@
       "target": "https://hooks.stadt-x.de/",
       "entries": [],
       "allowed": false
+    },
+    {
+      "target": "https://partner.example.org/n",
+      "entries": [
+        "http://partner.example.org/"
+      ],
+      "allowed": true
+    },
+    {
+      "target": "https://partner.example.org/n",
+      "entries": [
+        "https://partner.example.org:443/"
+      ],
+      "allowed": true
+    },
+    {
+      "target": "https://partner.example.org:8443/n",
+      "entries": [
+        "https://partner.example.org:443/"
+      ],
+      "allowed": false
     }
   ]
 }
