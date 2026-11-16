@@ -146,6 +146,25 @@ class DataSetSagaResultListenerTest {
     }
 
     @Test
+    @DisplayName("binds the slug of the released NGSI_LD API")
+    void bindsNgsiLdSlug() throws Exception {
+      UUID datasetId = UUID.randomUUID();
+      String payload =
+          objectMapper.writeValueAsString(
+              Map.of(
+                  "type",
+                  "SAGA_COMPLETED",
+                  "result",
+                  Map.of("datasetId", datasetId.toString(), "ngsiLdSlug", "ngsi-ld")));
+
+      listener.handleSagaResult(payload);
+
+      verify(dataSetService)
+          .handleSagaCompleted(
+              eq(datasetId), argThat(result -> "ngsi-ld".equals(result.ngsiLdSlug())));
+    }
+
+    @Test
     @DisplayName("skips when result object is missing")
     void skipsMissingResult() throws Exception {
       String payload =

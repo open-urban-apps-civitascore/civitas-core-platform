@@ -14,13 +14,14 @@ The module registers a `SagaCommandHandler` under the name `ngsild` and no `Conf
 | `UNPROVISION` | Deletes every subscription, every entity whose type the adapter can read with its history, and the `@context` folder of the Dataset. As `COMPENSATE_STEP`, it deletes the `@context` folder only |
 | `RECONCILE` | Deletes the subscriptions and the `@context` folders that are no longer allowed, over all Datasets. See [RECONCILE](#reconcile) |
 
-An unknown operation fails the step. A successful step returns no result data and no compensation data, except `RECONCILE`.
+An unknown operation fails the step. A successful step returns no result data and no compensation data, except `PROVISION` (`ngsiLdSlug`, the slug of the released NGSI-LD API; the portal stores it) and `RECONCILE`.
 
 | Payload field | Read by | Role |
 |---|---|---|
 | `datasetId` | All operations except `RECONCILE` | Required. It is the broker tenant and the folder name. A value that is not a UUID fails the step before the first request |
 | `datasinks[]` | `PROVISION`, `PRUNE` | `NGSI_LD` entries only. `PRUNE` reads `configuration.entityType`. `PROVISION` also reads `configuration.element` (the versioned CORE URN of the Data structure version), the inlined `dataStructure`, and `context`, the finished JSON-LD document |
-| `namedApis[]` | `PROVISION` | Subscriptions are on when at least one entry with the `standard` `NGSI_LD` (any case) has `subscriptionsEnabled` set to JSON `true`. A missing field, a missing flag or another value means off |
+| `namedApis[]` | `PROVISION` | The entry with the `standard` `NGSI_LD` (any case): `subscriptionsEnabled` (JSON `true` is on; a missing entry, flag or another value is off), `notificationAllowlist` and `slug` |
+| `releasedNgsiLdSlug` | `PROVISION` | The slug of the NGSI-LD API at the last release, stored by the portal. Another slug now deletes every subscription of the platform |
 
 An entry whose `id` has the logical URN of an earlier entry is the same Data storage, and the adapter reads it once. Data storages with the same entity type give one document.
 
@@ -71,7 +72,7 @@ The orchestrator calls the handler in-process. The orchestrator owns the order, 
 
 The timer process sends `RECONCILE` without a Dataset. The step has two parts: subscriptions and folders. A failure of one part does not stop the other. A failure of one Dataset, subscription or folder does not stop the next ones: the adapter counts it, and one or more failures fail the step. The next run repeats the work.
 
-The facts come from the two authz-repository endpoints that OPA reads: the Dataset state (`poolId`, `openDataAccess`, `status`, `subscriptionsEnabled`) and the user context of an owner. HTTP 404 or 400 means that the Dataset or the user does not exist. Another error is a failure and changes nothing. A missing field of the Dataset state is an unknown fact. A user context without `groups` grants no Permission.
+The facts come from the two authz-repository endpoints that OPA reads: the Dataset state (`poolId`, `openDataAccess`, `status`, `subscriptionsEnabled`, `notificationAllowlist`, `ngsiLdSlug`, `sagaInFlight`) and the user context of an owner. HTTP 404 or 400 means that the Dataset or the user does not exist. Another error is a failure and changes nothing. A missing field of the Dataset state is an unknown fact. A user context without `groups` grants no Permission.
 
 **Subscriptions.** The adapter visits the tenants of the folders in the context backend whose name is a UUID: one folder for each released Dataset with an NGSI-LD Data storage. When the listing fails, both parts fail and change nothing. The subscription part reads each fact once per Dataset and once per owner. For each subscription with a platform ID, the first rule that applies decides:
 
@@ -79,13 +80,15 @@ The facts come from the two authz-repository endpoints that OPA reads: the Datas
 |---|---|
 | The Dataset does not exist | Keep |
 | `subscriptionsEnabled` is `false` | Delete |
+| No entry of `notificationAllowlist` allows the notification target | Delete |
+| `jsonldContext` names another slug than `ngsiLdSlug` | Delete |
 | Owner `anonymous`, and `openDataAccess` is `false` or `expiresAt` is not after now | Delete |
 | Owner `anonymous`, all other cases | Keep |
 | `subscriptionsEnabled` is unknown | Keep |
 | The owner does not exist, or has no `DATASET_PAYLOAD_READ` on the Dataset | Delete |
 | The owner has `DATASET_PAYLOAD_READ` on the Dataset | Keep |
 
-An `expiresAt` that the adapter cannot read is not expired. An Assignment gives `DATASET_PAYLOAD_READ` when it carries the Permission and has no scope, the Platform scope (`TENANT`), the scope of the Dataset, or the scope of its Data pool. The rules do not read the Dataset status.
+An `expiresAt` that the adapter cannot read is not expired. An Assignment gives `DATASET_PAYLOAD_READ` when it carries the Permission and has no scope, the Platform scope (`TENANT`), the scope of the Dataset, or the scope of its Data pool; the scope ID must match exactly. The tests of the OPA policy and of this copy check the same cases (`authz/rego/cases/payload-read-cases.json`). The rules do not read the Dataset status. The adapter logs each deleted subscription with its masked ID and the rule, also at `PROVISION`.
 
 **Folders.** The adapter lists the root of the context backend with `GET <url>/`. NGINX answers with an autoindex JSON listing, with an RFC 1123 `mtime` for each entry.
 
@@ -94,8 +97,8 @@ An `expiresAt` that the adapter cannot read is not expired. An Assignment gives 
 | The entry is a file, or its name is not a UUID | Not touched, not counted |
 | `mtime` is missing, unreadable, or younger than `ngsild.context.reconcile.grace` | Keep, no lookup |
 | The Dataset does not exist | Delete |
-| `status` is present and not `AVAILABLE` | Delete |
-| `status` is `AVAILABLE`, or unknown | Keep |
+| `status` is present and not `AVAILABLE`, and `sagaInFlight` is `false` | Delete |
+| `status` is `AVAILABLE` or unknown, or `sagaInFlight` is `true` or unknown | Keep |
 
 The grace period covers a short lag of the authz-repository behind a release. `RECONCILE` cannot write a missing document, because it has no source for it.
 

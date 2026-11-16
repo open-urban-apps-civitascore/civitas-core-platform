@@ -61,7 +61,10 @@ public sealed interface SagaTrigger
       List<StylePayload> styles,
       List<DataPipeline> dataPipelines,
       List<NamedApiPayload> namedApis,
-      Map<String, Map<String, Object>> artifacts)
+      Map<String, Map<String, Object>> artifacts,
+      // the slug of the NGSI_LD named API at the last release; another slug now deletes its
+      // subscriptions
+      String releasedNgsiLdSlug)
       implements SagaTrigger {
 
     public DatasetCreate {
@@ -83,7 +86,8 @@ public sealed interface SagaTrigger
         List<StylePayload> styles,
         List<DataPipeline> dataPipelines,
         List<NamedApiPayload> namedApis,
-        Map<String, Map<String, Object>> artifacts) {
+        Map<String, Map<String, Object>> artifacts,
+        String releasedNgsiLdSlug) {
       return new DatasetCreate(
           SagaType.DATASET_CREATE,
           datasetId,
@@ -96,7 +100,8 @@ public sealed interface SagaTrigger
           styles,
           dataPipelines,
           namedApis,
-          artifacts);
+          artifacts,
+          releasedNgsiLdSlug);
     }
   }
 

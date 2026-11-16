@@ -33,7 +33,8 @@ import org.slf4j.LoggerFactory;
  * does not change and no notification fires.
  *
  * <ol>
- *   <li>No {@code NGSI_LD} named API of the dataset has "Enable subscriptions" on → delete (AC-56).
+ *   <li>The {@code NGSI_LD} named API of the dataset has "Enable subscriptions" off → delete
+ *       (AC-56).
  *   <li>No entry of the allowlist of the API allows the notification target → delete.
  *   <li>Made through an API with another slug, that is, through a removed API → delete.
  *   <li>Anonymous, and the dataset is no longer open data, or the subscription expired → delete.
@@ -41,8 +42,9 @@ import org.slf4j.LoggerFactory;
  * </ol>
  *
  * <p>Only a known fact deletes: an authz-repository error, a dataset that does not exist or unknown
- * owner rights change nothing, and a dataset state without {@code subscriptionsEnabled} skips rules
- * 1 and 3. A failure of one subscription does not stop the others.
+ * owner rights change nothing. A dataset state without {@code subscriptionsEnabled} skips rules 1
+ * and 5, one without an allowlist rule 2, one without a slug rule 3. A failure of one subscription
+ * does not stop the others.
  */
 final class SubscriptionReconciler {
 
@@ -76,13 +78,13 @@ final class SubscriptionReconciler {
   }
 
   /**
-   * Whether RECONCILE deletes one subscription.
+   * The rule by which RECONCILE deletes one subscription, or empty.
    *
    * @param datasetId its dataset
    * @param dataset the state of its dataset; empty if the dataset does not exist
    * @param ownerRights whether the owner has the read Permission; null if unknown or anonymous
    */
-  static boolean delete(
+  static Optional<String> delete(
       Map<String, Object> subscription,
       String datasetId,
       boolean anonymous,
@@ -90,16 +92,23 @@ final class SubscriptionReconciler {
       Boolean ownerRights,
       Instant now) {
     if (dataset.isEmpty()) {
-      return false;
+      return Optional.empty();
     }
     DatasetState state = dataset.get();
-    if (SubscriptionSettings.fromState(state).deletes(subscription, datasetId)) {
-      return true;
+    Optional<String> setting =
+        SubscriptionSettings.fromState(state).deletion(subscription, datasetId);
+    if (setting.isPresent()) {
+      return setting;
     }
     if (anonymous) {
-      return Boolean.FALSE.equals(state.openData()) || Subscriptions.expired(subscription, now);
+      if (Boolean.FALSE.equals(state.openData())) {
+        return Optional.of("dataset no longer open data");
+      }
+      return Subscriptions.expired(subscription, now) ? Optional.of("expired") : Optional.empty();
     }
-    return Boolean.FALSE.equals(ownerRights);
+    return Boolean.FALSE.equals(ownerRights)
+        ? Optional.of("owner without read right")
+        : Optional.empty();
   }
 
   // One dataset must not stop the run: the next datasets and the next run repeat the work.
@@ -166,10 +175,15 @@ final class SubscriptionReconciler {
                           PayloadReadRights.granted(context, datasetId, dataset.get().poolId()))
                   .orElse(Boolean.FALSE);
         }
-        if (delete(subscription, datasetId, parsed.anonymous(), dataset, rights, now)) {
+        Optional<String> rule =
+            delete(subscription, datasetId, parsed.anonymous(), dataset, rights, now);
+        if (rule.isPresent()) {
           broker.deleteSubscription(id);
           deleted++;
-          LOG.info("NGSI-LD subscription {} deleted", Encode.forJava(Subscriptions.masked(id)));
+          LOG.info(
+              "NGSI-LD subscription {} deleted: {}",
+              Encode.forJava(Subscriptions.masked(id)),
+              rule.get());
         }
       } catch (RuntimeException e) {
         failed++;

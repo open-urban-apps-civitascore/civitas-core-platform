@@ -80,6 +80,13 @@ public class DataSet extends BaseDataEntity {
   @Column(name = "public_url", length = 500)
   private String publicUrl;
 
+  /**
+   * The slug of the NGSI_LD named API at the last release. It stays over an unrelease, so the next
+   * release can tell that the API path changed.
+   */
+  @Column(name = "released_ngsild_slug", length = 32)
+  private String releasedNgsiLdSlug;
+
   @Column(name = "pipeline_ids", columnDefinition = "text[]")
   private List<String> pipelineIds;
 

@@ -360,10 +360,10 @@ class NgsiLdSagaHandlerTest {
           execute(
               "PROVISION",
               release(
-                  ngsiLdApi("ngsi-ld", List.of("https://*.stadt-x.de/")), api("m", "OWS", false)));
+                  api("m", "OWS", false), ngsiLdApi("ngsi-ld", List.of("https://*.stadt-x.de/"))));
 
       assertEquals("STEP_COMPLETED", result.type());
-      assertEquals(2, platform.tenant(DS).subscriptions.size());
+      assertEquals(2, platform.tenant(DS).subscriptions.size(), "only the NGSI-LD API decides");
       assertFalse(platform.requests.stream().anyMatch(r -> r.startsWith("DELETE /ngsi-ld/")));
     }
 
@@ -415,6 +415,47 @@ class NgsiLdSagaHandlerTest {
           Set.of(sub(ALICE, "current"), sub(ALICE, "core")),
           platform.tenant(DS).subscriptions.keySet(),
           "a context without the slug of an API tells nothing");
+    }
+
+    /** The API path changed in Draft: every subscription was made through the old path. */
+    @Test
+    void releaseWithAnotherSlugThanAtTheLastReleaseDeletesEverySubscriptionOfThePlatform() {
+      platform.subscription(DS, sub(ALICE, "old"), to("https://hook.stadt-x.de/n", "old-api"));
+      Map<String, Object> core = new HashMap<>(to("https://hook.stadt-x.de/n", null));
+      core.put("jsonldContext", "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld");
+      platform.subscription(DS, sub(ALICE, "core"), core);
+      platform.subscription(DS, "urn:ngsi-ld:Subscription:legacy", Map.of());
+      Map<String, Object> payload = release(ngsiLdApi("ngsi-ld", List.of("https://*.stadt-x.de/")));
+      payload.put(NgsiLdSagaHandler.RELEASED_SLUG, "old-api");
+
+      SagaCommandResult result = execute("PROVISION", payload);
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(
+          Set.of("urn:ngsi-ld:Subscription:legacy"), platform.tenant(DS).subscriptions.keySet());
+      assertEquals(Map.of(NgsiLdSagaHandler.RESULT_SLUG, "ngsi-ld"), result.resultData());
+    }
+
+    @Test
+    void releaseWithTheSlugOfTheLastReleaseKeepsTheAllowedSubscriptions() {
+      Map<String, Object> core = new HashMap<>(to("https://hook.stadt-x.de/n", null));
+      core.put("jsonldContext", "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld");
+      platform.subscription(DS, sub(ALICE, "core"), core);
+      Map<String, Object> payload = release(ngsiLdApi("ngsi-ld", List.of("https://*.stadt-x.de/")));
+      payload.put(NgsiLdSagaHandler.RELEASED_SLUG, "ngsi-ld");
+
+      SagaCommandResult result = execute("PROVISION", payload);
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(Set.of(sub(ALICE, "core")), platform.tenant(DS).subscriptions.keySet());
+    }
+
+    @Test
+    void releaseWithoutAnNgsiLdApiReturnsNoSlug() {
+      SagaCommandResult result = execute("PROVISION", release(api("m", "OWS", false)));
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(Map.of(), result.resultData(), "the recorded slug stays");
     }
 
     @Test

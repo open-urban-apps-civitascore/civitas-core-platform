@@ -1327,6 +1327,9 @@ public class DataSetService
     if (result.publicUrl() != null) {
       dataSet.setPublicUrl(result.publicUrl());
     }
+    if (result.ngsiLdSlug() != null) {
+      dataSet.setReleasedNgsiLdSlug(result.ngsiLdSlug());
+    }
     if (result.pipelineIds() != null) {
       dataSet.setPipelineIds(result.pipelineIds());
     }

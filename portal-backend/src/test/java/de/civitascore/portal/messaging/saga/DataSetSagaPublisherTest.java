@@ -635,6 +635,18 @@ class DataSetSagaPublisherTest {
       JsonNode trigger = publishedTrigger(() -> publisher.publishCreateRequested(dataSet));
 
       assertThat(trigger.has("pendingUnprovisionDatasinks")).isFalse();
+      assertThat(trigger.has("releasedNgsiLdSlug")).isFalse();
+    }
+
+    @Test
+    @DisplayName("CREATE trigger carries the slug of the NGSI_LD API at the last release")
+    void createTriggerCarriesTheReleasedNgsiLdSlug() {
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(active));
+      dataSet.setReleasedNgsiLdSlug("ngsi-ld");
+
+      JsonNode trigger = publishedTrigger(() -> publisher.publishCreateRequested(dataSet));
+
+      assertThat(trigger.get("releasedNgsiLdSlug").asString()).isEqualTo("ngsi-ld");
     }
 
     @Test

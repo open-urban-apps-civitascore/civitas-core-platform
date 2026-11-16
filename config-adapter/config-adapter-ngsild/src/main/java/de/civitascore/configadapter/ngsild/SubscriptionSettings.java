@@ -63,16 +63,21 @@ record SubscriptionSettings(Boolean subscriptionsEnabled, List<String> allowlist
   }
 
   /**
-   * Whether these settings delete the subscription: the switch is off, no entry of the allowlist
-   * allows its target, or it was made through an API with another slug.
+   * The rule of these settings that deletes the subscription, or empty: the switch is off, no entry
+   * of the allowlist allows its target, or it was made through an API with another slug.
    */
-  boolean deletes(Map<String, Object> subscription, String datasetId) {
+  Optional<String> deletion(Map<String, Object> subscription, String datasetId) {
     String target = targetOf(subscription);
-    boolean outsideAllowlist =
-        allowlist != null && target != null && !NotificationTargets.allowed(target, allowlist);
-    boolean otherApi =
-        slug != null && slugOf(subscription, datasetId).filter(s -> !s.equals(slug)).isPresent();
-    return off() || outsideAllowlist || otherApi;
+    if (off()) {
+      return Optional.of("subscriptions switched off");
+    }
+    if (allowlist != null && target != null && !NotificationTargets.allowed(target, allowlist)) {
+      return Optional.of("target not in the allowlist");
+    }
+    if (slug != null && slugOf(subscription, datasetId).filter(s -> !s.equals(slug)).isPresent()) {
+      return Optional.of("made through another API");
+    }
+    return Optional.empty();
   }
 
   private static String targetOf(Map<String, Object> subscription) {

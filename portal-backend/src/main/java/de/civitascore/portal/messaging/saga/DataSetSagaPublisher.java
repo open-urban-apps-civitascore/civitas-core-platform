@@ -109,7 +109,8 @@ public class DataSetSagaPublisher {
             buildStyles(dataset),
             buildPipelines(dataset.getPipelines(), PipelineAction.ADD),
             buildNamedApis(dataset),
-            buildArtifacts(dataset.getPipelines()));
+            buildArtifacts(dataset.getPipelines()),
+            dataset.getReleasedNgsiLdSlug());
     sendTrigger(trigger);
   }
 

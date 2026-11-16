@@ -1860,6 +1860,31 @@ class DataSetServiceTest {
     }
 
     @Test
+    @DisplayName(
+        "CREATE: records the slug of the released NGSI_LD API; a result without one keeps it")
+    void createRecordsTheReleasedNgsiLdSlug() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyDataSet(id);
+      ds.setDataSetStatus(DataSetStatus.AVAILABLE);
+      ds.setPendingSagaType(PendingSagaType.CREATE);
+      ds.setReleasedNgsiLdSlug("old-api");
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      createService().handleSagaCompleted(id, ngsiLdResult(id, "ngsi-ld"));
+      assertThat(ds.getReleasedNgsiLdSlug()).isEqualTo("ngsi-ld");
+
+      ds.setPendingSagaType(PendingSagaType.CREATE);
+      createService().handleSagaCompleted(id, ngsiLdResult(id, null));
+      assertThat(ds.getReleasedNgsiLdSlug()).isEqualTo("ngsi-ld");
+    }
+
+    private SagaResultPayload ngsiLdResult(UUID id, String slug) {
+      return new SagaResultPayload(
+          id.toString(), null, null, null, null, null, null, null, null, null, null, null, slug);
+    }
+
+    @Test
     @DisplayName("UPDATE: a successful completion marks the dataset provisioned")
     void updateMarksProvisioned() {
       UUID id = UUID.randomUUID();

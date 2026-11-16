@@ -86,8 +86,8 @@ class AuthzClient {
    * @param poolId the Data pool, or null
    * @param openData whether the dataset is open data, or null
    * @param released true if released, false if not, or null
-   * @param subscriptionsEnabled whether at least one {@code NGSI_LD} named API of the dataset has
-   *     the switch "Enable subscriptions" on (AC-55), or null
+   * @param subscriptionsEnabled whether the {@code NGSI_LD} named API of the dataset has the switch
+   *     "Enable subscriptions" on (AC-55), or null
    * @param notificationAllowlist the allowlist of notification targets of the {@code NGSI_LD} named
    *     API, or null without such an API or when unknown
    * @param slug the slug of the {@code NGSI_LD} named API, or null

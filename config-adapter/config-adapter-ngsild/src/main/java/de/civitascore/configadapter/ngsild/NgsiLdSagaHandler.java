@@ -22,8 +22,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import org.owasp.encoder.Encode;
 
 /**
@@ -65,6 +66,12 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
   static final String ADAPTER_NAME = "ngsild";
 
   private static final String COMPENSATE_TYPE = "COMPENSATE_STEP";
+
+  /** Trigger field: the slug of the NGSI-LD API at the last release, recorded by the portal. */
+  static final String RELEASED_SLUG = "releasedNgsiLdSlug";
+
+  /** Result field of {@code PROVISION}: the slug of the released NGSI-LD API. */
+  static final String RESULT_SLUG = "ngsiLdSlug";
 
   private final Clock clock;
   private NgsiLdSettings settings;
@@ -122,29 +129,42 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
         written,
         Encode.forJava(command.sagaId()));
     SubscriptionSettings subscriptions = SubscriptionSettings.fromPayload(command.payload());
-    if (subscriptions.off()) {
-      int deleted = deleteSubscriptions(scorpio, subscription -> true);
-      log.info(
-          "NGSI-LD dataset {}: subscriptions off, {} subscription(s) deleted, saga={}",
-          Encode.forJava(datasetId),
-          deleted,
-          Encode.forJava(command.sagaId()));
-    } else {
-      // Only subscriptions that clients made through the platform; the gateway checked them.
-      int deleted =
-          deleteSubscriptions(
-              scorpio,
-              subscription ->
-                  NgsiLdIds.parseSubscriptionId(Subscriptions.idOf(subscription)).isPresent()
-                      && subscriptions.deletes(subscription, datasetId));
-      log.info(
-          "NGSI-LD dataset {}: {} subscription(s) outside the allowlist or of another API deleted,"
-              + " saga={}",
-          Encode.forJava(datasetId),
-          deleted,
-          Encode.forJava(command.sagaId()));
+    boolean slugChanged =
+        command.payload().get(RELEASED_SLUG) instanceof String released
+            && !released.equals(subscriptions.slug());
+    int deleted =
+        deleteSubscriptions(
+            scorpio, subscription -> deletion(subscription, datasetId, subscriptions, slugChanged));
+    log.info(
+        "NGSI-LD dataset {}: {} subscription(s) deleted, saga={}",
+        Encode.forJava(datasetId),
+        deleted,
+        Encode.forJava(command.sagaId()));
+    Map<String, Object> result =
+        subscriptions.slug() != null ? Map.of(RESULT_SLUG, subscriptions.slug()) : Map.of();
+    return SagaCommandResult.success(command.sagaId(), command.stepId(), result, Map.of());
+  }
+
+  /**
+   * The rule that deletes a subscription at the release, or empty. With subscriptions off, every
+   * subscription goes. Otherwise only subscriptions that clients made through the platform: all of
+   * them when the API has another slug than at the last release, else those that the settings no
+   * longer allow.
+   */
+  private static Optional<String> deletion(
+      Map<String, Object> subscription,
+      String datasetId,
+      SubscriptionSettings settings,
+      boolean slugChanged) {
+    if (settings.off()) {
+      return Optional.of("subscriptions switched off");
     }
-    return SagaCommandResult.success(command.sagaId(), command.stepId(), Map.of(), Map.of());
+    if (NgsiLdIds.parseSubscriptionId(Subscriptions.idOf(subscription)).isEmpty()) {
+      return Optional.empty();
+    }
+    return slugChanged
+        ? Optional.of("API path changed")
+        : settings.deletion(subscription, datasetId);
   }
 
   /**
@@ -231,7 +251,8 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
    */
   private void removeAll(ScorpioClient scorpio, String datasetId, String sagaId) {
     Failures failures = new Failures();
-    failures.run(() -> deleteSubscriptions(scorpio, subscription -> true));
+    failures.run(
+        () -> deleteSubscriptions(scorpio, subscription -> Optional.of("dataset deleted")));
     failures.run(() -> new EntityCleanup(scorpio).deleteExcept(Set.of()));
     failures.run(() -> deleteContexts(datasetId, sagaId));
     failures.throwIfAny("Removal of the NGSI-LD data of dataset " + datasetId);
@@ -275,16 +296,23 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
    *
    * @return the number of deleted subscriptions
    */
-  private int deleteSubscriptions(ScorpioClient scorpio, Predicate<Map<String, Object>> which) {
+  /** Deletes each subscription that a rule selects and logs it with the rule; returns the count. */
+  private int deleteSubscriptions(
+      ScorpioClient scorpio, Function<Map<String, Object>, Optional<String>> rule) {
     int[] deleted = {0};
     Failures failures = new Failures();
     for (Map<String, Object> subscription : scorpio.subscriptions()) {
       String id = Subscriptions.idOf(subscription);
-      if (id != null && which.test(subscription)) {
+      Optional<String> reason = id != null ? rule.apply(subscription) : Optional.empty();
+      if (reason.isPresent()) {
         failures.run(
             () -> {
               if (scorpio.deleteSubscription(id)) {
                 deleted[0]++;
+                log.info(
+                    "NGSI-LD subscription {} deleted: {}",
+                    Encode.forJava(Subscriptions.masked(id)),
+                    reason.get());
               }
             });
       }
