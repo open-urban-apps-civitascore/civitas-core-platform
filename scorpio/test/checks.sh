@@ -311,15 +311,52 @@ history_failed_write() {
     ld "$TENANT_HISTORY" POST /entities "{\"id\":\"$broken\",\"type\":\"ParkingSpot\",$(located 1 9 1)}" >/dev/null
     ld "$TENANT_HISTORY" POST /entities "$(spot "$other" 1 1)" >/dev/null
     flushed "$TENANT_HISTORY"
-    # Without its history entity, the next update of the entity fails in the history. Both updates go
-    # into one batch, which writes the values with a location last; run.sh finds it in the log.
+    # Without its history entity and without the entity, the next update of the entity fails in the
+    # history. Both updates go into one batch, which writes the values with a location last; run.sh finds
+    # it in the log.
     check "delete the history of one entity through the Temporal API" 204 \
         "$(ld "$TENANT_HISTORY" DELETE "/temporal/entities/$broken")"
-    check "update both entities" "204 204" "$(ld "$TENANT_HISTORY" PATCH "/entities/$broken/attrs" "{$(located 2 10 2)}") $(
-        ld "$TENANT_HISTORY" PATCH "/entities/$other/attrs" "$(occupancy 2 2)")"
+    check "update both entities, then delete the one without history" "204 204 204" "$(
+        ld "$TENANT_HISTORY" PATCH "/entities/$broken/attrs" "{$(located 2 10 2)}") $(
+        ld "$TENANT_HISTORY" PATCH "/entities/$other/attrs" "$(occupancy 2 2)") $(
+        ld "$TENANT_HISTORY" DELETE "/entities/$broken")"
     flushed "$TENANT_HISTORY"
     check "the entity without history entity gets no history" 404 "$(ld "$TENANT_HISTORY" GET "/temporal/entities/$broken")"
     check "the update of the other entity is in the history, once" "1,2" "$(history "$TENANT_HISTORY" "$other" occupancy)"
+}
+
+history_missing_entity() {
+    echo "== History: an update adds a missing history entity"
+    local id="urn:ngsi-ld:ParkingSpot:missing-$RUN"
+    ld "$TENANT_HISTORY" POST /entities "$(spot "$id" 1 1)" >/dev/null
+    check "history before its delete" "1" "$(wait_history "$TENANT_HISTORY" "$id" occupancy "1")"
+    # As after a stop of Scorpio that lost the create from the history buffer.
+    check "delete the history through the Temporal API" 204 "$(ld "$TENANT_HISTORY" DELETE "/temporal/entities/$id")"
+    check "update the attributes" 204 "$(ld "$TENANT_HISTORY" PATCH "/entities/$id/attrs" "$(occupancy 2 2)")"
+    flushed "$TENANT_HISTORY"
+    check "the history holds the update" "2" "$(history "$TENANT_HISTORY" "$id" occupancy)"
+    check "delete the history again" 204 "$(ld "$TENANT_HISTORY" DELETE "/temporal/entities/$id")"
+    check "update one attribute" 204 "$(ld "$TENANT_HISTORY" PATCH "/entities/$id/attrs/occupancy" \
+        '{"type":"Property","value":3,"observedAt":"2026-01-01T03:00:00Z"}')"
+    flushed "$TENANT_HISTORY"
+    check "the history holds the update of one attribute" "3" "$(history "$TENANT_HISTORY" "$id" occupancy)"
+}
+
+history_write_kinds() {
+    echo "== History: every kind of write"
+    local id="urn:ngsi-ld:ParkingSpot:kinds-$RUN"
+    check "create" 201 "$(ld "$TENANT_HISTORY" POST /entities "$(spot "$id" 1 1)")"
+    check "upsert with options=update" 204 \
+        "$(ld "$TENANT_HISTORY" POST "/entityOperations/upsert?options=update" "[$(spot "$id" 2 2)]")"
+    check "append attributes" 204 "$(ld "$TENANT_HISTORY" POST "/entities/$id/attrs" "$(occupancy 3 3)")"
+    check "update one attribute" 204 "$(ld "$TENANT_HISTORY" PATCH "/entities/$id/attrs/occupancy" \
+        '{"type":"Property","value":4,"observedAt":"2026-01-01T04:00:00Z"}')"
+    # Scorpio takes the replace of one attribute only with the attribute name in the body.
+    check "replace one attribute" 204 "$(ld "$TENANT_HISTORY" PUT "/entities/$id/attrs/occupancy" "$(occupancy 5 5)")"
+    check "merge patch with a value" 204 "$(ld "$TENANT_HISTORY" PATCH "/entities/$id" "$(occupancy 6 6)")"
+    check "replace the entity" 204 "$(ld "$TENANT_HISTORY" PUT "/entities/$id" "$(spot "$id" 7 7)")"
+    flushed "$TENANT_HISTORY"
+    check "the history holds every value" "1,2,3,4,5,6,7" "$(history "$TENANT_HISTORY" "$id" occupancy)"
 }
 
 history_attribute_delete() {
@@ -370,6 +407,8 @@ case "$PHASE" in
         history_early_updates
         history_delete
         history_failed_write
+        history_missing_entity
+        history_write_kinds
         history_attribute_delete
         ;;
     after)

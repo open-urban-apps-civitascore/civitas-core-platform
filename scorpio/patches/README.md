@@ -98,11 +98,12 @@ Verified with the unpatched source and the in-memory build (2026-10-28).
 | File | Change |
 |---|---|
 | `HistoryMessagingBase.checkBuffer` | One flush of a tenant at a time: while a flush runs, the events of the tenant wait for the next one. Upstream starts a flush every 5 s, also while the last one still writes. A flush that runs longer than 60 s is logged at WARN once a minute; it keeps the lock |
-| `CivitasHistoryFlush` (new) | Splits the events of a flush into steps in their order: consecutive events of the same kind (create, upsert, update and append, delete) are one batch, as upstream; attribute delete, replace and partial update are one step each. A step starts when the previous one has ended. A batch gets copies of the payloads (the DAO changes the maps it gets); when it fails, its entities are written again one by one. What stays lost is logged at WARN with tenant and number of entities |
-| `HistoryDAO.batchUpsertHistoryEntity` | The statements of a batch run one after the other in one transaction, so a failed batch writes nothing. Upstream runs them at the same time, each in its own transaction |
+| `CivitasHistoryFlush` (new) | Splits the events of a flush into steps in their order: consecutive events of the same kind (create, upsert, update and append, delete) are one batch, as upstream; attribute delete, replace and partial update are one step each. A step starts when the previous one has ended. A batch gets copies of the payloads (the DAO changes the maps it gets); when it fails, its entities are written again one by one. What stays lost is logged at WARN with tenant, number of entities and the error message |
+| `HistoryDAO.batchUpsertHistoryEntity` | The statements of a batch run one after the other in one transaction, so a failed batch writes nothing. Upstream runs them at the same time, each in its own transaction. An update without a type first adds a missing history entity from the entity, for example after a stop of Scorpio lost the create. Upstream loses every later update without a type of such an entity |
+| `HistoryDAO.addMissingHistoryEntity` (new) | Adds a missing history entity from the entity, for the updates that the flush writes one by one. A deleted entity gets no history entity |
 | `ConnectionManager.inTransaction` (new) | Runs work in one transaction in the schema or database of a tenant |
-| `HistoryEntityService.handleInternal(Batch)Request` | A failure of a batch, an attribute delete or an update goes to the flush. Upstream logs it at DEBUG and goes on |
-| `CivitasHistoryFlushTest` (new) | Plain unit tests: order of the steps, a step waits for the previous one, retry of a failed batch with the original payloads, a failed single event does not stop the flush, the next flush of a tenant waits, also after 60 s |
+| `HistoryEntityService.handleInternal(Batch)Request` | A failure of a batch, an attribute delete or an update goes to the flush. Upstream logs it at DEBUG and goes on. An update that the flush writes one by one first adds a missing history entity |
+| `CivitasHistoryFlushTest` (new) | Plain unit tests: order of the steps, a step waits for the previous one, retry of a failed batch with the original payloads, a failed single event does not stop the flush, the next flush of a tenant waits, also after 60 s, every kind of write has a step |
 
 ## Changes of patch 0006
 

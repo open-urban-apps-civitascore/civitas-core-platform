@@ -32,7 +32,8 @@ compose up -d scorpio || exit 1
 rc=0
 compose run --rm --build checks before || rc=1
 # The failed-write check of checks.sh needs both updates in one batch, which then fails.
-if compose logs --no-color scorpio | grep -q "Failed to write a history batch of 2 entities in tenant image-test-history-$RUN_ID;"; then
+logs=$(compose logs --no-color scorpio)
+if grep -qF "Failed to write a history batch of 2 entities in tenant image-test-history-$RUN_ID;" <<<"$logs"; then
     echo "  PASS  the broker writes the failed batch again entity by entity"
 else
     echo "  FAIL  the broker writes the failed batch again entity by entity (no failed batch of 2 entities in the log)"

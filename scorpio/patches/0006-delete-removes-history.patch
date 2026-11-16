@@ -7,10 +7,10 @@ adds deletedAt marks, so the Temporal API keeps returning the values.
 Applies to the source of Scorpio (BSD-3-Clause), commit 59675831, after patches 0001 to 0005.
 ---
 diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java
-index e6de134..81b133d 100644
+index 6046caa..09133fa 100644
 --- a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java
 +++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java
-@@ -265,18 +265,23 @@ public class HistoryDAO {
+@@ -279,18 +279,23 @@ public class HistoryDAO {
  		});
  	}
  
@@ -45,10 +45,10 @@ index e6de134..81b133d 100644
  
  	public Uni<Void> deleteHistoryEntity(DeleteHistoryEntityRequest request) {
 diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
-index 5914474..f9d84cd 100644
+index b399338..a0455aa 100644
 --- a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
 +++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
-@@ -509,7 +509,7 @@ public class HistoryEntityService implements CSourceHandler {
+@@ -510,7 +510,7 @@ public class HistoryEntityService implements CSourceHandler {
  					return Uni.createFrom().voidItem();
  				});
  			case AppConstants.DELETE_ATTRIBUTE_REQUEST:
@@ -57,7 +57,7 @@ index 5914474..f9d84cd 100644
  			case AppConstants.MERGE_PATCH_REQUEST:
  				return historyDAO.setMergePatch(request).onFailure().recoverWithUni(e -> {
  					logger.debug("Failed to record merge patch", e);
-@@ -532,7 +532,7 @@ public class HistoryEntityService implements CSourceHandler {
+@@ -533,7 +533,7 @@ public class HistoryEntityService implements CSourceHandler {
  				return historyDAO.batchUpsertHistoryEntity(request);
  			case AppConstants.DELETE_REQUEST:
  			case AppConstants.BATCH_DELETE_REQUEST:

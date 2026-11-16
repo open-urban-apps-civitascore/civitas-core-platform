@@ -45,7 +45,7 @@ index c22fbe1..da693ea 100644
  	// CIVITAS/CORE, schema mode: the schema of a tenant, created and migrated on the first access, read or write.
 diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlush.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlush.java
 new file mode 100644
-index 0000000..3edc5e3
+index 0000000..b04d741
 --- /dev/null
 +++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlush.java
 @@ -0,0 +1,150 @@
@@ -195,7 +195,7 @@ index 0000000..3edc5e3
 +	}
 +
 +	private static Uni<Void> lost(String tenant, Set<String> ids, Throwable e) {
-+		logger.warn("Failed to write the history of " + ids.size() + " entities in tenant " + tenant, e);
++		logger.warn("Failed to write the history of " + ids.size() + " entities in tenant " + tenant + ": " + e);
 +		return Uni.createFrom().voidItem();
 +	}
 +}
@@ -340,10 +340,44 @@ index 729396a..44e8261 100644
  
  	public int getInstancesNr() {
 diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java
-index 9e24839..e6de134 100644
+index 9e24839..6046caa 100644
 --- a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java
 +++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java
-@@ -233,39 +233,36 @@ public class HistoryDAO {
+@@ -61,6 +61,17 @@ public class HistoryDAO {
+ 	@Inject
+ 	JsonLDService ldService;
+ 
++	// CIVITAS/CORE patch 0005: adds the missing history entity of an entity from the entity itself, for
++	// example after a stop of Scorpio lost its create. An update without a type then finds it.
++	private static final String ADD_MISSING_HISTORY_ENTITY = "INSERT INTO " + DBConstants.DBTABLE_TEMPORALENTITY
++			+ " (id, e_types, createdat, modifiedat, scopes) SELECT id, e_types, createdat, modifiedat, scopes FROM "
++			+ DBConstants.DBTABLE_ENTITY + " WHERE id = $1 ON CONFLICT (id) DO NOTHING";
++
++	public Uni<Void> addMissingHistoryEntity(String tenant, String entityId) {
++		return connectionManager.executeQuery(tenant, ADD_MISSING_HISTORY_ENTITY, Tuple.of(entityId), false)
++				.replaceWithVoid();
++	}
++
+ 	public Uni<Boolean> createHistoryEntity(CreateHistoryEntityRequest request) {
+ 
+ 		Map<String, Object> payload = request.getFirstPayload();
+@@ -136,6 +147,7 @@ public class HistoryDAO {
+ 
+ 	public Uni<Void> batchUpsertHistoryEntity(BatchRequest request) {
+ 		List<Tuple> batchNoType = Lists.newArrayList();
++		List<Tuple> batchMissing = Lists.newArrayList();
+ 		List<Tuple> batchType = Lists.newArrayList();
+ 		List<Tuple> batchAttribs = Lists.newArrayList();
+ 		List<Tuple> batchAttribsWtihLocation = Lists.newArrayList();
+@@ -193,6 +205,7 @@ public class HistoryDAO {
+ 					tuple.addString(entityId);
+ 					// logger.debug("batch no type" + tuple.deepToString());
+ 					batchNoType.add(tuple);
++					batchMissing.add(Tuple.of(entityId));
+ 				}
+ 				List<Tuple> attribsToFill;
+ 				if (location == null) {
+@@ -233,39 +246,37 @@ public class HistoryDAO {
  		}
  
  		typeSql.append("RETURNING (modifiedat = createdat)");
@@ -362,6 +396,7 @@ index 9e24839..e6de134 100644
 -					+ " SET modifiedat = $1::text::timestamp, scopes = CASE WHEN $2 IS NULL THEN scopes ELSE getScopes($2::jsonb) END WHERE id=$3";
 -			tmpList.add(connectionManager.executeBatchQuery(request.getTenant(), noTypeSql.toString(), batchNoType,
 -					true));
++			statements.add(Map.entry(ADD_MISSING_HISTORY_ENTITY, batchMissing));
 +			// The cast gives $2 a type: upstream leaves it to the client to prepare the statement again after
 +			// the error, which a transaction does not survive.
 +			statements.add(Map.entry("UPDATE " + DBConstants.DBTABLE_TEMPORALENTITY
@@ -409,29 +444,34 @@ index 9e24839..e6de134 100644
  
  	public Uni<Void> setDeletedBatchHistoryEntity(BatchRequest request) {
 diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
-index e7894a0..5914474 100644
+index e7894a0..b399338 100644
 --- a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
 +++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
 @@ -482,6 +482,8 @@ public class HistoryEntityService implements CSourceHandler {
  		return result;
  	}
  
-+	// CIVITAS/CORE patch 0005: a failure goes to the caller (CivitasHistoryFlush), which retries a batch
-+	// entity by entity and logs what is lost at WARN. Upstream logged it at DEBUG and went on.
++	// CIVITAS/CORE patch 0005: for the requests that CivitasHistoryFlush sends one by one, a failure goes
++	// to the caller, and a missing history entity is added first. Upstream logged a failure at DEBUG and went on.
  	public Uni<Void> handleInternalRequest(BaseRequest request) {
  		switch (request.getRequestType()) {
  			case AppConstants.CREATE_REQUEST:
-@@ -500,9 +502,6 @@ public class HistoryEntityService implements CSourceHandler {
- 				return historyDAO.appendToHistoryEntity(new AppendHistoryEntityRequest(request)).onItem()
- 						.transformToUni(resultTable -> {
- 							return Uni.createFrom().voidItem();
+@@ -497,11 +499,9 @@ public class HistoryEntityService implements CSourceHandler {
+ 			case AppConstants.REPLACE_ENTITY_REQUEST:
+ 			case AppConstants.REPLACE_ATTRIBUTE_REQUEST:
+ 			case AppConstants.PARTIAL_UPDATE_REQUEST:
+-				return historyDAO.appendToHistoryEntity(new AppendHistoryEntityRequest(request)).onItem()
+-						.transformToUni(resultTable -> {
+-							return Uni.createFrom().voidItem();
 -						}).onFailure().recoverWithUni(e -> {
 -							logger.debug("Failed to record update", e);
--							return Uni.createFrom().voidItem();
++				return historyDAO.addMissingHistoryEntity(request.getTenant(), request.getFirstId())
++						.chain(() -> historyDAO.appendToHistoryEntity(new AppendHistoryEntityRequest(request)))
++						.onItem().transformToUni(resultTable -> {
+ 							return Uni.createFrom().voidItem();
  						});
  			case AppConstants.DELETE_REQUEST:
- 				return historyDAO.setEntityDeleted(request).onFailure().recoverWithUni(e -> {
-@@ -510,10 +509,7 @@ public class HistoryEntityService implements CSourceHandler {
+@@ -510,10 +510,7 @@ public class HistoryEntityService implements CSourceHandler {
  					return Uni.createFrom().voidItem();
  				});
  			case AppConstants.DELETE_ATTRIBUTE_REQUEST:
@@ -443,7 +483,7 @@ index e7894a0..5914474 100644
  			case AppConstants.MERGE_PATCH_REQUEST:
  				return historyDAO.setMergePatch(request).onFailure().recoverWithUni(e -> {
  					logger.debug("Failed to record merge patch", e);
-@@ -533,16 +529,10 @@ public class HistoryEntityService implements CSourceHandler {
+@@ -533,16 +530,10 @@ public class HistoryEntityService implements CSourceHandler {
  			case AppConstants.BATCH_CREATE_REQUEST:
  			case AppConstants.BATCH_UPSERT_REQUEST:
  			case AppConstants.BATCH_UPDATE_REQUEST:
@@ -464,10 +504,10 @@ index e7894a0..5914474 100644
  		}
 diff --git a/HistoryEntityManager/src/test/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlushTest.java b/HistoryEntityManager/src/test/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlushTest.java
 new file mode 100644
-index 0000000..5b105c6
+index 0000000..1fed5b9
 --- /dev/null
 +++ b/HistoryEntityManager/src/test/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlushTest.java
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,226 @@
 +package eu.neclab.ngsildbroker.historyentitymanager.messaging;
 +
 +import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -530,6 +570,19 @@ index 0000000..5b105c6
 +				CivitasHistoryFlush.SINGLE + " [" + E1 + "]", UPDATE + " [" + E2 + "]", DELETE + " [" + E1 + ", " + E2 + "]"),
 +				steps.stream().map(step -> step.kind() + " "
 +						+ step.events().stream().map(BaseRequest::getFirstId).toList()).toList());
++	}
++
++	@Test
++	void everyWriteOfAnEntityHasAKind() {
++		assertEquals(CREATE, CivitasHistoryFlush.kind(AppConstants.CREATE_REQUEST));
++		assertEquals(AppConstants.BATCH_UPSERT_REQUEST, CivitasHistoryFlush.kind(AppConstants.UPSERT_REQUEST));
++		assertEquals(UPDATE, CivitasHistoryFlush.kind(AppConstants.APPEND_REQUEST));
++		assertEquals(UPDATE, CivitasHistoryFlush.kind(AppConstants.UPDATE_REQUEST));
++		assertEquals(DELETE, CivitasHistoryFlush.kind(AppConstants.DELETE_REQUEST));
++		for (int single : List.of(AppConstants.DELETE_ATTRIBUTE_REQUEST, AppConstants.REPLACE_ATTRIBUTE_REQUEST,
++				AppConstants.REPLACE_ENTITY_REQUEST, AppConstants.PARTIAL_UPDATE_REQUEST)) {
++			assertEquals(CivitasHistoryFlush.SINGLE, CivitasHistoryFlush.kind(single));
++		}
 +	}
 +
 +	@Test
