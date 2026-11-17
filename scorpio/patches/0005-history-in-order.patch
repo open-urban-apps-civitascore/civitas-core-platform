@@ -11,38 +11,27 @@ lost is logged at WARN. A flush that runs longer than 60 s is logged at WARN.
 Applies to the source of Scorpio (BSD-3-Clause), commit 59675831, after patches 0001 to 0004.
 ---
 diff --git a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
-index c22fbe1..da693ea 100644
+index ebc5304..046411d 100644
 --- a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
 +++ b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
-@@ -272,9 +272,25 @@ public class ConnectionManager {
- 	// connections in the number of tenants). Each use sets the search_path of the tenant on the connection; the
- 	// statements then run as upstream, each in its own transaction.
- 	private <T> Uni<T> inTenantSchema(String tenant, Function<SqlConnection, Uni<T>> work) {
--		return tenantSchema(tenant).onItem().transformToUni(schema -> tenantPool.withConnection(
--				conn -> conn.query("SET search_path TO " + CivitasTenantSchema.searchPath(schema)).execute()
--						.onItem().transformToUni(ignored -> work.apply(conn))));
-+		return tenantSchema(tenant).onItem()
-+				.transformToUni(schema -> tenantPool.withConnection(conn -> inSchema(conn, schema, work)));
-+	}
-+
-+	// CIVITAS/CORE patch 0005: the search_path of the tenant, then the work, on one connection.
-+	private static <T> Uni<T> inSchema(SqlConnection conn, String schema, Function<SqlConnection, Uni<T>> work) {
-+		return conn.query("SET search_path TO " + CivitasTenantSchema.searchPath(schema)).execute().onItem()
-+				.transformToUni(ignored -> work.apply(conn));
-+	}
-+
+@@ -306,6 +306,17 @@ public class ConnectionManager {
+ 		}
+ 	}
+ 
 +	// CIVITAS/CORE patch 0005: runs the work in one transaction in the database of the tenant.
 +	public <T> Uni<T> inTransaction(String tenant, Function<SqlConnection, Uni<T>> work) {
 +		if (isSchemaTenant(tenant)) {
-+			return tenantSchema(tenant).onItem()
-+					.transformToUni(schema -> tenantPool.withTransaction(conn -> inSchema(conn, schema, work)));
++			return withTenantSchema(tenant,
++					schema -> tenantPool.withTransaction(conn -> inSchema(conn, schema, work)));
 +		}
 +		PgPool client = tenant == null ? pgClient : tenant2Client.get(tenant);
 +		Uni<PgPool> pool = client != null ? Uni.createFrom().item(client) : getTenant(tenant, true);
 +		return pool.onItem().transformToUni(found -> found.withTransaction(work));
- 	}
- 
++	}
++
  	// CIVITAS/CORE, schema mode: the schema of a tenant, created and migrated on the first access, read or write.
+ 	// A schema with the migrations of the default tenant needs no Flyway run: the start of Scorpio stays fast
+ 	// with many tenants.
 diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlush.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/messaging/CivitasHistoryFlush.java
 new file mode 100644
 index 0000000..b04d741

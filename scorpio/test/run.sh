@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests the broker image SCORPIO_IMAGE: starts the test stack (docker-compose.yml), runs checks.sh,
-# restarts Scorpio, runs the checks after the restart, and removes the stack.
+# drops a tenant schema and runs the checks of the drop, restarts Scorpio, runs the checks after the
+# restart, and removes the stack.
 #   SCORPIO_IMAGE=<image> ./run.sh
 #   KEEP=true      keeps the stack for a look afterwards
 # The log of Scorpio goes to ../target/image-test-scorpio.log.
@@ -37,6 +38,29 @@ if grep -qF "Failed to write a history batch of 2 entities in tenant image-test-
     echo "  PASS  the broker writes the failed batch again entity by entity"
 else
     echo "  FAIL  the broker writes the failed batch again entity by entity (no failed batch of 2 entities in the log)"
+    rc=1
+fi
+# The drop procedure of the Operator (patches/README.md) on a tenant with data, while Scorpio runs.
+drop_tenant_schema() {
+    compose exec -T db psql -q -v ON_ERROR_STOP=1 -U ngb -d ngb -v tenant="image-test-drop-$RUN_ID" <<'SQL'
+SELECT format('DROP SCHEMA %I CASCADE', 'ngb_' || left(encode(sha256(convert_to(:'tenant', 'UTF8')), 'hex'), 32)) \gexec
+DELETE FROM tenant WHERE tenant_id = :'tenant';
+SQL
+}
+if drop_tenant_schema; then
+    compose run --rm checks dropped || rc=1
+    schemas=$(compose exec -T db psql -qtA -U ngb -d ngb -v tenant="image-test-drop-$RUN_ID" <<'SQL'
+SELECT count(*) FROM pg_namespace WHERE nspname = 'ngb_' || left(encode(sha256(convert_to(:'tenant', 'UTF8')), 'hex'), 32);
+SQL
+)
+    if [ "$schemas" = 1 ]; then
+        echo "  PASS  the broker creates the dropped tenant schema again"
+    else
+        echo "  FAIL  the broker creates the dropped tenant schema again (schemas: '$schemas')"
+        rc=1
+    fi
+else
+    echo "  FAIL  drop the tenant schema"
     rc=1
 fi
 compose restart scorpio

@@ -31,7 +31,7 @@ docker buildx build --platform linux/amd64 -t scorpio:local scorpio
 The build applies the patches in `patches/` and runs their tests (see `patches/README.md`).
 
 The dev environment builds the same image (`dev-environment/ngsi-ld/docker-compose.yml`, image
-`civitas/scorpio:6.0.1-patch9`). After a change of this directory, give the image a new name there,
+`civitas/scorpio:6.0.1-patch10`). After a change of this directory, give the image a new name there,
 so that `docker compose` builds it again. Behind a proxy:
 `docker compose build --build-arg MAVEN_OPTS="-Dhttps.proxyHost=... -Dhttps.proxyPort=..."`.
 
@@ -56,7 +56,8 @@ so that `docker compose` builds it again. Behind a proxy:
 
 `test/run.sh` starts the image with PostgreSQL (PostGIS), Kafka and WireMock, as the deployment runs
 it (one replica, schema mode, history on, read-only root file system), and checks the patches
-through the NGSI-LD API; `test/checks.sh` has the checks. The pipeline runs it
+through the NGSI-LD API, also after a tenant schema is dropped while Scorpio runs and after a
+restart; `test/checks.sh` has the checks. The pipeline runs it
 (`test-scorpio-image`) against the image it has built; the image gets its release tags only after
 the test. Locally, with any Docker (no buildx needed):
 

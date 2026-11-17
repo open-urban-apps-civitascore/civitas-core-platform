@@ -1525,7 +1525,7 @@ items #2542 to #2548 are built together in this branch. Integration test:
 | `scorpio/patches/0007-delete-attribute-with-datasetid.patch` | Deleting the instance of an attribute with a `datasetId` finds the instance |
 | `scorpio/test/` | Test of the built image (Datasets apart, subscriptions over a restart, paging, history); the CI job gates the release tags |
 | `scorpio/README.md`, `scorpio/patches/README.md` | Image, configuration, rights of the database user, operator notes |
-| `dev-environment/ngsi-ld/` | Builds the image as `civitas/scorpio:6.0.1-patch9`, `SCORPIO_TENANT_ISOLATION=schema`, user `scorpio` (owner of the database `ngb`, `initdb/01-scorpio.sql`), no health check (distroless) |
+| `dev-environment/ngsi-ld/` | Builds the image as `civitas/scorpio:6.0.1-patch10`, `SCORPIO_TENANT_ISOLATION=schema`, user `scorpio` (owner of the database `ngb`, `initdb/01-scorpio.sql`), no health check (distroless) |
 
 ### civitas-core-deployment#397
 

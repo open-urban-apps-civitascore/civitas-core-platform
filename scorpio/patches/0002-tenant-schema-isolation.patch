@@ -3,16 +3,17 @@ CIVITAS/CORE patch of Scorpio 6.0.1. See README.md.
 One PostgreSQL schema for each tenant instead of one database, selected with the environment
 variable SCORPIO_TENANT_ISOLATION (database | schema, default database). In schema mode the first
 access to a tenant, read or write, creates its schema. The default tenant stays in the schema
-"public" of the configured database.
+"public" of the configured database. When a tenant schema is dropped while Scorpio runs, the next use
+of the tenant creates a new, empty schema; it never falls back to the tables of the default tenant.
 
 Applies to the source of Scorpio (BSD-3-Clause), commit 59675831.
 ---
 diff --git a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/CivitasTenantSchema.java b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/CivitasTenantSchema.java
 new file mode 100644
-index 0000000..012fd60
+index 0000000..7f85128
 --- /dev/null
 +++ b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/CivitasTenantSchema.java
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,219 @@
 +package eu.neclab.ngsildbroker.commons.storage;
 +
 +import java.io.IOException;
@@ -86,6 +87,15 @@ index 0000000..012fd60
 +	/** The search_path of a tenant connection: its schema first, then "public" for PostGIS. */
 +	public static String searchPath(String schema) {
 +		return requireSafe(schema) + ",public";
++	}
++
++	/**
++	 * Checks that the schema exists and sets the search_path of the tenant, in one statement. The first column is
++	 * false when the schema does not exist.
++	 */
++	public static String useSchemaSql(String schema) {
++		return "SELECT to_regnamespace('" + requireSafe(schema) + "') IS NOT NULL, set_config('search_path', '"
++				+ searchPath(schema) + "', false)";
 +	}
 +
 +	public static String createSchemaSql(String schema) {
@@ -224,7 +234,7 @@ index 0000000..012fd60
 +	}
 +}
 diff --git a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
-index 64cf838..c22fbe1 100644
+index 64cf838..ebc5304 100644
 --- a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
 +++ b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
 @@ -6,7 +6,9 @@ import java.time.Duration;
@@ -338,7 +348,7 @@ index 64cf838..c22fbe1 100644
  		PgPool client;
  		if (tenant == null) {
  			client = pgClient;
-@@ -213,6 +263,46 @@ public class ConnectionManager {
+@@ -213,6 +263,75 @@ public class ConnectionManager {
  		}
  	}
  
@@ -351,9 +361,38 @@ index 64cf838..c22fbe1 100644
 +	// connections in the number of tenants). Each use sets the search_path of the tenant on the connection; the
 +	// statements then run as upstream, each in its own transaction.
 +	private <T> Uni<T> inTenantSchema(String tenant, Function<SqlConnection, Uni<T>> work) {
-+		return tenantSchema(tenant).onItem().transformToUni(schema -> tenantPool.withConnection(
-+				conn -> conn.query("SET search_path TO " + CivitasTenantSchema.searchPath(schema)).execute()
-+						.onItem().transformToUni(ignored -> work.apply(conn))));
++		return withTenantSchema(tenant, schema -> tenantPool.withConnection(conn -> inSchema(conn, schema, work)));
++	}
++
++	// CIVITAS/CORE, schema mode: when the schema of a tenant was dropped while Scorpio runs, forget it and use the
++	// tenant once more as on its first access, which creates a new, empty schema.
++	private <T> Uni<T> withTenantSchema(String tenant, Function<String, Uni<? extends T>> use) {
++		return tenantSchema(tenant).onItem().transformToUni(use).onFailure(MissingTenantSchema.class)
++				.recoverWithUni(e -> {
++					String schema = ((MissingTenantSchema) e).schema;
++					logger.warn("the schema " + schema + " of tenant " + tenant + " was dropped; creating it again");
++					tenantSchemas.remove(tenant, schema);
++					return tenantSchema(tenant).onItem().transformToUni(use);
++				}).onFailure(MissingTenantSchema.class).transform(e -> new ResponseException(ErrorType.InternalError,
++						"the schema of tenant " + tenant + " is not ready"));
++	}
++
++	// CIVITAS/CORE, schema mode: the search_path of the tenant, then the work, on one connection. PostgreSQL ignores
++	// a missing schema in the search_path, so without the check the work would use the tables of the default tenant.
++	private static <T> Uni<T> inSchema(SqlConnection conn, String schema, Function<SqlConnection, Uni<T>> work) {
++		return conn.query(CivitasTenantSchema.useSchemaSql(schema)).execute().onItem()
++				.transformToUni(rows -> Boolean.TRUE.equals(rows.iterator().next().getBoolean(0)) ? work.apply(conn)
++						: Uni.createFrom().failure(new MissingTenantSchema(schema)));
++	}
++
++	private static final class MissingTenantSchema extends RuntimeException {
++		private static final long serialVersionUID = 1L;
++		final String schema;
++
++		MissingTenantSchema(String schema) {
++			super("tenant schema " + schema + " does not exist", null, false, false);
++			this.schema = schema;
++		}
 +	}
 +
 +	// CIVITAS/CORE, schema mode: the schema of a tenant, created and migrated on the first access, read or write.
@@ -385,7 +424,7 @@ index 64cf838..c22fbe1 100644
  	private Uni<PgPool> getTenant(String tenant, boolean createDB) {
  		return determineTargetDataSource(tenant, createDB).onItem().transform(Unchecked.function(finalDataBase -> {
  			PoolOptions options = new PoolOptions();
-@@ -239,9 +329,15 @@ public class ConnectionManager {
+@@ -239,9 +358,15 @@ public class ConnectionManager {
  	}
  
  	private Uni<String> createDataSourceForTenantId(String tenantidvalue, boolean createDB) {
@@ -403,7 +442,7 @@ index 64cf838..c22fbe1 100644
  					AgroalDataSourceConfigurationSupplier configuration = new AgroalDataSourceConfigurationSupplier()
  							.dataSourceImplementation(DataSourceImplementation.AGROAL).metricsEnabled(false)
  							.connectionPoolConfiguration(
-@@ -251,6 +347,21 @@ public class ConnectionManager {
+@@ -251,6 +376,21 @@ public class ConnectionManager {
  													.principal(new NamePrincipal(username))
  													.credential(new SimplePassword(password))));
  					AgroalDataSource agroaldataSource = AgroalDataSource.from(configuration);
@@ -425,7 +464,7 @@ index 64cf838..c22fbe1 100644
  					flywayMigrate(agroaldataSource);
  
  					// Uni.createFrom().item(() -> {
-@@ -274,6 +385,9 @@ public class ConnectionManager {
+@@ -274,6 +414,9 @@ public class ConnectionManager {
  	}
  
  	public Uni<String> findDataBaseNameByTenantId(String tenant, boolean create) {
@@ -435,7 +474,7 @@ index 64cf838..c22fbe1 100644
  		String databasename = "ngb" + tenant.hashCode();
  		String databasenameWithoutHash = "ngb" + tenant;
  		return pgClient.preparedQuery("SELECT datname FROM pg_database where datname = $1 OR datname = $2")
-@@ -301,6 +415,30 @@ public class ConnectionManager {
+@@ -301,6 +444,30 @@ public class ConnectionManager {
  				});
  	}
  
@@ -466,7 +505,7 @@ index 64cf838..c22fbe1 100644
  	private Uni<Void> storeTenantdata(String tenantidvalue, String databasename) {
  		return pgClient.preparedQuery(
  				"INSERT INTO tenant (tenant_id, database_name) VALUES ($1, $2) ON CONFLICT(tenant_id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id")
-@@ -329,4 +467,29 @@ public class ConnectionManager {
+@@ -329,4 +496,29 @@ public class ConnectionManager {
  		return true;
  	}
  
@@ -498,10 +537,10 @@ index 64cf838..c22fbe1 100644
  }
 diff --git a/Commons/src/test/java/eu/neclab/ngsildbroker/commons/storage/CivitasTenantSchemaTest.java b/Commons/src/test/java/eu/neclab/ngsildbroker/commons/storage/CivitasTenantSchemaTest.java
 new file mode 100644
-index 0000000..4f8fe42
+index 0000000..249f024
 --- /dev/null
 +++ b/Commons/src/test/java/eu/neclab/ngsildbroker/commons/storage/CivitasTenantSchemaTest.java
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,143 @@
 +package eu.neclab.ngsildbroker.commons.storage;
 +
 +import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -558,6 +597,13 @@ index 0000000..4f8fe42
 +		assertEquals(SCHEMA + ",public", CivitasTenantSchema.searchPath(SCHEMA));
 +		assertThrows(IllegalArgumentException.class, () -> CivitasTenantSchema.searchPath("public"));
 +		assertThrows(IllegalArgumentException.class, () -> CivitasTenantSchema.createSchemaSql("x; DROP"));
++	}
++
++	@Test
++	void useSchemaChecksTheSchemaAndSetsTheSearchPath() {
++		assertEquals("SELECT to_regnamespace('" + SCHEMA + "') IS NOT NULL, set_config('search_path', '" + SCHEMA
++				+ ",public', false)", CivitasTenantSchema.useSchemaSql(SCHEMA));
++		assertThrows(IllegalArgumentException.class, () -> CivitasTenantSchema.useSchemaSql("x'); DROP"));
 +	}
 +
 +	@Test

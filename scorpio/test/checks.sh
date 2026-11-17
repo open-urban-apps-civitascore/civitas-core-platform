@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Checks of the broker image, run by run.sh in a container on the network of the test stack:
 #   checks.sh before   all checks; leaves a subscription for the restart
+#   checks.sh dropped  after run.sh dropped the schema of TENANT_DROP while Scorpio runs
 #   checks.sh after    after the restart of Scorpio: the subscription still notifies
-# Each tenant stands for one Dataset (the gateway sets NGSILD-Tenant from the route).
+# Each tenant stands for one Dataset (the gateway sets NGSILD-Tenant from the route). The empty tenant ""
+# is the default tenant (no header), which no client reaches through the gateway.
 set -uo pipefail
 
 PHASE=${1:?before or after}
@@ -18,6 +20,7 @@ TENANT_A="image-test-a-$RUN"
 TENANT_B="image-test-b-$RUN"
 TENANT_PAGES="image-test-pages-$RUN"
 TENANT_HISTORY="image-test-history-$RUN"
+TENANT_DROP="image-test-drop-$RUN"
 SUB="urn:ngsi-ld:Subscription:image-test-$RUN"
 WATCHED="urn:ngsi-ld:ParkingSpot:watched-$RUN"
 FAILURES=0
@@ -31,8 +34,11 @@ check() { # check <description> <expected> <actual>
 
 # ld <tenant> <method> <path> [body]: NGSI-LD request; prints the status, the body is in /tmp/body.
 ld() {
-    local args=(-s -o /tmp/body -w '%{http_code}' -X "$2" -H "NGSILD-Tenant: $1" -H 'Accept: application/json'
+    local args=(-s -o /tmp/body -w '%{http_code}' -X "$2" -H 'Accept: application/json'
         -H "Link: <$CTX_INTERNAL>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"")
+    if [ -n "$1" ]; then
+        args+=(-H "NGSILD-Tenant: $1")
+    fi
     if [ -n "${4-}" ]; then
         args+=(-H 'Content-Type: application/json' --data "$4")
     fi
@@ -395,6 +401,38 @@ history_attribute_delete() {
     check "the Temporal API shows no instance after deleteAll" "" "$(history "$TENANT_HISTORY" "$id" occupancy)"
 }
 
+dropped_setup() {
+    echo "== Dropped tenant schema: data before the drop"
+    local id="urn:ngsi-ld:ParkingSpot:dropped-$RUN"
+    check "create in the tenant whose schema run.sh drops" 201 "$(ld "$TENANT_DROP" POST /entities "$(spot "$id" 1 1)")"
+    check "create of the same ID in the default tenant" 201 "$(ld "" POST /entities "$(spot "$id" 9 1)")"
+    flushed "$TENANT_DROP"
+    flushed ""
+}
+
+dropped() {
+    echo "== Dropped tenant schema: the running broker uses a new, empty schema"
+    local id="urn:ngsi-ld:ParkingSpot:dropped-$RUN" new="urn:ngsi-ld:ParkingSpot:dropped-new-$RUN"
+    check "the tenant no longer has the entity" 404 "$(ld "$TENANT_DROP" GET "/entities/$id")"
+    check "a query of the tenant finds no entity" "200 0" \
+        "$(code=$(ld "$TENANT_DROP" GET "/entities?type=ParkingSpot"); echo "$code $(jq -r length /tmp/body)")"
+    check "the tenant has no history of the entity" 404 "$(ld "$TENANT_DROP" GET "/temporal/entities/$id")"
+    check "create the same ID again in the tenant" 201 "$(ld "$TENANT_DROP" POST /entities "$(spot "$id" 2 2)")"
+    check "create a new entity in the tenant" 201 "$(ld "$TENANT_DROP" POST /entities "$(spot "$new" 3 3)")"
+    check "the tenant reads its new value" "200 2" "$(current "$TENANT_DROP" "$id")"
+    check "the default tenant keeps its value" "200 9" "$(current "" "$id")"
+    check "the default tenant does not have the new entity" 404 "$(ld "" GET "/entities/$new")"
+    flushed "$TENANT_DROP"
+    check "the history of the tenant holds only the new value" "2" "$(history "$TENANT_DROP" "$id" occupancy)"
+    check "the history of the default tenant holds only its value" "9" "$(history "" "$id" occupancy)"
+}
+
+dropped_after_restart() {
+    echo "== Dropped tenant schema: after the restart"
+    check "the tenant keeps the value written after the drop" "200 2" \
+        "$(current "$TENANT_DROP" "urn:ngsi-ld:ParkingSpot:dropped-$RUN")"
+}
+
 wait_ready
 case "$PHASE" in
     before)
@@ -410,9 +448,14 @@ case "$PHASE" in
         history_missing_entity
         history_write_kinds
         history_attribute_delete
+        dropped_setup
+        ;;
+    dropped)
+        dropped
         ;;
     after)
         subscription_after_restart
+        dropped_after_restart
         ;;
     *)
         echo "unknown phase $PHASE"
