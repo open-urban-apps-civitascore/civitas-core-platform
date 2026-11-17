@@ -1,5 +1,5 @@
-import { UseMultiSessionReturn } from '@/components/uml-modeler/types/session'
-import { UmlModeler } from '@/components/uml-modeler/UmlModeler'
+import { DatastructureEditor } from '@/components/datastructure-editor/DatastructureEditor'
+import { UseMultiSessionReturn } from '@/components/datastructure-editor/types/session'
 
 interface StructureDefinitionTabProps {
   isReadOnly: boolean
@@ -13,7 +13,7 @@ export const StructureDefinitionTab = (props: StructureDefinitionTabProps) => {
   const { isReadOnly, isAvailable, modelSessionManager, dataStructureName, versionName, datastructureId } = props
 
   return (
-    <UmlModeler
+    <DatastructureEditor
       isReadOnly={isReadOnly || isAvailable}
       modelSessionManager={modelSessionManager}
       isMultiSessionMode={false}

@@ -1,7 +1,7 @@
 import { assert, describe, expect, it } from 'vitest'
 
-import { buildUMLModelPayload } from '@/components/uml-modeler/services/modelUploadService'
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import { buildDatastructureModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
+import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import { datastructureFixtures } from '@/test-support/datastructureFixtures'
 import type {
   Datastructure,
@@ -700,7 +700,7 @@ describe('root designation round-trip through persisted styles', () => {
       edges: [],
       lastModified: new Date(0),
       isDirty: false,
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const payload = mapDatastructureVersionFormToApiData(
       {
@@ -718,7 +718,7 @@ describe('root designation round-trip through persisted styles', () => {
     )
     // Serialize/deserialize like the persistence boundary does — a designation dropped by a
     // structured clone or JSON round-trip would silently degrade the diagram to ambiguous.
-    const persisted = JSON.parse(JSON.stringify(payload)) as { styles: UMLDiagram }
+    const persisted = JSON.parse(JSON.stringify(payload)) as { styles: DatastructureDiagram }
     const session = buildSessionFromVersion({ styles: persisted.styles, modelName: 'Struct' } as DatastructureVersion)
 
     const rebuilt = session.diagram.nodes.map(node => node.data.element)
@@ -755,7 +755,7 @@ describe('getDatastructureFieldOptions', () => {
   })
 
   const diagramOf = (nodes: unknown[], edges: unknown[] = []) =>
-    ({ id: 'diagram-1', name: 'Struct', nodes, edges }) as unknown as UMLDiagram
+    ({ id: 'diagram-1', name: 'Struct', nodes, edges }) as unknown as DatastructureDiagram
 
   const versionOf = (over: Partial<Pick<DatastructureVersion, 'model' | 'styles' | 'modelName'>>) =>
     ({ model: null, styles: null, modelName: 'Struct', ...over }) as DatastructureVersion
@@ -821,13 +821,16 @@ describe('the exported model survives a save/rehydrate round-trip', () => {
       modelName: 'Struct',
     }) as DatastructureVersionFormData
 
-  const noEdit = (diagram: UMLDiagram) => diagram
+  const noEdit = (diagram: DatastructureDiagram) => diagram
 
-  const roundTrip = (diagram: UMLDiagram, edit: (diagram: UMLDiagram) => UMLDiagram = noEdit) => {
-    const before = buildUMLModelPayload(diagram).model
+  const roundTrip = (
+    diagram: DatastructureDiagram,
+    edit: (diagram: DatastructureDiagram) => DatastructureDiagram = noEdit,
+  ) => {
+    const before = buildDatastructureModelPayload(diagram).model
     const persisted = JSON.parse(JSON.stringify(mapDatastructureVersionFormToApiData(formOf(), diagram, before)))
     const rehydrated = buildSessionFromVersion(persisted as DatastructureVersion).diagram
-    return { before, after: buildUMLModelPayload(edit(rehydrated)).model }
+    return { before, after: buildDatastructureModelPayload(edit(rehydrated)).model }
   }
 
   it.each(datastructureFixtures)('$label exports an equivalent model after rehydration', ({ diagram }) => {
@@ -887,7 +890,7 @@ describe('the exported model survives a save/rehydrate round-trip', () => {
   }
 
   it('moving a node changes no part of the exported model', () => {
-    const moveFirstNode = (diagram: UMLDiagram): UMLDiagram => ({
+    const moveFirstNode = (diagram: DatastructureDiagram): DatastructureDiagram => ({
       ...diagram,
       nodes: diagram.nodes.map((node, index) => (index === 0 ? { ...node, position: { x: 512, y: 64 } } : node)),
       viewport: { x: 10, y: 20, zoom: 2 },

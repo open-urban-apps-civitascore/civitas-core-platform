@@ -7,8 +7,8 @@ import {
   useStatusUpdateDatastructureVersion,
   useUpdateDatastructureVersion,
 } from '@/app/services/api/datastructures/versions/clientRequests'
-import { useMultiSessionManager } from '@/components/uml-modeler/hooks/use-multi-session-manager'
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import { useMultiSessionManager } from '@/components/datastructure-editor/hooks/use-multi-session-manager'
+import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import { rel } from '@/test-support/datastructureFixtures'
 import { DATASTRUCTURE_STATUS_TYPES, type DatastructureVersion } from '@/types/datastructures'
 
@@ -39,7 +39,7 @@ vi.mock('@/app/services/api/datastructures/versions/clientRequests', () => ({
   useUpdateDatastructureVersion: vi.fn(),
 }))
 
-vi.mock('@/components/uml-modeler/hooks/use-multi-session-manager', () => ({
+vi.mock('@/components/datastructure-editor/hooks/use-multi-session-manager', () => ({
   useMultiSessionManager: vi.fn(),
 }))
 
@@ -70,7 +70,7 @@ const invalidDiagram = () =>
     edges: [],
     lastModified: new Date(0),
     isDirty: false,
-  }) as unknown as UMLDiagram
+  }) as unknown as DatastructureDiagram
 
 const validDiagram = () =>
   ({
@@ -80,7 +80,7 @@ const validDiagram = () =>
     edges: [],
     lastModified: new Date(0),
     isDirty: false,
-  }) as unknown as UMLDiagram
+  }) as unknown as DatastructureDiagram
 
 /** validDiagram with the one class designated, rather than left to derivation. */
 const rootedSingleClassDiagram = () => {
@@ -116,7 +116,7 @@ const singleEnumDiagram = () =>
     edges: [],
     lastModified: new Date(0),
     isDirty: false,
-  }) as unknown as UMLDiagram
+  }) as unknown as DatastructureDiagram
 
 /** Two classes composing each other: every class is embedded, so the diagram has no root. */
 const rootlessDiagram = () =>
@@ -127,7 +127,7 @@ const rootlessDiagram = () =>
     edges: [rel('ab', 'composition', 'a', 'b'), rel('ba', 'composition', 'b', 'a')],
     lastModified: new Date(0),
     isDirty: false,
-  }) as unknown as UMLDiagram
+  }) as unknown as DatastructureDiagram
 
 /** The same two unconnected classes, but with one designated as root — a savable staged state. */
 const designatedRootDiagram = () => {
@@ -140,7 +140,7 @@ const designatedRootDiagram = () => {
     edges: [],
     lastModified: new Date(0),
     isDirty: false,
-  } as unknown as UMLDiagram
+  } as unknown as DatastructureDiagram
 }
 
 const version = (over: Partial<DatastructureVersion> = {}): DatastructureVersion =>
@@ -213,7 +213,7 @@ describe('useDatastructureVersion — save-flow gating for unexportable diagrams
 
     expect(saved).toBe(false)
     expect(toast.error).toHaveBeenCalledWith(
-      `datastructureVersions.errors.saveInvalidModel|umlModeler.rootValidation.${reason}`,
+      `datastructureVersions.errors.saveInvalidModel|datastructureEditor.rootValidation.${reason}`,
     )
     expect(updateVersion.mutateAsync).not.toHaveBeenCalled()
     expect(updateStatus.mutateAsync).not.toHaveBeenCalled()
@@ -298,7 +298,7 @@ describe('useDatastructureVersion — save-flow gating for unexportable diagrams
   })
 
   it('marking the only class as root does not change the saved model', async () => {
-    const modelOf = async (diagram: UMLDiagram) => {
+    const modelOf = async (diagram: DatastructureDiagram) => {
       const { hook, updateVersion } = setup(version({ styles: diagram }))
       act(() => hook.result.current.form.setValue('description', 'changed', { shouldDirty: true }))
       let saved: boolean | undefined
@@ -361,7 +361,7 @@ describe('useDatastructureVersion — class names', () => {
 
     expect(saved).toBe(false)
     expect(toast.error).toHaveBeenCalledWith(
-      'datastructureVersions.errors.saveInvalidModel|umlModeler.nameValidation.invalidNames',
+      'datastructureVersions.errors.saveInvalidModel|datastructureEditor.nameValidation.invalidNames',
     )
     expect(updateVersion.mutateAsync).not.toHaveBeenCalled()
   })
@@ -379,7 +379,7 @@ describe('useDatastructureVersion — class names', () => {
 
     expect(saved).toBe(false)
     expect(toast.error).toHaveBeenCalledWith(
-      'datastructureVersions.errors.saveInvalidModel|umlModeler.nameValidation.invalidNames',
+      'datastructureVersions.errors.saveInvalidModel|datastructureEditor.nameValidation.invalidNames',
     )
     expect(updateStatus.mutateAsync).not.toHaveBeenCalled()
   })

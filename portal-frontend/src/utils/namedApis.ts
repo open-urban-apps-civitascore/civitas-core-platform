@@ -1,6 +1,6 @@
 import proj4 from 'proj4'
 
-import { GEOJSON_REF_BASE } from '@/components/uml-modeler/services/jsonSchemaExportService'
+import { GEOJSON_REF_BASE } from '@/components/datastructure-editor/services/jsonSchemaExportService'
 import { crsOptions } from '@/const/crs'
 import { DataSink, DATASINK_TYPES } from '@/types/datasinks'
 import { DatastructureVersion } from '@/types/datastructures'

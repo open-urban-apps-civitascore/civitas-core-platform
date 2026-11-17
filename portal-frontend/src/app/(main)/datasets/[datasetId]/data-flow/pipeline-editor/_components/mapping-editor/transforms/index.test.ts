@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { UML_GEOMETRY_TYPES } from '@/components/uml-modeler/constants/umlTypes'
+import { GEOMETRY_TYPES } from '@/components/datastructure-editor/constants/attributeTypes'
 
 import { literalOutputPort, literalTypeOf, mappingRegistry } from './index'
 
@@ -45,7 +45,7 @@ describe('literalOutputPort', () => {
 
 describe('literal value placeholder', () => {
   it('shows a WKT example as the placeholder for every geometry type', () => {
-    for (const type of UML_GEOMETRY_TYPES) {
+    for (const type of GEOMETRY_TYPES) {
       const placeholders = mappingRegistry.byType.const.placeholders?.({ type, value: '' })
       expect(placeholders?.value.startsWith(type.toUpperCase()), `${type} WKT`).toBe(true)
     }

@@ -4,7 +4,7 @@
  * usePipelineSession Hook
  *
  * Multi-session management hook for pipeline editor.
- * Adapted from UML modeler's use-multi-session-manager.ts
+ * Adapted from datastructure editor's use-multi-session-manager.ts
  *
  */
 

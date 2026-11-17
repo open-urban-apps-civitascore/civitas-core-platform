@@ -4,7 +4,7 @@
  * PipelineTabBar Component
  *
  * Tab bar for managing multiple pipeline sessions.
- * Adapted from UML modeler's TabBar.tsx
+ * Adapted from datastructure editor's TabBar.tsx
  *
  */
 

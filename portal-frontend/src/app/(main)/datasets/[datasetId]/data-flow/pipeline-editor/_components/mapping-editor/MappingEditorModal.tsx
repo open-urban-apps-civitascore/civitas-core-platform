@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
+import { rootFailureMessage } from '@/components/datastructure-editor/services/rootFailureMessage'
 import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
 import type { ConnectionDragOrigin, PortStatus } from '@/components/node-editor'
 import {
@@ -21,7 +22,6 @@ import type { PortDef, TransformNodeData } from '@/components/node-editor/types'
 import { buildRegistry } from '@/components/node-editor/types'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { rootFailureMessage } from '@/components/uml-modeler/services/rootFailureMessage'
 import type { DatastructureVersion } from '@/types/datastructures'
 
 import { createRequirementState, type FrostCreateRequirements } from '../../_constants/frostPorts'
@@ -96,7 +96,7 @@ export const MappingEditorModal = ({
 }: MappingEditorModalProps) => {
   const t = useTranslations('pipelineEditor.mappingEditor')
   const tCommon = useTranslations('common')
-  const tUmlModeler = useTranslations('umlModeler')
+  const tDatastructureEditor = useTranslations('datastructureEditor')
 
   /**
    * Build a translated copy of the registry so PaletteShell renders
@@ -166,13 +166,13 @@ export const MappingEditorModal = ({
         toast.warning(
           t('diagramUnresolvable', {
             name: resolution.tree.name,
-            reason: rootFailureMessage(tUmlModeler, resolution.diagramFailure),
+            reason: rootFailureMessage(tDatastructureEditor, resolution.diagramFailure),
           }),
           { id: `diagram-unresolvable-${role}` },
         )
       }
     }
-  }, [open, sourceResolution, targetResolution, t, tUmlModeler])
+  }, [open, sourceResolution, targetResolution, t, tDatastructureEditor])
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
