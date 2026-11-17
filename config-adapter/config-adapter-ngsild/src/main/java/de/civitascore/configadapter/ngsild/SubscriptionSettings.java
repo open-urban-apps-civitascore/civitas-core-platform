@@ -110,7 +110,10 @@ record SubscriptionSettings(Boolean subscriptionsEnabled, List<String> allowlist
     return datasetPath(subscription, datasetId)
         .flatMap(rest -> {
           int start = rest.indexOf(CONTEXTS_PATH);
-          String id = start > 0 ? rest.substring(start + CONTEXTS_PATH.length()) : "";
+          if (start <= 0) {
+            return Optional.empty();
+          }
+          String id = rest.substring(start + CONTEXTS_PATH.length());
           return id.isEmpty() || id.contains("/") ? Optional.empty() : Optional.of(id);
         });
   }

@@ -167,9 +167,11 @@ class NgsiLdSagaHandlerTest {
     assertTrue(platform.requests.isEmpty());
   }
 
-  /** A release payload whose named APIs have the given standards and subscription switches. */
+  /**
+   * A release payload whose named APIs have the given standards and subscription switches, with one
+   * NGSI_LD sink of the entity type T.
+   */
   @SafeVarargs
-  /** A release payload with the named APIs and one NGSI_LD sink of the entity type T. */
   private static Map<String, Object> release(Map<String, Object>... namedApis) {
     Map<String, Object> payload = withSinks(dataset(DS), "T");
     payload.put("namedApis", List.of(namedApis));

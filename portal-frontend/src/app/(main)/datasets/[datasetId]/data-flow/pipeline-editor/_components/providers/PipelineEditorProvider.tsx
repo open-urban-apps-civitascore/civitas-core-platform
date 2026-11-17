@@ -37,7 +37,6 @@ import { useDatasetPermissions } from '@/hooks/use-dataset-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { useRemovalConfirmation } from '@/hooks/use-removal-confirmation'
 import type { DatasetRemovalState, DataSinkRemoval, PipelineSave, PlannedDataSink } from '@/types/dataSinkRemoval'
-import { DATASINK_TYPES } from '@/types/datasinks'
 import { isConnectorReadable } from '@/types/datasources'
 import {
   deletesStoredData,
@@ -87,13 +86,14 @@ import {
   buildPipelinePayload,
   createDataSinkSnapshot,
   createMappingSnapshot,
+  type DataSinkChangeKind,
+  dataSinkChangeKind,
   type DataSinkSnapshot,
   getRemovedMappingUrns,
   hasDataSinkChanged,
   hasMappingChanged,
   isDataSinkSavedInSnapshots,
   isDestructiveDataSinkChange,
-  isNgsiLdEntityTypeChange,
   type MappingSnapshot,
   MissingDataStructureUrnError,
   updateNodeData,
@@ -134,8 +134,7 @@ type PreparedSession = {
 const NEW_DATA_SINK_ID_PREFIX = 'new:'
 const UNSAVED_PIPELINE_ID_PREFIX = 'unsaved:'
 
-// The texts of the data-loss dialog: a table rebuild, a new NGSI-LD entity type, or a new Data structure
-// version of an NGSI-LD Data storage.
+// The texts of the data-loss dialog for each kind of destructive sink change.
 const DATA_LOSS_TEXTS = {
   table: { title: 'dataLoss.title', description: 'dataLoss.description', confirm: 'dataLoss.confirm' },
   ngsiLdEntityType: {
@@ -150,6 +149,9 @@ const DATA_LOSS_TEXTS = {
   },
 } as const
 type DataLossText = (typeof DATA_LOSS_TEXTS)[keyof typeof DATA_LOSS_TEXTS]
+
+// One save can change several sinks; the dialog names the most severe change.
+const DATA_LOSS_RANK: Record<DataSinkChangeKind, number> = { none: 0, ngsiLdVersion: 1, ngsiLdEntityType: 2, table: 3 }
 
 /**
  * What saving the session pipelines in this order removes, by session id. A session whose storage nodes cannot be read
@@ -805,15 +807,14 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     // A destructive sink change only risks data once the dataset's table physically exists.
     const isProvisioned = datasetQuery.data?.data?.provisioned ?? false
     // The sink types with a destructive change select the dialog text.
-    const destructiveSinkTypes: string[] = []
-    let hasNgsiLdEntityTypeChange = false
+    let dataLossKind: DataSinkChangeKind = 'none'
     if (isProvisioned) {
       for (const session of dirtySessions) {
         const snapshot = dataSinkSnapshotsRef.current[session.id] ?? {}
         try {
           for (const { nodeId, payload } of buildDataSinkPayloads(session.pipeline)) {
-            if (isDestructiveDataSinkChange(nodeId, payload, snapshot)) destructiveSinkTypes.push(payload.dataSinkType)
-            if (isNgsiLdEntityTypeChange(nodeId, payload, snapshot)) hasNgsiLdEntityTypeChange = true
+            const kind = dataSinkChangeKind(nodeId, payload, snapshot)
+            if (DATA_LOSS_RANK[kind] > DATA_LOSS_RANK[dataLossKind]) dataLossKind = kind
           }
         } catch (error) {
           // A schema-invalid sink document is reported properly by the per-session save loop below
@@ -823,7 +824,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
         }
       }
     }
-    const hasDestructiveChange = destructiveSinkTypes.length > 0
+    const hasDestructiveChange = dataLossKind !== 'none'
 
     // Claim the guard before awaiting the dialog: the confirmation is async, so without this a
     // second trigger (double-click, shortcut) would slip past the isSavingAll check above, reopen
@@ -965,11 +966,8 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     }
 
     try {
-      if (hasDestructiveChange) {
-        const isOnlyNgsiLd = destructiveSinkTypes.every(type => type === DATASINK_TYPES.NGSI_LD)
-        if (!isOnlyNgsiLd) setDataLossText(DATA_LOSS_TEXTS.table)
-        else
-          setDataLossText(hasNgsiLdEntityTypeChange ? DATA_LOSS_TEXTS.ngsiLdEntityType : DATA_LOSS_TEXTS.ngsiLdVersion)
+      if (dataLossKind !== 'none') {
+        setDataLossText(DATA_LOSS_TEXTS[dataLossKind])
         const isConfirmed = await confirmDataLoss()
         if (!isConfirmed) return false
       }
