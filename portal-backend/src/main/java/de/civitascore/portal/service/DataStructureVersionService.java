@@ -202,8 +202,9 @@ public class DataStructureVersionService
   /**
    * Stores the input's model (styles merged in as {@code x-ui-styles} by the gateway) in Model
    * Forge (the version authority) and mirrors the assigned versioned URN and version string onto
-   * the shell. Skipped when the input carries no model — a draft without a model stays unpinned, an
-   * update without a model keeps the version's current content pin.
+   * the shell. A version that holds a model already has it overwritten in place, so its pin and
+   * version name stay. Skipped when the input carries no model — a draft without a model stays
+   * unpinned, an update without a model keeps the version's current content pin.
    *
    * @param entity the data structure version entity
    * @param input the input DTO carrying the model and its styles
@@ -224,6 +225,17 @@ public class DataStructureVersionService
     // Before anything is written: a refused write must leave no trace in the registry.
     modelReferenceAuthorizer.authorizeWrite(
         parent.getId(), input.getModel(), input.getStyles(), entity.getModelUrn());
+    if (entity.getModelUrn() != null) {
+      modelRegistryGateway.overwriteModel(
+          entity.getModelUrn(),
+          parent.getId(),
+          parent.getName(),
+          input.getModel(),
+          input.getStyles());
+      return;
+    }
+    // Keyed on the stored pin rather than on how the version was saved, so a model arriving on a
+    // later save still starts a major.
     ModelRegistryGateway.ModelPin pin =
         modelRegistryGateway.storeModel(
             Optional.ofNullable(parent.getModelLogicalUrn()),
@@ -231,15 +243,8 @@ public class DataStructureVersionService
             parent.getName(),
             input.getModel(),
             input.getStyles(),
-            // A version's first model starts a new major and has no number to count from;
-            // changing a model it already has advances the minor from the version's own number, so
-            // the revision stays inside its major. Keyed on the stored pin rather than on how the
-            // version was saved, so a model arriving on a later save still starts a major.
-            entity.getModelUrn() == null ? VersionBump.MAJOR : VersionBump.MINOR,
-            entity.getModelUrn() == null ? null : entity.getVersion());
-    if (entity.getModelUrn() == null) {
-      requireNewModelVersion(parent.getId(), pin);
-    }
+            VersionBump.MAJOR);
+    requireNewModelVersion(parent.getId(), pin);
     if (parent.getModelLogicalUrn() == null) {
       parent.setModelLogicalUrn(pin.logicalUrn());
     }

@@ -81,7 +81,7 @@ class DataStructureVersionServiceTest {
     // Model Forge is the version authority: storing a model returns the assigned pin. Lenient so
     // tests that never store a model (early-throw / no-model paths) don't trip strict stubbing.
     lenient()
-        .when(modelRegistryGateway.storeModel(any(), any(), any(), any(), any(), any(), any()))
+        .when(modelRegistryGateway.storeModel(any(), any(), any(), any(), any(), any()))
         .thenReturn(
             new ModelRegistryGateway.ModelPin(
                 "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000016",
@@ -432,7 +432,6 @@ class DataStructureVersionServiceTest {
               any(),
               eq(Map.of("title", "Observation")),
               eq(Map.of("color", "blue")),
-              any(),
               any());
       assertThat(result.getVersion()).isEqualTo("1.0.0");
       assertThat(result.getModelUrn())
@@ -475,8 +474,7 @@ class DataStructureVersionServiceTest {
               any(),
               any(),
               any(),
-              eq(VersionBump.MAJOR),
-              any());
+              eq(VersionBump.MAJOR));
     }
 
     @Test
@@ -506,12 +504,12 @@ class DataStructureVersionServiceTest {
       dataStructureVersionService.update(versionId, input);
 
       verify(modelRegistryGateway)
-          .storeModel(any(), any(), any(), any(), any(), eq(VersionBump.MAJOR), isNull());
+          .storeModel(any(), any(), any(), any(), any(), eq(VersionBump.MAJOR));
     }
 
     @Test
-    @DisplayName("Changing a model a version already has advances its minor")
-    void editAdvancesTheMinor() {
+    @DisplayName("Changing a model a version already has overwrites it and keeps its name")
+    void editOverwritesTheVersion() {
       UUID versionId = UUID.randomUUID();
       UUID dataStructureId = UUID.randomUUID();
       DataStructure dataStructure = new DataStructure();
@@ -535,10 +533,19 @@ class DataStructureVersionServiceTest {
       when(dataStructureVersionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
       when(dataStructureService.findByIdOrThrow(dataStructureId)).thenReturn(dataStructure);
 
-      dataStructureVersionService.update(versionId, input);
+      DataStructureVersion result = dataStructureVersionService.update(versionId, input);
 
       verify(modelRegistryGateway)
-          .storeModel(any(), any(), any(), any(), any(), eq(VersionBump.MINOR), eq("2.4.0"));
+          .overwriteModel(
+              eq(
+                  "urn:core:platform:civitas:element:common:7c96ac2d-1fad-817a-a9b0-c7374bba1952:2.4.0"),
+              eq(dataStructureId),
+              any(),
+              eq(Map.of("title", "Replaced")),
+              any());
+      verify(modelRegistryGateway, org.mockito.Mockito.never())
+          .storeModel(any(), any(), any(), any(), any(), any());
+      assertThat(result.getVersion()).isEqualTo("2.4.0");
     }
 
     @Test
@@ -560,7 +567,7 @@ class DataStructureVersionServiceTest {
       DataStructureVersion result = dataStructureVersionService.create(input);
 
       verify(modelRegistryGateway, org.mockito.Mockito.never())
-          .storeModel(any(), any(), any(), any(), any(), any(), any());
+          .storeModel(any(), any(), any(), any(), any(), any());
       assertThat(result.getVersion()).isNull();
       assertThat(result.getModelUrn()).isNull();
     }
@@ -667,9 +674,7 @@ class DataStructureVersionServiceTest {
       order
           .verify(modelReferenceAuthorizer)
           .authorizeWrite(dataStructure.getId(), input.getModel(), null, STORED_PIN);
-      order
-          .verify(modelRegistryGateway)
-          .storeModel(any(), any(), any(), any(), any(), any(), any());
+      order.verify(modelRegistryGateway).overwriteModel(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -689,8 +694,7 @@ class DataStructureVersionServiceTest {
 
       assertThatThrownBy(() -> dataStructureVersionService.create(input))
           .isInstanceOf(ModelReferenceNotAvailableException.class);
-      verify(modelRegistryGateway, never())
-          .storeModel(any(), any(), any(), any(), any(), any(), any());
+      verify(modelRegistryGateway, never()).storeModel(any(), any(), any(), any(), any(), any());
       verify(dataStructureVersionRepository, never()).save(any());
     }
 
@@ -712,8 +716,7 @@ class DataStructureVersionServiceTest {
 
       DataStructureVersion result = dataStructureVersionService.update(versionId, input);
 
-      verify(modelRegistryGateway, never())
-          .storeModel(any(), any(), any(), any(), any(), any(), any());
+      verify(modelRegistryGateway, never()).storeModel(any(), any(), any(), any(), any(), any());
       assertThat(result.getModelUrn()).isEqualTo(STORED_PIN);
     }
   }
@@ -771,8 +774,7 @@ class DataStructureVersionServiceTest {
       assertThat(copy.getDataStructure()).isSameAs(dataStructure);
       assertThat(copy.getModelUrn()).isEqualTo(COPY_PIN.versionedUrn());
       assertThat(copy.getVersion()).isEqualTo("3.0.0");
-      verify(modelRegistryGateway, never())
-          .storeModel(any(), any(), any(), any(), any(), any(), any());
+      verify(modelRegistryGateway, never()).storeModel(any(), any(), any(), any(), any(), any());
     }
 
     @Test

@@ -12,13 +12,17 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.modelforge.contract.ArtifactId;
+import de.civitascore.modelforge.contract.ArtifactKind;
 import de.civitascore.modelforge.contract.ArtifactWriteResult;
 import de.civitascore.modelforge.contract.CopyVersionCommand;
 import de.civitascore.modelforge.contract.DependencyClosureView;
 import de.civitascore.modelforge.contract.DependencyGraphView;
 import de.civitascore.modelforge.contract.DependencyQuery;
 import de.civitascore.modelforge.contract.ImportResult;
+import de.civitascore.modelforge.contract.ImportSchemaCommand;
+import de.civitascore.modelforge.contract.OverwriteVersionCommand;
 import de.civitascore.modelforge.facade.ModelForge;
+import de.civitascore.modelforge.urn.UrnParser;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ModelMissingException;
 import java.util.HashMap;
@@ -212,7 +216,7 @@ class ModelRegistryGatewayTest {
       model.put("$id", id);
       model.put("type", "object");
       return gateway.storeModel(
-          existingLogicalUrn, HOST_ID, "Host", model, null, VersionBump.MINOR, "1.0.0");
+          existingLogicalUrn, HOST_ID, "Host", model, null, VersionBump.MINOR);
     }
 
     @Test
@@ -240,6 +244,104 @@ class ModelRegistryGatewayTest {
                   new ArtifactId(HOST_DATA_STRUCTURE_URN + ":1.1.0"), List.of(), Map.of()));
 
       assertThat(store(HOST_DATA_STRUCTURE_URN).logicalUrn()).isEqualTo(HOST_DATA_STRUCTURE_URN);
+    }
+  }
+
+  @Nested
+  @DisplayName("overwriting a stored version")
+  class OverwritingAStoredVersion {
+
+    private static final String SINK =
+        "urn:core:platform:civitas:datasink:common:6ddf8001-3ba6-83db-8d23-b547419c1ff2";
+    private static final String STRUCTURE =
+        "urn:core:platform:civitas:datastructure:common:0b6f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
+
+    @Test
+    @DisplayName("stores a payload's later content as its one version 1.0.0")
+    void overwritesThePayloadsOneVersion() {
+      ArtifactId pinned = new ArtifactId(SINK + ":1.0.0");
+      when(modelForge.existing(List.of(pinned))).thenReturn(Set.of(pinned));
+      when(modelForge.overwriteVersion(any()))
+          .thenReturn(new ArtifactWriteResult(pinned, Map.of()));
+
+      ModelRegistryGateway.ModelPin pin =
+          gateway.storePayload(
+              PayloadKind.DATA_SINK,
+              Optional.of(SINK),
+              UUID.randomUUID(),
+              "Sink",
+              Map.of("connectionType", "frost"),
+              null);
+
+      ArgumentCaptor<OverwriteVersionCommand> command =
+          ArgumentCaptor.forClass(OverwriteVersionCommand.class);
+      verify(modelForge).overwriteVersion(command.capture());
+      assertThat(command.getValue().artifactId()).isEqualTo(pinned);
+      assertThat(command.getValue().kind()).isEqualTo(ArtifactKind.DATA_SINK);
+      assertThat(pin.versionedUrn()).isEqualTo(SINK + ":1.0.0");
+      verify(modelForge, never()).saveArtifact(any());
+    }
+
+    @Test
+    @DisplayName("refuses a payload whose version 1.0.0 the registry does not hold")
+    void refusesAPayloadWithoutItsVersion() {
+      when(modelForge.existing(any())).thenReturn(Set.of());
+
+      assertThatThrownBy(() ->
+              gateway.storePayload(
+                  PayloadKind.DATA_SINK,
+                  Optional.of(SINK),
+                  UUID.randomUUID(),
+                  "Sink",
+                  Map.of("connectionType", "frost"),
+                  null))
+          .isInstanceOf(ModelMissingException.class);
+      verify(modelForge, never()).overwriteVersion(any());
+    }
+
+    @Test
+    @DisplayName("replaces a Data Structure version through the import, naming the version")
+    void overwritesADataStructureVersionThroughTheImport() {
+      ArtifactId pinned = new ArtifactId(STRUCTURE + ":2.0.0");
+      UUID dataStructureId = UrnParser.idFromUrn(STRUCTURE);
+      when(modelForge.existing(List.of(pinned))).thenReturn(Set.of(pinned));
+      when(modelForge.importSchema(any()))
+          .thenReturn(new ImportResult(pinned, List.of(), Map.of()));
+
+      gateway.overwriteModel(
+          pinned.value(), dataStructureId, "Weather", Map.of("$defs", Map.of()), null);
+
+      ArgumentCaptor<ImportSchemaCommand> command =
+          ArgumentCaptor.forClass(ImportSchemaCommand.class);
+      verify(modelForge).importSchema(command.capture());
+      assertThat(command.getValue().overwriteVersion()).isEqualTo("2.0.0");
+      assertThat(command.getValue().dataStructureId()).isEqualTo(dataStructureId);
+    }
+
+    @Test
+    @DisplayName("replaces a model pinned as an Element as that Element")
+    void overwritesAnElementPinnedModelAsTheElement() {
+      ArtifactId pinned =
+          new ArtifactId(STRUCTURE.replace(":datastructure:", ":element:") + ":1.0.0");
+      when(modelForge.existing(List.of(pinned))).thenReturn(Set.of(pinned));
+      when(modelForge.overwriteVersion(any()))
+          .thenReturn(new ArtifactWriteResult(pinned, Map.of()));
+
+      gateway.overwriteModel(
+          pinned.value(),
+          UrnParser.idFromUrn(STRUCTURE),
+          "Weather",
+          Map.of("type", "object"),
+          null);
+
+      verify(modelForge)
+          .overwriteVersion(
+              new OverwriteVersionCommand(
+                  pinned,
+                  ArtifactKind.ELEMENT,
+                  new ObjectMapper().valueToTree(Map.of("type", "object")),
+                  null));
+      verify(modelForge, never()).importSchema(any());
     }
   }
 

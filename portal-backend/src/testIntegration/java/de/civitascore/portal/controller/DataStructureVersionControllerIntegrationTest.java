@@ -23,7 +23,6 @@ import de.civitascore.portal.model.output.DataStructureVersionOutputDTO;
 import de.civitascore.portal.model.output.summary.DataStructureSummaryDTO;
 import de.civitascore.portal.model.output.summary.DataStructureVersionUsageSummaryDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
-import de.civitascore.portal.modelregistry.VersionBump;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureRepository;
@@ -491,9 +490,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
 
       DataStructureVersionOutputDTO output = response.getBody();
       assertThat(output.getId()).isEqualTo(versionId1);
-      assertThat(output.getVersion())
-          .as("Editing a version advances the minor inside its own major, not from the newest")
-          .isEqualTo("1.1.0");
+      assertThat(output.getVersion()).as("Saving a version keeps its name").isEqualTo("1.0.0");
       assertThat(output.getDescription()).isEqualTo("Updated description with a replaced model");
       assertThat(output.getDataStructureVersionStatus())
           .as("Status should remain DRAFT (not changed by update)")
@@ -821,18 +818,12 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     private DataStructureVersion versionInTheModelLineOf(UUID versionId) {
       DataStructureVersion owner = dataStructureVersionRepository.findById(versionId).orElseThrow();
       DataStructure structure = dataStructureRepository.findById(dataStructureId).orElseThrow();
-      ModelRegistryGateway.ModelPin pin =
-          modelRegistryGateway.storeModel(
-              Optional.of(structure.getModelLogicalUrn()),
-              structure.getId(),
-              structure.getName(),
-              portalData.dataStructureVersionModel("Sharing"),
-              null,
-              VersionBump.MINOR,
-              owner.getVersion());
-      assertThat(pin.version()).startsWith("1.").isNotEqualTo(owner.getVersion());
-      return portalData.dataStructureVersion(
-          structure, b -> b.modelUrn(pin.versionedUrn()).version(pin.version()));
+      String pin =
+          portalData.storeMinorModel(
+              owner.getModelUrn(), portalData.dataStructureVersionModel("Sharing"));
+      String version = UrnParser.versionFromUrn(pin);
+      assertThat(version).startsWith("1.").isNotEqualTo(owner.getVersion());
+      return portalData.dataStructureVersion(structure, b -> b.modelUrn(pin).version(version));
     }
 
     private boolean inUse(UUID versionId) {
@@ -1931,9 +1922,8 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     }
 
     @Test
-    @DisplayName(
-        "Editing the copy of a single-root model advances the minor within the copy's major")
-    void editingTheCopyOfASingleRootModelAdvancesItsMinor() {
+    @DisplayName("Editing the copy of a single-root model keeps the copy's version")
+    void editingTheCopyOfASingleRootModelKeepsItsVersion() {
       DataStructureVersionOutputDTO copy = duplicateCreated(dataStructureId, versionId1);
 
       ResponseEntity<DataStructureVersionOutputDTO> edited =
@@ -1946,7 +1936,8 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
               getOutputTypeReference());
 
       assertThat(edited.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(edited.getBody().getVersion()).isEqualTo("3.1.0");
+      assertThat(edited.getBody().getVersion()).isEqualTo(copy.getVersion());
+      assertThat(edited.getBody().getModelUrn()).isEqualTo(copy.getModelUrn());
       assertThat(edited.getBody().getModel()).containsEntry("title", "Model1Edited");
       assertThat(get(dataStructureId, versionId1).getModel()).containsEntry("title", "Model1");
     }
@@ -1954,7 +1945,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @Test
     @DisplayName(
         "Duplicating an older version of a $defs library copies that version's members, and an"
-            + " edit of the copy advances its minor")
+            + " edit of the copy keeps its version")
     void duplicatingAnOlderLibraryVersionCopiesItsMembers() {
       DataStructure structure = portalData.dataStructure(b -> b.name("Library"));
       DataStructureVersion first =
@@ -1981,8 +1972,9 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
                   Map.of("model", library(List.of("Person", "Phone"))), createAuthHeaders()),
               getOutputTypeReference());
       assertThat(edited.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(edited.getBody().getVersion()).isEqualTo("3.1.0");
+      assertThat(edited.getBody().getVersion()).isEqualTo("3.0.0");
       assertThat(membersOf(edited.getBody())).containsOnlyKeys("Person", "Phone");
+      assertThat(membersOf(get(structure.getId(), first.getId()))).containsOnlyKeys("Person");
     }
 
     @SuppressWarnings("unchecked")
