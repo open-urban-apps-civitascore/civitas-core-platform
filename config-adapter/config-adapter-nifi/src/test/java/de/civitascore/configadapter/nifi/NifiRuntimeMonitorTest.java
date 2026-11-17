@@ -233,6 +233,30 @@ class NifiRuntimeMonitorTest {
   }
 
   @Test
+  void anErrorIsPublishedAgainOnceAMinuteOfPollsHasPassed() throws Exception {
+    when(client.readRuntimeStatus("pg-1", bulletins)).thenReturn(FAILING);
+    try (NifiRuntimeMonitor everyTwentySeconds =
+        new NifiRuntimeMonitor(client, Duration.ofSeconds(20).toMillis())) {
+      everyTwentySeconds.setPublisher(published::add);
+      everyTwentySeconds.register(PIPELINE_ID, "ds-1", "pg-1");
+
+      everyTwentySeconds.poll();
+      everyTwentySeconds.poll();
+      everyTwentySeconds.poll();
+      assertEquals(1, published.size());
+
+      everyTwentySeconds.poll();
+    }
+
+    assertEquals(2, published.size());
+    Map<String, Object> first = published.getFirst();
+    Map<String, Object> repeated = published.getLast();
+    assertEquals("ERROR", repeated.get("status"));
+    assertEquals(first.get("message"), repeated.get("message"));
+    assertNotEquals(first.get("eventId"), repeated.get("eventId"));
+  }
+
+  @Test
   void anErrorOfAnotherProcessorPublishesErrorAndStopsNothing() throws Exception {
     when(client.readRuntimeStatus("pg-1", bulletins)).thenReturn(FAILING);
 

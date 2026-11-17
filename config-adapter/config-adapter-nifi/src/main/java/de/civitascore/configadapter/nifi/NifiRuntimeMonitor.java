@@ -30,32 +30,31 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Polls NiFi runtime state and emits only state transitions for registered pipelines, except for
- * the STOPPED event of a pipeline it stopped, which it repeats until the pipeline is registered or
- * unregistered again.
+ * Polls NiFi runtime state and emits the state transitions of registered pipelines. It repeats the
+ * ERROR of a pipeline while it lasts, and the STOPPED event of a pipeline it stopped until the
+ * pipeline is registered or unregistered again.
  */
 final class NifiRuntimeMonitor implements AutoCloseable {
   private static final Logger LOG = LoggerFactory.getLogger(NifiRuntimeMonitor.class);
   // Consecutive healthy polls required before a recovered pipeline is reported OK again, so a
   // flapping pipeline does not emit an OK/ERROR storm.
   private static final int HEALTHY_ROUNDS_FOR_RECOVERY = 3;
-  // The portal backend can apply the deployment result of a saga after the STOPPED event of a
-  // pipeline that saga deployed, because the two travel on different topics; the repeat corrects
-  // the resulting OK.
-  private static final Duration STOPPED_REPEAT_INTERVAL = Duration.ofMinutes(1);
+  // The portal backend can apply the deployment result of a saga after the ERROR or STOPPED event
+  // of a pipeline that saga deployed, because the two travel on different topics; the repeat
+  // corrects the resulting OK.
+  private static final Duration REPEAT_INTERVAL = Duration.ofMinutes(1);
   private final NifiRestClient client;
   private final ScheduledExecutorService executor;
   private final Map<String, Pipeline> pipelines = new ConcurrentHashMap<>();
   // Pipelines this monitor stopped. Discovery still finds their process groups, so it must skip
   // them until a deployment registers them again.
   private final Map<String, StoppedPipeline> stoppedPipelines = new ConcurrentHashMap<>();
-  private final long pollsPerStoppedRepeat;
+  private final long pollsPerRepeat;
   private volatile PipelineStatusPublisher publisher;
 
   NifiRuntimeMonitor(NifiRestClient client, long intervalMs) {
     this.client = client;
-    this.pollsPerStoppedRepeat =
-        Math.max(1, Math.ceilDiv(STOPPED_REPEAT_INTERVAL.toMillis(), intervalMs));
+    this.pollsPerRepeat = Math.max(1, Math.ceilDiv(REPEAT_INTERVAL.toMillis(), intervalMs));
     this.executor =
         Executors.newSingleThreadScheduledExecutor(r -> {
           Thread thread = new Thread(r, "nifi-runtime-monitor");
@@ -149,7 +148,7 @@ final class NifiRuntimeMonitor implements AutoCloseable {
 
   private void repeatStoppedEvents() {
     for (StoppedPipeline stopped : stoppedPipelines.values()) {
-      if (stopped.countPoll() % pollsPerStoppedRepeat == 0) {
+      if (stopped.countPoll() % pollsPerRepeat == 0) {
         repeat(stopped.event());
       }
     }
@@ -176,18 +175,24 @@ final class NifiRuntimeMonitor implements AutoCloseable {
   }
 
   /**
-   * Decides whether this poll's status is a transition worth publishing, updating the pipeline's
-   * debounce state. An ERROR is published as soon as the pipeline leaves the OK state (once, not on
-   * every subsequent poll — a persistent failure whose bulletin text varies must not re-fire). A
-   * return to OK is only published after {@link #HEALTHY_ROUNDS_FOR_RECOVERY} consecutive healthy
-   * polls, so a flapping pipeline does not emit an OK/ERROR storm.
+   * Decides whether this poll's status is worth publishing, updating the pipeline's debounce state.
+   * An ERROR is published as soon as the pipeline leaves the OK state and then once a minute while
+   * it lasts, not on every poll. A return to OK is only published after {@link
+   * #HEALTHY_ROUNDS_FOR_RECOVERY} consecutive healthy polls, so a flapping pipeline does not emit
+   * an OK/ERROR storm.
    */
-  private static boolean shouldPublish(Pipeline pipeline, RuntimeStatus status) {
+  private boolean shouldPublish(Pipeline pipeline, RuntimeStatus status) {
     if (!status.healthy()) {
       pipeline.healthyStreak(0);
       boolean wasError = pipeline.lastPublishedError();
       pipeline.lastPublishedError(true);
-      return !wasError;
+      if (!wasError) {
+        pipeline.errorPolls(0);
+        return true;
+      }
+      long polls = pipeline.errorPolls() + 1;
+      pipeline.errorPolls(polls);
+      return polls % pollsPerRepeat == 0;
     }
     int streak = pipeline.healthyStreak() + 1;
     pipeline.healthyStreak(streak);
@@ -260,6 +265,8 @@ final class NifiRuntimeMonitor implements AutoCloseable {
     // OK recovery event).
     private volatile boolean lastPublishedError;
     private volatile int healthyStreak;
+    // Polls in error since the last published ERROR (gates its repeat).
+    private volatile long errorPolls;
 
     private Pipeline(String pipelineId, String datasetId, String processGroupId) {
       this.pipelineId = pipelineId;
@@ -297,6 +304,14 @@ final class NifiRuntimeMonitor implements AutoCloseable {
 
     void healthyStreak(int value) {
       healthyStreak = value;
+    }
+
+    long errorPolls() {
+      return errorPolls;
+    }
+
+    void errorPolls(long value) {
+      errorPolls = value;
     }
   }
 }
