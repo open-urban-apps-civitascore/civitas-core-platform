@@ -23,7 +23,7 @@ public final class TestContainerImages {
   public static final String KEYCLOAK = "quay.io/keycloak/keycloak:26.8.2";
 
   // renovate: datasource=docker
-  public static final String KAFKA = "apache/kafka:3.9.2";
+  public static final String KAFKA = "apache/kafka:4.4.0";
 
   // renovate: datasource=docker
   public static final String MOSQUITTO = "eclipse-mosquitto:2.0.22";
