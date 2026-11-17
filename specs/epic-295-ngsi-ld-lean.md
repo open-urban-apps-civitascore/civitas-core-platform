@@ -166,7 +166,7 @@ and its children 300–305.
   need a login; there are no anonymous writes (Decision log).
 - A generic write gateway for all APIs.
 - Deleting the empty schema of a deleted Dataset. Scorpio has no API to delete a
-  tenant; the Operator can drop it (section 8).
+  tenant (section 8).
 
 ### Work items
 
@@ -855,9 +855,7 @@ Feature: NGSI-LD API for Datasets, lean variant
   installed once in the schema `public`. Do not create other tables or
   functions in `public` of this database: a tenant schema must have the same
   objects as `public` (patch 0002).
-- A deleted Dataset leaves an empty schema `ngb_<hash>`. To remove it, the
-  Operator runs `DROP SCHEMA <schema> CASCADE` and deletes its row from the
-  table `tenant` (`scorpio/patches/README.md`).
+- A deleted Dataset leaves an empty schema `ngb_<hash>` in the database.
 - Switching NGSI-LD off does not delete NGSI-LD data. To remove it, delete the
   NGSI-LD Datasets before switching off, or drop the broker database after
   switching off. Datasets can still be unreleased and deleted when NGSI-LD is
@@ -1517,13 +1515,13 @@ items #2542 to #2548 are built together in this branch. Integration test:
 |---|---|
 | `scorpio/Dockerfile` | Build from the pinned source of 6.0.1 (SHA-256 checked), `git apply` of `scorpio/patches/*.patch`, Maven build with the tests `Civitas*Test`; runtime `gcr.io/distroless/java21-debian12:nonroot` pinned by digest |
 | `scorpio/patches/0001-keep-jsonldContext-of-subscriptions.patch` | Q23 (`SubscriptionController`, `SubscriptionService`, `SubscriptionTools`, `CivitasJsonldContextTest`) |
-| `scorpio/patches/0002-tenant-schema-isolation.patch` | D18, C15 (`ConnectionManager`: one pool for all named tenants without a statement cache, `search_path` set on each use, statements in autocommit as upstream, except a history batch (patch 0005); schema created and migrated once on the first access, Flyway on a worker thread and only when the schema is behind the default tenant; new `CivitasTenantSchema` with the schema name, the rewrite of `public.` in the migrations for Flyway and the completeness check; `CivitasTenantSchemaTest`) |
+| `scorpio/patches/0002-tenant-schema-isolation.patch` | D18, C15 (`ConnectionManager`: one pool for all named tenants without a statement cache, `search_path` set on each use together with a check of the schema and its last migration, statements in autocommit as upstream, except a history batch (patch 0005); schema created and migrated once on the first access, Flyway on a worker thread and only when the schema is behind the default tenant; new `CivitasTenantSchema` with the schema name, the rewrite of `public.` in the migrations for Flyway and the completeness check; `CivitasTenantSchemaTest`) |
 | `scorpio/patches/0003-load-subscription-context-of-tenants.patch` | `SubscriptionInfoDAO.loadSubscriptions` reads the context of a tenant subscription from the default tenant |
 | `scorpio/patches/0004-blocking-subscription-sync-handlers.patch` | The Kafka handlers of the subscription sync run on a worker thread, so a message during the start does not make the start of the subscription service fail |
 | `scorpio/patches/0005-history-in-order.patch` | The history of a tenant is written in the order of its changes, one write run at a time, each batch in one transaction; a failed batch is written again entity by entity |
 | `scorpio/patches/0006-delete-removes-history.patch` | Deleting an entity or an attribute deletes its history |
 | `scorpio/patches/0007-delete-attribute-with-datasetid.patch` | Deleting the instance of an attribute with a `datasetId` finds the instance |
-| `scorpio/test/` | Test of the built image (Datasets apart, subscriptions over a restart, paging, history); the CI job gates the release tags |
+| `scorpio/test/` | Test of the built image (Datasets apart, subscriptions over a restart, paging, history, a tenant schema that disappears while Scorpio runs); the CI job gates the release tags |
 | `scorpio/README.md`, `scorpio/patches/README.md` | Image, configuration, rights of the database user, operator notes |
 | `dev-environment/ngsi-ld/` | Builds the image as `civitas/scorpio:6.0.1-patch10`, `SCORPIO_TENANT_ISOLATION=schema`, user `scorpio` (owner of the database `ngb`, `initdb/01-scorpio.sql`), no health check (distroless) |
 

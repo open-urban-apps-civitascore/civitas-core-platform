@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests the broker image SCORPIO_IMAGE: starts the test stack (docker-compose.yml), runs checks.sh,
-# drops a tenant schema and runs the checks of the drop, restarts Scorpio, runs the checks after the
+# drops two tenant schemas and runs the checks of the drop, restarts Scorpio, runs the checks after the
 # restart, and removes the stack.
 #   SCORPIO_IMAGE=<image> ./run.sh
 #   KEEP=true      keeps the stack for a look afterwards
@@ -40,27 +40,26 @@ else
     echo "  FAIL  the broker writes the failed batch again entity by entity (no failed batch of 2 entities in the log)"
     rc=1
 fi
-# The drop procedure of the Operator (patches/README.md) on a tenant with data, while Scorpio runs.
-drop_tenant_schema() {
-    compose exec -T db psql -q -v ON_ERROR_STOP=1 -U ngb -d ngb -v tenant="image-test-drop-$RUN_ID" <<'SQL'
-SELECT format('DROP SCHEMA %I CASCADE', 'ngb_' || left(encode(sha256(convert_to(:'tenant', 'UTF8')), 'hex'), 32)) \gexec
-DELETE FROM tenant WHERE tenant_id = :'tenant';
+# Two tenant schemas with data disappear while Scorpio runs (checks.sh: TENANT_DROP, TENANT_DROP_WRITE).
+tenant_schemas() { # tenant_schemas <SQL>: runs the SQL after a CTE s with the schema names of both tenants
+    compose exec -T db psql -qtA -v ON_ERROR_STOP=1 -U ngb -d ngb -v a="image-test-drop-$RUN_ID" \
+        -v b="image-test-drop-write-$RUN_ID" <<SQL
+WITH s(name) AS (SELECT 'ngb_' || left(encode(sha256(convert_to(t, 'UTF8')), 'hex'), 32)
+                 FROM unnest(ARRAY[:'a', :'b']) AS t)
+$1
 SQL
 }
-if drop_tenant_schema; then
+if tenant_schemas "SELECT format('DROP SCHEMA %I CASCADE', name) FROM s \\gexec" >/dev/null; then
     compose run --rm checks dropped || rc=1
-    schemas=$(compose exec -T db psql -qtA -U ngb -d ngb -v tenant="image-test-drop-$RUN_ID" <<'SQL'
-SELECT count(*) FROM pg_namespace WHERE nspname = 'ngb_' || left(encode(sha256(convert_to(:'tenant', 'UTF8')), 'hex'), 32);
-SQL
-)
-    if [ "$schemas" = 1 ]; then
-        echo "  PASS  the broker creates the dropped tenant schema again"
+    schemas=$(tenant_schemas "SELECT count(*) FROM pg_namespace JOIN s ON nspname = s.name;")
+    if [ "$schemas" = 2 ]; then
+        echo "  PASS  the broker creates the dropped tenant schemas again"
     else
-        echo "  FAIL  the broker creates the dropped tenant schema again (schemas: '$schemas')"
+        echo "  FAIL  the broker creates the dropped tenant schemas again (schemas: '$schemas')"
         rc=1
     fi
 else
-    echo "  FAIL  drop the tenant schema"
+    echo "  FAIL  drop the tenant schemas"
     rc=1
 fi
 compose restart scorpio

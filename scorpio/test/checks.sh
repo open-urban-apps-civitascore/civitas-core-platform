@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Checks of the broker image, run by run.sh in a container on the network of the test stack:
 #   checks.sh before   all checks; leaves a subscription for the restart
-#   checks.sh dropped  after run.sh dropped the schema of TENANT_DROP while Scorpio runs
+#   checks.sh dropped  after run.sh dropped the schemas of TENANT_DROP and TENANT_DROP_WRITE while Scorpio runs
 #   checks.sh after    after the restart of Scorpio: the subscription still notifies
 # Each tenant stands for one Dataset (the gateway sets NGSILD-Tenant from the route). The empty tenant ""
 # is the default tenant (no header), which no client reaches through the gateway.
 set -uo pipefail
 
-PHASE=${1:?before or after}
+PHASE=${1:?before, dropped or after}
 RUN=${RUN_ID:?}
 SCORPIO=http://scorpio:9090
 WIREMOCK=http://wiremock:8080
@@ -21,6 +21,7 @@ TENANT_B="image-test-b-$RUN"
 TENANT_PAGES="image-test-pages-$RUN"
 TENANT_HISTORY="image-test-history-$RUN"
 TENANT_DROP="image-test-drop-$RUN"
+TENANT_DROP_WRITE="image-test-drop-write-$RUN"
 SUB="urn:ngsi-ld:Subscription:image-test-$RUN"
 WATCHED="urn:ngsi-ld:ParkingSpot:watched-$RUN"
 FAILURES=0
@@ -406,7 +407,10 @@ dropped_setup() {
     local id="urn:ngsi-ld:ParkingSpot:dropped-$RUN"
     check "create in the tenant whose schema run.sh drops" 201 "$(ld "$TENANT_DROP" POST /entities "$(spot "$id" 1 1)")"
     check "create of the same ID in the default tenant" 201 "$(ld "" POST /entities "$(spot "$id" 9 1)")"
+    check "create in the second tenant whose schema run.sh drops" 201 \
+        "$(ld "$TENANT_DROP_WRITE" POST /entities "$(spot "$id" 1 1)")"
     flushed "$TENANT_DROP"
+    flushed "$TENANT_DROP_WRITE"
     flushed ""
 }
 
@@ -425,6 +429,15 @@ dropped() {
     flushed "$TENANT_DROP"
     check "the history of the tenant holds only the new value" "2" "$(history "$TENANT_DROP" "$id" occupancy)"
     check "the history of the default tenant holds only its value" "9" "$(history "" "$id" occupancy)"
+
+    echo "== Dropped tenant schema: a batch write is the first use after the drop"
+    # In the default tenant the entity exists, so a batch create there would not answer 201.
+    check "batch create of the same ID in the tenant" 201 \
+        "$(ld "$TENANT_DROP_WRITE" POST /entityOperations/create "[$(spot "$id" 4 4)]")"
+    check "the tenant reads its new value" "200 4" "$(current "$TENANT_DROP_WRITE" "$id")"
+    check "the default tenant keeps its value" "200 9" "$(current "" "$id")"
+    flushed "$TENANT_DROP_WRITE"
+    check "the history of the tenant holds only the new value" "4" "$(history "$TENANT_DROP_WRITE" "$id" occupancy)"
 }
 
 dropped_after_restart() {
