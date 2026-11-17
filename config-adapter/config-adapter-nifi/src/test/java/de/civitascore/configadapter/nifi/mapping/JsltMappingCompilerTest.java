@@ -302,6 +302,40 @@ class JsltMappingCompilerTest {
             .asText());
   }
 
+  @Test
+  void failsTheRecordWhenAnInnerFanOutArrayIsEmptyOrMissing() throws Exception {
+    JsltMapping mapping =
+        compile(
+            null,
+            """
+            {"$.station": "$.stations[].id", "$.value": "$.stations[].readings[].value"}
+            """,
+            WKT);
+
+    assertRecordFails(
+        mapping,
+        """
+        {"stations": [{"id": "A", "readings": []}, {"id": "B", "readings": [{"value": 3}]}]}
+        """,
+        "the fan-out source array is empty or missing");
+    assertRecordFails(
+        mapping,
+        "{\"stations\": [{\"id\": \"A\"}]}",
+        "the fan-out source array is empty or missing");
+  }
+
+  /** Without this test JSLT could read the table-row loop as an index on the fan-out rows. */
+  @Test
+  void fansOutIntoTableRows() throws Exception {
+    JsltMapping mapping =
+        new JsltMappingCompiler(schema(READINGS_SCHEMA))
+            .compile(parse("{\"$.value\": \"$.readings[].value\"}"), WKT, true);
+
+    assertEquals(
+        "[{\"value\":1.5},{\"value\":2.5}]",
+        apply(mapping, "{\"readings\": [{\"value\": 1.5}, {\"value\": 2.5}]}").toString());
+  }
+
   private static String escape(String text) {
     return text.replace("\\", "\\\\").replace("\"", "\\\"");
   }
@@ -310,6 +344,11 @@ class JsltMappingCompilerTest {
     FatalAdapterException rejected = assertThrows(FatalAdapterException.class, compilation);
     assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, rejected.getErrorCode());
     return rejected;
+  }
+
+  private static void assertRecordFails(JsltMapping mapping, String record, String message) {
+    JsltException failure = assertThrows(JsltException.class, () -> apply(mapping, record));
+    assertTrue(failure.getMessage().contains(message), failure.getMessage());
   }
 
   private static JsonNode run(String schema, String fields, String record) throws Exception {

@@ -34,8 +34,8 @@ import java.util.Set;
  * <p>Tenant text (Literals, field names, separators and date patterns) reaches the expression only
  * as JSON string literals, and tenant numbers (numeric Literals, array indexes) only after the
  * compiler has parsed them, so tenant input can add neither JSLT syntax nor an {@code import}. A
- * value that does not convert, and a fan-out over an empty or missing array, raise a JSLT error,
- * which routes the record to the processor's {@code failure} relationship.
+ * value that does not convert, and a fan-out over an empty or missing array at any level, raise a
+ * JSLT error, which routes the record to the processor's {@code failure} relationship.
  *
  * <p>With a source Data structure, the expression first reduces the record to the declared fields,
  * and a source path that reads an undeclared field is rejected.
@@ -64,6 +64,8 @@ public final class JsltMappingCompiler {
       def format-date(value, pattern) if (is-number($value)) format-time($value / 1000, $pattern) \
       else format-time(parse-time($value, "yyyy-MM-dd'T'HH:mm:ss", \
       parse-time($value, "yyyy-MM-dd")), $pattern)
+      def fan-out-elements(array) if (is-array($array) and $array) $array \
+      else error("the fan-out source array is empty or missing")
       def concat-present(parts, separator) let present = [for ($parts) string(.) if (. != null)] \
       if ($present) join($present, $separator) else null
       def wkt-point(lon, lat) if ($lon == null or $lat == null) null \
@@ -125,18 +127,10 @@ public final class JsltMappingCompiler {
         throws FatalAdapterException {
       TargetNode target = targetTree(mapping);
       String root = project(sourceSchema, ".");
-      String rows;
-      String result;
-      if (fork.required()) {
-        rows = "flatten(" + fanOut(target, fork.forkedArray(), List.of()) + ")";
-        result =
-            "if ($rows) "
-                + rowsResult(tableRows)
-                + " else error(\"the fan-out source array is empty or missing\")";
-      } else {
-        rows = "[" + object(target, List.of(), null) + "]";
-        result = rowsResult(tableRows);
-      }
+      String rows =
+          fork.required()
+              ? "flatten(" + fanOut(target, fork.forkedArray(), List.of()) + ")"
+              : "[" + object(target, List.of(), null) + "]";
       return FUNCTIONS
           + String.join("\n", definitions)
           + "\nlet r = "
@@ -144,11 +138,7 @@ public final class JsltMappingCompiler {
           + "\nlet rows = "
           + rows
           + "\n"
-          + result;
-    }
-
-    private static String rowsResult(boolean tableRows) {
-      return tableRows ? "[for ($rows) table-row(.)]" : "$rows";
+          + (tableRows ? "([for ($rows) table-row(.)])" : "$rows");
     }
 
     /** One record per element of the innermost forked array, with every outer level bound. */
@@ -161,7 +151,7 @@ public final class JsltMappingCompiler {
       Access array = arrayField(context, scopes);
       Scope scope = scope(context, array);
       return loop(
-          "fallback(" + array.expression() + ", [])",
+          call("fan-out-elements", array.expression()),
           scope,
           fanOut(target, forkedArray, with(scopes, scope)));
     }
