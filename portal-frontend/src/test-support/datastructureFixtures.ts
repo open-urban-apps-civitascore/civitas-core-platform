@@ -5,7 +5,7 @@
  * builders below are enough to drive exportToJsonSchema and the schema adapters.
  */
 
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import type { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
 
 export interface FixtureAttribute {
   id: string

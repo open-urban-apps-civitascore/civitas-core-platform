@@ -5,7 +5,7 @@ import { NextIntlClientProvider } from 'next-intl'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import type { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
 import { DataStructureDraftSchema } from '@/generated/core'
 import messages from '@/messages/de.json'
 import { cls, datastructureFixtures, type FixtureAttribute } from '@/test-support/datastructureFixtures'

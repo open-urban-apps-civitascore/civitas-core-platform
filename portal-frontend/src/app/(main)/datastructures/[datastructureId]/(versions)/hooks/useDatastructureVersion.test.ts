@@ -7,8 +7,8 @@ import {
   useStatusUpdateDatastructureVersion,
   useUpdateDatastructureVersion,
 } from '@/app/services/api/datastructures/versions/clientRequests'
-import { useMultiSessionManager } from '@/components/uml-modeler/hooks/use-multi-session-manager'
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import { useMultiSessionManager } from '@/components/datastructure-editor/hooks/use-multi-session-manager'
+import type { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
 import { rel } from '@/test-support/datastructureFixtures'
 import { DATASTRUCTURE_STATUS_TYPES, type DatastructureVersion } from '@/types/datastructures'
 
@@ -39,7 +39,7 @@ vi.mock('@/app/services/api/datastructures/versions/clientRequests', () => ({
   useUpdateDatastructureVersion: vi.fn(),
 }))
 
-vi.mock('@/components/uml-modeler/hooks/use-multi-session-manager', () => ({
+vi.mock('@/components/datastructure-editor/hooks/use-multi-session-manager', () => ({
   useMultiSessionManager: vi.fn(),
 }))
 

@@ -1,7 +1,7 @@
 import { assert, describe, expect, it } from 'vitest'
 
-import { buildUMLModelPayload } from '@/components/uml-modeler/services/modelUploadService'
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import { buildUMLModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
+import type { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
 import { datastructureFixtures } from '@/test-support/datastructureFixtures'
 import type {
   Datastructure,

@@ -1,4 +1,4 @@
-import type { RootResolutionFailure } from '@/components/uml-modeler/services/umlContainment'
+import type { RootResolutionFailure } from '@/components/datastructure-editor/services/containment'
 import type { DatastructureVersion } from '@/types/datastructures'
 
 import type { SchemaTree } from '../_types'

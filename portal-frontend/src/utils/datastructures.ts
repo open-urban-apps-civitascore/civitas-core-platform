@@ -1,9 +1,12 @@
 import { versionToSchemaTree } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_components/mapping-editor/schema/versionTree'
-import { diagramFromJsonSchema, SchemaImportError } from '@/components/uml-modeler/services/jsonSchemaImportService'
-import { withCurrentTypes } from '@/components/uml-modeler/services/legacyTypes'
-import { createEmptySession } from '@/components/uml-modeler/services/sessionService'
-import { UMLDiagram } from '@/components/uml-modeler/types/diagram'
-import { DirtyField } from '@/components/uml-modeler/types/session'
+import {
+  diagramFromJsonSchema,
+  SchemaImportError,
+} from '@/components/datastructure-editor/services/jsonSchemaImportService'
+import { withCurrentTypes } from '@/components/datastructure-editor/services/legacyTypes'
+import { createEmptySession } from '@/components/datastructure-editor/services/sessionService'
+import { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
+import { DirtyField } from '@/components/datastructure-editor/types/session'
 import { SelectOption } from '@/types/common'
 import {
   Datastructure,

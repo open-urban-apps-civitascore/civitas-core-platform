@@ -1,14 +1,14 @@
-import { isAttributeRequired } from '@/components/uml-modeler/services/jsonSchemaExportService'
-import type { RootResolutionFailure } from '@/components/uml-modeler/services/umlContainment'
+import type { RootResolutionFailure } from '@/components/datastructure-editor/services/containment'
 import {
   classifyStructuralEdge,
   INHERITANCE_RELATIONS,
   isManyMultiplicity,
   resolveRootElement,
-} from '@/components/uml-modeler/services/umlContainment'
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
-import type { UMLAttribute, UMLElement, UMLType } from '@/components/uml-modeler/types/uml'
-import { hasAttributes } from '@/components/uml-modeler/types/uml'
+} from '@/components/datastructure-editor/services/containment'
+import { isAttributeRequired } from '@/components/datastructure-editor/services/jsonSchemaExportService'
+import type { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
+import type { UMLAttribute, UMLElement, UMLType } from '@/components/datastructure-editor/types/elements'
+import { hasAttributes } from '@/components/datastructure-editor/types/elements'
 
 import type { FieldNode, FieldType, SchemaTree } from '../_types'
 import { field, GEOMETRY, isGeometryType } from '../_types'

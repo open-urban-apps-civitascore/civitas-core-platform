@@ -7,9 +7,9 @@ import {
   useDatastructureVersion,
 } from '@/app/(main)/datastructures/[datastructureId]/(versions)/hooks/useDatastructureVersion'
 import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
+import { UmlModeler } from '@/components/datastructure-editor/DatastructureEditor'
 import { GuardedLink } from '@/components/guarded-link/GuardedLink'
 import { InfoBox } from '@/components/text-box/TextBox'
-import { UmlModeler } from '@/components/uml-modeler/UmlModeler'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'

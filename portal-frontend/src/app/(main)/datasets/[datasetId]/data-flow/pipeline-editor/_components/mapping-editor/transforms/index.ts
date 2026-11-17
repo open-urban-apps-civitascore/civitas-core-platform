@@ -1,10 +1,10 @@
 import type { LucideIcon } from 'lucide-react'
 import { Binary, Calendar, CalendarClock, Clock, Combine, Fingerprint, Hash, MapPin, Type } from 'lucide-react'
 
+import { UML_TYPE_GROUPED_OPTIONS } from '@/components/datastructure-editor/constants/attributeTypes'
+import { readStoredType } from '@/components/datastructure-editor/services/legacyTypes'
 import type { ConfigField, PortDef, TransformDef } from '@/components/node-editor/types'
 import { buildRegistry } from '@/components/node-editor/types'
-import { UML_TYPE_GROUPED_OPTIONS } from '@/components/uml-modeler/constants/umlTypes'
-import { readStoredType } from '@/components/uml-modeler/services/legacyTypes'
 
 import type { ConversionOp, OpNode, TransformOp, ValueNode } from '../_types'
 import { NUMERIC_SUBTYPES } from '../_types'

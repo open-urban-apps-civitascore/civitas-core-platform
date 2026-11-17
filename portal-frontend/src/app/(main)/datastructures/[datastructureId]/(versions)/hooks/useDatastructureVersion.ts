@@ -12,11 +12,11 @@ import {
   useStatusUpdateDatastructureVersion,
   useUpdateDatastructureVersion,
 } from '@/app/services/api/datastructures/versions/clientRequests'
-import { useMultiSessionManager } from '@/components/uml-modeler/hooks/use-multi-session-manager'
-import { hasInvalidNamesInDiagram } from '@/components/uml-modeler/services/elementNameService'
-import { SchemaExportError } from '@/components/uml-modeler/services/jsonSchemaExportService'
-import { buildUMLModelPayload } from '@/components/uml-modeler/services/modelUploadService'
-import { rootFailureMessage } from '@/components/uml-modeler/services/rootFailureMessage'
+import { useMultiSessionManager } from '@/components/datastructure-editor/hooks/use-multi-session-manager'
+import { hasInvalidNamesInDiagram } from '@/components/datastructure-editor/services/elementNameService'
+import { SchemaExportError } from '@/components/datastructure-editor/services/jsonSchemaExportService'
+import { buildUMLModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
+import { rootFailureMessage } from '@/components/datastructure-editor/services/rootFailureMessage'
 import { DataStructureDraftSchema } from '@/generated/core'
 import { useError } from '@/hooks/use-error'
 import { STATUS_TYPES } from '@/types/common'

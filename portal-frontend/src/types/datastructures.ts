@@ -1,6 +1,6 @@
 import z from 'zod'
 
-import { UMLDiagram, UMLEdge, UMLNode } from '@/components/uml-modeler/types/diagram'
+import { UMLDiagram, UMLEdge, UMLNode } from '@/components/datastructure-editor/types/diagram'
 import { enumFromConst } from '@/utils/common'
 
 import { AssignmentSchema } from './assignments'

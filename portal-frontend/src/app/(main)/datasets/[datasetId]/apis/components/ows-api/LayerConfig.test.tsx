@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useEffect, useState } from 'react'
 import { FormProvider, useForm, UseFormReturn } from 'react-hook-form'
 
-import { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
 import { CQL_FILTER_MAX_LENGTH } from '@/const/layers'
 import { STATUS_TYPES } from '@/types/common'
 import { DataSink, DATASINK_TYPES } from '@/types/datasinks'

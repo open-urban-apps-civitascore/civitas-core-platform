@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import type { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
 import type { DatastructureVersion } from '@/types/datastructures'
 
 import { versionToSchemaTree } from './versionTree'

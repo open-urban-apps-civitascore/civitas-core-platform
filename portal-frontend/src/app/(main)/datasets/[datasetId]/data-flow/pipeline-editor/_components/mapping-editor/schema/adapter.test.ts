@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { UML_PRIMITIVE_TYPES } from '@/components/uml-modeler/constants/umlTypes'
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import { UML_PRIMITIVE_TYPES } from '@/components/datastructure-editor/constants/attributeTypes'
+import type { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
 
 import { PRIMITIVE, umlDiagramToSchemaTree } from './adapter'
 import { requiredFieldPaths } from './fieldTree'

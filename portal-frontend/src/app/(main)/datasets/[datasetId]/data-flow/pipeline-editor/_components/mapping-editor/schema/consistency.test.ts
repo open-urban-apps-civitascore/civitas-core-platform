@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { exportToJsonSchema, SchemaExportError } from '@/components/uml-modeler/services/jsonSchemaExportService'
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import {
+  exportToJsonSchema,
+  SchemaExportError,
+} from '@/components/datastructure-editor/services/jsonSchemaExportService'
+import type { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
 import { cls, datastructureFixtures, diagram } from '@/test-support/datastructureFixtures'
 
 import type { FieldNode } from '../_types'

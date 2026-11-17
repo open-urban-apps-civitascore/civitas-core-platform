@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { UML_GEOMETRY_TYPES } from '@/components/uml-modeler/constants/umlTypes'
+import { UML_GEOMETRY_TYPES } from '@/components/datastructure-editor/constants/attributeTypes'
 
 import { literalOutputPort, literalTypeOf, mappingRegistry } from './index'
 

@@ -1,5 +1,5 @@
-import { UseMultiSessionReturn } from '@/components/uml-modeler/types/session'
-import { UmlModeler } from '@/components/uml-modeler/UmlModeler'
+import { UmlModeler } from '@/components/datastructure-editor/DatastructureEditor'
+import { UseMultiSessionReturn } from '@/components/datastructure-editor/types/session'
 
 interface StructureDefinitionTabProps {
   isReadOnly: boolean
