@@ -35,7 +35,7 @@ public final class TestContainerImages {
   public static final String APISIX = "apache/apisix:3.19.0-debian";
 
   // renovate: datasource=docker
-  public static final String HTTP_ECHO = "mendhak/http-https-echo:34";
+  public static final String HTTP_ECHO = "mendhak/http-https-echo:43";
 
   // renovate: datasource=docker
   public static final String POSTGIS = "postgis/postgis:16-3.5-alpine";
