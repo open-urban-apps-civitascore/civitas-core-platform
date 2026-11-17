@@ -53,15 +53,13 @@ class NgsiLdReconcileBpmnTest {
     if (withNgsild) {
       SagaCommandHandler ngsild = FlowableTestSupport.mockHandler("ngsild");
       when(ngsild.handle(any()))
-          .thenAnswer(
-              invocation -> {
-                SagaCommandMessage command = invocation.getArgument(0);
-                commands.add(command);
-                return failing
-                    ? SagaCommandResult.failure(command.sagaId(), command.stepId(), "boom")
-                    : SagaCommandResult.success(
-                        command.sagaId(), command.stepId(), Map.of(), Map.of());
-              });
+          .thenAnswer(invocation -> {
+            SagaCommandMessage command = invocation.getArgument(0);
+            commands.add(command);
+            return failing
+                ? SagaCommandResult.failure(command.sagaId(), command.stepId(), "boom")
+                : SagaCommandResult.success(command.sagaId(), command.stepId(), Map.of(), Map.of());
+          });
       handlers.add(ngsild);
     }
     processEngine =

@@ -170,9 +170,8 @@ final class SubscriptionReconciler {
           rights =
               owners
                   .computeIfAbsent(parsed.owner(), authz::userContext)
-                  .map(
-                      context ->
-                          PayloadReadRights.granted(context, datasetId, dataset.get().poolId()))
+                  .map(context ->
+                      PayloadReadRights.granted(context, datasetId, dataset.get().poolId()))
                   .orElse(Boolean.FALSE);
         }
         Optional<String> rule =

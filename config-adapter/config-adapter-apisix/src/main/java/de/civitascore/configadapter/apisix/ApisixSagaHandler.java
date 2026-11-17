@@ -207,13 +207,12 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
     List<String> createdUpstreamIds = new ArrayList<>();
     Map<String, String> routeIds = new LinkedHashMap<>();
     try {
-      targets.forEach(
-          (kind, target) -> {
-            String upstreamId = upstreamId(datasetId, kind);
-            adminClient.putUpstream(
-                upstreamId, RouteUpstreams.body(target), "CREATE " + kind + " upstream");
-            createdUpstreamIds.add(upstreamId);
-          });
+      targets.forEach((kind, target) -> {
+        String upstreamId = upstreamId(datasetId, kind);
+        adminClient.putUpstream(
+            upstreamId, RouteUpstreams.body(target), "CREATE " + kind + " upstream");
+        createdUpstreamIds.add(upstreamId);
+      });
       for (String slug : routePayload.slugs()) {
         RouteUpstreamKind kind = kindBySlug.get(slug);
         String routeId = NamedApiHelper.derive(datasetId, slug);
@@ -420,13 +419,12 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
   private static Map<String, Object> guardConfigsBySlug(
       Map<String, Map<String, Object>> loadedRoutes) {
     Map<String, Object> bySlug = new LinkedHashMap<>();
-    loadedRoutes.forEach(
-        (slug, route) -> {
-          Map<String, Object> guard = NgsiLdGuardConfig.current(route);
-          if (!guard.isEmpty()) {
-            bySlug.put(slug, guard);
-          }
-        });
+    loadedRoutes.forEach((slug, route) -> {
+      Map<String, Object> guard = NgsiLdGuardConfig.current(route);
+      if (!guard.isEmpty()) {
+        bySlug.put(slug, guard);
+      }
+    });
     return bySlug;
   }
 
@@ -455,13 +453,12 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
   /** The switch labels of each loaded route that has them, by slug. */
   private static Map<String, Object> switchesBySlug(Map<String, Map<String, Object>> loadedRoutes) {
     Map<String, Object> bySlug = new LinkedHashMap<>();
-    loadedRoutes.forEach(
-        (slug, route) -> {
-          Map<String, String> switches = NgsiLdGuardConfig.currentSwitches(route);
-          if (!switches.isEmpty()) {
-            bySlug.put(slug, switches);
-          }
-        });
+    loadedRoutes.forEach((slug, route) -> {
+      Map<String, String> switches = NgsiLdGuardConfig.currentSwitches(route);
+      if (!switches.isEmpty()) {
+        bySlug.put(slug, switches);
+      }
+    });
     return bySlug;
   }
 

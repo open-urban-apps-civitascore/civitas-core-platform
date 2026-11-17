@@ -62,13 +62,9 @@ record NotificationUrl(String scheme, String host, Integer port, String path) {
     String path = rest.substring(authorityEnd);
     String pathOnly = path.substring(0, indexOfAny(path, "?#"));
     return authority(rest.substring(0, authorityEnd), wildcard)
-        .map(
-            authority ->
-                new NotificationUrl(
-                    scheme,
-                    authority.host(),
-                    authority.port(),
-                    pathOnly.isEmpty() ? "/" : pathOnly));
+        .map(authority ->
+            new NotificationUrl(
+                scheme, authority.host(), authority.port(), pathOnly.isEmpty() ? "/" : pathOnly));
   }
 
   /** The port, or the default port of the scheme. */
@@ -99,15 +95,14 @@ record NotificationUrl(String scheme, String host, Integer port, String path) {
     }
     Optional<String[]> hostAndPort =
         authority.startsWith(IPV6_START) ? ipv6(authority) : hostAndPort(authority);
-    return hostAndPort.flatMap(
-        parts -> {
-          String host = parts[0].toLowerCase(Locale.ROOT);
-          Integer port = parts[1] != null ? parsePort(parts[1]) : null;
-          boolean portValid = parts[1] == null || port != null;
-          return validHost(host, wildcard) && portValid
-              ? Optional.of(new Authority(host, port))
-              : Optional.empty();
-        });
+    return hostAndPort.flatMap(parts -> {
+      String host = parts[0].toLowerCase(Locale.ROOT);
+      Integer port = parts[1] != null ? parsePort(parts[1]) : null;
+      boolean portValid = parts[1] == null || port != null;
+      return validHost(host, wildcard) && portValid
+          ? Optional.of(new Authority(host, port))
+          : Optional.empty();
+    });
   }
 
   /** {@code [address]} with an optional port; the port is null without one. */

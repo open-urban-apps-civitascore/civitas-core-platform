@@ -131,13 +131,12 @@ class NotificationAllowlistPatternTest {
         new JsonMapper()
             .readTree(Path.of("../apisix-plugins/ngsi-ld-guard/t/target-cases.json").toFile());
     return StreamSupport.stream(root.get("entries").spliterator(), false)
-        .map(
-            c ->
-                Arguments.of(
-                    c.get("entry").asString(),
-                    c.has("portalValid")
-                        ? c.get("portalValid").asBoolean()
-                        : c.get("valid").asBoolean()));
+        .map(c ->
+            Arguments.of(
+                c.get("entry").asString(),
+                c.has("portalValid")
+                    ? c.get("portalValid").asBoolean()
+                    : c.get("valid").asBoolean()));
   }
 
   @ParameterizedTest(name = "{0} -> {1}")

@@ -254,10 +254,8 @@ final class FakePlatform extends Dispatcher {
       List<Object> listing = new ArrayList<>();
       contextFolders
           .keySet()
-          .forEach(
-              name ->
-                  listing.add(
-                      entry(name, "directory", contextMtimes.getOrDefault(name, OLD_MTIME))));
+          .forEach(name ->
+              listing.add(entry(name, "directory", contextMtimes.getOrDefault(name, OLD_MTIME))));
       contextRootFiles.forEach(name -> listing.add(entry(name, "file", OLD_MTIME)));
       return json(listing);
     }
@@ -344,13 +342,12 @@ final class FakePlatform extends Dispatcher {
   private static List<Object> matching(Map<String, String> store, String idPattern, String type) {
     Pattern pattern = idPattern == null ? null : Pattern.compile(idPattern);
     List<Object> result = new ArrayList<>();
-    store.forEach(
-        (id, entityType) -> {
-          if ((pattern == null || pattern.matcher(id).find())
-              && (type == null || type.equals(entityType))) {
-            result.add(Map.of("id", id, "type", entityType));
-          }
-        });
+    store.forEach((id, entityType) -> {
+      if ((pattern == null || pattern.matcher(id).find())
+          && (type == null || type.equals(entityType))) {
+        result.add(Map.of("id", id, "type", entityType));
+      }
+    });
     return result;
   }
 

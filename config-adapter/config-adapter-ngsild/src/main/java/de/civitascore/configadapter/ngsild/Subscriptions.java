@@ -31,13 +31,12 @@ final class Subscriptions {
    */
   static String masked(String id) {
     return NgsiLdIds.parseSubscriptionId(id)
-        .map(
-            parsed ->
-                NgsiLdIds.URN_PREFIX
-                    + "Subscription:"
-                    + (parsed.anonymous() ? parsed.owner() : PiiMaskingUtil.maskId(parsed.owner()))
-                    + ":"
-                    + parsed.localId())
+        .map(parsed ->
+            NgsiLdIds.URN_PREFIX
+                + "Subscription:"
+                + (parsed.anonymous() ? parsed.owner() : PiiMaskingUtil.maskId(parsed.owner()))
+                + ":"
+                + parsed.localId())
         .orElseGet(() -> PiiMaskingUtil.maskId(id));
   }
 

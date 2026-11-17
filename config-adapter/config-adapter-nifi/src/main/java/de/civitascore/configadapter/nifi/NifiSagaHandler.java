@@ -716,12 +716,11 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
           ids.stream()
               .map(id -> id instanceof String urn ? artifacts.get(urn) : null)
               .filter(Objects::nonNull)
-              .anyMatch(
-                  sink ->
-                      SinkType.fromRaw(asString(sink.get(FIELD_CONNECTION_TYPE)))
-                              .filter(SinkType.NGSI_LD::equals)
-                              .isPresent()
-                          && entityType.equals(sink.get(FIELD_ENTITY_TYPE)));
+              .anyMatch(sink ->
+                  SinkType.fromRaw(asString(sink.get(FIELD_CONNECTION_TYPE)))
+                          .filter(SinkType.NGSI_LD::equals)
+                          .isPresent()
+                      && entityType.equals(sink.get(FIELD_ENTITY_TYPE)));
       if (writesType) {
         count++;
       }

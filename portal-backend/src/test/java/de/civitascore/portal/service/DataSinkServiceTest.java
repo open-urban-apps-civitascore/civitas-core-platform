@@ -1032,10 +1032,9 @@ class DataSinkServiceTest {
       lenient().when(ngsiLdProperties.enabled()).thenReturn(true);
       lenient()
           .when(modelRegistryGateway.fetchPayload(any()))
-          .thenAnswer(
-              inv ->
-                  Optional.ofNullable(storedDocuments.get(inv.<String>getArgument(0)))
-                      .map(doc -> new ModelRegistryGateway.RegistryDocument(doc, null)));
+          .thenAnswer(inv ->
+              Optional.ofNullable(storedDocuments.get(inv.<String>getArgument(0)))
+                  .map(doc -> new ModelRegistryGateway.RegistryDocument(doc, null)));
     }
 
     private DataSinkInputDTO input(
@@ -1062,11 +1061,10 @@ class DataSinkServiceTest {
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
       lenient()
           .when(dataSinkRepository.save(entity))
-          .thenAnswer(
-              call -> {
-                entity.setId(UUID.randomUUID());
-                return entity;
-              });
+          .thenAnswer(call -> {
+            entity.setId(UUID.randomUUID());
+            return entity;
+          });
       storedDocuments.put(STORED_VERSIONED_URN, input.getConfiguration());
     }
 

@@ -89,11 +89,10 @@ class FlowDeploymentPlannerTest {
     String projectionId = projection.get("identifier").asText();
     boolean feeds =
         StreamSupport.stream(flow.get("connections").spliterator(), false)
-            .anyMatch(
-                c ->
-                    projectionId.equals(c.path("source").path("id").asText())
-                        && downstream.equals(c.path("destination").path("id").asText())
-                        && "success".equals(c.path("selectedRelationships").get(0).asText()));
+            .anyMatch(c ->
+                projectionId.equals(c.path("source").path("id").asText())
+                    && downstream.equals(c.path("destination").path("id").asText())
+                    && "success".equals(c.path("selectedRelationships").get(0).asText()));
     assertTrue(feeds, "the projection feeds " + downstreamType);
     return projection.path("properties").path("/").asText();
   }
@@ -552,12 +551,11 @@ class FlowDeploymentPlannerTest {
         if (p.path("type").asText().endsWith("EvaluateJsonPath")) {
           p.path("properties")
               .fields()
-              .forEachRemaining(
-                  e -> {
-                    if (e.getValue().asText().equals("$." + e.getKey())) {
-                      captured.add(e.getKey());
-                    }
-                  });
+              .forEachRemaining(e -> {
+                if (e.getValue().asText().equals("$." + e.getKey())) {
+                  captured.add(e.getKey());
+                }
+              });
         }
       }
       assertEquals(6, captured.size());

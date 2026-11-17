@@ -251,10 +251,9 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
    */
   private void removeAll(ScorpioClient scorpio, String datasetId, String sagaId) {
     Failures failures = new Failures();
-    failures.run(
-        () ->
-            deleteSubscriptions(
-                scorpio, subscription -> Optional.of("NGSI-LD data of the dataset removed")));
+    failures.run(() ->
+        deleteSubscriptions(
+            scorpio, subscription -> Optional.of("NGSI-LD data of the dataset removed")));
     failures.run(() -> new EntityCleanup(scorpio).deleteExcept(Set.of()));
     failures.run(() -> deleteContexts(datasetId, sagaId));
     failures.throwIfAny("Removal of the NGSI-LD data of dataset " + datasetId);
@@ -269,25 +268,22 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
     AuthzClient authz = authz();
     Map<String, Object> counts = new HashMap<>();
     Failures failures = new Failures();
-    failures.run(
-        () -> {
-          SubscriptionReconciler.Result result =
-              new SubscriptionReconciler(this::releasedDatasets, this::scorpio, authz, clock).run();
-          counts.putAll(result.toMap());
-          if (result.failed() > 0) {
-            throw new IllegalStateException(result.failed() + " subscription(s) failed, " + result);
-          }
-        });
-    failures.run(
-        () -> {
-          ContextReconciler.Result result =
-              new ContextReconciler(store(), authz, clock, settings.contextReconcileGrace()).run();
-          counts.putAll(result.toMap());
-          if (result.failed() > 0) {
-            throw new IllegalStateException(
-                result.failed() + " @context folder(s) failed, " + result);
-          }
-        });
+    failures.run(() -> {
+      SubscriptionReconciler.Result result =
+          new SubscriptionReconciler(this::releasedDatasets, this::scorpio, authz, clock).run();
+      counts.putAll(result.toMap());
+      if (result.failed() > 0) {
+        throw new IllegalStateException(result.failed() + " subscription(s) failed, " + result);
+      }
+    });
+    failures.run(() -> {
+      ContextReconciler.Result result =
+          new ContextReconciler(store(), authz, clock, settings.contextReconcileGrace()).run();
+      counts.putAll(result.toMap());
+      if (result.failed() > 0) {
+        throw new IllegalStateException(result.failed() + " @context folder(s) failed, " + result);
+      }
+    });
     failures.throwIfAny("RECONCILE");
     return SagaCommandResult.success(command.sagaId(), command.stepId(), counts, Map.of());
   }
@@ -306,16 +302,15 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
       String id = Subscriptions.idOf(subscription);
       Optional<String> reason = id != null ? rule.apply(subscription) : Optional.empty();
       if (reason.isPresent()) {
-        failures.run(
-            () -> {
-              if (scorpio.deleteSubscription(id)) {
-                deleted[0]++;
-                log.info(
-                    "NGSI-LD subscription {} deleted: {}",
-                    Encode.forJava(Subscriptions.masked(id)),
-                    reason.get());
-              }
-            });
+        failures.run(() -> {
+          if (scorpio.deleteSubscription(id)) {
+            deleted[0]++;
+            log.info(
+                "NGSI-LD subscription {} deleted: {}",
+                Encode.forJava(Subscriptions.masked(id)),
+                reason.get());
+          }
+        });
       }
     }
     failures.throwIfAny("Deletion of the NGSI-LD subscriptions");

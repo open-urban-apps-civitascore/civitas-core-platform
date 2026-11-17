@@ -43,13 +43,10 @@ final class NotificationTargets {
   private static Optional<NotificationUrl> parseEntry(String entry) {
     return NotificationUrl.parse(entry, true)
         .filter(url -> !url.hasTraversal())
-        .filter(
-            url ->
-                url.labels().stream()
-                    .noneMatch(
-                        label ->
-                            label.isEmpty()
-                                || !WILDCARD.equals(label) && label.contains(WILDCARD)));
+        .filter(url ->
+            url.labels().stream()
+                .noneMatch(label ->
+                    label.isEmpty() || !WILDCARD.equals(label) && label.contains(WILDCARD)));
   }
 
   private static boolean matches(NotificationUrl target, NotificationUrl entry) {

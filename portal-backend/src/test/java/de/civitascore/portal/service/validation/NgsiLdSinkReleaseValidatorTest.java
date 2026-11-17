@@ -52,10 +52,9 @@ class NgsiLdSinkReleaseValidatorTest {
     dataSet.setId(UUID.randomUUID());
     lenient()
         .when(modelRegistryGateway.fetchPayload(any()))
-        .thenAnswer(
-            inv ->
-                Optional.ofNullable(storedDocuments.get(inv.<String>getArgument(0)))
-                    .map(doc -> new ModelRegistryGateway.RegistryDocument(doc, null)));
+        .thenAnswer(inv ->
+            Optional.ofNullable(storedDocuments.get(inv.<String>getArgument(0)))
+                .map(doc -> new ModelRegistryGateway.RegistryDocument(doc, null)));
   }
 
   private DataSink sink(DataSinkType type, String entityType, String element) {

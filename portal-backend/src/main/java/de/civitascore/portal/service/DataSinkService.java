@@ -358,14 +358,13 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
         .filter(sibling -> entityType.equals(storedStringOf(sibling, ENTITY_TYPE)))
         .filter(sibling -> !element.equals(storedStringOf(sibling, ELEMENT)))
         .findFirst()
-        .ifPresent(
-            _ -> {
-              throw new UniqueConstraintViolationException(
-                  ("Another NGSI_LD DataSink of this dataset uses entityType '%s' with another"
-                          + " data structure version. All NGSI_LD DataSinks of one entity type"
-                          + " must use the same data structure version")
-                      .formatted(entityType));
-            });
+        .ifPresent(_ -> {
+          throw new UniqueConstraintViolationException(
+              ("Another NGSI_LD DataSink of this dataset uses entityType '%s' with another"
+                      + " data structure version. All NGSI_LD DataSinks of one entity type"
+                      + " must use the same data structure version")
+                  .formatted(entityType));
+        });
   }
 
   /**

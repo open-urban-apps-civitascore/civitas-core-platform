@@ -264,14 +264,13 @@ public class DataSetSagaPublisher {
     }
     return ngsiLdContextService
         .context(contextId)
-        .orElseThrow(
-            () ->
-                new InvalidInputException(
-                    "DataSink",
-                    sink.getId(),
-                    "No JSON-LD @context for "
-                        + contextId
-                        + ": the Data structure version is not AVAILABLE or has no model"));
+        .orElseThrow(() ->
+            new InvalidInputException(
+                "DataSink",
+                sink.getId(),
+                "No JSON-LD @context for "
+                    + contextId
+                    + ": the Data structure version is not AVAILABLE or has no model"));
   }
 
   private static DataSinkPayload toPendingUnprovisionPayload(DataSink sink) {
@@ -564,17 +563,16 @@ public class DataSetSagaPublisher {
       return null;
     }
     return dataset.getNamedApis().stream()
-        .map(
-            api ->
-                new NamedApiPayload(
-                    api.getSlug(),
-                    api.getStandard().name(),
-                    api.getVersion(),
-                    api.getName(),
-                    api.getDescription(),
-                    api.isSubscriptionsEnabled(),
-                    api.isWritesEnabled(),
-                    api.getNotificationAllowlist()))
+        .map(api ->
+            new NamedApiPayload(
+                api.getSlug(),
+                api.getStandard().name(),
+                api.getVersion(),
+                api.getName(),
+                api.getDescription(),
+                api.isSubscriptionsEnabled(),
+                api.isWritesEnabled(),
+                api.getNotificationAllowlist()))
         .toList();
   }
 

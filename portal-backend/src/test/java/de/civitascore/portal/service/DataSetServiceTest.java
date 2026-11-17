@@ -1497,10 +1497,9 @@ class DataSetServiceTest {
       DataSetInputDTO allowed = new DataSetInputDTO();
       allowed.setNamedApis(
           List.of(namedApiAllowlistInput("ngsi-ld", ApiStandard.NGSI_LD, hundred)));
-      assertThatCode(
-              () ->
-                  createService()
-                      .postConvertToEntity(dataSetWithActiveSinks(DataSinkType.NGSI_LD), allowed))
+      assertThatCode(() ->
+              createService()
+                  .postConvertToEntity(dataSetWithActiveSinks(DataSinkType.NGSI_LD), allowed))
           .doesNotThrowAnyException();
 
       DataSetInputDTO blocked = new DataSetInputDTO();
@@ -3223,15 +3222,14 @@ class DataSetServiceTest {
     void mapIncomingApis() {
       lenient()
           .when(dataSetMapper.toNamedApiEntity(any()))
-          .thenAnswer(
-              inv -> {
-                NamedApiInputDTO dto = inv.getArgument(0);
-                return NamedApi.builder()
-                    .name(dto.getName())
-                    .slug(dto.getSlug())
-                    .standard(dto.getStandard())
-                    .build();
-              });
+          .thenAnswer(inv -> {
+            NamedApiInputDTO dto = inv.getArgument(0);
+            return NamedApi.builder()
+                .name(dto.getName())
+                .slug(dto.getSlug())
+                .standard(dto.getStandard())
+                .build();
+          });
     }
 
     private DataSetInputDTO inputWithNgsiLdApi() {

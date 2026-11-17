@@ -778,10 +778,8 @@ class NgsiLdSagaHandlerTest {
       payload.put(
           "datasinks",
           java.util.Arrays.stream(entityTypes)
-              .map(
-                  type ->
-                      (Object)
-                          Map.of("type", "NGSI_LD", "configuration", Map.of("entityType", type)))
+              .map(type ->
+                  (Object) Map.of("type", "NGSI_LD", "configuration", Map.of("entityType", type)))
               .toList());
       return payload;
     }

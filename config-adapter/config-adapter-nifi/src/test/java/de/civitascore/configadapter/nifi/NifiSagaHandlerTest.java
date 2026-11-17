@@ -1214,20 +1214,20 @@ class NifiSagaHandlerTest {
 
   private static String ngsiLdPipeline(String id, String action, String source) {
     return """
-        { "id": "%s", "version": "1", "action": "%s",
-          "dataSourceIds": ["%s"], "dataSinkIds": ["%s"],
-          "data": { "nodes": [
-              { "id": "src", "kind": "source", "sourceRef": "%s" },
-              { "id": "sink", "kind": "sink", "sinkRef": "%s" } ],
-            "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } }
-        """
+    { "id": "%s", "version": "1", "action": "%s",
+      "dataSourceIds": ["%s"], "dataSinkIds": ["%s"],
+      "data": { "nodes": [
+          { "id": "src", "kind": "source", "sourceRef": "%s" },
+          { "id": "sink", "kind": "sink", "sinkRef": "%s" } ],
+        "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } }
+    """
         .formatted(id, action, source, NGSI_SINK_ID, source, NGSI_SINK_ID);
   }
 
   private static String deletedPipeline(String id) {
     return """
-        { "id": "%s", "version": "0", "action": "DELETE", "dataSourceIds": [], "dataSinkIds": [] }
-        """
+    { "id": "%s", "version": "0", "action": "DELETE", "dataSourceIds": [], "dataSinkIds": [] }
+    """
         .formatted(id);
   }
 
@@ -1239,22 +1239,22 @@ class NifiSagaHandlerTest {
       throws Exception {
     return (map(
         """
-            { "type": "EXECUTE_STEP", "sagaId": "s", "stepId": "d", "adapter": "nifi",
-              "operation": "%s",
-              "datasetId": "3f2b8c1e-6a4d-4e2f-9b7a-1c5d8e9f0a12",
-              "artifacts": {
-                "ds-a": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["a/+"] },
-                "ds-b": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["b/+"] },
-                "%s": { "connectionType": "ngsi_ld", "entityType": "WeatherObserved",
-                  "element": "%s" },
-                "%s": { "type": "object",
-                  "properties": {
-                    "stationCode": { "type": "string", "x-core-primaryKey": true },
-                    "name": { "type": "string" },
-                    "temperature": { "type": "number" } },
-                  "required": ["stationCode", "name", "temperature"] } },
-              "dataPipelines": [ %s ] }
-            """
+        { "type": "EXECUTE_STEP", "sagaId": "s", "stepId": "d", "adapter": "nifi",
+          "operation": "%s",
+          "datasetId": "3f2b8c1e-6a4d-4e2f-9b7a-1c5d8e9f0a12",
+          "artifacts": {
+            "ds-a": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["a/+"] },
+            "ds-b": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["b/+"] },
+            "%s": { "connectionType": "ngsi_ld", "entityType": "WeatherObserved",
+              "element": "%s" },
+            "%s": { "type": "object",
+              "properties": {
+                "stationCode": { "type": "string", "x-core-primaryKey": true },
+                "name": { "type": "string" },
+                "temperature": { "type": "number" } },
+              "required": ["stationCode", "name", "temperature"] } },
+          "dataPipelines": [ %s ] }
+        """
             .formatted(
                 operation, NGSI_SINK_ID, NGSI_ELEMENT, NGSI_ELEMENT, String.join(",", pipelines))));
   }

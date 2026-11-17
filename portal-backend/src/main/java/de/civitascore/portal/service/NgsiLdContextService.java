@@ -138,14 +138,13 @@ public class NgsiLdContextService {
       return List.of();
     }
     return types.stream()
-        .map(
-            type ->
-                new NamedApiOutputDTO.Link(
-                    CONTEXT_LINK_REL,
-                    namedApiUrl
-                        + JSONLD_CONTEXTS_PATH
-                        + NgsiLdContextId.of(type.element(), type.entityType()),
-                    type.entityType()))
+        .map(type ->
+            new NamedApiOutputDTO.Link(
+                CONTEXT_LINK_REL,
+                namedApiUrl
+                    + JSONLD_CONTEXTS_PATH
+                    + NgsiLdContextId.of(type.element(), type.entityType()),
+                type.entityType()))
         .toList();
   }
 

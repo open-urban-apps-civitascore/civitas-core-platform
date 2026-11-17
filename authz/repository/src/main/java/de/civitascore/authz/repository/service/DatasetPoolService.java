@@ -44,19 +44,18 @@ public class DatasetPoolService {
   public Optional<DatasetPoolResponse> getDatasetPool(UUID datasetId) {
     return dataSetRepository
         .findWithNamedApisById(datasetId)
-        .map(
-            dataSet -> {
-              DataPool pool = dataSet.getDataPool();
-              Optional<NamedApi> ngsiLdApi = ngsiLdApi(dataSet);
-              return new DatasetPoolResponse(
-                  pool != null ? pool.getId() : null,
-                  Boolean.TRUE.equals(dataSet.getOpenDataAccess()),
-                  dataSet.getDataSetStatus() != null ? dataSet.getDataSetStatus().name() : null,
-                  ngsiLdApi.isPresent() && ngsiLdApi.get().isSubscriptionsEnabled(),
-                  ngsiLdApi.map(NamedApi::getSlug).orElse(null),
-                  ngsiLdApi.map(api -> List.copyOf(api.getNotificationAllowlist())).orElse(null),
-                  dataSet.getPendingSagaType() != null);
-            });
+        .map(dataSet -> {
+          DataPool pool = dataSet.getDataPool();
+          Optional<NamedApi> ngsiLdApi = ngsiLdApi(dataSet);
+          return new DatasetPoolResponse(
+              pool != null ? pool.getId() : null,
+              Boolean.TRUE.equals(dataSet.getOpenDataAccess()),
+              dataSet.getDataSetStatus() != null ? dataSet.getDataSetStatus().name() : null,
+              ngsiLdApi.isPresent() && ngsiLdApi.get().isSubscriptionsEnabled(),
+              ngsiLdApi.map(NamedApi::getSlug).orElse(null),
+              ngsiLdApi.map(api -> List.copyOf(api.getNotificationAllowlist())).orElse(null),
+              dataSet.getPendingSagaType() != null);
+        });
   }
 
   /** A dataset has at most one NGSI_LD named API. */

@@ -102,9 +102,8 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
             modelRegistryGateway,
             closureProperties,
             ngsiLdContextService);
-    transactionTemplate.executeWithoutResult(
-        status ->
-            publisher.publishCreateRequested(dataSetRepository.findById(dataSetId).orElseThrow()));
+    transactionTemplate.executeWithoutResult(status ->
+        publisher.publishCreateRequested(dataSetRepository.findById(dataSetId).orElseThrow()));
     return objectMapper.readTree(trigger.getValue());
   }
 

@@ -105,16 +105,15 @@ record RoutePayload(
       String standard = standardBySlug.get(slug);
       RouteUpstreamKind kind =
           RouteUpstreamKind.fromStandard(standard)
-              .orElseThrow(
-                  () ->
-                      new IllegalStateException(
-                          "named API '"
-                              + slug
-                              + "' has standard '"
-                              + standard
-                              + "' which is not routable — only STA (FROST/SensorThings), OWS"
-                              + " (GeoServer WFS/WMS) and NGSI_LD (NGSI-LD broker) named APIs"
-                              + " are supported"));
+              .orElseThrow(() ->
+                  new IllegalStateException(
+                      "named API '"
+                          + slug
+                          + "' has standard '"
+                          + standard
+                          + "' which is not routable — only STA (FROST/SensorThings), OWS"
+                          + " (GeoServer WFS/WMS) and NGSI_LD (NGSI-LD broker) named APIs"
+                          + " are supported"));
       kinds.put(slug, kind);
     }
     return kinds;

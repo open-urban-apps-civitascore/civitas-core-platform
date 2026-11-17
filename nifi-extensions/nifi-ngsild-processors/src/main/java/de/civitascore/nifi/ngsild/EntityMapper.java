@@ -202,25 +202,23 @@ final class EntityMapper {
   private static Map<String, String> objectTypes(
       String entityType, Map<String, AttributeType> types, Map<String, String> linkedContexts) {
     Map<String, String> objectTypes = new LinkedHashMap<>();
-    types.forEach(
-        (name, type) -> {
-          String target = targetType(name);
-          if (type == AttributeType.RELATIONSHIP
-              && (target.equals(entityType) || linkedContexts.containsKey(target))) {
-            objectTypes.put(name, target);
-          }
-        });
+    types.forEach((name, type) -> {
+      String target = targetType(name);
+      if (type == AttributeType.RELATIONSHIP
+          && (target.equals(entityType) || linkedContexts.containsKey(target))) {
+        objectTypes.put(name, target);
+      }
+    });
     return objectTypes;
   }
 
   private JsonNode entityContext(Map<String, String> linkedContexts) {
     ArrayNode contexts = mapper.createArrayNode();
-    linkedContexts.forEach(
-        (type, url) -> {
-          if (!type.equals(entityType) && objectTypes.containsValue(type)) {
-            contexts.add(url);
-          }
-        });
+    linkedContexts.forEach((type, url) -> {
+      if (!type.equals(entityType) && objectTypes.containsValue(type)) {
+        contexts.add(url);
+      }
+    });
     if (contexts.isEmpty()) {
       return mapper.getNodeFactory().textNode(contextUrl);
     }

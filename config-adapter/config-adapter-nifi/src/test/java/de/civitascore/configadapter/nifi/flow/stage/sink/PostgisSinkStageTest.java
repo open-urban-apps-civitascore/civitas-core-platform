@@ -30,21 +30,17 @@ class PostgisSinkStageTest {
     PostgisSinkStage stage = new PostgisSinkStage(null);
 
     PostgisSinkSpec derived =
-        assertDoesNotThrow(
-            () ->
-                stage.parseSpec(
-                    Map.of(
-                        "id", "sk-1", "type", "POSTGIS", "configuration", Map.of("tableName", "t")),
-                    new SinkResolutionContext(null, "ds-1", 1, Map.of())));
+        assertDoesNotThrow(() ->
+            stage.parseSpec(
+                Map.of("id", "sk-1", "type", "POSTGIS", "configuration", Map.of("tableName", "t")),
+                new SinkResolutionContext(null, "ds-1", 1, Map.of())));
     assertEquals("ds_1", derived.schemaName());
 
     PostgisSinkSpec none =
-        assertDoesNotThrow(
-            () ->
-                stage.parseSpec(
-                    Map.of(
-                        "id", "sk-2", "type", "POSTGIS", "configuration", Map.of("tableName", "t")),
-                    new SinkResolutionContext(null, null, 1, Map.of())));
+        assertDoesNotThrow(() ->
+            stage.parseSpec(
+                Map.of("id", "sk-2", "type", "POSTGIS", "configuration", Map.of("tableName", "t")),
+                new SinkResolutionContext(null, null, 1, Map.of())));
     assertNull(none.schemaName());
   }
 
