@@ -397,6 +397,15 @@ class JsltMappingCompilerTest {
     assertTrue(rejected.getMessage().contains(pattern), rejected.getMessage());
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"9007199254740993", "\"1234567890123456789\"", "-9007199254740993"})
+  void toIntKeepsAWholeNumberBeyondDoublePrecision(String value) throws Exception {
+    JsonNode row =
+        run(null, "{\"$.out\": {\"op\": \"toInt\", \"input\": \"$.v\"}}", "{\"v\": " + value + "}");
+
+    assertEquals(value.replace("\"", ""), row.get(0).get("out").toString());
+  }
+
   /** Without this test a short Literal would expand to gigabytes of digits in the adapter. */
   @ParameterizedTest
   @ValueSource(strings = {"1e999999999", "1e-999999999", "99999999999999999999", "1e19"})

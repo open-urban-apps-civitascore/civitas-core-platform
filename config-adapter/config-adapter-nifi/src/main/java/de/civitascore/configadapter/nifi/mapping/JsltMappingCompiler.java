@@ -54,7 +54,8 @@ public final class JsltMappingCompiler {
       """
       def text-or-null(value) if ($value == null) null else string($value)
       def to-int(value) let n = number($value) \
-      if (round($n) == $n) round($n) else error("toInt: the value is not a whole number")
+      if (is-integer($n)) $n else if (round($n) == $n) round($n) \
+      else error("toInt: the value is not a whole number")
       def to-uuid(value) if ($value == null or test($value, \
       "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")) $value \
       else error("toUuid: the value is not a UUID")
