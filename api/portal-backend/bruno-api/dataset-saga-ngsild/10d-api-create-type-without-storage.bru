@@ -1,0 +1,29 @@
+meta {
+  name: 10d. API: an entity type without a Data storage
+  type: http
+  seq: 24
+}
+
+post {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildP}}/ngsi-ld/ngsi-ld/v1/entities
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/ld+json
+}
+
+body:json {
+  {
+    "id": "urn:ngsi-ld:Other:api-1",
+    "type": "Other",
+    "@context": "{{ngsildCtxWeather}}"
+  }
+}
+
+tests {
+  test("Write of an entity type without a Data storage in P rejected (AC-49)", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+}

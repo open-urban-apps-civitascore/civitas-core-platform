@@ -8,6 +8,9 @@
 #   api_test_collect_logs       # service logs into *-logs.txt, for the artifacts
 #   api_test_down               # in after_script
 #
+# API_TEST_NGSILD=true adds the NGSI-LD services (docker-compose.api-test.ngsild.yml); Scorpio is
+# then built from scorpio/ of this commit.
+#
 # portal-backend, config-adapter and authz are built from the jars of this pipeline; the script
 # stops when one is missing.
 
@@ -19,6 +22,10 @@ API_TEST_COMPOSE_FILES="$API_TEST_COMPOSE_FILES \
   -f dev-environment/ci/docker-compose.api-test.build-portal.yml \
   -f dev-environment/ci/docker-compose.api-test.build-ca.yml \
   -f dev-environment/ci/docker-compose.api-test.build-authz.yml"
+
+if [ "${API_TEST_NGSILD:-false}" = "true" ]; then
+  API_TEST_COMPOSE_FILES="$API_TEST_COMPOSE_FILES -f dev-environment/ci/docker-compose.api-test.ngsild.yml"
+fi
 
 # A missing jar is a failure and not a reason to fall back to the develop image: a fallback would
 # let the API test pass against a component of another commit.
@@ -40,7 +47,9 @@ api_test_compose() {
 api_test_up() {
   # Login to the registry in case any service still needs a pre-built image
   printf '%s' "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  docker compose version
   # Start the full stack, which blocks until all services are healthy
+  echo "Stack start: $(date -u +%H:%M:%S)"
   if ! api_test_compose up -d --build --wait --wait-timeout 600; then
     echo "--- Container health status ---"
     api_test_compose ps -a
@@ -54,6 +63,7 @@ api_test_up() {
     done
     return 1
   fi
+  echo "Stack healthy: $(date -u +%H:%M:%S)"
   # Seed APISIX routes (services, plugin config, portal-backend route)
   api_test_compose run --rm apisix-seed
   # Provision the NiFi parameter context the MQTT-TLS flows resolve their truststore password from
@@ -61,7 +71,11 @@ api_test_up() {
 }
 
 api_test_collect_logs() {
-  for svc in portal-backend config-adapter connection-tester keycloak kafka apisix frost nifi wiremock; do
+  services="portal-backend config-adapter connection-tester keycloak kafka apisix frost nifi wiremock"
+  if [ "${API_TEST_NGSILD:-false}" = "true" ]; then
+    services="$services scorpio ngsild-contexts"
+  fi
+  for svc in $services; do
     echo "=== $svc logs (last 300 lines) ==="
     api_test_compose logs --tail=300 --no-color "$svc" 2>&1 | tee "${svc}-logs.txt" || true
   done

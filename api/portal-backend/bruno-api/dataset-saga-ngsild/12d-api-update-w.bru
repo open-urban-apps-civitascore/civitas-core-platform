@@ -1,0 +1,31 @@
+meta {
+  name: 12d. Subscriptions: update the entity with the same ID in W
+  type: http
+  seq: 41
+}
+
+patch {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildW}}/ngsi-ld/ngsi-ld/v1/entities/urn:ngsi-ld:WeatherObserved:api-1/attrs
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/ld+json
+}
+
+body:json {
+  {
+    "temperature": {
+      "type": "Property",
+      "value": 66.25
+    },
+    "@context": "{{ngsildCtxWeatherW}}"
+  }
+}
+
+tests {
+  test("Attribute update in W", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}

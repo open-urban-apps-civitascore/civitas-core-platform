@@ -1,0 +1,21 @@
+meta {
+  name: 9a. Context backend: the read listener rejects PUT
+  type: http
+  seq: 15
+}
+
+put {
+  url: {{ngsildContextsReadUrl}}/{{ngsildP}}/{{ngsildCtxId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test("Answered 405 (C12)", function() {
+    expect(res.getStatus()).to.equal(405);
+  });
+}

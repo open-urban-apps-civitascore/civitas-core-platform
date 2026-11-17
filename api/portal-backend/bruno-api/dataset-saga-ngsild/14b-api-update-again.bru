@@ -1,0 +1,31 @@
+meta {
+  name: 14b. Update the entity after the release again
+  type: http
+  seq: 47
+}
+
+patch {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildP}}/ngsi-ld/ngsi-ld/v1/entities/urn:ngsi-ld:WeatherObserved:api-1/attrs
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/ld+json
+}
+
+body:json {
+  {
+    "temperature": {
+      "type": "Property",
+      "value": 23.75
+    },
+    "@context": "{{ngsildCtxWeather}}"
+  }
+}
+
+tests {
+  test("Attribute update", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}

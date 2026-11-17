@@ -1,0 +1,17 @@
+meta {
+  name: 9b. Context backend: the read listener rejects DELETE
+  type: http
+  seq: 16
+}
+
+delete {
+  url: {{ngsildContextsReadUrl}}/{{ngsildP}}/
+  body: none
+  auth: none
+}
+
+tests {
+  test("Answered 405 (C12)", function() {
+    expect(res.getStatus()).to.equal(405);
+  });
+}

@@ -1,0 +1,260 @@
+meta {
+  name: 1. Register the WireMock stubs
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{wiremockUrl}}/__admin/mappings/import
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "mappings": [
+      {
+        "id": "5a9a3c1e-2564-4000-8000-000000000001",
+        "metadata": {
+          "suite": "dataset-saga-ngsild"
+        },
+        "request": {
+          "method": "GET",
+          "urlPath": "/dataset-saga-ngsild/weather"
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "jsonBody": [
+            {
+              "id": "station-1",
+              "temperature": 21.5,
+              "status": "ok",
+              "dateObserved": "2026-10-13T10:00:00Z"
+            },
+            {
+              "id": "station-2",
+              "temperature": 18.5,
+              "status": "ok",
+              "dateObserved": "2026-10-13T10:00:00Z"
+            },
+            {
+              "id": "station-3",
+              "temperature": 15.5,
+              "status": "ok",
+              "dateObserved": "2026-10-13T12:30:00+02:00"
+            },
+            {
+              "id": "station-4",
+              "temperature": 16.5,
+              "status": "ok"
+            },
+            {
+              "id": "station-bad",
+              "temperature": 17.5,
+              "status": "ok",
+              "dateObserved": "yesterday"
+            }
+          ]
+        }
+      },
+      {
+        "id": "5a9a3c1e-2564-4000-8000-000000000002",
+        "metadata": {
+          "suite": "dataset-saga-ngsild"
+        },
+        "request": {
+          "method": "GET",
+          "urlPath": "/dataset-saga-ngsild/locations"
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "jsonBody": [
+            {
+              "id": "station-1",
+              "location": {
+                "type": "Point",
+                "coordinates": [
+                  7.62,
+                  51.96
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "5a9a3c1e-2564-4000-8000-000000000003",
+        "metadata": {
+          "suite": "dataset-saga-ngsild"
+        },
+        "request": {
+          "method": "GET",
+          "urlPath": "/dataset-saga-ngsild/parking"
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "jsonBody": [
+            {
+              "spot_no": "42",
+              "label": "Nord",
+              "state": "free"
+            },
+            {
+              "spot_no": "43",
+              "label": "Sued",
+              "state": "broken"
+            }
+          ]
+        }
+      },
+      {
+        "id": "5a9a3c1e-2564-4000-8000-000000000004",
+        "metadata": {
+          "suite": "dataset-saga-ngsild"
+        },
+        "request": {
+          "method": "GET",
+          "urlPath": "/dataset-saga-ngsild/ev"
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "jsonBody": [
+            {
+              "id": "ev-1",
+              "name": "Markt",
+              "socketNumber": 4
+            },
+            {
+              "id": "ev-2",
+              "name": "Bahnhof"
+            }
+          ]
+        }
+      },
+      {
+        "id": "5a9a3c1e-2564-4000-8000-000000000005",
+        "metadata": {
+          "suite": "dataset-saga-ngsild"
+        },
+        "request": {
+          "method": "GET",
+          "urlPath": "/dataset-saga-ngsild/ready"
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "jsonBody": [
+            {
+              "id": "urn:ngsi-ld:ParkingSpot:42",
+              "type": "ParkingSpot",
+              "totalSpotNumber": {
+                "type": "Property",
+                "value": 12
+              }
+            },
+            {
+              "id": "ready-1",
+              "type": "ParkingSpot",
+              "name": "Ost"
+            }
+          ]
+        }
+      },
+      {
+        "id": "5a9a3c1e-2564-4000-8000-000000000006",
+        "metadata": {
+          "suite": "dataset-saga-ngsild"
+        },
+        "request": {
+          "method": "GET",
+          "urlPath": "/dataset-saga-ngsild/ready-invalid"
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "jsonBody": [
+            {
+              "id": "urn:ngsi-ld:EVChargingStation:ready-other",
+              "type": "EVChargingStation",
+              "name": "X"
+            },
+            {
+              "id": "urn:ngsi-ld:ParkingSpot:ready-context",
+              "type": "ParkingSpot",
+              "name": "X",
+              "@context": "https://example.org/ctx.jsonld"
+            },
+            {
+              "id": "urn:ngsi-ld:ParkingSpot:ready-value",
+              "type": "ParkingSpot",
+              "totalSpotNumber": {
+                "type": "Property",
+                "value": "many"
+              }
+            },
+            {
+              "id": "urn:ngsi-ld:ParkingSpot:ready-attribute",
+              "type": "ParkingSpot",
+              "humidity": {
+                "type": "Property",
+                "value": 3
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "5a9a3c1e-2564-4000-8000-000000000007",
+        "metadata": {
+          "suite": "dataset-saga-ngsild"
+        },
+        "request": {
+          "method": "POST",
+          "urlPathPattern": "/dataset-saga-ngsild/hook/.*"
+        },
+        "response": {
+          "status": 200
+        }
+      }
+    ]
+  }
+}
+
+tests {
+  test("Stubs registered", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  The records of the Pipelines, one API call each:
+
+  | Path | Records |
+  |---|---|
+  | `weather` | `dateObserved` in UTC, with an offset, without one, and `yesterday` |
+  | `locations` | The location of station-1 (second Pipeline into the same Data storage) |
+  | `parking` | Spot 42 and spot 43 with a state outside the enum, through a Mapping |
+  | `ev` | ev-1 and ev-2 without the required `socketNumber` |
+  | `ready` | Ready NGSI-LD entities without `@context`; after the release (8b) spot 42 names the own one |
+  | `ready-invalid` | Another type, another `@context`, a wrong value, an unknown attribute |
+  | `hook/*` (POST) | Target of the NGSI-LD notifications (host alias `hook.example.test`) |
+
+  The invalid ready entities have their own API call: ConvertRecord infers one schema for all
+  records of a response.
+}

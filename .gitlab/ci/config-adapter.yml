@@ -13,6 +13,8 @@
         - apisix-plugins/ngsi-ld-guard/t/target-cases.json
         # The read right of the OPA policy on a dataset; PayloadReadRightsTest checks the same cases
         - authz/rego/cases/payload-read-cases.json
+        # The context backend; ContextStoreClientIT runs against its nginx.conf and htpasswd
+        - dev-environment/ngsi-ld/context-backend/*
         - .gitlab-ci.yml
         - .gitlab/ci/docker.yml
         - .gitlab/ci/maven.yml
@@ -120,7 +122,7 @@ integration-test-config-adapter:
           - 'NifiSqlDataFlowIT,NifiDataFlowIT'
           - 'NifiHttpDataFlowIT'
           - '*IT,!NifiFrostMappingIT,!NifiDeploymentIT,!JdbcSqlSourceProbeIT,!NifiSqlDataFlowIT,!NifiDataFlowIT,!NifiHttpDataFlowIT'
-      - MODULES: config-adapter-apisix,config-adapter-keycloak
+      - MODULES: config-adapter-apisix,config-adapter-keycloak,config-adapter-ngsild
       - MODULES: config-adapter-frost,config-adapter-geoserver,config-adapter-postgis,config-adapter-flowable,event-handler-kafka,config-adapter-application,config-adapter-connection-test
   script:
     - cd config-adapter

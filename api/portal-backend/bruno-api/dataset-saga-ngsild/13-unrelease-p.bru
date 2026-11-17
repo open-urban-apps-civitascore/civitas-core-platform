@@ -1,0 +1,17 @@
+meta {
+  name: 13. Unrelease P
+  type: http
+  seq: 43
+}
+
+post {
+  url: {{baseUrl}}/datasets/{{ngsildP}}/unrelease
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Unrelease saga triggered", function() {
+    expect(res.getStatus()).to.equal(202);
+  });
+}
