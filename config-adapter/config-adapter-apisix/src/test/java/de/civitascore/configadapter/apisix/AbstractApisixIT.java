@@ -106,12 +106,11 @@ abstract class AbstractApisixIT {
     // A JVM shutdown hook ensures cleanup regardless of test execution order.
     Runtime.getRuntime()
         .addShutdownHook(
-            new Thread(
-                () -> {
-                  APISIX.stop();
-                  ETCD.stop();
-                  NETWORK.close();
-                }));
+            new Thread(() -> {
+              APISIX.stop();
+              ETCD.stop();
+              NETWORK.close();
+            }));
   }
 
   protected ApisixAdapter adapter;
@@ -173,31 +172,29 @@ abstract class AbstractApisixIT {
     await()
         .atMost(10, SECONDS)
         .pollInterval(1, SECONDS)
-        .untilAsserted(
-            () -> {
-              assertEquals(1, eventPublisher.getPublishedEvents().size());
-              assertEquals(
-                  ConfigResultEvent.Status.SUCCESS,
-                  eventPublisher.getPublishedEvents().getFirst().status());
-            });
+        .untilAsserted(() -> {
+          assertEquals(1, eventPublisher.getPublishedEvents().size());
+          assertEquals(
+              ConfigResultEvent.Status.SUCCESS,
+              eventPublisher.getPublishedEvents().getFirst().status());
+        });
   }
 
   protected void awaitRouteInApisix(String expectedUri, String... expectedPlugins) {
     await()
         .atMost(10, SECONDS)
         .pollInterval(1, SECONDS)
-        .untilAsserted(
-            () -> {
-              JsonNode route = findRouteByUri(expectedUri);
-              assertNotNull(route, "Route with URI '" + expectedUri + "' should exist in APISIX");
-              if (expectedPlugins.length > 0) {
-                JsonNode plugins = route.get("value").get("plugins");
-                assertNotNull(plugins, "Route should have plugins");
-                for (String plugin : expectedPlugins) {
-                  assertTrue(plugins.has(plugin), "Route should have plugin: " + plugin);
-                }
-              }
-            });
+        .untilAsserted(() -> {
+          JsonNode route = findRouteByUri(expectedUri);
+          assertNotNull(route, "Route with URI '" + expectedUri + "' should exist in APISIX");
+          if (expectedPlugins.length > 0) {
+            JsonNode plugins = route.get("value").get("plugins");
+            assertNotNull(plugins, "Route should have plugins");
+            for (String plugin : expectedPlugins) {
+              assertTrue(plugins.has(plugin), "Route should have plugin: " + plugin);
+            }
+          }
+        });
 
     assertEquals(1, eventPublisher.getPublishedEvents().size());
     assertEquals(
@@ -208,12 +205,11 @@ abstract class AbstractApisixIT {
     await()
         .atMost(10, SECONDS)
         .pollInterval(1, SECONDS)
-        .untilAsserted(
-            () -> {
-              JsonNode upstream = findUpstreamByNodeCount(expectedNodeCount);
-              assertNotNull(
-                  upstream, "Upstream with " + expectedNodeCount + " nodes should exist in APISIX");
-            });
+        .untilAsserted(() -> {
+          JsonNode upstream = findUpstreamByNodeCount(expectedNodeCount);
+          assertNotNull(
+              upstream, "Upstream with " + expectedNodeCount + " nodes should exist in APISIX");
+        });
 
     assertEquals(1, eventPublisher.getPublishedEvents().size());
     assertEquals(
@@ -314,11 +310,10 @@ abstract class AbstractApisixIT {
     await()
         .atMost(5, SECONDS)
         .pollInterval(500, java.util.concurrent.TimeUnit.MILLISECONDS)
-        .untilAsserted(
-            () -> {
-              JsonNode upstream = getUpstreamFromApisix(upstreamId);
-              assertNotNull(upstream, "Upstream should be created");
-            });
+        .untilAsserted(() -> {
+          JsonNode upstream = getUpstreamFromApisix(upstreamId);
+          assertNotNull(upstream, "Upstream should be created");
+        });
   }
 
   protected JsonNode getUpstreamFromApisix(String upstreamId) throws Exception {
@@ -431,11 +426,10 @@ abstract class AbstractApisixIT {
     await()
         .atMost(5, SECONDS)
         .pollInterval(500, java.util.concurrent.TimeUnit.MILLISECONDS)
-        .untilAsserted(
-            () -> {
-              JsonNode route = getRouteFromApisix(routeId);
-              assertNotNull(route, "Route should be created");
-            });
+        .untilAsserted(() -> {
+          JsonNode route = getRouteFromApisix(routeId);
+          assertNotNull(route, "Route should be created");
+        });
   }
 
   protected JsonNode getRouteFromApisix(String routeId) throws Exception {

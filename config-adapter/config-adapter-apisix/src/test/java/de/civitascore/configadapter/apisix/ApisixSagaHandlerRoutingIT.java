@@ -387,15 +387,14 @@ class ApisixSagaHandlerRoutingIT extends AbstractApisixIT {
           .atMost(10, SECONDS)
           .pollInterval(200, java.util.concurrent.TimeUnit.MILLISECONDS)
           .ignoreExceptions()
-          .untilAsserted(
-              () -> {
-                JsonNode route = getRouteFromApisix(routeId(datasetId));
-                assertEquals(
-                    serviceId,
-                    route.get("value").get("service_id").asText(),
-                    "saga route must reference the configured APISIX service_id (OPA with_service"
-                        + " path)");
-              });
+          .untilAsserted(() -> {
+            JsonNode route = getRouteFromApisix(routeId(datasetId));
+            assertEquals(
+                serviceId,
+                route.get("value").get("service_id").asText(),
+                "saga route must reference the configured APISIX service_id (OPA with_service"
+                    + " path)");
+          });
 
       // ...and a real request still routes through that service_id-bearing route to the upstream,
       // proving APISIX accepts the route against a real instance — not just the JSON body shape.
@@ -538,11 +537,10 @@ class ApisixSagaHandlerRoutingIT extends AbstractApisixIT {
         .atMost(10, SECONDS)
         .pollInterval(200, java.util.concurrent.TimeUnit.MILLISECONDS)
         .ignoreExceptions()
-        .untilAsserted(
-            () -> {
-              JsonNode route = getRouteFromApisix(routeId(datasetId));
-              assertTrue(route.has("value"));
-            });
+        .untilAsserted(() -> {
+          JsonNode route = getRouteFromApisix(routeId(datasetId));
+          assertTrue(route.has("value"));
+        });
   }
 
   private HttpResponse<String> sendGatewayRequest(String path, String host) throws Exception {

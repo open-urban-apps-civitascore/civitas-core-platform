@@ -41,7 +41,8 @@ final class GetHttpApiCallRunners {
        "required": ["stationid"],
        "properties": {"stationid": {"type": "string"},
                       "name": {"type": "string", "maxLength": 20},
-                      "lat": {"type": "number"}}}""";
+                      "lat": {"type": "number"}}}\
+      """;
 
   private static final String WEB_CLIENT = "web-client";
   private static final String TLS = "tls";

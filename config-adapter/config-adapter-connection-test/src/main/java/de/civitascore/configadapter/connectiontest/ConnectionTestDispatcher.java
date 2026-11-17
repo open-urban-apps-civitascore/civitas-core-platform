@@ -95,18 +95,17 @@ final class ConnectionTestDispatcher implements AutoCloseable {
     AtomicBoolean started = new AtomicBoolean();
     long begin = System.nanoTime();
     Future<ConnectionTestResult> run =
-        executor.submit(
-            () -> {
-              if (!started.compareAndSet(false, true)) {
-                return null; // cancelled before it started; the supervisor released the permit
-              }
-              try {
-                return service.test(request, cancellation);
-              } finally {
-                // Held until the worker really ends, so stuck tests count against the limit.
-                permits.release();
-              }
-            });
+        executor.submit(() -> {
+          if (!started.compareAndSet(false, true)) {
+            return null; // cancelled before it started; the supervisor released the permit
+          }
+          try {
+            return service.test(request, cancellation);
+          } finally {
+            // Held until the worker really ends, so stuck tests count against the limit.
+            permits.release();
+          }
+        });
     ConnectionTestResult result;
     try {
       result = run.get(budget.toMillis(), TimeUnit.MILLISECONDS);

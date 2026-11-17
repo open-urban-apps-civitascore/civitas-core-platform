@@ -626,11 +626,10 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
     String connectionType = asString(configuration.get(FIELD_CONNECTION_TYPE));
     SinkType type =
         SinkType.fromRaw(connectionType)
-            .orElseThrow(
-                () ->
-                    new FatalAdapterException(
-                        AdapterErrorCode.NIFI_TEMPLATE_ERROR,
-                        "unsupported sink type: " + connectionType));
+            .orElseThrow(() ->
+                new FatalAdapterException(
+                    AdapterErrorCode.NIFI_TEMPLATE_ERROR,
+                    "unsupported sink type: " + connectionType));
     Map<String, Object> sink = new LinkedHashMap<>();
     sink.put("configuration", configuration);
     String element = asString(configuration.get(FIELD_ELEMENT));
@@ -659,15 +658,14 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
     return urns.stream()
         .filter(urn -> CoreUrn.sameArtifact(urn, ref))
         .findFirst()
-        .orElseThrow(
-            () ->
-                new FatalAdapterException(
-                    AdapterErrorCode.NIFI_TEMPLATE_ERROR,
-                    "pipeline references "
-                        + role
-                        + " '"
-                        + ref
-                        + "' that is not part of the trigger payload"));
+        .orElseThrow(() ->
+            new FatalAdapterException(
+                AdapterErrorCode.NIFI_TEMPLATE_ERROR,
+                "pipeline references "
+                    + role
+                    + " '"
+                    + ref
+                    + "' that is not part of the trigger payload"));
   }
 
   /**

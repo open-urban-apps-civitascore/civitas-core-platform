@@ -74,9 +74,8 @@ class FlowDeploymentPlannerReferenceInjectionTest {
         "MQTT urls",
         (ref, key) ->
             postgis(
-                mqtt(
-                    source ->
-                        source.handleUnknownProperty("urls", List.of("tcp://" + ref + ":1883")))));
+                mqtt(source ->
+                    source.handleUnknownProperty("urls", List.of("tcp://" + ref + ":1883")))));
     FIELDS.put(
         "MQTT topics",
         (ref, key) ->
@@ -92,10 +91,9 @@ class FlowDeploymentPlannerReferenceInjectionTest {
         "SQL dsn",
         (ref, key) ->
             postgisWithPk(
-                sql(
-                    source ->
-                        source.handleUnknownProperty(
-                            "dsn", "postgres://reader@srcdb:5432/in?ApplicationName=" + ref))));
+                sql(source ->
+                    source.handleUnknownProperty(
+                        "dsn", "postgres://reader@srcdb:5432/in?ApplicationName=" + ref))));
     FIELDS.put(
         "SQL user",
         (ref, key) -> postgisWithPk(sql(source -> source.handleUnknownProperty("user", ref))));

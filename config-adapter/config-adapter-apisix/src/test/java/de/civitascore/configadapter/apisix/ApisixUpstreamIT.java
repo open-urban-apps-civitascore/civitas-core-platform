@@ -66,13 +66,12 @@ class ApisixUpstreamIT extends AbstractApisixIT {
     await()
         .atMost(10, SECONDS)
         .pollInterval(1, SECONDS)
-        .untilAsserted(
-            () -> {
-              JsonNode upstream = getUpstreamFromApisix(upstreamId);
-              assertNotNull(upstream);
-              JsonNode nodes = upstream.get("value").get("nodes");
-              assertEquals(3, nodes.size());
-            });
+        .untilAsserted(() -> {
+          JsonNode upstream = getUpstreamFromApisix(upstreamId);
+          assertNotNull(upstream);
+          JsonNode nodes = upstream.get("value").get("nodes");
+          assertEquals(3, nodes.size());
+        });
 
     assertEquals(1, eventPublisher.getPublishedEvents().size());
     ConfigResultEvent resultEvent = eventPublisher.getPublishedEvents().getFirst();
@@ -96,15 +95,14 @@ class ApisixUpstreamIT extends AbstractApisixIT {
     await()
         .atMost(10, SECONDS)
         .pollInterval(1, SECONDS)
-        .untilAsserted(
-            () -> {
-              try {
-                getUpstreamFromApisix(upstreamId);
-                fail("Upstream should have been deleted but still exists");
-              } catch (Exception e) {
-                assertTrue(e.getMessage().contains("404") || e.getMessage().contains("not found"));
-              }
-            });
+        .untilAsserted(() -> {
+          try {
+            getUpstreamFromApisix(upstreamId);
+            fail("Upstream should have been deleted but still exists");
+          } catch (Exception e) {
+            assertTrue(e.getMessage().contains("404") || e.getMessage().contains("not found"));
+          }
+        });
 
     assertEquals(1, eventPublisher.getPublishedEvents().size());
     ConfigResultEvent resultEvent = eventPublisher.getPublishedEvents().getFirst();

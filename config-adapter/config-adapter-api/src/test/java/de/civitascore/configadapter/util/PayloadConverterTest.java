@@ -65,7 +65,8 @@ class PayloadConverterTest {
     void shouldDeserializeJsonToDataset() throws IOException {
       String json =
           """
-          {"id":"ds-002","name":"From JSON"}""";
+          {"id":"ds-002","name":"From JSON"}\
+          """;
 
       Dataset dataset = PayloadConverter.toDataset(json.getBytes());
 
@@ -78,7 +79,8 @@ class PayloadConverterTest {
     void shouldIgnoreUnknownJsonFields() throws IOException {
       String json =
           """
-          {"id":"ds-003","name":"Test","openDataAccess":false,"description":"ignored"}""";
+          {"id":"ds-003","name":"Test","openDataAccess":false,"description":"ignored"}\
+          """;
 
       Dataset dataset = PayloadConverter.toDataset(json.getBytes());
 
@@ -95,7 +97,8 @@ class PayloadConverterTest {
     void shouldReadValue() throws IOException {
       String json =
           """
-          {"id":"ds-004","name":"Generic"}""";
+          {"id":"ds-004","name":"Generic"}\
+          """;
 
       Dataset dataset = PayloadConverter.readValue(json.getBytes(), Dataset.class);
 
@@ -107,7 +110,8 @@ class PayloadConverterTest {
     void shouldReadMap() throws IOException {
       String json =
           """
-          {"sagaId":"s-001","stepId":"create-project","type":"STEP_COMPLETED"}""";
+          {"sagaId":"s-001","stepId":"create-project","type":"STEP_COMPLETED"}\
+          """;
 
       Map<String, Object> map = PayloadConverter.readMap(json.getBytes());
 

@@ -100,8 +100,8 @@ class UpstreamNodesTest {
   void jsonDeserialization_mapFormat_shouldParseAsMapNodes() throws Exception {
     String json =
         """
-            {"backend1:8080": 1, "backend2:8080": 2}
-            """;
+        {"backend1:8080": 1, "backend2:8080": 2}
+        """;
 
     UpstreamNodes nodes = objectMapper.readValue(json, UpstreamNodes.class);
     assertTrue(nodes.isMapFormat());
@@ -113,11 +113,11 @@ class UpstreamNodesTest {
   void jsonDeserialization_arrayFormat_shouldParseAsListNodes() throws Exception {
     String json =
         """
-            [
-              {"host": "backend1", "port": 8080, "weight": 1},
-              {"host": "backend2", "port": 8080, "weight": 2, "priority": 10}
-            ]
-            """;
+        [
+          {"host": "backend1", "port": 8080, "weight": 1},
+          {"host": "backend2", "port": 8080, "weight": 2, "priority": 10}
+        ]
+        """;
 
     UpstreamNodes nodes = objectMapper.readValue(json, UpstreamNodes.class);
     assertTrue(nodes.isListFormat());
@@ -134,10 +134,10 @@ class UpstreamNodesTest {
   void jsonDeserialization_arrayFormatWithMetadata_shouldParseMetadata() throws Exception {
     String json =
         """
-            [
-              {"host": "backend1", "port": 8080, "weight": 1, "metadata": {"idc": "dc1"}}
-            ]
-            """;
+        [
+          {"host": "backend1", "port": 8080, "weight": 1, "metadata": {"idc": "dc1"}}
+        ]
+        """;
 
     UpstreamNodes nodes = objectMapper.readValue(json, UpstreamNodes.class);
     assertTrue(nodes.isListFormat());
@@ -148,12 +148,12 @@ class UpstreamNodesTest {
   void jsonDeserialization_nullValue_shouldReturnNull() throws Exception {
     String json =
         """
-            {
-              "resourceType": "apisix-upstream",
-              "type": "roundrobin",
-              "nodes": null
-            }
-            """;
+        {
+          "resourceType": "apisix-upstream",
+          "type": "roundrobin",
+          "nodes": null
+        }
+        """;
 
     ApisixConfigValue value = objectMapper.readValue(json, ApisixConfigValue.class);
     assertNull(value.getNodes());
@@ -218,12 +218,12 @@ class UpstreamNodesTest {
   void jsonDeserialization_inApisixConfigValue_mapFormat_shouldParse() throws Exception {
     String json =
         """
-            {
-              "resourceType": "apisix-upstream",
-              "type": "roundrobin",
-              "nodes": {"backend1:8080": 1, "backend2:8080": 2}
-            }
-            """;
+        {
+          "resourceType": "apisix-upstream",
+          "type": "roundrobin",
+          "nodes": {"backend1:8080": 1, "backend2:8080": 2}
+        }
+        """;
 
     ApisixConfigValue value = objectMapper.readValue(json, ApisixConfigValue.class);
     assertNotNull(value.getNodes());
@@ -235,15 +235,15 @@ class UpstreamNodesTest {
   void jsonDeserialization_inApisixConfigValue_arrayFormat_shouldParse() throws Exception {
     String json =
         """
-            {
-              "resourceType": "apisix-upstream",
-              "type": "roundrobin",
-              "nodes": [
-                {"host": "backend1", "port": 8080, "weight": 1},
-                {"host": "backend2", "port": 8080, "weight": 2}
-              ]
-            }
-            """;
+        {
+          "resourceType": "apisix-upstream",
+          "type": "roundrobin",
+          "nodes": [
+            {"host": "backend1", "port": 8080, "weight": 1},
+            {"host": "backend2", "port": 8080, "weight": 2}
+          ]
+        }
+        """;
 
     ApisixConfigValue value = objectMapper.readValue(json, ApisixConfigValue.class);
     assertNotNull(value.getNodes());

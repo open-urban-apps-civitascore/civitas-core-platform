@@ -260,16 +260,14 @@ class ApisixResponseRewriteIT extends AbstractApisixIT {
     await()
         .atMost(10, SECONDS)
         .pollInterval(1, SECONDS)
-        .untilAsserted(
-            () -> {
-              JsonNode route = getRouteFromApisix(routeId);
-              assertNotNull(route);
-              JsonNode responseRewriteNode =
-                  route.get("value").get("plugins").get("response-rewrite");
-              assertNotNull(responseRewriteNode, "response-rewrite plugin should exist");
-              JsonNode headersSet = responseRewriteNode.path("headers").path("set");
-              assertTrue(headersSet.has("X-Added-Via"), "headers.set should contain X-Added-Via");
-            });
+        .untilAsserted(() -> {
+          JsonNode route = getRouteFromApisix(routeId);
+          assertNotNull(route);
+          JsonNode responseRewriteNode = route.get("value").get("plugins").get("response-rewrite");
+          assertNotNull(responseRewriteNode, "response-rewrite plugin should exist");
+          JsonNode headersSet = responseRewriteNode.path("headers").path("set");
+          assertTrue(headersSet.has("X-Added-Via"), "headers.set should contain X-Added-Via");
+        });
 
     assertEquals(1, eventPublisher.getPublishedEvents().size());
     ConfigResultEvent resultEvent = eventPublisher.getPublishedEvents().getFirst();

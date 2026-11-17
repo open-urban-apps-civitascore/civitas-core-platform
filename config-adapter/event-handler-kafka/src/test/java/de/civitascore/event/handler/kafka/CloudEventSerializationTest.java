@@ -82,10 +82,9 @@ class CloudEventSerializationTest {
     System.out.println(
         "  Serialized value: " + (serializedValue == null ? "NULL" : new String(serializedValue)));
     System.out.println("  Headers count: " + headers.toArray().length);
-    headers.forEach(
-        header -> {
-          System.out.println("    " + header.key() + ": " + new String(header.value()));
-        });
+    headers.forEach(header -> {
+      System.out.println("    " + header.key() + ": " + new String(header.value()));
+    });
 
     // Deserialize
     CloudEvent deserializedEvent = deserializer.deserialize("test-topic", headers, serializedValue);
@@ -141,10 +140,9 @@ class CloudEventSerializationTest {
     System.out.println(
         "  Serialized value: " + (serializedValue == null ? "NULL" : new String(serializedValue)));
     System.out.println("  Headers count: " + headers.toArray().length);
-    headers.forEach(
-        header -> {
-          System.out.println("    " + header.key() + ": " + new String(header.value()));
-        });
+    headers.forEach(header -> {
+      System.out.println("    " + header.key() + ": " + new String(header.value()));
+    });
 
     // Deserialize
     CloudEvent deserializedEvent = deserializer.deserialize("test-topic", headers, serializedValue);
@@ -194,10 +192,9 @@ class CloudEventSerializationTest {
     System.out.println("\nAfter serialization:");
     System.out.println("  Serialized value: " + new String(serializedValue));
     System.out.println("  Headers:");
-    headers.forEach(
-        header -> {
-          System.out.println("    " + header.key() + ": " + new String(header.value()));
-        });
+    headers.forEach(header -> {
+      System.out.println("    " + header.key() + ": " + new String(header.value()));
+    });
 
     // Deserialize
     CloudEvent deserializedEvent = deserializer.deserialize("test-topic", headers, serializedValue);

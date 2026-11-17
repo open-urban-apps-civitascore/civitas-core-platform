@@ -339,12 +339,11 @@ abstract class AbstractNifiIT {
         .atMost(Duration.ofMinutes(3))
         .pollInterval(Duration.ofSeconds(5))
         .ignoreExceptions()
-        .until(
-            () -> {
-              client.authenticate();
-              client.getRootProcessGroupId();
-              return true;
-            });
+        .until(() -> {
+          client.authenticate();
+          client.getRootProcessGroupId();
+          return true;
+        });
   }
 
   private static final Path EXTENSIONS = Path.of("..", "..", "nifi-extensions");
@@ -396,11 +395,9 @@ abstract class AbstractNifiIT {
   protected static void installExtensionNars(GenericContainer<?> container) {
     for (String module : extensionNarModules()) {
       Optional<Path> nar = FROST_NAR_MODULE.equals(module) ? frostNar() : extensionNar(module);
-      nar.ifPresent(
-          path ->
-              container.withCopyFileToContainer(
-                  MountableFile.forHostPath(path),
-                  "/opt/nifi/nifi-current/lib/" + module + ".nar"));
+      nar.ifPresent(path ->
+          container.withCopyFileToContainer(
+              MountableFile.forHostPath(path), "/opt/nifi/nifi-current/lib/" + module + ".nar"));
     }
   }
 

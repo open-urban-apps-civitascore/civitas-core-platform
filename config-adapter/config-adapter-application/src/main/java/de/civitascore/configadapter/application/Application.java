@@ -127,14 +127,13 @@ public class Application {
 
       sagaComponents
           .flowableOrchestrator()
-          .ifPresent(
-              flowable -> {
-                try {
-                  flowable.close();
-                } catch (Exception e) {
-                  logger.error("Error stopping Flowable orchestrator", e);
-                }
-              });
+          .ifPresent(flowable -> {
+            try {
+              flowable.close();
+            } catch (Exception e) {
+              logger.error("Error stopping Flowable orchestrator", e);
+            }
+          });
 
       for (EventConsumer consumer : consumers) {
         try {

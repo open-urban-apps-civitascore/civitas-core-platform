@@ -66,7 +66,8 @@ class GetHttpApiCallTest {
        "type": "object",
        "required": ["data"],
        "properties": {"data": {"type": "array",
-                               "items": {"type": "object", "required": ["stationid"]}}}}""";
+                               "items": {"type": "object", "required": ["stationid"]}}}}\
+      """;
 
   private static final String CURSOR_IN_QUERY =
       "\"cursorParameter\": \"cursor\", \"cursorIn\": \"QUERY\"";
@@ -98,7 +99,8 @@ class GetHttpApiCallTest {
                                {"name": "tag", "value": "a"},
                                {"name": "tag", "value": "b"},
                                {"name": "empty", "value": null}],
-           "headers": null, "pagination": null}""");
+           "headers": null, "pagination": null}\
+          """);
 
       runner.run();
 
@@ -154,7 +156,8 @@ class GetHttpApiCallTest {
           """
           {"name": "Stations", "path": "/stations",
            "headers": [{"name": "Accept", "value": "application/json"},
-                       {"name": "X-Api-Version", "value": "2"}]}""");
+                       {"name": "X-Api-Version", "value": "2"}]}\
+          """);
 
       runner.run();
 
@@ -426,7 +429,8 @@ class GetHttpApiCallTest {
         {"type": "object",
          "properties": {"sensors": {"type": "object", "additionalProperties": {
            "properties": {"readings": {"items": {"properties": {"value": {"type": "number"}}}}}}}},
-         "patternProperties": {"^x-": {"type": "number"}}}""";
+         "patternProperties": {"^x-": {"type": "number"}}}\
+        """;
     String body =
         "[{\"sensors\":{\"k-91aa\\nFORGED\":{\"readings\":[{\"value\":1},{\"value\":\"v\"}]}},"
             + "\"x-k-91aa\":\"v\"}]";
@@ -476,7 +480,8 @@ class GetHttpApiCallTest {
         """
         {"type": "object",
          "properties": {"geom": {"$ref": "https://geojson.org/schema/Point.json",
-                                 "crs": "EPSG:25832"}}}""";
+                                 "crs": "EPSG:25832"}}}\
+        """;
     try (ApiEndpoint valid =
             ApiEndpoint.answering(
                 200, "[{\"geom\":{\"type\":\"Point\",\"coordinates\":[7.6,51.9]}}]");
@@ -508,7 +513,8 @@ class GetHttpApiCallTest {
         {"type": "object",
          "properties": {"address": {"$ref": "#/$defs/Address"}},
          "$defs": {"Address": {"type": "object", "required": ["street"],
-                               "properties": {"street": {"type": "string"}}}}}""";
+                               "properties": {"street": {"type": "string"}}}}}\
+        """;
     try (ApiEndpoint endpoint =
         ApiEndpoint.answering(200, "[{\"address\":{\"street\":\"Hauptstr.\"}},{\"address\":{}}]")) {
       TestRunner runner = runner(endpoint.baseUrl());
@@ -542,7 +548,8 @@ class GetHttpApiCallTest {
              "type": "object",
              "properties": {"position": {"$ref": "#/$defs/Position"}},
              "$defs": {"Position": {"type": "object", "required": ["lat"],
-                                    "properties": {"lat": {"type": "number"}}}}}}}""";
+                                    "properties": {"lat": {"type": "number"}}}}}}}\
+        """;
     try (ApiEndpoint endpoint =
         ApiEndpoint.answering(
             200, "[{\"station\":{\"position\":{\"lat\":51.9}}},{\"station\":{\"position\":{}}}]")) {
@@ -571,7 +578,8 @@ class GetHttpApiCallTest {
            "stationid": {"type": "string", "x-core-primaryKey": true},
            "owner": {"type": "string",
                      "x-core-ref": {"type": "urn:core:platform:civitas:element:common:x:1.0.0"}},
-           "geom": {"$ref": "https://geojson.org/schema/Point.json", "crs": "EPSG:4326"}}}""";
+           "geom": {"$ref": "https://geojson.org/schema/Point.json", "crs": "EPSG:4326"}}}\
+        """;
     try (ApiEndpoint endpoint =
         ApiEndpoint.answering(
             200,
@@ -854,7 +862,8 @@ class GetHttpApiCallTest {
           {"name": "Stations", "path": "/stations",
            "queryParameters": [{"name": "status", "value": "active"}],
            "pagination": {"type": "PAGE_NUMBER", "pageParameter": "page",
-                          "pageSizeParameter": "size", "pageSize": 2, "startPage": 5}}""");
+                          "pageSizeParameter": "size", "pageSize": 2, "startPage": 5}}\
+          """);
 
       runner.run();
 
@@ -1252,13 +1261,12 @@ class GetHttpApiCallTest {
       String path, String first, boolean absolute) throws Exception {
     AtomicReference<String> apiUrl = new AtomicReference<>();
     try (ApiEndpoint endpoint =
-        ApiEndpoint.startHttp(
-            index ->
-                Response.json(
-                    index == 0
-                        ? first.replace(
-                            "?page=2", absolute ? apiUrl.get() + "/stations?page=2" : "?page=2")
-                        : "{}"))) {
+        ApiEndpoint.startHttp(index ->
+            Response.json(
+                index == 0
+                    ? first.replace(
+                        "?page=2", absolute ? apiUrl.get() + "/stations?page=2" : "?page=2")
+                    : "{}"))) {
       apiUrl.set(endpoint.baseUrl());
       TestRunner runner = nextLinkRunner(endpoint, path, "");
       runner.run();
@@ -1503,7 +1511,8 @@ class GetHttpApiCallTest {
            "headers": [{"name": "Accept", "value": "application/json"}],
            "pagination": {"type": "CURSOR", "cursorPath": "$.next_cursor",
                           "cursorParameter": "X-Cursor", "cursorIn": "HEADER",
-                          "limitParameter": "limit", "limit": 2}}""");
+                          "limitParameter": "limit", "limit": 2}}\
+          """);
 
       runner.run();
 
@@ -1805,7 +1814,8 @@ class GetHttpApiCallTest {
           {"name": "Stations", "path": "/stations",
            "queryParameters": [{"name": "status", "value": "active"}],
            "pagination": {"type": "LIMIT_OFFSET", "limitParameter": "limit", "limit": 2,
-                          "offsetParameter": "offset", "offset": 80}}""");
+                          "offsetParameter": "offset", "offset": 80}}\
+          """);
 
       runner.run();
 
@@ -2259,10 +2269,8 @@ class GetHttpApiCallTest {
 
     assertTrue(
         results.stream()
-            .anyMatch(
-                r ->
-                    "API Call".equals(r.getSubject())
-                        && r.getExplanation().startsWith(keyPath + " ")),
+            .anyMatch(r ->
+                "API Call".equals(r.getSubject()) && r.getExplanation().startsWith(keyPath + " ")),
         results::toString);
     assertFalse(results.toString().contains("v-61b0"), results::toString);
   }
@@ -2277,7 +2285,8 @@ class GetHttpApiCallTest {
          "queryParameters": [{"name": "Page", "value": "x"}], "headers": [],
          "pagination": {"type": "PAGE_NUMBER", "pageParameter": "page",
                         "pageSizeParameter": "size", "pageSize": 100,
-                        "startPage": 0, "endPage": null}}""");
+                        "startPage": 0, "endPage": null}}\
+        """);
 
     runner.assertValid();
   }
@@ -2332,10 +2341,8 @@ class GetHttpApiCallTest {
 
     assertTrue(
         results.stream()
-            .anyMatch(
-                r ->
-                    "API Call".equals(r.getSubject())
-                        && r.getExplanation().startsWith(keyPath + " ")),
+            .anyMatch(r ->
+                "API Call".equals(r.getSubject()) && r.getExplanation().startsWith(keyPath + " ")),
         results::toString);
     assertFalse(results.toString().contains("v-61b0"), results::toString);
   }
@@ -2373,7 +2380,8 @@ class GetHttpApiCallTest {
          "queryParameters": [{"name": "cursor", "value": "x"}],
          "pagination": {"type": "CURSOR", "cursorPath": "$.next_cursor",
                         "cursorParameter": "cursor", "cursorIn": "HEADER",
-                        "limitParameter": "limit", "limit": 5}}""");
+                        "limitParameter": "limit", "limit": 5}}\
+        """);
 
     runner.assertValid();
   }
@@ -2412,10 +2420,8 @@ class GetHttpApiCallTest {
 
     assertTrue(
         results.stream()
-            .anyMatch(
-                r ->
-                    "API Call".equals(r.getSubject())
-                        && r.getExplanation().startsWith(keyPath + " ")),
+            .anyMatch(r ->
+                "API Call".equals(r.getSubject()) && r.getExplanation().startsWith(keyPath + " ")),
         results::toString);
     assertFalse(results.toString().contains("v-61b0"), results::toString);
   }

@@ -42,10 +42,9 @@ final class ModelForgeSchemaFactory {
             builder
                 .metaSchema(metaSchema)
                 .defaultMetaSchemaIri(metaSchema.getIri())
-                .schemaLoaders(
-                    loaders ->
-                        loaders
-                            .add(new GeoJsonSchemaLoader())
-                            .add(DisallowSchemaLoader.getInstance())));
+                .schemaLoaders(loaders ->
+                    loaders
+                        .add(new GeoJsonSchemaLoader())
+                        .add(DisallowSchemaLoader.getInstance())));
   }
 }

@@ -122,7 +122,8 @@ class JsonPathTest {
              "next cursor": true,
              "a.b": ["dot"],
              "x][0": "bracket",
-             "meta": {"items": [1, 2]}}""");
+             "meta": {"items": [1, 2]}}\
+            """);
 
     assertEquals(MAPPER.readTree(expected), new JsonPath(path).valueIn(root));
   }

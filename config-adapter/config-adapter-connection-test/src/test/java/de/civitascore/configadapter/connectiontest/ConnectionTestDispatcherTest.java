@@ -82,11 +82,10 @@ class ConnectionTestDispatcherTest {
             blocked.incrementAndGet();
             release.await();
           } else if ("hang".equals(apiCall)) {
-            cancellation.register(
-                () -> {
-                  resourcesClosed.incrementAndGet();
-                  cancelledLatch.countDown();
-                });
+            cancellation.register(() -> {
+              resourcesClosed.incrementAndGet();
+              cancelledLatch.countDown();
+            });
             try {
               cancelledLatch.await();
             } finally {

@@ -269,16 +269,16 @@ class RouteConfigValueTest {
   void jsonDeserialization_whenValidJson_shouldCreateObject() throws Exception {
     String json =
         """
-                {
-                  "resourceType": "apisix-route",
-                  "uri": "/api/v1/users/*",
-                  "methods": ["GET", "POST"],
-                  "upstream_id": "backend-users",
-                  "plugins": {
-                    "prometheus": {}
-                  }
-                }
-                """;
+        {
+          "resourceType": "apisix-route",
+          "uri": "/api/v1/users/*",
+          "methods": ["GET", "POST"],
+          "upstream_id": "backend-users",
+          "plugins": {
+            "prometheus": {}
+          }
+        }
+        """;
 
     RouteConfigValue value = objectMapper.readValue(json, RouteConfigValue.class);
 
@@ -293,40 +293,40 @@ class RouteConfigValueTest {
   void jsonDeserialization_whenFullPluginConfig_shouldParseAllPlugins() throws Exception {
     String json =
         """
-                {
-                  "resourceType": "apisix-route",
-                  "uri": "/api/v1/data/*",
-                  "methods": ["GET", "POST", "PUT", "DELETE"],
-                  "upstream_id": "data-service",
-                  "plugins": {
-                    "openid-connect": {
-                      "discovery": "https://keycloak.example.com/.well-known/openid-configuration",
-                      "client_id": "api-gateway",
-                      "client_secret": "secret"
-                    },
-                    "serverless-pre-function": {
-                      "phase": "rewrite",
-                      "functions": ["return function() end"]
-                    },
-                    "serverless-post-function": {
-                      "phase": "log",
-                      "functions": ["return function() end"]
-                    },
-                    "response-rewrite": {
-                      "headers": {
-                        "set": {"X-Custom-Header": "value"}
-                      }
-                    },
-                    "proxy-rewrite": {
-                      "regex_uri": ["/api/v1/(.*)", "/$1"]
-                    },
-                    "prometheus": {},
-                    "loki": {
-                      "endpoint": "http://loki:3100"
-                    }
-                  }
-                }
-                """;
+        {
+          "resourceType": "apisix-route",
+          "uri": "/api/v1/data/*",
+          "methods": ["GET", "POST", "PUT", "DELETE"],
+          "upstream_id": "data-service",
+          "plugins": {
+            "openid-connect": {
+              "discovery": "https://keycloak.example.com/.well-known/openid-configuration",
+              "client_id": "api-gateway",
+              "client_secret": "secret"
+            },
+            "serverless-pre-function": {
+              "phase": "rewrite",
+              "functions": ["return function() end"]
+            },
+            "serverless-post-function": {
+              "phase": "log",
+              "functions": ["return function() end"]
+            },
+            "response-rewrite": {
+              "headers": {
+                "set": {"X-Custom-Header": "value"}
+              }
+            },
+            "proxy-rewrite": {
+              "regex_uri": ["/api/v1/(.*)", "/$1"]
+            },
+            "prometheus": {},
+            "loki": {
+              "endpoint": "http://loki:3100"
+            }
+          }
+        }
+        """;
 
     RouteConfigValue value = objectMapper.readValue(json, RouteConfigValue.class);
 
@@ -391,13 +391,13 @@ class RouteConfigValueTest {
   void jsonDeserialization_protectedRoute_shouldParsePluginConfigId() throws Exception {
     String json =
         """
-                {
-                  "resourceType": "apisix-route",
-                  "uri": "/api/dataspace/ds-001/*",
-                  "service_id": "svc-frost-server",
-                  "plugin_config_id": 1
-                }
-                """;
+        {
+          "resourceType": "apisix-route",
+          "uri": "/api/dataspace/ds-001/*",
+          "service_id": "svc-frost-server",
+          "plugin_config_id": 1
+        }
+        """;
 
     RouteConfigValue value = objectMapper.readValue(json, RouteConfigValue.class);
     assertEquals("/api/dataspace/ds-001/*", value.getUri());
@@ -411,13 +411,13 @@ class RouteConfigValueTest {
   void jsonDeserialization_publicRoute_shouldHaveNullPluginConfigId() throws Exception {
     String json =
         """
-                {
-                  "resourceType": "apisix-route",
-                  "uri": "/api/dataspace/ds-002/*",
-                  "service_id": "svc-frost-server",
-                  "priority": 1
-                }
-                """;
+        {
+          "resourceType": "apisix-route",
+          "uri": "/api/dataspace/ds-002/*",
+          "service_id": "svc-frost-server",
+          "priority": 1
+        }
+        """;
 
     RouteConfigValue value = objectMapper.readValue(json, RouteConfigValue.class);
     assertEquals("/api/dataspace/ds-002/*", value.getUri());

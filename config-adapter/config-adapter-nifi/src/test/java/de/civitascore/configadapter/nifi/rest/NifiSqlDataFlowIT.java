@@ -285,9 +285,8 @@ class NifiSqlDataFlowIT extends AbstractNifiIT {
         .atMost(Duration.ofSeconds(90))
         .pollInterval(Duration.ofSeconds(2))
         .ignoreExceptions()
-        .until(
-            () ->
-                count("SELECT count(*) FROM \"mixedObservation\" WHERE \"stationId\" = 'M1'") >= 1);
+        .until(() ->
+            count("SELECT count(*) FROM \"mixedObservation\" WHERE \"stationId\" = 'M1'") >= 1);
 
     // Deliberate dwell: the condition already holds, so an Awaitility poll would return at once and
     // prove nothing — the elapsed cron ticks are what makes the assertion meaningful.

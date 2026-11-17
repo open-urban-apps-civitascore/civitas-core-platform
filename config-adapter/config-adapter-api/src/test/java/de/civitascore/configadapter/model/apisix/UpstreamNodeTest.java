@@ -74,14 +74,14 @@ class UpstreamNodeTest {
   void jsonDeserialization_fromApisixExample_shouldCreateRecord() throws Exception {
     String json =
         """
-                {
-                  "host": "backend1.example.com",
-                  "port": 8080,
-                  "weight": 2,
-                  "priority": 10,
-                  "metadata": {"idc": "dc1"}
-                }
-                """;
+        {
+          "host": "backend1.example.com",
+          "port": 8080,
+          "weight": 2,
+          "priority": 10,
+          "metadata": {"idc": "dc1"}
+        }
+        """;
 
     UpstreamNode node = objectMapper.readValue(json, UpstreamNode.class);
     assertEquals("backend1.example.com", node.host());
@@ -95,12 +95,12 @@ class UpstreamNodeTest {
   void jsonDeserialization_minimalFields_shouldHandleMissing() throws Exception {
     String json =
         """
-                {
-                  "host": "backend1",
-                  "port": 8080,
-                  "weight": 1
-                }
-                """;
+        {
+          "host": "backend1",
+          "port": 8080,
+          "weight": 1
+        }
+        """;
 
     UpstreamNode node = objectMapper.readValue(json, UpstreamNode.class);
     assertEquals("backend1", node.host());

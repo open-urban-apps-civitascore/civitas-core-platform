@@ -88,13 +88,12 @@ class ApisixUpstreamReferenceIT extends AbstractApisixIT {
     await()
         .atMost(10, SECONDS)
         .pollInterval(250, MILLISECONDS)
-        .untilAsserted(
-            () -> {
-              HttpResponse<String> response = deleteUpstream(upstreamId);
-              assertTrue(
-                  response.statusCode() < 300 || response.statusCode() == 404,
-                  "upstream " + upstreamId + " not torn down: " + response.body());
-            });
+        .untilAsserted(() -> {
+          HttpResponse<String> response = deleteUpstream(upstreamId);
+          assertTrue(
+              response.statusCode() < 300 || response.statusCode() == 404,
+              "upstream " + upstreamId + " not torn down: " + response.body());
+        });
   }
 
   private HttpResponse<String> deleteUpstream(String upstreamId) throws Exception {
