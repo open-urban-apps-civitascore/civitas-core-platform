@@ -228,7 +228,7 @@ public final class JsltMappingCompiler {
     private void collectUnboundArrays(TargetNode node, List<Scope> scopes, Set<List<String>> found)
         throws FatalAdapterException {
       if (node.value != null) {
-        for (String path : sourcePaths(node.value, new ArrayList<>())) {
+        for (String path : node.value.sourcePaths()) {
           firstUnboundArray(parse(path).segments(), scopes).ifPresent(found::add);
         }
       }
@@ -456,20 +456,6 @@ public final class JsltMappingCompiler {
       throw reject("a whole-number Literal exceeds 64 bits");
     }
     return number.toPlainString();
-  }
-
-  private static List<String> sourcePaths(ValueNode node, List<String> paths) {
-    switch (node) {
-      case CopyNode copy -> paths.add(copy.sourcePath());
-      case ConstNode ignored -> {}
-      case ConcatNode concat -> concat.inputs().forEach(input -> sourcePaths(input, paths));
-      case ConvertNode convert -> sourcePaths(convert.input(), paths);
-      case GeoPointNode point -> {
-        sourcePaths(point.lon(), paths);
-        sourcePaths(point.lat(), paths);
-      }
-    }
-    return paths;
   }
 
   /** The number of path segments that form one declared field name, starting at {@code index}. */

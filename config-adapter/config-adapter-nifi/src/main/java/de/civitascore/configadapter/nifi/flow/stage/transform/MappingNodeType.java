@@ -32,6 +32,7 @@ import de.civitascore.configadapter.nifi.mapping.ValueNode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * The mapping node kind: resolves each node's {@code mappingRef} against the trigger's artifacts
@@ -95,8 +96,8 @@ public final class MappingNodeType implements TransformNodeType {
       MappingConfig config = mappingConfigs.get(i);
       boolean tableRows = i == last && sinkSpec instanceof PostgisSinkSpec;
       units.add(compiler(config, artifacts).compile(config, sink.geometryEncoding(), tableRows));
-      requireElementLevelKey(ForkPlan.forMapping(config), config, sinkSpec);
     }
+    requireElementLevelKey(mappingConfigs, sinkSpec);
     return new Compilation(units, null);
   }
 
@@ -140,33 +141,51 @@ public final class MappingNodeType implements TransformNodeType {
    * winning, with no failure route and no error — the batching is what keeps Postgres from raising
    * its usual "cannot affect row a second time".
    *
-   * <p>A key column is element-level when its rule reads a source below the forked array, see
-   * {@link ForkPlan#readsAnElement}. A node that maps no key column leaves the keys to a later node
-   * of the chain.
+   * <p>A key column is element-level when its value comes from below the forked array, see {@link
+   * ForkPlan#readsAnElement}. The node that fans out can come before the node that writes the key,
+   * so the key column is traced back through the rules of the later nodes to the node that fans
+   * out.
    */
-  private static void requireElementLevelKey(ForkPlan fork, MappingConfig config, SinkSpec sinkSpec)
+  private static void requireElementLevelKey(List<MappingConfig> chain, SinkSpec sinkSpec)
       throws FatalAdapterException {
-    if (!fork.required() || !(sinkSpec instanceof PostgisSinkSpec postgis)) {
+    if (!(sinkSpec instanceof PostgisSinkSpec postgis) || postgis.primaryKeyColumns().isEmpty()) {
       return;
     }
     List<String> keyColumns = postgis.primaryKeyColumns();
-    if (keyColumns.stream().noneMatch(key -> config.fields().containsKey("$." + key))
-        || keyColumns.stream().anyMatch(key -> readsAnElement(fork, config, key))) {
-      return;
+    for (int node = 0; node < chain.size(); node++) {
+      ForkPlan fork = ForkPlan.forMapping(chain.get(node));
+      int forkingNode = node;
+      if (fork.required()
+          && keyColumns.stream().noneMatch(key -> readsAnElement(fork, chain, forkingNode, key))) {
+        throw new FatalAdapterException(
+            AdapterErrorCode.NIFI_MAPPING_ERROR,
+            "the fan-out over '"
+                + fork.recordPath()
+                + "' writes one row per element, but every primary-key column ("
+                + String.join(", ", keyColumns)
+                + ") is mapped from outside that array, so all rows would share one key and"
+                + " overwrite each other down to one; map a field from below the array onto a key"
+                + " column");
+      }
     }
-    throw new FatalAdapterException(
-        AdapterErrorCode.NIFI_MAPPING_ERROR,
-        "the fan-out over '"
-            + fork.recordPath()
-            + "' writes one row per element, but every primary-key column ("
-            + String.join(", ", keyColumns)
-            + ") is mapped from outside that array, so all rows would share one key and overwrite"
-            + " each other down to one; map a field from below the array onto a key column");
   }
 
-  private static boolean readsAnElement(ForkPlan fork, MappingConfig config, String column) {
-    ValueNode rule = config.fields().get("$." + column);
-    return rule != null && fork.readsAnElement(rule);
+  private static boolean readsAnElement(
+      ForkPlan fork, List<MappingConfig> chain, int forkingNode, String column) {
+    List<String> paths = List.of("$." + column);
+    for (int node = chain.size() - 1; node > forkingNode; node--) {
+      Map<String, ValueNode> fields = chain.get(node).fields();
+      paths =
+          paths.stream()
+              .map(fields::get)
+              .filter(Objects::nonNull)
+              .flatMap(rule -> rule.sourcePaths().stream())
+              .toList();
+    }
+    Map<String, ValueNode> fields = chain.get(forkingNode).fields();
+    return paths.stream()
+        .map(fields::get)
+        .anyMatch(rule -> rule != null && fork.readsAnElement(rule));
   }
 
   /**

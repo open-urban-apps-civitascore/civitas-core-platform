@@ -11,6 +11,7 @@ package de.civitascore.configadapter.nifi.mapping;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * A single target-field rule in a CORE Mapping. A value is either a copy of a source path, a
@@ -23,6 +24,20 @@ public sealed interface ValueNode
         ValueNode.ConcatNode,
         ValueNode.ConvertNode,
         ValueNode.GeoPointNode {
+
+  /** The source paths that this rule reads, in rule order; empty for a Literal. */
+  default List<String> sourcePaths() {
+    return switch (this) {
+      case CopyNode copy -> List.of(copy.sourcePath());
+      case ConstNode ignored -> List.of();
+      case ConcatNode concat ->
+          concat.inputs().stream().flatMap(input -> input.sourcePaths().stream()).toList();
+      case ConvertNode convert -> convert.input().sourcePaths();
+      case GeoPointNode point ->
+          Stream.concat(point.lon().sourcePaths().stream(), point.lat().sourcePaths().stream())
+              .toList();
+    };
+  }
 
   /**
    * Copies the value at {@code sourcePath} (a source JSONPath) into the target field. This is also
