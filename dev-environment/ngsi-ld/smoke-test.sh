@@ -44,6 +44,7 @@ pass() { echo "  PASS  $*"; }
 fail() { echo "  FAIL  $*"; FAILURES=$((FAILURES + 1)); }
 check() { # check <description> <expected> <actual>
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi
+    fresh_token
 }
 psql_ngsild() { docker exec -i civitas-ngsild-db psql -U ngb -tA "$@"; }
 
@@ -53,8 +54,16 @@ token() {
         -d grant_type=password -d username=dev@civitas.local -d password=dev123 |
         python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])'
 }
-TOKEN=$(token)
-AUTH="Authorization: Bearer $TOKEN"
+# An access token lives 5 minutes; the waits for Pipelines and sagas take longer. fresh_token mints a
+# new one after 60 s. check calls it in the main shell, so the next API call has a valid AUTH; the
+# management calls also call it, for their own request.
+fresh_token() {
+    if [ -z "$TOKEN" ] || [ $((SECONDS - TOKEN_AT)) -ge 60 ]; then
+        TOKEN=$(token); TOKEN_AT=$SECONDS; AUTH="Authorization: Bearer $TOKEN"
+    fi
+}
+TOKEN=""; TOKEN_AT=0
+fresh_token
 
 # Second and third client (F-13): a portal user is created through the API, the config adapter
 # creates it in Keycloak, and the test sets a password through the Keycloak admin API.
@@ -88,10 +97,12 @@ user_token() { # user_token <email> [group name]
 
 # Management API (portal-backend through APISIX).
 mgmt() { # mgmt <method> <path> [json]
+    fresh_token
     curl -s -X "$1" "$API/v1$2" -H "$AUTH" -H "Content-Type: application/json" ${3:+-d "$3"}
 }
 jget() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 mgmt_code() { # mgmt_code <method> <path> [json]: HTTP status, body in /tmp/mgmt-body
+    fresh_token
     curl -s -o /tmp/mgmt-body -w '%{http_code}' -X "$1" "$API/v1$2" -H "$AUTH" \
         -H "Content-Type: application/json" ${3:+-d "$3"}
 }
@@ -531,9 +542,11 @@ done
 check "notification delivered to the owner's target" "true" "$(received /notify)"
 check "notification delivered to the anonymous target" "true" "$(received /anon)"
 # Q23 (needs the patched Scorpio): the notification announces the public context URL below the
-# named API, never an internal or broker URL.
+# named API, never an internal or broker URL. The log is read once: with pipefail, grep -q that
+# stops early fails the pipe on a long log.
+HOOK_LOG=$(docker logs ngsild-hook 2>&1)
 check "notification @context is the public URL below the named API (Q23)" "True" \
-    "$(docker logs ngsild-hook 2>&1 | grep -q "jsonldContexts/$CTX_ID" && ! docker logs ngsild-hook 2>&1 | grep -qE 'portal-backend|localhost:9090|/v1/contexts/' && echo True || echo False)"
+    "$(grep -q "jsonldContexts/$CTX_ID" <<<"$HOOK_LOG" && ! grep -qE 'portal-backend|localhost:9090|/v1/contexts/' <<<"$HOOK_LOG" && echo True || echo False)"
 check "stored jsonldContext is the public URL (Q23)" "$CTX" \
     "$(ngsi "$P" GET "/subscriptions/$SUB_ID" "" -H "$AUTH" >/dev/null; jget 'd.get("jsonldContext")' < /tmp/ngsi-body)"
 before=$(docker logs ngsild-hook 2>&1 | grep -c "$WE:1" || true)
@@ -644,8 +657,8 @@ check "ready entity with an attribute that ParkingSpot 1.0 does not define not s
     "$(scorpio "$P" "/entities/$PSE:ready-attribute")"
 check "Pipeline data of P not in the tenant of W: ParkingSpot (AC-5)" "404" "$(scorpio "$W" "/entities/$PSE:42")"
 check "Pipeline data of P not in the tenant of W: WeatherObserved" "404" "$(scorpio "$W" "/entities/$PE:station-1")"
-check "Pipeline data of P not found through the API of W (AC-5)" "404" \
-    "$(ngsi "$W" GET "/entities/$PSE:42" "" -H "$LINK_PS" -H "$AUTH")"
+# Without a Link header: the gateway rejects the @context of P in W.
+check "Pipeline data of P not found through the API of W (AC-5)" "404" "$(ngsi "$W" GET "/entities/$PSE:42" "" -H "$AUTH")"
 # The error sink logs each rejected record with its cause; the runtime monitor of the config adapter
 # reports it as the Pipeline status ERROR (AC-6).
 pipeline_status() { # pipeline_status <pipelineId>: "<state>|<message>" of its runtime status in P
@@ -663,11 +676,12 @@ wait_rejection() { # wait_rejection <pipelineId>: polls at most 7 minutes until 
 rejected() { # rejected <status> <cause>: True when the status is ERROR for a dropped record with the cause
     case "$1" in "ERROR|"*"Pipeline record dropped"*"$2"*) echo True ;; *) echo "False: $1" ;; esac
 }
+# The MQTT Pipeline rejects its records only once; the SQL Pipelines reject theirs at every run.
+check "Pipeline with ready entities shows the rejection (AC-58)" "True" "$(rejected "$(wait_rejection "$PL_READY")" reason=)"
 check "Pipeline with a Mapping shows the rejection and its cause (AC-6)" "True" \
     "$(rejected "$(wait_rejection "$PL_PARK")" occupancy)"
 check "Pipeline of EVChargingStation shows the rejection and its cause (AC-6)" "True" \
     "$(rejected "$(wait_rejection "$PL_EV")" socketNumber)"
-check "Pipeline with ready entities shows the rejection (AC-58)" "True" "$(rejected "$(wait_rejection "$PL_READY")" reason=)"
 check "Pipeline without a rejected record shows no error" "False" \
     "$(case "$(pipeline_status "$P1")" in ERROR\|*) echo True ;; *) echo False ;; esac)"
 
