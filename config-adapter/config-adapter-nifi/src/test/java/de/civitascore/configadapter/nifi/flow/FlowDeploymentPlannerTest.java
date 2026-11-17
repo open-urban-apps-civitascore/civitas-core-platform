@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.schibsted.spt.data.jslt.Parser;
 import de.civitascore.configadapter.crypto.CredentialEncryptor;
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
@@ -42,9 +43,11 @@ import de.civitascore.configadapter.nifi.flow.stage.sink.PostgisSinkSpec;
 import de.civitascore.configadapter.nifi.flow.stage.sink.SinkSpec;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttTruststoreConfig;
 import de.civitascore.configadapter.nifi.mapping.SinkPort;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.Test;
 
@@ -64,37 +67,27 @@ class FlowDeploymentPlannerTest {
     throw new AssertionError("no processor of type " + typeSuffix);
   }
 
-  /** The fields of the basic mapping fixture, in mapping order. */
-  private static final String BASIC_PROJECTION =
-      "recordOf('station_id', /'station_id', 'temperature', /'temperature',"
-          + " 'observed_at', /'observed_at')";
+  /** A record of the basic mapping fixture's source, with one field the Mapping does not map. */
+  private static final String BASIC_RECORD =
+      "{\"station_id\": \"s-1\", \"temperature\": 21.5, \"ts\": \"2026-01-02\", \"extra\": 1}";
 
-  /**
-   * The value of the projection that ends the mapping (the UpdateRecord that replaces the root),
-   * after a check that its {@code success} feeds the first processor of {@code downstreamType}.
-   */
-  private String projectionFeeding(String snapshot, String downstreamType) throws Exception {
-    JsonNode flow = mapper.readTree(snapshot).get("flowContents");
-    JsonNode projection = null;
-    for (JsonNode p : flow.get("processors")) {
-      if (p.path("type").asText().endsWith(".UpdateRecord") && p.path("properties").has("/")) {
-        assertTrue(projection == null, "one projection per mapping node");
-        projection = p;
-      }
-    }
-    if (projection == null) {
-      throw new AssertionError("no projection after the mapping");
-    }
-    String downstream = processorOfType(snapshot, downstreamType).get("identifier").asText();
-    String projectionId = projection.get("identifier").asText();
-    boolean feeds =
-        StreamSupport.stream(flow.get("connections").spliterator(), false)
-            .anyMatch(c ->
-                projectionId.equals(c.path("source").path("id").asText())
-                    && downstream.equals(c.path("destination").path("id").asText())
-                    && "success".equals(c.path("selectedRelationships").get(0).asText()));
-    assertTrue(feeds, "the projection feeds " + downstreamType);
-    return projection.path("properties").path("/").asText();
+  /** The fields of the first record that the deployed Mapping writes for {@code record}. */
+  private List<String> mappedFields(String snapshot, String record) throws Exception {
+    JsonNode rows =
+        new Parser(new StringReader(jslt(snapshot)))
+            .withObjectFilter("true")
+            .compile()
+            .apply(mapper.readTree(record));
+    List<String> fields = new ArrayList<>();
+    rows.get(0).fieldNames().forEachRemaining(fields::add);
+    return fields;
+  }
+
+  private String jslt(String snapshot) throws Exception {
+    return processorOfType(snapshot, "JSLTTransformJSON")
+        .path("properties")
+        .path("JSLT Transformation")
+        .asText();
   }
 
   @Test
@@ -236,7 +229,9 @@ class FlowDeploymentPlannerTest {
       DeploymentPlan plan =
           planner(resolver)
               .plan(req("p-mqtt-proj", graphWithMapping(), mqttSource(null), postgisSinkWithPk()));
-      assertEquals(BASIC_PROJECTION, projectionFeeding(plan.snapshotJson(), ".PutDatabaseRecord"));
+      assertEquals(
+          List.of("station_id", "temperature", "observed_at"),
+          mappedFields(plan.snapshotJson(), BASIC_RECORD));
     }
   }
 
@@ -520,7 +515,7 @@ class FlowDeploymentPlannerTest {
   @Test
   void mqttToFrostWithMappingIsPlanned() throws Exception {
     // MQTT delivers raw bytes, so the mapped FROST flow needs the record chain (ConvertRecord +
-    // UpdateRecord) before the envelope rebuild region.
+    // the Mapping) before the envelope rebuild region.
     try (CredentialResolver resolver = new CredentialResolver(stretchedKey())) {
       String snapshot =
           planner(resolver)
@@ -539,13 +534,12 @@ class FlowDeploymentPlannerTest {
               .path("JsonPath Expression")
               .asText(),
           "the record-writer array is split before the legs");
-      assertTrue(snapshot.contains("/sta_0_name"), "flat mapping fields are bound");
+      assertTrue(jslt(snapshot).contains("\"sta_0_name\": "), "flat mapping fields are bound");
       assertTrue(
           snapshot.contains("${sta_2_reference:escapeJson()}"),
           "the entity bodies reference the captured attributes");
-      // The projection keeps exactly the flat fields the sink captures: the FROST chain reads no
+      // The Mapping writes exactly the flat fields the sink captures: the FROST chain reads no
       // source field past the Mapping.
-      String projection = projectionFeeding(snapshot, "SplitJson");
       List<String> captured = new ArrayList<>();
       for (JsonNode p : mapper.readTree(snapshot).get("flowContents").get("processors")) {
         if (p.path("type").asText().endsWith("EvaluateJsonPath")) {
@@ -559,14 +553,10 @@ class FlowDeploymentPlannerTest {
         }
       }
       assertEquals(6, captured.size());
-      StringBuilder expected = new StringBuilder("recordOf(");
-      for (String key : captured) {
-        if (expected.length() > "recordOf(".length()) {
-          expected.append(", ");
-        }
-        expected.append('\'').append(key).append("', /'").append(key).append('\'');
-      }
-      assertEquals(expected.append(')').toString(), projection);
+      String record =
+          "{\"station\": \"s\", \"ref\": \"r\", \"temp\": \"1.5\","
+              + " \"ts\": \"2026-01-02T00:00:00Z\", \"extra\": 1}";
+      assertEquals(Set.copyOf(captured), Set.copyOf(mappedFields(snapshot, record)));
     }
   }
 
@@ -727,11 +717,9 @@ class FlowDeploymentPlannerTest {
       assertTrue(snapshot.contains("tcp://mosquitto:1883"));
       assertTrue(snapshot.contains("sensors/+/temp"));
       assertTrue(snapshot.contains("sensor_observations"));
-      // compiled RecordPath mapping is present (copied field + a toDateTime conversion). The
-      // date-only op renders the same call wrapped in format(), so a substring match would accept
-      // either — the full property value is what tells the two apart.
-      assertTrue(snapshot.contains("station_id"));
-      assertTrue(snapshot.contains("\"toDate(/ts, 'yyyy-MM-dd')\""));
+      String mapping = jslt(snapshot);
+      assertTrue(mapping.contains("\"station_id\": get-key($r, \"station_id\")"));
+      assertTrue(mapping.contains("to-date-time(get-key($r, \"ts\"), \"yyyy-MM-dd\")"));
 
       // SECURITY INVARIANT: the plaintext secret never appears in the uploaded snapshot
       assertFalse(snapshot.contains(SECRET));
@@ -860,10 +848,9 @@ class FlowDeploymentPlannerTest {
       DeploymentPlan plan =
           planner(resolver).plan(req("p-mixed", graph, mqttSource(null), postgisSink()));
       String snapshot = plan.snapshotJson();
-      // both fields are bound: the copy as a record-path, the const as a literal-value — across the
-      // two strategy-grouped UpdateRecord processors
-      assertTrue(snapshot.contains("/station_id"));
-      assertTrue(snapshot.contains("celsius"));
+      String mapping = jslt(snapshot);
+      assertTrue(mapping.contains("\"station_id\": get-key($r, \"station_id\")"));
+      assertTrue(mapping.contains("\"unit\": \"celsius\""));
     }
   }
 
@@ -1418,13 +1405,13 @@ class FlowDeploymentPlannerTest {
   @Test
   void geoPointMappingOnPostgisSinkCompilesToWkt() throws Exception {
     // Positive path: geometryEncoding(POSTGIS)=WKT propagates through plan(); the deployed snapshot
-    // carries the WKT concat that the geometry column parses on insert.
+    // builds the WKT text that the geometry column parses on insert.
     try (CredentialResolver resolver = new CredentialResolver(stretchedKey())) {
       String snapshot =
           planner(resolver)
               .plan(req("p-pg-geo", graphWithGeoPoint(), mqttSource(null), postgisSink()))
               .snapshotJson();
-      assertTrue(snapshot.contains("concat('POINT(', /lon, ' ', /lat, ')')"));
+      assertTrue(jslt(snapshot).contains("wkt-point(get-key($r, \"lon\"), get-key($r, \"lat\"))"));
     }
   }
 
@@ -1494,7 +1481,9 @@ class FlowDeploymentPlannerTest {
       assertEquals("id", put.path("properties").path("Entity Id Field").asText());
       // The entity gets the mapped fields only, so an unmapped source field is no attribute the
       // processor rejects (H-12, AC-6).
-      assertEquals(BASIC_PROJECTION, projectionFeeding(plan.snapshotJson(), ".SplitJson"));
+      assertEquals(
+          List.of("station_id", "temperature", "observed_at"),
+          mappedFields(plan.snapshotJson(), BASIC_RECORD));
     }
   }
 

@@ -26,9 +26,11 @@ import de.civitascore.configadapter.nifi.flow.stage.StageResult;
 import de.civitascore.configadapter.nifi.flow.stage.StopSource;
 import de.civitascore.configadapter.nifi.flow.stage.TransformStage;
 import de.civitascore.configadapter.nifi.flow.stage.transform.ConvertRecordStage;
+import de.civitascore.configadapter.nifi.flow.stage.transform.JsltMappingStage;
 import de.civitascore.configadapter.nifi.flow.stage.transform.RecordMappingStage;
 import de.civitascore.configadapter.nifi.mapping.CompiledMapping;
 import de.civitascore.configadapter.nifi.mapping.CompiledTransform;
+import de.civitascore.configadapter.nifi.mapping.JsltMapping;
 import de.civitascore.configadapter.nifi.mapping.SinkPreRegionPlan;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -107,7 +109,8 @@ public class NifiFlowBuilder {
      * accepted input forms on ({@code acceptedInputs(mappingPresent)}).
      */
     public boolean mappingPresent() {
-      return transforms.stream().anyMatch(CompiledMapping.class::isInstance);
+      return transforms.stream()
+          .anyMatch(unit -> unit instanceof CompiledMapping || unit instanceof JsltMapping);
     }
   }
 
@@ -284,6 +287,10 @@ public class NifiFlowBuilder {
       switch (transform) {
         case CompiledMapping mapping -> {
           transforms.add(new RecordMappingStage(mapping, mappingIndex));
+          mappingIndex++;
+        }
+        case JsltMapping mapping -> {
+          transforms.add(new JsltMappingStage(mapping, mappingIndex));
           mappingIndex++;
         }
       }

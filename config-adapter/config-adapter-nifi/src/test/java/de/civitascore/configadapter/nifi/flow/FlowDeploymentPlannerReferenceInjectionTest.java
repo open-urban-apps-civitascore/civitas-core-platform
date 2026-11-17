@@ -230,7 +230,7 @@ class FlowDeploymentPlannerReferenceInjectionTest {
       String snapshot = plan.snapshotJson();
       assertTrue(snapshot.contains("\"price$eur\""), "table name");
       assertTrue(snapshot.contains("\"id$\""), "update keys");
-      assertTrue(snapshot.contains("\"US$5\""), "mapping const");
+      assertTrue(snapshot.contains("\\\"US$5\\\""), "mapping const");
       assertEquals(
           "pa$$word$", plan.sensitivePropsByComponent().get("ConsumeMQTT").get("Password"));
     }

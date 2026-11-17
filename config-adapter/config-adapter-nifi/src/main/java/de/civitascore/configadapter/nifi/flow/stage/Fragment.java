@@ -22,6 +22,8 @@ public enum Fragment {
   QUERY_DATABASE_TABLE_RECORD("query_database_table_record"),
   GET_HTTP_API_CALL("get_http_api_call"),
   CONVERT_RECORD("convert_record"),
+  SPLIT_RECORD("split_record"),
+  JSLT_TRANSFORM_JSON("jslt_transform_json"),
   UPDATE_RECORD("update_record"),
   FORK_RECORD("fork_record"),
   PUT_DATABASE_RECORD("put_database_record"),

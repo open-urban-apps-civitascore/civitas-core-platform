@@ -254,11 +254,16 @@ public class FrostMappingCompiler {
   }
 
   /**
-   * The two halves of one compilation: the flat mapping properties (for the UpdateRecord chain) and
-   * the entity plan (for the sink's find-or-create chain).
+   * The halves of one compilation: the flat mapping, as RecordPath properties and as a mapping onto
+   * the flat fields, and the entity plan (for the sink's find-or-create chain).
+   *
+   * @param flatMapping the mapping's rules, each retargeted to its flat field
    */
   public record FrostCompilation(
-      List<UpdateRecordProperty> flatProperties, FrostPortPlan plan, ForkPlan fork) {
+      List<UpdateRecordProperty> flatProperties,
+      MappingConfig flatMapping,
+      FrostPortPlan plan,
+      ForkPlan fork) {
     public FrostCompilation {
       flatProperties = List.copyOf(flatProperties);
     }
@@ -298,9 +303,12 @@ public class FrostMappingCompiler {
     Map<String, String> flatKeyByPath = new LinkedHashMap<>();
     ForkPlan fork = ForkPlan.forMapping(normalizedMapping, false);
     List<UpdateRecordProperty> flatProperties = new ArrayList<>();
+    Map<String, ValueNode> flatFields = new LinkedHashMap<>();
     int index = 0;
-    for (String path : normalizedMapping.fields().keySet()) {
-      flatKeyByPath.put(path, "sta_" + index + "_" + leafOf(path));
+    for (Map.Entry<String, ValueNode> field : normalizedMapping.fields().entrySet()) {
+      String flatKey = "sta_" + index + "_" + leafOf(field.getKey());
+      flatKeyByPath.put(field.getKey(), flatKey);
+      flatFields.put("$." + flatKey, field.getValue());
       index++;
     }
 
@@ -315,6 +323,7 @@ public class FrostMappingCompiler {
 
     return new FrostCompilation(
         flatProperties,
+        new MappingConfig(mapping.source(), null, flatFields),
         new FrostPortPlan(
             List.copyOf(flatKeyByPath.values()),
             renderPortBody(port, normalizedMapping, properties, flatKeyByPath, targetsByPath)),

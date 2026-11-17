@@ -30,6 +30,7 @@ import de.civitascore.configadapter.nifi.flow.stage.source.MqttTruststoreConfig;
 import de.civitascore.configadapter.nifi.mapping.CompiledMapping;
 import de.civitascore.configadapter.nifi.mapping.ForkPlan;
 import de.civitascore.configadapter.nifi.mapping.FrostPortPlan;
+import de.civitascore.configadapter.nifi.mapping.JsltMapping;
 import de.civitascore.configadapter.nifi.mapping.SinkPort;
 import de.civitascore.configadapter.nifi.rest.NifiRestClient;
 import java.util.ArrayDeque;
@@ -517,6 +518,40 @@ class NifiFlowBuilderTest {
           hasConnection(flow, putId, logId, relationship),
           relationship + " must reach the error sink");
     }
+  }
+
+  @Test
+  void jsltMappingIsolatesRecordsAndRoutesRejectedOnesToTheErrorSink() throws Exception {
+    FlowBuildSpec spec =
+        new FlowBuildSpec(
+            "pipeline-jslt",
+            SourceType.MQTT,
+            Map.of("Broker URI", "tcp://mosquitto:1883", "Topic Filter", "sensors/+/temp"),
+            SinkType.POSTGIS,
+            Map.of("Table Name", "sensor_observations"),
+            List.of(new JsltMapping("[.]")),
+            Map.of(
+                "PostGISConnectionPool",
+                Map.of("Database Connection URL", "jdbc:postgresql://db:5432/x")),
+            null,
+            null);
+    JsonNode flow = build(spec);
+
+    String splitId = component(flow, "processors", "SplitRecord").get("identifier").asText();
+    JsonNode transform = component(flow, "processors", "JSLTTransformJSON");
+    String transformId = transform.get("identifier").asText();
+    String logId = component(flow, "processors", "LogMessage").get("identifier").asText();
+    assertEquals("[.]", transform.path("properties").path("JSLT Transformation").asText());
+    assertEquals(
+        "true",
+        transform.path("properties").path("Transform Result Filter").asText(),
+        "the default filter drops null fields and empty arrays from every object");
+    assertEquals(transformId, destinationOf(flow, splitId, "splits"));
+    assertEquals(
+        component(flow, "processors", "PutDatabaseRecord").get("identifier").asText(),
+        destinationOf(flow, transformId, "success"));
+    assertEquals(logId, destinationOf(flow, splitId, "failure"));
+    assertEquals(logId, destinationOf(flow, transformId, "failure"));
   }
 
   private boolean autoTerminates(JsonNode processor, String relationship) {

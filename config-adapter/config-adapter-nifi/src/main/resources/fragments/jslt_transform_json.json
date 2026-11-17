@@ -1,0 +1,39 @@
+{
+  "name": "mapping",
+  "comments": "",
+  "position": {
+    "x": 0.0,
+    "y": 0.0
+  },
+  "type": "org.apache.nifi.processors.jslt.JSLTTransformJSON",
+  "bundle": {
+    "group": "org.apache.nifi",
+    "artifact": "nifi-jslt-nar",
+    "version": "2.9.0"
+  },
+  "properties": {
+    "JSLT Transformation": ".",
+    "Input Format": "FLOW_FILE",
+    "Transformation Strategy": "ENTIRE_FLOWFILE",
+    "Pretty Print": "false",
+    "Transform Cache Size": "1",
+    "Transform Result Filter": "true"
+  },
+  "propertyDescriptors": {},
+  "style": {},
+  "schedulingPeriod": "0 sec",
+  "schedulingStrategy": "TIMER_DRIVEN",
+  "executionNode": "ALL",
+  "penaltyDuration": "30 sec",
+  "yieldDuration": "1 sec",
+  "bulletinLevel": "WARN",
+  "runDurationMillis": 0,
+  "concurrentlySchedulableTaskCount": 1,
+  "autoTerminatedRelationships": [],
+  "scheduledState": "ENABLED",
+  "retryCount": 10,
+  "retriedRelationships": [],
+  "backoffMechanism": "PENALIZE_FLOWFILE",
+  "maxBackoffPeriod": "10 mins",
+  "componentType": "PROCESSOR"
+}
