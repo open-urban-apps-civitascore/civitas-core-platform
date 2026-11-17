@@ -1,10 +1,10 @@
 import { DataStructureDraftSchema, DataStructureSchema } from '@/generated/core'
 
-import type { UMLDiagram, UMLEdge, UMLNode } from '../types/diagram'
-import type { UMLElement } from '../types/elements'
-import { UMLDiagramSchema } from './diagramSchema'
+import type { DatastructureDiagram, DatastructureEdge, DatastructureNode } from '../types/diagram'
+import type { DatastructureElement } from '../types/elements'
+import { DatastructureDiagramSchema } from './diagramSchema'
 import { diagramFromJsonSchema, SchemaImportError } from './jsonSchemaImportService'
-import { buildUMLModelPayload } from './modelUploadService'
+import { buildDatastructureModelPayload } from './modelUploadService'
 
 export const MAX_IMPORT_FILE_SIZE_BYTES = 5 * 1024 * 1024 // 5 MB
 
@@ -49,7 +49,7 @@ export const buildDiagramFileName = (dataStructureName?: string, versionName?: s
  * - Nodes: measured, selected, dragging, style, dragHandle, data.isSelected, data.isDirty
  * - Edges: selected, data.isSelected, data.isDirty
  */
-export const cleanDiagramForExport = (diagram: UMLDiagram): Record<string, unknown> => {
+export const cleanDiagramForExport = (diagram: DatastructureDiagram): Record<string, unknown> => {
   const cleanedNodes = diagram.nodes.map(node => {
     const rawData = (node.data || {}) as Record<string, unknown>
     const { isSelected: _nodeSelected, isDirty: _nodeDirty, ...cleanData } = rawData
@@ -111,8 +111,8 @@ export const cleanDiagramForExport = (diagram: UMLDiagram): Record<string, unkno
  *
  * @throws SchemaExportError if root resolution fails (e.g. cycles or ambiguous roots).
  */
-export const buildDiagramExport = (diagram: UMLDiagram): Record<string, unknown> => {
-  const { model } = buildUMLModelPayload(diagram)
+export const buildDiagramExport = (diagram: DatastructureDiagram): Record<string, unknown> => {
+  const { model } = buildDatastructureModelPayload(diagram)
   const cleanedDiagram = cleanDiagramForExport(diagram)
 
   return {
@@ -140,7 +140,7 @@ export const downloadDiagramFile = (document: Record<string, unknown>, filename:
 
 /** A read import file: the diagram to show, and the document it came from, for a merge. */
 export interface DiagramImportFile {
-  diagram: UMLDiagram
+  diagram: DatastructureDiagram
   document: Record<string, unknown>
 }
 
@@ -150,7 +150,7 @@ export interface DiagramImportFile {
  * @see readImportFile
  * @throws DiagramImportError with specific error codes for each failure category.
  */
-export const readDiagramFile = async (file: File): Promise<UMLDiagram> => (await readImportFile(file)).diagram
+export const readDiagramFile = async (file: File): Promise<DatastructureDiagram> => (await readImportFile(file)).diagram
 
 /**
  * Reads, parses, and validates an uploaded CORE DataStructure file.
@@ -158,7 +158,7 @@ export const readDiagramFile = async (file: File): Promise<UMLDiagram> => (await
  * Performs a two-stage validation:
  * 1. Stage 1: Validates the root CORE JSON document envelope: a document read from the platform
  *    satisfies DataStructureSchema, one the editor exported satisfies DataStructureDraftSchema.
- * 2. Stage 2: Validates the embedded UML diagram in 'x-ui-styles' via UMLDiagramSchema.
+ * 2. Stage 2: Validates the embedded diagram in 'x-ui-styles' via DatastructureDiagramSchema.
  *
  * A document without 'x-ui-styles' was not drawn: it came from the API, from a Data source, or it is
  * a structure the platform publishes. Its diagram is derived from the model, with the layout the
@@ -223,7 +223,7 @@ export const readImportFile = async (file: File): Promise<DiagramImportFile> => 
   }
 
   // Stage 2: Validate diagram structure in x-ui-styles
-  const diagramValidation = UMLDiagramSchema.safeParse(uiStyles)
+  const diagramValidation = DatastructureDiagramSchema.safeParse(uiStyles)
   if (!diagramValidation.success) {
     throw new DiagramImportError(
       'INVALID_DIAGRAM_SCHEMA',
@@ -237,7 +237,7 @@ export const readImportFile = async (file: File): Promise<DiagramImportFile> => 
   const diagramName =
     validDiagram.name?.trim().length > 0 ? validDiagram.name.trim() : docTitle || fileTitle || 'Imported Diagram'
 
-  const normalizedNodes: UMLNode[] = validDiagram.nodes.map(node => ({
+  const normalizedNodes: DatastructureNode[] = validDiagram.nodes.map(node => ({
     id: node.id,
     type: node.type,
     position: {
@@ -246,12 +246,12 @@ export const readImportFile = async (file: File): Promise<DiagramImportFile> => 
     },
     data: {
       ...node.data,
-      element: node.data.element as UMLElement,
+      element: node.data.element as DatastructureElement,
       label: node.data.label || node.data.element.name,
     },
   }))
 
-  const normalizedEdges: UMLEdge[] = validDiagram.edges.map(edge => ({
+  const normalizedEdges: DatastructureEdge[] = validDiagram.edges.map(edge => ({
     id: edge.id,
     type: edge.type,
     source: edge.source,
@@ -267,7 +267,7 @@ export const readImportFile = async (file: File): Promise<DiagramImportFile> => 
     },
   }))
 
-  const importedDiagram: UMLDiagram = {
+  const importedDiagram: DatastructureDiagram = {
     id: crypto.randomUUID(),
     name: diagramName,
     nodes: normalizedNodes,
@@ -298,7 +298,7 @@ export const readImportFile = async (file: File): Promise<DiagramImportFile> => 
 }
 
 /** The diagram of a document nobody drew, read from its model. */
-const derivedDiagram = (doc: Record<string, unknown>, name: string | undefined): UMLDiagram => {
+const derivedDiagram = (doc: Record<string, unknown>, name: string | undefined): DatastructureDiagram => {
   try {
     return { ...diagramFromJsonSchema(doc, name || 'Imported Diagram'), isDirty: true }
   } catch (error) {

@@ -3,7 +3,7 @@
 import type { Connection } from '@xyflow/react'
 import { type ReactNode, useCallback, useMemo, useState } from 'react'
 
-import { createUMLNode } from '../../constants/elementTemplates'
+import { createDatastructureNode } from '../../constants/elementTemplates'
 import { ActiveDiagramProvider } from '../../hooks/use-active-diagram'
 import { InvalidNodeIdsProvider } from '../../hooks/use-invalid-node-ids'
 import {
@@ -15,8 +15,14 @@ import {
   validateRelationshipConnection,
 } from '../../services/diagramService'
 import { getNextElementName } from '../../services/elementNameService'
-import type { DiagramAction, NodeCreationContext, UMLDiagram, UMLEdge, UMLElementUpdate } from '../../types/diagram'
-import type { UMLRelationship, UMLRelationshipType } from '../../types/elements'
+import type {
+  DatastructureDiagram,
+  DatastructureEdge,
+  DatastructureElementUpdate,
+  DiagramAction,
+  NodeCreationContext,
+} from '../../types/diagram'
+import type { Relationship, RelationshipType } from '../../types/elements'
 import type { UseMultiSessionReturn } from '../../types/session'
 
 interface ActiveDiagramProviderComponentProps {
@@ -40,7 +46,7 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
   sessionManager,
 }) => {
   const activeSession = sessionManager.getActiveSession()
-  const [activeRelationshipType, setActiveRelationshipType] = useState<UMLRelationshipType | null>(null)
+  const [activeRelationshipType, setActiveRelationshipType] = useState<RelationshipType | null>(null)
 
   const diagram = activeSession?.diagram || createEmptyDiagram()
 
@@ -51,7 +57,7 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
 
   // Helper to update diagram in session
   const updateDiagram = useCallback(
-    (updater: (diagram: UMLDiagram) => UMLDiagram) => {
+    (updater: (diagram: DatastructureDiagram) => DatastructureDiagram) => {
       if (!activeSession) return
       const updatedDiagram = updater(activeSession.diagram)
       sessionManager.updateSessionDiagram(activeSession.id, updatedDiagram)
@@ -86,14 +92,14 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
     (context: NodeCreationContext) => {
       const takenNames = diagram.nodes.map(node => node.data.element.name)
       const name = context.name ?? getNextElementName(context.elementType, takenNames)
-      const newNode = createUMLNode(context.elementType, context.position, name)
+      const newNode = createDatastructureNode(context.elementType, context.position, name)
       dispatch({ type: 'ADD_NODE', payload: newNode })
     },
     [diagram.nodes, dispatch],
   )
 
   const updateNode = useCallback(
-    (nodeId: string, updates: UMLElementUpdate) => {
+    (nodeId: string, updates: DatastructureElementUpdate) => {
       dispatch({ type: 'UPDATE_NODE', payload: { id: nodeId, updates } })
     },
     [dispatch],
@@ -133,7 +139,7 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       if (!activeRelationshipType) return
       const edgeType = activeRelationshipType
       if (!validateRelationshipConnection(diagram, connection, edgeType)) return
-      const newEdge: UMLEdge = {
+      const newEdge: DatastructureEdge = {
         id: crypto.randomUUID(),
         type: edgeType,
         source: connection.source!,
@@ -157,7 +163,7 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
   )
 
   const updateEdge = useCallback(
-    (edgeId: string, updates: Partial<UMLRelationship>) => {
+    (edgeId: string, updates: Partial<Relationship>) => {
       dispatch({ type: 'UPDATE_EDGE', payload: { id: edgeId, updates } })
     },
     [dispatch],

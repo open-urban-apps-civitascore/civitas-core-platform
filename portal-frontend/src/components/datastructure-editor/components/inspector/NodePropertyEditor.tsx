@@ -4,7 +4,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { ChangeEvent, useCallback, useState } from 'react'
 
-import { UML_STEREOTYPES } from '../../constants/attributeTypes'
+import { STEREOTYPES } from '../../constants/attributeTypes'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
 import {
@@ -15,12 +15,12 @@ import {
   getOtherMemberNames,
   hasDuplicateMemberNames,
 } from '../../services/elementNameService'
-import type { UMLNode } from '../../types/diagram'
+import type { DatastructureNode } from '../../types/diagram'
 import { hasAttributes } from '../../types/elements'
 import { AttributeManager } from './AttributeManager'
 
 interface NodePropertyEditorProps {
-  node: UMLNode
+  node: DatastructureNode
   /** Off until the stereotype field is supported end to end. */
   isStereotypeVisible?: boolean
   /** Off until the static modifier is supported end to end. */
@@ -37,7 +37,7 @@ export const NodePropertyEditor: React.FC<NodePropertyEditorProps> = ({
 }) => {
   const { diagram, updateNode, setRootNode } = useActiveDiagram()
   const { isReadOnly } = useReadOnly()
-  const t = useTranslations('umlModeler.nameValidation')
+  const t = useTranslations('datastructureEditor.nameValidation')
   const [activeSection, setActiveSection] = useState<'basic' | 'attributes' | 'literals'>('basic')
 
   const element = node.data.element
@@ -102,7 +102,7 @@ export const NodePropertyEditor: React.FC<NodePropertyEditorProps> = ({
     [element, node.id, updateNode],
   )
 
-  const availableStereotypes = UML_STEREOTYPES[element.type] || []
+  const availableStereotypes = STEREOTYPES[element.type] || []
 
   return (
     <div className="space-y-4">

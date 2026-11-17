@@ -1,11 +1,11 @@
 import type { GroupedOption } from '@/components/select/grouped-select/GroupedSelect'
 
-import type { UMLGeometryType, UMLPrimitiveType, UMLTypeReference } from '../types/elements'
+import type { GeometryType, PrimitiveType, TypeReference } from '../types/elements'
 
-// Selectable UML primitive and geometry types. The `UMLPrimitiveType` /
-// `UMLGeometryType` unions are the source of truth; these lists drive the
+// Selectable primitive and geometry types. The `PrimitiveType` /
+// `GeometryType` unions are the source of truth; these lists drive the
 // type dropdowns and are checked against those unions at compile time.
-export const UML_PRIMITIVE_TYPES: readonly UMLPrimitiveType[] = [
+export const PRIMITIVE_TYPES: readonly PrimitiveType[] = [
   'String',
   'Integer',
   'Boolean',
@@ -15,7 +15,7 @@ export const UML_PRIMITIVE_TYPES: readonly UMLPrimitiveType[] = [
   'Uuid',
 ]
 
-export const UML_GEOMETRY_TYPES: readonly UMLGeometryType[] = [
+export const GEOMETRY_TYPES: readonly GeometryType[] = [
   'Point',
   'LineString',
   'Polygon',
@@ -25,22 +25,22 @@ export const UML_GEOMETRY_TYPES: readonly UMLGeometryType[] = [
   'GeometryCollection',
 ]
 
-// Shared grouped options for any UML type dropdown (attribute editor, literal node, ...),
+// Shared grouped options for any attribute type dropdown (attribute editor, literal node, ...),
 // so every picker groups and orders types the same way.
-export const UML_TYPE_GROUPED_OPTIONS: GroupedOption[] = [
-  { label: 'Primitive Types', options: UML_PRIMITIVE_TYPES.map(type => ({ label: type, value: type })) },
-  { label: 'Geometry Types', options: UML_GEOMETRY_TYPES.map(type => ({ label: type, value: type })) },
+export const ATTRIBUTE_TYPE_GROUPED_OPTIONS: GroupedOption[] = [
+  { label: 'Primitive Types', options: PRIMITIVE_TYPES.map(type => ({ label: type, value: type })) },
+  { label: 'Geometry Types', options: GEOMETRY_TYPES.map(type => ({ label: type, value: type })) },
 ]
 
 // Categorized primitive types for UI dropdowns
 export const PRIMITIVE_TYPE_CATEGORIES = {
-  Text: ['String', 'Uuid'] as UMLPrimitiveType[],
-  Numbers: ['Integer', 'Number'] as UMLPrimitiveType[],
-  Other: ['Boolean', 'Date', 'DateTime'] as UMLPrimitiveType[],
+  Text: ['String', 'Uuid'] as PrimitiveType[],
+  Numbers: ['Integer', 'Number'] as PrimitiveType[],
+  Other: ['Boolean', 'Date', 'DateTime'] as PrimitiveType[],
 }
 
 // Common external type references (Java, C#, etc.)
-export const COMMON_EXTERNAL_TYPES: UMLTypeReference[] = [
+export const COMMON_EXTERNAL_TYPES: TypeReference[] = [
   // Java types
   { id: 'java.lang.String', name: 'String', isExternal: true },
   { id: 'java.lang.Integer', name: 'Integer', isExternal: true },
@@ -98,8 +98,8 @@ export const cardinalityForDisplay = (multiplicity?: string): string => multipli
  */
 export const cardinalityForStorage = (value: string): string | undefined => (value === '1' ? undefined : value)
 
-// UML Stereotypes
-export const UML_STEREOTYPES = {
+// Stereotypes
+export const STEREOTYPES = {
   class: ['<<entity>>', '<<boundary>>', '<<control>>', '<<utility>>', '<<service>>'],
   interface: ['<<interface>>', '<<service>>', '<<repository>>', '<<component>>'],
   abstractClass: ['<<abstract>>', '<<template>>', '<<mixin>>'],
@@ -128,8 +128,8 @@ export const NODE_DIMENSIONS = {
   separatorHeight: 1,
 }
 
-// Color scheme for UML elements
-export const UML_COLORS = {
+// Color scheme for elements
+export const ELEMENT_COLORS = {
   class: {
     background: '#fff2cc',
     border: '#d6b656',

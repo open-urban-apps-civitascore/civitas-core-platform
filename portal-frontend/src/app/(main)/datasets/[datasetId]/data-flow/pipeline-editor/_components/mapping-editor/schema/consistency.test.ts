@@ -4,14 +4,15 @@ import {
   exportToJsonSchema,
   SchemaExportError,
 } from '@/components/datastructure-editor/services/jsonSchemaExportService'
-import type { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
+import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import { cls, datastructureFixtures, diagram } from '@/test-support/datastructureFixtures'
 
 import type { FieldNode } from '../_types'
-import { umlDiagramToSchemaTree } from './adapter'
+import { datastructureDiagramToSchemaTree } from './adapter'
 import { modelToSchemaTree } from './modelAdapter'
 
-const treeOf = (diagram: UMLDiagram, fallbackName: string) => umlDiagramToSchemaTree(diagram, fallbackName).tree
+const treeOf = (diagram: DatastructureDiagram, fallbackName: string) =>
+  datastructureDiagramToSchemaTree(diagram, fallbackName).tree
 
 const fixtures = datastructureFixtures
 

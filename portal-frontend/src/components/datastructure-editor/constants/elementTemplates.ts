@@ -1,20 +1,20 @@
 import { getNextElementName } from '../services/elementNameService'
-import type { UMLNode, UMLNodeData } from '../types/diagram'
+import type { DatastructureNode, DatastructureNodeData } from '../types/diagram'
 import type {
-  UMLAbstractClass,
-  UMLClass,
-  UMLElement,
-  UMLElementType,
-  UMLEnumeration,
-  UMLInterface,
+  AbstractClassElement,
+  ClassElement,
+  DatastructureElement,
+  ElementType,
+  EnumerationElement,
+  InterfaceElement,
 } from '../types/elements'
 
 // Helper function to generate unique IDs
 const generateId = () => crypto.randomUUID()
 
-// Default UML Class template. Operations are unsupported for the first release and
+// Default Class template. Operations are unsupported for the first release and
 // hidden from the editor, so a new class starts without one.
-export const createClassTemplate = (name?: string): UMLClass => ({
+export const createClassTemplate = (name?: string): ClassElement => ({
   id: generateId(),
   name: name || getNextElementName('class'),
   type: 'class',
@@ -28,10 +28,10 @@ export const createClassTemplate = (name?: string): UMLClass => ({
   operations: [],
 })
 
-// Default UML Interface template. Operations are unsupported for the first release
+// Default Interface template. Operations are unsupported for the first release
 // and hidden from the editor; since the interface model carries no other members,
 // a new interface starts empty.
-export const createInterfaceTemplate = (name?: string): UMLInterface => ({
+export const createInterfaceTemplate = (name?: string): InterfaceElement => ({
   id: generateId(),
   name: name || getNextElementName('interface'),
   type: 'interface',
@@ -39,10 +39,10 @@ export const createInterfaceTemplate = (name?: string): UMLInterface => ({
   operations: [],
 })
 
-// Default UML Abstract Class template. Operations are unsupported for the first
+// Default Abstract Class template. Operations are unsupported for the first
 // release and hidden from the editor, so a new abstract class starts with a single
 // attribute and no operation.
-export const createAbstractClassTemplate = (name?: string): UMLAbstractClass => ({
+export const createAbstractClassTemplate = (name?: string): AbstractClassElement => ({
   id: generateId(),
   name: name || getNextElementName('abstractClass'),
   type: 'abstractClass',
@@ -56,8 +56,8 @@ export const createAbstractClassTemplate = (name?: string): UMLAbstractClass => 
   operations: [],
 })
 
-// Default UML Enumeration template
-export const createEnumerationTemplate = (name?: string): UMLEnumeration => ({
+// Default Enumeration template
+export const createEnumerationTemplate = (name?: string): EnumerationElement => ({
   id: generateId(),
   name: name || getNextElementName('enumeration'),
   type: 'enumeration',
@@ -74,8 +74,8 @@ export const createEnumerationTemplate = (name?: string): UMLEnumeration => ({
   ],
 })
 
-// Factory function to create UML elements by type
-export const createElement = (elementType: UMLElementType, name?: string) => {
+// Factory function to create elements by type
+export const createElement = (elementType: ElementType, name?: string) => {
   switch (elementType) {
     case 'class':
       return createClassTemplate(name)
@@ -90,14 +90,17 @@ export const createElement = (elementType: UMLElementType, name?: string) => {
   }
 }
 
-// Create UML node from element template
+// Create node from element template
 /**
  * The canvas node of an element. Every producer goes through here — the palette, and the import of
  * a published structure — so a node a modeller draws and a node that is loaded behave the same:
  * the same drag handle, the same minimum size.
  */
-export const umlNodeFor = (element: UMLElement, position: { x: number; y: number }): UMLNode => {
-  const nodeData: UMLNodeData = {
+export const datastructureNodeFor = (
+  element: DatastructureElement,
+  position: { x: number; y: number },
+): DatastructureNode => {
+  const nodeData: DatastructureNodeData = {
     element,
     label: element.name,
     isSelected: false,
@@ -120,11 +123,11 @@ export const umlNodeFor = (element: UMLElement, position: { x: number; y: number
   }
 }
 
-export const createUMLNode = (
-  elementType: UMLElementType,
+export const createDatastructureNode = (
+  elementType: ElementType,
   position: { x: number; y: number },
   name?: string,
-): UMLNode => umlNodeFor(createElement(elementType, name), position)
+): DatastructureNode => datastructureNodeFor(createElement(elementType, name), position)
 
 // Sample diagram templates for quick start
 export const SAMPLE_DIAGRAMS = {
@@ -137,16 +140,16 @@ export const SAMPLE_DIAGRAMS = {
   basicClass: {
     name: 'Basic Class Diagram',
     description: 'Simple class with attributes and methods',
-    nodes: [createUMLNode('class', { x: 100, y: 100 }, 'Person')],
+    nodes: [createDatastructureNode('class', { x: 100, y: 100 }, 'Person')],
     edges: [],
   },
   classHierarchy: {
     name: 'Class Hierarchy',
     description: 'Example inheritance structure',
     nodes: [
-      createUMLNode('abstractClass', { x: 200, y: 50 }, 'Animal'),
-      createUMLNode('class', { x: 100, y: 200 }, 'Dog'),
-      createUMLNode('class', { x: 300, y: 200 }, 'Cat'),
+      createDatastructureNode('abstractClass', { x: 200, y: 50 }, 'Animal'),
+      createDatastructureNode('class', { x: 100, y: 200 }, 'Dog'),
+      createDatastructureNode('class', { x: 300, y: 200 }, 'Cat'),
     ],
     edges: [
       {

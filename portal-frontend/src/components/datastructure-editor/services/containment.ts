@@ -1,5 +1,5 @@
 /**
- * Shared UML containment semantics: the single source of containment direction and root-selection
+ * Shared containment semantics: the single source of containment direction and root-selection
  * rules consumed by the mapping-editor schema adapter and the JSON-Schema export service.
  *
  * Only relationship types in the supported release scope carry semantics here; every other type is
@@ -17,18 +17,18 @@
  *   (the subclass is the concrete root).
  */
 
-import type { UMLDiagram } from '../types/diagram'
-import type { UMLElement, UMLRelationship, UMLRelationshipType } from '../types/elements'
+import type { DatastructureDiagram } from '../types/diagram'
+import type { DatastructureElement, Relationship, RelationshipType } from '../types/elements'
 import { hasAttributes } from '../types/elements'
 
 /** Structural part-of containments in scope. Its container sits at the edge target (diamond end). */
-export const STRUCTURAL_RELATIONS: ReadonlySet<UMLRelationshipType> = new Set<UMLRelationshipType>(['composition'])
+export const STRUCTURAL_RELATIONS: ReadonlySet<RelationshipType> = new Set<RelationshipType>(['composition'])
 
 /** Structural relations whose container sits at the edge target (the diamond end). */
-export const CONTAINER_AT_TARGET: ReadonlySet<UMLRelationshipType> = new Set<UMLRelationshipType>(['composition'])
+export const CONTAINER_AT_TARGET: ReadonlySet<RelationshipType> = new Set<RelationshipType>(['composition'])
 
 /** Relationship types where the edge target is the parent embedded into the subclass. */
-export const INHERITANCE_RELATIONS: ReadonlySet<UMLRelationshipType> = new Set<UMLRelationshipType>(['inheritance'])
+export const INHERITANCE_RELATIONS: ReadonlySet<RelationshipType> = new Set<RelationshipType>(['inheritance'])
 
 /** A structural edge normalised into container/part orientation. */
 export interface Containment {
@@ -71,7 +71,7 @@ export const isManyMultiplicity = (multiplicity?: string): boolean => parseMulti
  * no part-of containment — inheritance as well as any out-of-scope type (association, aggregation,
  * realization, dependency), which are ignored rather than mapped.
  */
-export const classifyStructuralEdge = (rel: UMLRelationship): Containment | null => {
+export const classifyStructuralEdge = (rel: Relationship): Containment | null => {
   if (!STRUCTURAL_RELATIONS.has(rel.type)) return null
 
   const isContainerAtTarget = CONTAINER_AT_TARGET.has(rel.type)
@@ -89,7 +89,7 @@ export const classifyStructuralEdge = (rel: UMLRelationship): Containment | null
  * their container), and the parent (target) of an inheritance/realization edge. An embedded
  * element is reachable from a root, so surfacing it as its own root would duplicate it.
  */
-export const collectContainedIds = (diagram: UMLDiagram): Set<string> => {
+export const collectContainedIds = (diagram: DatastructureDiagram): Set<string> => {
   const containedIds = new Set<string>()
   for (const edge of diagram.edges ?? []) {
     const rel = edge.data?.relationship
@@ -105,7 +105,7 @@ export const collectContainedIds = (diagram: UMLDiagram): Set<string> => {
 }
 
 /** Inheritance parents of one element, in edge declaration order. */
-export const collectParentIds = (diagram: UMLDiagram, elementId: string): string[] => {
+export const collectParentIds = (diagram: DatastructureDiagram, elementId: string): string[] => {
   const parents: string[] = []
   for (const edge of diagram.edges ?? []) {
     const rel = edge.data?.relationship
@@ -124,14 +124,14 @@ export type RootResolutionFailure =
 
 export type RootResolution =
   | { kind: 'empty' }
-  | { kind: 'class'; root: UMLElement }
-  | { kind: 'enum'; root: UMLElement }
+  | { kind: 'class'; root: DatastructureElement }
+  | { kind: 'enum'; root: DatastructureElement }
   | { kind: 'invalid'; failure: RootResolutionFailure }
 
-const elementsOf = (diagram: UMLDiagram): UMLElement[] =>
-  (diagram.nodes ?? []).map(node => node.data?.element).filter((e): e is UMLElement => !!e)
+const elementsOf = (diagram: DatastructureDiagram): DatastructureElement[] =>
+  (diagram.nodes ?? []).map(node => node.data?.element).filter((e): e is DatastructureElement => !!e)
 
-const namesOf = (elements: UMLElement[]): string[] => elements.map(e => e.name || e.type)
+const namesOf = (elements: DatastructureElement[]): string[] => elements.map(e => e.name || e.type)
 
 /**
  * Every element id reachable from the root, following the directions in which the schema embeds:
@@ -144,7 +144,7 @@ const namesOf = (elements: UMLElement[]): string[] => elements.map(e => e.name |
  * cannot reach. Kept for the planned editor warning that marks what will not carry data — do not
  * drop it as dead code.
  */
-export const collectReachableIds = (diagram: UMLDiagram, rootId: string): Set<string> => {
+export const collectReachableIds = (diagram: DatastructureDiagram, rootId: string): Set<string> => {
   const partsByContainer = new Map<string, string[]>()
   for (const edge of diagram.edges ?? []) {
     const rel = edge.data?.relationship
@@ -184,7 +184,10 @@ export const collectReachableIds = (diagram: UMLDiagram, rootId: string): Set<st
 }
 
 /** Names both ends of the first relation that embeds the root: composition part or inheritance parent. */
-const findRelationEmbeddingRoot = (diagram: UMLDiagram, rootId: string): { name1: string; name2: string } | null => {
+const findRelationEmbeddingRoot = (
+  diagram: DatastructureDiagram,
+  rootId: string,
+): { name1: string; name2: string } | null => {
   const nameById = new Map(elementsOf(diagram).map(e => [e.id, e.name || e.type]))
   for (const edge of diagram.edges ?? []) {
     const rel = edge.data?.relationship
@@ -214,7 +217,7 @@ const findRelationEmbeddingRoot = (diagram: UMLDiagram, rootId: string): { name1
  * kept as unreferenced `$defs` entries. Refused is only a root that is itself embedded by a
  * relation, since it cannot both start the record and sit inside another element (`misdirected`).
  */
-export const resolveRootElement = (diagram: UMLDiagram): RootResolution => {
+export const resolveRootElement = (diagram: DatastructureDiagram): RootResolution => {
   const elements = elementsOf(diagram)
   if (elements.length === 0) return { kind: 'empty' }
 
@@ -233,10 +236,10 @@ export const resolveRootElement = (diagram: UMLDiagram): RootResolution => {
   return { kind: 'class', root: root.element }
 }
 
-type RootPick = { element: UMLElement } | { failure: RootResolutionFailure }
+type RootPick = { element: DatastructureElement } | { failure: RootResolutionFailure }
 
 /** The user-designated root, if any. Several flags (corrupt persisted state) are ambiguous. */
-const designatedRoot = (nonEnum: UMLElement[]): RootPick | null => {
+const designatedRoot = (nonEnum: DatastructureElement[]): RootPick | null => {
   const flagged = nonEnum.filter(e => e.isRoot === true)
   if (flagged.length === 0) return null
   if (flagged.length > 1) return { failure: { code: 'ambiguousRoot', candidateNames: namesOf(flagged) } }
@@ -244,7 +247,7 @@ const designatedRoot = (nonEnum: UMLElement[]): RootPick | null => {
 }
 
 /** The containment-derived root: strictly the single non-embedded class. */
-const derivedRoot = (nonEnum: UMLElement[], diagram: UMLDiagram): RootPick => {
+const derivedRoot = (nonEnum: DatastructureElement[], diagram: DatastructureDiagram): RootPick => {
   const containedIds = collectContainedIds(diagram)
   const candidates = nonEnum.filter(e => !containedIds.has(e.id))
   if (candidates.length === 0) return { failure: { code: 'noRoot' } }

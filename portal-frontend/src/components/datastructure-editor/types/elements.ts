@@ -1,23 +1,23 @@
 export type Visibility = 'public' | 'private' | 'protected' | 'package'
 
-export type UMLPrimitiveType = 'String' | 'Integer' | 'Boolean' | 'Number' | 'Date' | 'DateTime' | 'Uuid'
+export type PrimitiveType = 'String' | 'Integer' | 'Boolean' | 'Number' | 'Date' | 'DateTime' | 'Uuid'
 
-export type UMLGeometryType =
+export type GeometryType =
   'Point' | 'LineString' | 'Polygon' | 'MultiPoint' | 'MultiLineString' | 'MultiPolygon' | 'GeometryCollection'
 
-export interface UMLTypeReference {
+export interface TypeReference {
   id: string
   name: string
   isExternal?: boolean
   href?: string // For XMI external references
 }
 
-export type UMLType = UMLPrimitiveType | UMLGeometryType | UMLTypeReference
+export type AttributeType = PrimitiveType | GeometryType | TypeReference
 
-export interface UMLParameter {
+export interface Parameter {
   id: string
   name: string
-  type: UMLType
+  type: AttributeType
   direction?: 'in' | 'out' | 'inout' | 'return'
   multiplicity?: string // e.g., "0..1", "1..*", "*"
 }
@@ -27,10 +27,10 @@ export type AttributeMeta = {
     crs: string
   }
 }
-export interface UMLAttribute {
+export interface Attribute {
   id: string
   name: string
-  type: UMLType
+  type: AttributeType
   visibility?: Visibility
   isStatic?: boolean
   isId?: boolean
@@ -40,28 +40,28 @@ export interface UMLAttribute {
   meta?: AttributeMeta
 }
 
-export interface UMLOperation {
+export interface Operation {
   id: string
   name: string
-  returnType?: UMLType
+  returnType?: AttributeType
   visibility?: Visibility
   isStatic?: boolean
   isAbstract?: boolean
-  parameters: UMLParameter[]
+  parameters: Parameter[]
 }
 
-export interface UMLEnumLiteral {
+export interface EnumLiteral {
   id: string
   name: string
   value?: string | number
 }
 
-export type UMLElementType = 'class' | 'interface' | 'abstractClass' | 'enumeration'
+export type ElementType = 'class' | 'interface' | 'abstractClass' | 'enumeration'
 
-export interface BaseUMLElement {
+export interface BaseDatastructureElement {
   id: string
   name: string
-  type: UMLElementType
+  type: ElementType
   stereotype?: string
   documentation?: string
   package?: string
@@ -73,42 +73,42 @@ export interface BaseUMLElement {
   isRoot?: boolean
 }
 
-export interface UMLClass extends BaseUMLElement {
+export interface ClassElement extends BaseDatastructureElement {
   type: 'class'
-  attributes: UMLAttribute[]
-  operations: UMLOperation[]
+  attributes: Attribute[]
+  operations: Operation[]
   isAbstract?: boolean
 }
 
-export interface UMLInterface extends BaseUMLElement {
+export interface InterfaceElement extends BaseDatastructureElement {
   type: 'interface'
-  operations: UMLOperation[]
+  operations: Operation[]
 }
 
-export interface UMLAbstractClass extends BaseUMLElement {
+export interface AbstractClassElement extends BaseDatastructureElement {
   type: 'abstractClass'
-  attributes: UMLAttribute[]
-  operations: UMLOperation[]
+  attributes: Attribute[]
+  operations: Operation[]
 }
 
-export interface UMLEnumeration extends BaseUMLElement {
+export interface EnumerationElement extends BaseDatastructureElement {
   type: 'enumeration'
-  literals: UMLEnumLiteral[]
+  literals: EnumLiteral[]
 }
 
-export type UMLElement = UMLClass | UMLInterface | UMLAbstractClass | UMLEnumeration
+export type DatastructureElement = ClassElement | InterfaceElement | AbstractClassElement | EnumerationElement
 
 // Relationship types. The full historical vocabulary; the supported subset a user may actually draw
 // or pick is defined once as RELATIONSHIP_PALETTE_ITEMS in constants/paletteItems.ts. Out-of-scope
 // types are not rejected — legacy models keep them — but carry no semantics and are ignored on export.
-export type UMLRelationshipType =
+export type RelationshipType =
   'association' | 'aggregation' | 'composition' | 'inheritance' | 'realization' | 'dependency'
 
-export interface UMLRelationship {
+export interface Relationship {
   id: string
-  type: UMLRelationshipType
-  source: string // UMLElement id
-  target: string // UMLElement id
+  type: RelationshipType
+  source: string // DatastructureElement id
+  target: string // DatastructureElement id
   sourceMultiplicity?: string
   targetMultiplicity?: string
   sourceRole?: string
@@ -119,22 +119,26 @@ export interface UMLRelationship {
 }
 
 // Helper functions
-export const isClassifierElement = (element: UMLElement): element is UMLClass | UMLInterface | UMLAbstractClass => {
+export const isClassifierElement = (
+  element: DatastructureElement,
+): element is ClassElement | InterfaceElement | AbstractClassElement => {
   return ['class', 'interface', 'abstractClass'].includes(element.type)
 }
 
-export const hasAttributes = (element: UMLElement): element is UMLClass | UMLAbstractClass => {
+export const hasAttributes = (element: DatastructureElement): element is ClassElement | AbstractClassElement => {
   return element.type === 'class' || element.type === 'abstractClass'
 }
 
-export const hasOperations = (element: UMLElement): element is UMLClass | UMLInterface | UMLAbstractClass => {
+export const hasOperations = (
+  element: DatastructureElement,
+): element is ClassElement | InterfaceElement | AbstractClassElement => {
   return ['class', 'interface', 'abstractClass'].includes(element.type)
 }
 
-export const isAbstractElement = (element: UMLElement): boolean => {
+export const isAbstractElement = (element: DatastructureElement): boolean => {
   return (
     element.type === 'abstractClass' ||
     element.type === 'interface' ||
-    (element.type === 'class' && (element as UMLClass).isAbstract === true)
+    (element.type === 'class' && (element as ClassElement).isAbstract === true)
   )
 }

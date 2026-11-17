@@ -1,6 +1,10 @@
 import z from 'zod'
 
-import { UMLDiagram, UMLEdge, UMLNode } from '@/components/datastructure-editor/types/diagram'
+import {
+  DatastructureDiagram,
+  DatastructureEdge,
+  DatastructureNode,
+} from '@/components/datastructure-editor/types/diagram'
 import { enumFromConst } from '@/utils/common'
 
 import { AssignmentSchema } from './assignments'
@@ -31,7 +35,7 @@ export const DATASTRUCTURE_VERSION_SOURCE = {
   OWN: 'OWN',
 } as const
 
-export const UMLModelStylesPayloadSchema = z.object({
+export const DatastructureModelStylesPayloadSchema = z.object({
   viewport: z.object({ x: z.number(), y: z.number(), zoom: z.number() }).optional(),
   nodePositions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
 })
@@ -55,7 +59,7 @@ export const DatastructureVersionApiResponseSchema = z.object({
   // Versioned CORE URN of this version's model (DataStructure) artifact in Model Forge.
   modelUrn: z.string().nullable().optional(),
   model: z.record(z.string(), z.unknown()).nullable(),
-  styles: z.custom<UMLDiagram>().nullable(),
+  styles: z.custom<DatastructureDiagram>().nullable(),
   // Versioned CORE URNs of the published structures this version was built from. The import pins
   // the version, so a later version of a structure leaves this one untouched.
   importedStructureUrns: z.array(z.string()).nullable().optional(),
@@ -92,16 +96,16 @@ export const DatastructureVersionFormDraftSchema = z.object({
   dataStructureVersionSource: DatastructureVersionSourceEnum,
   dataStructureVersionStatus: DatastructureStatusEnum,
   modelName: z.string().trim().nullable(),
-  nodes: z.array(z.custom<UMLNode>()),
-  edges: z.array(z.custom<UMLEdge>()),
+  nodes: z.array(z.custom<DatastructureNode>()),
+  edges: z.array(z.custom<DatastructureEdge>()),
 })
 
 export const DatastructureVersionFormAvailableSchema = DatastructureVersionFormDraftSchema.extend({
   description: z.string().trim().min(1, 'common.errors.required'),
   modelName: z.string().trim().min(1, 'common.errors.required'),
   // Available datastructure models must have at least one node
-  nodes: z.array(z.custom<UMLNode>()).min(1),
-  edges: z.array(z.custom<UMLEdge>()),
+  nodes: z.array(z.custom<DatastructureNode>()).min(1),
+  edges: z.array(z.custom<DatastructureEdge>()),
 })
 
 export const DatastructureVersionCreateSchema = z.object({
@@ -109,7 +113,7 @@ export const DatastructureVersionCreateSchema = z.object({
   dataStructureVersionStatus: DatastructureStatusEnum.optional(),
   modelName: z.string().trim().nullable().optional(),
   model: z.record(z.string(), z.unknown()).nullable().optional(),
-  styles: z.custom<UMLDiagram>().nullable().optional(),
+  styles: z.custom<DatastructureDiagram>().nullable().optional(),
   importedStructureUrns: z.array(z.string()).nullable().optional(),
 })
 

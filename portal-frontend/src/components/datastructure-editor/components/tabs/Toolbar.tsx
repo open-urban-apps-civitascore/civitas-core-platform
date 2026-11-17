@@ -20,7 +20,7 @@ interface ToolbarProps {
  */
 const ImportedStructures: React.FC = () => {
   const { diagram } = useActiveDiagram()
-  const t = useTranslations('umlModeler.loadStandard')
+  const t = useTranslations('datastructureEditor.loadStandard')
   const imported = diagram.importedStructures ?? []
   if (imported.length === 0) return null
 
@@ -37,7 +37,7 @@ const ImportedStructures: React.FC = () => {
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({ onImportFromDatastructure, content }) => {
-  const t = useTranslations('umlModeler')
+  const t = useTranslations('datastructureEditor')
 
   return (
     <div className="flex h-12 shrink-0 items-center gap-1 px-3 bg-white border-b border-gray-200">

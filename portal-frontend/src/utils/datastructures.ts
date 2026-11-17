@@ -5,7 +5,7 @@ import {
 } from '@/components/datastructure-editor/services/jsonSchemaImportService'
 import { withCurrentTypes } from '@/components/datastructure-editor/services/legacyTypes'
 import { createEmptySession } from '@/components/datastructure-editor/services/sessionService'
-import { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
+import { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import { DirtyField } from '@/components/datastructure-editor/types/session'
 import { SelectOption } from '@/types/common'
 import {
@@ -112,7 +112,7 @@ export const mapDatastructureVersionApiToFormData = (version: DatastructureVersi
 
 export const mapDatastructureVersionFormToApiData = (
   version: DatastructureVersionFormData,
-  sessionDiagram: UMLDiagram | null,
+  sessionDiagram: DatastructureDiagram | null,
   model: Record<string, unknown> | null,
   existingImportedStructureUrns: string[] = [],
 ): DatastructureVersionPutData => {
@@ -152,7 +152,7 @@ export const containsNonStatusField = (fieldsToUpdate: Partial<DatastructureVers
  * A model the reader does not understand leaves the canvas empty, as before: showing a guess of a
  * structure would be worse than showing none.
  */
-const diagramOfVersion = (versionData: DatastructureVersion | null): UMLDiagram | null => {
+const diagramOfVersion = (versionData: DatastructureVersion | null): DatastructureDiagram | null => {
   // A saved diagram carries a node array, even an empty one: a modeller may save a blank canvas,
   // and that is a drawing too. What a document-born version carries instead is no array at all.
   const drawn = versionData?.styles

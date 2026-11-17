@@ -1,13 +1,13 @@
 import { createContext, ReactNode, useContext, useMemo } from 'react'
 
 import { getInvalidNodeIds, getNameSignature } from '../services/elementNameService'
-import type { UMLNode } from '../types/diagram'
+import type { DatastructureNode } from '../types/diagram'
 
 const InvalidNodeIdsContext = createContext<ReadonlySet<string>>(new Set())
 
 interface InvalidNodeIdsProviderProps {
   children: ReactNode
-  nodes: UMLNode[]
+  nodes: DatastructureNode[]
 }
 
 export const InvalidNodeIdsProvider = (props: InvalidNodeIdsProviderProps) => {

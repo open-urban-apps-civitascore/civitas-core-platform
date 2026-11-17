@@ -5,11 +5,11 @@ import { useCallback } from 'react'
 
 import { cn } from '@/lib/utils'
 
-import { UML_COLORS } from '../../constants/attributeTypes'
-import type { UMLElementType } from '../../types/elements'
+import { ELEMENT_COLORS } from '../../constants/attributeTypes'
+import type { ElementType } from '../../types/elements'
 
 interface PaletteItemProps {
-  elementType: UMLElementType
+  elementType: ElementType
   label: string
   description: string
   icon: string
@@ -25,12 +25,12 @@ const ICON_MAP = {
 
 export const PaletteItem: React.FC<PaletteItemProps> = props => {
   const { elementType, label, description, icon } = props
-  const onDragStart = useCallback((event: React.DragEvent, nodeType: UMLElementType) => {
+  const onDragStart = useCallback((event: React.DragEvent, nodeType: ElementType) => {
     event.dataTransfer.setData('application/reactflow', nodeType)
     event.dataTransfer.effectAllowed = 'move'
   }, [])
 
-  const colors = UML_COLORS[elementType] || UML_COLORS.class
+  const colors = ELEMENT_COLORS[elementType] || ELEMENT_COLORS.class
 
   return (
     <div

@@ -7,14 +7,14 @@ import { RELATIONSHIP_PALETTE_ITEMS } from '../../constants/paletteItems'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
 import { findNodeById, isRelationshipAllowedBetween } from '../../services/diagramService'
-import type { UMLEdge } from '../../types/diagram'
-import type { UMLRelationshipType } from '../../types/elements'
+import type { DatastructureEdge } from '../../types/diagram'
+import type { RelationshipType } from '../../types/elements'
 
 // Same supported scope the palette offers, so retyping an edge can never leave it.
 const RELATIONSHIP_TYPE_OPTIONS = RELATIONSHIP_PALETTE_ITEMS.map(item => ({ value: item.type, label: item.label }))
 
 interface EdgePropertyEditorProps {
-  edge: UMLEdge
+  edge: DatastructureEdge
   /** Off until navigability is supported end to end. */
   isNavigationVisible?: boolean
 }
@@ -38,7 +38,7 @@ export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge, is
 
   const handleTypeChange = useCallback(
     (event: ChangeEvent<HTMLSelectElement>) => {
-      const newType = event.target.value as UMLRelationshipType
+      const newType = event.target.value as RelationshipType
       updateEdge(edge.id, { type: newType })
     },
     [edge.id, updateEdge],

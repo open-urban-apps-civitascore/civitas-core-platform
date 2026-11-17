@@ -3,7 +3,7 @@
 /**
  * Pipeline editor read-only context.
  *
- * Mirrors the UML modeler's read-only pattern: the editable/read-only state is
+ * Mirrors the datastructure editor's read-only pattern: the editable/read-only state is
  * derived once at the top (from permissions) and provided to the whole editor,
  * so canvas, palette and inspector consume a single flag instead of each
  * resolving permissions on their own.

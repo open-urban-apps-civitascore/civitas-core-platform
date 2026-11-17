@@ -106,9 +106,9 @@ describe('DatastructureTab', () => {
     mockAssignments([readAssignment('TENANT', null)])
   })
 
-  it('renders UmlModeler', () => {
+  it('renders DatastructureEditor', () => {
     renderComponent()
-    expect(screen.getByTestId('umlModeler')).toBeInTheDocument()
+    expect(screen.getByTestId('datastructureEditor')).toBeInTheDocument()
   })
 
   it('shows placeholder when no datastructure version is selected', () => {

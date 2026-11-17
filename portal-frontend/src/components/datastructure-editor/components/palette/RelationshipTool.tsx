@@ -6,10 +6,10 @@ import { useCallback } from 'react'
 import { cn } from '@/lib/utils'
 
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
-import type { UMLRelationshipType } from '../../types/elements'
+import type { RelationshipType } from '../../types/elements'
 
 interface RelationshipToolProps {
-  relationshipType: UMLRelationshipType
+  relationshipType: RelationshipType
   label: string
   description: string
   icon: string

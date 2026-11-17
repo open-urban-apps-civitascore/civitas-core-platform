@@ -1,8 +1,8 @@
-# UML Modeler Architecture
+# Datastructure Editor Architecture
 
 ## Overview
 
-The UML Modeler uses a **two-layer architecture** to separate session management from diagram operations.
+The Datastructure Editor uses a **two-layer architecture** to separate session management from diagram operations.
 
 ## Architecture Layers
 

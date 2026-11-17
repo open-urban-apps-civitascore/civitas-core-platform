@@ -1,10 +1,10 @@
-import type { UMLDiagram } from './diagram'
+import type { DatastructureDiagram } from './diagram'
 
 export type DirtyField = 'modelName' | 'model'
 export interface DiagramSession {
   id: string
   name: string
-  diagram: UMLDiagram
+  diagram: DatastructureDiagram
   isDirty: boolean
   dirtyFields: Set<DirtyField>
   lastModified: Date
@@ -23,7 +23,7 @@ export type SessionAction =
   | { type: 'SET_SESSION'; payload: { sessionId: string; session: DiagramSession } }
   | { type: 'SWITCH_SESSION'; payload: { sessionId: string } }
   | { type: 'UPDATE_SESSION_NAME'; payload: { sessionId: string; name: string } }
-  | { type: 'UPDATE_SESSION_DIAGRAM'; payload: { sessionId: string; diagram: UMLDiagram } }
+  | { type: 'UPDATE_SESSION_DIAGRAM'; payload: { sessionId: string; diagram: DatastructureDiagram } }
   | { type: 'MARK_SESSION_DIRTY'; payload: { sessionId: string; dirtyField: DirtyField } }
   | { type: 'MARK_SESSION_CLEAN'; payload: { sessionId: string } }
   | { type: 'MARK_FIELD_CLEAN'; payload: { sessionId: string; dirtyField: DirtyField } }
@@ -36,7 +36,7 @@ export interface MultiSessionActions {
   setSession: (sessionId: string, session: DiagramSession) => void
   switchToSession: (sessionId: string) => void
   updateSessionName: (sessionId: string, name: string) => void
-  updateSessionDiagram: (sessionId: string, diagram: UMLDiagram) => void
+  updateSessionDiagram: (sessionId: string, diagram: DatastructureDiagram) => void
   markSessionDirty: (sessionId: string, dirtyField: DirtyField) => void
   markSessionClean: (sessionId: string) => void
   markFieldClean: (sessionId: string, dirtyField: DirtyField) => void

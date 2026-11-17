@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { UMLAttribute, UMLClass } from '../../types/elements'
+import type { Attribute, ClassElement } from '../../types/elements'
 import { AttributeManager } from './AttributeManager'
 
 const updateNode = vi.fn()
@@ -21,7 +21,7 @@ vi.mock('next-intl', () => ({
 
 const NODE_ID = 'node-1'
 
-const elementWith = (attribute: Partial<UMLAttribute>): UMLClass => ({
+const elementWith = (attribute: Partial<Attribute>): ClassElement => ({
   id: 'elem-1',
   name: 'TrafficSensor',
   type: 'class',
@@ -139,7 +139,7 @@ describe('AttributeManager primary key', () => {
 describe('AttributeManager attribute names', () => {
   beforeEach(() => updateNode.mockClear())
 
-  const elementWithNames = (names: string[]): UMLClass => ({
+  const elementWithNames = (names: string[]): ClassElement => ({
     id: 'elem-1',
     name: 'TrafficSensor',
     type: 'class',

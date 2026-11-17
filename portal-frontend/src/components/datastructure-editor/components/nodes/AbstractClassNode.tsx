@@ -2,12 +2,12 @@
 
 import type { NodeProps } from '@xyflow/react'
 
-import type { UMLNodeData } from '../../types/diagram'
-import type { UMLAbstractClass, UMLParameter, UMLType } from '../../types/elements'
-import { BaseUMLNode, NodeLine, NodeSection } from './BaseDatastructureNode'
+import type { DatastructureNodeData } from '../../types/diagram'
+import type { AbstractClassElement, AttributeType, Parameter } from '../../types/elements'
+import { BaseDatastructureNode, NodeLine, NodeSection } from './BaseDatastructureNode'
 
-// Helper to format UML type names
-const formatTypeName = (type: UMLType): string => {
+// Helper to format attribute type names
+const formatTypeName = (type: AttributeType): string => {
   if (typeof type === 'string') {
     return type
   }
@@ -15,17 +15,17 @@ const formatTypeName = (type: UMLType): string => {
 }
 
 // Helper to format parameter list
-const formatParameters = (parameters: UMLParameter[]): string => {
+const formatParameters = (parameters: Parameter[]): string => {
   if (!parameters || parameters.length === 0) return ''
   return parameters.map(param => `${param.name}: ${formatTypeName(param.type)}`).join(', ')
 }
 
 export const AbstractClassNode: React.FC<NodeProps> = ({ data, selected: isSelected = false }) => {
-  const nodeData = data as UMLNodeData
-  const element = nodeData.element as UMLAbstractClass
+  const nodeData = data as DatastructureNodeData
+  const element = nodeData.element as AbstractClassElement
 
   return (
-    <BaseUMLNode
+    <BaseDatastructureNode
       elementType="abstractClass"
       isSelected={isSelected}
       stereotype={element.stereotype}
@@ -57,6 +57,6 @@ export const AbstractClassNode: React.FC<NodeProps> = ({ data, selected: isSelec
           </NodeLine>
         ))}
       </NodeSection>
-    </BaseUMLNode>
+    </BaseDatastructureNode>
   )
 }

@@ -8,8 +8,8 @@ import { InheritanceEdge } from './InheritanceEdge'
 import { RealizationEdge } from './RealizationEdge'
 
 /**
- * UML Edge Types Registry
- * Maps UML relationship types to their corresponding edge components
+ * Edge Types Registry
+ * Maps relationship types to their corresponding edge components
  * Used by ReactFlow to render the appropriate edge type
  */
 export const edgeTypes: EdgeTypes = {

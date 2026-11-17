@@ -22,7 +22,7 @@ interface TabProps {
 
 const Tab: React.FC<TabProps> = props => {
   const { session, isActive, onSelect, onClose, onRename, isModelerReadOnly } = props
-  const t = useTranslations('umlModeler')
+  const t = useTranslations('datastructureEditor')
   const isDefaultOrEmpty = !session.name || session.name === DEFAULT_DIAGRAM_NAME
   const displayName = isDefaultOrEmpty ? '' : session.name
 
@@ -147,7 +147,7 @@ export const TabBar: React.FC<TabBarProps> = props => {
     onImportClick,
     onExportClick,
   } = props
-  const t = useTranslations('umlModeler')
+  const t = useTranslations('datastructureEditor')
   const { isReadOnly: isModelerReadOnly } = useReadOnly()
   const canCreateSession = isMultiSessionMode
   return (

@@ -3,14 +3,14 @@
 import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useState } from 'react'
 
-import { UML_PRIMITIVE_TYPES } from '../../constants/attributeTypes'
+import { PRIMITIVE_TYPES } from '../../constants/attributeTypes'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
-import type { UMLElement, UMLOperation, UMLParameter, UMLPrimitiveType } from '../../types/elements'
+import type { DatastructureElement, Operation, Parameter, PrimitiveType } from '../../types/elements'
 
 interface OperationManagerProps {
   nodeId: string
-  element: UMLElement
+  element: DatastructureElement
 }
 
 export const OperationManager: React.FC<OperationManagerProps> = ({ nodeId, element }) => {
@@ -20,7 +20,7 @@ export const OperationManager: React.FC<OperationManagerProps> = ({ nodeId, elem
 
   const addOperation = useCallback(() => {
     if ('operations' in element) {
-      const newOperation: UMLOperation = {
+      const newOperation: Operation = {
         id: crypto.randomUUID(),
         name: 'neueOperation',
         parameters: [],
@@ -32,7 +32,7 @@ export const OperationManager: React.FC<OperationManagerProps> = ({ nodeId, elem
   }, [element, nodeId, updateNode])
 
   const updateOperation = useCallback(
-    (operationId: string, updates: Partial<UMLOperation>) => {
+    (operationId: string, updates: Partial<Operation>) => {
       if ('operations' in element) {
         const updatedOperations = element.operations.map(op => (op.id === operationId ? { ...op, ...updates } : op))
         updateNode(nodeId, { operations: updatedOperations })
@@ -54,7 +54,7 @@ export const OperationManager: React.FC<OperationManagerProps> = ({ nodeId, elem
   const addParameter = useCallback(
     (operationId: string) => {
       if ('operations' in element) {
-        const newParameter: UMLParameter = {
+        const newParameter: Parameter = {
           id: crypto.randomUUID(),
           name: 'param',
           type: 'String',
@@ -71,7 +71,7 @@ export const OperationManager: React.FC<OperationManagerProps> = ({ nodeId, elem
   )
 
   const updateParameter = useCallback(
-    (operationId: string, parameterId: string, updates: Partial<UMLParameter>) => {
+    (operationId: string, parameterId: string, updates: Partial<Parameter>) => {
       if ('operations' in element) {
         const updatedOperations = element.operations.map(op =>
           op.id === operationId
@@ -115,7 +115,7 @@ export const OperationManager: React.FC<OperationManagerProps> = ({ nodeId, elem
     return null
   }
 
-  const typeOptions = [...UML_PRIMITIVE_TYPES]
+  const typeOptions = [...PRIMITIVE_TYPES]
   const returnTypeOptions = [...typeOptions]
 
   return (
@@ -184,9 +184,7 @@ export const OperationManager: React.FC<OperationManagerProps> = ({ nodeId, elem
                             ? operation.returnType
                             : operation.returnType?.name || 'void'
                         }
-                        onChange={e =>
-                          updateOperation(operation.id, { returnType: e.target.value as UMLPrimitiveType })
-                        }
+                        onChange={e => updateOperation(operation.id, { returnType: e.target.value as PrimitiveType })}
                         className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
                         disabled={isReadOnly}
                       >
@@ -278,7 +276,7 @@ export const OperationManager: React.FC<OperationManagerProps> = ({ nodeId, elem
                               value={typeof parameter.type === 'string' ? parameter.type : parameter.type.name}
                               onChange={e =>
                                 updateParameter(operation.id, parameter.id, {
-                                  type: e.target.value as UMLPrimitiveType,
+                                  type: e.target.value as PrimitiveType,
                                 })
                               }
                               className="px-2 py-1 text-xs border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"

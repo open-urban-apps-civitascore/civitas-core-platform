@@ -2,12 +2,12 @@
 
 import type { NodeProps } from '@xyflow/react'
 
-import type { UMLNodeData } from '../../types/diagram'
-import type { UMLClass, UMLType } from '../../types/elements'
-import { BaseUMLNode, NodeLine, NodeSection } from './BaseDatastructureNode'
+import type { DatastructureNodeData } from '../../types/diagram'
+import type { AttributeType, ClassElement } from '../../types/elements'
+import { BaseDatastructureNode, NodeLine, NodeSection } from './BaseDatastructureNode'
 
-// Helper to format UML type names
-const formatTypeName = (type: UMLType): string => {
+// Helper to format attribute type names
+const formatTypeName = (type: AttributeType): string => {
   if (typeof type === 'string') {
     return type
   }
@@ -15,11 +15,11 @@ const formatTypeName = (type: UMLType): string => {
 }
 
 export const ClassNode: React.FC<NodeProps> = ({ data, selected: isSelected = false }) => {
-  const nodeData = data as UMLNodeData
-  const element = nodeData.element as UMLClass
+  const nodeData = data as DatastructureNodeData
+  const element = nodeData.element as ClassElement
 
   return (
-    <BaseUMLNode
+    <BaseDatastructureNode
       elementType="class"
       isSelected={isSelected}
       stereotype={element.stereotype}
@@ -39,6 +39,6 @@ export const ClassNode: React.FC<NodeProps> = ({ data, selected: isSelected = fa
           </NodeLine>
         ))}
       </NodeSection>
-    </BaseUMLNode>
+    </BaseDatastructureNode>
   )
 }

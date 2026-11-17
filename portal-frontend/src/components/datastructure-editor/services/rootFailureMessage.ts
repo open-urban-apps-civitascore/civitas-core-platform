@@ -4,7 +4,7 @@ type Translate = (key: string, values?: Record<string, string>) => string
 
 /**
  * Renders a {@link RootResolutionFailure} as user-facing text. Expects a translator scoped to the
- * `umlModeler` namespace so every export/save surface phrases the same failure identically.
+ * `datastructureEditor` namespace so every export/save surface phrases the same failure identically.
  */
 export const rootFailureMessage = (t: Translate, failure: RootResolutionFailure): string => {
   switch (failure.code) {

@@ -15,27 +15,27 @@ import { JSX, useCallback, useMemo } from 'react'
 
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
-import type { UMLElementType } from '../../types/elements'
-import { edgeTypes as umlEdgeTypes } from '../edges/edgeTypes'
-import { UMLMarkers } from '../edges/RelationshipMarkers'
-import { nodeTypes as umlNodeTypes } from '../nodes/nodeTypes'
+import type { ElementType } from '../../types/elements'
+import { edgeTypes as datastructureEdgeTypes } from '../edges/edgeTypes'
+import { RelationshipMarkers } from '../edges/RelationshipMarkers'
+import { nodeTypes as datastructureNodeTypes } from '../nodes/nodeTypes'
 
-interface UMLCanvasProps {
+interface DatastructureCanvasProps {
   className?: string
   placeHolder?: JSX.Element
 }
 
-export const UMLCanvas: React.FC<UMLCanvasProps> = props => {
+export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => {
   const { className, placeHolder } = props
   const { isReadOnly } = useReadOnly()
   const { diagram, dispatch, addEdge, validateConnection, addNode, isDirty } = useActiveDiagram()
   const { screenToFlowPosition } = useReactFlow()
 
-  // Node types registry - UML node components
-  const nodeTypes = useMemo(() => umlNodeTypes, [])
+  // Node types registry - node components
+  const nodeTypes = useMemo(() => datastructureNodeTypes, [])
 
-  // Edge types registry - UML edge components
-  const edgeTypes = useMemo(() => umlEdgeTypes, [])
+  // Edge types registry - edge components
+  const edgeTypes = useMemo(() => datastructureEdgeTypes, [])
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) => {
@@ -87,7 +87,7 @@ export const UMLCanvas: React.FC<UMLCanvasProps> = props => {
     (event: React.DragEvent) => {
       event.preventDefault()
 
-      const elementType = event.dataTransfer.getData('application/reactflow') as UMLElementType
+      const elementType = event.dataTransfer.getData('application/reactflow') as ElementType
 
       if (!elementType) {
         return
@@ -118,7 +118,7 @@ export const UMLCanvas: React.FC<UMLCanvasProps> = props => {
 
   return (
     <div className={`h-full w-full ${className}`}>
-      <UMLMarkers />
+      <RelationshipMarkers />
       {diagram.nodes.length === 0 && !isDirty && placeHolder && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">{placeHolder}</div>
       )}

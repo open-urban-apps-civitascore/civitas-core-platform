@@ -1,17 +1,17 @@
 /**
  * JSON Schema Export Service
  *
- * Converts UML diagram data to a JSON Schema (draft 2020-12) document.
+ * Converts diagram data to a JSON Schema (draft 2020-12) document.
  *
  * Only relationship types in the supported release scope contribute to the
  * schema; any other type (including legacy edges in older models) carries no
  * semantics and is silently ignored — no mapping is invented for it. The scope
- * is deliberately small and grows over time — see umlContainment.
+ * is deliberately small and grows over time — see containment.
  *
- * UML -> JSON Schema mapping:
- * - Each UML class becomes an object schema.
+ * Diagram -> JSON Schema mapping:
+ * - Each class becomes an object schema.
  * - Each attribute becomes a `properties` entry.
- * - Primitive UML types map to JSON Schema `type`/`format`.
+ * - Primitive types map to JSON Schema `type`/`format`.
  * - Geometry types map to a GeoJSON-style `$ref`.
  * - Multiplicity `*` / `n..*` becomes an `array` (with `minItems` when the
  *   lower bound is >= 1); required attributes (lower bound >= 1 or `isID`)
@@ -37,8 +37,14 @@
  * rewriting the local pointers to those URNs.
  */
 
-import type { UMLDiagram } from '../types/diagram'
-import type { UMLAttribute, UMLElement, UMLEnumeration, UMLRelationship, UMLType } from '../types/elements'
+import type { DatastructureDiagram } from '../types/diagram'
+import type {
+  Attribute,
+  AttributeType,
+  DatastructureElement,
+  EnumerationElement,
+  Relationship,
+} from '../types/elements'
 import { hasAttributes } from '../types/elements'
 import type { RootResolutionFailure } from './containment'
 import { classifyStructuralEdge, collectParentIds, parseMultiplicity, resolveRootElement } from './containment'
@@ -49,7 +55,7 @@ const BASE_MODEL_URI = 'http://civitas.org/model'
 type JsonSchemaObject = Record<string, unknown>
 
 /**
- * Maps UML primitive type names to JSON Schema type/format fragments.
+ * Maps primitive type names to JSON Schema type/format fragments.
  */
 const PRIMITIVE_TYPE_MAP: Record<string, JsonSchemaObject> = {
   String: { type: 'string' },
@@ -61,7 +67,7 @@ const PRIMITIVE_TYPE_MAP: Record<string, JsonSchemaObject> = {
   DateTime: { type: 'string', format: 'date-time' },
 }
 
-const GEOMETRY_TYPES = new Set([
+const GEOMETRY_TYPE_SET = new Set([
   'Point',
   'LineString',
   'Polygon',
@@ -91,13 +97,13 @@ export const sanitizeName = (name: string): string => {
 }
 
 /**
- * Converts a single UML type into a JSON Schema fragment.
+ * Converts a single attribute type into a JSON Schema fragment.
  * Class references are resolved via `$ref` into `$defs`.
  * For geometry types, an optional `crs` string is emitted as a sibling
  * property next to `$ref` (custom annotation, ignored by JSON Schema validators).
  */
-const typeToSchema = (type: UMLType, classDefKeyById: Map<string, string>, crs?: string): JsonSchemaObject => {
-  // Class reference (UMLTypeReference)
+const typeToSchema = (type: AttributeType, classDefKeyById: Map<string, string>, crs?: string): JsonSchemaObject => {
+  // Class reference (TypeReference)
   if (typeof type !== 'string') {
     const defKey = classDefKeyById.get(type.id)
     if (defKey) return { $ref: `#/$defs/${defKey}` }
@@ -107,7 +113,7 @@ const typeToSchema = (type: UMLType, classDefKeyById: Map<string, string>, crs?:
 
   if (PRIMITIVE_TYPE_MAP[type]) return { ...PRIMITIVE_TYPE_MAP[type] }
 
-  if (GEOMETRY_TYPES.has(type)) {
+  if (GEOMETRY_TYPE_SET.has(type)) {
     const schema: JsonSchemaObject = { $ref: `${GEOJSON_REF_BASE}/${type}.json` }
     if (crs) schema.crs = crs
     return schema
@@ -118,14 +124,14 @@ const typeToSchema = (type: UMLType, classDefKeyById: Map<string, string>, crs?:
 }
 
 /**
- * Converts a UML attribute into a JSON Schema property fragment, applying
+ * Converts an attribute into a JSON Schema property fragment, applying
  * multiplicity (arrays) and default values.
  * For geometry attributes, the CRS string from `attr.meta.gisInfo.crs` is
  * forwarded to `typeToSchema` and emitted as a sibling `crs` property.
  * `x-core-primaryKey` marks the primary key, only on a mandatory single-valued
  * attribute (an array or optional value cannot back one).
  */
-const attributeToSchema = (attr: UMLAttribute, classDefKeyById: Map<string, string>): JsonSchemaObject => {
+const attributeToSchema = (attr: Attribute, classDefKeyById: Map<string, string>): JsonSchemaObject => {
   const crs = attr.meta?.gisInfo?.crs
   const baseSchema = typeToSchema(attr.type, classDefKeyById, crs)
   const { lower, upper } = parseMultiplicity(attr.multiplicity)
@@ -162,7 +168,7 @@ const attributeToSchema = (attr: UMLAttribute, classDefKeyById: Map<string, stri
  * otherwise requiredness follows the multiplicity lower bound (so an optional single-valued isId,
  * which cannot be a key, stays optional).
  */
-export const isAttributeRequired = (attr: UMLAttribute): boolean => {
+export const isAttributeRequired = (attr: Attribute): boolean => {
   if (attr.isId && canMultiplicityBePrimaryKey(attr.multiplicity)) return true
   return parseMultiplicity(attr.multiplicity).lower >= 1
 }
@@ -181,13 +187,13 @@ export const canMultiplicityBePrimaryKey = (multiplicity?: string): boolean => {
  * including associations originating from it and inheritance via allOf.
  */
 const buildClassSchema = (
-  element: UMLElement,
-  diagram: UMLDiagram,
+  element: DatastructureElement,
+  diagram: DatastructureDiagram,
   classDefKeyById: Map<string, string>,
 ): JsonSchemaObject => {
   // Enumerations map to the `enum` keyword.
   if (element.type === 'enumeration') {
-    const enumeration = element as UMLEnumeration
+    const enumeration = element as EnumerationElement
     return {
       title: element.name,
       enum: enumeration.literals.map(literal => literal.value ?? literal.name),
@@ -258,7 +264,7 @@ const buildClassSchema = (
  * (which those resolvers would not unescape), pointer-special characters are kept out of the keys
  * themselves, making every emitted ref a valid JSON Pointer for standard tooling too.
  */
-export const assignDefKeys = (elements: UMLElement[]): Map<string, string> => {
+export const assignDefKeys = (elements: DatastructureElement[]): Map<string, string> => {
   const defKeyById = new Map<string, string>()
   const usedKeys = new Set<string>()
   for (const element of elements) {
@@ -287,13 +293,13 @@ export class SchemaExportError extends Error {
 }
 
 /**
- * Main export function - converts a UMLDiagram into a JSON Schema document.
+ * Main export function - converts a DatastructureDiagram into a JSON Schema document.
  *
  * @throws SchemaExportError when the diagram has no unique root class, or a relation points away
  *   from it — callers surface this as a validation message instead of persisting a guessed schema
  */
-export const exportToJsonSchema = (diagram: UMLDiagram): JsonSchemaObject => {
-  const elements = (diagram.nodes ?? []).map(node => node.data?.element).filter((e): e is UMLElement => !!e)
+export const exportToJsonSchema = (diagram: DatastructureDiagram): JsonSchemaObject => {
+  const elements = (diagram.nodes ?? []).map(node => node.data?.element).filter((e): e is DatastructureElement => !!e)
 
   const classDefKeyById = assignDefKeys(elements)
 
@@ -320,8 +326,8 @@ export const exportToJsonSchema = (diagram: UMLDiagram): JsonSchemaObject => {
 }
 
 const buildDefs = (
-  elements: UMLElement[],
-  diagram: UMLDiagram,
+  elements: DatastructureElement[],
+  diagram: DatastructureDiagram,
   classDefKeyById: Map<string, string>,
 ): JsonSchemaObject => {
   const defs: JsonSchemaObject = {}
@@ -335,5 +341,5 @@ const buildDefs = (
   return defs
 }
 
-// Avoid unused-variable lint for UMLRelationship import used only in JSDoc-typed contexts.
-export type { UMLRelationship }
+// Avoid unused-variable lint for Relationship import used only in JSDoc-typed contexts.
+export type { Relationship }

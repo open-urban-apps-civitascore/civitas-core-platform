@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
-import type { UMLDiagram, UMLNode } from '../types/diagram'
-import type { UMLElement } from '../types/elements'
+import type { DatastructureDiagram, DatastructureNode } from '../types/diagram'
+import type { DatastructureElement } from '../types/elements'
 import { exportToJsonSchema } from './jsonSchemaExportService'
 import { mergeStructureIntoDiagram } from './structureMergeService'
 
-const node = (element: UMLElement, position = { x: 0, y: 0 }): UMLNode =>
-  ({ id: `node-${element.id}`, type: element.type, position, data: { element, label: element.name } }) as UMLNode
+const node = (element: DatastructureElement, position = { x: 0, y: 0 }): DatastructureNode =>
+  ({
+    id: `node-${element.id}`,
+    type: element.type,
+    position,
+    data: { element, label: element.name },
+  }) as DatastructureNode
 
-const diagram = (elements: UMLElement[]): UMLDiagram => ({
+const diagram = (elements: DatastructureElement[]): DatastructureDiagram => ({
   id: 'diagram-1',
   name: 'Open',
   nodes: elements.map((element, index) => node(element, { x: index * 100, y: index * 100 })),
@@ -17,7 +22,7 @@ const diagram = (elements: UMLElement[]): UMLDiagram => ({
   isDirty: false,
 })
 
-const clazz = (id: string, name: string, isRoot = false): UMLElement => ({
+const clazz = (id: string, name: string, isRoot = false): DatastructureElement => ({
   id,
   name,
   type: 'class',
@@ -133,7 +138,7 @@ describe('mergeStructureIntoDiagram', () => {
     const existing = diagram([clazz('e1', 'Dataset', true)])
 
     const first = mergeStructureIntoDiagram(existing, published('Thing'), source('Thing'))
-    const withPin: UMLDiagram = { ...existing, importedStructures: first.importedStructures }
+    const withPin: DatastructureDiagram = { ...existing, importedStructures: first.importedStructures }
     const again = mergeStructureIntoDiagram(withPin, published('Thing'), source('Thing'))
     const newer = mergeStructureIntoDiagram(withPin, published('Thing'), source('Thing', '1.1.0'))
 
@@ -147,7 +152,7 @@ describe('mergeStructureIntoDiagram', () => {
     const existing = diagram([clazz('e1', 'Dataset', true)])
 
     const result = mergeStructureIntoDiagram(existing, published('Thing', ['Detail']), source('Thing'))
-    const merged: UMLDiagram = {
+    const merged: DatastructureDiagram = {
       ...existing,
       nodes: [...existing.nodes, ...result.nodes],
       edges: [...existing.edges, ...result.edges],

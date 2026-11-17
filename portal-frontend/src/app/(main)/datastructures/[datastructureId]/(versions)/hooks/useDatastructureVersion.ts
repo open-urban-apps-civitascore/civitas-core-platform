@@ -15,7 +15,7 @@ import {
 import { useMultiSessionManager } from '@/components/datastructure-editor/hooks/use-multi-session-manager'
 import { hasInvalidNamesInDiagram } from '@/components/datastructure-editor/services/elementNameService'
 import { SchemaExportError } from '@/components/datastructure-editor/services/jsonSchemaExportService'
-import { buildUMLModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
+import { buildDatastructureModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
 import { rootFailureMessage } from '@/components/datastructure-editor/services/rootFailureMessage'
 import { DataStructureDraftSchema } from '@/generated/core'
 import { useError } from '@/hooks/use-error'
@@ -75,7 +75,7 @@ interface UseDatastructureVersionProps {
 export const useDatastructureVersion = ({ version, isCreateMode, onCreateVersion }: UseDatastructureVersionProps) => {
   const t = useTranslations('datastructureVersions')
   const tCommon = useTranslations('common')
-  const tUmlModeler = useTranslations('umlModeler')
+  const tDatastructureEditor = useTranslations('datastructureEditor')
   const router = useRouter()
   const { handleFormValidationError } = useError()
   const [initialSession, setInitialSession] = useState(() => buildSessionFromVersion(version))
@@ -288,7 +288,7 @@ export const useDatastructureVersion = ({ version, isCreateMode, onCreateVersion
       return false
     }
     if (isSaveBlockedByInvalidNames) {
-      toast.error(t('errors.saveInvalidModel', { reason: tUmlModeler('nameValidation.invalidNames') }))
+      toast.error(t('errors.saveInvalidModel', { reason: tDatastructureEditor('nameValidation.invalidNames') }))
       return false
     }
 
@@ -297,14 +297,14 @@ export const useDatastructureVersion = ({ version, isCreateMode, onCreateVersion
       let model: Record<string, unknown> | null = null
       if (sessionDiagram) {
         try {
-          model = buildUMLModelPayload(sessionDiagram).model
+          model = buildDatastructureModelPayload(sessionDiagram).model
         } catch (error) {
           if (!(error instanceof SchemaExportError)) throw error
           // No version is saved without a model, draft included: a version whose diagram never
           // became a schema is invisible until release, and the deploy engine reads the model. The
           // failure is actionable — designate a root, connect the stray element — so the save is
           // refused with that reason rather than silently persisting the diagram alone.
-          const reason = rootFailureMessage(tUmlModeler, error.failure)
+          const reason = rootFailureMessage(tDatastructureEditor, error.failure)
           toast.error(t('errors.saveInvalidModel', { reason }))
           return false
         }

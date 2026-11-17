@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import type { UMLDiagram } from '../types/diagram'
-import { buildUMLModelPayload } from './modelUploadService'
+import type { DatastructureDiagram } from '../types/diagram'
+import { buildDatastructureModelPayload } from './modelUploadService'
 
-const createTestDiagram = (overrides?: Partial<UMLDiagram>): UMLDiagram => ({
+const createTestDiagram = (overrides?: Partial<DatastructureDiagram>): DatastructureDiagram => ({
   id: 'diagram-1',
   name: 'Test Diagram',
   nodes: [
@@ -63,17 +63,17 @@ const createTestDiagram = (overrides?: Partial<UMLDiagram>): UMLDiagram => ({
   ...overrides,
 })
 
-describe('buildUMLModelPayload', () => {
+describe('buildDatastructureModelPayload', () => {
   it('should include the diagram name', () => {
     const diagram = createTestDiagram()
-    const payload = buildUMLModelPayload(diagram)
+    const payload = buildDatastructureModelPayload(diagram)
 
     expect(payload.name).toBe('Test Diagram')
   })
 
   it('should extract node positions into styles', () => {
     const diagram = createTestDiagram()
-    const payload = buildUMLModelPayload(diagram)
+    const payload = buildDatastructureModelPayload(diagram)
 
     expect(payload.styles.nodePositions).toEqual({
       'node-1': { x: 100, y: 200 },
@@ -83,21 +83,21 @@ describe('buildUMLModelPayload', () => {
 
   it('should include viewport in styles when present', () => {
     const diagram = createTestDiagram({ viewport: { x: 10, y: 20, zoom: 1.5 } })
-    const payload = buildUMLModelPayload(diagram)
+    const payload = buildDatastructureModelPayload(diagram)
 
     expect(payload.styles.viewport).toEqual({ x: 10, y: 20, zoom: 1.5 })
   })
 
   it('should have undefined viewport when not set', () => {
     const diagram = createTestDiagram()
-    const payload = buildUMLModelPayload(diagram)
+    const payload = buildDatastructureModelPayload(diagram)
 
     expect(payload.styles.viewport).toBeUndefined()
   })
 
   it('should produce a JSON Schema object in the model field', () => {
     const diagram = createTestDiagram()
-    const payload = buildUMLModelPayload(diagram)
+    const payload = buildDatastructureModelPayload(diagram)
 
     expect(typeof payload.model).toBe('object')
     expect(payload.model.$schema).toBe('https://json-schema.org/draft/2020-12/schema')
@@ -112,7 +112,7 @@ describe('buildUMLModelPayload', () => {
 
   it('should handle an empty diagram', () => {
     const diagram = createTestDiagram({ nodes: [], edges: [] })
-    const payload = buildUMLModelPayload(diagram)
+    const payload = buildDatastructureModelPayload(diagram)
 
     expect(payload.name).toBe('Test Diagram')
     expect(payload.styles.nodePositions).toEqual({})

@@ -8,7 +8,7 @@ import { ReadOnlyProvider } from '../../hooks/use-read-only'
 import * as diagramFileService from '../../services/diagramFileService'
 import { DiagramImportError } from '../../services/diagramFileService'
 import { SchemaExportError } from '../../services/jsonSchemaExportService'
-import type { UMLDiagram, UMLNode } from '../../types/diagram'
+import type { DatastructureDiagram, DatastructureNode } from '../../types/diagram'
 import type { DiagramSession, UseMultiSessionReturn } from '../../types/session'
 import { MultiSessionLayout } from './MultiSessionLayout'
 
@@ -24,7 +24,7 @@ vi.mock('sonner', () => ({
 }))
 
 vi.mock('../canvas/DatastructureCanvas', () => ({
-  UMLCanvas: () => <div data-testid="uml-canvas" />,
+  DatastructureCanvas: () => <div data-testid="datastructure-canvas" />,
 }))
 
 vi.mock('../inspector/PropertyInspector', () => ({
@@ -56,7 +56,7 @@ const queryClient = new QueryClient({
   },
 })
 
-const createSampleNode = (id: string, name: string): UMLNode => ({
+const createSampleNode = (id: string, name: string): DatastructureNode => ({
   id,
   type: 'class',
   position: { x: 100, y: 100 },
@@ -72,7 +72,7 @@ const createSampleNode = (id: string, name: string): UMLNode => ({
   },
 })
 
-const createMockDiagram = (nodes: UMLNode[] = [], name = 'TestDiagram'): UMLDiagram => ({
+const createMockDiagram = (nodes: DatastructureNode[] = [], name = 'TestDiagram'): DatastructureDiagram => ({
   id: 'diagram-1',
   name,
   nodes,
@@ -81,7 +81,7 @@ const createMockDiagram = (nodes: UMLNode[] = [], name = 'TestDiagram'): UMLDiag
   isDirty: false,
 })
 
-const createMockSession = (diagram: UMLDiagram): DiagramSession => ({
+const createMockSession = (diagram: DatastructureDiagram): DiagramSession => ({
   id: 'session-1',
   name: diagram.name,
   diagram,
@@ -304,7 +304,10 @@ describe('MultiSessionLayout Import & Export', () => {
     fireEvent.click(screen.getByTestId('addButton'))
 
     const [, updated] = mockSessionManager.setSession.mock.calls[0]
-    expect(updated.diagram.nodes.map((node: UMLNode) => node.data.element.name)).toEqual(['ExistingClass', 'Station'])
+    expect(updated.diagram.nodes.map((node: DatastructureNode) => node.data.element.name)).toEqual([
+      'ExistingClass',
+      'Station',
+    ])
     expect(updated.diagram.importedStructures).toEqual(pins)
     expect(updated.dirtyFields.has('model')).toBe(true)
     expect(toast.success).toHaveBeenCalledWith('import.added')

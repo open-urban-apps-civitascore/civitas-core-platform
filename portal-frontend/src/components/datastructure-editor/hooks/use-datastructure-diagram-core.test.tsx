@@ -2,11 +2,11 @@ import { act, renderHook } from '@testing-library/react'
 import type { Connection } from '@xyflow/react'
 import { describe, expect, it } from 'vitest'
 
-import type { UMLDiagram } from '../types/diagram'
-import { useUMLDiagramCore } from './use-datastructure-diagram-core'
+import type { DatastructureDiagram } from '../types/diagram'
+import { useDatastructureDiagramCore } from './use-datastructure-diagram-core'
 
 /** Two class nodes so a composition connection between them is structurally valid. */
-const twoClassDiagram = (): UMLDiagram =>
+const twoClassDiagram = (): DatastructureDiagram =>
   ({
     id: 'diagram-1',
     name: 'Test',
@@ -27,18 +27,18 @@ const twoClassDiagram = (): UMLDiagram =>
     edges: [],
     lastModified: new Date('2026-01-01'),
     isDirty: false,
-  }) as unknown as UMLDiagram
+  }) as unknown as DatastructureDiagram
 
 const connection: Connection = { source: 'node-1', target: 'node-2', sourceHandle: null, targetHandle: null }
 
-describe('useUMLDiagramCore — relationship tool selection', () => {
+describe('useDatastructureDiagramCore — relationship tool selection', () => {
   it('has no relationship tool selected by default', () => {
-    const { result } = renderHook(() => useUMLDiagramCore(twoClassDiagram()))
+    const { result } = renderHook(() => useDatastructureDiagramCore(twoClassDiagram()))
     expect(result.current.activeRelationshipType).toBeNull()
   })
 
   it('refuses to validate or add an edge while no tool is selected', () => {
-    const { result } = renderHook(() => useUMLDiagramCore(twoClassDiagram()))
+    const { result } = renderHook(() => useDatastructureDiagramCore(twoClassDiagram()))
 
     expect(result.current.validateConnection(connection)).toBe(false)
 
@@ -47,7 +47,7 @@ describe('useUMLDiagramCore — relationship tool selection', () => {
   })
 
   it('adds an edge of the selected type once a tool is picked', () => {
-    const { result } = renderHook(() => useUMLDiagramCore(twoClassDiagram()))
+    const { result } = renderHook(() => useDatastructureDiagramCore(twoClassDiagram()))
 
     act(() => result.current.setActiveRelationshipType('composition'))
     expect(result.current.validateConnection(connection)).toBe(true)
@@ -58,7 +58,7 @@ describe('useUMLDiagramCore — relationship tool selection', () => {
   })
 
   it('returns to the neutral state when the tool is cleared', () => {
-    const { result } = renderHook(() => useUMLDiagramCore(twoClassDiagram()))
+    const { result } = renderHook(() => useDatastructureDiagramCore(twoClassDiagram()))
 
     act(() => result.current.setActiveRelationshipType('composition'))
     act(() => result.current.setActiveRelationshipType(null))

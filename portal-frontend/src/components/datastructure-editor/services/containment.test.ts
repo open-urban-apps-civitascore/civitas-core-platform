@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import type { UMLDiagram } from '../types/diagram'
-import type { UMLElement, UMLRelationship } from '../types/elements'
+import type { DatastructureDiagram } from '../types/diagram'
+import type { DatastructureElement, Relationship } from '../types/elements'
 import {
   classifyStructuralEdge,
   collectContainedIds,
@@ -11,25 +11,26 @@ import {
   resolveRootElement,
 } from './containment'
 
-const relationship = (over: Partial<UMLRelationship> & Pick<UMLRelationship, 'type' | 'source' | 'target'>) =>
-  ({ id: `${over.type}-${over.source}-${over.target}`, ...over }) as UMLRelationship
+const relationship = (over: Partial<Relationship> & Pick<Relationship, 'type' | 'source' | 'target'>) =>
+  ({ id: `${over.type}-${over.source}-${over.target}`, ...over }) as Relationship
 
-const edge = (rel: UMLRelationship) => ({
+const edge = (rel: Relationship) => ({
   id: rel.id,
   source: rel.source,
   target: rel.target,
   data: { relationship: rel },
 })
 
-const diagram = (edges: ReturnType<typeof edge>[]): UMLDiagram => ({ edges }) as unknown as UMLDiagram
+const diagram = (edges: ReturnType<typeof edge>[]): DatastructureDiagram =>
+  ({ edges }) as unknown as DatastructureDiagram
 
-const element = (id: string, name: string, type: UMLElement['type'] = 'class') =>
+const element = (id: string, name: string, type: DatastructureElement['type'] = 'class') =>
   ({
     id,
     name,
     type,
     ...(type === 'enumeration' ? { literals: [] } : { attributes: [], operations: [] }),
-  }) as UMLElement
+  }) as DatastructureElement
 
 describe('classifyStructuralEdge', () => {
   it('orients composition with the container at the target', () => {
@@ -101,9 +102,9 @@ describe('collectParentIds', () => {
 })
 
 describe('resolveRootElement', () => {
-  const node = (el: UMLElement) => ({ id: el.id, data: { element: el } })
-  const fullDiagram = (elements: UMLElement[], edges: ReturnType<typeof edge>[] = []): UMLDiagram =>
-    ({ nodes: elements.map(node), edges }) as unknown as UMLDiagram
+  const node = (el: DatastructureElement) => ({ id: el.id, data: { element: el } })
+  const fullDiagram = (elements: DatastructureElement[], edges: ReturnType<typeof edge>[] = []): DatastructureDiagram =>
+    ({ nodes: elements.map(node), edges }) as unknown as DatastructureDiagram
 
   it('resolves the single non-embedded class and reaches parts and inheritance parents', () => {
     const els = [element('r', 'Root'), element('p', 'Part'), element('b', 'Base')]
@@ -119,7 +120,7 @@ describe('resolveRootElement', () => {
     const root = {
       ...element('r', 'Root'),
       attributes: [{ id: 'a1', name: 'status', type: { id: 'e' } }],
-    } as UMLElement
+    } as DatastructureElement
     expect(resolveRootElement(fullDiagram([root, status]))).toEqual({ kind: 'class', root })
   })
 
@@ -180,7 +181,7 @@ describe('resolveRootElement', () => {
   })
 
   it('reports a composition drawn away from the root as misdirected', () => {
-    const root = { ...element('r', 'Root'), isRoot: true } as UMLElement
+    const root = { ...element('r', 'Root'), isRoot: true } as DatastructureElement
     const other = element('o', 'Other')
     // Drawn root → other, so the diamond sits on Other and the root becomes its part.
     const d = fullDiagram([root, other], [edge(relationship({ type: 'composition', source: 'r', target: 'o' }))])
@@ -191,7 +192,7 @@ describe('resolveRootElement', () => {
   })
 
   it('reports an inheritance that makes the root a superclass as misdirected', () => {
-    const root = { ...element('r', 'Root'), isRoot: true } as UMLElement
+    const root = { ...element('r', 'Root'), isRoot: true } as DatastructureElement
     const other = element('o', 'Other')
     // Drawn other → root, so the root becomes the superclass and is merged into Other.
     const d = fullDiagram([root, other], [edge(relationship({ type: 'inheritance', source: 'o', target: 'r' }))])
@@ -202,7 +203,7 @@ describe('resolveRootElement', () => {
   })
 
   it('accepts an island of correctly drawn relations that does not reach the root yet', () => {
-    const root = { ...element('r', 'Root'), isRoot: true } as UMLElement
+    const root = { ...element('r', 'Root'), isRoot: true } as DatastructureElement
     const island = element('i', 'Island')
     const status = element('e', 'Status', 'enumeration')
     // The composition is correct (diamond at Island); only Island is not wired up to the root yet.
@@ -214,14 +215,14 @@ describe('resolveRootElement', () => {
   })
 
   it('accepts the same two classes once the composition points at the root', () => {
-    const root = { ...element('r', 'Root'), isRoot: true } as UMLElement
+    const root = { ...element('r', 'Root'), isRoot: true } as DatastructureElement
     const other = element('o', 'Other')
     const d = fullDiagram([root, other], [edge(relationship({ type: 'composition', source: 'o', target: 'r' }))])
     expect(resolveRootElement(d)).toEqual({ kind: 'class', root })
   })
 
   it('ignores an element wired up only by an out-of-scope edge', () => {
-    const root = { ...element('r', 'Root'), isRoot: true } as UMLElement
+    const root = { ...element('r', 'Root'), isRoot: true } as DatastructureElement
     const other = element('o', 'Other')
     // Association carries no containment semantics, so Other can never be reached through it —
     // treating that as misdirected would leave the diagram permanently unsavable.
@@ -252,13 +253,13 @@ describe('resolveRootElement', () => {
       ...element('a', 'Alpha'),
       isRoot: true,
       attributes: [{ id: 'a1', name: 'beta', type: { id: 'b' } }],
-    } as UMLElement
+    } as DatastructureElement
     const d = fullDiagram([alpha, beta])
     expect(resolveRootElement(d)).toEqual({ kind: 'class', root: alpha })
   })
 
   it('accepts an unconnected class alongside a designated root', () => {
-    const alpha = { ...element('a', 'Alpha'), isRoot: true } as UMLElement
+    const alpha = { ...element('a', 'Alpha'), isRoot: true } as DatastructureElement
     const beta = element('b', 'Beta')
     // Without the flag these two would be an ambiguous derivation; the designation states the entry
     // point, and Beta is then a work-in-progress rather than a reason to refuse the diagram.
@@ -266,8 +267,8 @@ describe('resolveRootElement', () => {
   })
 
   it('rejects several designated roots (corrupt persisted state) as ambiguous', () => {
-    const alpha = { ...element('a', 'Alpha'), isRoot: true } as UMLElement
-    const beta = { ...element('b', 'Beta'), isRoot: true } as UMLElement
+    const alpha = { ...element('a', 'Alpha'), isRoot: true } as DatastructureElement
+    const beta = { ...element('b', 'Beta'), isRoot: true } as DatastructureElement
     expect(resolveRootElement(fullDiagram([alpha, beta]))).toEqual({
       kind: 'invalid',
       failure: { code: 'ambiguousRoot', candidateNames: ['Alpha', 'Beta'] },
@@ -275,7 +276,7 @@ describe('resolveRootElement', () => {
   })
 
   it('reports a designated root that is itself embedded as misdirected', () => {
-    const part = { ...element('p', 'Part'), isRoot: true } as UMLElement
+    const part = { ...element('p', 'Part'), isRoot: true } as DatastructureElement
     const whole = element('w', 'Whole')
     // "Part is the entry point" and "Part is contained in Whole" contradict each other: Whole is
     // wired up yet cannot be reached from the designated root, so the edge points the wrong way.

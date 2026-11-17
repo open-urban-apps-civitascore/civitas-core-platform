@@ -1,6 +1,6 @@
 import { DEFAULT_NAMES } from '../constants/attributeTypes'
-import type { UMLNode } from '../types/diagram'
-import { hasAttributes, type UMLElementType } from '../types/elements'
+import type { DatastructureNode } from '../types/diagram'
+import { type ElementType, hasAttributes } from '../types/elements'
 
 const ELEMENT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 const FIRST_NAME_SUFFIX = 2
@@ -22,7 +22,7 @@ export const getElementNameError = (name: string, otherElementNames: string[]): 
   return undefined
 }
 
-export const getOtherElementNames = (nodes: UMLNode[], nodeId: string): string[] => {
+export const getOtherElementNames = (nodes: DatastructureNode[], nodeId: string): string[] => {
   const otherNodes = nodes.filter(node => node.id !== nodeId)
   return otherNodes.map(node => node.data.element.name)
 }
@@ -41,7 +41,7 @@ export const getOtherMemberNames = (members: NamedMember[], memberId: string): s
 export const hasDuplicateMemberNames = (members: NamedMember[]): boolean =>
   members.some(member => getOtherMemberNames(members, member.id).includes(member.name))
 
-export const hasInvalidNamesInNode = (node: UMLNode, nodes: UMLNode[]): boolean => {
+export const hasInvalidNamesInNode = (node: DatastructureNode, nodes: DatastructureNode[]): boolean => {
   const element = node.data.element
   if (getElementNameError(element.name, getOtherElementNames(nodes, node.id)) !== undefined) return true
   if (hasAttributes(element)) return hasDuplicateMemberNames(element.attributes)
@@ -49,20 +49,20 @@ export const hasInvalidNamesInNode = (node: UMLNode, nodes: UMLNode[]): boolean 
   return false
 }
 
-export const hasInvalidNamesInDiagram = (nodes: UMLNode[]): boolean =>
+export const hasInvalidNamesInDiagram = (nodes: DatastructureNode[]): boolean =>
   nodes.some(node => hasInvalidNamesInNode(node, nodes))
 
-export const getInvalidNodeIds = (nodes: UMLNode[]): Set<string> =>
+export const getInvalidNodeIds = (nodes: DatastructureNode[]): Set<string> =>
   new Set(nodes.filter(node => hasInvalidNamesInNode(node, nodes)).map(node => node.id))
 
-const getMemberNames = (node: UMLNode): string[] => {
+const getMemberNames = (node: DatastructureNode): string[] => {
   const element = node.data.element
   if (hasAttributes(element)) return element.attributes.map(attribute => attribute.name)
   if (element.type === 'enumeration') return element.literals.map(literal => literal.name)
   return []
 }
 
-export const getNameSignature = (nodes: UMLNode[]): string =>
+export const getNameSignature = (nodes: DatastructureNode[]): string =>
   JSON.stringify(nodes.map(node => [node.id, node.data.element.name, getMemberNames(node)]))
 
 const getNextFreeName = (baseName: string, takenNames: string[]): string => {
@@ -72,7 +72,7 @@ const getNextFreeName = (baseName: string, takenNames: string[]): string => {
   return `${baseName}${suffix}`
 }
 
-export const getNextElementName = (elementType: UMLElementType, takenNames: string[] = []): string =>
+export const getNextElementName = (elementType: ElementType, takenNames: string[] = []): string =>
   getNextFreeName(DEFAULT_NAMES[elementType], takenNames)
 
 export const getNextAttributeName = (takenNames: string[]): string =>

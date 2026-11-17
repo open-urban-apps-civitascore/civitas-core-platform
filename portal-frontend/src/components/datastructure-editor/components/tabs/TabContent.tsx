@@ -3,7 +3,7 @@
 import { JSX } from 'react'
 
 import type { DiagramSession } from '../../types/session'
-import { UMLCanvas } from '../canvas/DatastructureCanvas'
+import { DatastructureCanvas } from '../canvas/DatastructureCanvas'
 
 interface TabContentProps {
   session: DiagramSession
@@ -19,7 +19,7 @@ export const TabContent: React.FC<TabContentProps> = props => {
 
   return (
     <div className="flex-1 h-full">
-      <UMLCanvas className="flex-1" placeHolder={placeHolder} />
+      <DatastructureCanvas className="flex-1" placeHolder={placeHolder} />
     </div>
   )
 }

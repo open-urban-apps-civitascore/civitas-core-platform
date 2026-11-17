@@ -3,10 +3,10 @@
 import React from 'react'
 
 /**
- * SVG marker definitions for UML relationship arrows
+ * SVG marker definitions for relationship arrows
  * Following UML 2.5 specification for visual representation
  */
-export const UMLMarkers: React.FC = () => (
+export const RelationshipMarkers: React.FC = () => (
   <svg style={{ position: 'absolute', top: 0, left: 0 }} width="0" height="0">
     <defs>
       {/* Inheritance - Hollow triangle */}

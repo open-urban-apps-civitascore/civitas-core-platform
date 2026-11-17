@@ -10,21 +10,21 @@ import { cn } from '@/lib/utils'
 import { SelectOption } from '@/types/common'
 
 import {
+  ATTRIBUTE_TYPE_GROUPED_OPTIONS,
   cardinalityForDisplay,
   cardinalityForStorage,
+  GEOMETRY_TYPES,
   PROPERTY_CARDINALITY_VALUES,
-  UML_GEOMETRY_TYPES,
-  UML_TYPE_GROUPED_OPTIONS,
 } from '../../constants/attributeTypes'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
 import { getAttributeNameError, getNextAttributeName, getOtherMemberNames } from '../../services/elementNameService'
 import { canMultiplicityBePrimaryKey } from '../../services/jsonSchemaExportService'
-import { type UMLAttribute, type UMLElement, type UMLGeometryType, type UMLPrimitiveType } from '../../types/elements'
+import { type Attribute, type DatastructureElement, type GeometryType, type PrimitiveType } from '../../types/elements'
 
 interface AttributeManagerProps {
   nodeId: string
-  element: UMLElement
+  element: DatastructureElement
   /** Off until the static modifier is supported end to end. */
   isStaticVisible?: boolean
   /** Off until attribute default values are supported end to end. */
@@ -34,14 +34,14 @@ interface AttributeManagerProps {
 export const AttributeManager: React.FC<AttributeManagerProps> = props => {
   const { nodeId, element, isStaticVisible = false, isDefaultValueVisible = false } = props
   const { isReadOnly } = useReadOnly()
-  const t = useTranslations('umlModeler.nameValidation')
+  const t = useTranslations('datastructureEditor.nameValidation')
 
   const { updateNode } = useActiveDiagram()
 
   const addAttribute = useCallback(() => {
     if ('attributes' in element) {
       const takenNames = element.attributes.map(attribute => attribute.name)
-      const newAttribute: UMLAttribute = {
+      const newAttribute: Attribute = {
         id: crypto.randomUUID(),
         name: getNextAttributeName(takenNames),
         type: 'String',
@@ -54,7 +54,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
   }, [element, nodeId, updateNode])
 
   const updateAttribute = useCallback(
-    (attributeId: string, updates: Partial<UMLAttribute>) => {
+    (attributeId: string, updates: Partial<Attribute>) => {
       if ('attributes' in element) {
         const updatedAttributes = element.attributes.map(attr =>
           attr.id === attributeId ? { ...attr, ...updates } : attr,
@@ -115,7 +115,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
     },
   ]
 
-  const isGeometryType = (type: string) => UML_GEOMETRY_TYPES.includes(type as UMLGeometryType)
+  const isGeometryType = (type: string) => GEOMETRY_TYPES.includes(type as GeometryType)
 
   const allGeomAttributes = element.attributes.filter(attr => isGeometryType(attr.type as string))
 
@@ -123,7 +123,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
 
   const isFirstGeomAttr = (attributeId: string) => firstGeomAttr?.id === attributeId
 
-  const getMetaForTypeChange = (attribute: UMLAttribute, newType: string): UMLAttribute['meta'] => {
+  const getMetaForTypeChange = (attribute: Attribute, newType: string): Attribute['meta'] => {
     if (!isGeometryType(newType)) {
       if (!attribute.meta?.gisInfo) return attribute.meta
       const { gisInfo: _, ...metaWithoutGisinfo } = attribute.meta
@@ -133,9 +133,9 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
     return { ...attribute.meta, gisInfo: { ...attribute.meta?.gisInfo, crs } }
   }
 
-  const handleTypeChange = (e: string, attribute: UMLAttribute) =>
+  const handleTypeChange = (e: string, attribute: Attribute) =>
     updateAttribute(attribute.id, {
-      type: e as UMLPrimitiveType | UMLGeometryType,
+      type: e as PrimitiveType | GeometryType,
       meta: getMetaForTypeChange(attribute, e),
     })
 
@@ -210,7 +210,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Type</label>
               <GroupedSelect
-                groupedOptions={UML_TYPE_GROUPED_OPTIONS}
+                groupedOptions={ATTRIBUTE_TYPE_GROUPED_OPTIONS}
                 onValueChange={e => handleTypeChange(e, attribute)}
                 disabled={isReadOnly}
                 value={typeof attribute.type === 'string' ? attribute.type : attribute.type.name}

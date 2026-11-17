@@ -3,7 +3,7 @@
 import { type Connection } from '@xyflow/react'
 import { useCallback, useMemo, useReducer, useState } from 'react'
 
-import { createUMLNode } from '../constants/elementTemplates'
+import { createDatastructureNode } from '../constants/elementTemplates'
 import {
   createEmptyDiagram,
   diagramReducer,
@@ -13,50 +13,50 @@ import {
   validateRelationshipConnection,
 } from '../services/diagramService'
 import type {
+  DatastructureDiagram,
+  DatastructureEdge,
+  DatastructureElementUpdate,
+  DatastructureNode,
   DiagramAction,
   NodeCreationContext,
-  UMLDiagram,
-  UMLEdge,
-  UMLElementUpdate,
-  UMLNode,
 } from '../types/diagram'
-import type { UMLRelationship, UMLRelationshipType } from '../types/elements'
+import type { Relationship, RelationshipType } from '../types/elements'
 
-export interface UseUMLDiagramCoreReturn {
+export interface UseDatastructureDiagramCoreReturn {
   // State
-  diagram: UMLDiagram
+  diagram: DatastructureDiagram
   stats: ReturnType<typeof getDiagramStats>
   isDirty: boolean
   // null = no relationship tool selected (neutral). Connections cannot be drawn until a tool is picked.
-  activeRelationshipType: UMLRelationshipType | null
+  activeRelationshipType: RelationshipType | null
 
   // Actions
   dispatch: (action: DiagramAction) => void
 
   // Node operations
   addNode: (context: NodeCreationContext) => void
-  updateNode: (nodeId: string, updates: UMLElementUpdate) => void
+  updateNode: (nodeId: string, updates: DatastructureElementUpdate) => void
   deleteNodes: (nodeIds: string[]) => void
   selectNode: (nodeId: string, isMultiSelect?: boolean) => void
 
   // Edge operations
   addEdge: (connection: Connection) => void
-  updateEdge: (edgeId: string, updates: Partial<UMLRelationship>) => void
+  updateEdge: (edgeId: string, updates: Partial<Relationship>) => void
   deleteEdges: (edgeIds: string[]) => void
   selectEdge: (edgeId: string, isMultiSelect?: boolean) => void
 
   // Simple relationship type setting
-  setActiveRelationshipType: (type: UMLRelationshipType | null) => void
+  setActiveRelationshipType: (type: RelationshipType | null) => void
 
   // Selection operations
   clearSelection: () => void
   selectAll: () => void
-  getSelectedNodes: () => UMLNode[]
-  getSelectedEdges: () => UMLEdge[]
+  getSelectedNodes: () => DatastructureNode[]
+  getSelectedEdges: () => DatastructureEdge[]
   deleteSelected: () => void
 
   // Diagram operations
-  loadDiagram: (diagram: UMLDiagram) => void
+  loadDiagram: (diagram: DatastructureDiagram) => void
   resetDiagram: () => void
   markClean: () => void
   markDirty: () => void
@@ -65,20 +65,22 @@ export interface UseUMLDiagramCoreReturn {
   validateConnection: (connection: Connection) => boolean
 }
 
-export const useUMLDiagramCore = (initialDiagram?: UMLDiagram): UseUMLDiagramCoreReturn => {
+export const useDatastructureDiagramCore = (
+  initialDiagram?: DatastructureDiagram,
+): UseDatastructureDiagramCoreReturn => {
   const [diagram, dispatch] = useReducer(diagramReducer, initialDiagram ?? createEmptyDiagram())
-  const [activeRelationshipType, setActiveRelationshipType] = useState<UMLRelationshipType | null>(null)
+  const [activeRelationshipType, setActiveRelationshipType] = useState<RelationshipType | null>(null)
 
   // Memoized stats calculation
   const stats = useMemo(() => getDiagramStats(diagram), [diagram])
 
   // Node operations
   const addNode = useCallback((context: NodeCreationContext) => {
-    const newNode = createUMLNode(context.elementType, context.position, context.name)
+    const newNode = createDatastructureNode(context.elementType, context.position, context.name)
     dispatch({ type: 'ADD_NODE', payload: newNode })
   }, [])
 
-  const updateNode = useCallback((nodeId: string, updates: UMLElementUpdate) => {
+  const updateNode = useCallback((nodeId: string, updates: DatastructureElementUpdate) => {
     dispatch({ type: 'UPDATE_NODE', payload: { id: nodeId, updates } })
   }, [])
 
@@ -126,7 +128,7 @@ export const useUMLDiagramCore = (initialDiagram?: UMLDiagram): UseUMLDiagramCor
           isDirty: true,
         }
 
-        const newEdge: UMLEdge = {
+        const newEdge: DatastructureEdge = {
           id: crypto.randomUUID(),
           type: edgeType,
           source: connection.source!,
@@ -140,7 +142,7 @@ export const useUMLDiagramCore = (initialDiagram?: UMLDiagram): UseUMLDiagramCor
     [diagram, activeRelationshipType],
   )
 
-  const updateEdge = useCallback((edgeId: string, updates: Partial<UMLRelationship>) => {
+  const updateEdge = useCallback((edgeId: string, updates: Partial<Relationship>) => {
     dispatch({ type: 'UPDATE_EDGE', payload: { id: edgeId, updates } })
   }, [])
 
@@ -205,7 +207,7 @@ export const useUMLDiagramCore = (initialDiagram?: UMLDiagram): UseUMLDiagramCor
   }, [diagram, deleteNodes, deleteEdges])
 
   // Diagram operations
-  const loadDiagram = useCallback((newDiagram: UMLDiagram) => {
+  const loadDiagram = useCallback((newDiagram: DatastructureDiagram) => {
     dispatch({ type: 'LOAD_DIAGRAM', payload: newDiagram })
   }, [])
 
@@ -221,7 +223,7 @@ export const useUMLDiagramCore = (initialDiagram?: UMLDiagram): UseUMLDiagramCor
     dispatch({ type: 'MARK_DIRTY' })
   }, [])
 
-  const setActiveRelationshipTypeCallback = useCallback((type: UMLRelationshipType | null) => {
+  const setActiveRelationshipTypeCallback = useCallback((type: RelationshipType | null) => {
     setActiveRelationshipType(type)
   }, [])
 

@@ -4,9 +4,9 @@ import { DataStructureDraftSchema } from '@/generated/core'
 import { contractErrors } from '@/test-support/coreContracts'
 import { cls as sharedCls, datastructureFixtures, diagram, rel } from '@/test-support/datastructureFixtures'
 
-import { PROPERTY_CARDINALITY_VALUES, type PropertyCardinality, UML_PRIMITIVE_TYPES } from '../constants/attributeTypes'
-import type { UMLDiagram, UMLNode } from '../types/diagram'
-import type { UMLPrimitiveType } from '../types/elements'
+import { PRIMITIVE_TYPES, PROPERTY_CARDINALITY_VALUES, type PropertyCardinality } from '../constants/attributeTypes'
+import type { DatastructureDiagram, DatastructureNode } from '../types/diagram'
+import type { PrimitiveType } from '../types/elements'
 import { hasAttributes } from '../types/elements'
 import {
   canMultiplicityBePrimaryKey,
@@ -14,9 +14,9 @@ import {
   sanitizeName,
   SchemaExportError,
 } from './jsonSchemaExportService'
-import { buildUMLModelPayload } from './modelUploadService'
+import { buildDatastructureModelPayload } from './modelUploadService'
 
-const baseDiagram = (overrides?: Partial<UMLDiagram>): UMLDiagram => ({
+const baseDiagram = (overrides?: Partial<DatastructureDiagram>): DatastructureDiagram => ({
   id: 'diagram-1',
   name: 'TrafficSensor',
   nodes: [
@@ -64,10 +64,10 @@ const baseDiagram = (overrides?: Partial<UMLDiagram>): UMLDiagram => ({
 
 /**
  * The base diagram's root class node with `extraAttributes` appended. Spreading `data.element`
- * directly would widen to the `UMLElement` union, whose interface member carries no `attributes`;
+ * directly would widen to the `DatastructureElement` union, whose interface member carries no `attributes`;
  * the guard narrows it back to the class the fixture actually is.
  */
-const rootNodeWithAttributes = (extraAttributes: Record<string, unknown>[]): UMLNode => {
+const rootNodeWithAttributes = (extraAttributes: Record<string, unknown>[]): DatastructureNode => {
   const rootNode = baseDiagram().nodes[0]
   const element = rootNode.data.element
   if (!hasAttributes(element)) throw new Error('base diagram root is expected to be a class with attributes')
@@ -78,7 +78,7 @@ const rootNodeWithAttributes = (extraAttributes: Record<string, unknown>[]): UML
       ...rootNode.data,
       element: { ...element, attributes: [...element.attributes, ...extraAttributes] },
     },
-  } as unknown as UMLNode
+  } as unknown as DatastructureNode
 }
 
 describe('sanitizeName', () => {
@@ -111,9 +111,9 @@ describe('exportToJsonSchema', () => {
     expect(properties.temperature).toEqual({ type: 'number' })
   })
 
-  // Keyed off UMLPrimitiveType so a newly added primitive without an expectation fails to
+  // Keyed off PrimitiveType so a newly added primitive without an expectation fails to
   // type-check here rather than silently falling back to a bare string property.
-  const primitiveExpectations: Record<UMLPrimitiveType, Record<string, unknown>> = {
+  const primitiveExpectations: Record<PrimitiveType, Record<string, unknown>> = {
     String: { type: 'string' },
     Integer: { type: 'integer' },
     Boolean: { type: 'boolean' },
@@ -122,7 +122,7 @@ describe('exportToJsonSchema', () => {
     DateTime: { type: 'string', format: 'date-time' },
     Uuid: { type: 'string', format: 'uuid' },
   }
-  const primitiveCases = UML_PRIMITIVE_TYPES.map(type => ({ type, expected: primitiveExpectations[type] }))
+  const primitiveCases = PRIMITIVE_TYPES.map(type => ({ type, expected: primitiveExpectations[type] }))
 
   it.each(primitiveCases)('maps the primitive type "$type" to its JSON Schema fragment', ({ type, expected }) => {
     const diagram = baseDiagram({
@@ -143,7 +143,7 @@ describe('exportToJsonSchema', () => {
           },
         },
       ],
-    } as unknown as Partial<UMLDiagram>)
+    } as unknown as Partial<DatastructureDiagram>)
 
     const def = classDef(exportToJsonSchema(diagram), 'TrafficSensor')
     expect((def.properties as Record<string, unknown>).value).toEqual(expected)
@@ -917,9 +917,9 @@ describe('exportToJsonSchema', () => {
       nodes: [
         cls('animal', 'Animal', [{ id: 'a1', name: 'name' }]),
         cls('dog', 'Dog', [{ id: 'a2', name: 'breed' }]),
-      ] as unknown as UMLDiagram['nodes'],
+      ] as unknown as DatastructureDiagram['nodes'],
       edges: [inhEdge('1', 'dog', 'animal')],
-    } as Partial<UMLDiagram>)
+    } as Partial<DatastructureDiagram>)
 
     const schema = exportToJsonSchema(diagram)
     // Title is the data structure (diagram name); the subclass Dog is the root class referenced
@@ -941,7 +941,7 @@ describe('exportToJsonSchema', () => {
       nodes: [
         cls('iface', 'IFace', [{ id: 'a1', name: 'y' }]),
         cls('impl', 'Impl', [{ id: 'a2', name: 'x' }]),
-      ] as unknown as UMLDiagram['nodes'],
+      ] as unknown as DatastructureDiagram['nodes'],
       edges: [
         {
           id: 'edge-comp',
@@ -957,7 +957,7 @@ describe('exportToJsonSchema', () => {
         },
         inhEdge('1', 'impl', 'iface', 'realization'),
       ],
-    } as Partial<UMLDiagram>)
+    } as Partial<DatastructureDiagram>)
 
     const schema = exportToJsonSchema(diagram)
     expect(classDef(schema, 'Impl').allOf).toBeUndefined()
@@ -972,9 +972,9 @@ describe('exportToJsonSchema', () => {
         cls('base', 'Base', [{ id: 'a1', name: 'a' }]),
         cls('mid', 'Mid', [{ id: 'a2', name: 'b' }]),
         cls('leaf', 'Leaf', [{ id: 'a3', name: 'c' }]),
-      ] as unknown as UMLDiagram['nodes'],
+      ] as unknown as DatastructureDiagram['nodes'],
       edges: [inhEdge('1', 'mid', 'base'), inhEdge('2', 'leaf', 'mid')],
-    } as Partial<UMLDiagram>)
+    } as Partial<DatastructureDiagram>)
 
     const schema = exportToJsonSchema(diagram)
     expect(schema.title).toBe('Base')
@@ -996,9 +996,9 @@ describe('exportToJsonSchema', () => {
         cls('p1', 'P1', [{ id: 'a1', name: 'x' }]),
         cls('p2', 'P2', [{ id: 'a2', name: 'y' }]),
         cls('leaf', 'Leaf', [{ id: 'a3', name: 'own' }]),
-      ] as unknown as UMLDiagram['nodes'],
+      ] as unknown as DatastructureDiagram['nodes'],
       edges: [inhEdge('1', 'leaf', 'p1'), inhEdge('2', 'leaf', 'p2')],
-    } as Partial<UMLDiagram>)
+    } as Partial<DatastructureDiagram>)
 
     const schema = exportToJsonSchema(diagram)
     // Diagram is named after the leaf, but the document root is still the (virtual) data structure;
@@ -1019,7 +1019,7 @@ describe('exportToJsonSchema', () => {
         cls('a', 'Root', [{ id: 'a1', name: 'a1' }]),
         cls('b', 'Part', [{ id: 'a2', name: 'b1' }]),
         cls('c', 'Stray', [{ id: 'a3', name: 'c1' }]),
-      ] as unknown as UMLDiagram['nodes'],
+      ] as unknown as DatastructureDiagram['nodes'],
       edges: [
         {
           id: 'edge-1',
@@ -1045,8 +1045,8 @@ describe('exportToJsonSchema', () => {
             isDirty: false,
           },
         },
-      ] as unknown as UMLDiagram['edges'],
-    } as Partial<UMLDiagram>)
+      ] as unknown as DatastructureDiagram['edges'],
+    } as Partial<DatastructureDiagram>)
 
     // Part hangs under both Root and Stray — no class is fully unconnected, yet no single record
     // shape exists either. Two non-embedded classes remain, so the export rejects as ambiguous.
@@ -1082,9 +1082,9 @@ describe('exportToJsonSchema', () => {
             label: 'Status',
           },
         },
-      ] as unknown as UMLDiagram['nodes'],
+      ] as unknown as DatastructureDiagram['nodes'],
       edges: [],
-    } as Partial<UMLDiagram>)
+    } as Partial<DatastructureDiagram>)
 
     const schema = exportToJsonSchema(diagram)
     const defs = schema.$defs as Record<string, Record<string, unknown>>
@@ -1128,9 +1128,9 @@ describe('exportToJsonSchema', () => {
             label: 'Kind',
           },
         },
-      ] as unknown as UMLDiagram['nodes'],
+      ] as unknown as DatastructureDiagram['nodes'],
       edges: [],
-    } as Partial<UMLDiagram>)
+    } as Partial<DatastructureDiagram>)
 
     let thrown: unknown
     try {
@@ -1148,9 +1148,9 @@ describe('exportToJsonSchema', () => {
   it('keeps $defs keys free of JSON-Pointer-special characters', () => {
     const diagram = baseDiagram({
       name: 'S',
-      nodes: [cls('a', 'Road/Segment~Part', [{ id: 'a1', name: 'a1' }])] as unknown as UMLDiagram['nodes'],
+      nodes: [cls('a', 'Road/Segment~Part', [{ id: 'a1', name: 'a1' }])] as unknown as DatastructureDiagram['nodes'],
       edges: [],
-    } as Partial<UMLDiagram>)
+    } as Partial<DatastructureDiagram>)
 
     const schema = exportToJsonSchema(diagram)
     // In a def key, '~' would make '#/$defs/<key>' an invalid JSON Pointer and '/' a valid one
@@ -1165,9 +1165,9 @@ describe('exportToJsonSchema', () => {
     ;(first.data.element as { isRoot?: boolean }).isRoot = true
     const diagram = baseDiagram({
       name: 'S',
-      nodes: [first, cls('b', 'Road Segment', [{ id: 'a2', name: 'a2' }])] as unknown as UMLDiagram['nodes'],
+      nodes: [first, cls('b', 'Road Segment', [{ id: 'a2', name: 'a2' }])] as unknown as DatastructureDiagram['nodes'],
       edges: [],
-    } as Partial<UMLDiagram>)
+    } as Partial<DatastructureDiagram>)
 
     const schema = exportToJsonSchema(diagram)
 
@@ -1182,9 +1182,9 @@ describe('exportToJsonSchema', () => {
     ;(alpha.data.element as { isRoot?: boolean }).isRoot = true
     const diagram = baseDiagram({
       name: 'S',
-      nodes: [alpha, cls('b', 'Beta', [{ id: 'a2', name: 'b1' }])] as unknown as UMLDiagram['nodes'],
+      nodes: [alpha, cls('b', 'Beta', [{ id: 'a2', name: 'b1' }])] as unknown as DatastructureDiagram['nodes'],
       edges: [],
-    } as Partial<UMLDiagram>)
+    } as Partial<DatastructureDiagram>)
 
     const schema = exportToJsonSchema(diagram)
     expect(schema.$ref).toBe('#/$defs/Alpha')
@@ -1197,9 +1197,9 @@ describe('exportToJsonSchema', () => {
       nodes: [
         cls('a', 'Alpha', [{ id: 'a1', name: 'a1' }]),
         cls('b', 'Beta', [{ id: 'a2', name: 'b1' }]),
-      ] as unknown as UMLDiagram['nodes'],
+      ] as unknown as DatastructureDiagram['nodes'],
       edges: [],
-    } as Partial<UMLDiagram>)
+    } as Partial<DatastructureDiagram>)
 
     // A class named like the diagram must not silently win — the ambiguity is the user's to fix.
     let thrown: unknown
@@ -1245,7 +1245,7 @@ describe('CORE-IR conformance of the exported DataStructure', () => {
   it.each(datastructureFixtures)(
     '$label satisfies the published datastructure contract once stamped',
     ({ diagram }) => {
-      const { $ref: _rootPointer, ...members } = buildUMLModelPayload(diagram).model
+      const { $ref: _rootPointer, ...members } = buildDatastructureModelPayload(diagram).model
       expect(contractErrors('datastructure', { ...members, $id: STAMPED_ID })).toEqual([])
     },
   )
@@ -1253,7 +1253,7 @@ describe('CORE-IR conformance of the exported DataStructure', () => {
 
 // Two classes each composing the other: drawable on the canvas, never exportable.
 describe('composition cycles', () => {
-  const failureOf = (diagram: UMLDiagram) => {
+  const failureOf = (diagram: DatastructureDiagram) => {
     try {
       exportToJsonSchema(diagram)
     } catch (error) {

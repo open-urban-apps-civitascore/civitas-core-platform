@@ -3,18 +3,18 @@
 import { useReactFlow } from '@xyflow/react'
 import { useCallback } from 'react'
 
-import type { UMLDiagram } from '../types/diagram'
-import { useUMLDiagramCore, type UseUMLDiagramCoreReturn } from './use-datastructure-diagram-core'
+import type { DatastructureDiagram } from '../types/diagram'
+import { useDatastructureDiagramCore, type UseDatastructureDiagramCoreReturn } from './use-datastructure-diagram-core'
 
-export interface UseUMLDiagramReturn extends UseUMLDiagramCoreReturn {
+export interface UseDatastructureDiagramReturn extends UseDatastructureDiagramCoreReturn {
   // Layout operations that require ReactFlow instance
   autoLayout: () => void
   fitView: () => void
 }
 
-export const useUMLDiagram = (initialDiagram?: UMLDiagram): UseUMLDiagramReturn => {
+export const useDatastructureDiagram = (initialDiagram?: DatastructureDiagram): UseDatastructureDiagramReturn => {
   // Use the core hook for all diagram logic
-  const coreHook = useUMLDiagramCore(initialDiagram)
+  const coreHook = useDatastructureDiagramCore(initialDiagram)
 
   // Access ReactFlow instance for layout operations
   const reactFlowInstance = useReactFlow()

@@ -5,7 +5,7 @@ import { NextIntlClientProvider } from 'next-intl'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
-import type { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
+import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import { DataStructureDraftSchema } from '@/generated/core'
 import messages from '@/messages/de.json'
 import { cls, datastructureFixtures, type FixtureAttribute } from '@/test-support/datastructureFixtures'
@@ -210,7 +210,7 @@ describe('VersionOverview - hasUserChanges Modal', () => {
     it('defaults to the structure tab when no subTabValue is set', () => {
       mockSubTabValue = ''
       renderComponent()
-      expect(screen.getByTestId('umlModeler')).toBeInTheDocument()
+      expect(screen.getByTestId('datastructureEditor')).toBeInTheDocument()
     })
   })
 
@@ -880,7 +880,7 @@ describe('VersionOverview - hasUserChanges Modal', () => {
       ...mockVersionWithModel,
       styles: {
         ...mockVersionWithModel.styles!,
-        nodes: [{ ...cls('elem-1', 'TestClass', [attribute]), selected: true }] as UMLDiagram['nodes'],
+        nodes: [{ ...cls('elem-1', 'TestClass', [attribute]), selected: true }] as DatastructureDiagram['nodes'],
       },
     })
 
@@ -1069,7 +1069,7 @@ describe('VersionOverview - hasUserChanges Modal', () => {
       const rootNode = cls('elem-1', 'TestClass', [{ id: 'attr-1', name: 'serial', type: 'Uuid' }], { isRoot: true })
       const versionWithRoot: DatastructureVersion = {
         ...mockVersionWithModel,
-        styles: { ...mockVersionWithModel.styles!, nodes: [rootNode] as UMLDiagram['nodes'] },
+        styles: { ...mockVersionWithModel.styles!, nodes: [rootNode] as DatastructureDiagram['nodes'] },
       }
       renderComponent({ version: versionWithRoot })
 

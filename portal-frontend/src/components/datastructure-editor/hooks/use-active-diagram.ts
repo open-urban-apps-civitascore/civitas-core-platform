@@ -5,33 +5,33 @@ import { createContext, useContext } from 'react'
 
 import { createEmptyDiagram, getDiagramStats } from '../services/diagramService'
 import type {
+  DatastructureDiagram,
+  DatastructureEdge,
+  DatastructureElementUpdate,
+  DatastructureNode,
   DiagramAction,
   NodeCreationContext,
-  UMLDiagram,
-  UMLEdge,
-  UMLElementUpdate,
-  UMLNode,
 } from '../types/diagram'
-import type { UMLRelationship, UMLRelationshipType } from '../types/elements'
+import type { Relationship, RelationshipType } from '../types/elements'
 
 interface ActiveDiagramContextValue {
   // Current active diagram
-  diagram: UMLDiagram
+  diagram: DatastructureDiagram
   stats: ReturnType<typeof getDiagramStats>
   isDirty: boolean
   // null = no relationship tool selected (neutral). Connections cannot be drawn until a tool is picked.
-  activeRelationshipType: UMLRelationshipType | null
+  activeRelationshipType: RelationshipType | null
 
   // Selected elements
-  selectedNode: UMLNode | undefined
-  selectedEdge: UMLEdge | undefined
+  selectedNode: DatastructureNode | undefined
+  selectedEdge: DatastructureEdge | undefined
 
   // Actions
   dispatch: (action: DiagramAction) => void
 
   // Node operations
   addNode: (context: NodeCreationContext) => void
-  updateNode: (nodeId: string, updates: UMLElementUpdate) => void
+  updateNode: (nodeId: string, updates: DatastructureElementUpdate) => void
   /** Designates the node as the diagram's root (clearing any other flag); `null` clears it. */
   setRootNode: (nodeId: string | null) => void
   deleteNodes: (nodeIds: string[]) => void
@@ -39,18 +39,18 @@ interface ActiveDiagramContextValue {
 
   // Edge operations
   addEdge: (connection: Connection) => void
-  updateEdge: (edgeId: string, updates: Partial<UMLRelationship>) => void
+  updateEdge: (edgeId: string, updates: Partial<Relationship>) => void
   deleteEdges: (edgeIds: string[]) => void
   selectEdge: (edgeId: string, isMultiSelect?: boolean) => void
 
   // Relationship type setting
-  setActiveRelationshipType: (type: UMLRelationshipType | null) => void
+  setActiveRelationshipType: (type: RelationshipType | null) => void
 
   // Selection operations
   clearSelection: () => void
   selectAll: () => void
-  getSelectedNodes: () => UMLNode[]
-  getSelectedEdges: () => UMLEdge[]
+  getSelectedNodes: () => DatastructureNode[]
+  getSelectedEdges: () => DatastructureEdge[]
   deleteSelected: () => void
 
   // Validation

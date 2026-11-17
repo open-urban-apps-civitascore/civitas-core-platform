@@ -6,11 +6,11 @@ import { cls } from '@/test-support/datastructureFixtures'
 import { MARKUP_NAME } from '@/test-support/markup'
 
 import { InvalidNodeIdsProvider } from '../../hooks/use-invalid-node-ids'
-import type { UMLNode } from '../../types/diagram'
+import type { DatastructureNode } from '../../types/diagram'
 import { ClassNode } from './ClassNode'
 
 let nodeId: string | null = null
-let diagramNodes: UMLNode[] = []
+let diagramNodes: DatastructureNode[] = []
 
 vi.mock('@xyflow/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@xyflow/react')>()),
@@ -26,7 +26,8 @@ const renderNode = (node: ReturnType<typeof cls>, isSelected = false) =>
     </ReactFlowProvider>,
   )
 
-const nodeBorder = (container: HTMLElement) => container.querySelector('.uml-node')?.getAttribute('style') ?? ''
+const nodeBorder = (container: HTMLElement) =>
+  container.querySelector('.datastructure-node')?.getAttribute('style') ?? ''
 
 describe('ClassNode', () => {
   beforeEach(() => {
@@ -47,7 +48,7 @@ describe('ClassNode', () => {
   it('has a red border when the name has invalid characters', () => {
     const node = cls('c1', 'Foo Bar', [])
     nodeId = node.id
-    diagramNodes = [node as unknown as UMLNode]
+    diagramNodes = [node as unknown as DatastructureNode]
 
     const { container } = renderNode(node)
 
@@ -57,7 +58,7 @@ describe('ClassNode', () => {
   it('has a red border when another element has the same name', () => {
     const node = cls('c1', 'Sensor', [])
     nodeId = node.id
-    diagramNodes = [node, cls('c2', 'Sensor', [])] as unknown as UMLNode[]
+    diagramNodes = [node, cls('c2', 'Sensor', [])] as unknown as DatastructureNode[]
 
     const { container } = renderNode(node)
 
@@ -70,7 +71,7 @@ describe('ClassNode', () => {
       { id: 'a2', name: 'value' },
     ])
     nodeId = node.id
-    diagramNodes = [node as unknown as UMLNode]
+    diagramNodes = [node as unknown as DatastructureNode]
 
     const { container } = renderNode(node)
 
@@ -80,7 +81,7 @@ describe('ClassNode', () => {
   it('keeps a visible selection shadow next to the red border', () => {
     const node = cls('c1', 'Foo Bar', [])
     nodeId = node.id
-    diagramNodes = [node as unknown as UMLNode]
+    diagramNodes = [node as unknown as DatastructureNode]
 
     const { container } = renderNode(node, true)
 
@@ -91,7 +92,7 @@ describe('ClassNode', () => {
   it('has no red border when the name is valid and unique', () => {
     const node = cls('c1', 'Sensor', [])
     nodeId = node.id
-    diagramNodes = [node, cls('c2', 'Station', [])] as unknown as UMLNode[]
+    diagramNodes = [node, cls('c2', 'Station', [])] as unknown as DatastructureNode[]
 
     const { container } = renderNode(node)
 

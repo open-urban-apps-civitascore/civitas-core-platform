@@ -1,16 +1,24 @@
 import { describe, expect, it } from 'vitest'
 
-import type { UMLDiagram, UMLNode } from '../types/diagram'
-import type { UMLElement } from '../types/elements'
+import type { DatastructureDiagram, DatastructureNode } from '../types/diagram'
+import type { DatastructureElement } from '../types/elements'
 import { exportToJsonSchema } from './jsonSchemaExportService'
 import { diagramFromJsonSchema, importFromJsonSchema, SchemaImportError } from './jsonSchemaImportService'
 
 type JsonSchemaObject = Record<string, unknown>
 
-const node = (element: UMLElement, position = { x: 0, y: 0 }): UMLNode =>
-  ({ id: `node-${element.id}`, type: element.type, position, data: { element, label: element.name } }) as UMLNode
+const node = (element: DatastructureElement, position = { x: 0, y: 0 }): DatastructureNode =>
+  ({
+    id: `node-${element.id}`,
+    type: element.type,
+    position,
+    data: { element, label: element.name },
+  }) as DatastructureNode
 
-const diagram = (elements: UMLElement[], edges: UMLDiagram['edges'] = []): UMLDiagram => ({
+const diagram = (
+  elements: DatastructureElement[],
+  edges: DatastructureDiagram['edges'] = [],
+): DatastructureDiagram => ({
   id: 'diagram-1',
   name: 'Structure',
   nodes: elements.map(element => node(element)),
@@ -24,7 +32,7 @@ const composition = (
   containerId: string,
   multiplicity: string,
   role?: string,
-): UMLDiagram['edges'][number] =>
+): DatastructureDiagram['edges'][number] =>
   ({
     id: `edge-${partId}-${containerId}`,
     source: partId,
@@ -40,9 +48,9 @@ const composition = (
         ...(role ? { sourceRole: role } : {}),
       },
     },
-  }) as UMLDiagram['edges'][number]
+  }) as DatastructureDiagram['edges'][number]
 
-const inheritance = (childId: string, parentId: string): UMLDiagram['edges'][number] =>
+const inheritance = (childId: string, parentId: string): DatastructureDiagram['edges'][number] =>
   ({
     id: `edge-${childId}-${parentId}`,
     source: childId,
@@ -51,20 +59,20 @@ const inheritance = (childId: string, parentId: string): UMLDiagram['edges'][num
     data: {
       relationship: { id: `rel-${childId}-${parentId}`, type: 'inheritance', source: childId, target: parentId },
     },
-  }) as UMLDiagram['edges'][number]
+  }) as DatastructureDiagram['edges'][number]
 
 /**
  * Exports a diagram, reads it back, and exports again. Two diagrams cannot be compared — the
  * import mints its own identifiers and places the classes itself — but two documents can, and the
  * document is what the platform stores and every reader interprets.
  */
-const roundTrip = (source: UMLDiagram): { first: JsonSchemaObject; second: JsonSchemaObject } => {
+const roundTrip = (source: DatastructureDiagram): { first: JsonSchemaObject; second: JsonSchemaObject } => {
   const first = exportToJsonSchema(source)
   const second = exportToJsonSchema(diagramFromJsonSchema(first, source.name))
   return { first, second }
 }
 
-const expectRoundTrip = (source: UMLDiagram) => {
+const expectRoundTrip = (source: DatastructureDiagram) => {
   const { first, second } = roundTrip(source)
   expect(second).toEqual(first)
 }

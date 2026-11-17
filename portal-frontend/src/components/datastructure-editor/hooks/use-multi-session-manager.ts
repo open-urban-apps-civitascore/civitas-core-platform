@@ -8,7 +8,7 @@ import {
   getAllSessions as getAllSessionsFromState,
   sessionReducer,
 } from '../services/sessionService'
-import type { UMLDiagram } from '../types/diagram'
+import type { DatastructureDiagram } from '../types/diagram'
 import type { DiagramSession, DirtyField, UseMultiSessionReturn } from '../types/session'
 
 interface MultiSessionManagerInput {
@@ -75,7 +75,7 @@ export const useMultiSessionManager = ({
   )
 
   const updateSessionDiagram = useCallback(
-    (sessionId: string, diagram: UMLDiagram): void => {
+    (sessionId: string, diagram: DatastructureDiagram): void => {
       dispatch({
         type: 'UPDATE_SESSION_DIAGRAM',
         payload: { sessionId, diagram },

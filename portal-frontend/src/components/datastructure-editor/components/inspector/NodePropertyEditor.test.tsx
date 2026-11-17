@@ -1,14 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { UMLNode } from '../../types/diagram'
-import type { UMLElement } from '../../types/elements'
+import type { DatastructureNode } from '../../types/diagram'
+import type { DatastructureElement } from '../../types/elements'
 import { NodePropertyEditor } from './NodePropertyEditor'
 
 const updateNode = vi.fn()
 const setRootNode = vi.fn()
 let isReadOnly = false
-let diagramNodes: UMLNode[] = []
+let diagramNodes: DatastructureNode[] = []
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
@@ -22,7 +22,7 @@ vi.mock('../../hooks/use-read-only', () => ({
   useReadOnly: () => ({ isReadOnly }),
 }))
 
-const node = (element: Partial<UMLElement>): UMLNode =>
+const node = (element: Partial<DatastructureElement>): DatastructureNode =>
   ({
     id: 'node-1',
     type: 'class',
@@ -31,7 +31,7 @@ const node = (element: Partial<UMLElement>): UMLNode =>
       element: { id: 'elem-1', name: 'Thing', type: 'class', attributes: [], operations: [], ...element },
       label: 'Thing',
     },
-  }) as unknown as UMLNode
+  }) as unknown as DatastructureNode
 
 const rootCheckbox = () => screen.getByRole('checkbox', { name: /root class/i })
 
@@ -56,7 +56,7 @@ describe('NodePropertyEditor root checkbox', () => {
   })
 
   it('is hidden for enumerations', () => {
-    render(<NodePropertyEditor node={node({ type: 'enumeration', literals: [] } as Partial<UMLElement>)} />)
+    render(<NodePropertyEditor node={node({ type: 'enumeration', literals: [] } as Partial<DatastructureElement>)} />)
     expect(screen.queryByRole('checkbox', { name: /root class/i })).not.toBeInTheDocument()
   })
 
@@ -86,15 +86,15 @@ describe('NodePropertyEditor name validation', () => {
   })
 
   it('shows the duplicate error when another class has the same name', () => {
-    const other = { ...node({}), id: 'node-2' } as UMLNode
+    const other = { ...node({}), id: 'node-2' } as DatastructureNode
     diagramNodes = [node({}), other]
     render(<NodePropertyEditor node={node({})} />)
     expect(screen.getByText('duplicateElement')).toBeInTheDocument()
   })
 
   it('shows the duplicate error on an enumeration named like a class', () => {
-    const enumeration = node({ type: 'enumeration', literals: [] } as Partial<UMLElement>)
-    diagramNodes = [enumeration, { ...node({}), id: 'node-2' } as UMLNode]
+    const enumeration = node({ type: 'enumeration', literals: [] } as Partial<DatastructureElement>)
+    diagramNodes = [enumeration, { ...node({}), id: 'node-2' } as DatastructureNode]
     render(<NodePropertyEditor node={enumeration} />)
     expect(screen.getByText('duplicateElement')).toBeInTheDocument()
   })
@@ -102,7 +102,7 @@ describe('NodePropertyEditor name validation', () => {
   it('shows the character error on an enumeration', () => {
     render(
       <NodePropertyEditor
-        node={node({ type: 'enumeration', name: 'Neue Aufzählung', literals: [] } as Partial<UMLElement>)}
+        node={node({ type: 'enumeration', name: 'Neue Aufzählung', literals: [] } as Partial<DatastructureElement>)}
       />,
     )
     expect(screen.getByText('invalidCharacters')).toBeInTheDocument()
@@ -120,7 +120,7 @@ describe('NodePropertyEditor enumeration values', () => {
       type: 'enumeration',
       name: 'Status',
       literals: valueNames.map((name, index) => ({ id: `l${index}`, name })),
-    } as Partial<UMLElement>)
+    } as Partial<DatastructureElement>)
 
   const openValues = () => fireEvent.click(screen.getByRole('button', { name: 'Values' }))
 

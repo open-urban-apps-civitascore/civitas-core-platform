@@ -1,11 +1,11 @@
 import { render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { UMLDiagram, UMLEdge } from '../../types/diagram'
-import type { UMLElementType } from '../../types/elements'
+import type { DatastructureDiagram, DatastructureEdge } from '../../types/diagram'
+import type { ElementType } from '../../types/elements'
 import { EdgePropertyEditor } from './EdgePropertyEditor'
 
-const node = (id: string, type: UMLElementType) => ({
+const node = (id: string, type: ElementType) => ({
   id,
   type,
   position: { x: 0, y: 0 },
@@ -15,7 +15,7 @@ const node = (id: string, type: UMLElementType) => ({
 const diagram = {
   nodes: [node('Quality', 'enumeration'), node('Whole', 'class'), node('Other', 'class')],
   edges: [],
-} as unknown as UMLDiagram
+} as unknown as DatastructureDiagram
 
 vi.mock('../../hooks/use-active-diagram', () => ({
   useActiveDiagram: () => ({ diagram, updateEdge: vi.fn() }),
@@ -25,14 +25,14 @@ vi.mock('../../hooks/use-read-only', () => ({
   useReadOnly: () => ({ isReadOnly: false }),
 }))
 
-const edge = (source: string, target: string): UMLEdge =>
+const edge = (source: string, target: string): DatastructureEdge =>
   ({
     id: 'edge-1',
     source,
     target,
     type: 'composition',
     data: { relationship: { id: 'rel-1', type: 'composition', source, target }, label: '' },
-  }) as unknown as UMLEdge
+  }) as unknown as DatastructureEdge
 
 /** The relationship-type select is the first one in the editor; its label is not wired to it. */
 const typeOptionValues = (container: HTMLElement): string[] => {

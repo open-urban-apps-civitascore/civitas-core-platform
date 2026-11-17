@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { UMLNode } from '../types/diagram'
+import type { DatastructureNode } from '../types/diagram'
 import {
   getAttributeNameError,
   getElementNameError,
@@ -13,7 +13,7 @@ import {
   hasInvalidNamesInDiagram,
 } from './elementNameService'
 
-const node = (id: string, name: string, attributeNames: string[] = []): UMLNode =>
+const node = (id: string, name: string, attributeNames: string[] = []): DatastructureNode =>
   ({
     id,
     type: 'class',
@@ -32,9 +32,9 @@ const node = (id: string, name: string, attributeNames: string[] = []): UMLNode 
       },
       label: name,
     },
-  }) as unknown as UMLNode
+  }) as unknown as DatastructureNode
 
-const enumNode = (id: string, name: string, valueNames: string[] = []): UMLNode =>
+const enumNode = (id: string, name: string, valueNames: string[] = []): DatastructureNode =>
   ({
     id,
     type: 'enumeration',
@@ -48,7 +48,7 @@ const enumNode = (id: string, name: string, valueNames: string[] = []): UMLNode 
       },
       label: name,
     },
-  }) as unknown as UMLNode
+  }) as unknown as DatastructureNode
 
 describe('getElementNameError', () => {
   it.each(['Sensor', 'sensor_value', '_Sensor', 'Sensor2'])('accepts %s', name => {

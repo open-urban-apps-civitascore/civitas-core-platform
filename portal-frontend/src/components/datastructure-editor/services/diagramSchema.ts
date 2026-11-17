@@ -5,12 +5,12 @@ import { PINNED_DATASTRUCTURE_URN } from '@/utils/coreUrn'
 import { readStoredType } from './legacyTypes'
 
 // A diagram saved before a type was retired still names it; it reads as the type that replaced it.
-export const UMLPrimitiveTypeSchema = z.preprocess(
+export const PrimitiveTypeSchema = z.preprocess(
   readStoredType,
   z.enum(['String', 'Integer', 'Boolean', 'Number', 'Date', 'DateTime', 'Uuid']),
 )
 
-export const UMLGeometryTypeSchema = z.enum([
+export const GeometryTypeSchema = z.enum([
   'Point',
   'LineString',
   'Polygon',
@@ -20,16 +20,16 @@ export const UMLGeometryTypeSchema = z.enum([
   'GeometryCollection',
 ])
 
-export const UMLTypeReferenceSchema = z.object({
+export const TypeReferenceSchema = z.object({
   id: z.string(),
   name: z.string(),
   isExternal: z.boolean().optional(),
   href: z.string().optional(),
 })
 
-export const UMLTypeSchema = z.union([UMLPrimitiveTypeSchema, UMLGeometryTypeSchema, UMLTypeReferenceSchema])
+export const AttributeTypeSchema = z.union([PrimitiveTypeSchema, GeometryTypeSchema, TypeReferenceSchema])
 
-export const UMLReturnTypeSchema = z.union([UMLTypeSchema, z.literal('void')])
+export const ReturnTypeSchema = z.union([AttributeTypeSchema, z.literal('void')])
 
 export const VisibilitySchema = z.enum(['public', 'private', 'protected', 'package'])
 
@@ -41,10 +41,10 @@ export const AttributeMetaSchema = z.object({
     .optional(),
 })
 
-export const UMLAttributeSchema = z.object({
+export const AttributeSchema = z.object({
   id: z.string(),
   name: z.string(),
-  type: UMLTypeSchema,
+  type: AttributeTypeSchema,
   visibility: VisibilitySchema.optional(),
   isStatic: z.boolean().optional(),
   isId: z.boolean().optional(),
@@ -54,31 +54,31 @@ export const UMLAttributeSchema = z.object({
   meta: AttributeMetaSchema.optional(),
 })
 
-export const UMLParameterSchema = z.object({
+export const ParameterSchema = z.object({
   id: z.string(),
   name: z.string(),
-  type: UMLTypeSchema,
+  type: AttributeTypeSchema,
   direction: z.enum(['in', 'out', 'inout', 'return']).optional(),
   multiplicity: z.string().optional(),
 })
 
-export const UMLOperationSchema = z.object({
+export const OperationSchema = z.object({
   id: z.string(),
   name: z.string(),
-  returnType: UMLReturnTypeSchema.optional(),
+  returnType: ReturnTypeSchema.optional(),
   visibility: VisibilitySchema.optional(),
   isStatic: z.boolean().optional(),
   isAbstract: z.boolean().optional(),
-  parameters: z.array(UMLParameterSchema).default([]),
+  parameters: z.array(ParameterSchema).default([]),
 })
 
-export const UMLEnumLiteralSchema = z.object({
+export const EnumLiteralSchema = z.object({
   id: z.string(),
   name: z.string(),
   value: z.union([z.string(), z.number()]).optional(),
 })
 
-const baseUMLElementFields = {
+const baseDatastructureElementFields = {
   id: z.string(),
   name: z.string(),
   stereotype: z.string().optional(),
@@ -87,41 +87,41 @@ const baseUMLElementFields = {
   isRoot: z.boolean().optional(),
 }
 
-export const UMLClassElementSchema = z.object({
-  ...baseUMLElementFields,
+export const ClassElementSchema = z.object({
+  ...baseDatastructureElementFields,
   type: z.literal('class'),
-  attributes: z.array(UMLAttributeSchema).default([]),
-  operations: z.array(UMLOperationSchema).default([]),
+  attributes: z.array(AttributeSchema).default([]),
+  operations: z.array(OperationSchema).default([]),
   isAbstract: z.boolean().optional(),
 })
 
-export const UMLAbstractClassElementSchema = z.object({
-  ...baseUMLElementFields,
+export const AbstractClassElementSchema = z.object({
+  ...baseDatastructureElementFields,
   type: z.literal('abstractClass'),
-  attributes: z.array(UMLAttributeSchema).default([]),
-  operations: z.array(UMLOperationSchema).default([]),
+  attributes: z.array(AttributeSchema).default([]),
+  operations: z.array(OperationSchema).default([]),
 })
 
-export const UMLInterfaceElementSchema = z.object({
-  ...baseUMLElementFields,
+export const InterfaceElementSchema = z.object({
+  ...baseDatastructureElementFields,
   type: z.literal('interface'),
-  operations: z.array(UMLOperationSchema).default([]),
+  operations: z.array(OperationSchema).default([]),
 })
 
-export const UMLEnumerationElementSchema = z.object({
-  ...baseUMLElementFields,
+export const EnumerationElementSchema = z.object({
+  ...baseDatastructureElementFields,
   type: z.literal('enumeration'),
-  literals: z.array(UMLEnumLiteralSchema).default([]),
+  literals: z.array(EnumLiteralSchema).default([]),
 })
 
-export const UMLElementSchema = z.discriminatedUnion('type', [
-  UMLClassElementSchema,
-  UMLAbstractClassElementSchema,
-  UMLInterfaceElementSchema,
-  UMLEnumerationElementSchema,
+export const DatastructureElementSchema = z.discriminatedUnion('type', [
+  ClassElementSchema,
+  AbstractClassElementSchema,
+  InterfaceElementSchema,
+  EnumerationElementSchema,
 ])
 
-export const UMLRelationshipTypeSchema = z.enum([
+export const RelationshipTypeSchema = z.enum([
   'association',
   'aggregation',
   'composition',
@@ -130,9 +130,9 @@ export const UMLRelationshipTypeSchema = z.enum([
   'dependency',
 ])
 
-export const UMLRelationshipSchema = z.object({
+export const RelationshipSchema = z.object({
   id: z.string(),
-  type: UMLRelationshipTypeSchema,
+  type: RelationshipTypeSchema,
   source: z.string(),
   target: z.string(),
   sourceMultiplicity: z.string().optional(),
@@ -144,32 +144,32 @@ export const UMLRelationshipSchema = z.object({
   isBidirectional: z.boolean().optional(),
 })
 
-export const UMLNodeDataSchema = z.object({
-  element: UMLElementSchema,
+export const DatastructureNodeDataSchema = z.object({
+  element: DatastructureElementSchema,
   label: z.string().default(''),
 })
 
-export const UMLNodeSchema = z.object({
+export const DatastructureNodeSchema = z.object({
   id: z.string(),
   type: z.enum(['class', 'abstractClass', 'interface', 'enumeration']),
   position: z.object({
     x: z.number(),
     y: z.number(),
   }),
-  data: UMLNodeDataSchema,
+  data: DatastructureNodeDataSchema,
 })
 
-export const UMLEdgeDataSchema = z.object({
-  relationship: UMLRelationshipSchema,
+export const DatastructureEdgeDataSchema = z.object({
+  relationship: RelationshipSchema,
   label: z.string().optional(),
 })
 
-export const UMLEdgeSchema = z.object({
+export const DatastructureEdgeSchema = z.object({
   id: z.string(),
-  type: UMLRelationshipTypeSchema,
+  type: RelationshipTypeSchema,
   source: z.string(),
   target: z.string(),
-  data: UMLEdgeDataSchema.optional(),
+  data: DatastructureEdgeDataSchema.optional(),
 })
 
 export const ViewportSchema = z.object({
@@ -178,12 +178,12 @@ export const ViewportSchema = z.object({
   zoom: z.number(),
 })
 
-export const RawUMLDiagramSchema = z.object({
+export const RawDatastructureDiagramSchema = z.object({
   id: z.string().optional(),
   name: z.string().default(''),
   description: z.string().optional(),
-  nodes: z.array(UMLNodeSchema).default([]),
-  edges: z.array(UMLEdgeSchema).default([]),
+  nodes: z.array(DatastructureNodeSchema).default([]),
+  edges: z.array(DatastructureEdgeSchema).default([]),
   viewport: ViewportSchema.optional(),
   lastModified: z.union([z.string(), z.date()]).optional(),
   isDirty: z.boolean().optional(),
@@ -194,7 +194,7 @@ export const RawUMLDiagramSchema = z.object({
     .optional(),
 })
 
-export const UMLDiagramSchema = RawUMLDiagramSchema.superRefine((diagram, ctx) => {
+export const DatastructureDiagramSchema = RawDatastructureDiagramSchema.superRefine((diagram, ctx) => {
   const nodeIds = new Set(diagram.nodes.map(node => node.id))
   let rootCount = 0
 
@@ -263,4 +263,4 @@ export const UMLDiagramSchema = RawUMLDiagramSchema.superRefine((diagram, ctx) =
   }
 })
 
-export type ValidatedUMLDiagram = z.infer<typeof UMLDiagramSchema>
+export type ValidatedDatastructureDiagram = z.infer<typeof DatastructureDiagramSchema>

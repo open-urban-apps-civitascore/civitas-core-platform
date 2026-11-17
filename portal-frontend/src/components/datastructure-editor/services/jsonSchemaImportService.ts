@@ -1,14 +1,14 @@
 /**
  * JSON Schema Import Service
  *
- * Builds a UML diagram from a JSON Schema document — the reverse of
+ * Builds a diagram from a JSON Schema document — the reverse of
  * {@link exportToJsonSchema}, and its mirror rule for rule.
  *
  * The export invents no mapping for a construct it does not know. The import holds the same line:
  * it reads exactly the shapes the export writes and rejects anything else with the construct named,
  * rather than producing a diagram that means something the document did not say.
  *
- * JSON Schema -> UML mapping:
+ * JSON Schema -> diagram mapping:
  * - Each `$defs` member becomes a class; a member carrying `enum` becomes an enumeration.
  * - A scalar, geometry or external-`$ref` property becomes an attribute.
  * - A local `$ref` property becomes a composition, drawn from the part to the container (the
@@ -25,16 +25,16 @@
  * to keep the new classes clear of what is already there.
  */
 
-import { umlNodeFor } from '../constants/elementTemplates'
-import type { UMLDiagram, UMLEdge, UMLNode } from '../types/diagram'
+import { datastructureNodeFor } from '../constants/elementTemplates'
+import type { DatastructureDiagram, DatastructureEdge, DatastructureNode } from '../types/diagram'
 import type {
-  UMLAttribute,
-  UMLClass,
-  UMLElement,
-  UMLEnumeration,
-  UMLEnumLiteral,
-  UMLRelationship,
-  UMLType,
+  Attribute,
+  AttributeType,
+  ClassElement,
+  DatastructureElement,
+  EnumerationElement,
+  EnumLiteral,
+  Relationship,
 } from '../types/elements'
 import { GEOJSON_REF_BASE } from './jsonSchemaExportService'
 
@@ -48,10 +48,10 @@ const ROW_HEIGHT = 260
 const COLUMNS_PER_ROW = 4
 
 /**
- * The UML primitive a JSON Schema type and format stand for — the export's primitive map read
+ * The primitive type a JSON Schema type and format stand for — the export's primitive map read
  * backwards. Null for a type the export never writes.
  */
-const primitiveFor = (type: string, format: string | null): UMLType | null => {
+const primitiveFor = (type: string, format: string | null): AttributeType | null => {
   if (type === 'integer') return 'Integer'
   if (type === 'number') return 'Number'
   if (type === 'boolean') return 'Boolean'
@@ -82,8 +82,8 @@ export class SchemaImportError extends Error {
 
 /** The classes and relations a document describes, ready to be merged into a diagram. */
 export interface ImportedSchema {
-  nodes: UMLNode[]
-  edges: UMLEdge[]
+  nodes: DatastructureNode[]
+  edges: DatastructureEdge[]
   /** The class the document designates as its root, or null when it designates none. */
   rootElementId: string | null
 }
@@ -96,7 +96,7 @@ export interface ImportedSchema {
 export const importFromJsonSchema = (document: JsonSchemaObject, options: ImportOptions = {}): ImportedSchema => {
   const { defs, rootKey: normalizedRoot } = normalize(document)
   const byUrn = new Map<string, string>()
-  const elementByKey = new Map<string, UMLElement>()
+  const elementByKey = new Map<string, DatastructureElement>()
 
   // Pass one: a class for every member, so a reference can resolve to it.
   for (const [key, raw] of Object.entries(defs)) {
@@ -109,7 +109,7 @@ export const importFromJsonSchema = (document: JsonSchemaObject, options: Import
   }
 
   // Pass two: the members' own content, now that every reference target exists.
-  const edges: UMLEdge[] = []
+  const edges: DatastructureEdge[] = []
   for (const [key, raw] of Object.entries(defs)) {
     fillElement(elementByKey.get(key)!, asObject(raw)!, key, { defs, byUrn, elementByKey, edges })
   }
@@ -120,7 +120,7 @@ export const importFromJsonSchema = (document: JsonSchemaObject, options: Import
 
   const order = [...elementByKey.keys()]
   const positions = layout(order, rootKey, edges, elementByKey, options.origin ?? { x: 0, y: 0 })
-  const nodes = order.map(key => umlNodeFor(elementByKey.get(key)!, positions.get(key)!))
+  const nodes = order.map(key => datastructureNodeFor(elementByKey.get(key)!, positions.get(key)!))
 
   return { nodes, edges, rootElementId: rootElement?.id ?? null }
 }
@@ -129,7 +129,7 @@ export const importFromJsonSchema = (document: JsonSchemaObject, options: Import
  * Reads a document into a whole diagram. Used where there is nothing to merge into — a structure
  * that carries a model but no diagram, and the round-trip check.
  */
-export const diagramFromJsonSchema = (document: JsonSchemaObject, name?: string): UMLDiagram => {
+export const diagramFromJsonSchema = (document: JsonSchemaObject, name?: string): DatastructureDiagram => {
   const { nodes, edges } = importFromJsonSchema(document)
   return {
     id: crypto.randomUUID(),
@@ -144,21 +144,26 @@ export const diagramFromJsonSchema = (document: JsonSchemaObject, name?: string)
 interface ImportContext {
   defs: JsonSchemaObject
   byUrn: Map<string, string>
-  elementByKey: Map<string, UMLElement>
-  edges: UMLEdge[]
+  elementByKey: Map<string, DatastructureElement>
+  edges: DatastructureEdge[]
 }
 
 /** The shell of a member: its kind and its name, without content a reference could not resolve. */
-const emptyElement = (key: string, member: JsonSchemaObject): UMLElement => {
+const emptyElement = (key: string, member: JsonSchemaObject): DatastructureElement => {
   const name = asString(member.title) ?? key
   const id = crypto.randomUUID()
   if (Array.isArray(member.enum)) {
-    return { id, name, type: 'enumeration', literals: [] } satisfies UMLEnumeration
+    return { id, name, type: 'enumeration', literals: [] } satisfies EnumerationElement
   }
-  return { id, name, type: 'class', attributes: [], operations: [] } satisfies UMLClass
+  return { id, name, type: 'class', attributes: [], operations: [] } satisfies ClassElement
 }
 
-const fillElement = (element: UMLElement, member: JsonSchemaObject, key: string, context: ImportContext): void => {
+const fillElement = (
+  element: DatastructureElement,
+  member: JsonSchemaObject,
+  key: string,
+  context: ImportContext,
+): void => {
   if (element.type === 'enumeration') {
     element.literals = (member.enum as unknown[]).map(literalOf)
     return
@@ -174,14 +179,14 @@ const fillElement = (element: UMLElement, member: JsonSchemaObject, key: string,
   for (const [propertyName, rawProperty] of Object.entries(asObject(own.properties) ?? {})) {
     const property = asObject(rawProperty)
     if (!property) throw new SchemaImportError(`the property '${propertyName}' is not an object`, propertyName)
-    readProperty(element as UMLClass, propertyName, property, required.has(propertyName), context)
+    readProperty(element as ClassElement, propertyName, property, required.has(propertyName), context)
   }
 }
 
 /** The member's own object shape, adding an inheritance edge for every parent reference. */
 const ownShapeOf = (
   member: JsonSchemaObject,
-  element: UMLElement,
+  element: DatastructureElement,
   key: string,
   context: ImportContext,
 ): JsonSchemaObject => {
@@ -206,7 +211,7 @@ const ownShapeOf = (
 
 /** One property: a composition when it references a member of the document, an attribute otherwise. */
 const readProperty = (
-  element: UMLClass,
+  element: ClassElement,
   propertyName: string,
   property: JsonSchemaObject,
   required: boolean,
@@ -245,8 +250,8 @@ const attribute = (
   multiplicityText: string,
   isMany: boolean,
   property: JsonSchemaObject,
-): UMLAttribute => {
-  const attr: UMLAttribute = {
+): Attribute => {
+  const attr: Attribute = {
     id: crypto.randomUUID(),
     name,
     type: typeOf(items, name),
@@ -261,18 +266,18 @@ const attribute = (
   return attr
 }
 
-const typeOf = (schema: JsonSchemaObject, propertyName: string): UMLType => {
+const typeOf = (schema: JsonSchemaObject, propertyName: string): AttributeType => {
   const ref = asString(schema.$ref)
   if (ref) {
     const geometry = GEOJSON_REF.exec(ref)
-    if (geometry) return geometry[1] as UMLType
+    if (geometry) return geometry[1] as AttributeType
     // A reference the document does not resolve is an external type; the export keeps its href.
     return { id: crypto.randomUUID(), name: lastSegment(ref), isExternal: true, href: ref }
   }
 
   const type = asString(schema.type)
   // An empty schema says "any value". An inline object is a free value too: an object that declares
-  // properties was lifted into the library before the walk. UML has no type for either, so both
+  // properties was lifted into the library before the walk. The editor has no type for either, so both
   // read as text — the same degradation the mapping editor applies to them. A re-export writes a
   // string in their place.
   if (!type || type === 'object') return 'String'
@@ -283,7 +288,7 @@ const typeOf = (schema: JsonSchemaObject, propertyName: string): UMLType => {
   return primitive
 }
 
-const literalOf = (value: unknown): UMLEnumLiteral => ({
+const literalOf = (value: unknown): EnumLiteral => ({
   id: crypto.randomUUID(),
   name: String(value),
   value: value as string | number,
@@ -296,12 +301,12 @@ const literalOf = (value: unknown): UMLEnumLiteral => ({
  * repeat the class.
  */
 const composition = (
-  part: UMLElement,
-  container: UMLClass,
+  part: DatastructureElement,
+  container: ClassElement,
   propertyName: string,
   multiplicityText: string,
-): UMLEdge => {
-  const relationship: UMLRelationship = {
+): DatastructureEdge => {
+  const relationship: Relationship = {
     id: crypto.randomUUID(),
     type: 'composition',
     source: part.id,
@@ -318,8 +323,8 @@ const composition = (
   }
 }
 
-const edge = (type: 'inheritance', source: string, target: string): UMLEdge => {
-  const relationship: UMLRelationship = { id: crypto.randomUUID(), type, source, target }
+const edge = (type: 'inheritance', source: string, target: string): DatastructureEdge => {
+  const relationship: Relationship = { id: crypto.randomUUID(), type, source, target }
   return { id: relationship.id, source, target, type, data: { relationship } }
 }
 
@@ -335,8 +340,8 @@ const multiplicity = (lower: number, upper: number): string => {
 const layout = (
   order: string[],
   rootKey: string | null,
-  edges: UMLEdge[],
-  elementByKey: Map<string, UMLElement>,
+  edges: DatastructureEdge[],
+  elementByKey: Map<string, DatastructureElement>,
   origin: { x: number; y: number },
 ): Map<string, { x: number; y: number }> => {
   const keyById = new Map([...elementByKey].map(([key, element]) => [element.id, key]))

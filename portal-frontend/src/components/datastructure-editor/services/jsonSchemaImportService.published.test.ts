@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import type { UMLDiagram } from '../types/diagram'
+import type { DatastructureDiagram } from '../types/diagram'
 import { exportToJsonSchema } from './jsonSchemaExportService'
 import { diagramFromJsonSchema, importFromJsonSchema } from './jsonSchemaImportService'
 import { mergeStructureIntoDiagram } from './structureMergeService'
@@ -70,7 +70,7 @@ describe('the ThingTree structure', () => {
   })
 
   it('merges into a diagram that is already there, and that diagram still exports', () => {
-    const existing: UMLDiagram = {
+    const existing: DatastructureDiagram = {
       id: 'd1',
       name: 'Sensors',
       nodes: [
@@ -82,7 +82,7 @@ describe('the ThingTree structure', () => {
             element: { id: 'e1', name: 'Reading', type: 'class', attributes: [], operations: [], isRoot: true },
             label: 'Reading',
           },
-        } as unknown as UMLDiagram['nodes'][number],
+        } as unknown as DatastructureDiagram['nodes'][number],
       ],
       edges: [],
       lastModified: new Date(0),
@@ -93,7 +93,7 @@ describe('the ThingTree structure', () => {
       urn: 'urn:core:platform:civitas:datastructure:frost:498dc0d3-5a56-8cb1-aae8-070998473d8a:1.0.0',
       name: 'ThingTree',
     })
-    const merged: UMLDiagram = {
+    const merged: DatastructureDiagram = {
       ...existing,
       nodes: [...existing.nodes, ...result.nodes],
       edges: [...existing.edges, ...result.edges],

@@ -14,8 +14,8 @@
  * - **An empty diagram takes the loaded root as its own.**
  */
 
-import type { ImportedStructureRef, UMLDiagram, UMLEdge, UMLNode } from '../types/diagram'
-import type { UMLElement, UMLRelationship } from '../types/elements'
+import type { DatastructureDiagram, DatastructureEdge, DatastructureNode, ImportedStructureRef } from '../types/diagram'
+import type { DatastructureElement, Relationship } from '../types/elements'
 import { resolveRootElement } from './containment'
 import { importFromJsonSchema } from './jsonSchemaImportService'
 
@@ -25,8 +25,8 @@ type JsonSchemaObject = Record<string, unknown>
 const VERTICAL_GAP = 160
 
 export interface StructureMergeResult {
-  nodes: UMLNode[]
-  edges: UMLEdge[]
+  nodes: DatastructureNode[]
+  edges: DatastructureEdge[]
   /** The element that must carry the root flag afterwards, or null when the flag does not move. */
   rootElementId: string | null
   /** Every class the merge had to rename, so the caller can say so. */
@@ -44,7 +44,7 @@ export interface StructureMergeResult {
  * pin, so it can bring none.
  */
 export const mergeStructureIntoDiagram = (
-  diagram: UMLDiagram,
+  diagram: DatastructureDiagram,
   document: JsonSchemaObject,
   pins: ImportedStructureRef | readonly ImportedStructureRef[],
 ): StructureMergeResult => {
@@ -79,7 +79,7 @@ export const mergeStructureIntoDiagram = (
  * The diagram's pins with these added. The same version loaded twice adds nothing: the classes it
  * brought are already there, under their own names.
  */
-const pin = (diagram: UMLDiagram, added: readonly ImportedStructureRef[]): ImportedStructureRef[] => {
+const pin = (diagram: DatastructureDiagram, added: readonly ImportedStructureRef[]): ImportedStructureRef[] => {
   const pinned = [...(diagram.importedStructures ?? [])]
   for (const source of added) {
     if (!pinned.some(candidate => candidate.urn === source.urn)) pinned.push(source)
@@ -88,7 +88,7 @@ const pin = (diagram: UMLDiagram, added: readonly ImportedStructureRef[]): Impor
 }
 
 /** Where the loaded classes start: clear of everything already drawn. */
-const originBelow = (diagram: UMLDiagram): { x: number; y: number } => {
+const originBelow = (diagram: DatastructureDiagram): { x: number; y: number } => {
   const nodes = diagram.nodes ?? []
   if (nodes.length === 0) return { x: 0, y: 0 }
   const left = Math.min(...nodes.map(node => node.position.x))
@@ -101,9 +101,9 @@ const originBelow = (diagram: UMLDiagram): { x: number; y: number } => {
  * export uses for a `$defs` key, so a modeller sees the same form in both places.
  */
 const renameTakenNames = (
-  diagram: UMLDiagram,
-  loaded: UMLNode[],
-  loadedEdges: UMLEdge[],
+  diagram: DatastructureDiagram,
+  loaded: DatastructureNode[],
+  loadedEdges: DatastructureEdge[],
 ): { from: string; to: string }[] => {
   const taken = new Set<string>()
   for (const node of diagram.nodes ?? []) {
@@ -135,7 +135,7 @@ const renameTakenNames = (
  * name follows from the class name, and the export derives it from the name again — after a rename
  * it would write another field than the document declared.
  */
-const keepFieldNames = (edges: UMLEdge[], partId: string, originalName: string) => {
+const keepFieldNames = (edges: DatastructureEdge[], partId: string, originalName: string) => {
   for (const edge of edges) {
     const relationship = edge.data?.relationship
     if (relationship?.type === 'composition' && relationship.source === partId && !relationship.sourceRole) {
@@ -145,8 +145,8 @@ const keepFieldNames = (edges: UMLEdge[], partId: string, originalName: string) 
 }
 
 /** A composition that makes the loaded structure a part of the element that is already the root. */
-const subordinate = (part: UMLElement, container: UMLElement): UMLEdge => {
-  const relationship: UMLRelationship = {
+const subordinate = (part: DatastructureElement, container: DatastructureElement): DatastructureEdge => {
+  const relationship: Relationship = {
     id: crypto.randomUUID(),
     type: 'composition',
     source: part.id,

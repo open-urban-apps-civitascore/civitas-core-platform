@@ -96,7 +96,7 @@ export const MappingEditorModal = ({
 }: MappingEditorModalProps) => {
   const t = useTranslations('pipelineEditor.mappingEditor')
   const tCommon = useTranslations('common')
-  const tUmlModeler = useTranslations('umlModeler')
+  const tDatastructureEditor = useTranslations('datastructureEditor')
 
   /**
    * Build a translated copy of the registry so PaletteShell renders
@@ -166,13 +166,13 @@ export const MappingEditorModal = ({
         toast.warning(
           t('diagramUnresolvable', {
             name: resolution.tree.name,
-            reason: rootFailureMessage(tUmlModeler, resolution.diagramFailure),
+            reason: rootFailureMessage(tDatastructureEditor, resolution.diagramFailure),
           }),
           { id: `diagram-unresolvable-${role}` },
         )
       }
     }
-  }, [open, sourceResolution, targetResolution, t, tUmlModeler])
+  }, [open, sourceResolution, targetResolution, t, tDatastructureEditor])
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])

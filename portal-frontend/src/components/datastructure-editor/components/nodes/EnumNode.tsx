@@ -2,16 +2,16 @@
 
 import type { NodeProps } from '@xyflow/react'
 
-import type { UMLNodeData } from '../../types/diagram'
-import type { UMLEnumeration } from '../../types/elements'
-import { BaseUMLNode, NodeLine, NodeSection } from './BaseDatastructureNode'
+import type { DatastructureNodeData } from '../../types/diagram'
+import type { EnumerationElement } from '../../types/elements'
+import { BaseDatastructureNode, NodeLine, NodeSection } from './BaseDatastructureNode'
 
 export const EnumNode: React.FC<NodeProps> = ({ data, selected: isSelected = false }) => {
-  const nodeData = data as UMLNodeData
-  const element = nodeData.element as UMLEnumeration
+  const nodeData = data as DatastructureNodeData
+  const element = nodeData.element as EnumerationElement
 
   return (
-    <BaseUMLNode
+    <BaseDatastructureNode
       elementType="enumeration"
       isSelected={isSelected}
       stereotype={element.stereotype || '<<enumeration>>'}
@@ -26,6 +26,6 @@ export const EnumNode: React.FC<NodeProps> = ({ data, selected: isSelected = fal
           </NodeLine>
         ))}
       </NodeSection>
-    </BaseUMLNode>
+    </BaseDatastructureNode>
   )
 }

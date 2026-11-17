@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DataStructureDraftSchema } from '@/generated/core'
 
-import type { UMLDiagram } from '../types/diagram'
-import type { UMLClass } from '../types/elements'
+import type { DatastructureDiagram } from '../types/diagram'
+import type { ClassElement } from '../types/elements'
 import {
   buildDiagramExport,
   buildDiagramFileName,
@@ -17,7 +17,7 @@ import {
 import { SchemaExportError } from './jsonSchemaExportService'
 
 describe('diagramFileService', () => {
-  const sampleDiagram: UMLDiagram = {
+  const sampleDiagram: DatastructureDiagram = {
     id: 'diagram-1',
     name: 'Sample Diagram',
     nodes: [
@@ -73,7 +73,7 @@ describe('diagramFileService', () => {
 
   describe('cleanDiagramForExport', () => {
     it('removes transient and editor-only fields from diagram, nodes and edges', () => {
-      const dirtyDiagram: UMLDiagram = {
+      const dirtyDiagram: DatastructureDiagram = {
         ...sampleDiagram,
         nodes: [
           {
@@ -151,7 +151,7 @@ describe('diagramFileService', () => {
     })
 
     it('throws SchemaExportError when root resolution fails', () => {
-      const cycleDiagram: UMLDiagram = {
+      const cycleDiagram: DatastructureDiagram = {
         id: 'diagram-cycle',
         name: 'Cyclic Diagram',
         nodes: [
@@ -434,7 +434,7 @@ describe('diagramFileService', () => {
     })
 
     it('performs a complete roundtrip (buildDiagramExport -> readDiagramFile)', async () => {
-      const complexDiagram: UMLDiagram = {
+      const complexDiagram: DatastructureDiagram = {
         id: 'diagram-roundtrip',
         name: 'School Model',
         description: 'Comprehensive school model for roundtrip test',
@@ -515,7 +515,7 @@ describe('diagramFileService', () => {
       expect(reimported.nodes[0].position).toEqual({ x: 120, y: 80 })
       expect(reimported.nodes[0].data.element.name).toBe('School')
       expect(reimported.nodes[0].data.element.isRoot).toBe(true)
-      expect((reimported.nodes[0].data.element as UMLClass).attributes).toHaveLength(2)
+      expect((reimported.nodes[0].data.element as ClassElement).attributes).toHaveLength(2)
 
       expect(reimported.nodes[1].id).toBe('node-classroom')
       expect(reimported.nodes[1].position).toEqual({ x: 420, y: 220 })

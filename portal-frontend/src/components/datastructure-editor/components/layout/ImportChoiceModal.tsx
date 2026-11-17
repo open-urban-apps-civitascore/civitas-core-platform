@@ -25,7 +25,7 @@ interface ImportChoiceModalProps {
  * in the same diagram for the same document.
  */
 export const ImportChoiceModal: React.FC<ImportChoiceModalProps> = ({ isOpen, onCancel, onAdd, onReplace }) => {
-  const t = useTranslations('umlModeler')
+  const t = useTranslations('datastructureEditor')
   const tActions = useTranslations('common.actions')
 
   return (

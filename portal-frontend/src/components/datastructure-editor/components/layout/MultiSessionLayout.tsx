@@ -21,7 +21,7 @@ import { SchemaExportError } from '../../services/jsonSchemaExportService'
 import { SchemaImportError } from '../../services/jsonSchemaImportService'
 import { rootFailureMessage } from '../../services/rootFailureMessage'
 import { mergeStructureIntoDiagram } from '../../services/structureMergeService'
-import type { UMLDiagram } from '../../types/diagram'
+import type { DatastructureDiagram } from '../../types/diagram'
 import type { DirtyField, UseMultiSessionReturn } from '../../types/session'
 import { PropertyInspector } from '../inspector/PropertyInspector'
 import { ElementPalette } from '../palette/ElementPalette'
@@ -65,13 +65,13 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     canExportDiagram,
   } = props
   const shouldAllowExport = canExportDiagram ?? Boolean(datastructureId)
-  const t = useTranslations('umlModeler')
+  const t = useTranslations('datastructureEditor')
   const tCommon = useTranslations('common')
   const sessionManager = useMultiSessionManager({ sessionManager: externalSessionManager })
   const [isWarningModalOpen, setIsWarningModalOpen] = useState(false)
   const [isOverwriteModalOpen, setIsOverwriteModalOpen] = useState(false)
   const [pendingImport, setPendingImport] = useState<DiagramImportFile | null>(null)
-  const tLoad = useTranslations('umlModeler.loadStandard')
+  const tLoad = useTranslations('datastructureEditor.loadStandard')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const activeSessionId = useMemo(() => sessionManager.activeSessionId || '', [sessionManager.activeSessionId])
@@ -116,7 +116,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   const shouldShowToolBar = !!onImportFromDatastructure || hasImportedStructures || !!toolbarContent
 
   const applyImportedDiagram = useCallback(
-    (importedDiagram: UMLDiagram) => {
+    (importedDiagram: DatastructureDiagram) => {
       const currentActiveSession = sessionManager.getActiveSession()
       if (!currentActiveSession) return
 

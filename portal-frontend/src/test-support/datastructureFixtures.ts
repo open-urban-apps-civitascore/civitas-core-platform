@@ -1,11 +1,11 @@
 /**
- * Shared UML diagram fixtures for the editor conformance and consistency tests.
+ * Shared diagram fixtures for the editor conformance and consistency tests.
  *
- * A UMLDiagram is a plain data object, so a fixture needs no provider, store or canvas — the
+ * A DatastructureDiagram is a plain data object, so a fixture needs no provider, store or canvas — the
  * builders below are enough to drive exportToJsonSchema and the schema adapters.
  */
 
-import type { UMLDiagram } from '@/components/datastructure-editor/types/diagram'
+import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 
 export interface FixtureAttribute {
   id: string
@@ -62,12 +62,19 @@ export const rel = (id: string, type: string, source: string, target: string, ex
   },
 })
 
-export const diagram = (name: string, nodes: unknown[], edges: unknown[]): UMLDiagram =>
-  ({ id: 'd', name, nodes, edges, lastModified: new Date('2026-01-01'), isDirty: false }) as unknown as UMLDiagram
+export const diagram = (name: string, nodes: unknown[], edges: unknown[]): DatastructureDiagram =>
+  ({
+    id: 'd',
+    name,
+    nodes,
+    edges,
+    lastModified: new Date('2026-01-01'),
+    isDirty: false,
+  }) as unknown as DatastructureDiagram
 
 export interface DatastructureFixture {
   label: string
-  diagram: UMLDiagram
+  diagram: DatastructureDiagram
 }
 
 export const datastructureFixtures: DatastructureFixture[] = [

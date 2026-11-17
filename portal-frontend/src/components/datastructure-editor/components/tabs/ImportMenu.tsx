@@ -49,8 +49,8 @@ interface ImportMenuProps {
 }
 
 export const ImportMenu: React.FC<ImportMenuProps> = ({ onImportFile }) => {
-  const t = useTranslations('umlModeler.loadStandard')
-  const tModeler = useTranslations('umlModeler')
+  const t = useTranslations('datastructureEditor.loadStandard')
+  const tDatastructureEditor = useTranslations('datastructureEditor')
   const { isReadOnly } = useReadOnly()
   const { diagram, dispatch } = useActiveDiagram()
   const { fitView } = useReactFlow()
@@ -147,7 +147,7 @@ export const ImportMenu: React.FC<ImportMenuProps> = ({ onImportFile }) => {
           variant="ghost"
           size="sm"
           className="h-8 px-2 text-xs font-normal text-gray-700 hover:text-gray-900"
-          title={tModeler('import.title')}
+          title={tDatastructureEditor('import.title')}
           disabled={isLoading}
         >
           {isLoading ? (
@@ -155,20 +155,20 @@ export const ImportMenu: React.FC<ImportMenuProps> = ({ onImportFile }) => {
           ) : (
             <Upload className="h-3.5 w-3.5 mr-1 text-gray-600" />
           )}
-          <span>{tModeler('import.title')}</span>
+          <span>{tDatastructureEditor('import.title')}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {onImportFile && (
           <>
             <DropdownMenuItem className="hover:cursor-pointer" onSelect={onImportFile}>
-              {tModeler('import.fromFile')}
+              {tDatastructureEditor('import.fromFile')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>
         )}
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger>{tModeler('import.standard')}</DropdownMenuSubTrigger>
+          <DropdownMenuSubTrigger>{tDatastructureEditor('import.standard')}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
             {groups.length === 0 ? (
               <DropdownMenuItem disabled>{t('empty')}</DropdownMenuItem>

@@ -3,12 +3,12 @@
 import { Handle, Position, useNodeId } from '@xyflow/react'
 import type { CSSProperties, ReactNode } from 'react'
 
-import { NODE_DIMENSIONS, UML_COLORS } from '../../constants/attributeTypes'
+import { ELEMENT_COLORS, NODE_DIMENSIONS } from '../../constants/attributeTypes'
 import { useInvalidNodeIds } from '../../hooks/use-invalid-node-ids'
-import type { UMLElementType } from '../../types/elements'
+import type { ElementType } from '../../types/elements'
 
-interface BaseUMLNodeProps {
-  elementType: UMLElementType
+interface BaseDatastructureNodeProps {
+  elementType: ElementType
   isSelected: boolean
   stereotype?: string
   name: string
@@ -18,27 +18,27 @@ interface BaseUMLNodeProps {
   className?: string
 }
 
-const getBorderColor = (elementType: UMLElementType, isSelected: boolean, isInvalid: boolean): string => {
-  if (isInvalid) return UML_COLORS.invalid.border
-  if (isSelected) return UML_COLORS.selected.border
-  return UML_COLORS[elementType].border
+const getBorderColor = (elementType: ElementType, isSelected: boolean, isInvalid: boolean): string => {
+  if (isInvalid) return ELEMENT_COLORS.invalid.border
+  if (isSelected) return ELEMENT_COLORS.selected.border
+  return ELEMENT_COLORS[elementType].border
 }
 
 const getBoxShadow = (isSelected: boolean, isInvalid: boolean): string => {
   if (!isSelected) return 'none'
-  if (isInvalid) return UML_COLORS.invalid.selectedShadow
-  return UML_COLORS.selected.shadow
+  if (isInvalid) return ELEMENT_COLORS.invalid.selectedShadow
+  return ELEMENT_COLORS.selected.shadow
 }
 
-// Get styling for UML node based on type and selection state
-export const getNodeStyle = (elementType: UMLElementType, isSelected: boolean, isInvalid = false): CSSProperties => ({
-  background: UML_COLORS[elementType].background,
+// Get styling for a node based on type and selection state
+export const getNodeStyle = (elementType: ElementType, isSelected: boolean, isInvalid = false): CSSProperties => ({
+  background: ELEMENT_COLORS[elementType].background,
   border: `2px solid ${getBorderColor(elementType, isSelected, isInvalid)}`,
   borderRadius: '4px',
   minWidth: NODE_DIMENSIONS.minWidth,
   fontFamily: 'monospace',
   fontSize: '12px',
-  color: UML_COLORS[elementType].text,
+  color: ELEMENT_COLORS[elementType].text,
   boxShadow: getBoxShadow(isSelected, isInvalid),
   transition: 'box-shadow 0.2s ease, border-color 0.2s ease',
   display: 'flex',
@@ -47,8 +47,8 @@ export const getNodeStyle = (elementType: UMLElementType, isSelected: boolean, i
   height: '100%',
 })
 
-// Base UML Node component with standard UML structure
-export const BaseUMLNode: React.FC<BaseUMLNodeProps> = ({
+// Base node component with standard UML structure
+export const BaseDatastructureNode: React.FC<BaseDatastructureNodeProps> = ({
   elementType,
   isSelected,
   stereotype,
@@ -62,7 +62,7 @@ export const BaseUMLNode: React.FC<BaseUMLNodeProps> = ({
   const isInvalid = nodeId !== null && invalidNodeIds.has(nodeId)
 
   return (
-    <div className={`uml-node ${className}`} style={getNodeStyle(elementType, isSelected, isInvalid)}>
+    <div className={`datastructure-node ${className}`} style={getNodeStyle(elementType, isSelected, isInvalid)}>
       {/* Universal connection handles - invisible for clean UML appearance */}
 
       <Handle type="source" position={Position.Top} id="universal" />
@@ -74,7 +74,7 @@ export const BaseUMLNode: React.FC<BaseUMLNodeProps> = ({
         style={{
           minHeight: NODE_DIMENSIONS.headerHeight,
           padding: `${NODE_DIMENSIONS.sectionPadding}px`,
-          borderBottom: `${NODE_DIMENSIONS.separatorHeight}px solid ${UML_COLORS[elementType].border}`,
+          borderBottom: `${NODE_DIMENSIONS.separatorHeight}px solid ${ELEMENT_COLORS[elementType].border}`,
           textAlign: 'center',
           fontWeight: 'bold',
           display: 'flex',
@@ -94,7 +94,7 @@ export const BaseUMLNode: React.FC<BaseUMLNodeProps> = ({
   )
 }
 
-// Helper component for UML node sections (attributes, operations, literals)
+// Helper component for node sections (attributes, operations, literals)
 export const NodeSection: React.FC<{
   children: ReactNode
   isEmpty?: boolean
@@ -115,7 +115,7 @@ export const NodeSection: React.FC<{
   )
 }
 
-// Helper component for individual lines in UML sections
+// Helper component for individual lines in node sections
 export const NodeLine: React.FC<{
   children: ReactNode
   isAbstract?: boolean

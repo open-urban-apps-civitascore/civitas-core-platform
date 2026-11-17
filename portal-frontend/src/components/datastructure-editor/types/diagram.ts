@@ -1,8 +1,8 @@
 import type { Connection, Edge, EdgeChange, Node, NodeChange } from '@xyflow/react'
 
-import type { UMLElement, UMLElementType, UMLRelationship, UMLRelationshipType } from './elements'
+import type { DatastructureElement, ElementType, Relationship, RelationshipType } from './elements'
 
-// Omit that distributes over the UMLElement union — a plain Omit would collapse it to the common
+// Omit that distributes over the DatastructureElement union — a plain Omit would collapse it to the common
 // keys and lose variant-specific fields (literals, attributes, …).
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 
@@ -10,34 +10,34 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
  * Per-node element update. `isRoot` is excluded so the radio invariant (at most one flag
  * diagram-wide) has exactly one writer by construction: the SET_ROOT_NODE action.
  */
-export type UMLElementUpdate = Partial<DistributiveOmit<UMLElement, 'isRoot'>>
+export type DatastructureElementUpdate = Partial<DistributiveOmit<DatastructureElement, 'isRoot'>>
 
-// UML Node data structure
-export interface UMLNodeData extends Record<string, unknown> {
-  element: UMLElement
+// Node data
+export interface DatastructureNodeData extends Record<string, unknown> {
+  element: DatastructureElement
   label: string
   isSelected?: boolean
   isDirty?: boolean // Has unsaved changes
 }
 
-// UML Edge data structure
-export interface UMLEdgeData extends Record<string, unknown> {
-  relationship: UMLRelationship
+// Edge data
+export interface DatastructureEdgeData extends Record<string, unknown> {
+  relationship: Relationship
   label?: string
   isSelected?: boolean
   isDirty?: boolean
 }
 
-// Extended ReactFlow Node with UML data
-export interface UMLNode extends Node<UMLNodeData, UMLElementType> {
-  type: UMLElementType
-  data: UMLNodeData
+// Extended ReactFlow Node with element data
+export interface DatastructureNode extends Node<DatastructureNodeData, ElementType> {
+  type: ElementType
+  data: DatastructureNodeData
 }
 
-// Extended ReactFlow Edge with UML relationship data
-export interface UMLEdge extends Edge<UMLEdgeData, UMLRelationshipType> {
-  type: UMLRelationshipType
-  data: UMLEdgeData
+// Extended ReactFlow Edge with relationship data
+export interface DatastructureEdge extends Edge<DatastructureEdgeData, RelationshipType> {
+  type: RelationshipType
+  data: DatastructureEdgeData
 }
 
 /**
@@ -51,12 +51,12 @@ export interface ImportedStructureRef {
 }
 
 // Diagram state
-export interface UMLDiagram {
+export interface DatastructureDiagram {
   id: string
   name: string
   description?: string
-  nodes: UMLNode[]
-  edges: UMLEdge[]
+  nodes: DatastructureNode[]
+  edges: DatastructureEdge[]
   viewport?: {
     x: number
     y: number
@@ -70,17 +70,17 @@ export interface UMLDiagram {
 
 // Diagram operations
 export type DiagramAction =
-  | { type: 'SET_NODES'; payload: UMLNode[] }
-  | { type: 'SET_EDGES'; payload: UMLEdge[] }
+  | { type: 'SET_NODES'; payload: DatastructureNode[] }
+  | { type: 'SET_EDGES'; payload: DatastructureEdge[] }
   | { type: 'NODE_CHANGES'; payload: NodeChange[] }
   | { type: 'EDGE_CHANGES'; payload: EdgeChange[] }
   | { type: 'ADD_EDGE'; payload: Connection }
-  | { type: 'ADD_NODE'; payload: UMLNode }
-  | { type: 'UPDATE_NODE'; payload: { id: string; updates: UMLElementUpdate } }
+  | { type: 'ADD_NODE'; payload: DatastructureNode }
+  | { type: 'UPDATE_NODE'; payload: { id: string; updates: DatastructureElementUpdate } }
   // Root designation is radio-semantic (at most one flag diagram-wide), so it is one atomic
   // action instead of per-node updates; `id: null` clears the designation entirely.
   | { type: 'SET_ROOT_NODE'; payload: { id: string | null } }
-  | { type: 'UPDATE_EDGE'; payload: { id: string; updates: Partial<UMLRelationship> } }
+  | { type: 'UPDATE_EDGE'; payload: { id: string; updates: Partial<Relationship> } }
   | { type: 'DELETE_NODES'; payload: string[] }
   | { type: 'DELETE_EDGES'; payload: string[] }
   | { type: 'SET_VIEWPORT'; payload: { x: number; y: number; zoom: number } }
@@ -89,23 +89,23 @@ export type DiagramAction =
   // handler would have the last one overwrite the ones before it.
   | {
       type: 'MERGE_STRUCTURE'
-      payload: { nodes: UMLNode[]; edges: UMLEdge[]; importedStructures: ImportedStructureRef[] }
+      payload: { nodes: DatastructureNode[]; edges: DatastructureEdge[]; importedStructures: ImportedStructureRef[] }
     }
   | { type: 'MARK_CLEAN' }
   | { type: 'MARK_DIRTY' }
-  | { type: 'LOAD_DIAGRAM'; payload: UMLDiagram }
+  | { type: 'LOAD_DIAGRAM'; payload: DatastructureDiagram }
   | { type: 'RESET_DIAGRAM' }
 
 // Node creation context
 export interface NodeCreationContext {
-  elementType: UMLElementType
+  elementType: ElementType
   position: { x: number; y: number }
   name?: string
 }
 
 // Edge creation context
 export interface EdgeCreationContext {
-  relationshipType: UMLRelationshipType
+  relationshipType: RelationshipType
   source: string
   target: string
   sourceHandle?: string
@@ -174,15 +174,15 @@ export interface ExportOptions {
 
 // Undo/Redo state
 export interface HistoryState {
-  past: UMLDiagram[]
-  present: UMLDiagram
-  future: UMLDiagram[]
+  past: DatastructureDiagram[]
+  present: DatastructureDiagram
+  future: DatastructureDiagram[]
   maxHistorySize: number
 }
 
 export type HistoryAction =
   | { type: 'UNDO' }
   | { type: 'REDO' }
-  | { type: 'PUSH_STATE'; payload: UMLDiagram }
+  | { type: 'PUSH_STATE'; payload: DatastructureDiagram }
   | { type: 'CLEAR_HISTORY' }
   | { type: 'SET_MAX_HISTORY_SIZE'; payload: number }

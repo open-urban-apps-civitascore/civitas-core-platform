@@ -7,8 +7,8 @@ import {
   type NodeChange,
 } from '@xyflow/react'
 
-import type { DiagramAction, UMLDiagram, UMLEdge, UMLNode } from '../types/diagram'
-import type { UMLElementType, UMLRelationship } from '../types/elements'
+import type { DatastructureDiagram, DatastructureEdge, DatastructureNode, DiagramAction } from '../types/diagram'
+import type { ElementType, Relationship } from '../types/elements'
 
 const hasSemanticNodeChanges = (changes: NodeChange[]) =>
   changes.some(change => change.type !== 'select' && change.type !== 'dimensions')
@@ -20,7 +20,7 @@ const hasSemanticEdgeChanges = (changes: EdgeChange[]) => changes.some(change =>
 export const DEFAULT_DIAGRAM_NAME = 'Untitled Diagram'
 
 // Initial empty diagram state
-export const createEmptyDiagram = (name = DEFAULT_DIAGRAM_NAME): UMLDiagram => ({
+export const createEmptyDiagram = (name = DEFAULT_DIAGRAM_NAME): DatastructureDiagram => ({
   id: crypto.randomUUID(),
   name,
   nodes: [],
@@ -30,7 +30,7 @@ export const createEmptyDiagram = (name = DEFAULT_DIAGRAM_NAME): UMLDiagram => (
 })
 
 // Diagram reducer for state management
-export const diagramReducer = (state: UMLDiagram, action: DiagramAction): UMLDiagram => {
+export const diagramReducer = (state: DatastructureDiagram, action: DiagramAction): DatastructureDiagram => {
   switch (action.type) {
     case 'SET_NODES':
       return {
@@ -50,7 +50,7 @@ export const diagramReducer = (state: UMLDiagram, action: DiagramAction): UMLDia
 
     case 'NODE_CHANGES': {
       const areNodeChangesDirty = hasSemanticNodeChanges(action.payload)
-      const updatedNodes = applyNodeChanges(action.payload, state.nodes) as UMLNode[]
+      const updatedNodes = applyNodeChanges(action.payload, state.nodes) as DatastructureNode[]
 
       // Clean up orphaned edges when nodes are removed
       const hasRemovals = action.payload.some(change => change.type === 'remove')
@@ -73,7 +73,7 @@ export const diagramReducer = (state: UMLDiagram, action: DiagramAction): UMLDia
       const areEdgeChangesDirty = hasSemanticEdgeChanges(action.payload)
       return {
         ...state,
-        edges: applyEdgeChanges(action.payload, state.edges) as UMLEdge[],
+        edges: applyEdgeChanges(action.payload, state.edges) as DatastructureEdge[],
         lastModified: areEdgeChangesDirty ? new Date() : state.lastModified,
         isDirty: areEdgeChangesDirty ? true : state.isDirty,
       }
@@ -111,7 +111,7 @@ export const diagramReducer = (state: UMLDiagram, action: DiagramAction): UMLDia
                 },
               }
             : node,
-        ) as UMLNode[],
+        ) as DatastructureNode[],
         lastModified: new Date(),
         isDirty: true,
       }
@@ -134,7 +134,7 @@ export const diagramReducer = (state: UMLDiagram, action: DiagramAction): UMLDia
               isDirty: true,
             },
           }
-        }) as UMLNode[],
+        }) as DatastructureNode[],
         lastModified: new Date(),
         isDirty: true,
       }
@@ -234,34 +234,34 @@ export const diagramReducer = (state: UMLDiagram, action: DiagramAction): UMLDia
 
 // Helper functions for diagram operations
 
-export const findNodeById = (diagram: UMLDiagram, nodeId: string): UMLNode | undefined => {
+export const findNodeById = (diagram: DatastructureDiagram, nodeId: string): DatastructureNode | undefined => {
   return diagram.nodes.find(node => node.id === nodeId)
 }
 
-export const findEdgeById = (diagram: UMLDiagram, edgeId: string): UMLEdge | undefined => {
+export const findEdgeById = (diagram: DatastructureDiagram, edgeId: string): DatastructureEdge | undefined => {
   return diagram.edges.find(edge => edge.id === edgeId)
 }
 
-export const getSelectedNodes = (diagram: UMLDiagram): UMLNode[] => {
+export const getSelectedNodes = (diagram: DatastructureDiagram): DatastructureNode[] => {
   return diagram.nodes.filter(node => node.selected)
 }
 
-export const getSelectedEdges = (diagram: UMLDiagram): UMLEdge[] => {
+export const getSelectedEdges = (diagram: DatastructureDiagram): DatastructureEdge[] => {
   return diagram.edges.filter(edge => edge.selected)
 }
 
-export const getConnectedEdges = (diagram: UMLDiagram, nodeId: string): UMLEdge[] => {
+export const getConnectedEdges = (diagram: DatastructureDiagram, nodeId: string): DatastructureEdge[] => {
   return diagram.edges.filter(edge => edge.source === nodeId || edge.target === nodeId)
 }
 
-export const getElementRelationships = (diagram: UMLDiagram, elementId: string): UMLRelationship[] => {
+export const getElementRelationships = (diagram: DatastructureDiagram, elementId: string): Relationship[] => {
   return diagram.edges
     .filter(edge => edge.data.relationship.source === elementId || edge.data.relationship.target === elementId)
     .map(edge => edge.data.relationship)
 }
 
 // Validation helpers
-export const validateConnection = (diagram: UMLDiagram, connection: Connection): boolean => {
+export const validateConnection = (diagram: DatastructureDiagram, connection: Connection): boolean => {
   const { source, target } = connection
 
   // Prevent self-connections
@@ -292,8 +292,8 @@ export const validateConnection = (diagram: UMLDiagram, connection: Connection):
  * rules without the duplicate check, which would reject that edge as a duplicate of itself.
  */
 export const isRelationshipAllowedBetween = (
-  sourceType: UMLElementType,
-  targetType: UMLElementType,
+  sourceType: ElementType,
+  targetType: ElementType,
   relationshipType: string,
 ): boolean => {
   switch (relationshipType) {
@@ -312,7 +312,7 @@ export const isRelationshipAllowedBetween = (
     case 'composition':
     case 'aggregation':
       // The "whole" sits at the edge target — that is where the diamond is drawn (markerEnd) and
-      // what umlContainment reads as the container. It must be a class or abstract class; the
+      // what containment reads as the container. It must be a class or abstract class; the
       // "part" at the source can be any element, an enumeration included.
       return targetType === 'class' || targetType === 'abstractClass'
 
@@ -326,7 +326,7 @@ export const isRelationshipAllowedBetween = (
 }
 
 export const validateRelationshipConnection = (
-  diagram: UMLDiagram,
+  diagram: DatastructureDiagram,
   connection: Connection,
   relationshipType: string,
 ): boolean => {
@@ -345,11 +345,11 @@ export const validateRelationshipConnection = (
 }
 
 // Diagram serialization
-export const serializeDiagram = (diagram: UMLDiagram): string => {
+export const serializeDiagram = (diagram: DatastructureDiagram): string => {
   return JSON.stringify(diagram, null, 2)
 }
 
-export const deserializeDiagram = (data: string): UMLDiagram => {
+export const deserializeDiagram = (data: string): DatastructureDiagram => {
   const parsed = JSON.parse(data)
   return {
     ...parsed,
@@ -365,7 +365,7 @@ export interface DiagramStats {
   relationshipTypes: Record<string, number>
 }
 
-export const getDiagramStats = (diagram: UMLDiagram): DiagramStats => {
+export const getDiagramStats = (diagram: DatastructureDiagram): DiagramStats => {
   const elementTypes: Record<string, number> = {}
   const relationshipTypes: Record<string, number> = {}
 
@@ -390,7 +390,7 @@ export const getDiagramStats = (diagram: UMLDiagram): DiagramStats => {
 }
 
 // Auto-layout helpers (basic grid layout)
-export const autoLayoutNodes = (nodes: UMLNode[], spacing = 200): UMLNode[] => {
+export const autoLayoutNodes = (nodes: DatastructureNode[], spacing = 200): DatastructureNode[] => {
   const gridSize = Math.ceil(Math.sqrt(nodes.length))
 
   return nodes.map((node, index) => {

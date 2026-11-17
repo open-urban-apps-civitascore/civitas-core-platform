@@ -4,19 +4,19 @@ import { type EdgeProps, getBezierPath } from '@xyflow/react'
 import React from 'react'
 
 import { RELATIONSHIP_STYLES } from '../../constants/attributeTypes'
-import type { UMLEdge } from '../../types/diagram'
-import type { UMLRelationshipType } from '../../types/elements'
+import type { DatastructureEdge } from '../../types/diagram'
+import type { RelationshipType } from '../../types/elements'
 
-interface BaseUMLEdgeProps extends EdgeProps<UMLEdge> {
-  relationshipType: UMLRelationshipType
+interface BaseDatastructureEdgeProps extends EdgeProps<DatastructureEdge> {
+  relationshipType: RelationshipType
   markerEnd?: string
 }
 
 /**
- * Base component for all UML relationship edges
+ * Base component for all relationship edges
  * Provides common functionality for styling, labels, and path calculation
  */
-export const BaseUMLEdge: React.FC<BaseUMLEdgeProps> = ({
+export const BaseDatastructureEdge: React.FC<BaseDatastructureEdgeProps> = ({
   id,
   sourceX,
   sourceY,

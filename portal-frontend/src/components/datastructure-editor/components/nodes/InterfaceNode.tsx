@@ -2,12 +2,12 @@
 
 import type { NodeProps } from '@xyflow/react'
 
-import type { UMLNodeData } from '../../types/diagram'
-import type { UMLInterface, UMLParameter, UMLType } from '../../types/elements'
-import { BaseUMLNode, NodeLine, NodeSection } from './BaseDatastructureNode'
+import type { DatastructureNodeData } from '../../types/diagram'
+import type { AttributeType, InterfaceElement, Parameter } from '../../types/elements'
+import { BaseDatastructureNode, NodeLine, NodeSection } from './BaseDatastructureNode'
 
-// Helper to format UML type names
-const formatTypeName = (type: UMLType): string => {
+// Helper to format attribute type names
+const formatTypeName = (type: AttributeType): string => {
   if (typeof type === 'string') {
     return type
   }
@@ -15,17 +15,17 @@ const formatTypeName = (type: UMLType): string => {
 }
 
 // Helper to format parameter list
-const formatParameters = (parameters: UMLParameter[]): string => {
+const formatParameters = (parameters: Parameter[]): string => {
   if (!parameters || parameters.length === 0) return ''
   return parameters.map(param => `${param.name}: ${formatTypeName(param.type)}`).join(', ')
 }
 
 export const InterfaceNode: React.FC<NodeProps> = ({ data, selected: isSelected = false }) => {
-  const nodeData = data as UMLNodeData
-  const element = nodeData.element as UMLInterface
+  const nodeData = data as DatastructureNodeData
+  const element = nodeData.element as InterfaceElement
 
   return (
-    <BaseUMLNode
+    <BaseDatastructureNode
       elementType="interface"
       isSelected={isSelected}
       stereotype={element.stereotype || '<<interface>>'}
@@ -42,6 +42,6 @@ export const InterfaceNode: React.FC<NodeProps> = ({ data, selected: isSelected 
           </NodeLine>
         ))}
       </NodeSection>
-    </BaseUMLNode>
+    </BaseDatastructureNode>
   )
 }

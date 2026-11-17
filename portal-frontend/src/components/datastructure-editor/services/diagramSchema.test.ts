@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { UMLDiagramSchema } from './diagramSchema'
+import { DatastructureDiagramSchema } from './diagramSchema'
 
 const getFixturePath = () => resolve(__dirname, '__fixtures__/nestedDatastructureExample.json')
 
@@ -12,7 +12,7 @@ describe('diagramSchema', () => {
     const fixtureContent = JSON.parse(readFileSync(getFixturePath(), 'utf-8'))
     const styles = fixtureContent.styles
 
-    const result = UMLDiagramSchema.safeParse(styles)
+    const result = DatastructureDiagramSchema.safeParse(styles)
     expect(result.success).toBe(true)
     if (!result.success) return
 
@@ -44,7 +44,7 @@ describe('diagramSchema', () => {
       edges: [],
     }
 
-    const result = UMLDiagramSchema.safeParse(minimalDiagram)
+    const result = DatastructureDiagramSchema.safeParse(minimalDiagram)
     expect(result.success).toBe(true)
   })
 
@@ -79,7 +79,7 @@ describe('diagramSchema', () => {
       importedStructures: pins,
     }
 
-    const result = UMLDiagramSchema.safeParse(diagram)
+    const result = DatastructureDiagramSchema.safeParse(diagram)
     expect(result.success).toBe(true)
     if (!result.success) return
     expect(result.data.importedStructures).toEqual(pins)
@@ -116,7 +116,7 @@ describe('diagramSchema', () => {
       edges: [],
     }
 
-    const result = UMLDiagramSchema.safeParse(diagram)
+    const result = DatastructureDiagramSchema.safeParse(diagram)
     expect(result.success).toBe(true)
     if (!result.success) return
     const element = result.data.nodes[0].data.element
@@ -150,7 +150,7 @@ describe('diagramSchema', () => {
       edges: [],
     }
 
-    expect(UMLDiagramSchema.safeParse(diagram).success).toBe(false)
+    expect(DatastructureDiagramSchema.safeParse(diagram).success).toBe(false)
   })
 
   it.each([
@@ -161,7 +161,7 @@ describe('diagramSchema', () => {
   ])('refuses a diagram whose imported structure is not a pinned data structure URN: %s', urn => {
     const diagram = { id: 'diagram-1', name: 'Loaded', nodes: [], edges: [], importedStructures: [{ urn, name: 'X' }] }
 
-    expect(UMLDiagramSchema.safeParse(diagram).success).toBe(false)
+    expect(DatastructureDiagramSchema.safeParse(diagram).success).toBe(false)
   })
 
   it('strips extra and transient react-flow fields from nodes and edges', () => {
@@ -195,7 +195,7 @@ describe('diagramSchema', () => {
       edges: [],
     }
 
-    const result = UMLDiagramSchema.safeParse(diagramWithTransientFields)
+    const result = DatastructureDiagramSchema.safeParse(diagramWithTransientFields)
     expect(result.success).toBe(true)
     if (!result.success) return
 
@@ -234,7 +234,7 @@ describe('diagramSchema', () => {
       ],
     }
 
-    const result = UMLDiagramSchema.safeParse(invalidDiagram)
+    const result = DatastructureDiagramSchema.safeParse(invalidDiagram)
     expect(result.success).toBe(false)
   })
 
@@ -261,7 +261,7 @@ describe('diagramSchema', () => {
       ],
     }
 
-    const result = UMLDiagramSchema.safeParse(invalidDiagram)
+    const result = DatastructureDiagramSchema.safeParse(invalidDiagram)
     expect(result.success).toBe(false)
   })
 
@@ -296,7 +296,7 @@ describe('diagramSchema', () => {
       ],
     }
 
-    const result = UMLDiagramSchema.safeParse(invalidDiagram)
+    const result = DatastructureDiagramSchema.safeParse(invalidDiagram)
     expect(result.success).toBe(false)
   })
 
@@ -316,7 +316,7 @@ describe('diagramSchema', () => {
       edges: [],
     }
 
-    const result = UMLDiagramSchema.safeParse(invalidDiagram)
+    const result = DatastructureDiagramSchema.safeParse(invalidDiagram)
     expect(result.success).toBe(false)
   })
 
@@ -336,7 +336,7 @@ describe('diagramSchema', () => {
       edges: [],
     }
 
-    const result = UMLDiagramSchema.safeParse(invalidDiagram)
+    const result = DatastructureDiagramSchema.safeParse(invalidDiagram)
     expect(result.success).toBe(false)
   })
 
@@ -365,7 +365,7 @@ describe('diagramSchema', () => {
       edges: [],
     }
 
-    const result = UMLDiagramSchema.safeParse(invalidDiagram)
+    const result = DatastructureDiagramSchema.safeParse(invalidDiagram)
     expect(result.success).toBe(false)
   })
 
@@ -385,15 +385,15 @@ describe('diagramSchema', () => {
       edges: [],
     }
 
-    const result = UMLDiagramSchema.safeParse(invalidDiagram)
+    const result = DatastructureDiagramSchema.safeParse(invalidDiagram)
     expect(result.success).toBe(false)
   })
 
   it('rejects non-object inputs', () => {
-    expect(UMLDiagramSchema.safeParse(null).success).toBe(false)
-    expect(UMLDiagramSchema.safeParse(undefined).success).toBe(false)
-    expect(UMLDiagramSchema.safeParse('string').success).toBe(false)
-    expect(UMLDiagramSchema.safeParse(123).success).toBe(false)
-    expect(UMLDiagramSchema.safeParse([]).success).toBe(false)
+    expect(DatastructureDiagramSchema.safeParse(null).success).toBe(false)
+    expect(DatastructureDiagramSchema.safeParse(undefined).success).toBe(false)
+    expect(DatastructureDiagramSchema.safeParse('string').success).toBe(false)
+    expect(DatastructureDiagramSchema.safeParse(123).success).toBe(false)
+    expect(DatastructureDiagramSchema.safeParse([]).success).toBe(false)
   })
 })
