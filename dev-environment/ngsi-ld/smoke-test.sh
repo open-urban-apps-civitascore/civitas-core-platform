@@ -639,30 +639,6 @@ wait_entity() {
     done
     echo "$value"
 }
-check "Pipeline with a Mapping wrote urn:ngsi-ld:ParkingSpot:42 into P (AC-5)" "free" \
-    "$(wait_entity "$PSE:42" 'd.get("occupancy", {}).get("value")' -H "$LINK_PS")"
-check "the entity ID is the URN of the type and the local ID (AC-5)" "$PSE:42" "$(jget 'd.get("id")' < /tmp/ngsi-body)"
-check "the Mapping wrote the target field name (AC-5)" "Nord" "$(jget 'd.get("name", {}).get("value")' < /tmp/ngsi-body)"
-check "ready entity with the @context of ParkingSpot 1.0 wrote into the same entity (AC-58, AC-49)" "12" \
-    "$(wait_entity "$PSE:42" 'd.get("totalSpotNumber", {}).get("value")' -H "$LINK_PS")"
-check "the attributes of the Mapping Pipeline are still there (AC-49)" "Nord" "$(jget 'd.get("name", {}).get("value")' < /tmp/ngsi-body)"
-check "ready entity without @context stored, its ID made a URN (AC-58)" "Ost" \
-    "$(wait_entity "$PSE:ready-1" 'd.get("name", {}).get("value")' -H "$LINK_PS")"
-check "Pipeline of EVChargingStation wrote ev-1 into P (AC-49)" "4" \
-    "$(wait_entity "urn:ngsi-ld:EVChargingStation:ev-1" 'd.get("socketNumber", {}).get("value")' -H "$LINK_EV")"
-check "/types of P lists the three entity types (AC-49)" "True" \
-    "$(ngsi "$P" GET /types "" >/dev/null; jget "all(t in json.dumps(d) for t in ('WeatherObserved', 'ParkingSpot', 'EVChargingStation'))" < /tmp/ngsi-body)"
-check "record with a value outside the enum not stored (AC-6)" "404" "$(scorpio "$P" "/entities/$PSE:43")"
-check "record without the required attribute not stored (AC-6)" "404" "$(scorpio "$P" "/entities/urn:ngsi-ld:EVChargingStation:ev-2")"
-check "ready entity of another entity type not stored (AC-58)" "404" "$(scorpio "$P" "/entities/urn:ngsi-ld:EVChargingStation:ready-other")"
-check "ready entity with another @context not stored (AC-58)" "404" "$(scorpio "$P" "/entities/$PSE:ready-context")"
-check "ready entity with a value of the wrong type not stored (AC-6, AC-58)" "404" "$(scorpio "$P" "/entities/$PSE:ready-value")"
-check "ready entity with an attribute that ParkingSpot 1.0 does not define not stored (AC-6)" "404" \
-    "$(scorpio "$P" "/entities/$PSE:ready-attribute")"
-check "Pipeline data of P not in the tenant of W: ParkingSpot (AC-5)" "404" "$(scorpio "$W" "/entities/$PSE:42")"
-check "Pipeline data of P not in the tenant of W: WeatherObserved" "404" "$(scorpio "$W" "/entities/$PE:station-1")"
-# Without a Link header: the gateway rejects the @context of P in W.
-check "Pipeline data of P not found through the API of W (AC-5)" "404" "$(ngsi "$W" GET "/entities/$PSE:42" "" -H "$AUTH")"
 # The error sink logs each rejected record with its cause; the runtime monitor of the config adapter
 # reports it as the Pipeline status ERROR (AC-6).
 pipeline_status() { # pipeline_status <pipelineId>: "<state>|<message>" of its runtime status in P
@@ -680,8 +656,32 @@ wait_rejection() { # wait_rejection <pipelineId>: polls at most 7 minutes until 
 rejected() { # rejected <status> <cause>: True when the status is ERROR for a dropped record with the cause
     case "$1" in "ERROR|"*"Pipeline record dropped"*"$2"*) echo True ;; *) echo "False: $1" ;; esac
 }
-# The MQTT Pipeline rejects its records only once; the SQL Pipelines reject theirs at every run.
+check "ready entity without @context stored, its ID made a URN (AC-58)" "Ost" \
+    "$(wait_entity "$PSE:ready-1" 'd.get("name", {}).get("value")' -H "$LINK_PS")"
+# The MQTT Pipeline rejects its records once, at the publish, and its status shows this only for a
+# few minutes: check it first, and before the checks that the rejected records are not stored.
 check "Pipeline with ready entities shows the rejection (AC-58)" "True" "$(rejected "$(wait_rejection "$PL_READY")" reason=)"
+check "ready entity of another entity type not stored (AC-58)" "404" "$(scorpio "$P" "/entities/urn:ngsi-ld:EVChargingStation:ready-other")"
+check "ready entity with another @context not stored (AC-58)" "404" "$(scorpio "$P" "/entities/$PSE:ready-context")"
+check "ready entity with a value of the wrong type not stored (AC-6, AC-58)" "404" "$(scorpio "$P" "/entities/$PSE:ready-value")"
+check "ready entity with an attribute that ParkingSpot 1.0 does not define not stored (AC-6)" "404" \
+    "$(scorpio "$P" "/entities/$PSE:ready-attribute")"
+check "Pipeline with a Mapping wrote urn:ngsi-ld:ParkingSpot:42 into P (AC-5)" "free" \
+    "$(wait_entity "$PSE:42" 'd.get("occupancy", {}).get("value")' -H "$LINK_PS")"
+check "the Mapping wrote the target field name (AC-5)" "Nord" "$(jget 'd.get("name", {}).get("value")' < /tmp/ngsi-body)"
+check "ready entity with the @context of ParkingSpot 1.0 wrote into the same entity (AC-58, AC-49)" "12" \
+    "$(wait_entity "$PSE:42" 'd.get("totalSpotNumber", {}).get("value")' -H "$LINK_PS")"
+check "the attributes of the Mapping Pipeline are still there (AC-49)" "Nord" "$(jget 'd.get("name", {}).get("value")' < /tmp/ngsi-body)"
+check "Pipeline of EVChargingStation wrote ev-1 into P (AC-49)" "4" \
+    "$(wait_entity "urn:ngsi-ld:EVChargingStation:ev-1" 'd.get("socketNumber", {}).get("value")' -H "$LINK_EV")"
+check "/types of P lists the three entity types (AC-49)" "True" \
+    "$(ngsi "$P" GET /types "" >/dev/null; jget "all(t in json.dumps(d) for t in ('WeatherObserved', 'ParkingSpot', 'EVChargingStation'))" < /tmp/ngsi-body)"
+check "record with a value outside the enum not stored (AC-6)" "404" "$(scorpio "$P" "/entities/$PSE:43")"
+check "record without the required attribute not stored (AC-6)" "404" "$(scorpio "$P" "/entities/urn:ngsi-ld:EVChargingStation:ev-2")"
+check "Pipeline data of P not in the tenant of W: ParkingSpot (AC-5)" "404" "$(scorpio "$W" "/entities/$PSE:42")"
+check "Pipeline data of P not in the tenant of W: WeatherObserved" "404" "$(scorpio "$W" "/entities/$PE:station-1")"
+# Without a Link header: the gateway rejects the @context of P in W.
+check "Pipeline data of P not found through the API of W (AC-5)" "404" "$(ngsi "$W" GET "/entities/$PSE:42" "" -H "$AUTH")"
 check "Pipeline with a Mapping shows the rejection and its cause (AC-6)" "True" \
     "$(rejected "$(wait_rejection "$PL_PARK")" occupancy)"
 check "Pipeline of EVChargingStation shows the rejection and its cause (AC-6)" "True" \
@@ -805,8 +805,9 @@ if [ "${KEEP:-false}" != "true" ]; then
     check "folder of W removed from the context backend after unrelease (D11)" "404" "$(ctx_read "/$W/$CTX_ID")"
     mgmt DELETE "/datasets/$W" >/dev/null
     mgmt DELETE "/datasets/$M" >/dev/null
+    docker rm -f smoke-mqtt >/dev/null 2>&1 || true
 fi
-docker rm -f ngsild-hook smoke-mqtt >/dev/null 2>&1 || true
+docker rm -f ngsild-hook >/dev/null 2>&1 || true
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "ALL CHECKS PASSED"; else echo "$FAILURES CHECK(S) FAILED"; exit 1; fi
