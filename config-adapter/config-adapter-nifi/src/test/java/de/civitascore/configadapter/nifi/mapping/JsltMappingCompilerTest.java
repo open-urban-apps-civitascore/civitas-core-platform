@@ -406,6 +406,17 @@ class JsltMappingCompilerTest {
     assertEquals(value.replace("\"", ""), row.get(0).get("out").toString());
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"1", "yes", "t", "true ", ""})
+  void rejectsABooleanLiteralThatIsNeitherTrueNorFalse(String text) {
+    assertMappingError(() -> compile(null, constRule(text, "Boolean"), WKT));
+  }
+
+  @Test
+  void writesABooleanLiteralInAnyCase() throws Exception {
+    assertTrue(run(null, constRule("True", "Boolean"), "{}").get(0).get("out").booleanValue());
+  }
+
   /** Without this test a short Literal would expand to gigabytes of digits in the adapter. */
   @ParameterizedTest
   @ValueSource(strings = {"1e999999999", "1e-999999999", "99999999999999999999", "1e19"})

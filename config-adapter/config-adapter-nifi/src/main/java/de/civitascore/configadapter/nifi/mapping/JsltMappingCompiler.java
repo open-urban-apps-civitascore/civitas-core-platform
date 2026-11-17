@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -416,7 +417,7 @@ public final class JsltMappingCompiler {
     return switch (type) {
       case "Integer", "Number" -> numberLiteral(value);
       case "String" -> quote(value.toString());
-      case "Boolean" -> String.valueOf(Boolean.parseBoolean(value.toString()));
+      case "Boolean" -> booleanLiteral(value.toString());
       default ->
           switch (value) {
             case String text -> quote(text);
@@ -424,6 +425,13 @@ public final class JsltMappingCompiler {
             default -> value.toString();
           };
     };
+  }
+
+  private static String booleanLiteral(String text) throws FatalAdapterException {
+    if (!"true".equalsIgnoreCase(text) && !"false".equalsIgnoreCase(text)) {
+      throw reject("a Boolean Literal is neither 'true' nor 'false'");
+    }
+    return text.toLowerCase(Locale.ROOT);
   }
 
   private static String numberLiteral(Object value) throws FatalAdapterException {
