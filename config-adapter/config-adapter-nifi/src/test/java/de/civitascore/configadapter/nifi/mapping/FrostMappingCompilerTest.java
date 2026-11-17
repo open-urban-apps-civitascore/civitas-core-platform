@@ -1128,8 +1128,14 @@ class FrostMappingCompilerTest {
     assertEquals(
         List.of("sta_0_reference", "sta_1_reference", "sta_2_result", "sta_3_phenomenontime"),
         compilation.plan().flatKeys());
-    assertEquals(4, compilation.flatProperties().size());
-    assertEquals("/sta_0_reference", compilation.flatProperties().getFirst().recordPath());
+    Map<String, ValueNode> flatFields = compilation.flatMapping().fields();
+    assertEquals(
+        compilation.plan().flatKeys().stream().map(key -> "$." + key).toList(),
+        List.copyOf(flatFields.keySet()));
+    assertEquals(
+        new ConvertNode(ConversionOp.TO_FLOAT, new CopyNode("$.temp"), null),
+        flatFields.get("$.sta_2_result"));
+    assertEquals(new CopyNode("$.ts"), flatFields.get("$.sta_3_phenomenontime"));
   }
 
   // ─── Validation ─────────────────────────────────────────────────────────────
@@ -1152,7 +1158,8 @@ class FrostMappingCompilerTest {
             SinkPort.THING_TREE);
 
     assertEquals(List.of("sta_0_reference", "sta_1_sensor"), compilation.plan().flatKeys());
-    assertEquals("/sta_1_sensor", compilation.flatProperties().get(1).recordPath());
+    assertEquals(
+        new CopyNode("$.sensor"), compilation.flatMapping().fields().get("$.sta_1_sensor"));
   }
 
   @Test

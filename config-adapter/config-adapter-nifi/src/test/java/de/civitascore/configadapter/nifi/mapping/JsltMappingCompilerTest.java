@@ -306,6 +306,24 @@ class JsltMappingCompilerTest {
   }
 
   @Test
+  void rejectsATargetThatSelectsAFixedArrayElement() {
+    FatalAdapterException rejected =
+        assertMappingError(() -> compile(null, "{\"$.items[0].x\": \"$.v\"}", WKT));
+
+    assertTrue(rejected.getMessage().contains("fixed array element"), rejected.getMessage());
+  }
+
+  @Test
+  void rejectsATargetFieldThatIsWrittenAsAnArrayAndAsAValue() {
+    FatalAdapterException rejected =
+        assertMappingError(
+            () -> compile(null, "{\"$.items\": \"$.v\", \"$.items[].x\": \"$.w\"}", WKT));
+
+    assertTrue(
+        rejected.getMessage().contains("both as an array and as a value"), rejected.getMessage());
+  }
+
+  @Test
   void failsTheRecordWhenAnInnerFanOutArrayIsEmptyOrMissing() throws Exception {
     JsltMapping mapping =
         compile(
