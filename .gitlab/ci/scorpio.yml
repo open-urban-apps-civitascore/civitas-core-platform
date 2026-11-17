@@ -22,6 +22,7 @@
         - dev-environment/ngsi-ld/initdb/*
         - .gitlab-ci.yml
         - .gitlab/ci/scorpio.yml
+        - .gitlab/ci/docker.yml
 
 build-scorpio-image:
   extends:
@@ -60,26 +61,14 @@ build-scorpio-image:
     - docker buildx rm multiarch || true
 
 container-scan-scorpio:
-  extends: .only-scorpio-changes
-  image:
-    name: aquasec/trivy:0.55.2@sha256:addfb8fd6b9e520c25b22c61d8aa5d58ecd7879177aa959f952bf4734f4e3f60
-    entrypoint: ['']
-  stage: container-qa
+  extends:
+    - .only-scorpio-changes
+    - .container-scan
   needs:
     - job: build-scorpio-image
   variables:
-    TRIVY_USERNAME: $CI_REGISTRY_USER
-    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
-  script:
-    - apk add --no-cache curl >/dev/null
-    - curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/gitlab.tpl -o gitlab.tpl
-    - export SCAN_IMAGE_TAG=$CI_REGISTRY_IMAGE/scorpio:${CI_COMMIT_REF_SLUG}-${CI_PIPELINE_ID}-scan
-    - trivy image --scanners vuln --format template --template "@gitlab.tpl" --output gl-container-scanning-report.json $SCAN_IMAGE_TAG
-  artifacts:
-    when: always
-    expire_in: 1 month
-    reports:
-      container_scanning: gl-container-scanning-report.json
+    IMAGE_NAME: scorpio
+    SBOM_PATH: scorpio/target/scorpio-image.cdx.json
 
 # The checks of the built image (scorpio/test/checks.sh). The release tags wait for this test.
 test-scorpio-image:
@@ -102,59 +91,14 @@ test-scorpio-image:
       - scorpio/target/image-test-scorpio.log
 
 deploy-scorpio-image:
-  extends: .only-scorpio-changes
-  image: docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce
-  stage: deploy
+  extends:
+    - .only-scorpio-changes
+    - .deploy-image
+  resource_group: deploy-scorpio-$CI_COMMIT_REF_SLUG
   needs:
     - job: setup-version
       artifacts: true
     - job: container-scan-scorpio
     - job: test-scorpio-image
-  services:
-    - docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce
   variables:
-    DOCKER_DRIVER: overlay2
-    DOCKER_TLS_CERTDIR: '/certs'
-  before_script:
-    - docker info
-    - echo $CI_REGISTRY_PASSWORD | docker login -u $CI_REGISTRY_USER --password-stdin $CI_REGISTRY
-  script:
-    - export SCAN_IMAGE_TAG=$CI_REGISTRY_IMAGE/scorpio:${CI_COMMIT_REF_SLUG}-${CI_PIPELINE_ID}-scan
-    - docker buildx imagetools create $SCAN_IMAGE_TAG --tag $CI_REGISTRY_IMAGE/scorpio:$REVISION
-    - docker buildx imagetools rm $SCAN_IMAGE_TAG || true
-    - |
-      if [ "$CI_COMMIT_BRANCH" = "main" ] || [ "$CI_COMMIT_BRANCH" = "staging" ] || [ "$CI_COMMIT_BRANCH" = "develop" ]; then
-        docker buildx imagetools create $CI_REGISTRY_IMAGE/scorpio:$REVISION --tag $CI_REGISTRY_IMAGE/scorpio:$CI_COMMIT_BRANCH
-      fi
-    # Nightly build: additionally tag with <branch>-nightly-<YYYYMMDD>
-    - |
-      if [ "$IS_NIGHTLY" = "true" ] && [ -n "$NIGHTLY_IMAGE_TAG" ]; then
-        docker buildx imagetools create $CI_REGISTRY_IMAGE/scorpio:$REVISION --tag $CI_REGISTRY_IMAGE/scorpio:$NIGHTLY_IMAGE_TAG
-      fi
-
-sbom-scorpio-image:
-  extends: .only-scorpio-changes
-  image: docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce
-  stage: report
-  needs:
-    - job: setup-version
-      artifacts: true
-    - job: deploy-scorpio-image
-  services:
-    - docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce
-  variables:
-    DOCKER_DRIVER: overlay2
-    DOCKER_TLS_CERTDIR: '/certs'
-  before_script:
-    - apk add --no-cache bash curl >/dev/null
-    - curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin >/dev/null
-    - docker info
-    - echo $CI_REGISTRY_PASSWORD | docker login -u $CI_REGISTRY_USER --password-stdin $CI_REGISTRY
-  script:
-    - mkdir -p scorpio/target
-    - syft registry:$CI_REGISTRY_IMAGE/scorpio:$REVISION -o cyclonedx-json > scorpio/target/scorpio-image.cdx.json
-  artifacts:
-    when: always
-    expire_in: 1 month
-    paths:
-      - scorpio/target/scorpio-image.cdx.json
+    IMAGE_NAME: scorpio
