@@ -189,8 +189,9 @@ goes and leaves every Data Set it belonged to.
 
 A version number Model Forge assigns is never assigned again. After line 3 is
 deleted the next major is 4.0.0, also when the whole artifact was deleted and is
-stored again under its URN: a pinned URN must always name the same content, and
-other artifacts and caches may still hold it. An import that preserves an
+stored again under its URN: a pinned URN always names the same version, and
+other artifacts and caches may still hold it. Its content changes only through an
+overwrite. An import that preserves an
 upstream version (XÖV) stores that version as given.
 
 ## Local Build

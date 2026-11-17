@@ -63,4 +63,29 @@ class ContractTypesTest {
         assertThat(new ImportSchemaCommand(schema, null, null, false).bump()).isEqualTo(VersionBump.PATCH);
         assertThat(new ImportSchemaCommand(schema).preserveVersion()).isFalse();
     }
+
+    @Test
+    void anOverwriteNamesTheExactVersionItReplaces() {
+        var content = objectMapper.createObjectNode();
+        String logical = "urn:core:platform:civitas:datasink:common:2630fd2b-e868-4955-88b7-fa356639b110";
+
+        for (String urn : List.of(logical, logical + ":latest")) {
+            assertThatThrownBy(() -> new OverwriteVersionCommand(
+                new ArtifactId(urn), ArtifactKind.DATA_SINK, content, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(new OverwriteVersionCommand(
+            new ArtifactId(logical + ":1.0.0"), ArtifactKind.DATA_SINK, content, null).artifactId().version())
+            .isEqualTo("1.0.0");
+    }
+
+    @Test
+    void anImportOverwriteClaimsNoVersionAndCountsFromNone() throws Exception {
+        var schema = objectMapper.readTree("{\"$defs\":{}}");
+
+        assertThatThrownBy(() -> new ImportSchemaCommand(schema, VersionBump.MINOR, "1.0.0", true, null, null, "1.0.0"))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ImportSchemaCommand(schema, VersionBump.MINOR, null, false, "1.0.0", null, "1.0.0"))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
 }

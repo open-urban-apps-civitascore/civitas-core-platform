@@ -104,8 +104,14 @@ public class DependencyGraphService {
      */
     public void registerFromRegistry(String urn) {
         String node = resolveToVersioned(urn);
-        Set<String> refs = new LinkedHashSet<>(registry.fetchArtifactRefUrns(node));
-        register(node, refs);
+        // Read under the lock: an overwrite keeps its pin, so a refresh that read before another
+        // one committed could otherwise replace the newer edges with older ones.
+        graphLock.lock();
+        try {
+            registerLocked(node, registry.fetchArtifactRefUrns(node));
+        } finally {
+            graphLock.unlock();
+        }
     }
 
     /**

@@ -1,0 +1,398 @@
+package de.civitascore.modelforge.persistence.postgres;
+
+import de.civitascore.modelforge.application.ElementCommandService;
+import de.civitascore.modelforge.application.ElementQueryService;
+import de.civitascore.modelforge.application.EmbeddedModelForgeOperations;
+import de.civitascore.modelforge.application.ReferenceExistenceValidator;
+import de.civitascore.modelforge.application.SchemaImportService;
+import de.civitascore.modelforge.application.SmartDataModelsService;
+import de.civitascore.modelforge.application.ViewService;
+import de.civitascore.modelforge.application.XRepositoryService;
+import de.civitascore.modelforge.contract.ArtifactId;
+import de.civitascore.modelforge.contract.ArtifactKind;
+import de.civitascore.modelforge.contract.CopyVersionCommand;
+import de.civitascore.modelforge.contract.CreateArtifactCommand;
+import de.civitascore.modelforge.contract.DependencyQuery;
+import de.civitascore.modelforge.contract.ImportSchemaCommand;
+import de.civitascore.modelforge.contract.OverwriteVersionCommand;
+import de.civitascore.modelforge.contract.ValidationFailedException;
+import de.civitascore.modelforge.contract.VersionBump;
+import de.civitascore.modelforge.core.port.RemoteSchemaRepository;
+import de.civitascore.modelforge.facade.ModelForge;
+import de.civitascore.modelforge.graph.DependencyGraphService;
+import de.civitascore.modelforge.graph.SchemaRefExtractor;
+import de.civitascore.modelforge.urn.UrnParser;
+import de.civitascore.modelforge.validation.CoreSchemaValidator;
+import de.civitascore.modelforge.validation.ModelValidator;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+
+/**
+ * Overwriting a stored version through the facade: the number, the version row and every
+ * Reference to it stay, while its content and its own References are replaced.
+ */
+class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
+
+    private static final String STATION = "{\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}}";
+    private static final String STATION_RENAMED = "{\"type\": \"object\", \"properties\": {\"code\": {\"type\": \"string\"}}}";
+    private static final String SENSOR = "{\"type\": \"object\", \"properties\": {\"value\": {\"type\": \"number\"}}}";
+    private static final String SENSOR_RENAMED = "{\"type\": \"object\", \"properties\": {\"reading\": {\"type\": \"number\"}}}";
+
+    private final UUID dataStructureId = UUID.randomUUID();
+
+    private ModelForge modelForge;
+    private DependencyGraphService graph;
+
+    @BeforeEach
+    void wireTheFacade() {
+        graph = new DependencyGraphService(registry);
+        var refExtractor = new SchemaRefExtractor();
+        var validator = new ModelValidator();
+        var coreSchemaValidator = new CoreSchemaValidator(mapper);
+        var references = new ReferenceExistenceValidator(registry, refExtractor);
+        modelForge = new EmbeddedModelForgeOperations(
+            new SchemaImportService(validator, mapper, registry, urns, refExtractor, graph, references,
+                mock(RemoteSchemaRepository.class), coreSchemaValidator),
+            new ElementQueryService(registry),
+            new ElementCommandService(registry, graph, refExtractor, validator),
+            mock(ViewService.class),
+            validator,
+            coreSchemaValidator,
+            references,
+            graph,
+            registry,
+            mock(SmartDataModelsService.class),
+            mock(XRepositoryService.class),
+            urns);
+    }
+
+    @Test
+    @DisplayName("An overwrite replaces content and References and keeps the version row and its number")
+    void overwriteReplacesContentAndReferencesKeepingTheVersion() {
+        String source = structure(UUID.randomUUID());
+        String target = structure(UUID.randomUUID());
+        String pin = createMapping(source, source);
+        String logical = UrnParser.logicalUrn(pin);
+        Object versionId = versionRow(logical).get("id");
+        Object highWater = rows("version_high_water");
+        insertGeneratedRepresentation(versionId);
+
+        String overwritten = modelForge.overwriteVersion(new OverwriteVersionCommand(
+            new ArtifactId(pin), ArtifactKind.MAPPING, mapping(source, target), null)).artifactId().value();
+
+        assertThat(overwritten).isEqualTo(pin);
+        assertThat(versionsOf(logical)).containsExactly("1.0.0");
+        assertThat(versionRow(logical).get("id")).isEqualTo(versionId);
+        assertThat(storedContent(logical, "1.0.0")).contains(target);
+        assertThat(registry.referencesByType(pin).get("mapping-target")).containsExactly(target);
+        assertThat(rows("version_high_water")).isEqualTo(highWater);
+        assertThat(generatedRepresentations(versionId))
+            .as("a projection of the replaced content must not survive it")
+            .isZero();
+        assertThat(graph.getDependencies(pin)).contains(target);
+    }
+
+    @Test
+    @DisplayName("A Reference that pins the overwritten version stays linked to it")
+    void referencesToAnOverwrittenVersionStayLinked() {
+        String sink = createFrostSink("Store");
+        String pipeline = modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.PIPELINE, "Flow",
+            mapper.readTree("""
+                {"nodes": [{"id": "n1", "kind": "sink", "sinkRef": "%s"}], "edges": []}
+                """.formatted(sink)))).artifactId().value();
+        UUID linkedBefore = sinkTargetVersionOf(pipeline);
+
+        modelForge.overwriteVersion(new OverwriteVersionCommand(
+            new ArtifactId(sink), ArtifactKind.DATA_SINK, frostSink("Archive"), null));
+
+        assertThat(sinkTargetVersionOf(pipeline)).isNotNull().isEqualTo(linkedBefore);
+        assertThat(modelForge.deletionBlockers(new ArtifactId(UrnParser.logicalUrn(sink))))
+            .containsExactly(UrnParser.logicalUrn(pipeline));
+    }
+
+    @Test
+    @DisplayName("Identical content writes nothing, and a version the registry does not hold is refused")
+    void identicalOverwriteWritesNothingAndAnUnheldVersionIsRefused() {
+        String sink = createFrostSink("Store");
+        var before = snapshot();
+
+        modelForge.overwriteVersion(new OverwriteVersionCommand(
+            new ArtifactId(sink), ArtifactKind.DATA_SINK, frostSink("Store"), null));
+
+        assertThat(snapshot()).isEqualTo(before);
+        assertThatThrownBy(() -> modelForge.overwriteVersion(new OverwriteVersionCommand(
+            new ArtifactId(UrnParser.withVersion(UrnParser.logicalUrn(sink), "2.0.0")), ArtifactKind.DATA_SINK,
+            frostSink("Archive"), null)))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("Overwriting an older version keeps the current version and the artifact's name")
+    void overwriteOfAnOlderVersionKeepsCurrentAndName() {
+        String logical = UrnParser.logicalUrn(createFrostSink("Store"));
+        registry.storeDataSink(logical, stamped(logical, frostSink("Archive")), VersionBump.MAJOR);
+
+        modelForge.overwriteVersion(new OverwriteVersionCommand(
+            new ArtifactId(UrnParser.withVersion(logical, "1.0.0")), ArtifactKind.DATA_SINK, frostSink("Draft"), null));
+
+        assertThat(registry.resolveReference(logical)).contains(UrnParser.withVersion(logical, "2.0.0"));
+        assertThat(registry.displayNames(List.of(logical))).containsEntry(logical, "Archive");
+        assertThat(storedContent(logical, "1.0.0")).contains("Draft");
+    }
+
+    @Test
+    @DisplayName("Two concurrent links into one Data Set keep both members")
+    void concurrentManifestLinksKeepBothMembers() throws Exception {
+        String dataSet = modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.DATA_SET, "Weather",
+            mapper.readTree("{\"title\": \"Weather\"}"))).artifactId().value();
+        String first = createFrostSink("First");
+        String second = createFrostSink("Second");
+        var firstLinked = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+
+        CompletableFuture<Void> firstLink = CompletableFuture.runAsync(() -> registry.inTransaction(() -> {
+            modelForge.linkToDataSet(new ArtifactId(dataSet), new ArtifactId(first));
+            firstLinked.countDown();
+            await(release);
+            return null;
+        }));
+        await(firstLinked);
+        CompletableFuture<Void> secondLink = CompletableFuture.runAsync(
+            () -> modelForge.linkToDataSet(new ArtifactId(dataSet), new ArtifactId(second)));
+        awaitAdvisoryLockWaiter();
+        release.countDown();
+        firstLink.get(30, TimeUnit.SECONDS);
+        secondLink.get(30, TimeUnit.SECONDS);
+
+        String manifest = UrnParser.logicalUrn(dataSet);
+        assertThat(versionsOf(manifest)).containsExactly("1.0.0");
+        assertThat(registry.dataSetMemberships(first)).containsExactly(manifest);
+        assertThat(registry.dataSetMemberships(second)).containsExactly(manifest);
+    }
+
+    @Test
+    @DisplayName("An import overwrite keeps the grouping version, and members another version holds stay")
+    void importOverwriteKeepsGroupingVersionAndLeavesSharedMembersAlone() {
+        String first = library(null, "Station", STATION, "Sensor", SENSOR);
+        String structure = UrnParser.logicalUrn(first);
+        String second = modelForge.copyVersion(new CopyVersionCommand(new ArtifactId(first))).artifactId().value();
+        String sensor = UrnParser.logicalUrn(urns.member(dataStructureId, "Sensor"));
+        String sensorInFirst = memberPin(structure, "1.0.0", sensor);
+        library(UrnParser.versionFromUrn(second), "Station", STATION, "Sensor", SENSOR_RENAMED);
+        List<String> sensorVersions = versionsOf(sensor);
+
+        String overwritten = library("1.0.0", "Station", STATION_RENAMED, "Sensor", SENSOR);
+
+        assertThat(overwritten).isEqualTo(first);
+        assertThat(versionsOf(structure)).containsExactly("1.0.0", "2.0.0");
+        assertThat(memberPin(structure, "1.0.0", sensor))
+            .as("an unchanged member keeps the pin this version held, though a newer one exists")
+            .isEqualTo(sensorInFirst);
+        assertThat(versionsOf(sensor)).isEqualTo(sensorVersions);
+        String station = UrnParser.logicalUrn(urns.member(dataStructureId, "Station"));
+        assertThat(registry.fetch(memberPin(structure, "2.0.0", station)).orElseThrow().toString())
+            .as("the other grouping version keeps its member content")
+            .contains("\"id\"")
+            .doesNotContain("\"code\"");
+    }
+
+    @Test
+    @DisplayName("An import overwrite refuses a document with a shape of its own, with or without a Data Structure id")
+    void importOverwriteRefusesADocumentWithAShapeOfItsOwn() {
+        library(null, "Station", STATION);
+        var before = snapshot();
+        JsonNode rooted = mapper.readTree("""
+            {"title": "Weather", "type": "object", "properties": {"station": {"$ref": "#/$defs/Station"}},
+             "$defs": {"Station": %s}}
+            """.formatted(STATION));
+        JsonNode inlineUnderStructureId = mapper.readTree("""
+            {"$id": "%s", "title": "Weather", "type": "object", "properties": {"name": {"type": "string"}},
+             "$defs": {"Station": %s}}
+            """.formatted(UrnParser.logicalUrn(urns.dataStructure(dataStructureId)), STATION));
+        JsonNode libraryWithTopLevelRule = mapper.readTree("""
+            {"$id": "%s", "title": "Weather", "$ref": "#/$defs/Station", "unevaluatedProperties": false,
+             "$defs": {"Station": %s}}
+            """.formatted(UrnParser.logicalUrn(urns.dataStructure(dataStructureId)), STATION));
+
+        for (JsonNode document : List.of(rooted, inlineUnderStructureId, libraryWithTopLevelRule)) {
+            assertThatThrownBy(() -> modelForge.importSchema(new ImportSchemaCommand(
+                document, VersionBump.MINOR, null, false, null, dataStructureId, "1.0.0")))
+                .isInstanceOf(ValidationFailedException.class);
+        }
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("An overwrite that rolls back leaves the dependency graph as it was")
+    void rolledBackOverwriteLeavesTheGraphEdges() {
+        String source = structure(UUID.randomUUID());
+        String target = structure(UUID.randomUUID());
+        String pin = createMapping(source, source);
+
+        assertThatThrownBy(() -> registry.inTransaction(() -> {
+            modelForge.overwriteVersion(new OverwriteVersionCommand(
+                new ArtifactId(pin), ArtifactKind.MAPPING, mapping(source, target), null));
+            throw new IllegalStateException("roll back");
+        })).hasMessage("roll back");
+
+        assertThat(modelForge.dependencies(new DependencyQuery(new ArtifactId(pin))).edges())
+            .extracting(edge -> edge.target().value())
+            .containsOnly(source);
+    }
+
+    @Test
+    @DisplayName("A model stored as a root Element is overwritten under the same pin")
+    void elementOverwriteKeepsThePin() {
+        String root = modelForge.importSchema(new ImportSchemaCommand(mapper.readTree("""
+            {"title": "Weather", "type": "object", "properties": {"id": {"type": "string"}}}
+            """), VersionBump.MAJOR, null, false, null, dataStructureId)).rootArtifactId().value();
+
+        String overwritten = modelForge.overwriteVersion(new OverwriteVersionCommand(new ArtifactId(root),
+            ArtifactKind.ELEMENT, mapper.readTree("""
+                {"title": "Weather", "type": "object", "properties": {"code": {"type": "string"}}}
+                """), null)).artifactId().value();
+
+        assertThat(overwritten).isEqualTo(root);
+        assertThat(versionsOf(UrnParser.logicalUrn(root))).containsExactly("1.0.0");
+        assertThat(storedContent(UrnParser.logicalUrn(root), "1.0.0")).contains("code").doesNotContain("\"id\"");
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    /** Imports a {@code $defs} library under the test's Data Structure id, members given as key, schema. */
+    private String library(String overwriteVersion, String... members) {
+        StringBuilder defs = new StringBuilder();
+        for (int i = 0; i < members.length; i += 2) {
+            defs.append(i == 0 ? "" : ", ").append("\"%s\": %s".formatted(members[i], members[i + 1]));
+        }
+        JsonNode document = mapper.readTree("""
+            {"title": "Weather", "$ref": "#/$defs/Station", "$defs": {%s}}
+            """.formatted(defs));
+        VersionBump bump = overwriteVersion == null ? VersionBump.MAJOR : VersionBump.MINOR;
+        return modelForge.importSchema(new ImportSchemaCommand(
+            document, bump, null, false, null, dataStructureId, overwriteVersion)).rootArtifactId().value();
+    }
+
+    /** A Data Structure with one member, under its own id. */
+    private String structure(UUID id) {
+        return modelForge.importSchema(new ImportSchemaCommand(mapper.readTree("""
+            {"title": "S", "$ref": "#/$defs/Station", "$defs": {"Station": %s}}
+            """.formatted(STATION)), VersionBump.MAJOR, null, false, null, id)).rootArtifactId().value();
+    }
+
+    private String memberPin(String structure, String version, String memberLogical) {
+        return registry.ownedMemberUrns(structure, version).stream()
+            .filter(pin -> UrnParser.logicalUrn(pin).equals(memberLogical))
+            .findFirst()
+            .orElseThrow();
+    }
+
+    private String createMapping(String source, String target) {
+        return modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.MAPPING, "Map",
+            mapping(source, target))).artifactId().value();
+    }
+
+    private JsonNode mapping(String source, String target) {
+        return mapper.readTree("""
+            {"source": "%s", "target": "%s", "fields": {}}
+            """.formatted(source, target));
+    }
+
+    private String createFrostSink(String title) {
+        return modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.DATA_SINK, title, frostSink(title)))
+            .artifactId().value();
+    }
+
+    private JsonNode frostSink(String title) {
+        return mapper.readTree("{\"title\": \"%s\", \"connectionType\": \"frost\"}".formatted(title));
+    }
+
+    private JsonNode stamped(String logical, JsonNode sink) {
+        var copy = (tools.jackson.databind.node.ObjectNode) sink.deepCopy();
+        copy.put("$schema", "https://civitasconnect.digital/core/datasink/v1");
+        copy.put("id", logical);
+        return copy;
+    }
+
+    private java.util.Map<String, Object> versionRow(String logical) {
+        return jdbc.sql("""
+                select v.* from model_forge.artifact_version v
+                  join model_forge.artifact a on a.id = v.artifact_id
+                 where a.logical_urn = :urn
+                """)
+            .param("urn", logical)
+            .query()
+            .singleRow();
+    }
+
+    private void insertGeneratedRepresentation(Object versionId) {
+        jdbc.sql("""
+                insert into model_forge.artifact_representation
+                    (id, version_id, format, content_jsonb, generation, created_at)
+                values (:id, :vid, 'jsonschema', '{}'::jsonb, 'generated', now())
+                """)
+            .param("id", UUID.randomUUID())
+            .param("vid", versionId)
+            .update();
+    }
+
+    private int generatedRepresentations(Object versionId) {
+        return jdbc.sql("""
+                select count(*) from model_forge.artifact_representation
+                 where version_id = :vid and generation = 'generated'
+                """)
+            .param("vid", versionId)
+            .query(Integer.class)
+            .single();
+    }
+
+    private UUID sinkTargetVersionOf(String pipelinePin) {
+        return jdbc.sql("""
+                select r.target_version_id from model_forge.artifact_reference r
+                  join model_forge.artifact_version v on v.id = r.from_version_id
+                  join model_forge.artifact a on a.id = v.artifact_id
+                 where a.logical_urn = :urn and r.reference_type = 'pipeline-node'
+                """)
+            .param("urn", UrnParser.logicalUrn(pipelinePin))
+            .query(UUID.class)
+            .single();
+    }
+
+    /** Waits until a transaction blocks on an advisory lock, which is where the second link must wait. */
+    private void awaitAdvisoryLockWaiter() {
+        Instant deadline = Instant.now().plus(Duration.ofSeconds(30));
+        while (jdbc.sql("select count(*) from pg_locks where locktype = 'advisory' and not granted")
+                .query(Integer.class).single() == 0) {
+            if (Instant.now().isAfter(deadline)) {
+                throw new AssertionError("the second link never waited for the Data Set's lock");
+            }
+            Thread.onSpinWait();
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(30, TimeUnit.SECONDS)) {
+                throw new AssertionError("timed out");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+}

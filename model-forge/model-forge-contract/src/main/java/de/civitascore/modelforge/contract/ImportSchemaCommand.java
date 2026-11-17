@@ -33,16 +33,31 @@ import java.util.UUID;
  *     the root Element with this UUID. Either way its {@code $id} is replaced, and every
  *     {@code $defs} member gets an Element URN derived from the UUID and the member key, whatever
  *     {@code $id} the document carried. {@code null} keeps the document's own identities.
+ * @param overwriteVersion the stored version of the DataStructure grouping that the import
+ *     replaces in place instead of adding a version. Only a pure {@code $defs} library is accepted
+ *     then. A changed member Element still gets a new version, and an unchanged one keeps the
+ *     version this grouping version holds. {@code null} adds a version as {@code bump} says.
  */
 public record ImportSchemaCommand(
     JsonNode schema, VersionBump bump, String version, boolean preserveVersion,
-    String bumpFromVersion, UUID dataStructureId) {
+    String bumpFromVersion, UUID dataStructureId, String overwriteVersion) {
 
     public ImportSchemaCommand {
         Objects.requireNonNull(schema, "schema");
         if (bump == null) {
             bump = VersionBump.PATCH;
         }
+        if (overwriteVersion != null && (preserveVersion || bumpFromVersion != null)) {
+            throw new IllegalArgumentException(
+                "An overwrite keeps the version it names; it claims no version and counts from none");
+        }
+    }
+
+    /** Adding a version. */
+    public ImportSchemaCommand(
+        JsonNode schema, VersionBump bump, String version, boolean preserveVersion,
+        String bumpFromVersion, UUID dataStructureId) {
+        this(schema, bump, version, preserveVersion, bumpFromVersion, dataStructureId, null);
     }
 
     public ImportSchemaCommand(JsonNode schema) {

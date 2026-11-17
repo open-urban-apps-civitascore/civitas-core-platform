@@ -24,6 +24,7 @@ import de.civitascore.modelforge.contract.ValidateInstanceCommand;
 import de.civitascore.modelforge.contract.ValidateSchemaCommand;
 import de.civitascore.modelforge.contract.ValidationFailedException;
 import de.civitascore.modelforge.contract.NonConformingArtifact;
+import de.civitascore.modelforge.contract.OverwriteVersionCommand;
 import de.civitascore.modelforge.contract.ValidationResult;
 import de.civitascore.modelforge.contract.XRepositoryHit;
 import de.civitascore.modelforge.contract.XRepositorySearchQuery;
@@ -222,6 +223,22 @@ public interface ModelForge {
      *     unresolved {@code x-core-ref} foreign key
      */
     ArtifactWriteResult saveArtifact(SaveArtifactCommand command);
+
+    /**
+     * Replaces the content of a stored version and the References it holds, and returns the same
+     * pin with the version's outgoing {@link ArtifactWriteResult#dependencies() dependency lists}.
+     * No number is assigned, and References to the version stay, so every pin of it reads the new
+     * content afterwards. Stamping, validation and DataSet linking are those of
+     * {@link #saveArtifact}. Content identical to the stored content writes nothing. The
+     * dependency graph that {@link #dependencies} and {@link #closure} read takes the new
+     * References over once the surrounding transaction commits.
+     *
+     * @throws IllegalArgumentException when the registry does not hold the version, when its stored
+     *     format differs, or when the content is an XSD document
+     * @throws ValidationFailedException when the content fails schema validation or has an
+     *     unresolved {@code x-core-ref} foreign key
+     */
+    ArtifactWriteResult overwriteVersion(OverwriteVersionCommand command);
 
     /**
      * Copies one version of an artifact to a new version, with its content, every stored format and

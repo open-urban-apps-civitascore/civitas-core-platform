@@ -6,6 +6,7 @@ import de.civitascore.modelforge.graph.DependencyGraphService;
 import de.civitascore.modelforge.graph.SchemaRefExtractor;
 import de.civitascore.modelforge.contract.VersionBump;
 import de.civitascore.modelforge.core.port.ArtifactRegistry;
+import de.civitascore.modelforge.core.port.VersionAssignment;
 import de.civitascore.modelforge.core.port.RemoteSchemaRepository;
 import de.civitascore.modelforge.urn.UrnParser;
 import de.civitascore.modelforge.urn.UrnService;
@@ -224,7 +225,7 @@ class SchemaImportServiceTest {
         }
         when(registry.storeElement(any(), anySet(), anySet(), nullable(String.class), any(VersionBump.class)))
             .thenReturn("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752:1.0.0");
-        when(registry.storeDataStructure(anyString(), any(), any(VersionBump.class), nullable(String.class)))
+        when(registry.storeDataStructure(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> inv.getArgument(0) + ":1.0.0");
 
         SchemaImportResult result = svc.importSchema(new SchemaImportRequest(schema));
@@ -240,7 +241,7 @@ class SchemaImportServiceTest {
 
         // The stored DataStructure is a $defs library of URN-$refs — no root shape.
         ArgumentCaptor<JsonNode> ds = ArgumentCaptor.forClass(JsonNode.class);
-        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionBump.class), nullable(String.class));
+        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionAssignment.class));
         JsonNode content = ds.getValue();
         assertThat(content.path("$schema").asText())
             .isEqualTo("https://json-schema.org/draft/2020-12/schema");
@@ -264,13 +265,13 @@ class SchemaImportServiceTest {
         // The caller authored 2.0.0 throughout; the write assigns 1.0.1.
         when(registry.storeElement(any(), anySet(), anySet(), nullable(String.class), any(VersionBump.class)))
             .thenReturn("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752:1.0.1");
-        when(registry.storeDataStructure(anyString(), any(), any(VersionBump.class), nullable(String.class)))
+        when(registry.storeDataStructure(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> inv.getArgument(0) + ":1.0.1");
 
         svc.importSchema(new SchemaImportRequest(schema));
 
         ArgumentCaptor<JsonNode> ds = ArgumentCaptor.forClass(JsonNode.class);
-        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionBump.class), nullable(String.class));
+        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionAssignment.class));
         JsonNode content = ds.getValue();
         assertThat(content.path("$defs").path("Person").path("$ref").asText())
             .isEqualTo("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752:1.0.1");
@@ -289,7 +290,7 @@ class SchemaImportServiceTest {
         JsonNode schema = versionedDataStructureRootSchema();
         when(registry.storeElement(any(), anySet(), anySet(), nullable(String.class), any(VersionBump.class)))
             .thenReturn("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752:1.0.1");
-        when(registry.storeDataStructure(anyString(), any(), any(VersionBump.class), nullable(String.class)))
+        when(registry.storeDataStructure(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> inv.getArgument(0) + ":1.0.1");
 
         svc.importSchema(new SchemaImportRequest(schema));
@@ -301,7 +302,7 @@ class SchemaImportServiceTest {
             .isEqualTo("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752");
 
         ArgumentCaptor<JsonNode> ds = ArgumentCaptor.forClass(JsonNode.class);
-        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionBump.class), nullable(String.class));
+        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionAssignment.class));
         assertThat(ds.getValue().path("$id").asText())
             .isEqualTo("urn:core:platform:civitas:datastructure:common:8f00c12e-4873-8f40-85b8-5b74dd19aea2");
     }
@@ -342,14 +343,14 @@ class SchemaImportServiceTest {
         when(registry.storeElement(any(), anySet(), anySet(), nullable(String.class),
             any(VersionBump.class)))
             .thenReturn("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752:2.0.0");
-        when(registry.storeDataStructure(anyString(), any(), any(VersionBump.class), nullable(String.class)))
+        when(registry.storeDataStructure(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> inv.getArgument(0) + ":2.0.0");
 
         svc.importSchema(new SchemaImportRequest(schema, VersionBump.MAJOR));
 
         verify(registry).storeElement(any(), anySet(), anySet(), nullable(String.class),
             eq(VersionBump.MAJOR));
-        verify(registry).storeDataStructure(anyString(), any(), eq(VersionBump.MAJOR), nullable(String.class));
+        verify(registry).storeDataStructure(anyString(), any(), eq(new VersionAssignment.Bump(VersionBump.MAJOR, null)));
     }
 
     /**
@@ -371,7 +372,7 @@ class SchemaImportServiceTest {
               }
             }
             """.formatted(referenced, referenced));
-        when(registry.storeDataStructure(anyString(), any(), any(VersionBump.class), nullable(String.class)))
+        when(registry.storeDataStructure(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> inv.getArgument(0) + ":1.0.1");
 
         svc.importSchema(new SchemaImportRequest(schema));
@@ -380,7 +381,7 @@ class SchemaImportServiceTest {
         verify(registry).storeElement(element.capture(), anySet(), anySet(), nullable(String.class), any(VersionBump.class));
         assertThat(element.getValue().path("title").asText()).isEqualTo("Address");
         ArgumentCaptor<JsonNode> ds = ArgumentCaptor.forClass(JsonNode.class);
-        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionBump.class), nullable(String.class));
+        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionAssignment.class));
         assertThat(ds.getValue().path("$defs").path("Person").path("$ref").asText()).isEqualTo(referenced);
         assertThat(ds.getValue().path("$ref").asText()).isEqualTo(referenced);
     }
@@ -392,14 +393,14 @@ class SchemaImportServiceTest {
         when(registry.storeElement(any(), anySet(), anySet(), nullable(String.class),
             any(VersionBump.class)))
             .thenReturn("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752:1.0.1");
-        when(registry.storeDataStructure(anyString(), any(), any(VersionBump.class), nullable(String.class)))
+        when(registry.storeDataStructure(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> inv.getArgument(0) + ":1.0.1");
 
         svc.importSchema(new SchemaImportRequest(schema));
 
         verify(registry).storeElement(any(), anySet(), anySet(), nullable(String.class),
             eq(VersionBump.PATCH));
-        verify(registry).storeDataStructure(anyString(), any(), eq(VersionBump.PATCH), nullable(String.class));
+        verify(registry).storeDataStructure(anyString(), any(), eq(new VersionAssignment.Bump(VersionBump.PATCH, null)));
     }
 
     /** A datastructure-rooted model with one member class. */
@@ -549,7 +550,7 @@ class SchemaImportServiceTest {
 
         ArgumentCaptor<String> urn = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<JsonNode> manifest = ArgumentCaptor.forClass(JsonNode.class);
-        verify(registry).storeDataStructure(urn.capture(), manifest.capture(), any(VersionBump.class), nullable(String.class));
+        verify(registry).storeDataStructure(urn.capture(), manifest.capture(), any(VersionAssignment.class));
 
         // Stored under the logical datastructure URN that reuses the root Element's UUID (so
         // re-imports version the same grouping).
@@ -769,7 +770,7 @@ class SchemaImportServiceTest {
 
         // The DataStructure still groups every def (as $defs member $refs), borrowing the first def's identity.
         ArgumentCaptor<JsonNode> manifest = ArgumentCaptor.forClass(JsonNode.class);
-        verify(registry).storeDataStructure(anyString(), manifest.capture(), any(VersionBump.class), nullable(String.class));
+        verify(registry).storeDataStructure(anyString(), manifest.capture(), any(VersionAssignment.class));
         assertThat(manifest.getValue().path("$defs").toString())
             .contains(urnOf(stored, "Alpha"), urnOf(stored, "Beta"));
     }
@@ -798,7 +799,7 @@ class SchemaImportServiceTest {
         SchemaImportResult result = svc.importSchema(new SchemaImportRequest(schema));
 
         assertThat(result.diagnostics()).isNotEmpty();
-        verify(registry, never()).storeDataStructure(anyString(), any(), any(VersionBump.class), nullable(String.class));
+        verify(registry, never()).storeDataStructure(anyString(), any(), any(VersionAssignment.class));
         verify(registry, never()).storeElement(any(), anySet(), anySet(), nullable(String.class), any(VersionBump.class));
     }
 
@@ -976,13 +977,13 @@ class SchemaImportServiceTest {
         }
         when(registry.storeElement(any(), anySet(), anySet(), nullable(String.class), any(VersionBump.class)))
             .thenReturn("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752:1.0.1");
-        when(registry.storeDataStructure(anyString(), any(), any(VersionBump.class), nullable(String.class)))
+        when(registry.storeDataStructure(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> inv.getArgument(0) + ":1.0.1");
 
         svc.importSchema(new SchemaImportRequest(schema));
 
         ArgumentCaptor<JsonNode> ds = ArgumentCaptor.forClass(JsonNode.class);
-        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionBump.class), nullable(String.class));
+        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionAssignment.class));
         assertThat(ds.getValue().path("$ref").asText())
             .isEqualTo("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752:1.0.1");
     }
@@ -996,13 +997,13 @@ class SchemaImportServiceTest {
     void automaticGroupingReferencesTheVersionsTheMemberWritesAssigned() {
         when(registry.storeElement(any(), anySet(), anySet(), nullable(String.class), any(VersionBump.class)))
             .thenAnswer(inv -> inv.getArgument(0, JsonNode.class).path("$id").asText() + ":3.1.4");
-        when(registry.storeDataStructure(anyString(), any(), any(VersionBump.class), nullable(String.class)))
+        when(registry.storeDataStructure(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> inv.getArgument(0) + ":3.1.4");
 
         svc.importSchema(new SchemaImportRequest(catalog()));
 
         ArgumentCaptor<JsonNode> ds = ArgumentCaptor.forClass(JsonNode.class);
-        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionBump.class), nullable(String.class));
+        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionAssignment.class));
         JsonNode defs = ds.getValue().path("$defs");
         assertThat(defs.isObject()).isTrue();
         assertThat(defs.properties()).isNotEmpty();

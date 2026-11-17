@@ -17,6 +17,7 @@ import de.civitascore.modelforge.contract.SaveArtifactCommand;
 import de.civitascore.modelforge.contract.ValidationFailedException;
 import de.civitascore.modelforge.contract.VersionBump;
 import de.civitascore.modelforge.core.port.ArtifactRegistry;
+import de.civitascore.modelforge.core.port.VersionAssignment;
 import de.civitascore.modelforge.core.port.ArtifactSearchResult;
 import de.civitascore.modelforge.graph.DependencyGraphService;
 import de.civitascore.modelforge.graph.SchemaRefExtractor;
@@ -159,14 +160,14 @@ class EmbeddedModelForgeOperationsTest {
         var artifactId = new ArtifactId("urn:core:platform:civitas:element:common:36b5df47-c3f5-86fd-9428-4597d8cd4d36:1.0.0");
         // Model Forge assigns the version INSIDE the write and returns the pin with it — the
         // facade uses that returned pin directly, without any resolveReference read-back.
-        when(registry.storeElement(any(), anySet(), anySet(), isNull(), eq(de.civitascore.modelforge.contract.VersionBump.PATCH), isNull()))
+        when(registry.storeElement(any(), anySet(), anySet(), isNull(), eq(new VersionAssignment.Bump(de.civitascore.modelforge.contract.VersionBump.PATCH, null))))
             .thenReturn("urn:core:platform:civitas:element:common:36b5df47-c3f5-86fd-9428-4597d8cd4d36:1.0.0");
 
         var result = operations.saveArtifact(
             new SaveArtifactCommand(artifactId, ArtifactKind.ELEMENT, schema, VersionBump.PATCH));
 
         assertThat(result.artifactId()).isEqualTo(artifactId);
-        verify(registry).storeElement(any(), anySet(), anySet(), isNull(), eq(de.civitascore.modelforge.contract.VersionBump.PATCH), isNull());
+        verify(registry).storeElement(any(), anySet(), anySet(), isNull(), eq(new VersionAssignment.Bump(de.civitascore.modelforge.contract.VersionBump.PATCH, null)));
         verify(registry, org.mockito.Mockito.never()).resolveReference(anyString());
     }
 
@@ -187,7 +188,7 @@ class EmbeddedModelForgeOperationsTest {
         assertThat(result.artifactId()).isEqualTo(artifactId);
         verify(registry).storeXsdElement(anyString(), eq("<xs:schema/>"), anySet(), any(de.civitascore.modelforge.contract.VersionBump.class));
         verify(registry, org.mockito.Mockito.never())
-            .storeElement(any(), anySet(), anySet(), isNull(), any(de.civitascore.modelforge.contract.VersionBump.class), isNull());
+            .storeElement(any(), anySet(), anySet(), isNull(), any(VersionAssignment.class));
     }
 
     @Test
@@ -198,7 +199,7 @@ class EmbeddedModelForgeOperationsTest {
         // read-back could not see the write and returned an unversioned URN.
         JsonNode schema = mapper.createObjectNode().put("type", "object");
         var logicalId = new ArtifactId("urn:core:platform:civitas:element:common:36b5df47-c3f5-86fd-9428-4597d8cd4d36");
-        when(registry.storeElement(any(), anySet(), anySet(), isNull(), any(de.civitascore.modelforge.contract.VersionBump.class), isNull()))
+        when(registry.storeElement(any(), anySet(), anySet(), isNull(), any(VersionAssignment.class)))
             .thenReturn("urn:core:platform:civitas:element:common:36b5df47-c3f5-86fd-9428-4597d8cd4d36:1.3.0");
 
         var result = operations.saveArtifact(
@@ -225,7 +226,7 @@ class EmbeddedModelForgeOperationsTest {
 
         assertThat(result.artifactId()).isEqualTo(logicalArtifactId);
         var contentCaptor = org.mockito.ArgumentCaptor.forClass(JsonNode.class);
-        verify(registry).storeElement(contentCaptor.capture(), anySet(), anySet(), isNull(), eq(de.civitascore.modelforge.contract.VersionBump.PATCH), isNull());
+        verify(registry).storeElement(contentCaptor.capture(), anySet(), anySet(), isNull(), eq(new VersionAssignment.Bump(de.civitascore.modelforge.contract.VersionBump.PATCH, null)));
         assertThat(contentCaptor.getValue().path("$id").asText()).isEqualTo(logicalArtifactId.value());
     }
 
@@ -236,14 +237,14 @@ class EmbeddedModelForgeOperationsTest {
         // saveArtifact stamps $schema + the minted id into a COPY before storing, so the stored doc is
         // not the caller's original. This test asserts only the ROUTING (MAPPING → storeMapping); the
         // doc stamping itself is covered by createArtifactStampsTheMintedUrnIntoTheDocument.
-        when(registry.storeMapping(anyString(), any(), eq(de.civitascore.modelforge.contract.VersionBump.MINOR)))
+        when(registry.storeMapping(anyString(), any(), eq(new VersionAssignment.Bump(de.civitascore.modelforge.contract.VersionBump.MINOR, null))))
             .thenReturn("urn:example:mapping:m1:1.0.0");
 
         var result = operations.saveArtifact(
             new SaveArtifactCommand(artifactId, ArtifactKind.MAPPING, content, VersionBump.MINOR));
 
         assertThat(result.artifactId()).isEqualTo(artifactId);
-        verify(registry).storeMapping(anyString(), any(), eq(de.civitascore.modelforge.contract.VersionBump.MINOR));
+        verify(registry).storeMapping(anyString(), any(), eq(new VersionAssignment.Bump(de.civitascore.modelforge.contract.VersionBump.MINOR, null)));
     }
 
     @Test
@@ -350,6 +351,7 @@ class EmbeddedModelForgeOperationsTest {
 
     private void manifestExists() {
         when(registry.fetch(MINE.value())).thenReturn(Optional.of(mapper.createObjectNode()));
+        when(registry.resolveReference(MINE.value())).thenReturn(Optional.of(MINE.value() + ":1.0.0"));
     }
 
     @Test
@@ -362,7 +364,7 @@ class EmbeddedModelForgeOperationsTest {
             .isInstanceOf(ValidationFailedException.class)
             .as("the Data Set holding it stays unnamed")
             .hasMessageNotContaining(THEIRS);
-        verify(registry, org.mockito.Mockito.never()).storeDataSet(anyString(), any(), any());
+        verify(registry, org.mockito.Mockito.never()).storeDataSet(anyString(), any(), any(VersionAssignment.class));
     }
 
     @Test
@@ -388,7 +390,7 @@ class EmbeddedModelForgeOperationsTest {
 
         operations.linkToDataSet(MINE, MAPPING);
 
-        verify(registry).storeDataSet(eq(MINE.value()), any(), eq(VersionBump.MINOR));
+        verify(registry).storeDataSet(eq(MINE.value()), any(), eq(new VersionAssignment.Overwrite("1.0.0")));
     }
 
     @Test
@@ -400,7 +402,7 @@ class EmbeddedModelForgeOperationsTest {
 
         // The one-Data-Set rule is the Mapping's alone: every other kind has a record and rights of
         // its own, so sharing one discloses nothing.
-        verify(registry).storeDataSet(eq(MINE.value()), any(), eq(VersionBump.MINOR));
+        verify(registry).storeDataSet(eq(MINE.value()), any(), eq(new VersionAssignment.Overwrite("1.0.0")));
     }
 
     @Test
@@ -694,7 +696,7 @@ class EmbeddedModelForgeOperationsTest {
     @Test
     void createArtifactMintsDistinctIdentitiesForEqualNames() {
         // The write itself returns the assigned versioned pin.
-        when(registry.storeMapping(anyString(), any(), any()))
+        when(registry.storeMapping(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> UrnParser.withVersion(UrnParser.logicalUrn(inv.getArgument(0)), "1.0.0"));
         JsonNode content = mapper.createObjectNode().put("source", "urn:core:x");
 
@@ -711,7 +713,7 @@ class EmbeddedModelForgeOperationsTest {
 
     @Test
     void createArtifactBuildsTheUrnFromTheGivenId() {
-        when(registry.storeDataSink(anyString(), any(), any()))
+        when(registry.storeDataSink(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> UrnParser.withVersion(UrnParser.logicalUrn(inv.getArgument(0)), "1.0.0"));
         UUID sinkId = UUID.fromString("6f1d2c3b-4a5e-4f60-8172-93a4b5c6d7e8");
 
@@ -725,7 +727,7 @@ class EmbeddedModelForgeOperationsTest {
     /** Without this, an artifact created from a document without a title is listed by its UUID. */
     @Test
     void createArtifactRecordsTheDisplayNameOnlyWhenTheDocumentHasNoTitle() {
-        when(registry.storeMapping(anyString(), any(), any()))
+        when(registry.storeMapping(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> UrnParser.withVersion(UrnParser.logicalUrn(inv.getArgument(0)), "1.0.0"));
 
         var untitled = operations.createArtifact(new CreateArtifactCommand(
@@ -740,7 +742,7 @@ class EmbeddedModelForgeOperationsTest {
     /** Without this, an artifact created from a document with an empty title is listed by its UUID. */
     @Test
     void createArtifactRecordsTheDisplayNameWhenTheDocumentTitleIsBlank() {
-        when(registry.storeMapping(anyString(), any(), any()))
+        when(registry.storeMapping(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> UrnParser.withVersion(UrnParser.logicalUrn(inv.getArgument(0)), "1.0.0"));
 
         var blankTitled = operations.createArtifact(new CreateArtifactCommand(
@@ -751,7 +753,7 @@ class EmbeddedModelForgeOperationsTest {
 
     @Test
     void writeResultsCarryTheDependencyListsGroupedByReferenceType() {
-        when(registry.storeMapping(anyString(), any(), any()))
+        when(registry.storeMapping(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> UrnParser.withVersion(UrnParser.logicalUrn(inv.getArgument(0)), "1.0.0"));
         String source = "urn:core:platform:civitas:element:common:4c7d57f1-1920-8101-98cb-4977899ef805:1.0.0";
         String target = "urn:core:platform:civitas:element:common:3d98ebef-958f-8ca9-91c9-75a18a383382:1.0.0";
@@ -772,7 +774,7 @@ class EmbeddedModelForgeOperationsTest {
 
     @Test
     void createArtifactStampsTheMintedUrnIntoTheDocument() {
-        when(registry.storePipeline(anyString(), any(), any()))
+        when(registry.storePipeline(anyString(), any(), any(VersionAssignment.class)))
             .thenAnswer(inv -> UrnParser.withVersion(UrnParser.logicalUrn(inv.getArgument(0)), "1.0.0"));
         // A caller-supplied id is stale by definition — Model Forge owns the created identity.
         JsonNode content = mapper.createObjectNode().put("id", "urn:core:something:stale");
@@ -782,7 +784,7 @@ class EmbeddedModelForgeOperationsTest {
         var urn = org.mockito.ArgumentCaptor.forClass(String.class);
         var stored = org.mockito.ArgumentCaptor.forClass(JsonNode.class);
         verify(registry).storePipeline(urn.capture(), stored.capture(),
-            eq(de.civitascore.modelforge.contract.VersionBump.PATCH));
+            eq(new VersionAssignment.Bump(de.civitascore.modelforge.contract.VersionBump.PATCH, null)));
         assertThat(stored.getValue().path("id").asString()).isEqualTo(urn.getValue());
         assertThat(UrnParser.idFromUrn(urn.getValue())).isNotNull();
         verify(graph).registerFromRegistry(urn.getValue());
@@ -1109,7 +1111,7 @@ class EmbeddedModelForgeOperationsTest {
         // current version. The node has to be the version that was written.
         var realGraph = new DependencyGraphService(registry);
         var ops = operationsWith(realGraph);
-        when(registry.storeDataStructure(eq(REVISED_LOGICAL), any(), any())).thenReturn(REVISED_PIN);
+        when(registry.storeDataStructure(eq(REVISED_LOGICAL), any(), any(VersionAssignment.class))).thenReturn(REVISED_PIN);
         when(registry.resolveReference(REVISED_LOGICAL)).thenReturn(Optional.of(REVISED_CURRENT));
         when(registry.fetchArtifactRefUrns(REVISED_PIN)).thenReturn(List.of(REVISED_MEMBER));
         when(registry.fetchArtifactRefUrns(REVISED_CURRENT)).thenReturn(List.of());

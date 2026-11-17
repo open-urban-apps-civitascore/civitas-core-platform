@@ -15,8 +15,8 @@ import java.util.function.Supplier;
  * Core-facing storage boundary for Model Forge artifacts.
  *
  * <p>Model Forge is the sole version authority: every write method returns the concrete
- * <em>versioned URN</em> (the pin) the write resolved to — the newly assigned version, or the
- * existing version when the write was content-identical (idempotent). Callers use that returned
+ * <em>versioned URN</em> (the pin) the write resolved to — the newly assigned version, the
+ * overwritten version, or the existing version when the write was content-identical (idempotent). Callers use that returned
  * pin directly instead of reading the assigned version back, so the pin is correct even when the
  * write runs inside a surrounding transaction whose effects are not yet visible to other reads.
  */
@@ -99,40 +99,67 @@ public interface ArtifactRegistry {
         return storeElement(schema, refs, associationTargets, explicitVersion, bump, null);
     }
 
+    default String storeElement(JsonNode schema, Set<String> refs, Set<String> associationTargets,
+                                 String explicitVersion, VersionBump bump, String bumpFromVersion) {
+        return storeElement(schema, refs, associationTargets, explicitVersion,
+            new VersionAssignment.Bump(bump, bumpFromVersion));
+    }
+
     /**
      * @param refs               {@code $ref} composition edges (schema-ref)
      * @param associationTargets concrete {@code x-core-ref} association (foreign-key) edges
      * @param explicitVersion    when non-blank, stored verbatim instead of Model Forge's usual
      *     version authority (1.0.0 for a new artifact, or the next major after the highest version
-     *     its URN ever had; otherwise the next SemVer from {@code bump}) — the escape hatch for
+     *     its URN ever had; otherwise as {@code assignment} says) — the escape hatch for
      *     imports (e.g. XÖV) that must preserve an upstream version identity. Accepted as given,
      *     with no ordering check against the current version or the numbers deleted before.
-     * @param bumpFromVersion    the existing version {@code bump} counts from; {@code null} counts
-     *     from the artifact's newest version. A caller whose versions of this artifact form
-     *     independent lines names the version it revises here, so the bump stays inside that line.
+     * @param assignment         a new version (a bump, counting from a named version or from the
+     *     newest) or an overwrite of a stored one. A caller whose versions of this artifact form
+     *     independent lines names the version it revises, so the bump stays inside that line.
      * @return the concrete versioned URN (pin) the write resolved to
+     * @throws IllegalArgumentException when an overwrite names a version the registry does not hold
      */
     String storeElement(JsonNode schema, Set<String> refs, Set<String> associationTargets,
-                         String explicitVersion, VersionBump bump, String bumpFromVersion);
+                         String explicitVersion, VersionAssignment assignment);
+
+    default String storeMapping(String id, JsonNode mapping, VersionBump bump) {
+        return storeMapping(id, mapping, new VersionAssignment.Bump(bump, null));
+    }
 
     /** @return the concrete versioned URN (pin) the write resolved to */
-    String storeMapping(String id, JsonNode mapping, VersionBump bump);
+    String storeMapping(String id, JsonNode mapping, VersionAssignment assignment);
+
+    default String storePipeline(String id, JsonNode pipeline, VersionBump bump) {
+        return storePipeline(id, pipeline, new VersionAssignment.Bump(bump, null));
+    }
 
     /** @return the concrete versioned URN (pin) the write resolved to */
-    String storePipeline(String id, JsonNode pipeline, VersionBump bump);
+    String storePipeline(String id, JsonNode pipeline, VersionAssignment assignment);
+
+    default String storeDataSource(String id, JsonNode source, VersionBump bump) {
+        return storeDataSource(id, source, new VersionAssignment.Bump(bump, null));
+    }
 
     /** @return the concrete versioned URN (pin) the write resolved to */
-    String storeDataSource(String id, JsonNode source, VersionBump bump);
+    String storeDataSource(String id, JsonNode source, VersionAssignment assignment);
+
+    default String storeDataSink(String id, JsonNode sink, VersionBump bump) {
+        return storeDataSink(id, sink, new VersionAssignment.Bump(bump, null));
+    }
 
     /** @return the concrete versioned URN (pin) the write resolved to */
-    String storeDataSink(String id, JsonNode sink, VersionBump bump);
+    String storeDataSink(String id, JsonNode sink, VersionAssignment assignment);
 
     default String storeDataSet(String urn, JsonNode manifest) {
         return storeDataSet(urn, manifest, VersionBump.PATCH);
     }
 
+    default String storeDataSet(String urn, JsonNode manifest, VersionBump bump) {
+        return storeDataSet(urn, manifest, new VersionAssignment.Bump(bump, null));
+    }
+
     /** @return the concrete versioned URN (pin) the write resolved to */
-    String storeDataSet(String urn, JsonNode manifest, VersionBump bump);
+    String storeDataSet(String urn, JsonNode manifest, VersionAssignment assignment);
 
     default String storeDataStructure(String urn, JsonNode manifest) {
         return storeDataStructure(urn, manifest, VersionBump.PATCH, null);
@@ -142,13 +169,17 @@ public interface ArtifactRegistry {
         return storeDataStructure(urn, manifest, bump, null);
     }
 
+    default String storeDataStructure(String urn, JsonNode manifest, VersionBump bump, String bumpFromVersion) {
+        return storeDataStructure(urn, manifest, new VersionAssignment.Bump(bump, bumpFromVersion));
+    }
+
     /**
-     * @param bumpFromVersion the existing version {@code bump} counts from; {@code null} counts from
-     *     the artifact's newest version. A caller whose grouping versions form independent lines
-     *     names the version it revises here, so the bump stays inside that line.
+     * @param assignment a new version or an overwrite of a stored one. A caller whose grouping
+     *     versions form independent lines names the version it revises, so the bump stays inside
+     *     that line.
      * @return the concrete versioned URN (pin) the write resolved to
      */
-    String storeDataStructure(String urn, JsonNode manifest, VersionBump bump, String bumpFromVersion);
+    String storeDataStructure(String urn, JsonNode manifest, VersionAssignment assignment);
 
     /**
      * Copies one stored version of an artifact to a new version — every stored representation and

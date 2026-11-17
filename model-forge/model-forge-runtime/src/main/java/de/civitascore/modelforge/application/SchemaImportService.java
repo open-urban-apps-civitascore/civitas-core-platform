@@ -12,6 +12,7 @@ import de.civitascore.modelforge.core.port.RemoteSchemaRepository;
 import de.civitascore.modelforge.graph.DependencyGraphService;
 import de.civitascore.modelforge.graph.SchemaRefExtractor;
 import de.civitascore.modelforge.core.port.ArtifactRegistry;
+import de.civitascore.modelforge.core.port.VersionAssignment;
 import de.civitascore.modelforge.urn.UrnParser;
 import de.civitascore.modelforge.urn.UrnService;
 import de.civitascore.modelforge.validation.CoreSchemaValidator;
@@ -104,6 +105,14 @@ public class SchemaImportService {
         // Elements — rather than a separate root Element grouped by an auto-created DataStructure.
         // dsRootUrn drives that fold; null preserves the classic Element/XSD/flat import verbatim.
         String dsRootUrn = dataStructureRootUrn(schema);
+        // The grouping keeps only these keywords, so overwriting it with any other would drop
+        // content; a new version may still turn such a document into a root Element.
+        if (req.overwriteVersion() != null
+                && (dsRootUrn == null || !GROUPING_KEYWORDS.containsAll(schema.propertyNames()))) {
+            return importError("overwrite-needs-defs-library",
+                "Only a $defs library replaces a stored Data Structure version; "
+                + "move the root schema into $defs and point the top-level $ref at it.");
+        }
         ImportModel built = buildElements(schema, safeTitle, schemaTitle, dsRootUrn);
         ObjectNode elements = built.elements();
 
@@ -144,10 +153,20 @@ public class SchemaImportService {
         List<PendingGraphNode> pendingNodes = new ArrayList<>();
         Map<String, String> pinByLogical = new LinkedHashMap<>();
         String dataStructurePin = registry.inTransaction(() -> {
-            pins.addAll(storeElementsInRegistry(elements, explicitVersion, req.bump(), pendingNodes, pinByLogical));
+            // The grouping before its members, the order every write of a folded Data Structure takes.
+            if (dsRootUrn != null) {
+                registry.lockForWrite(dsRootUrn);
+            }
+            Map<String, String> heldMembers = req.overwriteVersion() == null ? Map.of()
+                : heldMemberPins(dsRootUrn, req.overwriteVersion());
+            pins.addAll(storeElementsInRegistry(
+                elements, explicitVersion, req.bump(), heldMembers, pendingNodes, pinByLogical));
             if (dataStructure == null) return null;
             repinMemberRefs(dataStructure, pinByLogical);
-            return storeDataStructureManifest(dataStructure, req.bump(), req.bumpFromVersion(), pendingNodes);
+            VersionAssignment assignment = req.overwriteVersion() != null
+                ? new VersionAssignment.Overwrite(req.overwriteVersion())
+                : new VersionAssignment.Bump(req.bump(), req.bumpFromVersion());
+            return storeDataStructureManifest(dataStructure, assignment, pendingNodes);
         });
         // The dependency graph is in-memory and is not rolled back, so it is published only once the
         // durable write has committed — otherwise a rolled-back import leaves phantom nodes behind.
@@ -255,6 +274,10 @@ public class SchemaImportService {
     private static final List<String> OWN_SHAPE_KEYWORDS = List.of(
         "type", "properties", "required", "$ref", "allOf", "oneOf", "anyOf", "enum", "const",
         "items", "additionalProperties", "patternProperties", "not");
+
+    /** The top-level keywords {@link #buildDataStructureContent} carries into a folded grouping. */
+    private static final Set<String> GROUPING_KEYWORDS =
+        Set.of("$schema", "$id", "title", "$defs", "$ref", "x-ui-styles");
 
     /** The Elements to store plus the DataStructure grouping — the folded datastructure-root content
      *  when the root is a DataStructure, or the classic auto-created manifest otherwise. */
@@ -571,10 +594,17 @@ public class SchemaImportService {
      *     can reference the versions actually written rather than the ones the caller authored.
      */
     private List<String> storeElementsInRegistry(ObjectNode elements, String explicitVersion,
-            VersionBump bump, List<PendingGraphNode> pendingNodes, Map<String, String> pinByLogical) {
+            VersionBump bump, Map<String, String> heldMembers, List<PendingGraphNode> pendingNodes,
+            Map<String, String> pinByLogical) {
         List<String> pins = new ArrayList<>();
         elements.properties().forEach(e -> {
             JsonNode schema  = e.getValue();
+            String held = heldMembers.get(UrnParser.logicalUrn(schema.path("$id").asText()));
+            if (held != null && registry.fetch(held).filter(schema::equals).isPresent()) {
+                pins.add(held);
+                pinByLogical.put(UrnParser.logicalUrn(held), held);
+                return;
+            }
             Set<String> refs         = refExtractor.extractRefs(schema);
             Set<String> associations = refExtractor.extractCoreRefTargets(schema);
             String urn = schema.path("$id").asText();
@@ -595,6 +625,17 @@ public class SchemaImportService {
             pendingNodes.add(PendingGraphNode.edges(resolvedPin, allEdges));
         });
         return pins;
+    }
+
+    /**
+     * The member pins the grouping version holds, by logical URN. A member is never overwritten:
+     * another grouping version or another Data Structure may hold the same pin.
+     */
+    private Map<String, String> heldMemberPins(String dataStructureUrn, String version) {
+        Map<String, String> held = new LinkedHashMap<>();
+        registry.ownedMemberUrns(dataStructureUrn, version)
+            .forEach(pin -> held.put(UrnParser.logicalUrn(pin), pin));
+        return held;
     }
 
     /**
@@ -680,15 +721,14 @@ public class SchemaImportService {
     }
 
     private String storeDataStructureManifest(
-            ObjectNode manifest, VersionBump bump, String bumpFromVersion,
-            List<PendingGraphNode> pendingNodes) {
+            ObjectNode manifest, VersionAssignment assignment, List<PendingGraphNode> pendingNodes) {
         // The $defs-library DataStructure identifies itself with the JSON-Schema `$id`; a legacy
         // grouping manifest used `id`. Accept either.
         String idField = manifest.has("$id")
             ? manifest.path("$id").asText(null)
             : manifest.path("id").asText(null);
         String dataStructureLogicalUrn = UrnParser.logicalUrn(idField);
-        String pin = registry.storeDataStructure(dataStructureLogicalUrn, manifest, bump, bumpFromVersion);
+        String pin = registry.storeDataStructure(dataStructureLogicalUrn, manifest, assignment);
         // Mirror the just-persisted elementRefs edges into the in-memory dependency graph. The
         // registry write alone does not touch the graph, so without this the grouping shows no
         // relations and no graph edges until the next full rebuild() — unlike the createArtifact
