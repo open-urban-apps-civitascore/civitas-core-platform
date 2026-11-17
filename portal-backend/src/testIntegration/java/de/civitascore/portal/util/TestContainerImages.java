@@ -17,7 +17,7 @@ import lombok.NoArgsConstructor;
 public final class TestContainerImages {
 
   // renovate: datasource=docker
-  public static final String POSTGRES = "postgres:16-alpine";
+  public static final String POSTGRES = "postgres:18-alpine";
 
   // renovate: datasource=docker
   public static final String KEYCLOAK = "quay.io/keycloak/keycloak:26.8.2";

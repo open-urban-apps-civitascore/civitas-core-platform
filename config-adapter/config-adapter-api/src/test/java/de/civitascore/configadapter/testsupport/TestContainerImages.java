@@ -60,7 +60,7 @@ public final class TestContainerImages {
   public static final String MOSQUITTO = "eclipse-mosquitto:2.0";
 
   // renovate: datasource=docker
-  public static final String POSTGRES = "postgres:16-alpine";
+  public static final String POSTGRES = "postgres:18-alpine";
 
   // renovate: datasource=docker
   public static final String WIREMOCK = "wiremock/wiremock:3.13.2";
