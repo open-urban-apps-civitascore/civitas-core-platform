@@ -18,6 +18,7 @@ import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
+import de.civitascore.configadapter.model.dataset.DataStructureSchema;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextUrls;
 import de.civitascore.configadapter.model.dataset.NgsiLdSchema;
@@ -57,6 +58,10 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
   static final String VALUE_SCHEMAS = "Value Schemas";
   static final String REQUIRED_ATTRIBUTES = "Required Attributes";
   static final String RECORDS_PER_REQUEST = "Records per Request";
+  static final String OBSERVED_AT_FIELD = "Observed At Field";
+
+  /** The attribute that gives the time of observation (Smart Data Models convention). */
+  static final String DATE_OBSERVED = "dateObserved";
 
   /** The processor properties the bind half fills, all required by the processor. */
   private static final List<String> REQUIRED_PROPERTIES =
@@ -143,7 +148,8 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
           // (options=update) merges them, so no pipeline can require all of them. A single
           // pipeline must deliver the required attributes itself.
           ctx.sharedSink() ? List.of() : schemas.required(),
-          ctx.ngsiLdElements());
+          ctx.ngsiLdElements(),
+          observedAtField(schema));
     } catch (UnresolvableDataStructureException e) {
       throw new FatalAdapterException(
           AdapterErrorCode.UNRESOLVABLE_DATA_STRUCTURE, e, e.getMessage());
@@ -190,7 +196,23 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
     if (!spec.requiredAttributes().isEmpty()) {
       out.putSinkProperty(REQUIRED_ATTRIBUTES, toJson(MAPPER.writer(), spec.requiredAttributes()));
     }
+    if (spec.observedAtField() != null) {
+      out.putSinkProperty(OBSERVED_AT_FIELD, spec.observedAtField());
+    }
     out.putSinkProperty(RECORDS_PER_REQUEST, DEFAULT_RECORDS_PER_REQUEST);
+  }
+
+  /**
+   * {@value #DATE_OBSERVED} when the Data structure defines it as a string with format date-time,
+   * else null: any other date-time attribute would make the time of observation ambiguous.
+   */
+  private static String observedAtField(Map<String, Object> schema) {
+    Object spec = DataStructureSchema.resolveDefinition(schema).properties().get(DATE_OBSERVED);
+    return spec instanceof Map<?, ?> property
+            && "string".equals(property.get("type"))
+            && "date-time".equals(property.get("format"))
+        ? DATE_OBSERVED
+        : null;
   }
 
   /**

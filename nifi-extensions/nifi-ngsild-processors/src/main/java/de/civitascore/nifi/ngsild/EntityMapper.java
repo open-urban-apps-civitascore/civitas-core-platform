@@ -16,8 +16,11 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -69,6 +72,12 @@ final class EntityMapper {
   private static final String CONTEXT = "@context";
   private static final String SCOPE = "scope";
   private static final String OBSERVED_AT = "observedAt";
+
+  /** The range of a four-digit year in UTC. */
+  private static final Instant FIRST_INSTANT = Instant.parse("0000-01-01T00:00:00Z");
+
+  private static final Instant LAST_INSTANT = Instant.parse("+10000-01-01T00:00:00Z");
+
   private static final String LANGUAGE_MAP = "languageMap";
   private static final String OBJECT_TYPE = "objectType";
 
@@ -270,7 +279,7 @@ final class EntityMapper {
     }
     for (Map.Entry<String, JsonNode> field : record.properties()) {
       String name = field.getKey();
-      if (name.equals(idField) || name.equals(observedAtField) || ENTITY_MEMBERS.contains(name)) {
+      if (name.equals(idField) || ENTITY_MEMBERS.contains(name)) {
         continue;
       }
       AttributeType type = types.get(name);
@@ -399,19 +408,27 @@ final class EntityMapper {
     }
   }
 
+  /**
+   * The time of observation of a flat record: the value of the Observed At Field in UTC. A missing
+   * value or a ready attribute gives none, because a writer of NGSI-LD sets observedAt itself.
+   */
   private String observedAt(JsonNode record) {
     if (observedAtField == null) {
       return null;
     }
     JsonNode value = record.get(observedAtField);
-    if (value == null || value.isNull()) {
+    if (value == null || value.isNull() || isInstanceList(value) || isReadyAttribute(value)) {
       return null;
     }
-    if (!value.isTextual()) {
-      throw new IllegalArgumentException(
-          "the field '" + observedAtField + "' is not a date-time string");
+    if (value.isTextual() && ValueSchemas.hasFormat(value.asText(), "date-time")) {
+      // The shared format rules allow a lower-case T and Z, which the ISO parser does not.
+      Instant utc = OffsetDateTime.parse(value.asText().toUpperCase(Locale.ROOT)).toInstant();
+      // NGSI-LD has a four-digit year; the offset can move the year out of that range.
+      if (!utc.isBefore(FIRST_INSTANT) && utc.isBefore(LAST_INSTANT)) {
+        return utc.toString();
+      }
     }
-    return value.asText();
+    throw new IllegalArgumentException("the field '" + observedAtField + "' is not a date-time");
   }
 
   /**

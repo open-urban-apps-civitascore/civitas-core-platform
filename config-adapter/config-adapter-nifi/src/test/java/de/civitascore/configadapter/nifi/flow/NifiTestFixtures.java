@@ -546,7 +546,8 @@ public final class NifiTestFixtures {
         attributeTypes,
         Map.of("temperature", Map.of("type", "number")),
         List.of("temperature"),
-        Map.of());
+        Map.of(),
+        null);
   }
 
   /** MQTT into the NGSI-LD sink, with the properties its bind half produces. */

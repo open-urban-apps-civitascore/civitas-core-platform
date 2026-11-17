@@ -22,7 +22,11 @@ import de.civitascore.configadapter.nifi.flow.stage.PlanContext;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class NgsiLdSinkStageTest {
 
@@ -204,7 +208,8 @@ class NgsiLdSinkStageTest {
             Map.of("stationCode", "Property"),
             Map.of(),
             List.of(),
-            linked),
+            linked,
+            null),
         out);
 
     String base = "http://portal-backend:8080/v1/contexts/" + DS + "/";
@@ -242,6 +247,54 @@ class NgsiLdSinkStageTest {
         "keys sorted, so the value is stable between runs");
     assertEquals("[\"stationCode\",\"temperature\"]", properties.get("Required Attributes"));
     assertFalse(properties.containsKey("Max Retries"), "the processor default applies");
+  }
+
+  @Test
+  void bindTakesTheTimeOfObservationFromADateObservedDateTime() throws Exception {
+    PlanContext out = new PlanContext();
+
+    stage.bind(parseWith("dateObserved", Map.of("type", "string", "format", "date-time")), out);
+
+    assertEquals("dateObserved", out.sinkProperties().get("Observed At Field"));
+  }
+
+  static Stream<Arguments> noTimeOfObservation() {
+    return Stream.of(
+        Arguments.of("dateObserved", Map.of("type", "string")),
+        Arguments.of("dateObserved", Map.of("type", "string", "format", "date")),
+        Arguments.of("dateObserved", Map.of("type", "integer", "format", "date-time")),
+        Arguments.of("observationTime", Map.of("type", "string", "format", "date-time")));
+  }
+
+  @ParameterizedTest
+  @MethodSource("noTimeOfObservation")
+  void bindLeavesOutTheObservedAtFieldWithoutADateObservedDateTime(
+      String attribute, Map<String, Object> schema) throws Exception {
+    PlanContext out = new PlanContext();
+
+    stage.bind(parseWith(attribute, schema), out);
+
+    assertFalse(out.sinkProperties().containsKey("Observed At Field"));
+  }
+
+  @Test
+  void bindLeavesOutTheObservedAtFieldWhenTheStructureHasNoDateObserved() throws Exception {
+    PlanContext out = new PlanContext();
+
+    stage.bind(parse("WeatherObserved", DS), out);
+
+    assertFalse(out.sinkProperties().containsKey("Observed At Field"));
+  }
+
+  /** Parses the weather structure with one more attribute. */
+  @SuppressWarnings("unchecked")
+  private NgsiLdSinkSpec parseWith(String attribute, Map<String, Object> schema)
+      throws FatalAdapterException {
+    Map<String, Object> datasink =
+        datasink(Map.of("element", ELEMENT, "entityType", "WeatherObserved"));
+    Map<String, Object> structure = (Map<String, Object>) datasink.get("dataStructure");
+    ((Map<String, Object>) structure.get("properties")).put(attribute, schema);
+    return stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 1, Map.of()));
   }
 
   @Test
