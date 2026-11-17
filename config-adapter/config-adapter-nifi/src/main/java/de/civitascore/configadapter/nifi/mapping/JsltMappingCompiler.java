@@ -34,8 +34,9 @@ import java.util.Set;
  * <p>Tenant text (Literals, field names, separators and date patterns) reaches the expression only
  * as JSON string literals, and tenant numbers (numeric Literals, array indexes) only after the
  * compiler has parsed them, so tenant input can add neither JSLT syntax nor an {@code import}. A
- * value that does not convert, and a fan-out over an empty or missing array at any level, raise a
- * JSLT error, which routes the record to the processor's {@code failure} relationship.
+ * value that does not convert, a date text that its pattern does not read exactly, and a fan-out
+ * over an empty or missing array at any level raise a JSLT error, which routes the record to the
+ * processor's {@code failure} relationship.
  *
  * <p>With a source Data structure, the expression first reduces the record to the declared fields,
  * and a source path that reads an undeclared field is rejected.
@@ -43,10 +44,12 @@ import java.util.Set;
 public final class JsltMappingCompiler {
 
   private static final String ARRAY_SELECTOR = "[]";
+  private static final String ISO_DATE_TIME = "yyyy-MM-dd'T'HH:mm:ssXXX";
   private static final int MAX_LITERAL_DIGITS = 100;
 
-  // format-date relies on parse-time ignoring text after the pattern: a date-time text loses its
-  // offset and fraction and is formatted in the local time it states.
+  // parse-time is a lenient SimpleDateFormat: it rolls 32.13. over into the next year and ignores
+  // trailing text, so parse-strict formats the parsed time back and requires the same text.
+  // format-date writes the local time that a date-time text states, without offset and fraction.
   private static final String FUNCTIONS =
       """
       def text-or-null(value) if ($value == null) null else string($value)
@@ -55,16 +58,25 @@ public final class JsltMappingCompiler {
       def to-uuid(value) if ($value == null or test($value, \
       "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")) $value \
       else error("toUuid: the value is not a UUID")
-      def to-date(value, pattern) format-time(parse-time($value, $pattern), "yyyy-MM-dd")
-      def to-date-time(value, pattern) format-time(parse-time($value, $pattern), \
-      "yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
-      def epoch-to-date-time(value, divisor) let n = number($value, null) \
+      def parse-strict(value, pattern, local, offset) \
+      let text = format-time(parse-time($value, $local), $local) \
+      if ($value == null) null \
+      else if (starts-with($value, $text) and test($value[size($text) : ], $offset)) \
+      parse-time($value, $pattern) \
+      else error("the value does not match the date pattern")
+      def to-date(value, pattern, local, offset) \
+      format-time(parse-strict($value, $pattern, $local, $offset), "yyyy-MM-dd")
+      def to-date-time(value, pattern, local, offset) \
+      format-time(parse-strict($value, $pattern, $local, $offset), "yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
+      def epoch-to-date-time(value, divisor, pattern, local, offset) let n = number($value, null) \
       if ($value == null) null \
       else if ($n != null) format-time($n / $divisor, "yyyy-MM-dd'T'HH:mm:ss.SSSXXX") \
-      else to-date-time(replace($value, "\\\\.[0-9]+", ""), "yyyy-MM-dd'T'HH:mm:ssXXX")
+      else to-date-time(replace($value, "\\\\.[0-9]+", ""), $pattern, $local, $offset)
       def format-date(value, pattern) if (is-number($value)) format-time($value / 1000, $pattern) \
-      else format-time(parse-time($value, "yyyy-MM-dd'T'HH:mm:ss", \
-      parse-time($value, "yyyy-MM-dd")), $pattern)
+      else if (test($value, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) \
+      format-time(parse-strict($value, "yyyy-MM-dd", "yyyy-MM-dd", "^$"), $pattern) \
+      else format-time(parse-strict($value, "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", \
+      "^([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$"), $pattern)
       def fan-out-elements(array) if (is-array($array) and $array) $array \
       else error("the fan-out source array is empty or missing")
       def concat-present(parts, separator) let present = [for ($parts) string(.) if (. != null)] \
@@ -367,20 +379,31 @@ public final class JsltMappingCompiler {
     return root;
   }
 
-  private static String convert(ConvertNode convert, String input) {
-    String pattern = convert.pattern() == null ? null : quote(convert.pattern());
+  private static String convert(ConvertNode convert, String input) throws FatalAdapterException {
     return switch (convert.op()) {
       case TO_STRING -> call("text-or-null", input);
       case TO_INT -> call("to-int", input);
       case TO_FLOAT -> call("number", input);
       case TO_UUID -> call("to-uuid", input);
-      case TO_DATE -> call("to-date", input, pattern);
+      case TO_DATE -> call("to-date", input, parsing(convert.pattern()));
       case TO_DATE_TIME ->
           convert.unit() == null
-              ? call("to-date-time", input, pattern)
-              : call("epoch-to-date-time", input, "seconds".equals(convert.unit()) ? "1" : "1000");
-      case FORMAT -> call("format-date", input, pattern);
+              ? call("to-date-time", input, parsing(convert.pattern()))
+              : call(
+                  "epoch-to-date-time",
+                  input,
+                  "seconds".equals(convert.unit()) ? "1" : "1000",
+                  parsing(ISO_DATE_TIME));
+      case FORMAT ->
+          call("format-date", input, quote(JsltDatePattern.parse(convert.pattern()).pattern()));
     };
+  }
+
+  /** The pattern arguments of the helpers that parse a text with {@code parse-strict}. */
+  private static String parsing(String pattern) throws FatalAdapterException {
+    JsltDatePattern checked = JsltDatePattern.parse(pattern);
+    return String.join(
+        ", ", quote(checked.pattern()), quote(checked.local()), quote(checked.offset()));
   }
 
   private static String literal(ConstNode constant) throws FatalAdapterException {

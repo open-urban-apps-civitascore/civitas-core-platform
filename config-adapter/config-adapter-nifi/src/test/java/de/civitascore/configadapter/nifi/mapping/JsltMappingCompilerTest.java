@@ -35,6 +35,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -338,6 +339,64 @@ class JsltMappingCompilerTest {
         apply(mapping, "{\"readings\": [{\"value\": 1.5}, {\"value\": 2.5}]}").toString());
   }
 
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "toDate     | dd.MM.yyyy                   | 32.13.2026",
+        "toDate     | dd.MM.yyyy                   | 16.11.2026xyz",
+        "toDate     | dd.MM.yyyy                   | 16.11.26",
+        "toDate     | dd.MM.yyyy                   | Max Mustermann",
+        "toDateTime | dd.MM.yyyy HH:mm             | 16.11.2026 25:30",
+        "toDateTime | yyyy-MM-dd'T'HH:mm:ssXXX     | 2026-11-16T10:30:00",
+        "toDateTime | yyyy-MM-dd'T'HH:mm:ssXXX     | 2026-11-16T10:30:00+01:00x",
+        "toDateTime | yyyy-MM-dd'T'HH:mm:ssXXX     | 2026-11-16T10:30:00+01:30:00",
+        "toDateTime | yyyy-MM-dd'T'HH:mm:ss.SSS    | 2026-11-16T10:30:00.5",
+        "format     | dd.MM.yyyy HH:mm             | 2026-11-16 10:30:00",
+        "format     | dd.MM.yyyy                   | 2026-02-30",
+        "format     | HH:mm                        | 2026-11-16T25:30:00Z"
+      })
+  void failsTheRecordOnADateTextThatThePatternDoesNotReadExactly(
+      String op, String pattern, String value) throws Exception {
+    JsltMapping mapping = compile(null, dateRule(op, pattern), WKT);
+
+    assertThrows(
+        JsltException.class,
+        () -> apply(mapping, MAPPER.createObjectNode().put("v", value).toString()));
+  }
+
+  @Test
+  void readsADateTimeTextWithItsOffset() throws Exception {
+    JsonNode row =
+        run(
+            null,
+            dateRule("toDateTime", "yyyy-MM-dd'T'HH:mm:ssXXX"),
+            "{\"v\": \"2026-11-16T10:30:00+01:00\"}");
+
+    assertEquals("2026-11-16T09:30:00.000Z", row.get(0).get("out").asText());
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "toDate     | uuuu-MM-dd",
+        "toDate     | dd.MM.yy",
+        "toDate     | yyyy-MM-dd[ HH:mm]",
+        "toDate     | yyyy-MM-dd'T",
+        "toDateTime | yyyy-MM-dd'T'HH:mm:ss.SSSSSS",
+        "toDateTime | yyyy-MM-dd'T'HH:mm:ss.S",
+        "toDateTime | yyyy-MM-dd'T'HH:mm:ssXXX'Z'",
+        "toDateTime | yyyy-MM-dd'T'HH:mm:ssZ",
+        "format     | dd.MM.uuuu"
+      })
+  void rejectsADatePatternThatJsltWouldReadDifferently(String op, String pattern) {
+    FatalAdapterException rejected =
+        assertMappingError(() -> compile(null, dateRule(op, pattern), WKT));
+
+    assertTrue(rejected.getMessage().contains(pattern), rejected.getMessage());
+  }
+
   /** Without this test a short Literal would expand to gigabytes of digits in the adapter. */
   @ParameterizedTest
   @ValueSource(strings = {"1e999999999", "1e-999999999", "99999999999999999999", "1e19"})
@@ -359,6 +418,15 @@ class JsltMappingCompilerTest {
             "{}");
 
     assertEquals("{\"a\":42,\"b\":150}", row.get(0).toString());
+  }
+
+  private static String dateRule(String op, String pattern) {
+    return MAPPER
+        .createObjectNode()
+        .set(
+            "$.out",
+            MAPPER.createObjectNode().put("op", op).put("input", "$.v").put("pattern", pattern))
+        .toString();
   }
 
   private static String constRule(String value, String valueType) {

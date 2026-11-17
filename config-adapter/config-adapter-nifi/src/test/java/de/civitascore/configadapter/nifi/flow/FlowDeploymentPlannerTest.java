@@ -719,7 +719,9 @@ class FlowDeploymentPlannerTest {
       assertTrue(snapshot.contains("sensor_observations"));
       String mapping = jslt(snapshot);
       assertTrue(mapping.contains("\"station_id\": get-key($r, \"station_id\")"));
-      assertTrue(mapping.contains("to-date-time(get-key($r, \"ts\"), \"yyyy-MM-dd\")"));
+      assertTrue(
+          mapping.contains(
+              "to-date-time(get-key($r, \"ts\"), \"yyyy-MM-dd\", \"yyyy-MM-dd\", \"^()$\")"));
 
       // SECURITY INVARIANT: the plaintext secret never appears in the uploaded snapshot
       assertFalse(snapshot.contains(SECRET));
