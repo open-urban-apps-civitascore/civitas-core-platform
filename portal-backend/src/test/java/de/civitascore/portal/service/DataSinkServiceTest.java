@@ -1434,7 +1434,9 @@ class DataSinkServiceTest {
       DataSinkInputDTO input = ngsiLdInput(dataSetId, "WeatherObserved");
 
       assertThatThrownBy(() -> dataSinkService.update(existing.getId(), input))
-          .isInstanceOf(RemovalNotConfirmedException.class)
+          .isInstanceOfSatisfying(
+              RemovalNotConfirmedException.class,
+              e -> assertThat(e.getRemoval().dataSinks()).isEmpty())
           .hasMessageContaining("subscriptions of the entity type are deleted at the next release")
           .hasMessageNotContaining("entities of the old type");
     }

@@ -489,6 +489,25 @@ class NgsiLdSagaHandlerTest {
       assertEquals(Set.of(sub(ALICE, "current")), platform.tenant(DS).subscriptions.keySet());
     }
 
+    /** Only the Data storage of the entity type A switched to a new Data structure version. */
+    @Test
+    void releaseKeepsTheSubscriptionsOfAnotherEntityType() {
+      String oldElement = ELEMENT.replace(":1.0.0", ":0.9.0");
+      String target = "https://hook.stadt-x.de/n";
+      platform.subscription(DS, sub(ALICE, "a-old"), to(target, "ngsi-ld", oldElement + ":A"));
+      platform.subscription(DS, sub(ALICE, "a-current"), to(target, "ngsi-ld", ELEMENT + ":A"));
+      platform.subscription(DS, sub(ALICE, "b-current"), to(target, "ngsi-ld", ELEMENT + ":B"));
+      Map<String, Object> payload =
+          withSinks(release(ngsiLdApi("ngsi-ld", List.of("https://*.stadt-x.de/"))), "A", "B");
+
+      SagaCommandResult result = execute("PROVISION", payload);
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(
+          Set.of(sub(ALICE, "a-current"), sub(ALICE, "b-current")),
+          platform.tenant(DS).subscriptions.keySet());
+    }
+
     @Test
     void releaseWithTheSlugOfTheLastReleaseKeepsTheAllowedSubscriptions() {
       Map<String, Object> core = new HashMap<>(to("https://hook.stadt-x.de/n", null));

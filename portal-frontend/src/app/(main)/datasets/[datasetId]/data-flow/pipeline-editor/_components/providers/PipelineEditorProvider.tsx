@@ -86,7 +86,6 @@ import {
   buildPipelinePayload,
   createDataSinkSnapshot,
   createMappingSnapshot,
-  type DataSinkChangeKind,
   dataSinkChangeKind,
   type DataSinkSnapshot,
   getRemovedMappingUrns,
@@ -148,10 +147,10 @@ const DATA_LOSS_TEXTS = {
     confirm: 'dataLoss.ngsiLdVersionConfirm',
   },
 } as const
-type DataLossText = (typeof DATA_LOSS_TEXTS)[keyof typeof DATA_LOSS_TEXTS]
+type DataLossKind = keyof typeof DATA_LOSS_TEXTS
 
-// One save can change several sinks; the dialog names the most severe change.
-const DATA_LOSS_RANK: Record<DataSinkChangeKind, number> = { none: 0, ngsiLdVersion: 1, ngsiLdEntityType: 2, table: 3 }
+// One save can change several sinks; the dialog takes the title of the most severe change and names every kind.
+const DATA_LOSS_RANK: Record<DataLossKind, number> = { ngsiLdVersion: 1, ngsiLdEntityType: 2, table: 3 }
 
 /**
  * What saving the session pipelines in this order removes, by session id. A session whose storage nodes cannot be read
@@ -296,7 +295,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
   // Destructive sink change on a provisioned dataset: tableName or element, for NGSI_LD also entityType.
   // Save All waits for this confirmation before it sends confirmDataLoss.
   const { confirm: confirmDataLoss, dialog: dataLossDialog } = useConfirmation()
-  const [dataLossText, setDataLossText] = useState<DataLossText>(DATA_LOSS_TEXTS.table)
+  const [dataLossKinds, setDataLossKinds] = useState<DataLossKind[]>(['table'])
 
   // ===== Load pipelines from backend on mount =====
   useEffect(() => {
@@ -806,15 +805,15 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
 
     // A destructive sink change only risks data once the dataset's table physically exists.
     const isProvisioned = datasetQuery.data?.data?.provisioned ?? false
-    // The sink types with a destructive change select the dialog text.
-    let dataLossKind: DataSinkChangeKind = 'none'
+    // The kinds of destructive change select the dialog text, the most severe first.
+    const changeKinds = new Set<DataLossKind>()
     if (isProvisioned) {
       for (const session of dirtySessions) {
         const snapshot = dataSinkSnapshotsRef.current[session.id] ?? {}
         try {
           for (const { nodeId, payload } of buildDataSinkPayloads(session.pipeline)) {
             const kind = dataSinkChangeKind(nodeId, payload, snapshot)
-            if (DATA_LOSS_RANK[kind] > DATA_LOSS_RANK[dataLossKind]) dataLossKind = kind
+            if (kind !== 'none') changeKinds.add(kind)
           }
         } catch (error) {
           // A schema-invalid sink document is reported properly by the per-session save loop below
@@ -824,7 +823,8 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
         }
       }
     }
-    const hasDestructiveChange = dataLossKind !== 'none'
+    const sortedChangeKinds = [...changeKinds].sort((a, b) => DATA_LOSS_RANK[b] - DATA_LOSS_RANK[a])
+    const hasDestructiveChange = sortedChangeKinds.length > 0
 
     // Claim the guard before awaiting the dialog: the confirmation is async, so without this a
     // second trigger (double-click, shortcut) would slip past the isSavingAll check above, reopen
@@ -966,8 +966,8 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     }
 
     try {
-      if (dataLossKind !== 'none') {
-        setDataLossText(DATA_LOSS_TEXTS[dataLossKind])
+      if (hasDestructiveChange) {
+        setDataLossKinds(sortedChangeKinds)
         const isConfirmed = await confirmDataLoss()
         if (!isConfirmed) return false
       }
@@ -1330,9 +1330,9 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
         onOpenChange={isOpen => {
           if (!isOpen) dataLossDialog.onCancel()
         }}
-        title={t(dataLossText.title)}
-        description={t(dataLossText.description)}
-        confirmButtonTitle={t(dataLossText.confirm)}
+        title={t(DATA_LOSS_TEXTS[dataLossKinds[0]].title)}
+        description={dataLossKinds.map(kind => t(DATA_LOSS_TEXTS[kind].description)).join(' ')}
+        confirmButtonTitle={t(DATA_LOSS_TEXTS[dataLossKinds[0]].confirm)}
         onConfirm={dataLossDialog.onConfirm}
         onDiscard={dataLossDialog.onCancel}
       />

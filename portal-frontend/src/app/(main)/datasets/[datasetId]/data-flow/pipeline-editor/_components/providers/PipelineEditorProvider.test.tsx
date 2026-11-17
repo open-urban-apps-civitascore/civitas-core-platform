@@ -2728,13 +2728,17 @@ describe('PipelineEditorProviderComponent', () => {
         expect(warningModalRef.current?.description).toBe('dataLoss.ngsiLdVersionDescription')
       })
 
-      it('shows the text of the most severe change when several sinks change', async () => {
+      it('names every kind of change under the title of the most severe one when several sinks change', async () => {
         armDestructiveUpdate(vi.fn().mockResolvedValue({}))
         vi.mocked(buildDataSinkPayloads).mockReturnValue([
           { nodeId: 'persist-a', entityId: 'sink-a', payload: { dataSinkType: 'NGSI_LD' } as never },
           { nodeId: 'persist-b', entityId: 'sink-b', payload: { dataSinkType: 'FROST' } as never },
+          { nodeId: 'persist-c', entityId: 'sink-c', payload: { dataSinkType: 'NGSI_LD' } as never },
         ])
-        vi.mocked(dataSinkChangeKind).mockReturnValueOnce('ngsiLdVersion').mockReturnValueOnce('table')
+        vi.mocked(dataSinkChangeKind)
+          .mockReturnValueOnce('ngsiLdVersion')
+          .mockReturnValueOnce('table')
+          .mockReturnValueOnce('ngsiLdVersion')
 
         renderProvider(destructiveUpdateSession())
 
@@ -2743,6 +2747,7 @@ describe('PipelineEditorProviderComponent', () => {
         })
 
         expect(warningModalRef.current?.title).toBe('dataLoss.title')
+        expect(warningModalRef.current?.description).toBe('dataLoss.description dataLoss.ngsiLdVersionDescription')
       })
 
       it('shows the table text when a non-NGSI_LD sink changes destructively', async () => {
