@@ -169,8 +169,9 @@ class NgsiLdSagaHandlerTest {
 
   /** A release payload whose named APIs have the given standards and subscription switches. */
   @SafeVarargs
+  /** A release payload with the named APIs and one NGSI_LD sink of the entity type T. */
   private static Map<String, Object> release(Map<String, Object>... namedApis) {
-    Map<String, Object> payload = dataset(DS);
+    Map<String, Object> payload = withSinks(dataset(DS), "T");
     payload.put("namedApis", List.of(namedApis));
     return payload;
   }
@@ -192,20 +193,31 @@ class NgsiLdSagaHandlerTest {
     return api;
   }
 
-  /** The members of a subscription to the target, made through the API {@code slug} of DS. */
+  /**
+   * The members of a subscription to the target, made through the API {@code slug} of DS with the
+   * context of the entity type T.
+   */
   static Map<String, Object> to(String target, String slug) {
+    return to(target, slug, ELEMENT + ":T");
+  }
+
+  /** The members of a subscription to the target, made through the API {@code slug} of DS. */
+  static Map<String, Object> to(String target, String slug, String contextId) {
     Map<String, Object> members = new HashMap<>();
     members.put("notification", Map.of("endpoint", Map.of("uri", target)));
     if (slug != null) {
-      members.put(
-          "jsonldContext",
-          "https://api.example.org/v1/datasets/"
-              + DS
-              + "/"
-              + slug
-              + "/ngsi-ld/v1/jsonldContexts/urn:x:1.0.0:T");
+      members.put("jsonldContext", contextUrl(DS, slug, contextId));
     }
     return members;
+  }
+
+  static String contextUrl(String datasetId, String slug, String contextId) {
+    return "https://api.example.org/v1/datasets/"
+        + datasetId
+        + "/"
+        + slug
+        + "/ngsi-ld/v1/jsonldContexts/"
+        + contextId;
   }
 
   /** Adds one complete NGSI_LD sink with a context document for each entity type (C13). */
@@ -232,8 +244,10 @@ class NgsiLdSagaHandlerTest {
 
     @Test
     void checksThatScorpioAnswersAndCreatesNothingInScorpio() {
-      SagaCommandResult result =
-          execute("PROVISION", release(ngsiLdApi("b", List.of("https://*.stadt-x.de/"))));
+      Map<String, Object> payload = release(ngsiLdApi("b", List.of("https://*.stadt-x.de/")));
+      payload.remove("datasinks");
+
+      SagaCommandResult result = execute("PROVISION", payload);
 
       assertEquals("STEP_COMPLETED", result.type());
       assertEquals(
@@ -434,6 +448,43 @@ class NgsiLdSagaHandlerTest {
       assertEquals(
           Set.of("urn:ngsi-ld:Subscription:legacy"), platform.tenant(DS).subscriptions.keySet());
       assertEquals(Map.of("ngsiLdSlug", "ngsi-ld"), result.resultData());
+    }
+
+    /** The Data storage switched to a new Data structure version in Draft. */
+    @Test
+    void releaseDeletesTheSubscriptionsWithTheContextOfAnotherVersion() {
+      String oldElement = ELEMENT.replace(":1.0.0", ":0.9.0");
+      String target = "https://hook.stadt-x.de/n";
+      platform.subscription(DS, sub(ALICE, "old"), to(target, "ngsi-ld", oldElement + ":T"));
+      platform.subscription(DS, sub(ALICE, "current"), to(target, "ngsi-ld"));
+      Map<String, Object> core = new HashMap<>(to(target, null));
+      core.put("jsonldContext", "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld");
+      platform.subscription(DS, sub(ALICE, "core"), core);
+      Map<String, Object> legacy = to(target, "ngsi-ld", oldElement + ":T");
+      platform.subscription(DS, "urn:ngsi-ld:Subscription:legacy", legacy);
+
+      SagaCommandResult result =
+          execute("PROVISION", release(ngsiLdApi("ngsi-ld", List.of("https://*.stadt-x.de/"))));
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(
+          Set.of(sub(ALICE, "current"), sub(ALICE, "core"), "urn:ngsi-ld:Subscription:legacy"),
+          platform.tenant(DS).subscriptions.keySet(),
+          "only subscriptions of the platform; the core context stays");
+    }
+
+    /** The Data storage switched to another entity type in Draft. */
+    @Test
+    void releaseDeletesTheSubscriptionsWithTheContextOfARemovedEntityType() {
+      String target = "https://hook.stadt-x.de/n";
+      platform.subscription(DS, sub(ALICE, "removed"), to(target, "ngsi-ld", ELEMENT + ":Old"));
+      platform.subscription(DS, sub(ALICE, "current"), to(target, "ngsi-ld"));
+
+      SagaCommandResult result =
+          execute("PROVISION", release(ngsiLdApi("ngsi-ld", List.of("https://*.stadt-x.de/"))));
+
+      assertEquals("STEP_COMPLETED", result.type());
+      assertEquals(Set.of(sub(ALICE, "current")), platform.tenant(DS).subscriptions.keySet());
     }
 
     @Test

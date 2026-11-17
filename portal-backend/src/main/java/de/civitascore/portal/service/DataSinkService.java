@@ -174,10 +174,11 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
    * A release only creates a sink's storage and never replaces it. A changed {@code tableName} or
    * {@code element} on a provisioned POSTGIS sink would therefore leave its table behind, so such a
    * change is refused outright. On a provisioned FROST sink it requires {@code
-   * confirmDataLoss=true}. On a provisioned NGSI_LD sink only a changed {@code entityType} requires
-   * it: the entities stay in the broker, so a changed {@code element} alone loses no data. The
-   * current configuration is read back from the Model Forge registry; comparing the versioned
-   * {@code element} URN is enough because its content is immutable.
+   * confirmDataLoss=true}. On a provisioned NGSI_LD sink a changed {@code entityType} or {@code
+   * element} requires it too: the next release deletes the subscriptions whose {@code @context}
+   * names the old version or type. The current configuration is read back from the Model Forge
+   * registry; comparing the versioned {@code element} URN is enough because its content is
+   * immutable.
    */
   private void guardProvisionedStorageChange(DataSinkInputDTO input, DataSink existingEntity) {
     boolean postgis = existingEntity.getDataSinkType() == DataSinkType.POSTGIS;
@@ -198,11 +199,11 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
                 .orElse(null);
 
     boolean ngsiLd = existingEntity.getDataSinkType() == DataSinkType.NGSI_LD;
+    boolean typeChanged = ngsiLd && fieldChanged(incoming, current, ENTITY_TYPE);
     boolean storageChange =
-        ngsiLd
-            ? fieldChanged(incoming, current, ENTITY_TYPE)
-            : fieldChanged(incoming, current, "tableName")
-                || fieldChanged(incoming, current, "element");
+        typeChanged
+            || fieldChanged(incoming, current, "element")
+            || (!ngsiLd && fieldChanged(incoming, current, "tableName"));
     if (!storageChange) {
       return;
     }
@@ -213,11 +214,16 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
           "DataSink is provisioned; its table name and data structure can no longer change."
               + " Create a new DataSink and attach it to the Pipeline instead");
     }
-    // An NGSI_LD sink has no table: the next release deletes the entities of the old type.
-    String effect =
-        ngsiLd
-            ? "The entities of the old type are deleted at the next release"
-            : "This change rebuilds the sink's table and discards all stored data";
+    // An NGSI_LD sink has no table: the next release removes the @context of the old version and
+    // type, so it deletes the subscriptions that name it, and the entities of an old type.
+    String effect;
+    if (typeChanged) {
+      effect = "The entities and subscriptions of the old type are deleted at the next release";
+    } else if (ngsiLd) {
+      effect = "The subscriptions of the entity type are deleted at the next release";
+    } else {
+      effect = "This change rebuilds the sink's table and discards all stored data";
+    }
     throw new RemovalNotConfirmedException(
         existingEntity.getDataSet().getId(),
         UnconfirmedRemoval.storedDataOf(existingEntity),

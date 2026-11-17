@@ -22,6 +22,7 @@ import {
   hasMappingChanged,
   isDataSinkSavedInSnapshots,
   isDestructiveDataSinkChange,
+  isNgsiLdEntityTypeChange,
   MappingDocumentValidationError,
   MissingDataStructureUrnError,
   PipelineModelValidationError,
@@ -549,9 +550,39 @@ describe('isDestructiveDataSinkChange', () => {
     expect(isDestructiveDataSinkChange('node-1', ngsiLdPayload('TrafficFlowObserved', 'v1'), snapshot)).toBe(true)
   })
 
-  it('does not flag an element change only on an existing NGSI_LD sink', () => {
+  it('flags an element change only on an existing NGSI_LD sink', () => {
     const snapshot = snapshotFor(ngsiLdPayload('WeatherObserved', 'v1'), 'sink-1')
-    expect(isDestructiveDataSinkChange('node-1', ngsiLdPayload('WeatherObserved', 'v2'), snapshot)).toBe(false)
+    expect(isDestructiveDataSinkChange('node-1', ngsiLdPayload('WeatherObserved', 'v2'), snapshot)).toBe(true)
+  })
+
+  it('does not flag an unchanged NGSI_LD sink', () => {
+    const snapshot = snapshotFor(ngsiLdPayload('WeatherObserved', 'v1'), 'sink-1')
+    expect(isDestructiveDataSinkChange('node-1', ngsiLdPayload('WeatherObserved', 'v1'), snapshot)).toBe(false)
+  })
+})
+
+describe('isNgsiLdEntityTypeChange', () => {
+  const ngsiLdPayload = (entityType: string, element: string): DataSinkPayload => ({
+    dataSinkType: DATASINK_TYPES.NGSI_LD,
+    configuration: { entityType, element },
+  })
+
+  const snapshotFor = (payload: DataSinkPayload, entityId: string): DataSinkSnapshot => ({
+    'node-1': { entityId, configJson: JSON.stringify(payload) },
+  })
+
+  it('is true for an entityType change on an existing NGSI_LD sink', () => {
+    const snapshot = snapshotFor(ngsiLdPayload('WeatherObserved', 'v1'), 'sink-1')
+    expect(isNgsiLdEntityTypeChange('node-1', ngsiLdPayload('TrafficFlowObserved', 'v1'), snapshot)).toBe(true)
+  })
+
+  it('is false for an element change only', () => {
+    const snapshot = snapshotFor(ngsiLdPayload('WeatherObserved', 'v1'), 'sink-1')
+    expect(isNgsiLdEntityTypeChange('node-1', ngsiLdPayload('WeatherObserved', 'v2'), snapshot)).toBe(false)
+  })
+
+  it('is false for a new sink', () => {
+    expect(isNgsiLdEntityTypeChange('node-1', ngsiLdPayload('WeatherObserved', 'v1'), {})).toBe(false)
   })
 })
 

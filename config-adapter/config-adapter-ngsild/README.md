@@ -8,7 +8,7 @@ The module registers a `SagaCommandHandler` under the name `ngsild` and no `Conf
 
 | Operation | Effect |
 |---|---|
-| `PROVISION` | Checks that Scorpio answers in the tenant of the Dataset, rewrites the `@context` folder of the Dataset, and deletes every subscription of the tenant when subscriptions are off |
+| `PROVISION` | Checks that Scorpio answers in the tenant of the Dataset, rewrites the `@context` folder of the Dataset, and deletes the subscriptions that the release no longer allows. See [Subscriptions at the release](#subscriptions-at-the-release) |
 | `PRUNE` | Deletes the entities and the history of each entity type that no `NGSI_LD` Data storage of the payload has. Subscriptions stay |
 | `REMOVE_CONTEXTS` | Deletes the `@context` folder of the Dataset. It makes no broker call, so entities, history and subscriptions stay |
 | `UNPROVISION` | Deletes every subscription, every entity whose type the adapter can read with its history, and the `@context` folder of the Dataset. As `COMPENSATE_STEP`, it deletes the `@context` folder only |
@@ -35,6 +35,20 @@ These payloads fail the step:
   - an `NGSI_LD` entry without a `context` object with the key `@context`;
   - two entries with the same entity type and different `element` values.
 - For `PROVISION` only, after the folder delete: an `element` that is not a valid versioned CORE URN.
+
+## Subscriptions at the release
+
+`PROVISION` deletes every subscription of the tenant when subscriptions are off. Otherwise it handles only IDs of the form `urn:ngsi-ld:Subscription:<owner>:<localId>`, and the first rule that applies decides:
+
+| Rule | Effect |
+|---|---|
+| `releasedNgsiLdSlug` differs from the slug of the API | Delete |
+| No entry of `notificationAllowlist` allows the target | Delete |
+| The slug in `jsonldContext` differs from the slug of the API | Delete |
+| The context ID in `jsonldContext` is no document that this release writes | Delete |
+| Else | Keep |
+
+A new Data structure version or another entity type gives the type a new context ID. The old document is gone after the release, and the broker cannot change the context of a subscription. So the release deletes these subscriptions, and the owner creates a new one. A `jsonldContext` of another form, for example the core context, keeps the subscription. The portal asks for `confirmDataLoss` before such a change of a released Data storage.
 
 ## Saga participation
 
