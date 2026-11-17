@@ -995,6 +995,7 @@
       "GROUP": "Gruppe",
       "PERMISSION": "Berechtigung",
       "ROLE": "Rolle",
+      "USECASE": "Anwendungsfall",
       "USER": "Benutzer",
       "DATASET_SUBSCRIPTION": "Datensatz-Subscription"
     }
