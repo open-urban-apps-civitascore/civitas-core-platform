@@ -348,11 +348,10 @@ class DatasetCreateBpmnTest {
         FlowableTestSupport.getPublishedResultTaskIds(historyService, instance.getId()));
     verify(geoserverHandler)
         .handle(
-            argThat(
-                cmd ->
-                    cmd != null
-                        && "COMPENSATE_STEP".equals(cmd.type())
-                        && "DELETE_WORKSPACE".equals(cmd.operation())));
+            argThat(cmd ->
+                cmd != null
+                    && "COMPENSATE_STEP".equals(cmd.type())
+                    && "DELETE_WORKSPACE".equals(cmd.operation())));
     verify(pipelineHandler, never()).handle(any());
   }
 
@@ -781,11 +780,10 @@ class DatasetCreateBpmnTest {
 
   private void stubGeoserverDatastoreFailure() {
     when(geoserverHandler.handle(
-            argThat(
-                cmd ->
-                    cmd != null
-                        && "EXECUTE_STEP".equals(cmd.type())
-                        && "CREATE_DATASTORE".equals(cmd.operation()))))
+            argThat(cmd ->
+                cmd != null
+                    && "EXECUTE_STEP".equals(cmd.type())
+                    && "CREATE_DATASTORE".equals(cmd.operation()))))
         .thenReturn(
             SagaCommandResult.failure("saga-test-123", "create-datastore", "datastore failed"));
   }

@@ -86,13 +86,12 @@ class ApisixRouteIT extends AbstractApisixIT {
     await()
         .atMost(10, SECONDS)
         .pollInterval(1, SECONDS)
-        .untilAsserted(
-            () -> {
-              JsonNode route = getRouteFromApisix(routeId);
-              assertNotNull(route);
-              String uri = route.get("value").get("uri").asText();
-              assertEquals("/api/v1/updated/*", uri);
-            });
+        .untilAsserted(() -> {
+          JsonNode route = getRouteFromApisix(routeId);
+          assertNotNull(route);
+          String uri = route.get("value").get("uri").asText();
+          assertEquals("/api/v1/updated/*", uri);
+        });
 
     assertEquals(1, eventPublisher.getPublishedEvents().size());
     ConfigResultEvent resultEvent = eventPublisher.getPublishedEvents().getFirst();
@@ -120,15 +119,14 @@ class ApisixRouteIT extends AbstractApisixIT {
     await()
         .atMost(10, SECONDS)
         .pollInterval(1, SECONDS)
-        .untilAsserted(
-            () -> {
-              try {
-                getRouteFromApisix(routeId);
-                fail("Route should have been deleted but still exists");
-              } catch (Exception e) {
-                assertTrue(e.getMessage().contains("404") || e.getMessage().contains("not found"));
-              }
-            });
+        .untilAsserted(() -> {
+          try {
+            getRouteFromApisix(routeId);
+            fail("Route should have been deleted but still exists");
+          } catch (Exception e) {
+            assertTrue(e.getMessage().contains("404") || e.getMessage().contains("not found"));
+          }
+        });
 
     assertEquals(1, eventPublisher.getPublishedEvents().size());
     ConfigResultEvent resultEvent = eventPublisher.getPublishedEvents().getFirst();

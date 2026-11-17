@@ -74,11 +74,10 @@ abstract class AbstractFrostIT {
     // A JVM shutdown hook ensures cleanup regardless of test execution order.
     Runtime.getRuntime()
         .addShutdownHook(
-            new Thread(
-                () -> {
-                  FROST.stop();
-                  POSTGIS.stop();
-                  NETWORK.close();
-                }));
+            new Thread(() -> {
+              FROST.stop();
+              POSTGIS.stop();
+              NETWORK.close();
+            }));
   }
 }

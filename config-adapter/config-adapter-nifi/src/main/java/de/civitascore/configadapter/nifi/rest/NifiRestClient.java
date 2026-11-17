@@ -1247,9 +1247,8 @@ public class NifiRestClient implements AutoCloseable {
   private JsonNode post(String path, String description)
       throws FatalAdapterException, RetryableAdapterException {
     try (Response response =
-        sendAuthorized(
-            () ->
-                execute(authorized(path).post(RequestBody.create("", OkHttpJson.JSON)).build()))) {
+        sendAuthorized(() ->
+            execute(authorized(path).post(RequestBody.create("", OkHttpJson.JSON)).build()))) {
       check(response, description);
       return readTree(response, description);
     } catch (IOException e) {

@@ -392,16 +392,15 @@ class GetHttpApiCallEntriesPathTest {
   void onTrigger_withNextLinkPagination_readsTheLinkFromTheTop() throws Exception {
     AtomicReference<String> apiUrl = new AtomicReference<>();
     try (ApiEndpoint endpoint =
-        ApiEndpoint.startHttp(
-            index ->
-                Response.json(
-                    index == 0
-                        ? "{\"value\":["
-                            + A1
-                            + "],\"@odata.nextLink\":\""
-                            + apiUrl.get()
-                            + "/stations?skip=1\"}"
-                        : "{\"value\":[]}"))) {
+        ApiEndpoint.startHttp(index ->
+            Response.json(
+                index == 0
+                    ? "{\"value\":["
+                        + A1
+                        + "],\"@odata.nextLink\":\""
+                        + apiUrl.get()
+                        + "/stations?skip=1\"}"
+                    : "{\"value\":[]}"))) {
       apiUrl.set(endpoint.baseUrl());
       TestRunner runner =
           runner(
@@ -421,12 +420,11 @@ class GetHttpApiCallEntriesPathTest {
       throws Exception {
     AtomicReference<String> apiUrl = new AtomicReference<>();
     try (ApiEndpoint endpoint =
-        ApiEndpoint.startHttp(
-            index ->
-                Response.json(
-                    index == 0
-                        ? "{\"value\":null,\"next\":\"" + apiUrl.get() + "/stations?skip=1\"}"
-                        : "{\"value\":[" + A1 + "]}"))) {
+        ApiEndpoint.startHttp(index ->
+            Response.json(
+                index == 0
+                    ? "{\"value\":null,\"next\":\"" + apiUrl.get() + "/stations?skip=1\"}"
+                    : "{\"value\":[" + A1 + "]}"))) {
       apiUrl.set(endpoint.baseUrl());
       TestRunner runner =
           runner(endpoint, "$.value", "{\"type\":\"NEXT_LINK\",\"nextLinkPath\":\"$.next\"}");
@@ -458,14 +456,13 @@ class GetHttpApiCallEntriesPathTest {
       runner.assertNotValid();
       assertTrue(
           invalid(runner).stream()
-              .anyMatch(
-                  result ->
-                      result
-                          .getExplanation()
-                          .contains(
-                              keyPath
-                                  + " must not lead to the value at entriesPath or to a value"
-                                  + " around it")),
+              .anyMatch(result ->
+                  result
+                      .getExplanation()
+                      .contains(
+                          keyPath
+                              + " must not lead to the value at entriesPath or to a value"
+                              + " around it")),
           () -> invalid(runner).toString());
     }
   }

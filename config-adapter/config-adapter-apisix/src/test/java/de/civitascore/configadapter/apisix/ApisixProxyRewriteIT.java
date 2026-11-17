@@ -174,15 +174,14 @@ class ApisixProxyRewriteIT extends AbstractApisixIT {
     await()
         .atMost(10, SECONDS)
         .pollInterval(1, SECONDS)
-        .untilAsserted(
-            () -> {
-              JsonNode route = getRouteFromApisix(routeId);
-              assertNotNull(route);
-              JsonNode proxyRewriteNode = route.get("value").get("plugins").get("proxy-rewrite");
-              assertNotNull(proxyRewriteNode, "proxy-rewrite plugin should exist");
-              assertTrue(proxyRewriteNode.has("regex_uri"), "proxy-rewrite should have regex_uri");
-              assertTrue(proxyRewriteNode.has("headers"), "proxy-rewrite should have headers");
-            });
+        .untilAsserted(() -> {
+          JsonNode route = getRouteFromApisix(routeId);
+          assertNotNull(route);
+          JsonNode proxyRewriteNode = route.get("value").get("plugins").get("proxy-rewrite");
+          assertNotNull(proxyRewriteNode, "proxy-rewrite plugin should exist");
+          assertTrue(proxyRewriteNode.has("regex_uri"), "proxy-rewrite should have regex_uri");
+          assertTrue(proxyRewriteNode.has("headers"), "proxy-rewrite should have headers");
+        });
 
     assertEquals(1, eventPublisher.getPublishedEvents().size());
     ConfigResultEvent resultEvent = eventPublisher.getPublishedEvents().getFirst();

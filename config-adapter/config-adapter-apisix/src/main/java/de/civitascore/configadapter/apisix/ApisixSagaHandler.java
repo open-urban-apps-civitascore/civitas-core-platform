@@ -189,13 +189,12 @@ public class ApisixSagaHandler extends AbstractSagaCommandHandler {
     List<String> createdUpstreamIds = new ArrayList<>();
     Map<String, String> routeIds = new LinkedHashMap<>();
     try {
-      targets.forEach(
-          (kind, target) -> {
-            String upstreamId = upstreamId(datasetId, kind);
-            adminClient.putUpstream(
-                upstreamId, RouteUpstreams.body(target), "CREATE " + kind + " upstream");
-            createdUpstreamIds.add(upstreamId);
-          });
+      targets.forEach((kind, target) -> {
+        String upstreamId = upstreamId(datasetId, kind);
+        adminClient.putUpstream(
+            upstreamId, RouteUpstreams.body(target), "CREATE " + kind + " upstream");
+        createdUpstreamIds.add(upstreamId);
+      });
       for (String slug : slugs) {
         RouteUpstreamKind kind = kindBySlug.get(slug);
         String routeId = NamedApiHelper.derive(datasetId, slug);

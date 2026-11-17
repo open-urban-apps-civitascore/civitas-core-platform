@@ -140,25 +140,24 @@ class KafkaEventHandlerIT extends AbstractKafkaIT {
     CountDownLatch publishLatch = new CountDownLatch(1);
     List<ConfigResultEvent> publishedEvents = Collections.synchronizedList(new ArrayList<>());
 
-    testAdapter.setProcessCallback(
-        (t, event) -> {
-          // Adapter publishes result event
-          if (testAdapter.eventPublisher != null) {
-            ConfigResultEvent resultEvent =
-                ConfigResultEvent.success(
-                    event.metadata().correlationId(),
-                    event.metadata().messageId(),
-                    "Test success",
-                    null,
-                    event.payload().operation(),
-                    event.payload().targetResource(),
-                    "test.adapter",
-                    "de.civitascore.test.processing.result");
-            testAdapter.eventPublisher.publish(event.metadata().resultTopic(), resultEvent);
-            publishedEvents.add(resultEvent);
-            publishLatch.countDown();
-          }
-        });
+    testAdapter.setProcessCallback((t, event) -> {
+      // Adapter publishes result event
+      if (testAdapter.eventPublisher != null) {
+        ConfigResultEvent resultEvent =
+            ConfigResultEvent.success(
+                event.metadata().correlationId(),
+                event.metadata().messageId(),
+                "Test success",
+                null,
+                event.payload().operation(),
+                event.payload().targetResource(),
+                "test.adapter",
+                "de.civitascore.test.processing.result");
+        testAdapter.eventPublisher.publish(event.metadata().resultTopic(), resultEvent);
+        publishedEvents.add(resultEvent);
+        publishLatch.countDown();
+      }
+    });
 
     // Create handler
     handler = new KafkaEventHandler();

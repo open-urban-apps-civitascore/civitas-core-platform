@@ -178,10 +178,9 @@ class GroupResourceHandler implements KeycloakResourceHandler {
         .filter(g -> g.getName().equals(groupName))
         .map(GroupRepresentation::getId)
         .findFirst()
-        .orElseThrow(
-            () ->
-                new KeycloakOperationException(
-                    "Group '" + groupName + "' returned 409 but could not be found by name"));
+        .orElseThrow(() ->
+            new KeycloakOperationException(
+                "Group '" + groupName + "' returned 409 but could not be found by name"));
   }
 
   private void assignRolesToGroup(

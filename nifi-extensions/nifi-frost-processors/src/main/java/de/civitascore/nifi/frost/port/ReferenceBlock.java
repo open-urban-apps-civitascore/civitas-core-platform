@@ -54,10 +54,8 @@ public final class ReferenceBlock {
    */
   public static String require(JsonNode entity, String bag, String field, String entityName) {
     return read(entity, bag, field)
-        .orElseThrow(
-            () ->
-                new RecordRejectedException(
-                    entityName, "the record carries no " + bag + "/" + field));
+        .orElseThrow(() ->
+            new RecordRejectedException(entityName, "the record carries no " + bag + "/" + field));
   }
 
   /** Writes a reference into the entity's bag, creating the bag when it is absent. */

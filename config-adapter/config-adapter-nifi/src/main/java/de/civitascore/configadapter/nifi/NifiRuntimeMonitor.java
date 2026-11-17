@@ -57,12 +57,11 @@ final class NifiRuntimeMonitor implements AutoCloseable {
     this.pollsPerStoppedRepeat =
         Math.max(1, Math.ceilDiv(STOPPED_REPEAT_INTERVAL.toMillis(), intervalMs));
     this.executor =
-        Executors.newSingleThreadScheduledExecutor(
-            r -> {
-              Thread thread = new Thread(r, "nifi-runtime-monitor");
-              thread.setDaemon(true);
-              return thread;
-            });
+        Executors.newSingleThreadScheduledExecutor(r -> {
+          Thread thread = new Thread(r, "nifi-runtime-monitor");
+          thread.setDaemon(true);
+          return thread;
+        });
     executor.scheduleWithFixedDelay(this::poll, intervalMs, intervalMs, TimeUnit.MILLISECONDS);
   }
 

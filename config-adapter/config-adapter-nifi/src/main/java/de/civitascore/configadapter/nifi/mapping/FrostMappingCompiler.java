@@ -577,13 +577,12 @@ public class FrostMappingCompiler {
    */
   private List<StaTarget> bagTargets(StaEntity entity, List<StaBagAttribute> bag) {
     return bag.stream()
-        .map(
-            attr ->
-                new StaTarget(
-                    StaTargetCatalog.keyPath(entity, attr.name()),
-                    entity,
-                    attr.type(),
-                    attr instanceof KeyAttribute ? TargetKind.KEY : TargetKind.OPTIONAL))
+        .map(attr ->
+            new StaTarget(
+                StaTargetCatalog.keyPath(entity, attr.name()),
+                entity,
+                attr.type(),
+                attr instanceof KeyAttribute ? TargetKind.KEY : TargetKind.OPTIONAL))
         .toList();
   }
 

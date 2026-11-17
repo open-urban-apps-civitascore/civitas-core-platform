@@ -78,8 +78,8 @@ class UpstreamTimeoutTest {
   void jsonDeserialization_fromValidJson_shouldCreateRecord() throws Exception {
     String json =
         """
-                {"connect": 6, "send": 10, "read": 15}
-                """;
+        {"connect": 6, "send": 10, "read": 15}
+        """;
     UpstreamTimeout timeout = objectMapper.readValue(json, UpstreamTimeout.class);
     assertEquals(6, timeout.connect());
     assertEquals(10, timeout.send());
@@ -90,8 +90,8 @@ class UpstreamTimeoutTest {
   void jsonDeserialization_fromPartialJson_shouldHandleMissing() throws Exception {
     String json =
         """
-                {"connect": 5}
-                """;
+        {"connect": 5}
+        """;
     UpstreamTimeout timeout = objectMapper.readValue(json, UpstreamTimeout.class);
     assertEquals(5, timeout.connect());
     assertNull(timeout.send());
@@ -102,8 +102,8 @@ class UpstreamTimeoutTest {
   void jsonDeserialization_fromFractionalJson_shouldHandleDecimals() throws Exception {
     String json =
         """
-                {"connect": 0.5, "send": 1.5, "read": 2.0}
-                """;
+        {"connect": 0.5, "send": 1.5, "read": 2.0}
+        """;
     UpstreamTimeout timeout = objectMapper.readValue(json, UpstreamTimeout.class);
     assertEquals(0.5, timeout.connect().doubleValue(), 0.001);
     assertEquals(1.5, timeout.send().doubleValue(), 0.001);

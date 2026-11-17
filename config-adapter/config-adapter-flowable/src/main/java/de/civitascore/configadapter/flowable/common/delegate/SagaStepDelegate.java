@@ -140,13 +140,12 @@ public class SagaStepDelegate extends AbstractAdapterCallDelegate {
     // Existing target keys win over aliased ones, so callers can override the adapter's default.
     handler
         .fieldAliases()
-        .forEach(
-            (source, target) -> {
-              Object value = payload.get(source);
-              if (value != null && !payload.containsKey(target)) {
-                payload.put(target, value);
-              }
-            });
+        .forEach((source, target) -> {
+          Object value = payload.get(source);
+          if (value != null && !payload.containsKey(target)) {
+            payload.put(target, value);
+          }
+        });
     return payload;
   }
 

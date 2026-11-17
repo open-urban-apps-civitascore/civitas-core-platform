@@ -104,7 +104,8 @@ class SagaCommandMessageTest {
           """
           {"type":"EXECUTE_STEP","messageId":"msg-001","sagaId":"saga-001",\
           "stepId":"create-project","adapter":"frost","operation":"CREATE_PROJECT",\
-          "datasetId":"ds-001","datasetName":"Test Dataset","description":"A test"}""";
+          "datasetId":"ds-001","datasetName":"Test Dataset","description":"A test"}\
+          """;
 
       Map<String, Object> map = PayloadConverter.readMap(json.getBytes());
       SagaCommandMessage msg = SagaCommandMessage.fromMap(map);

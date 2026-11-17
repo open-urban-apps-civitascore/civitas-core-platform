@@ -179,13 +179,12 @@ class KeycloakUserIT extends KeycloakAdapterITBase {
     await()
         .atMost(10, SECONDS)
         .pollInterval(1, SECONDS)
-        .untilAsserted(
-            () -> {
-              var httpClient = HttpClient.newHttpClient();
-              var request = HttpRequest.newBuilder().uri(URI.create(mailpitApiUrl)).GET().build();
-              var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-              assertTrue(response.body().contains("emailuser@test.local"));
-            });
+        .untilAsserted(() -> {
+          var httpClient = HttpClient.newHttpClient();
+          var request = HttpRequest.newBuilder().uri(URI.create(mailpitApiUrl)).GET().build();
+          var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+          assertTrue(response.body().contains("emailuser@test.local"));
+        });
     assertSingleSuccessResult();
   }
 
@@ -281,13 +280,12 @@ class KeycloakUserIT extends KeycloakAdapterITBase {
       await()
           .atMost(10, SECONDS)
           .pollInterval(1, SECONDS)
-          .untilAsserted(
-              () -> {
-                var httpClient = HttpClient.newHttpClient();
-                var request = HttpRequest.newBuilder().uri(URI.create(mailpitApiUrl)).GET().build();
-                var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-                assertTrue(response.body().contains("no-redirect-user@test.local"));
-              });
+          .untilAsserted(() -> {
+            var httpClient = HttpClient.newHttpClient();
+            var request = HttpRequest.newBuilder().uri(URI.create(mailpitApiUrl)).GET().build();
+            var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            assertTrue(response.body().contains("no-redirect-user@test.local"));
+          });
 
       assertEquals(1, testPublisher.getPublishedEvents().size());
     }

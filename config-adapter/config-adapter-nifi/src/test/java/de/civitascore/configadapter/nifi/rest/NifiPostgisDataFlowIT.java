@@ -193,13 +193,11 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(
-                    TOPIC,
-                    "{\"stationid\":\"S1\",\"count\":\"42\",\"meta\":{\"a\":1,\"b\":\"x\"}}");
-                return rowLanded();
-              });
+          .until(() -> {
+            publisher.publish(
+                TOPIC, "{\"stationid\":\"S1\",\"count\":\"42\",\"meta\":{\"a\":1,\"b\":\"x\"}}");
+            return rowLanded();
+          });
     }
   }
 
@@ -251,15 +249,14 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(
-                    ARRAY_TOPIC,
-                    "{\"stationid\":\"S4\",\"items\":["
-                        + "{\"sourceName\":\"A\",\"name\":null},"
-                        + "{\"sourceName\":\"B\",\"name\":null}]}");
-                return arrayRowLanded();
-              });
+          .until(() -> {
+            publisher.publish(
+                ARRAY_TOPIC,
+                "{\"stationid\":\"S4\",\"items\":["
+                    + "{\"sourceName\":\"A\",\"name\":null},"
+                    + "{\"sourceName\":\"B\",\"name\":null}]}");
+            return arrayRowLanded();
+          });
     }
   }
 
@@ -326,14 +323,13 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(
-                    NUMERIC_TOPIC,
-                    "{\"stationid\":\"S5\",\"temp\":\"21.5\",\"press\":\"1013.25\",\"n\":\"7\","
-                        + "\"sensor\":\"3f2504e0-4f89-11d3-9a0c-0305e82c3301\"}");
-                return numericRowLanded();
-              });
+          .until(() -> {
+            publisher.publish(
+                NUMERIC_TOPIC,
+                "{\"stationid\":\"S5\",\"temp\":\"21.5\",\"press\":\"1013.25\",\"n\":\"7\","
+                    + "\"sensor\":\"3f2504e0-4f89-11d3-9a0c-0305e82c3301\"}");
+            return numericRowLanded();
+          });
     }
   }
 
@@ -399,14 +395,13 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(
-                    CONVERTED_TOPIC,
-                    "{\"stationid\":\"S7\",\"day\":\"29.07.2026\","
-                        + "\"observed\":\"29.07.2026 14:30:00\",\"epoch\":\"1785335400\"}");
-                return convertedRowLanded();
-              });
+          .until(() -> {
+            publisher.publish(
+                CONVERTED_TOPIC,
+                "{\"stationid\":\"S7\",\"day\":\"29.07.2026\","
+                    + "\"observed\":\"29.07.2026 14:30:00\",\"epoch\":\"1785335400\"}");
+            return convertedRowLanded();
+          });
     }
   }
 
@@ -467,16 +462,15 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(
-                    TEMPORAL_TOPIC,
-                    "{\"stationid\":\"S6\","
-                        + "\"uid\":\"3f2504e0-4f89-11d3-9a0c-0305e82c3301\","
-                        + "\"day\":\"2026-07-29\","
-                        + "\"observed\":\"2026-07-29T14:30:00Z\"}");
-                return temporalRowLanded();
-              });
+          .until(() -> {
+            publisher.publish(
+                TEMPORAL_TOPIC,
+                "{\"stationid\":\"S6\","
+                    + "\"uid\":\"3f2504e0-4f89-11d3-9a0c-0305e82c3301\","
+                    + "\"day\":\"2026-07-29\","
+                    + "\"observed\":\"2026-07-29T14:30:00Z\"}");
+            return temporalRowLanded();
+          });
     }
   }
 
@@ -836,12 +830,10 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(
-                    GEO_TOPIC, "{\"stationid\":\"S2\",\"lon\":\"8.4\",\"lat\":\"49.0\"}");
-                return geometryRowLanded();
-              });
+          .until(() -> {
+            publisher.publish(GEO_TOPIC, "{\"stationid\":\"S2\",\"lon\":\"8.4\",\"lat\":\"49.0\"}");
+            return geometryRowLanded();
+          });
     }
   }
 
@@ -898,14 +890,13 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                // 25832-style easting/northing in metres (the values are stamped, not reprojected)
-                publisher.publish(
-                    GEO_25832_TOPIC,
-                    "{\"stationid\":\"S3\",\"lon\":\"500000.0\",\"lat\":\"5400000.0\"}");
-                return geometry25832RowLanded();
-              });
+          .until(() -> {
+            // 25832-style easting/northing in metres (the values are stamped, not reprojected)
+            publisher.publish(
+                GEO_25832_TOPIC,
+                "{\"stationid\":\"S3\",\"lon\":\"500000.0\",\"lat\":\"5400000.0\"}");
+            return geometry25832RowLanded();
+          });
     }
   }
 

@@ -86,8 +86,8 @@ class MappingConfigParserTest {
     MappingConfig mc =
         parse(
             """
-        { "fields": { "$.title": "$.name" } }
-        """);
+            { "fields": { "$.title": "$.name" } }
+            """);
 
     ValueNode v = mc.fields().get("$.title");
     CopyNode copy = assertInstanceOf(CopyNode.class, v);
@@ -99,8 +99,8 @@ class MappingConfigParserTest {
     MappingConfig mc =
         parse(
             """
-        { "fields": { "$.title": { "op": "copy", "sourcePath": "$.name" } } }
-        """);
+            { "fields": { "$.title": { "op": "copy", "sourcePath": "$.name" } } }
+            """);
 
     CopyNode copy = assertInstanceOf(CopyNode.class, mc.fields().get("$.title"));
     assertEquals("$.name", copy.sourcePath());
@@ -111,8 +111,8 @@ class MappingConfigParserTest {
     MappingConfig mc =
         parse(
             """
-        { "fields": { "$.unit": { "op": "const", "value": "celsius", "valueType": "string" } } }
-        """);
+            { "fields": { "$.unit": { "op": "const", "value": "celsius", "valueType": "string" } } }
+            """);
 
     ConstNode c = assertInstanceOf(ConstNode.class, mc.fields().get("$.unit"));
     assertEquals("celsius", c.value());
@@ -124,8 +124,8 @@ class MappingConfigParserTest {
     MappingConfig mc =
         parse(
             """
-        { "fields": { "$.factor": { "op": "const", "value": 42 } } }
-        """);
+            { "fields": { "$.factor": { "op": "const", "value": 42 } } }
+            """);
 
     ConstNode c = assertInstanceOf(ConstNode.class, mc.fields().get("$.factor"));
     assertEquals(42, ((Number) c.value()).intValue());
@@ -136,9 +136,9 @@ class MappingConfigParserTest {
     MappingConfig mc =
         parse(
             """
-        { "fields": { "$.geom": { "op": "concat", "separator": " ",
-            "inputs": [ "$.lon", { "op": "const", "value": "X" } ] } } }
-        """);
+            { "fields": { "$.geom": { "op": "concat", "separator": " ",
+                "inputs": [ "$.lon", { "op": "const", "value": "X" } ] } } }
+            """);
 
     ConcatNode concat = assertInstanceOf(ConcatNode.class, mc.fields().get("$.geom"));
     assertEquals(" ", concat.separator());
@@ -152,8 +152,8 @@ class MappingConfigParserTest {
     MappingConfig mc =
         parse(
             """
-        { "fields": { "$.observed_at": { "op": "toDate", "input": "$.ts", "pattern": "yyyy-MM-dd" } } }
-        """);
+            { "fields": { "$.observed_at": { "op": "toDate", "input": "$.ts", "pattern": "yyyy-MM-dd" } } }
+            """);
 
     ConvertNode conv = assertInstanceOf(ConvertNode.class, mc.fields().get("$.observed_at"));
     assertEquals(ConversionOp.TO_DATE, conv.op());
@@ -168,8 +168,8 @@ class MappingConfigParserTest {
     MappingConfig mc =
         parse(
             """
-        { "fields": { "$.observed_at": { "op": "toDateTime", "input": "$.ts", "pattern": "yyyy-MM-dd HH:mm:ss" } } }
-        """);
+            { "fields": { "$.observed_at": { "op": "toDateTime", "input": "$.ts", "pattern": "yyyy-MM-dd HH:mm:ss" } } }
+            """);
 
     ConvertNode conv = assertInstanceOf(ConvertNode.class, mc.fields().get("$.observed_at"));
     assertEquals(ConversionOp.TO_DATE_TIME, conv.op());
@@ -181,8 +181,8 @@ class MappingConfigParserTest {
     MappingConfig mc =
         parse(
             """
-        { "fields": { "$.observed_at": { "op": "toDateTime", "input": "$.ts", "inputType": "epoch", "unit": "milliseconds" } } }
-        """);
+            { "fields": { "$.observed_at": { "op": "toDateTime", "input": "$.ts", "inputType": "epoch", "unit": "milliseconds" } } }
+            """);
 
     ConvertNode conv = assertInstanceOf(ConvertNode.class, mc.fields().get("$.observed_at"));
     assertEquals(ConversionOp.TO_DATE_TIME, conv.op());
@@ -196,8 +196,8 @@ class MappingConfigParserTest {
         () ->
             parse(
                 """
-            { "fields": { "$.ts": { "op": "toDateTime", "input": "$.raw", "inputType": "epoch" } } }
-            """));
+                { "fields": { "$.ts": { "op": "toDateTime", "input": "$.raw", "inputType": "epoch" } } }
+                """));
   }
 
   @Test
@@ -207,8 +207,8 @@ class MappingConfigParserTest {
         () ->
             parse(
                 """
-            { "fields": { "$.ts": { "op": "toDateTime", "input": "$.raw", "inputType": "epoch", "unit": "seconds", "pattern": "yyyy" } } }
-            """));
+                { "fields": { "$.ts": { "op": "toDateTime", "input": "$.raw", "inputType": "epoch", "unit": "seconds", "pattern": "yyyy" } } }
+                """));
   }
 
   @Test
@@ -216,8 +216,8 @@ class MappingConfigParserTest {
     MappingConfig mc =
         parse(
             """
-        { "fields": { "$.s": { "op": "toString", "input": { "op": "copy", "sourcePath": "$.n" } } } }
-        """);
+            { "fields": { "$.s": { "op": "toString", "input": { "op": "copy", "sourcePath": "$.n" } } } }
+            """);
 
     ConvertNode conv = assertInstanceOf(ConvertNode.class, mc.fields().get("$.s"));
     assertEquals(ConversionOp.TO_STRING, conv.op());
@@ -230,9 +230,9 @@ class MappingConfigParserTest {
     MappingConfig mc =
         parse(
             """
-        { "fields": { "$.geo": { "op": "geoPoint", "lon": "$.lon",
-            "lat": { "op": "toFloat", "input": "$.lat" } } } }
-        """);
+            { "fields": { "$.geo": { "op": "geoPoint", "lon": "$.lon",
+                "lat": { "op": "toFloat", "input": "$.lat" } } } }
+            """);
 
     GeoPointNode geo = assertInstanceOf(GeoPointNode.class, mc.fields().get("$.geo"));
     CopyNode lon = assertInstanceOf(CopyNode.class, geo.lon());
@@ -249,8 +249,8 @@ class MappingConfigParserTest {
             () ->
                 parse(
                     """
-            { "fields": { "$.geo": { "op": "geoPoint", "lon": "$.lon" } } }
-            """));
+                    { "fields": { "$.geo": { "op": "geoPoint", "lon": "$.lon" } } }
+                    """));
     assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, ex.getErrorCode());
   }
 
@@ -264,8 +264,8 @@ class MappingConfigParserTest {
             () ->
                 parse(
                     """
-            { "fields": { "$.geo": { "op": "geoPoint", "lon": "", "lat": "$.lat" } } }
-            """));
+                    { "fields": { "$.geo": { "op": "geoPoint", "lon": "", "lat": "$.lat" } } }
+                    """));
     assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, ex.getErrorCode());
   }
 
@@ -277,8 +277,8 @@ class MappingConfigParserTest {
             () ->
                 parse(
                     """
-            { "fields": { "$.x": { "op": "copy", "sourcePath": "   " } } }
-            """));
+                    { "fields": { "$.x": { "op": "copy", "sourcePath": "   " } } }
+                    """));
     assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, ex.getErrorCode());
   }
 
@@ -292,9 +292,9 @@ class MappingConfigParserTest {
             () ->
                 parse(
                     """
-            { "fields": { "$.geo": { "op": "geoPoint",
-                "lon": { "op": "geoPoint", "lon": "$.a", "lat": "$.b" }, "lat": "$.lat" } } }
-            """));
+                    { "fields": { "$.geo": { "op": "geoPoint",
+                        "lon": { "op": "geoPoint", "lon": "$.a", "lat": "$.b" }, "lat": "$.lat" } } }
+                    """));
     assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, ex.getErrorCode());
   }
 
@@ -307,8 +307,8 @@ class MappingConfigParserTest {
         () ->
             parse(
                 """
-        { "fields": { "$.i": { "op": "toInt", "input": "$.a", "pattern": "###" } } }
-        """));
+                { "fields": { "$.i": { "op": "toInt", "input": "$.a", "pattern": "###" } } }
+                """));
   }
 
   @Test
@@ -316,10 +316,10 @@ class MappingConfigParserTest {
     MappingConfig mc =
         parse(
             """
-        { "fields": {
-            "$.i": { "op": "toInt", "input": "$.a" },
-            "$.f": { "op": "toFloat", "input": "$.b" } } }
-        """);
+            { "fields": {
+                "$.i": { "op": "toInt", "input": "$.a" },
+                "$.f": { "op": "toFloat", "input": "$.b" } } }
+            """);
 
     assertEquals(
         ConversionOp.TO_INT, assertInstanceOf(ConvertNode.class, mc.fields().get("$.i")).op());
@@ -332,8 +332,8 @@ class MappingConfigParserTest {
     MappingConfig mc =
         parse(
             """
-        { "fields": { "$.c": "$.x", "$.a": "$.y", "$.b": "$.z" } }
-        """);
+            { "fields": { "$.c": "$.x", "$.a": "$.y", "$.b": "$.z" } }
+            """);
 
     assertEquals(List.of("$.c", "$.a", "$.b"), List.copyOf(mc.fields().keySet()));
   }
@@ -346,8 +346,8 @@ class MappingConfigParserTest {
             () ->
                 parse(
                     """
-            { "fields": { "$.x": { "op": "evalScript", "code": "system('rm -rf /')" } } }
-            """));
+                    { "fields": { "$.x": { "op": "evalScript", "code": "system('rm -rf /')" } } }
+                    """));
     assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, ex.getErrorCode());
   }
 
@@ -359,8 +359,8 @@ class MappingConfigParserTest {
             () ->
                 parse(
                     """
-            { "fields": { "$.ts": { "op": "toDate", "input": "$.raw" } } }
-            """));
+                    { "fields": { "$.ts": { "op": "toDate", "input": "$.raw" } } }
+                    """));
     assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, ex.getErrorCode());
   }
 
@@ -374,8 +374,8 @@ class MappingConfigParserTest {
             () ->
                 parse(
                     """
-            { "fields": { "$.ts": { "op": "toDateTime", "input": "$.raw" } } }
-            """));
+                    { "fields": { "$.ts": { "op": "toDateTime", "input": "$.raw" } } }
+                    """));
     assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, ex.getErrorCode());
   }
 
@@ -387,8 +387,8 @@ class MappingConfigParserTest {
             () ->
                 parse(
                     """
-            { "fields": { "$.s": { "op": "format", "input": "$.d", "pattern": "  " } } }
-            """));
+                    { "fields": { "$.s": { "op": "format", "input": "$.d", "pattern": "  " } } }
+                    """));
     assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, ex.getErrorCode());
   }
 
@@ -400,8 +400,8 @@ class MappingConfigParserTest {
             () ->
                 parse(
                     """
-            { "fields": { "$.x": { "op": "copy" } } }
-            """));
+                    { "fields": { "$.x": { "op": "copy" } } }
+                    """));
     assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, ex.getErrorCode());
   }
 
@@ -413,8 +413,8 @@ class MappingConfigParserTest {
             () ->
                 parse(
                     """
-            { "fields": { "$.x": 123 } }
-            """));
+                    { "fields": { "$.x": 123 } }
+                    """));
     assertTrue(ex.getErrorCode() == AdapterErrorCode.NIFI_MAPPING_ERROR);
   }
 }

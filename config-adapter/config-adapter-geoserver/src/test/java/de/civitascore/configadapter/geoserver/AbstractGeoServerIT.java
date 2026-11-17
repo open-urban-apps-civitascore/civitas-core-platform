@@ -104,13 +104,12 @@ abstract class AbstractGeoServerIT {
 
     Runtime.getRuntime()
         .addShutdownHook(
-            new Thread(
-                () -> {
-                  RESTCONFIG.stop();
-                  RABBITMQ.stop();
-                  POSTGIS.stop();
-                  NETWORK.close();
-                }));
+            new Thread(() -> {
+              RESTCONFIG.stop();
+              RABBITMQ.stop();
+              POSTGIS.stop();
+              NETWORK.close();
+            }));
   }
 
   protected static String geoServerUrl() {

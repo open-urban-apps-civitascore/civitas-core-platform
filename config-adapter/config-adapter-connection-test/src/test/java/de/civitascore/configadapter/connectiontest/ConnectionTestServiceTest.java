@@ -48,18 +48,17 @@ class ConnectionTestServiceTest {
 
   private static Map<String, Object> decryptDocument(Map<String, Object> document) {
     Map<String, Object> result = new HashMap<>();
-    document.forEach(
-        (key, value) -> {
-          if (value instanceof Map<?, ?> nested) {
-            @SuppressWarnings("unchecked")
-            Map<String, Object> typed = (Map<String, Object>) nested;
-            result.put(key, decryptDocument(typed));
-          } else if (value instanceof String text && text.startsWith("ENC(")) {
-            result.put(key, PASSWORD);
-          } else {
-            result.put(key, value);
-          }
-        });
+    document.forEach((key, value) -> {
+      if (value instanceof Map<?, ?> nested) {
+        @SuppressWarnings("unchecked")
+        Map<String, Object> typed = (Map<String, Object>) nested;
+        result.put(key, decryptDocument(typed));
+      } else if (value instanceof String text && text.startsWith("ENC(")) {
+        result.put(key, PASSWORD);
+      } else {
+        result.put(key, value);
+      }
+    });
     return result;
   }
 

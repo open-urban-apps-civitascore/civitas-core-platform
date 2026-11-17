@@ -153,12 +153,11 @@ final class HiveMqClient {
     AtomicBoolean ended = new AtomicBoolean();
     CompletableFuture<?> connecting = connect.get();
     // disconnect() is a no-op before the CONNACK, so a late connection is closed once it completes.
-    connecting.whenComplete(
-        (connAck, error) -> {
-          if (error == null && ended.get()) {
-            disconnect.run();
-          }
-        });
+    connecting.whenComplete((connAck, error) -> {
+      if (error == null && ended.get()) {
+        disconnect.run();
+      }
+    });
     try {
       await(connecting, deadline);
       return await(subscribe.get(), deadline);

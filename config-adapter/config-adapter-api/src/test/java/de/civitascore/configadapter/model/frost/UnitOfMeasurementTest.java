@@ -66,12 +66,12 @@ class UnitOfMeasurementTest {
   void jsonDeserialization_fromOgcExample_shouldCreateRecord() throws Exception {
     String json =
         """
-                {
-                  "name": "Degree Celsius",
-                  "symbol": "\u00b0C",
-                  "definition": "http://unitsofmeasure.org/ucum.html#para-30"
-                }
-                """;
+        {
+          "name": "Degree Celsius",
+          "symbol": "\u00b0C",
+          "definition": "http://unitsofmeasure.org/ucum.html#para-30"
+        }
+        """;
 
     UnitOfMeasurement uom = objectMapper.readValue(json, UnitOfMeasurement.class);
     assertEquals("Degree Celsius", uom.name());

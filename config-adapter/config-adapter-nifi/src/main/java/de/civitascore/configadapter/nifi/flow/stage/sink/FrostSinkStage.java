@@ -214,12 +214,11 @@ public final class FrostSinkStage implements SinkStage<FrostSinkSpec> {
           "the FROST sink node carries no port; select one of: " + SinkPort.labels());
     }
     return SinkPort.fromLabel(declared)
-        .orElseThrow(
-            () ->
-                new FatalAdapterException(
-                    AdapterErrorCode.INVALID_PAYLOAD,
-                    "the FROST sink node carries an unknown port; select one of: "
-                        + SinkPort.labels()));
+        .orElseThrow(() ->
+            new FatalAdapterException(
+                AdapterErrorCode.INVALID_PAYLOAD,
+                "the FROST sink node carries an unknown port; select one of: "
+                    + SinkPort.labels()));
   }
 
   /**

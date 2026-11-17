@@ -374,9 +374,9 @@ class NifiHttpDataFlowIT extends AbstractNifiIT {
         "http-next-link",
         map(
             """
-        {"name":"readings","path":"/next-link",
-         "pagination":{"type":"NEXT_LINK","nextLinkPath":"$.next","maxLinks":1}}
-        """),
+            {"name":"readings","path":"/next-link",
+             "pagination":{"type":"NEXT_LINK","nextLinkPath":"$.next","maxLinks":1}}
+            """),
         OBJECT_RECORD,
         "http_next_link");
     await()
@@ -403,9 +403,9 @@ class NifiHttpDataFlowIT extends AbstractNifiIT {
         "http-entries",
         map(
             """
-        {"name":"readings","path":"/entries","entriesPath":"$.data",
-         "pagination":{"type":"NEXT_LINK","nextLinkPath":"$.links.next"}}
-        """),
+            {"name":"readings","path":"/entries","entriesPath":"$.data",
+             "pagination":{"type":"NEXT_LINK","nextLinkPath":"$.links.next"}}
+            """),
         ENTRY_RECORDS,
         "http_entries");
     await()
@@ -428,9 +428,9 @@ class NifiHttpDataFlowIT extends AbstractNifiIT {
             pipelineId,
             map(
                 """
-        {"name":"readings","path":"/next-link-failed",
-         "pagination":{"type":"NEXT_LINK","nextLinkPath":"$.next"}}
-        """),
+                {"name":"readings","path":"/next-link-failed",
+                 "pagination":{"type":"NEXT_LINK","nextLinkPath":"$.next"}}
+                """),
             OBJECT_RECORD,
             "http_next_link_failed");
     Map<String, Object> stopped = awaitEvent(pipelineId, processGroupId, "STOPPED");
@@ -628,12 +628,11 @@ class NifiHttpDataFlowIT extends AbstractNifiIT {
         .atMost(Duration.ofSeconds(120))
         .pollInterval(Duration.ofSeconds(2))
         .ignoreExceptions()
-        .until(
-            () -> {
-              RuntimeStatus status = client.readRuntimeStatus(processGroupId);
-              return status.state() == State.STOPPED
-                  && status.message().contains("failed with status 302");
-            });
+        .until(() -> {
+          RuntimeStatus status = client.readRuntimeStatus(processGroupId);
+          return status.state() == State.STOPPED
+              && status.message().contains("failed with status 302");
+        });
     assertEquals(0, wireMock.find(getRequestedFor(urlPathEqualTo("/target"))).size());
   }
 

@@ -99,10 +99,9 @@ record CursorPagination(
     List<Parameter> query = new ArrayList<>();
     limit.ifPresent(size -> query.add(size.asParameter()));
     List<Parameter> headers = new ArrayList<>();
-    cursor.ifPresent(
-        value ->
-            (cursorIn == ParameterLocation.HEADER ? headers : query)
-                .add(new Parameter(cursorParameter, value)));
+    cursor.ifPresent(value ->
+        (cursorIn == ParameterLocation.HEADER ? headers : query)
+            .add(new Parameter(cursorParameter, value)));
     return new Page(index, Optional.of(new Page.Position(REQUEST, index + 1)), query, headers);
   }
 }

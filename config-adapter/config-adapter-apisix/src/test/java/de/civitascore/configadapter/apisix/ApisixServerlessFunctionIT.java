@@ -126,19 +126,16 @@ class ApisixServerlessFunctionIT extends AbstractApisixIT {
     await()
         .atMost(10, SECONDS)
         .pollInterval(1, SECONDS)
-        .untilAsserted(
-            () -> {
-              JsonNode route = getRouteFromApisix(routeId);
-              assertNotNull(route);
-              JsonNode serverlessPostFunction =
-                  route.get("value").get("plugins").get("serverless-post-function");
-              assertNotNull(serverlessPostFunction, "serverless-post-function plugin should exist");
-              assertEquals(
-                  "log", serverlessPostFunction.get("phase").asText(), "phase should be log");
-              assertTrue(
-                  serverlessPostFunction.get("functions").isArray(),
-                  "functions should be an array");
-            });
+        .untilAsserted(() -> {
+          JsonNode route = getRouteFromApisix(routeId);
+          assertNotNull(route);
+          JsonNode serverlessPostFunction =
+              route.get("value").get("plugins").get("serverless-post-function");
+          assertNotNull(serverlessPostFunction, "serverless-post-function plugin should exist");
+          assertEquals("log", serverlessPostFunction.get("phase").asText(), "phase should be log");
+          assertTrue(
+              serverlessPostFunction.get("functions").isArray(), "functions should be an array");
+        });
 
     assertEquals(1, eventPublisher.getPublishedEvents().size());
     ConfigResultEvent resultEvent = eventPublisher.getPublishedEvents().getFirst();
@@ -326,20 +323,17 @@ class ApisixServerlessFunctionIT extends AbstractApisixIT {
     await()
         .atMost(10, SECONDS)
         .pollInterval(1, SECONDS)
-        .untilAsserted(
-            () -> {
-              JsonNode route = getRouteFromApisix(routeId);
-              assertNotNull(route);
-              JsonNode serverlessPreFunction =
-                  route.get("value").get("plugins").get("serverless-pre-function");
-              assertNotNull(serverlessPreFunction, "serverless-pre-function plugin should exist");
-              assertEquals(
-                  "rewrite",
-                  serverlessPreFunction.get("phase").asText(),
-                  "phase should be rewrite");
-              assertTrue(
-                  serverlessPreFunction.get("functions").isArray(), "functions should be an array");
-            });
+        .untilAsserted(() -> {
+          JsonNode route = getRouteFromApisix(routeId);
+          assertNotNull(route);
+          JsonNode serverlessPreFunction =
+              route.get("value").get("plugins").get("serverless-pre-function");
+          assertNotNull(serverlessPreFunction, "serverless-pre-function plugin should exist");
+          assertEquals(
+              "rewrite", serverlessPreFunction.get("phase").asText(), "phase should be rewrite");
+          assertTrue(
+              serverlessPreFunction.get("functions").isArray(), "functions should be an array");
+        });
 
     assertEquals(1, eventPublisher.getPublishedEvents().size());
     ConfigResultEvent resultEvent = eventPublisher.getPublishedEvents().getFirst();

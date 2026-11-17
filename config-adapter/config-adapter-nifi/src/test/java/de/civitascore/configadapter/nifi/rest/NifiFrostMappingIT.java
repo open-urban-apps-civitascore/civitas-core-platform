@@ -291,11 +291,10 @@ class NifiFrostMappingIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(TOPIC, payload);
-                return countThings(REF_MAP) >= 1 && observations(dsMapId).size() >= 1;
-              });
+          .until(() -> {
+            publisher.publish(TOPIC, payload);
+            return countThings(REF_MAP) >= 1 && observations(dsMapId).size() >= 1;
+          });
 
       // repeated delivery of the same message must never duplicate the Thing (find-or-create
       // idempotency holds through the rebuilt envelope, not just the raw one) — but each delivery
@@ -466,11 +465,10 @@ class NifiFrostMappingIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(TOPIC, payload);
-                return hasFeatureOfInterest(observationsWithFeature(dsFoiId));
-              });
+          .until(() -> {
+            publisher.publish(TOPIC, payload);
+            return hasFeatureOfInterest(observationsWithFeature(dsFoiId));
+          });
       observation = withFeatureOfInterest(observationsWithFeature(dsFoiId));
     }
 
@@ -509,16 +507,15 @@ class NifiFrostMappingIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(CREATABLE_TOPIC, payload);
-                JsonNode t = expandedThing(REF_CREATE);
-                // Wait for the whole deep-inserted tree AND the observation: the Location rides the
-                // Thing POST, the Datastream its own POST, and the observation is the last stage —
-                // a partial snapshot can have the Datastream but not yet its observation.
-                return !t.path("Locations").isEmpty()
-                    && !t.path("Datastreams").path(0).path("Observations").isEmpty();
-              });
+          .until(() -> {
+            publisher.publish(CREATABLE_TOPIC, payload);
+            JsonNode t = expandedThing(REF_CREATE);
+            // Wait for the whole deep-inserted tree AND the observation: the Location rides the
+            // Thing POST, the Datastream its own POST, and the observation is the last stage —
+            // a partial snapshot can have the Datastream but not yet its observation.
+            return !t.path("Locations").isEmpty()
+                && !t.path("Datastreams").path(0).path("Observations").isEmpty();
+          });
       thing = expandedThing(REF_CREATE);
     } catch (ConditionTimeoutException e) {
       throw new AssertionError(
@@ -576,11 +573,10 @@ class NifiFrostMappingIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(TOPIC, payload);
-                return countThings(REF_NULL) >= 1 && observations(dsNullId).size() >= 1;
-              });
+          .until(() -> {
+            publisher.publish(TOPIC, payload);
+            return countThings(REF_NULL) >= 1 && observations(dsNullId).size() >= 1;
+          });
     }
     assertTrue(
         observations(dsNullId).get(0).path("result").isNull(),
@@ -647,11 +643,10 @@ class NifiFrostMappingIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(TOPIC, valid);
-                return resultValues(datastreamId).contains(validResult);
-              });
+          .until(() -> {
+            publisher.publish(TOPIC, valid);
+            return resultValues(datastreamId).contains(validResult);
+          });
     }
     for (double result : resultValues(datastreamId)) {
       assertEquals(
@@ -673,11 +668,10 @@ class NifiFrostMappingIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(TOPIC, alive);
-                return resultValues(dsAliveId).contains(result);
-              });
+          .until(() -> {
+            publisher.publish(TOPIC, alive);
+            return resultValues(dsAliveId).contains(result);
+          });
     }
   }
 
@@ -738,10 +732,8 @@ class NifiFrostMappingIT extends AbstractNifiIT {
         .atMost(Duration.ofSeconds(120))
         .pollInterval(Duration.ofSeconds(3))
         .ignoreExceptions()
-        .until(
-            () ->
-                resultValues(dsSqlEpochId).contains(91.0)
-                    && resultValues(dsSqlEpochId).contains(92.0));
+        .until(() ->
+            resultValues(dsSqlEpochId).contains(91.0) && resultValues(dsSqlEpochId).contains(92.0));
 
     List<JsonNode> observations =
         StreamSupport.stream(observations(dsSqlEpochId).spliterator(), false).toList();
@@ -769,21 +761,21 @@ class NifiFrostMappingIT extends AbstractNifiIT {
    */
   private static String mappingFields() {
     return """
-        {
-          "$.name": "$.station",
-          "$.description": { "op": "const", "value": "%s" },
-          "$.properties.reference": "$.ref",
-          "$.Datastreams[].properties.reference": "$.ref",
-          "$.Datastreams[].Observations[].result": { "op": "toFloat", "input": "$.temp" },
-          "$.Datastreams[].Observations[].phenomenonTime": "$.ts",
-          "$.Datastreams[].Observations[].validTime": { "op": "concat", "separator": "/", "inputs": ["$.ts", "$.ts"] },
-          "$.Datastreams[].Observations[].resultQuality.reading": { "op": "toString", "input": "$.temp" },
-          "$.Datastreams[].Observations[].FeatureOfInterest.name": { "op": "const", "value": "Sampling point" },
-          "$.Datastreams[].Observations[].FeatureOfInterest.description": { "op": "const", "value": "Where the reading was taken" },
-          "$.Datastreams[].Observations[].FeatureOfInterest.encodingType": { "op": "const", "value": "application/geo+json" },
-          "$.Datastreams[].Observations[].FeatureOfInterest.feature": { "op": "geoPoint", "lon": "$.lon", "lat": "$.lat" }
-        }
-        """
+    {
+      "$.name": "$.station",
+      "$.description": { "op": "const", "value": "%s" },
+      "$.properties.reference": "$.ref",
+      "$.Datastreams[].properties.reference": "$.ref",
+      "$.Datastreams[].Observations[].result": { "op": "toFloat", "input": "$.temp" },
+      "$.Datastreams[].Observations[].phenomenonTime": "$.ts",
+      "$.Datastreams[].Observations[].validTime": { "op": "concat", "separator": "/", "inputs": ["$.ts", "$.ts"] },
+      "$.Datastreams[].Observations[].resultQuality.reading": { "op": "toString", "input": "$.temp" },
+      "$.Datastreams[].Observations[].FeatureOfInterest.name": { "op": "const", "value": "Sampling point" },
+      "$.Datastreams[].Observations[].FeatureOfInterest.description": { "op": "const", "value": "Where the reading was taken" },
+      "$.Datastreams[].Observations[].FeatureOfInterest.encodingType": { "op": "const", "value": "application/geo+json" },
+      "$.Datastreams[].Observations[].FeatureOfInterest.feature": { "op": "geoPoint", "lon": "$.lon", "lat": "$.lat" }
+    }
+    """
         .formatted(INJECTION_DESCRIPTION);
   }
 
