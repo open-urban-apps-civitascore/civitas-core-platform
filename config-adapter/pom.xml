@@ -67,7 +67,7 @@
 		<at.yawk.lz4.version>1.14.0</at.yawk.lz4.version>
 		<owasp.encoder.version>1.6.0</owasp.encoder.version>
 		<flowable.version>7.2.0</flowable.version>
-		<spring.version>6.2.19</spring.version>
+		<spring.version>7.0.10</spring.version>
 		<hikaricp.version>6.3.3</hikaricp.version>
 		<postgresql.version>42.7.14</postgresql.version>
 		<h2.version>2.5.252</h2.version>
