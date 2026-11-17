@@ -1,6 +1,6 @@
 #!/bin/bash
-# Checks that the OPA image refuses every write to its REST API and still serves the decision
-# query and the health probes. Runs the image with its own CMD unless OPA_ARGS is set.
+# Checks that the OPA image refuses every write to its REST API and still serves the decision query and health probes.
+# Runs the image with its own CMD unless OPA_ARGS is set.
 #
 # Usage:
 #   ./test-opa-api-lock.sh               # builds the bundle and the opa target of authz/Dockerfile
@@ -23,8 +23,8 @@ IMAGE="${1:-}"
 if [ -z "${IMAGE}" ]; then
     "${SCRIPT_DIR}/rego/build-bundle.sh" > /dev/null
     IMAGE="opa-api-lock-test:local"
-    # Only the fetcher and opa stages: the legacy builder ignores --target and would build the
-    # authz-repository stage too, which needs a pre-built JAR.
+    # Only the fetcher and opa stages: the legacy builder ignores --target.
+    # The authz-repository stage would need a pre-built JAR.
     sed -n '/ AS fetcher$/,$p' "${SCRIPT_DIR}/Dockerfile" \
         | docker build -q -t "${IMAGE}" -f - "${SCRIPT_DIR}/.." > /dev/null
 fi
