@@ -11,7 +11,7 @@ repository, like the other platform images.
 | Item | Value |
 |---|---|
 | Source | `ScorpioBroker/ScorpioBroker`, commit `59675831` (6.0.1), checked with SHA-256, plus the patches in `patches/` |
-| Runtime base | `gcr.io/distroless/java21-debian12:nonroot`, pinned by digest: no shell, no package manager |
+| Runtime base | `gcr.io/distroless/java21-debian13:nonroot`, pinned by digest: no shell, no package manager |
 | User | `nonroot` (65532). The application files belong to root and are read-only |
 | Writable path | `/tmp` only (the deployment mounts an emptyDir and a read-only root file system) |
 | Port | 9090 (NGSI-LD API and `/q/health/{started,live,ready}`) |
