@@ -91,7 +91,12 @@ class ForeignModelReferenceStripMigrationIntegrationTest {
     LOG.start();
     ((Logger) LoggerFactory.getLogger(V1_2_28__strip_foreign_model_references.class))
         .addAppender(LOG);
-    Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
+    Flyway.configure()
+        .dataSource(dataSource)
+        .locations("classpath:db/migration")
+        .target(MigrationVersion.fromVersion("1.2.30"))
+        .load()
+        .migrate();
   }
 
   @AfterAll
