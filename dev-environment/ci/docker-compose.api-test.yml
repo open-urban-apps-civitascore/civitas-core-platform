@@ -624,7 +624,7 @@ services:
   # request traverses APISIX → OIDC → OPA → OWS upstream. Not a real GeoServer (none is provisioned by
   # an OWS named API; workspace provisioning is tied to GeoSinks, not named-API routing).
   geoserver-mock:
-    image: mendhak/http-https-echo:34@sha256:b9b45336763a8ee7f34b78fc77f3b1ecbaae41bb9ab72949d06e7c3cf6928532
+    image: mendhak/http-https-echo:43@sha256:c4a81744e620ad3cfbffa97374c9c0e545bb3d132b07ebc7745cce6ddee745a1
     environment:
       HTTP_PORT: "8080"
     healthcheck:
