@@ -11,9 +11,12 @@ package de.civitascore.configadapter.nifi.mapping;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /** Translates the CORE Mapping JSONPath dialect into NiFi RecordPath. */
 final class JsonPaths {
+
+  private static final Pattern SEGMENT = Pattern.compile("[^\\[\\]]+(\\[\\d{0,9}\\])?");
 
   private JsonPaths() {}
 
@@ -60,8 +63,12 @@ final class JsonPaths {
 
   /**
    * Parses the deliberately small CORE path dialect emitted by the mapping editor. Property names
-   * are dot-separated; selectors stay attached to their property segment. Empty segments are
-   * rejected so malformed tenant input never becomes a different, apparently valid RecordPath.
+   * are dot-separated; a segment may end in one selector, {@code []} or a fixed index such as
+   * {@code [0]}. Any other segment is rejected, so malformed tenant input never becomes a
+   * different, apparently valid RecordPath or code in a generated expression.
+   *
+   * @throws IllegalArgumentException if a segment is empty, carries any other selector or bracket,
+   *     or contains an Expression Language metacharacter
    */
   static ParsedPath parse(String jsonPath) {
     if (jsonPath == null || jsonPath.isBlank() || "$".equals(jsonPath)) {
@@ -87,6 +94,13 @@ final class JsonPaths {
             "CORE path contains an empty property segment: " + jsonPath);
       }
       rejectExpressionLanguage(segment, jsonPath);
+      if (!SEGMENT.matcher(segment).matches()) {
+        throw new IllegalArgumentException(
+            "CORE path segment '"
+                + segment
+                + "' is not a property name with an optional '[]' or '[<index>]' selector: "
+                + jsonPath);
+      }
       segments.add(segment);
       if (segment.contains("[]")) {
         lastArraySegment = segments.size() - 1;

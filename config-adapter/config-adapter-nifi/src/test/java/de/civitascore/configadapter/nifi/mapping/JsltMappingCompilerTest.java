@@ -9,6 +9,7 @@
  */
 package de.civitascore.configadapter.nifi.mapping;
 
+import static de.civitascore.configadapter.nifi.mapping.GeometryEncoding.WKT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,14 +17,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.schibsted.spt.data.jslt.JsltException;
 import com.schibsted.spt.data.jslt.Parser;
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
+import de.civitascore.configadapter.nifi.mapping.ValueNode.ConcatNode;
+import de.civitascore.configadapter.nifi.mapping.ValueNode.ConstNode;
+import de.civitascore.configadapter.nifi.mapping.ValueNode.ConvertNode;
+import de.civitascore.configadapter.nifi.mapping.ValueNode.CopyNode;
 import java.io.StringReader;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Runs the generated expressions through the JSLT version that NiFi 2.12 bundles, parsed the way
@@ -205,24 +215,101 @@ class JsltMappingCompilerTest {
   }
 
   /**
-   * Without this test a Literal or field name that closes its string literal could add JSLT syntax,
-   * such as an import, to the expression.
+   * Without this test a site that writes tenant text unquoted could add JSLT syntax, such as an
+   * import or a function call, to the expression.
    */
   @Test
   void tenantTextStaysInsideItsStringLiteral() throws Exception {
     String hostile = "\") import \"lib\" as x (\"\n";
+    String schema =
+        MAPPER
+            .createObjectNode()
+            .set(
+                "properties",
+                MAPPER
+                    .createObjectNode()
+                    .<ObjectNode>set(hostile, MAPPER.createObjectNode().put("type", "number"))
+                    .<ObjectNode>set("a", MAPPER.createObjectNode().put("type", "string"))
+                    .<ObjectNode>set("b", MAPPER.createObjectNode().put("type", "string"))
+                    .<ObjectNode>set("dated", MAPPER.createObjectNode().put("type", "string"))
+                    .set("iso", MAPPER.createObjectNode().put("type", "string")))
+            .toString();
     Map<String, ValueNode> fields = new LinkedHashMap<>();
-    fields.put("$.label", new ValueNode.ConstNode(hostile, "String"));
-    fields.put("$.copy", new ValueNode.CopyNode("$." + hostile));
+    fields.put("$.label", new ConstNode(hostile, "String"));
+    fields.put("$.untyped", new ConstNode(hostile, null));
+    fields.put("$." + hostile, new CopyNode("$." + hostile));
+    fields.put(
+        "$.joined", new ConcatNode(hostile, List.of(new CopyNode("$.a"), new CopyNode("$.b"))));
+    fields.put(
+        "$.day",
+        new ConvertNode(
+            ConversionOp.TO_DATE, new CopyNode("$.dated"), "yyyy-MM-dd'" + hostile + "'"));
+    fields.put(
+        "$.dayText",
+        new ConvertNode(ConversionOp.FORMAT, new CopyNode("$.iso"), "dd.MM.yyyy'" + hostile + "'"));
     JsltMapping mapping =
-        new JsltMappingCompiler(null)
+        new JsltMappingCompiler(schema(schema))
             .compile(new MappingConfig(null, null, fields), GeometryEncoding.WKT, false);
+    String record =
+        MAPPER
+            .createObjectNode()
+            .put(hostile, 1)
+            .put("a", "x")
+            .put("b", "y")
+            .put("dated", "2026-11-16" + hostile)
+            .put("iso", "2026-11-16")
+            .toString();
 
-    JsonNode row = apply(mapping, MAPPER.createObjectNode().put(hostile, 1).toString()).get(0);
+    JsonNode row = apply(mapping, record).get(0);
 
-    assertEquals(hostile, row.get("label").asText());
-    assertEquals(1, row.get("copy").asInt());
+    assertEquals(
+        MAPPER
+            .createObjectNode()
+            .put("label", hostile)
+            .put("untyped", hostile)
+            .put(hostile, 1)
+            .put("joined", "x" + hostile + "y")
+            .put("day", "2026-11-16")
+            .put("dayText", "16.11.2026" + hostile),
+        row);
     assertTrue(mapping.expression().startsWith("def "), "NiFi reads a path-like value as a file");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "$.v[0] * 0 + 42",
+        "$.v[0]) + (\"x\"",
+        "$.v[*]",
+        "$.v[-1]",
+        "$.v[0][1]",
+        "$.v[0]x",
+        "$.v]",
+        "$.[0]"
+      })
+  void rejectsAPathSegmentWithASelectorOtherThanAnIndexOrAllElements(String path) {
+    assertMappingError(() -> compile(null, "{\"$.out\": \"" + escape(path) + "\"}", WKT));
+    assertMappingError(() -> compile(null, "{\"" + escape(path) + "\": \"$.v\"}", WKT));
+  }
+
+  @Test
+  void readsAFixedArrayIndex() throws Exception {
+    assertEquals(
+        "city",
+        run(READINGS_SCHEMA, "{\"$.tag\": \"$.tags[1]\"}", "{\"tags\": [\"air\", \"city\"]}")
+            .get(0)
+            .get("tag")
+            .asText());
+  }
+
+  private static String escape(String text) {
+    return text.replace("\\", "\\\\").replace("\"", "\\\"");
+  }
+
+  private static FatalAdapterException assertMappingError(Executable compilation) {
+    FatalAdapterException rejected = assertThrows(FatalAdapterException.class, compilation);
+    assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, rejected.getErrorCode());
+    return rejected;
   }
 
   private static JsonNode run(String schema, String fields, String record) throws Exception {

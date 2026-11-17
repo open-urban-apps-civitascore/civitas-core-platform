@@ -32,9 +32,10 @@ import java.util.Set;
  * element of the source array the mapping fans out over.
  *
  * <p>Tenant text (Literals, field names, separators and date patterns) reaches the expression only
- * as JSON string literals, so it can add neither JSLT syntax nor an {@code import}. A value that
- * does not convert, and a fan-out over an empty or missing array, raise a JSLT error, which routes
- * the record to the processor's {@code failure} relationship.
+ * as JSON string literals, and tenant numbers (numeric Literals, array indexes) only after the
+ * compiler has parsed them, so tenant input can add neither JSLT syntax nor an {@code import}. A
+ * value that does not convert, and a fan-out over an empty or missing array, raise a JSLT error,
+ * which routes the record to the processor's {@code failure} relationship.
  *
  * <p>With a source Data structure, the expression first reduces the record to the declared fields,
  * and a source path that reads an undeclared field is rejected.
