@@ -18,6 +18,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -420,15 +421,18 @@ final class EntityMapper {
     if (value == null || value.isNull() || isInstanceList(value) || isReadyAttribute(value)) {
       return null;
     }
-    if (value.isTextual() && ValueSchemas.hasFormat(value.asText(), "date-time")) {
-      // The shared format rules allow a lower-case T and Z, which the ISO parser does not.
-      Instant utc = OffsetDateTime.parse(value.asText().toUpperCase(Locale.ROOT)).toInstant();
-      // NGSI-LD has a four-digit year; the offset can move the year out of that range.
-      if (!utc.isBefore(FIRST_INSTANT) && utc.isBefore(LAST_INSTANT)) {
-        return utc.toString();
-      }
+    if (!value.isTextual() || !ValueSchemas.hasFormat(value.asText(), "date-time")) {
+      throw new IllegalArgumentException("the field '" + observedAtField + "' is not a date-time");
     }
-    throw new IllegalArgumentException("the field '" + observedAtField + "' is not a date-time");
+    // The shared format rules allow a lower-case T and Z, which the ISO parser does not.
+    Instant utc = OffsetDateTime.parse(value.asText().toUpperCase(Locale.ROOT)).toInstant();
+    // NGSI-LD has a four-digit year; the offset can move the year out of that range.
+    if (utc.isBefore(FIRST_INSTANT) || !utc.isBefore(LAST_INSTANT)) {
+      throw new IllegalArgumentException(
+          "the field '" + observedAtField + "' is outside the years 0000 to 9999 in UTC");
+    }
+    // NGSI-LD allows at most six fraction digits.
+    return utc.truncatedTo(ChronoUnit.MICROS).toString();
   }
 
   /**

@@ -258,6 +258,42 @@ class NgsiLdSinkStageTest {
     assertEquals("dateObserved", out.sinkProperties().get("Observed At Field"));
   }
 
+  static Stream<Arguments> dateObservedDateTimes() {
+    return Stream.of(
+        Arguments.of(Map.of("$ref", "#/$defs/DateTime")),
+        Arguments.of(Map.of("type", List.of("string", "null"), "format", "date-time")));
+  }
+
+  @ParameterizedTest
+  @MethodSource("dateObservedDateTimes")
+  void bindTakesTheTimeOfObservationFromEveryShapeTheValueCheckReadsAsDateTime(
+      Map<String, Object> schema) throws Exception {
+    PlanContext out = new PlanContext();
+
+    stage.bind(parseWith("dateObserved", schema), out);
+
+    assertEquals("dateObserved", out.sinkProperties().get("Observed At Field"));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void bindTakesTheTimeOfObservationFromTheShapeOfThePortalEditor() throws Exception {
+    Map<String, Object> datasink =
+        datasink(Map.of("element", ELEMENT, "entityType", "WeatherObserved"));
+    Map<String, Object> station = (Map<String, Object>) datasink.get("dataStructure");
+    ((Map<String, Object>) station.get("properties"))
+        .put("dateObserved", Map.of("type", "string", "format", "date-time"));
+    Map<String, Object> structure = new LinkedHashMap<>();
+    structure.put("$ref", "#/$defs/Station");
+    structure.put("$defs", Map.of("Station", station));
+    datasink.put("dataStructure", structure);
+    PlanContext out = new PlanContext();
+
+    stage.bind(stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 1, Map.of())), out);
+
+    assertEquals("dateObserved", out.sinkProperties().get("Observed At Field"));
+  }
+
   static Stream<Arguments> noTimeOfObservation() {
     return Stream.of(
         Arguments.of("dateObserved", Map.of("type", "string")),
@@ -294,6 +330,7 @@ class NgsiLdSinkStageTest {
         datasink(Map.of("element", ELEMENT, "entityType", "WeatherObserved"));
     Map<String, Object> structure = (Map<String, Object>) datasink.get("dataStructure");
     ((Map<String, Object>) structure.get("properties")).put(attribute, schema);
+    structure.put("$defs", Map.of("DateTime", Map.of("type", "string", "format", "date-time")));
     return stage.parseSpec(datasink, new SinkResolutionContext(null, DS, 1, Map.of()));
   }
 

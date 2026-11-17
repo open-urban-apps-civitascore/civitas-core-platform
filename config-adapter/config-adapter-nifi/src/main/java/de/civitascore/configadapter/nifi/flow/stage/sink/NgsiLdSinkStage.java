@@ -18,7 +18,6 @@ import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
-import de.civitascore.configadapter.model.dataset.DataStructureSchema;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextUrls;
 import de.civitascore.configadapter.model.dataset.NgsiLdSchema;
@@ -149,7 +148,7 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
           // pipeline must deliver the required attributes itself.
           ctx.sharedSink() ? List.of() : schemas.required(),
           ctx.ngsiLdElements(),
-          observedAtField(schema));
+          observedAtField(schemas.valueSchemas()));
     } catch (UnresolvableDataStructureException e) {
       throw new FatalAdapterException(
           AdapterErrorCode.UNRESOLVABLE_DATA_STRUCTURE, e, e.getMessage());
@@ -203,16 +202,15 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
   }
 
   /**
-   * {@value #DATE_OBSERVED} when the Data structure defines it as a string with format date-time,
-   * else null: any other date-time attribute would make the time of observation ambiguous.
+   * {@value #DATE_OBSERVED} when the value check reads it as a string with format date-time, else
+   * null: any other date-time attribute would make the time of observation ambiguous.
    */
-  private static String observedAtField(Map<String, Object> schema) {
-    Object spec = DataStructureSchema.resolveDefinition(schema).properties().get(DATE_OBSERVED);
-    return spec instanceof Map<?, ?> property
-            && "string".equals(property.get("type"))
-            && "date-time".equals(property.get("format"))
-        ? DATE_OBSERVED
-        : null;
+  private static String observedAtField(Map<String, Map<String, Object>> valueSchemas) {
+    Map<String, Object> spec = valueSchemas.getOrDefault(DATE_OBSERVED, Map.of());
+    Object type = spec.get("type");
+    boolean string =
+        "string".equals(type) || type instanceof List<?> types && types.contains("string");
+    return string && "date-time".equals(spec.get("format")) ? DATE_OBSERVED : null;
   }
 
   /**

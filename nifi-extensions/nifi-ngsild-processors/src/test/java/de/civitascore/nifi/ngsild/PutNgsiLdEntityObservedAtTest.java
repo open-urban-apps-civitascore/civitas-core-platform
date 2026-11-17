@@ -69,7 +69,11 @@ class PutNgsiLdEntityObservedAtTest {
     "2026-10-15t23:50:47z, 2026-10-15T23:50:47Z",
     "2026-10-15T23:50Z, 2026-10-15T23:50:00Z",
     "2026-10-15T23:50:47.120+01:00, 2026-10-15T22:50:47.120Z",
-    "2026-10-15T23:50:47-05:30:15, 2026-10-16T05:21:02Z"
+    "2026-10-15T23:50:47-05:30:15, 2026-10-16T05:21:02Z",
+    "2026-10-15T23:50:47.1234567+02:00, 2026-10-15T21:50:47.123456Z",
+    "2026-10-15T23:50:47.123456789Z, 2026-10-15T23:50:47.123456Z",
+    "0000-01-01T01:00:00+01:00, 0000-01-01T00:00:00Z",
+    "9999-12-31T22:59:59-01:00, 9999-12-31T23:59:59Z"
   })
   void everyAcceptedFormOfDateTimeIsConvertedToUtc(String dateObserved, String observedAt)
       throws InitializationException {
@@ -81,14 +85,21 @@ class PutNgsiLdEntityObservedAtTest {
 
   @ParameterizedTest
   @ValueSource(
-      strings = {
-        "\"yesterday\"",
-        "\"2026-10-15T23:50:47\"",
-        "\"2026-02-30T10:00Z\"",
-        "\"9999-12-31T23:59:59-01:00\"",
-        "12"
-      })
+      strings = {"\"yesterday\"", "\"2026-10-15T23:50:47\"", "\"2026-02-30T10:00Z\"", "12"})
   void aValueThatIsNoDateTimeSendsOnlyThatRecordToFailure(String dateObserved)
+      throws InitializationException {
+    assertOnlyThisRecordFails(dateObserved, "the field 'dateObserved' is not a date-time");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"\"0000-01-01T00:30:00+01:00\"", "\"9999-12-31T23:59:59-01:00\""})
+  void aDateTimeOutsideTheFourDigitYearsInUtcSendsOnlyThatRecordToFailure(String dateObserved)
+      throws InitializationException {
+    assertOnlyThisRecordFails(
+        dateObserved, "the field 'dateObserved' is outside the years 0000 to 9999 in UTC");
+  }
+
+  private static void assertOnlyThisRecordFails(String dateObserved, String reason)
       throws InitializationException {
     String record = "{\"id\":\"A\",\"dateObserved\":" + dateObserved + ",\"temperature\":12}";
     try (BrokerEndpoint broker = BrokerEndpoint.answering(201, "")) {
@@ -103,8 +114,7 @@ class PutNgsiLdEntityObservedAtTest {
       runner.assertTransferCount(PutNgsiLdEntity.SUCCESS, 1);
       MockFlowFile failed = runner.getFlowFilesForRelationship(PutNgsiLdEntity.FAILURE).get(0);
       failed.assertContentEquals(record);
-      failed.assertAttributeEquals(
-          PutNgsiLdEntity.ERROR_MESSAGE, "the field 'dateObserved' is not a date-time");
+      failed.assertAttributeEquals(PutNgsiLdEntity.ERROR_MESSAGE, reason);
       assertEquals(1, broker.requests().get(0).body().size());
       assertEquals(
           "urn:ngsi-ld:Sensor:B", broker.requests().get(0).body().get(0).get("id").asText());
