@@ -137,7 +137,11 @@ CREATE TABLE weather_src (id text PRIMARY KEY, temperature double precision, sta
                           "dateObserved" text);
 INSERT INTO weather_src VALUES
   ('station-1', 21.5, 'ok', '2026-10-13T10:00:00Z'),
-  ('station-2', 18.0, 'ok', '2026-10-13T10:00:00Z');
+  ('station-2', 18.0, 'ok', '2026-10-13T10:00:00Z'),
+  -- The time of observation: an offset (stored in UTC), no value, no date-time.
+  ('station-3', 15.0, 'ok', '2026-10-13T12:30:00+02:00'),
+  ('station-4', 16.0, 'ok', NULL),
+  ('station-bad', 17.0, 'ok', 'yesterday');
 -- Master data of the same stations from a second source (AC-46: two Pipelines, one Data storage).
 DROP TABLE IF EXISTS weather_loc;
 CREATE TABLE weather_loc (id text PRIMARY KEY, location text);
@@ -683,7 +687,31 @@ check "Pipeline with a Mapping shows the rejection and its cause (AC-6)" "True" 
 check "Pipeline of EVChargingStation shows the rejection and its cause (AC-6)" "True" \
     "$(rejected "$(wait_rejection "$PL_EV")" socketNumber)"
 check "Pipeline without a rejected record shows no error" "False" \
-    "$(case "$(pipeline_status "$P1")" in ERROR\|*) echo True ;; *) echo False ;; esac)"
+    "$(case "$(pipeline_status "$P2")" in ERROR\|*) echo True ;; *) echo False ;; esac)"
+
+echo "== 10c. Time of observation from dateObserved (Pipeline writes)"
+# observed_at <path>: the observedAt values of all attributes of the entity in P, sorted and unique.
+observed_at() {
+    ngsi "$P" GET "/entities/$1" "" -H "$LINK" >/dev/null
+    jget "sorted({str(v.get('observedAt')) for v in d.values() if isinstance(v, dict) and 'type' in v})" < /tmp/ngsi-body
+}
+check "record with dateObserved in UTC: observedAt on every attribute" "['2026-10-13T10:00:00Z']" "$(observed_at "$PE:station-2")"
+check "record with dateObserved with an offset stored" "15.0" \
+    "$(wait_entity "$PE:station-3" 'd.get("temperature", {}).get("value")' -H "$LINK")"
+check "observedAt is the time of the offset in UTC, on every attribute" "['2026-10-13T10:30:00Z']" "$(observed_at "$PE:station-3")"
+check "dateObserved stays an attribute" "True" "$(jget '"dateObserved" in d' < /tmp/ngsi-body)"
+check "record without dateObserved stored without observedAt" "['None']" "$(observed_at "$PE:station-4")"
+check "record with an invalid dateObserved not stored" "404" "$(scorpio "$P" "/entities/$PE:station-bad")"
+check "Pipeline shows the rejection of the invalid dateObserved" "True" "$(rejected "$(wait_rejection "$P1")" dateObserved)"
+# temporal_ids <timeAt> <endTimeAt>: the entities of P with a value observed in the range.
+temporal_ids() {
+    ngsi "$P" GET "/temporal/entities?type=$TYPE&timerel=between&timeAt=$1&endTimeAt=$2" "" -H "$LINK" >/dev/null
+    jget "sorted(e['id'].rsplit(':', 1)[1] for e in d if e['id'].startswith('$PE:station-'))" < /tmp/ngsi-body
+}
+check "Temporal API finds the values by the time of observation" "['station-3']" \
+    "$(temporal_ids 2026-10-13T10:15:00Z 2026-10-13T10:45:00Z)"
+check "Temporal API finds no value outside the time of observation" "[]" \
+    "$(temporal_ids 2026-10-14T00:00:00Z 2026-10-15T00:00:00Z)"
 
 echo "== 11. Unrelease keeps the subscriptions of P; no change, no notification"
 check "P READY after unrelease" "READY" "$(unrelease "$P")"
