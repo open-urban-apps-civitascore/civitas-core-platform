@@ -12,6 +12,7 @@ package de.civitascore.configadapter.nifi.mapping;
 import static de.civitascore.configadapter.nifi.mapping.GeometryEncoding.WKT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -27,6 +28,7 @@ import de.civitascore.configadapter.nifi.mapping.ValueNode.ConstNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConvertNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.CopyNode;
 import java.io.StringReader;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -334,6 +336,42 @@ class JsltMappingCompilerTest {
     assertEquals(
         "[{\"value\":1.5},{\"value\":2.5}]",
         apply(mapping, "{\"readings\": [{\"value\": 1.5}, {\"value\": 2.5}]}").toString());
+  }
+
+  /** Without this test a short Literal would expand to gigabytes of digits in the adapter. */
+  @ParameterizedTest
+  @ValueSource(strings = {"1e999999999", "1e-999999999", "99999999999999999999", "1e19"})
+  void rejectsANumericLiteralBeyondItsBounds(String text) {
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(5),
+        () -> assertMappingError(() -> compile(null, constRule(text, "Number"), WKT)));
+  }
+
+  @Test
+  void writesANumericLiteralInPlainNotation() throws Exception {
+    JsonNode row =
+        run(
+            null,
+            """
+            {"$.a": {"op": "const", "value": "0042", "valueType": "Integer"},
+             "$.b": {"op": "const", "value": "1.5e2", "valueType": "Number"}}
+            """,
+            "{}");
+
+    assertEquals("{\"a\":42,\"b\":150}", row.get(0).toString());
+  }
+
+  private static String constRule(String value, String valueType) {
+    return MAPPER
+        .createObjectNode()
+        .set(
+            "$.out",
+            MAPPER
+                .createObjectNode()
+                .put("op", "const")
+                .put("value", value)
+                .put("valueType", valueType))
+        .toString();
   }
 
   private static String escape(String text) {

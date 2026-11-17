@@ -43,6 +43,7 @@ import java.util.Set;
 public final class JsltMappingCompiler {
 
   private static final String ARRAY_SELECTOR = "[]";
+  private static final int MAX_LITERAL_DIGITS = 100;
 
   // format-date relies on parse-time ignoring text after the pattern: a date-time text loses its
   // offset and fraction and is formatted in the local time it states.
@@ -402,12 +403,27 @@ public final class JsltMappingCompiler {
   }
 
   private static String numberLiteral(Object value) throws FatalAdapterException {
+    BigDecimal number;
     try {
-      return new BigDecimal(value.toString().trim()).toPlainString();
+      number = new BigDecimal(value.toString().trim());
     } catch (NumberFormatException e) {
       throw new FatalAdapterException(
           AdapterErrorCode.NIFI_MAPPING_ERROR, e, "a numeric Literal is not a number");
     }
+    if (number.precision() > MAX_LITERAL_DIGITS
+        || number.scale() > MAX_LITERAL_DIGITS
+        || number.scale() < -MAX_LITERAL_DIGITS) {
+      throw reject(
+          "a numeric Literal has more than "
+              + MAX_LITERAL_DIGITS
+              + " digits or an exponent beyond "
+              + MAX_LITERAL_DIGITS);
+    }
+    // JSLT reads a whole-number literal with Long.parseLong, so NiFi could not parse a longer one.
+    if (number.scale() <= 0 && number.toBigInteger().bitLength() >= Long.SIZE) {
+      throw reject("a whole-number Literal exceeds 64 bits");
+    }
+    return number.toPlainString();
   }
 
   private static List<String> sourcePaths(ValueNode node, List<String> paths) {
