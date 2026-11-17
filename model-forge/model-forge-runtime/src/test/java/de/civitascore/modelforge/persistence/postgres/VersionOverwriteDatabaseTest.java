@@ -35,6 +35,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -165,19 +167,22 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
         var firstLinked = new CountDownLatch(1);
         var release = new CountDownLatch(1);
 
-        CompletableFuture<Void> firstLink = CompletableFuture.runAsync(() -> registry.inTransaction(() -> {
-            modelForge.linkToDataSet(new ArtifactId(dataSet), new ArtifactId(first));
-            firstLinked.countDown();
-            await(release);
-            return null;
-        }));
-        await(firstLinked);
-        CompletableFuture<Void> secondLink = CompletableFuture.runAsync(
-            () -> modelForge.linkToDataSet(new ArtifactId(dataSet), new ArtifactId(second)));
-        awaitAdvisoryLockWaiter();
-        release.countDown();
-        firstLink.get(30, TimeUnit.SECONDS);
-        secondLink.get(30, TimeUnit.SECONDS);
+        // The common pool may have a single worker, which the blocked first link would hold.
+        try (ExecutorService links = Executors.newFixedThreadPool(2)) {
+            CompletableFuture<Void> firstLink = CompletableFuture.runAsync(() -> registry.inTransaction(() -> {
+                modelForge.linkToDataSet(new ArtifactId(dataSet), new ArtifactId(first));
+                firstLinked.countDown();
+                await(release);
+                return null;
+            }), links);
+            await(firstLinked);
+            CompletableFuture<Void> secondLink = CompletableFuture.runAsync(
+                () -> modelForge.linkToDataSet(new ArtifactId(dataSet), new ArtifactId(second)), links);
+            awaitAdvisoryLockWaiter();
+            release.countDown();
+            firstLink.get(30, TimeUnit.SECONDS);
+            secondLink.get(30, TimeUnit.SECONDS);
+        }
 
         String manifest = UrnParser.logicalUrn(dataSet);
         assertThat(versionsOf(manifest)).containsExactly("1.0.0");
