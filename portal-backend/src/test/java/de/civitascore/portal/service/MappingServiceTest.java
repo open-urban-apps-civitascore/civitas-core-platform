@@ -490,4 +490,30 @@ class MappingServiceTest {
 
     assertThat(mappingService.list(DATA_SET_ID)).isEmpty();
   }
+
+  @Test
+  void requireOwnMappings_acceptsAMappingOfThisDataSet() {
+    stubMembers(pin(), otherPin());
+
+    mappingService.requireOwnMappings(MANIFEST_URN, List.of(VERSIONED_URN, OTHER_URN));
+  }
+
+  @Test
+  void requireOwnMappings_refusesAMappingOfAnotherDataSet() {
+    stubMembers(pin());
+
+    assertThatThrownBy(() ->
+            mappingService.requireOwnMappings(
+                MANIFEST_URN,
+                List.of(
+                    VERSIONED_URN,
+                    "urn:core:platform:civitas:mapping:common:" + FOREIGN_ID + ":1.0.0")))
+        .isInstanceOf(InvalidInputException.class);
+  }
+
+  @Test
+  void requireOwnMappings_refusesEveryMappingWithoutAManifest() {
+    assertThatThrownBy(() -> mappingService.requireOwnMappings(null, List.of(VERSIONED_URN)))
+        .isInstanceOf(InvalidInputException.class);
+  }
 }

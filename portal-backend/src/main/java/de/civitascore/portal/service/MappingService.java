@@ -1,6 +1,7 @@
 package de.civitascore.portal.service;
 
 import de.civitascore.configadapter.model.dataset.CoreUrn;
+import de.civitascore.modelforge.urn.UrnParser;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.input.MappingInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
@@ -9,11 +10,14 @@ import de.civitascore.portal.modelregistry.ModelRegistryGateway.RegistryDocument
 import de.civitascore.portal.modelregistry.PayloadKind;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceNotFoundException;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.type.TypeReference;
@@ -102,8 +106,8 @@ public class MappingService {
   }
 
   /**
-   * Stores a new version of a Mapping of this DataSet. A Mapping whose content and node layout
-   * equal its current version keeps that version.
+   * Overwrites the one version (1.0.0) of a Mapping of this DataSet. A Mapping whose content and
+   * node layout equal the stored version writes nothing.
    *
    * @throws ResourceNotFoundException when the Mapping is no member of this DataSet
    */
@@ -132,6 +136,28 @@ public class MappingService {
     ModelPin member = currentMemberOrThrow(dataSet.getManifestLogicalUrn(), mappingId);
     dataSetMutationGuard.requireMutable(dataSet, "delete " + ENTITY_NAME);
     registry.deletePayload(member.logicalUrn());
+  }
+
+  /**
+   * Refuses Mappings that are no member of this DataSet's manifest. Storing a Pipeline links every
+   * Mapping it names into its DataSet's manifest, after which this DataSet's routes could overwrite
+   * a Mapping that another DataSet runs.
+   *
+   * @param manifestUrn the DataSet's manifest, or null when it has none
+   * @throws InvalidInputException when one of the URNs names no Mapping of this DataSet
+   */
+  public void requireOwnMappings(String manifestUrn, Collection<String> mappingUrns) {
+    if (mappingUrns.isEmpty()) {
+      return;
+    }
+    Set<String> own =
+        manifestUrn == null
+            ? Set.of()
+            : members(manifestUrn).stream().map(ModelPin::logicalUrn).collect(Collectors.toSet());
+    if (!mappingUrns.stream().map(UrnParser::logicalUrn).allMatch(own::contains)) {
+      throw new InvalidInputException(
+          ENTITY_NAME, "mappingRef", "mappingRef must name a Mapping of the Pipeline's Data set");
+    }
   }
 
   /**
