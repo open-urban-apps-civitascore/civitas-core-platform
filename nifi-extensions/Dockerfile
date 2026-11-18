@@ -8,7 +8,7 @@
 # (.dockerignore):
 #   mvn -f nifi-extensions/pom.xml package -DskipTests
 
-FROM alpine:3.23.8@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 # The directory is created before the copy, because a path COPY --chmod creates inherits that mode
 # and a directory without the execute bit cannot be entered.
