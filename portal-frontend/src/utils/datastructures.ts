@@ -34,7 +34,7 @@ export const mapDatastructureApiToFormData = (datastructure: Datastructure): Dat
 })
 
 // A version without a stored model has no number yet, so it counts as newer than every numbered one.
-const sortVersionsDesc = (versions: DatastructureVersionSummary[]): DatastructureVersionSummary[] =>
+export const sortVersionsDesc = (versions: DatastructureVersionSummary[]): DatastructureVersionSummary[] =>
   [...versions].sort((a, b) => {
     if (!a.version && !b.version) return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     if (!a.version) return -1
