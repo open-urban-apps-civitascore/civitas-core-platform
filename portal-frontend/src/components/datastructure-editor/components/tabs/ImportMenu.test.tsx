@@ -1,8 +1,10 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ReadOnlyProvider } from '../../hooks/use-read-only'
+import type { DatastructureDiagram } from '../../types/diagram'
 import { ImportMenu } from './ImportMenu'
 
 vi.mock('next-intl', () => ({
@@ -13,15 +15,19 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }))
 
+const fitView = vi.hoisted(() => vi.fn())
+
 vi.mock('@xyflow/react', () => ({
-  useReactFlow: () => ({ fitView: vi.fn() }),
+  useReactFlow: () => ({ fitView }),
+}))
+
+const mockState = vi.hoisted(() => ({
+  activeSessionId: 'session-1' as string | null,
+  structureDocument: undefined as Record<string, unknown> | undefined,
 }))
 
 vi.mock('../../hooks/use-active-diagram', () => ({
-  useActiveDiagram: () => ({
-    diagram: { id: 'd1', name: 'D', nodes: [], edges: [], lastModified: new Date(), isDirty: false },
-    dispatch: vi.fn(),
-  }),
+  useActiveDiagram: () => ({ activeSessionId: mockState.activeSessionId }),
 }))
 
 vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
@@ -43,17 +49,64 @@ vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
       ],
     },
   }),
-  useGetPublishedStructure: () => ({ data: undefined, isPlaceholderData: false, isError: false }),
+  useGetPublishedStructure: () => ({
+    data: mockState.structureDocument ? { data: mockState.structureDocument } : undefined,
+    isPlaceholderData: false,
+    isError: false,
+  }),
 }))
 
-const renderMenu = (onImportFile?: () => void, isReadOnly = false, isDisabled?: boolean) =>
-  render(
+const STATION_DOCUMENT = {
+  $ref: '#/$defs/Station',
+  $defs: { Station: { type: 'object', title: 'Station', properties: { name: { type: 'string' } } } },
+}
+
+const emptyDiagram: DatastructureDiagram = {
+  id: 'd1',
+  name: 'D',
+  nodes: [],
+  edges: [],
+  lastModified: new Date(),
+  isDirty: false,
+}
+
+const renderMenu = (onImportFile?: () => void, isReadOnly = false, isDisabled?: boolean) => {
+  const getSessionDiagram = vi.fn((_sessionId: string): DatastructureDiagram | null => emptyDiagram)
+  const mergeStructureIntoSession = vi.fn(() => true)
+  const renderElement = () => (
     <ReadOnlyProvider isReadOnly={isReadOnly}>
-      <ImportMenu onImportFile={onImportFile} isDisabled={isDisabled} />
-    </ReadOnlyProvider>,
+      <ImportMenu
+        onImportFile={onImportFile}
+        isDisabled={isDisabled}
+        getSessionDiagram={getSessionDiagram}
+        mergeStructureIntoSession={mergeStructureIntoSession}
+      />
+    </ReadOnlyProvider>
   )
+  const utils = render(renderElement())
+  const rerenderMenu = () => utils.rerender(renderElement())
+  return { ...utils, rerenderMenu, getSessionDiagram, mergeStructureIntoSession }
+}
+
+const selectThingTree = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByText('import.title'))
+  // Keyboard, not the pointer: jsdom has no layout, and a pointer that leaves one submenu for the
+  // next closes the first before the second opens.
+  await user.click(await screen.findByText('import.standard'))
+  ;(await screen.findByText('FROST')).focus()
+  await user.keyboard('{ArrowRight}')
+  ;(await screen.findByText('ThingTree')).focus()
+  await user.keyboard('{Enter}')
+}
 
 describe('ImportMenu', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+    mockState.activeSessionId = 'session-1'
+    mockState.structureDocument = undefined
+  })
+
   it('offers the file and the standard structures in one menu', async () => {
     const user = userEvent.setup()
     const onImportFile = vi.fn()
@@ -91,5 +144,71 @@ describe('ImportMenu', () => {
     renderMenu(vi.fn(), true)
 
     expect(screen.queryByText('import.title')).not.toBeInTheDocument()
+  })
+
+  it('writes the structure into the session it was selected in, also after a tab switch', async () => {
+    const user = userEvent.setup()
+    const { rerenderMenu, getSessionDiagram, mergeStructureIntoSession } = renderMenu(vi.fn())
+
+    await selectThingTree(user)
+    mockState.activeSessionId = 'session-2'
+    mockState.structureDocument = STATION_DOCUMENT
+    rerenderMenu()
+
+    expect(getSessionDiagram).toHaveBeenCalledWith('session-1')
+    expect(mergeStructureIntoSession).toHaveBeenCalledTimes(1)
+    expect(mergeStructureIntoSession).toHaveBeenCalledWith(
+      'session-1',
+      expect.objectContaining({ nodes: [expect.objectContaining({ id: expect.any(String) })] }),
+    )
+    expect(toast.success).toHaveBeenCalledWith('loaded')
+  })
+
+  it('writes nothing and warns when the session it was selected in is gone', async () => {
+    const user = userEvent.setup()
+    const { rerenderMenu, getSessionDiagram, mergeStructureIntoSession } = renderMenu(vi.fn())
+    getSessionDiagram.mockReturnValue(null)
+
+    await selectThingTree(user)
+    mockState.structureDocument = STATION_DOCUMENT
+    rerenderMenu()
+
+    expect(mergeStructureIntoSession).not.toHaveBeenCalled()
+    expect(toast.warning).toHaveBeenCalledWith('targetGone')
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('warns instead of reporting success when the session refuses the merge', async () => {
+    const user = userEvent.setup()
+    const { rerenderMenu, mergeStructureIntoSession } = renderMenu(vi.fn())
+    mergeStructureIntoSession.mockReturnValue(false)
+
+    await selectThingTree(user)
+    mockState.structureDocument = STATION_DOCUMENT
+    rerenderMenu()
+
+    expect(mergeStructureIntoSession).toHaveBeenCalledTimes(1)
+    expect(toast.warning).toHaveBeenCalledWith('targetGone')
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['moves the canvas to the loaded classes when the start session is still active', 'session-1', 1],
+    ['leaves the canvas alone after a tab switch', 'session-2', 0],
+  ])('%s', async (_case, laterActiveSessionId, fitViewCalls) => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+      callback(0)
+      return 0
+    })
+    const user = userEvent.setup()
+    const { rerenderMenu } = renderMenu(vi.fn())
+
+    await selectThingTree(user)
+    mockState.activeSessionId = laterActiveSessionId
+    mockState.structureDocument = STATION_DOCUMENT
+    rerenderMenu()
+
+    expect(toast.success).toHaveBeenCalledWith('loaded')
+    expect(fitView).toHaveBeenCalledTimes(fitViewCalls)
   })
 })

@@ -2019,7 +2019,8 @@
       "error": "The structure could not be loaded.",
       "empty": "No sink publishes a structure",
       "pinned": "Built from:",
-      "emptyStructure": "The structure carries no classes, so nothing was loaded."
+      "emptyStructure": "The structure carries no classes, so nothing was loaded.",
+      "targetGone": "The structure could not be loaded because the version is no longer open."
     }
   },
   "datapools": {

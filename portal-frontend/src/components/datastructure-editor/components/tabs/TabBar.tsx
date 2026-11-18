@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 
 import { useReadOnly } from '../../hooks/use-read-only'
 import { DEFAULT_DIAGRAM_NAME } from '../../services/diagramService'
+import type { DatastructureDiagram, MergeStructurePayload } from '../../types/diagram'
 import type { DiagramSession } from '../../types/session'
 import { ImportMenu } from './ImportMenu'
 
@@ -134,6 +135,8 @@ interface TabBarProps {
   onCreateSession: () => void
   onImportClick?: () => void
   onExportClick?: () => void
+  getSessionDiagram: (sessionId: string) => DatastructureDiagram | null
+  mergeStructureIntoSession: (sessionId: string, payload: MergeStructurePayload) => boolean
 }
 
 export const TabBar: React.FC<TabBarProps> = props => {
@@ -148,6 +151,8 @@ export const TabBar: React.FC<TabBarProps> = props => {
     onCreateSession,
     onImportClick,
     onExportClick,
+    getSessionDiagram,
+    mergeStructureIntoSession,
   } = props
   const t = useTranslations('datastructureEditor')
   const { isReadOnly: isModelerReadOnly } = useReadOnly()
@@ -188,7 +193,14 @@ export const TabBar: React.FC<TabBarProps> = props => {
       {/* Actions (Import & Export) */}
       <div className="flex items-center gap-1 px-2">
         {/* A file and the standard structures share one menu: both bring a structure in. */}
-        {!isModelerReadOnly && <ImportMenu onImportFile={onImportClick} isDisabled={!isActiveSessionLoaded} />}
+        {!isModelerReadOnly && (
+          <ImportMenu
+            onImportFile={onImportClick}
+            isDisabled={!isActiveSessionLoaded}
+            getSessionDiagram={getSessionDiagram}
+            mergeStructureIntoSession={mergeStructureIntoSession}
+          />
+        )}
         {onExportClick && (
           <Button
             type="button"

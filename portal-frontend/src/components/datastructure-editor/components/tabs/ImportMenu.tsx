@@ -42,24 +42,29 @@ import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
 import { SchemaImportError } from '../../services/jsonSchemaImportService'
 import { mergeStructureIntoDiagram } from '../../services/structureMergeService'
+import type { DatastructureDiagram, MergeStructurePayload } from '../../types/diagram'
 
 interface ImportMenuProps {
   /** Opens the file dialog. Without it the menu offers the standard structures only. */
   onImportFile?: () => void
   isDisabled?: boolean
+  getSessionDiagram: (sessionId: string) => DatastructureDiagram | null
+  mergeStructureIntoSession: (sessionId: string, payload: MergeStructurePayload) => boolean
 }
 
-export const ImportMenu: React.FC<ImportMenuProps> = ({ onImportFile, isDisabled = false }) => {
+export const ImportMenu: React.FC<ImportMenuProps> = props => {
+  const { onImportFile, isDisabled = false, getSessionDiagram, mergeStructureIntoSession } = props
   const t = useTranslations('datastructureEditor.loadStandard')
   const tDatastructureEditor = useTranslations('datastructureEditor')
   const { isReadOnly } = useReadOnly()
-  const { diagram, dispatch } = useActiveDiagram()
+  const { activeSessionId } = useActiveDiagram()
   const { fitView } = useReactFlow()
 
   const [selected, setSelected] = useState<PublishedStructureSummary | null>(null)
   const selectedKey = selected?.key ?? null
   // The document arrives after the click. The guard keeps a re-render from merging it twice.
   const merging = useRef<string | null>(null)
+  const targetSessionId = useRef<string | null>(null)
 
   const sinks = useGetPublishedStructures({ isEnabled: !isReadOnly })
   const structure = useGetPublishedStructure({
@@ -68,11 +73,16 @@ export const ImportMenu: React.FC<ImportMenuProps> = ({ onImportFile, isDisabled
   })
 
   const merge = useCallback(
-    (document: Record<string, unknown>, source: PublishedStructureSummary) => {
+    (document: Record<string, unknown>, source: PublishedStructureSummary, sessionId: string | null) => {
       // The version is pinned, not the identity: a later version of the structure must leave a
       // Data structure that took an earlier one untouched.
       // The menu offers only published structures. A pin without a version would name nothing.
       if (!source.urn) throw new Error(`the structure '${source.key}' has no published version`)
+      const diagram = sessionId ? getSessionDiagram(sessionId) : null
+      if (!sessionId || !diagram) {
+        toast.warning(t('targetGone'))
+        return
+      }
       const result = mergeStructureIntoDiagram(diagram, document, { urn: source.urn, name: source.name })
       if (result.nodes.length === 0) {
         // Nothing was loaded. Saying otherwise would send the modeller looking for classes that
@@ -80,24 +90,25 @@ export const ImportMenu: React.FC<ImportMenuProps> = ({ onImportFile, isDisabled
         toast.warning(t('emptyStructure'))
         return
       }
-      // One action. The provider recomputes every dispatch from the diagram of the current
-      // render, so a second one in this handler would drop what the first one added. The root
-      // flag needs no call of its own either — it is already on the element the merge answers.
-      dispatch({
-        type: 'MERGE_STRUCTURE',
-        payload: {
-          nodes: result.nodes,
-          edges: result.edges,
-          importedStructures: result.importedStructures,
-        },
+      // The root flag needs no call of its own: it is on the element the merge answers.
+      const isMerged = mergeStructureIntoSession(sessionId, {
+        nodes: result.nodes,
+        edges: result.edges,
+        importedStructures: result.importedStructures,
       })
+      if (!isMerged) {
+        toast.warning(t('targetGone'))
+        return
+      }
       // The loaded classes are placed clear of what is already drawn, which puts them outside the
       // view the modeller is looking at. Showing them is the point of the click, so the canvas
       // moves to them — after the frame in which React Flow learns about them.
-      const loaded = result.nodes.map(node => ({ id: node.id }))
-      requestAnimationFrame(() => {
-        void fitView({ nodes: loaded, padding: 0.2, duration: 400 })
-      })
+      if (sessionId === activeSessionId) {
+        const loaded = result.nodes.map(node => ({ id: node.id }))
+        requestAnimationFrame(() => {
+          void fitView({ nodes: loaded, padding: 0.2, duration: 400 })
+        })
+      }
 
       // A renamed class is not a failure, but the modeller has to learn that the name moved.
       for (const renamed of result.renamed) {
@@ -105,7 +116,7 @@ export const ImportMenu: React.FC<ImportMenuProps> = ({ onImportFile, isDisabled
       }
       toast.success(t('loaded'))
     },
-    [diagram, dispatch, fitView, t],
+    [activeSessionId, getSessionDiagram, mergeStructureIntoSession, fitView, t],
   )
 
   useEffect(() => {
@@ -121,7 +132,7 @@ export const ImportMenu: React.FC<ImportMenuProps> = ({ onImportFile, isDisabled
     if (!selected || !document || merging.current === selected.key) return
     merging.current = selected.key
     try {
-      merge(document, selected)
+      merge(document, selected, targetSessionId.current)
     } catch (error) {
       if (error instanceof SchemaImportError) {
         toast.error(t('unreadable', { construct: error.construct }))
@@ -184,7 +195,10 @@ export const ImportMenu: React.FC<ImportMenuProps> = ({ onImportFile, isDisabled
                         className="hover:cursor-pointer"
                         // A structure that was not published yet has no version to pin.
                         disabled={!candidate.urn}
-                        onSelect={() => setSelected(candidate)}
+                        onSelect={() => {
+                          targetSessionId.current = activeSessionId
+                          setSelected(candidate)
+                        }}
                       >
                         {candidate.name}
                       </DropdownMenuItem>

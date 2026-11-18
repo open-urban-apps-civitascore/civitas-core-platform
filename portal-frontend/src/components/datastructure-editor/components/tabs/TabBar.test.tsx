@@ -57,6 +57,8 @@ const renderTabBar = (props?: Partial<React.ComponentProps<typeof TabBar>>, isRe
     onCreateSession: vi.fn(),
     onImportClick: vi.fn(),
     onExportClick: vi.fn(),
+    getSessionDiagram: vi.fn(() => null),
+    mergeStructureIntoSession: vi.fn(() => false),
     ...props,
   }
 

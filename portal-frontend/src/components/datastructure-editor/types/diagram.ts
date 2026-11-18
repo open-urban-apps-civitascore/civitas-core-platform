@@ -96,6 +96,8 @@ export type DiagramAction =
   | { type: 'LOAD_DIAGRAM'; payload: DatastructureDiagram }
   | { type: 'RESET_DIAGRAM' }
 
+export type MergeStructurePayload = Extract<DiagramAction, { type: 'MERGE_STRUCTURE' }>['payload']
+
 // Node creation context
 export interface NodeCreationContext {
   elementType: ElementType

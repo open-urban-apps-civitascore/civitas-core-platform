@@ -2,7 +2,7 @@
 
 import { ReactFlowProvider } from '@xyflow/react'
 import { useTranslations } from 'next-intl'
-import { JSX, ReactNode, useCallback, useMemo, useRef, useState } from 'react'
+import { JSX, ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
@@ -16,12 +16,13 @@ import {
   downloadDiagramFile,
   readImportFile,
 } from '../../services/diagramFileService'
-import { DEFAULT_DIAGRAM_NAME } from '../../services/diagramService'
+import { DEFAULT_DIAGRAM_NAME, diagramReducer } from '../../services/diagramService'
 import { SchemaExportError } from '../../services/jsonSchemaExportService'
 import { SchemaImportError } from '../../services/jsonSchemaImportService'
 import { rootFailureMessage } from '../../services/rootFailureMessage'
+import { isLoadedSession } from '../../services/sessionService'
 import { mergeStructureIntoDiagram } from '../../services/structureMergeService'
-import type { DatastructureDiagram } from '../../types/diagram'
+import type { DatastructureDiagram, MergeStructurePayload } from '../../types/diagram'
 import type { DirtyField, UseMultiSessionReturn } from '../../types/session'
 import { PropertyInspector } from '../inspector/PropertyInspector'
 import { ElementPalette } from '../palette/ElementPalette'
@@ -71,6 +72,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   const [isWarningModalOpen, setIsWarningModalOpen] = useState(false)
   const [isOverwriteModalOpen, setIsOverwriteModalOpen] = useState(false)
   const [pendingImport, setPendingImport] = useState<DiagramImportFile | null>(null)
+  const fileImportSessionId = useRef<string | null>(null)
   const tLoad = useTranslations('datastructureEditor.loadStandard')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -118,22 +120,53 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   const hasImportedStructures = (loadedActiveSession?.diagram.importedStructures?.length ?? 0) > 0
   const shouldShowToolBar = !!onImportFromDatastructure || hasImportedStructures || !!toolbarContent
 
-  const applyImportedDiagram = useCallback(
-    (importedDiagram: DatastructureDiagram) => {
-      const currentActiveSession = sessionManager.getLoadedActiveSession()
-      if (!currentActiveSession) return
+  // An import writes after an await or a dialog, when the list of the render that started it can be outdated.
+  const currentSessions = useRef(sessionManager.sessions)
+  useLayoutEffect(() => {
+    currentSessions.current = sessionManager.sessions
+  }, [sessionManager.sessions])
 
-      const hasCustomName = Boolean(currentActiveSession.name) && currentActiveSession.name !== DEFAULT_DIAGRAM_NAME
-      const targetName = hasCustomName ? currentActiveSession.name : importedDiagram.name || currentActiveSession.name
-      const hasNameChanged = targetName !== currentActiveSession.name
+  const getLoadedSession = useCallback((sessionId: string | null) => {
+    const session = currentSessions.current.find(candidate => candidate.id === sessionId)
+    return session && isLoadedSession(session) ? session : null
+  }, [])
+
+  const getSessionDiagram = useCallback(
+    (sessionId: string) => getLoadedSession(sessionId)?.diagram ?? null,
+    [getLoadedSession],
+  )
+
+  const mergeStructureIntoSession = useCallback(
+    (sessionId: string, payload: MergeStructurePayload) => {
+      const session = getLoadedSession(sessionId)
+      if (!session) return false
+      const mergedDiagram = diagramReducer(session.diagram, { type: 'MERGE_STRUCTURE', payload })
+      sessionManager.updateSessionDiagram(sessionId, mergedDiagram)
+      sessionManager.markSessionDirty(sessionId, 'model')
+      return true
+    },
+    [getLoadedSession, sessionManager],
+  )
+
+  const applyImportedDiagram = useCallback(
+    (sessionId: string | null, importedDiagram: DatastructureDiagram) => {
+      const targetSession = getLoadedSession(sessionId)
+      if (!targetSession) {
+        toast.warning(tLoad('targetGone'))
+        return
+      }
+
+      const hasCustomName = Boolean(targetSession.name) && targetSession.name !== DEFAULT_DIAGRAM_NAME
+      const targetName = hasCustomName ? targetSession.name : importedDiagram.name || targetSession.name
+      const hasNameChanged = targetName !== targetSession.name
 
       const dirtyFields = new Set<DirtyField>(['model'])
       if (hasNameChanged) {
         dirtyFields.add('modelName')
       }
 
-      sessionManager.setSession(currentActiveSession.id, {
-        ...currentActiveSession,
+      sessionManager.setSession(targetSession.id, {
+        ...targetSession,
         name: targetName,
         diagram: importedDiagram,
         isDirty: true,
@@ -142,7 +175,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
       })
       toast.success(t('import.success'))
     },
-    [sessionManager, t],
+    [getLoadedSession, sessionManager, t, tLoad],
   )
 
   /**
@@ -151,14 +184,17 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
    * of the file is not kept — its classes are placed below what is drawn.
    */
   const addImportedDocument = useCallback(
-    (imported: DiagramImportFile) => {
-      const currentActiveSession = sessionManager.getLoadedActiveSession()
-      if (!currentActiveSession) return
+    (sessionId: string | null, imported: DiagramImportFile) => {
+      const targetSession = getLoadedSession(sessionId)
+      if (!targetSession) {
+        toast.warning(tLoad('targetGone'))
+        return
+      }
 
       let result
       try {
         result = mergeStructureIntoDiagram(
-          currentActiveSession.diagram,
+          targetSession.diagram,
           imported.document,
           imported.diagram.importedStructures ?? [],
         )
@@ -172,18 +208,18 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
         return
       }
 
-      sessionManager.setSession(currentActiveSession.id, {
-        ...currentActiveSession,
+      sessionManager.setSession(targetSession.id, {
+        ...targetSession,
         diagram: {
-          ...currentActiveSession.diagram,
-          nodes: [...currentActiveSession.diagram.nodes, ...result.nodes],
-          edges: [...currentActiveSession.diagram.edges, ...result.edges],
+          ...targetSession.diagram,
+          nodes: [...targetSession.diagram.nodes, ...result.nodes],
+          edges: [...targetSession.diagram.edges, ...result.edges],
           importedStructures: result.importedStructures,
           isDirty: true,
           lastModified: new Date(),
         },
         isDirty: true,
-        dirtyFields: new Set<DirtyField>([...currentActiveSession.dirtyFields, 'model']),
+        dirtyFields: new Set<DirtyField>([...targetSession.dirtyFields, 'model']),
         lastModified: new Date(),
       })
       for (const renamed of result.renamed) {
@@ -191,15 +227,16 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
       }
       toast.success(t('import.added'))
     },
-    [sessionManager, t, tLoad],
+    [getLoadedSession, sessionManager, t, tLoad],
   )
 
   const handleImportClick = useCallback(() => {
+    fileImportSessionId.current = sessionManager.activeSessionId
     if (fileInputRef.current) {
       fileInputRef.current.value = ''
       fileInputRef.current.click()
     }
-  }, [])
+  }, [sessionManager.activeSessionId])
 
   const handleFileChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -208,14 +245,14 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
 
       try {
         const imported = await readImportFile(file)
-        const currentActiveSession = sessionManager.getLoadedActiveSession()
-        const hasExistingNodes = (currentActiveSession?.diagram.nodes.length || 0) > 0
+        const sessionId = fileImportSessionId.current
+        const hasExistingNodes = (getLoadedSession(sessionId)?.diagram.nodes.length || 0) > 0
 
         if (hasExistingNodes) {
           setPendingImport(imported)
           setIsOverwriteModalOpen(true)
         } else {
-          applyImportedDiagram(imported.diagram)
+          applyImportedDiagram(sessionId, imported.diagram)
         }
       } catch (error) {
         if (!(error instanceof DiagramImportError)) {
@@ -224,7 +261,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
         toast.error(getImportErrorMessage(error, t))
       }
     },
-    [sessionManager, applyImportedDiagram, t],
+    [getLoadedSession, applyImportedDiagram, t],
   )
 
   const handleExportClick = useCallback(() => {
@@ -266,6 +303,8 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
               isMultiSessionMode={isMultiSessionMode}
               isActiveSessionLoaded={isActiveSessionLoaded}
               onImportClick={handleImportClick}
+              getSessionDiagram={getSessionDiagram}
+              mergeStructureIntoSession={mergeStructureIntoSession}
               onExportClick={shouldAllowExport ? handleExportClick : undefined}
             />
 
@@ -317,12 +356,12 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
           setPendingImport(null)
         }}
         onAdd={() => {
-          if (pendingImport) addImportedDocument(pendingImport)
+          if (pendingImport) addImportedDocument(fileImportSessionId.current, pendingImport)
           setPendingImport(null)
           setIsOverwriteModalOpen(false)
         }}
         onReplace={() => {
-          if (pendingImport) applyImportedDiagram(pendingImport.diagram)
+          if (pendingImport) applyImportedDiagram(fileImportSessionId.current, pendingImport.diagram)
           setPendingImport(null)
           setIsOverwriteModalOpen(false)
         }}
