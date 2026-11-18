@@ -34,6 +34,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
   PortalTestDataFactory.class,
   InfraTestDataFactory.class,
   OmitNullRequestFieldsConfiguration.class,
+  GatewayRequestFactsConfiguration.class,
   AnswerRecordingConfiguration.class
 })
 @Slf4j(access = AccessLevel.PROTECTED)

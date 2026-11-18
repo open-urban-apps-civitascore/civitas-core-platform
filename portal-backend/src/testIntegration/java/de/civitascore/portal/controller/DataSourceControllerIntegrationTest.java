@@ -2,6 +2,7 @@ package de.civitascore.portal.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import de.civitascore.portal.config.GatewayRequestFactsConfiguration;
 import de.civitascore.portal.config.PortalTestDataFactory;
 import de.civitascore.portal.model.connector.ConnectorConfiguration;
 import de.civitascore.portal.model.connector.MqttConnectorConfiguration;
@@ -15,6 +16,7 @@ import de.civitascore.portal.model.embedded.DatapoolScopeType;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSource;
+import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.input.DataSourceInputDTO;
 import de.civitascore.portal.model.input.DatapoolScopeInputDTO;
@@ -26,6 +28,7 @@ import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
 import de.civitascore.portal.repository.PipelineRepository;
+import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.util.RestPage;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -47,6 +50,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -1879,6 +1883,109 @@ class DataSourceControllerIntegrationTest
               specificScopePatch(otherPool));
 
       assertScopeViolationAndScopeUnchanged(response, dataSource.getId());
+    }
+  }
+
+  @Nested
+  @DisplayName("Request facts on data source writes")
+  class RequestFactsTests {
+
+    private List<UUID> storedPoolIds(UUID id) {
+      return performGetById(id).getBody().getDatapoolScope().getDatapoolIds();
+    }
+
+    @Test
+    @DisplayName("Should answer 403 and keep the pools when the body differs from OPA's facts")
+    void patch_whenPoolsDifferFromFacts_shouldForbidAndKeepPools() {
+      DataPool pool = portalData.dataPool();
+      DataPool otherPool = portalData.dataPool();
+      DataSource dataSource =
+          portalData.dataSource(
+              b -> b.datapoolScopeType(DatapoolScopeType.SPECIFIC).scopedDataPools(Set.of(pool)));
+      HttpHeaders forged =
+          withHeaders(h ->
+              h.set(
+                  RequestFactsVerifier.HEADER_NAME,
+                  GatewayRequestFactsConfiguration.document(
+                      "ok",
+                      Map.of("/datapoolScope/datapoolIds", List.of(pool.getId().toString())))));
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + dataSource.getId(),
+              HttpMethod.PATCH,
+              forged,
+              Map.of(
+                  "datapoolScope",
+                  Map.of(
+                      "type", "SPECIFIC", "datapoolIds", List.of(otherPool.getId().toString()))));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+      assertThat(storedPoolIds(dataSource.getId())).containsExactly(pool.getId());
+    }
+
+    @Test
+    @DisplayName("Should answer 403 and keep the version when the body differs from OPA's facts")
+    void patch_whenVersionDiffersFromFacts_shouldForbidAndKeepVersion() {
+      DataStructure structure = portalData.dataStructure();
+      DataStructureVersion bound = portalData.dataStructureVersion(structure);
+      DataStructureVersion other = portalData.dataStructureVersion(portalData.dataStructure());
+      DataSource dataSource = portalData.dataSource(b -> b.dataStructureVersion(bound));
+      HttpHeaders forged =
+          withHeaders(h ->
+              h.set(
+                  RequestFactsVerifier.HEADER_NAME,
+                  GatewayRequestFactsConfiguration.document(
+                      "ok", Map.of("/dataStructureVersionId", bound.getId().toString()))));
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + dataSource.getId(),
+              HttpMethod.PATCH,
+              forged,
+              Map.of("dataStructureVersionId", other.getId().toString()));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+      assertThat(performGetById(dataSource.getId()).getBody().getDataStructureVersion().getId())
+          .isEqualTo(bound.getId());
+    }
+
+    @Test
+    @DisplayName("Should keep the stored version on a PATCH that does not name one")
+    void patch_withoutVersion_shouldKeepStoredVersion() {
+      DataStructureVersion bound = portalData.dataStructureVersion(portalData.dataStructure());
+      DataSource dataSource = portalData.dataSource(b -> b.dataStructureVersion(bound));
+
+      ResponseEntity<DataSourceOutputDTO> response =
+          exchange(
+              getEndpointPath() + "/" + dataSource.getId(),
+              HttpMethod.PATCH,
+              createAuthHeaders(),
+              Map.of("description", "renamed without touching the version"),
+              getOutputTypeReference());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody().getDataStructureVersion().getId()).isEqualTo(bound.getId());
+    }
+
+    @Test
+    @DisplayName("Should keep the stored pools on a PATCH that does not name any")
+    void patch_withoutPools_shouldKeepStoredPools() {
+      DataPool pool = portalData.dataPool();
+      DataSource dataSource =
+          portalData.dataSource(
+              b -> b.datapoolScopeType(DatapoolScopeType.SPECIFIC).scopedDataPools(Set.of(pool)));
+
+      ResponseEntity<DataSourceOutputDTO> response =
+          exchange(
+              getEndpointPath() + "/" + dataSource.getId(),
+              HttpMethod.PATCH,
+              createAuthHeaders(),
+              Map.of("description", "renamed without touching the pools"),
+              getOutputTypeReference());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(storedPoolIds(dataSource.getId())).containsExactly(pool.getId());
     }
   }
 }

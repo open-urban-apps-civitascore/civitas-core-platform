@@ -20,7 +20,6 @@ body:json {
     "name": "Updated Dataset Name",
     "description": "Updated description for released dataset",
     "openDataAccess": false,
-    "datapoolId": "{{dataPoolId}}",
     "assignments": []
   }
 }
@@ -34,7 +33,7 @@ tests {
 }
 
 docs {
-  **Precondition:** `dataSetId` is set and in released state. `dataPoolId` is set if a pool assignment should be preserved.
+  **Precondition:** `dataSetId` is set and in released state. The data pool stays as it is; change it with Move Dataset.
 
   **Expected Response:** 200 OK, released metadata is updated.
 

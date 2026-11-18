@@ -1,0 +1,48 @@
+meta {
+  name: Move Dataset into a Data Pool
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{baseUrl}}/datasets/:id/move
+  body: json
+  auth: inherit
+}
+
+params:path {
+  id: {{dataSetId}}
+}
+
+body:json {
+  {
+    "datapoolId": "{{dataPoolId}}"
+  }
+}
+
+tests {
+  test("Moved into the pool, or a saga is in flight", function() {
+    const status = res.getStatus();
+    // 200=moved, 409=saga in flight or another request moved the dataset at the same time
+    expect(status === 200 || status === 409).to.be.true;
+    if (status === 200) {
+      expect(res.body.datapool.id).to.equal(bru.getVar('dataPoolId'));
+    }
+  });
+}
+
+docs {
+  **Precondition:** `dataSetId` has no pool (run Move Dataset out of its Data Pool first).
+
+  **Expected Response:** 200 OK, `datapool.id` is `dataPoolId`.
+
+  **Rights (OPA):** `DATASET_UPDATE` on the dataset (plus `DATASET_RELEASE` if it is AVAILABLE) and `DATASET_CREATE` on the target pool or tenant-wide. A dataset without a pool needs no right on a current pool.
+
+  **System Impact:**
+
+  | Layer | Effect |
+  |---|---|
+  | Backend | DataSet `datapool` set; members of the pool inherit access at once |
+  | Config Adapter | — |
+  | External System | — |
+}

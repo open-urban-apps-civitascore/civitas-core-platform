@@ -6,7 +6,6 @@ import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.embedded.DatapoolScopeType;
 import de.civitascore.portal.model.embedded.ReleasableStatus;
-import de.civitascore.portal.model.embedded.ScopeType;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructureVersion;
@@ -18,7 +17,8 @@ import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.security.AllowedScopes;
 import de.civitascore.portal.security.AssignmentChangeAuthorizer;
-import de.civitascore.portal.security.ScopeAccessAuthorizer;
+import de.civitascore.portal.security.RequestFactPointers;
+import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.service.connector.ConnectorValidator;
 import de.civitascore.portal.service.connector.DataSourceConnectorStore;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
@@ -31,7 +31,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -56,9 +55,9 @@ public class DataSourceService
   private final DataPoolRepository dataPoolRepository;
   private final DataSourceConnectorStore connectorStore;
   private final ConnectorValidator connectorValidator;
-  private final ScopeAccessAuthorizer scopeAccessAuthorizer;
   private final DataSourceDatapoolScopeValidator datapoolScopeValidator;
   private final ArtifactUsageLookup artifactUsageLookup;
+  private final RequestFactsVerifier requestFactsVerifier;
   private final ObjectProvider<AllowedScopes> allowedScopesProvider;
 
   @Override
@@ -139,7 +138,7 @@ public class DataSourceService
   @Override
   protected DataSource postConvertToEntity(DataSource entity, DataSourceInputDTO input) {
     if (input.getDataStructureVersionId() != null) {
-      entity.setDataStructureVersion(resolveAuthorizedVersion(input.getDataStructureVersionId()));
+      entity.setDataStructureVersion(resolveVersion(entity, input.getDataStructureVersionId()));
     } else {
       entity.setDataStructureVersion(null);
     }
@@ -339,10 +338,12 @@ public class DataSourceService
 
   private void applyDatapoolScope(DataSource entity, DatapoolScopeInputDTO scope) {
     requireScopeTypePresent(scope, entity.getId());
+    Set<UUID> storedPoolIds =
+        entity.getScopedDataPools().stream().map(DataPool::getId).collect(Collectors.toSet());
     entity.setDatapoolScopeType(scope.getType());
     entity.getScopedDataPools().clear();
     if (scope.getType() == DatapoolScopeType.SPECIFIC) {
-      entity.getScopedDataPools().addAll(resolveSpecificDatapools(scope));
+      entity.getScopedDataPools().addAll(resolveSpecificDatapools(scope, storedPoolIds));
     }
     revalidateLinkedDatasetsAgainstNewScope(entity);
   }
@@ -354,11 +355,13 @@ public class DataSourceService
     }
   }
 
-  private List<DataPool> resolveSpecificDatapools(DatapoolScopeInputDTO scope) {
+  private List<DataPool> resolveSpecificDatapools(
+      DatapoolScopeInputDTO scope, Set<UUID> storedPoolIds) {
     requireDatapoolIdsNotEmpty(scope);
-    // The datapool ids reference a DATAPOOL-scoped entity, which the DATASOURCE-typed route header
-    // cannot cover — authorize the caller against them before binding.
-    scopeAccessAuthorizer.authorizeReferences(ScopeType.DATAPOOL, scope.getDatapoolIds());
+    // OPA checked DATAPOOL_READ on the pools the body named. A PATCH that left the list out carries
+    // the stored pools, which OPA did not check, so they must stay exactly as they are.
+    requestFactsVerifier.requireUuidsOrUnchanged(
+        RequestFactPointers.DATAPOOL_SCOPE_IDS, scope.getDatapoolIds(), storedPoolIds);
     List<DataPool> resolvedPools = dataPoolRepository.findAllById(scope.getDatapoolIds());
     validateAllDatapoolsFound(scope.getDatapoolIds(), resolvedPools);
     return resolvedPools;
@@ -395,24 +398,15 @@ public class DataSourceService
   }
 
   /**
-   * Resolves a data structure version by ID, authorizing the caller against its parent data
-   * structure. The version id in the request body references a DATASTRUCTURE-scoped entity, which
-   * the DATASOURCE-typed route header cannot cover; assignments scope on the parent structure, so
-   * authorization targets {@code dataStructure.id}, not the version id.
+   * OPA checked read access on the version's data structure unless the data source keeps its
+   * version. A PATCH that left the field out carries the stored version, which OPA did not see.
    */
-  private DataStructureVersion resolveAuthorizedVersion(UUID versionId) {
-    DataStructureVersion dsv = dataStructureVersionService.findByIdOrThrow(versionId);
-    // A missing version (findByIdOrThrow → 404) and an unauthorized one must be indistinguishable
-    // from the outside, otherwise the 404-vs-403 difference is an existence oracle over version
-    // ids. Map the denial onto the same not-found response; ScopeAccessAuthorizer has already
-    // logged the real authorization denial server-side for audit.
-    try {
-      scopeAccessAuthorizer.authorizeReferences(
-          ScopeType.DATASTRUCTURE, Set.of(dsv.getDataStructure().getId()));
-    } catch (AccessDeniedException e) {
-      throw new ResourceNotFoundException(getEntityName(), versionId);
-    }
-    return dsv;
+  private DataStructureVersion resolveVersion(DataSource entity, UUID versionId) {
+    UUID stored =
+        entity.getDataStructureVersion() == null ? null : entity.getDataStructureVersion().getId();
+    requestFactsVerifier.requireUuidOrUnchanged(
+        RequestFactPointers.DATA_STRUCTURE_VERSION_ID, versionId, stored);
+    return dataStructureVersionService.findByIdOrThrow(versionId);
   }
 
   private void validateDataStructureVersionAvailable(DataStructureVersion dsv) {

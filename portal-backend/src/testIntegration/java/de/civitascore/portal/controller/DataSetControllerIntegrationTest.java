@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.tuple;
 
+import de.civitascore.portal.config.GatewayRequestFactsConfiguration;
 import de.civitascore.portal.config.PortalTestDataFactory;
 import de.civitascore.portal.configuration.CivitasProperties;
 import de.civitascore.portal.messaging.kafka.PipelineStatusListener;
@@ -41,11 +42,12 @@ import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.repository.UserRepository;
 import de.civitascore.portal.security.AllowedScopes;
-import de.civitascore.portal.security.AllowedScopesFilter;
+import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.security.dto.PrincipalUserDetails;
 import de.civitascore.portal.service.DataSetService;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
 import de.civitascore.portal.util.RestPage;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +73,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import tools.jackson.databind.JsonNode;
@@ -83,6 +87,7 @@ class DataSetControllerIntegrationTest
 
   @Autowired protected PortalTestDataFactory portalData;
   @Autowired private DataSetRepository dataSetRepository;
+  @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private DataSinkRepository dataSinkRepository;
   @Autowired private PipelineRepository pipelineRepository;
   @Autowired private UserRepository userRepository;
@@ -1737,144 +1742,308 @@ class DataSetControllerIntegrationTest
   }
 
   @Nested
-  @DisplayName("Metadata Patch DataPool Tests")
-  class MetaPatchDataPoolTests {
+  @DisplayName("Move DataSet Tests")
+  class MoveDataSetTests {
 
     private DataPool pool;
     private DataPool otherPool;
 
-    private DataSet dataSetInPool(DataSetStatus status) {
+    private DataSet pooledDataSet(DataSetStatus status) {
       pool = portalData.dataPool();
       otherPool = portalData.dataPool();
       return portalData.dataSet(b -> b.dataPool(pool).dataSetStatus(status));
     }
 
-    private ResponseEntity<DataSetOutputDTO> patchMeta(
-        UUID dataSetId, String endpoint, Map<String, Object> patch) {
-      return exchange(
-          getEndpointPath() + "/" + dataSetId + "/" + endpoint,
-          HttpMethod.PATCH,
-          createAuthHeaders(),
-          patch,
-          getOutputTypeReference());
+    private DataSet poollessDataSet(DataSetStatus status) {
+      otherPool = portalData.dataPool();
+      return portalData.dataSet(b -> b.dataPool(null).dataSetStatus(status));
+    }
+
+    private Map<String, Object> move(DataPool to) {
+      Map<String, Object> body = new HashMap<>();
+      body.put("datapoolId", to == null ? null : to.getId());
+      return body;
+    }
+
+    private String movePath(UUID dataSetId) {
+      return getEndpointPath() + "/" + dataSetId + "/move";
+    }
+
+    private ResponseEntity<ProblemDetail> moveExpectingProblem(
+        UUID dataSetId, HttpHeaders headers, Map<String, Object> body) {
+      return exchangeForProblem(movePath(dataSetId), HttpMethod.POST, headers, body);
     }
 
     private UUID storedPoolId(UUID dataSetId) {
-      DataSetOutputDTO stored = performGetById(dataSetId).getBody();
-      assertThat(stored).isNotNull();
-      return stored.getDatapool() == null ? null : stored.getDatapool().getId();
+      DataSet stored = dataSetRepository.findById(dataSetId).orElseThrow();
+      return stored.getDataPool() == null ? null : stored.getDataPool().getId();
     }
 
     @ParameterizedTest
-    @CsvSource({"ready/meta, READY", "released/meta, AVAILABLE"})
-    @DisplayName("Should keep the data pool when a metadata patch omits datapoolId")
-    void patchMeta_whenDatapoolIdOmitted_shouldKeepPool(String endpoint, DataSetStatus status) {
-      DataSet dataSet = dataSetInPool(status);
+    @EnumSource(DataSetStatus.class)
+    @DisplayName("Should move the dataset to the target pool in every status")
+    void move_toOtherPool_shouldMove(DataSetStatus status) {
+      DataSet dataSet = pooledDataSet(status);
 
       ResponseEntity<DataSetOutputDTO> response =
-          patchMeta(dataSet.getId(), endpoint, Map.of("name", "Renamed Pooled Dataset"));
+          exchange(
+              movePath(dataSet.getId()),
+              HttpMethod.POST,
+              createAuthHeaders(),
+              move(otherPool),
+              getOutputTypeReference());
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      DataSetOutputDTO stored = performGetById(dataSet.getId()).getBody();
-      assertThat(stored).isNotNull();
-      assertThat(stored.getName()).isEqualTo("Renamed Pooled Dataset");
-      assertThat(stored.getDatapool()).isNotNull();
-      assertThat(stored.getDatapool().getId()).isEqualTo(pool.getId());
-    }
-
-    @ParameterizedTest
-    @CsvSource({"ready/meta, READY", "released/meta, AVAILABLE"})
-    @DisplayName("Should move the dataset to the data pool a metadata patch names")
-    void patchMeta_whenDatapoolIdChanged_shouldMoveToNewPool(
-        String endpoint, DataSetStatus status) {
-      DataSet dataSet = dataSetInPool(status);
-
-      ResponseEntity<DataSetOutputDTO> response =
-          patchMeta(dataSet.getId(), endpoint, Map.of("datapoolId", otherPool.getId()));
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody()).isNotNull();
+      assertThat(response.getBody().getDatapool().getId()).isEqualTo(otherPool.getId());
       assertThat(storedPoolId(dataSet.getId())).isEqualTo(otherPool.getId());
+      assertThat(dataSetRepository.findById(dataSet.getId()).orElseThrow().getModifiedBy())
+          .isNotNull();
     }
 
-    @ParameterizedTest
-    @CsvSource({"ready/meta, READY", "released/meta, AVAILABLE"})
-    @DisplayName("Should clear the data pool when a metadata patch sends datapoolId null")
-    void patchMeta_whenDatapoolIdNull_shouldClearPool(String endpoint, DataSetStatus status) {
-      DataSet dataSet = dataSetInPool(status);
-      Map<String, Object> patch = new HashMap<>();
-      patch.put("datapoolId", null);
+    @Test
+    @DisplayName("Should remove the dataset from its pool")
+    void move_toNull_shouldRemovePool() {
+      DataSet dataSet = pooledDataSet(DataSetStatus.READY);
 
-      ResponseEntity<DataSetOutputDTO> response = patchMeta(dataSet.getId(), endpoint, patch);
+      ResponseEntity<DataSetOutputDTO> response =
+          exchange(
+              movePath(dataSet.getId()),
+              HttpMethod.POST,
+              createAuthHeaders(),
+              move(null),
+              getOutputTypeReference());
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(storedPoolId(dataSet.getId())).isNull();
     }
 
-    @ParameterizedTest
-    @CsvSource({"ready/meta, READY", "released/meta, AVAILABLE"})
-    @DisplayName("Should reject a metadata patch with a malformed datapoolId and keep the pool")
-    void patchMeta_whenDatapoolIdMalformed_shouldRejectAndKeepPool(
-        String endpoint, DataSetStatus status) {
-      DataSet dataSet = dataSetInPool(status);
+    @Test
+    @DisplayName("Should assign a pool-less dataset to a pool")
+    void move_fromNoPool_shouldAssign() {
+      DataSet dataSet = poollessDataSet(DataSetStatus.DRAFT);
 
-      ResponseEntity<ProblemDetail> response =
-          exchangeForProblem(
-              getEndpointPath() + "/" + dataSet.getId() + "/" + endpoint,
-              HttpMethod.PATCH,
+      ResponseEntity<DataSetOutputDTO> response =
+          exchange(
+              movePath(dataSet.getId()),
+              HttpMethod.POST,
               createAuthHeaders(),
-              Map.of("datapoolId", "abc"));
+              move(otherPool),
+              getOutputTypeReference());
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-      assertThat(response.getBody()).isNotNull();
-      assertThat(response.getBody().getDetail()).contains("/datapoolId");
-      assertThat(storedPoolId(dataSet.getId())).isEqualTo(pool.getId());
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(storedPoolId(dataSet.getId())).isEqualTo(otherPool.getId());
     }
 
-    @ParameterizedTest
-    @CsvSource({"ready/meta, READY", "released/meta, AVAILABLE"})
-    @DisplayName("Should reject a move to a data pool the caller may not use and keep the pool")
-    void patchMeta_whenTargetPoolNotAllowed_shouldRejectAndKeepPool(
-        String endpoint, DataSetStatus status) {
-      DataSet dataSet = dataSetInPool(status);
-      HttpHeaders poolOnlyHeaders =
-          withHeaders(h -> {
-            h.set(AllowedScopesFilter.HEADER_NAME, "");
-            h.set(AllowedScopesFilter.HEADER_NAME_POOL, pool.getId().toString());
-          });
+    @Test
+    @DisplayName("Should answer 404 and keep the pool for an unknown target pool")
+    void move_unknownTarget_shouldNotFind() {
+      DataSet dataSet = pooledDataSet(DataSetStatus.READY);
+      Map<String, Object> body = move(null);
+      body.put("datapoolId", UUID.randomUUID());
 
       ResponseEntity<ProblemDetail> response =
-          exchangeForProblem(
-              getEndpointPath() + "/" + dataSet.getId() + "/" + endpoint,
-              HttpMethod.PATCH,
-              poolOnlyHeaders,
-              Map.of("datapoolId", otherPool.getId()));
+          moveExpectingProblem(dataSet.getId(), createAuthHeaders(), body);
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
       assertThat(storedPoolId(dataSet.getId())).isEqualTo(pool.getId());
     }
 
-    @ParameterizedTest
-    @CsvSource({"ready/meta, READY", "released/meta, AVAILABLE"})
-    @DisplayName("Should reject a move that leaves a pipeline data source out of scope")
-    void patchMeta_whenDataSourceOutOfScopeForTargetPool_shouldRejectAndKeepPool(
-        String endpoint, DataSetStatus status) {
-      DataSet dataSet = dataSetInPool(status);
+    @Test
+    @DisplayName("Should answer 422 and keep the pool when a pipeline data source leaves scope")
+    void move_dataSourceOutOfScope_shouldRejectAndKeepPool() {
+      DataSet dataSet = pooledDataSet(DataSetStatus.READY);
       DataSource poolConfinedSource =
           portalData.dataSource(
               b -> b.datapoolScopeType(DatapoolScopeType.SPECIFIC).scopedDataPools(Set.of(pool)));
       portalData.pipeline(dataSet, b -> b.dataSources(Set.of(poolConfinedSource)));
 
       ResponseEntity<ProblemDetail> response =
-          exchangeForProblem(
-              getEndpointPath() + "/" + dataSet.getId() + "/" + endpoint,
-              HttpMethod.PATCH,
-              createAuthHeaders(),
-              Map.of("datapoolId", otherPool.getId()));
+          moveExpectingProblem(dataSet.getId(), createAuthHeaders(), move(otherPool));
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
       assertThat(response.getBody()).isNotNull();
       assertThat(response.getBody().getProperties()).containsKey("offendingDataSourceIds");
       assertThat(storedPoolId(dataSet.getId())).isEqualTo(pool.getId());
+    }
+
+    @Test
+    @DisplayName("Should answer 403 and change nothing when the body differs from OPA's facts")
+    void move_bodyDiffersFromFacts_shouldForbidAndKeepPool() {
+      DataSet dataSet = pooledDataSet(DataSetStatus.READY);
+      // OPA decided on a move into the dataset's own pool; the body asks for removal.
+      Map<String, Object> facts = new HashMap<>();
+      facts.put("/datapoolId", pool.getId().toString());
+      HttpHeaders forged =
+          withHeaders(h ->
+              h.set(
+                  RequestFactsVerifier.HEADER_NAME,
+                  GatewayRequestFactsConfiguration.document("ok", facts)));
+
+      ResponseEntity<ProblemDetail> response =
+          moveExpectingProblem(dataSet.getId(), forged, move(null));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+      assertThat(storedPoolId(dataSet.getId())).isEqualTo(pool.getId());
+    }
+
+    @Test
+    @DisplayName("Should answer 403 and keep the pool without the facts header")
+    void move_withoutFactsHeader_shouldForbid() {
+      DataSet dataSet = pooledDataSet(DataSetStatus.READY);
+      HttpHeaders noFacts =
+          withHeaders(
+              h -> h.set(RequestFactsVerifier.HEADER_NAME, GatewayRequestFactsConfiguration.OMIT));
+
+      ResponseEntity<ProblemDetail> response =
+          moveExpectingProblem(dataSet.getId(), noFacts, move(null));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+      assertThat(storedPoolId(dataSet.getId())).isEqualTo(pool.getId());
+    }
+
+    @Test
+    @DisplayName("Should answer 403 when the body omits datapoolId")
+    void move_withoutDatapoolId_shouldForbid() {
+      DataSet dataSet = pooledDataSet(DataSetStatus.READY);
+
+      ResponseEntity<ProblemDetail> response =
+          moveExpectingProblem(dataSet.getId(), createAuthHeaders(), new HashMap<>());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+      assertThat(storedPoolId(dataSet.getId())).isEqualTo(pool.getId());
+    }
+
+    @Test
+    @DisplayName("Should change nothing when the target is the current pool")
+    void move_toSamePool_shouldKeepPool() {
+      DataSet dataSet = pooledDataSet(DataSetStatus.AVAILABLE);
+
+      ResponseEntity<DataSetOutputDTO> response =
+          exchange(
+              movePath(dataSet.getId()),
+              HttpMethod.POST,
+              createAuthHeaders(),
+              move(pool),
+              getOutputTypeReference());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(storedPoolId(dataSet.getId())).isEqualTo(pool.getId());
+    }
+
+    @Test
+    @DisplayName("Should move only if the stored pool still matches, in one statement")
+    void moveFromPool_shouldCompareAndSet() {
+      DataSet dataSet = pooledDataSet(DataSetStatus.READY);
+
+      TransactionTemplate tx = new TransactionTemplate(transactionManager);
+      UUID id = dataSet.getId();
+      int stale =
+          tx.execute(s ->
+              dataSetRepository.moveFromPool(
+                  id, otherPool.getId(), null, LocalDateTime.now(), null));
+      int fresh =
+          tx.execute(s ->
+              dataSetRepository.moveFromPool(
+                  id, pool.getId(), otherPool, LocalDateTime.now(), null));
+      int fromNone =
+          tx.execute(s -> dataSetRepository.moveFromNoPool(id, pool, LocalDateTime.now(), null));
+
+      assertThat(stale).isZero();
+      assertThat(fresh).isOne();
+      assertThat(fromNone).isZero();
+      assertThat(storedPoolId(dataSet.getId())).isEqualTo(otherPool.getId());
+    }
+
+    @Test
+    @DisplayName("Should not move a dataset whose saga started before the write")
+    void moveWithSagaInFlight_shouldChangeNothing() {
+      DataSet pooled = pooledDataSet(DataSetStatus.READY);
+      pooled.setPendingSagaType(PendingSagaType.UPDATE);
+      dataSetRepository.saveAndFlush(pooled);
+      DataSet poolless = poollessDataSet(DataSetStatus.READY);
+      poolless.setPendingSagaType(PendingSagaType.UPDATE);
+      dataSetRepository.saveAndFlush(poolless);
+
+      TransactionTemplate tx = new TransactionTemplate(transactionManager);
+      int fromPool =
+          tx.execute(s ->
+              dataSetRepository.moveFromPool(
+                  pooled.getId(), pool.getId(), otherPool, LocalDateTime.now(), null));
+      int fromNone =
+          tx.execute(s ->
+              dataSetRepository.moveFromNoPool(
+                  poolless.getId(), otherPool, LocalDateTime.now(), null));
+
+      assertThat(fromPool).isZero();
+      assertThat(fromNone).isZero();
+      assertThat(storedPoolId(pooled.getId())).isEqualTo(pool.getId());
+      assertThat(storedPoolId(poolless.getId())).isNull();
+    }
+
+    @ParameterizedTest(name = "{0} {1} ({2}) with {3} pool")
+    @CsvSource({
+      "PUT, , DRAFT, other",
+      "PUT, , DRAFT, no",
+      "PATCH, , DRAFT, other",
+      "PATCH, , DRAFT, no",
+      "PATCH, ready/meta, READY, other",
+      "PATCH, ready/meta, READY, no",
+      "PATCH, released/meta, AVAILABLE, other",
+      "PATCH, released/meta, AVAILABLE, no"
+    })
+    @DisplayName(
+        "Should reject a different pool, also none, on every update route and keep the pool")
+    void updateRoutes_withOtherDatapoolId_shouldRejectAndKeepPool(
+        HttpMethod method, String subPath, DataSetStatus status, String target) {
+      DataSet dataSet = pooledDataSet(status);
+      UUID targetPoolId = "other".equals(target) ? otherPool.getId() : null;
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              updatePath(dataSet, subPath), method, createAuthHeaders(), renameIn(targetPoolId));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail()).contains("cannot be changed on this route");
+      assertThat(storedPoolId(dataSet.getId())).isEqualTo(pool.getId());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "PUT, , DRAFT",
+      "PATCH, , DRAFT",
+      "PATCH, ready/meta, READY",
+      "PATCH, released/meta, AVAILABLE"
+    })
+    @DisplayName("Should accept the current pool on every update route and keep it")
+    void updateRoutes_withCurrentDatapoolId_shouldUpdateAndKeepPool(
+        HttpMethod method, String subPath, DataSetStatus status) {
+      DataSet dataSet = pooledDataSet(status);
+
+      ResponseEntity<DataSetOutputDTO> response =
+          exchange(
+              updatePath(dataSet, subPath),
+              method,
+              createAuthHeaders(),
+              renameIn(pool.getId()),
+              getOutputTypeReference());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(dataSetRepository.findById(dataSet.getId()).orElseThrow().getName())
+          .isEqualTo("Renamed Dataset");
+      assertThat(storedPoolId(dataSet.getId())).isEqualTo(pool.getId());
+    }
+
+    private String updatePath(DataSet dataSet, String subPath) {
+      return getEndpointPath() + "/" + dataSet.getId() + (subPath == null ? "" : "/" + subPath);
+    }
+
+    private Map<String, Object> renameIn(UUID datapoolId) {
+      Map<String, Object> body = new HashMap<>();
+      body.put("name", "Renamed Dataset");
+      body.put("description", "renamed");
+      body.put("datapoolId", datapoolId);
+      return body;
     }
   }
 

@@ -13,6 +13,7 @@ import de.civitascore.portal.service.connector.ConnectorViolation;
 import de.civitascore.portal.service.connector.StoredConnectorUnreadableException;
 import de.civitascore.portal.util.ConnectionTestBusyException;
 import de.civitascore.portal.util.DataSetNotEditableException;
+import de.civitascore.portal.util.DataSetPoolChangedException;
 import de.civitascore.portal.util.DataSourceScopeViolationException;
 import de.civitascore.portal.util.ForbiddenException;
 import de.civitascore.portal.util.InvalidInputException;
@@ -78,6 +79,8 @@ class GlobalExceptionHandlerTest {
         new InvalidInputException("Layer", "layerName", "layerName must not be blank"),
         new MalformedDataSourceRequestException("Unknown key: connector.foo"),
         new DataSetNotEditableException("Dataset must be DRAFT"),
+        new DataSetPoolChangedException(
+            "The data pool of DataSet " + id + " changed during the move"),
         new ModelMemberUnreachableException(List.of("Orphan")),
         new UniqueConstraintViolationException("Layer", "layerName", "it's taken"),
         new ResourceInUseException("Style", id, "Style is still referenced by a Layer"),
@@ -162,6 +165,18 @@ class GlobalExceptionHandlerTest {
       assertThat(problemDetail.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST.value());
       assertThat(problemDetail.getType()).hasToString("urn:civitas:error:DATASET_NOT_EDITABLE");
       assertThat(problemDetail.getDetail()).isEqualTo("Dataset must be DRAFT");
+    }
+
+    @Test
+    @DisplayName("Should return 409 with its own type for DataSetPoolChangedException")
+    void shouldReturn409ForDataSetPoolChanged() {
+      DataSetPoolChangedException ex = new DataSetPoolChangedException("The data pool changed");
+
+      ProblemDetail problemDetail = handler.handleProblem(ex);
+
+      assertThat(problemDetail.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+      assertThat(problemDetail.getType()).hasToString("urn:civitas:error:DATASET_POOL_CHANGED");
+      assertThat(problemDetail.getDetail()).isEqualTo("The data pool changed");
     }
 
     @Test
