@@ -134,7 +134,18 @@ const requireParameterName = (parameter: HttpParameterForm, ctx: z.RefinementCtx
 }
 
 const CREDENTIAL_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie'])
-const CLIENT_HEADERS = new Set(['connection', 'content-length', 'expect', 'host', 'upgrade'])
+const CLIENT_HEADERS = new Set([
+  'connection',
+  'content-length',
+  'expect',
+  'host',
+  'keep-alive',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+])
 
 export const getHeaderNameError = (name: string, isCredentialHeaderAllowed = false) => {
   if (!HTTP_HEADER_NAME.test(name)) return 'datasources.errors.invalidHeaderName'

@@ -744,6 +744,15 @@ describe('HTTP API call schemas', () => {
     )
   })
 
+  it.each(['Transfer-Encoding', 'te', 'TRAILER', 'Keep-Alive', 'proxy-connection'])(
+    'rejects the header %s that controls the connection or the message framing',
+    name => {
+      expect(issues(HttpLooseSchema, [{ ...API_CALL, headers: [{ name, value: 'x' }] }])).toContainEqual(
+        expect.objectContaining({ path: [0, 'headers', 0, 'name'], message: 'datasources.errors.clientHeader' }),
+      )
+    },
+  )
+
   it.each(['a\nb', 'a\rb'])('rejects the header value %j', value => {
     expect(issues(HttpLooseSchema, [{ ...API_CALL, headers: [{ name: 'Accept', value }] }])).toContainEqual(
       expect.objectContaining({ path: [0, 'headers', 0, 'value'], message: 'datasources.errors.headerValueLineBreak' }),
