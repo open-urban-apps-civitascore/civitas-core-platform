@@ -234,7 +234,8 @@ public interface ModelForge {
      * References over once the surrounding transaction commits.
      *
      * @throws IllegalArgumentException when the registry does not hold the version, when its stored
-     *     format differs, or when the content is an XSD document
+     *     format differs, when the content is an XSD document, or when the version is a Data
+     *     Structure's, which {@link #importSchema} overwrites together with its member Elements
      * @throws ValidationFailedException when the content fails schema validation or has an
      *     unresolved {@code x-core-ref} foreign key
      */

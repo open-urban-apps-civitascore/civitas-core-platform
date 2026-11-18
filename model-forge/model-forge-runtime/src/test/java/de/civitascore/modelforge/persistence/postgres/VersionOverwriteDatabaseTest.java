@@ -333,6 +333,20 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
+    @DisplayName("A Data Structure version is refused by the overwrite, which would leave its dropped members behind")
+    void overwriteRefusesADataStructureVersion() {
+        String grouping = library(null, "Station", STATION);
+        var before = snapshot();
+
+        for (ArtifactKind kind : List.of(ArtifactKind.DATA_STRUCTURE, ArtifactKind.DATA_SINK)) {
+            assertThatThrownBy(() -> modelForge.overwriteVersion(new OverwriteVersionCommand(
+                new ArtifactId(grouping), kind, mapper.readTree("{\"title\": \"Weather\"}"), null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
     @DisplayName("A model stored as a root Element is overwritten under the same pin")
     void elementOverwriteKeepsThePin() {
         String root = modelForge.importSchema(new ImportSchemaCommand(mapper.readTree("""

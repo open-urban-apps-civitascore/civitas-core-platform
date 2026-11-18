@@ -518,6 +518,11 @@ public class EmbeddedModelForgeOperations implements ModelForge {
         if (command.kind() == ArtifactKind.ELEMENT && command.content().isTextual()) {
             throw new IllegalArgumentException("An XSD Element is not overwritten; import it instead");
         }
+        if (command.kind() == ArtifactKind.DATA_STRUCTURE
+                || "datastructure".equals(UrnParser.artifactTypeFromUrn(command.artifactId().value()))) {
+            throw new IllegalArgumentException(
+                "A Data Structure version is overwritten by importing its $defs library");
+        }
         ArtifactId pinned = command.artifactId();
         return write(pinned.logicalUrn(), command.kind(), command.content(), command.dataSet(),
             new VersionAssignment.Overwrite(pinned.version()));
