@@ -1,6 +1,6 @@
 import type { RootResolutionFailure } from './containment'
 
-type Translate = (key: string, values?: Record<string, string>) => string
+export type Translate = (key: string, values?: Record<string, string>) => string
 
 /**
  * Renders a {@link RootResolutionFailure} as user-facing text. Expects a translator scoped to the

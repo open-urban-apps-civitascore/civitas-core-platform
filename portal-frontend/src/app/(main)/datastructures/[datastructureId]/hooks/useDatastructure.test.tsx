@@ -3,8 +3,6 @@ import { act, renderHook } from '@testing-library/react'
 import { PropsWithChildren } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
-import { PERMISSION_NAMES, type PermissionName } from '@/types/currentUser'
 import { Datastructure } from '@/types/datastructures'
 
 import { useDatastructure } from './useDatastructure'
@@ -14,16 +12,6 @@ const mockUpdateDatastructure = vi.fn()
 vi.mock('@/app/services/api/datastructures/clientRequests', () => ({
   useUpdateDatastructure: () => ({ mutateAsync: mockUpdateDatastructure, isPending: false }),
 }))
-
-vi.mock('@/app/services/api/users/clientRequests', () => ({
-  useGetCurrentUser: vi.fn(),
-}))
-
-const mockCurrentUser = (permissions: PermissionName[], scopeId = 'structure-1') => {
-  vi.mocked(useGetCurrentUser).mockReturnValue({
-    data: { assignments: [{ scopeType: 'DATASTRUCTURE', scopeId, permissions }] },
-  } as unknown as ReturnType<typeof useGetCurrentUser>)
-}
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn() }),
@@ -75,32 +63,6 @@ const setup = () =>
 describe('useDatastructure', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockCurrentUser([])
-  })
-
-  it('may edit and release with the permissions on this data structure', () => {
-    mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE, PERMISSION_NAMES.DATASTRUCTURE_RELEASE])
-
-    const { result } = setup()
-
-    expect(result.current.canEdit).toBe(true)
-    expect(result.current.canRelease).toBe(true)
-  })
-
-  it('may not edit or release without the permissions', () => {
-    const { result } = setup()
-
-    expect(result.current.canEdit).toBe(false)
-    expect(result.current.canRelease).toBe(false)
-  })
-
-  it('may not edit or release with the permissions on another data structure', () => {
-    mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE, PERMISSION_NAMES.DATASTRUCTURE_RELEASE], 'structure-2')
-
-    const { result } = setup()
-
-    expect(result.current.canEdit).toBe(false)
-    expect(result.current.canRelease).toBe(false)
   })
 
   it('updates a data structure that has an available version through the update endpoint', async () => {

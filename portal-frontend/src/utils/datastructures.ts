@@ -7,6 +7,7 @@ import {
 } from '@/components/datastructure-editor/services/jsonSchemaImportService'
 import { withCurrentTypes } from '@/components/datastructure-editor/services/legacyTypes'
 import { buildDatastructureModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
+import type { Translate } from '@/components/datastructure-editor/services/rootFailureMessage'
 import { createEmptySession } from '@/components/datastructure-editor/services/sessionService'
 import { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import type { DirtyField, LoadedDiagramSession } from '@/components/datastructure-editor/types/session'
@@ -26,6 +27,7 @@ import {
   DatastructureVersionsListData,
   DatastructureVersionSummary,
 } from '@/types/datastructures'
+import { isModelRootMissingError, isResourceInUseError, unreachableModelMembers } from '@/utils/errors'
 
 export const mapDatastructureApiToFormData = (datastructure: Datastructure): DatastructureFormData => ({
   id: datastructure.id,
@@ -226,4 +228,14 @@ export const buildValidatedVersionModel = (diagram: DatastructureDiagram | null)
     return { success: false, reason: 'schema' }
   }
   return { success: true, model }
+}
+
+export const versionStatusChangeErrorMessage = (error: unknown, tVersions: Translate, tCommon: Translate): string => {
+  if (isResourceInUseError(error)) return tVersions('errors.inUseError')
+  if (isModelRootMissingError(error)) return tVersions('errors.modelRootMissingError')
+  const unreachableMembers = unreachableModelMembers(error)
+  if (unreachableMembers) {
+    return tVersions('errors.modelMemberUnreachableError', { names: unreachableMembers.join(', ') })
+  }
+  return tCommon('errors.statusChangeError')
 }

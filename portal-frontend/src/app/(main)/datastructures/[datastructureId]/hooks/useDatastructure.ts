@@ -12,9 +12,6 @@ import { toast } from 'sonner'
 import { useUpdateDatastructure } from '@/app/services/api/datastructures/clientRequests'
 import { GroupRoleAssignmentTable } from '@/components/access-management/AccessManagementTable'
 import { useError } from '@/hooks/use-error'
-import { usePermissions } from '@/hooks/use-permissions'
-import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
-import { PERMISSION_NAMES } from '@/types/currentUser'
 import {
   Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
@@ -40,17 +37,6 @@ export const useDatastructure = ({ datastructure, assignedGroups, initialAssignm
   const t = useTranslations('datastructures')
   const tCommon = useTranslations('common')
   const { handleFormValidationError } = useError()
-  const { hasScopedPermission } = usePermissions()
-  const canEdit = hasScopedPermission(
-    PERMISSION_NAMES.DATASTRUCTURE_UPDATE,
-    ASSIGNMENT_SCOPE_TYPES.DATASTRUCTURE,
-    datastructure.id,
-  )
-  const canRelease = hasScopedPermission(
-    PERMISSION_NAMES.DATASTRUCTURE_RELEASE,
-    ASSIGNMENT_SCOPE_TYPES.DATASTRUCTURE,
-    datastructure.id,
-  )
   const [selectedTab, setSelectedTab] = useState(tabs[0].value)
 
   const defaultValues = useMemo<DatastructureFormData>(
@@ -163,8 +149,6 @@ export const useDatastructure = ({ datastructure, assignedGroups, initialAssignm
 
   return {
     areAssignmentsDirty,
-    canEdit,
-    canRelease,
     completedTabs,
     form,
     isConfirmButtonDisabled,

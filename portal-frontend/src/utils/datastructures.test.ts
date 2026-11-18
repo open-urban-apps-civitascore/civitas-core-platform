@@ -1,5 +1,6 @@
 import { afterEach, assert, describe, expect, it, vi } from 'vitest'
 
+import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import { buildDatastructureModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
 import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import { DataStructureDraftSchema } from '@/generated/core'
@@ -23,6 +24,7 @@ import {
   mapDatastructureVersionsApiToListData,
   parseDatastructureVersionFormData,
   versionLabel,
+  versionStatusChangeErrorMessage,
 } from './datastructures'
 
 type Version = Datastructure['dataStructureVersions'][number]
@@ -949,5 +951,29 @@ describe('versionLabel', () => {
   it('names a numbered version by its number and an unnumbered one by the draft label', () => {
     expect(versionLabel('1.0.0', 'Draft')).toBe('Version 1.0.0')
     expect(versionLabel(null, 'Draft')).toBe('Draft')
+  })
+})
+
+describe('versionStatusChangeErrorMessage', () => {
+  const translate = (key: string, values?: Record<string, string>) =>
+    values ? `${key} ${JSON.stringify(values)}` : key
+
+  it.each([
+    ['in use', mockApiError(409, 'still referenced', 'urn:civitas:error:RESOURCE_IN_USE'), 'errors.inUseError'],
+    [
+      'without a root class',
+      mockApiError(400, 'The model has no single root', 'urn:civitas:error:MODEL_ROOT_MISSING'),
+      'errors.modelRootMissingError',
+    ],
+    [
+      'with classes not connected to the root class',
+      mockApiError(400, 'Unreachable', 'urn:civitas:error:MODEL_MEMBER_UNREACHABLE', {
+        memberNames: ['Orphan', 'Lost'],
+      }),
+      'errors.modelMemberUnreachableError {"names":"Orphan, Lost"}',
+    ],
+    ['for any other reason', new Error('request failed'), 'errors.statusChangeError'],
+  ])('explains a status change that failed %s', (_case, error, message) => {
+    expect(versionStatusChangeErrorMessage(error, translate, translate)).toBe(message)
   })
 })

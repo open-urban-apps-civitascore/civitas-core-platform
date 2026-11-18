@@ -35,8 +35,9 @@ import {
   mapDatastructureVersionApiToFormData,
   mapDatastructureVersionFormToApiData,
   parseDatastructureVersionFormData,
+  versionStatusChangeErrorMessage,
 } from '@/utils/datastructures'
-import { isModelRootMissingError, isResourceInUseError, unreachableModelMembers } from '@/utils/errors'
+import { isResourceInUseError } from '@/utils/errors'
 import { pickDirtyValues } from '@/utils/form'
 
 const draftResolver: Resolver<DatastructureVersionFormData> = zodResolver(DatastructureVersionFormDraftSchema)
@@ -154,14 +155,6 @@ export const useDatastructureVersion = ({ version, isCreateMode, onCreateVersion
     form.setValue('dataStructureVersionStatus', newStatus, { shouldDirty: true })
   }
 
-  const statusChangeErrorMessage = (error: unknown) => {
-    if (isResourceInUseError(error)) return t('errors.inUseError')
-    if (isModelRootMissingError(error)) return t('errors.modelRootMissingError')
-    const unreachableMembers = unreachableModelMembers(error)
-    if (unreachableMembers) return t('errors.modelMemberUnreachableError', { names: unreachableMembers.join(', ') })
-    return tCommon('errors.statusChangeError')
-  }
-
   const handleStatusUpdate = async (
     versionId: string,
     endpoint: 'release' | 'unrelease',
@@ -176,7 +169,7 @@ export const useDatastructureVersion = ({ version, isCreateMode, onCreateVersion
       router.refresh()
       return response.data
     } catch (error) {
-      toast.error(statusChangeErrorMessage(error))
+      toast.error(versionStatusChangeErrorMessage(error, t, tCommon))
       throw error
     }
   }

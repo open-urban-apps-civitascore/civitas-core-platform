@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { ReactNode } from 'react'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import { apiRequest } from '@/app/services/api/request/apiRequest'
 import { cls, diagram } from '@/test-support/datastructureFixtures'
 import {
@@ -15,7 +17,7 @@ import {
 
 import { useDatastructureEditor } from './useDatastructureEditor'
 
-const translate = (key: string) => key
+const translate = (key: string, values?: Record<string, string>) => (values ? `${key} ${JSON.stringify(values)}` : key)
 
 vi.mock('next-intl', () => ({
   useTranslations: () => translate,
@@ -23,6 +25,10 @@ vi.mock('next-intl', () => ({
 
 vi.mock('@/app/services/api/request/apiRequest', () => ({
   apiRequest: vi.fn(),
+}))
+
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }))
 
 const DATASTRUCTURE_ID = 'ds-1'
@@ -50,7 +56,7 @@ const versionOf = (id: string, modelName: string): DatastructureVersion => ({
   dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
   modelName,
   model: null,
-  styles: diagram(modelName, [cls(`${id}-class`, `${modelName}Class`, [])], []),
+  styles: diagram(modelName, [cls(`${id}-class`, `Class_${id}`, [])], []),
   dataStructure: { id: DATASTRUCTURE_ID, name: 'School' },
   createdAt: '2026-01-01T00:00:00Z',
   modifiedAt: '2026-01-01T00:00:00Z',
@@ -71,7 +77,29 @@ type PendingResponse = { resolve: (version: DatastructureVersion) => void; rejec
 
 const pendingResponses: Record<string, PendingResponse[]> = {}
 
-const requestedVersionIds = () => vi.mocked(apiRequest).mock.calls.map(([{ endpoint }]) => endpoint.split('/').at(-1))
+const requestedVersionIds = () =>
+  vi
+    .mocked(apiRequest)
+    .mock.calls.filter(([{ method }]) => method === 'GET')
+    .map(([{ endpoint }]) => endpoint.split('/').at(-1))
+
+type SaveRequest = { method: string; endpoint: string; data?: Partial<DatastructureVersion> }
+
+const savedVersionOf = ({ endpoint, data }: SaveRequest): DatastructureVersion => {
+  const [versionId, action] = endpoint.split('/versions/')[1].split('/')
+  const status = { release: 'AVAILABLE', unrelease: 'DRAFT' }[action] ?? data?.dataStructureVersionStatus ?? 'DRAFT'
+  return {
+    ...versionOf(versionId, data?.modelName ?? `Model ${versionId}`),
+    ...data,
+    id: versionId,
+    version: '9.0.0',
+    dataStructureVersionStatus: status as DatastructureVersion['dataStructureVersionStatus'],
+  }
+}
+
+const saveRequest = vi.fn((request: SaveRequest) => Promise.resolve({ data: savedVersionOf(request) }))
+
+const saveRequests = () => saveRequest.mock.calls.map(([{ method, endpoint }]) => `${method} ${endpoint}`)
 
 const respond = async (versionId: string, version = versionOf(versionId, `Model ${versionId}`)) => {
   await waitFor(() => expect(pendingResponses[versionId]?.length).toBeGreaterThan(0))
@@ -95,10 +123,11 @@ const renderEditorHook = (datastructure: Datastructure, options: RenderOptions =
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
-  return renderHook(props => useDatastructureEditor({ ...props, datastructure, isPageReadOnly, canRelease }), {
-    wrapper,
-    initialProps: { isEnabled },
-  })
+  const rendered = renderHook(
+    props => useDatastructureEditor({ ...props, datastructure, isPageReadOnly, canRelease }),
+    { wrapper, initialProps: { isEnabled } },
+  )
+  return { ...rendered, queryClient }
 }
 
 describe('useDatastructureEditor', () => {
@@ -109,7 +138,10 @@ describe('useDatastructureEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     for (const versionId of Object.keys(pendingResponses)) delete pendingResponses[versionId]
-    vi.mocked(apiRequest).mockImplementation(({ endpoint }) => {
+    saveRequest.mockImplementation(request => Promise.resolve({ data: savedVersionOf(request) }))
+    vi.mocked(apiRequest).mockImplementation(request => {
+      if (request.method !== 'GET') return saveRequest(request as SaveRequest) as ReturnType<typeof apiRequest>
+      const { endpoint } = request
       const versionId = endpoint.split('/').at(-1)!
       return new Promise((resolve, reject) => {
         pendingResponses[versionId] = [
@@ -485,6 +517,286 @@ describe('useDatastructureEditor', () => {
 
       expect(result.current.getVersionMetadata('draft').status).toBe(DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
       expect(flagsOf(result, 'draft')).toEqual({ isModelReadOnly: false, isStatusReadOnly: false })
+    })
+  })
+
+  describe('saveAllVersions', () => {
+    const savableVersions = datastructureOf([
+      { ...summaryOf('v1', '1.0.0'), description: 'First' },
+      {
+        ...summaryOf('v2', '2.0.0'),
+        description: 'Second',
+        dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.AVAILABLE,
+      },
+    ])
+    const v1Endpoint = `/datastructures/${DATASTRUCTURE_ID}/versions/v1`
+    const v2Endpoint = `/datastructures/${DATASTRUCTURE_ID}/versions/v2`
+
+    type HookResult = { current: ReturnType<typeof useDatastructureEditor> }
+
+    const renderBothLoaded = async () => {
+      const rendered = renderEditorHook(savableVersions)
+      await respond('v2')
+      await waitFor(() => expect(rendered.result.current.isActiveSessionReady).toBe(true))
+      act(() => rendered.result.current.selectVersion('v1'))
+      await respond('v1')
+      await waitFor(() => expect(rendered.result.current.isActiveSessionReady).toBe(true))
+      return rendered
+    }
+
+    const save = async (result: HookResult) => {
+      let isSaved = false
+      await act(async () => {
+        isSaved = await result.current.saveAllVersions()
+      })
+      return isSaved
+    }
+
+    const sessionOf = (result: HookResult, id: string) =>
+      result.current.sessionManager.sessions.find(session => session.id === id)
+
+    const replaceDiagram = (result: HookResult, versionId: string, classNames: string[]) =>
+      act(() =>
+        result.current.sessionManager.updateSessionDiagram(
+          versionId,
+          diagram(
+            'Model',
+            classNames.map(name => cls(name, name, [])),
+            [],
+          ),
+        ),
+      )
+
+    const notSavedMessage = (version: string, reason: string) =>
+      `errors.versionNotSaved ${JSON.stringify({ version, reason })}`
+
+    it('saves nothing and succeeds when no version has unsaved changes', async () => {
+      const { result } = await renderBothLoaded()
+
+      expect(await save(result)).toBe(true)
+      expect(saveRequests()).toEqual([])
+      expect(toast.success).not.toHaveBeenCalled()
+    })
+
+    it('patches only the changed version and leaves it saved, labelled and cached', async () => {
+      const { result, queryClient } = await renderBothLoaded()
+      act(() => result.current.setDescription('v1', 'Changed'))
+
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequests()).toEqual([`PATCH ${v1Endpoint}`])
+      expect(saveRequest.mock.calls[0][0].data).toMatchObject({
+        description: 'Changed',
+        modelName: 'Model v1',
+        dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.DRAFT,
+      })
+      expect(saveRequest.mock.calls[0][0].data).not.toHaveProperty('id')
+      expect(sessionOf(result, 'v1')).toMatchObject({ isDirty: false, name: 'Version 9.0.0' })
+      expect(result.current.getVersionMetadata('v1').description).toBe('Changed')
+      expect(result.current.hasUnsavedVersions).toBe(false)
+      expect(queryClient.getQueryData([`datastructures/${DATASTRUCTURE_ID}/versions`, 'v1'])).toMatchObject({
+        data: { id: 'v1', version: '9.0.0', description: 'Changed' },
+      })
+      expect(result.current.loadedVersions.v1.version).toBe('9.0.0')
+      expect(toast.success).toHaveBeenCalledWith('messages.versionsSaved')
+    })
+
+    it('releases a version whose status changed to available without patching it', async () => {
+      const { result } = await renderBothLoaded()
+      act(() => result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.AVAILABLE))
+
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequests()).toEqual([`POST ${v1Endpoint}/release`])
+      expect(sessionOf(result, 'v1')?.isDirty).toBe(false)
+      expect(result.current.isModelReadOnly('v1')).toBe(true)
+    })
+
+    it('unreleases a saved available version without checking its names', async () => {
+      const { result } = await renderBothLoaded()
+      replaceDiagram(result, 'v2', ['Invalid name'])
+      act(() => result.current.setStatus('v2', DATASTRUCTURE_STATUS_TYPES.DRAFT))
+
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequests()).toEqual([`POST ${v2Endpoint}/unrelease`])
+      expect(result.current.isModelReadOnly('v2')).toBe(false)
+    })
+
+    it('patches a changed version before it releases it', async () => {
+      const { result } = await renderBothLoaded()
+      act(() => {
+        result.current.setDescription('v1', 'Changed')
+        result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+      })
+
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequests()).toEqual([`PATCH ${v1Endpoint}`, `POST ${v1Endpoint}/release`])
+    })
+
+    it('marks a version without content or status change as saved without a request', async () => {
+      const { result } = await renderBothLoaded()
+      replaceDiagram(result, 'v1', ['First'])
+
+      expect(sessionOf(result, 'v1')?.isDirty).toBe(true)
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequests()).toEqual([])
+      expect(sessionOf(result, 'v1')?.isDirty).toBe(false)
+    })
+
+    it('skips a new tab and leaves it unsaved', async () => {
+      const { result } = await renderBothLoaded()
+      act(() => result.current.startEmptyVersion())
+
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequests()).toEqual([])
+      expect(result.current.sessionManager.sessions[0].isDirty).toBe(true)
+    })
+
+    it('saves nothing, names the version with the reason and activates it when its form data is invalid', async () => {
+      const { result } = await renderBothLoaded()
+      act(() => {
+        result.current.setDescription('v1', '')
+        result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+        result.current.setStatus('v2', DATASTRUCTURE_STATUS_TYPES.DRAFT)
+        result.current.selectVersion('v2')
+      })
+
+      expect(await save(result)).toBe(false)
+
+      expect(saveRequests()).toEqual([])
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage('Version 1.0.0', 'errors.formInvalid'))
+      expect(result.current.sessionManager.activeSessionId).toBe('v1')
+    })
+
+    it('never patches a saved available version', async () => {
+      const { result } = await renderBothLoaded()
+      act(() => result.current.setDescription('v2', 'Changed'))
+
+      expect(await save(result)).toBe(false)
+
+      expect(saveRequests()).toEqual([])
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage('Version 2.0.0', 'messages.isAvailableModelHint'))
+    })
+
+    it('refuses a diagram with invalid names', async () => {
+      const { result } = await renderBothLoaded()
+      replaceDiagram(result, 'v1', ['Invalid name'])
+      act(() => result.current.sessionManager.markSessionDirty('v1', 'model'))
+
+      expect(await save(result)).toBe(false)
+
+      expect(saveRequests()).toEqual([])
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage('Version 1.0.0', 'nameValidation.invalidNames'))
+    })
+
+    it('refuses a diagram without a single root', async () => {
+      const { result } = await renderBothLoaded()
+      replaceDiagram(result, 'v1', ['First', 'Second'])
+      act(() => result.current.sessionManager.markSessionDirty('v1', 'model'))
+
+      expect(await save(result)).toBe(false)
+
+      expect(saveRequests()).toEqual([])
+      expect(toast.error).toHaveBeenCalledWith(
+        notSavedMessage('Version 1.0.0', `rootValidation.ambiguousRoot ${JSON.stringify({ names: 'First, Second' })}`),
+      )
+    })
+
+    it('names a failed version, keeps it unsaved and saves the others', async () => {
+      const { result } = await renderBothLoaded()
+      saveRequest.mockImplementation(request =>
+        request.endpoint === v1Endpoint
+          ? Promise.reject(new Error('request failed'))
+          : Promise.resolve({ data: savedVersionOf(request) }),
+      )
+      act(() => {
+        result.current.setDescription('v1', 'Changed')
+        result.current.setStatus('v2', DATASTRUCTURE_STATUS_TYPES.DRAFT)
+      })
+
+      expect(await save(result)).toBe(false)
+
+      expect(saveRequests()).toEqual([`POST ${v2Endpoint}/unrelease`, `PATCH ${v1Endpoint}`])
+      expect(toast.error).toHaveBeenCalledWith(
+        notSavedMessage(
+          'Version 1.0.0',
+          `errors.updateError ${JSON.stringify({ item: 'items.datastructureVersion' })}`,
+        ),
+      )
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(sessionOf(result, 'v1')?.isDirty).toBe(true)
+      expect(sessionOf(result, 'v2')?.isDirty).toBe(false)
+    })
+
+    it('names a version whose patch fails because it is in use', async () => {
+      const { result } = await renderBothLoaded()
+      saveRequest.mockRejectedValueOnce(mockApiError(409, 'still referenced', 'urn:civitas:error:RESOURCE_IN_USE'))
+      act(() => result.current.setDescription('v1', 'Changed'))
+
+      expect(await save(result)).toBe(false)
+
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage('Version 1.0.0', 'errors.inUseError'))
+      expect(sessionOf(result, 'v1')?.isDirty).toBe(true)
+    })
+
+    it('keeps the status unsaved when the release fails after the patch', async () => {
+      const { result } = await renderBothLoaded()
+      saveRequest.mockImplementation(request =>
+        request.endpoint.endsWith('/release')
+          ? Promise.reject(new Error('request failed'))
+          : Promise.resolve({ data: savedVersionOf(request) }),
+      )
+      act(() => {
+        result.current.setDescription('v1', 'Changed')
+        result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+      })
+
+      expect(await save(result)).toBe(false)
+
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage('Version 1.0.0', 'errors.statusChangeError'))
+      expect(result.current.getVersionMetadata('v1')).toEqual({
+        description: 'Changed',
+        status: DATASTRUCTURE_STATUS_TYPES.AVAILABLE,
+      })
+      expect(sessionOf(result, 'v1')?.dirtyFields).toEqual(new Set(['status']))
+    })
+
+    it('locks model and status while the save runs and sends nothing for a second call', async () => {
+      const { result } = await renderBothLoaded()
+      let finishSave = () => {}
+      saveRequest.mockImplementation(
+        request =>
+          new Promise(resolve => {
+            finishSave = () => resolve({ data: savedVersionOf(request) })
+          }),
+      )
+      act(() => result.current.setDescription('v1', 'Changed'))
+
+      let firstSave: Promise<boolean> = Promise.resolve(false)
+      let isSecondSaved = true
+      await act(async () => {
+        firstSave = result.current.saveAllVersions()
+        isSecondSaved = await result.current.saveAllVersions()
+      })
+
+      expect(isSecondSaved).toBe(false)
+      expect(result.current.isSavingVersions).toBe(true)
+      expect(result.current.isModelReadOnly('v1')).toBe(true)
+      expect(result.current.isStatusReadOnly('v1')).toBe(true)
+
+      await act(async () => {
+        finishSave()
+        await firstSave
+      })
+
+      expect(saveRequests()).toEqual([`PATCH ${v1Endpoint}`])
+      expect(result.current.isSavingVersions).toBe(false)
+      expect(result.current.isModelReadOnly('v1')).toBe(false)
+      expect(result.current.isStatusReadOnly('v1')).toBe(false)
     })
   })
 })
