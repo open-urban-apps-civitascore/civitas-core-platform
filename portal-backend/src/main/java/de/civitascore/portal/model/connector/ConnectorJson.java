@@ -178,6 +178,14 @@ public final class ConnectorJson {
                     .writeValueAsString(resolved));
     document.remove(TYPE_PROPERTY);
     document.put(DOCUMENT_TYPE_PROPERTY, connector.connectorType().name().toLowerCase(Locale.ROOT));
+    // A NiFi processor from before the body existed refuses the key even when it is null.
+    document
+        .path("apiCalls")
+        .forEach(apiCall -> {
+          if (apiCall instanceof ObjectNode call && call.path("body").isNull()) {
+            call.remove("body");
+          }
+        });
     return LENIENT.convertValue(document, new TypeReference<Map<String, Object>>() {});
   }
 

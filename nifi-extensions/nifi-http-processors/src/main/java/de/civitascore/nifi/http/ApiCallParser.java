@@ -45,8 +45,23 @@ final class ApiCallParser {
   private static final Pattern HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
   private static final Set<String> CREDENTIAL_HEADERS =
       Set.of("authorization", "proxy-authorization", "cookie");
+
+  /**
+   * The headers that control the connection and the message framing. A user-set Transfer-Encoding
+   * next to the client's Content-Length would let a body hold a second request.
+   */
   private static final Set<String> CLIENT_HEADERS =
-      Set.of("connection", "content-length", "expect", "host", "upgrade");
+      Set.of(
+          "connection",
+          "content-length",
+          "expect",
+          "host",
+          "keep-alive",
+          "proxy-connection",
+          "te",
+          "trailer",
+          "transfer-encoding",
+          "upgrade");
 
   /** The explanation for a header value that {@link #isFieldValue} refuses. */
   static final String FIELD_VALUE_VIOLATION =
@@ -170,13 +185,10 @@ final class ApiCallParser {
     }
   }
 
-  /**
-   * Why the JDK HTTP client behind the web client service does not send a header of this name, or
-   * empty when it does.
-   */
+  /** Why the processor does not send a header of this name, or empty when it does. */
   static Optional<String> headerNameViolation(String name) {
     if (CLIENT_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
-      return Optional.of("names a header the HTTP client sets itself");
+      return Optional.of("names a header that controls the connection");
     }
     if (!HEADER_NAME.matcher(name).matches()) {
       return Optional.of("is not a valid header name");

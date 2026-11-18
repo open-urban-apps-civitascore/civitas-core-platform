@@ -317,7 +317,8 @@ public record HttpConnectorConfiguration(
               description =
                   "Request headers, sent as given. A name is a header token and not"
                       + " Authorization, Proxy-Authorization, Cookie, Connection, Content-Length,"
-                      + " Expect, Host or Upgrade. A value holds only printable ISO-8859-1"
+                      + " Expect, Host, Keep-Alive, Proxy-Connection, TE, Trailer,"
+                      + " Transfer-Encoding or Upgrade. A value holds only printable ISO-8859-1"
                       + " characters, spaces and tabs. Values are stored and returned in clear"
                       + " text, so they must not hold secrets; use authentication for"
                       + " credentials.")

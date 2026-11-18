@@ -311,7 +311,7 @@ public class DataSourceConnectionTestService {
     return target == null || target.isBlank() ? UNKNOWN : target;
   }
 
-  /** The base URL's path and the path of the named call, without the query. */
+  /** The method, then the base URL's path and the path of the named call, without the query. */
   private static String requestedPath(HttpConnectorConfiguration http, String apiCall) {
     if (http.apiCalls() == null || http.baseUrl() == null) {
       return null;
@@ -319,7 +319,11 @@ public class DataSourceConnectionTestService {
     return http.apiCalls().stream()
         .filter(call -> call.name() != null && call.name().equals(apiCall))
         .findFirst()
-        .map(call -> basePath(http.baseUrl()) + (call.path() == null ? "" : call.path()))
+        .map(call ->
+            call.method()
+                + " "
+                + basePath(http.baseUrl())
+                + (call.path() == null ? "" : call.path()))
         .orElse(null);
   }
 

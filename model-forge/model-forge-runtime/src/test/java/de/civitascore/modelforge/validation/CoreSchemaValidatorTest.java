@@ -294,7 +294,9 @@ class CoreSchemaValidatorTest {
         }
         apiCall.put("body", "{\"status\":\"active\"}");
 
-        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isNotEmpty();
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document))
+            .extracting(Diagnostic::path)
+            .anyMatch(path -> path != null && path.endsWith("body"));
     }
 
     @ParameterizedTest
@@ -306,7 +308,13 @@ class CoreSchemaValidatorTest {
         apiCall.put("method", "POST");
         apiCall.put("body", "x".repeat(length));
 
-        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document).isEmpty()).isEqualTo(accepted);
+        List<Diagnostic> diagnostics = validator.validate(ArtifactKind.DATA_SOURCE, document);
+
+        if (accepted) {
+            assertThat(diagnostics).isEmpty();
+        } else {
+            assertThat(diagnostics).extracting(Diagnostic::path).anyMatch(path -> path != null && path.endsWith("body"));
+        }
     }
 
     @Test

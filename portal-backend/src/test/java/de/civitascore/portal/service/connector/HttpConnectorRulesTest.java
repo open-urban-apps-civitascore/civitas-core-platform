@@ -155,7 +155,42 @@ class HttpConnectorRulesTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"Host", "connection", "Content-Length", "EXPECT", "Upgrade"})
+  @ValueSource(strings = {"", " "})
+  void validate_withBodyAndBlankContentTypeAtRelease_reportsTheHeaders(String value) {
+    ApiCall apiCall =
+        new ApiCall(
+            "a",
+            Method.POST,
+            "/x",
+            null,
+            List.of(new Parameter("Content-Type", value)),
+            "x",
+            null,
+            null);
+
+    assertThat(
+            rules.validate(
+                new HttpConnectorConfiguration("https://api.example.org", null, List.of(apiCall)),
+                ConnectorValidator.Stage.RELEASE))
+        .containsExactly(
+            ConnectorViolation.at(
+                "apiCalls[0].headers", "'headers' must hold a Content-Type with a 'body'"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Host",
+        "connection",
+        "Content-Length",
+        "EXPECT",
+        "Upgrade",
+        "Transfer-Encoding",
+        "te",
+        "Trailer",
+        "KEEP-ALIVE",
+        "Proxy-Connection"
+      })
   void validate_withHeaderTheHttpClientSets_reportsItsName(String header) {
     assertThat(validate(withHeaders(new Parameter(header, "x"))))
         .extracting(ConnectorViolation::path)
@@ -247,8 +282,9 @@ class HttpConnectorRulesTest {
       value = {
         "Authorization | ",
         "X API Key | 'name' must be a valid header name",
-        "Host | 'name' must not be Connection, Content-Length, Expect, Host or Upgrade;"
-            + " the HTTP client sets it"
+        "Host | 'name' must not be Connection, Content-Length, Expect, Host, Keep-Alive,"
+            + " Proxy-Connection, TE, Trailer, Transfer-Encoding or Upgrade; the HTTP client"
+            + " controls the connection"
       })
   void validate_withApiTokenInHeader_refusesHeadersTheHttpClientSets(String name, String message) {
     assertThat(validateWithApiToken(name, ParameterLocation.HEADER, named("a")))
@@ -316,8 +352,9 @@ class HttpConnectorRulesTest {
         "X-Cursor | ",
         "Cookie | 'cursorParameter' must not be Authorization, Proxy-Authorization or Cookie;"
             + " use authentication for credentials",
-        "Upgrade | 'cursorParameter' must not be Connection, Content-Length, Expect, Host or"
-            + " Upgrade; the HTTP client sets it",
+        "Transfer-Encoding | 'cursorParameter' must not be Connection, Content-Length, Expect,"
+            + " Host, Keep-Alive, Proxy-Connection, TE, Trailer, Transfer-Encoding or Upgrade; the"
+            + " HTTP client controls the connection",
         "X:Cursor | 'cursorParameter' must be a valid header name"
       })
   void validate_withCursorInHeader_appliesTheRulesOfAHeaderName(String name, String message) {

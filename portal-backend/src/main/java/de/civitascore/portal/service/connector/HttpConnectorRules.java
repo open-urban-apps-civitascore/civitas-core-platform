@@ -28,9 +28,23 @@ public class HttpConnectorRules implements ConnectorRules {
   private static final Set<String> CREDENTIAL_HEADERS =
       Set.of("authorization", "proxy-authorization", "cookie");
 
-  /** The headers the JDK HTTP client of the NiFi processor sets itself and refuses to take. */
+  /**
+   * The headers that control the connection and the message framing. The HTTP client sets them, and
+   * a user-set Transfer-Encoding next to the client's Content-Length would let a body hold a second
+   * request.
+   */
   private static final Set<String> CLIENT_HEADERS =
-      Set.of("connection", "content-length", "expect", "host", "upgrade");
+      Set.of(
+          "connection",
+          "content-length",
+          "expect",
+          "host",
+          "keep-alive",
+          "proxy-connection",
+          "te",
+          "trailer",
+          "transfer-encoding",
+          "upgrade");
 
   @Override
   public ConnectorType connectorType() {
@@ -68,7 +82,7 @@ public class HttpConnectorRules implements ConnectorRules {
       // Without a Content-Type the processor sends none, and many APIs answer 415.
       if (stage == ConnectorValidator.Stage.RELEASE
           && apiCall.body() != null
-          && !hasHeader(apiCall.headers(), "content-type")) {
+          && !hasContentType(apiCall.headers())) {
         violations.add(
             ConnectorViolation.at(
                 apiCallPath + ".headers", "'headers' must hold a Content-Type with a 'body'"));
@@ -258,11 +272,13 @@ public class HttpConnectorRules implements ConnectorRules {
     }
   }
 
-  private static boolean hasHeader(List<Parameter> headers, String lowerCaseName) {
+  private static boolean hasContentType(List<Parameter> headers) {
     return headers != null
         && headers.stream()
-            .anyMatch(
-                header -> header.name() != null && header.name().equalsIgnoreCase(lowerCaseName));
+            .anyMatch(header ->
+                "content-type".equalsIgnoreCase(header.name())
+                    && header.value() != null
+                    && !header.value().isBlank());
   }
 
   private static void addHeaderNameViolations(
@@ -300,8 +316,9 @@ public class HttpConnectorRules implements ConnectorRules {
               path,
               "'"
                   + field
-                  + "' must not be Connection, Content-Length, Expect, Host or Upgrade; the"
-                  + " HTTP client sets it"));
+                  + "' must not be Connection, Content-Length, Expect, Host, Keep-Alive,"
+                  + " Proxy-Connection, TE, Trailer, Transfer-Encoding or Upgrade; the HTTP client"
+                  + " controls the connection"));
     }
   }
 }
