@@ -328,7 +328,7 @@ public record HttpConnectorConfiguration(
       @Schema(
               description =
                   "Request body, sent as given in UTF-8. Only with POST, PATCH or PUT, and at most"
-                      + " 65536 characters. A release needs a Content-Type header with a body."
+                      + " 65536 characters. A release and a connection test need a Content-Type header with a body."
                       + " Stored and returned in clear text, so it must not hold secrets. Absent,"
                       + " null or blank is no body.",
               example = "{\"status\":\"active\"}")
