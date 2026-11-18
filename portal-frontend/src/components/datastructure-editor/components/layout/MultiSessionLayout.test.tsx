@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { ReactNode } from 'react'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -39,14 +40,9 @@ vi.mock('../tabs/Toolbar', () => ({
   Toolbar: () => <div data-testid="toolbar" />,
 }))
 
-// The menu needs the diagram, React Flow and the query client; its own test covers it. Here it only
-// has to hand the file dialog on.
-vi.mock('../tabs/ImportMenu', () => ({
-  ImportMenu: ({ onImportFile }: { onImportFile?: () => void }) => (
-    <button type="button" onClick={onImportFile}>
-      import.title
-    </button>
-  ),
+vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
+  useGetPublishedStructures: () => ({ isLoading: false, data: { data: [] } }),
+  useGetPublishedStructure: () => ({ data: undefined, isPlaceholderData: false, isError: false }),
 }))
 
 const queryClient = new QueryClient({
@@ -147,13 +143,15 @@ describe('MultiSessionLayout Import & Export', () => {
     vi.clearAllMocks()
   })
 
-  it('triggers file picker click when Import button is clicked', () => {
+  it('triggers file picker click when the file is chosen in the Import menu', async () => {
+    const user = userEvent.setup()
     renderLayout()
 
     const fileInput = screen.getByTestId('diagram-file-input') as HTMLInputElement
     const clickSpy = vi.spyOn(fileInput, 'click')
 
-    fireEvent.click(screen.getByText('import.title'))
+    await user.click(screen.getByRole('button', { name: 'import.title' }))
+    await user.click(await screen.findByText('import.fromFile'))
     expect(clickSpy).toHaveBeenCalledTimes(1)
   })
 
@@ -400,7 +398,11 @@ describe('MultiSessionLayout canvas and property inspector', () => {
     render(
       <QueryClientProvider client={queryClient}>
         <ReadOnlyProvider isReadOnly={false}>
-          <MultiSessionLayout externalSessionManager={sessionManager} isMultiSessionMode={true} />
+          <MultiSessionLayout
+            externalSessionManager={sessionManager}
+            isMultiSessionMode={true}
+            datastructureId="12345"
+          />
         </ReadOnlyProvider>
       </QueryClientProvider>,
     )
@@ -408,5 +410,7 @@ describe('MultiSessionLayout canvas and property inspector', () => {
     expect(screen.getByText('Version 1.0.0')).toBeInTheDocument()
     expect(screen.queryByTestId('datastructure-canvas')).not.toBeInTheDocument()
     expect(screen.queryByTestId('property-inspector')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'export.title' })).toBeDisabled()
   })
 })

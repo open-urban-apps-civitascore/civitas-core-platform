@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ReadOnlyProvider } from '../../hooks/use-read-only'
@@ -9,14 +10,20 @@ vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))
 
-// The menu needs the diagram, React Flow and the query client; its own test covers it. Here it only
-// has to hand the file dialog on.
-vi.mock('./ImportMenu', () => ({
-  ImportMenu: ({ onImportFile }: { onImportFile?: () => void }) => (
-    <button type="button" onClick={onImportFile}>
-      import.title
-    </button>
-  ),
+vi.mock('@xyflow/react', () => ({
+  useReactFlow: () => ({ fitView: vi.fn() }),
+}))
+
+vi.mock('../../hooks/use-active-diagram', () => ({
+  useActiveDiagram: () => ({
+    diagram: { id: 'd1', name: 'D', nodes: [], edges: [], lastModified: new Date(), isDirty: false },
+    dispatch: vi.fn(),
+  }),
+}))
+
+vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
+  useGetPublishedStructures: () => ({ isLoading: false, data: { data: [] } }),
+  useGetPublishedStructure: () => ({ data: undefined, isPlaceholderData: false, isError: false }),
 }))
 
 const createMockSession = (overrides?: Partial<LoadedDiagramSession>): LoadedDiagramSession => ({
@@ -43,6 +50,7 @@ const renderTabBar = (props?: Partial<React.ComponentProps<typeof TabBar>>, isRe
     sessions: [createMockSession()],
     activeSessionId: 'session-1',
     isMultiSessionMode: true,
+    isActiveSessionLoaded: true,
     onSelectSession: vi.fn(),
     onCloseSession: vi.fn(),
     onRenameSession: vi.fn(),
@@ -176,11 +184,27 @@ describe('TabBar', () => {
     expect(screen.getByText('export.title')).toBeInTheDocument()
   })
 
-  it('calls onImportClick when clicking the Import button', () => {
+  it('calls onImportClick when choosing the file in the Import menu', async () => {
+    const user = userEvent.setup()
     const { props } = renderTabBar()
 
-    fireEvent.click(screen.getByText('import.title'))
+    await user.click(screen.getByRole('button', { name: 'import.title' }))
+    await user.click(await screen.findByText('import.fromFile'))
     expect(props.onImportClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('enables Import and Export when the active session is loaded', () => {
+    renderTabBar()
+
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'export.title' })).toBeEnabled()
+  })
+
+  it('disables Import and Export when the active session is not loaded', () => {
+    renderTabBar({ isActiveSessionLoaded: false })
+
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'export.title' })).toBeDisabled()
   })
 
   it('calls onExportClick when clicking the Export button', () => {

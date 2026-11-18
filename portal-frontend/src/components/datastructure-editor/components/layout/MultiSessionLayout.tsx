@@ -109,11 +109,13 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   )
 
   const activeSession = sessionManager.getActiveSession()
-  const shouldShowCanvas = activeSession?.isLoaded !== false
+  const loadedActiveSession = sessionManager.getLoadedActiveSession()
+  const isActiveSessionLoaded = loadedActiveSession !== null
+  const shouldShowCanvas = !activeSession || isActiveSessionLoaded
 
   // The toolbar says which published structures the diagram was built from, so a diagram with pins
   // shows it even when it owns nothing else.
-  const hasImportedStructures = (sessionManager.getLoadedActiveSession()?.diagram.importedStructures?.length ?? 0) > 0
+  const hasImportedStructures = (loadedActiveSession?.diagram.importedStructures?.length ?? 0) > 0
   const shouldShowToolBar = !!onImportFromDatastructure || hasImportedStructures || !!toolbarContent
 
   const applyImportedDiagram = useCallback(
@@ -262,6 +264,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
               onRenameSession={handleRenameSession}
               onCreateSession={handleCreateSession}
               isMultiSessionMode={isMultiSessionMode}
+              isActiveSessionLoaded={isActiveSessionLoaded}
               onImportClick={handleImportClick}
               onExportClick={shouldAllowExport ? handleExportClick : undefined}
             />

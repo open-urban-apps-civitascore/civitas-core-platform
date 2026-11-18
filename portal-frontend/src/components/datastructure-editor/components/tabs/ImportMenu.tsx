@@ -46,9 +46,10 @@ import { mergeStructureIntoDiagram } from '../../services/structureMergeService'
 interface ImportMenuProps {
   /** Opens the file dialog. Without it the menu offers the standard structures only. */
   onImportFile?: () => void
+  isDisabled?: boolean
 }
 
-export const ImportMenu: React.FC<ImportMenuProps> = ({ onImportFile }) => {
+export const ImportMenu: React.FC<ImportMenuProps> = ({ onImportFile, isDisabled = false }) => {
   const t = useTranslations('datastructureEditor.loadStandard')
   const tDatastructureEditor = useTranslations('datastructureEditor')
   const { isReadOnly } = useReadOnly()
@@ -148,7 +149,7 @@ export const ImportMenu: React.FC<ImportMenuProps> = ({ onImportFile }) => {
           size="sm"
           className="h-8 px-2 text-xs font-normal text-gray-700 hover:text-gray-900"
           title={tDatastructureEditor('import.title')}
-          disabled={isLoading}
+          disabled={isLoading || isDisabled}
         >
           {isLoading ? (
             <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />

@@ -46,10 +46,10 @@ vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
   useGetPublishedStructure: () => ({ data: undefined, isPlaceholderData: false, isError: false }),
 }))
 
-const renderMenu = (onImportFile?: () => void, isReadOnly = false) =>
+const renderMenu = (onImportFile?: () => void, isReadOnly = false, isDisabled?: boolean) =>
   render(
     <ReadOnlyProvider isReadOnly={isReadOnly}>
-      <ImportMenu onImportFile={onImportFile} />
+      <ImportMenu onImportFile={onImportFile} isDisabled={isDisabled} />
     </ReadOnlyProvider>,
   )
 
@@ -79,6 +79,12 @@ describe('ImportMenu', () => {
     expect(await screen.findByText('ThingTree')).toBeInTheDocument()
     // Not published yet: there is no version to pin.
     expect(screen.getByText('Things').closest('[role="menuitem"]')).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('disables the trigger with isDisabled', () => {
+    renderMenu(vi.fn(), false, true)
+
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
   })
 
   it('is not offered on a released version', () => {

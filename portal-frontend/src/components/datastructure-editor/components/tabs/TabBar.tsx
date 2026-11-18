@@ -127,6 +127,7 @@ interface TabBarProps {
   sessions: DiagramSession[]
   activeSessionId: string | null
   isMultiSessionMode: boolean
+  isActiveSessionLoaded: boolean
   onSelectSession: (sessionId: string) => void
   onCloseSession: (sessionId: string) => void
   onRenameSession: (sessionId: string, newName: string) => void
@@ -140,6 +141,7 @@ export const TabBar: React.FC<TabBarProps> = props => {
     sessions,
     activeSessionId,
     isMultiSessionMode,
+    isActiveSessionLoaded,
     onSelectSession,
     onCloseSession,
     onRenameSession,
@@ -186,13 +188,14 @@ export const TabBar: React.FC<TabBarProps> = props => {
       {/* Actions (Import & Export) */}
       <div className="flex items-center gap-1 px-2">
         {/* A file and the standard structures share one menu: both bring a structure in. */}
-        {!isModelerReadOnly && <ImportMenu onImportFile={onImportClick} />}
+        {!isModelerReadOnly && <ImportMenu onImportFile={onImportClick} isDisabled={!isActiveSessionLoaded} />}
         {onExportClick && (
           <Button
             type="button"
             variant="ghost"
             size="sm"
             onClick={onExportClick}
+            disabled={!isActiveSessionLoaded}
             className="h-8 px-2 text-xs font-normal text-gray-700 hover:text-gray-900"
             title={t('export.file')}
           >
