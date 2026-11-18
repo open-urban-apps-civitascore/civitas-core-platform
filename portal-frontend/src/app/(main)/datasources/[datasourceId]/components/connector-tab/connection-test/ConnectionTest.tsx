@@ -12,7 +12,7 @@ import { CONNECTOR_TYPES } from '@/const/connectors'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
 import { DatasourceFormDraft } from '@/types/datasources'
-import { hasMaskedSecret, isApiCallIncomplete, toConnectionTestInput, toUntestedMethod } from '@/utils/connectionTest'
+import { hasMaskedSecret, isApiCallIncomplete, isMethodUntested, toConnectionTestInput } from '@/utils/connectionTest'
 import { toConnectionTestProblem } from '@/utils/errors'
 
 import { ConnectionTestStatus } from './ConnectionTestStatus'
@@ -40,7 +40,8 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
     [connectorType, configuration],
   )
   const currentKey = JSON.stringify(currentInput)
-  const canTest = isConnectorComplete && currentInput !== null
+  const isUntested = isMethodUntested({ connectorType, configuration })
+  const canTest = isConnectorComplete && currentInput !== null && !isUntested
   const isIncomplete = !isConnectorComplete || isApiCallIncomplete({ connectorType, configuration })
   const incompleteHint = connectorType === CONNECTOR_TYPES.HTTP ? 'httpIncompleteHint' : 'incompleteHint'
   const isPending = lastRun?.status === 'pending'
@@ -83,7 +84,7 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
             </Button>
             {!canTest && (
               <span className="text-sm text-muted-foreground">
-                {isIncomplete ? t(incompleteHint) : t('invalidHint')}
+                {isIncomplete ? t(incompleteHint) : isUntested ? t('untestedMethodHint') : t('invalidHint')}
               </span>
             )}
           </div>
@@ -92,7 +93,6 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
             isPending={isPending && !isRunOutdated}
             isOutdatedPending={isPending && isRunOutdated}
             isPasswordRequired={isPasswordRequired}
-            untestedMethod={toUntestedMethod({ connectorType, configuration })}
             result={isTestCurrent && lastRun?.status === 'success' ? lastRun.data?.data : undefined}
             problem={isTestCurrent && lastRun?.status === 'error' ? toConnectionTestProblem(lastRun.error) : undefined}
           />

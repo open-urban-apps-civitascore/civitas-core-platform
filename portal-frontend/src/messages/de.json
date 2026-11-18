@@ -1325,7 +1325,7 @@
         "httpStatus": "HTTP-Status: {status}",
         "previewTruncated": "Vorschau gekürzt.",
         "reenterSecrets": "Die Konfiguration wurde geändert. Geben Sie die Secrets erneut ein, um die Verbindung zu testen.",
-        "untestedMethod": "Der Verbindungstest sendet nur GET und POST. {method} sendet er nicht, weil das Daten an der API ändern könnte.",
+        "untestedMethodHint": "Nur GET- und POST-Aufrufe lassen sich testen.",
         "causes": {
           "INVALID_CONNECTOR": "Die Konfiguration ist ungültig.",
           "SOURCE_ERROR": "Die Quelle ist nicht erreichbar oder hat mit einem Fehler geantwortet.",

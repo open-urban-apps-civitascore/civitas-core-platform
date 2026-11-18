@@ -44,11 +44,11 @@ export const toConnectionTestInput = (values: ConnectorValues): ConnectionTestIn
   }
 }
 
-// The method of the tested API call when the connection test does not send it, otherwise null.
-export const toUntestedMethod = (values: ConnectorValues): HttpMethod | null => {
-  if (values.connectorType !== CONNECTOR_TYPES.HTTP) return null
+// Whether the connection test does not send the method of the tested API call.
+export const isMethodUntested = (values: ConnectorValues) => {
+  if (values.connectorType !== CONNECTOR_TYPES.HTTP) return false
   const method: HttpMethod | undefined = get(values.configuration, 'apiCalls.0.method')
-  return method && !CONNECTION_TEST_HTTP_METHODS.includes(method) ? method : null
+  return !!method && !CONNECTION_TEST_HTTP_METHODS.includes(method)
 }
 
 export const hasMaskedSecret = (values: ConnectorValues) => {

@@ -304,30 +304,20 @@ describe('ConnectionTest', () => {
         ...HTTP_CONFIGURATION,
         apiCalls: [{ ...HTTP_CONFIGURATION.apiCalls[0], method }],
       })
-      const notSentResult = testResult({
-        success: false,
-        reason: 'INVALID_CONNECTOR',
-        message: 'The connection test sends only GET and POST.',
-      })
 
-      it.each(['PUT', 'PATCH', 'DELETE'])('shows a hint, not a failure, for %s', async method => {
-        mockApiRequest.mockResolvedValue({ data: notSentResult })
+      it.each(['PUT', 'PATCH', 'DELETE'])('disables the button with a hint and sends nothing for %s', method => {
         renderConnectionTest({ connectorType: 'HTTP', configuration: httpConfiguration(method) })
 
-        clickTest()
-
-        expect(await screen.findByText(`untestedMethod:${method}`)).toBeInTheDocument()
-        expect(screen.queryByText('failure')).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'button' })).toBeDisabled()
+        expect(screen.getByText('untestedMethodHint')).toBeInTheDocument()
+        expect(mockApiRequest).not.toHaveBeenCalled()
       })
 
-      it('shows the failure for an invalid connector with POST', async () => {
-        mockApiRequest.mockResolvedValue({ data: notSentResult })
+      it('allows the test for POST', () => {
         renderConnectionTest({ connectorType: 'HTTP', configuration: httpConfiguration('POST') })
 
-        clickTest()
-
-        expect(await screen.findByText('cause causes.INVALID_CONNECTOR')).toBeInTheDocument()
-        expect(screen.queryByText(/^untestedMethod/)).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'button' })).toBeEnabled()
+        expect(screen.queryByText('untestedMethodHint')).not.toBeInTheDocument()
       })
     })
 
