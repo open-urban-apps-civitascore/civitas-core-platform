@@ -175,8 +175,7 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
     @Test
     @DisplayName("Unlinking a member keeps the Data Set manifest at one version")
     void unlinkKeepsTheManifestAtOneVersion() {
-        String dataSet = modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.DATA_SET, "Weather",
-            mapper.readTree("{\"title\": \"Weather\"}"))).artifactId().value();
+        String dataSet = createDataSet("Weather");
         String sink = createFrostSink("Store");
         modelForge.linkToDataSet(new ArtifactId(dataSet), new ArtifactId(sink));
 
@@ -190,8 +189,7 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
     @Test
     @DisplayName("Two concurrent links into one Data Set keep both members")
     void concurrentManifestLinksKeepBothMembers() throws Exception {
-        String dataSet = modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.DATA_SET, "Weather",
-            mapper.readTree("{\"title\": \"Weather\"}"))).artifactId().value();
+        String dataSet = createDataSet("Weather");
         String first = createFrostSink("First");
         String second = createFrostSink("Second");
         var firstLinked = new CountDownLatch(1);
@@ -347,6 +345,28 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
+    @DisplayName("A Pipeline overwrite that names another Data Set's Mapping is refused and changes nothing")
+    void pipelineOverwriteRefusesAMappingOfAnotherDataSet() {
+        String mine = createDataSet("Mine");
+        String theirs = createDataSet("Theirs");
+        String source = structure(UUID.randomUUID());
+        String foreign = modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.MAPPING, "Map",
+            mapping(source, source), theirs, null)).artifactId().value();
+        String pipeline = modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.PIPELINE, "Flow",
+            mapper.readTree("{\"nodes\": [], \"edges\": []}"), mine, null)).artifactId().value();
+        var before = snapshot();
+
+        assertThatThrownBy(() -> registry.inTransaction(() -> modelForge.overwriteVersion(new OverwriteVersionCommand(
+            new ArtifactId(pipeline), ArtifactKind.PIPELINE, mapper.readTree("""
+                {"nodes": [{"id": "n1", "kind": "mapping", "mappingRef": "%s"}], "edges": []}
+                """.formatted(foreign)), mine))))
+            .isInstanceOf(ValidationFailedException.class);
+
+        assertThat(snapshot()).isEqualTo(before);
+        assertThat(registry.dataSetMemberships(foreign)).containsExactly(UrnParser.logicalUrn(theirs));
+    }
+
+    @Test
     @DisplayName("A model stored as a root Element is overwritten under the same pin")
     void elementOverwriteKeepsThePin() {
         String root = modelForge.importSchema(new ImportSchemaCommand(mapper.readTree("""
@@ -402,6 +422,11 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
         return mapper.readTree("""
             {"source": "%s", "target": "%s", "fields": {}}
             """.formatted(source, target));
+    }
+
+    private String createDataSet(String title) {
+        return modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.DATA_SET, title,
+            mapper.readTree("{\"title\": \"%s\"}".formatted(title)))).artifactId().value();
     }
 
     private String createFrostSink(String title) {

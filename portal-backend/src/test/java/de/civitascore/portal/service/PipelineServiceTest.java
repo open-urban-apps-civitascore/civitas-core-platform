@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -68,7 +67,6 @@ class PipelineServiceTest {
   @Mock private DataSetMutationGuard dataSetMutationGuard;
   @Mock private ModelRegistryGateway modelRegistryGateway;
   @Mock private DataSinkRemovalService dataSinkRemovalService;
-  @Mock private MappingService mappingService;
   @Mock private PreparedDataSinkChange prepared;
 
   @InjectMocks private PipelineService pipelineService;
@@ -375,42 +373,6 @@ class PipelineServiceTest {
           });
       when(dataSinkRemovalService.prepare(any(), anyBoolean()))
           .thenThrow(new InvalidInputException("Pipeline", "dataSinkIds", "not found"));
-
-      assertThatThrownBy(() -> pipelineService.create(input))
-          .isInstanceOf(InvalidInputException.class);
-
-      verify(modelRegistryGateway, never())
-          .storePayload(any(), any(), any(), any(), any(), any(), any());
-    }
-
-    @Test
-    @DisplayName("Refuses a Mapping of another Data set before the Model Forge write")
-    void createRefusesAForeignMappingBeforeTheModelForgeWrite() {
-      UUID dataSetId = UUID.randomUUID();
-      DataSet dataSet = draftDataSet(dataSetId);
-      dataSet.setManifestLogicalUrn("urn:core:platform:civitas:dataset:common:" + dataSetId);
-      String mappingRef =
-          "urn:core:platform:civitas:mapping:common:" + UUID.randomUUID() + ":1.0.0";
-      PipelineInputDTO input = new PipelineInputDTO();
-      input.setName("test-pipeline");
-      input.setDataSetId(dataSetId);
-      input.setModel(
-          Map.of(
-              "nodes",
-              List.of(
-                  Map.of("id", "start", "kind", "start"),
-                  Map.of("id", "map", "kind", "mapping", "mappingRef", mappingRef)),
-              "edges",
-              List.of()));
-      Pipeline entity = new Pipeline();
-      entity.setName("test-pipeline");
-      when(pipelineMapper.toEntity(any())).thenReturn(entity);
-      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet));
-      when(pipelineRepository.findAllByNameAndDataSetId(any(), any())).thenReturn(Set.of());
-      when(pipelineRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-      doThrow(new InvalidInputException("Mapping", "mappingRef", "foreign"))
-          .when(mappingService)
-          .requireOwnMappings(dataSet.getManifestLogicalUrn(), List.of(mappingRef));
 
       assertThatThrownBy(() -> pipelineService.create(input))
           .isInstanceOf(InvalidInputException.class);

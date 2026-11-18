@@ -21,7 +21,6 @@ import de.civitascore.portal.util.DataSourceScopeViolationException;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -57,7 +56,6 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
   private final DataSourceDatapoolScopeValidator datapoolScopeValidator;
   private final ObjectProvider<AllowedScopes> allowedScopesProvider;
   private final DataSinkRemovalService dataSinkRemovalService;
-  private final MappingService mappingService;
 
   public PipelineService(
       PipelineRepository pipelineRepository,
@@ -68,8 +66,7 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
       DataSourceDatapoolScopeValidator datapoolScopeValidator,
       ObjectProvider<AllowedScopes> allowedScopesProvider,
       DataSetMutationGuard dataSetMutationGuard,
-      DataSinkRemovalService dataSinkRemovalService,
-      MappingService mappingService) {
+      DataSinkRemovalService dataSinkRemovalService) {
     super(dataSetMutationGuard);
     this.pipelineRepository = pipelineRepository;
     this.pipelineMapper = pipelineMapper;
@@ -79,7 +76,6 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
     this.datapoolScopeValidator = datapoolScopeValidator;
     this.allowedScopesProvider = allowedScopesProvider;
     this.dataSinkRemovalService = dataSinkRemovalService;
-    this.mappingService = mappingService;
   }
 
   @Override
@@ -204,11 +200,10 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
     }
     // The FRONTEND delivers a schema-valid CORE Pipeline document, which is stored verbatim: Model
     // Forge validates it against pipeline.schema.json, stamps $schema + id, and links the pipeline
-    // with its whole reference closure into the DataSet's manifest. The backend reads only the
-    // mappingRefs, since that link would make another DataSet's Mapping editable here.
+    // with its whole reference closure into the DataSet's manifest; it refuses a Mapping that
+    // another DataSet holds.
     String dataSetUrn =
         entity.getDataSet() != null ? entity.getDataSet().getManifestLogicalUrn() : null;
-    mappingService.requireOwnMappings(dataSetUrn, mappingRefs(input.getModel()));
     ModelRegistryGateway.ModelPin pin =
         modelRegistryGateway.storePayload(
             PayloadKind.PIPELINE,
@@ -222,21 +217,6 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
       entity.setModelLogicalUrn(pin.logicalUrn());
     }
     entity.setModelUrn(pin.versionedUrn());
-  }
-
-  private static List<String> mappingRefs(Map<String, Object> model) {
-    if (!(model.get("nodes") instanceof List<?> nodes)) {
-      return List.of();
-    }
-    List<String> refs = new ArrayList<>();
-    for (Object node : nodes) {
-      if (node instanceof Map<?, ?> fields
-          && "mapping".equals(fields.get("kind"))
-          && fields.get("mappingRef") instanceof String ref) {
-        refs.add(ref);
-      }
-    }
-    return refs;
   }
 
   /**
