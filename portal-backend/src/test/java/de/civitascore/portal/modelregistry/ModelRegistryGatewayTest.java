@@ -255,6 +255,8 @@ class ModelRegistryGatewayTest {
         "urn:core:platform:civitas:datasink:common:6ddf8001-3ba6-83db-8d23-b547419c1ff2";
     private static final String STRUCTURE =
         "urn:core:platform:civitas:datastructure:common:0b6f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
+    private static final String DATA_SET =
+        "urn:core:platform:civitas:dataset:common:5a1e7c3b-9d2f-4e6a-8b0c-1d2e3f4a5b6c";
 
     @Test
     @DisplayName("stores a payload's later content as its one version 1.0.0")
@@ -280,6 +282,29 @@ class ModelRegistryGatewayTest {
       assertThat(command.getValue().kind()).isEqualTo(ArtifactKind.DATA_SINK);
       assertThat(pin.versionedUrn()).isEqualTo(SINK + ":1.0.0");
       verify(modelForge, never()).saveArtifact(any());
+    }
+
+    @Test
+    @DisplayName("passes the Data set on with a payload's overwrite")
+    void passesTheDataSetOnWithAnOverwrite() {
+      ArtifactId pinned = new ArtifactId(SINK + ":1.0.0");
+      when(modelForge.existing(List.of(pinned))).thenReturn(Set.of(pinned));
+      when(modelForge.overwriteVersion(any()))
+          .thenReturn(new ArtifactWriteResult(pinned, Map.of()));
+
+      gateway.storePayload(
+          PayloadKind.DATA_SINK,
+          Optional.of(SINK),
+          UUID.randomUUID(),
+          "Sink",
+          Map.of("connectionType", "frost"),
+          null,
+          DATA_SET);
+
+      ArgumentCaptor<OverwriteVersionCommand> command =
+          ArgumentCaptor.forClass(OverwriteVersionCommand.class);
+      verify(modelForge).overwriteVersion(command.capture());
+      assertThat(command.getValue().dataSet()).isEqualTo(DATA_SET);
     }
 
     @Test

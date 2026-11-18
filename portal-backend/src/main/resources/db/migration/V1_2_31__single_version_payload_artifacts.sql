@@ -6,6 +6,7 @@ DO $$
 DECLARE
     pin   CONSTANT text := '(urn:core:[^:"[:space:]]+:[^:"[:space:]]+:(?:mapping|pipeline|datasource|datasink|dataset):[^:"[:space:]]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):[0-9]+(?:\.[0-9]+){0,2}(?:[-+][0-9A-Za-z.-]+)?(?![0-9A-Za-z.+-])';
     kinds CONSTANT text[] := ARRAY['mapping', 'pipeline', 'datasource', 'datasink', 'dataset'];
+    offender text;
 BEGIN
     UPDATE pipelines SET model_urn = regexp_replace(model_urn, pin, '\1:1.0.0')
      WHERE regexp_replace(model_urn, pin, '\1:1.0.0') <> model_urn;
@@ -22,26 +23,42 @@ BEGIN
         RAISE EXCEPTION 'Model Forge migration V2 must run before V1_2_31';
     END IF;
 
-    IF EXISTS (SELECT 1
-                 FROM model_forge.artifact a
-                WHERE a.artifact_type = ANY (kinds)
-                  AND EXISTS (SELECT 1 FROM model_forge.artifact_version v WHERE v.artifact_id = a.id)
-                  AND NOT EXISTS (SELECT 1
-                                    FROM model_forge.artifact_version v
-                                    JOIN model_forge.artifact_representation r
-                                      ON r.version_id = v.id AND r.format = v.primary_format
-                                   WHERE v.artifact_id = a.id AND v.version = a.current_version)) THEN
-        RAISE EXCEPTION 'A Model Forge artifact of a single-version kind has no stored current version';
+    SELECT a.logical_urn INTO offender
+      FROM model_forge.artifact a
+     WHERE a.artifact_type = ANY (kinds)
+       AND EXISTS (SELECT 1 FROM model_forge.artifact_version v WHERE v.artifact_id = a.id)
+       AND NOT EXISTS (SELECT 1
+                         FROM model_forge.artifact_version v
+                         JOIN model_forge.artifact_representation r
+                           ON r.version_id = v.id AND r.format = v.primary_format
+                        WHERE v.artifact_id = a.id AND v.version = a.current_version)
+     ORDER BY a.logical_urn
+     LIMIT 1;
+    IF offender IS NOT NULL THEN
+        RAISE EXCEPTION 'The Model Forge artifact % of a single-version kind has no stored current version', offender;
     END IF;
-    IF EXISTS (SELECT 1
-                 FROM model_forge.artifact_representation r,
-                      jsonb_path_query(r.content_jsonb, 'lax $.**') o
-                WHERE jsonb_typeof(o) = 'object'
-                  AND EXISTS (SELECT 1 FROM jsonb_object_keys(o) k WHERE k ~ pin)) THEN
-        RAISE EXCEPTION 'A pinned URN of a single-version kind is a JSON key, which the rewrite could merge';
+    SELECT a.logical_urn || ':' || v.version INTO offender
+      FROM model_forge.artifact_representation r
+      JOIN model_forge.artifact_version v ON v.id = r.version_id
+      JOIN model_forge.artifact a ON a.id = v.artifact_id
+     WHERE EXISTS (SELECT 1
+                     FROM jsonb_path_query(r.content_jsonb, 'lax $.**') o
+                    WHERE jsonb_typeof(o) = 'object'
+                      AND EXISTS (SELECT 1 FROM jsonb_object_keys(o) k WHERE k ~ pin))
+     ORDER BY a.logical_urn, v.version
+     LIMIT 1;
+    IF offender IS NOT NULL THEN
+        RAISE EXCEPTION 'A representation of % uses a pinned URN of a single-version kind as a JSON key, which the rewrite could merge', offender;
     END IF;
-    IF EXISTS (SELECT 1 FROM model_forge.artifact_representation WHERE content_text ~ pin) THEN
-        RAISE EXCEPTION 'A text representation pins an artifact of a single-version kind';
+    SELECT a.logical_urn || ':' || v.version INTO offender
+      FROM model_forge.artifact_representation r
+      JOIN model_forge.artifact_version v ON v.id = r.version_id
+      JOIN model_forge.artifact a ON a.id = v.artifact_id
+     WHERE r.content_text ~ pin
+     ORDER BY a.logical_urn, v.version
+     LIMIT 1;
+    IF offender IS NOT NULL THEN
+        RAISE EXCEPTION 'A text representation of % pins an artifact of a single-version kind', offender;
     END IF;
 
     -- Representations and outgoing references cascade; inbound pins lose their version link here

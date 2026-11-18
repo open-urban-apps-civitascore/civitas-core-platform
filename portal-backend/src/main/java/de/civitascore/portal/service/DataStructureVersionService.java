@@ -217,8 +217,8 @@ public class DataStructureVersionService
     if (entity.getModelUrn() != null
         && modelRegistryGateway.isUnchanged(
             entity.getModelUrn(), input.getModel(), input.getStyles())) {
-      // Unchanged content keeps the existing pin — an update that only touches metadata
-      // (description, modelName) must not mint a new registry version.
+      // An update that only touches metadata (description, modelName) must not overwrite the
+      // registry version.
       return;
     }
     DataStructure parent = entity.getDataStructure();

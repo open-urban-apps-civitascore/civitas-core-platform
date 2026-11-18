@@ -179,7 +179,9 @@ class SingleVersionPayloadMigrationIntegrationTest {
   void migrate_refusesAPayloadArtifactWithoutItsCurrentVersion() {
     assertRefused(
         "missing_current",
-        "no stored current version",
+        "The Model Forge artifact "
+            + SINK
+            + " of a single-version kind has no stored current version",
         """
         UPDATE model_forge.artifact SET current_version = '9.0.0'
         WHERE logical_urn = '%s'
@@ -191,7 +193,7 @@ class SingleVersionPayloadMigrationIntegrationTest {
   void migrate_refusesAPinUsedAsAJsonKey() {
     assertRefused(
         "pin_as_key",
-        "is a JSON key",
+        "A representation of " + MANIFEST + ":1.0.0 uses a pinned URN",
         """
         UPDATE model_forge.artifact_representation
         SET content_jsonb = '{"%s:1.1.0": true}'

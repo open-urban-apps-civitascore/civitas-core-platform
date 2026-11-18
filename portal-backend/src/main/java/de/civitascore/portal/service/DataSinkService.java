@@ -308,13 +308,13 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
     // type-specific
     // fields. Model Forge owns the artifact's self-description — it stamps $schema and id on every
     // write (see EmbeddedModelForgeOperations.saveArtifact) so the stored payload satisfies
-    // datasink.schema.json. isUnchanged's comparable() ignores those stamps, so re-versions only
-    // mint when a real field changed.
+    // datasink.schema.json. isUnchanged's comparable() ignores those stamps, so a save overwrites
+    // the version only when a real field changed.
     Map<String, Object> payload = new LinkedHashMap<>(configuration);
     payload.put("connectionType", type.name().toLowerCase(Locale.ROOT));
     if (entity.getConfigurationUrn() != null
         && modelRegistryGateway.isUnchanged(entity.getConfigurationUrn(), payload, null)) {
-      // Unchanged configuration keeps the existing pin — no new registry version.
+      // Unchanged configuration writes nothing to the registry.
       return;
     }
     ModelRegistryGateway.ModelPin pin =

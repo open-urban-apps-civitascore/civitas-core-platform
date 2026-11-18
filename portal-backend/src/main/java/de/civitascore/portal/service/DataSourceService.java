@@ -210,7 +210,7 @@ public class DataSourceService
   @Transactional
   public DataSource release(UUID id) {
     DataSource released = super.release(id);
-    // A DRAFT Data structure version mints a new modelUrn on each model edit, possibly after the
+    // A DRAFT Data structure version gets its modelUrn with its first model, possibly after the
     // connector was stored; after release neither of the two can change any more.
     connectorStore.refreshElement(released);
     return released;

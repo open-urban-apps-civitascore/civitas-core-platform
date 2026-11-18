@@ -18,9 +18,9 @@ import org.springframework.stereotype.Component;
 /**
  * Answers which version record governs a pinned model, for every caller that has to ask.
  *
- * <p>Found by structure and major, not by the pinned string: a pin a flow recorded before edits
- * overwrote the version in place, or a minor created inside the major, names no record while the
- * record that owns it is still there. A later major is a record of its own and stays out of reach.
+ * <p>Found by structure and major, not by the pinned string: a pin can name a minor of the major
+ * that has no record of its own while the record that owns it is still there. A later major is a
+ * record of its own and stays out of reach.
  */
 @Component
 @RequiredArgsConstructor

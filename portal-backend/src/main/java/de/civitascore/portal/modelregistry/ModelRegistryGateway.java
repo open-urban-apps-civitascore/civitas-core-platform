@@ -716,7 +716,7 @@ public class ModelRegistryGateway {
    * Whether the given content+styles equal the document already pinned by {@code versionedUrn} (the
    * registry's self-description stamps are ignored). Callers use this to skip the registry write on
    * updates that do not change the stored document — otherwise every host-side metadata update
-   * (description, name, …) would mint a new artifact version and repin the shell.
+   * (description, name, …) would overwrite the artifact version.
    */
   public boolean isUnchanged(
       String versionedUrn, Map<String, Object> content, Map<String, Object> styles) {

@@ -717,6 +717,7 @@ class DataStructureVersionServiceTest {
       DataStructureVersion result = dataStructureVersionService.update(versionId, input);
 
       verify(modelRegistryGateway, never()).storeModel(any(), any(), any(), any(), any(), any());
+      verify(modelRegistryGateway, never()).overwriteModel(any(), any(), any(), any(), any());
       assertThat(result.getModelUrn()).isEqualTo(STORED_PIN);
     }
   }

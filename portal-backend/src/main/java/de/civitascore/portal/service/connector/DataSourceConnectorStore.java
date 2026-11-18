@@ -20,9 +20,10 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * The connector of a Data source as the Model Forge registry stores it: a document of kind {@code
- * DATA_SOURCE} with encrypted secrets, pinned by the Data source's {@code configurationUrn}. The
- * logical URN in {@code configurationLogicalUrn} stays across versions. The document names the
- * {@code modelUrn} of the Data source's Data structure version in {@code element}.
+ * DATA_SOURCE} with encrypted secrets, pinned by the Data source's {@code configurationUrn}. Every
+ * save overwrites the one stored version of the artifact that {@code configurationLogicalUrn}
+ * names. The document names the {@code modelUrn} of the Data source's Data structure version in
+ * {@code element}.
  *
  * <p>Every operation reads the stored document at most once. A pin that points at no stored
  * document throws {@link StoredConnectorUnreadableException}.
@@ -70,7 +71,7 @@ public class DataSourceConnectorStore {
    * none, the versioned URN always. A connector equal to the stored one stores nothing.
    *
    * @param connector the connector to store; null clears the content pin and keeps the logical URN,
-   *     so that a later write versions the same artifact
+   *     so that a later write overwrites the same artifact
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public void write(DataSource dataSource, ConnectorConfiguration connector) {
@@ -95,9 +96,9 @@ public class DataSourceConnectorStore {
   }
 
   /**
-   * Stores a new version of the stored document when its {@code element} does not name the {@code
-   * modelUrn} of the Data source's Data structure version, and sets the versioned pin on {@code
-   * dataSource}. Does nothing when no connector is stored.
+   * Overwrites the stored document when its {@code element} does not name the {@code modelUrn} of
+   * the Data source's Data structure version, and sets the versioned pin on {@code dataSource}.
+   * Does nothing when no connector is stored.
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public void refreshElement(DataSource dataSource) {
