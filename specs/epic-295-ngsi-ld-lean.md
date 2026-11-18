@@ -1273,7 +1273,7 @@ of Datasets, patches of a third-party component).
 | AC-1, AC-2 | Helm template tests, manual UAT; Scorpio: two tenants in one database, user without `CREATEDB` | Default values; database only from values |
 | AC-3, AC-4 | Integration (portal-backend), smoke | |
 | AC-5, AC-6 | Unit (processor: tenant header, ID rule C1), integration (NiFi in dev environment) | |
-| AC-7 to AC-13, AC-39 to AC-41 | Unit (Rego: `frost_server` mapping; Lua: tenant header set and overwritten, parser, OPA call and fail closed), integration (APISIX + Scorpio in dev environment, two Datasets), E2E | Isolation of two Datasets in the smoke test |
+| AC-7 to AC-13, AC-39 to AC-41 | Unit (Rego: `frost_server` mapping; Lua: tenant header set and overwritten, parser, OPA call and fail closed), integration (APISIX + Scorpio in the CI API test stack, two Datasets), E2E | Isolation of two Datasets in the Bruno folder `dataset-saga-ngsild` |
 | AC-14 to AC-20, AC-43, AC-50, AC-51 | Unit (Rego: validation rules, switch labels; Lua: parser, values against C4, checks against the types of the request context for `/attrs`; schema generator in Java), integration, E2E | Allowed and blocked for each Payload Permission and each switch |
 | AC-21 to AC-23 | Integration, E2E | History on and off |
 | AC-24 to AC-32, AC-44, AC-55, AC-56 | Unit (Rego: owner, manager, allowlist, lifetime, switch label; Lua: subscription ID), integration, E2E | Manager allowed and blocked; anonymous allowed and blocked |
@@ -1415,7 +1415,7 @@ Input: D11 to D17 (Decision log).
 | config-adapter | `config-adapter-flowable` (`dataset-create.bpmn`) | The NGSI-LD steps `PROVISION` and `PRUNE` come before `CREATE_ROUTE` (D13). Compensation of `PROVISION`: delete the folder |
 | config-adapter | `config-adapter-apisix` (C3), `config-adapter-nifi` (sink stage) | The internal context URL contains the Dataset folder: `<read base>/<datasetId>/<URN>:<type>` |
 | apisix | `ngsi-ld-guard` | `serve_context` reads the document from the read listener (internal URL of C3). A 404 for an ID that C3 names is a fault of the backend: answer 502 and log an error (D14) |
-| dev-environment | `ngsi-ld/docker-compose.yml`, `apps/docker-compose.yml`, `smoke-test.sh` | NGINX context backend with the same configuration; context base values; smoke test checks the folder after release and unrelease |
+| dev-environment | `ngsi-ld/docker-compose.yml`, `apps/docker-compose.yml`, `ci/docker-compose.api-test.ngsild.yml` | NGINX context backend with the same configuration; context base values; the Bruno folder `dataset-saga-ngsild` checks the folder after release and unrelease |
 
 #### Contracts
 
@@ -1510,8 +1510,9 @@ sequenceDiagram
 ## 12. Implementation notes
 
 Branch `feat/ngsi-ld-schema-per-tenant` of civitas-core-platform. All work
-items #2542 to #2548 are built together in this branch. Integration test:
-`dev-environment/ngsi-ld/smoke-test.sh` (two Datasets).
+items #2542 to #2548 are built together in this branch. Integration test: the
+Bruno folder `api/portal-backend/bruno-api/dataset-saga-ngsild` in the CI job
+`api-test-backend` (two Datasets).
 
 ### Scorpio image (all work items)
 
@@ -1638,8 +1639,10 @@ Not verified in this design yet. `/verify` must cover:
 - Subscriptions over unrelease and release (AC-33, AC-34), deletion on loss of
   rights, end of open data and switch off (AC-35, AC-36, AC-56), `timeInterval`
   rejected (D22).
-- The smoke test `dev-environment/ngsi-ld/smoke-test.sh` against the dev
-  environment, and the Rego, Lua and Java tests.
+- The Bruno folder `dataset-saga-ngsild` in the CI job `api-test-backend`, and
+  the Rego, Lua and Java tests. The switches at a new release (AC-50, AC-55,
+  AC-56), the allowlist pruning and a slug change have unit tests against a
+  fake broker only.
 
 ## 14. Delivery
 

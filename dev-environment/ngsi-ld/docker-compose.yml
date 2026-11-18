@@ -108,7 +108,7 @@ services:
       # from a generated Secret.
       - ./context-backend/htpasswd:/etc/nginx/auth/htpasswd:ro
       - ngsild_contexts_volume:/data
-    # Host access on the loopback for the smoke test and for debugging only: 9095 read, 9096 write.
+    # Host access on the loopback for debugging only: 9095 read, 9096 write.
     ports:
       - "127.0.0.1:9095:8080"
       - "127.0.0.1:9096:8081"

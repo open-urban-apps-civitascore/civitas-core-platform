@@ -320,7 +320,8 @@ cd ngsi-ld   && docker compose down
   (`NGSILD_HISTORY_ENABLED=true`) and in Helm.
 
 A Dataset gets NGSI-LD through the pipeline editor: a Data sink "NGSI-LD" per entity type and a named
-API with the standard NGSI-LD. `ngsi-ld/smoke-test.sh` checks the whole path with two Datasets.
+API with the standard NGSI-LD. The Bruno folder `api/portal-backend/bruno-api/dataset-saga-ngsild` checks the
+whole path with two Datasets in the CI job `api-test-backend`.
 
 ## Troubleshooting
 
