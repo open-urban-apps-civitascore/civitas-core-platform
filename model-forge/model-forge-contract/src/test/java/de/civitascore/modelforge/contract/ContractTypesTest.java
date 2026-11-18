@@ -88,4 +88,14 @@ class ContractTypesTest {
         assertThatThrownBy(() -> new ImportSchemaCommand(schema, VersionBump.MINOR, null, false, "1.0.0", null, "1.0.0"))
             .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void anImportOverwriteNamesTheExactVersionItReplaces() throws Exception {
+        var schema = objectMapper.readTree("{\"$defs\":{}}");
+
+        assertThatThrownBy(() -> new ImportSchemaCommand(schema, VersionBump.MINOR, null, false, null, null, "latest"))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThat(new ImportSchemaCommand(schema, VersionBump.MINOR, null, false, null, null, "2.0.0")
+            .overwriteVersion()).isEqualTo("2.0.0");
+    }
 }

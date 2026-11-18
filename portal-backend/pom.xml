@@ -427,11 +427,6 @@
                         <ignoredNonTestScopedDependency>com.fasterxml.jackson.core:jackson-databind</ignoredNonTestScopedDependency>
                         <ignoredNonTestScopedDependency>com.fasterxml.jackson.core:jackson-core</ignoredNonTestScopedDependency>
                         <ignoredNonTestScopedDependency>com.fasterxml.jackson.datatype:jackson-datatype-jsr310</ignoredNonTestScopedDependency>
-                        <!-- Wired by auto-configuration at runtime; the migration-order IT names
-                             their auto-configuration classes to start them without the whole app. -->
-                        <ignoredNonTestScopedDependency>de.civitascore:core-model-forge-spring-boot-starter</ignoredNonTestScopedDependency>
-                        <ignoredNonTestScopedDependency>org.springframework.boot:spring-boot-jdbc</ignoredNonTestScopedDependency>
-                        <ignoredNonTestScopedDependency>org.springframework.boot:spring-boot-flyway</ignoredNonTestScopedDependency>
                     </ignoredNonTestScopedDependencies>
                     <!-- The used-undeclared check is off: compiling against a starter's or aggregator's
                          transitive closure is deliberate here, so every finding is a false positive. -->

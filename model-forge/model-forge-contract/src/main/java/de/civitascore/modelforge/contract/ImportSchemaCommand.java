@@ -1,5 +1,6 @@
 package de.civitascore.modelforge.contract;
 
+import de.civitascore.modelforge.urn.UrnParser;
 import tools.jackson.databind.JsonNode;
 import java.util.Objects;
 import java.util.UUID;
@@ -34,7 +35,8 @@ import java.util.UUID;
  *     {@code $defs} member gets an Element URN derived from the UUID and the member key, whatever
  *     {@code $id} the document carried. {@code null} keeps the document's own identities.
  * @param overwriteVersion the stored version of the DataStructure grouping that the import
- *     replaces in place instead of adding a version. Only a pure {@code $defs} library is accepted
+ *     replaces in place instead of adding a version; {@code latest} is refused, so an overwrite
+ *     always names the version it changes. Only a pure {@code $defs} library is accepted
  *     then. A changed member Element still gets a new version, and an unchanged one keeps the
  *     version this grouping version holds. {@code null} adds a version as {@code bump} says.
  */
@@ -50,6 +52,9 @@ public record ImportSchemaCommand(
         if (overwriteVersion != null && (preserveVersion || bumpFromVersion != null)) {
             throw new IllegalArgumentException(
                 "An overwrite keeps the version it names; it claims no version and counts from none");
+        }
+        if (overwriteVersion != null && !UrnParser.isVersion(overwriteVersion)) {
+            throw new IllegalArgumentException("An overwrite names the exact version it replaces");
         }
     }
 
