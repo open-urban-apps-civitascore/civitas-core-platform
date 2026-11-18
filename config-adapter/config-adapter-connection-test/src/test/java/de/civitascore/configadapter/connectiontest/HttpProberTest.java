@@ -55,6 +55,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** The HTTP prober against an in-process server on the loopback interface. */
 class HttpProberTest {
@@ -78,6 +82,14 @@ class HttpProberTest {
     server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     server.createContext(
         "/stations", exchange -> respond(exchange, 200, "application/json", "[{\"id\":1}]"));
+    server.createContext(
+        "/echo-body",
+        exchange ->
+            respond(
+                exchange,
+                200,
+                "application/json",
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
     server.createContext(
         "/secured", exchange -> respond(exchange, 401, "text/plain", "login first"));
     server.createContext(
@@ -507,6 +519,74 @@ class HttpProberTest {
         failure.getMessage());
     assertEquals(Reason.TIMEOUT, failure.reason());
     assertTrue(Duration.ofNanos(System.nanoTime() - begin).toSeconds() < 5);
+  }
+
+  @Test
+  void sendsAPostWithItsBodyAsThePipelineDoes() throws Exception {
+    Map<String, Object> call = call("search", "/echo-body");
+    call.put("method", "POST");
+    call.put("headers", List.of(parameter("Content-Type", "application/json")));
+    call.put("body", "{\"city\":\"Münster\"}");
+
+    ProbeResult result = probe(call, "search");
+
+    HttpExchange request = REQUESTS.get(0);
+    assertEquals("POST", request.getRequestMethod());
+    assertEquals("application/json", request.getRequestHeaders().getFirst("Content-Type"));
+    assertEquals("{\"city\":\"Münster\"}", result.preview());
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", " "})
+  void sendsAGetWithoutAMethodAndABlankBodyWithoutABody(String method) throws Exception {
+    Map<String, Object> call = call("search", "/echo-body");
+    call.put("method", method);
+    call.put("body", " ");
+
+    ProbeResult result = probe(call, "search");
+
+    assertEquals("GET", REQUESTS.get(0).getRequestMethod());
+    assertEquals(200, result.httpStatus());
+    assertTrue(result.preview() == null || result.preview().isEmpty(), result.preview());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"PUT", "PATCH", "DELETE"})
+  void refusesAMethodThatCouldChangeDataBeforeAnyLookup(String method) {
+    Map<String, Object> call = call("stations", "/stations");
+    call.put("method", method);
+    Map<String, Object> connector = connector(call);
+    connector.put("baseUrl", "http://unresolvable.invalid");
+
+    ConnectionTestFailure failure =
+        assertThrows(ConnectionTestFailure.class, () -> probe(connector, "stations"));
+
+    assertEquals(
+        "The connection test sends only GET and POST. It does not send "
+            + method
+            + ", because that could change data at the API.",
+        failure.getMessage());
+    assertEquals(Reason.INVALID_CONNECTOR, failure.reason());
+    assertTrue(REQUESTS.isEmpty());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "HEAD, Method 'HEAD' cannot be tested.",
+    "GET, 'The API call has a body, which GET never sends.'"
+  })
+  void refusesAnUnknownMethodAndABodyWithGet(String method, String message) {
+    Map<String, Object> call = call("stations", "/stations");
+    call.put("method", method);
+    call.put("body", "x");
+
+    ConnectionTestFailure failure =
+        assertThrows(ConnectionTestFailure.class, () -> probe(call, "stations"));
+
+    assertEquals(message, failure.getMessage());
+    assertEquals(Reason.INVALID_CONNECTOR, failure.reason());
+    assertTrue(REQUESTS.isEmpty());
   }
 
   @Test

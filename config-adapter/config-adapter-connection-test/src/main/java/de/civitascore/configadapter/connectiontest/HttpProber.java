@@ -86,6 +86,8 @@ final class HttpProber implements ConnectionProber {
     Map<String, Object> authentication = objectOrEmpty(connector.get("authentication"));
     Authentication type = Authentication.read(authentication);
     Map<String, Object> call = apiCall(connector, apiCall);
+    Method method = Method.read(call);
+    String body = method.body(call);
     ParameterLocation apiTokenIn =
         type == Authentication.API_TOKEN ? apiTokenIn(authentication) : null;
     if (apiTokenIn == ParameterLocation.QUERY) {
@@ -117,7 +119,7 @@ final class HttpProber implements ConnectionProber {
           };
       List<String> credentials = sentCredentials(authentication, apiTokenIn, header);
       HttpResponse<InputStream> response =
-          send(client, request(uri, call, header), "The API", deadline);
+          send(client, request(uri, call, method, body, header), "The API", deadline);
       return result(response, credentials);
     } finally {
       // close() would wait for an exchange that hangs; the answer is read by now.
@@ -278,9 +280,21 @@ final class HttpProber implements ConnectionProber {
     return Base64.getEncoder().encodeToString(credential.getBytes(StandardCharsets.UTF_8));
   }
 
-  private HttpRequest request(URI uri, Map<String, Object> call, Map.Entry<String, String> header)
+  private HttpRequest request(
+      URI uri,
+      Map<String, Object> call,
+      Method method,
+      String body,
+      Map.Entry<String, String> header)
       throws ConnectionTestFailure {
-    HttpRequest.Builder request = HttpRequest.newBuilder(uri).GET().timeout(timeout);
+    HttpRequest.Builder request =
+        HttpRequest.newBuilder(uri)
+            .method(
+                method.name(),
+                body == null
+                    ? HttpRequest.BodyPublishers.noBody()
+                    : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+            .timeout(timeout);
     try {
       for (Map<String, Object> parameter : parameters(call.get("headers"))) {
         request.header(String.valueOf(parameter.get("name")), valueOf(parameter));
@@ -578,6 +592,53 @@ final class HttpProber implements ConnectionProber {
         throw ConnectionTestFailure.invalid(
             "Authentication type '" + type + "' cannot be tested.", e);
       }
+    }
+  }
+
+  /** The {@code method} of an API call, whether the test sends it, and whether it has a body. */
+  private enum Method {
+    GET(true, false),
+    POST(true, true),
+    PATCH(false, true),
+    PUT(false, true),
+    DELETE(false, false);
+
+    /** Whether the test sends the request; the others could change data at the API. */
+    private final boolean probed;
+
+    private final boolean allowsBody;
+
+    Method(boolean probed, boolean allowsBody) {
+      this.probed = probed;
+      this.allowsBody = allowsBody;
+    }
+
+    /** Absent is GET. */
+    static Method read(Map<String, Object> call) throws ConnectionTestFailure {
+      String method = trimmedString(call.get("method"));
+      Method read;
+      try {
+        read = method.isEmpty() ? GET : valueOf(method);
+      } catch (IllegalArgumentException e) {
+        throw ConnectionTestFailure.invalid("Method '" + method + "' cannot be tested.", e);
+      }
+      if (!read.probed) {
+        throw ConnectionTestFailure.invalid(
+            "The connection test sends only GET and POST. It does not send "
+                + read
+                + ", because that could change data at the API.");
+      }
+      return read;
+    }
+
+    /** The body of the call, or null for none; a blank body is none. */
+    String body(Map<String, Object> call) throws ConnectionTestFailure {
+      String body = call.get("body") instanceof String text && !text.isBlank() ? text : null;
+      if (body != null && !allowsBody) {
+        throw ConnectionTestFailure.invalid(
+            "The API call has a body, which " + this + " never sends.");
+      }
+      return body;
     }
   }
 

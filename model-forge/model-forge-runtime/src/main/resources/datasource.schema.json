@@ -93,7 +93,7 @@
     "HttpDataSource": {
       "type": "object",
       "title": "HTTP/REST DataSource",
-      "description": "Reads from an HTTP/REST API with one or more named GET API calls.",
+      "description": "Reads from an HTTP/REST API with one or more named API calls.",
       "required": ["$schema", "id", "connectionType"],
       "additionalProperties": false,
       "properties": {
@@ -134,7 +134,7 @@
         "apiCalls": {
           "type": ["array", "null"],
           "items": { "$ref": "#/$defs/HttpApiCall" },
-          "description": "The GET API calls. A source node names the one it reads by 'apiCallName'."
+          "description": "The API calls. A source node names the one it reads by 'apiCallName'."
         }
       }
     },
@@ -203,10 +203,11 @@
       "additionalProperties": false,
       "properties": {
         "name":            { "type": ["string", "null"], "description": "Name of the API call, unique within the DataSource." },
-        "method":          { "const": "GET", "description": "HTTP method. Only GET is supported." },
+        "method":          { "enum": ["GET", "POST", "PATCH", "PUT", "DELETE"], "description": "HTTP method; absent is GET. Only POST, PATCH and PUT send a 'body'." },
         "path":            { "type": ["string", "null"], "description": "Path relative to 'baseUrl', starting with '/'." },
         "queryParameters": { "type": ["array", "null"], "items": { "$ref": "#/$defs/HttpParameter" }, "description": "Query parameters, in clear text." },
         "headers":         { "type": ["array", "null"], "items": { "$ref": "#/$defs/HttpParameter" }, "description": "Request headers, in clear text." },
+        "body":            { "type": ["string", "null"], "description": "Request body, sent as given in UTF-8, only with POST, PATCH or PUT. In clear text; the Content-Type is a header. Null for none." },
         "entriesPath":     { "type": ["string", "null"], "description": "Restricted JSON path in the response to the entries: an array holds one entry in each element, an object is one entry, [] or null holds none. The paths of the pagination start at the top of the response. Null takes the whole response." },
         "pagination": {
           "oneOf": [
@@ -218,7 +219,9 @@
           ],
           "description": "Pagination of the API call, chosen by 'type'; null for none."
         }
-      }
+      },
+      "if": { "required": ["method"], "properties": { "method": { "enum": ["POST", "PATCH", "PUT"] } } },
+      "else": { "properties": { "body": { "type": "null" } } }
     },
     "HttpParameter": {
       "type": "object",

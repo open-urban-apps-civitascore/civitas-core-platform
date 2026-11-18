@@ -94,6 +94,7 @@ class ConnectorValidatorTest {
                     parameters,
                     parameters,
                     null,
+                    null,
                     new PageNumber("page", null, 0, -1, -1))));
 
     assertThat(validator.validate(connector, ConnectorValidator.Stage.DRAFT))
@@ -122,6 +123,7 @@ class ConnectorValidatorTest {
                     null,
                     parameters,
                     parameters,
+                    null,
                     null,
                     new PageNumber(null, null, null, null, null))));
 
@@ -264,7 +266,7 @@ class ConnectorValidatorTest {
   }
 
   private static ApiCall paged(Pagination pagination) {
-    return new ApiCall("a", null, "/x", null, null, null, pagination);
+    return new ApiCall("a", null, "/x", null, null, null, null, pagination);
   }
 
   @ParameterizedTest(name = "{0} accepted: {1}")
@@ -278,7 +280,7 @@ class ConnectorValidatorTest {
             List.of(
                 paged(new Cursor(jsonPath, "c", ParameterLocation.QUERY, "l", 1)),
                 paged(new LimitOffset(null, null, null, null, jsonPath)),
-                new ApiCall("e", null, "/x", null, null, jsonPath, null)));
+                new ApiCall("e", null, "/x", null, null, null, jsonPath, null)));
 
     assertThat(validator.validate(connector, ConnectorValidator.Stage.DRAFT))
         .extracting(ConnectorViolation::path)
@@ -297,7 +299,7 @@ class ConnectorValidatorTest {
         new HttpConnectorConfiguration(
             "https://api.example.org",
             null,
-            List.of(new ApiCall("a", null, "/x", null, null, "$..data", null)));
+            List.of(new ApiCall("a", null, "/x", null, null, null, "$..data", null)));
 
     assertThat(validator.validate(connector, ConnectorValidator.Stage.RELEASE))
         .extracting(ConnectorViolation::path)
@@ -406,6 +408,7 @@ class ConnectorValidatorTest {
                 path,
                 List.of(),
                 List.of(new Parameter(headerName, headerValue)),
+                null,
                 null,
                 new PageNumber("page", "size", 1, 0, null))));
   }

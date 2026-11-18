@@ -11,6 +11,7 @@ import de.civitascore.portal.model.connector.HttpConnectorConfiguration.BearerTo
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.ClientCertificate;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.Cursor;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.LimitOffset;
+import de.civitascore.portal.model.connector.HttpConnectorConfiguration.Method;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.OAuth2;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.PageNumber;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.Pagination;
@@ -23,6 +24,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -31,16 +33,27 @@ class HttpConnectorRulesTest {
   private final HttpConnectorRules rules = new HttpConnectorRules();
 
   private static ApiCall named(String name) {
-    return new ApiCall(name, null, "/x", null, null, null, null);
+    return new ApiCall(name, null, "/x", null, null, null, null, null);
   }
 
   private static ApiCall withHeaders(Parameter... headers) {
-    return new ApiCall("a", null, "/x", null, List.of(headers), null, null);
+    return new ApiCall("a", null, "/x", null, List.of(headers), null, null, null);
+  }
+
+  private static ApiCall withBody(Method method, String body) {
+    return new ApiCall("a", method, "/x", null, null, body, null, null);
   }
 
   private static ApiCall withPages(Integer startPage, Integer endPage) {
     return new ApiCall(
-        null, null, "/x", null, null, null, new PageNumber("page", "size", 10, startPage, endPage));
+        null,
+        null,
+        "/x",
+        null,
+        null,
+        null,
+        null,
+        new PageNumber("page", "size", 10, startPage, endPage));
   }
 
   private static ApiCall paged(
@@ -52,6 +65,7 @@ class HttpConnectorRulesTest {
         null,
         "/x",
         queryParameters,
+        null,
         null,
         null,
         new PageNumber(pageParameter, pageSizeParameter, 10, null, null));
@@ -80,6 +94,27 @@ class HttpConnectorRulesTest {
                     new Parameter("Accept", "application/json"), new Parameter(header, ""))))
         .extracting(ConnectorViolation::path)
         .containsExactly("connector.apiCalls[0].headers[1].name");
+  }
+
+  @ParameterizedTest
+  @EnumSource(names = {"GET", "DELETE"})
+  void validate_withBodyOnAMethodThatSendsNone_reportsTheBody(Method method) {
+    assertThat(validate(withBody(method, "{\"status\":\"active\"}")))
+        .containsExactly(
+            ConnectorViolation.at(
+                "apiCalls[0].body", "'body' is allowed only with POST, PATCH or PUT"));
+  }
+
+  @ParameterizedTest
+  @EnumSource(names = {"POST", "PATCH", "PUT"})
+  void validate_withBodyOnAMethodThatSendsOne_reportsNothing(Method method) {
+    assertThat(validate(withBody(method, "{\"status\":\"active\"}"))).isEmpty();
+  }
+
+  @ParameterizedTest
+  @EnumSource(Method.class)
+  void validate_withoutBody_acceptsEachMethod(Method method) {
+    assertThat(validate(withBody(method, null))).isEmpty();
   }
 
   @ParameterizedTest
@@ -132,7 +167,7 @@ class HttpConnectorRulesTest {
 
   private static ApiCall sending(
       List<Parameter> queryParameters, List<Parameter> headers, Pagination pagination) {
-    return new ApiCall(null, null, "/x", queryParameters, headers, null, pagination);
+    return new ApiCall(null, null, "/x", queryParameters, headers, null, null, pagination);
   }
 
   @ParameterizedTest
@@ -346,7 +381,8 @@ class HttpConnectorRulesTest {
   @Test
   void validate_withPaginationParameterNamesMissingInADraft_reportsNothing() {
     ApiCall withoutQueryParameters =
-        new ApiCall(null, null, "/x", null, null, null, new PageNumber(null, null, 10, null, null));
+        new ApiCall(
+            null, null, "/x", null, null, null, null, new PageNumber(null, null, 10, null, null));
 
     assertThat(validate(withoutQueryParameters, paged(null, null, (String) null))).isEmpty();
   }

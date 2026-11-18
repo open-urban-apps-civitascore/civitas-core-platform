@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.apache.nifi.web.client.api.HttpRequestBodySpec;
 import org.apache.nifi.web.client.api.HttpRequestHeadersSpec;
 import org.apache.nifi.web.client.api.HttpResponseEntity;
 import org.apache.nifi.web.client.api.WebClientService;
@@ -52,8 +53,8 @@ final class ApiCallClient {
   }
 
   /**
-   * Sends the request of the page with the credentials of the authentication. After a 401 that the
-   * authentication can renew, it sends the request once more.
+   * Sends the request of the page with the method, body and credentials of the call. After a 401
+   * that the authentication can renew, it sends the request once more.
    */
   ApiCallOutcome send(ApiCall call, Page page, Authentication authentication) {
     String request = call.describe(page);
@@ -75,7 +76,7 @@ final class ApiCallClient {
       return new Attempt.Failed(notReady.get());
     }
     try {
-      HttpRequestHeadersSpec spec =
+      HttpRequestBodySpec spec =
           webClient.method(call.method().requestMethod()).uri(uri(call, page, authentication));
       for (Parameter header : call.headers()) {
         spec = spec.header(header.name(), header.value());
@@ -83,7 +84,9 @@ final class ApiCallClient {
       for (Parameter header : page.headers()) {
         spec = spec.header(header.name(), header.value());
       }
-      return new Attempt.Responded(authentication.headers(spec).retrieve());
+      // Set on each attempt: the web client reads the body stream once.
+      HttpRequestHeadersSpec withBody = call.body().map(spec::body).orElse(spec);
+      return new Attempt.Responded(authentication.headers(withBody).retrieve());
     } catch (WebClientServiceException e) {
       return new Attempt.Failed(
           authentication

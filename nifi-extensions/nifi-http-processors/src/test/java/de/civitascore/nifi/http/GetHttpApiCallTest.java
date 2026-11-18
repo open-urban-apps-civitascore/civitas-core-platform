@@ -167,6 +167,78 @@ class GetHttpApiCallTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"POST", "PATCH", "PUT"})
+  void onTrigger_withABody_sendsTheMethodTheBodyInUtf8AndTheContentTypeOfTheHeaders(String method)
+      throws InitializationException {
+    try (ApiEndpoint endpoint = ApiEndpoint.answering(200, "[]")) {
+      TestRunner runner = runner(endpoint.baseUrl());
+      runner.setProperty(
+          GetHttpApiCall.API_CALL,
+          """
+          {"name": "Stations", "method": "%s", "path": "/stations",
+           "headers": [{"name": "Content-Type", "value": "application/json"}],
+           "body": " {\\"city\\": \\"Münster €\\"}\\n"}\
+          """
+              .formatted(method));
+
+      runner.run();
+
+      ApiEndpoint.Request request = endpoint.requests().get(0);
+      assertEquals(method, request.method());
+      assertEquals(" {\"city\": \"Münster €\"}\n", request.body());
+      assertEquals("application/json", request.headers().getFirst("Content-Type"));
+      runner.assertAllFlowFilesTransferred(GetHttpApiCall.SUCCESS, 1);
+    }
+  }
+
+  @ParameterizedTest
+  @CsvSource({"DELETE, null", "POST, '\" \"'"})
+  void onTrigger_withoutABody_sendsTheMethodWithAnEmptyBody(String method, String body)
+      throws InitializationException {
+    try (ApiEndpoint endpoint = ApiEndpoint.answering(200, "[]")) {
+      TestRunner runner = runner(endpoint.baseUrl());
+      runner.setProperty(
+          GetHttpApiCall.API_CALL,
+          "{\"name\":\"Stations\",\"method\":\"%s\",\"path\":\"/stations\",\"body\":%s}"
+              .formatted(method, body));
+
+      runner.run();
+
+      ApiEndpoint.Request request = endpoint.requests().get(0);
+      assertEquals(method, request.method());
+      assertEquals("", request.body());
+    }
+  }
+
+  @Test
+  void onTrigger_withABodyAndNextLinks_sendsTheMethodAndTheBodyForEachPage() throws Exception {
+    try (ApiEndpoint endpoint =
+        ApiEndpoint.answeringInTurn(
+            Response.json("{\"next\":\"?page=2\"}"), Response.json("{\"next\":null}"))) {
+      TestRunner runner = runner(endpoint.baseUrl());
+      runner.setProperty(GetHttpApiCall.RECORD_SCHEMA, "{\"type\":\"object\"}");
+      runner.setProperty(
+          GetHttpApiCall.API_CALL,
+          """
+          {"name": "Stations", "method": "POST", "path": "/stations/search",
+           "body": "{\\"status\\": \\"active\\"}",
+           "pagination": {"type": "NEXT_LINK", "nextLinkPath": "$.next"}}\
+          """);
+
+      runner.run();
+
+      runner.assertAllFlowFilesTransferred(GetHttpApiCall.SUCCESS, 2);
+      assertEquals(
+          List.of("POST", "POST"),
+          endpoint.requests().stream().map(ApiEndpoint.Request::method).toList());
+      assertEquals(
+          List.of("{\"status\": \"active\"}", "{\"status\": \"active\"}"),
+          endpoint.requests().stream().map(ApiEndpoint.Request::body).toList());
+      assertEquals("page=2", endpoint.requests().get(1).rawQuery());
+    }
+  }
+
   @Test
   void onTrigger_withBasicAuthentication_sendsTheAuthorizationHeader()
       throws InitializationException {
@@ -2221,7 +2293,11 @@ class GetHttpApiCallTest {
       value = {
         "{\"path\":\"/s\"}                                                  | name",
         "{\"name\":\" \",\"path\":\"/s\"}                                   | name",
-        "{\"name\":\"n\",\"method\":\"POST\",\"path\":\"/s\"}               | method",
+        "{\"name\":\"n\",\"method\":\"v-61b0\",\"path\":\"/s\"}             | method",
+        "{\"name\":\"n\",\"method\":\"post\",\"path\":\"/s\"}               | method",
+        "{\"name\":\"n\",\"path\":\"/s\",\"body\":\"v-61b0\"}               | body",
+        "{\"name\":\"n\",\"method\":\"GET\",\"path\":\"/s\",\"body\":\"v-61b0\"} | body",
+        "{\"name\":\"n\",\"method\":\"DELETE\",\"path\":\"/s\",\"body\":\"v-61b0\"} | body",
         "{\"name\":\"n\"}                                                   | path",
         "{\"name\":\"n\",\"path\":\"stations\"}                             | path",
         "{\"name\":\"n\",\"path\":\"/s?key=v-61b0\"}                        | path",

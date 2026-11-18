@@ -74,6 +74,7 @@ final class ApiCallParser {
     List<Parameter> queryParameters =
         parameters(call.queryParameters(), "queryParameters", false, violations);
     List<Parameter> headers = parameters(call.headers(), "headers", true, violations);
+    Optional<String> body = body(call.body(), method, violations);
     Optional<JsonPath> entriesPath =
         JsonPath.optional(call.entriesPath(), "entriesPath", violations);
     Optional<Pagination> pagination =
@@ -89,6 +90,7 @@ final class ApiCallParser {
         call.path(),
         queryParameters,
         headers,
+        body,
         entriesPath,
         pagination.orElseThrow());
   }
@@ -114,12 +116,22 @@ final class ApiCallParser {
     }
   }
 
-  private static HttpMethod method(String method, List<String> violations) {
-    if (method == null || HttpMethod.GET.name().equals(method)) {
-      return HttpMethod.GET;
+  private static HttpMethod method(String text, List<String> violations) {
+    Optional<HttpMethod> method =
+        text == null ? Optional.of(HttpMethod.GET) : HttpMethod.named(text);
+    if (method.isEmpty()) {
+      violations.add("method must be GET, POST, PATCH, PUT or DELETE");
     }
-    violations.add("method supports only GET");
-    return null;
+    return method.orElse(null);
+  }
+
+  /** The body to send, or empty for none; a blank body is none. */
+  private static Optional<String> body(String text, HttpMethod method, List<String> violations) {
+    Optional<String> body = Optional.ofNullable(text).filter(value -> !value.isBlank());
+    if (body.isPresent() && method != null && !method.allowsBody()) {
+      violations.add("body is allowed only with POST, PATCH or PUT");
+    }
+    return body;
   }
 
   private static List<Parameter> parameters(
@@ -222,6 +234,7 @@ final class ApiCallParser {
       String path,
       List<JsonParameter> queryParameters,
       List<JsonParameter> headers,
+      String body,
       String entriesPath,
       PaginationParser.JsonPagination pagination) {}
 

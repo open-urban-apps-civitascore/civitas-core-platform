@@ -60,6 +60,11 @@ public class HttpConnectorRules implements ConnectorRules {
                 apiCallPath + ".name", "'name' must be unique among the API calls"));
       }
       addHeaderNameViolations(apiCall.headers(), apiCallPath, violations);
+      if (apiCall.body() != null && !apiCall.method().allowsBody()) {
+        violations.add(
+            ConnectorViolation.at(
+                apiCallPath + ".body", "'body' is allowed only with POST, PATCH or PUT"));
+      }
       if (apiCall.pagination() != null) {
         addPaginationViolations(apiCall, apiCallPath + ".pagination", stage, violations);
       }

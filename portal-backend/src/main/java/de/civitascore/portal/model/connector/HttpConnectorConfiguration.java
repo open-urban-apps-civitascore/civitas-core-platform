@@ -280,8 +280,8 @@ public record HttpConnectorConfiguration(
     }
   }
 
-  /** A named GET request against the API host. */
-  @Schema(name = "HttpConnectorApiCall", description = "A GET request against the API host.")
+  /** A named request against the API host. */
+  @Schema(name = "HttpConnectorApiCall", description = "A request against the API host.")
   public record ApiCall(
       @Schema(
               description =
@@ -290,10 +290,9 @@ public record HttpConnectorConfiguration(
                       + " reference.",
               example = "Get all weather stations")
           @NotNull(groups = OnRelease.class, message = "'name' is required") String name,
-      @JsonProperty(access = JsonProperty.Access.READ_ONLY)
-          @Schema(
-              description = "HTTP method. Always GET; ignored in a request.",
-              accessMode = Schema.AccessMode.READ_ONLY,
+      @Schema(
+              description =
+                  "HTTP method. Only POST, PATCH and PUT send a body. Absent or null is GET.",
               example = "GET")
           Method method,
       @Schema(
@@ -327,6 +326,13 @@ public record HttpConnectorConfiguration(
               headers,
       @Schema(
               description =
+                  "Request body, sent as given in UTF-8. Only with POST, PATCH or PUT. Set the"
+                      + " Content-Type as a header. Stored and returned in clear text, so it must"
+                      + " not hold secrets. Absent, null or blank is no body.",
+              example = "{\"status\":\"active\"}")
+          String body,
+      @Schema(
+              description =
                   "JSON path in the response to the entries. Only member names and array"
                       + " indexes. An array at the path holds one entry in each element, an object"
                       + " is one entry, and [] or null holds none. The Data structure describes one"
@@ -342,17 +348,32 @@ public record HttpConnectorConfiguration(
 
     public ApiCall {
       name = ConnectorValues.blankToNull(name);
-      method = Method.GET;
+      method = method == null ? Method.GET : method;
       path = ConnectorValues.blankToNull(path);
       queryParameters = ConnectorValues.listOf(queryParameters, "queryParameters");
       headers = ConnectorValues.listOf(headers, "headers");
+      body = ConnectorValues.blankToNull(body);
       entriesPath = ConnectorValues.blankToNull(entriesPath);
     }
   }
 
-  /** The HTTP method of an API call. */
+  /** The HTTP method of an API call, and whether its request may carry a body. */
   public enum Method {
-    GET
+    GET(false),
+    POST(true),
+    PATCH(true),
+    PUT(true),
+    DELETE(false);
+
+    private final boolean allowsBody;
+
+    Method(boolean allowsBody) {
+      this.allowsBody = allowsBody;
+    }
+
+    public boolean allowsBody() {
+      return allowsBody;
+    }
   }
 
   /** Where a request sends a named value. */
