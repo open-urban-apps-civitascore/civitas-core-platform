@@ -2,7 +2,7 @@
 
 import { Download, Plus, X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 
 import { Button } from '@/components/ui/button'
 
@@ -18,50 +18,13 @@ interface TabProps {
   isModelerReadOnly: boolean
   onSelect: (sessionId: string) => void
   onClose: (sessionId: string) => void
-  onRename: (sessionId: string, newName: string) => void
 }
 
 const Tab: React.FC<TabProps> = props => {
-  const { session, isActive, onSelect, onClose, onRename, isModelerReadOnly } = props
+  const { session, isActive, onSelect, onClose, isModelerReadOnly } = props
   const t = useTranslations('datastructureEditor')
   const isDefaultOrEmpty = !session.name || session.name === DEFAULT_DIAGRAM_NAME
   const displayName = isDefaultOrEmpty ? '' : session.name
-
-  const [isEditing, setIsEditing] = useState(false)
-  const [editName, setEditName] = useState(displayName)
-
-  const handleDoubleClick = useCallback(() => {
-    setIsEditing(true)
-    setEditName(displayName)
-  }, [displayName])
-
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        const trimmed = editName.trim()
-        if (trimmed) {
-          onRename(session.id, trimmed)
-        } else {
-          setEditName(displayName)
-        }
-        setIsEditing(false)
-      } else if (e.key === 'Escape') {
-        setEditName(displayName)
-        setIsEditing(false)
-      }
-    },
-    [session.id, displayName, editName, onRename],
-  )
-
-  const handleBlur = useCallback(() => {
-    const trimmed = editName.trim()
-    if (trimmed) {
-      onRename(session.id, trimmed)
-    } else {
-      setEditName(displayName)
-    }
-    setIsEditing(false)
-  }, [session.id, displayName, editName, onRename])
 
   const handleClose = useCallback(
     (e: React.MouseEvent) => {
@@ -83,31 +46,17 @@ const Tab: React.FC<TabProps> = props => {
         }
       `}
       onClick={() => onSelect(session.id)}
-      onDoubleClick={isModelerReadOnly ? undefined : handleDoubleClick}
     >
       {/* Tab Content */}
       <div className="flex-1 min-w-0 mr-2">
-        {isEditing ? (
-          <input
-            type="text"
-            value={editName}
-            placeholder={t('modelNamePlaceholder')}
-            onChange={isModelerReadOnly ? undefined : e => setEditName(e.target.value)}
-            onKeyDown={isModelerReadOnly ? undefined : handleKeyDown}
-            onBlur={isModelerReadOnly ? undefined : handleBlur}
-            className="w-full bg-transparent border-none outline-none text-sm"
-            autoFocus
-          />
-        ) : (
-          <span className="text-sm truncate flex items-center">
-            {displayName ? (
-              <span>{displayName}</span>
-            ) : (
-              <span className="text-gray-400 italic">{t('modelNamePlaceholder')}</span>
-            )}
-            {session.isDirty && <span className="ml-1 text-blue-500">•</span>}
-          </span>
-        )}
+        <span className="text-sm truncate flex items-center">
+          {displayName ? (
+            <span>{displayName}</span>
+          ) : (
+            <span className="text-gray-400 italic">{t('modelNamePlaceholder')}</span>
+          )}
+          {session.isDirty && <span className="ml-1 text-blue-500">•</span>}
+        </span>
       </div>
 
       {/* Close Button */}
@@ -131,7 +80,6 @@ interface TabBarProps {
   isActiveSessionLoaded: boolean
   onSelectSession: (sessionId: string) => void
   onCloseSession: (sessionId: string) => void
-  onRenameSession: (sessionId: string, newName: string) => void
   onCreateSession: () => void
   onImportClick?: () => void
   onExportClick?: () => void
@@ -147,7 +95,6 @@ export const TabBar: React.FC<TabBarProps> = props => {
     isActiveSessionLoaded,
     onSelectSession,
     onCloseSession,
-    onRenameSession,
     onCreateSession,
     onImportClick,
     onExportClick,
@@ -169,7 +116,6 @@ export const TabBar: React.FC<TabBarProps> = props => {
               isActive={session.id === activeSessionId}
               onSelect={onSelectSession}
               onClose={onCloseSession}
-              onRename={onRenameSession}
               isModelerReadOnly={isModelerReadOnly}
             />
           ))}

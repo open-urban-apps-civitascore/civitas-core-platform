@@ -53,7 +53,6 @@ const renderTabBar = (props?: Partial<React.ComponentProps<typeof TabBar>>, isRe
     isActiveSessionLoaded: true,
     onSelectSession: vi.fn(),
     onCloseSession: vi.fn(),
-    onRenameSession: vi.fn(),
     onCreateSession: vi.fn(),
     onImportClick: vi.fn(),
     onExportClick: vi.fn(),
@@ -106,77 +105,13 @@ describe('TabBar', () => {
     expect(props.onSelectSession).toHaveBeenCalledWith('session-1')
   })
 
-  it('switches to input on double-click and initializes with empty string when name is "Untitled Diagram"', () => {
-    renderTabBar({ sessions: [createMockSession({ name: 'Untitled Diagram' })] })
+  it('shows no input field on double-click, a tab cannot be renamed', () => {
+    renderTabBar({ sessions: [createMockSession({ name: 'SchoolModel' })] })
 
-    const tabLabel = screen.getByText('modelNamePlaceholder')
-    fireEvent.doubleClick(tabLabel)
+    fireEvent.doubleClick(screen.getByText('SchoolModel'))
 
-    const input = screen.getByPlaceholderText('modelNamePlaceholder')
-    expect(input).toBeInTheDocument()
-    expect(input).toHaveValue('')
-  })
-
-  it('switches to input on double-click and initializes with custom name', () => {
-    renderTabBar({ sessions: [createMockSession({ name: 'CustomName' })] })
-
-    const tabLabel = screen.getByText('CustomName')
-    fireEvent.doubleClick(tabLabel)
-
-    const input = screen.getByPlaceholderText('modelNamePlaceholder')
-    expect(input).toBeInTheDocument()
-    expect(input).toHaveValue('CustomName')
-  })
-
-  it('renames session on Enter key press in edit mode', () => {
-    const { props } = renderTabBar({ sessions: [createMockSession({ name: 'OldName' })] })
-
-    fireEvent.doubleClick(screen.getByText('OldName'))
-    const input = screen.getByPlaceholderText('modelNamePlaceholder')
-
-    fireEvent.change(input, { target: { value: 'NewName' } })
-    fireEvent.keyDown(input, { key: 'Enter' })
-
-    expect(props.onRenameSession).toHaveBeenCalledWith('session-1', 'NewName')
-  })
-
-  it('cancels edit on Escape key press in edit mode without renaming', () => {
-    const { props } = renderTabBar({ sessions: [createMockSession({ name: 'OldName' })] })
-
-    fireEvent.doubleClick(screen.getByText('OldName'))
-    const input = screen.getByPlaceholderText('modelNamePlaceholder')
-
-    fireEvent.change(input, { target: { value: 'NewName' } })
-    fireEvent.keyDown(input, { key: 'Escape' })
-
-    expect(props.onRenameSession).not.toHaveBeenCalled()
-    expect(screen.getByText('OldName')).toBeInTheDocument()
-  })
-
-  it('keeps existing name and does not call onRenameSession when submitting empty input with Enter', () => {
-    const { props } = renderTabBar({ sessions: [createMockSession({ name: 'OldName' })] })
-
-    fireEvent.doubleClick(screen.getByText('OldName'))
-    const input = screen.getByPlaceholderText('modelNamePlaceholder')
-
-    fireEvent.change(input, { target: { value: '   ' } })
-    fireEvent.keyDown(input, { key: 'Enter' })
-
-    expect(props.onRenameSession).not.toHaveBeenCalled()
-    expect(screen.getByText('OldName')).toBeInTheDocument()
-  })
-
-  it('keeps existing name and does not call onRenameSession on blur with empty input', () => {
-    const { props } = renderTabBar({ sessions: [createMockSession({ name: 'OldName' })] })
-
-    fireEvent.doubleClick(screen.getByText('OldName'))
-    const input = screen.getByPlaceholderText('modelNamePlaceholder')
-
-    fireEvent.change(input, { target: { value: '' } })
-    fireEvent.blur(input)
-
-    expect(props.onRenameSession).not.toHaveBeenCalled()
-    expect(screen.getByText('OldName')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.getByText('SchoolModel')).toBeInTheDocument()
   })
 
   it('renders Import and Export buttons when callbacks are provided', () => {

@@ -10,18 +10,28 @@ import {
   sessionReducer,
 } from '../services/sessionService'
 import type { DatastructureDiagram } from '../types/diagram'
-import type { DiagramSession, DirtyField, LoadedDiagramSession, UseMultiSessionReturn } from '../types/session'
+import type {
+  AddSessionOptions,
+  DiagramSession,
+  DirtyField,
+  LoadedDiagramSession,
+  UseMultiSessionReturn,
+} from '../types/session'
 
 interface MultiSessionManagerInput {
   initialSession?: DiagramSession
   sessionManager?: UseMultiSessionReturn
+  shouldStartWithoutSession?: boolean
 }
 
 export const useMultiSessionManager = ({
   initialSession,
   sessionManager: externalSessionManager,
+  shouldStartWithoutSession = false,
 }: MultiSessionManagerInput): UseMultiSessionReturn => {
-  const [state, dispatch] = useReducer(sessionReducer, undefined, () => createInitialSessionState(initialSession))
+  const [state, dispatch] = useReducer(sessionReducer, undefined, () =>
+    createInitialSessionState(initialSession, shouldStartWithoutSession),
+  )
 
   const createSession = useCallback(
     (name?: string): string => {
@@ -115,6 +125,46 @@ export const useMultiSessionManager = ({
     [dispatch],
   )
 
+  const addSession = useCallback(
+    (session: DiagramSession, options?: AddSessionOptions): void => {
+      dispatch({
+        type: 'ADD_SESSION',
+        payload: { session, ...options },
+      })
+    },
+    [dispatch],
+  )
+
+  const loadSession = useCallback(
+    (session: LoadedDiagramSession): void => {
+      dispatch({
+        type: 'LOAD_SESSION',
+        payload: { session },
+      })
+    },
+    [dispatch],
+  )
+
+  const replaceSession = useCallback(
+    (sessionId: string, session: DiagramSession): void => {
+      dispatch({
+        type: 'REPLACE_SESSION',
+        payload: { sessionId, session },
+      })
+    },
+    [dispatch],
+  )
+
+  const removeSession = useCallback(
+    (sessionId: string): void => {
+      dispatch({
+        type: 'REMOVE_SESSION',
+        payload: { sessionId },
+      })
+    },
+    [dispatch],
+  )
+
   const getActiveSession = useCallback((): DiagramSession | null => {
     return getActiveSessionFromState(state)
   }, [state])
@@ -143,6 +193,10 @@ export const useMultiSessionManager = ({
       markSessionDirty,
       markSessionClean,
       markFieldClean,
+      addSession,
+      loadSession,
+      replaceSession,
+      removeSession,
       getActiveSession,
       getLoadedActiveSession,
       getAllSessions,

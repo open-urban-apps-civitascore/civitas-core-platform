@@ -102,14 +102,6 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     [sessionManager],
   )
 
-  const handleRenameSession = useCallback(
-    (sessionId: string, newName: string) => {
-      sessionManager.updateSessionName(sessionId, newName)
-      sessionManager.markSessionDirty(sessionId, 'modelName')
-    },
-    [sessionManager],
-  )
-
   const activeSession = sessionManager.getActiveSession()
   const loadedActiveSession = sessionManager.getLoadedActiveSession()
   const isActiveSessionLoaded = loadedActiveSession !== null
@@ -298,7 +290,6 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
               activeSessionId={sessionManager.activeSessionId}
               onSelectSession={handleSelectSession}
               onCloseSession={handleCloseSession}
-              onRenameSession={handleRenameSession}
               onCreateSession={handleCreateSession}
               isMultiSessionMode={isMultiSessionMode}
               isActiveSessionLoaded={isActiveSessionLoaded}

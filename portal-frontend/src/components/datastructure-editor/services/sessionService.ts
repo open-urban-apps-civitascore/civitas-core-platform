@@ -23,7 +23,11 @@ export const createEmptySession = (name?: string): LoadedDiagramSession => {
 }
 
 // Initial multi-session state
-export const createInitialSessionState = (initialSession?: DiagramSession): MultiSessionState => {
+export const createInitialSessionState = (
+  initialSession?: DiagramSession,
+  shouldStartWithoutSession = false,
+): MultiSessionState => {
+  if (shouldStartWithoutSession) return { sessions: [], activeSessionId: null }
   const firstSession = initialSession || createEmptySession(DEFAULT_DIAGRAM_NAME)
   return {
     sessions: [firstSession],
@@ -32,11 +36,6 @@ export const createInitialSessionState = (initialSession?: DiagramSession): Mult
 }
 
 export const isLoadedSession = (session: DiagramSession): session is LoadedDiagramSession => session.isLoaded
-
-const renameSession = (session: DiagramSession, name: string): DiagramSession => {
-  if (!isLoadedSession(session)) return { ...session, name, lastModified: new Date() }
-  return { ...session, name, lastModified: new Date(), diagram: { ...session.diagram, name } }
-}
 
 // Session reducer following the pattern from diagramService.ts
 export const sessionReducer = (state: MultiSessionState, action: SessionAction): MultiSessionState => {
@@ -106,7 +105,9 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
 
       return {
         ...state,
-        sessions: state.sessions.map(session => (session.id === sessionId ? renameSession(session, name) : session)),
+        sessions: state.sessions.map(session =>
+          session.id === sessionId ? { ...session, name, lastModified: new Date() } : session,
+        ),
       }
     }
 
@@ -186,6 +187,49 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
       return {
         sessions,
         activeSessionId,
+      }
+    }
+
+    case 'ADD_SESSION': {
+      const { session, index = state.sessions.length, shouldActivate = false } = action.payload
+      if (state.sessions.some(candidate => candidate.id === session.id)) return state
+
+      const sessions = [...state.sessions]
+      sessions.splice(index, 0, session)
+      return {
+        sessions,
+        activeSessionId: shouldActivate ? session.id : state.activeSessionId,
+      }
+    }
+
+    case 'LOAD_SESSION': {
+      const { session } = action.payload
+      if (!state.sessions.some(candidate => candidate.id === session.id)) return state
+
+      return {
+        ...state,
+        sessions: state.sessions.map(candidate => (candidate.id === session.id ? session : candidate)),
+      }
+    }
+
+    case 'REPLACE_SESSION': {
+      const { sessionId, session } = action.payload
+      if (!state.sessions.some(candidate => candidate.id === sessionId)) return state
+      if (session.id !== sessionId && state.sessions.some(candidate => candidate.id === session.id)) return state
+
+      return {
+        sessions: state.sessions.map(candidate => (candidate.id === sessionId ? session : candidate)),
+        activeSessionId: state.activeSessionId === sessionId ? session.id : state.activeSessionId,
+      }
+    }
+
+    case 'REMOVE_SESSION': {
+      const { sessionId } = action.payload
+      if (!state.sessions.some(candidate => candidate.id === sessionId)) return state
+
+      return {
+        sessions: state.sessions.filter(candidate => candidate.id !== sessionId),
+        activeSessionId: state.activeSessionId === sessionId ? null : state.activeSessionId,
       }
     }
 

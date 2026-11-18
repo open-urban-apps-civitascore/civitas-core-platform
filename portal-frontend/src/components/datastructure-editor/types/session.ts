@@ -1,6 +1,6 @@
 import type { DatastructureDiagram } from './diagram'
 
-export type DirtyField = 'modelName' | 'model'
+export type DirtyField = 'modelName' | 'model' | 'description' | 'status'
 
 interface DiagramSessionBase {
   id: string
@@ -28,6 +28,11 @@ export interface MultiSessionState {
   activeSessionId: string | null
 }
 
+export interface AddSessionOptions {
+  index?: number
+  shouldActivate?: boolean
+}
+
 // Redux-style actions following diagram.ts pattern
 export type SessionAction =
   | { type: 'CREATE_SESSION'; payload: { name?: string } }
@@ -40,6 +45,10 @@ export type SessionAction =
   | { type: 'MARK_SESSION_CLEAN'; payload: { sessionId: string } }
   | { type: 'MARK_FIELD_CLEAN'; payload: { sessionId: string; dirtyField: DirtyField } }
   | { type: 'LOAD_SESSIONS'; payload: { sessions: DiagramSession[]; activeSessionId: string | null } }
+  | { type: 'ADD_SESSION'; payload: { session: DiagramSession } & AddSessionOptions }
+  | { type: 'LOAD_SESSION'; payload: { session: LoadedDiagramSession } }
+  | { type: 'REPLACE_SESSION'; payload: { sessionId: string; session: DiagramSession } }
+  | { type: 'REMOVE_SESSION'; payload: { sessionId: string } }
 
 // Hook interface with actions as functions (for ease of use)
 export interface MultiSessionActions {
@@ -52,6 +61,10 @@ export interface MultiSessionActions {
   markSessionDirty: (sessionId: string, dirtyField: DirtyField) => void
   markSessionClean: (sessionId: string) => void
   markFieldClean: (sessionId: string, dirtyField: DirtyField) => void
+  addSession: (session: DiagramSession, options?: AddSessionOptions) => void
+  loadSession: (session: LoadedDiagramSession) => void
+  replaceSession: (sessionId: string, session: DiagramSession) => void
+  removeSession: (sessionId: string) => void
   getActiveSession: () => DiagramSession | null
   getLoadedActiveSession: () => LoadedDiagramSession | null
   getAllSessions: () => DiagramSession[]
