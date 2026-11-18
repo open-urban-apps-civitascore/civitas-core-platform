@@ -109,15 +109,16 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   )
 
   const activeSession = sessionManager.getActiveSession()
+  const shouldShowCanvas = activeSession?.isLoaded !== false
 
   // The toolbar says which published structures the diagram was built from, so a diagram with pins
   // shows it even when it owns nothing else.
-  const hasImportedStructures = (activeSession?.diagram.importedStructures?.length ?? 0) > 0
+  const hasImportedStructures = (sessionManager.getLoadedActiveSession()?.diagram.importedStructures?.length ?? 0) > 0
   const shouldShowToolBar = !!onImportFromDatastructure || hasImportedStructures || !!toolbarContent
 
   const applyImportedDiagram = useCallback(
     (importedDiagram: DatastructureDiagram) => {
-      const currentActiveSession = sessionManager.getActiveSession()
+      const currentActiveSession = sessionManager.getLoadedActiveSession()
       if (!currentActiveSession) return
 
       const hasCustomName = Boolean(currentActiveSession.name) && currentActiveSession.name !== DEFAULT_DIAGRAM_NAME
@@ -149,7 +150,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
    */
   const addImportedDocument = useCallback(
     (imported: DiagramImportFile) => {
-      const currentActiveSession = sessionManager.getActiveSession()
+      const currentActiveSession = sessionManager.getLoadedActiveSession()
       if (!currentActiveSession) return
 
       let result
@@ -205,7 +206,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
 
       try {
         const imported = await readImportFile(file)
-        const currentActiveSession = sessionManager.getActiveSession()
+        const currentActiveSession = sessionManager.getLoadedActiveSession()
         const hasExistingNodes = (currentActiveSession?.diagram.nodes.length || 0) > 0
 
         if (hasExistingNodes) {
@@ -225,7 +226,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   )
 
   const handleExportClick = useCallback(() => {
-    const currentActiveSession = sessionManager.getActiveSession()
+    const currentActiveSession = sessionManager.getLoadedActiveSession()
     if (!currentActiveSession) return
 
     try {
@@ -272,19 +273,20 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
 
             {/* Tab Content Area */}
             <div className="flex-1 relative overflow-hidden">
-              {sessionManager.sessions.map(session => (
-                <TabContent
-                  key={session.id}
-                  session={session}
-                  isActive={session.id === sessionManager.activeSessionId}
-                  placeHolder={placeHolder}
-                />
-              ))}
+              {shouldShowCanvas &&
+                sessionManager.sessions.map(session => (
+                  <TabContent
+                    key={session.id}
+                    session={session}
+                    isActive={session.id === sessionManager.activeSessionId}
+                    placeHolder={placeHolder}
+                  />
+                ))}
             </div>
           </div>
 
           {/* Property Inspector - Right Sidebar */}
-          <PropertyInspector className="flex-shrink-0" />
+          {shouldShowCanvas && <PropertyInspector className="flex-shrink-0" />}
         </div>
       </ReactFlowProvider>
       <input

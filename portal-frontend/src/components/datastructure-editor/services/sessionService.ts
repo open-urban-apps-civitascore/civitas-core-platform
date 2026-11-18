@@ -1,12 +1,19 @@
-import { type DiagramSession, DirtyField, type MultiSessionState, type SessionAction } from '../types/session'
+import {
+  type DiagramSession,
+  DirtyField,
+  type LoadedDiagramSession,
+  type MultiSessionState,
+  type SessionAction,
+} from '../types/session'
 import { createEmptyDiagram, DEFAULT_DIAGRAM_NAME } from './diagramService'
 
 // Initial session state factory
-export const createEmptySession = (name?: string): DiagramSession => {
+export const createEmptySession = (name?: string): LoadedDiagramSession => {
   const now = new Date()
   return {
     id: crypto.randomUUID(),
     name: name || DEFAULT_DIAGRAM_NAME,
+    isLoaded: true,
     diagram: createEmptyDiagram(),
     isDirty: false,
     dirtyFields: new Set(),
@@ -22,6 +29,13 @@ export const createInitialSessionState = (initialSession?: DiagramSession): Mult
     sessions: [firstSession],
     activeSessionId: firstSession.id,
   }
+}
+
+export const isLoadedSession = (session: DiagramSession): session is LoadedDiagramSession => session.isLoaded
+
+const renameSession = (session: DiagramSession, name: string): DiagramSession => {
+  if (!isLoadedSession(session)) return { ...session, name, lastModified: new Date() }
+  return { ...session, name, lastModified: new Date(), diagram: { ...session.diagram, name } }
 }
 
 // Session reducer following the pattern from diagramService.ts
@@ -92,11 +106,7 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
 
       return {
         ...state,
-        sessions: state.sessions.map(session =>
-          session.id === sessionId
-            ? { ...session, name, lastModified: new Date(), diagram: { ...session.diagram, name } }
-            : session,
-        ),
+        sessions: state.sessions.map(session => (session.id === sessionId ? renameSession(session, name) : session)),
       }
     }
 
@@ -106,7 +116,7 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
       return {
         ...state,
         sessions: state.sessions.map(session =>
-          session.id === sessionId
+          session.id === sessionId && isLoadedSession(session)
             ? {
                 ...session,
                 diagram,
@@ -124,7 +134,7 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
       return {
         ...state,
         sessions: state.sessions.map(session =>
-          session.id === sessionId
+          session.id === sessionId && isLoadedSession(session)
             ? {
                 ...session,
                 isDirty: true,
@@ -159,7 +169,7 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
         ...state,
         sessions: state.sessions.map(session => {
           const dirtyFields = new Set([...session.dirtyFields].filter(field => field !== dirtyField))
-          return session.id === sessionId
+          return session.id === sessionId && isLoadedSession(session)
             ? {
                 ...session,
                 isDirty: dirtyFields.size > 0,
@@ -191,6 +201,11 @@ export const findSessionById = (state: MultiSessionState, sessionId: string): Di
 
 export const getActiveSession = (state: MultiSessionState): DiagramSession | null => {
   return findSessionById(state, state.activeSessionId!) || null
+}
+
+export const getLoadedActiveSession = (state: MultiSessionState): LoadedDiagramSession | null => {
+  const activeSession = getActiveSession(state)
+  return activeSession && isLoadedSession(activeSession) ? activeSession : null
 }
 
 export const getAllSessions = (state: MultiSessionState): DiagramSession[] => {

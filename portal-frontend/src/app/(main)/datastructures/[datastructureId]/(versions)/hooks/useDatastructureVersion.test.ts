@@ -167,21 +167,24 @@ const setup = (versionData: DatastructureVersion) => {
   vi.mocked(useStatusUpdateDatastructureVersion).mockReturnValue(updateStatus as never)
   // The session id must match buildSessionFromVersion(version).id (= styles.id) — otherwise the
   // hook's session-closed effect clears the form's nodes and no diagram reaches the save.
+  const activeSession = {
+    id: 'diagram-1',
+    name: 'Struct',
+    isLoaded: true,
+    diagram: versionData.styles,
+    isDirty: false,
+    dirtyFields: new Set(),
+    lastModified: new Date(0),
+    created: new Date(0),
+  }
   vi.mocked(useMultiSessionManager).mockReturnValue({
-    activeSession: {
-      id: 'diagram-1',
-      name: 'Struct',
-      diagram: versionData.styles,
-      isDirty: false,
-      dirtyFields: new Set(),
-      lastModified: new Date(0),
-      created: new Date(0),
-    },
+    activeSession,
     activeSessionId: 'diagram-1',
     setSession: vi.fn(),
     markSessionDirty: vi.fn(),
     markFieldClean: vi.fn(),
     getActiveSession: vi.fn(),
+    getLoadedActiveSession: vi.fn(() => activeSession),
   } as never)
 
   const hook = renderHook(() =>

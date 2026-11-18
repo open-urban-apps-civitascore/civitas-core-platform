@@ -1,15 +1,27 @@
 import type { DatastructureDiagram } from './diagram'
 
 export type DirtyField = 'modelName' | 'model'
-export interface DiagramSession {
+
+interface DiagramSessionBase {
   id: string
   name: string
-  diagram: DatastructureDiagram
-  isDirty: boolean
   dirtyFields: Set<DirtyField>
   lastModified: Date
   created: Date
 }
+
+export interface LoadedDiagramSession extends DiagramSessionBase {
+  isLoaded: true
+  diagram: DatastructureDiagram
+  isDirty: boolean
+}
+
+export interface UnloadedDiagramSession extends DiagramSessionBase {
+  isLoaded: false
+  isDirty: false
+}
+
+export type DiagramSession = LoadedDiagramSession | UnloadedDiagramSession
 
 export interface MultiSessionState {
   sessions: DiagramSession[]
@@ -41,6 +53,7 @@ export interface MultiSessionActions {
   markSessionClean: (sessionId: string) => void
   markFieldClean: (sessionId: string, dirtyField: DirtyField) => void
   getActiveSession: () => DiagramSession | null
+  getLoadedActiveSession: () => LoadedDiagramSession | null
   getAllSessions: () => DiagramSession[]
 }
 

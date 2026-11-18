@@ -6,7 +6,7 @@ import {
 import { withCurrentTypes } from '@/components/datastructure-editor/services/legacyTypes'
 import { createEmptySession } from '@/components/datastructure-editor/services/sessionService'
 import { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
-import { DirtyField } from '@/components/datastructure-editor/types/session'
+import type { DirtyField, LoadedDiagramSession } from '@/components/datastructure-editor/types/session'
 import { SelectOption } from '@/types/common'
 import {
   Datastructure,
@@ -173,7 +173,7 @@ export const buildSessionFromVersion = (
   versionData: DatastructureVersion | null,
   sessionId?: string,
   created?: Date,
-) => {
+): LoadedDiagramSession => {
   const diagram = diagramOfVersion(versionData)
   const modelName = versionData?.modelName || null
   const fallbackSession = createEmptySession(modelName || undefined)
@@ -181,6 +181,7 @@ export const buildSessionFromVersion = (
   return {
     id: sessionId || diagram?.id || fallbackSession.id,
     name: modelName || diagram?.name || fallbackSession.name,
+    isLoaded: true,
     diagram: diagram ? { ...diagram } : fallbackSession.diagram,
     isDirty: false,
     dirtyFields: new Set<DirtyField>(),

@@ -30,6 +30,8 @@ interface ActiveDiagramProviderComponentProps {
   sessionManager: UseMultiSessionReturn
 }
 
+const EMPTY_DIAGRAM = createEmptyDiagram()
+
 const isSemanticDiagramChange = (action: DiagramAction): boolean => {
   if (action.type === 'MARK_CLEAN') return false
   if (action.type === 'NODE_CHANGES') {
@@ -45,10 +47,10 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
   children,
   sessionManager,
 }) => {
-  const activeSession = sessionManager.getActiveSession()
+  const activeSession = sessionManager.getLoadedActiveSession()
   const [activeRelationshipType, setActiveRelationshipType] = useState<RelationshipType | null>(null)
 
-  const diagram = activeSession?.diagram || createEmptyDiagram()
+  const diagram = activeSession?.diagram ?? EMPTY_DIAGRAM
 
   // Memoized values
   const selectedNode = useMemo(() => diagram.nodes.find(n => n.selected), [diagram.nodes])

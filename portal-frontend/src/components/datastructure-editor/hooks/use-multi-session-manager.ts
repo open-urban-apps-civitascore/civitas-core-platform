@@ -6,10 +6,11 @@ import {
   createInitialSessionState,
   getActiveSession as getActiveSessionFromState,
   getAllSessions as getAllSessionsFromState,
+  getLoadedActiveSession as getLoadedActiveSessionFromState,
   sessionReducer,
 } from '../services/sessionService'
 import type { DatastructureDiagram } from '../types/diagram'
-import type { DiagramSession, DirtyField, UseMultiSessionReturn } from '../types/session'
+import type { DiagramSession, DirtyField, LoadedDiagramSession, UseMultiSessionReturn } from '../types/session'
 
 interface MultiSessionManagerInput {
   initialSession?: DiagramSession
@@ -118,6 +119,10 @@ export const useMultiSessionManager = ({
     return getActiveSessionFromState(state)
   }, [state])
 
+  const getLoadedActiveSession = useCallback((): LoadedDiagramSession | null => {
+    return getLoadedActiveSessionFromState(state)
+  }, [state])
+
   const getAllSessions = useCallback((): DiagramSession[] => {
     return getAllSessionsFromState(state)
   }, [state])
@@ -139,6 +144,7 @@ export const useMultiSessionManager = ({
       markSessionClean,
       markFieldClean,
       getActiveSession,
+      getLoadedActiveSession,
       getAllSessions,
     }
   )

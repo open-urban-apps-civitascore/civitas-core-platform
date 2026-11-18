@@ -87,10 +87,11 @@ export const useDatastructureVersion = ({ version, isCreateMode, onCreateVersion
   const isLoading = updateVersion.isPending || createVersion.isPending || updateStatus.isPending
 
   const modelSessionManager = useMultiSessionManager({ initialSession })
-  const nodes = modelSessionManager.activeSession?.diagram.nodes
-  const edges = modelSessionManager.activeSession?.diagram.edges
-  const modelName = modelSessionManager.activeSession?.diagram.name
   const activeSession = modelSessionManager.activeSession
+  const loadedActiveSession = modelSessionManager.getLoadedActiveSession()
+  const nodes = loadedActiveSession?.diagram.nodes
+  const edges = loadedActiveSession?.diagram.edges
+  const modelName = loadedActiveSession?.diagram.name
   const activeSessionId = modelSessionManager.activeSessionId
   const shouldMarkModelFieldsDirty = !!activeSession?.isDirty
 
@@ -293,7 +294,7 @@ export const useDatastructureVersion = ({ version, isCreateMode, onCreateVersion
     }
 
     try {
-      const sessionDiagram = nodesWatch.length > 0 ? activeSession?.diagram || null : null
+      const sessionDiagram = nodesWatch.length > 0 ? loadedActiveSession?.diagram || null : null
       let model: Record<string, unknown> | null = null
       if (sessionDiagram) {
         try {

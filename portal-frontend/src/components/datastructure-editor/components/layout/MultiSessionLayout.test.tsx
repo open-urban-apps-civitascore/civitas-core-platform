@@ -84,6 +84,7 @@ const createMockDiagram = (nodes: DatastructureNode[] = [], name = 'TestDiagram'
 const createMockSession = (diagram: DatastructureDiagram): DiagramSession => ({
   id: 'session-1',
   name: diagram.name,
+  isLoaded: true,
   diagram,
   isDirty: false,
   dirtyFields: new Set(),
@@ -118,6 +119,7 @@ const renderLayout = (
     markSessionClean: vi.fn(),
     markFieldClean: vi.fn(),
     getActiveSession: vi.fn(() => currentSession),
+    getLoadedActiveSession: vi.fn(() => currentSession),
     getAllSessions: vi.fn(() => [currentSession]),
   }
 
@@ -363,5 +365,48 @@ describe('MultiSessionLayout Toolbar', () => {
   it('shows the toolbar when only toolbar content is given', () => {
     renderLayout(createMockDiagram(), true, undefined, true, <span>Test info</span>)
     expect(screen.getByTestId('toolbar')).toBeInTheDocument()
+  })
+})
+
+describe('MultiSessionLayout canvas and property inspector', () => {
+  it('renders canvas and property inspector for a loaded active session', () => {
+    renderLayout()
+
+    expect(screen.getByTestId('datastructure-canvas')).toBeInTheDocument()
+    expect(screen.getByTestId('property-inspector')).toBeInTheDocument()
+  })
+
+  it('renders no canvas and no property inspector for an unloaded active session', () => {
+    const unloadedSession: DiagramSession = {
+      id: 'version-1',
+      name: 'Version 1.0.0',
+      isLoaded: false,
+      isDirty: false,
+      dirtyFields: new Set(),
+      lastModified: new Date(),
+      created: new Date(),
+    }
+    const sessionManager = {
+      sessions: [unloadedSession],
+      activeSessionId: unloadedSession.id,
+      activeSession: unloadedSession,
+      getActiveSession: vi.fn(() => unloadedSession),
+      getLoadedActiveSession: vi.fn(() => null),
+      updateSessionDiagram: vi.fn(),
+      markSessionDirty: vi.fn(),
+      markFieldClean: vi.fn(),
+    } as unknown as UseMultiSessionReturn
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ReadOnlyProvider isReadOnly={false}>
+          <MultiSessionLayout externalSessionManager={sessionManager} isMultiSessionMode={true} />
+        </ReadOnlyProvider>
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByText('Version 1.0.0')).toBeInTheDocument()
+    expect(screen.queryByTestId('datastructure-canvas')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('property-inspector')).not.toBeInTheDocument()
   })
 })

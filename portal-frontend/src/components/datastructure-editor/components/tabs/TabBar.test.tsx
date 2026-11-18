@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ReadOnlyProvider } from '../../hooks/use-read-only'
-import type { DiagramSession } from '../../types/session'
+import type { LoadedDiagramSession } from '../../types/session'
 import { TabBar } from './TabBar'
 
 vi.mock('next-intl', () => ({
@@ -19,9 +19,10 @@ vi.mock('./ImportMenu', () => ({
   ),
 }))
 
-const createMockSession = (overrides?: Partial<DiagramSession>): DiagramSession => ({
+const createMockSession = (overrides?: Partial<LoadedDiagramSession>): LoadedDiagramSession => ({
   id: 'session-1',
   name: 'Untitled Diagram',
+  isLoaded: true,
   diagram: {
     id: 'diagram-1',
     name: 'Untitled Diagram',
