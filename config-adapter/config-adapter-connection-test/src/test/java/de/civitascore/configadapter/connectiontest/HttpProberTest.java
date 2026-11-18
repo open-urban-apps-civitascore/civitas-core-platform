@@ -552,29 +552,29 @@ class HttpProberTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"PUT", "PATCH", "DELETE"})
-  void refusesAMethodThatCouldChangeDataBeforeAnyLookup(String method) {
-    Map<String, Object> call = call("stations", "/stations");
+  @ValueSource(strings = {"PUT", "PATCH"})
+  void sendsAPutOrPatchWithItsBody(String method) throws Exception {
+    Map<String, Object> call = call("update", "/echo-body");
     call.put("method", method);
-    HttpProber noLookup =
-        new HttpProber(
-            host -> {
-              throw new AssertionError("the destination check ran for " + host);
-            },
-            Duration.ofSeconds(2));
+    call.put("headers", List.of(parameter("Content-Type", "text/plain")));
+    call.put("body", "status=active");
 
-    ConnectionTestFailure failure =
-        assertThrows(
-            ConnectionTestFailure.class,
-            () -> noLookup.probe(connector(call), "stations", new Cancellation()));
+    ProbeResult result = probe(call, "update");
 
-    assertEquals(
-        "The connection test sends only GET and POST. It does not send "
-            + method
-            + ", because that could change data at the API.",
-        failure.getMessage());
-    assertEquals(Reason.INVALID_CONNECTOR, failure.reason());
-    assertTrue(REQUESTS.isEmpty());
+    assertEquals(method, REQUESTS.get(0).getRequestMethod());
+    assertEquals("status=active", result.preview());
+  }
+
+  @Test
+  void sendsADeleteWithoutABody() throws Exception {
+    Map<String, Object> call = call("remove", "/echo-body");
+    call.put("method", "DELETE");
+
+    ProbeResult result = probe(call, "remove");
+
+    assertEquals("DELETE", REQUESTS.get(0).getRequestMethod());
+    assertEquals(200, result.httpStatus());
+    assertTrue(result.preview() == null || result.preview().isEmpty(), result.preview());
   }
 
   @ParameterizedTest

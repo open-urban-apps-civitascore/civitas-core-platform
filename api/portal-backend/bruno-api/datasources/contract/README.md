@@ -29,8 +29,7 @@ It holds `connectorType` (`MQTT`, `SQL` or `HTTP`) and the fields of that type:
   `POST`, `PATCH` and `PUT` take a `body`, in clear text and of at most
   65536 characters. A release and a connection test need exactly one
   `Content-Type` header with a value for each API call with a `body`. The
-  connection test sends only GET and POST; it answers PUT, PATCH and DELETE
-  with `INVALID_CONNECTOR` and sends nothing.
+  connection test sends the method and the body as configured.
 - **POST/PUT:** `connector` is the full connector. A PUT without
   `connector` removes it.
 - **PATCH:** `connector` is a JSON merge patch (RFC 7396) of the stored

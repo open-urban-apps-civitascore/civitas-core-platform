@@ -47,11 +47,9 @@ Delivery:
   - The test drops the DSN's own `connectTimeout`, `socketTimeout` and `loginTimeout`, because the driver prefers them to the test's limits.
   - Each value is read as text and cut by the database to one character more than the preview holds. The rows come one per fetch. Thus a table of wide rows (PostGIS polygons) costs no more than its preview.
 - **MQTT checks the SUBACK code.** A refused subscription is a failure. The test waits for no message. MQTT 5 asks for no retained messages, and messages that arrive before the disconnect are dropped. A broker with a Mosquitto `acl_file` grants a subscription and then delivers nothing to it, so such a test succeeds. The dynamic security plugin refuses the subscription in the SUBACK.
-- **HTTP sends only `GET` and `POST`**, with the body of the API call, as the pipeline sends them.
-  An API call with `PUT`, `PATCH` or `DELETE` is `INVALID_CONNECTOR` before any lookup or request,
-  because the test would change data at the API. A `POST` is sent for real, so it can also create
-  data at the API, even when the test then reports a timeout or a failure; test only POST endpoints
-  that may be called again.
+- **HTTP sends the method and the body of the API call**, as the pipeline sends them.
+  The request is sent for real, so a `POST`, `PUT`, `PATCH` or `DELETE` can change data at the API,
+  even when the test then reports a timeout or a failure; test only endpoints that may be called again.
 - **HTTP follows no redirect.** It reads the body up to the preview limit.
   - A `gzip` or `deflate` body is decompressed for the preview. Another content encoding is described, not shown.
   - Every authentication other than `NONE` needs an https base URL: Basic, a bearer token (`Authorization: Bearer`), an API token in the named header or query parameter, OAuth 2.0 and a client certificate.
@@ -87,7 +85,6 @@ BSI TR-03187 W-16 asks for an allowlist of destinations. Data sources are arbitr
 |---|---|---|
 | Source inside the cluster | reaches it if the source's ingress policy admits the connection test workload | reaches it if the policy admits NiFi |
 | MQTT connector with several broker URLs | tests the first URL only | fails over to the next URL |
-| HTTP API call with `PUT`, `PATCH` or `DELETE` | not sent; `INVALID_CONNECTOR` | sent on every run and page |
 | HTTP status 408, 429 or 5xx | a failure like any non-2xx status | retried as transient |
 | HTTP 2xx with an empty body | success | no record |
 | Broker or API with a private CA | fails: the JVM default CAs are trusted | depends on the NiFi pipeline truststore, a copy of the JDK `cacerts` |

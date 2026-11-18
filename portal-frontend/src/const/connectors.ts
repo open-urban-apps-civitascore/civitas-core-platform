@@ -37,9 +37,6 @@ export const HTTP_METHODS = {
 
 export const HTTP_BODY_METHODS: readonly HttpMethod[] = [HTTP_METHODS.POST, HTTP_METHODS.PATCH, HTTP_METHODS.PUT]
 
-// The connection test does not send the other methods, because they could change data at the API.
-export const CONNECTION_TEST_HTTP_METHODS: readonly HttpMethod[] = [HTTP_METHODS.GET, HTTP_METHODS.POST]
-
 export const MAX_HTTP_BODY_LENGTH = 65536
 
 // Suggested header values by lower-case header name; credentials belong to the authentication.

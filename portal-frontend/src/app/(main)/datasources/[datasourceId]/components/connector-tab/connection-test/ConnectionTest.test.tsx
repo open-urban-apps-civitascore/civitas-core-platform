@@ -299,26 +299,11 @@ describe('ConnectionTest', () => {
       expect(screen.queryByText('previewTruncated')).not.toBeInTheDocument()
     })
 
-    describe('API call with a method the connection test does not send', () => {
-      const httpConfiguration = (method: string) => ({
-        ...HTTP_CONFIGURATION,
-        apiCalls: [{ ...HTTP_CONFIGURATION.apiCalls[0], method }],
-      })
+    it.each(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])('allows the test for an API call with %s', method => {
+      const configuration = { ...HTTP_CONFIGURATION, apiCalls: [{ ...HTTP_CONFIGURATION.apiCalls[0], method }] }
+      renderConnectionTest({ connectorType: 'HTTP', configuration })
 
-      it.each(['PUT', 'PATCH', 'DELETE'])('disables the button with a hint and sends nothing for %s', method => {
-        renderConnectionTest({ connectorType: 'HTTP', configuration: httpConfiguration(method) })
-
-        expect(screen.getByRole('button', { name: 'button' })).toBeDisabled()
-        expect(screen.getByText('untestedMethodHint')).toBeInTheDocument()
-        expect(mockApiRequest).not.toHaveBeenCalled()
-      })
-
-      it('allows the test for POST', () => {
-        renderConnectionTest({ connectorType: 'HTTP', configuration: httpConfiguration('POST') })
-
-        expect(screen.getByRole('button', { name: 'button' })).toBeEnabled()
-        expect(screen.queryByText('untestedMethodHint')).not.toBeInTheDocument()
-      })
+      expect(screen.getByRole('button', { name: 'button' })).toBeEnabled()
     })
 
     it('shows the unknown cause for a reason without text', async () => {

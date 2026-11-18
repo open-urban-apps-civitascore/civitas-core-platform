@@ -595,40 +595,28 @@ final class HttpProber implements ConnectionProber {
     }
   }
 
-  /** The {@code method} of an API call, whether the test sends it, and whether it has a body. */
+  /** The {@code method} of an API call and whether it has a body. */
   private enum Method {
-    GET(true, false),
-    POST(true, true),
-    PATCH(false, true),
-    PUT(false, true),
-    DELETE(false, false);
-
-    /** Whether the test sends the request; the others could change data at the API. */
-    private final boolean probed;
+    GET(false),
+    POST(true),
+    PATCH(true),
+    PUT(true),
+    DELETE(false);
 
     private final boolean allowsBody;
 
-    Method(boolean probed, boolean allowsBody) {
-      this.probed = probed;
+    Method(boolean allowsBody) {
       this.allowsBody = allowsBody;
     }
 
     /** Absent is GET. */
     static Method read(Map<String, Object> call) throws ConnectionTestFailure {
       String method = trimmedString(call.get("method"));
-      Method read;
       try {
-        read = method.isEmpty() ? GET : valueOf(method);
+        return method.isEmpty() ? GET : valueOf(method);
       } catch (IllegalArgumentException e) {
         throw ConnectionTestFailure.invalid("Method '" + method + "' cannot be tested.", e);
       }
-      if (!read.probed) {
-        throw ConnectionTestFailure.invalid(
-            "The connection test sends only GET and POST. It does not send "
-                + read
-                + ", because that could change data at the API.");
-      }
-      return read;
     }
 
     /** The body of the call, or null for none; a blank body is none. */

@@ -4,13 +4,7 @@ import { EMPTY_PAGINATION, SECRET_PLACEHOLDER } from '@/const/connectors'
 import { ConnectionTestResult } from '@/types/connectionTest'
 import { ConnectorFormToApiSchema } from '@/types/connectors'
 
-import {
-  hasMaskedSecret,
-  isApiCallIncomplete,
-  isMethodUntested,
-  toConnectionTestInput,
-  toPreviewText,
-} from './connectionTest'
+import { hasMaskedSecret, isApiCallIncomplete, toConnectionTestInput, toPreviewText } from './connectionTest'
 
 const MQTT_CONFIGURATION = {
   urls: 'mqtt://broker.example.org:1883',
@@ -93,24 +87,6 @@ describe('toConnectionTestInput', () => {
     const configuration = { ...MQTT_CONFIGURATION, urls: 'not a url' }
 
     expect(toConnectionTestInput({ connectorType: 'MQTT', configuration })).toBeNull()
-  })
-})
-
-describe('isMethodUntested', () => {
-  it.each(['PUT', 'PATCH', 'DELETE'])('is true for %s, which the connection test does not send', method => {
-    const configuration = httpConfiguration({ apiCalls: [{ ...API_CALL, method }] })
-
-    expect(isMethodUntested({ connectorType: 'HTTP', configuration })).toBe(true)
-  })
-
-  it.each(['GET', 'POST'])('is false for %s', method => {
-    const configuration = httpConfiguration({ apiCalls: [{ ...API_CALL, method }] })
-
-    expect(isMethodUntested({ connectorType: 'HTTP', configuration })).toBe(false)
-  })
-
-  it('is false for a connector other than HTTP', () => {
-    expect(isMethodUntested({ connectorType: 'SQL', configuration: SQL_CONFIGURATION })).toBe(false)
   })
 })
 

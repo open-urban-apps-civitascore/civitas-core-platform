@@ -12,7 +12,7 @@ import { CONNECTOR_TYPES } from '@/const/connectors'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
 import { DatasourceFormDraft } from '@/types/datasources'
-import { hasMaskedSecret, isApiCallIncomplete, isMethodUntested, toConnectionTestInput } from '@/utils/connectionTest'
+import { hasMaskedSecret, isApiCallIncomplete, toConnectionTestInput } from '@/utils/connectionTest'
 import { toConnectionTestProblem } from '@/utils/errors'
 
 import { ConnectionTestStatus } from './ConnectionTestStatus'
@@ -40,8 +40,7 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
     [connectorType, configuration],
   )
   const currentKey = JSON.stringify(currentInput)
-  const isUntested = isMethodUntested({ connectorType, configuration })
-  const canTest = isConnectorComplete && currentInput !== null && !isUntested
+  const canTest = isConnectorComplete && currentInput !== null
   const isIncomplete = !isConnectorComplete || isApiCallIncomplete({ connectorType, configuration })
   const incompleteHint = connectorType === CONNECTOR_TYPES.HTTP ? 'httpIncompleteHint' : 'incompleteHint'
   const isPending = lastRun?.status === 'pending'
@@ -84,7 +83,7 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
             </Button>
             {!canTest && (
               <span className="text-sm text-muted-foreground">
-                {isIncomplete ? t(incompleteHint) : isUntested ? t('untestedMethodHint') : t('invalidHint')}
+                {isIncomplete ? t(incompleteHint) : t('invalidHint')}
               </span>
             )}
           </div>
