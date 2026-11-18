@@ -491,15 +491,11 @@ describe('ApiCallsTab', () => {
       expect(getError('configuration.apiCalls.0.body')).toBeUndefined()
     })
 
-    it('shows a hint with a button that adds a JSON Content-Type to a body without one', async () => {
-      const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [{ ...POST_CALL, headers: [] }] })
+    it('shows a hint for a body without a Content-Type header', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [{ ...POST_CALL, headers: [] }] })
       await openApiCall(user)
 
       expect(screen.getByText('body.contentTypeMissing')).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'body.addContentType' }))
-
-      expect(getApiCalls()?.[0].headers).toEqual([{ name: 'Content-Type', value: 'application/json' }])
-      expect(screen.queryByText('body.contentTypeMissing')).not.toBeInTheDocument()
     })
 
     it('shows no Content-Type hint when the header is set or there is no body', async () => {

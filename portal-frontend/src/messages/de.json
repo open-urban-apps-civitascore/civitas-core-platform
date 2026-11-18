@@ -1127,8 +1127,7 @@
       "body": {
         "label": "Body",
         "hint": "Wird als Klartext gespeichert, also keine Zugangsdaten eintragen. Mit einem Body braucht der API-Aufruf einen Header „Content-Type“.",
-        "contentTypeMissing": "Header „Content-Type“ fehlt.",
-        "addContentType": "application/json hinzufügen"
+        "contentTypeMissing": "Header „Content-Type“ fehlt."
       },
       "delete": {
         "title": "API-Aufruf löschen?",

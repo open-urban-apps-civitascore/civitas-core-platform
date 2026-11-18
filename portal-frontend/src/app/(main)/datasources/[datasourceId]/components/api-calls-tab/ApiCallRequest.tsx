@@ -82,11 +82,6 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
     }
   }
 
-  const handleAddContentType = () => {
-    headers.append({ name: 'Content-Type', value: 'application/json' })
-    revalidateBody()
-  }
-
   const handleCopyUrl = async () => {
     try {
       await navigator.clipboard.writeText(
@@ -243,12 +238,7 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
         )}
 
         {isContentTypeMissing && !isDisabled && (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <span>{t('body.contentTypeMissing')}</span>
-            <Button type="button" variant="link" className="h-auto px-0" onClick={handleAddContentType}>
-              {t('body.addContentType')}
-            </Button>
-          </div>
+          <p className="text-sm text-muted-foreground">{t('body.contentTypeMissing')}</p>
         )}
       </CollapsibleContent>
     </Collapsible>
