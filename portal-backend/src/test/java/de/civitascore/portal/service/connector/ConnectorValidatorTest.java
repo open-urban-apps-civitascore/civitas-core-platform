@@ -16,6 +16,7 @@ import de.civitascore.portal.model.connector.HttpConnectorConfiguration.BearerTo
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.ClientCertificate;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.Cursor;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.LimitOffset;
+import de.civitascore.portal.model.connector.HttpConnectorConfiguration.Method;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.NextLink;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.OAuth2;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.PageNumber;
@@ -44,6 +45,7 @@ import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -291,6 +293,21 @@ class ConnectorValidatorTest {
                     "connector.apiCalls[0].pagination.cursorPath",
                     "connector.apiCalls[1].pagination.countPath",
                     "connector.apiCalls[2].entriesPath"));
+  }
+
+  @ParameterizedTest(name = "{0} characters accepted: {1}")
+  @CsvSource({"65536, true", "65537, false"})
+  void validate_httpBodyAtDraft_acceptsAtMost65536Characters(int length, boolean accepted) {
+    HttpConnectorConfiguration connector =
+        new HttpConnectorConfiguration(
+            "https://api.example.org",
+            null,
+            List.of(
+                new ApiCall("a", Method.POST, "/x", null, null, "x".repeat(length), null, null)));
+
+    assertThat(validator.validate(connector, ConnectorValidator.Stage.DRAFT))
+        .extracting(ConnectorViolation::path)
+        .isEqualTo(accepted ? List.of() : List.of("connector.apiCalls[0].body"));
   }
 
   @Test

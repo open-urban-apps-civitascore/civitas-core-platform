@@ -6,6 +6,7 @@ import de.civitascore.modelforge.testsupport.Fixtures;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
@@ -294,6 +295,18 @@ class CoreSchemaValidatorTest {
         apiCall.put("body", "{\"status\":\"active\"}");
 
         assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isNotEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"65536, true", "65537, false"})
+    @DisplayName("An HTTP/REST API call with a body of at most 65536 characters is accepted")
+    void httpApiCallBodyIsLimitedTo65536Characters(int length, boolean accepted) {
+        ObjectNode document = (ObjectNode) Fixtures.json(mapper, "api/datasource-http.json");
+        ObjectNode apiCall = (ObjectNode) document.path("apiCalls").path(0);
+        apiCall.put("method", "POST");
+        apiCall.put("body", "x".repeat(length));
+
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document).isEmpty()).isEqualTo(accepted);
     }
 
     @Test

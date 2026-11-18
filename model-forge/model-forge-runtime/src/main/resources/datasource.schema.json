@@ -207,7 +207,7 @@
         "path":            { "type": ["string", "null"], "description": "Path relative to 'baseUrl', starting with '/'." },
         "queryParameters": { "type": ["array", "null"], "items": { "$ref": "#/$defs/HttpParameter" }, "description": "Query parameters, in clear text." },
         "headers":         { "type": ["array", "null"], "items": { "$ref": "#/$defs/HttpParameter" }, "description": "Request headers, in clear text." },
-        "body":            { "type": ["string", "null"], "description": "Request body, sent as given in UTF-8, only with POST, PATCH or PUT. In clear text; the Content-Type is a header. Null for none." },
+        "body":            { "type": ["string", "null"], "maxLength": 65536, "description": "Request body, sent as given in UTF-8, only with POST, PATCH or PUT. In clear text; the Content-Type is a header. Null for none." },
         "entriesPath":     { "type": ["string", "null"], "description": "Restricted JSON path in the response to the entries: an array holds one entry in each element, an object is one entry, [] or null holds none. The paths of the pagination start at the top of the response. Null takes the whole response." },
         "pagination": {
           "oneOf": [

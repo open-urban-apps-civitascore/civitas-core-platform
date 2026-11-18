@@ -65,6 +65,14 @@ public class HttpConnectorRules implements ConnectorRules {
             ConnectorViolation.at(
                 apiCallPath + ".body", "'body' is allowed only with POST, PATCH or PUT"));
       }
+      // Without a Content-Type the processor sends none, and many APIs answer 415.
+      if (stage == ConnectorValidator.Stage.RELEASE
+          && apiCall.body() != null
+          && !hasHeader(apiCall.headers(), "content-type")) {
+        violations.add(
+            ConnectorViolation.at(
+                apiCallPath + ".headers", "'headers' must hold a Content-Type with a 'body'"));
+      }
       if (apiCall.pagination() != null) {
         addPaginationViolations(apiCall, apiCallPath + ".pagination", stage, violations);
       }
@@ -248,6 +256,13 @@ public class HttpConnectorRules implements ConnectorRules {
       addRefusedHeaderViolation(
           sent.field(), sent.name(), path, credentialHeaderAllowed, violations);
     }
+  }
+
+  private static boolean hasHeader(List<Parameter> headers, String lowerCaseName) {
+    return headers != null
+        && headers.stream()
+            .anyMatch(
+                header -> header.name() != null && header.name().equalsIgnoreCase(lowerCaseName));
   }
 
   private static void addHeaderNameViolations(

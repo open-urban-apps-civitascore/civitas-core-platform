@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.groups.ConvertGroup;
 import jakarta.validation.groups.Default;
 import java.util.List;
@@ -326,11 +327,12 @@ public record HttpConnectorConfiguration(
               headers,
       @Schema(
               description =
-                  "Request body, sent as given in UTF-8. Only with POST, PATCH or PUT. Set the"
-                      + " Content-Type as a header. Stored and returned in clear text, so it must"
-                      + " not hold secrets. Absent, null or blank is no body.",
+                  "Request body, sent as given in UTF-8. Only with POST, PATCH or PUT, and at most"
+                      + " 65536 characters. A release needs a Content-Type header with a body."
+                      + " Stored and returned in clear text, so it must not hold secrets. Absent,"
+                      + " null or blank is no body.",
               example = "{\"status\":\"active\"}")
-          String body,
+          @Size(max = 65536, message = "'body' must have at most 65536 characters") String body,
       @Schema(
               description =
                   "JSON path in the response to the entries. Only member names and array"

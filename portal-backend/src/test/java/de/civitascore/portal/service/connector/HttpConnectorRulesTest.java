@@ -111,6 +111,43 @@ class HttpConnectorRulesTest {
     assertThat(validate(withBody(method, "{\"status\":\"active\"}"))).isEmpty();
   }
 
+  @Test
+  void validate_withBodyWithoutContentTypeAtRelease_reportsTheHeaders() {
+    assertThat(
+            rules.validate(
+                new HttpConnectorConfiguration(
+                    "https://api.example.org", null, List.of(withBody(Method.POST, "x"))),
+                ConnectorValidator.Stage.RELEASE))
+        .containsExactly(
+            ConnectorViolation.at(
+                "apiCalls[0].headers", "'headers' must hold a Content-Type with a 'body'"));
+  }
+
+  @Test
+  void validate_withBodyWithoutContentTypeAtDraft_reportsNothing() {
+    assertThat(validate(withBody(Method.POST, "x"))).isEmpty();
+  }
+
+  @Test
+  void validate_withBodyAndContentTypeInAnyCaseAtRelease_reportsNothing() {
+    ApiCall apiCall =
+        new ApiCall(
+            "a",
+            Method.PUT,
+            "/x",
+            null,
+            List.of(new Parameter("content-TYPE", "text/plain")),
+            "x",
+            null,
+            null);
+
+    assertThat(
+            rules.validate(
+                new HttpConnectorConfiguration("https://api.example.org", null, List.of(apiCall)),
+                ConnectorValidator.Stage.RELEASE))
+        .isEmpty();
+  }
+
   @ParameterizedTest
   @EnumSource(Method.class)
   void validate_withoutBody_acceptsEachMethod(Method method) {

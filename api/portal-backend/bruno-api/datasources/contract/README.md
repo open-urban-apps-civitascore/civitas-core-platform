@@ -26,7 +26,9 @@ It holds `connectorType` (`MQTT`, `SQL` or `HTTP`) and the fields of that type:
   `{ "type": "NONE" }` when unset, `startPage` reads `0` when unset,
   `method` reads `"GET"` when unset, and `body` reads `null` when unset or
   blank. `method` is `GET`, `POST`, `PATCH`, `PUT` or `DELETE`; only
-  `POST`, `PATCH` and `PUT` take a `body`, in clear text.
+  `POST`, `PATCH` and `PUT` take a `body`, in clear text and of at most
+  65536 characters. A release needs a `Content-Type` header for each API
+  call with a `body`.
 - **POST/PUT:** `connector` is the full connector. A PUT without
   `connector` removes it.
 - **PATCH:** `connector` is a JSON merge patch (RFC 7396) of the stored

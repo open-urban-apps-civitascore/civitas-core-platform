@@ -967,7 +967,9 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
           "'apiCalls':[{'name':'a','path':'/x','pagination':{'type':'LIMIT_OFFSET'}}]"
               + " | connector.apiCalls[0].pagination.offsetParameter",
           "'apiCalls':[{'name':'a','path':'/x','pagination':{'type':'LIMIT_OFFSET',"
-              + "'offsetParameter':'o','limit':20}}] | connector.apiCalls[0].pagination.limitParameter"
+              + "'offsetParameter':'o','limit':20}}] | connector.apiCalls[0].pagination.limitParameter",
+          "'apiCalls':[{'name':'a','path':'/x','method':'POST','body':'x'}]"
+              + " | connector.apiCalls[0].headers"
         })
     @DisplayName("rejects a release of an incomplete configuration, with the key path of the field")
     void releaseWithIncompleteConfigurationNamesTheField(String member, String field)
