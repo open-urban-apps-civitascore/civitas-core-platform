@@ -48,6 +48,17 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
   const revalidateParameterNameCollisions = (editedPath?: string) =>
     void triggerKeepingServerErrors(form, [...getParameterNameCollisionPaths(index)], editedPath ? [editedPath] : [])
 
+  // The Content-Type error of the body depends on the headers, so a header edit revalidates it.
+  const revalidateBody = () => {
+    const bodyPath = `${apiCallPath}.body` as const
+    if (form.getFieldState(bodyPath).error) void triggerKeepingServerErrors(form, bodyPath, [bodyPath])
+  }
+
+  const handleHeaderNameChange = (editedPath: string) => {
+    revalidateParameterNameCollisions(editedPath)
+    revalidateBody()
+  }
+
   const handleQueryParameterRemove = (parameterIndex: number) => {
     queryParameters.remove(parameterIndex)
     revalidateParameterNameCollisions()
@@ -186,7 +197,8 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
               typeLabel={t('parameters.header')}
               isDisabled={isDisabled}
               onRemove={handleHeaderRemove}
-              onNameChange={revalidateParameterNameCollisions}
+              onNameChange={handleHeaderNameChange}
+              onValueChange={revalidateBody}
             />
           </div>
         )}

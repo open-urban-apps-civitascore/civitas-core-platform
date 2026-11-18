@@ -556,11 +556,17 @@ class HttpProberTest {
   void refusesAMethodThatCouldChangeDataBeforeAnyLookup(String method) {
     Map<String, Object> call = call("stations", "/stations");
     call.put("method", method);
-    Map<String, Object> connector = connector(call);
-    connector.put("baseUrl", "http://unresolvable.invalid");
+    HttpProber noLookup =
+        new HttpProber(
+            host -> {
+              throw new AssertionError("the destination check ran for " + host);
+            },
+            Duration.ofSeconds(2));
 
     ConnectionTestFailure failure =
-        assertThrows(ConnectionTestFailure.class, () -> probe(connector, "stations"));
+        assertThrows(
+            ConnectionTestFailure.class,
+            () -> noLookup.probe(connector(call), "stations", new Cancellation()));
 
     assertEquals(
         "The connection test sends only GET and POST. It does not send "

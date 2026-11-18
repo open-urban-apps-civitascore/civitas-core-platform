@@ -18,10 +18,11 @@ interface ApiCallParameterRowsProps {
   isDisabled: boolean
   onRemove: (index: number) => void
   onNameChange: (editedPath: string) => void
+  onValueChange?: () => void
 }
 
 export const ApiCallParameterRows = (props: ApiCallParameterRowsProps) => {
-  const { form, name, fields, typeLabel, isDisabled, onRemove, onNameChange } = props
+  const { form, name, fields, typeLabel, isDisabled, onRemove, onNameChange, onValueChange } = props
   const t = useTranslations('datasources.apiCallsTab.parameters')
 
   return (
@@ -42,6 +43,7 @@ export const ApiCallParameterRows = (props: ApiCallParameterRowsProps) => {
                       onChange={event => {
                         inputField.onChange(event)
                         if (key === 'name') onNameChange(inputField.name)
+                        else onValueChange?.()
                       }}
                       aria-label={`${typeLabel} ${t(key)}`}
                       className={DISABLED_INPUT_CLASS_NAME}

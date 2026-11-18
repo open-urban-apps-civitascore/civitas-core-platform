@@ -46,22 +46,8 @@ final class ApiCallParser {
   private static final Set<String> CREDENTIAL_HEADERS =
       Set.of("authorization", "proxy-authorization", "cookie");
 
-  /**
-   * The headers that control the connection and the message framing. A user-set Transfer-Encoding
-   * next to the client's Content-Length would let a body hold a second request.
-   */
   private static final Set<String> CLIENT_HEADERS =
-      Set.of(
-          "connection",
-          "content-length",
-          "expect",
-          "host",
-          "keep-alive",
-          "proxy-connection",
-          "te",
-          "trailer",
-          "transfer-encoding",
-          "upgrade");
+      Set.of("connection", "content-length", "expect", "host", "upgrade");
 
   /** The explanation for a header value that {@link #isFieldValue} refuses. */
   static final String FIELD_VALUE_VIOLATION =
@@ -90,6 +76,9 @@ final class ApiCallParser {
         parameters(call.queryParameters(), "queryParameters", false, violations);
     List<Parameter> headers = parameters(call.headers(), "headers", true, violations);
     Optional<String> body = body(call.body(), method, violations);
+    if (body.isPresent()) {
+      FramingHeaders.addViolations(headers, violations);
+    }
     Optional<JsonPath> entriesPath =
         JsonPath.optional(call.entriesPath(), "entriesPath", violations);
     Optional<Pagination> pagination =
@@ -185,10 +174,13 @@ final class ApiCallParser {
     }
   }
 
-  /** Why the processor does not send a header of this name, or empty when it does. */
+  /**
+   * Why the JDK HTTP client behind the web client service does not send a header of this name, or
+   * empty when it does.
+   */
   static Optional<String> headerNameViolation(String name) {
     if (CLIENT_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
-      return Optional.of("names a header that controls the connection");
+      return Optional.of("names a header the HTTP client sets itself");
     }
     if (!HEADER_NAME.matcher(name).matches()) {
       return Optional.of("is not a valid header name");

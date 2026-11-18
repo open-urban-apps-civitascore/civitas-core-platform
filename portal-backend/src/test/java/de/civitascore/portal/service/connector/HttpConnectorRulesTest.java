@@ -177,6 +177,30 @@ class HttpConnectorRulesTest {
                 "apiCalls[0].headers", "'headers' must hold a Content-Type with a 'body'"));
   }
 
+  @Test
+  void validate_withBodyAndTwoContentTypesAtRelease_reportsTheHeaders() {
+    ApiCall apiCall =
+        new ApiCall(
+            "a",
+            Method.POST,
+            "/x",
+            null,
+            List.of(
+                new Parameter("Content-Type", "application/json"),
+                new Parameter("content-type", "text/plain")),
+            "x",
+            null,
+            null);
+
+    assertThat(
+            rules.validate(
+                new HttpConnectorConfiguration("https://api.example.org", null, List.of(apiCall)),
+                ConnectorValidator.Stage.RELEASE))
+        .containsExactly(
+            ConnectorViolation.at(
+                "apiCalls[0].headers", "'headers' must hold one Content-Type with a 'body'"));
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {

@@ -2316,10 +2316,10 @@ class GetHttpApiCallTest {
         "{\"name\":\"n\",\"path\":\"/s\",\"headers\":[{\"name\":\"Host\",\"value\":\"v-61b0\"}]} | headers[0].name",
         "{\"name\":\"n\",\"path\":\"/s\",\"headers\":[{\"name\":\"content-length\",\"value\":\"v-61b0\"}]} | headers[0].name",
         "{\"name\":\"n\",\"method\":\"POST\",\"path\":\"/s\",\"headers\":[{\"name\":\"Transfer-Encoding\",\"value\":\"v-61b0\"}],\"body\":\"x\"} | headers[0].name",
-        "{\"name\":\"n\",\"path\":\"/s\",\"headers\":[{\"name\":\"TE\",\"value\":\"v-61b0\"}]} | headers[0].name",
-        "{\"name\":\"n\",\"path\":\"/s\",\"headers\":[{\"name\":\"trailer\",\"value\":\"v-61b0\"}]} | headers[0].name",
-        "{\"name\":\"n\",\"path\":\"/s\",\"headers\":[{\"name\":\"Keep-Alive\",\"value\":\"v-61b0\"}]} | headers[0].name",
-        "{\"name\":\"n\",\"path\":\"/s\",\"headers\":[{\"name\":\"Proxy-Connection\",\"value\":\"v-61b0\"}]} | headers[0].name",
+        "{\"name\":\"n\",\"method\":\"PUT\",\"path\":\"/s\",\"headers\":[{\"name\":\"TE\",\"value\":\"v-61b0\"}],\"body\":\"x\"} | headers[0].name",
+        "{\"name\":\"n\",\"method\":\"PATCH\",\"path\":\"/s\",\"headers\":[{\"name\":\"trailer\",\"value\":\"v-61b0\"}],\"body\":\"x\"} | headers[0].name",
+        "{\"name\":\"n\",\"method\":\"POST\",\"path\":\"/s\",\"headers\":[{\"name\":\"Keep-Alive\",\"value\":\"v-61b0\"}],\"body\":\"x\"} | headers[0].name",
+        "{\"name\":\"n\",\"method\":\"POST\",\"path\":\"/s\",\"headers\":[{\"name\":\"Proxy-Connection\",\"value\":\"v-61b0\"}],\"body\":\"x\"} | headers[0].name",
         "{\"name\":\"n\",\"path\":\"/s\",\"headers\":[{\"name\":\"X\",\"value\":\"v-61b0-€\"}]} | headers[0].value",
         "{\"name\":\"n\",\"path\":\"/s\",\"headers\":[{\"name\":\"X\",\"value\":\"v-61b0\\u0000\"}]} | headers[0].value",
         "{\"name\":\"n\",\"path\":\"/s\",\"pagination\":{\"type\":\"v-61b0\"}} | pagination.type",
@@ -2368,6 +2368,19 @@ class GetHttpApiCallTest {
                         "pageSizeParameter": "size", "pageSize": 100,
                         "startPage": 0, "endPage": null}}\
         """);
+
+    runner.assertValid();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"Keep-Alive", "TE", "Trailer", "Proxy-Connection", "Transfer-Encoding"})
+  void validate_withAFramingHeaderAndNoBody_isValid(String header) throws InitializationException {
+    TestRunner runner = runner("http://localhost:8080");
+    runner.setProperty(
+        GetHttpApiCall.API_CALL,
+        "{\"name\":\"Stations\",\"path\":\"/stations\",\"headers\":[{\"name\":\""
+            + header
+            + "\",\"value\":\"timeout=5\"}]}");
 
     runner.assertValid();
   }

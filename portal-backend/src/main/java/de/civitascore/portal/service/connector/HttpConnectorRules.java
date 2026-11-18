@@ -79,13 +79,8 @@ public class HttpConnectorRules implements ConnectorRules {
             ConnectorViolation.at(
                 apiCallPath + ".body", "'body' is allowed only with POST, PATCH or PUT"));
       }
-      // Without a Content-Type the processor sends none, and many APIs answer 415.
-      if (stage == ConnectorValidator.Stage.RELEASE
-          && apiCall.body() != null
-          && !hasContentType(apiCall.headers())) {
-        violations.add(
-            ConnectorViolation.at(
-                apiCallPath + ".headers", "'headers' must hold a Content-Type with a 'body'"));
+      if (stage == ConnectorValidator.Stage.RELEASE && apiCall.body() != null) {
+        addContentTypeViolation(apiCall.headers(), apiCallPath, violations);
       }
       if (apiCall.pagination() != null) {
         addPaginationViolations(apiCall, apiCallPath + ".pagination", stage, violations);
@@ -272,13 +267,29 @@ public class HttpConnectorRules implements ConnectorRules {
     }
   }
 
-  private static boolean hasContentType(List<Parameter> headers) {
-    return headers != null
-        && headers.stream()
-            .anyMatch(header ->
-                "content-type".equalsIgnoreCase(header.name())
-                    && header.value() != null
-                    && !header.value().isBlank());
+  /**
+   * Without a Content-Type the processor sends none, and many APIs answer 415; two make the request
+   * ambiguous (RFC 9110, section 5.3).
+   */
+  private static void addContentTypeViolation(
+      List<Parameter> headers, String apiCallPath, List<ConnectorViolation> violations) {
+    List<Parameter> contentTypes =
+        headers == null
+            ? List.of()
+            : headers.stream()
+                .filter(header -> "content-type".equalsIgnoreCase(header.name()))
+                .toList();
+    if (contentTypes.size() > 1) {
+      violations.add(
+          ConnectorViolation.at(
+              apiCallPath + ".headers", "'headers' must hold one Content-Type with a 'body'"));
+    } else if (contentTypes.isEmpty()
+        || contentTypes.getFirst().value() == null
+        || contentTypes.getFirst().value().isBlank()) {
+      violations.add(
+          ConnectorViolation.at(
+              apiCallPath + ".headers", "'headers' must hold a Content-Type with a 'body'"));
+    }
   }
 
   private static void addHeaderNameViolations(

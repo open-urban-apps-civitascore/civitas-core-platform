@@ -296,6 +296,38 @@ describe('useDatasourceForm with an HTTP connector', () => {
     ])
   })
 
+  it('saves a draft with a POST call and its body, without a Content-Type', async () => {
+    const connector = await submitAfter(form =>
+      form.setValue(
+        'configuration.apiCalls',
+        [
+          {
+            name: 'Search stations',
+            method: 'POST',
+            path: '/stations/search',
+            queryParameters: [],
+            headers: [],
+            body: 'status=active',
+            pagination: EMPTY_PAGINATION,
+          },
+        ],
+        { shouldDirty: true },
+      ),
+    )
+
+    expect(connector.apiCalls).toEqual([
+      {
+        name: 'Search stations',
+        method: 'POST',
+        path: '/stations/search',
+        queryParameters: [],
+        headers: [],
+        body: 'status=active',
+        pagination: null,
+      },
+    ])
+  })
+
   describe('isFormDirty', () => {
     const API_CALL = {
       name: 'Get all stations',

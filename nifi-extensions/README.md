@@ -273,10 +273,12 @@ is the grammar of the portal backend; the processor evaluates no filter, wildcar
 descent. The names that a pagination sends differ from each other and from the names of the API call
 that go to the same place: a query parameter name from each query parameter name, case-sensitive as HTTP query parameter
 names are, and a header name from each header name, without case. A key of another pagination type
-is ignored. A header must also not control the connection or the message framing: not
-`Connection`, `Content-Length`, `Expect`, `Host`, `Keep-Alive`, `Proxy-Connection`, `TE`, `Trailer`,
-`Transfer-Encoding` or `Upgrade`. A user-set `Transfer-Encoding` next to the client's
-`Content-Length` would let a body hold a second request. A header value has printable
+is ignored. A header must also be one the JDK HTTP client behind the web client service sends:
+not `Connection`, `Content-Length`, `Expect`, `Host` or `Upgrade`. An API call with a body also
+sends none of the framing headers `Keep-Alive`, `Proxy-Connection`, `TE`, `Trailer` and
+`Transfer-Encoding`: next to the client's `Content-Length`, a user-set `Transfer-Encoding` would let
+the body hold a second request. Without a body they stay allowed, so that API calls saved before the
+body existed keep working; the portal backend refuses them for every new API call. A header value has printable
 ISO-8859-1 characters, spaces and tabs only. An unknown key fails. A broken rule makes the
 processor invalid, and the explanation names the key path, for example `headers[1].name`, never the
 value.
@@ -307,8 +309,8 @@ the way, because those logs hold the URL with its query. Use `HEADER` when the A
 
 The processor checks the rules of the portal backend again. A header token or a bearer token holds
 only printable ISO-8859-1 characters, spaces and tabs. The name of a header token is a valid header
-name and not one that controls the connection (the list above); `Authorization`,
-`Proxy-Authorization` and `Cookie` are allowed. It differs, ignoring
+name and not one that the HTTP client sets (`Connection`, `Content-Length`, `Expect`, `Host`,
+`Upgrade`); `Authorization`, `Proxy-Authorization` and `Cookie` are allowed. It differs, ignoring
 case, from each header of the API call and of its pagination. The name of a query token differs from each query parameter
 of the API call and of its pagination; the comparison is case-sensitive. An explanation never names
 a value.

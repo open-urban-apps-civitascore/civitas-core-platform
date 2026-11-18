@@ -470,6 +470,27 @@ describe('ApiCallsTab', () => {
       expect(getError('configuration.apiCalls.0.body')).toBeUndefined()
     })
 
+    it('clears the Content-Type error of the body when the user edits a header', async () => {
+      const { user, getError, setServerError } = renderApiCallsTab({
+        apiCalls: [{ ...POST_CALL, headers: [{ name: 'Content-Type', value: '' }] }],
+      })
+      await openApiCall(user)
+      setServerError('configuration.apiCalls.0.body')
+
+      await user.type(screen.getByRole('textbox', { name: 'parameters.header value' }), 'application/json')
+
+      expect(getError('configuration.apiCalls.0.body')).toBeUndefined()
+    })
+
+    it('keeps the body without an error when the user edits a header', async () => {
+      const { user, getError } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+      await openApiCall(user)
+
+      await user.type(screen.getByRole('textbox', { name: 'parameters.header name' }), 'x')
+
+      expect(getError('configuration.apiCalls.0.body')).toBeUndefined()
+    })
+
     it('restores method and body after cancel', async () => {
       const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [POST_CALL] })
       await openApiCall(user)

@@ -49,7 +49,9 @@ Delivery:
 - **MQTT checks the SUBACK code.** A refused subscription is a failure. The test waits for no message. MQTT 5 asks for no retained messages, and messages that arrive before the disconnect are dropped. A broker with a Mosquitto `acl_file` grants a subscription and then delivers nothing to it, so such a test succeeds. The dynamic security plugin refuses the subscription in the SUBACK.
 - **HTTP sends only `GET` and `POST`**, with the body of the API call, as the pipeline sends them.
   An API call with `PUT`, `PATCH` or `DELETE` is `INVALID_CONNECTOR` before any lookup or request,
-  because the test would change data at the API.
+  because the test would change data at the API. A `POST` is sent for real, so it can also create
+  data at the API, even when the test then reports a timeout or a failure; test only POST endpoints
+  that may be called again.
 - **HTTP follows no redirect.** It reads the body up to the preview limit.
   - A `gzip` or `deflate` body is decompressed for the preview. Another content encoding is described, not shown.
   - Every authentication other than `NONE` needs an https base URL: Basic, a bearer token (`Authorization: Bearer`), an API token in the named header or query parameter, OAuth 2.0 and a client certificate.
