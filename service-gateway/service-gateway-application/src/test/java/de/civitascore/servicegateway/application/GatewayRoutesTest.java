@@ -743,11 +743,13 @@ class GatewayRoutesTest {
     return IntStream.range(0, count).mapToObj(i -> "p" + i + "=1").collect(Collectors.joining("&"));
   }
 
-  // C5-2: a renderer with an invalid content type falls back to RFC 9457 and keeps the status
-  @Test
-  void renderer_whenContentTypeInvalid_shouldKeepTheStatusInRfc9457() {
-    HttpResponse<String> noScopes = client.getAs("alice", "/v1/test/rendered-badtype");
-    HttpResponse<String> unauthenticated = client.get("/v1/test/rendered-badtype");
+  // C5-2, C6-1: a renderer with an invalid or a wildcard content type falls back to RFC 9457 and
+  // keeps the status
+  @ParameterizedTest
+  @ValueSource(strings = {"/v1/test/rendered-badtype", "/v1/test/rendered-wildcard"})
+  void renderer_whenContentTypeInvalid_shouldKeepTheStatusInRfc9457(String path) {
+    HttpResponse<String> noScopes = client.getAs("alice", path);
+    HttpResponse<String> unauthenticated = client.get(path);
 
     assertThat(noScopes.statusCode()).isEqualTo(403);
     assertThat(unauthenticated.statusCode()).isEqualTo(401);

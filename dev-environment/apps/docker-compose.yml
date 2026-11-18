@@ -256,7 +256,7 @@ services:
       - "8093:8080"   # module routes and /health
       - "8094:8081"   # liveness, readiness, metrics
     environment:
-      JAVA_OPTS: "-XX:InitialRAMPercentage=20 -XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError"
+      JDK_JAVA_OPTIONS: "-XX:InitialRAMPercentage=20 -XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError"
     read_only: true
     tmpfs:
       - /tmp

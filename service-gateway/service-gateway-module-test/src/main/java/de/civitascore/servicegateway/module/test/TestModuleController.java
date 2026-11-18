@@ -94,9 +94,16 @@ class TestModuleController {
     return Map.of("ok", "true");
   }
 
-  /** A renderer with an invalid content type; the list query can give 503. */
+  /** A renderer with an invalid content type. */
   @GetMapping("/v1/test/rendered-badtype")
   Map<String, Object> renderedBadType() {
+    calls.called();
+    return Map.of("items", visible());
+  }
+
+  /** A renderer with a wildcard content type. */
+  @GetMapping("/v1/test/rendered-wildcard")
+  Map<String, Object> renderedWildcard() {
     calls.called();
     return Map.of("items", visible());
   }

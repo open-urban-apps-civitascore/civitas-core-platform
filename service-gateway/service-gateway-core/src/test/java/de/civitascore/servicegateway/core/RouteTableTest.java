@@ -37,6 +37,14 @@ class RouteTableTest {
     assertThat(route.cors()).isNull();
   }
 
+  // AC-13: CORS stays off on a route that allows it while the module has no origins
+  @Test
+  void build_whenRouteAllowsCorsAndModuleHasNoOrigins_shouldHaveNoCors() {
+    ModuleRegistry registry = registry(RouteDescriptor.get("/v1/x/a").cors().build());
+    RouteTable table = RouteTable.build(registry, List.of(mapping("/v1/x/a", "GET")), LIMIT);
+    assertThat(table.match("/v1/x/a").cors()).isNull();
+  }
+
   @Test
   void build_whenMappingBelongsToNoModule_shouldStopTheStart() {
     assertThatThrownBy(

@@ -90,6 +90,28 @@ class ModuleRegistryTest {
         .hasMessageContaining("only GET, HEAD and POST can be a read");
   }
 
+  // X6-1: GET and HEAD are always a read
+  @Test
+  void of_whenAGetIsDeclaredAsAWrite_shouldFail() {
+    RouteDescriptor route =
+        new RouteDescriptor(
+            "/v1/x/items",
+            java.util.Set.of("GET"),
+            de.civitascore.servicegateway.api.Operation.WRITE,
+            de.civitascore.servicegateway.api.AccessMode.AUTHENTICATED,
+            java.util.OptionalLong.empty(),
+            false,
+            null);
+
+    assertThatThrownBy(
+            () ->
+                ModuleRegistry.of(
+                    java.util.List.of(new ModuleDescriptor("x", java.util.List.of(route), null)),
+                    java.util.List.of()))
+        .isInstanceOf(GatewayStartException.class)
+        .hasMessageContaining("GET and HEAD are always a read");
+  }
+
   @Test
   void of_whenABodyLimitIsNotPositive_shouldFail() {
     RouteDescriptor route = RouteDescriptor.post("/v1/x/items").bodyLimitBytes(0).build();

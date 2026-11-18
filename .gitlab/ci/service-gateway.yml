@@ -51,7 +51,9 @@ build-service-gateway:
     - cd service-gateway
     - mvn $MAVEN_CLI_OPTS package -DskipTests -Drevision=$SERVICE_GATEWAY_VERSION
     - |
-      if unzip -l service-gateway-application/target/service-gateway.jar | grep -q 'service-gateway-module-test'; then
+      # unzip runs alone, so that a failure of unzip stops the job and is not hidden by grep.
+      unzip -l service-gateway-application/target/service-gateway.jar > jar-content.txt
+      if grep -q 'service-gateway-module-test' jar-content.txt; then
         echo "The test module is in the image jar" >&2
         exit 1
       fi

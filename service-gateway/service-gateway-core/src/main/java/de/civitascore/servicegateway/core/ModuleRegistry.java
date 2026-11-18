@@ -93,7 +93,8 @@ public final class ModuleRegistry {
    */
   /**
    * Checks what the builder of a route ensures, also for a route made with the constructor: only
-   * GET, HEAD and POST can be a read, and a body limit is larger than 0.
+   * GET, HEAD and POST can be a read, GET and HEAD are always a read, and a body limit is larger
+   * than 0.
    */
   private static void checkRouteDeclaration(ModuleDescriptor module, RouteDescriptor route) {
     if (route.operation() == Operation.READ
@@ -106,6 +107,18 @@ public final class ModuleRegistry {
               + " as a read with the methods "
               + route.methods()
               + "; only GET, HEAD and POST can be a read");
+    }
+    if (route.operation() == Operation.WRITE
+        && (route.methods().contains("GET") || route.methods().contains("HEAD"))) {
+      // OPA and the access log must not get "write" for a safe method (X6-1).
+      throw new GatewayStartException(
+          "Module '"
+              + module.name()
+              + "' declares "
+              + route.pathPattern()
+              + " as a write with the methods "
+              + route.methods()
+              + "; GET and HEAD are always a read");
     }
     if (route.bodyLimitBytes().isPresent() && route.bodyLimitBytes().getAsLong() <= 0) {
       throw new GatewayStartException(

@@ -14,7 +14,7 @@ Spec and design: [specs/2649-service-gateway.md](../specs/2649-service-gateway.m
 | Which entries may the caller see? | OPA decides through APISIX and sets `X-Allowed-Scope-Ids` and `X-Allowed-Pool-Ids`, as for the portal backend. The core reads them (`AllowedScopes`), and the module filters its result with them. An invalid scope header gives 403, also a missing one when the request has a caller; an anonymous request without a scope header gets empty scopes. Which entries of a list are open (for example `openDataAccess`) is a fact of each entry that the module applies for `anonymous`. |
 | Method, body size, CORS, token in the URL | Gateway |
 
-The gateway trusts `X-Userinfo` only because only APISIX reaches it (network policy) and APISIX removes a `X-Userinfo` that a caller sends.
+The gateway trusts `X-Userinfo` and the scope headers only because only APISIX reaches it (network policy) and APISIX removes these headers when a caller sends them. This guarantee applies to the deployment in the cluster only. In the dev environment, port 8093 reaches the gateway without APISIX, so a caller can set any identity and any scopes there. Do not make port 8093 available to an untrusted network.
 
 ## Maven modules
 
@@ -36,6 +36,8 @@ mvn package -DskipTests -Phealth
 A build without a module profile fails. A module depends on `service-gateway-api` only; the Maven Enforcer stops a build that breaks this.
 
 In the dev environment, `dev-environment/start-portal-dev.sh` always starts the gateway (service `service-gateway` in [dev-environment/apps/docker-compose.yml](../dev-environment/apps/docker-compose.yml), ports 8093 and 8094). `dev-environment/update-portal-dev.sh -g` rebuilds it.
+
+The [Dockerfile](Dockerfile) has one stage only, as for `config-adapter`: the CI job `build-service-gateway` makes the jar, and the image copies it. This is an exception to the multi-stage rule of the container image guidelines; the runtime image has no build tools and no package manager. The JVM options come from `JDK_JAVA_OPTIONS`.
 
 The tests need no container: they send the headers of APISIX (`X-Userinfo`, `X-Allowed-Scope-Ids`) directly.
 

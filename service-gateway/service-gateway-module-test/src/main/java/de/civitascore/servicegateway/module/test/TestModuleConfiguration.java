@@ -75,6 +75,12 @@ public class TestModuleConfiguration {
                         new ErrorRenderer.Rendered(
                             "not a type", "x".getBytes(StandardCharsets.UTF_8)))
                 .build(),
+            RouteDescriptor.get("/v1/test/rendered-wildcard")
+                .errorRenderer(
+                    error ->
+                        new ErrorRenderer.Rendered(
+                            "application/*", "x".getBytes(StandardCharsets.UTF_8)))
+                .build(),
             RouteDescriptor.get("/v1/test/rendered-broken")
                 .errorRenderer(
                     error -> {

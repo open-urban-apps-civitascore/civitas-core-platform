@@ -127,8 +127,13 @@ final class Problems {
       if (rendered == null || rendered.contentType() == null || rendered.body() == null) {
         return null;
       }
-      // An invalid content type must not change the status: RFC 9457 instead.
-      MediaType.parseMediaType(rendered.contentType());
+      // An invalid content type must not change the status: RFC 9457 instead. A wildcard type
+      // (for example application/*) is not a valid Content-Type of a response (C6-1).
+      MediaType mediaType = MediaType.parseMediaType(rendered.contentType());
+      if (mediaType.isWildcardType() || mediaType.isWildcardSubtype()) {
+        LOG.warn("Error renderer gave a wildcard content type, answer in RFC 9457");
+        return null;
+      }
       return rendered;
     } catch (VirtualMachineError e) {
       throw e;
