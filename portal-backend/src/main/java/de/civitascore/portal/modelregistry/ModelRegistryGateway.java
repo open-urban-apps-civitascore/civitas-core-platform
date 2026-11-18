@@ -452,6 +452,11 @@ public class ModelRegistryGateway {
     return UrnParser.versionFromUrn(urn);
   }
 
+  /** The CORE URN without its version; a URN that names none is returned as it is. */
+  public static String logicalUrnOf(String urn) {
+    return UrnParser.logicalUrn(urn);
+  }
+
   /**
    * Whether two versions are in one Model Forge version line.
    *

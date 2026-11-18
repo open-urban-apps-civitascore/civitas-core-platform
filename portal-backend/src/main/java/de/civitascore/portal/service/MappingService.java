@@ -1,7 +1,6 @@
 package de.civitascore.portal.service;
 
 import de.civitascore.configadapter.model.dataset.CoreUrn;
-import de.civitascore.modelforge.urn.UrnParser;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.input.MappingInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
@@ -154,7 +153,7 @@ public class MappingService {
         manifestUrn == null
             ? Set.of()
             : members(manifestUrn).stream().map(ModelPin::logicalUrn).collect(Collectors.toSet());
-    if (!mappingUrns.stream().map(UrnParser::logicalUrn).allMatch(own::contains)) {
+    if (!mappingUrns.stream().map(ModelRegistryGateway::logicalUrnOf).allMatch(own::contains)) {
       throw new InvalidInputException(
           ENTITY_NAME, "mappingRef", "mappingRef must name a Mapping of the Pipeline's Data set");
     }
