@@ -5,6 +5,7 @@ import static org.mockito.Mockito.when;
 
 import de.civitascore.authz.repository.data.DataSetRepository;
 import de.civitascore.authz.repository.model.dto.DatasetPoolResponse;
+import de.civitascore.portal.model.embedded.DataSetStatus;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
 import java.util.Optional;
@@ -93,6 +94,19 @@ class DatasetPoolServiceTest {
 
       assertThat(result).isPresent();
       assertThat(result.get().isOpenDataAccess()).isFalse();
+    }
+
+    @Test
+    @DisplayName("returns the lifecycle status of the dataset")
+    void datasetStatus_returned() {
+      DataSet dataSet = new DataSet();
+      dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
+      when(dataSetRepository.findById(DATASET_ID)).thenReturn(Optional.of(dataSet));
+
+      Optional<DatasetPoolResponse> result = datasetPoolService.getDatasetPool(DATASET_ID);
+
+      assertThat(result).isPresent();
+      assertThat(result.get().getStatus()).isEqualTo(DataSetStatus.AVAILABLE);
     }
 
     @Test

@@ -206,6 +206,7 @@ test_has_permission_multiple_groups if {
 	result := permission_eval.has_permission with http.send as mock_send_multiple_groups
 		with data.config as mock_http.mock_config
 		with input as portal_request("POST", "/v1/datasets")
+		with input.request.headers["x-civitas-request-facts"] as mock_http.encode_facts({})
 	result == true
 }
 
@@ -370,9 +371,11 @@ test_datapool_scoped_create_denies_datapool_collection_create if {
 
 # Without this grant pool editors would lose Dataset create in their own pool.
 test_datapool_scoped_dataset_create_allows_dataset_collection_create if {
-	permission_eval.has_permission with http.send as scoped_user(["DATASET_CREATE"], "DATAPOOL", "pool-1")
+	pool := "7f3c9a1e-0000-4000-8000-000000000001"
+	permission_eval.has_permission with http.send as scoped_user(["DATASET_CREATE"], "DATAPOOL", pool)
 		with data.config as mock_http.mock_config
 		with input as portal_request("POST", "/v1/datasets")
+		with input.request.headers["x-civitas-request-facts"] as mock_http.encode_facts({"/datapoolId": pool})
 }
 
 # A DATAPOOL/TENANT user with DATAPOOL_UPDATE

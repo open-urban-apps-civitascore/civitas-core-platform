@@ -1,5 +1,6 @@
 package de.civitascore.authz.repository.model.dto;
 
+import de.civitascore.portal.model.embedded.DataSetStatus;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -20,6 +21,8 @@ import lombok.NoArgsConstructor;
  *       (including anonymous callers) may read its <b>payload</b> (ABAC, see OPA open_data policy).
  *       Open data is payload-only; metadata/discovery stay authenticated. Never {@code null} —
  *       defaults to {@code false} (secure default).
+ *   <li>{@link #status} — the lifecycle status; moving an AVAILABLE dataset to another pool needs
+ *       DATASET_RELEASE as well.
  * </ul>
  */
 @Data
@@ -29,4 +32,5 @@ import lombok.NoArgsConstructor;
 public class DatasetPoolResponse {
   private UUID poolId;
   private boolean openDataAccess;
+  private DataSetStatus status;
 }

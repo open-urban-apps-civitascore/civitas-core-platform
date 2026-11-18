@@ -42,7 +42,9 @@ public class DatasetPoolService {
         .map(dataSet -> {
           DataPool pool = dataSet.getDataPool();
           return new DatasetPoolResponse(
-              pool != null ? pool.getId() : null, Boolean.TRUE.equals(dataSet.getOpenDataAccess()));
+              pool != null ? pool.getId() : null,
+              Boolean.TRUE.equals(dataSet.getOpenDataAccess()),
+              dataSet.getDataSetStatus());
         });
   }
 }

@@ -31,6 +31,7 @@ package civitas.authz.permission_eval
 import rego.v1
 
 import data.civitas.authz.dataset_pool_fetcher
+import data.civitas.authz.facts_rules
 import data.civitas.authz.resource_mapping
 import data.civitas.authz.user_context_fetcher
 
@@ -135,12 +136,14 @@ has_permission if {
 	is_authenticated
 }
 
-# User has permission if EVERY required permission is satisfied (AND semantics)
+# User has permission if EVERY required permission is satisfied (AND semantics) and the
+# endpoint's rule on the request facts, if it has one, holds as well (facts_rules.rego).
 has_permission if {
 	count(required_permissions) > 0
 	every perm in required_permissions {
 		user_has_permission(perm)
 	}
+	facts_rules.satisfied
 }
 
 # =============================================================================
@@ -264,8 +267,8 @@ user_has_permission(permission) if {
 # observability note in main.rego).
 #
 # SCOPE NOTE: the collection rule below also grants POST /v1/datasets to a qualifying
-# pool grant, because a pool editor creates Datasets inside their pool. OPA cannot see
-# the target pool in the body; DataSetService confines it to X-Allowed-Pool-Ids.
+# pool grant, because a pool editor creates Datasets inside their pool. Which pool the
+# dataset lands in is decided by facts_rules.dataset_create on the body's datapoolId.
 
 # Resource endpoint: access to a single dataset is granted if the user holds the
 # permission on the dataset's pool.
@@ -316,11 +319,16 @@ qualifying_datapool_ids contains pool_id if {
 
 # Helper: does a DATAPOOL-scoped assignment for target_pool_id carry perm?
 datapool_has_permission(perm, target_pool_id) if {
+	scoped_has_permission(perm, "DATAPOOL", target_pool_id)
+}
+
+# The user holds perm through an assignment on exactly this scope.
+scoped_has_permission(perm, scope_type, scope_id) if {
 	some group in user_context_fetcher.user_context.groups
 	some assignment in group.assignments
 	perm in assignment.permissions
-	assignment.scopeType == "DATAPOOL"
-	assignment.scopeId == target_pool_id
+	assignment.scopeType == scope_type
+	assignment.scopeId == scope_id
 }
 
 # =============================================================================
@@ -338,6 +346,21 @@ is_tenant_scoped(assignment) if {
 # Unscoped: assignment with no scope (scopeType=null)
 is_unscoped(assignment) if {
 	assignment.scopeType == null
+}
+
+# A permission granted tenant-wide: via an explicit TENANT scope or an unscoped assignment.
+holds_tenant_wide(perm) if {
+	some group in user_context_fetcher.user_context.groups
+	some assignment in group.assignments
+	perm in assignment.permissions
+	is_tenant_scoped(assignment)
+}
+
+holds_tenant_wide(perm) if {
+	some group in user_context_fetcher.user_context.groups
+	some assignment in group.assignments
+	perm in assignment.permissions
+	is_unscoped(assignment)
 }
 
 # =============================================================================

@@ -27,6 +27,8 @@ import rego.v1
 mock_config := {
 	"authz_repository_url": "http://test-authz-repo:8091/api/v1/user-context",
 	"dataset_pool_membership_url": "http://test-authz-repo:8091/api/v1/dataset-pool",
+	"datasource_structure_version_url": "http://test-authz-repo:8091/api/v1/datasource-structure-version",
+	"structure_version_url": "http://test-authz-repo:8091/api/v1/structure-version",
 }
 
 # =============================================================================
@@ -38,6 +40,9 @@ encode_userinfo(sub) := base64url.encode_no_pad(json.marshal({"sub": sub}))
 
 # Encode full claims object as base64url X-Userinfo header value
 encode_userinfo_full(claims) := base64url.encode_no_pad(json.marshal(claims))
+
+# Encode body facts as the gateway plugin civitas-request-facts does (status "ok")
+encode_facts(facts) := base64url.encode_no_pad(json.marshal({"v": 1, "status": "ok", "facts": facts}))
 
 # =============================================================================
 # SAMPLE USER CONTEXTS FOR TESTING
