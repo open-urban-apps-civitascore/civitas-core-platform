@@ -1139,7 +1139,9 @@
       },
       "body": {
         "label": "Body",
-        "hint": "Stored in clear text, so do not enter credentials. With a body, the API call needs a Content-Type header."
+        "hint": "Stored in clear text, so do not enter credentials. With a body, the API call needs a Content-Type header.",
+        "contentTypeMissing": "Header Content-Type is missing.",
+        "addContentType": "Add application/json"
       },
       "delete": {
         "title": "Delete API call?",

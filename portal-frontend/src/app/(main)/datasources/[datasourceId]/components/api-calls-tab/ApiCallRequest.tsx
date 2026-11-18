@@ -44,6 +44,10 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
   const hasParameters = queryParameters.fields.length > 0 || headers.fields.length > 0
   const method = apiCall?.method ?? HTTP_METHODS.GET
   const hasBody = HTTP_BODY_METHODS.includes(method)
+  const isContentTypeMissing =
+    hasBody &&
+    !!apiCall?.body?.trim() &&
+    !apiCall.headers.some(header => header.name.trim().toLowerCase() === 'content-type' && header.value.trim())
 
   const revalidateParameterNameCollisions = (editedPath?: string) =>
     void triggerKeepingServerErrors(form, [...getParameterNameCollisionPaths(index)], editedPath ? [editedPath] : [])
@@ -76,6 +80,11 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
       form.setValue(`${apiCallPath}.body`, '', { shouldDirty: true })
       form.clearErrors(`${apiCallPath}.body`)
     }
+  }
+
+  const handleAddContentType = () => {
+    headers.append({ name: 'Content-Type', value: 'application/json' })
+    revalidateBody()
   }
 
   const handleCopyUrl = async () => {
@@ -199,6 +208,7 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
               onRemove={handleHeaderRemove}
               onNameChange={handleHeaderNameChange}
               onValueChange={revalidateBody}
+              hasHeaderSuggestions
             />
           </div>
         )}
@@ -230,6 +240,15 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
             formItemProps={{ className: 'flex flex-col gap-2 pt-2' }}
             className="min-h-32 font-mono text-sm"
           />
+        )}
+
+        {isContentTypeMissing && !isDisabled && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span>{t('body.contentTypeMissing')}</span>
+            <Button type="button" variant="link" className="h-auto px-0" onClick={handleAddContentType}>
+              {t('body.addContentType')}
+            </Button>
+          </div>
         )}
       </CollapsibleContent>
     </Collapsible>

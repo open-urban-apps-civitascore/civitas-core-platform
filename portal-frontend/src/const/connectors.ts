@@ -42,6 +42,15 @@ export const CONNECTION_TEST_HTTP_METHODS: readonly HttpMethod[] = [HTTP_METHODS
 
 export const MAX_HTTP_BODY_LENGTH = 65536
 
+// Suggested header values by lower-case header name; credentials belong to the authentication.
+export const HTTP_HEADER_SUGGESTIONS: Record<string, readonly string[]> = {
+  'content-type': ['application/json', 'application/x-www-form-urlencoded', 'text/plain', 'application/xml'],
+  accept: ['application/json', 'application/geo+json'],
+  'accept-language': ['de', 'en'],
+}
+
+export const HTTP_HEADER_NAME_SUGGESTIONS = ['Content-Type', 'Accept', 'Accept-Language'] as const
+
 export const HTTP_PAGINATION_TYPES = {
   PAGE_NUMBER: 'PAGE_NUMBER',
   LIMIT_OFFSET: 'LIMIT_OFFSET',
