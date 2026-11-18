@@ -224,7 +224,8 @@ public class SchemaImportService {
         String explicitVersion = command.preserveVersion() && version != null && !version.isBlank() ? version : null;
         String pin = registry.storeXsdElement(urn, xsdContent, importRefs, explicitVersion);
         registry.nameArtifact(pin != null ? pin : urn, name);
-        graph.register(pin != null ? pin : urn, importRefs);
+        String node = pin != null ? pin : urn;
+        registry.afterCommit(() -> graph.register(node, importRefs));
 
         // The write itself assigned the version; return its pin (fall back to the import URN
         // only when no pin is available, e.g. a test double).

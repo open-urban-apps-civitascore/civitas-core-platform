@@ -79,23 +79,8 @@ public class ElementCommandService {
         // Register the graph node under the pin the write itself assigned (the current version),
         // so the node key matches what read-time lookups resolve a logical/:latest URN to.
         String node = pin != null && !pin.isBlank() ? pin : updated.path("$id").asText(urn);
-        Set<String> allEdges = new LinkedHashSet<>(refs);
-        allEdges.addAll(associations);
-        publishWritten(node, assignment, () -> graph.register(node, allEdges));
+        registry.afterCommit(() -> graph.registerFromRegistry(node));
         return pin;
-    }
-
-    /**
-     * Publishes a version just written to the dependency graph through {@code publishNewVersion}. An
-     * overwrite instead re-reads its edges from the registry once its transaction commits, because a
-     * rollback keeps the pin it would have changed.
-     */
-    void publishWritten(String node, VersionAssignment assignment, Runnable publishNewVersion) {
-        if (assignment instanceof VersionAssignment.Overwrite) {
-            registry.afterCommit(() -> graph.registerFromRegistry(node));
-        } else {
-            publishNewVersion.run();
-        }
     }
 
     /**
@@ -111,7 +96,8 @@ public class ElementCommandService {
         requireElementUrn(urn);
         Set<String> importRefs = registry.extractImportRefs(xsdContent);
         String pin = registry.storeXsdElement(urn, xsdContent, importRefs, bump);
-        graph.register(pin != null && !pin.isBlank() ? pin : urn, new LinkedHashSet<>(importRefs));
+        String node = pin != null && !pin.isBlank() ? pin : urn;
+        registry.afterCommit(() -> graph.register(node, new LinkedHashSet<>(importRefs)));
         return pin;
     }
 

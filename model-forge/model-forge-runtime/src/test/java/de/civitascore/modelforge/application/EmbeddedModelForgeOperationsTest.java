@@ -270,16 +270,25 @@ class EmbeddedModelForgeOperationsTest {
     }
 
     @Test
-    void saveArtifactDoesNotDoubleRegisterElementKindsInTheGraph() {
-        // Element/XSD register their graph edges inside ElementCommandService, so saveArtifact
-        // must NOT additionally call registerFromRegistry for them (that path resolves refs from
-        // content, not the durable table).
+    void saveArtifactRegistersAnElementInTheGraphOnce() {
         var artifactId = new ArtifactId("urn:core:platform:civitas:element:common:36b5df47-c3f5-86fd-9428-4597d8cd4d36:1.0.0");
 
         operations.saveArtifact(new SaveArtifactCommand(
             artifactId, ArtifactKind.ELEMENT, mapper.createObjectNode().put("type", "object"), VersionBump.PATCH));
 
-        verify(graph, org.mockito.Mockito.never()).registerFromRegistry(org.mockito.ArgumentMatchers.anyString());
+        verify(graph).registerFromRegistry(org.mockito.ArgumentMatchers.anyString());
+        verify(graph, never()).register(anyString(), anySet());
+    }
+
+    @Test
+    void saveArtifactPublishesANewVersionOnlyThroughTheAfterCommitHook() {
+        doNothing().when(registry).afterCommit(any());
+        var artifactId = new ArtifactId("urn:core:platform:civitas:mapping:common:fe3634d2-c828-8bb9-a340-110e93f2b0ed:1.0.0");
+
+        operations.saveArtifact(new SaveArtifactCommand(
+            artifactId, ArtifactKind.MAPPING, mapper.createObjectNode(), VersionBump.PATCH));
+
+        verifyNoInteractions(graph);
     }
 
     @Test

@@ -368,9 +368,9 @@ public class EmbeddedModelForgeOperations implements ModelForge {
      *
      * @return the pin the write returned
      */
-    private String registerWritten(String pin, String requestUrn, VersionAssignment assignment) {
+    private String registerWritten(String pin, String requestUrn) {
         String node = pin != null && !pin.isBlank() ? pin : requestUrn;
-        elementCommandService.publishWritten(node, assignment, () -> dependencyGraph.registerFromRegistry(node));
+        registry.afterCommit(() -> dependencyGraph.registerFromRegistry(node));
         return pin;
     }
 
@@ -582,12 +582,12 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             // DataStructure/DataSet *Refs). registerFromRegistry() then mirrors those durable
             // edges into the in-memory graph so dependencies()/dependents() see them. It is given
             // the pin the write returned, never the request URN.
-            case DATA_STRUCTURE -> registerWritten(registry.storeDataStructure(urn, content, assignment), urn, assignment);
-            case MAPPING -> registerWritten(registry.storeMapping(urn, content, assignment), urn, assignment);
-            case PIPELINE -> registerWritten(registry.storePipeline(urn, content, assignment), urn, assignment);
-            case DATA_SOURCE -> registerWritten(registry.storeDataSource(urn, content, assignment), urn, assignment);
-            case DATA_SINK -> registerWritten(registry.storeDataSink(urn, content, assignment), urn, assignment);
-            case DATA_SET -> registerWritten(registry.storeDataSet(urn, content, assignment), urn, assignment);
+            case DATA_STRUCTURE -> registerWritten(registry.storeDataStructure(urn, content, assignment), urn);
+            case MAPPING -> registerWritten(registry.storeMapping(urn, content, assignment), urn);
+            case PIPELINE -> registerWritten(registry.storePipeline(urn, content, assignment), urn);
+            case DATA_SOURCE -> registerWritten(registry.storeDataSource(urn, content, assignment), urn);
+            case DATA_SINK -> registerWritten(registry.storeDataSink(urn, content, assignment), urn);
+            case DATA_SET -> registerWritten(registry.storeDataSet(urn, content, assignment), urn);
         };
         // Defensive fallback (a registry double may return nothing): the honest unversioned
         // logical URN — deliberately NOT a resolveReference read-back.

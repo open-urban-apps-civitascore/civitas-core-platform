@@ -15,6 +15,7 @@ import de.civitascore.modelforge.contract.CreateArtifactCommand;
 import de.civitascore.modelforge.contract.DependencyQuery;
 import de.civitascore.modelforge.contract.ImportSchemaCommand;
 import de.civitascore.modelforge.contract.OverwriteVersionCommand;
+import de.civitascore.modelforge.contract.SaveArtifactCommand;
 import de.civitascore.modelforge.contract.ValidationFailedException;
 import de.civitascore.modelforge.contract.VersionBump;
 import de.civitascore.modelforge.core.port.RemoteSchemaRepository;
@@ -311,6 +312,24 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
         assertThat(modelForge.dependencies(new DependencyQuery(new ArtifactId(pin))).edges())
             .extracting(edge -> edge.target().value())
             .containsOnly(source);
+    }
+
+    @Test
+    @DisplayName("A new version that rolls back leaves no node in the dependency graph")
+    void rolledBackNewVersionLeavesNoGraphNode() {
+        String source = structure(UUID.randomUUID());
+        String pin = createMapping(source, source);
+        String[] written = new String[1];
+
+        assertThatThrownBy(() -> registry.inTransaction(() -> {
+            written[0] = modelForge.saveArtifact(new SaveArtifactCommand(new ArtifactId(pin),
+                ArtifactKind.MAPPING, mapping(source, structure(UUID.randomUUID())), VersionBump.MINOR))
+                .artifactId().value();
+            throw new IllegalStateException("roll back");
+        })).hasMessage("roll back");
+
+        assertThat(written[0]).isNotEqualTo(pin);
+        assertThat(modelForge.dependencies(new DependencyQuery(new ArtifactId(written[0]))).edges()).isEmpty();
     }
 
     @Test
