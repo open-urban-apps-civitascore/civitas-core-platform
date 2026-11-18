@@ -20,15 +20,23 @@ import {
   cardinalityForDisplay,
   cardinalityForStorage,
   GEOMETRY_TYPES,
+  isPrimitiveType,
   PROPERTY_CARDINALITY_VALUES,
   STRING_FORMATS,
   type StringFormat,
 } from '../../constants/attributeTypes'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
-import { getAttributeNameError, getNextAttributeName, getOtherMemberNames } from '../../services/elementNameService'
+import {
+  type AttributeNameError,
+  getAttributeNameError,
+  getNextAttributeName,
+  getOtherMemberNames,
+  getOtherTypedColumnNames,
+} from '../../services/elementNameService'
 import { canMultiplicityBePrimaryKey } from '../../services/jsonSchemaExportService'
 import { type Attribute, type DatastructureElement, type GeometryType, type PrimitiveType } from '../../types/elements'
+import { AdditionalTypesPicker } from './AdditionalTypesPicker'
 import { SortableAttributeBody } from './SortableAttributeBody'
 
 const ATTRIBUTE_COLUMN_COUNT = 6
@@ -150,13 +158,24 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
     return { ...attribute.meta, gisInfo: { ...attribute.meta?.gisInfo, crs } }
   }
 
+  // More types are only for a primitive type. The new type is always allowed, so it leaves the list.
+  const getAdditionalTypesForTypeChange = (attribute: Attribute, newType: PrimitiveType | GeometryType) => {
+    const remaining = isPrimitiveType(newType)
+      ? (attribute.additionalTypes ?? []).filter(additional => additional !== newType)
+      : []
+    return remaining.length > 0 ? remaining : undefined
+  }
+
   // Only a String value carries a format the editor sets, so another type clears it.
-  const handleTypeChange = (e: string, attribute: Attribute) =>
+  const handleTypeChange = (e: string, attribute: Attribute) => {
+    const newType = e as PrimitiveType | GeometryType
     updateAttribute(attribute.id, {
-      type: e as PrimitiveType | GeometryType,
+      type: newType,
+      additionalTypes: getAdditionalTypesForTypeChange(attribute, newType),
       meta: getMetaForTypeChange(attribute, e),
       ...(e === 'String' ? {} : { format: undefined }),
     })
+  }
 
   // Options for the format dropdown of a String attribute. A stored format outside the list (e.g.
   // `email` from an imported model) stays visible as an extra option, like an unusual cardinality.
@@ -184,10 +203,19 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
     updateNode(nodeId, { attributes: updatedAttributes })
   }
 
-  const duplicateAttributeIds = new Set(
-    element.attributes
-      .filter(attribute => getAttributeNameError(attribute.name, getOtherMemberNames(element.attributes, attribute.id)))
-      .map(attribute => attribute.id),
+  const nameErrorById = new Map(
+    element.attributes.map(attribute => [
+      attribute.id,
+      getAttributeNameError(
+        attribute.name,
+        getOtherMemberNames(element.attributes, attribute.id),
+        getOtherTypedColumnNames(element.attributes, attribute.id),
+      ),
+    ]),
+  )
+  // Each kind of name error is explained once below the table.
+  const nameErrors = [...new Set(nameErrorById.values())].filter(
+    (error): error is AttributeNameError => error !== undefined,
   )
 
   const reorder = (event: DragEndEvent) => {
@@ -217,7 +245,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
           </TableHeader>
           {element.attributes.map((attribute, index) => {
             const number = index + 1
-            const isDuplicate = duplicateAttributeIds.has(attribute.id)
+            const hasNameError = nameErrorById.get(attribute.id) !== undefined
             const canBePrimaryKey = canMultiplicityBePrimaryKey(attribute.multiplicity)
             const rows = (handle?: ReactNode) => (
               <>
@@ -230,7 +258,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
                       className="h-8 px-2 text-xs md:text-xs"
                       disabled={isReadOnly}
                       aria-label={t('nameOf', { number })}
-                      aria-invalid={isDuplicate}
+                      aria-invalid={hasNameError}
                     />
                   </TableCell>
                   <TableCell className="px-1 py-1">
@@ -281,6 +309,24 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
                     </Button>
                   </TableCell>
                 </TableRow>
+
+                {isPrimitiveType(attribute.type) && (
+                  <TableRow className="border-0 hover:bg-transparent">
+                    <TableCell colSpan={ATTRIBUTE_COLUMN_COUNT} className="px-1 pt-0 pb-1">
+                      <AdditionalTypesPicker
+                        attributeId={attribute.id}
+                        type={attribute.type}
+                        additionalTypes={attribute.additionalTypes ?? []}
+                        onChange={additionalTypes =>
+                          updateAttribute(attribute.id, {
+                            additionalTypes: additionalTypes.length > 0 ? additionalTypes : undefined,
+                          })
+                        }
+                        isDisabled={isReadOnly}
+                      />
+                    </TableCell>
+                  </TableRow>
+                )}
 
                 {isGeometryType(attribute.type as string) && (
                   <TableRow className="border-0 hover:bg-transparent">
@@ -374,9 +420,11 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
         <p>{t('legendPrimaryKey')}</p>
       </div>
 
-      {duplicateAttributeIds.size > 0 && (
-        <p className="text-xs text-destructive">{tValidation('duplicateAttribute')}</p>
-      )}
+      {nameErrors.map(error => (
+        <p key={error} className="text-xs text-destructive">
+          {tValidation(error)}
+        </p>
+      ))}
 
       <Button type="button" variant="outline" className="w-full" onClick={addAttribute} disabled={isReadOnly}>
         <Plus className="size-4" />

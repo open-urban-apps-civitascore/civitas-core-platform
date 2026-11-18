@@ -1,6 +1,6 @@
 import type { GroupedOption } from '@/components/select/grouped-select/GroupedSelect'
 
-import type { GeometryType, PrimitiveType } from '../types/elements'
+import type { Attribute, AttributeType, GeometryType, PrimitiveType } from '../types/elements'
 
 // Selectable primitive and geometry types. The `PrimitiveType` /
 // `GeometryType` unions are the source of truth; these lists drive the
@@ -24,6 +24,55 @@ export const GEOMETRY_TYPES: readonly GeometryType[] = [
   'MultiPolygon',
   'GeometryCollection',
 ]
+
+/** The type part of an attribute. */
+type AttributeTypes = Pick<Attribute, 'type' | 'additionalTypes'>
+
+export const isPrimitiveType = (type: AttributeType): type is PrimitiveType =>
+  typeof type === 'string' && (PRIMITIVE_TYPES as readonly string[]).includes(type)
+
+/**
+ * The primitive types a value of the attribute can have when it allows more than one (JSON Schema
+ * `anyOf`): its `type` first, then its additional types. Null when the value has only one type.
+ */
+export const anyOfTypesOf = (attribute: AttributeTypes): PrimitiveType[] | null => {
+  if (!isPrimitiveType(attribute.type) || !attribute.additionalTypes?.length) return null
+  const types = [...new Set([attribute.type, ...attribute.additionalTypes])]
+  return types.length > 1 ? types : null
+}
+
+const VALUE_KINDS: Record<PrimitiveType, 'text' | 'number' | 'boolean'> = {
+  String: 'text',
+  Uuid: 'text',
+  Date: 'text',
+  DateTime: 'text',
+  Integer: 'number',
+  Number: 'number',
+  Boolean: 'boolean',
+}
+
+/**
+ * The names of the typed columns that a PostGIS Data storage adds for the attribute: `<name>_number`
+ * and `<name>_boolean`, when its types are of more than one kind. Mirrors `DataStructureSchema.typedColumns`
+ * of the config adapter, which rejects a Data structure where another attribute has such a name.
+ */
+export const typedColumnNamesOf = (attribute: AttributeTypes & Pick<Attribute, 'name'>): string[] => {
+  const types = anyOfTypesOf(attribute)
+  if (!types) return []
+  const kinds = new Set(types.map(type => VALUE_KINDS[type]))
+  if (kinds.size < 2) return []
+  const names: string[] = []
+  if (kinds.has('number')) names.push(`${attribute.name}_number`)
+  if (kinds.has('boolean')) names.push(`${attribute.name}_boolean`)
+  return names
+}
+
+/** The type of the attribute as the diagram shows it: `String | Number` for more than one type. */
+export const formatAttributeType = (attribute: AttributeTypes): string => {
+  const anyOfTypes = anyOfTypesOf(attribute)
+  if (anyOfTypes) return anyOfTypes.join(' | ')
+  return typeof attribute.type === 'string' ? attribute.type : attribute.type.name
+}
 
 // Shared grouped options for any attribute type dropdown (attribute editor, literal node, ...),
 // so every picker groups and orders types the same way.

@@ -41,6 +41,11 @@ export interface Attribute {
   id: string
   name: string
   type: AttributeType
+  /**
+   * More primitive types a value may have besides `type` (JSON Schema `anyOf`). Only for a
+   * primitive `type`. The attribute holds one value of one of these types, not a list.
+   */
+  additionalTypes?: PrimitiveType[]
   visibility?: Visibility
   isStatic?: boolean
   isId?: boolean

@@ -10,6 +10,7 @@
 package de.civitascore.configadapter.postgis.ddl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -136,6 +137,89 @@ class DataStructureTableMapperTest {
     assertEquals(ColumnType.BOOLEAN, named.get("active").type());
     assertEquals(ColumnType.JSONB, named.get("extra").type());
     assertTrue(named.get("id").isNullable());
+  }
+
+  @Test
+  void anyOfTakesTheSharedTypeOfItsBranches() {
+    Map<String, Object> schema =
+        json(
+            """
+            { "properties": {
+                "mixed":    { "anyOf": [ { "type": "string" }, { "type": "number" },
+                                         { "type": "boolean" } ] },
+                "numeric":  { "anyOf": [ { "type": "integer" }, { "type": "number" } ] },
+                "same":     { "anyOf": [ { "type": "integer" }, { "type": "integer" } ] },
+                "dates":    { "anyOf": [ { "type": "string", "format": "date" },
+                                         { "type": "string", "format": "date-time" } ] },
+                "times":    { "anyOf": [ { "type": "string", "format": "date-time" } ] },
+                "empty":    { "anyOf": [] } },
+              "required": ["mixed"] }
+            """);
+
+    Map<String, ColumnConfig> named =
+        byName(DataStructureTableMapper.deriveColumns(schema, Set.of()));
+
+    assertEquals(ColumnType.TEXT, named.get("mixed").type());
+    assertEquals(Boolean.FALSE, named.get("mixed").nullable());
+    assertEquals(ColumnType.DOUBLE_PRECISION, named.get("numeric").type());
+    assertEquals(ColumnType.BIGINT, named.get("same").type());
+    assertEquals(ColumnType.TEXT, named.get("dates").type());
+    assertEquals(ColumnType.TIMESTAMPTZ, named.get("times").type());
+    assertEquals(ColumnType.TEXT, named.get("empty").type());
+  }
+
+  @Test
+  void textColumnOfAnAnyOfGetsGeneratedTypedColumnsAfterTheStoredColumns() {
+    Map<String, Object> schema =
+        json(
+            """
+            { "properties": {
+                "result":  { "anyOf": [ { "type": "string" }, { "type": "integer" },
+                                        { "type": "number" }, { "type": "boolean" } ] },
+                "flag":    { "anyOf": [ { "type": "string" }, { "type": "boolean" } ] },
+                "numeric": { "anyOf": [ { "type": "integer" }, { "type": "number" } ] },
+                "dates":   { "anyOf": [ { "type": "string", "format": "date" },
+                                        { "type": "string", "format": "date-time" } ] },
+                "name":    { "type": "string" } } }
+            """);
+
+    List<ColumnConfig> columns = DataStructureTableMapper.deriveColumns(schema, Set.of()).columns();
+
+    assertEquals(
+        List.of(
+            "result",
+            "flag",
+            "numeric",
+            "dates",
+            "name",
+            "result_number",
+            "result_boolean",
+            "flag_boolean"),
+        columns.stream().map(ColumnConfig::name).toList());
+    Map<String, ColumnConfig> named =
+        columns.stream().collect(Collectors.toMap(ColumnConfig::name, Function.identity()));
+    assertEquals(ColumnType.DOUBLE_PRECISION, named.get("result_number").type());
+    assertEquals("result", named.get("result_number").generatedFrom());
+    assertEquals(ColumnType.BOOLEAN, named.get("result_boolean").type());
+    assertEquals("flag", named.get("flag_boolean").generatedFrom());
+    assertNull(named.get("result").generatedFrom());
+  }
+
+  @Test
+  void typedColumnNameThatAnotherPropertyUsesIsRejected() {
+    Map<String, Object> schema =
+        json(
+            """
+            { "properties": {
+                "result":        { "anyOf": [ { "type": "string" }, { "type": "number" } ] },
+                "result_number": { "type": "number" } } }
+            """);
+
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> DataStructureTableMapper.deriveColumns(schema, Set.of()));
+    assertTrue(error.getMessage().contains("'result_number'"), error.getMessage());
   }
 
   @Test

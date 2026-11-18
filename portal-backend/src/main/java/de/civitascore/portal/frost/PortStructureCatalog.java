@@ -4,6 +4,7 @@ import static de.civitascore.portal.frost.PortStructureModel.Child.many;
 import static de.civitascore.portal.frost.PortStructureModel.Child.one;
 import static de.civitascore.portal.frost.PortStructureModel.Field.point;
 import static de.civitascore.portal.frost.PortStructureModel.Field.reference;
+import static de.civitascore.portal.frost.PortStructureModel.Field.scalar;
 import static de.civitascore.portal.frost.PortStructureModel.Field.text;
 import static de.civitascore.portal.frost.PortStructureModel.Field.timestamp;
 
@@ -95,8 +96,9 @@ public final class PortStructureCatalog {
    * The measurement inside the chain. It carries no reference of its own: the tree appends every
    * measurement, which is what the generated graph it replaces did.
    *
-   * <p>The result uses the SensorThings string field supported by the Mapping editor. A numeric or
-   * other scalar source value can be converted with {@code toString} before it reaches the sink.
+   * <p>The result is a text, a number, an integer or a boolean, as SensorThings leaves its type
+   * open. FROST stores it with the JSON type it receives, so a numeric result stays a number and a
+   * filter such as {@code result gt 20} compares numbers.
    *
    * <p>Only {@code resultTime} is a point in time. SensorThings lets {@code phenomenonTime} be a
    * period as well and declares {@code validTime} as one, so both stay text: a date-time field
@@ -105,7 +107,7 @@ public final class PortStructureCatalog {
   private static final StaClass TREE_OBSERVATION =
       StaClass.of(
           "Observation",
-          text("result", true),
+          scalar("result", true),
           text("phenomenonTime", false),
           timestamp("resultTime"),
           text("validTime", false),
@@ -155,7 +157,7 @@ public final class PortStructureCatalog {
           List.of(
               StaClass.of(
                   "Observation",
-                  text("result", true),
+                  scalar("result", true),
                   text("phenomenonTime", false),
                   timestamp("resultTime"),
                   text("validTime", false),

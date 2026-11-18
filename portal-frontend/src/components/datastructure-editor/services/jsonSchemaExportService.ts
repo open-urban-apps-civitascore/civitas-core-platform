@@ -11,7 +11,8 @@
  * Diagram -> JSON Schema mapping:
  * - Each class becomes an object schema.
  * - Each attribute becomes a `properties` entry.
- * - Primitive types map to JSON Schema `type`/`format`.
+ * - Primitive types map to JSON Schema `type`/`format`. An attribute that allows more than one
+ *   primitive type maps to an `anyOf` with one such branch per type.
  * - Geometry types map to a GeoJSON-style `$ref`.
  * - Multiplicity `*` / `n..*` becomes an `array` (with `minItems` when the
  *   lower bound is >= 1); required attributes (lower bound >= 1 or `isID`)
@@ -40,7 +41,7 @@
  * rewriting the local pointers to those URNs.
  */
 
-import { GEOMETRY_TYPES } from '../constants/attributeTypes'
+import { anyOfTypesOf, GEOMETRY_TYPES } from '../constants/attributeTypes'
 import type { DatastructureDiagram } from '../types/diagram'
 import type {
   Attribute,
@@ -186,8 +187,11 @@ const typeToSchema = (type: AttributeType, classDefKeyById: Map<string, string>,
  */
 const attributeToSchema = (attr: Attribute, classDefKeyById: Map<string, string>): JsonSchemaObject => {
   const crs = attr.meta?.gisInfo?.crs
-  const baseSchema = typeToSchema(attr.type, classDefKeyById, crs)
-  if (attr.type === 'String' && attr.format) baseSchema.format = attr.format
+  const anyOfTypes = anyOfTypesOf(attr)
+  const baseSchema = anyOfTypes
+    ? { anyOf: anyOfTypes.map(type => ({ ...PRIMITIVE_TYPE_MAP[type] })) }
+    : typeToSchema(attr.type, classDefKeyById, crs)
+  if (!anyOfTypes && attr.type === 'String' && attr.format) baseSchema.format = attr.format
   const { lower, upper } = parseMultiplicity(attr.multiplicity)
 
   let schema: JsonSchemaObject

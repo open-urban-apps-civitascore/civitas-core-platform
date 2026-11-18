@@ -1778,6 +1778,22 @@ class GeoServerSagaHandlerTest {
     }
 
     @Test
+    void addsTheTypedColumnsOfASelectedAttributeWithMoreThanOneType() throws InterruptedException {
+      try (GeoServerSagaHandler handler = createHandler()) {
+        server.enqueue(created());
+
+        provisionLayers(
+            handler,
+            Map.of("layerName", "stations", "attribute", List.of("reading", "id")),
+            Map.of("geom", "EPSG:4326"));
+
+        assertEquals(
+            List.of("geom", "reading", "reading_number", "id"),
+            attributeNames(postedFeatureType(server.takeRequest())));
+      }
+    }
+
+    @Test
     void leadsWithTheGeometryColumnTheLayerPicksAmongSeveral() throws InterruptedException {
       try (GeoServerSagaHandler handler = createHandler()) {
         server.enqueue(created());
@@ -2059,6 +2075,9 @@ class GeoServerSagaHandlerTest {
       String tableName, Map<String, String> geometryCrs) {
     LinkedHashMap<String, Object> properties = new LinkedHashMap<>();
     properties.put("id", Map.of("type", "integer"));
+    // A value with more than one type: its PostGIS table has the typed column reading_number.
+    properties.put(
+        "reading", Map.of("anyOf", List.of(Map.of("type", "string"), Map.of("type", "number"))));
     geometryCrs.forEach((column, crs) -> {
       LinkedHashMap<String, Object> spec = new LinkedHashMap<>();
       spec.put("$ref", "https://geojson.org/schema/Point.json");

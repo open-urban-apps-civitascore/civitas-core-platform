@@ -54,7 +54,21 @@ export interface FieldNode {
   required?: boolean
   /** Whether the field carries the x-core-primaryKey marker (UML {id}); absent = no. */
   primaryKey?: boolean
+  /**
+   * The scalar types a value of the field can have, when the structure allows more than one (JSON
+   * Schema `anyOf`). `type` is then the first of them. Absent = the value has only `type`.
+   */
+  anyOf?: readonly FieldType[]
   children?: FieldNode[]
+}
+
+/** The scalar types a value of the field can have: its `anyOf` types, else its own type. */
+export const valueTypesOf = (field: FieldNode): readonly FieldType[] => field.anyOf ?? [field.type]
+
+/** Whether every value the source field can carry is a value the target field allows. */
+export const fieldTypesCompatible = (source: FieldNode, target: FieldNode): boolean => {
+  const targetTypes = valueTypesOf(target)
+  return valueTypesOf(source).every(type => targetTypes.includes(type))
 }
 
 /**
@@ -91,6 +105,16 @@ export const field = (
   ...(required ? { required } : {}),
   ...(children && children.length > 0 ? { children } : {}),
 })
+
+/**
+ * A field that allows more than one scalar type: `type` is the first of them. Fewer than two
+ * distinct types give a plain field of that type.
+ */
+export const anyOfField = (path: string, name: string, types: readonly FieldType[], required: boolean): FieldNode => {
+  const distinct = [...new Set(types)]
+  const plain = field(path, name, distinct[0], required)
+  return distinct.length > 1 ? { ...plain, anyOf: distinct } : plain
+}
 
 export interface SchemaTree {
   name: string

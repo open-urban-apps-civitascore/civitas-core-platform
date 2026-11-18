@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { FieldNode } from './_types'
 import { SOURCE_NODE_ID, TARGET_NODE_ID } from './compile'
 import type { EndpointInfo, PortInfo } from './status'
-import { computeStatus, findInvalidEdges, findNodeConfigErrors, portsCompatible } from './status'
+import { computeStatus, fieldPortInfo, findInvalidEdges, findNodeConfigErrors, portsCompatible } from './status'
 
 const field = (path: string, type: FieldNode['type'], portType: FieldNode['portType']): [string, FieldNode] => [
   path,
@@ -56,11 +56,53 @@ describe('portsCompatible', () => {
     expect(portsCompatible({ type: 'scalar' }, { type: 'scalar', sub: 'date' })).toBe(true)
   })
 
+  it('lets a target with accepted subtypes take each of them, and only them', () => {
+    const anyOfTarget: PortInfo = { type: 'scalar', sub: 'str', accepts: ['str', 'number', 'bool'] }
+
+    expect(portsCompatible({ type: 'scalar', sub: 'number' }, anyOfTarget)).toBe(true)
+    expect(portsCompatible({ type: 'scalar', sub: 'bool' }, anyOfTarget)).toBe(true)
+    expect(portsCompatible({ type: 'scalar', sub: 'date' }, anyOfTarget)).toBe(false)
+    // An output without a subtype gives no value the target can check.
+    expect(portsCompatible({ type: 'scalar' }, anyOfTarget)).toBe(false)
+  })
+
+  it('lets a source with more than one subtype reach a target only when every subtype fits', () => {
+    const anyOfSource: PortInfo = { type: 'scalar', sub: 'int', anyOf: ['int', 'number'] }
+
+    expect(portsCompatible(anyOfSource, { type: 'scalar', accepts: ['str', 'int', 'number'] })).toBe(true)
+    expect(portsCompatible(anyOfSource, { type: 'scalar', accepts: ['int', 'str'] })).toBe(false)
+    expect(portsCompatible(anyOfSource, { type: 'scalar', sub: 'int' })).toBe(false)
+    // A conversion input without a subtype (toString) takes it.
+    expect(portsCompatible(anyOfSource, { type: 'scalar' })).toBe(true)
+  })
+
   it('rejects a differing category and unresolved endpoints', () => {
     expect(portsCompatible({ type: 'scalar', sub: 'str' }, { type: 'geometry', sub: 'Point' })).toBe(false)
     expect(portsCompatible({ type: 'object' }, { type: 'array' })).toBe(false)
     expect(portsCompatible(null, { type: 'scalar', sub: 'str' })).toBe(false)
     expect(portsCompatible({ type: 'scalar', sub: 'str' }, null)).toBe(false)
+  })
+})
+
+describe('fieldPortInfo', () => {
+  const anyOfField: FieldNode = {
+    path: '$.result',
+    name: 'result',
+    type: 'str',
+    portType: 'scalar',
+    anyOf: ['str', 'number'],
+  }
+
+  it('gives a source field its subtypes as anyOf and a target field its subtypes as accepts', () => {
+    expect(fieldPortInfo(anyOfField, 'source')).toEqual({ type: 'scalar', sub: 'str', anyOf: ['str', 'number'] })
+    expect(fieldPortInfo(anyOfField, 'target')).toEqual({ type: 'scalar', sub: 'str', accepts: ['str', 'number'] })
+  })
+
+  it('gives a single-type field only its subtype', () => {
+    const plain: FieldNode = { path: '$.name', name: 'name', type: 'str', portType: 'scalar' }
+
+    expect(fieldPortInfo(plain, 'source')).toEqual({ type: 'scalar', sub: 'str' })
+    expect(fieldPortInfo(plain, 'target')).toEqual({ type: 'scalar', sub: 'str' })
   })
 })
 

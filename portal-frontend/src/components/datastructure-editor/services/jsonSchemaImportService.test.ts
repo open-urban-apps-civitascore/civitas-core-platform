@@ -887,3 +887,72 @@ describe('importFromJsonSchema — the served model', () => {
     expect(importFromJsonSchema(document).nodes).toHaveLength(2)
   })
 })
+
+describe('an attribute with more than one type', () => {
+  const station = (anyOf: unknown): JsonSchemaObject => ({
+    $ref: '#/$defs/Station',
+    $defs: {
+      Station: {
+        type: 'object',
+        title: 'Station',
+        properties: { reading: { anyOf } },
+      },
+    },
+  })
+
+  const readingOf = (document: JsonSchemaObject) => {
+    const element = importFromJsonSchema(document).nodes[0].data.element
+    return element.type === 'class' ? element.attributes[0] : null
+  }
+
+  it('keeps the types through export and import, also in a list', () => {
+    expectRoundTrip(
+      diagram([
+        {
+          id: 'e1',
+          name: 'Observation',
+          type: 'class',
+          attributes: [
+            {
+              id: 'a1',
+              name: 'result',
+              type: 'String',
+              additionalTypes: ['Integer', 'Boolean', 'Number'],
+              multiplicity: '1..1',
+            },
+            { id: 'a2', name: 'samples', type: 'Number', additionalTypes: ['DateTime'], multiplicity: '*' },
+          ],
+          operations: [],
+        },
+      ]),
+    )
+  })
+
+  it('reads an anyOf of primitive types as the first type and its additional types', () => {
+    const reading = readingOf(
+      station([{ type: 'number' }, { type: 'string', format: 'date-time' }, { type: 'boolean' }]),
+    )
+
+    expect(reading?.type).toBe('Number')
+    expect(reading?.additionalTypes).toEqual(['DateTime', 'Boolean'])
+  })
+
+  it('reads an anyOf with only one distinct type as a plain attribute', () => {
+    const reading = readingOf(station([{ type: 'integer' }, { type: 'integer' }]))
+
+    expect(reading?.type).toBe('Integer')
+    expect(reading?.additionalTypes).toBeUndefined()
+  })
+
+  it.each([
+    ['an object branch', [{ type: 'string' }, { type: 'object' }]],
+    ['an array branch', [{ type: 'string' }, { type: 'array', items: { type: 'string' } }]],
+    ['a geometry branch', [{ type: 'string' }, { $ref: 'https://geojson.org/schema/Point.json' }]],
+    ['a branch without a type', [{ type: 'string' }, {}]],
+    ['an empty anyOf', []],
+    ['an anyOf that is not a list', { type: 'string' }],
+  ])('refuses %s', (_, anyOf) => {
+    expect(() => importFromJsonSchema(station(anyOf))).toThrow(SchemaImportError)
+    expect(() => importFromJsonSchema(station(anyOf))).toThrow(/'reading' has an 'anyOf'/)
+  })
+})

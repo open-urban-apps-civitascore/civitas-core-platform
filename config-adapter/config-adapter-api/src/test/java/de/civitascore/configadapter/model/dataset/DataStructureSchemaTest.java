@@ -399,4 +399,47 @@ class DataStructureSchemaTest {
   void geometryCrsByColumnIsEmptyForNullSchema() {
     assertTrue(DataStructureSchema.geometryCrsByColumn(null).isEmpty());
   }
+
+  @Test
+  void typedColumnsOfAMixedAnyOfNameANumberAndABooleanColumn() {
+    Map<String, Object> spec =
+        json(
+            """
+            { "anyOf": [ { "type": "boolean" }, { "type": "string" }, { "type": "integer" } ] }
+            """);
+
+    assertEquals(
+        Map.of(
+            "reading_number", DataStructureSchema.TypedValue.NUMBER,
+            "reading_boolean", DataStructureSchema.TypedValue.BOOLEAN),
+        DataStructureSchema.typedColumns("reading", spec));
+    assertEquals(
+        List.of("reading_number", "reading_boolean"),
+        List.copyOf(DataStructureSchema.typedColumns("reading", spec).keySet()));
+  }
+
+  @Test
+  void typedColumnsAreEmptyWhenTheBranchesAreOfOneKind() {
+    assertEquals(
+        Map.of(),
+        DataStructureSchema.typedColumns(
+            "v", json("{ \"anyOf\": [ { \"type\": \"integer\" }, { \"type\": \"number\" } ] }")));
+    assertEquals(
+        Map.of(),
+        DataStructureSchema.typedColumns(
+            "v",
+            json(
+                "{ \"anyOf\": [ { \"type\": \"string\", \"format\": \"date\" },"
+                    + " { \"type\": \"string\" } ] }")));
+    assertEquals(Map.of(), DataStructureSchema.typedColumns("v", json("{ \"type\": \"string\" }")));
+    assertEquals(Map.of(), DataStructureSchema.typedColumns("v", json("{ \"anyOf\": [] }")));
+  }
+
+  @Test
+  void typedColumnsOfATextAndAnObjectBranchAreEmpty() {
+    assertEquals(
+        Map.of(),
+        DataStructureSchema.typedColumns(
+            "v", json("{ \"anyOf\": [ { \"type\": \"string\" }, { \"type\": \"object\" } ] }")));
+  }
 }

@@ -2054,11 +2054,16 @@
       "menuTitle": "Export",
       "menuSubtitle": "Export version as file"
     },
+    "attributeTypes": {
+      "additionalTypes": "Also allowed types",
+      "additionalTypesHint": "A value can have one of the selected types. It is one value, not a list."
+    },
     "nameValidation": {
       "required": "Enter a name.",
       "invalidCharacters": "Only letters (a–z, A–Z), digits and underscores are allowed. The first character must be a letter or an underscore.",
       "duplicateElement": "Another element in the diagram already has this name.",
       "duplicateAttribute": "Another attribute of this class already has this name.",
+      "typedColumnName": "Another attribute with more than one type uses this name for its number or boolean column in a Geospatial Data storage.",
       "duplicateEnumValue": "Several values have the same name.",
       "emptyEnumValue": "The value must not be empty.",
       "invalidNames": "At least one name of an element, attribute or enumeration value is not valid or is used more than once."

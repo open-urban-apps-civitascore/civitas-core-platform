@@ -20,7 +20,9 @@ import de.civitascore.configadapter.model.postgis.SchemaPrivilege;
 import de.civitascore.configadapter.model.postgis.TableConfig;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -37,6 +39,12 @@ import java.util.stream.Collectors;
  * </ul>
  */
 public final class PostgisDialect implements SqlDialect {
+
+  /**
+   * A JSON number as text, as NiFi writes a number into a text column. A text that is no number
+   * gives NULL instead of a failed cast.
+   */
+  private static final String JSON_NUMBER_PATTERN = "^-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?$";
 
   private static final String SQLSTATE_DUPLICATE_TABLE = "42P07";
   private static final String SQLSTATE_DUPLICATE_SCHEMA = "42P06";
@@ -58,6 +66,13 @@ public final class PostgisDialect implements SqlDialect {
   public String renderColumn(ColumnConfig column) {
     StringBuilder sb = new StringBuilder();
     sb.append(quoteIdent(column.name())).append(' ').append(renderType(column));
+    if (column.isGenerated()) {
+      // A generated column is NULL for a value of another type, so it is never NOT NULL.
+      return sb.append(" GENERATED ALWAYS AS (")
+          .append(generationExpression(column))
+          .append(") STORED")
+          .toString();
+    }
     if (!column.isNullable()) {
       sb.append(" NOT NULL");
     }
@@ -247,7 +262,54 @@ public final class PostgisDialect implements SqlDialect {
     return state != null && state.startsWith(SQLSTATE_CLASS_CONNECTION);
   }
 
+  /**
+   * The expression of a generated column: the value of its text source column in the type of the
+   * column, or NULL when the text is not a value of that type. Only the quoted source name is taken
+   * from the configuration, so no configuration value reaches the SQL as code.
+   */
+  private String generationExpression(ColumnConfig column) {
+    String source = quoteIdent(column.generatedFrom());
+    return switch (column.type()) {
+      case DOUBLE_PRECISION ->
+          "CASE WHEN "
+              + source
+              + " ~ '"
+              + JSON_NUMBER_PATTERN
+              + "' THEN "
+              + source
+              + "::double precision END";
+      case BOOLEAN ->
+          "CASE WHEN " + source + " IN ('true', 'false') THEN " + source + "::boolean END";
+      default ->
+          throw new IllegalArgumentException(
+              "column '"
+                  + column.name()
+                  + "' cannot be generated as "
+                  + column.type()
+                  + "; only DOUBLE_PRECISION and BOOLEAN can");
+    };
+  }
+
+  /** Rejects a generated column whose source is not a text column of the same table. */
+  private static void requireTextSources(TableConfig table) {
+    Map<String, ColumnType> types = new HashMap<>();
+    for (ColumnConfig column : table.getColumns()) {
+      types.put(column.name(), column.type());
+    }
+    for (ColumnConfig column : table.getColumns()) {
+      if (column.isGenerated() && types.get(column.generatedFrom()) != ColumnType.TEXT) {
+        throw new IllegalArgumentException(
+            "generated column '"
+                + column.name()
+                + "' needs the TEXT column '"
+                + column.generatedFrom()
+                + "' of the same table");
+      }
+    }
+  }
+
   private String buildCreateTableStatement(TableConfig table) {
+    requireTextSources(table);
     List<String> parts = new ArrayList<>();
     for (ColumnConfig column : table.getColumns()) {
       parts.add(renderColumn(column));

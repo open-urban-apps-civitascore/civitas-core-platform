@@ -164,6 +164,56 @@ describe('exportToJsonSchema', () => {
     expect((def.properties as Record<string, unknown>).value).toEqual(expected)
   })
 
+  const withAttributes = (attributes: unknown[]) =>
+    baseDiagram({
+      nodes: [
+        {
+          id: 'node-1',
+          type: 'class',
+          position: { x: 0, y: 0 },
+          data: {
+            element: { id: 'elem-1', name: 'TrafficSensor', type: 'class', attributes, operations: [] },
+            label: 'TrafficSensor',
+          },
+        },
+      ],
+    } as unknown as Partial<DatastructureDiagram>)
+
+  it('maps an attribute with additional types to an anyOf of its primitive types, its own type first', () => {
+    const diagram = withAttributes([
+      { id: 'a1', name: 'result', type: 'String', additionalTypes: ['Number', 'Boolean', 'DateTime'] },
+    ])
+
+    const def = classDef(exportToJsonSchema(diagram), 'TrafficSensor')
+    expect((def.properties as Record<string, unknown>).result).toEqual({
+      anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'string', format: 'date-time' }],
+    })
+    expect(def.required).toEqual(['result'])
+  })
+
+  it('puts the anyOf into the items of a many-valued attribute', () => {
+    const diagram = withAttributes([
+      { id: 'a1', name: 'samples', type: 'Integer', additionalTypes: ['Number'], multiplicity: '*' },
+    ])
+
+    const def = classDef(exportToJsonSchema(diagram), 'TrafficSensor')
+    expect((def.properties as Record<string, unknown>).samples).toEqual({
+      type: 'array',
+      items: { anyOf: [{ type: 'integer' }, { type: 'number' }] },
+    })
+  })
+
+  it('writes a plain type when the additional types repeat the own type or are empty', () => {
+    const diagram = withAttributes([
+      { id: 'a1', name: 'repeated', type: 'Number', additionalTypes: ['Number'] },
+      { id: 'a2', name: 'empty', type: 'Number', additionalTypes: [] },
+    ])
+
+    const properties = classDef(exportToJsonSchema(diagram), 'TrafficSensor').properties as Record<string, unknown>
+    expect(properties.repeated).toEqual({ type: 'number' })
+    expect(properties.empty).toEqual({ type: 'number' })
+  })
+
   it('maps "*" multiplicity attributes to arrays', () => {
     const def = classDef(exportToJsonSchema(baseDiagram()), 'TrafficSensor')
     const properties = def.properties as Record<string, Record<string, unknown>>

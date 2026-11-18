@@ -129,7 +129,16 @@ Column derivation reads the root `properties`, or the property-carrying definiti
 | `object`, `array` | `JSONB` |
 | `$ref` to a GeoJSON schema (`https://geojson.org/schema/<Type>.json`) | geometry column; SRID from the property's `crs` in EPSG form, default `4326` |
 | any other `$ref`, including a local `#/$defs/<Type>` | `JSONB` |
+| `anyOf` | the column of its branches when they all agree; `DOUBLE_PRECISION` when they are all `integer`/`number`; else `TEXT` with typed columns (below) |
 | `string`, unknown | `TEXT` |
+
+An `anyOf` whose branches are of more than one kind (text, number, boolean, other) is stored as `TEXT`, the value
+as NiFi writes it. For a number branch the table also gets `<name>_number DOUBLE PRECISION`, for a boolean branch
+`<name>_boolean BOOLEAN`. Both are stored generated columns: PostgreSQL derives them from the text on each write, and
+a text that is no JSON number or no `true`/`false` gives `NULL`, never a failed write. NiFi ignores them, because
+`PutDatabaseRecord` ignores table columns that the record does not carry. `PROVISION_SINK` rejects a data structure
+where another property has the name of a typed column. The rule is `DataStructureSchema.typedColumns` in
+`config-adapter-api`, which the GeoServer adapter shares.
 
 Geometry is recognized by the GeoJSON-hosted `$ref` alone, so a local `#/$defs/Point` is a nested object, not
 a geometry column. A definition's columns are gathered by following its `allOf` branches and node-level local

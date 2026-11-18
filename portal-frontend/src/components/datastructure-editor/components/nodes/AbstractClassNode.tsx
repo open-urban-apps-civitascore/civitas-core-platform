@@ -2,6 +2,7 @@
 
 import type { NodeProps } from '@xyflow/react'
 
+import { formatAttributeType } from '../../constants/attributeTypes'
 import type { DatastructureNodeData } from '../../types/diagram'
 import type { AbstractClassElement, AttributeType, Parameter } from '../../types/elements'
 import { BaseDatastructureNode, NodeLine, NodeSection } from './BaseDatastructureNode'
@@ -39,7 +40,7 @@ export const AbstractClassNode: React.FC<NodeProps> = ({ data, selected: isSelec
       <NodeSection isEmpty={!element.attributes || element.attributes.length === 0}>
         {element.attributes?.map(attribute => (
           <NodeLine key={attribute.id}>
-            {attribute.name}: {formatTypeName(attribute.type)}
+            {attribute.name}: {formatAttributeType(attribute)}
             {attribute.isId && ' {id}'}
             {attribute.multiplicity && ` [${attribute.multiplicity}]`}
             {attribute.isStatic && ' {static}'}

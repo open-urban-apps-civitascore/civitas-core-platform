@@ -15,6 +15,7 @@ import de.civitascore.configadapter.model.postgis.ColumnType;
 import de.civitascore.configadapter.model.postgis.GeometryColumnConfig;
 import de.civitascore.configadapter.model.postgis.GeometryType;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -36,6 +37,14 @@ import org.slf4j.LoggerFactory;
  * EPSG:25832}), defaulting to 4326 (the GeoServer handler's CRS default). Any other {@code $ref} is
  * a nested object and maps to {@code JSONB}.
  *
+ * <p>A property with an {@code anyOf} holds one value of one of the branch types. Its column has
+ * the type of the branches when they all agree, {@code DOUBLE PRECISION} when they are all numeric,
+ * and {@code TEXT} otherwise. NiFi writes a scalar into a {@code JSONB} column as plain text, so a
+ * text value would not be valid JSON there. A {@code TEXT} column of an {@code anyOf} gets typed
+ * columns that PostgreSQL generates from it ({@link DataStructureSchema#typedColumns}): {@code
+ * <name>_number} and {@code <name>_boolean}. A typed column name that another property already uses
+ * is rejected.
+ *
  * <p>A non-excluded property carrying {@code x-core-primaryKey: true} contributes its name to the
  * table's primary key, in schema property order. A non-scalar column (geometry, {@code JSONB}
  * object/array) cannot back a B-tree primary key, so such a marker is skipped.
@@ -54,6 +63,10 @@ public final class DataStructureTableMapper {
   private static final Logger logger = LoggerFactory.getLogger(DataStructureTableMapper.class);
 
   private static final int DEFAULT_SRID = 4326;
+
+  /** The column types of the JSON Schema number types, which a {@code DOUBLE PRECISION} takes. */
+  private static final Set<ColumnType> NUMERIC_COLUMN_TYPES =
+      EnumSet.of(ColumnType.BIGINT, ColumnType.DOUBLE_PRECISION);
 
   /** Geometry properties reference a GeoJSON schema under this host; the type is the file name. */
   private static final String GEOJSON_SCHEMA_MARKER = "geojson.org/schema/";
@@ -94,6 +107,8 @@ public final class DataStructureTableMapper {
 
     List<ColumnConfig> columns = new ArrayList<>();
     List<GeometryColumnConfig> geometryColumns = new ArrayList<>();
+    // Generated columns follow the stored columns, so the declared columns keep their positions.
+    List<ColumnConfig> typedColumns = new ArrayList<>();
     for (Map.Entry<String, Object> property : properties.entrySet()) {
       String name = property.getKey();
       if (excludedNames.contains(name)) {
@@ -111,9 +126,37 @@ public final class DataStructureTableMapper {
                 name, geometryType, srid != null ? srid : DEFAULT_SRID, null, nullable));
         continue;
       }
-      columns.add(new ColumnConfig(name, columnType(spec), null, null, null, nullable));
+      ColumnType columnType = columnType(spec);
+      columns.add(new ColumnConfig(name, columnType, null, null, null, nullable));
+      if (columnType == ColumnType.TEXT) {
+        typedColumns.addAll(typedColumnsOf(name, spec, properties.keySet()));
+      }
     }
+    columns.addAll(typedColumns);
     return new TableColumns(columns, geometryColumns, primaryKey);
+  }
+
+  /** The generated typed columns of a text column of an {@code anyOf}. */
+  private static List<ColumnConfig> typedColumnsOf(
+      String name, Map<String, Object> spec, Set<String> propertyNames) {
+    List<ColumnConfig> typed = new ArrayList<>();
+    for (Map.Entry<String, DataStructureSchema.TypedValue> column :
+        DataStructureSchema.typedColumns(name, spec).entrySet()) {
+      if (propertyNames.contains(column.getKey())) {
+        throw new IllegalArgumentException(
+            "dataStructure property '"
+                + column.getKey()
+                + "' has the name of the typed column of '"
+                + name
+                + "'; rename the property");
+      }
+      ColumnType type =
+          column.getValue() == DataStructureSchema.TypedValue.NUMBER
+              ? ColumnType.DOUBLE_PRECISION
+              : ColumnType.BOOLEAN;
+      typed.add(ColumnConfig.generated(column.getKey(), type, name));
+    }
+    return typed;
   }
 
   /**
@@ -143,6 +186,9 @@ public final class DataStructureTableMapper {
   }
 
   private static ColumnType columnType(Map<String, Object> spec) {
+    if (spec.get("anyOf") instanceof List<?> anyOf && !anyOf.isEmpty()) {
+      return anyOfColumnType(anyOf);
+    }
     if (spec.containsKey("$ref")) {
       return ColumnType.JSONB; // nested object reference
     }
@@ -169,6 +215,21 @@ public final class DataStructureTableMapper {
       case "object", "array" -> ColumnType.JSONB;
       default -> ColumnType.TEXT;
     };
+  }
+
+  /** The one column type that takes a value of every branch of an {@code anyOf}. */
+  private static ColumnType anyOfColumnType(List<?> anyOf) {
+    Set<ColumnType> branchTypes = EnumSet.noneOf(ColumnType.class);
+    for (Object branch : anyOf) {
+      branchTypes.add(columnType(mapValue(branch)));
+    }
+    if (branchTypes.size() == 1) {
+      return branchTypes.iterator().next();
+    }
+    if (NUMERIC_COLUMN_TYPES.containsAll(branchTypes)) {
+      return ColumnType.DOUBLE_PRECISION;
+    }
+    return ColumnType.TEXT;
   }
 
   private static Map<String, Object> mapValue(Object value) {

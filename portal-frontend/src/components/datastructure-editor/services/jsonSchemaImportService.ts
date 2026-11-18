@@ -10,7 +10,9 @@
  *
  * JSON Schema -> diagram mapping:
  * - Each `$defs` member becomes a class; a member carrying `enum` becomes an enumeration.
- * - A scalar, geometry or external-`$ref` property becomes an attribute.
+ * - A scalar, geometry or external-`$ref` property becomes an attribute. An `anyOf` whose every
+ *   branch is a primitive type gives an attribute with more than one type; any other `anyOf` is
+ *   rejected.
  * - A local `$ref` property becomes a composition, drawn from the part to the container (the
  *   container sits at the diamond end, which is the edge target).
  * - `array` gives the many multiplicity, `minItems`/`maxItems` its bounds, and membership in
@@ -38,6 +40,7 @@ import type {
   DatastructureElement,
   EnumerationElement,
   EnumLiteral,
+  PrimitiveType,
   Relationship,
 } from '../types/elements'
 import { editedKeywordsFor, GEOJSON_REF_BASE, keptKeywords } from './jsonSchemaExportService'
@@ -56,7 +59,7 @@ const COLUMNS_PER_ROW = 4
  * The primitive type a JSON Schema type and format stand for — the export's primitive map read
  * backwards. Null for a type the export never writes.
  */
-const primitiveFor = (type: string, format: string | null): AttributeType | null => {
+const primitiveFor = (type: string, format: string | null): PrimitiveType | null => {
   if (type === 'integer') return 'Integer'
   if (type === 'number') return 'Number'
   if (type === 'boolean') return 'Boolean'
@@ -274,8 +277,8 @@ const attribute = (
   const attr: Attribute = {
     id: crypto.randomUUID(),
     name,
-    type: typeOf(items, name),
     multiplicity: multiplicityText,
+    ...typesOf(items, name),
   }
   const format = asString(items.format)
   if (format && attr.type === 'String') attr.format = format
@@ -294,6 +297,32 @@ const attribute = (
   // Only a mandatory single value can back a key, which is the same rule the export applies.
   if (items['x-core-primaryKey'] === true && !isMany) attr.isId = true
   return attr
+}
+
+/**
+ * The type of an attribute, and its additional types when its schema is an `anyOf` of primitive
+ * types — the export's anyOf read backwards.
+ */
+const typesOf = (schema: JsonSchemaObject, propertyName: string): Pick<Attribute, 'type' | 'additionalTypes'> => {
+  if (schema.anyOf === undefined) return { type: typeOf(schema, propertyName) }
+  const types = primitiveBranchesOf(schema.anyOf, propertyName)
+  const [type, ...additionalTypes] = [...new Set(types)]
+  return additionalTypes.length > 0 ? { type, additionalTypes } : { type }
+}
+
+const primitiveBranchesOf = (anyOf: unknown, propertyName: string): PrimitiveType[] => {
+  const branches = Array.isArray(anyOf) ? anyOf.map(asObject) : []
+  const types = branches.map(branch => {
+    const type = branch && !branch.$ref ? asString(branch.type) : null
+    return type ? primitiveFor(type, asString(branch?.format)) : null
+  })
+  if (types.length === 0 || types.some(type => type === null)) {
+    throw new SchemaImportError(
+      `the property '${propertyName}' has an 'anyOf' that is not a list of primitive types`,
+      'anyOf',
+    )
+  }
+  return types as PrimitiveType[]
 }
 
 const typeOf = (schema: JsonSchemaObject, propertyName: string): AttributeType => {

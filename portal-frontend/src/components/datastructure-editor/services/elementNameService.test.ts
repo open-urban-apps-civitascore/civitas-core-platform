@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { DatastructureNode } from '../types/diagram'
+import type { Attribute } from '../types/elements'
 import {
   getAttributeNameError,
   getElementNameError,
@@ -9,6 +10,7 @@ import {
   getNameSignature,
   getNextAttributeName,
   getNextElementName,
+  getOtherTypedColumnNames,
   hasInvalidNamesInDiagram,
 } from './elementNameService'
 
@@ -164,6 +166,59 @@ describe('getAttributeNameError', () => {
 
   it('accepts a unique name', () => {
     expect(getAttributeNameError('value', ['unit'])).toBeUndefined()
+  })
+
+  it('rejects the name of a typed column of another attribute', () => {
+    expect(getAttributeNameError('result_number', ['result'], ['result_number'])).toBe('typedColumnName')
+  })
+})
+
+describe('typed column names', () => {
+  const observation = (resultName: string, otherName: string, additionalTypes: Attribute['additionalTypes']) =>
+    ({
+      id: 'obs',
+      type: 'class',
+      position: { x: 0, y: 0 },
+      data: {
+        element: {
+          id: 'obs',
+          name: 'Observation',
+          type: 'class',
+          attributes: [
+            { id: 'a1', name: resultName, type: 'String', additionalTypes },
+            { id: 'a2', name: otherName, type: 'Number' },
+          ],
+          operations: [],
+        },
+        label: 'Observation',
+      },
+    }) as unknown as DatastructureNode
+
+  it('marks a class where an attribute takes the typed column name of another', () => {
+    expect(hasInvalidNamesInDiagram([observation('result', 'result_number', ['Number'])])).toBe(true)
+    expect(hasInvalidNamesInDiagram([observation('result', 'result_boolean', ['Number', 'Boolean'])])).toBe(true)
+  })
+
+  it('accepts the name when the attribute has no typed column of that kind', () => {
+    expect(hasInvalidNamesInDiagram([observation('result', 'result_boolean', ['Number'])])).toBe(false)
+    expect(hasInvalidNamesInDiagram([observation('result', 'result_number', undefined)])).toBe(false)
+  })
+
+  it('names the typed columns of the other attributes only', () => {
+    const attributes = [
+      { id: 'a1', name: 'result', type: 'String', additionalTypes: ['Integer', 'Boolean'] },
+      { id: 'a2', name: 'count', type: 'Integer', additionalTypes: ['Number'] },
+    ] as Attribute[]
+
+    expect(getOtherTypedColumnNames(attributes, 'a2')).toEqual(['result_number', 'result_boolean'])
+    // Integer and Number are one kind, so `count` stays a number column without typed columns.
+    expect(getOtherTypedColumnNames(attributes, 'a1')).toEqual([])
+  })
+
+  it('changes the name signature when the types change', () => {
+    expect(getNameSignature([observation('result', 'value', ['Number'])])).not.toBe(
+      getNameSignature([observation('result', 'value', undefined)]),
+    )
   })
 })
 

@@ -66,6 +66,45 @@ describe('modelToSchemaTree', () => {
     expect(tree.fields[0].children?.map(f => f.type)).toEqual(['date', 'datetime', 'uuid', 'number', 'bool'])
   })
 
+  it('reads an anyOf of primitive types as a field that allows each of them', () => {
+    const tree = modelToSchemaTree(
+      wrapperModel({
+        Thing: {
+          type: 'object',
+          properties: {
+            result: { anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }] },
+            samples: { type: 'array', items: { anyOf: [{ type: 'integer' }, { type: 'number' }] } },
+            single: { anyOf: [{ type: 'integer' }] },
+          },
+          required: ['result'],
+        },
+      }),
+      'fallback',
+    )
+    const [result, samples, single] = tree.fields[0].children ?? []
+
+    expect(result).toMatchObject({ type: 'str', anyOf: ['str', 'number', 'bool'], portType: 'scalar', required: true })
+    expect(samples.type).toBe('array')
+    expect(single.type).toBe('int')
+    expect(single.anyOf).toBeUndefined()
+  })
+
+  it('reads an anyOf with a non-primitive branch as str, like any other unknown construct', () => {
+    const tree = modelToSchemaTree(
+      wrapperModel({
+        Thing: {
+          type: 'object',
+          properties: { mixed: { anyOf: [{ type: 'string' }, { type: 'object' }] } },
+        },
+      }),
+      'fallback',
+    )
+    const [mixed] = tree.fields[0].children ?? []
+
+    expect(mixed.type).toBe('str')
+    expect(mixed.anyOf).toBeUndefined()
+  })
+
   it('reads an inline object with no properties and no $ref as str, not an opaque object leaf', () => {
     const tree = modelToSchemaTree(
       wrapperModel({

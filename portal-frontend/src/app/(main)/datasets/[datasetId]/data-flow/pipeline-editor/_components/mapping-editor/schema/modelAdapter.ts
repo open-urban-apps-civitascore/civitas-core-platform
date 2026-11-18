@@ -1,5 +1,5 @@
 import type { FieldNode, FieldType, GeometryType, SchemaTree } from '../_types'
-import { field, isGeometryType } from '../_types'
+import { anyOfField, field, isGeometryType } from '../_types'
 
 /**
  * Builds the mapping editor's field tree from a DataStructure version's persisted JSON-Schema
@@ -42,6 +42,7 @@ interface SchemaNode {
   readonly 'x-core-primaryKey'?: unknown
   readonly properties?: unknown
   readonly allOf?: unknown
+  readonly anyOf?: unknown
   readonly required?: unknown
   readonly type?: unknown
   readonly format?: unknown
@@ -243,6 +244,21 @@ const scalarTypeOf = (node: SchemaNode): FieldType => {
   return 'str'
 }
 
+const PRIMITIVE_JSON_TYPES: ReadonlySet<string> = new Set(['string', 'integer', 'number', 'boolean'])
+
+/**
+ * The scalar types of an `anyOf` whose every branch is a primitive type, as the structure editor
+ * writes it for an attribute that allows more than one type. Null for any other node.
+ */
+const anyOfTypesOf = (node: SchemaNode): FieldType[] | null => {
+  if (!Array.isArray(node.anyOf) || node.anyOf.length === 0) return null
+  const branches = node.anyOf.map(asNode)
+  const isPrimitiveUnion = branches.every(
+    branch => !!branch && !branch.$ref && PRIMITIVE_JSON_TYPES.has(asString(branch.type) ?? ''),
+  )
+  return isPrimitiveUnion ? branches.map(branch => scalarTypeOf(branch as SchemaNode)) : null
+}
+
 const geometryTypeOf = (ref: string): GeometryType | null => {
   const match = GEOJSON_REF.exec(ref)
   return match && isGeometryType(match[1]) ? match[1] : null
@@ -297,7 +313,10 @@ const fieldFor = (
     return field(path, name, 'object', required, children)
   }
 
-  const scalar = field(path, name, scalarTypeOf(node), required)
+  const anyOfTypes = anyOfTypesOf(node)
+  const scalar = anyOfTypes
+    ? anyOfField(path, name, anyOfTypes, required)
+    : field(path, name, scalarTypeOf(node), required)
   // Only a scalar can carry the conceptual primary key — mirrors the engine's isScalar rule.
   return node['x-core-primaryKey'] === true ? { ...scalar, primaryKey: true } : scalar
 }

@@ -392,3 +392,86 @@ describe('AttributeManager reordering', () => {
     readOnly.isReadOnly = false
   })
 })
+
+describe('AttributeManager additional types', () => {
+  beforeEach(() => {
+    updateNode.mockClear()
+    readOnly.isReadOnly = false
+  })
+
+  const typeCombobox = () => within(firstRow()).getAllByRole('combobox')[0]
+
+  it('offers every other primitive type for a primitive attribute', () => {
+    renderManager(elementWith({ type: 'String' }))
+    const group = screen.getByRole('group', { name: 'Also allowed types' })
+
+    expect(within(group).queryByLabelText('String')).not.toBeInTheDocument()
+    expect(within(group).getByLabelText('Number')).toBeInTheDocument()
+    expect(within(group).getByLabelText('Boolean')).toBeInTheDocument()
+  })
+
+  it('adds a checked type in the order of the type list', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+    fireEvent.click(screen.getByLabelText('Boolean'))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', additionalTypes: ['Boolean', 'Number'] })],
+    })
+  })
+
+  it('removes the last unchecked type completely', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+    fireEvent.click(screen.getByLabelText('Number'))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', additionalTypes: undefined })],
+    })
+  })
+
+  it('offers no additional types for a geometry attribute', () => {
+    renderManager(elementWith({ type: 'Point' }))
+
+    expect(screen.queryByRole('group', { name: 'Also allowed types' })).not.toBeInTheDocument()
+  })
+
+  it('drops the additional types when the type changes to a geometry', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+    fireEvent.click(typeCombobox())
+    fireEvent.click(screen.getByRole('option', { name: 'Point' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', type: 'Point', additionalTypes: undefined })],
+    })
+  })
+
+  it('removes the new type from the additional types when the type changes to it', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number', 'Boolean'] }))
+    fireEvent.click(typeCombobox())
+    fireEvent.click(screen.getByRole('option', { name: 'Number' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', type: 'Number', additionalTypes: ['Boolean'] })],
+    })
+  })
+
+  it('disables the additional types in read-only mode', () => {
+    readOnly.isReadOnly = true
+    renderManager(elementWith({ type: 'String' }))
+
+    expect(screen.getByLabelText('Number')).toBeDisabled()
+  })
+
+  it('marks a name that is the typed column of another attribute and explains it once', () => {
+    renderManager({
+      ...elementWith({}),
+      attributes: [
+        { id: 'a1', name: 'result', type: 'String', additionalTypes: ['Number'] },
+        { id: 'a2', name: 'result_number', type: 'Number' },
+      ],
+    })
+
+    expect(screen.getByRole('textbox', { name: 'Name of attribute 2' })).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('textbox', { name: 'Name of attribute 1' })).toHaveAttribute('aria-invalid', 'false')
+    expect(screen.getAllByText(/uses this name for its number or boolean column/)).toHaveLength(1)
+  })
+})

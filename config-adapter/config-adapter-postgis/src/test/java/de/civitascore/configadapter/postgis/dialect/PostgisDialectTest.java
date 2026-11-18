@@ -140,6 +140,74 @@ class PostgisDialectTest {
     }
 
     @Test
+    void generatedColumnsDeriveTheTypedValueFromTheirTextColumn() {
+      TableConfig table = new TableConfig();
+      table.setName("readings");
+      table.setColumns(
+          List.of(
+              new ColumnConfig("reading", ColumnType.TEXT, null, null, null, false),
+              ColumnConfig.generated("reading_number", ColumnType.DOUBLE_PRECISION, "reading"),
+              ColumnConfig.generated("reading_boolean", ColumnType.BOOLEAN, "reading")));
+
+      String createStatement = dialect.createTable(table).get(0);
+
+      assertTrue(
+          createStatement.contains(
+              "\"reading_number\" DOUBLE PRECISION GENERATED ALWAYS AS (CASE WHEN \"reading\""
+                  + " ~ '^-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?$' THEN \"reading\"::double"
+                  + " precision END) STORED"),
+          createStatement);
+      assertTrue(
+          createStatement.contains(
+              "\"reading_boolean\" BOOLEAN GENERATED ALWAYS AS (CASE WHEN \"reading\" IN"
+                  + " ('true', 'false') THEN \"reading\"::boolean END) STORED"),
+          createStatement);
+      assertTrue(createStatement.contains("\"reading\" TEXT NOT NULL"));
+    }
+
+    @Test
+    void generatedColumnQuotesItsSourceName() {
+      TableConfig table = new TableConfig();
+      table.setName("readings");
+      table.setColumns(
+          List.of(
+              new ColumnConfig("a\"b", ColumnType.TEXT, null, null, null, true),
+              ColumnConfig.generated("a_number", ColumnType.DOUBLE_PRECISION, "a\"b")));
+
+      assertTrue(dialect.createTable(table).get(0).contains("WHEN \"a\"\"b\" ~"));
+    }
+
+    @Test
+    void generatedColumnRejectsATypeWithoutAnExpression() {
+      TableConfig table = new TableConfig();
+      table.setName("readings");
+      table.setColumns(
+          List.of(
+              new ColumnConfig("reading", ColumnType.TEXT, null, null, null, true),
+              ColumnConfig.generated("reading_date", ColumnType.DATE, "reading")));
+
+      assertThrows(IllegalArgumentException.class, () -> dialect.createTable(table));
+    }
+
+    @Test
+    void generatedColumnRejectsASourceThatIsNotATextColumnOfTheTable() {
+      TableConfig missing = new TableConfig();
+      missing.setName("readings");
+      missing.setColumns(
+          List.of(
+              ColumnConfig.generated("reading_number", ColumnType.DOUBLE_PRECISION, "reading")));
+      TableConfig numeric = new TableConfig();
+      numeric.setName("readings");
+      numeric.setColumns(
+          List.of(
+              new ColumnConfig("reading", ColumnType.BIGINT, null, null, null, true),
+              ColumnConfig.generated("reading_number", ColumnType.DOUBLE_PRECISION, "reading")));
+
+      assertThrows(IllegalArgumentException.class, () -> dialect.createTable(missing));
+      assertThrows(IllegalArgumentException.class, () -> dialect.createTable(numeric));
+    }
+
+    @Test
     void nullableColumnOmitsNotNullKeyword() {
       TableConfig table =
           tableWithSingleColumn(

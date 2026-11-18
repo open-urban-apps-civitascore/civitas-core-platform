@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { cardinalityForDisplay, cardinalityForStorage, PROPERTY_CARDINALITY_VALUES } from './attributeTypes'
+import {
+  anyOfTypesOf,
+  cardinalityForDisplay,
+  cardinalityForStorage,
+  formatAttributeType,
+  PROPERTY_CARDINALITY_VALUES,
+  typedColumnNamesOf,
+} from './attributeTypes'
 
 describe('cardinalityForDisplay', () => {
   it('shows an unset multiplicity as "1"', () => {
@@ -45,5 +52,55 @@ describe('cardinality round-trip', () => {
       // "1" normalises to undefined; every other value is preserved.
       expect(stored).toBe(value === '1' ? undefined : value)
     }
+  })
+})
+
+describe('anyOfTypesOf', () => {
+  it('lists the own type first, then the additional types without repeats', () => {
+    expect(anyOfTypesOf({ type: 'String', additionalTypes: ['Number', 'String', 'Boolean'] })).toEqual([
+      'String',
+      'Number',
+      'Boolean',
+    ])
+  })
+
+  it('is null for a single type', () => {
+    expect(anyOfTypesOf({ type: 'String' })).toBeNull()
+    expect(anyOfTypesOf({ type: 'String', additionalTypes: [] })).toBeNull()
+    expect(anyOfTypesOf({ type: 'String', additionalTypes: ['String'] })).toBeNull()
+  })
+
+  it('ignores additional types on a geometry or a class reference', () => {
+    expect(anyOfTypesOf({ type: 'Point', additionalTypes: ['Number'] })).toBeNull()
+    expect(anyOfTypesOf({ type: { id: 'c1', name: 'Address' }, additionalTypes: ['Number'] })).toBeNull()
+  })
+})
+
+describe('formatAttributeType', () => {
+  it('joins more than one type with a bar', () => {
+    expect(formatAttributeType({ type: 'String', additionalTypes: ['Number'] })).toBe('String | Number')
+  })
+
+  it('shows a single type and a class reference by name', () => {
+    expect(formatAttributeType({ type: 'Integer' })).toBe('Integer')
+    expect(formatAttributeType({ type: { id: 'c1', name: 'Address' } })).toBe('Address')
+  })
+})
+
+describe('typedColumnNamesOf', () => {
+  it('names a number and a boolean column when the types are of more than one kind', () => {
+    expect(typedColumnNamesOf({ name: 'result', type: 'String', additionalTypes: ['Integer', 'Boolean'] })).toEqual([
+      'result_number',
+      'result_boolean',
+    ])
+    expect(typedColumnNamesOf({ name: 'flag', type: 'Boolean', additionalTypes: ['DateTime'] })).toEqual([
+      'flag_boolean',
+    ])
+  })
+
+  it('names no column for a single kind or a single type', () => {
+    expect(typedColumnNamesOf({ name: 'count', type: 'Integer', additionalTypes: ['Number'] })).toEqual([])
+    expect(typedColumnNamesOf({ name: 'when', type: 'Date', additionalTypes: ['DateTime'] })).toEqual([])
+    expect(typedColumnNamesOf({ name: 'name', type: 'String' })).toEqual([])
   })
 })

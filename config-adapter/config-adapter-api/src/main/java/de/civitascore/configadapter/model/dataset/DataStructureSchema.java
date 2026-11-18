@@ -269,6 +269,69 @@ public final class DataStructureSchema {
     return ref != null && ref.contains(GEOJSON_SCHEMA_MARKER);
   }
 
+  /** The value type of a typed column that the database derives from an {@code anyOf} value. */
+  public enum TypedValue {
+    /** An {@code integer} or {@code number} branch; the column suffix is {@code _number}. */
+    NUMBER("_number"),
+    /** A {@code boolean} branch; the column suffix is {@code _boolean}. */
+    BOOLEAN("_boolean");
+
+    private final String suffix;
+
+    TypedValue(String suffix) {
+      this.suffix = suffix;
+    }
+
+    /** The name of the typed column of the attribute {@code attributeName}. */
+    public String columnName(String attributeName) {
+      return attributeName + suffix;
+    }
+  }
+
+  /**
+   * The typed columns of an attribute whose value has more than one type (JSON Schema {@code
+   * anyOf}), as typed column name to value type, in the order of {@link TypedValue}.
+   *
+   * <p>An attribute gets typed columns only when its branches are of more than one kind (text,
+   * number, boolean, other), because only then is its own column text. Each number or boolean kind
+   * gives one typed column. Empty for any other property.
+   */
+  public static Map<String, TypedValue> typedColumns(
+      String attributeName, Map<String, Object> spec) {
+    if (!(spec.get("anyOf") instanceof List<?> anyOf) || anyOf.isEmpty()) {
+      return Map.of();
+    }
+    Set<String> kinds = new HashSet<>();
+    for (Object branch : anyOf) {
+      kinds.add(branchKind(mapValue(branch)));
+    }
+    if (kinds.size() < 2) {
+      return Map.of();
+    }
+    Map<String, TypedValue> typed = new LinkedHashMap<>();
+    for (TypedValue value : TypedValue.values()) {
+      if (kinds.contains(value.name())) {
+        typed.put(value.columnName(attributeName), value);
+      }
+    }
+    return typed;
+  }
+
+  /** The kind of an {@code anyOf} branch: NUMBER, BOOLEAN, TEXT or OTHER. */
+  private static String branchKind(Map<String, Object> branch) {
+    if (branch.containsKey("$ref")) {
+      return "OTHER";
+    }
+    String type = stringValue(branch.get("type"));
+    if ("integer".equals(type) || "number".equals(type)) {
+      return TypedValue.NUMBER.name();
+    }
+    if ("boolean".equals(type)) {
+      return TypedValue.BOOLEAN.name();
+    }
+    return "string".equals(type) ? "TEXT" : "OTHER";
+  }
+
   /**
    * Whether a property spec maps to a scalar value. A {@code $ref} (a GeoJSON geometry or a nested
    * object) and an {@code object}/{@code array} type are non-scalar; everything else is scalar.

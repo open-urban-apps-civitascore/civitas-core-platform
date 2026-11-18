@@ -544,7 +544,8 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
       // the geometry column's SRID), not auto-detected by GeoServer — its REST feature-type
       // creation does not read the native CRS from the store, so without this the layer stays
       // invalid under REPROJECT_TO_DECLARED.
-      Map<String, String> geometryCrs = geometryCrsOf(sinkDataStructures.get(nativeName));
+      Map<String, Object> dataStructure = sinkDataStructures.get(nativeName);
+      Map<String, String> geometryCrs = geometryCrsOf(dataStructure);
       String nativeCrs = resolveNativeCrs(layer, layerName, crs, geometryCrs);
       // Forward the portal's native bounding box (tagged with the native CRS) so the published
       // layer has a usable extent; absent → GeoServer computes it itself.
@@ -568,7 +569,7 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
               crs,
               nativeCrs,
               nativeBBox,
-              publishedFields(layer, layerName, geometryCrs));
+              publishedFields(layer, layerName, geometryCrs, typedColumnsOf(dataStructure)));
       upsertFeatureType(
           workspaceName, datastoreName, layerName, payload, recalculateFor(nativeBBox));
       if ((defaultStyle != null && !defaultStyle.isBlank()) || !alternativeStyles.isEmpty()) {
@@ -715,6 +716,33 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
         : DataStructureSchema.geometryCrsByColumn(dataStructure);
   }
 
+  /**
+   * The typed columns that the PostGIS table has for each attribute whose value has more than one
+   * type ({@link DataStructureSchema#typedColumns}), by attribute name.
+   */
+  private static Map<String, List<String>> typedColumnsOf(Map<String, Object> dataStructure) {
+    if (dataStructure == null || dataStructure.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, List<String>> typed = new LinkedHashMap<>();
+    DataStructureSchema.resolveDefinition(dataStructure)
+        .properties()
+        .forEach((name, spec) -> {
+          Map<String, Object> property = spec instanceof Map<?, ?> map ? castMap(map) : Map.of();
+          List<String> columns =
+              List.copyOf(DataStructureSchema.typedColumns(name, property).keySet());
+          if (!columns.isEmpty()) {
+            typed.put(name, columns);
+          }
+        });
+    return typed;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> castMap(Map<?, ?> map) {
+    return (Map<String, Object>) map;
+  }
+
   /** The layer's {@code geometryColumnRef} if it names a geometry, else the only geometry. */
   private static String selectGeometryColumn(
       Map<String, Object> layer, String layerName, Map<String, String> geometryCrs) {
@@ -760,15 +788,24 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
   /**
    * Title (else the layer name), abstract, CQL filter and the geometry column followed by the
    * selected attributes; always sent, empty when cleared, because a feature-type PUT keeps omitted
-   * fields.
+   * fields. A selected attribute brings its typed columns along, so a layer can filter and style a
+   * value with more than one type by its number or boolean.
    */
   private static Map<String, Object> publishedFields(
-      Map<String, Object> layer, String layerName, Map<String, String> geometryCrs) {
+      Map<String, Object> layer,
+      String layerName,
+      Map<String, String> geometryCrs,
+      Map<String, List<String>> typedColumns) {
     String title = stringValue(layer, TITLE);
     List<String> attributes = new ArrayList<>();
     for (String attribute : stringList(layer, ATTRIBUTE)) {
-      if (!attribute.isBlank() && !attributes.contains(attribute)) {
-        attributes.add(attribute);
+      if (attribute.isBlank()) {
+        continue;
+      }
+      for (String column : withTypedColumns(attribute, typedColumns)) {
+        if (!attributes.contains(column)) {
+          attributes.add(column);
+        }
       }
     }
     if (!attributes.isEmpty()) {
@@ -785,6 +822,15 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
         ATTRIBUTES,
         Map.of(ATTRIBUTE, attributes.stream().map(name -> Map.of(NAME, name)).toList()));
     return fields;
+  }
+
+  /** The attribute followed by its typed columns. */
+  private static List<String> withTypedColumns(
+      String attribute, Map<String, List<String>> typedColumns) {
+    List<String> columns = new ArrayList<>();
+    columns.add(attribute);
+    columns.addAll(typedColumns.getOrDefault(attribute, List.of()));
+    return columns;
   }
 
   // ── Payload type guards ─────────────────────────────────────────────────────
