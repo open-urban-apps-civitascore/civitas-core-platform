@@ -22,6 +22,8 @@ import { buildSessionFromVersion, sortVersionsDesc, versionLabel } from '@/utils
 interface UseDatastructureEditorInput {
   datastructure: Datastructure
   isEnabled: boolean
+  isPageReadOnly: boolean
+  canRelease: boolean
 }
 
 interface VersionMetadata {
@@ -47,7 +49,7 @@ const createUnloadedSession = (version: DatastructureVersionSummary, label: stri
 })
 
 export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
-  const { datastructure, isEnabled } = input
+  const { datastructure, isEnabled, isPageReadOnly, canRelease } = input
   const tCommon = useTranslations('common')
   const sessionManager = useMultiSessionManager({ shouldStartWithoutSession: true })
   const {
@@ -61,7 +63,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     switchToSession,
   } = sessionManager
   const [loadedVersions, setLoadedVersions] = useState<Record<string, DatastructureVersion>>({})
-  const [initialMetadata, setInitialMetadata] = useState<Record<string, VersionMetadata>>({})
+  const [savedMetadata, setSavedMetadata] = useState<Record<string, VersionMetadata>>({})
   const [metadata, setMetadata] = useState<Record<string, VersionMetadata>>({})
   const [isDraftBlockedNoticeOpen, setIsDraftBlockedNoticeOpen] = useState(false)
 
@@ -83,7 +85,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
       ...Object.fromEntries(sortedVersions.map(version => [version.id, metadataOf(version)])),
       ...previous,
     })
-    setInitialMetadata(addMissingMetadata)
+    setSavedMetadata(addMissingMetadata)
     setMetadata(addMissingMetadata)
   }, [sortedVersions, addSession, tCommon])
 
@@ -140,14 +142,14 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
         ...previous,
         [versionId]: { ...(previous[versionId] ?? NEW_VERSION_METADATA), [field]: value },
       }))
-      const initialValue = (initialMetadata[versionId] ?? NEW_VERSION_METADATA)[field]
-      if (value === initialValue) {
+      const savedValue = (savedMetadata[versionId] ?? NEW_VERSION_METADATA)[field]
+      if (value === savedValue) {
         markFieldClean(versionId, field)
       } else {
         markSessionDirty(versionId, field)
       }
     },
-    [initialMetadata, markFieldClean, markSessionDirty],
+    [savedMetadata, markFieldClean, markSessionDirty],
   )
 
   const setDescription = useCallback(
@@ -173,10 +175,26 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   const startEmptyVersion = useCallback(() => {
     const session = createEmptySession(tCommon('status.DRAFT'))
     addSession(session, { index: 0, shouldActivate: true })
-    setInitialMetadata(previous => ({ ...previous, [session.id]: NEW_VERSION_METADATA }))
+    setSavedMetadata(previous => ({ ...previous, [session.id]: NEW_VERSION_METADATA }))
     setMetadata(previous => ({ ...previous, [session.id]: NEW_VERSION_METADATA }))
     markSessionDirty(session.id, 'model')
   }, [addSession, markSessionDirty, tCommon])
+
+  const isSavedAvailable = useCallback(
+    (versionId: string) =>
+      (savedMetadata[versionId] ?? NEW_VERSION_METADATA).status === DATASTRUCTURE_STATUS_TYPES.AVAILABLE,
+    [savedMetadata],
+  )
+
+  const isModelReadOnly = useCallback(
+    (versionId: string) => isPageReadOnly || isSavedAvailable(versionId),
+    [isPageReadOnly, isSavedAvailable],
+  )
+
+  const isStatusReadOnly = useCallback(
+    (versionId: string) => isPageReadOnly || (isSavedAvailable(versionId) && !canRelease),
+    [canRelease, isPageReadOnly, isSavedAvailable],
+  )
 
   const closeDraftBlockedNotice = useCallback(() => setIsDraftBlockedNoticeOpen(false), [])
 
@@ -216,5 +234,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     getVersionFormData,
     isDraftBlockedNoticeOpen,
     closeDraftBlockedNotice,
+    isModelReadOnly,
+    isStatusReadOnly,
   }
 }

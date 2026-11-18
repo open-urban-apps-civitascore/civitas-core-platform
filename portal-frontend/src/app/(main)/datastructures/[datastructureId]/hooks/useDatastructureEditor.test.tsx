@@ -83,12 +83,19 @@ const fail = async (versionId: string) => {
   await act(async () => pendingResponses[versionId].shift()!.reject(new Error('request failed')))
 }
 
-const renderEditorHook = (datastructure: Datastructure, isEnabled = true) => {
+interface RenderOptions {
+  isEnabled?: boolean
+  isPageReadOnly?: boolean
+  canRelease?: boolean
+}
+
+const renderEditorHook = (datastructure: Datastructure, options: RenderOptions = {}) => {
+  const { isEnabled = true, isPageReadOnly = false, canRelease = true } = options
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
-  return renderHook(props => useDatastructureEditor({ datastructure, isEnabled: props.isEnabled }), {
+  return renderHook(props => useDatastructureEditor({ ...props, datastructure, isPageReadOnly, canRelease }), {
     wrapper,
     initialProps: { isEnabled },
   })
@@ -116,7 +123,7 @@ describe('useDatastructureEditor', () => {
   it('creates one unloaded session per version, sorted by version number with the unnumbered first', async () => {
     const { result } = renderEditorHook(
       datastructureOf([summaryOf('v1', '1.0.0'), summaryOf('draft', null), summaryOf('v10', '10.0.0')]),
-      false,
+      { isEnabled: false },
     )
 
     await waitFor(() => expect(result.current.sessionManager.sessions).toHaveLength(3))
@@ -129,7 +136,7 @@ describe('useDatastructureEditor', () => {
   })
 
   it('loads nothing while it is not enabled', async () => {
-    const { result } = renderEditorHook(twoVersions, false)
+    const { result } = renderEditorHook(twoVersions, { isEnabled: false })
 
     await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v2'))
     expect(apiRequest).not.toHaveBeenCalled()
@@ -238,7 +245,7 @@ describe('useDatastructureEditor', () => {
   })
 
   it('loads the active session once it is enabled', async () => {
-    const { result, rerender } = renderEditorHook(twoVersions, false)
+    const { result, rerender } = renderEditorHook(twoVersions, { isEnabled: false })
     await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v2'))
 
     rerender({ isEnabled: true })
@@ -249,7 +256,7 @@ describe('useDatastructureEditor', () => {
   })
 
   it('activates the first session when the active one is removed', async () => {
-    const { result } = renderEditorHook(twoVersions, false)
+    const { result } = renderEditorHook(twoVersions, { isEnabled: false })
     await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v2'))
     act(() => result.current.selectVersion('v1'))
 
@@ -418,6 +425,66 @@ describe('useDatastructureEditor', () => {
 
       const newId = result.current.sessionManager.activeSessionId!
       expect(result.current.getVersionFormData(newId)).toMatchObject({ id: '', version: '' })
+    })
+  })
+
+  describe('read-only flags', () => {
+    const draftAndAvailable = datastructureOf([
+      summaryOf('draft', null),
+      { ...summaryOf('v1', '1.0.0'), dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.AVAILABLE },
+    ])
+
+    const flagsOf = (result: { current: ReturnType<typeof useDatastructureEditor> }, versionId: string) => ({
+      isModelReadOnly: result.current.isModelReadOnly(versionId),
+      isStatusReadOnly: result.current.isStatusReadOnly(versionId),
+    })
+
+    it('lets a draft be edited in edit mode', () => {
+      const { result } = renderEditorHook(draftAndAvailable, { isEnabled: false })
+
+      expect(flagsOf(result, 'draft')).toEqual({ isModelReadOnly: false, isStatusReadOnly: false })
+    })
+
+    it('protects model and status outside edit mode', () => {
+      const { result } = renderEditorHook(draftAndAvailable, { isEnabled: false, isPageReadOnly: true })
+
+      expect(flagsOf(result, 'draft')).toEqual({ isModelReadOnly: true, isStatusReadOnly: true })
+      expect(flagsOf(result, 'v1')).toEqual({ isModelReadOnly: true, isStatusReadOnly: true })
+    })
+
+    it('protects the model of a saved available version but lets its status go back to draft', async () => {
+      const { result } = renderEditorHook(draftAndAvailable, { isEnabled: false })
+
+      await waitFor(() => expect(flagsOf(result, 'v1')).toEqual({ isModelReadOnly: true, isStatusReadOnly: false }))
+    })
+
+    it('protects model and status of a saved available version without the release permission', async () => {
+      const { result } = renderEditorHook(draftAndAvailable, { isEnabled: false, canRelease: false })
+
+      await waitFor(() => expect(flagsOf(result, 'v1')).toEqual({ isModelReadOnly: true, isStatusReadOnly: true }))
+    })
+
+    it('keeps the model of a saved available version protected while its change to draft is not saved', async () => {
+      const { result } = renderEditorHook(draftAndAvailable)
+      act(() => result.current.selectVersion('v1'))
+      await respond('v1')
+      await waitFor(() => expect(result.current.isActiveSessionReady).toBe(true))
+
+      act(() => result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.DRAFT))
+
+      expect(result.current.getVersionMetadata('v1').status).toBe(DATASTRUCTURE_STATUS_TYPES.DRAFT)
+      expect(flagsOf(result, 'v1')).toEqual({ isModelReadOnly: true, isStatusReadOnly: false })
+    })
+
+    it('keeps the flags of the saved status while a changed status is not saved', async () => {
+      const { result } = renderEditorHook(draftAndAvailable)
+      await respond('draft')
+      await waitFor(() => expect(result.current.isActiveSessionReady).toBe(true))
+
+      act(() => result.current.setStatus('draft', DATASTRUCTURE_STATUS_TYPES.AVAILABLE))
+
+      expect(result.current.getVersionMetadata('draft').status).toBe(DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+      expect(flagsOf(result, 'draft')).toEqual({ isModelReadOnly: false, isStatusReadOnly: false })
     })
   })
 })

@@ -13,10 +13,7 @@ import PageEditControls from '@/components/page-edit-controls/PageEditControls'
 import { PageHeader } from '@/components/page-header/PageHeader'
 import { Tab } from '@/components/segmented-control-bar/SegmentedControlBar'
 import { Form } from '@/components/ui/form'
-import { usePermissions } from '@/hooks/use-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
-import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
-import { PERMISSION_NAMES } from '@/types/currentUser'
 import { Datastructure, DatastructureTab } from '@/types/datastructures'
 import { mapDatastructureVersionsApiToListData } from '@/utils/datastructures'
 
@@ -53,16 +50,24 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
   const pathname = usePathname()
 
   const tCommon = useTranslations('common')
-  const { hasScopedPermission } = usePermissions()
-  const canEdit = hasScopedPermission(
-    PERMISSION_NAMES.DATASTRUCTURE_UPDATE,
-    ASSIGNMENT_SCOPE_TYPES.DATASTRUCTURE,
-    datastructure.id,
-  )
 
   const [isExitModalOpen, setIsExitModalOpen] = useState(false)
-  const [isReadOnly, setIsReadOnly] = useState(searchParams.get('mode') !== 'edit' || !canEdit)
   const [assignedGroups, setAssignedGroups] = useState<GroupRoleAssignmentTable[]>(initialAssignments)
+
+  const {
+    areAssignmentsDirty,
+    canEdit,
+    completedTabs,
+    form: datastructureForm,
+    isConfirmButtonDisabled,
+    isLoading,
+    resetToInitialState,
+    saveDatastructure,
+    selectedTab,
+    setSelectedTab,
+  } = useDatastructure({ datastructure, assignedGroups, initialAssignments })
+
+  const [isReadOnly, setIsReadOnly] = useState(searchParams.get('mode') !== 'edit' || !canEdit)
 
   useEffect(() => {
     setIsReadOnly(searchParams.get('mode') !== 'edit' || !canEdit)
@@ -82,18 +87,6 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     },
     [pathname, searchParams, router],
   )
-
-  const {
-    areAssignmentsDirty,
-    completedTabs,
-    form: datastructureForm,
-    isConfirmButtonDisabled,
-    isLoading,
-    resetToInitialState,
-    saveDatastructure,
-    selectedTab,
-    setSelectedTab,
-  } = useDatastructure({ datastructure, assignedGroups, initialAssignments })
 
   const hasUnsavedChanges = datastructureForm.formState.isDirty || areAssignmentsDirty
 

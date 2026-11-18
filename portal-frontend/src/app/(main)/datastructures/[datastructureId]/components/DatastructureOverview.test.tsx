@@ -47,9 +47,13 @@ const mockForm = {
   resetField: vi.fn(),
 }
 
+const datastructureRights = vi.hoisted(() => ({ canEdit: true, canRelease: false }))
+
 vi.mock('../hooks/useDatastructure', () => ({
   useDatastructure: () => ({
     areAssignmentsDirty: false,
+    canEdit: datastructureRights.canEdit,
+    canRelease: datastructureRights.canRelease,
     completedTabs: [],
     form: mockForm,
     isConfirmButtonDisabled: true,
@@ -183,19 +187,20 @@ describe('DatastructureOverview', () => {
     vi.clearAllMocks()
     mockSearchParams = new URLSearchParams()
     mockForm.formState.isDirty = false
+    datastructureRights.canEdit = true
+    datastructureRights.canRelease = false
     mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE, PERMISSION_NAMES.ASSIGNMENT_READ])
   })
 
   describe('Permission gating', () => {
     describe('Edit button (canUpdate)', () => {
-      it('shows Edit button when user has DATASTRUCTURE_UPDATE permission', () => {
-        mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE])
+      it('shows Edit button when the user may edit the data structure', () => {
         render(<DatastructureOverview {...defaultProps} />)
         expect(screen.getByTestId('editButton')).toBeInTheDocument()
       })
 
-      it('hides Edit button when user lacks DATASTRUCTURE_UPDATE permission', () => {
-        mockCurrentUser([])
+      it('hides Edit button when the user may not edit the data structure', () => {
+        datastructureRights.canEdit = false
         render(<DatastructureOverview {...defaultProps} />)
         expect(screen.queryByTestId('editButton')).not.toBeInTheDocument()
       })
@@ -215,7 +220,6 @@ describe('DatastructureOverview', () => {
       })
 
       it('shows Edit button for a datastructure with an available version without the RELEASE permission', () => {
-        mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE])
         const withAvailableVersion = {
           ...datastructure,
           dataStructureVersions: [
@@ -257,8 +261,8 @@ describe('DatastructureOverview', () => {
       expect(screen.getByTestId('basicInfoTab')).toHaveAttribute('data-readonly', 'false')
     })
 
-    it('stays in read-only mode when mode=edit param is present but the user lacks DATASTRUCTURE_UPDATE', () => {
-      mockCurrentUser([])
+    it('stays in read-only mode when mode=edit param is present but the user may not edit the data structure', () => {
+      datastructureRights.canEdit = false
       mockSearchParams = new URLSearchParams('mode=edit')
       render(<DatastructureOverview {...defaultProps} />)
       expect(screen.getByTestId('basicInfoTab')).toHaveAttribute('data-readonly', 'true')
