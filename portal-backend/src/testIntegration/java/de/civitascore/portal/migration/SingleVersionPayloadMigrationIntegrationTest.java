@@ -48,8 +48,10 @@ class SingleVersionPayloadMigrationIntegrationTest {
   private static final String KEPT_SINK_VERSION = "b5000000-0000-4000-8000-000000000022";
   private static final String KEPT_SOURCE_VERSION = "b5000000-0000-4000-8000-000000000032";
   private static final String KEPT_MAPPING_VERSION = "b5000000-0000-4000-8000-000000000042";
-  private static final String MIGRATION =
-      "db/migration/V1_2_31__single_version_payload_artifacts.sql";
+  private static final List<String> MIGRATIONS =
+      List.of(
+          "db/model-forge/migration/V3__single_version_payload_artifacts.sql",
+          "db/migration/V1_2_31__single_version_payload_artifacts.sql");
 
   private static PostgreSQLContainer postgres;
   private static JdbcClient jdbc;
@@ -64,6 +66,7 @@ class SingleVersionPayloadMigrationIntegrationTest {
     prepare(dataSource, "migration/multi-version-payloads.sql");
     highWaterBefore = highWater(jdbc);
 
+    registryFlyway(dataSource).load().migrate();
     portalFlyway(dataSource).load().migrate();
   }
 
@@ -168,8 +171,10 @@ class SingleVersionPayloadMigrationIntegrationTest {
 
     try (Connection connection = dataSource("test").getConnection();
         var statement = connection.createStatement()) {
-      statement.execute(
-          new ClassPathResource(MIGRATION).getContentAsString(StandardCharsets.UTF_8));
+      for (String migration : MIGRATIONS) {
+        statement.execute(
+            new ClassPathResource(migration).getContentAsString(StandardCharsets.UTF_8));
+      }
     }
 
     assertThat(registryState()).isEqualTo(before);
@@ -209,28 +214,26 @@ class SingleVersionPayloadMigrationIntegrationTest {
     prepare(dataSource, "migration/multi-version-payloads.sql");
     JdbcClient.create(dataSource).sql(corruption).update();
 
-    assertThatThrownBy(() -> portalFlyway(dataSource).load().migrate())
+    assertThatThrownBy(() -> registryFlyway(dataSource).load().migrate())
         .isInstanceOf(FlywayException.class)
         .hasMessageContaining(reason);
     assertThat(
             JdbcClient.create(dataSource)
-                .sql("SELECT model_urn FROM pipelines")
-                .query(String.class)
+                .sql(
+                    """
+                    SELECT count(*) FROM model_forge.artifact_version
+                    WHERE artifact_id = 'a5000000-0000-4000-8000-000000000001'
+                    """)
+                .query(Long.class)
                 .single())
-        .as("the portal rows roll back with the registry rows")
-        .isEqualTo(PIPELINE + ":1.2.0");
+        .as("a refused migration deletes no version")
+        .isEqualTo(3);
   }
 
-  /** Portal at V1_2_30 and Model Forge at V2, the state the migration starts from, plus rows. */
+  /** Portal at V1_2_30 and Model Forge at V2, the state the migrations start from, plus rows. */
   private static void prepare(DriverManagerDataSource dataSource, String fixture) {
     portalFlyway(dataSource).target(MigrationVersion.fromVersion("1.2.30")).load().migrate();
-    Flyway.configure()
-        .dataSource(dataSource)
-        .schemas("model_forge")
-        .table("model_forge_schema_history")
-        .locations("classpath:db/model-forge/migration")
-        .load()
-        .migrate();
+    registryFlyway(dataSource).target(MigrationVersion.fromVersion("2")).load().migrate();
     try (Connection connection = dataSource.getConnection()) {
       ScriptUtils.executeSqlScript(connection, new ClassPathResource(fixture));
     } catch (SQLException e) {
@@ -246,6 +249,15 @@ class SingleVersionPayloadMigrationIntegrationTest {
   private static org.flywaydb.core.api.configuration.FluentConfiguration portalFlyway(
       DriverManagerDataSource dataSource) {
     return Flyway.configure().dataSource(dataSource).locations("classpath:db/migration");
+  }
+
+  private static org.flywaydb.core.api.configuration.FluentConfiguration registryFlyway(
+      DriverManagerDataSource dataSource) {
+    return Flyway.configure()
+        .dataSource(dataSource)
+        .schemas("model_forge")
+        .table("model_forge_schema_history")
+        .locations("classpath:db/model-forge/migration");
   }
 
   private static List<Map<String, Object>> highWater(JdbcClient client) {
