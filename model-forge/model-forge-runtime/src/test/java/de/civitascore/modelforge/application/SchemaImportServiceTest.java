@@ -2,6 +2,7 @@ package de.civitascore.modelforge.application;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import de.civitascore.modelforge.graph.DependencyGraphService;
 import de.civitascore.modelforge.graph.SchemaRefExtractor;
 import de.civitascore.modelforge.contract.VersionBump;
@@ -82,7 +83,7 @@ class SchemaImportServiceTest {
         remoteFetcher = mock(RemoteSchemaRepository.class);
         svc = new SchemaImportService(validator, mapper, registry,
                 urns, refExtractor, graph, refExistence, remoteFetcher,
-                new CoreSchemaValidator(mapper));
+                new CoreSchemaValidator(mapper), mock(ElementCommandService.class));
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -278,6 +279,22 @@ class SchemaImportServiceTest {
         // The root $ref designating one member as the root shape resolves to that same pin.
         assertThat(content.path("$ref").asText())
             .isEqualTo("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752:1.0.1");
+    }
+
+    @Test
+    void groupingCarriesExactlyTheGroupingKeywords() {
+        ObjectNode schema = (ObjectNode) versionedDataStructureRootSchema();
+        schema.putObject("x-ui-styles").put("layout", "grid");
+        when(registry.storeElement(any(), anySet(), anySet(), nullable(String.class), any(VersionBump.class)))
+            .thenReturn("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752:1.0.0");
+        when(registry.storeDataStructure(anyString(), any(), any(VersionAssignment.class)))
+            .thenAnswer(inv -> inv.getArgument(0) + ":1.0.0");
+
+        svc.importSchema(new SchemaImportRequest(schema));
+
+        ArgumentCaptor<JsonNode> ds = ArgumentCaptor.forClass(JsonNode.class);
+        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionAssignment.class));
+        assertThat(ds.getValue().propertyNames()).containsExactlyInAnyOrderElementsOf(SchemaImportService.GROUPING_KEYWORDS);
     }
 
     /**
@@ -896,7 +913,8 @@ class SchemaImportServiceTest {
             new UrnService("platform", "civitas", "common", "1.0.0"),
             new SchemaRefExtractor(), graphSpy,
             new ReferenceExistenceValidator(registry, new SchemaRefExtractor()),
-            mock(RemoteSchemaRepository.class), new CoreSchemaValidator(mapper));
+            mock(RemoteSchemaRepository.class), new CoreSchemaValidator(mapper),
+            mock(ElementCommandService.class));
 
         // First Element stores fine; the second is rejected by the registry mid-import.
         when(registry.storeElement(any(), anySet(), anySet(), nullable(String.class), any(VersionBump.class)))
@@ -925,7 +943,8 @@ class SchemaImportServiceTest {
             new UrnService("platform", "civitas", "common", "1.0.0"),
             new SchemaRefExtractor(), graphSpy,
             new ReferenceExistenceValidator(registry, new SchemaRefExtractor()),
-            mock(RemoteSchemaRepository.class), new CoreSchemaValidator(mapper));
+            mock(RemoteSchemaRepository.class), new CoreSchemaValidator(mapper),
+            mock(ElementCommandService.class));
         doNothing().when(registry).afterCommit(any());
         JsonNode schema = mapper.readTree("""
             { "title": "Bundle",

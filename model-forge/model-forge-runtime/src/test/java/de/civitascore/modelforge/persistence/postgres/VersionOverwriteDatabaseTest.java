@@ -53,6 +53,7 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
     private static final String STATION_RENAMED = "{\"type\": \"object\", \"properties\": {\"code\": {\"type\": \"string\"}}}";
     private static final String SENSOR = "{\"type\": \"object\", \"properties\": {\"value\": {\"type\": \"number\"}}}";
     private static final String SENSOR_RENAMED = "{\"type\": \"object\", \"properties\": {\"reading\": {\"type\": \"number\"}}}";
+    private static final String SENSOR_RETYPED = "{\"type\": \"object\", \"properties\": {\"reading\": {\"type\": \"string\"}}}";
 
     private final UUID dataStructureId = UUID.randomUUID();
 
@@ -66,11 +67,12 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
         var validator = new ModelValidator();
         var coreSchemaValidator = new CoreSchemaValidator(mapper);
         var references = new ReferenceExistenceValidator(registry, refExtractor);
+        var artifacts = new ElementCommandService(registry, graph, refExtractor, validator);
         modelForge = new EmbeddedModelForgeOperations(
             new SchemaImportService(validator, mapper, registry, urns, refExtractor, graph, references,
-                mock(RemoteSchemaRepository.class), coreSchemaValidator),
+                mock(RemoteSchemaRepository.class), coreSchemaValidator, artifacts),
             new ElementQueryService(registry),
-            new ElementCommandService(registry, graph, refExtractor, validator),
+            artifacts,
             mock(ViewService.class),
             validator,
             coreSchemaValidator,
@@ -158,6 +160,33 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
+    @DisplayName("Overwriting the current version under a new title renames the artifact")
+    void overwriteOfTheCurrentVersionRenamesTheArtifact() {
+        String sink = createFrostSink("Store");
+        String logical = UrnParser.logicalUrn(sink);
+
+        modelForge.overwriteVersion(new OverwriteVersionCommand(
+            new ArtifactId(sink), ArtifactKind.DATA_SINK, frostSink("Archive"), null));
+
+        assertThat(registry.displayNames(List.of(logical))).containsEntry(logical, "Archive");
+    }
+
+    @Test
+    @DisplayName("Unlinking a member keeps the Data Set manifest at one version")
+    void unlinkKeepsTheManifestAtOneVersion() {
+        String dataSet = modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.DATA_SET, "Weather",
+            mapper.readTree("{\"title\": \"Weather\"}"))).artifactId().value();
+        String sink = createFrostSink("Store");
+        modelForge.linkToDataSet(new ArtifactId(dataSet), new ArtifactId(sink));
+
+        modelForge.unlinkFromDataSet(new ArtifactId(dataSet), new ArtifactId(sink));
+
+        String manifest = UrnParser.logicalUrn(dataSet);
+        assertThat(versionsOf(manifest)).containsExactly("1.0.0");
+        assertThat(registry.dataSetMemberships(sink)).isEmpty();
+    }
+
+    @Test
     @DisplayName("Two concurrent links into one Data Set keep both members")
     void concurrentManifestLinksKeepBothMembers() throws Exception {
         String dataSet = modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.DATA_SET, "Weather",
@@ -214,6 +243,30 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
             .as("the other grouping version keeps its member content")
             .contains("\"id\"")
             .doesNotContain("\"code\"");
+    }
+
+    @Test
+    @DisplayName("A member version an overwrite drops is deleted, and one another grouping version holds stays")
+    void importOverwriteLeavesNoMemberVersionWithoutAnOwner() {
+        String first = library(null, "Station", STATION, "Sensor", SENSOR);
+        String structure = UrnParser.logicalUrn(first);
+        String draft = modelForge.copyVersion(new CopyVersionCommand(new ArtifactId(first))).artifactId().value();
+        String sensor = UrnParser.logicalUrn(urns.member(dataStructureId, "Sensor"));
+        String station = UrnParser.logicalUrn(urns.member(dataStructureId, "Station"));
+        String sensorInFirst = memberPin(structure, "1.0.0", sensor);
+        library(UrnParser.versionFromUrn(draft), "Station", STATION, "Sensor", SENSOR_RENAMED);
+        library(UrnParser.versionFromUrn(draft), "Station", STATION, "Sensor", SENSOR_RETYPED);
+
+        modelForge.deleteVersionLine(new ArtifactId(draft));
+
+        assertThat(versionsOf(structure)).containsExactly("1.0.0");
+        for (String member : List.of(station, sensor)) {
+            for (String version : versionsOf(member)) {
+                String pin = UrnParser.withVersion(member, version);
+                assertThat(registry.versionOwners(List.of(pin))).as("owners of %s", pin).isNotEmpty();
+            }
+        }
+        assertThat(versionsOf(sensor)).containsExactly(UrnParser.versionFromUrn(sensorInFirst));
     }
 
     @Test

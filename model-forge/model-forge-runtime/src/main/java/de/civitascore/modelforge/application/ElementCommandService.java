@@ -79,15 +79,23 @@ public class ElementCommandService {
         // Register the graph node under the pin the write itself assigned (the current version),
         // so the node key matches what read-time lookups resolve a logical/:latest URN to.
         String node = pin != null && !pin.isBlank() ? pin : updated.path("$id").asText(urn);
+        Set<String> allEdges = new LinkedHashSet<>(refs);
+        allEdges.addAll(associations);
+        publishWritten(node, assignment, () -> graph.register(node, allEdges));
+        return pin;
+    }
+
+    /**
+     * Publishes a version just written to the dependency graph through {@code publishNewVersion}. An
+     * overwrite instead re-reads its edges from the registry once its transaction commits, because a
+     * rollback keeps the pin it would have changed.
+     */
+    void publishWritten(String node, VersionAssignment assignment, Runnable publishNewVersion) {
         if (assignment instanceof VersionAssignment.Overwrite) {
-            // A rollback keeps the pin an overwrite would have changed, so publish only once committed.
             registry.afterCommit(() -> graph.registerFromRegistry(node));
         } else {
-            Set<String> allEdges = new LinkedHashSet<>(refs);
-            allEdges.addAll(associations);
-            graph.register(node, allEdges);
+            publishNewVersion.run();
         }
-        return pin;
     }
 
     /**

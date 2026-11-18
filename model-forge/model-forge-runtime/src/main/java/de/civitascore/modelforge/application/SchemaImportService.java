@@ -41,6 +41,7 @@ public class SchemaImportService {
     private final RemoteSchemaRepository   remoteFetcher;
     private final CoreSchemaValidator      coreSchemaValidator;
     private final RemoteRefResolver        remoteRefResolver;
+    private final VersionLineDeletion      versionLineDeletion;
 
     public SchemaImportService(ModelValidator validator,
                                ObjectMapper mapper,
@@ -50,7 +51,8 @@ public class SchemaImportService {
                                DependencyGraphService graph,
                                ReferenceExistenceValidator refExistence,
                                RemoteSchemaRepository remoteFetcher,
-                               CoreSchemaValidator coreSchemaValidator) {
+                               CoreSchemaValidator coreSchemaValidator,
+                               ElementCommandService artifacts) {
         this.validator      = validator;
         this.mapper         = mapper;
         this.registry       = registry;
@@ -61,6 +63,7 @@ public class SchemaImportService {
         this.remoteFetcher  = remoteFetcher;
         this.coreSchemaValidator = coreSchemaValidator;
         this.remoteRefResolver = new RemoteRefResolver(remoteFetcher, mapper);
+        this.versionLineDeletion = new VersionLineDeletion(registry, graph, artifacts);
     }
 
     // ── Import ────────────────────────────────────────────────────────────────
@@ -163,10 +166,18 @@ public class SchemaImportService {
                 elements, explicitVersion, req.bump(), heldMembers, pendingNodes, pinByLogical));
             if (dataStructure == null) return null;
             repinMemberRefs(dataStructure, pinByLogical);
-            VersionAssignment assignment = req.overwriteVersion() != null
-                ? new VersionAssignment.Overwrite(req.overwriteVersion())
-                : new VersionAssignment.Bump(req.bump(), req.bumpFromVersion());
-            return storeDataStructureManifest(dataStructure, assignment, pendingNodes);
+            if (req.overwriteVersion() == null) {
+                return storeDataStructureManifest(dataStructure,
+                    new VersionAssignment.Bump(req.bump(), req.bumpFromVersion()), pendingNodes);
+            }
+            List<String> exclusiveMembers = registry.exclusivelyOwnedMemberVersions(
+                List.of(UrnParser.withVersion(dsRootUrn, req.overwriteVersion())));
+            String overwritten = storeDataStructureManifest(dataStructure,
+                new VersionAssignment.Overwrite(req.overwriteVersion()), pendingNodes);
+            Set<String> dropped = new LinkedHashSet<>(exclusiveMembers);
+            registry.ownedMemberUrns(dsRootUrn, req.overwriteVersion()).forEach(dropped::remove);
+            versionLineDeletion.deleteFreedMembers(dsRootUrn, dropped);
+            return overwritten;
         });
         // The dependency graph is in-memory and is not rolled back, so it is published only once the
         // durable write has committed — otherwise a rolled-back import leaves phantom nodes behind.
@@ -276,7 +287,7 @@ public class SchemaImportService {
         "items", "additionalProperties", "patternProperties", "not");
 
     /** The top-level keywords {@link #buildDataStructureContent} carries into a folded grouping. */
-    private static final Set<String> GROUPING_KEYWORDS =
+    static final Set<String> GROUPING_KEYWORDS =
         Set.of("$schema", "$id", "title", "$defs", "$ref", "x-ui-styles");
 
     /** The Elements to store plus the DataStructure grouping — the folded datastructure-root content

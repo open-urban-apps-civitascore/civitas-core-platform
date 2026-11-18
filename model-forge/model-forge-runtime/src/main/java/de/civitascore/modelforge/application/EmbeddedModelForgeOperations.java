@@ -364,19 +364,13 @@ public class EmbeddedModelForgeOperations implements ModelForge {
     }
 
     /**
-     * Publishes a write's edges under its pin; only a registry double returns none. An overwrite
-     * publishes once its transaction commits, because a rollback keeps the pin it would have
-     * changed.
+     * Publishes a write's edges under its pin; only a registry double returns none.
      *
      * @return the pin the write returned
      */
     private String registerWritten(String pin, String requestUrn, VersionAssignment assignment) {
         String node = pin != null && !pin.isBlank() ? pin : requestUrn;
-        if (assignment instanceof VersionAssignment.Overwrite) {
-            registry.afterCommit(() -> dependencyGraph.registerFromRegistry(node));
-        } else {
-            dependencyGraph.registerFromRegistry(node);
-        }
+        elementCommandService.publishWritten(node, assignment, () -> dependencyGraph.registerFromRegistry(node));
         return pin;
     }
 

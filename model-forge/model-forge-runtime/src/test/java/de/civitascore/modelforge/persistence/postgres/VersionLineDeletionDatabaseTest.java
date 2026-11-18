@@ -65,11 +65,12 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
         var validator = new ModelValidator();
         var coreSchemaValidator = new CoreSchemaValidator(mapper);
         var references = new ReferenceExistenceValidator(registry, refExtractor);
+        var artifacts = new ElementCommandService(registry, graph, refExtractor, validator);
         modelForge = new EmbeddedModelForgeOperations(
             new SchemaImportService(validator, mapper, registry, urns, refExtractor, graph, references,
-                mock(RemoteSchemaRepository.class), coreSchemaValidator),
+                mock(RemoteSchemaRepository.class), coreSchemaValidator, artifacts),
             new ElementQueryService(registry),
-            new ElementCommandService(registry, graph, refExtractor, validator),
+            artifacts,
             mock(ViewService.class),
             validator,
             coreSchemaValidator,
