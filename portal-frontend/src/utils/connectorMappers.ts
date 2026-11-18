@@ -1,5 +1,15 @@
-import { HTTP_AUTHENTICATION_TYPES, HTTP_PAGINATION_TYPES, HTTP_PARAMETER_LOCATIONS } from '@/const/connectors'
-import type { HttpAuthenticationApiResponse, HttpAuthenticationForm, HttpAuthenticationType } from '@/types/connectors'
+import {
+  HTTP_AUTHENTICATION_TYPES,
+  HTTP_BODY_METHODS,
+  HTTP_PAGINATION_TYPES,
+  HTTP_PARAMETER_LOCATIONS,
+} from '@/const/connectors'
+import type {
+  HttpAuthenticationApiResponse,
+  HttpAuthenticationForm,
+  HttpAuthenticationType,
+  HttpMethod,
+} from '@/types/connectors'
 import type { HttpPaginationForm, HttpParameterForm } from '@/types/httpApiCalls'
 
 export const emptyHttpAuthentication = (type: HttpAuthenticationType): HttpAuthenticationForm => {
@@ -47,6 +57,10 @@ export const removeEmptyParameters = <T extends { queryParameters: HttpParameter
   queryParameters: withoutEmptyParameters(apiCall.queryParameters),
   headers: withoutEmptyParameters(apiCall.headers),
 })
+
+// The backend refuses a body with a method that sends none, and stores a blank body as null.
+export const toBodyApi = ({ method, body }: { method: HttpMethod; body: string }) =>
+  HTTP_BODY_METHODS.includes(method) && body.trim() ? body : null
 
 export const toPaginationApi = (pagination: HttpPaginationForm) => {
   if (!pagination.isEnabled) return null

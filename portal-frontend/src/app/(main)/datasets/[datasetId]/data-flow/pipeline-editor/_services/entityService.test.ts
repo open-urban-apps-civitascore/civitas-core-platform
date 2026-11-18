@@ -217,7 +217,7 @@ describe('apiCallsOf', () => {
       { name: 'Test Call 1', path: '/b' },
     ])
 
-    expect(apiCallsOf(datasource)).toEqual([{ name: 'Test Call 1', method: undefined }])
+    expect(apiCallsOf(datasource)).toEqual([{ name: 'Test Call 1', method: 'GET' }])
   })
 
   it('returns only the names for apiCallNamesOf', () => {

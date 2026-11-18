@@ -5,7 +5,7 @@ import { get, UseFormReturn, useWatch } from 'react-hook-form'
 import { TableDropdownMenu } from '@/components/dropdown-menu/TableDropdownMenu'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { API_CALL_SECTIONS, HTTP_METHODS } from '@/const/connectors'
+import { API_CALL_SECTIONS } from '@/const/connectors'
 import { cn } from '@/lib/utils'
 import { ApiCallSection, HttpApiCallsForm } from '@/types/httpApiCalls'
 import { formatPathWithQuery } from '@/utils/connectors'
@@ -72,7 +72,7 @@ export const ApiCallItem = (props: ApiCallItemProps) => {
     return (
       <div className={cn('flex items-center gap-4 hover:bg-accent p-2', borderClassName)}>
         <button type="button" className="flex flex-1 items-center gap-12 text-left" onClick={onEdit}>
-          <span className="text-sm font-semibold text-primary">{HTTP_METHODS.GET}</span>
+          <span className="text-sm font-semibold text-primary">{apiCall?.method}</span>
           <span className="flex flex-col">
             <span className="font-semibold">{displayName}</span>
             <span className="font-mono text-sm text-muted-foreground">

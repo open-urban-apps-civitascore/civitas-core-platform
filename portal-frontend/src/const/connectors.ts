@@ -1,4 +1,4 @@
-import type { ConnectorType, ConnectorTypeKey } from '@/types/connectors'
+import type { ConnectorType, ConnectorTypeKey, HttpMethod } from '@/types/connectors'
 import type {
   HttpCursorPaginationForm,
   HttpLimitOffsetPaginationForm,
@@ -29,7 +29,18 @@ export const HTTP_AUTHENTICATION_TYPES = {
 
 export const HTTP_METHODS = {
   GET: 'GET',
+  POST: 'POST',
+  PATCH: 'PATCH',
+  PUT: 'PUT',
+  DELETE: 'DELETE',
 } as const
+
+export const HTTP_BODY_METHODS: readonly HttpMethod[] = [HTTP_METHODS.POST, HTTP_METHODS.PATCH, HTTP_METHODS.PUT]
+
+// The connection test does not send the other methods, because they could change data at the API.
+export const CONNECTION_TEST_HTTP_METHODS: readonly HttpMethod[] = [HTTP_METHODS.GET, HTTP_METHODS.POST]
+
+export const MAX_HTTP_BODY_LENGTH = 65536
 
 export const HTTP_PAGINATION_TYPES = {
   PAGE_NUMBER: 'PAGE_NUMBER',

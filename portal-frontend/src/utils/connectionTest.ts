@@ -1,10 +1,10 @@
 import { get } from 'react-hook-form'
 
-import { CONNECTOR_TYPES, SECRET_PLACEHOLDER } from '@/const/connectors'
+import { CONNECTION_TEST_HTTP_METHODS, CONNECTOR_TYPES, SECRET_PLACEHOLDER } from '@/const/connectors'
 import { ConnectionTestInput, ConnectionTestResult, PREVIEW_TRUNCATED_MARKER } from '@/types/connectionTest'
-import { ConnectorFormToApiSchema, ConnectorType } from '@/types/connectors'
+import { ConnectorFormToApiSchema, ConnectorType, HttpMethod } from '@/types/connectors'
 import { DatasourceFormDraft } from '@/types/datasources'
-import { HttpApiCallsStrictSchema } from '@/types/httpApiCalls'
+import { CONTENT_TYPE_REQUIRED_MESSAGE, HttpApiCallsStrictSchema } from '@/types/httpApiCalls'
 import { getSecretPaths } from '@/utils/connectors'
 
 type ConnectorValues = Pick<DatasourceFormDraft, 'connectorType' | 'configuration'>
@@ -16,14 +16,15 @@ const toFirstApiCallName = (configuration: ConnectorValues['configuration']) => 
   return typeof name === 'string' ? name.trim() : ''
 }
 
-const REQUIRED_MESSAGE = 'common.errors.required'
+const REQUIRED_MESSAGES = new Set(['common.errors.required', CONTENT_TYPE_REQUIRED_MESSAGE])
 
-// The backend requires an API call for HTTP. Invalid values of the API calls are left to the invalid hint.
+// The backend requires an API call for HTTP, and a Content-Type with a body. Invalid values of the API calls
+// are left to the invalid hint.
 export const isApiCallIncomplete = (values: ConnectorValues) => {
   if (values.connectorType !== CONNECTOR_TYPES.HTTP) return false
   try {
     const parsed = HttpApiCallsStrictSchema.safeParse(get(values.configuration, 'apiCalls') ?? [])
-    return !parsed.success && parsed.error.issues.some(issue => issue.message === REQUIRED_MESSAGE)
+    return !parsed.success && parsed.error.issues.some(issue => REQUIRED_MESSAGES.has(issue.message))
   } catch {
     // Zod v4: safeParse throws on stale keys
     return true
@@ -41,6 +42,13 @@ export const toConnectionTestInput = (values: ConnectorValues): ConnectionTestIn
     // Zod v4: safeParse throws on stale keys
     return null
   }
+}
+
+// The method of the tested API call when the connection test does not send it, otherwise null.
+export const toUntestedMethod = (values: ConnectorValues): HttpMethod | null => {
+  if (values.connectorType !== CONNECTOR_TYPES.HTTP) return null
+  const method: HttpMethod | undefined = get(values.configuration, 'apiCalls.0.method')
+  return method && !CONNECTION_TEST_HTTP_METHODS.includes(method) ? method : null
 }
 
 export const hasMaskedSecret = (values: ConnectorValues) => {

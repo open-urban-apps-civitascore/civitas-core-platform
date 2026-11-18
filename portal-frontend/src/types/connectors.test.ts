@@ -154,9 +154,11 @@ describe('MQTT connector transformations', () => {
 describe('HTTP connector schemas', () => {
   const API_CALL = {
     name: 'Get all stations',
+    method: 'GET' as const,
     path: '/stations',
     queryParameters: [],
     headers: [],
+    body: '',
     pagination: EMPTY_PAGINATION,
   }
   const BASIC = { type: 'BASIC' as const, username: 'reader', password: 'secret' }
@@ -699,9 +701,11 @@ describe('HTTP connector schemas', () => {
 describe('HTTP API call schemas', () => {
   const API_CALL = {
     name: 'Get all stations',
+    method: 'GET' as const,
     path: '/stations',
     queryParameters: [],
     headers: [],
+    body: '',
     pagination: EMPTY_PAGINATION,
   }
   const HEADER = { name: 'Accept', value: 'application/json' }
@@ -819,13 +823,32 @@ describe('HTTP API call schemas', () => {
     })
   })
 
-  it('keeps an API call with an unknown method and leaves out the method', () => {
+  it('maps method and body from the API to the form, an absent method as GET', () => {
     const result = ConnectorApiToFormSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: {
+        apiCalls: [
+          { name: 'search', method: 'POST', path: '/search', body: '{"status":"active"}' },
+          { name: 'plain', path: '/stations', body: null },
+        ],
+      },
+    })
+
+    expect(result.configuration).toMatchObject({
+      apiCalls: [
+        { method: 'POST', body: '{"status":"active"}' },
+        { method: 'GET', body: '' },
+      ],
+    })
+  })
+
+  it('rejects an API call with an unknown method, so a save cannot change it to GET', () => {
+    const result = ConnectorApiToFormSchema.safeParse({
       connectorType: CONNECTOR_TYPES.HTTP,
       configuration: { apiCalls: [{ name: 'Get all stations', method: 'UNKNOWN', path: '/stations' }] },
     })
 
-    expect(result.configuration).toMatchObject({ apiCalls: [{ name: 'Get all stations', method: undefined }] })
+    expect(result.success).toBe(false)
   })
 
   it('maps empty pagination values from the API to the form', () => {
@@ -856,8 +879,8 @@ describe('HTTP API call schemas', () => {
     })
   })
 
-  it('sends API calls without the method and with the pagination as numbers', () => {
-    const apiCall = { ...API_CALL, method: 'GET', headers: [HEADER], pagination: PAGINATION_FORM }
+  it('sends API calls with the method and with the pagination as numbers', () => {
+    const apiCall = { ...API_CALL, headers: [HEADER], pagination: PAGINATION_FORM }
     const result = ConnectorFormToApiSchema.parse({
       connectorType: CONNECTOR_TYPES.HTTP,
       configuration: { apiCalls: [apiCall] },
@@ -866,8 +889,55 @@ describe('HTTP API call schemas', () => {
     expect(result).toEqual({
       connectorType: CONNECTOR_TYPES.HTTP,
       authentication: { type: 'NONE' },
-      apiCalls: [{ ...API_CALL, headers: [HEADER], pagination: PAGINATION_API }],
+      apiCalls: [{ ...API_CALL, headers: [HEADER], body: null, pagination: PAGINATION_API }],
     })
+  })
+
+  it.each(['POST', 'PATCH', 'PUT'] as const)('sends the body as entered with %s', method => {
+    const body = '  {"status": "active"}\n'
+    const result = ConnectorFormToApiSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: { apiCalls: [{ ...API_CALL, method, body }] },
+    })
+
+    expect(result).toMatchObject({ apiCalls: [{ method, body }] })
+  })
+
+  it.each([
+    ['a blank body', { method: 'POST' as const, body: ' \n ' }],
+    ['a body with GET', { method: 'GET' as const, body: 'x' }],
+    ['a body with DELETE', { method: 'DELETE' as const, body: 'x' }],
+  ])('sends %s as null', (_name, values) => {
+    const result = ConnectorFormToApiSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: { apiCalls: [{ ...API_CALL, ...values }] },
+    })
+
+    expect(result).toMatchObject({ apiCalls: [{ method: values.method, body: null }] })
+  })
+
+  it('rejects a body longer than 65536 characters', () => {
+    const apiCall = { ...API_CALL, method: 'POST' as const }
+
+    expect(issues(HttpLooseSchema, [{ ...apiCall, body: 'x'.repeat(65536) }])).toEqual([])
+    expect(issues(HttpLooseSchema, [{ ...apiCall, body: 'x'.repeat(65537) }])).toContainEqual(
+      expect.objectContaining({ path: [0, 'body'], message: 'datasources.errors.bodyMax' }),
+    )
+  })
+
+  it('requires a Content-Type header with a body for release, not for a draft', () => {
+    const apiCall = { ...API_CALL, method: 'POST' as const, body: '{}' }
+
+    expect(issues(HttpLooseSchema, [apiCall])).toEqual([])
+    expect(issues(HttpStrictSchema, [apiCall])).toContainEqual(
+      expect.objectContaining({ path: [0, 'body'], message: 'datasources.errors.contentTypeRequired' }),
+    )
+    const withBlankContentType = { ...apiCall, headers: [{ name: 'Content-Type', value: ' ' }] }
+    expect(issues(HttpStrictSchema, [withBlankContentType])).toContainEqual(
+      expect.objectContaining({ path: [0, 'body'], message: 'datasources.errors.contentTypeRequired' }),
+    )
+    const withContentType = { ...apiCall, headers: [{ name: 'CONTENT-TYPE', value: 'application/json' }] }
+    expect(issues(HttpStrictSchema, [withContentType])).toEqual([])
   })
 
   it('sends empty pagination values as null', () => {

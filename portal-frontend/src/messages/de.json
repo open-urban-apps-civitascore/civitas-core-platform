@@ -1030,6 +1030,8 @@
       "invalidHeaderName": "Erlaubte Zeichen im Header-Namen: a–z, A–Z, 0–9 und ! # $ % & ' * + - . ^ _ ` | ~. Keine Leerzeichen.",
       "credentialHeader": "Zugangsdaten gehören in die Authentifizierung.",
       "headerValueLineBreak": "Der Header-Wert darf keinen Zeilenumbruch enthalten.",
+      "bodyMax": "Der Body darf höchstens 65.536 Zeichen haben.",
+      "contentTypeRequired": "Der Header „Content-Type“ mit einem Wert fehlt.",
       "pageNumberInteger": "Geben Sie eine ganze Zahl ab 0 ein.",
       "pageNumberMax": "Geben Sie eine Zahl bis 2147483647 ein.",
       "pageSizeMin": "Die Seitengröße muss mindestens 1 sein.",
@@ -1121,6 +1123,10 @@
         "name": "Name",
         "value": "Wert",
         "remove": "Entfernen"
+      },
+      "body": {
+        "label": "Body",
+        "hint": "Wird als Klartext gespeichert, also keine Zugangsdaten eintragen. Mit einem Body braucht der API-Aufruf einen Header „Content-Type“."
       },
       "delete": {
         "title": "API-Aufruf löschen?",
@@ -1319,6 +1325,7 @@
         "httpStatus": "HTTP-Status: {status}",
         "previewTruncated": "Vorschau gekürzt.",
         "reenterSecrets": "Die Konfiguration wurde geändert. Geben Sie die Secrets erneut ein, um die Verbindung zu testen.",
+        "untestedMethod": "Der Verbindungstest sendet nur GET und POST. {method} sendet er nicht, weil das Daten an der API ändern könnte.",
         "causes": {
           "INVALID_CONNECTOR": "Die Konfiguration ist ungültig.",
           "SOURCE_ERROR": "Die Quelle ist nicht erreichbar oder hat mit einem Fehler geantwortet.",

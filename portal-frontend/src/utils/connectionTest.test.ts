@@ -4,7 +4,13 @@ import { EMPTY_PAGINATION, SECRET_PLACEHOLDER } from '@/const/connectors'
 import { ConnectionTestResult } from '@/types/connectionTest'
 import { ConnectorFormToApiSchema } from '@/types/connectors'
 
-import { hasMaskedSecret, isApiCallIncomplete, toConnectionTestInput, toPreviewText } from './connectionTest'
+import {
+  hasMaskedSecret,
+  isApiCallIncomplete,
+  toConnectionTestInput,
+  toPreviewText,
+  toUntestedMethod,
+} from './connectionTest'
 
 const MQTT_CONFIGURATION = {
   urls: 'mqtt://broker.example.org:1883',
@@ -30,9 +36,11 @@ const SQL_CONFIGURATION = {
 
 const API_CALL = {
   name: '  Get all stations  ',
+  method: 'GET' as const,
   path: '/stations',
   queryParameters: [],
   headers: [],
+  body: '',
   pagination: EMPTY_PAGINATION,
 }
 
@@ -88,6 +96,24 @@ describe('toConnectionTestInput', () => {
   })
 })
 
+describe('toUntestedMethod', () => {
+  it.each(['PUT', 'PATCH', 'DELETE'])('returns %s, which the connection test does not send', method => {
+    const configuration = httpConfiguration({ apiCalls: [{ ...API_CALL, method }] })
+
+    expect(toUntestedMethod({ connectorType: 'HTTP', configuration })).toBe(method)
+  })
+
+  it.each(['GET', 'POST'])('returns null for %s', method => {
+    const configuration = httpConfiguration({ apiCalls: [{ ...API_CALL, method }] })
+
+    expect(toUntestedMethod({ connectorType: 'HTTP', configuration })).toBeNull()
+  })
+
+  it('returns null for a connector other than HTTP', () => {
+    expect(toUntestedMethod({ connectorType: 'SQL', configuration: SQL_CONFIGURATION })).toBeNull()
+  })
+})
+
 describe('isApiCallIncomplete', () => {
   it.each([
     ['no API call', httpConfiguration({ apiCalls: [] })],
@@ -96,6 +122,10 @@ describe('isApiCallIncomplete', () => {
     [
       'a query parameter without a name',
       httpConfiguration({ apiCalls: [{ ...API_CALL, queryParameters: [{ name: '', value: 'x' }] }] }),
+    ],
+    [
+      'a body without a Content-Type header',
+      httpConfiguration({ apiCalls: [{ ...API_CALL, method: 'POST', body: '{}' }] }),
     ],
     [
       'an enabled pagination without a page size',
@@ -114,6 +144,14 @@ describe('isApiCallIncomplete', () => {
 
   it('returns false for HTTP with a complete API call', () => {
     expect(isApiCallIncomplete({ connectorType: 'HTTP', configuration: httpConfiguration() })).toBe(false)
+  })
+
+  it('returns false for HTTP with a body and a Content-Type header in another case', () => {
+    const apiCall = { ...API_CALL, method: 'POST', headers: [{ name: 'content-type', value: 'text/plain' }], body: 'x' }
+
+    expect(
+      isApiCallIncomplete({ connectorType: 'HTTP', configuration: httpConfiguration({ apiCalls: [apiCall] }) }),
+    ).toBe(false)
   })
 
   it('returns false for HTTP with a complete API call with an invalid path', () => {

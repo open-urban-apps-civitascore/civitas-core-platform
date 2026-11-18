@@ -52,7 +52,15 @@ const HTTP_CONFIGURATION = {
   baseUrl: 'https://api.example.org',
   authentication: { type: 'NONE', username: '', password: '' },
   apiCalls: [
-    { name: 'Get all stations', path: '/stations', queryParameters: [], headers: [], pagination: EMPTY_PAGINATION },
+    {
+      name: 'Get all stations',
+      method: 'GET',
+      path: '/stations',
+      queryParameters: [],
+      headers: [],
+      body: '',
+      pagination: EMPTY_PAGINATION,
+    },
   ],
 }
 
@@ -289,6 +297,38 @@ describe('ConnectionTest', () => {
       expect(screen.queryByText('httpStatus:500')).not.toBeInTheDocument()
       expect(container.querySelector('pre')).not.toBeInTheDocument()
       expect(screen.queryByText('previewTruncated')).not.toBeInTheDocument()
+    })
+
+    describe('API call with a method the connection test does not send', () => {
+      const httpConfiguration = (method: string) => ({
+        ...HTTP_CONFIGURATION,
+        apiCalls: [{ ...HTTP_CONFIGURATION.apiCalls[0], method }],
+      })
+      const notSentResult = testResult({
+        success: false,
+        reason: 'INVALID_CONNECTOR',
+        message: 'The connection test sends only GET and POST.',
+      })
+
+      it.each(['PUT', 'PATCH', 'DELETE'])('shows a hint, not a failure, for %s', async method => {
+        mockApiRequest.mockResolvedValue({ data: notSentResult })
+        renderConnectionTest({ connectorType: 'HTTP', configuration: httpConfiguration(method) })
+
+        clickTest()
+
+        expect(await screen.findByText(`untestedMethod:${method}`)).toBeInTheDocument()
+        expect(screen.queryByText('failure')).not.toBeInTheDocument()
+      })
+
+      it('shows the failure for an invalid connector with POST', async () => {
+        mockApiRequest.mockResolvedValue({ data: notSentResult })
+        renderConnectionTest({ connectorType: 'HTTP', configuration: httpConfiguration('POST') })
+
+        clickTest()
+
+        expect(await screen.findByText('cause causes.INVALID_CONNECTOR')).toBeInTheDocument()
+        expect(screen.queryByText(/^untestedMethod/)).not.toBeInTheDocument()
+      })
     })
 
     it('shows the unknown cause for a reason without text', async () => {

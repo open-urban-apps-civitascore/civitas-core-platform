@@ -9,6 +9,7 @@ import {
   HTTP_PAGINATION_TYPES,
   HTTP_PARAMETER_LOCATIONS,
   MAX_HTTP_API_CALLS,
+  MAX_HTTP_BODY_LENGTH,
   MAX_PAGE_NUMBER,
 } from '@/const/connectors'
 import type { HttpAuthenticationForm } from '@/types/connectors'
@@ -101,18 +102,20 @@ const HttpParameterApiResponseSchema = z
 export const HttpApiCallApiResponseSchema = z
   .object({
     name: z.string().nullable().optional(),
-    method: z.enum(HTTP_METHODS).nullable().optional().catch(undefined),
+    method: z.enum(HTTP_METHODS).nullable().optional(),
     path: z.string().nullable().optional(),
     queryParameters: z.array(HttpParameterApiResponseSchema).nullable().optional(),
     headers: z.array(HttpParameterApiResponseSchema).nullable().optional(),
+    body: z.string().nullable().optional(),
     pagination: HttpPaginationApiResponseSchema.nullable().optional(),
   })
-  .transform(({ name, method, path, queryParameters, headers, pagination }) => ({
+  .transform(({ name, method, path, queryParameters, headers, body, pagination }) => ({
     name: name ?? '',
-    method: method ?? undefined,
+    method: method ?? HTTP_METHODS.GET,
     path: path ?? '',
     queryParameters: queryParameters ?? [],
     headers: headers ?? [],
+    body: body ?? '',
     pagination: pagination ?? EMPTY_PAGINATION,
   }))
 const HttpPathSchema = z
@@ -407,15 +410,29 @@ const validatePaginationNames = (apiCall: HttpApiCallBaseFormOutput, ctx: z.Refi
 
 const HttpApiCallBaseFormSchema = z.object({
   name: z.string().trim(),
+  method: z.enum(HTTP_METHODS),
   path: HttpPathSchema,
   queryParameters: z.array(HttpParameterFormSchema),
   headers: z.array(HttpParameterFormSchema.superRefine(validateHeader)),
+  body: z.string().max(MAX_HTTP_BODY_LENGTH, 'datasources.errors.bodyMax'),
   pagination: HttpPaginationFormSchema.superRefine(validatePagination),
 })
 
 type HttpApiCallBaseFormOutput = z.output<typeof HttpApiCallBaseFormSchema>
 
 const HttpApiCallFormSchema = HttpApiCallBaseFormSchema.superRefine(validatePaginationNames)
+
+export const CONTENT_TYPE_REQUIRED_MESSAGE = 'datasources.errors.contentTypeRequired'
+
+// A release and the connection test need a Content-Type with a body; a draft does not.
+const requireContentType = (apiCall: HttpApiCallBaseFormOutput, ctx: z.RefinementCtx) => {
+  const hasContentType = apiCall.headers.some(
+    header => header.name.toLowerCase() === 'content-type' && header.value.trim(),
+  )
+  if (apiCall.body.trim() && !hasContentType) {
+    ctx.addIssue({ code: 'custom', path: ['body'], message: CONTENT_TYPE_REQUIRED_MESSAGE })
+  }
+}
 
 export type HttpApiCallForm = z.input<typeof HttpApiCallFormSchema>
 
@@ -448,7 +465,9 @@ const HttpApiCallStrictFormSchema = HttpApiCallBaseFormSchema.extend({
   queryParameters: z.array(HttpParameterFormSchema.superRefine(requireParameterName)),
   headers: z.array(HttpParameterFormSchema.superRefine(validateHeader).superRefine(requireParameterName)),
   pagination: HttpPaginationFormSchema.superRefine(validatePagination).superRefine(requirePagination),
-}).superRefine(validatePaginationNames)
+})
+  .superRefine(validatePaginationNames)
+  .superRefine(requireContentType)
 
 export const HttpApiCallsLooseSchema = z
   .array(HttpApiCallFormSchema)

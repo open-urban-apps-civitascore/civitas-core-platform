@@ -4,7 +4,7 @@ import { ReactNode } from 'react'
 
 import { Spinner } from '@/components/ui/spinner'
 import { CONNECTION_TEST_REASONS, ConnectionTestProblem, ConnectionTestResult } from '@/types/connectionTest'
-import { ConnectorType } from '@/types/connectors'
+import { ConnectorType, HttpMethod } from '@/types/connectors'
 import { toPreviewText } from '@/utils/connectionTest'
 
 const UNKNOWN_CAUSE = 'UNKNOWN'
@@ -47,6 +47,13 @@ const ResultDetails = (props: ResultDetailsProps) => {
   )
 }
 
+const Hint = ({ children }: { children: ReactNode }) => (
+  <div className="mt-4 flex items-center gap-2 text-sm">
+    <Info className="size-4 shrink-0" />
+    <span>{children}</span>
+  </div>
+)
+
 interface FailureProps {
   cause: string
   details: string[]
@@ -82,12 +89,13 @@ interface ConnectionTestStatusProps {
   isPending: boolean
   isOutdatedPending: boolean
   isPasswordRequired: boolean
+  untestedMethod: HttpMethod | null
   result?: ConnectionTestResult
   problem?: ConnectionTestProblem
 }
 
 export const ConnectionTestStatus = (props: ConnectionTestStatusProps) => {
-  const { connectorType, isPending, isOutdatedPending, isPasswordRequired, result, problem } = props
+  const { connectorType, isPending, isOutdatedPending, isPasswordRequired, untestedMethod, result, problem } = props
   const t = useTranslations('datasources.connectorTab.connectionTest')
 
   if (isPending || isOutdatedPending) {
@@ -100,12 +108,7 @@ export const ConnectionTestStatus = (props: ConnectionTestStatusProps) => {
   }
 
   if (isPasswordRequired) {
-    return (
-      <div className="mt-4 flex items-center gap-2 text-sm">
-        <Info className="size-4 shrink-0" />
-        <span>{t('reenterSecrets')}</span>
-      </div>
-    )
+    return <Hint>{t('reenterSecrets')}</Hint>
   }
 
   if (result?.success) {
@@ -118,6 +121,11 @@ export const ConnectionTestStatus = (props: ConnectionTestStatusProps) => {
         </div>
       </div>
     )
+  }
+
+  // The backend refuses to send the method, so no connection failed
+  if (result?.reason === 'INVALID_CONNECTOR' && untestedMethod) {
+    return <Hint>{t('untestedMethod', { method: untestedMethod })}</Hint>
   }
 
   if (result) {

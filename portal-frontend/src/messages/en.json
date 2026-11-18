@@ -1038,6 +1038,8 @@
       "invalidHeaderName": "Allowed in the header name: a–z A–Z 0–9 and ! # $ % & ' * + - . ^ _ ` | ~. No spaces.",
       "credentialHeader": "Use the authentication for credentials.",
       "headerValueLineBreak": "The header value must not contain a line break.",
+      "bodyMax": "The body must have at most 65,536 characters.",
+      "contentTypeRequired": "The Content-Type header with a value is missing.",
       "pageNumberInteger": "Enter a whole number of 0 or more.",
       "pageNumberMax": "Enter a number up to 2147483647.",
       "pageSizeMin": "The page size must be at least 1.",
@@ -1134,6 +1136,10 @@
         "name": "Name",
         "value": "Value",
         "remove": "Remove"
+      },
+      "body": {
+        "label": "Body",
+        "hint": "Stored in clear text, so do not enter credentials. With a body, the API call needs a Content-Type header."
       },
       "delete": {
         "title": "Delete API call?",
@@ -1332,6 +1338,7 @@
         "httpStatus": "HTTP status: {status}",
         "previewTruncated": "Preview truncated.",
         "reenterSecrets": "The configuration was changed. Enter the secrets again to test the connection.",
+        "untestedMethod": "The connection test sends only GET and POST. It does not send {method}, because that could change data at the API.",
         "causes": {
           "INVALID_CONNECTOR": "The configuration is invalid.",
           "SOURCE_ERROR": "The source could not be reached or answered with an error.",

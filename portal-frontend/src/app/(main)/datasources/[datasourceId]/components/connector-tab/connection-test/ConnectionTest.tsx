@@ -12,7 +12,7 @@ import { CONNECTOR_TYPES } from '@/const/connectors'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
 import { DatasourceFormDraft } from '@/types/datasources'
-import { hasMaskedSecret, isApiCallIncomplete, toConnectionTestInput } from '@/utils/connectionTest'
+import { hasMaskedSecret, isApiCallIncomplete, toConnectionTestInput, toUntestedMethod } from '@/utils/connectionTest'
 import { toConnectionTestProblem } from '@/utils/errors'
 
 import { ConnectionTestStatus } from './ConnectionTestStatus'
@@ -92,6 +92,7 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
             isPending={isPending && !isRunOutdated}
             isOutdatedPending={isPending && isRunOutdated}
             isPasswordRequired={isPasswordRequired}
+            untestedMethod={toUntestedMethod({ connectorType, configuration })}
             result={isTestCurrent && lastRun?.status === 'success' ? lastRun.data?.data : undefined}
             problem={isTestCurrent && lastRun?.status === 'error' ? toConnectionTestProblem(lastRun.error) : undefined}
           />

@@ -3,6 +3,7 @@ import { useTranslations } from 'next-intl'
 import { useFieldArray, UseFormReturn, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 
+import { FormTextArea } from '@/components/form/fields/FormTextArea'
 import { TextField } from '@/components/form/fields/TextField'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -10,8 +11,9 @@ import { FormControl, FormField, FormItem, FormMessage } from '@/components/ui/f
 import { InputGroup, InputGroupInput } from '@/components/ui/input-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { HTTP_METHODS } from '@/const/connectors'
+import { HTTP_BODY_METHODS, HTTP_METHODS } from '@/const/connectors'
 import { cn } from '@/lib/utils'
+import { HttpMethod } from '@/types/connectors'
 import { getParameterNameCollisionPaths, HttpApiCallsForm } from '@/types/httpApiCalls'
 import { buildApiCallUrl, formatPathWithQuery } from '@/utils/connectors'
 import { triggerKeepingServerErrors } from '@/utils/form'
@@ -40,6 +42,8 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
 
   const pathWithQuery = formatPathWithQuery(apiCall?.path ?? '', apiCall?.queryParameters ?? [])
   const hasParameters = queryParameters.fields.length > 0 || headers.fields.length > 0
+  const method = apiCall?.method ?? HTTP_METHODS.GET
+  const hasBody = HTTP_BODY_METHODS.includes(method)
 
   const revalidateParameterNameCollisions = (editedPath?: string) =>
     void triggerKeepingServerErrors(form, [...getParameterNameCollisionPaths(index)], editedPath ? [editedPath] : [])
@@ -52,6 +56,15 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
   const handleHeaderRemove = (parameterIndex: number) => {
     headers.remove(parameterIndex)
     revalidateParameterNameCollisions()
+  }
+
+  // The backend refuses a body with a method that sends none
+  const handleMethodChange = (newMethod: HttpMethod) => {
+    form.setValue(`${apiCallPath}.method`, newMethod, { shouldDirty: true })
+    if (!HTTP_BODY_METHODS.includes(newMethod)) {
+      form.setValue(`${apiCallPath}.body`, '', { shouldDirty: true })
+      form.clearErrors(`${apiCallPath}.body`)
+    }
   }
 
   const handleCopyUrl = async () => {
@@ -72,7 +85,7 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
           <button type="button" className="flex items-center gap-6 text-left">
             <span className="text-sm font-semibold uppercase tracking-wide text-primary">{t('request.title')}</span>
             <span data-endpoint className="font-mono text-sm text-muted-foreground">
-              {HTTP_METHODS.GET} {pathWithQuery}
+              {method} {pathWithQuery}
             </span>
           </button>
         </CollapsibleTrigger>
@@ -113,16 +126,20 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
           render={({ field }) => (
             <FormItem>
               <InputGroup className={cn('h-12', isDisabled && 'border-transparent shadow-none')}>
-                <Select value={HTTP_METHODS.GET} disabled>
+                <Select value={method} onValueChange={handleMethodChange} disabled={isDisabled}>
                   <SelectTrigger
                     aria-label={t('method.label')}
                     disabled={isDisabled}
                     className="w-28 rounded-r-none border-0 bg-muted text-primary shadow-none disabled:opacity-100 data-[size=default]:h-full"
                   >
-                    <SelectValue>{HTTP_METHODS.GET}</SelectValue>
+                    <SelectValue>{method}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={HTTP_METHODS.GET}>{HTTP_METHODS.GET}</SelectItem>
+                    {Object.values(HTTP_METHODS).map(option => (
+                      <SelectItem key={option} value={option}>
+                        {option}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
                 <FormControl>
@@ -188,6 +205,19 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
               {t('parameters.addHeader')}
             </Button>
           </div>
+        )}
+
+        {hasBody && (
+          <FormTextArea
+            form={form}
+            name={`${apiCallPath}.body`}
+            label={t('body.label')}
+            hint={t('body.hint')}
+            placeholder='{"status": "active"}'
+            disabled={isDisabled}
+            formItemProps={{ className: 'flex flex-col gap-2 pt-2' }}
+            className="min-h-32 font-mono text-sm"
+          />
         )}
       </CollapsibleContent>
     </Collapsible>

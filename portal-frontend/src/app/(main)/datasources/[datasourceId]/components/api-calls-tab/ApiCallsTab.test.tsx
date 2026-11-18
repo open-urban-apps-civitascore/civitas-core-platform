@@ -33,9 +33,11 @@ vi.mock('sonner', () => ({
 
 const API_CALL: HttpApiCallForm = {
   name: 'stations',
+  method: 'GET',
   path: '/stations',
   queryParameters: [{ name: 'status', value: 'active' }],
   headers: [{ name: 'Accept', value: 'application/json' }],
+  body: '',
   pagination: EMPTY_PAGINATION,
 }
 
@@ -156,7 +158,15 @@ describe('ApiCallsTab', () => {
     await user.click(screen.getByRole('button', { name: 'add' }))
 
     expect(getApiCalls()).toEqual([
-      { name: '', path: '', queryParameters: [], headers: [], pagination: EMPTY_PAGINATION },
+      {
+        name: '',
+        method: 'GET',
+        path: '',
+        queryParameters: [],
+        headers: [],
+        body: '',
+        pagination: EMPTY_PAGINATION,
+      },
     ])
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'path.label' })).toHaveFocus())
   })
@@ -383,14 +393,102 @@ describe('ApiCallsTab', () => {
     expect(screen.queryByText('request.question')).not.toBeInTheDocument()
   })
 
-  it('shows GET as the only, disabled method', async () => {
-    const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
-    await openApiCall(user)
+  describe('method and body', () => {
+    const POST_CALL: HttpApiCallForm = {
+      ...API_CALL,
+      method: 'POST',
+      headers: [{ name: 'Content-Type', value: 'application/json' }],
+      body: '{"status":"active"}',
+    }
 
-    const method = screen.getByRole('combobox', { name: 'method.label' })
-    expect(method).toBeDisabled()
-    expect(method).toHaveTextContent('GET')
-    expect(method.querySelector('svg')).toBeInTheDocument()
+    const getBody = () => screen.queryByRole('textbox', { name: 'body.label' })
+
+    it('shows the method in the closed row and in the request title', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+
+      expect(screen.getByText('POST')).toBeInTheDocument()
+      await openApiCall(user)
+      expect(screen.getByText('POST /stations?status=active')).toBeInTheDocument()
+      expect(getBody()).toHaveValue('{"status":"active"}')
+    })
+
+    it('offers all methods', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      await openApiCall(user)
+
+      await user.click(screen.getByRole('combobox', { name: 'method.label' }))
+
+      const options = screen.getAllByRole('option').map(option => option.textContent)
+      expect(options).toEqual(['GET', 'POST', 'PATCH', 'PUT', 'DELETE'])
+    })
+
+    it('shows no body for GET', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      await openApiCall(user)
+
+      expect(getBody()).not.toBeInTheDocument()
+    })
+
+    it.each(['POST', 'PATCH', 'PUT'])('shows the body and writes it into the form for %s', async method => {
+      const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      await openApiCall(user)
+
+      await selectOption(user, 'method.label', method)
+      await user.type(getBody()!, 'status=active')
+
+      expect(screen.getByText('body.hint')).toBeInTheDocument()
+      expect(getApiCalls()?.[0]).toMatchObject({ method, body: 'status=active' })
+    })
+
+    it.each(['GET', 'DELETE'])('hides and clears the body after a switch to %s', async method => {
+      const { user, getApiCalls, isDirty } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+      await openApiCall(user)
+
+      await selectOption(user, 'method.label', method)
+
+      expect(getBody()).not.toBeInTheDocument()
+      expect(getApiCalls()?.[0]).toMatchObject({ method, body: '' })
+      expect(isDirty()).toBe(true)
+    })
+
+    it('keeps the body after a switch to another method with a body', async () => {
+      const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+      await openApiCall(user)
+
+      await selectOption(user, 'method.label', 'PUT')
+
+      expect(getApiCalls()?.[0]).toMatchObject({ method: 'PUT', body: POST_CALL.body })
+    })
+
+    it('clears the error of the body after a switch to a method without a body', async () => {
+      const { user, getError, setServerError } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+      await openApiCall(user)
+      setServerError('configuration.apiCalls.0.body')
+
+      await selectOption(user, 'method.label', 'GET')
+
+      expect(getError('configuration.apiCalls.0.body')).toBeUndefined()
+    })
+
+    it('restores method and body after cancel', async () => {
+      const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+      await openApiCall(user)
+      await selectOption(user, 'method.label', 'GET')
+
+      await user.click(screen.getByRole('button', { name: 'cancel' }))
+
+      expect(getApiCalls()?.[0]).toMatchObject({ method: 'POST', body: POST_CALL.body })
+    })
+
+    it('disables method and body when read-only', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [POST_CALL], isReadOnly: true })
+      await openApiCall(user)
+
+      const method = screen.getByRole('combobox', { name: 'method.label' })
+      expect(method).toBeDisabled()
+      expect(method).toHaveTextContent('POST')
+      expect(getBody()).toBeDisabled()
+    })
   })
 
   it('shows query parameters before headers', async () => {
