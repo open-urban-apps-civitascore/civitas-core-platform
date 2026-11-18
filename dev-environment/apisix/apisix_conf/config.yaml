@@ -7,6 +7,8 @@
 apisix:
   node_listen:
     - 9080
+  # Custom plugins live under <path>/apisix/plugins/<name>.lua.
+  extra_lua_path: "/usr/local/apisix/custom_plugins/?.lua"
   enable_http2: true
   ssl:
     enable: true
@@ -45,6 +47,8 @@ plugins:
   - proxy-rewrite
   - openid-connect
   - opa
+  # Copies allow-listed body fields into x-civitas-request-facts for OPA (custom_plugins/).
+  - civitas-request-facts
   - request-id
   # Rewrites GeoServer's self-referential OWS capabilities URLs (internal
   # /geoserver/{workspace}/{wfs|wms|…}) to the external dataset endpoint on OWS routes, so map

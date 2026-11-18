@@ -143,6 +143,7 @@ curl -sf -X PUT "$ADMIN_URL/apisix/admin/plugin_configs/1" \
         \"with_service\": true,
         \"with_consumer\": false
       },
+      \"civitas-request-facts\": {},
       \"proxy-rewrite\": $PROXY_REWRITE,
       \"request-id\": {
         \"include_in_response\": true

@@ -1,5 +1,7 @@
 {
   "authz_repository_url": "http://civitas-authz-repository:8091/api/v1/user-context",
   "dataset_pool_membership_url": "http://civitas-authz-repository:8091/api/v1/dataset-pool",
+  "datasource_structure_version_url": "http://civitas-authz-repository:8091/api/v1/datasource-structure-version",
+  "structure_version_url": "http://civitas-authz-repository:8091/api/v1/structure-version",
   "authz_cache_duration_seconds": 0
 }

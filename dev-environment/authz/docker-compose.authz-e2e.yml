@@ -46,6 +46,7 @@ services:
     container_name: civitas-apisix
     volumes:
       - ../apisix/apisix_conf/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ../apisix/apisix_conf/custom_plugins:/usr/local/apisix/custom_plugins:ro
     ports:
       - "9080:9080"
       - "9180:9180"
