@@ -1031,7 +1031,7 @@
       "credentialHeader": "Zugangsdaten gehören in die Authentifizierung.",
       "headerValueLineBreak": "Der Header-Wert darf keinen Zeilenumbruch enthalten.",
       "bodyMax": "Der Body darf höchstens 65.536 Zeichen haben.",
-      "contentTypeRequired": "Der Header „Content-Type“ mit einem Wert fehlt.",
+      "contentTypeRequired": "Der Header Content-Type fehlt oder hat keinen Wert.",
       "pageNumberInteger": "Geben Sie eine ganze Zahl ab 0 ein.",
       "pageNumberMax": "Geben Sie eine Zahl bis 2147483647 ein.",
       "pageSizeMin": "Die Seitengröße muss mindestens 1 sein.",
@@ -1126,8 +1126,8 @@
       },
       "body": {
         "label": "Body",
-        "hint": "Wird als Klartext gespeichert, also keine Zugangsdaten eintragen. Mit einem Body braucht der API-Aufruf einen Header „Content-Type“.",
-        "contentTypeMissing": "Header „Content-Type“ fehlt."
+        "hint": "Benötigt den Header Content-Type. Wird unverschlüsselt gespeichert. Zugangsdaten gehören in die Authentifizierung.",
+        "contentTypeMissing": "Der Header Content-Type fehlt."
       },
       "delete": {
         "title": "API-Aufruf löschen?",
