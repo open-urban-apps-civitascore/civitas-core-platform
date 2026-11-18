@@ -1,23 +1,40 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
 import { useMultiSessionManager } from '@/components/datastructure-editor/hooks/use-multi-session-manager'
+import { createEmptySession, isLoadedSession } from '@/components/datastructure-editor/services/sessionService'
 import type { UnloadedDiagramSession } from '@/components/datastructure-editor/types/session'
 import {
   type Datastructure,
+  DATASTRUCTURE_STATUS_TYPES,
+  DATASTRUCTURE_VERSION_SOURCE,
+  type DatastructureStatusType,
   type DatastructureVersion,
   DatastructureVersionApiResponseSchema,
+  type DatastructureVersionFormData,
   type DatastructureVersionSummary,
 } from '@/types/datastructures'
-import { buildSessionFromVersion, sortVersionsDesc } from '@/utils/datastructures'
+import { buildSessionFromVersion, sortVersionsDesc, versionLabel } from '@/utils/datastructures'
 
 interface UseDatastructureEditorInput {
   datastructure: Datastructure
   isEnabled: boolean
 }
+
+interface VersionMetadata {
+  description: string
+  status: DatastructureStatusType
+}
+
+const NEW_VERSION_METADATA: VersionMetadata = { description: '', status: DATASTRUCTURE_STATUS_TYPES.DRAFT }
+
+const metadataOf = (version: DatastructureVersionSummary): VersionMetadata => ({
+  description: version.description ?? '',
+  status: version.dataStructureVersionStatus,
+})
 
 const createUnloadedSession = (version: DatastructureVersionSummary, label: string): UnloadedDiagramSession => ({
   id: version.id,
@@ -33,19 +50,41 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   const { datastructure, isEnabled } = input
   const tCommon = useTranslations('common')
   const sessionManager = useMultiSessionManager({ shouldStartWithoutSession: true })
-  const { activeSessionId, activeSession, addSession, loadSession, sessions, switchToSession } = sessionManager
+  const {
+    activeSessionId,
+    activeSession,
+    addSession,
+    loadSession,
+    markFieldClean,
+    markSessionDirty,
+    sessions,
+    switchToSession,
+  } = sessionManager
   const [loadedVersions, setLoadedVersions] = useState<Record<string, DatastructureVersion>>({})
+  const [initialMetadata, setInitialMetadata] = useState<Record<string, VersionMetadata>>({})
+  const [metadata, setMetadata] = useState<Record<string, VersionMetadata>>({})
+  const [isDraftBlockedNoticeOpen, setIsDraftBlockedNoticeOpen] = useState(false)
 
   const sortedVersions = useMemo(
     () => sortVersionsDesc(datastructure.dataStructureVersions),
     [datastructure.dataStructureVersions],
   )
 
+  const summaryById = useMemo(
+    () => Object.fromEntries(sortedVersions.map(version => [version.id, version])),
+    [sortedVersions],
+  )
+
   useEffect(() => {
     sortedVersions.forEach((version, index) => {
-      const label = version.version ? `Version ${version.version}` : tCommon('status.DRAFT')
-      addSession(createUnloadedSession(version, label), { index })
+      addSession(createUnloadedSession(version, versionLabel(version.version, tCommon('status.DRAFT'))), { index })
     })
+    const addMissingMetadata = (previous: Record<string, VersionMetadata>) => ({
+      ...Object.fromEntries(sortedVersions.map(version => [version.id, metadataOf(version)])),
+      ...previous,
+    })
+    setInitialMetadata(addMissingMetadata)
+    setMetadata(addMissingMetadata)
   }, [sortedVersions, addSession, tCommon])
 
   const firstSessionId = sessions[0]?.id
@@ -67,7 +106,8 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     () => (activeResponse ? DatastructureVersionApiResponseSchema.safeParse(activeResponse) : undefined),
     [activeResponse],
   )
-  const isActiveVersionInvalid = parsedActiveVersion?.success === false
+  // A retry keeps the invalid response until the new one arrives.
+  const isActiveVersionInvalid = parsedActiveVersion?.success === false && !query.isFetching
 
   useEffect(() => {
     if (!parsedActiveVersion || !activeSession || activeSession.isLoaded) return
@@ -82,6 +122,83 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
 
   const hasActiveVersionError = query.isError || isActiveVersionInvalid
 
+  const isNewVersion = useCallback((versionId: string) => !summaryById[versionId], [summaryById])
+
+  const getVersionMetadata = useCallback((versionId: string) => metadata[versionId] ?? NEW_VERSION_METADATA, [metadata])
+
+  const findLoadedSession = useCallback(
+    (versionId: string) => {
+      const session = sessions.find(candidate => candidate.id === versionId)
+      return session && isLoadedSession(session) ? session : null
+    },
+    [sessions],
+  )
+
+  const updateMetadata = useCallback(
+    <TField extends keyof VersionMetadata>(versionId: string, field: TField, value: VersionMetadata[TField]) => {
+      setMetadata(previous => ({
+        ...previous,
+        [versionId]: { ...(previous[versionId] ?? NEW_VERSION_METADATA), [field]: value },
+      }))
+      const initialValue = (initialMetadata[versionId] ?? NEW_VERSION_METADATA)[field]
+      if (value === initialValue) {
+        markFieldClean(versionId, field)
+      } else {
+        markSessionDirty(versionId, field)
+      }
+    },
+    [initialMetadata, markFieldClean, markSessionDirty],
+  )
+
+  const setDescription = useCallback(
+    (versionId: string, description: string) => {
+      if (!findLoadedSession(versionId)) return
+      updateMetadata(versionId, 'description', description)
+    },
+    [findLoadedSession, updateMetadata],
+  )
+
+  const setStatus = useCallback(
+    (versionId: string, status: DatastructureStatusType) => {
+      if (!findLoadedSession(versionId)) return
+      if (status === DATASTRUCTURE_STATUS_TYPES.DRAFT && summaryById[versionId]?.inUseByReleased) {
+        setIsDraftBlockedNoticeOpen(true)
+        return
+      }
+      updateMetadata(versionId, 'status', status)
+    },
+    [findLoadedSession, summaryById, updateMetadata],
+  )
+
+  const startEmptyVersion = useCallback(() => {
+    const session = createEmptySession(tCommon('status.DRAFT'))
+    addSession(session, { index: 0, shouldActivate: true })
+    setInitialMetadata(previous => ({ ...previous, [session.id]: NEW_VERSION_METADATA }))
+    setMetadata(previous => ({ ...previous, [session.id]: NEW_VERSION_METADATA }))
+    markSessionDirty(session.id, 'model')
+  }, [addSession, markSessionDirty, tCommon])
+
+  const closeDraftBlockedNotice = useCallback(() => setIsDraftBlockedNoticeOpen(false), [])
+
+  const getVersionFormData = useCallback(
+    (versionId: string): DatastructureVersionFormData | null => {
+      const session = findLoadedSession(versionId)
+      if (!session) return null
+      const { description, status } = getVersionMetadata(versionId)
+      return {
+        id: isNewVersion(versionId) ? '' : versionId,
+        version: summaryById[versionId]?.version ?? '',
+        description,
+        dataStructureVersionStatus: status,
+        dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
+        modelName: session.diagram.name || null,
+        nodes: session.diagram.nodes,
+        edges: session.diagram.edges,
+      }
+    },
+    [findLoadedSession, getVersionMetadata, isNewVersion, summaryById],
+  )
+
   return {
     sessionManager,
     selectVersion: switchToSession,
@@ -90,5 +207,14 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     hasActiveVersionError,
     retryActiveVersion: query.refetch,
     loadedVersions,
+    isNewVersion,
+    getVersionMetadata,
+    setDescription,
+    setStatus,
+    startEmptyVersion,
+    hasUnsavedVersions: sessions.some(session => session.isDirty),
+    getVersionFormData,
+    isDraftBlockedNoticeOpen,
+    closeDraftBlockedNotice,
   }
 }

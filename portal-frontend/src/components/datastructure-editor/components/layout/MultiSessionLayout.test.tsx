@@ -311,6 +311,25 @@ describe('MultiSessionLayout Import & Export', () => {
     expect(screen.queryByText('import.overwriteModal.title')).not.toBeInTheDocument()
   })
 
+  it('keeps the other unsaved fields of the session when a file replaces the diagram', async () => {
+    const imported = createMockDiagram([createSampleNode('node-1', 'ImportedClass')], 'ImportedModel')
+    vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({ diagram: imported, document: {} })
+    const { mockSessionManager } = renderLayout(createMockDiagram([], 'MyCustomStructure'))
+    mockSessionManager.sessions[0].dirtyFields = new Set(['description', 'status'])
+
+    await openFileDialog()
+    fireEvent.change(screen.getByTestId('diagram-file-input'), {
+      target: { files: [new File(['{}'], 'valid.json', { type: 'application/json' })] },
+    })
+
+    await waitFor(() => {
+      expect(mockSessionManager.setSession).toHaveBeenCalledWith(
+        'session-1',
+        expect.objectContaining({ dirtyFields: new Set(['description', 'status', 'model']) }),
+      )
+    })
+  })
+
   it('adds the classes of the file beside the existing ones when choosing add', async () => {
     const existingNode = createSampleNode('node-existing', 'ExistingClass')
     const pins = [

@@ -22,6 +22,7 @@ import {
   mapDatastructureVersionFormToApiData,
   mapDatastructureVersionsApiToListData,
   parseDatastructureVersionFormData,
+  versionLabel,
 } from './datastructures'
 
 type Version = Datastructure['dataStructureVersions'][number]
@@ -941,5 +942,12 @@ describe('buildValidatedVersionModel', () => {
 
     expect(buildValidatedVersionModel(validDiagram)).toEqual({ success: false, reason: 'schema' })
     expect(consoleError).toHaveBeenCalled()
+  })
+})
+
+describe('versionLabel', () => {
+  it('names a numbered version by its number and an unnumbered one by the draft label', () => {
+    expect(versionLabel('1.0.0', 'Draft')).toBe('Version 1.0.0')
+    expect(versionLabel(null, 'Draft')).toBe('Draft')
   })
 })

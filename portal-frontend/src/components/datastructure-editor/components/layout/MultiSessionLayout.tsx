@@ -152,7 +152,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
       const targetName = hasCustomName ? targetSession.name : importedDiagram.name || targetSession.name
       const hasNameChanged = targetName !== targetSession.name
 
-      const dirtyFields = new Set<DirtyField>(['model'])
+      const dirtyFields = new Set<DirtyField>([...targetSession.dirtyFields, 'model'])
       if (hasNameChanged) {
         dirtyFields.add('modelName')
       }

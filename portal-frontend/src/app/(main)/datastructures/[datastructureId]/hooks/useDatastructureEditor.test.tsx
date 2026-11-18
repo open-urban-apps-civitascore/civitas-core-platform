@@ -88,7 +88,10 @@ const renderEditorHook = (datastructure: Datastructure, isEnabled = true) => {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
-  return renderHook(() => useDatastructureEditor({ datastructure, isEnabled }), { wrapper })
+  return renderHook(props => useDatastructureEditor({ datastructure, isEnabled: props.isEnabled }), {
+    wrapper,
+    initialProps: { isEnabled },
+  })
 }
 
 describe('useDatastructureEditor', () => {
@@ -205,13 +208,44 @@ describe('useDatastructureEditor', () => {
   })
 
   it('reports an error and loads nothing when the response does not match the schema', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { result } = renderEditorHook(twoVersions)
 
     await respond('v2', { id: 'v2' } as DatastructureVersion)
 
     await waitFor(() => expect(result.current.hasActiveVersionError).toBe(true))
     expect(result.current.isActiveSessionReady).toBe(false)
+    expect(result.current.isActiveVersionLoading).toBe(false)
+    expect(consoleError).toHaveBeenCalled()
+  })
+
+  it('shows the loading state on a retry after a response that does not match the schema', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { result } = renderEditorHook(twoVersions)
+    await respond('v2', { id: 'v2' } as DatastructureVersion)
+    await waitFor(() => expect(result.current.hasActiveVersionError).toBe(true))
+
+    act(() => {
+      void result.current.retryActiveVersion()
+    })
+
+    await waitFor(() => expect(result.current.isActiveVersionLoading).toBe(true))
+    expect(result.current.hasActiveVersionError).toBe(false)
+
+    await respond('v2')
+
+    await waitFor(() => expect(result.current.isActiveSessionReady).toBe(true))
+  })
+
+  it('loads the active session once it is enabled', async () => {
+    const { result, rerender } = renderEditorHook(twoVersions, false)
+    await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v2'))
+
+    rerender({ isEnabled: true })
+    await respond('v2')
+
+    await waitFor(() => expect(result.current.isActiveSessionReady).toBe(true))
+    expect(requestedVersionIds()).toEqual(['v2'])
   })
 
   it('activates the first session when the active one is removed', async () => {
@@ -222,5 +256,168 @@ describe('useDatastructureEditor', () => {
     act(() => result.current.sessionManager.removeSession('v1'))
 
     await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v2'))
+  })
+
+  describe('description, status and unsaved changes', () => {
+    const versionsWithMetadata = datastructureOf([
+      { ...summaryOf('v1', '1.0.0'), description: 'First' },
+      {
+        ...summaryOf('v2', '2.0.0'),
+        description: 'Second',
+        dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.AVAILABLE,
+        inUseByReleased: true,
+      },
+    ])
+
+    const renderLoaded = async () => {
+      const rendered = renderEditorHook(versionsWithMetadata)
+      await respond('v2')
+      await waitFor(() => expect(rendered.result.current.isActiveSessionReady).toBe(true))
+      return rendered
+    }
+
+    const loadFirstVersion = async (result: { current: ReturnType<typeof useDatastructureEditor> }) => {
+      act(() => result.current.selectVersion('v1'))
+      await respond('v1')
+      await waitFor(() => expect(result.current.isActiveSessionReady).toBe(true))
+    }
+
+    const sessionOf = (result: { current: ReturnType<typeof useDatastructureEditor> }, id: string) =>
+      result.current.sessionManager.sessions.find(session => session.id === id)
+
+    it('starts with the description and status of each version', async () => {
+      const { result } = await renderLoaded()
+
+      expect(result.current.getVersionMetadata('v1')).toEqual({
+        description: 'First',
+        status: DATASTRUCTURE_STATUS_TYPES.DRAFT,
+      })
+      expect(result.current.getVersionMetadata('v2')).toEqual({
+        description: 'Second',
+        status: DATASTRUCTURE_STATUS_TYPES.AVAILABLE,
+      })
+      expect(result.current.hasUnsavedVersions).toBe(false)
+    })
+
+    it('marks a changed description as unsaved and a description changed back as saved', async () => {
+      const { result } = await renderLoaded()
+
+      act(() => result.current.setDescription('v2', 'Changed'))
+
+      expect(result.current.getVersionMetadata('v2').description).toBe('Changed')
+      expect(sessionOf(result, 'v2')?.dirtyFields).toEqual(new Set(['description']))
+      expect(result.current.hasUnsavedVersions).toBe(true)
+
+      act(() => result.current.setDescription('v2', 'Second'))
+
+      expect(sessionOf(result, 'v2')?.isDirty).toBe(false)
+      expect(result.current.hasUnsavedVersions).toBe(false)
+    })
+
+    it('marks a changed status as unsaved and a status changed back as saved', async () => {
+      const { result } = await renderLoaded()
+      await loadFirstVersion(result)
+
+      act(() => result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.AVAILABLE))
+
+      expect(result.current.getVersionMetadata('v1').status).toBe(DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+      expect(sessionOf(result, 'v1')?.dirtyFields).toEqual(new Set(['status']))
+
+      act(() => result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.DRAFT))
+
+      expect(sessionOf(result, 'v1')?.isDirty).toBe(false)
+    })
+
+    it('opens the draft-blocked notice instead of setting DRAFT on a version a released entity uses', async () => {
+      const { result } = await renderLoaded()
+
+      act(() => result.current.setStatus('v2', DATASTRUCTURE_STATUS_TYPES.DRAFT))
+
+      expect(result.current.isDraftBlockedNoticeOpen).toBe(true)
+      expect(result.current.getVersionMetadata('v2').status).toBe(DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+      expect(sessionOf(result, 'v2')?.isDirty).toBe(false)
+
+      act(() => result.current.closeDraftBlockedNotice())
+
+      expect(result.current.isDraftBlockedNoticeOpen).toBe(false)
+    })
+
+    it('changes nothing on a session that is not loaded', async () => {
+      const { result } = await renderLoaded()
+
+      act(() => {
+        result.current.setDescription('v1', 'Changed')
+        result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+      })
+
+      expect(result.current.getVersionMetadata('v1')).toEqual({
+        description: 'First',
+        status: DATASTRUCTURE_STATUS_TYPES.DRAFT,
+      })
+      expect(sessionOf(result, 'v1')?.isDirty).toBe(false)
+    })
+
+    it('keeps the unsaved description and status of a version over a tab switch', async () => {
+      const { result } = await renderLoaded()
+      await loadFirstVersion(result)
+      act(() => {
+        result.current.setDescription('v1', 'Changed')
+        result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+      })
+
+      act(() => result.current.selectVersion('v2'))
+      act(() => result.current.selectVersion('v1'))
+
+      expect(result.current.getVersionMetadata('v1')).toEqual({
+        description: 'Changed',
+        status: DATASTRUCTURE_STATUS_TYPES.AVAILABLE,
+      })
+      expect(sessionOf(result, 'v1')?.isDirty).toBe(true)
+    })
+
+    it('starts an empty version as an unsaved new draft on the left and activates it', async () => {
+      const { result } = await renderLoaded()
+
+      act(() => result.current.startEmptyVersion())
+
+      const [newSession] = result.current.sessionManager.sessions
+      expect(result.current.sessionManager.sessions).toHaveLength(3)
+      expect(newSession).toMatchObject({ name: 'status.DRAFT', isLoaded: true, isDirty: true })
+      expect(result.current.sessionManager.activeSessionId).toBe(newSession.id)
+      expect(result.current.isNewVersion(newSession.id)).toBe(true)
+      expect(result.current.isNewVersion('v2')).toBe(false)
+      expect(result.current.getVersionMetadata(newSession.id)).toEqual({
+        description: '',
+        status: DATASTRUCTURE_STATUS_TYPES.DRAFT,
+      })
+      expect(result.current.hasUnsavedVersions).toBe(true)
+    })
+
+    it('builds the form data of a loaded version from its metadata and diagram', async () => {
+      const { result } = await renderLoaded()
+      act(() => result.current.setDescription('v2', 'Changed'))
+
+      const session = result.current.sessionManager.getLoadedActiveSession()!
+      expect(result.current.getVersionFormData('v2')).toEqual({
+        id: 'v2',
+        version: '2.0.0',
+        description: 'Changed',
+        dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.AVAILABLE,
+        dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
+        modelName: 'Model v2',
+        nodes: session.diagram.nodes,
+        edges: session.diagram.edges,
+      })
+      expect(result.current.getVersionFormData('v1')).toBeNull()
+    })
+
+    it('builds the form data of a new version without id and version number', async () => {
+      const { result } = await renderLoaded()
+
+      act(() => result.current.startEmptyVersion())
+
+      const newId = result.current.sessionManager.activeSessionId!
+      expect(result.current.getVersionFormData(newId)).toMatchObject({ id: '', version: '' })
+    })
   })
 })

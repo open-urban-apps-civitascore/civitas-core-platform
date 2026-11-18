@@ -33,6 +33,9 @@ export const mapDatastructureApiToFormData = (datastructure: Datastructure): Dat
   description: datastructure.description ?? '',
 })
 
+export const versionLabel = (version: string | null, draftLabel: string): string =>
+  version ? `Version ${version}` : draftLabel
+
 // A version without a stored model has no number yet, so it counts as newer than every numbered one.
 export const sortVersionsDesc = (versions: DatastructureVersionSummary[]): DatastructureVersionSummary[] =>
   [...versions].sort((a, b) => {
