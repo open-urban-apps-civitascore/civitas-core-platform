@@ -1,8 +1,9 @@
-import { assert, describe, expect, it } from 'vitest'
+import { afterEach, assert, describe, expect, it, vi } from 'vitest'
 
 import { buildDatastructureModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
 import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
-import { datastructureFixtures } from '@/test-support/datastructureFixtures'
+import { DataStructureDraftSchema } from '@/generated/core'
+import { cls, datastructureFixtures, diagram } from '@/test-support/datastructureFixtures'
 import type {
   Datastructure,
   DatastructuresListData,
@@ -14,6 +15,7 @@ import { DATASTRUCTURE_STATUS_TYPES, DATASTRUCTURE_VERSION_SOURCE } from '@/type
 
 import {
   buildSessionFromVersion,
+  buildValidatedVersionModel,
   getDatastructureFieldOptions,
   mapDatastructuresApiToListData,
   mapDatastructureVersionApiToFormData,
@@ -898,5 +900,46 @@ describe('the exported model survives a save/rehydrate round-trip', () => {
 
     const { before, after } = roundTrip(fixtureNamed('composition'), moveFirstNode)
     expect(after).toEqual(before)
+  })
+})
+
+describe('buildValidatedVersionModel', () => {
+  const validDiagram = datastructureFixtures[0].diagram
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('returns the exported model of a valid diagram', () => {
+    expect(buildValidatedVersionModel(validDiagram)).toEqual({
+      success: true,
+      model: buildDatastructureModelPayload(validDiagram).model,
+    })
+  })
+
+  it('returns no model without a diagram or without nodes', () => {
+    expect(buildValidatedVersionModel(null)).toEqual({ success: true, model: null })
+    expect(buildValidatedVersionModel(diagram('Empty', [], []))).toEqual({ success: true, model: null })
+  })
+
+  it('fails with the root failure when the diagram has no single root', () => {
+    const withoutRoot = diagram('Two', [cls('a', 'First', []), cls('b', 'Second', [])], [])
+
+    const result = buildValidatedVersionModel(withoutRoot)
+
+    assert(!result.success && result.reason === 'export')
+    expect(result.failure.code).toBe('ambiguousRoot')
+  })
+
+  it('fails when the model does not match the CORE schema', () => {
+    const issues = [{ code: 'custom', message: 'invalid', path: [] }]
+    vi.spyOn(DataStructureDraftSchema, 'safeParse').mockReturnValueOnce({
+      success: false,
+      error: { issues },
+    } as unknown as ReturnType<typeof DataStructureDraftSchema.safeParse>)
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    expect(buildValidatedVersionModel(validDiagram)).toEqual({ success: false, reason: 'schema' })
+    expect(consoleError).toHaveBeenCalled()
   })
 })

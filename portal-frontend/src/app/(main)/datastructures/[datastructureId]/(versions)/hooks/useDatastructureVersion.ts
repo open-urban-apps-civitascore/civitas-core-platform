@@ -14,10 +14,7 @@ import {
 } from '@/app/services/api/datastructures/versions/clientRequests'
 import { useMultiSessionManager } from '@/components/datastructure-editor/hooks/use-multi-session-manager'
 import { hasInvalidNamesInDiagram } from '@/components/datastructure-editor/services/elementNameService'
-import { SchemaExportError } from '@/components/datastructure-editor/services/jsonSchemaExportService'
-import { buildDatastructureModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
 import { rootFailureMessage } from '@/components/datastructure-editor/services/rootFailureMessage'
-import { DataStructureDraftSchema } from '@/generated/core'
 import { useError } from '@/hooks/use-error'
 import { STATUS_TYPES } from '@/types/common'
 import {
@@ -33,6 +30,7 @@ import {
 } from '@/types/datastructures'
 import {
   buildSessionFromVersion,
+  buildValidatedVersionModel,
   containsNonStatusField,
   mapDatastructureVersionApiToFormData,
   mapDatastructureVersionFormToApiData,
@@ -295,32 +293,18 @@ export const useDatastructureVersion = ({ version, isCreateMode, onCreateVersion
 
     try {
       const sessionDiagram = nodesWatch.length > 0 ? loadedActiveSession?.diagram || null : null
-      let model: Record<string, unknown> | null = null
-      if (sessionDiagram) {
-        try {
-          model = buildDatastructureModelPayload(sessionDiagram).model
-        } catch (error) {
-          if (!(error instanceof SchemaExportError)) throw error
-          // No version is saved without a model, draft included: a version whose diagram never
-          // became a schema is invisible until release, and the deploy engine reads the model. The
-          // failure is actionable — designate a root, connect the stray element — so the save is
-          // refused with that reason rather than silently persisting the diagram alone.
-          const reason = rootFailureMessage(tDatastructureEditor, error.failure)
+      const builtModel = buildValidatedVersionModel(sessionDiagram)
+      if (!builtModel.success) {
+        // A diagram whose model cannot be built or fails the schema is not saved.
+        if (builtModel.reason === 'export') {
+          const reason = rootFailureMessage(tDatastructureEditor, builtModel.failure)
           toast.error(t('errors.saveInvalidModel', { reason }))
-          return false
+        } else {
+          toast.error(tCommon('errors.unexpectedError'))
         }
-        // Validate the assembled CORE DataStructure document against the generated schema before
-        // sending — the frontend guarantees a schema-valid payload to the (schema-agnostic) backend,
-        // mirroring the pipeline/mapping/datasource editors.
-        if (model) {
-          const validated = DataStructureDraftSchema.safeParse(model)
-          if (!validated.success) {
-            console.error('DataStructure model failed CORE schema validation:', validated.error.issues, model)
-            toast.error(tCommon('errors.unexpectedError'))
-            return false
-          }
-        }
+        return false
       }
+      const { model } = builtModel
       const payload = mapDatastructureVersionFormToApiData(
         parsed.data,
         sessionDiagram,

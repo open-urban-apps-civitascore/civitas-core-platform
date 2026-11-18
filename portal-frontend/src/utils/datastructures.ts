@@ -1,12 +1,16 @@
 import { versionToSchemaTree } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_components/mapping-editor/schema/versionTree'
+import type { RootResolutionFailure } from '@/components/datastructure-editor/services/containment'
+import { SchemaExportError } from '@/components/datastructure-editor/services/jsonSchemaExportService'
 import {
   diagramFromJsonSchema,
   SchemaImportError,
 } from '@/components/datastructure-editor/services/jsonSchemaImportService'
 import { withCurrentTypes } from '@/components/datastructure-editor/services/legacyTypes'
+import { buildDatastructureModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
 import { createEmptySession } from '@/components/datastructure-editor/services/sessionService'
 import { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import type { DirtyField, LoadedDiagramSession } from '@/components/datastructure-editor/types/session'
+import { DataStructureDraftSchema } from '@/generated/core'
 import { SelectOption } from '@/types/common'
 import {
   Datastructure,
@@ -195,4 +199,28 @@ export const getDatastructureFieldOptions = (
 ): SelectOption[] => {
   const { tree } = versionToSchemaTree(version, version?.modelName ?? '')
   return tree.fields.map(field => ({ value: field.name, label: field.name }))
+}
+
+type ValidatedVersionModel =
+  | { success: true; model: Record<string, unknown> | null }
+  | { success: false; reason: 'export'; failure: RootResolutionFailure }
+  | { success: false; reason: 'schema' }
+
+export const buildValidatedVersionModel = (diagram: DatastructureDiagram | null): ValidatedVersionModel => {
+  if (!diagram || diagram.nodes.length === 0) return { success: true, model: null }
+
+  let model: Record<string, unknown>
+  try {
+    model = buildDatastructureModelPayload(diagram).model
+  } catch (error) {
+    if (!(error instanceof SchemaExportError)) throw error
+    return { success: false, reason: 'export', failure: error.failure }
+  }
+  // The frontend guarantees a schema-valid payload to the schema-agnostic backend.
+  const validated = DataStructureDraftSchema.safeParse(model)
+  if (!validated.success) {
+    console.error('DataStructure model failed CORE schema validation:', validated.error.issues, model)
+    return { success: false, reason: 'schema' }
+  }
+  return { success: true, model }
 }
