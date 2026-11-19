@@ -338,8 +338,9 @@ public interface ModelForge {
      * it with cascade and without force.
      *
      * <p>A deleted version's number is assigned again when no higher version remains, and an
-     * artifact stored again after the whole artifact is gone starts at 1.0.0. A no-op when the
-     * registry holds no such artifact or line.
+     * artifact stored again after the whole artifact is gone starts at 1.0.0; an import that names
+     * an explicit version is stored with it as given. A no-op when the registry holds no such
+     * artifact or line.
      *
      * @throws IllegalArgumentException when the id is logical or {@code :latest}
      * @throws de.civitascore.modelforge.contract.ArtifactInUseException when
