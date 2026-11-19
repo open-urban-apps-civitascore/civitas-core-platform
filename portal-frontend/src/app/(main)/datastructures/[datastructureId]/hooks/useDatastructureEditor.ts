@@ -502,6 +502,19 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     }
   }
 
+  // Discards all unsaved changes and puts back the version as it was last loaded or saved.
+  const resetAllVersions = () => {
+    for (const session of sessions) {
+      const loadedVersion = loadedVersions[session.id]
+      if (isNewVersion(session.id)) {
+        removeSession(session.id)
+      } else if (session.isDirty && loadedVersion) {
+        loadSession({ ...buildSessionFromVersion(loadedVersion, session.id), name: session.name })
+      }
+    }
+    setMetadata(savedMetadata)
+  }
+
   return {
     sessionManager,
     selectVersion: switchToSession,
@@ -522,6 +535,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     isModelReadOnly,
     isStatusReadOnly,
     saveAllVersions,
+    resetAllVersions,
     isSavingVersions,
   }
 }

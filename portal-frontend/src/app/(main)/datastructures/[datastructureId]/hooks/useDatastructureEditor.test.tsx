@@ -995,4 +995,102 @@ describe('useDatastructureEditor', () => {
       expect(result.current.isStatusReadOnly('v1')).toBe(false)
     })
   })
+
+  describe('resetAllVersions', () => {
+    type HookResult = ReturnType<typeof renderEditorHook>['result']
+
+    const renderBothLoaded = async () => {
+      const rendered = renderEditorHook(twoVersions)
+      await respond('v2')
+      await waitFor(() => expect(rendered.result.current.isActiveSessionReady).toBe(true))
+      act(() => rendered.result.current.selectVersion('v1'))
+      await respond('v1')
+      await waitFor(() => expect(rendered.result.current.isActiveSessionReady).toBe(true))
+      return rendered
+    }
+
+    const changeVersion = (result: HookResult, versionId: string) =>
+      act(() => {
+        result.current.setDescription(versionId, 'Changed')
+        result.current.setStatus(versionId, DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+        result.current.sessionManager.updateSessionDiagram(versionId, diagram('Changed model', [], []))
+      })
+
+    const sessionOf = (result: HookResult, id: string) =>
+      result.current.sessionManager.sessions.find(session => session.id === id)
+
+    it('discards changes and new tabs and puts back the loaded versions without the cache or a new request', async () => {
+      const { result, queryClient, rerender } = await renderBothLoaded()
+      changeVersion(result, 'v1')
+      act(() =>
+        rerender({
+          isEnabled: true,
+          datastructure: datastructureOf([summaryOf('v1', '1.1.0'), summaryOf('v2', '2.0.0')]),
+        }),
+      )
+      act(() => result.current.startEmptyVersion())
+      queryClient.clear()
+
+      act(() => result.current.resetAllVersions())
+
+      await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v2'))
+      expect(
+        result.current.sessionManager.sessions.map(({ id, name, isLoaded, isDirty }) => ({
+          id,
+          name,
+          isLoaded,
+          isDirty,
+        })),
+      ).toEqual([
+        { id: 'v2', name: 'Version 2.0.0', isLoaded: true, isDirty: false },
+        { id: 'v1', name: 'Version 1.1.0', isLoaded: true, isDirty: false },
+      ])
+      const resetSession = sessionOf(result, 'v1')
+      expect(resetSession?.isLoaded && resetSession.diagram.name).toBe('Model v1')
+      expect(result.current.getVersionMetadata('v1')).toEqual({
+        description: '',
+        status: DATASTRUCTURE_STATUS_TYPES.DRAFT,
+      })
+      expect(result.current.hasUnsavedVersions).toBe(false)
+      expect(requestedVersionIds()).toEqual(['v2', 'v1'])
+    })
+
+    it('keeps a version created by the last save and discards its later changes', async () => {
+      const { result } = await renderBothLoaded()
+      act(() => result.current.startEmptyVersion())
+      const newId = result.current.sessionManager.activeSessionId!
+      act(() => {
+        result.current.sessionManager.updateSessionDiagram(newId, diagram('Model', [cls('First', 'First', [])], []))
+        result.current.setDescription(newId, 'New')
+      })
+      await act(async () => {
+        await result.current.saveAllVersions()
+      })
+      act(() => {
+        result.current.setDescription(SERVER_ID, 'Changed')
+        result.current.sessionManager.updateSessionDiagram(SERVER_ID, diagram('Changed model', [], []))
+      })
+
+      act(() => result.current.resetAllVersions())
+
+      expect(result.current.sessionManager.sessions.map(({ id }) => id)).toEqual([SERVER_ID, 'v2', 'v1'])
+      expect(result.current.sessionManager.activeSessionId).toBe(SERVER_ID)
+      const savedSession = sessionOf(result, SERVER_ID)
+      expect(savedSession).toMatchObject({ isLoaded: true, isDirty: false })
+      expect(savedSession?.isLoaded && savedSession.diagram.nodes.map(node => node.id)).toEqual(['node-First'])
+      expect(result.current.getVersionMetadata(SERVER_ID).description).toBe('New')
+    })
+
+    it('leaves sessions without unsaved changes as they are', async () => {
+      const { result } = renderEditorHook(twoVersions)
+      await respond('v2')
+      await waitFor(() => expect(result.current.isActiveSessionReady).toBe(true))
+      const [loadedSession, unloadedSession] = result.current.sessionManager.sessions
+
+      act(() => result.current.resetAllVersions())
+
+      expect(result.current.sessionManager.sessions).toEqual([loadedSession, unloadedSession])
+      expect(result.current.sessionManager.sessions[0]).toBe(loadedSession)
+    })
+  })
 })
