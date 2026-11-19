@@ -1473,7 +1473,7 @@
     "tabs": {
       "basicInfo": "Base Information",
       "accessManagement": "Access",
-      "versions": "Versions"
+      "structureDefinition": "Structure definition"
     },
     "edit": {
       "basicInfo": {
@@ -1546,6 +1546,10 @@
     "deleteConfirm": {
       "title": "Delete version?",
       "description": "Do you really want to delete this version? This action will permanently delete the version and cannot be undone."
+    },
+    "editor": {
+      "noVersions": "This Data structure has no versions yet.",
+      "retry": "Retry"
     }
   },
   "pipelineEditor": {

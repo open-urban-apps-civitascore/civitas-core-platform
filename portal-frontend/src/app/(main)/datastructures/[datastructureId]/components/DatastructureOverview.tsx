@@ -16,12 +16,12 @@ import { Form } from '@/components/ui/form'
 import { useDatastructurePermissions } from '@/hooks/use-datastructure-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { Datastructure, DatastructureTab } from '@/types/datastructures'
-import { mapDatastructureVersionsApiToListData } from '@/utils/datastructures'
 
 import { useDatastructure } from '../hooks/useDatastructure'
+import { useDatastructureEditor } from '../hooks/useDatastructureEditor'
 import { AccessManagementTab } from './access-management-tab/AccessManagementTab'
 import { BasicInfoTab } from './basic-info-tab/BasicInfoTab'
-import { VersionsTab } from './versions-tab/VersionsTab'
+import { StructureDefinition } from './structure-definition-tab/StructureDefinition'
 
 export const tabs: Tab<DatastructureTab>[] = [
   {
@@ -29,8 +29,8 @@ export const tabs: Tab<DatastructureTab>[] = [
     label: 'datastructures.tabs.basicInfo',
   },
   {
-    value: 'versions',
-    label: 'datastructures.tabs.versions',
+    value: 'structureDefinition',
+    label: 'datastructures.tabs.structureDefinition',
   },
   {
     value: 'accessManagement',
@@ -51,7 +51,7 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
   const pathname = usePathname()
 
   const tCommon = useTranslations('common')
-  const { canEdit } = useDatastructurePermissions(datastructure)
+  const { canEdit, canRelease } = useDatastructurePermissions(datastructure)
 
   const [isExitModalOpen, setIsExitModalOpen] = useState(false)
   const [isReadOnly, setIsReadOnly] = useState(searchParams.get('mode') !== 'edit' || !canEdit)
@@ -80,18 +80,29 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     areAssignmentsDirty,
     completedTabs,
     form: datastructureForm,
-    isConfirmButtonDisabled,
-    isLoading,
+    hasFormErrors,
+    isLoading: isUpdatingDatastructure,
     resetToInitialState,
     saveDatastructure,
     selectedTab,
     setSelectedTab,
   } = useDatastructure({ datastructure, assignedGroups, initialAssignments })
 
-  const hasUnsavedChanges = datastructureForm.formState.isDirty || areAssignmentsDirty
+  const editor = useDatastructureEditor({
+    datastructure,
+    isEnabled: selectedTab === 'structureDefinition',
+    isPageReadOnly: isReadOnly,
+    canRelease,
+  })
+
+  const hasDatastructureChanges = datastructureForm.formState.isDirty || areAssignmentsDirty
+  const hasUnsavedChanges = hasDatastructureChanges || editor.hasUnsavedVersions
+  const isLoading = isUpdatingDatastructure || editor.isSavingVersions
+  const isConfirmButtonDisabled = !hasUnsavedChanges || hasFormErrors || isLoading
 
   const exitEditMode = () => {
     resetToInitialState()
+    editor.resetAllVersions()
     setAssignedGroups(initialAssignments)
     updateMode(false)
   }
@@ -102,11 +113,13 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
   }
 
   const handleSave = async (shouldRefresh = true): Promise<boolean> => {
-    const isSaved = await saveDatastructure(shouldRefresh)
-    if (isSaved) {
+    const isDatastructureSaved = hasDatastructureChanges ? await saveDatastructure(false) : true
+    if (hasDatastructureChanges && isDatastructureSaved) {
       setAssignedGroups(prev => prev.filter(g => g.assignedRoles.length > 0))
     }
-    return isSaved
+    const areVersionsSaved = await editor.saveAllVersions()
+    if (shouldRefresh) router.refresh()
+    return isDatastructureSaved && areVersionsSaved
   }
 
   const handleSaveAndExit = async (): Promise<boolean> => {
@@ -119,7 +132,7 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
   }
 
   const handleExit = () => {
-    if (datastructureForm.formState.isDirty || areAssignmentsDirty) setIsExitModalOpen(true)
+    if (hasUnsavedChanges) setIsExitModalOpen(true)
     else exitEditMode()
   }
 
@@ -131,15 +144,8 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     switch (selectedTab) {
       case 'basicInfo':
         return <BasicInfoTab form={datastructureForm} isReadOnly={isReadOnly} />
-      case 'versions':
-        return (
-          <VersionsTab
-            datastructureId={datastructure.id}
-            versions={mapDatastructureVersionsApiToListData(datastructure.dataStructureVersions)}
-            rowCount={datastructure.dataStructureVersions.length}
-            isReadOnly={isReadOnly}
-          />
-        )
+      case 'structureDefinition':
+        return <StructureDefinition editor={editor} datastructure={datastructure} isPageReadOnly={isReadOnly} />
       case 'accessManagement':
         return (
           <AccessManagementTab
@@ -187,8 +193,13 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
             data-testid="datastructureEditForm"
             aria-label={`${tCommon('form')} ${t('edit.basicInfo.title')}`}
             onSubmit={e => e.preventDefault()}
+            className="h-full"
           >
-            {isLoading ? <LoadingSpinner className="h-[300px]" /> : renderTabContent()}
+            {isLoading && selectedTab !== 'structureDefinition' ? (
+              <LoadingSpinner className="h-[300px]" />
+            ) : (
+              renderTabContent()
+            )}
           </form>
         </Form>
       </PageBackground>

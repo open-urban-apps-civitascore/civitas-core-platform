@@ -75,7 +75,7 @@ export const useDatastructure = ({ datastructure, assignedGroups, initialAssignm
       completed.push('basicInfo')
     }
     if (hasAvailableVersion) {
-      completed.push('versions')
+      completed.push('structureDefinition')
     }
     return completed
   }, [descriptionWatch, hasAvailableVersion, nameWatch])
@@ -141,17 +141,13 @@ export const useDatastructure = ({ datastructure, assignedGroups, initialAssignm
     form.reset(defaultValues)
   }
 
-  const isConfirmButtonDisabled = useMemo(
-    () =>
-      (!form.formState.isDirty && !areAssignmentsDirty) || Object.keys(form.formState.errors).length > 0 || isLoading,
-    [areAssignmentsDirty, form.formState.errors, form.formState.isDirty, isLoading],
-  )
+  const hasFormErrors = Object.keys(form.formState.errors).length > 0
 
   return {
     areAssignmentsDirty,
     completedTabs,
     form,
-    isConfirmButtonDisabled,
+    hasFormErrors,
     isLoading,
     saveDatastructure,
     selectedTab,

@@ -15,13 +15,13 @@ import { ImportMenu } from './ImportMenu'
 interface TabProps {
   session: DiagramSession
   isActive: boolean
-  isModelerReadOnly: boolean
+  canClose: boolean
   onSelect: (sessionId: string) => void
   onClose: (sessionId: string) => void
 }
 
 const Tab: React.FC<TabProps> = props => {
-  const { session, isActive, onSelect, onClose, isModelerReadOnly } = props
+  const { session, isActive, onSelect, onClose, canClose } = props
   const t = useTranslations('datastructureEditor')
   const isDefaultOrEmpty = !session.name || session.name === DEFAULT_DIAGRAM_NAME
   const displayName = isDefaultOrEmpty ? '' : session.name
@@ -60,7 +60,7 @@ const Tab: React.FC<TabProps> = props => {
       </div>
 
       {/* Close Button */}
-      {!isModelerReadOnly && (
+      {canClose && (
         <button
           onClick={handleClose}
           className="flex-shrink-0 p-1 rounded hover:bg-gray-200 opacity-0 group-hover:opacity-100 transition-opacity"
@@ -78,6 +78,7 @@ interface TabBarProps {
   activeSessionId: string | null
   isMultiSessionMode: boolean
   isActiveSessionLoaded: boolean
+  canChangeSessions: boolean
   onSelectSession: (sessionId: string) => void
   onCloseSession: (sessionId: string) => void
   onCreateSession: () => void
@@ -93,6 +94,7 @@ export const TabBar: React.FC<TabBarProps> = props => {
     activeSessionId,
     isMultiSessionMode,
     isActiveSessionLoaded,
+    canChangeSessions,
     onSelectSession,
     onCloseSession,
     onCreateSession,
@@ -116,14 +118,14 @@ export const TabBar: React.FC<TabBarProps> = props => {
               isActive={session.id === activeSessionId}
               onSelect={onSelectSession}
               onClose={onCloseSession}
-              isModelerReadOnly={isModelerReadOnly}
+              canClose={canChangeSessions}
             />
           ))}
         </div>
       )}
 
       {/* New Tab Button */}
-      {!isModelerReadOnly && canCreateSession && (
+      {canChangeSessions && canCreateSession && (
         <button
           onClick={onCreateSession}
           className="flex-shrink-0 p-2 hover:bg-gray-100 border-r border-gray-200 transition-colors"

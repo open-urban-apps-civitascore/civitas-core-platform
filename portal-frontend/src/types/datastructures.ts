@@ -27,7 +27,7 @@ export const DatastructureStatusEnum = enumFromConst(DATASTRUCTURE_STATUS_TYPES)
 
 export type DatastructureStatusType = (typeof DATASTRUCTURE_STATUS_TYPES)[keyof typeof DATASTRUCTURE_STATUS_TYPES]
 
-export type DatastructureTab = 'basicInfo' | 'versions' | 'accessManagement'
+export type DatastructureTab = 'basicInfo' | 'structureDefinition' | 'accessManagement'
 
 export type DatastructureVersionTab = 'structure' | 'versionInfo'
 

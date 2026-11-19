@@ -21,6 +21,8 @@ interface DatastructureEditorProps {
   versionName?: string | null
   datastructureId?: string
   canExportDiagram?: boolean
+  canvasFallback?: ReactNode
+  isActiveSessionReadOnly?: boolean
 }
 
 export const DatastructureEditor = (props: DatastructureEditorProps) => {
@@ -36,6 +38,8 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
     versionName,
     datastructureId,
     canExportDiagram,
+    canvasFallback,
+    isActiveSessionReadOnly,
   } = props
   return (
     <div data-testid="datastructureEditor" className={cn('flex h-full w-full flex-1 flex-col gap-4', className)}>
@@ -52,6 +56,8 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
             dataStructureName={dataStructureName}
             versionName={versionName}
             datastructureId={datastructureId}
+            canvasFallback={canvasFallback}
+            isActiveSessionReadOnly={isActiveSessionReadOnly}
           />
         </ReadOnlyProvider>
       </div>

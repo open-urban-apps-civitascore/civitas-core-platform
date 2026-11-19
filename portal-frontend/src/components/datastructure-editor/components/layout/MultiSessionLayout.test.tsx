@@ -467,6 +467,37 @@ describe('MultiSessionLayout canvas and property inspector', () => {
     expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'export.title' })).toBeDisabled()
   })
+
+  it('renders the canvas fallback instead of canvas and property inspector and keeps the tabs', () => {
+    const session = { ...createMockSession(createMockDiagram()), name: 'Version 1.0.0' }
+    const sessionManager = {
+      sessions: [session],
+      activeSessionId: session.id,
+      activeSession: session,
+      getActiveSession: vi.fn(() => session),
+      getLoadedActiveSession: vi.fn(() => session),
+      updateSessionDiagram: vi.fn(),
+      markSessionDirty: vi.fn(),
+      markFieldClean: vi.fn(),
+    } as unknown as UseMultiSessionReturn
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ReadOnlyProvider isReadOnly={false}>
+          <MultiSessionLayout
+            externalSessionManager={sessionManager}
+            isMultiSessionMode={true}
+            canvasFallback={<p>Fallback</p>}
+          />
+        </ReadOnlyProvider>
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByText('Fallback')).toBeInTheDocument()
+    expect(screen.getByText('Version 1.0.0')).toBeInTheDocument()
+    expect(screen.queryByTestId('datastructure-canvas')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('property-inspector')).not.toBeInTheDocument()
+  })
 })
 
 describe('MultiSessionLayout import after a tab switch', () => {

@@ -51,6 +51,7 @@ const renderTabBar = (props?: Partial<React.ComponentProps<typeof TabBar>>, isRe
     activeSessionId: 'session-1',
     isMultiSessionMode: true,
     isActiveSessionLoaded: true,
+    canChangeSessions: true,
     onSelectSession: vi.fn(),
     onCloseSession: vi.fn(),
     onCreateSession: vi.fn(),

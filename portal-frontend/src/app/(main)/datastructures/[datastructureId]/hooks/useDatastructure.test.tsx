@@ -87,6 +87,6 @@ describe('useDatastructure', () => {
   it('marks the versions tab complete when a version is available', () => {
     const { result } = setup()
 
-    expect(result.current.completedTabs).toContain('versions')
+    expect(result.current.completedTabs).toContain('structureDefinition')
   })
 })

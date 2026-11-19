@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
 
 import { useMultiSessionManager } from '../../hooks/use-multi-session-manager'
+import { ReadOnlyProvider, useReadOnly } from '../../hooks/use-read-only'
 import {
   buildDiagramExport,
   buildDiagramFileName,
@@ -43,6 +44,9 @@ interface MultiSessionLayoutProps {
   versionName?: string | null
   datastructureId?: string
   canExportDiagram?: boolean
+  // Shown instead of canvas and properties panel.
+  canvasFallback?: ReactNode
+  isActiveSessionReadOnly?: boolean
 }
 
 const getImportErrorMessage = (error: unknown, t: (key: string) => string): string => {
@@ -64,7 +68,10 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     versionName,
     datastructureId,
     canExportDiagram,
+    canvasFallback,
+    isActiveSessionReadOnly = false,
   } = props
+  const { isReadOnly } = useReadOnly()
   const shouldAllowExport = canExportDiagram ?? Boolean(datastructureId)
   const t = useTranslations('datastructureEditor')
   const tCommon = useTranslations('common')
@@ -276,87 +283,91 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   }, [sessionManager, dataStructureName, versionName, t])
 
   return (
-    <ActiveDiagramProviderComponent sessionManager={sessionManager}>
-      <ReactFlowProvider>
-        <div className={`h-full flex bg-gray-100 ${className}`}>
-          {/* Element Palette - Left Sidebar */}
-          <ElementPalette className="flex-shrink-0" />
+    <ReadOnlyProvider isReadOnly={isReadOnly || isActiveSessionReadOnly}>
+      <ActiveDiagramProviderComponent sessionManager={sessionManager}>
+        <ReactFlowProvider>
+          <div className={`h-full flex bg-gray-100 ${className}`}>
+            {/* Element Palette - Left Sidebar */}
+            <ElementPalette className="flex-shrink-0" />
 
-          {/* Center Area with Tabs, Toolbar, and Canvas */}
-          <div className="flex-1 flex flex-col min-w-0">
-            {/* Tab Bar */}
-            <TabBar
-              sessions={sessionManager.sessions}
-              activeSessionId={sessionManager.activeSessionId}
-              onSelectSession={handleSelectSession}
-              onCloseSession={handleCloseSession}
-              onCreateSession={handleCreateSession}
-              isMultiSessionMode={isMultiSessionMode}
-              isActiveSessionLoaded={isActiveSessionLoaded}
-              onImportClick={handleImportClick}
-              getSessionDiagram={getSessionDiagram}
-              mergeStructureIntoSession={mergeStructureIntoSession}
-              onExportClick={shouldAllowExport ? handleExportClick : undefined}
-            />
+            {/* Center Area with Tabs, Toolbar, and Canvas */}
+            <div className="flex-1 flex flex-col min-w-0">
+              {/* Tab Bar */}
+              <TabBar
+                sessions={sessionManager.sessions}
+                activeSessionId={sessionManager.activeSessionId}
+                onSelectSession={handleSelectSession}
+                onCloseSession={handleCloseSession}
+                onCreateSession={handleCreateSession}
+                isMultiSessionMode={isMultiSessionMode}
+                isActiveSessionLoaded={isActiveSessionLoaded}
+                canChangeSessions={!isReadOnly}
+                onImportClick={handleImportClick}
+                getSessionDiagram={getSessionDiagram}
+                mergeStructureIntoSession={mergeStructureIntoSession}
+                onExportClick={shouldAllowExport ? handleExportClick : undefined}
+              />
 
-            {/* Toolbar */}
-            {shouldShowToolBar && (
-              <Toolbar onImportFromDatastructure={onImportFromDatastructure} content={toolbarContent} />
-            )}
+              {/* Toolbar */}
+              {shouldShowToolBar && (
+                <Toolbar onImportFromDatastructure={onImportFromDatastructure} content={toolbarContent} />
+              )}
 
-            {/* Tab Content Area */}
-            <div className="flex-1 relative overflow-hidden">
-              {shouldShowCanvas &&
-                sessionManager.sessions.map(session => (
-                  <TabContent
-                    key={session.id}
-                    session={session}
-                    isActive={session.id === sessionManager.activeSessionId}
-                    placeHolder={placeHolder}
-                  />
-                ))}
+              {/* Tab Content Area */}
+              <div className="flex-1 relative overflow-hidden">
+                {canvasFallback ??
+                  (shouldShowCanvas &&
+                    sessionManager.sessions.map(session => (
+                      <TabContent
+                        key={session.id}
+                        session={session}
+                        isActive={session.id === sessionManager.activeSessionId}
+                        placeHolder={placeHolder}
+                      />
+                    )))}
+              </div>
             </div>
-          </div>
 
-          {/* Property Inspector - Right Sidebar */}
-          {shouldShowCanvas && <PropertyInspector className="flex-shrink-0" />}
-        </div>
-      </ReactFlowProvider>
-      <input
-        type="file"
-        ref={fileInputRef}
-        onChange={handleFileChange}
-        accept=".json,application/json"
-        className="hidden"
-        aria-hidden="true"
-        data-testid="diagram-file-input"
-      />
-      <WarningModal
-        title={t('closeTabModal.title')}
-        description={t('closeTabModal.description')}
-        confirmButtonTitle={tCommon('actions.close')}
-        open={isWarningModalOpen}
-        onOpenChange={() => setIsWarningModalOpen(false)}
-        onDiscard={handleDiscardCloseSession}
-        onConfirm={handleConfirmCloseSession}
-      />
-      <ImportChoiceModal
-        isOpen={isOverwriteModalOpen}
-        onCancel={() => {
-          setIsOverwriteModalOpen(false)
-          setPendingImport(null)
-        }}
-        onAdd={() => {
-          if (pendingImport) addImportedDocument(fileImportSessionId.current, pendingImport)
-          setPendingImport(null)
-          setIsOverwriteModalOpen(false)
-        }}
-        onReplace={() => {
-          if (pendingImport) applyImportedDiagram(fileImportSessionId.current, pendingImport.diagram)
-          setPendingImport(null)
-          setIsOverwriteModalOpen(false)
-        }}
-      />
-    </ActiveDiagramProviderComponent>
+            {/* Property Inspector - Right Sidebar */}
+            {shouldShowCanvas && !canvasFallback && <PropertyInspector className="flex-shrink-0" />}
+          </div>
+        </ReactFlowProvider>
+        <input
+          type="file"
+          ref={fileInputRef}
+          onChange={handleFileChange}
+          accept=".json,application/json"
+          className="hidden"
+          aria-hidden="true"
+          data-testid="diagram-file-input"
+        />
+        <WarningModal
+          title={t('closeTabModal.title')}
+          description={t('closeTabModal.description')}
+          confirmButtonTitle={tCommon('actions.close')}
+          open={isWarningModalOpen}
+          onOpenChange={() => setIsWarningModalOpen(false)}
+          onDiscard={handleDiscardCloseSession}
+          onConfirm={handleConfirmCloseSession}
+        />
+        <ImportChoiceModal
+          isOpen={isOverwriteModalOpen}
+          onCancel={() => {
+            setIsOverwriteModalOpen(false)
+            setPendingImport(null)
+          }}
+          onAdd={() => {
+            if (pendingImport) addImportedDocument(fileImportSessionId.current, pendingImport)
+            setPendingImport(null)
+            setIsOverwriteModalOpen(false)
+          }}
+          onReplace={() => {
+            if (pendingImport) applyImportedDiagram(fileImportSessionId.current, pendingImport.diagram)
+            setPendingImport(null)
+            setIsOverwriteModalOpen(false)
+          }}
+        />
+      </ActiveDiagramProviderComponent>
+    </ReadOnlyProvider>
   )
 }

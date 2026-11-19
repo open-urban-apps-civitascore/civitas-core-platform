@@ -1460,7 +1460,7 @@
     "tabs": {
       "basicInfo": "Basisinformationen",
       "accessManagement": "Zugriff",
-      "versions": "Versionen"
+      "structureDefinition": "Strukturdefinition"
     },
     "edit": {
       "basicInfo": {
@@ -1533,6 +1533,10 @@
     "deleteConfirm": {
       "title": "Version löschen?",
       "description": "Soll diese Version wirklich gelöscht werden? Diese Aktion löscht die Version dauerhaft und kann nicht rückgängig gemacht werden."
+    },
+    "editor": {
+      "noVersions": "Diese Datenstruktur hat noch keine Versionen.",
+      "retry": "Erneut versuchen"
     }
   },
   "pipelineEditor": {

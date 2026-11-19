@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
+import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { PERMISSION_NAMES, PermissionName } from '@/types/currentUser'
 
 import { DatastructureOverview } from './DatastructureOverview'
@@ -47,18 +48,32 @@ const mockForm = {
   resetField: vi.fn(),
 }
 
+const mockSaveDatastructure = vi.fn()
+let mockSelectedTab = 'basicInfo'
+
 vi.mock('../hooks/useDatastructure', () => ({
   useDatastructure: () => ({
     areAssignmentsDirty: false,
     completedTabs: [],
     form: mockForm,
-    isConfirmButtonDisabled: true,
+    hasFormErrors: false,
     isLoading: false,
     resetToInitialState: vi.fn(),
-    saveDatastructure: vi.fn(),
-    selectedTab: 'basicInfo',
+    saveDatastructure: mockSaveDatastructure,
+    selectedTab: mockSelectedTab,
     setSelectedTab: vi.fn(),
   }),
+}))
+
+const mockEditor = {
+  hasUnsavedVersions: false,
+  isSavingVersions: false,
+  saveAllVersions: vi.fn(),
+  resetAllVersions: vi.fn(),
+}
+
+vi.mock('../hooks/useDatastructureEditor', () => ({
+  useDatastructureEditor: () => mockEditor,
 }))
 
 vi.mock('./basic-info-tab/BasicInfoTab', () => ({
@@ -67,8 +82,8 @@ vi.mock('./basic-info-tab/BasicInfoTab', () => ({
   ),
 }))
 
-vi.mock('./versions-tab/VersionsTab', () => ({
-  VersionsTab: () => <div data-testid="versionsTab" />,
+vi.mock('./structure-definition-tab/StructureDefinition', () => ({
+  StructureDefinition: () => <div data-testid="structureDefinition" />,
 }))
 
 vi.mock('./access-management-tab/AccessManagementTab', () => ({
@@ -183,6 +198,11 @@ describe('DatastructureOverview', () => {
     vi.clearAllMocks()
     mockSearchParams = new URLSearchParams()
     mockForm.formState.isDirty = false
+    mockSelectedTab = 'basicInfo'
+    mockEditor.hasUnsavedVersions = false
+    mockEditor.isSavingVersions = false
+    mockEditor.saveAllVersions.mockResolvedValue(true)
+    mockSaveDatastructure.mockResolvedValue(true)
     mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE, PERMISSION_NAMES.ASSIGNMENT_READ])
   })
 
@@ -263,6 +283,107 @@ describe('DatastructureOverview', () => {
       render(<DatastructureOverview {...defaultProps} />)
       expect(screen.getByTestId('basicInfoTab')).toHaveAttribute('data-readonly', 'true')
       expect(screen.queryByTestId('cancelButton')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Versions tab', () => {
+    const renderInEditMode = () => {
+      mockSearchParams = new URLSearchParams('mode=edit')
+      render(<DatastructureOverview {...defaultProps} />)
+    }
+
+    it('shows the editor with the version tabs', () => {
+      mockSelectedTab = 'structureDefinition'
+      render(<DatastructureOverview {...defaultProps} />)
+      expect(screen.getByTestId('structureDefinition')).toBeInTheDocument()
+    })
+
+    it('keeps the editor instead of a spinner while the versions are saved', () => {
+      mockSelectedTab = 'structureDefinition'
+      mockEditor.isSavingVersions = true
+      render(<DatastructureOverview {...defaultProps} />)
+      expect(screen.getByTestId('structureDefinition')).toBeInTheDocument()
+      expect(screen.queryByTestId('loadingSpinner')).not.toBeInTheDocument()
+    })
+
+    it('saves only the versions and refreshes once when only versions changed', async () => {
+      mockEditor.hasUnsavedVersions = true
+      renderInEditMode()
+
+      fireEvent.click(screen.getByTestId('confirmButton'))
+
+      await waitFor(() => expect(mockEditor.saveAllVersions).toHaveBeenCalledTimes(1))
+      expect(mockSaveDatastructure).not.toHaveBeenCalled()
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('saves the data structure without a refresh first and then the versions', async () => {
+      mockForm.formState.isDirty = true
+      renderInEditMode()
+
+      fireEvent.click(screen.getByTestId('confirmButton'))
+
+      await waitFor(() => expect(mockEditor.saveAllVersions).toHaveBeenCalledTimes(1))
+      expect(mockSaveDatastructure).toHaveBeenCalledWith(false)
+      expect(mockSaveDatastructure.mock.invocationCallOrder[0]).toBeLessThan(
+        mockEditor.saveAllVersions.mock.invocationCallOrder[0],
+      )
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('still saves the versions and reports a failure when the data structure cannot be saved', async () => {
+      mockForm.formState.isDirty = true
+      mockSaveDatastructure.mockResolvedValue(false)
+      renderInEditMode()
+      const saveBeforeNavigation = vi.mocked(useRegisterUnsavedChanges).mock.lastCall![1]!
+
+      expect(await saveBeforeNavigation()).toBe(false)
+
+      expect(mockEditor.saveAllVersions).toHaveBeenCalledTimes(1)
+    })
+
+    it('saves the versions without a refresh before a navigation', async () => {
+      mockEditor.hasUnsavedVersions = true
+      renderInEditMode()
+      const saveBeforeNavigation = vi.mocked(useRegisterUnsavedChanges).mock.lastCall![1]!
+
+      expect(await saveBeforeNavigation()).toBe(true)
+
+      expect(mockEditor.saveAllVersions).toHaveBeenCalledTimes(1)
+      expect(mockRefresh).not.toHaveBeenCalled()
+    })
+
+    it('disables Save without unsaved changes', () => {
+      renderInEditMode()
+      expect(screen.getByTestId('confirmButton')).toBeDisabled()
+    })
+
+    it('disables Save and Exit while the versions are saved', () => {
+      mockEditor.hasUnsavedVersions = true
+      mockEditor.isSavingVersions = true
+      renderInEditMode()
+      expect(screen.getByTestId('confirmButton')).toBeDisabled()
+      expect(screen.getByTestId('cancelButton')).toBeDisabled()
+    })
+
+    it('warns on Exit and on leaving the page when only versions are unsaved', () => {
+      mockEditor.hasUnsavedVersions = true
+      renderInEditMode()
+
+      expect(screen.getByTestId('confirmButton')).toBeEnabled()
+      expect(vi.mocked(useRegisterUnsavedChanges)).toHaveBeenLastCalledWith(true, expect.any(Function), true)
+      fireEvent.click(screen.getByTestId('cancelButton'))
+      expect(screen.getByTestId('exitWarningModal')).toBeInTheDocument()
+    })
+
+    it('discards the version changes when leaving the edit mode without saving', () => {
+      mockEditor.hasUnsavedVersions = true
+      renderInEditMode()
+
+      fireEvent.click(screen.getByTestId('cancelButton'))
+      fireEvent.click(screen.getByTestId('discardButton'))
+
+      expect(mockEditor.resetAllVersions).toHaveBeenCalledTimes(1)
     })
   })
 })
