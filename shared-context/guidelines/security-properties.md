@@ -1,9 +1,9 @@
-<!-- VENDORED from agent-context@49a41e8c — DO NOT EDIT HERE.
+<!-- VENDORED from agent-context@067f585d — DO NOT EDIT HERE.
      Change it in civitas-connect/civitas-core/civitas-core-v2/agent-context, then run ./sync-to-targets.sh -->
 
 <!-- COPY — DO NOT EDIT HERE. Refresh with ./sync-guidelines.sh
-     Source: documentation@9dd9ddc6 · version next · Architecture/platform-architecture/security-properties.md
-     Raw:    https://gitlab.com/civitas-connect/civitas-core/documentation/-/raw/9dd9ddc6ff9c382b889840e6aa3136de774dee03/docs_v2/Architecture/platform-architecture/security-properties.md
+     Source: documentation@3306d935 · version next · Architecture/platform-architecture/security-properties.md
+     Raw:    https://gitlab.com/civitas-connect/civitas-core/documentation/-/raw/3306d935a60308d932a44437767d2cd0d6c06bca/docs_v2/Architecture/platform-architecture/security-properties.md
      Web:    https://docs.core.civitasconnect.digital/docs_v2/next/Architecture/platform-architecture/security-properties -->
 
 ---
@@ -25,7 +25,7 @@ Each property states:
 - **Release 2.0.2:** whether the latest release meets the property, and the issues that track the gaps.
 - **Checked by:** how a violation is detected.
 
-Properties that are still under discussion are kept, with their evidence, in the [security properties catalogue](https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-development/-/tree/feature/2380-security-properties/security/security-properties).
+Properties that are still under discussion are kept, with their evidence, in the [security properties catalogue](https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-development/-/tree/main/security/security-properties).
 
 | Property | Area | Release 2.0.2 | Agreed |
 |---|---|---|---|
