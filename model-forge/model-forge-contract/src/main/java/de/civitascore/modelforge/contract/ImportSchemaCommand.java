@@ -8,8 +8,8 @@ import java.util.UUID;
 /**
  * Command to import one JSON Schema document into Model Forge. The import stores the Elements
  * (splitting {@code $defs}) plus their automatic DataStructure grouping — composition into a
- * DataSet is the caller's concern: update the DataSet manifest via
- * {@link de.civitascore.modelforge.facade.ModelForge#saveArtifact(SaveArtifactCommand)}.
+ * DataSet is the caller's concern: link the members via
+ * {@link de.civitascore.modelforge.facade.ModelForge#linkToDataSet}.
  *
  * <p>Model Forge owns version assignment. A version segment inside the document's {@code $id}s is
  * advisory; {@link #version} together with {@link #preserveVersion} is the only way to claim one.

@@ -225,6 +225,8 @@ public class DataStructureVersionService
     // Before anything is written: a refused write must leave no trace in the registry.
     modelReferenceAuthorizer.authorizeWrite(
         parent.getId(), input.getModel(), input.getStyles(), entity.getModelUrn());
+    // Keyed on the stored pin rather than on how the version was saved, so a model arriving on a
+    // later save still starts a major.
     if (entity.getModelUrn() != null) {
       modelRegistryGateway.overwriteModel(
           entity.getModelUrn(),
@@ -234,8 +236,6 @@ public class DataStructureVersionService
           input.getStyles());
       return;
     }
-    // Keyed on the stored pin rather than on how the version was saved, so a model arriving on a
-    // later save still starts a major.
     ModelRegistryGateway.ModelPin pin =
         modelRegistryGateway.storeModel(
             Optional.ofNullable(parent.getModelLogicalUrn()),

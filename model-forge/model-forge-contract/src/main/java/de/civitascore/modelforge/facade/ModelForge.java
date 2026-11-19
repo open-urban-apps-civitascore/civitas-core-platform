@@ -61,8 +61,8 @@ public interface ModelForge {
      * {@link ImportResult}).
      *
      * <p>The import stores the Elements (splitting {@code $defs}) and their automatic
-     * DataStructure grouping. Composition into a DataSet is the caller's concern: build or update
-     * the DataSet manifest through {@link #saveArtifact(SaveArtifactCommand)}.
+     * DataStructure grouping. Composition into a DataSet is the caller's concern: link the members
+     * through {@link #linkToDataSet}, which overwrites the manifest's current version.
      *
      * @throws ValidationFailedException when the document fails schema validation or has an
      *     unresolved {@code x-core-ref} foreign key
@@ -203,8 +203,10 @@ public interface ModelForge {
      * document's {@code id}, records the display name beside it when the document has no title of
      * its own and returns the <em>versioned</em> pin plus the artifact's outgoing
      * {@link ArtifactWriteResult#dependencies() dependency lists}.
-     * Store the returned id and pass it to {@link #saveArtifact(SaveArtifactCommand)} for follow-up
-     * versions. Elements are created via {@link #importSchema(ImportSchemaCommand)} instead.
+     * Store the returned id and pass it to {@link #overwriteVersion(OverwriteVersionCommand)} to
+     * change the content under the same version, or to {@link #saveArtifact(SaveArtifactCommand)}
+     * to add a version. Elements are created via {@link #importSchema(ImportSchemaCommand)}
+     * instead.
      *
      * @throws IllegalArgumentException when {@code command.kind()} is {@code ELEMENT}
      * @throws ValidationFailedException when the content fails schema validation or has an
