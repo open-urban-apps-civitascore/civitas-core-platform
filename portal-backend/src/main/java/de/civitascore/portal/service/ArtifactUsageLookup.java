@@ -10,7 +10,6 @@ import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureRepository;
-import de.civitascore.portal.repository.DataStructureVersionRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.repository.ReferrerReleaseState;
 import de.civitascore.portal.util.ResourceInUseException;
@@ -69,7 +68,6 @@ public class ArtifactUsageLookup {
   private final DataSinkRepository dataSinkRepository;
   private final DataSetRepository dataSetRepository;
   private final DataStructureRepository dataStructureRepository;
-  private final DataStructureVersionRepository dataStructureVersionRepository;
 
   /**
    * How an artifact is used.
@@ -140,8 +138,8 @@ public class ArtifactUsageLookup {
   /**
    * How a Data structure and each of its versions are used.
    *
-   * @param structure what deleting the Data structure would remove: the versions' usage from
-   *     outside it, since versions that share a model line are deleted together
+   * @param structure what deleting the Data structure would remove: the usage of any of its
+   *     versions
    * @param versions each version's usage, keyed by version id, as its own delete judges it
    */
   public record DataStructureUsage(ArtifactUsage structure, Map<UUID, ArtifactUsage> versions) {

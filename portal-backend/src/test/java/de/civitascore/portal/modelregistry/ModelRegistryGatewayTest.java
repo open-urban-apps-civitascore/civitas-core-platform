@@ -439,8 +439,8 @@ class ModelRegistryGatewayTest {
         "urn:core:platform:civitas:datastructure:common:6ddf8001-3ba6-83db-8d23-b547419c1ff2";
 
     @Test
-    @DisplayName("deletes the version line the pin names")
-    void deletesTheLineOfThePin() {
+    @DisplayName("deletes the version the pin names")
+    void deletesTheVersionOfThePin() {
       gateway.deleteModelVersion(ROOT_PIN);
 
       verify(modelForge).deleteVersion(new ArtifactId(ROOT_PIN));
@@ -459,8 +459,8 @@ class ModelRegistryGatewayTest {
     }
 
     @Test
-    @DisplayName("asks what blocks the version line the pin names")
-    void asksWhatBlocksTheLine() {
+    @DisplayName("asks what blocks the version the pin names")
+    void asksWhatBlocksTheVersion() {
       String sink =
           "urn:core:platform:civitas:datasink:common:762a05c3-4783-8446-b3cb-8240eee1227a";
       when(modelForge.versionDeletionBlockers(new ArtifactId(ROOT_PIN))).thenReturn(List.of(sink));

@@ -161,7 +161,7 @@ public class ModelRegistryGateway {
     }
     boolean storedAsElement =
         existingLogicalUrn.map(this::artifactType).filter("element"::equals).isPresent();
-    // A :datastructure: $id goes through the import: saveVersion(ELEMENT) would store an Element
+    // A :datastructure: $id goes through the import: saveElementVersion would store an Element
     // under that URN.
     ArtifactId root =
         storedAsElement && !isDataStructureUrn(content.path("$id").asText(null))

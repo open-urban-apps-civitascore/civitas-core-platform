@@ -1,6 +1,5 @@
 package de.civitascore.portal.service;
 
-import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.repository.DataStructureRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
@@ -14,8 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Gives every data structure a version and every version a model, as create does for new ones. A
- * data structure without a version gets 1.0.0; a version without a model gets an empty one,
+ * Gives every data structure version without a model an empty one, as create does for new ones,
  * numbered as the next major in the order the versions were created.
  *
  * <p>It runs on every start and writes only what is missing. The registry assigns the numbers, so
@@ -41,14 +39,8 @@ public class DataStructureModelBackfill implements ApplicationRunner {
     List<DataStructureVersion> withoutModel =
         dataStructureVersionRepository.findAllByModelUrnIsNullOrderByCreatedAtAsc();
     withoutModel.forEach(dataStructureVersionService::addEmptyModel);
-    List<DataStructure> withoutVersion =
-        dataStructureRepository.findAllByDataStructureVersionsIsEmpty();
-    withoutVersion.forEach(dataStructureVersionService::addFirstVersion);
-    if (!withoutModel.isEmpty() || !withoutVersion.isEmpty()) {
-      log.info(
-          "Gave {} data structure version(s) an empty model and {} data structure(s) version 1.0.0",
-          withoutModel.size(),
-          withoutVersion.size());
+    if (!withoutModel.isEmpty()) {
+      log.info("Gave {} data structure version(s) an empty model", withoutModel.size());
     }
   }
 }

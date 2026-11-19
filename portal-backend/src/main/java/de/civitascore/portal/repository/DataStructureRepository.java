@@ -40,8 +40,6 @@ public interface DataStructureRepository extends NamedEntityRepository<DataStruc
   List<ReferrerReleaseState> findReleaseStatesByModelLogicalUrnIn(
       @Param("urns") Collection<String> urns, @Param("status") DataStructureVersionStatus status);
 
-  List<DataStructure> findAllByDataStructureVersionsIsEmpty();
-
   /**
    * Waits for and takes a transaction-scoped lock that serializes the model backfill across portal
    * instances started at the same time.

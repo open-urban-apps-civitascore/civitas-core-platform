@@ -22,7 +22,6 @@ import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureRepository;
-import de.civitascore.portal.repository.DataStructureVersionRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.repository.ReferrerReleaseState;
 import de.civitascore.portal.service.ArtifactUsageLookup.ArtifactUsage;
@@ -69,7 +68,6 @@ class ArtifactUsageLookupTest {
   @Mock private DataSinkRepository dataSinkRepository;
   @Mock private DataSetRepository dataSetRepository;
   @Mock private DataStructureRepository dataStructureRepository;
-  @Mock private DataStructureVersionRepository dataStructureVersionRepository;
 
   @InjectMocks private ArtifactUsageLookup lookup;
 
@@ -446,27 +444,6 @@ class ArtifactUsageLookupTest {
       assertThat(usageByVersion.get(draft.getId()).inUse()).isTrue();
       assertThat(usageByVersion.get(draft.getId()).inUseByReleased()).isFalse();
       assertThat(usageByVersion.get(unused.getId()).inUse()).isFalse();
-    }
-  }
-
-  @Nested
-  @DisplayName("Other versions of the same major")
-  class OtherVersionsOfTheMajor {
-
-    @Test
-    @DisplayName("Another version of the same major does not hold the version")
-    void anotherVersionInTheSameMajor_doesNotHoldTheVersion() {
-      DataStructureVersion version = version(DataStructureVersionStatus.DRAFT);
-      DataStructureVersion sibling = new DataStructureVersion();
-      sibling.setId(UUID.randomUUID());
-      sibling.setModelUrn(MODEL_URN.replaceFirst(":[0-9.]+$", ":1.1.0"));
-      sibling.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
-      sibling.setDataStructure(version.getDataStructure());
-      version.getDataStructure().setDataStructureVersions(Set.of(version, sibling));
-
-      assertThat(lookup.of(version).inUse()).isFalse();
-      assertThat(lookup.ofStructureAndVersions(version.getDataStructure()).structure().inUse())
-          .isFalse();
     }
   }
 

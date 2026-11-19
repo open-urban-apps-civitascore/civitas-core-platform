@@ -7,6 +7,7 @@ import de.civitascore.portal.config.PortalTestDataFactory;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
+import de.civitascore.portal.repository.DataStructureRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -19,6 +20,7 @@ class DataStructureModelBackfillIntegrationTest extends BaseKeycloakIntegrationT
 
   @Autowired private PortalTestDataFactory portalData;
   @Autowired private DataStructureModelBackfill backfill;
+  @Autowired private DataStructureRepository dataStructureRepository;
   @Autowired private DataStructureVersionRepository dataStructureVersionRepository;
 
   @AfterEach
@@ -31,19 +33,21 @@ class DataStructureModelBackfillIntegrationTest extends BaseKeycloakIntegrationT
   }
 
   @Test
-  void aDataStructureWithoutVersionGetsADraftVersion1_0_0WithAModel() {
+  void draftsOfADataStructureWithoutModelGetMajorsInCreationOrder() {
     DataStructure structure = portalData.dataStructure();
+    DataStructureVersion older = withoutModel(portalData.dataStructureVersion(structure));
+    DataStructureVersion newer = withoutModel(portalData.dataStructureVersion(structure));
 
     backfill.run(null);
 
-    assertThat(versionsOf(structure))
-        .singleElement()
-        .satisfies(version -> {
-          assertThat(version.getVersion()).isEqualTo("1.0.0");
-          assertThat(version.getDataStructureVersionStatus())
-              .isEqualTo(DataStructureVersionStatus.DRAFT);
-          assertThat(version.getModelUrn()).endsWith(":" + structure.getId() + ":1.0.0");
-        });
+    DataStructureVersion olderBackfilled = reload(older);
+    assertThat(olderBackfilled.getVersion()).isEqualTo("1.0.0");
+    assertThat(olderBackfilled.getDataStructureVersionStatus())
+        .isEqualTo(DataStructureVersionStatus.DRAFT);
+    assertThat(reload(newer).getVersion()).isEqualTo("2.0.0");
+    String logicalUrn =
+        dataStructureRepository.findById(structure.getId()).orElseThrow().getModelLogicalUrn();
+    assertThat(olderBackfilled.getModelUrn()).isEqualTo(logicalUrn + ":1.0.0");
   }
 
   @Test
@@ -51,12 +55,11 @@ class DataStructureModelBackfillIntegrationTest extends BaseKeycloakIntegrationT
     DataStructure structure = portalData.dataStructure();
     portalData.attachModel(
         portalData.dataStructureVersion(structure), portalData.dataStructureVersionModel("First"));
-    DataStructureVersion withoutModel = portalData.dataStructureVersion(structure);
+    DataStructureVersion draft = withoutModel(portalData.dataStructureVersion(structure));
 
     backfill.run(null);
 
-    DataStructureVersion backfilled =
-        dataStructureVersionRepository.findById(withoutModel.getId()).orElseThrow();
+    DataStructureVersion backfilled = reload(draft);
     assertThat(backfilled.getVersion()).isEqualTo("2.0.0");
     assertThat(backfilled.getModelUrn()).endsWith(":2.0.0");
     assertThat(versionsOf(structure)).hasSize(2);
@@ -65,13 +68,24 @@ class DataStructureModelBackfillIntegrationTest extends BaseKeycloakIntegrationT
   @Test
   void aSecondRunWritesNothing() {
     DataStructure structure = portalData.dataStructure();
+    DataStructureVersion version = withoutModel(portalData.dataStructureVersion(structure));
     backfill.run(null);
-    DataStructureVersion first = versionsOf(structure).getFirst();
+    String modelUrn = reload(version).getModelUrn();
 
     backfill.run(null);
 
     assertThat(versionsOf(structure))
         .singleElement()
-        .satisfies(version -> assertThat(version.getModelUrn()).isEqualTo(first.getModelUrn()));
+        .satisfies(stored -> assertThat(stored.getModelUrn()).isEqualTo(modelUrn));
+  }
+
+  /** A version as it was stored before every version had a number and a model. */
+  private DataStructureVersion withoutModel(DataStructureVersion version) {
+    version.setVersion(null);
+    return dataStructureVersionRepository.save(version);
+  }
+
+  private DataStructureVersion reload(DataStructureVersion version) {
+    return dataStructureVersionRepository.findById(version.getId()).orElseThrow();
   }
 }

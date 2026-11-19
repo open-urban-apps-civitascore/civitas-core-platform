@@ -97,11 +97,11 @@ public class DataStructureVersionService
             .orElseThrow(() ->
                 new ResourceNotFoundException(
                     DataStructure.class.getSimpleName(), dataStructureId));
-    String bumpFromVersion =
-        input.getBaseVersionId() == null
-            ? null
-            : findOwned(dataStructureId, input.getBaseVersionId()).getVersion();
-    return addVersion(parent, input.getVersionIncrement(), bumpFromVersion, input.getDescription());
+    return addVersion(
+        parent,
+        input.getVersionIncrement(),
+        baseVersion(dataStructureId, input),
+        input.getDescription());
   }
 
   /**
@@ -169,11 +169,14 @@ public class DataStructureVersionService
   public DataStructureVersion duplicate(
       UUID dataStructureId, UUID versionId, DataStructureVersionNumberInputDTO input) {
     DataStructureVersion source = findOwned(dataStructureId, versionId);
-    String bumpFromVersion =
-        input.getBaseVersionId() == null
-            ? null
-            : findOwned(dataStructureId, input.getBaseVersionId()).getVersion();
-    return duplicate(source, input.getVersionIncrement(), bumpFromVersion);
+    return duplicate(source, input.getVersionIncrement(), baseVersion(dataStructureId, input));
+  }
+
+  /** The version number the input's increment counts from; {@code null} for the default base. */
+  private String baseVersion(UUID dataStructureId, DataStructureVersionNumberInputDTO input) {
+    return input.getBaseVersionId() == null
+        ? null
+        : findOwned(dataStructureId, input.getBaseVersionId()).getVersion();
   }
 
   /**
@@ -226,10 +229,7 @@ public class DataStructureVersionService
     return version;
   }
 
-  /**
-   * Adds an empty model version to the data structure's model in the registry. The first version of
-   * a data structure is 1.0.0, whatever {@code bump} says.
-   */
+  /** Adds an empty model version to the data structure's model in the registry. */
   private ModelRegistryGateway.ModelPin storeEmptyModel(
       DataStructure parent, VersionBump bump, String bumpFromVersion) {
     boolean first = parent.getModelLogicalUrn() == null;
@@ -240,7 +240,7 @@ public class DataStructureVersionService
             parent.getName(),
             Map.of(),
             null,
-            first ? VersionBump.MAJOR : bump,
+            bump,
             bumpFromVersion);
     if (first) {
       parent.setModelLogicalUrn(pin.logicalUrn());
