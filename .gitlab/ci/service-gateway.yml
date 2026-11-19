@@ -35,7 +35,8 @@ generate-graph-service-gateway:
     paths:
       - service-gateway/*/maven.graph.json
 
-# Package without tests. The test module must not be in the image (spec 2649, AC-1).
+# Package without tests, then the dependency check. The test module must not be in the image (spec 2649,
+# AC-1).
 build-service-gateway:
   extends:
     - .only-service-gateway-changes
@@ -50,6 +51,8 @@ build-service-gateway:
   script:
     - cd service-gateway
     - mvn $MAVEN_CLI_OPTS package -DskipTests -Drevision=$SERVICE_GATEWAY_VERSION
+    # Unused or undeclared dependencies fail the job, as in build-config-adapter and the backend build.
+    - mvn $MAVEN_CLI_OPTS dependency:analyze -Drevision=$SERVICE_GATEWAY_VERSION -DfailOnWarning=true -DignoreNonCompile=false
     - |
       # unzip runs alone, so that a failure of unzip stops the job and is not hidden by grep.
       unzip -l service-gateway-application/target/service-gateway.jar > jar-content.txt

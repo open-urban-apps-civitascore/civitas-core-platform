@@ -58,6 +58,19 @@
     <build>
         <finalName>service-gateway</finalName>
         <plugins>
+            <!-- This module has only the main class; it assembles the core, the modules of the profile and
+                 the Prometheus registry for the runtime. No code imports them, and the tests use them. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <configuration>
+                    <ignoredUnusedDeclaredDependencies combine.children="append">
+                        <ignoredUnusedDeclaredDependency>de.civitas-core:service-gateway-module-*</ignoredUnusedDeclaredDependency>
+                        <ignoredUnusedDeclaredDependency>io.micrometer:micrometer-registry-prometheus</ignoredUnusedDeclaredDependency>
+                    </ignoredUnusedDeclaredDependencies>
+                    <ignoreAllNonTestScoped>true</ignoreAllNonTestScoped>
+                </configuration>
+            </plugin>
             <!-- An image without a module has no purpose: the build stops without a module profile. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

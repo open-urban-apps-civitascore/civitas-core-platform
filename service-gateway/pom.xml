@@ -114,12 +114,31 @@
                         </execution>
                     </executions>
                 </plugin>
+                <!-- dependency:analyze in the CI job build-service-gateway, as for portal-backend and
+                     config-adapter. -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-dependency-plugin</artifactId>
+                    <version>3.11.0</version>
+                    <configuration>
+                        <ignoredUnusedDeclaredDependencies>
+                            <!-- Starters are runtime-wired; no bytecode references them. -->
+                            <ignoredUnusedDeclaredDependency>org.springframework.boot:*</ignoredUnusedDeclaredDependency>
+                        </ignoredUnusedDeclaredDependencies>
+                        <!-- The used-undeclared check is off: compiling against a starter's transitive
+                             closure is deliberate, as in portal-backend and config-adapter. -->
+                        <ignoredUsedUndeclaredDependencies>
+                            <ignoredUsedUndeclaredDependency>*:*</ignoredUsedUndeclaredDependency>
+                        </ignoredUsedUndeclaredDependencies>
+                    </configuration>
+                </plugin>
             </plugins>
         </pluginManagement>
         <plugins>
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>flatten-maven-plugin</artifactId>
+                <version>1.9.0</version>
                 <configuration>
                     <updatePomFile>true</updatePomFile>
                     <flattenMode>resolveCiFriendliesOnly</flattenMode>
