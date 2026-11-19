@@ -23,7 +23,7 @@ components do not need backward compatibility. Change component versions only
 at release.
 
 ## Sprint Priorities (23.10.–12.11.2026)
-Sprint goal: 
+Sprint goal:
 - Deliver second half of the NGSI Integration including reading and writing with the API, serving context and managing subscriptions
 - allow referencing Data structures and importing Smart Data Models as Data structures
 - Enable other HTTP methods and multiple API call for the HTTP/REST connector
