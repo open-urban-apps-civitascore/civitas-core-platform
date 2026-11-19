@@ -53,10 +53,11 @@ if [ "$(echo_name)" = gateway ]; then
     pass "AC-15 the internal route alone starts the active check of the upstream object (node healthy)"
   else fail "AC-15 internal route" "checker status '$CHECK'"; fi
 else fail "AC-15 internal route" "status $STATUS, echo $(echo_name)"; fi
-# A 503 on /health makes the node unhealthy (thresholds of the chart: 3 failures, 10 s).
+# A 503 on /health makes the node unhealthy (thresholds of the chart: 3 failures, 10 s; wait up to
+# 90 s, because the checker starts with the request and needs three probes).
 curl -s -o /dev/null -H "Host: service-gateway-down-check.edge.svc.cluster.local" "$GW/upstream-check"
 DOWN=""
-for i in $(seq 1 25); do
+for i in $(seq 1 45); do
   DOWN=$(checker_status service-gateway-down)
   [ "$DOWN" = unhealthy ] && break
   sleep 2
