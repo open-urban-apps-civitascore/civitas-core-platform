@@ -437,10 +437,11 @@ export const CONTENT_TYPE_REQUIRED_MESSAGE = 'datasources.errors.contentTypeRequ
 
 // A release and the connection test need a Content-Type with a body; a draft does not.
 const requireContentType = (apiCall: HttpApiCallBaseFormOutput, ctx: z.RefinementCtx) => {
-  const hasContentType = apiCall.headers.some(
-    header => header.name.toLowerCase() === 'content-type' && header.value.trim(),
-  )
-  if (apiCall.body.trim() && !hasContentType) {
+  if (!apiCall.body.trim()) return
+  const contentTypes = apiCall.headers.filter(header => header.name.toLowerCase() === 'content-type')
+  if (contentTypes.length > 1) {
+    ctx.addIssue({ code: 'custom', path: ['body'], message: 'datasources.errors.contentTypeDuplicate' })
+  } else if (!contentTypes[0]?.value.trim()) {
     ctx.addIssue({ code: 'custom', path: ['body'], message: CONTENT_TYPE_REQUIRED_MESSAGE })
   }
 }

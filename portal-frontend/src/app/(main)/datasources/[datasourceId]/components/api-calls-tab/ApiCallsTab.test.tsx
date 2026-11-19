@@ -498,6 +498,15 @@ describe('ApiCallsTab', () => {
       expect(screen.getByText('body.contentTypeMissing')).toBeInTheDocument()
     })
 
+    it('shows no Content-Type hint while the body has an error', async () => {
+      const { user, setServerError } = renderApiCallsTab({ apiCalls: [{ ...POST_CALL, headers: [] }] })
+      await openApiCall(user)
+
+      setServerError('configuration.apiCalls.0.body')
+
+      await waitFor(() => expect(screen.queryByText('body.contentTypeMissing')).not.toBeInTheDocument())
+    })
+
     it('shows no Content-Type hint when the header is set or there is no body', async () => {
       const { user } = renderApiCallsTab({ apiCalls: [POST_CALL] })
       await openApiCall(user)

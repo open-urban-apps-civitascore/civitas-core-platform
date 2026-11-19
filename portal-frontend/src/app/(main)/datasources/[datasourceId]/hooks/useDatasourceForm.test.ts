@@ -292,7 +292,7 @@ describe('useDatasourceForm with an HTTP connector', () => {
     )
 
     expect(connector.apiCalls).toEqual([
-      { name: '', method: 'GET', path: '/stations', queryParameters: [], headers: [], body: null, pagination: null },
+      { name: '', method: 'GET', path: '/stations', queryParameters: [], headers: [], body: '', pagination: null },
     ])
   })
 
@@ -451,7 +451,7 @@ describe('useDatasourceForm with an HTTP connector', () => {
           path: '/stations',
           queryParameters: [],
           headers: [],
-          body: null,
+          body: '',
           pagination: null,
         },
       ],

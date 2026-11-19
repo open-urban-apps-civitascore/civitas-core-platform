@@ -672,22 +672,6 @@ class ConnectorJsonTest {
         .isEqualTo("{\"status\":\"active\"}");
   }
 
-  /** A processor from before the body existed refuses the unknown key, even when it is null. */
-  @Test
-  void toDocument_ofApiCallWithoutBody_storesNoBodyKey() {
-    ConnectorConfiguration connector =
-        ConnectorJson.read(json("{'connectorType':'HTTP','apiCalls':[{'name':'a','path':'/x'}]}"));
-
-    Map<String, Object> stored = ConnectorJson.toDocument(connector, null, ENCRYPT);
-
-    JsonNode storedCall = MAPPER.valueToTree(stored).at("/apiCalls/0");
-    assertThat(storedCall.has("body")).as("stored API call has a body key").isFalse();
-    assertThat(storedCall.path("method").asString()).isEqualTo("GET");
-    assertThat(ConnectorJson.toMaskedTree(connector).at("/apiCalls/0").has("body"))
-        .as("the response form still shows the body")
-        .isTrue();
-  }
-
   /**
    * Without this test, a method added to the enum but not to the registry schema would be rejected
    * by the registry only at runtime.

@@ -1,6 +1,6 @@
 import { ChevronDown, Copy } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useFieldArray, UseFormReturn, useWatch } from 'react-hook-form'
+import { useFieldArray, UseFormReturn, useFormState, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 
 import { FormTextArea } from '@/components/form/fields/FormTextArea'
@@ -40,12 +40,17 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
   const queryParameters = useFieldArray({ control: form.control, name: `${apiCallPath}.queryParameters` })
   const headers = useFieldArray({ control: form.control, name: `${apiCallPath}.headers` })
 
+  const bodyPath = `${apiCallPath}.body` as const
+  const bodyFormState = useFormState({ control: form.control, name: bodyPath })
+
   const pathWithQuery = formatPathWithQuery(apiCall?.path ?? '', apiCall?.queryParameters ?? [])
   const hasParameters = queryParameters.fields.length > 0 || headers.fields.length > 0
   const method = apiCall?.method ?? HTTP_METHODS.GET
   const hasBody = HTTP_BODY_METHODS.includes(method)
+  // The body error already names the missing header.
   const isContentTypeMissing =
     hasBody &&
+    !form.getFieldState(bodyPath, bodyFormState).error &&
     !!apiCall?.body?.trim() &&
     !apiCall.headers.some(header => header.name.trim().toLowerCase() === 'content-type' && header.value.trim())
 
@@ -54,7 +59,6 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
 
   // The Content-Type error of the body depends on the headers, so a header edit revalidates it.
   const revalidateBody = () => {
-    const bodyPath = `${apiCallPath}.body` as const
     if (form.getFieldState(bodyPath).error) void triggerKeepingServerErrors(form, bodyPath, [bodyPath])
   }
 
@@ -78,8 +82,8 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
   const handleMethodChange = (newMethod: HttpMethod) => {
     form.setValue(`${apiCallPath}.method`, newMethod, { shouldDirty: true })
     if (!HTTP_BODY_METHODS.includes(newMethod)) {
-      form.setValue(`${apiCallPath}.body`, '', { shouldDirty: true })
-      form.clearErrors(`${apiCallPath}.body`)
+      form.setValue(bodyPath, '', { shouldDirty: true })
+      form.clearErrors(bodyPath)
     }
   }
 
@@ -228,7 +232,7 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
         {hasBody && (
           <FormTextArea
             form={form}
-            name={`${apiCallPath}.body`}
+            name={bodyPath}
             label={t('body.label')}
             hint={t('body.hint')}
             placeholder='{"status": "active"}'

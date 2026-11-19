@@ -580,9 +580,10 @@ class HttpProberTest {
   @ParameterizedTest
   @CsvSource({
     "HEAD, Method 'HEAD' cannot be tested.",
-    "GET, 'The API call has a body, which GET never sends.'"
+    "GET, 'The API call has a body, which GET never sends.'",
+    "DELETE, 'The API call has a body, which DELETE never sends.'"
   })
-  void refusesAnUnknownMethodAndABodyWithGet(String method, String message) {
+  void refusesAnUnknownMethodAndABodyWithGetOrDelete(String method, String message) {
     Map<String, Object> call = call("stations", "/stations");
     call.put("method", method);
     call.put("body", "x");

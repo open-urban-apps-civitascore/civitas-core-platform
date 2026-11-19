@@ -1032,6 +1032,7 @@
       "headerValueLineBreak": "Der Header-Wert darf keinen Zeilenumbruch enthalten.",
       "bodyMax": "Der Body darf höchstens 65.536 Zeichen haben.",
       "contentTypeRequired": "Der Header Content-Type fehlt oder hat keinen Wert.",
+      "contentTypeDuplicate": "Der Header Content-Type darf nur einmal vorkommen.",
       "pageNumberInteger": "Geben Sie eine ganze Zahl ab 0 ein.",
       "pageNumberMax": "Geben Sie eine Zahl bis 2147483647 ein.",
       "pageSizeMin": "Die Seitengröße muss mindestens 1 sein.",

@@ -277,8 +277,8 @@ is ignored. A header must also be one the JDK HTTP client behind the web client 
 not `Connection`, `Content-Length`, `Expect`, `Host` or `Upgrade`. An API call with a body also
 sends none of the framing headers `Keep-Alive`, `Proxy-Connection`, `TE`, `Trailer` and
 `Transfer-Encoding`: next to the client's `Content-Length`, a user-set `Transfer-Encoding` would let
-the body hold a second request. Without a body they stay allowed, so that API calls saved before the
-body existed keep working; the portal backend refuses them for every new API call. A header value has printable
+the body hold a second request. Without a body they stay allowed, so that flows deployed before the
+body existed keep working; the portal backend refuses them in every API call, so a stored one loses them at its next connector change. A header value has printable
 ISO-8859-1 characters, spaces and tabs only. An unknown key fails. A broken rule makes the
 processor invalid, and the explanation names the key path, for example `headers[1].name`, never the
 value.

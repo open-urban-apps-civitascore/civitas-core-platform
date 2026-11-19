@@ -21,7 +21,6 @@ import {
   removeEmptyParameters,
   toAuthenticationApi,
   toAuthenticationForm,
-  toBodyApi,
   toPaginationApi,
 } from '@/utils/connectorMappers'
 
@@ -494,7 +493,6 @@ const HttpFormToApiSchema = HttpLooseSchema.transform(({ authentication, apiCall
   ...rest,
   apiCalls: apiCalls?.map(apiCall => ({
     ...removeEmptyParameters(apiCall),
-    body: toBodyApi(apiCall),
     pagination: toPaginationApi(apiCall.pagination),
   })),
   authentication: toAuthenticationApi(authentication),

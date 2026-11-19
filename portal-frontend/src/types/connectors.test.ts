@@ -898,7 +898,7 @@ describe('HTTP API call schemas', () => {
     expect(result).toEqual({
       connectorType: CONNECTOR_TYPES.HTTP,
       authentication: { type: 'NONE' },
-      apiCalls: [{ ...API_CALL, headers: [HEADER], body: null, pagination: PAGINATION_API }],
+      apiCalls: [{ ...API_CALL, headers: [HEADER], pagination: PAGINATION_API }],
     })
   })
 
@@ -910,19 +910,6 @@ describe('HTTP API call schemas', () => {
     })
 
     expect(result).toMatchObject({ apiCalls: [{ method, body }] })
-  })
-
-  it.each([
-    ['a blank body', { method: 'POST' as const, body: ' \n ' }],
-    ['a body with GET', { method: 'GET' as const, body: 'x' }],
-    ['a body with DELETE', { method: 'DELETE' as const, body: 'x' }],
-  ])('sends %s as null', (_name, values) => {
-    const result = ConnectorFormToApiSchema.parse({
-      connectorType: CONNECTOR_TYPES.HTTP,
-      configuration: { apiCalls: [{ ...API_CALL, ...values }] },
-    })
-
-    expect(result).toMatchObject({ apiCalls: [{ method: values.method, body: null }] })
   })
 
   it('rejects a body longer than 65536 characters', () => {
@@ -947,6 +934,19 @@ describe('HTTP API call schemas', () => {
     )
     const withContentType = { ...apiCall, headers: [{ name: 'CONTENT-TYPE', value: 'application/json' }] }
     expect(issues(HttpStrictSchema, [withContentType])).toEqual([])
+  })
+
+  it('refuses two Content-Type headers with a body for release, not for a draft', () => {
+    const headers = [
+      { name: 'Content-Type', value: 'application/json' },
+      { name: 'content-type', value: 'text/plain' },
+    ]
+    const apiCall = { ...API_CALL, method: 'POST' as const, body: '{}', headers }
+
+    expect(issues(HttpLooseSchema, [apiCall])).toEqual([])
+    expect(issues(HttpStrictSchema, [apiCall])).toContainEqual(
+      expect.objectContaining({ path: [0, 'body'], message: 'datasources.errors.contentTypeDuplicate' }),
+    )
   })
 
   it('sends empty pagination values as null', () => {

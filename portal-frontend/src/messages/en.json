@@ -1040,6 +1040,7 @@
       "headerValueLineBreak": "The header value must not contain a line break.",
       "bodyMax": "The body must have at most 65,536 characters.",
       "contentTypeRequired": "The Content-Type header is missing or has no value.",
+      "contentTypeDuplicate": "The Content-Type header must occur only once.",
       "pageNumberInteger": "Enter a whole number of 0 or more.",
       "pageNumberMax": "Enter a number up to 2147483647.",
       "pageSizeMin": "The page size must be at least 1.",
