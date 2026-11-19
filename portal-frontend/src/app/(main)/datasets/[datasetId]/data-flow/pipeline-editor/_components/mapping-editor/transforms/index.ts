@@ -1,10 +1,10 @@
 import type { LucideIcon } from 'lucide-react'
 import { Binary, Calendar, CalendarClock, Clock, Combine, Fingerprint, Hash, MapPin, Type } from 'lucide-react'
 
+import { ATTRIBUTE_TYPE_GROUPED_OPTIONS } from '@/components/datastructure-editor/constants/attributeTypes'
+import { readStoredType } from '@/components/datastructure-editor/services/legacyTypes'
 import type { ConfigField, PortDef, TransformDef } from '@/components/node-editor/types'
 import { buildRegistry } from '@/components/node-editor/types'
-import { UML_TYPE_GROUPED_OPTIONS } from '@/components/uml-modeler/constants/umlTypes'
-import { readStoredType } from '@/components/uml-modeler/services/legacyTypes'
 
 import type { ConversionOp, OpNode, TransformOp, ValueNode } from '../_types'
 import { NUMERIC_SUBTYPES } from '../_types'
@@ -85,17 +85,17 @@ const conversion = (
   opConfig: op => ('pattern' in op && op.pattern != null ? { pattern: op.pattern } : {}),
 })
 
-/** Default UML type name for a freshly-dropped Literal node. */
+/** Default attribute type name for a freshly-dropped Literal node. */
 export const LITERAL_DEFAULT_TYPE = 'String'
 
 /**
- * The UML type of a saved Literal node. A mapping saved before a type was retired still names it,
+ * The attribute type of a saved Literal node. A mapping saved before a type was retired still names it,
  * and the node reads it as the type that replaced it, as the structure editor does.
  */
 export const literalTypeOf = (valueType?: string): string => readStoredType(valueType ?? LITERAL_DEFAULT_TYPE)
 
 /**
- * Given a UML type name, returns the output PortDef for a literal node.
+ * Given an attribute type name, returns the output PortDef for a literal node.
  * Reuses adapter.ts's GEOMETRY set and PRIMITIVE map — single source of truth.
  * Geometries are first-class typed ports: their `dataType` is the concrete
  * geometry name (e.g. 'Point') so Point vs Polygon is matched by exact type;
@@ -103,9 +103,9 @@ export const literalTypeOf = (valueType?: string): string => readStoredType(valu
  * The port label shows the configured value; while the value is empty it falls back to
  * the subtype, matching the conversion nodes.
  */
-export const literalOutputPort = (umlType: string, value?: unknown): PortDef => {
-  const isGeom = (GEOMETRY as Set<string>).has(umlType)
-  const dataType = isGeom ? umlType : (PRIMITIVE[umlType] ?? 'str')
+export const literalOutputPort = (typeName: string, value?: unknown): PortDef => {
+  const isGeom = (GEOMETRY as Set<string>).has(typeName)
+  const dataType = isGeom ? typeName : (PRIMITIVE[typeName] ?? 'str')
   const label = value == null || value === '' ? dataType : String(value)
   return { id: 'out', label, type: isGeom ? 'geometry' : 'scalar', dataType }
 }
@@ -155,7 +155,7 @@ const literal: MappingTransformDef = {
       control: 'select',
       default: LITERAL_DEFAULT_TYPE,
       placeholder: 'transforms.literal.fields.type.placeholder',
-      groupedOptions: UML_TYPE_GROUPED_OPTIONS,
+      groupedOptions: ATTRIBUTE_TYPE_GROUPED_OPTIONS,
     },
     { key: 'value', label: 'transforms.literal.fields.value.label', control: 'text', default: '' },
   ],

@@ -61,25 +61,23 @@ public class GoverningVersionLookup {
             .collect(Collectors.groupingBy(version -> version.getDataStructure().getId()));
 
     Map<String, List<DataStructureVersion>> governing = new HashMap<>();
-    structureByPin.forEach(
-        (pin, structureId) -> {
-          List<DataStructureVersion> candidates = byStructure.get(structureId);
-          if (candidates == null) {
-            return;
-          }
-          String pinnedVersion = ModelRegistryGateway.versionOf(pin);
-          List<DataStructureVersion> owning =
-              pinnedVersion == null
-                  ? candidates
-                  : candidates.stream()
-                      .filter(
-                          version ->
-                              ModelRegistryGateway.sameMajor(pinnedVersion, version.getVersion()))
-                      .toList();
-          if (!owning.isEmpty()) {
-            governing.put(pin, owning);
-          }
-        });
+    structureByPin.forEach((pin, structureId) -> {
+      List<DataStructureVersion> candidates = byStructure.get(structureId);
+      if (candidates == null) {
+        return;
+      }
+      String pinnedVersion = ModelRegistryGateway.versionOf(pin);
+      List<DataStructureVersion> owning =
+          pinnedVersion == null
+              ? candidates
+              : candidates.stream()
+                  .filter(version ->
+                      ModelRegistryGateway.sameMajor(pinnedVersion, version.getVersion()))
+                  .toList();
+      if (!owning.isEmpty()) {
+        governing.put(pin, owning);
+      }
+    });
     return governing;
   }
 

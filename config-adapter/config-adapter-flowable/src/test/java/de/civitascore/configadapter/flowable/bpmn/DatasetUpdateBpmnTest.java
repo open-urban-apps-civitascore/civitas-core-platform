@@ -349,15 +349,14 @@ class DatasetUpdateBpmnTest {
 
   private void stubGeoserverSuccess() {
     when(geoserverHandler.handle(argThat(cmd -> cmd != null && "EXECUTE_STEP".equals(cmd.type()))))
-        .thenAnswer(
-            invocation -> {
-              SagaCommandMessage cmd = invocation.getArgument(0);
-              return SagaCommandResult.success(
-                  "saga-test-123",
-                  cmd.stepId(),
-                  Map.of("workspaceName", "ds_456"),
-                  Map.of("workspaceName", "ds_456"));
-            });
+        .thenAnswer(invocation -> {
+          SagaCommandMessage cmd = invocation.getArgument(0);
+          return SagaCommandResult.success(
+              "saga-test-123",
+              cmd.stepId(),
+              Map.of("workspaceName", "ds_456"),
+              Map.of("workspaceName", "ds_456"));
+        });
   }
 
   private void stubApisixFailure(String error) {

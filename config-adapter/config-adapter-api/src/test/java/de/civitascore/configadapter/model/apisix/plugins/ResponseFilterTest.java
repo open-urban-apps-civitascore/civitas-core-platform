@@ -162,8 +162,8 @@ class ResponseFilterTest {
   void jsonRoundtrip_withUnknownProperties_shouldPreserveAll() throws Exception {
     String json =
         """
-                {"regex": "old", "replace": "new", "unknownField": "preserved"}
-                """;
+        {"regex": "old", "replace": "new", "unknownField": "preserved"}
+        """;
 
     ResponseFilter deserialized = objectMapper.readValue(json, ResponseFilter.class);
     assertEquals("old", deserialized.getRegex());

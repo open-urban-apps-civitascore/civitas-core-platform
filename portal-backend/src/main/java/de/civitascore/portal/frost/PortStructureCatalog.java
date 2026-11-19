@@ -2,7 +2,6 @@ package de.civitascore.portal.frost;
 
 import static de.civitascore.portal.frost.PortStructureModel.Child.many;
 import static de.civitascore.portal.frost.PortStructureModel.Child.one;
-import static de.civitascore.portal.frost.PortStructureModel.Field.any;
 import static de.civitascore.portal.frost.PortStructureModel.Field.point;
 import static de.civitascore.portal.frost.PortStructureModel.Field.reference;
 import static de.civitascore.portal.frost.PortStructureModel.Field.text;
@@ -52,6 +51,9 @@ public final class PortStructureCatalog {
   private static final StaClass DATASTREAM_PROPERTIES =
       StaClass.of("DatastreamProperties", reference(true));
 
+  private static final StaClass STANDALONE_DATASTREAM_PROPERTIES =
+      StaClass.of("DatastreamProperties", reference(true), text("thingReference", true));
+
   // A Location without a reference of its own takes the reference of its Thing, so the field is
   // optional here although it is the key the port looks the Location up by.
   private static final StaClass LOCATION_PROPERTIES =
@@ -93,6 +95,9 @@ public final class PortStructureCatalog {
    * The measurement inside the chain. It carries no reference of its own: the tree appends every
    * measurement, which is what the generated graph it replaces did.
    *
+   * <p>The result uses the SensorThings string field supported by the Mapping editor. A numeric or
+   * other scalar source value can be converted with {@code toString} before it reaches the sink.
+   *
    * <p>Only {@code resultTime} is a point in time. SensorThings lets {@code phenomenonTime} be a
    * period as well and declares {@code validTime} as one, so both stay text: a date-time field
    * would refuse a period at edit time, and there is no transform that makes one out of it.
@@ -100,11 +105,23 @@ public final class PortStructureCatalog {
   private static final StaClass TREE_OBSERVATION =
       StaClass.of(
           "Observation",
-          any("result", true),
+          text("result", true),
           text("phenomenonTime", false),
           timestamp("resultTime"),
           text("validTime", false),
           one("FeatureOfInterest", "FeatureOfInterest", false));
+
+  private static final StaClass DATASTREAM_CLASS =
+      StaClass.of(
+          "Datastream",
+          text("name", true),
+          text("description", true),
+          text("observationType", true),
+          one("unitOfMeasurement", "UnitOfMeasurement", true),
+          one("properties", "DatastreamProperties", true),
+          one("Sensor", "Sensor", false),
+          one("ObservedProperty", "ObservedProperty", false),
+          many("Observations", "Observation"));
 
   private static final PortStructure THINGS =
       new PortStructure(
@@ -138,7 +155,7 @@ public final class PortStructureCatalog {
           List.of(
               StaClass.of(
                   "Observation",
-                  any("result", true),
+                  text("result", true),
                   text("phenomenonTime", false),
                   timestamp("resultTime"),
                   text("validTime", false),
@@ -168,16 +185,7 @@ public final class PortStructureCatalog {
                   point("location", true),
                   one("properties", "LocationProperties", false)),
               LOCATION_PROPERTIES,
-              StaClass.of(
-                  "Datastream",
-                  text("name", true),
-                  text("description", true),
-                  text("observationType", true),
-                  one("unitOfMeasurement", "UnitOfMeasurement", true),
-                  one("properties", "DatastreamProperties", true),
-                  one("Sensor", "Sensor", false),
-                  one("ObservedProperty", "ObservedProperty", false),
-                  many("Observations", "Observation")),
+              DATASTREAM_CLASS,
               DATASTREAM_PROPERTIES,
               UNIT_OF_MEASUREMENT,
               SENSOR,
@@ -185,7 +193,21 @@ public final class PortStructureCatalog {
               TREE_OBSERVATION,
               FEATURE_OF_INTEREST));
 
-  private static final List<PortStructure> STRUCTURES = List.of(THINGS, OBSERVATIONS, THING_TREE);
+  private static final PortStructure DATASTREAM =
+      new PortStructure(
+          FrostSinkPort.DATASTREAM.label(),
+          "Datastream",
+          List.of(
+              DATASTREAM_CLASS,
+              STANDALONE_DATASTREAM_PROPERTIES,
+              UNIT_OF_MEASUREMENT,
+              SENSOR,
+              OBSERVED_PROPERTY,
+              TREE_OBSERVATION,
+              FEATURE_OF_INTEREST));
+
+  private static final List<PortStructure> STRUCTURES =
+      List.of(THINGS, OBSERVATIONS, DATASTREAM, THING_TREE);
 
   /** Every declared structure, in the order the ports are published in. */
   public static List<PortStructure> all() {

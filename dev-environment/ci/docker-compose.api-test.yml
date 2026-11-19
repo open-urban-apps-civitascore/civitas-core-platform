@@ -74,7 +74,7 @@ services:
       retries: 10
 
   postgres-keycloak:
-    image: postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+    image: postgres:18-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff
     environment:
       POSTGRES_DB: keycloak
       POSTGRES_USER: keycloak
@@ -161,20 +161,19 @@ services:
 
   # ── Messaging ──────────────────────────────────────────────
 
-  zookeeper:
-    image: confluentinc/cp-zookeeper:7.9.10@sha256:1a870111c6e861f1e6015094fac902779981edb5cb1d2ad6b7437d2a6b8ba064
-    environment:
-      ZOOKEEPER_CLIENT_PORT: 2181
-      ZOOKEEPER_TICK_TIME: 2000
-
   kafka:
-    image: confluentinc/cp-kafka:7.9.10@sha256:07c3d60362e67c296f7f34b690b1240e5ecdcde4a84f5e73cab320fb4041f58c
-    depends_on:
-      - zookeeper
+    image: confluentinc/cp-kafka:8.4.1@sha256:edda4e9ae47bc58b71559e99144f4e4e78233666373036311a946f141ed7b3a4
     environment:
-      KAFKA_BROKER_ID: 1
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      # KRaft: one node is broker and controller, as the Strimzi KafkaNodePool of the deployment
+      # (no Zookeeper). The cluster id is fixed, so that the storage formats the same on each start.
+      CLUSTER_ID: 'q1Sh-9_ISia_zwGINzRvyQ'
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
@@ -340,7 +339,7 @@ services:
       # `mvn -f nifi-extensions/pom.xml package` first when starting this stack by hand.
       context: ../../nifi-extensions
       dockerfile_inline: |
-        FROM apache/nifi:2.9.0
+        FROM apache/nifi:2.12.0
         # lib/, not the auto-load directory: NiFi loads lib/ before it answers a request, so the
         # first deployment already finds the processors of the extensions.
         COPY --chown=nifi:nifi nifi-*-nar/target/*.nar /opt/nifi/nifi-current/lib/
@@ -403,7 +402,7 @@ services:
   # ── Email (SMTP sink for Keycloak verification emails) ──
 
   mailpit:
-    image: axllent/mailpit:v1.32@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498
+    image: axllent/mailpit:v1.33@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
     healthcheck:
       test: ["CMD", "wget", "--spider", "http://localhost:8025/api/v1/messages"]
       interval: 5s
@@ -435,7 +434,7 @@ services:
       retries: 10
 
   rabbitmq:
-    image: rabbitmq:4.4.0-alpine@sha256:42a204b8f401d2c19583db83bbad250273954d216a1e5c0e6a0f6b0185bc0b03
+    image: rabbitmq:4.4.0-alpine@sha256:7b77c3d3a996c7fcca1ca8bf53ce1557ff43c13b8ca2c132df6031781b209ef2
     tmpfs:
       - /var/lib/rabbitmq:size=256m,mode=1777
     healthcheck:
@@ -446,7 +445,7 @@ services:
       retries: 3
 
   gateway:
-    image: geoservercloud/geoserver-cloud-gateway:3.0.1.1@sha256:de0b20bd2a4393bac7b9923e63f6e03611648bd749834434f170e9bfc9c0e47d
+    image: geoservercloud/geoserver-cloud-gateway:3.0.2.1@sha256:eb13f3bf2a43cb4a0a3b21351b1ceacedd45034694e8ac8a5f99df6aa777611f
     environment:
       <<: *gs_common_env
       GEOSERVER_BASE_PATH: /geoserver
@@ -458,7 +457,7 @@ services:
           - civitas-geoserver
 
   restconfig:
-    image: geoservercloud/geoserver-cloud-rest:3.0.1.1@sha256:318254b52f967de74ffbef8efcf1f7d8cf81035e6b8145ea5d42d6e8a65fd301
+    image: geoservercloud/geoserver-cloud-rest:3.0.2.1@sha256:65500566571f16af5f2cc0e7b0bb97fcff64af284cf8f6638496d67c55f47025
     environment: *gs_common_env
     depends_on: *gs_dependencies
     healthcheck: *gs_healthcheck
@@ -625,7 +624,7 @@ services:
   # request traverses APISIX → OIDC → OPA → OWS upstream. Not a real GeoServer (none is provisioned by
   # an OWS named API; workspace provisioning is tied to GeoSinks, not named-API routing).
   geoserver-mock:
-    image: mendhak/http-https-echo:34@sha256:b9b45336763a8ee7f34b78fc77f3b1ecbaae41bb9ab72949d06e7c3cf6928532
+    image: mendhak/http-https-echo:43@sha256:c4a81744e620ad3cfbffa97374c9c0e545bb3d132b07ebc7745cce6ddee745a1
     environment:
       HTTP_PORT: "8080"
     healthcheck:

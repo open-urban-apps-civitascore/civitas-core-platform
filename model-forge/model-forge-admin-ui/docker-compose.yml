@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:15
+    image: postgres:18@sha256:2ea8630df176ad090ec92136dee850397c5af8781e4bcf2e4162593691c61bbc
     container_name: model-forge-admin-postgres
     environment:
       POSTGRES_DB: model_forge_admin

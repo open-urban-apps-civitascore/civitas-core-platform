@@ -2059,15 +2059,14 @@ class GeoServerSagaHandlerTest {
       String tableName, Map<String, String> geometryCrs) {
     LinkedHashMap<String, Object> properties = new LinkedHashMap<>();
     properties.put("id", Map.of("type", "integer"));
-    geometryCrs.forEach(
-        (column, crs) -> {
-          LinkedHashMap<String, Object> spec = new LinkedHashMap<>();
-          spec.put("$ref", "https://geojson.org/schema/Point.json");
-          if (crs != null) {
-            spec.put("crs", crs);
-          }
-          properties.put(column, spec);
-        });
+    geometryCrs.forEach((column, crs) -> {
+      LinkedHashMap<String, Object> spec = new LinkedHashMap<>();
+      spec.put("$ref", "https://geojson.org/schema/Point.json");
+      if (crs != null) {
+        spec.put("crs", crs);
+      }
+      properties.put(column, spec);
+    });
     return Map.of(
         "type", "POSTGIS",
         "configuration", Map.of("tableName", tableName),

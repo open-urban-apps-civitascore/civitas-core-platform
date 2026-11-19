@@ -1,9 +1,9 @@
-<!-- VENDORED from agent-context@b924326c — DO NOT EDIT HERE.
+<!-- VENDORED from agent-context@61180a9b — DO NOT EDIT HERE.
      Change it in civitas-connect/civitas-core/civitas-core-v2/agent-context, then run ./sync-to-targets.sh -->
 
 <!-- COPY — DO NOT EDIT HERE. Refresh with ./sync-guidelines.sh
-     Source: documentation@6847d4f0 · not versioned · glossary/glossary-v2.json (converted to markdown)
-     Raw:    https://gitlab.com/civitas-connect/civitas-core/documentation/-/raw/6847d4f0ad9bda2133fcff49b3048e4f571966f6/glossary/glossary-v2.json
+     Source: documentation@b94241e8 · not versioned · glossary/glossary-v2.json (converted to markdown)
+     Raw:    https://gitlab.com/civitas-connect/civitas-core/documentation/-/raw/b94241e89bb9f261885d174a9210e8dadb81d048/glossary/glossary-v2.json
      Web:    https://docs.core.civitasconnect.digital/glossary/v2 -->
 
 # CIVITAS/CORE V2 Glossary
@@ -12,6 +12,7 @@ Key terms used across the CIVITAS/CORE V2 platform documentation. Terms written 
 
 | Term | Meaning |
 |---|---|
+| **Add-on** | An optional component that extends the Platform for specific use cases, for example for visualization or low-code data processing. An Add-on is not part of the platform core: it is maintained in a separate repository, included in the deployment as a Git submodule, and accesses the Platform only via its public interfaces. Related: Platform, Configuration Adapter, Keycloak. See: [Add-ons and Platform Components](https://docs.core.civitasconnect.digital/docs_v2/next/Architecture/platform-architecture/#add-ons-and-platform-components), [Available Add-ons](https://docs.core.civitasconnect.digital/docs_v2/next/User-and-admin-guide/Addons/Addons_Overview), [Deploying Add-ons](https://docs.core.civitasconnect.digital/docs_v2/next/Deployment/addons). |
 | **API** | A programmatic interface that allows external applications to control the platform or access and interact with its payload data. It enables the programmatic management and the structured retrieval and use of data from Datasets. CIVITAS/CORE provides standardized APIs such as SensorThings API and WFS/WMS. Related: Payload, SensorThings API, WFS/WMS API. |
 | **Assignment** | Links a Group with a Role within a defined Scope. It determines which permissions apply to which Users and where. Related: Group, Role, Scope, Permission. See: [Authorization Concept](https://docs.core.civitasconnect.digital/docs_v2/next/User-and-admin-guide/Governance_&_Organisation/Authorization_Concept). |
 | **Authorization** | The process of deciding whether an authenticated User or Client may perform a given action on a given resource. In CIVITAS/CORE, authorization decisions are made by the Policy Decision Point (OPA) and enforced by the Policy Enforcement Point (APISIX), based on Assignments of Roles to Groups within a Scope. Related: Authentication, Assignment, Role, Scope, Policy Decision Point, Policy Enforcement Point. See: [Authorization Concept](https://docs.core.civitasconnect.digital/docs_v2/next/User-and-admin-guide/Governance_&_Organisation/Authorization_Concept). |

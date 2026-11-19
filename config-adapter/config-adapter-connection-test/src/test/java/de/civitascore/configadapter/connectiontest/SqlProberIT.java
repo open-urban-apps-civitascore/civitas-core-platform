@@ -320,14 +320,13 @@ class SqlProberIT {
     try (ServerSocket tarpit = new ServerSocket(0)) {
       // Accepts the connection and never answers, like a host behind a dropping firewall.
       Thread.ofVirtual()
-          .start(
-              () -> {
-                try (Socket held = tarpit.accept()) {
-                  held.getInputStream().transferTo(OutputStream.nullOutputStream());
-                } catch (IOException e) {
-                  // the test is over
-                }
-              });
+          .start(() -> {
+            try (Socket held = tarpit.accept()) {
+              held.getInputStream().transferTo(OutputStream.nullOutputStream());
+            } catch (IOException e) {
+              // the test is over
+            }
+          });
       Map<String, Object> connector = connector("readings", List.of(), "owner", "owner-secret");
       connector.put(
           "dsn",

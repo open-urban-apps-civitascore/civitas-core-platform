@@ -67,13 +67,18 @@ export const unreachableModelMembers = (error: unknown): string[] | null => {
 const ARRAY_INDEX = /\[(\d+)\]/g
 const CONNECTOR_PATH_PREFIX = 'connector.'
 
-/** The paths below the connector of the fields that the backend rejects, or null for any other error. */
-export const getConnectorFieldErrorPaths = (error: unknown): string[] | null => {
+const getValidationFieldErrors = (error: unknown): unknown[] | null => {
   const problem = problemWithStatus(error, 400)
   if (!problem || !hasErrorType(problem, 'VALIDATION_FAILED') || !isAxiosError(error)) return null
   const fieldErrors: unknown = (error.response?.data as { fieldErrors?: unknown } | undefined)?.fieldErrors
-  if (!Array.isArray(fieldErrors)) return []
-  const fields: unknown[] = fieldErrors.map((fieldError: { field?: unknown } | null) => fieldError?.field)
+  return Array.isArray(fieldErrors) ? fieldErrors : []
+}
+
+/** The paths below the connector of the fields that the backend rejects, or null for any other error. */
+export const getConnectorFieldErrorPaths = (error: unknown): string[] | null => {
+  const fieldErrors = getValidationFieldErrors(error)
+  if (!fieldErrors) return null
+  const fields = fieldErrors.map(fieldError => (isRecord(fieldError) ? fieldError.field : undefined))
   const connectorFields = fields.filter(
     (field): field is string => typeof field === 'string' && field.startsWith(CONNECTOR_PATH_PREFIX),
   )
@@ -141,6 +146,15 @@ export const unconfirmedRemoval = (error: unknown): DataSinkRemoval | null => {
 export const isLayerNameError = (error: unknown) => {
   const problem = problemWithStatus(error, 409)
   return !!problem && problem.detail.includes('with layerName') && problem.detail.includes('already exists')
+}
+
+export const getCqlFilterApiError = (error: unknown): string | null => {
+  const fieldErrors = getValidationFieldErrors(error) ?? []
+  const cqlFilterError = fieldErrors.find(
+    (fieldError): fieldError is { field: string; message: string } =>
+      isRecord(fieldError) && fieldError.field === 'cqlFilter' && typeof fieldError.message === 'string',
+  )
+  return cqlFilterError?.message ?? null
 }
 
 const UNKNOWN_ERROR_CODE = 'UNKNOWN'

@@ -492,15 +492,13 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
       document.put("user", "mqttuser");
       document.put("password", "ENC(previous-release-ciphertext)");
       DataSource dataSource =
-          portalData.dataSource(
-              b ->
-                  b.connectorType(ConnectorType.MQTT)
-                      .dataStructureVersion(
-                          portalData.dataStructureVersion(
-                              portalData.dataStructure(),
-                              v ->
-                                  v.dataStructureVersionStatus(
-                                      DataStructureVersionStatus.AVAILABLE))));
+          portalData.dataSource(b ->
+              b.connectorType(ConnectorType.MQTT)
+                  .dataStructureVersion(
+                      portalData.dataStructureVersion(
+                          portalData.dataStructure(),
+                          v ->
+                              v.dataStructureVersionStatus(DataStructureVersionStatus.AVAILABLE))));
       return portalData.attachSourceConfiguration(dataSource, document).getId().toString();
     }
 
@@ -548,19 +546,19 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
 
     private static String connector(String password) {
       return """
-            { "connectorType": "HTTP",
-              "baseUrl": "https://api.example.org/v1",
-              "authentication": { "type": "BASIC", "username": "reader", "password": "%s" },
-              "apiCalls": [ %s ] }
-            """
+      { "connectorType": "HTTP",
+        "baseUrl": "https://api.example.org/v1",
+        "authentication": { "type": "BASIC", "username": "reader", "password": "%s" },
+        "apiCalls": [ %s ] }
+      """
           .formatted(password, VALID_API_CALL);
     }
 
     private static String body(String name, String connector, UUID dsvId) {
       return """
-          { "name": "%s", "description": "contract — HTTP", "connector": %s,
-            "dataStructureVersionId": "%s" }
-          """
+      { "name": "%s", "description": "contract — HTTP", "connector": %s,
+        "dataStructureVersionId": "%s" }
+      """
           .formatted(name, connector, dsvId);
     }
 
@@ -686,12 +684,8 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
             JSONCompareMode.LENIENT);
       }
       assertThat(ciphertexts)
-          .allSatisfy(
-              ciphertext ->
-                  assertThat(ciphertext)
-                      .isNotBlank()
-                      .isNotEqualTo(PASSWORD)
-                      .isNotEqualTo("********"));
+          .allSatisfy(ciphertext ->
+              assertThat(ciphertext).isNotBlank().isNotEqualTo(PASSWORD).isNotEqualTo("********"));
       assertThat(storedSecrets(id, secrets)).isEqualTo(ciphertexts);
       assertThat((String) JsonPath.read(responses.getLast(), "$.dataSourceStatus"))
           .isEqualTo("AVAILABLE");
@@ -778,6 +772,92 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
       exchange(HttpMethod.DELETE, path + id, null);
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = {
+          "$.data | $.data",
+          "$['result set'].items[0] | $['result set'].items[0]",
+          "' ' | ",
+        })
+    @DisplayName("creates, reads, updates and releases the path to entries")
+    void entriesPathIsStoredAndReleased(String entriesPath, String stored) throws Exception {
+      String connector = connectorWithEntriesPath(entriesPath);
+      UUID dsvId = createAvailableDataStructureVersionId();
+      String path = DATASOURCES_ENDPOINT + "/";
+      List<String> responses = new ArrayList<>();
+
+      responses.add(
+          exchange(
+              HttpMethod.POST,
+              DATASOURCES_ENDPOINT,
+              body("contract_http_entries", connector, dsvId)));
+      String id = JsonPath.read(responses.getFirst(), "$.id");
+      responses.add(exchange(HttpMethod.GET, path + id, null));
+      responses.add(
+          exchange(HttpMethod.PUT, path + id, body("contract_http_entries", connector, dsvId)));
+      responses.add(exchange(HttpMethod.POST, path + id + "/release", null));
+
+      for (String response : responses) {
+        assertThat((String) JsonPath.read(response, "$.connector.apiCalls[0].entriesPath"))
+            .isEqualTo(stored);
+      }
+      assertThat((String) JsonPath.read(readStoredConfiguration(id), "$.apiCalls[0].entriesPath"))
+          .isEqualTo(stored);
+      exchange(HttpMethod.POST, path + id + "/unrelease", null);
+      exchange(HttpMethod.DELETE, path + id, null);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = {
+          "$.items | $.items",
+          "' ' | ",
+          " | ",
+        })
+    @DisplayName("updates the path to entries to another path, and clears it")
+    void updateChangesOrClearsTheEntriesPath(String updated, String stored) throws Exception {
+      UUID dsvId = createAvailableDataStructureVersionId();
+      String path = DATASOURCES_ENDPOINT + "/";
+      String id =
+          JsonPath.read(
+              exchange(
+                  HttpMethod.POST,
+                  DATASOURCES_ENDPOINT,
+                  body("contract_http_entries_update", connectorWithEntriesPath("$.data"), dsvId)),
+              "$.id");
+
+      String response =
+          exchange(
+              HttpMethod.PUT,
+              path + id,
+              body("contract_http_entries_update", connectorWithEntriesPath(updated), dsvId));
+
+      assertThat((String) JsonPath.read(response, "$.connector.apiCalls[0].entriesPath"))
+          .isEqualTo(stored);
+      assertThat((String) JsonPath.read(readStoredConfiguration(id), "$.apiCalls[0].entriesPath"))
+          .isEqualTo(stored);
+      exchange(HttpMethod.DELETE, path + id, null);
+    }
+
+    /** {@code null} leaves the key out of the API call. */
+    private static String connectorWithEntriesPath(String entriesPath) throws JSONException {
+      JSONObject apiCall =
+          new JSONObject()
+              .put("name", "items")
+              .put("path", "/items")
+              .put("entriesPath", entriesPath)
+              .put(
+                  "pagination",
+                  new JSONObject(
+                      "{\"type\":\"CURSOR\",\"cursorPath\":"
+                          + "\"$.next\",\"cursorParameter\":\"c\",\"cursorIn\":\"QUERY\"}"));
+      return new JSONObject(connector("p"))
+          .put("apiCalls", new JSONArray().put(apiCall))
+          .toString();
+    }
+
     @ParameterizedTest(name = "{1}")
     @CsvSource(
         delimiter = '|',
@@ -794,6 +874,7 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
           "null | [{'pagination':{'type':'NEXT_LINK','maxLinks':0}}] | connector.apiCalls[0].pagination.maxLinks",
           "null | [{'pagination':{'type':'CURSOR','cursorPath':'$..cursor'}}]"
               + " | connector.apiCalls[0].pagination.cursorPath",
+          "null | [{'entriesPath':'$.data[*]'}] | connector.apiCalls[0].entriesPath",
           "null | [{'pagination':{'type':'CURSOR','cursorParameter':'c','cursorIn':'QUERY',"
               + "'limitParameter':'c'}}] | connector.apiCalls[0].pagination.limitParameter",
           "null | [{'headers':[{'name':'X-Cursor','value':'1'}],'pagination':{'type':'CURSOR',"

@@ -1,5 +1,7 @@
 import z from 'zod'
 
+import { getCqlFilterError } from '@/utils/cqlFilter'
+
 export const LAYER_DESCRIPTION_MAX_LENGTH = 150
 export const LAYER_TITLE_MAX_LENGTH = 80
 
@@ -89,7 +91,18 @@ export const LayerFormSchema = z
       .or(z.literal('')),
     dataSinkId: z.string().min(1, 'common.errors.required'),
     attribute: z.array(z.string()).min(1, 'common.errors.required'),
-    cqlFilter: z.string().trim(),
+    cqlFilter: z
+      .string()
+      .trim()
+      .superRefine((value, ctx) => {
+        const error = getCqlFilterError(value)
+        if (error) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `datasets.overview.completion.apis.config.errors.cqlFilter.${error}`,
+          })
+        }
+      }),
     geometryColumnRef: z.string().min(1, 'common.errors.required'),
     nativeCRS: z.string().min(1, 'common.errors.required'),
     crs: z.string().min(1, 'common.errors.required'),

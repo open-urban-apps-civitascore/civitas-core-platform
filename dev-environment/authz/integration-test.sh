@@ -297,7 +297,7 @@ fi
 
 # Step 4: Start remaining infrastructure
 echo "  Starting Keycloak, Kafka, Config-Adapter, APISIX, OPA, AuthZ Repo..."
-dc up -d keycloak zookeeper kafka
+dc up -d keycloak kafka
 wait_for_healthy keycloak 60 2 || exit 1
 wait_for_healthy kafka 30 2 || exit 1
 

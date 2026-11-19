@@ -7,9 +7,9 @@ import {
   useDatastructureVersion,
 } from '@/app/(main)/datastructures/[datastructureId]/(versions)/hooks/useDatastructureVersion'
 import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
+import { DatastructureEditor } from '@/components/datastructure-editor/DatastructureEditor'
 import { GuardedLink } from '@/components/guarded-link/GuardedLink'
 import { InfoBox } from '@/components/text-box/TextBox'
-import { UmlModeler } from '@/components/uml-modeler/UmlModeler'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
@@ -55,7 +55,7 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
     )
   const isSelectedDatastructureRestricted = !!selectedDatastructureVersionId && !canReadSelectedDatastructure
 
-  // Fetch the full version data (needed for UML model/styles)
+  // Fetch the full version data (needed for model/styles)
   const { data: datastructureVersionData, isLoading: isDatastructureVersionLoading } = useGetDatastructureVersion({
     datastructureId: selectedDatastructureId || '',
     versionId: selectedDatastructureVersionId || '',
@@ -100,7 +100,7 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
     isDatastructureVersionLoading && <div data-testid="datastructureVersionInfoPlaceholder" />
   )
 
-  const UmlCanvasPlaceholder = (
+  const DatastructureCanvasPlaceholder = (
     <div className="text-center">
       <p className="text-xl text-foreground font-semibold mb-2">{t('title')}</p>
       <p className="text-muted-foreground text-sm mb-6">{t('description1')}</p>
@@ -131,12 +131,12 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
   return (
     <div className="flex h-full flex-col gap-4">
       {isDatasourceReleased && !isReadOnly && <InfoBox text={tDataModel('availableInfo')} />}
-      <UmlModeler
+      <DatastructureEditor
         className="min-h-0"
         isReadOnly={true}
         modelSessionManager={modelSessionManager}
         isMultiSessionMode={false}
-        placeHolder={isSelectedDatastructureRestricted ? RestrictedPlaceholder : UmlCanvasPlaceholder}
+        placeHolder={isSelectedDatastructureRestricted ? RestrictedPlaceholder : DatastructureCanvasPlaceholder}
         toolbarContent={versionInfo}
         onImportFromDatastructure={canImport ? handleImportFromDatastructure : undefined}
       />

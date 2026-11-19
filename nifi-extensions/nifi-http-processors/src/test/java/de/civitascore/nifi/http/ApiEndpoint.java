@@ -97,11 +97,10 @@ final class ApiEndpoint implements AutoCloseable {
   /** As {@link #answeringInTurn(Response...)}, and calls the action with the index of a request. */
   static ApiEndpoint answeringInTurn(IntConsumer beforeAnswer, Response... responses) {
     IntFunction<Response> script = inTurn(responses);
-    return startHttp(
-        index -> {
-          beforeAnswer.accept(index);
-          return script.apply(index);
-        });
+    return startHttp(index -> {
+      beforeAnswer.accept(index);
+      return script.apply(index);
+    });
   }
 
   private static IntFunction<Response> inTurn(Response... responses) {

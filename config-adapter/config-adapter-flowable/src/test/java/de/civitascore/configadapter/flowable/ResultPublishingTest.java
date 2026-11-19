@@ -195,11 +195,10 @@ class ResultPublishingTest {
 
       verify(resultPublisher)
           .publishFailed(
-              argThat(
-                  f ->
-                      "saga-d2".equals(f.sagaId())
-                          && "ds-1".equals(f.datasetId())
-                          && f.compensated() == false));
+              argThat(f ->
+                  "saga-d2".equals(f.sagaId())
+                      && "ds-1".equals(f.datasetId())
+                      && f.compensated() == false));
     }
 
     @Test
@@ -213,11 +212,10 @@ class ResultPublishingTest {
 
       verify(resultPublisher)
           .publishFailed(
-              argThat(
-                  f ->
-                      "saga-d3".equals(f.sagaId())
-                          && "ds-1".equals(f.datasetId())
-                          && f.compensated() == false));
+              argThat(f ->
+                  "saga-d3".equals(f.sagaId())
+                      && "ds-1".equals(f.datasetId())
+                      && f.compensated() == false));
     }
   }
 

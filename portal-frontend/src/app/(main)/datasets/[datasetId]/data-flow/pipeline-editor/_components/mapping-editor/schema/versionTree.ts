@@ -1,15 +1,15 @@
-import type { RootResolutionFailure } from '@/components/uml-modeler/services/umlContainment'
+import type { RootResolutionFailure } from '@/components/datastructure-editor/services/containment'
 import type { DatastructureVersion } from '@/types/datastructures'
 
 import type { SchemaTree } from '../_types'
-import { umlDiagramToSchemaTree } from './adapter'
+import { datastructureDiagramToSchemaTree } from './adapter'
 import { ModelResolutionError, modelToSchemaTree } from './modelAdapter'
 
 export interface VersionSchemaTree {
   readonly tree: SchemaTree
   /**
    * The persisted model exists but is structurally unresolvable, so the tree was derived from the
-   * UML diagram instead. The diagram tree is not the artifact the engine reads — the structure
+   * diagram instead. The diagram tree is not the artifact the engine reads — the structure
    * should be fixed before deploying against it, and callers must surface this. `false` only
    * means no broken model was involved: a version without any model also yields `false` with a
    * diagram-derived tree.
@@ -24,7 +24,7 @@ export interface VersionSchemaTree {
 
 /**
  * Prefers the persisted JSON-Schema model — the artifact the engine adapters interpret — over the
- * UML diagram. The diagram remains the source for versions without a model (unsaved drafts) and
+ * diagram. The diagram remains the source for versions without a model (unsaved drafts) and
  * the flagged fallback for structurally broken models. Only {@link ModelResolutionError} engages
  * the fallback; walker bugs propagate.
  */
@@ -48,6 +48,6 @@ export const versionToSchemaTree = (
       console.warn(`mapping editor: model of '${fallbackName}' unresolvable, falling back to the diagram tree`, error)
     }
   }
-  const { tree, failure } = umlDiagramToSchemaTree(version?.styles ?? null, fallbackName)
+  const { tree, failure } = datastructureDiagramToSchemaTree(version?.styles ?? null, fallbackName)
   return { tree: { ...tree, version: treeVersion }, isModelBroken, diagramFailure: failure }
 }

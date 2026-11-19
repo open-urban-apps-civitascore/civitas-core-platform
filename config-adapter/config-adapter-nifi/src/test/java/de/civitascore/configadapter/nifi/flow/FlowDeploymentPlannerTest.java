@@ -1017,10 +1017,9 @@ class FlowDeploymentPlannerTest {
       String sslContextId = mqtt.path("properties").path("SSL Context Service").asText();
       long matchingServices =
           StreamSupport.stream(flow.path("controllerServices").spliterator(), false)
-              .filter(
-                  service ->
-                      "org.apache.nifi.ssl.StandardSSLContextService"
-                          .equals(service.path("type").asText()))
+              .filter(service ->
+                  "org.apache.nifi.ssl.StandardSSLContextService"
+                      .equals(service.path("type").asText()))
               .peek(service -> assertEquals(sslContextId, service.path("identifier").asText()))
               .count();
       assertEquals(1, matchingServices);
@@ -1048,10 +1047,9 @@ class FlowDeploymentPlannerTest {
       JsonNode sslContext =
           StreamSupport.stream(
                   root.path("flowContents").path("controllerServices").spliterator(), false)
-              .filter(
-                  service ->
-                      "org.apache.nifi.ssl.StandardSSLContextService"
-                          .equals(service.path("type").asText()))
+              .filter(service ->
+                  "org.apache.nifi.ssl.StandardSSLContextService"
+                      .equals(service.path("type").asText()))
               .findFirst()
               .orElseThrow();
       assertEquals(

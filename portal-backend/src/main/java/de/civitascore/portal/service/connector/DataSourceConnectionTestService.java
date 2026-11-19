@@ -98,25 +98,24 @@ public class DataSourceConnectionTestService {
    * @see #test(ConnectionTestInputDTO)
    */
   public ConnectionTestResultDTO test(UUID dataSourceId, ConnectionTestInputDTO input) {
-    return bounded(
-        () -> {
-          DataSource dataSource = dataSourceService.findByIdOrThrow(dataSourceId);
-          ConnectorConfiguration requested = input.getConnector();
-          ConnectorConfiguration stored = connectorStore.read(dataSource);
-          boolean unchanged = unchanged(requested, stored);
-          // OPA admits any reader of this data source; another destination needs a tenant-wide
-          // grant.
-          boolean otherDestinationDenied =
-              !allowedScopes.getObject().isWildcard()
-                  && (stored == null || !ConnectorUris.staysAtDestinationsOf(requested, stored));
-          return audited(
-              dataSourceId,
-              new SavedSource(
-                  unchanged ? connectorStore.storedDocument(dataSource) : null,
-                  !unchanged,
-                  otherDestinationDenied),
-              input);
-        });
+    return bounded(() -> {
+      DataSource dataSource = dataSourceService.findByIdOrThrow(dataSourceId);
+      ConnectorConfiguration requested = input.getConnector();
+      ConnectorConfiguration stored = connectorStore.read(dataSource);
+      boolean unchanged = unchanged(requested, stored);
+      // OPA admits any reader of this data source; another destination needs a tenant-wide
+      // grant.
+      boolean otherDestinationDenied =
+          !allowedScopes.getObject().isWildcard()
+              && (stored == null || !ConnectorUris.staysAtDestinationsOf(requested, stored));
+      return audited(
+          dataSourceId,
+          new SavedSource(
+              unchanged ? connectorStore.storedDocument(dataSource) : null,
+              !unchanged,
+              otherDestinationDenied),
+          input);
+    });
   }
 
   /**
@@ -230,9 +229,8 @@ public class DataSourceConnectionTestService {
     Map<String, Object> document =
         ConnectorJson.toDocument(connector, source.storedDocument(), textEncryptor::encrypt);
     ConnectionTestClient kafka =
-        client.orElseThrow(
-            () ->
-                new ExternalSystemRejectionException("Connection tests need Kafka to be enabled"));
+        client.orElseThrow(() ->
+            new ExternalSystemRejectionException("Connection tests need Kafka to be enabled"));
 
     if (!usersTesting.add(user)) {
       throw new ConnectionTestBusyException(USER_BUSY);
@@ -338,11 +336,10 @@ public class DataSourceConnectionTestService {
   static String destination(ConnectorConfiguration connector) {
     return ConnectorUris.addresses(connector).stream()
         .findFirst()
-        .map(
-            address ->
-                connector instanceof SqlConnectorConfiguration
-                    ? hostAndPort(address) + databasePath(address)
-                    : hostAndPort(address))
+        .map(address ->
+            connector instanceof SqlConnectorConfiguration
+                ? hostAndPort(address) + databasePath(address)
+                : hostAndPort(address))
         .orElse(UNKNOWN);
   }
 

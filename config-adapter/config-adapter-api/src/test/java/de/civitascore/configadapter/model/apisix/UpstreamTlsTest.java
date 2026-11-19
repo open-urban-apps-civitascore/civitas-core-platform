@@ -109,13 +109,13 @@ class UpstreamTlsTest {
   void jsonDeserialization_fromValidJson_shouldMapSnakeCaseFields() throws Exception {
     String json =
         """
-                {
-                  "sni": "backend.example.com",
-                  "verify": true,
-                  "client_cert": "cert-data",
-                  "client_key": "key-data"
-                }
-                """;
+        {
+          "sni": "backend.example.com",
+          "verify": true,
+          "client_cert": "cert-data",
+          "client_key": "key-data"
+        }
+        """;
 
     UpstreamTls tls = objectMapper.readValue(json, UpstreamTls.class);
     assertEquals("backend.example.com", tls.getSni());
@@ -202,12 +202,12 @@ class UpstreamTlsTest {
   void jsonDeserialization_withClientCertId_shouldMapField() throws Exception {
     String json =
         """
-                {
-                  "sni": "backend.example.com",
-                  "verify": true,
-                  "client_cert_id": "ssl-cert-ref-123"
-                }
-                """;
+        {
+          "sni": "backend.example.com",
+          "verify": true,
+          "client_cert_id": "ssl-cert-ref-123"
+        }
+        """;
 
     UpstreamTls tls = objectMapper.readValue(json, UpstreamTls.class);
     assertEquals("backend.example.com", tls.getSni());

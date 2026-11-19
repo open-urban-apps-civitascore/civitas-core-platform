@@ -199,10 +199,8 @@ class DataSinkRemovalServiceTest {
     pending.markPendingUnprovision(null);
     when(dataSinkRepository.findAllById(Set.of(pending.getId()))).thenReturn(List.of(pending));
 
-    assertThatThrownBy(
-            () ->
-                service.prepare(
-                    DataSinkChange.linkPipeline(pipeline, Set.of(pending.getId())), false))
+    assertThatThrownBy(() ->
+            service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(pending.getId())), false))
         .isInstanceOf(InvalidInputException.class)
         .hasMessageContaining("One or more DataSink IDs not found");
   }
@@ -214,10 +212,8 @@ class DataSinkRemovalServiceTest {
     DataSink foreign = unlinkedSink(other);
     when(dataSinkRepository.findAllById(Set.of(foreign.getId()))).thenReturn(List.of(foreign));
 
-    assertThatThrownBy(
-            () ->
-                service.prepare(
-                    DataSinkChange.linkPipeline(pipeline, Set.of(foreign.getId())), false))
+    assertThatThrownBy(() ->
+            service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(foreign.getId())), false))
         .isInstanceOf(InvalidInputException.class)
         .hasMessageContaining("different DataSet");
   }
@@ -230,10 +226,8 @@ class DataSinkRemovalServiceTest {
     occupied.getPipelines().add(otherPipeline);
     when(dataSinkRepository.findAllById(Set.of(occupied.getId()))).thenReturn(List.of(occupied));
 
-    assertThatThrownBy(
-            () ->
-                service.prepare(
-                    DataSinkChange.linkPipeline(pipeline, Set.of(occupied.getId())), false))
+    assertThatThrownBy(() ->
+            service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(occupied.getId())), false))
         .isInstanceOf(InvalidInputException.class)
         .hasMessageContaining("already attached to another Pipeline");
   }

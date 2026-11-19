@@ -74,6 +74,11 @@ class DataSourceControllerIntegrationTest
   }
 
   @Override
+  protected String unknownPatchFieldUrn() {
+    return "urn:civitas:error:MALFORMED_REQUEST";
+  }
+
+  @Override
   protected void performAdditionalCleanup() {
     portalData.cleanAll();
   }
@@ -384,9 +389,10 @@ class DataSourceControllerIntegrationTest
 
       assertThat(storedDocument(id)).containsEntry("element", dsv.getModelUrn());
       assertThat(
-              modelRegistryGateway.dependencyUrnsOfType(
+              modelRegistryGateway.dependencyPinsOfType(
                   dataSourceRepository.findById(id).orElseThrow().getConfigurationUrn(),
                   modelRegistryGateway.artifactType(dsv.getModelUrn())))
+          .extracting(ModelRegistryGateway.ModelPin::versionedUrn)
           .contains(dsv.getModelUrn());
     }
 
@@ -1680,10 +1686,9 @@ class DataSourceControllerIntegrationTest
     void scopeSpecificMatchingPoolIsIncluded() {
       DataPool pool = portalData.dataPool();
       DataSource dsSpecific =
-          portalData.dataSource(
-              b ->
-                  b.datapoolScopeType(DatapoolScopeType.SPECIFIC)
-                      .scopedDataPools(new HashSet<>(Set.of(pool))));
+          portalData.dataSource(b ->
+              b.datapoolScopeType(DatapoolScopeType.SPECIFIC)
+                  .scopedDataPools(new HashSet<>(Set.of(pool))));
 
       RestPage<DataSourceOutputDTO> page = getAllWithDatapoolId(pool.getId());
 
@@ -1698,10 +1703,9 @@ class DataSourceControllerIntegrationTest
       DataPool poolA = portalData.dataPool();
       DataPool poolB = portalData.dataPool();
       DataSource dsSpecificB =
-          portalData.dataSource(
-              b ->
-                  b.datapoolScopeType(DatapoolScopeType.SPECIFIC)
-                      .scopedDataPools(new HashSet<>(Set.of(poolB))));
+          portalData.dataSource(b ->
+              b.datapoolScopeType(DatapoolScopeType.SPECIFIC)
+                  .scopedDataPools(new HashSet<>(Set.of(poolB))));
 
       RestPage<DataSourceOutputDTO> page = getAllWithDatapoolId(poolA.getId());
 
@@ -1728,10 +1732,9 @@ class DataSourceControllerIntegrationTest
     void noDuplicatesWithMultipleScopedDataSources() {
       DataPool pool = portalData.dataPool();
       for (int i = 0; i < 3; i++) {
-        portalData.dataSource(
-            b ->
-                b.datapoolScopeType(DatapoolScopeType.SPECIFIC)
-                    .scopedDataPools(new HashSet<>(Set.of(pool))));
+        portalData.dataSource(b ->
+            b.datapoolScopeType(DatapoolScopeType.SPECIFIC)
+                .scopedDataPools(new HashSet<>(Set.of(pool))));
       }
 
       RestPage<DataSourceOutputDTO> page = getAllWithDatapoolId(pool.getId());

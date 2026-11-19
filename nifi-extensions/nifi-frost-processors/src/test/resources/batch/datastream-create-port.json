@@ -1,0 +1,128 @@
+{
+  "requests" : [ {
+    "id" : "r0-ds",
+    "atomicityGroup" : "r0",
+    "method" : "get",
+    "url" : "Datastreams?$select=id&$top=1&$filter=properties/reference eq 'temperature' and properties/thingReference eq 'sensor-1' and Thing/Projects/id eq 5"
+  }, {
+    "id" : "r0-thing",
+    "atomicityGroup" : "r0",
+    "if" : "not $r0-ds",
+    "method" : "get",
+    "url" : "Projects(5)/Things?$select=id&$top=1&$filter=properties/reference eq 'sensor-1'"
+  }, {
+    "id" : "r0-ds-update",
+    "atomicityGroup" : "r0",
+    "if" : "$r0-ds",
+    "method" : "patch",
+    "url" : "$r0-ds",
+    "body" : {
+      "name" : "Temperature",
+      "description" : "Air temperature",
+      "observationType" : "http://www.opengis.net/def/observationType/OGC-OM/2.0/OM_Measurement",
+      "unitOfMeasurement" : {
+        "name" : "degree Celsius",
+        "symbol" : "Cel",
+        "definition" : "ucum:Cel"
+      },
+      "properties" : {
+        "reference" : "temperature",
+        "thingReference" : "sensor-1"
+      }
+    }
+  }, {
+    "id" : "r0-sensor",
+    "atomicityGroup" : "r0",
+    "if" : "$r0-ds",
+    "method" : "get",
+    "url" : "$r0-ds/Sensor?$select=id"
+  }, {
+    "id" : "r0-sensor-update",
+    "atomicityGroup" : "r0",
+    "if" : "$r0-sensor",
+    "method" : "patch",
+    "url" : "$r0-sensor",
+    "body" : {
+      "name" : "Thermometer",
+      "description" : "Thermometer",
+      "encodingType" : "text/plain",
+      "metadata" : "device-1",
+      "Projects" : [ {
+        "@iot.id" : 5
+      } ]
+    }
+  }, {
+    "id" : "r0-op",
+    "atomicityGroup" : "r0",
+    "if" : "$r0-ds",
+    "method" : "get",
+    "url" : "$r0-ds/ObservedProperty?$select=id"
+  }, {
+    "id" : "r0-op-update",
+    "atomicityGroup" : "r0",
+    "if" : "$r0-op",
+    "method" : "patch",
+    "url" : "$r0-op",
+    "body" : {
+      "name" : "Temperature",
+      "definition" : "temperature",
+      "description" : "Air temperature"
+    }
+  }, {
+    "id" : "r0-ds",
+    "atomicityGroup" : "r0",
+    "if" : "not $r0-ds",
+    "method" : "post",
+    "url" : "Datastreams",
+    "body" : {
+      "name" : "Temperature",
+      "description" : "Air temperature",
+      "observationType" : "http://www.opengis.net/def/observationType/OGC-OM/2.0/OM_Measurement",
+      "unitOfMeasurement" : {
+        "name" : "degree Celsius",
+        "symbol" : "Cel",
+        "definition" : "ucum:Cel"
+      },
+      "properties" : {
+        "reference" : "temperature",
+        "thingReference" : "sensor-1"
+      },
+      "Thing" : {
+        "@iot.id" : "$r0-thing"
+      },
+      "Sensor" : {
+        "name" : "Thermometer",
+        "description" : "Thermometer",
+        "encodingType" : "text/plain",
+        "metadata" : "device-1",
+        "Projects" : [ {
+          "@iot.id" : 5
+        } ]
+      },
+      "ObservedProperty" : {
+        "name" : "Temperature",
+        "definition" : "temperature",
+        "description" : "Air temperature"
+      }
+    }
+  }, {
+    "id" : "r0-obs0-loc",
+    "atomicityGroup" : "r0",
+    "if" : "$r0-ds",
+    "method" : "get",
+    "url" : "$r0-ds/Thing/Locations?$select=id&$top=1&$filter=(encodingType eq 'application/geo+json' or encodingType eq 'application/vnd.geo+json')"
+  }, {
+    "id" : "r0-obs0",
+    "atomicityGroup" : "r0",
+    "if" : "$r0-obs0-loc",
+    "method" : "post",
+    "url" : "Observations",
+    "body" : {
+      "phenomenonTime" : "2026-09-18T07:00:00Z",
+      "result" : "18",
+      "Datastream" : {
+        "@iot.id" : "$r0-ds"
+      }
+    }
+  } ]
+}

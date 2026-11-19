@@ -46,6 +46,11 @@ class DataSinkControllerIntegrationTest
     return "datasinks";
   }
 
+  @Override
+  protected UUID createEntityIn(DataSet dataSet) {
+    return portalData.dataSink(dataSet).getId();
+  }
+
   @Autowired private DataSetRepository dataSetRepository;
   @Autowired private DataSinkRepository dataSinkRepository;
   @Autowired private ModelRegistryGateway modelRegistryGateway;
@@ -180,10 +185,7 @@ class DataSinkControllerIntegrationTest
               createAuthHeaders(),
               null);
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-      assertThat(response.getBody()).isNotNull();
-      assertThat(response.getBody().getDetail())
-          .isEqualTo("Missing or invalid dataSetId in path variables");
+      assertRejected(response, HttpStatus.BAD_REQUEST, "urn:civitas:error:INVALID_INPUT");
     }
 
     @Test
@@ -217,15 +219,13 @@ class DataSinkControllerIntegrationTest
       assertThat(response.getBody().getDataSetId()).isEqualTo(testDataSetId);
       assertThat(response.getBody().getConfiguration())
           .asInstanceOf(type(PostgisConfigurationOutput.class))
-          .satisfies(
-              config -> {
-                assertThat(config.getTableName()).isEqualTo("sensor_data");
-                assertThat(config.getElement()).isEqualTo(modelUrn);
-                assertThat(config.getDataStructureVersion()).isNotNull();
-                assertThat(config.getDataStructureVersion().getId()).isEqualTo(versionId);
-                assertThat(config.getDataStructureVersion().getDataStructureId())
-                    .isEqualTo(ds.getId());
-              });
+          .satisfies(config -> {
+            assertThat(config.getTableName()).isEqualTo("sensor_data");
+            assertThat(config.getElement()).isEqualTo(modelUrn);
+            assertThat(config.getDataStructureVersion()).isNotNull();
+            assertThat(config.getDataStructureVersion().getId()).isEqualTo(versionId);
+            assertThat(config.getDataStructureVersion().getDataStructureId()).isEqualTo(ds.getId());
+          });
     }
 
     @Test
@@ -311,14 +311,12 @@ class DataSinkControllerIntegrationTest
       assertThat(response.getBody().getDataSetId()).isEqualTo(testDataSetId);
       assertThat(response.getBody().getConfiguration())
           .asInstanceOf(type(PostgisConfigurationOutput.class))
-          .satisfies(
-              config -> {
-                assertThat(config.getElement()).isEqualTo(elementUrn);
-                assertThat(config.getDataStructureVersion()).isNotNull();
-                assertThat(config.getDataStructureVersion().getId()).isEqualTo(versionId);
-                assertThat(config.getDataStructureVersion().getDataStructureId())
-                    .isEqualTo(ds.getId());
-              });
+          .satisfies(config -> {
+            assertThat(config.getElement()).isEqualTo(elementUrn);
+            assertThat(config.getDataStructureVersion()).isNotNull();
+            assertThat(config.getDataStructureVersion().getId()).isEqualTo(versionId);
+            assertThat(config.getDataStructureVersion().getDataStructureId()).isEqualTo(ds.getId());
+          });
     }
 
     @Test
@@ -656,11 +654,12 @@ class DataSinkControllerIntegrationTest
       patchMap.put(
           "configuration", Map.of("tableName", "original_table", "element", dsv.getModelUrn()));
 
-      ResponseEntity<DataSinkOutputDTO> response = performPatch(id, patchMap);
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + id, HttpMethod.PATCH, createAuthHeaders(), patchMap);
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(response.getBody()).isNotNull();
-      assertThat(response.getBody().isProvisioned()).isTrue();
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail()).isEqualTo("Unknown field: /provisioned");
       assertThat(dataSinkRepository.findById(id).orElseThrow().isProvisioned()).isTrue();
     }
 
@@ -858,10 +857,7 @@ class DataSinkControllerIntegrationTest
               createAuthHeaders(),
               patchMap);
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-      assertThat(response.getBody()).isNotNull();
-      assertThat(response.getBody().getDetail())
-          .isEqualTo("Missing or invalid dataSetId in path variables");
+      assertRejected(response, HttpStatus.BAD_REQUEST, "urn:civitas:error:INVALID_INPUT");
     }
 
     @Test

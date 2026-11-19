@@ -322,15 +322,14 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
         .stream()
         .filter(result -> !result.getId().equals(entity.getId()))
         .findFirst()
-        .ifPresent(
-            _ -> {
-              throw new UniqueConstraintViolationException(
-                  Pipeline.class.getSimpleName(),
-                  "name",
-                  entity.getName(),
-                  "datasetId",
-                  entity.getDataSet().getId().toString());
-            });
+        .ifPresent(_ -> {
+          throw new UniqueConstraintViolationException(
+              Pipeline.class.getSimpleName(),
+              "name",
+              entity.getName(),
+              "datasetId",
+              entity.getDataSet().getId().toString());
+        });
   }
 
   /** Does not confirm data loss; see {@link #deleteById(UUID, boolean)}. */
@@ -338,6 +337,17 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
   @Transactional
   public void deleteById(UUID id) {
     deleteById(id, false);
+  }
+
+  /**
+   * {@link #deleteById(UUID, boolean)} for an entity of the dataset in the path.
+   *
+   * @throws ResourceNotFoundException if the entity does not exist or belongs to another dataset
+   */
+  @Transactional
+  public void delete(UUID dataSetId, UUID id, boolean confirmDataLoss) {
+    findOwned(dataSetId, id);
+    deleteById(id, confirmDataLoss);
   }
 
   /**

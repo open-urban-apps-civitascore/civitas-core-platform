@@ -287,14 +287,13 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
       UUID charlie = createStructure("Charlie");
       portalData.assignment(
           group,
-          portalData.role(
-              rb ->
-                  rb.permissions(
-                      new HashSet<>(
-                          Set.of(
-                              permissionRepository
-                                  .findByName(PermissionName.DATASTRUCTURE_UPDATE.name())
-                                  .orElseThrow())))));
+          portalData.role(rb ->
+              rb.permissions(
+                  new HashSet<>(
+                      Set.of(
+                          permissionRepository
+                              .findByName(PermissionName.DATASTRUCTURE_UPDATE.name())
+                              .orElseThrow())))));
 
       assertRefused(postVersion(charlie, referencing(Map.of("$ref", bravoMemberPin)), "*"), mapper);
     }

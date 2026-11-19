@@ -201,38 +201,38 @@ class HealthCheckTest {
   void jsonDeserialization_fromApisixExample_shouldParseComplete() throws Exception {
     String json =
         """
-                {
-                  "active": {
-                    "type": "http",
-                    "http_path": "/health",
-                    "timeout": 5,
-                    "concurrency": 10,
-                    "healthy": {
-                      "interval": 2,
-                      "successes": 1,
-                      "http_statuses": [200, 302]
-                    },
-                    "unhealthy": {
-                      "interval": 1,
-                      "http_failures": 3,
-                      "tcp_failures": 2,
-                      "timeouts": 5,
-                      "http_statuses": [429, 500, 503]
-                    }
-                  },
-                  "passive": {
-                    "type": "http",
-                    "healthy": {
-                      "http_statuses": [200, 201],
-                      "successes": 3
-                    },
-                    "unhealthy": {
-                      "http_statuses": [500],
-                      "http_failures": 3
-                    }
-                  }
-                }
-                """;
+        {
+          "active": {
+            "type": "http",
+            "http_path": "/health",
+            "timeout": 5,
+            "concurrency": 10,
+            "healthy": {
+              "interval": 2,
+              "successes": 1,
+              "http_statuses": [200, 302]
+            },
+            "unhealthy": {
+              "interval": 1,
+              "http_failures": 3,
+              "tcp_failures": 2,
+              "timeouts": 5,
+              "http_statuses": [429, 500, 503]
+            }
+          },
+          "passive": {
+            "type": "http",
+            "healthy": {
+              "http_statuses": [200, 201],
+              "successes": 3
+            },
+            "unhealthy": {
+              "http_statuses": [500],
+              "http_failures": 3
+            }
+          }
+        }
+        """;
 
     HealthCheck checks = objectMapper.readValue(json, HealthCheck.class);
 

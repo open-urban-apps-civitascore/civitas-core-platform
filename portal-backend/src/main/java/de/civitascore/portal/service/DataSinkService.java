@@ -204,10 +204,8 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
     DataSet dataSet =
         Optional.ofNullable(input.getDataSetId())
             .flatMap(dataSetRepository::findById)
-            .orElseThrow(
-                () ->
-                    new ResourceNotFoundException(
-                        DataSet.class.getSimpleName(), input.getDataSetId()));
+            .orElseThrow(() ->
+                new ResourceNotFoundException(DataSet.class.getSimpleName(), input.getDataSetId()));
     entity.setDataSet(dataSet);
 
     validateConfiguration(input.getDataSinkType(), input.getConfiguration());
@@ -252,11 +250,10 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
         .filter(sibling -> sibling.getDataSinkType() == DataSinkType.POSTGIS)
         .filter(sibling -> tableName.equalsIgnoreCase(dataSinkTableNames.of(sibling)))
         .findFirst()
-        .ifPresent(
-            sibling -> {
-              throw new UniqueConstraintViolationException(
-                  duplicateTableNameMessage(sibling, created, tableName));
-            });
+        .ifPresent(sibling -> {
+          throw new UniqueConstraintViolationException(
+              duplicateTableNameMessage(sibling, created, tableName));
+        });
   }
 
   /**
@@ -352,6 +349,17 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
   @Transactional
   public void deleteById(UUID id) {
     deleteById(id, false);
+  }
+
+  /**
+   * {@link #deleteById(UUID, boolean)} for an entity of the dataset in the path.
+   *
+   * @throws ResourceNotFoundException if the entity does not exist or belongs to another dataset
+   */
+  @Transactional
+  public void delete(UUID dataSetId, UUID id, boolean confirmDataLoss) {
+    findOwned(dataSetId, id);
+    deleteById(id, confirmDataLoss);
   }
 
   /**
@@ -484,11 +492,11 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
    * <p>The sink's {@code element} is a versioned CORE {@code :element:} or {@code :datastructure:}
    * URN (the mapping's target structure). Its UUID is the id of the owning portal DataStructure,
    * which must hold at least one version. The DataStructure is DATASTRUCTURE-scoped, which the
-   * DATASET-typed route header cannot cover — so DataSinkService authorizes the reference here
-   * (DataSinkController is a plain BaseController with no scope filtering of its own). A URN that
-   * resolves to no known DataStructure and an unauthorized one must yield the SAME outward failure,
-   * otherwise the difference is an existence oracle over structure URNs; both raise the identical
-   * "not available" 400 and the real denial is logged by {@link ScopeAccessAuthorizer} for audit.
+   * DATASET-typed route header cannot cover — so DataSinkService authorizes the reference here,
+   * because DataSinkController applies no scope filter. A URN that resolves to no known
+   * DataStructure and an unauthorized one must yield the SAME outward failure, otherwise the
+   * difference is an existence oracle over structure URNs; both raise the identical "not available"
+   * 400 and the real denial is logged by {@link ScopeAccessAuthorizer} for audit.
    */
   private void authorizeReferencedStructure(String elementUrn) {
     UUID dataStructureId =

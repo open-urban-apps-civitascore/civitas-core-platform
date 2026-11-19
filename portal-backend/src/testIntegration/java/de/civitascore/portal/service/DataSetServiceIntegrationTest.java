@@ -127,11 +127,10 @@ class DataSetServiceIntegrationTest extends BaseKeycloakIntegrationTest {
 
     retrievedDataSet
         .getPipelines()
-        .forEach(
-            pipeline -> {
-              assertThat(pipeline.getDataSet()).isNotNull();
-              assertThat(pipeline.getDataSet().getId()).isEqualTo(dataSetId);
-            });
+        .forEach(pipeline -> {
+          assertThat(pipeline.getDataSet()).isNotNull();
+          assertThat(pipeline.getDataSet().getId()).isEqualTo(dataSetId);
+        });
 
     assertThat(retrievedDataSet.getAssignments())
         .isNotNull()
@@ -142,11 +141,10 @@ class DataSetServiceIntegrationTest extends BaseKeycloakIntegrationTest {
 
     retrievedDataSet
         .getAssignments()
-        .forEach(
-            assignment -> {
-              assertThat(assignment.getDataset()).isNotNull();
-              assertThat(assignment.getDataset().getId()).isEqualTo(dataSetId);
-            });
+        .forEach(assignment -> {
+          assertThat(assignment.getDataset()).isNotNull();
+          assertThat(assignment.getDataset().getId()).isEqualTo(dataSetId);
+        });
   }
 
   /**************
@@ -283,11 +281,10 @@ class DataSetServiceIntegrationTest extends BaseKeycloakIntegrationTest {
               assignmentRepository.findAllByScopeTypeAndDatasetId(
                   ScopeType.DATASET, dataSet.getId()))
           .singleElement()
-          .satisfies(
-              a -> {
-                assertThat(a.getGroup().getId()).isEqualTo(group.getId());
-                assertThat(a.getRole().getId()).isEqualTo(dataRole.getId());
-              });
+          .satisfies(a -> {
+            assertThat(a.getGroup().getId()).isEqualTo(group.getId());
+            assertThat(a.getRole().getId()).isEqualTo(dataRole.getId());
+          });
     }
   }
 

@@ -190,12 +190,11 @@ class ConnectionTestClientTest {
   @DisplayName("test whose send blocks on the broker gives up when the request expires")
   void test_whenTheSendBlocks_timesOutWithTheRequest() {
     when(kafkaTemplate.send(eq(REQUEST_TOPIC), anyString(), anyString()))
-        .thenAnswer(
-            invocation -> {
-              // Stands in for a producer waiting for metadata of an unreachable broker.
-              Thread.sleep(5000);
-              return CompletableFuture.completedFuture(null);
-            });
+        .thenAnswer(invocation -> {
+          // Stands in for a producer waiting for metadata of an unreachable broker.
+          Thread.sleep(5000);
+          return CompletableFuture.completedFuture(null);
+        });
     long started = System.nanoTime();
 
     assertThatThrownBy(() -> client.test(request(Duration.ofMillis(300))))

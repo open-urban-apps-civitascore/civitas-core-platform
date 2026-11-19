@@ -18,7 +18,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
 
+import { FROST_CREATE_REQUIREMENTS, isFrostSinkPort } from '../../../_constants/frostPorts'
 import type { StaTargetVocabulary } from '../../../_constants/staTargetCatalog'
+import { useActivePipeline } from '../../../_hooks/use-active-pipeline'
 import { parseCompositeKey, useDatastructureVersionInfo } from '../../../_hooks/use-datastructure-version-info'
 import type { MappingNodeData } from '../../../_types/nodes'
 import { emptyMappingConfig, type MappingConfig } from '../../mapping-editor/_types'
@@ -104,6 +106,13 @@ export const MappingPanel = ({ data, onUpdate, isLocked }: MappingPanelProps) =>
   const t = useTranslations('pipelineEditor.mappingPanel')
   const tStatus = useTranslations('common.status')
   const [isEditorOpen, setIsEditorOpen] = useState(false)
+  const { pipeline, selectedNode } = useActivePipeline()
+  const sinkId = pipeline?.edges.find(edge => edge.source === selectedNode?.id)?.target
+  const sinkNode = pipeline?.nodes.find(node => node.id === sinkId)
+  const createRequirements =
+    sinkNode?.data.entityType === 'frost' && isFrostSinkPort(sinkNode.data.port)
+      ? FROST_CREATE_REQUIREMENTS[sinkNode.data.port]
+      : undefined
 
   const sourceKey =
     data.sourceDatastructureId && data.sourceVersionId ? `${data.sourceDatastructureId}/${data.sourceVersionId}` : null
@@ -224,6 +233,7 @@ export const MappingPanel = ({ data, onUpdate, isLocked }: MappingPanelProps) =>
           config={data.mappingConfig}
           onSave={handleSave}
           isReadOnly={isLocked}
+          createRequirements={createRequirements}
         />
       )}
     </div>

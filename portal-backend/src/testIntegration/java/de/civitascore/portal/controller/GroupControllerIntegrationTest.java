@@ -27,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 
 @DisplayName("Group Controller Integration Tests")
@@ -679,11 +680,10 @@ class GroupControllerIntegrationTest
   class AssignmentManagementTests {
 
     private Role createDataRole(String name) {
-      return portalData.role(
-          b ->
-              b.name(name + " " + UUID.randomUUID().toString().substring(0, 8))
-                  .description("Test role: " + name)
-                  .roleType(RoleType.DATA));
+      return portalData.role(b ->
+          b.name(name + " " + UUID.randomUUID().toString().substring(0, 8))
+              .description("Test role: " + name)
+              .roleType(RoleType.DATA));
     }
 
     @Test
@@ -888,6 +888,28 @@ class GroupControllerIntegrationTest
       assertThat(response.getBody().getAssignments())
           .as("Assignments should be preserved when group is updated")
           .hasSize(1);
+    }
+
+    // Fails when an element of the body Set reaches the service unvalidated.
+    @Test
+    void replaceGroupAssignments_withInvalidAssignment_answers400ValidationFailed() {
+      UUID groupId = createTestEntity();
+      AssignmentGroupInputDTO withoutRole = new AssignmentGroupInputDTO();
+      withoutRole.setScopeType(ScopeType.TENANT);
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + groupId + "/assignments",
+              HttpMethod.PUT,
+              createAuthHeaders(),
+              List.of(withoutRole));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody()).isNotNull();
+      assertThat(response.getBody().getType()).hasToString("urn:civitas:error:VALIDATION_FAILED");
+      assertThat(response.getBody().getProperties())
+          .containsEntry(
+              "fieldErrors", List.of(Map.of("field", "roleId", "message", "Role ID is required")));
     }
   }
 

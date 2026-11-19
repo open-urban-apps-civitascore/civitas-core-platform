@@ -76,6 +76,7 @@ class NifiFrostFindOrCreateIT extends AbstractNifiIT {
   private static final String THINGS_TOPIC = "civitas/it/frost-things";
   private static final String TREE_TOPIC = "civitas/it/frost-tree";
   private static final String OBS_TOPIC = "civitas/it/frost-obs";
+  private static final String DATASTREAM_TOPIC = "civitas/it/frost-datastream";
   private static final String NO_DS_TOPIC = "civitas/it/frost-obs-nods";
 
   private static final String THING_REFERENCE = "STATION-IT-1";
@@ -204,11 +205,10 @@ class NifiFrostFindOrCreateIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(THINGS_TOPIC, records(thing(THING_REFERENCE, "Station IT 1")));
-                return countThings(THING_REFERENCE) >= 1;
-              });
+          .until(() -> {
+            publisher.publish(THINGS_TOPIC, records(thing(THING_REFERENCE, "Station IT 1")));
+            return countThings(THING_REFERENCE) >= 1;
+          });
 
       // A changed record with the same reference must patch the existing Thing, never create a
       // duplicate. Deliberate pacing dwell: the no-duplicate assertion is negative, so it only
@@ -221,15 +221,14 @@ class NifiFrostFindOrCreateIT extends AbstractNifiIT {
       await()
           .atMost(Duration.ofSeconds(60))
           .pollInterval(Duration.ofSeconds(2))
-          .untilAsserted(
-              () -> {
-                assertEquals(
-                    1, countThings(THING_REFERENCE), "the upsert must not duplicate the Thing");
-                assertEquals(
-                    "Station IT 1 updated",
-                    thingName(THING_REFERENCE),
-                    "the existing Thing must be updated by reference");
-              });
+          .untilAsserted(() -> {
+            assertEquals(
+                1, countThings(THING_REFERENCE), "the upsert must not duplicate the Thing");
+            assertEquals(
+                "Station IT 1 updated",
+                thingName(THING_REFERENCE),
+                "the existing Thing must be updated by reference");
+          });
     }
   }
 
@@ -242,11 +241,10 @@ class NifiFrostFindOrCreateIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(TREE_TOPIC, records(tree(TREE_REFERENCE, 21.5)));
-                return countDatastreams(TREE_REFERENCE + "-DS", TREE_REFERENCE) >= 1;
-              });
+          .until(() -> {
+            publisher.publish(TREE_TOPIC, records(tree(TREE_REFERENCE, 21.5)));
+            return countDatastreams(TREE_REFERENCE + "-DS", TREE_REFERENCE) >= 1;
+          });
 
       // The retained message is re-delivered on every reconnect and the await above publishes
       // repeatedly, so the Thing, the Location and the Datastream are upserted many times. Exactly
@@ -254,18 +252,15 @@ class NifiFrostFindOrCreateIT extends AbstractNifiIT {
       await()
           .atMost(Duration.ofSeconds(60))
           .pollInterval(Duration.ofSeconds(2))
-          .untilAsserted(
-              () -> {
-                assertEquals(1, countThings(TREE_REFERENCE), "one Thing for the reference");
-                assertEquals(
-                    1,
-                    countLocations(TREE_REFERENCE),
-                    "one Location, carrying the Thing's reference");
-                assertEquals(
-                    1,
-                    countDatastreams(TREE_REFERENCE + "-DS", TREE_REFERENCE),
-                    "one Datastream for the reference");
-              });
+          .untilAsserted(() -> {
+            assertEquals(1, countThings(TREE_REFERENCE), "one Thing for the reference");
+            assertEquals(
+                1, countLocations(TREE_REFERENCE), "one Location, carrying the Thing's reference");
+            assertEquals(
+                1,
+                countDatastreams(TREE_REFERENCE + "-DS", TREE_REFERENCE),
+                "one Datastream for the reference");
+          });
     }
   }
 
@@ -286,12 +281,11 @@ class NifiFrostFindOrCreateIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(
-                    OBS_TOPIC, records(observation(DS_THING_REFERENCE, DS_REFERENCE, 21.5)));
-                return countObservations(datastreamId) >= 1;
-              });
+          .until(() -> {
+            publisher.publish(
+                OBS_TOPIC, records(observation(DS_THING_REFERENCE, DS_REFERENCE, 21.5)));
+            return countObservations(datastreamId) >= 1;
+          });
     } catch (ConditionTimeoutException e) {
       throw new AssertionError(
           "observation did not land in Datastream "
@@ -299,6 +293,37 @@ class NifiFrostFindOrCreateIT extends AbstractNifiIT {
               + ". NiFi bulletins:\n"
               + bulletins(),
           e);
+    }
+  }
+
+  @Test
+  void datastreamPort_appendsAnObservationToAnExistingDatastream() throws Exception {
+    String thingReference = "T-REF-IT-DS-PORT";
+    String datastreamReference = "DS-REF-IT-DS-PORT";
+    long datastreamId = createDatastream(thingReference, datastreamReference);
+    int before = countObservations(datastreamId);
+
+    deploy("pipeline-frost-datastream-it", DATASTREAM_TOPIC, SinkPort.DATASTREAM);
+
+    String record =
+        "{\"properties\":{\"reference\":\""
+            + datastreamReference
+            + "\",\"thingReference\":\""
+            + thingReference
+            + "\"},\"Observations\":[{\"result\":\"21.5\","
+            + "\"phenomenonTime\":\"2026-01-01T00:00:00Z\"}]}";
+    try (MqttPublisher publisher = publisher("civitas-it-frost-datastream")) {
+      await()
+          .atMost(Duration.ofSeconds(120))
+          .pollInterval(Duration.ofSeconds(3))
+          .ignoreExceptions()
+          .until(() -> {
+            publisher.publish(DATASTREAM_TOPIC, records(record));
+            return countObservations(datastreamId) > before;
+          });
+    } catch (ConditionTimeoutException e) {
+      throw new AssertionError(
+          "Datastream port did not append an Observation. NiFi bulletins:\n" + bulletins(), e);
     }
   }
 
@@ -500,10 +525,15 @@ class NifiFrostFindOrCreateIT extends AbstractNifiIT {
    * reference block, because that is what the Observations port resolves it by.
    */
   private long createDatastream() throws Exception {
+    return createDatastream(DS_THING_REFERENCE, DS_REFERENCE);
+  }
+
+  private long createDatastream(String thingReference, String datastreamReference)
+      throws Exception {
     String thingBody =
         "{\"name\":\"T-IT\",\"description\":\"obs-port IT thing\","
             + "\"properties\":{\"reference\":\""
-            + DS_THING_REFERENCE
+            + thingReference
             + "\"},"
             // a Location lets FROST auto-generate the Observation's FeatureOfInterest
             + "\"Locations\":[{\"name\":\"loc\",\"description\":\"loc\","
@@ -526,9 +556,9 @@ class NifiFrostFindOrCreateIT extends AbstractNifiIT {
             + "\"unitOfMeasurement\":{\"name\":\"Celsius\",\"symbol\":\"degC\","
             + "\"definition\":\"ucum:Cel\"},"
             + "\"properties\":{\"reference\":\""
-            + DS_REFERENCE
+            + datastreamReference
             + "\",\"thingReference\":\""
-            + DS_THING_REFERENCE
+            + thingReference
             + "\"},"
             + "\"Sensor\":{\"name\":\"Sensor-IT\",\"description\":\"s\","
             + "\"encodingType\":\"application/pdf\",\"metadata\":\"http://example.org/s\"},"

@@ -43,41 +43,49 @@
 		     invoked directly from the CLI, without jacoco's prepare-agent setting it. -->
 		<argLine />
 
-		<!-- Must track the NiFi version the platform deploys to (apache/nifi:2.9.0). The NAR is
-		     compiled against this API and is installed into that image. -->
-		<nifi.version>2.9.0</nifi.version>
+		<!-- The NiFi release of the apache/nifi image that the platform deploys, into which the NARs
+		     are installed. nifi-bom of this release sets the nifi-api version. -->
+		<nifi.version>2.12.0</nifi.version>
 
-		<jackson.version>2.21.8</jackson.version>
+		<jackson.version>2.23.0</jackson.version>
 		<!-- The version of model-forge-runtime: GetHttpApiCall validates a response against a Data
 		     structure as Model Forge validates data against it, so the two must not disagree. -->
 		<networknt.version>1.5.9</networknt.version>
 		<slf4j.version>2.0.20</slf4j.version>
 		<junit.version>5.14.4</junit.version>
-		<!-- The platform line that belongs to the JUnit version above. nifi-mock carries a newer
-		     JUnit into the test classpath, and two lines in one JVM break test discovery, so both
-		     halves are pinned here rather than left to the nearest declaration. -->
-		<junit.platform.version>1.14.4</junit.platform.version>
 		<mockito.version>5.24.0</mockito.version>
 		<!-- The integration test brings its own FROST server up, so the build needs no endpoint and
 		     no credential of an installation. -->
 		<testcontainers.version>2.0.5</testcontainers.version>
 		<awaitility.version>4.3.0</awaitility.version>
 		<jacoco.version>0.8.16</jacoco.version>
-		<spotless.version>3.10.4</spotless.version>
+		<spotless.version>3.11.0</spotless.version>
 		<nifi-nar-maven-plugin.version>2.4.0</nifi-nar-maven-plugin.version>
 		<cyclonedx-maven-plugin.version>2.9.3</cyclonedx-maven-plugin.version>
 	</properties>
 
 	<dependencyManagement>
 		<dependencies>
-			<!-- NiFi extension API. 'provided' everywhere: the framework supplies these classes
-			     through the parent NAR, and a second copy inside the NAR would be loaded by a
-			     different classloader and fail every cast across the boundary. -->
+			<!-- Before nifi-bom, because the first import wins: nifi-bom and nifi-mock carry a newer
+			     JUnit line, and two lines in one JVM break test discovery. -->
+			<dependency>
+				<groupId>org.junit</groupId>
+				<artifactId>junit-bom</artifactId>
+				<version>${junit.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<!-- Sets nifi-api to the version this NiFi release ships, which has its own release
+			     cycle and can differ from nifi.version, and to 'provided': the framework supplies
+			     these classes through the parent NAR, and a second copy inside the NAR would be
+			     loaded by a different classloader and fail every cast across the boundary. An
+			     explicit nifi-api entry in this list would override the BOM. -->
 			<dependency>
 				<groupId>org.apache.nifi</groupId>
-				<artifactId>nifi-api</artifactId>
+				<artifactId>nifi-bom</artifactId>
 				<version>${nifi.version}</version>
-				<scope>provided</scope>
+				<type>pom</type>
+				<scope>import</scope>
 			</dependency>
 			<dependency>
 				<groupId>org.apache.nifi</groupId>
@@ -162,18 +170,6 @@
 				<scope>test</scope>
 			</dependency>
 			<dependency>
-				<groupId>org.junit.jupiter</groupId>
-				<artifactId>junit-jupiter-api</artifactId>
-				<version>${junit.version}</version>
-				<scope>test</scope>
-			</dependency>
-			<dependency>
-				<groupId>org.junit.platform</groupId>
-				<artifactId>junit-platform-commons</artifactId>
-				<version>${junit.platform.version}</version>
-				<scope>test</scope>
-			</dependency>
-			<dependency>
 				<groupId>org.mockito</groupId>
 				<artifactId>mockito-core</artifactId>
 				<version>${mockito.version}</version>
@@ -200,7 +196,7 @@
 				<plugin>
 					<groupId>org.apache.maven.plugins</groupId>
 					<artifactId>maven-compiler-plugin</artifactId>
-					<version>3.11.0</version>
+					<version>3.16.0</version>
 				</plugin>
 				<plugin>
 					<groupId>org.apache.maven.plugins</groupId>
@@ -329,7 +325,7 @@
 			<plugin>
 				<groupId>org.codehaus.mojo</groupId>
 				<artifactId>flatten-maven-plugin</artifactId>
-				<version>1.6.0</version>
+				<version>1.9.0</version>
 				<configuration>
 					<updatePomFile>true</updatePomFile>
 					<flattenMode>resolveCiFriendliesOnly</flattenMode>

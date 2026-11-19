@@ -91,11 +91,10 @@ public class FlowDeploymentPlanner {
     }
     SourceType sourceType =
         SourceType.fromRaw(source.getType())
-            .orElseThrow(
-                () ->
-                    new FatalAdapterException(
-                        AdapterErrorCode.NIFI_TEMPLATE_ERROR,
-                        "unsupported source type: " + source.getType()));
+            .orElseThrow(() ->
+                new FatalAdapterException(
+                    AdapterErrorCode.NIFI_TEMPLATE_ERROR,
+                    "unsupported source type: " + source.getType()));
     SourceStage sourceStage = registry.source(sourceType);
 
     if (sourceCron.isPresent() && !sourceStage.acceptsSchedule()) {

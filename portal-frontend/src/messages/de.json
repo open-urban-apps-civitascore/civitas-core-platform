@@ -243,7 +243,6 @@
     "users": "User",
     "groups": "Gruppen",
     "tenants": "Mandanten-Management",
-    "uml-modeler": "UML Modeler",
     "data-flow": "Datenfluss",
     "table-editor": "Table Editor",
     "pipeline-editor": "Pipeline Editor",
@@ -471,8 +470,9 @@
                 "tablePlaceHolder": "Tabelle auswählen ...",
                 "attributes": "Attribute",
                 "attributesPlaceHolder": "Attribute auswählen ...",
-                "filter": "CQL-Filter definieren",
-                "filterHint": "mit CQL, z. B. attribut='wert'"
+                "filter": "CQL-Filter",
+                "filterHint": "attribute='value'. Bedingungen mit AND/OR verknüpfen.",
+                "filterPlaceholder": "attribute='value'"
               },
               "geometry": {
                 "sectionTitle": "Geometrie",
@@ -518,6 +518,7 @@
               "deleteLayerSuccess": "Layer wurde erfolgreich gelöscht.",
               "deleteLayerError": "Beim Löschen des Layers ist ein Fehler aufgetreten. Bitte versuche es erneut.",
               "layerNameExists": "Für die gewählte Tabelle existiert bereits ein Layer mit dem Namen \"{name}\".",
+              "cqlFilterInvalid": "Der Layer wurde nicht gespeichert. Der CQL-Filter ist ungültig.",
               "createStyleSuccess": "Stil wurde erfolgreich angelegt.",
               "updateStyleSuccess": "Stil wurde erfolgreich aktualisiert.",
               "saveStyleError": "Beim Speichern des Stils ist ein Fehler aufgetreten. Bitte versuche es erneut.",
@@ -549,6 +550,13 @@
               },
               "layerName": {
                 "tooLong": "Technischer Name darf maximal 80 Zeichen lang sein"
+              },
+              "cqlFilter": {
+                "unclosedQuote": "Ein Text in Anführungszeichen ist nicht geschlossen.",
+                "unbalancedBrackets": "Die Klammern sind nicht ausgeglichen.",
+                "incomplete": "Der Filter ist unvollständig. Am Ende fehlt ein Wert oder eine Bedingung.",
+                "tooLong": "Der Filter darf höchstens 500 Zeichen lang sein.",
+                "apiInvalid": "Der Filter ist ungültig: {message}"
               }
             }
           }
@@ -1475,10 +1483,19 @@
     "errors": {
       "creationError": "Beim Anlegen der Version der Datenstruktur ist ein Fehler aufgetreten.",
       "duplicationError": "Beim Duplizieren der Version der Datenstruktur ist ein Fehler aufgetreten.",
+      "deletionError": "Beim Löschen der Version der Datenstruktur ist ein Fehler aufgetreten.",
       "saveInvalidModel": "Die Version kann nicht gespeichert werden: {reason}",
       "modelRootMissingError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil ihr gespeichertes Modell keine Wurzelklasse hat. Markieren Sie die Wurzelklasse im Diagramm, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
       "modelMemberUnreachableError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil diese Klassen nicht mit der Wurzelklasse verbunden sind: {names}. Verbinden Sie sie mit der Wurzelklasse oder entfernen Sie sie, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
       "inUseError": "Diese Version wird noch von einer Datenquelle oder einem Datenspeicher verwendet."
+    },
+    "infoModal": {
+      "title": "Version kann nicht gelöscht werden",
+      "description": "Diese Version wird derzeit von anderen Entitäten verwendet und kann daher nicht gelöscht werden."
+    },
+    "deleteConfirm": {
+      "title": "Version löschen?",
+      "description": "Soll diese Version wirklich gelöscht werden? Diese Aktion löscht die Version dauerhaft und kann nicht rückgängig gemacht werden."
     }
   },
   "pipelineEditor": {
@@ -1593,7 +1610,7 @@
       "version": "Version",
       "port": "Port",
       "portPlaceholder": "Wählen Sie einen Port",
-      "portHelp": "Der Port bestimmt, ob die eingehenden Daten als Things, Observations oder ThingTrees gespeichert werden.",
+      "portHelp": "Der Port bestimmt, ob die eingehenden Daten als Things, Datastreams mit Observations, einzelne Observations oder ThingTrees gespeichert werden.",
       "expects": "Erwartet:",
       "logic": {
         "ownKey": "Upsert mit eigenem Schlüssel",
@@ -1611,6 +1628,11 @@
           "cost": "1 Entität je Datensatz",
           "expects": "parameters.thingReference, parameters.datastreamReference, result"
         },
+        "Datastream": {
+          "description": "Legt einen Datastream unter einem bestehenden Thing an oder aktualisiert ihn und fügt seine Observations hinzu.",
+          "cost": "1 Datastream plus seine Observations pro Datensatz",
+          "expects": "properties.reference, properties.thingReference, Datastream-Felder, Observations[]"
+        },
         "ThingTree": {
           "description": "Legt ein Thing mit Location, Datastream, Sensor und ObservedProperty an oder aktualisiert es und hängt eine Messung an.",
           "cost": "6 Entitäten je Datensatz",
@@ -1618,9 +1640,10 @@
         }
       },
       "structure": "Was ein Datensatz enthalten muss",
-      "structureHelp": "* kennzeichnet ein Pflichtfeld. „Referenz\" kennzeichnet das Feld, über das der Port die Entität wiederfindet.",
+      "structureHelp": "Blaues * kennzeichnet einen Referenzschlüssel für die Suche. Rotes * kennzeichnet ein Pflichtfeld. Oranges * kennzeichnet ein Feld, das nur zum Anlegen einer neuen Entität Pflicht ist.",
+      "lookup": "Referenzschlüssel für die Suche",
       "required": "Pflichtfeld",
-      "reference": "Referenz"
+      "requiredToCreate": "Nur zum Anlegen einer neuen Entität Pflicht"
     },
     "geoPersistencePanel": {
       "title": "Geodaten-Speicher",
@@ -1683,7 +1706,7 @@
         "sqlSourceNoScheduleDefaultPoll": "Diese SQL-Quelle hat keinen CRON-Knoten und pollt im Standardintervall (alle 5 Minuten). Für einen expliziten Zeitplan bitte einen CRON-Knoten hinzufügen.",
         "frostMappingUnknownStaTarget": "{label} bildet {path} ab — kein gültiger SensorThings-Zielpfad; erlaubt sind die Katalogpfade des Thing-förmigen Zielmodells (z. B. $.name, $.Datastreams[].name, $.Datastreams[].Observations[].result) sowie dessen Match-Schlüssel",
         "frostMappingMissingMatchKeys": "{label} muss die Match-Schlüssel ({entity}) abbilden: {fields} — sie identifizieren die Entität beim Find-or-Create",
-        "frostMappingNoMatchKeyInStructure": "{label}: die Zielstruktur deklariert keinen Match-Schlüssel für {entity} — markiere ein Attribut mit dem UML-'{id}'-Flag oder lege ein Attribut \"reference\" an",
+        "frostMappingNoMatchKeyInStructure": "{label}: die Zielstruktur deklariert keinen Match-Schlüssel für {entity} — markiere ein Attribut mit dem '{id}'-Flag oder lege ein Attribut \"reference\" an",
         "frostMappingCreateSetIncomplete": "{label} bildet {entity} unvollständig ab; für das Anlegen fehlen: {fields} (oder alle Anlege-Felder weglassen für reinen Lookup)",
         "frostMappingLocationNeedsCreatableThing": "{label} bildet eine Location ab — das geht nur mit vollständig abgebildetem Thing (name, description), da Locations über dessen Deep-Insert entstehen",
         "frostMappingObservationPortNeedsReferences": "{label} bildet auf den Observations-Port ab, weist aber nicht zu: {fields} — über diese Referenzen findet der Port den Datastream des Messwerts",
@@ -1792,7 +1815,9 @@
       },
       "node": {
         "input": "EINGANG",
-        "output": "AUSGANG"
+        "output": "AUSGANG",
+        "requiredLegend": "Pflichtfeld",
+        "required": "Pflichtfeld"
       },
       "errors": {
         "typeMismatchWithType": "Typen stimmen nicht überein ({type}). Konvertierungsfunktion hinzufügen.",
@@ -1887,7 +1912,7 @@
       }
     }
   },
-  "umlModeler": {
+  "datastructureEditor": {
     "modelNamePlaceholder": "Modellname",
     "closeTabModal": {
       "title": "Modell wirklich verwerfen?",

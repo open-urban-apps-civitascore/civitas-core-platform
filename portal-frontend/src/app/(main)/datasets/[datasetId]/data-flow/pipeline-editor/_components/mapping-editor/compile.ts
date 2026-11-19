@@ -161,7 +161,7 @@ export const decompileConfig = (
         : vn.op === 'toDateTime'
           ? toDateTimeInputPorts(vn.inputType)
           : (def?.inputs ?? [])
-    // For literal (const) nodes: restore the typed output port from the saved valueType (UML name)
+    // For literal (const) nodes: restore the typed output port from the saved valueType (attribute type name)
     const outputs =
       vn.op === 'const' ? [literalOutputPort(literalTypeOf(vn.valueType), vn.value)] : (def?.outputs ?? [])
 

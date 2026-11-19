@@ -235,10 +235,7 @@ public final class ThingTreePort implements PortPlanner {
       RecordPlan plan,
       String projectId,
       String thingReference) {
-    ObjectNode body = StaEntities.withoutNavigation(datastream);
-    ReferenceBlock.write(body, ReferenceBlock.PROPERTIES, ReferenceBlock.REFERENCE, reference);
-    ReferenceBlock.write(
-        body, ReferenceBlock.PROPERTIES, ReferenceBlock.THING_REFERENCE, thingReference);
+    ObjectNode body = DatastreamWriteSupport.body(datastream, reference, thingReference);
 
     plan.ownLookup(
         entity, datastreamId, FrostUrls.datastreamLookup(projectId, reference, thingReference));
@@ -251,7 +248,7 @@ public final class ThingTreePort implements PortPlanner {
         body,
         true);
 
-    planNestedUpdate(
+    DatastreamWriteSupport.planNestedUpdate(
         datastream,
         datastreamId,
         below(entity, StaEntities.SENSOR, several),
@@ -260,7 +257,7 @@ public final class ThingTreePort implements PortPlanner {
         plan,
         projectId);
     // An ObservedProperty belongs to no project: the Projects plugin has no navigation to it.
-    planNestedUpdate(
+    DatastreamWriteSupport.planNestedUpdate(
         datastream,
         datastreamId,
         below(entity, StaEntities.OBSERVED_PROPERTY, several),
@@ -273,8 +270,8 @@ public final class ThingTreePort implements PortPlanner {
     // the lookup result alone has to run before it.
     ObjectNode created = body.deepCopy();
     StaEntities.link(created, StaEntities.THING, SubRequest.reference(plan.id(THING)));
-    copyNested(datastream, created, StaEntities.SENSOR);
-    copyNested(datastream, created, StaEntities.OBSERVED_PROPERTY);
+    DatastreamWriteSupport.copyNested(datastream, created, StaEntities.SENSOR);
+    DatastreamWriteSupport.copyNested(datastream, created, StaEntities.OBSERVED_PROPERTY);
     StaEntities.assignNestedToProject(created, projectId);
     plan.write(
         entity,
@@ -284,50 +281,6 @@ public final class ThingTreePort implements PortPlanner {
         SubRequest.ifMissing(plan.id(datastreamId)),
         created,
         true);
-  }
-
-  /**
-   * Resolves a single-valued navigation of an existing Datastream and patches the entity behind it.
-   * Runs only when the Datastream was found; on the other branch the create deep-inserts the same
-   * entity, which is why neither write is required for the record to count as written.
-   *
-   * <p>With a project the update also assigns the entity to it, null for an entity no project can
-   * hold.
-   */
-  private void planNestedUpdate(
-      ObjectNode datastream,
-      String datastreamId,
-      String entity,
-      String navigation,
-      String lookupId,
-      RecordPlan plan,
-      String projectId) {
-    if (!(datastream.get(navigation) instanceof ObjectNode nested)) {
-      return;
-    }
-    ObjectNode body = StaEntities.withoutNavigation(nested);
-    if (projectId != null) {
-      StaEntities.assignToProject(body, projectId);
-    }
-    plan.ownLookup(
-        entity,
-        lookupId,
-        FrostUrls.navigation(SubRequest.reference(plan.id(datastreamId)), navigation),
-        SubRequest.ifResolved(plan.id(datastreamId)));
-    plan.write(
-        entity,
-        lookupId + UPDATE,
-        BatchMethod.PATCH,
-        SubRequest.reference(plan.id(lookupId)),
-        SubRequest.ifResolved(plan.id(lookupId)),
-        body,
-        false);
-  }
-
-  private void copyNested(ObjectNode datastream, ObjectNode target, String navigation) {
-    if (datastream.get(navigation) instanceof ObjectNode nested) {
-      target.set(navigation, nested.deepCopy());
-    }
   }
 
   private void planObservation(
@@ -340,8 +293,19 @@ public final class ThingTreePort implements PortPlanner {
     // The tree appends: the mapped flow it replaces posts every measurement, and a measurement of
     // the tree carries no reference of its own.
     ObjectNode body = observation.deepCopy();
+    ObservationFeatureGate.removeAbsentFeature(body);
     StaEntities.assignNestedToProject(body, projectId);
     StaEntities.link(body, StaEntities.DATASTREAM, SubRequest.reference(plan.id(datastreamId)));
-    plan.write(entity, observationId, BatchMethod.POST, "Observations", null, body, true);
+    String gate =
+        ObservationFeatureGate.requiredRequest(
+            body, plan, datastreamId, observationId + "-loc", entity);
+    plan.write(
+        entity,
+        observationId,
+        BatchMethod.POST,
+        "Observations",
+        SubRequest.ifResolved(plan.id(gate)),
+        body,
+        true);
   }
 }

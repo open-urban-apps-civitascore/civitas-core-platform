@@ -244,7 +244,6 @@
     "users": "User",
     "groups": "Groups",
     "tenants": "Tenant management",
-    "uml-modeler": "UML modeler",
     "data-flow": "Data flow",
     "table-editor": "Table editor",
     "pipeline-editor": "Pipeline editor",
@@ -472,8 +471,9 @@
                 "tablePlaceHolder": "Select Table ...",
                 "attributes": "Attributes",
                 "attributesPlaceHolder": "Select Attributes ...",
-                "filter": "Define CQL-Filter",
-                "filterHint": "with CQL, e. g. attribute='value'"
+                "filter": "CQL Filter",
+                "filterHint": "attribute='value'. Combine conditions with AND/OR.",
+                "filterPlaceholder": "attribute='value'"
               },
               "geometry": {
                 "sectionTitle": "Geometry",
@@ -519,6 +519,7 @@
               "deleteLayerSuccess": "Layer has been successfully deleted.",
               "deleteLayerError": "An error occurred while deleting the layer. Please try again.",
               "layerNameExists": "For the selected table a layer with the name \"{name}\" already exists.",
+              "cqlFilterInvalid": "The layer was not saved. The CQL filter is not valid.",
               "createStyleSuccess": "Style has been successfully created.",
               "updateStyleSuccess": "Style has been successfully updated.",
               "saveStyleError": "An error occurred while saving the style. Please try again.",
@@ -550,6 +551,13 @@
               },
               "layerName": {
                 "tooLong": "Technical name must be at most 80 characters"
+              },
+              "cqlFilter": {
+                "unclosedQuote": "A quoted value is not closed.",
+                "unbalancedBrackets": "The brackets are not balanced.",
+                "incomplete": "The filter is incomplete. A value or condition is missing at the end.",
+                "tooLong": "The filter must be at most 500 characters.",
+                "apiInvalid": "The filter is not valid: {message}"
               }
             }
           }
@@ -1488,10 +1496,19 @@
     "errors": {
       "creationError": "An error occurred while creating the Data structure version.",
       "duplicationError": "An error occurred while duplicating the Data structure version.",
+      "deletionError": "An error occurred while deleting the Data structure version.",
       "inUseError": "This version is still used by a Data source or data storage.",
       "saveInvalidModel": "The version cannot be saved: {reason}",
       "modelRootMissingError": "The version cannot be set to \"Available\" because its saved model has no root class. Mark the root class in the diagram, save the version, then set it to \"Available\".",
       "modelMemberUnreachableError": "The version cannot be set to \"Available\" because these classes are not connected to the root class: {names}. Connect them to the root class or remove them, save the version, then set it to \"Available\"."
+    },
+    "infoModal": {
+      "title": "Version cannot be deleted",
+      "description": "This version is currently used by other entities and cannot be deleted."
+    },
+    "deleteConfirm": {
+      "title": "Delete version?",
+      "description": "Do you really want to delete this version? This action will permanently delete the version and cannot be undone."
     }
   },
   "pipelineEditor": {
@@ -1606,7 +1623,7 @@
       "version": "Version",
       "port": "Port",
       "portPlaceholder": "Select a Port",
-      "portHelp": "The Port determines whether the incoming data is stored as Things, Observations, or ThingTrees.",
+      "portHelp": "The Port determines whether the incoming data is stored as Things, Datastreams with Observations, Observations, or ThingTrees.",
       "expects": "Expects:",
       "logic": {
         "ownKey": "Upsert with its own key",
@@ -1624,6 +1641,11 @@
           "cost": "1 entity for each record",
           "expects": "parameters.thingReference, parameters.datastreamReference, result"
         },
+        "Datastream": {
+          "description": "Upserts a Datastream under an existing Thing and appends its Observations.",
+          "cost": "1 Datastream plus its Observations for each record",
+          "expects": "properties.reference, properties.thingReference, Datastream fields, Observations[]"
+        },
         "ThingTree": {
           "description": "Upserts a Thing with its Location, Datastream, Sensor and ObservedProperty, and appends one measurement.",
           "cost": "6 entities for each record",
@@ -1631,9 +1653,10 @@
         }
       },
       "structure": "What a record must carry",
-      "structureHelp": "* marks a field a record must carry. “Reference” marks the field the port finds the entity by.",
+      "structureHelp": "Blue * marks a reference key used for lookup. Red * marks a required field. Orange * marks a field that is required only to create a new entity.",
+      "lookup": "Reference key used for lookup",
       "required": "Mandatory",
-      "reference": "Reference"
+      "requiredToCreate": "Required only to create a new entity"
     },
     "geoPersistencePanel": {
       "title": "Geospatial Data storage",
@@ -1696,7 +1719,7 @@
         "sqlSourceNoScheduleDefaultPoll": "This SQL source has no CRON node and will poll on the default schedule (every 5 minutes). Add a CRON node to set an explicit schedule.",
         "frostMappingUnknownStaTarget": "{label} maps {path} — not a valid SensorThings target path; allowed are the catalog paths of the Thing-shaped target model (e.g. $.name, $.Datastreams[].name, $.Datastreams[].Observations[].result) plus its match keys",
         "frostMappingMissingMatchKeys": "{label} must map the {entity} match keys: {fields} — they identify the entity during find-or-create",
-        "frostMappingNoMatchKeyInStructure": "{label}: the target structure declares no match key for {entity} — mark an attribute with the UML '{id}' flag or add a \"reference\" attribute",
+        "frostMappingNoMatchKeyInStructure": "{label}: the target structure declares no match key for {entity} — mark an attribute with the '{id}' flag or add a \"reference\" attribute",
         "frostMappingCreateSetIncomplete": "{label} maps {entity} partially; creating it also requires: {fields} (or map none of the create fields for lookup-only)",
         "frostMappingLocationNeedsCreatableThing": "{label} maps a Location — that requires a fully mapped Thing (name, description), since Locations are created via its deep insert",
         "frostMappingObservationPortNeedsReferences": "{label} maps into the Observations port but does not assign: {fields} — the port finds the Datastream of the measurement by those references",
@@ -1805,7 +1828,9 @@
       },
       "node": {
         "input": "INPUT",
-        "output": "OUTPUT"
+        "output": "OUTPUT",
+        "requiredLegend": "required",
+        "required": "Required field"
       },
       "errors": {
         "typeMismatchWithType": "Types don't match ({type}). Add a conversion function.",
@@ -1900,7 +1925,7 @@
       }
     }
   },
-  "umlModeler": {
+  "datastructureEditor": {
     "modelNamePlaceholder": "Model name",
     "closeTabModal": {
       "title": "Discard model?",

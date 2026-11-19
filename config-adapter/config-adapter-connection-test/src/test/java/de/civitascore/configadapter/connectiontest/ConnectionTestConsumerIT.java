@@ -111,11 +111,10 @@ class ConnectionTestConsumerIT {
     await()
         .atMost(Duration.ofSeconds(60))
         .pollInterval(Duration.ofSeconds(1))
-        .until(
-            () -> {
-              send(connector("owner-secret"), "sentinel-" + UUID.randomUUID());
-              return poll().stream().anyMatch(result -> result.requestId().startsWith("sentinel-"));
-            });
+        .until(() -> {
+          send(connector("owner-secret"), "sentinel-" + UUID.randomUUID());
+          return poll().stream().anyMatch(result -> result.requestId().startsWith("sentinel-"));
+        });
   }
 
   @AfterAll

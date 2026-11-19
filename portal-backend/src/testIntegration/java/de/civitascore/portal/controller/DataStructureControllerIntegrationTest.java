@@ -610,10 +610,9 @@ class DataStructureControllerIntegrationTest
       performAdditionalCleanup();
 
       DataStructure ds =
-          portalData.dataStructure(
-              b ->
-                  b.name("InUse Data Structure")
-                      .description("Data structure with a version referenced by a DataSource"));
+          portalData.dataStructure(b ->
+              b.name("InUse Data Structure")
+                  .description("Data structure with a version referenced by a DataSource"));
       inUseDataStructureId = ds.getId();
 
       DataStructureVersion version =

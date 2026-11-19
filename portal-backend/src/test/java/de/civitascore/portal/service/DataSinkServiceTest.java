@@ -185,12 +185,11 @@ class DataSinkServiceTest {
       when(dataSinkMapper.toEntity(any())).thenReturn(entity);
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
       when(dataSinkRepository.save(any()))
-          .thenAnswer(
-              inv -> {
-                DataSink saved = inv.getArgument(0);
-                saved.setId(sinkId);
-                return saved;
-              });
+          .thenAnswer(inv -> {
+            DataSink saved = inv.getArgument(0);
+            saved.setId(sinkId);
+            return saved;
+          });
 
       DataSink result = dataSinkService.create(input);
 
@@ -335,17 +334,15 @@ class DataSinkServiceTest {
       // The property is that a caller cannot tell them apart, so the two are compared to each
       // other across every outward-visible field.
       InvalidInputException whenUnauthorized =
-          captureFailure(
-              () ->
-                  doThrow(new AccessDeniedException("denied"))
-                      .when(scopeAccessAuthorizer)
-                      .authorizeReferences(eq(ScopeType.DATASTRUCTURE), any()));
+          captureFailure(() ->
+              doThrow(new AccessDeniedException("denied"))
+                  .when(scopeAccessAuthorizer)
+                  .authorizeReferences(eq(ScopeType.DATASTRUCTURE), any()));
 
       InvalidInputException whenUnknown =
-          captureFailure(
-              () ->
-                  when(dataStructureVersionRepository.existsByDataStructure_Id(STRUCTURE_ID))
-                      .thenReturn(false));
+          captureFailure(() ->
+              when(dataStructureVersionRepository.existsByDataStructure_Id(STRUCTURE_ID))
+                  .thenReturn(false));
 
       assertThat(whenUnauthorized.getClass()).isEqualTo(whenUnknown.getClass());
       assertThat(whenUnauthorized.getMessage()).isEqualTo(whenUnknown.getMessage());
@@ -360,16 +357,14 @@ class DataSinkServiceTest {
     @DisplayName("An element missing from the registry fails like an unauthorized structure")
     void missingElementIsIndistinguishableFromUnauthorizedStructure() {
       InvalidInputException whenUnauthorized =
-          captureFailure(
-              () ->
-                  doThrow(new AccessDeniedException("denied"))
-                      .when(scopeAccessAuthorizer)
-                      .authorizeReferences(eq(ScopeType.DATASTRUCTURE), any()));
+          captureFailure(() ->
+              doThrow(new AccessDeniedException("denied"))
+                  .when(scopeAccessAuthorizer)
+                  .authorizeReferences(eq(ScopeType.DATASTRUCTURE), any()));
 
       InvalidInputException whenMissing =
-          captureFailure(
-              () ->
-                  when(modelRegistryGateway.fetchModel(ELEMENT_URN)).thenReturn(Optional.empty()));
+          captureFailure(() ->
+              when(modelRegistryGateway.fetchModel(ELEMENT_URN)).thenReturn(Optional.empty()));
 
       assertThat(whenMissing.getMessage()).isEqualTo(whenUnauthorized.getMessage());
       assertThat(whenMissing.getResourceId()).isEqualTo(whenUnauthorized.getResourceId());
@@ -615,10 +610,9 @@ class DataSinkServiceTest {
     void stubRegistryReads() {
       lenient()
           .when(modelRegistryGateway.fetchPayload(any()))
-          .thenAnswer(
-              inv ->
-                  Optional.ofNullable(storedDocuments.get(inv.<String>getArgument(0)))
-                      .map(doc -> new ModelRegistryGateway.RegistryDocument(doc, null)));
+          .thenAnswer(inv ->
+              Optional.ofNullable(storedDocuments.get(inv.<String>getArgument(0)))
+                  .map(doc -> new ModelRegistryGateway.RegistryDocument(doc, null)));
     }
 
     /**
@@ -660,11 +654,10 @@ class DataSinkServiceTest {
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
       lenient()
           .when(dataSinkRepository.save(entity))
-          .thenAnswer(
-              call -> {
-                entity.setId(UUID.randomUUID());
-                return entity;
-              });
+          .thenAnswer(call -> {
+            entity.setId(UUID.randomUUID());
+            return entity;
+          });
       stubStoredConfiguration(input.getConfiguration());
     }
 

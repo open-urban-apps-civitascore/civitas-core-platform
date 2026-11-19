@@ -1,0 +1,1 @@
+export const CQL_FILTER_MAX_LENGTH = 500

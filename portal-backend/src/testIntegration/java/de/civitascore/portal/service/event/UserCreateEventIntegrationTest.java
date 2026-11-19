@@ -29,21 +29,20 @@ class UserCreateEventIntegrationTest extends BaseEventPublishingIntegrationTest 
 
     await()
         .atMost(Duration.ofSeconds(10))
-        .untilAsserted(
-            () -> {
-              UserRepresentation keycloakUser = findKeycloakUserByEmail(email);
-              assertThat(keycloakUser).as("User should be created in Keycloak").isNotNull();
-              assertThat(keycloakUser.getEmail()).isEqualTo(email);
-              assertThat(keycloakUser.getFirstName()).isEqualTo(input.getFirstName());
-              assertThat(keycloakUser.getLastName()).isEqualTo(input.getLastName());
-              assertThat(keycloakUser.getId()).isEqualTo(createdUser.getExternalId());
-              assertThat(keycloakUser.isEmailVerified())
-                  .as("emailVerified should be false for a newly created user")
-                  .isFalse();
-              assertThat(keycloakUser.getRequiredActions())
-                  .as("New user should be required to verify email, update password and setup OTP")
-                  .containsExactlyInAnyOrder("VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP");
-            });
+        .untilAsserted(() -> {
+          UserRepresentation keycloakUser = findKeycloakUserByEmail(email);
+          assertThat(keycloakUser).as("User should be created in Keycloak").isNotNull();
+          assertThat(keycloakUser.getEmail()).isEqualTo(email);
+          assertThat(keycloakUser.getFirstName()).isEqualTo(input.getFirstName());
+          assertThat(keycloakUser.getLastName()).isEqualTo(input.getLastName());
+          assertThat(keycloakUser.getId()).isEqualTo(createdUser.getExternalId());
+          assertThat(keycloakUser.isEmailVerified())
+              .as("emailVerified should be false for a newly created user")
+              .isFalse();
+          assertThat(keycloakUser.getRequiredActions())
+              .as("New user should be required to verify email, update password and setup OTP")
+              .containsExactlyInAnyOrder("VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP");
+        });
   }
 
   @Test
@@ -57,20 +56,19 @@ class UserCreateEventIntegrationTest extends BaseEventPublishingIntegrationTest 
 
     await()
         .atMost(Duration.ofSeconds(10))
-        .untilAsserted(
-            () -> {
-              UserRepresentation keycloakUser = findKeycloakUserByEmail(input.getEmail());
-              assertThat(keycloakUser).isNotNull();
-              assertThat(keycloakUser.getFirstName()).isEqualTo("John");
-              assertThat(keycloakUser.getLastName()).isEqualTo("Doe");
-              assertThat(keycloakUser.getUsername()).isEqualTo(input.getEmail());
-              assertThat(keycloakUser.isEmailVerified())
-                  .as("emailVerified should be false for a newly created user")
-                  .isFalse();
-              assertThat(keycloakUser.getRequiredActions())
-                  .as("New user should be required to verify email, update password and setup OTP")
-                  .containsExactlyInAnyOrder("VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP");
-            });
+        .untilAsserted(() -> {
+          UserRepresentation keycloakUser = findKeycloakUserByEmail(input.getEmail());
+          assertThat(keycloakUser).isNotNull();
+          assertThat(keycloakUser.getFirstName()).isEqualTo("John");
+          assertThat(keycloakUser.getLastName()).isEqualTo("Doe");
+          assertThat(keycloakUser.getUsername()).isEqualTo(input.getEmail());
+          assertThat(keycloakUser.isEmailVerified())
+              .as("emailVerified should be false for a newly created user")
+              .isFalse();
+          assertThat(keycloakUser.getRequiredActions())
+              .as("New user should be required to verify email, update password and setup OTP")
+              .containsExactlyInAnyOrder("VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP");
+        });
   }
 
   @Nested
@@ -88,14 +86,13 @@ class UserCreateEventIntegrationTest extends BaseEventPublishingIntegrationTest 
 
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () -> {
-                UserRepresentation keycloakUser = findKeycloakUserByEmail(email);
-                assertThat(keycloakUser).as("User should be created in Keycloak").isNotNull();
-                assertThat(keycloakUser.getRequiredActions())
-                    .as("New user should verify email and update password but not set up OTP")
-                    .containsExactlyInAnyOrder("VERIFY_EMAIL", "UPDATE_PASSWORD");
-              });
+          .untilAsserted(() -> {
+            UserRepresentation keycloakUser = findKeycloakUserByEmail(email);
+            assertThat(keycloakUser).as("User should be created in Keycloak").isNotNull();
+            assertThat(keycloakUser.getRequiredActions())
+                .as("New user should verify email and update password but not set up OTP")
+                .containsExactlyInAnyOrder("VERIFY_EMAIL", "UPDATE_PASSWORD");
+          });
     }
   }
 }

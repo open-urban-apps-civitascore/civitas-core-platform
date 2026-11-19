@@ -58,6 +58,111 @@ describe('MegaNode', () => {
     handles.forEach(handle => expect(handle).toHaveAttribute('data-side', 'left'))
   })
 
+  it('marks required target leaves only', () => {
+    const targetFields = [
+      field('$.properties.reference', 'reference', 'str', true),
+      field('$.name', 'name', 'str', true),
+      field('$.optional', 'optional', 'str', false),
+    ]
+    renderNode({ role: 'target', schemaName: 'Datastream', fields: targetFields })
+
+    expect(screen.getAllByLabelText('required')).toHaveLength(2)
+    expect(screen.getAllByText('*')).toHaveLength(3) // two field markers and the legend marker
+  })
+
+  it('marks children of a connected required object but not the object row', () => {
+    const targetFields = [
+      field('$.unitOfMeasurement', 'unitOfMeasurement', 'object', true, [
+        field('$.unitOfMeasurement.name', 'name', 'str', true),
+      ]),
+    ]
+    renderNode({
+      role: 'target',
+      schemaName: 'Datastream',
+      fields: targetFields,
+      connectedTargetPaths: ['$.unitOfMeasurement.name'],
+    })
+
+    expect(screen.getAllByLabelText('required')).toHaveLength(1)
+  })
+
+  it('marks required children of creation containers when another field starts creation', () => {
+    const targetFields = [
+      field('$.name', 'name', 'str', true),
+      field('$.Sensor', 'Sensor', 'object', false, [field('$.Sensor.name', 'sensorName', 'str', true)]),
+      field('$.ObservedProperty', 'ObservedProperty', 'object', false, [
+        field('$.ObservedProperty.name', 'propertyName', 'str', true),
+      ]),
+    ]
+    renderNode({
+      role: 'target',
+      schemaName: 'Datastream',
+      fields: targetFields,
+      connectedTargetPaths: ['$.name'],
+      activeRequiredContainers: ['$.Sensor', '$.ObservedProperty'],
+    })
+
+    expect(screen.getAllByLabelText('required')).toHaveLength(3)
+  })
+
+  it('hides the markers of create-only root fields while no create is mapped', () => {
+    const targetFields = [
+      field('$.properties.reference', 'reference', 'str', true),
+      field('$.name', 'name', 'str', true),
+      field('$.unitOfMeasurement', 'unitOfMeasurement', 'object', true, [
+        field('$.unitOfMeasurement.symbol', 'symbol', 'str', true),
+      ]),
+    ]
+    renderNode({
+      role: 'target',
+      schemaName: 'Datastream',
+      fields: targetFields,
+      connectedTargetPaths: ['$.properties.reference'],
+      inactiveRequiredPaths: ['$.name', '$.unitOfMeasurement.symbol'],
+    })
+
+    // Only the reference keeps its marker: the other fields apply only to a create.
+    expect(screen.getAllByLabelText('required')).toHaveLength(1)
+  })
+
+  it('shows requirements below an optional class only after a target field is connected', () => {
+    const stream = field('$.Datastreams', 'Datastreams', 'array', false, [
+      field('$.Datastreams[].name', 'name', 'str', true),
+      field('$.Datastreams[].Sensor', 'Sensor', 'object', false, [
+        field('$.Datastreams[].Sensor.name', 'sensorName', 'str', true),
+      ]),
+    ])
+    const data: MegaNodeData = { role: 'target', schemaName: 'ThingTree', fields: [stream] }
+    const view = renderNode(data)
+    expect(screen.queryByLabelText('required')).not.toBeInTheDocument()
+
+    view.rerender(
+      <MegaNode
+        {...({
+          id: 'node-1',
+          data: {
+            ...data,
+            connectedTargetPaths: ['$.Datastreams[].name'],
+          },
+        } as unknown as NodeProps)}
+      />,
+    )
+    expect(screen.getAllByLabelText('required')).toHaveLength(1)
+
+    view.rerender(
+      <MegaNode
+        {...({
+          id: 'node-1',
+          data: {
+            ...data,
+            connectedTargetPaths: ['$.Datastreams[].Sensor.name'],
+          },
+        } as unknown as NodeProps)}
+      />,
+    )
+    expect(screen.getAllByLabelText('required')).toHaveLength(2)
+  })
+
   it('appends the data structure version to the header when present', () => {
     renderNode({ role: 'source', schemaName: 'My Schema', version: '4.0.0', fields })
 

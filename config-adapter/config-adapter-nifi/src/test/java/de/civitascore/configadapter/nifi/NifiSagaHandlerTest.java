@@ -87,33 +87,33 @@ class NifiSagaHandlerTest {
   private Map<String, Object> deployPayload() throws Exception {
     return map(
         """
-            {
-              "type": "EXECUTE_STEP",
-              "sagaId": "saga-1",
-              "stepId": "deploy-pipelines",
-              "adapter": "nifi",
-              "operation": "DEPLOY_PIPELINES",
-              "projectId": "5",
-              "artifacts": {
-                "ds-1": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["t/+"] },
-                "sk-1": { "connectionType": "postgis", "tableName": "obs", "element": "el-1" },
-                "el-1": { "type": "object", "properties": { "id": { "type": "string" } },
-                  "required": ["id"] },
-                "map-1": { "fields": { "$.id": "$.id" } }
-              },
-              "dataPipelines": [
-                { "id": "p-1", "version": "1", "action": "ADD",
-                  "dataSourceIds": ["ds-1"], "dataSinkIds": ["sk-1"],
-                  "data": { "nodes": [
-                      { "id": "src", "kind": "source", "sourceRef": "ds-1" },
-                      { "id": "m", "kind": "mapping", "mappingRef": "map-1" },
-                      { "id": "sink", "kind": "sink", "sinkRef": "sk-1" } ],
-                    "edges": [
-                      { "id": "e1", "source": "src", "target": "m" },
-                      { "id": "e2", "source": "m", "target": "sink" } ] } }
-              ]
-            }
-            """);
+        {
+          "type": "EXECUTE_STEP",
+          "sagaId": "saga-1",
+          "stepId": "deploy-pipelines",
+          "adapter": "nifi",
+          "operation": "DEPLOY_PIPELINES",
+          "projectId": "5",
+          "artifacts": {
+            "ds-1": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["t/+"] },
+            "sk-1": { "connectionType": "postgis", "tableName": "obs", "element": "el-1" },
+            "el-1": { "type": "object", "properties": { "id": { "type": "string" } },
+              "required": ["id"] },
+            "map-1": { "fields": { "$.id": "$.id" } }
+          },
+          "dataPipelines": [
+            { "id": "p-1", "version": "1", "action": "ADD",
+              "dataSourceIds": ["ds-1"], "dataSinkIds": ["sk-1"],
+              "data": { "nodes": [
+                  { "id": "src", "kind": "source", "sourceRef": "ds-1" },
+                  { "id": "m", "kind": "mapping", "mappingRef": "map-1" },
+                  { "id": "sink", "kind": "sink", "sinkRef": "sk-1" } ],
+                "edges": [
+                  { "id": "e1", "source": "src", "target": "m" },
+                  { "id": "e2", "source": "m", "target": "sink" } ] } }
+          ]
+        }
+        """);
   }
 
   private SagaCommandMessage deployCommand() throws Exception {

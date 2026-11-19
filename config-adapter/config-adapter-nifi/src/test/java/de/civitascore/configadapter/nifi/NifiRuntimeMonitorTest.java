@@ -172,10 +172,9 @@ class NifiRuntimeMonitorTest {
   @Test
   void aStopWhosePublishFailedIsPublishedWithTheNextRepeat() throws Exception {
     when(client.readRuntimeStatus("pg-1", bulletins)).thenReturn(STOPPED);
-    monitor.setPublisher(
-        event -> {
-          throw new IllegalStateException("Failed to publish saga result");
-        });
+    monitor.setPublisher(event -> {
+      throw new IllegalStateException("Failed to publish saga result");
+    });
     monitor.poll();
 
     monitor.setPublisher(published::add);

@@ -23,7 +23,7 @@ export const FrostDataSinkSchema = z
     /** OGC SensorThings / FROST-Server target. */
     connectionType: z.literal('frost'),
     /** The write logic of the sink: the data model it expects, the write operation it applies and the references it resolves. There is no default — a sink without a port is not configured, and the Dataset does not publish. */
-    port: z.enum(['Things', 'Observations', 'ThingTree']).optional(),
+    port: z.enum(['Things', 'Observations', 'Datastream', 'ThingTree']).optional(),
     /**
      * Versioned CORE URN of the DataStructure describing the Thing-shaped target structure.
      * @coreRef { type: "urn:core:type:DataStructure" }

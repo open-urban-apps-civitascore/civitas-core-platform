@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import de.civitascore.portal.config.PortalTestDataFactory;
+import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.input.DataSetOwnedInputDTO;
 import de.civitascore.portal.model.output.BaseOutputDTO;
+import de.civitascore.portal.util.RestPage;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -39,9 +41,11 @@ public abstract class DataSetSubEntityControllerIntegrationTest<
    */
   protected abstract String getSubEntityPathSegment();
 
-  /** Whether the controller serves PATCH. Layers and Styles answer 405 instead. */
-  protected boolean supportsPatch() {
-    return true;
+  /** Stores a sub-entity in the given dataset without going through the API. */
+  protected abstract UUID createEntityIn(DataSet dataSet);
+
+  private boolean supportsPatch() {
+    return !unservedItemMethods().contains(HttpMethod.PATCH);
   }
 
   protected void assertRejected(
@@ -115,6 +119,22 @@ public abstract class DataSetSubEntityControllerIntegrationTest<
     }
 
     @Test
+    @DisplayName("The list holds only the entities of the dataset in the path")
+    void listHoldsOnlyEntitiesOfThePathDataSet() {
+      UUID ownEntityId = createTestEntity();
+      UUID foreignEntityId = createEntityIn(portalData.dataSet());
+
+      ResponseEntity<RestPage<O>> response = performGetAll();
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody()).isNotNull();
+      assertThat(response.getBody().getContent())
+          .extracting(DataSetSubEntityControllerIntegrationTest.this::getIdFromOutput)
+          .contains(ownEntityId)
+          .doesNotContain(foreignEntityId);
+    }
+
+    @Test
     @DisplayName("A malformed dataSetId answers 400 on GET, PUT and DELETE")
     void malformedDataSetIdAnswers400() {
       assertMalformedDataSetIdAnswers400(HttpMethod.GET, null);
@@ -157,9 +177,6 @@ public abstract class DataSetSubEntityControllerIntegrationTest<
   }
 
   private void assertMalformedDataSetIdProblem(ResponseEntity<ProblemDetail> response) {
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-    assertThat(response.getBody()).isNotNull();
-    assertThat(response.getBody().getDetail())
-        .isEqualTo("Missing or invalid dataSetId in path variables");
+    assertRejected(response, HttpStatus.BAD_REQUEST, "urn:civitas:error:INVALID_INPUT");
   }
 }

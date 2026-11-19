@@ -282,11 +282,10 @@ class NifiDataFlowIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(topic, payload);
-                return condition.check();
-              });
+          .until(() -> {
+            publisher.publish(topic, payload);
+            return condition.check();
+          });
     }
   }
 
@@ -298,11 +297,10 @@ class NifiDataFlowIT extends AbstractNifiIT {
           .atMost(Duration.ofSeconds(120))
           .pollInterval(Duration.ofSeconds(3))
           .ignoreExceptions()
-          .until(
-              () -> {
-                publisher.publish(topic, THING);
-                return condition.check();
-              });
+          .until(() -> {
+            publisher.publish(topic, THING);
+            return condition.check();
+          });
     }
   }
 

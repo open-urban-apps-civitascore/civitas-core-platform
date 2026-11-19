@@ -1,0 +1,179 @@
+{
+  "$id": "urn:core:platform:civitas:datastructure:frost:e5f8dfd5-3482-83f6-acfb-a9b26efbd6a7",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Datastream",
+  "type": "object",
+  "properties": {
+    "datastream": {
+      "$ref": "#/$defs/Datastream"
+    }
+  },
+  "$defs": {
+    "Datastream": {
+      "type": "object",
+      "title": "Datastream",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "observationType": {
+          "type": "string"
+        },
+        "unitOfMeasurement": {
+          "$ref": "#/$defs/UnitOfMeasurement"
+        },
+        "properties": {
+          "$ref": "#/$defs/DatastreamProperties"
+        },
+        "Sensor": {
+          "$ref": "#/$defs/Sensor"
+        },
+        "ObservedProperty": {
+          "$ref": "#/$defs/ObservedProperty"
+        },
+        "Observations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Observation"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "observationType",
+        "unitOfMeasurement",
+        "properties"
+      ]
+    },
+    "DatastreamProperties": {
+      "type": "object",
+      "title": "DatastreamProperties",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "x-core-primaryKey": true
+        },
+        "thingReference": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "thingReference"
+      ]
+    },
+    "UnitOfMeasurement": {
+      "type": "object",
+      "title": "UnitOfMeasurement",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "symbol": {
+          "type": "string"
+        },
+        "definition": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "symbol",
+        "definition"
+      ]
+    },
+    "Sensor": {
+      "type": "object",
+      "title": "Sensor",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "encodingType": {
+          "type": "string"
+        },
+        "metadata": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "encodingType",
+        "metadata"
+      ]
+    },
+    "ObservedProperty": {
+      "type": "object",
+      "title": "ObservedProperty",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "definition": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "definition",
+        "description"
+      ]
+    },
+    "Observation": {
+      "type": "object",
+      "title": "Observation",
+      "properties": {
+        "result": {
+          "type": "string"
+        },
+        "phenomenonTime": {
+          "type": "string"
+        },
+        "resultTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "validTime": {
+          "type": "string"
+        },
+        "FeatureOfInterest": {
+          "$ref": "#/$defs/FeatureOfInterest"
+        }
+      },
+      "required": [
+        "result"
+      ]
+    },
+    "FeatureOfInterest": {
+      "type": "object",
+      "title": "FeatureOfInterest",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "encodingType": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "encodingType"
+      ]
+    }
+  }
+}

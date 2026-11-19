@@ -44,7 +44,7 @@ services:
   # so they can be inspected at http://localhost:8025.
   # The realm-export.json configures Keycloak SMTP to point to mailpit:1025.
   mailpit:
-    image: axllent/mailpit:v1.32@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498
+    image: axllent/mailpit:v1.33@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
     mem_limit: 128m
     container_name: civitas-mailpit
     ports:

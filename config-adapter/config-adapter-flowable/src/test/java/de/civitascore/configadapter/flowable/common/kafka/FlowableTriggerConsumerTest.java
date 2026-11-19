@@ -254,11 +254,10 @@ class FlowableTriggerConsumerTest {
 
     await()
         .atMost(2, TimeUnit.SECONDS)
-        .untilAsserted(
-            () -> {
-              verify(mockKafkaConsumer).seek(tp0, 42L);
-              verify(mockKafkaConsumer).seek(tp1, 7L);
-            });
+        .untilAsserted(() -> {
+          verify(mockKafkaConsumer).seek(tp0, 42L);
+          verify(mockKafkaConsumer).seek(tp1, 7L);
+        });
 
     consumer.stop();
 

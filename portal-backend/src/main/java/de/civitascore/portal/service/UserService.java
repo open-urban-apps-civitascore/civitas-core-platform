@@ -163,12 +163,11 @@ public class UserService extends EventPublishingService<User, UserInputDTO> {
   private void validateUniqueEmail(User entity) {
     userRepository
         .findByEmail(entity.getEmail())
-        .ifPresent(
-            existing -> {
-              if (!existing.getId().equals(entity.getId())) {
-                throw new UniqueConstraintViolationException("User", "email", entity.getEmail());
-              }
-            });
+        .ifPresent(existing -> {
+          if (!existing.getId().equals(entity.getId())) {
+            throw new UniqueConstraintViolationException("User", "email", entity.getEmail());
+          }
+        });
   }
 
   /**

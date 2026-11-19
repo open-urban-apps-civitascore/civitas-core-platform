@@ -155,13 +155,12 @@ class ConsumerFactory {
       throws FatalAdapterException {
     EventConsumer consumer =
         getInstanceByFilter(EventConsumer.class, ec -> Objects.equals(consumerName, ec.getName()))
-            .orElseThrow(
-                () ->
-                    new FatalAdapterException(
-                        AdapterErrorCode.CONFIGURATION_ERROR,
-                        "Event consumer '"
-                            + Encode.forJava(consumerName)
-                            + "' not found via ServiceLoader"));
+            .orElseThrow(() ->
+                new FatalAdapterException(
+                    AdapterErrorCode.CONFIGURATION_ERROR,
+                    "Event consumer '"
+                        + Encode.forJava(consumerName)
+                        + "' not found via ServiceLoader"));
     consumer.initialize(config, adapter);
     return consumer;
   }
@@ -184,13 +183,10 @@ class ConsumerFactory {
       throws FatalAdapterException {
     ConfigAdapter adapter =
         getInstanceByFilter(ConfigAdapter.class, ca -> Objects.equals(adapterName, ca.getName()))
-            .orElseThrow(
-                () ->
-                    new FatalAdapterException(
-                        AdapterErrorCode.CONFIGURATION_ERROR,
-                        "Adapter '"
-                            + Encode.forJava(adapterName)
-                            + "' not found via ServiceLoader"));
+            .orElseThrow(() ->
+                new FatalAdapterException(
+                    AdapterErrorCode.CONFIGURATION_ERROR,
+                    "Adapter '" + Encode.forJava(adapterName) + "' not found via ServiceLoader"));
     adapter.initialize(config);
     return adapter;
   }

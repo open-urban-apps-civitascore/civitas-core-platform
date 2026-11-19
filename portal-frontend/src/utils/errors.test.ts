@@ -5,6 +5,7 @@ import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 
 import {
   getConnectorFieldErrorPaths,
+  getCqlFilterApiError,
   isDatapoolScopeViolationError,
   isDatastructureNotAvailableError,
   isModelRootMissingError,
@@ -492,5 +493,41 @@ describe('toConnectionTestProblem', () => {
 
   it('returns UNKNOWN without details for non-axios errors', () => {
     expect(toConnectionTestProblem(new Error('plain error'))).toEqual({ code: 'UNKNOWN', details: [] })
+  })
+})
+
+describe('getCqlFilterApiError', () => {
+  const TYPE = 'urn:civitas:error:VALIDATION_FAILED'
+  const API_MESSAGE = 'CQL filter is not valid ECQL near line 1, column 15'
+  const validationError = (fieldErrors: unknown) => mockApiError(400, 'Input validation failed', TYPE, { fieldErrors })
+
+  it('returns the API message of the CQL filter field error', () => {
+    const error = validationError([
+      { field: 'title', message: 'x' },
+      { field: 'cqlFilter', message: API_MESSAGE },
+    ])
+
+    expect(getCqlFilterApiError(error)).toBe(API_MESSAGE)
+  })
+
+  it.each([
+    ['field errors without the CQL filter', validationError([{ field: 'title', message: 'x' }])],
+    ['a message that is not a string', validationError([{ field: 'cqlFilter', message: 1 }])],
+    ['no field errors', mockApiError(400, 'Input validation failed', TYPE)],
+    [
+      'another type',
+      mockApiError(400, 'Failed to read request body', 'urn:civitas:error:MALFORMED_REQUEST', {
+        fieldErrors: [{ field: 'cqlFilter', message: API_MESSAGE }],
+      }),
+    ],
+    [
+      'another status',
+      mockApiError(409, 'Input validation failed', TYPE, {
+        fieldErrors: [{ field: 'cqlFilter', message: API_MESSAGE }],
+      }),
+    ],
+    ['an error that is not an axios error', new Error('plain error')],
+  ])('returns null for %s', (_case, error) => {
+    expect(getCqlFilterApiError(error)).toBeNull()
   })
 })

@@ -107,23 +107,22 @@ public final class StaEntities {
    */
   public static void assignNestedToProject(ObjectNode body, String projectId) {
     body.properties()
-        .forEach(
-            member -> {
-              if (!NAVIGATION.contains(member.getKey())) {
-                return;
-              }
-              JsonNode value = member.getValue();
-              List<JsonNode> nested = value.isArray() ? toList((ArrayNode) value) : List.of(value);
-              for (JsonNode entity : nested) {
-                if (!(entity instanceof ObjectNode object) || object.has("@iot.id")) {
-                  continue;
-                }
-                if (PROJECT_MEMBERS.contains(member.getKey())) {
-                  assignToProject(object, projectId);
-                }
-                assignNestedToProject(object, projectId);
-              }
-            });
+        .forEach(member -> {
+          if (!NAVIGATION.contains(member.getKey())) {
+            return;
+          }
+          JsonNode value = member.getValue();
+          List<JsonNode> nested = value.isArray() ? toList((ArrayNode) value) : List.of(value);
+          for (JsonNode entity : nested) {
+            if (!(entity instanceof ObjectNode object) || object.has("@iot.id")) {
+              continue;
+            }
+            if (PROJECT_MEMBERS.contains(member.getKey())) {
+              assignToProject(object, projectId);
+            }
+            assignNestedToProject(object, projectId);
+          }
+        });
   }
 
   /**

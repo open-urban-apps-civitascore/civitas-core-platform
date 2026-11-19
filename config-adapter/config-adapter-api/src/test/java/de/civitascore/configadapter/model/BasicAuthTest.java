@@ -172,11 +172,11 @@ class BasicAuthTest {
   void jsonDeserialization_fromValidJson_shouldCreateObject() throws Exception {
     String json =
         """
-                {
-                  "username": "admin",
-                  "password": "secret"
-                }
-                """;
+        {
+          "username": "admin",
+          "password": "secret"
+        }
+        """;
 
     BasicAuth auth = objectMapper.readValue(json, BasicAuth.class);
     assertEquals("admin", auth.getUsername());
@@ -200,12 +200,12 @@ class BasicAuthTest {
       throws Exception {
     String json =
         """
-                {
-                  "username": "admin",
-                  "password": "secret",
-                  "extra_field": "extra_value"
-                }
-                """;
+        {
+          "username": "admin",
+          "password": "secret",
+          "extra_field": "extra_value"
+        }
+        """;
 
     BasicAuth auth = objectMapper.readValue(json, BasicAuth.class);
     assertEquals("admin", auth.getUsername());

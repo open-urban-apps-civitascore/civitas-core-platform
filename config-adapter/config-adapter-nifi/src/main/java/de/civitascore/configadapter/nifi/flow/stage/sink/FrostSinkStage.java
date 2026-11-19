@@ -214,12 +214,11 @@ public final class FrostSinkStage implements SinkStage<FrostSinkSpec> {
           "the FROST sink node carries no port; select one of: " + SinkPort.labels());
     }
     return SinkPort.fromLabel(declared)
-        .orElseThrow(
-            () ->
-                new FatalAdapterException(
-                    AdapterErrorCode.INVALID_PAYLOAD,
-                    "the FROST sink node carries an unknown port; select one of: "
-                        + SinkPort.labels()));
+        .orElseThrow(() ->
+            new FatalAdapterException(
+                AdapterErrorCode.INVALID_PAYLOAD,
+                "the FROST sink node carries an unknown port; select one of: "
+                    + SinkPort.labels()));
   }
 
   /**
@@ -255,6 +254,13 @@ public final class FrostSinkStage implements SinkStage<FrostSinkSpec> {
       observationFields(schema, List.of(), modelled);
       return new StaProperties(List.of(), List.of(), List.of(), parameters, modelled.targets());
     }
+    if (port == SinkPort.DATASTREAM) {
+      List<String> root = List.of();
+      List<StaBagAttribute> properties =
+          entityBag(schema, root, "properties", StaEntity.DATASTREAM, modelled);
+      datastreamFields(schema, root, modelled);
+      return new StaProperties(List.of(), List.of(), properties, List.of(), modelled.targets());
+    }
     ResolvedDefinition thing = DataStructureSchema.resolveDefinitionAt(schema, List.of());
     List<StaBagAttribute> thingBag =
         entityBag(schema, List.of(), "properties", StaEntity.THING, modelled);
@@ -268,7 +274,7 @@ public final class FrostSinkStage implements SinkStage<FrostSinkSpec> {
     if (datastreams != null) {
       datastreamBag =
           entityBag(schema, List.of(datastreams), "properties", StaEntity.DATASTREAM, modelled);
-      datastreamFields(schema, datastreams, modelled);
+      datastreamFields(schema, List.of(datastreams), modelled);
     }
     return new StaProperties(thingBag, locationBag, datastreamBag, List.of(), modelled.targets());
   }
@@ -278,14 +284,15 @@ public final class FrostSinkStage implements SinkStage<FrostSinkSpec> {
    * ObservedProperty, and the free fields of its measurement.
    */
   private static void datastreamFields(
-      Map<String, Object> schema, String datastreams, ModelledClassTargets modelled) {
-    ResolvedDefinition datastream =
-        DataStructureSchema.resolveDefinitionAt(schema, List.of(datastreams));
+      Map<String, Object> schema, List<String> datastreamPath, ModelledClassTargets modelled) {
+    ResolvedDefinition datastream = DataStructureSchema.resolveDefinitionAt(schema, datastreamPath);
     for (String navigation : List.of("Sensor", "ObservedProperty")) {
       String property = entityPropertyName(datastream.properties(), navigation);
       if (property != null) {
+        List<String> nestedPath = new ArrayList<>(datastreamPath);
+        nestedPath.add(property);
         modelled.field(
-            List.of(datastreams, property),
+            nestedPath,
             "properties",
             StaEntity.DATASTREAM,
             StaEntity.DATASTREAM.pathOf(navigation + ".properties"));
@@ -293,7 +300,9 @@ public final class FrostSinkStage implements SinkStage<FrostSinkSpec> {
     }
     String observations = entityPropertyName(datastream.properties(), "Observations");
     if (observations != null) {
-      observationFields(schema, List.of(datastreams, observations), modelled);
+      List<String> observationPath = new ArrayList<>(datastreamPath);
+      observationPath.add(observations);
+      observationFields(schema, observationPath, modelled);
     }
   }
 

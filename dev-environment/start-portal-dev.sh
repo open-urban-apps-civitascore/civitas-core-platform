@@ -550,7 +550,7 @@ docker network create civitas-network 2>/dev/null && \
 
 echo
 echo "Starting infrastructure services..."
-echo "  - Kafka + Zookeeper + Kafka UI"
+echo "  - Kafka (KRaft) + Kafka UI"
 echo "  - Shared PostgreSQL/PostGIS + Flyway migrations"
 echo "  - Keycloak"
 echo "  - APISIX + etcd"

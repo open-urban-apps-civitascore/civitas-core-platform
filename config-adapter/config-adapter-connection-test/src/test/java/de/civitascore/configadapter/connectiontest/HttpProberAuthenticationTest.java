@@ -223,14 +223,13 @@ class HttpProberAuthenticationTest {
   static void stopServer() {
     server.stop(0);
     SSLContext.setDefault(jvmDefault);
-    jvmTrustStore.forEach(
-        (property, value) -> {
-          if (value == null) {
-            System.clearProperty(property);
-          } else {
-            System.setProperty(property, value);
-          }
-        });
+    jvmTrustStore.forEach((property, value) -> {
+      if (value == null) {
+        System.clearProperty(property);
+      } else {
+        System.setProperty(property, value);
+      }
+    });
   }
 
   @BeforeEach

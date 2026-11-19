@@ -183,12 +183,12 @@ class ApisixConfigValueTest {
   void jsonDeserialization_whenValidJson_shouldCreateObject() throws Exception {
     String json =
         """
-                {
-                  "resourceType": "apisix-upstream",
-                  "type": "roundrobin",
-                  "scheme": "https"
-                }
-                """;
+        {
+          "resourceType": "apisix-upstream",
+          "type": "roundrobin",
+          "scheme": "https"
+        }
+        """;
 
     ApisixConfigValue value = objectMapper.readValue(json, ApisixConfigValue.class);
 
@@ -200,11 +200,11 @@ class ApisixConfigValueTest {
   void jsonDeserialization_whenMinimalJson_shouldCreateObject() throws Exception {
     String json =
         """
-                {
-                  "resourceType": "apisix-upstream",
-                  "type": "roundrobin"
-                }
-                """;
+        {
+          "resourceType": "apisix-upstream",
+          "type": "roundrobin"
+        }
+        """;
 
     ApisixConfigValue value = objectMapper.readValue(json, ApisixConfigValue.class);
 
@@ -215,12 +215,12 @@ class ApisixConfigValueTest {
   void jsonDeserialization_whenGrpcScheme_shouldParseCorrectly() throws Exception {
     String json =
         """
-                {
-                  "resourceType": "apisix-upstream",
-                  "type": "least_conn",
-                  "scheme": "grpc"
-                }
-                """;
+        {
+          "resourceType": "apisix-upstream",
+          "type": "least_conn",
+          "scheme": "grpc"
+        }
+        """;
 
     ApisixConfigValue value = objectMapper.readValue(json, ApisixConfigValue.class);
 
@@ -316,22 +316,22 @@ class ApisixConfigValueTest {
   void jsonDeserialization_whenFullUpstreamWithTypedFields_shouldParseAll() throws Exception {
     String json =
         """
-                {
-                  "resourceType": "apisix-upstream",
-                  "type": "roundrobin",
-                  "nodes": {"backend1:8080": 1, "backend2:8080": 2},
-                  "scheme": "https",
-                  "timeout": {"connect": 6, "send": 10, "read": 15},
-                  "tls": {"sni": "backend.example.com", "verify": true},
-                  "checks": {
-                    "active": {
-                      "type": "http",
-                      "http_path": "/health",
-                      "healthy": {"interval": 2, "successes": 1}
-                    }
-                  }
-                }
-                """;
+        {
+          "resourceType": "apisix-upstream",
+          "type": "roundrobin",
+          "nodes": {"backend1:8080": 1, "backend2:8080": 2},
+          "scheme": "https",
+          "timeout": {"connect": 6, "send": 10, "read": 15},
+          "tls": {"sni": "backend.example.com", "verify": true},
+          "checks": {
+            "active": {
+              "type": "http",
+              "http_path": "/health",
+              "healthy": {"interval": 2, "successes": 1}
+            }
+          }
+        }
+        """;
 
     ApisixConfigValue value = objectMapper.readValue(json, ApisixConfigValue.class);
 

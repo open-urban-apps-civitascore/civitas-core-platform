@@ -68,11 +68,10 @@ record DataSinkRemovalPlan(
 
     List<Layer> removedLayers =
         layers.stream()
-            .filter(
-                layer ->
-                    deactivatedIds.contains(layer.getDataSink().getId())
-                        || (layer.getNamedApi() != null
-                            && removedApiIds.contains(layer.getNamedApi().getId())))
+            .filter(layer ->
+                deactivatedIds.contains(layer.getDataSink().getId())
+                    || (layer.getNamedApi() != null
+                        && removedApiIds.contains(layer.getNamedApi().getId())))
             .toList();
 
     return new DataSinkRemovalPlan(dataSet, deactivated, removedLayers, removedApis);

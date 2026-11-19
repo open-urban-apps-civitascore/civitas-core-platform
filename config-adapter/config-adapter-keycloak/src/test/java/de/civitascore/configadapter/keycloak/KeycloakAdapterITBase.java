@@ -91,12 +91,11 @@ abstract class KeycloakAdapterITBase {
     // (one startup instead of five). A JVM shutdown hook ensures cleanup.
     Runtime.getRuntime()
         .addShutdownHook(
-            new Thread(
-                () -> {
-                  KEYCLOAK.stop();
-                  MAILPIT.stop();
-                  NETWORK.close();
-                }));
+            new Thread(() -> {
+              KEYCLOAK.stop();
+              MAILPIT.stop();
+              NETWORK.close();
+            }));
   }
 
   protected KeycloakAdapter adapter;

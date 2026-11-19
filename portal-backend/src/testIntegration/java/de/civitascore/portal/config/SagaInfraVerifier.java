@@ -34,17 +34,16 @@ public class SagaInfraVerifier {
     await()
         .atMost(120, SECONDS)
         .pollInterval(2, SECONDS)
-        .untilAsserted(
-            () -> {
-              DataSet ds =
-                  dataSetRepository
-                      .findById(dataSetId)
-                      .orElseThrow(() -> new AssertionError("DataSet not found"));
-              assertThat(ds.getPendingSagaType())
-                  .as("pendingSagaType should be null after CREATE saga completion")
-                  .isNull();
-              assertThat(ds.getProjectId()).as("projectId should be set after CREATE").isNotNull();
-            });
+        .untilAsserted(() -> {
+          DataSet ds =
+              dataSetRepository
+                  .findById(dataSetId)
+                  .orElseThrow(() -> new AssertionError("DataSet not found"));
+          assertThat(ds.getPendingSagaType())
+              .as("pendingSagaType should be null after CREATE saga completion")
+              .isNull();
+          assertThat(ds.getProjectId()).as("projectId should be set after CREATE").isNotNull();
+        });
     return dataSetRepository.findById(dataSetId).orElseThrow();
   }
 
@@ -53,19 +52,18 @@ public class SagaInfraVerifier {
     await()
         .atMost(120, SECONDS)
         .pollInterval(2, SECONDS)
-        .untilAsserted(
-            () -> {
-              DataSet ds =
-                  dataSetRepository
-                      .findById(dataSetId)
-                      .orElseThrow(() -> new AssertionError("DataSet not found"));
-              assertThat(ds.getPendingSagaType())
-                  .as("pendingSagaType should be null after UPDATE saga completion")
-                  .isNull();
-              assertThat(ds.getDataSetStatus())
-                  .as("Status should remain AVAILABLE after UPDATE saga")
-                  .isEqualTo(DataSetStatus.AVAILABLE);
-            });
+        .untilAsserted(() -> {
+          DataSet ds =
+              dataSetRepository
+                  .findById(dataSetId)
+                  .orElseThrow(() -> new AssertionError("DataSet not found"));
+          assertThat(ds.getPendingSagaType())
+              .as("pendingSagaType should be null after UPDATE saga completion")
+              .isNull();
+          assertThat(ds.getDataSetStatus())
+              .as("Status should remain AVAILABLE after UPDATE saga")
+              .isEqualTo(DataSetStatus.AVAILABLE);
+        });
     return dataSetRepository.findById(dataSetId).orElseThrow();
   }
 
@@ -74,19 +72,18 @@ public class SagaInfraVerifier {
     await()
         .atMost(120, SECONDS)
         .pollInterval(2, SECONDS)
-        .untilAsserted(
-            () -> {
-              DataSet ds =
-                  dataSetRepository
-                      .findById(dataSetId)
-                      .orElseThrow(() -> new AssertionError("DataSet not found"));
-              assertThat(ds.getPendingSagaType())
-                  .as("pendingSagaType should be null after DELETE saga completion")
-                  .isNull();
-              assertThat(ds.getDataSetStatus())
-                  .as("Status should revert to READY after DELETE saga")
-                  .isEqualTo(DataSetStatus.READY);
-            });
+        .untilAsserted(() -> {
+          DataSet ds =
+              dataSetRepository
+                  .findById(dataSetId)
+                  .orElseThrow(() -> new AssertionError("DataSet not found"));
+          assertThat(ds.getPendingSagaType())
+              .as("pendingSagaType should be null after DELETE saga completion")
+              .isNull();
+          assertThat(ds.getDataSetStatus())
+              .as("Status should revert to READY after DELETE saga")
+              .isEqualTo(DataSetStatus.READY);
+        });
     return dataSetRepository.findById(dataSetId).orElseThrow();
   }
 
@@ -108,16 +105,15 @@ public class SagaInfraVerifier {
     await()
         .atMost(30, SECONDS)
         .pollInterval(2, SECONDS)
-        .untilAsserted(
-            () -> {
-              HttpResponse<String> response = httpGet(frostExternalUrl + "/Things");
-              assertThat(response.statusCode()).isEqualTo(200);
-              assertThat(response.body())
-                  .as(
-                      "FROST should contain a Thing named '%s' from pipeline data flow",
-                      expectedThingName)
-                  .contains(expectedThingName);
-            });
+        .untilAsserted(() -> {
+          HttpResponse<String> response = httpGet(frostExternalUrl + "/Things");
+          assertThat(response.statusCode()).isEqualTo(200);
+          assertThat(response.body())
+              .as(
+                  "FROST should contain a Thing named '%s' from pipeline data flow",
+                  expectedThingName)
+              .contains(expectedThingName);
+        });
   }
 
   private static HttpResponse<String> httpGet(String url) throws Exception {

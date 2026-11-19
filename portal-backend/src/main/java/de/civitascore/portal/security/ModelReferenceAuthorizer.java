@@ -82,12 +82,9 @@ public class ModelReferenceAuthorizer {
           modelRegistryGateway
               .modelIdOf(reference.mintedBy())
               .filter(dataStructureRepository::existsById)
-              .orElseThrow(
-                  () ->
-                      refused(
-                          dataStructureId,
-                          reference.target(),
-                          "minted by no portal data structure"));
+              .orElseThrow(() ->
+                  refused(
+                      dataStructureId, reference.target(), "minted by no portal data structure"));
       toRead.add(owner);
     }
     try {
