@@ -11,8 +11,8 @@ type ConnectorValues = Pick<DatasourceFormDraft, 'connectorType' | 'configuratio
 
 const JSON_INDENT = 2
 
-const toFirstApiCallName = (configuration: ConnectorValues['configuration']) => {
-  const name: unknown = get(configuration, 'apiCalls.0.name')
+const toApiCallName = (configuration: ConnectorValues['configuration'], apiCallIndex: number) => {
+  const name: unknown = get(configuration, `apiCalls.${apiCallIndex}.name`)
   return typeof name === 'string' ? name.trim() : ''
 }
 
@@ -31,13 +31,14 @@ export const isApiCallIncomplete = (values: ConnectorValues) => {
   }
 }
 
-export const toConnectionTestInput = (values: ConnectorValues): ConnectionTestInput | null => {
+// The backend validates the whole connector, so any incomplete API call blocks the test of every API call.
+export const toConnectionTestInput = (values: ConnectorValues, apiCallIndex = 0): ConnectionTestInput | null => {
   if (isApiCallIncomplete(values)) return null
   try {
     const parsed = ConnectorFormToApiSchema.safeParse(values)
     if (!parsed.success) return null
     if (values.connectorType !== CONNECTOR_TYPES.HTTP) return { connector: parsed.data }
-    return { connector: parsed.data, apiCall: toFirstApiCallName(values.configuration) }
+    return { connector: parsed.data, apiCall: toApiCallName(values.configuration, apiCallIndex) }
   } catch {
     // Zod v4: safeParse throws on stale keys
     return null

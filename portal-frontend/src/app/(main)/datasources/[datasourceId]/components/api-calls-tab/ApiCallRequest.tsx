@@ -5,17 +5,18 @@ import { toast } from 'sonner'
 
 import { FormTextArea } from '@/components/form/fields/FormTextArea'
 import { TextField } from '@/components/form/fields/TextField'
+import { HttpMethodBadge } from '@/components/http-method-badge/HttpMethodBadge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { FormControl, FormField, FormItem, FormMessage } from '@/components/ui/form'
-import { InputGroup, InputGroupInput } from '@/components/ui/input-group'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { HTTP_BODY_METHODS, HTTP_METHODS } from '@/const/connectors'
 import { cn } from '@/lib/utils'
 import { HttpMethod } from '@/types/connectors'
 import { getParameterNameCollisionPaths, HttpApiCallsForm } from '@/types/httpApiCalls'
-import { buildApiCallUrl, formatPathWithQuery } from '@/utils/connectors'
+import { buildApiCallUrl } from '@/utils/connectors'
 import { triggerKeepingServerErrors } from '@/utils/form'
 
 import { ApiCallParameterRows } from './ApiCallParameterRows'
@@ -43,7 +44,6 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
   const bodyPath = `${apiCallPath}.body` as const
   const bodyFormState = useFormState({ control: form.control, name: bodyPath })
 
-  const pathWithQuery = formatPathWithQuery(apiCall?.path ?? '', apiCall?.queryParameters ?? [])
   const hasParameters = queryParameters.fields.length > 0 || headers.fields.length > 0
   const method = apiCall?.method ?? HTTP_METHODS.GET
   const hasBody = HTTP_BODY_METHODS.includes(method)
@@ -57,13 +57,13 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
   const revalidateParameterNameCollisions = (editedPath?: string) =>
     triggerKeepingServerErrors(form, [...getParameterNameCollisionPaths(index)], editedPath ? [editedPath] : [])
 
-  // The Content-Type error of the body depends on the headers, so a header edit revalidates it.
+  // The body's Content-Type error depends on the headers, so a header change checks an existing body error again.
   const revalidateBody = () => {
     if (form.getFieldState(bodyPath).error) void triggerKeepingServerErrors(form, bodyPath, [bodyPath])
   }
 
-  // The body check keeps the server errors it finds at its start, so the stale name error must be gone by then.
-  const handleHeaderNameChange = async (editedPath: string) => {
+  // The body check restores the server errors present at its start, so the name check must finish first or its stale error comes back.
+  const handleHeaderChange = async (editedPath?: string) => {
     await revalidateParameterNameCollisions(editedPath)
     revalidateBody()
   }
@@ -75,10 +75,10 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
 
   const handleHeaderRemove = (parameterIndex: number) => {
     headers.remove(parameterIndex)
-    void revalidateParameterNameCollisions()
+    void handleHeaderChange()
   }
 
-  // The backend refuses a body with a method that sends none
+  // A switch to a method without a body clears the body, because the backend refuses one.
   const handleMethodChange = (newMethod: HttpMethod) => {
     form.setValue(`${apiCallPath}.method`, newMethod, { shouldDirty: true })
     if (!HTTP_BODY_METHODS.includes(newMethod)) {
@@ -100,36 +100,12 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
 
   return (
     <Collapsible open={isOpen} onOpenChange={onOpenChange} className="group/request">
-      <div className="group/request-row flex items-center">
-        <CollapsibleTrigger asChild>
-          <button type="button" className="flex items-center gap-6 text-left">
-            <span className="text-sm font-semibold uppercase tracking-wide text-primary">{t('request.title')}</span>
-            <span data-endpoint className="font-mono text-sm text-muted-foreground">
-              {method} {pathWithQuery}
-            </span>
-          </button>
-        </CollapsibleTrigger>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={t('copyUrl')}
-              className="ml-2 size-8 text-muted-foreground opacity-0 hover:opacity-100 focus-visible:opacity-100 group-has-[[data-endpoint]:hover]/request-row:opacity-100"
-              onClick={handleCopyUrl}
-            >
-              <Copy />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{t('copyUrl')}</TooltipContent>
-        </Tooltip>
-        <CollapsibleTrigger asChild>
-          <button type="button" tabIndex={-1} aria-hidden className="flex flex-1 justify-end self-stretch">
-            <ChevronDown className="size-4 group-data-[state=open]/request:rotate-180" />
-          </button>
-        </CollapsibleTrigger>
-      </div>
+      <CollapsibleTrigger asChild>
+        <button type="button" className="flex w-full items-center justify-between text-left">
+          <span className="text-sm font-semibold uppercase tracking-wide text-primary">{t('request.title')}</span>
+          <ChevronDown className="size-4 group-data-[state=open]/request:rotate-180" />
+        </button>
+      </CollapsibleTrigger>
 
       <CollapsibleContent className="flex flex-col gap-4 pt-4">
         <div className="flex flex-col gap-2 mb-2">
@@ -150,14 +126,19 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
                   <SelectTrigger
                     aria-label={t('method.label')}
                     disabled={isDisabled}
-                    className="w-28 rounded-r-none border-0 bg-muted text-primary shadow-none disabled:opacity-100 data-[size=default]:h-full"
+                    className={cn(
+                      'rounded-r-none border-0 shadow-none disabled:opacity-100 data-[size=default]:h-full',
+                      isDisabled ? 'bg-transparent pr-0' : 'bg-muted',
+                    )}
                   >
-                    <SelectValue>{method}</SelectValue>
+                    <SelectValue>
+                      <HttpMethodBadge method={method} />
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {Object.values(HTTP_METHODS).map(option => (
                       <SelectItem key={option} value={option}>
-                        {option}
+                        <HttpMethodBadge method={option} />
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -171,6 +152,21 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
                     disabled={isDisabled}
                   />
                 </FormControl>
+                <InputGroupAddon align="inline-end">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <InputGroupButton
+                        size="icon-sm"
+                        aria-label={t('copyUrl')}
+                        className="text-muted-foreground"
+                        onClick={handleCopyUrl}
+                      >
+                        <Copy />
+                      </InputGroupButton>
+                    </TooltipTrigger>
+                    <TooltipContent>{t('copyUrl')}</TooltipContent>
+                  </Tooltip>
+                </InputGroupAddon>
               </InputGroup>
               <FormMessage />
             </FormItem>
@@ -206,7 +202,7 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
               typeLabel={t('parameters.header')}
               isDisabled={isDisabled}
               onRemove={handleHeaderRemove}
-              onNameChange={handleHeaderNameChange}
+              onNameChange={handleHeaderChange}
               onValueChange={revalidateBody}
               hasHeaderSuggestions
             />

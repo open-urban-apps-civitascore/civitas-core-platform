@@ -435,7 +435,7 @@ const HttpApiCallFormSchema = HttpApiCallBaseFormSchema.superRefine(validatePagi
 
 export const CONTENT_TYPE_REQUIRED_MESSAGE = 'datasources.errors.contentTypeRequired'
 
-// A release and the connection test need a Content-Type with a body; a draft does not.
+// With a body, a release and the connection test need exactly one Content-Type with a value; a draft does not.
 const requireContentType = (apiCall: HttpApiCallBaseFormOutput, ctx: z.RefinementCtx) => {
   if (!apiCall.body.trim()) return
   const contentTypes = apiCall.headers.filter(header => header.name.toLowerCase() === 'content-type')

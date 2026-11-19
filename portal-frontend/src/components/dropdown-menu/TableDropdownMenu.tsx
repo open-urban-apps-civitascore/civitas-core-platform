@@ -22,13 +22,14 @@ type DropDownMenuItem = {
 interface TableDropdownMenuProps {
   menuItems: DropDownMenuItem[]
   classNameDropdownContent?: string
+  triggerLabel?: string
 }
 export const TableDropdownMenu = (props: TableDropdownMenuProps) => {
-  const { menuItems, classNameDropdownContent } = props
+  const { menuItems, classNameDropdownContent, triggerLabel = 'Open menu' } = props
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button className="h-9 w-9" variant="outline" aria-label="Open menu" size="sm">
+        <Button className="h-9 w-9" variant="outline" aria-label={triggerLabel} size="sm">
           <MoreVerticalIcon />
         </Button>
       </DropdownMenuTrigger>

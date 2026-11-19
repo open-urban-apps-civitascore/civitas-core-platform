@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useForm, UseFormReturn } from 'react-hook-form'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -685,6 +686,52 @@ describe('ConnectionTest', () => {
         },
       }),
     )
+  })
+
+  describe('API call menu', () => {
+    const withMethod = (method: string) => ({
+      ...HTTP_CONFIGURATION,
+      apiCalls: [{ ...HTTP_CONFIGURATION.apiCalls[0], method }],
+    })
+
+    it('tests the API call chosen in the menu', async () => {
+      mockApiRequest.mockResolvedValue({ data: testResult() })
+      const user = userEvent.setup()
+      renderConnectionTest({ connectorType: 'HTTP' })
+
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+      expect(screen.getByText('singleApiCall')).toBeInTheDocument()
+      await user.click(screen.getByRole('menuitem', { name: /Get all stations/ }))
+
+      await waitFor(() => expect(mockApiRequest).toHaveBeenCalledTimes(1))
+      expect(mockApiRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ apiCall: 'Get all stations' }) }),
+      )
+    })
+
+    it.each(['PUT', 'PATCH', 'DELETE'])('marks a %s call as changing data', async method => {
+      const user = userEvent.setup()
+      renderConnectionTest({ connectorType: 'HTTP', configuration: withMethod(method) })
+
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+
+      expect(screen.getByRole('menuitem', { name: new RegExp(method) })).toHaveTextContent('changesData')
+    })
+
+    it.each(['GET', 'POST'])('does not mark a %s call as changing data', async method => {
+      const user = userEvent.setup()
+      renderConnectionTest({ connectorType: 'HTTP', configuration: withMethod(method) })
+
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+
+      expect(screen.getByRole('menuitem', { name: new RegExp(method) })).not.toHaveTextContent('changesData')
+    })
+
+    it('offers no menu for a connector without API calls', () => {
+      renderConnectionTest()
+
+      expect(screen.queryByRole('button', { name: 'apiCallMenu' })).not.toBeInTheDocument()
+    })
   })
 
   it('keeps the form clean after a test', async () => {

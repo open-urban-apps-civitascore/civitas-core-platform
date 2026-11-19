@@ -11,6 +11,7 @@ import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 
+import { HttpMethodBadge } from '@/components/http-method-badge/HttpMethodBadge'
 import { StatusBadge } from '@/components/status/status-badge/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -87,13 +88,11 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({ data, onUpdate
   const isApiCallNotFound = data.apiCallName !== undefined && !methodByApiCallName.has(data.apiCallName)
 
   const renderApiCallName = (apiCall: SelectableEntity) => {
-    if (!methodByApiCallName.has(apiCall.name)) {
-      return <span className="text-muted-foreground">{apiCall.name}</span>
-    }
     const method = methodByApiCallName.get(apiCall.name)
+    if (!method) return <span className="text-muted-foreground">{apiCall.name}</span>
     return (
       <>
-        {method && <span className="text-sm font-semibold text-primary">{method}</span>} {apiCall.name}
+        <HttpMethodBadge method={method} /> {apiCall.name}
       </>
     )
   }

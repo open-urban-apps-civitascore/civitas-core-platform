@@ -35,6 +35,13 @@ export const HTTP_METHODS = {
   DELETE: 'DELETE',
 } as const
 
+// Methods whose test run changes data at the source. POST is left out because many APIs use it for queries.
+export const DATA_CHANGING_HTTP_METHODS: readonly HttpMethod[] = [
+  HTTP_METHODS.PUT,
+  HTTP_METHODS.PATCH,
+  HTTP_METHODS.DELETE,
+]
+
 export const HTTP_BODY_METHODS: readonly HttpMethod[] = [HTTP_METHODS.POST, HTTP_METHODS.PATCH, HTTP_METHODS.PUT]
 
 export const MAX_HTTP_BODY_LENGTH = 65536

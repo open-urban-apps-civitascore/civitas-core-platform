@@ -31,6 +31,7 @@
     "loadingItems": "Lädt {item} ...",
     "form": "Formular",
     "actions": {
+      "discard": "Verwerfen",
       "submit": "Speichern",
       "apply": "Übernehmen",
       "cancel": "Abbrechen",
@@ -1101,6 +1102,7 @@
       "unnamed": "Unbenannter API-Aufruf",
       "collapseAll": "Alle zuklappen",
       "expandAll": "Alle aufklappen",
+      "moreActions": "Weitere Aktionen für {name}",
       "request": {
         "title": "Request",
         "question": "Welcher Endpunkt soll aufgerufen werden?"
@@ -1320,6 +1322,9 @@
         "connecting": "Verbindung wird aufgebaut …",
         "outdatedPending": "Die Konfiguration wurde geändert. Der laufende Verbindungstest wird verworfen. Danach können Sie erneut testen.",
         "testAgain": "Erneut testen",
+        "apiCallMenu": "API-Aufruf zum Testen wählen",
+        "singleApiCall": "Einzelnen API-Aufruf testen",
+        "changesData": "ändert Daten",
         "success": "Verbindung erfolgreich hergestellt",
         "failure": "Verbindung fehlgeschlagen",
         "cause": "Ursache:",
@@ -1687,7 +1692,9 @@
       "outputStatus": "Status Ausgangs-Datenstruktur"
     },
     "entitySelector": {
-      "errorLoading": "Fehler beim Laden der Entitäten"
+      "clearSelection": "Auswahl aufheben",
+      "errorLoading": "Fehler beim Laden der Entitäten",
+      "selectEntity": "Auswählen"
     },
     "validation": {
       "results": "Validierungsergebnisse",

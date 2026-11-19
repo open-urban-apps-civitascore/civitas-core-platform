@@ -5,11 +5,12 @@ import { get, UseFormReturn, useWatch } from 'react-hook-form'
 import { TableDropdownMenu } from '@/components/dropdown-menu/TableDropdownMenu'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { API_CALL_SECTIONS } from '@/const/connectors'
+import { API_CALL_SECTIONS, HTTP_METHODS } from '@/const/connectors'
 import { cn } from '@/lib/utils'
 import { ApiCallSection, HttpApiCallsForm } from '@/types/httpApiCalls'
 import { formatPathWithQuery } from '@/utils/connectors'
 
+import { ApiCallHeader } from './ApiCallHeader'
 import { ApiCallPagination } from './ApiCallPagination'
 import { ApiCallRequest } from './ApiCallRequest'
 
@@ -68,30 +69,48 @@ export const ApiCallItem = (props: ApiCallItemProps) => {
 
   const handleToggleAll = () => onCollapsedSectionsChange(new Set(isAnySectionOpen ? API_CALL_SECTIONS : []))
 
+  const header = (
+    <ApiCallHeader
+      method={apiCall?.method ?? HTTP_METHODS.GET}
+      name={displayName}
+      pathWithQuery={pathWithQuery}
+      dataStructureName={dataStructureName}
+      isOpen={isEditing}
+    />
+  )
+
+  // Closing through the header works like Apply: the changes stay in the form.
+  const toggleHeader = (
+    <button
+      type="button"
+      aria-expanded={isEditing}
+      className="flex min-w-0 flex-1 text-left"
+      onClick={isEditing ? onClose : onEdit}
+    >
+      {header}
+    </button>
+  )
+
+  const actionsMenu = !isDisabled && (
+    <TableDropdownMenu
+      menuItems={[{ label: tActions('delete'), icon: Trash2, onClick: onDelete }]}
+      triggerLabel={t('moreActions', { name: displayName })}
+    />
+  )
+
   if (!isEditing) {
     return (
-      <div className={cn('flex items-center gap-4 hover:bg-accent p-2', borderClassName)}>
-        <button type="button" className="flex flex-1 items-center gap-12 text-left" onClick={onEdit}>
-          <span className="text-sm font-semibold text-primary">{apiCall?.method}</span>
-          <span className="flex flex-col">
-            <span className="font-semibold">{displayName}</span>
-            <span className="font-mono text-sm text-muted-foreground">
-              {pathWithQuery}
-              {dataStructureName && ` → ${dataStructureName}`}
-            </span>
-          </span>
-        </button>
-        {!isDisabled && (
-          <TableDropdownMenu menuItems={[{ label: tActions('delete'), icon: Trash2, onClick: onDelete }]} />
-        )}
+      <div className={cn('flex items-center gap-3 hover:bg-accent p-2', borderClassName)}>
+        {toggleHeader}
+        {actionsMenu}
       </div>
     )
   }
 
   return (
     <div className={cn('-mx-2 flex flex-col gap-4 px-2', borderClassName)}>
-      <div className="flex items-center justify-between">
-        <span className="font-semibold">{displayName}</span>
+      <div className="flex items-center gap-3">
+        {toggleHeader}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button type="button" variant="outline" size="icon" aria-label={toggleAllLabel} onClick={handleToggleAll}>
@@ -100,6 +119,7 @@ export const ApiCallItem = (props: ApiCallItemProps) => {
           </TooltipTrigger>
           <TooltipContent>{toggleAllLabel}</TooltipContent>
         </Tooltip>
+        {actionsMenu}
       </div>
 
       <ApiCallRequest
@@ -118,22 +138,16 @@ export const ApiCallItem = (props: ApiCallItemProps) => {
         onOpenChange={isOpen => handleSectionOpenChange('pagination', isOpen)}
       />
 
-      <div className="flex gap-2 mt-4">
-        {isDisabled ? (
+      {!isDisabled && (
+        <div className="flex gap-2 mt-4">
           <Button type="button" onClick={onClose}>
-            {tActions('close')}
+            {tActions('apply')}
           </Button>
-        ) : (
-          <>
-            <Button type="button" onClick={onClose}>
-              {tActions('apply')}
-            </Button>
-            <Button type="button" variant="secondary" onClick={onCancel}>
-              {tActions('cancel')}
-            </Button>
-          </>
-        )}
-      </div>
+          <Button type="button" variant="secondary" onClick={onCancel}>
+            {tActions('discard')}
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
