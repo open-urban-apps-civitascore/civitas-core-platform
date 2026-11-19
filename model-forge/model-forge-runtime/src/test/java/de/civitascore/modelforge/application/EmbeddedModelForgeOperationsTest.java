@@ -997,6 +997,17 @@ class EmbeddedModelForgeOperationsTest {
     }
 
     @Test
+    void copyVersion_minorOfAnElementHeldByItsGrouping_isRefused() {
+        when(registry.resolveReference(ELEMENT_TO_COPY)).thenReturn(Optional.of(ELEMENT_TO_COPY + ":1.0.0"));
+        when(registry.ownedMemberUrns(GROUPING_OF_ELEMENT, "1.0.0")).thenReturn(List.of(ELEMENT_TO_COPY + ":1.0.0"));
+
+        assertThatThrownBy(() -> operations.copyVersion(
+                new CopyVersionCommand(new ArtifactId(ELEMENT_TO_COPY + ":1.0.0"), VersionBump.MINOR, null)))
+            .isInstanceOf(IllegalArgumentException.class);
+        verify(registry, never()).copyVersion(any(), any(), any(), any(), any());
+    }
+
+    @Test
     void copyVersion_publishesBothCopiesOnlyThroughTheAfterCommitHook() {
         stubElementWithGroupingAhead();
         doNothing().when(registry).afterCommit(any());

@@ -57,6 +57,15 @@ class ContractTypesTest {
     }
 
     @Test
+    void aCopyIsAMajorOrAMinorCountedFromAnExactVersion() {
+        ArtifactId id = new ArtifactId("urn:core:platform:civitas:datastructure:common:6ddf8001-3ba6-83db-8d23-b547419c1ff2");
+        assertThatThrownBy(() -> new CopyVersionCommand(id, VersionBump.PATCH, null))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new CopyVersionCommand(id, VersionBump.MINOR, "latest"))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void importSchemaCommandDefaultsItsChangeClass() throws Exception {
         var schema = objectMapper.readTree("{\"type\":\"object\"}");
 

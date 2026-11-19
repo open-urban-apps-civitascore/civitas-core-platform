@@ -499,6 +499,7 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
 
         String copy = modelForge.copyVersion(new CopyVersionCommand(new ArtifactId(first), VersionBump.MINOR, null))
             .artifactId().value();
+        assertThat(registry.resolveReference(structure)).contains(UrnParser.withVersion(structure, "2.0.0"));
         String minorOfTwo = modelForge.copyVersion(
             new CopyVersionCommand(new ArtifactId(first), VersionBump.MINOR, "2.0.0")).artifactId().value();
 
