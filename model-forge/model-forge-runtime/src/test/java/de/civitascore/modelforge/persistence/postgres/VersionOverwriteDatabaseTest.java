@@ -219,6 +219,57 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
+    @DisplayName("An unlink that waits for a concurrent link keeps the member that link added")
+    void unlinkDuringAConcurrentLinkKeepsTheLinkedMember() throws Exception {
+        String dataSet = createDataSet("Weather");
+        String linked = createFrostSink("Linked");
+        String unlinked = createFrostSink("Unlinked");
+        modelForge.linkToDataSet(new ArtifactId(dataSet), new ArtifactId(unlinked));
+        var linkWritten = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+
+        // The common pool may have a single worker, which the blocked link would hold.
+        try (ExecutorService writes = Executors.newFixedThreadPool(2)) {
+            CompletableFuture<Void> link = CompletableFuture.runAsync(() -> registry.inTransaction(() -> {
+                modelForge.linkToDataSet(new ArtifactId(dataSet), new ArtifactId(linked));
+                linkWritten.countDown();
+                await(release);
+                return null;
+            }), writes);
+            await(linkWritten);
+            CompletableFuture<Void> unlink = CompletableFuture.runAsync(
+                () -> modelForge.unlinkFromDataSet(new ArtifactId(dataSet), new ArtifactId(unlinked)), writes);
+            awaitAdvisoryLockWaiter();
+            release.countDown();
+            link.get(30, TimeUnit.SECONDS);
+            unlink.get(30, TimeUnit.SECONDS);
+        }
+
+        String manifest = UrnParser.logicalUrn(dataSet);
+        assertThat(registry.dataSetMemberships(linked)).containsExactly(manifest);
+        assertThat(registry.dataSetMemberships(unlinked)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("An XSD Element is refused by the overwrite, with XSD content and with JSON Schema content")
+    void overwriteRefusesAnXsdElement() {
+        String xsd = registry.storeXsdElement(urns.mintElement(), """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:example:reading"/>
+            """);
+        var before = snapshot();
+
+        assertThatThrownBy(() -> modelForge.overwriteVersion(new OverwriteVersionCommand(new ArtifactId(xsd),
+            ArtifactKind.ELEMENT, mapper.getNodeFactory().textNode("""
+                <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:example:other"/>
+                """), null)))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> modelForge.overwriteVersion(new OverwriteVersionCommand(new ArtifactId(xsd),
+            ArtifactKind.ELEMENT, mapper.readTree(STATION), null)))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
     @DisplayName("An import overwrite keeps the grouping version, and members another version holds stay")
     void importOverwriteKeepsGroupingVersionAndLeavesSharedMembersAlone() {
         String first = library(null, "Station", STATION, "Sensor", SENSOR);

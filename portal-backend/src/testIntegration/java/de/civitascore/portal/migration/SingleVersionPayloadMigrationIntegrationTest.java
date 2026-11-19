@@ -207,6 +207,19 @@ class SingleVersionPayloadMigrationIntegrationTest {
             .formatted(SINK));
   }
 
+  @Test
+  void migrate_refusesATextRepresentationThatPinsAPayloadArtifact() {
+    assertRefused(
+        "pin_in_text",
+        "pins an artifact of a single-version kind",
+        """
+        UPDATE model_forge.artifact_representation
+        SET content_text = '<xs:import namespace="%s:1.1.0"/>'
+        WHERE id = 'c5000000-0000-4000-8000-000000000091'
+        """
+            .formatted(SINK));
+  }
+
   /** Rows a migration that stopped part way would leave half-rewritten. */
   private void assertRefused(String database, String reason, String corruption) {
     jdbc.sql("CREATE DATABASE " + database).update();
