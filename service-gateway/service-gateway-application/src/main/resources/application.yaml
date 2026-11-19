@@ -1,0 +1,61 @@
+# Service gateway, spec specs/2649-service-gateway.md. Every value has the secure default of
+# section 7; the Helm values of civitas-core-deployment override them.
+spring:
+  application:
+    name: service-gateway
+  threads:
+    virtual:
+      enabled: true
+  main:
+    banner-mode: off
+  autoconfigure:
+    # No /error page of Spring Boot: Tomcat errors go to ProblemErrorReportValve, which answers
+    # with an RFC 9457 problem (AC-8).
+    exclude: org.springframework.boot.webmvc.autoconfigure.error.ErrorMvcAutoConfiguration
+
+server:
+  port: 8080
+  # Room for X-Userinfo and the scope headers of OPA (about 7,000 scope ids). Tomcat keeps a buffer
+  # of this size per connection, so do not raise it without need. Above it: 400.
+  max-http-request-header-size: 256KB
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-exception: false
+    whitelabel:
+      enabled: false
+
+# Probes and Prometheus on their own port. APISIX has no route to it.
+management:
+  server:
+    port: 8081
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,moduleDependencies
+        # Down when stdout fails: writes get 503 until a restart, so Kubernetes restarts the pod.
+        liveness:
+          include: livenessState,accessLog
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+gateway:
+  modules:
+    disabled: []
+  limits:
+    body-size: 64KB
+    max-page-size: 500
+    # All request bodies that the core holds in memory at the same time; a request whose body
+    # does not fit gets 503. Default (when not set): a quarter of the maximum heap.
+    # buffered-bodies: 64MB

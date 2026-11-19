@@ -3,7 +3,7 @@
 # update-portal-dev.sh – FOR DOCKER!
 # ----------------------------------------------------------------------------
 # Rebuild + hot-reload individual application containers (portal-frontend,
-# portal-backend, config-adapter) WITHOUT re-running the full start-portal-dev.sh.
+# portal-backend, config-adapter, service-gateway) WITHOUT re-running the full start-portal-dev.sh.
 #
 # The dev stack runs production builds inside containers (no hot reload), so a
 # source change only shows up after the image is rebuilt AND the container is
@@ -17,13 +17,16 @@
 #                       in the cache — then rebuild the image.
 #   - config-adapter  : same as the backend (pre-built fat JAR via -Pdist); also recreates the
 #                       connection tester.
+#   - service-gateway : the Dockerfile copies a pre-built jar (profile "health"), so we
+#                       build the jar first, then rebuild the image.
 #
 # In every case the container is recreated with --force-recreate, because a
 # plain `docker compose up -d` keeps the old container when the image tag is
 # unchanged and would silently run the old code.
 #
 # Usage:
-#   ./update-portal-dev.sh                 # rebuild + reload all three
+#   ./update-portal-dev.sh                 # rebuild + reload all four
+#   ./update-portal-dev.sh -g              # only the service gateway
 #   ./update-portal-dev.sh -f              # only the frontend
 #   ./update-portal-dev.sh -b -c           # backend + config-adapter
 #   ./update-portal-dev.sh -b --skip-model-forge   # backend, reuse the cached model-forge
@@ -58,6 +61,7 @@ DEV_VERSION="1.0.0-dev"                     # revision for portal-model / config
 DO_FRONTEND=false
 DO_BACKEND=false
 DO_CONFIG=false
+DO_GATEWAY=false
 NO_CLEAN=false
 SKIP_MODEL_FORGE=false
 component_selected=false
@@ -67,13 +71,14 @@ usage() {
 Usage: $(basename "$0") [COMPONENTS] [OPTIONS]
 
 Rebuild and reload selected dev-stack app containers. With no component given,
-all three are rebuilt.
+all four are rebuilt.
 
 Components:
   -f, --frontend         portal-frontend
   -b, --backend          portal-backend (rebuilds model-forge too)
   -c, --config-adapter   config-adapter and the connection tester
-  -a, --all              all three (explicit)
+  -g, --service-gateway  service gateway
+  -a, --all              all four (explicit)
 
 Options:
   --skip-model-forge     with --backend, do NOT rebuild model-forge — use when only
@@ -89,7 +94,8 @@ while [ $# -gt 0 ]; do
         -f|--frontend)        DO_FRONTEND=true; component_selected=true ;;
         -b|--backend)         DO_BACKEND=true;  component_selected=true ;;
         -c|--config-adapter)  DO_CONFIG=true;   component_selected=true ;;
-        -a|--all)             DO_FRONTEND=true; DO_BACKEND=true; DO_CONFIG=true; component_selected=true ;;
+        -g|--service-gateway) DO_GATEWAY=true;  component_selected=true ;;
+        -a|--all)             DO_FRONTEND=true; DO_BACKEND=true; DO_CONFIG=true; DO_GATEWAY=true; component_selected=true ;;
         --skip-model-forge)   SKIP_MODEL_FORGE=true ;;
         --no-clean)           NO_CLEAN=true ;;
         -h|--help)            usage; exit 0 ;;
@@ -100,7 +106,7 @@ done
 
 # Default: rebuild everything when no component was named.
 if [ "$component_selected" = "false" ]; then
-    DO_FRONTEND=true; DO_BACKEND=true; DO_CONFIG=true
+    DO_FRONTEND=true; DO_BACKEND=true; DO_CONFIG=true; DO_GATEWAY=true
 fi
 
 if [ "$NO_CLEAN" = "true" ]; then MVN_CLEAN=""; else MVN_CLEAN="clean"; fi
@@ -176,7 +182,7 @@ wait_healthy() {
 
 echo "======================================================"
 echo "CIVITAS/CORE Platform - Update dev containers"
-echo "  frontend=$DO_FRONTEND  backend=$DO_BACKEND  config-adapter=$DO_CONFIG"
+echo "  frontend=$DO_FRONTEND  backend=$DO_BACKEND  config-adapter=$DO_CONFIG  service-gateway=$DO_GATEWAY"
 [ "$NO_CLEAN" = "true" ] && echo "  (incremental build: no 'clean')"
 echo "======================================================"
 echo
@@ -220,6 +226,15 @@ if [ "$DO_BACKEND" = "true" ]; then
     mvn_in_container "$PROJECT_ROOT/portal-backend" $MVN_CLEAN package -DskipTests -DskipITs \
         -Dconfig-adapter.version=$DEV_VERSION -Dportal-model.version=$DEV_VERSION -Dmodel-forge.version=$DEV_VERSION -q
     rebuild_image_and_recreate portal-backend civitas-portal-backend
+    echo
+fi
+
+# ---- service gateway (pre-built jar, profile "health") ----------------------
+if [ "$DO_GATEWAY" = "true" ]; then
+    echo "== service-gateway =="
+    echo "  Building service-gateway jar (containerized Maven)..."
+    mvn_in_container "$PROJECT_ROOT/service-gateway" $MVN_CLEAN package -DskipTests -DskipITs -q
+    rebuild_image_and_recreate service-gateway civitas-service-gateway
     echo
 fi
 
