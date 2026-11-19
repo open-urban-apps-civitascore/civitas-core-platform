@@ -17,7 +17,20 @@
       "enabled": true,
       "publicClient": true,
       "standardFlowEnabled": false,
-      "directAccessGrantsEnabled": true
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "apisix-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "apisix-validator",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     },
     {
       "clientId": "edge-short",
@@ -25,7 +38,22 @@
       "publicClient": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": true,
-      "attributes": { "access.token.lifespan": "5" }
+      "attributes": {
+        "access.token.lifespan": "5"
+      },
+      "protocolMappers": [
+        {
+          "name": "apisix-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "apisix-validator",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -36,7 +64,13 @@
       "emailVerified": true,
       "firstName": "Edge",
       "lastName": "User",
-      "credentials": [{ "type": "password", "value": "edge-test-password", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "edge-test-password",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

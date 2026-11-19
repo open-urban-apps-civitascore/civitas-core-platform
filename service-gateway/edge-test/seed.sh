@@ -100,4 +100,10 @@ route service-gateway-upstream-check gateway-echo:8080 "/upstream-check" service
   "service-gateway-upstream-check.edge.svc.cluster.local" "" \
   '{"active":{"type":"http","http_path":"/health","healthy":{"interval":2,"successes":1},"unhealthy":{"interval":2,"http_failures":3,"tcp_failures":3,"timeouts":3}}}'
 
+# Reference: the same check with the IP of the echo service as node.
+ECHO_IP=$(getent hosts gateway-echo | awk '{print $1; exit}')
+route service-gateway-upstream-check-ip "$ECHO_IP:8080" "/upstream-check" service-gateway-upstream-check \
+  "service-gateway-upstream-check-ip.edge.svc.cluster.local" "" \
+  '{"active":{"type":"http","http_path":"/health","healthy":{"interval":2,"successes":1},"unhealthy":{"interval":2,"http_failures":3,"tcp_failures":3,"timeouts":3}}}'
+
 echo "Seed done."
