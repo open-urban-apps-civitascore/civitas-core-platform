@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mockApiError } from '@/__mocks__/errors/apiError.mock'
+import { datastructureVersionQueryKey } from '@/app/services/api/datastructures/versions/clientRequests'
 import { apiRequest } from '@/app/services/api/request/apiRequest'
 import { cls, diagram } from '@/test-support/datastructureFixtures'
 import {
@@ -125,10 +126,10 @@ const renderEditorHook = (datastructure: Datastructure, options: RenderOptions =
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
-  const rendered = renderHook(
-    props => useDatastructureEditor({ ...props, datastructure, isPageReadOnly, canRelease }),
-    { wrapper, initialProps: { isEnabled } },
-  )
+  const rendered = renderHook(props => useDatastructureEditor({ ...props, isPageReadOnly, canRelease }), {
+    wrapper,
+    initialProps: { isEnabled, datastructure },
+  })
   return { ...rendered, queryClient }
 }
 
@@ -282,7 +283,7 @@ describe('useDatastructureEditor', () => {
     const { result, rerender } = renderEditorHook(twoVersions, { isEnabled: false })
     await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v2'))
 
-    rerender({ isEnabled: true })
+    rerender({ isEnabled: true, datastructure: twoVersions })
     await respond('v2')
 
     await waitFor(() => expect(result.current.isActiveSessionReady).toBe(true))
@@ -297,6 +298,120 @@ describe('useDatastructureEditor', () => {
     act(() => result.current.sessionManager.removeSession('v1'))
 
     await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v2'))
+  })
+
+  describe('after a page refresh', () => {
+    type Rendered = ReturnType<typeof renderEditorHook>
+
+    const refresh = (rerender: Rendered['rerender'], versions: DatastructureVersionSummary[]) =>
+      act(() => rerender({ isEnabled: true, datastructure: datastructureOf(versions) }))
+
+    const renderActiveLoaded = async () => {
+      const rendered = renderEditorHook(twoVersions)
+      await respond('v2')
+      await waitFor(() => expect(rendered.result.current.isActiveSessionReady).toBe(true))
+      return rendered
+    }
+
+    const sessionIds = (result: Rendered['result']) => result.current.sessionManager.sessions.map(({ id }) => id)
+
+    it('adds new versions as unloaded sessions by version number behind the new tabs', async () => {
+      const { result, rerender } = await renderActiveLoaded()
+      act(() => result.current.startEmptyVersion())
+      const newId = result.current.sessionManager.activeSessionId
+
+      refresh(rerender, [
+        summaryOf('v1', '1.0.0'),
+        summaryOf('v2', '2.0.0'),
+        summaryOf('v3', '3.0.0'),
+        summaryOf('v15', '1.5.0'),
+      ])
+
+      await waitFor(() => expect(sessionIds(result)).toEqual([newId, 'v3', 'v2', 'v15', 'v1']))
+      expect(result.current.sessionManager.sessions[1]).toMatchObject({ name: 'Version 3.0.0', isLoaded: false })
+      expect(result.current.sessionManager.activeSessionId).toBe(newId)
+    })
+
+    it('removes a deleted version with its cached response and activates the first session', async () => {
+      const { result, rerender, queryClient } = await renderActiveLoaded()
+      act(() => result.current.selectVersion('v1'))
+      await respond('v1')
+      await waitFor(() => expect(result.current.isActiveSessionReady).toBe(true))
+      expect(queryClient.getQueryData(datastructureVersionQueryKey(DATASTRUCTURE_ID, 'v1'))).toBeDefined()
+
+      refresh(rerender, [summaryOf('v2', '2.0.0')])
+
+      await waitFor(() => expect(sessionIds(result)).toEqual(['v2']))
+      expect(result.current.sessionManager.activeSessionId).toBe('v2')
+      expect(queryClient.getQueryData(datastructureVersionQueryKey(DATASTRUCTURE_ID, 'v1'))).toBeUndefined()
+    })
+
+    it('keeps the unsaved changes and the active session when another version is deleted', async () => {
+      const { result, rerender } = await renderActiveLoaded()
+      act(() => result.current.setDescription('v2', 'Changed'))
+
+      refresh(rerender, [summaryOf('v2', '2.0.0')])
+
+      await waitFor(() => expect(sessionIds(result)).toEqual(['v2']))
+      expect(result.current.sessionManager.sessions[0]).toMatchObject({ isLoaded: true, isDirty: true })
+      expect(result.current.getVersionMetadata('v2').description).toBe('Changed')
+      expect(result.current.sessionManager.activeSessionId).toBe('v2')
+    })
+
+    it('keeps a just created version until the version list contains it and removes it once it is deleted', async () => {
+      const { result, rerender } = await renderActiveLoaded()
+      act(() => result.current.startEmptyVersion())
+      await act(async () => {
+        await result.current.saveAllVersions()
+      })
+
+      refresh(rerender, [summaryOf('v1', '1.0.0'), summaryOf('v2', '2.0.0')])
+      expect(sessionIds(result)).toEqual([SERVER_ID, 'v2', 'v1'])
+      expect(result.current.isNewVersion(SERVER_ID)).toBe(false)
+
+      refresh(rerender, [summaryOf('v1', '1.0.0'), summaryOf('v2', '2.0.0'), summaryOf(SERVER_ID, '9.0.0')])
+      expect(sessionIds(result)).toEqual([SERVER_ID, 'v2', 'v1'])
+      expect(result.current.isNewVersion(SERVER_ID)).toBe(false)
+
+      refresh(rerender, [summaryOf('v1', '1.0.0'), summaryOf('v2', '2.0.0')])
+      await waitFor(() => expect(sessionIds(result)).toEqual(['v2', 'v1']))
+    })
+
+    it('updates the tab label and keeps the model name', async () => {
+      const { result, rerender } = await renderActiveLoaded()
+
+      refresh(rerender, [summaryOf('v1', '1.0.0'), summaryOf('v2', '2.1.0')])
+
+      await waitFor(() => expect(result.current.sessionManager.sessions[0].name).toBe('Version 2.1.0'))
+      const [session] = result.current.sessionManager.sessions
+      expect(session.isLoaded && session.diagram.name).toBe('Model v2')
+    })
+
+    it('takes the saved description and status of the refreshed list and keeps the changed ones', async () => {
+      const { result, rerender } = await renderActiveLoaded()
+      act(() => result.current.setDescription('v2', 'Changed'))
+
+      refresh(rerender, [
+        { ...summaryOf('v1', '1.0.0'), description: 'From server' },
+        {
+          ...summaryOf('v2', '2.0.0'),
+          description: 'From server',
+          dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.AVAILABLE,
+        },
+      ])
+
+      expect(result.current.getVersionMetadata('v1')).toEqual({
+        description: 'From server',
+        status: DATASTRUCTURE_STATUS_TYPES.DRAFT,
+      })
+      expect(result.current.getVersionMetadata('v2')).toEqual({
+        description: 'Changed',
+        status: DATASTRUCTURE_STATUS_TYPES.AVAILABLE,
+      })
+      expect(result.current.isModelReadOnly('v2')).toBe(true)
+      act(() => result.current.setDescription('v2', 'From server'))
+      expect(result.current.sessionManager.sessions.find(session => session.id === 'v2')?.isDirty).toBe(false)
+    })
   })
 
   describe('description, status and unsaved changes', () => {
@@ -596,7 +711,7 @@ describe('useDatastructureEditor', () => {
       expect(sessionOf(result, 'v1')).toMatchObject({ isDirty: false, name: 'Version 9.0.0' })
       expect(result.current.getVersionMetadata('v1').description).toBe('Changed')
       expect(result.current.hasUnsavedVersions).toBe(false)
-      expect(queryClient.getQueryData([`datastructures/${DATASTRUCTURE_ID}/versions`, 'v1'])).toMatchObject({
+      expect(queryClient.getQueryData(datastructureVersionQueryKey(DATASTRUCTURE_ID, 'v1'))).toMatchObject({
         data: { id: 'v1', version: '9.0.0', description: 'Changed' },
       })
       expect(result.current.loadedVersions.v1.version).toBe('9.0.0')
@@ -675,7 +790,7 @@ describe('useDatastructureEditor', () => {
       expect(savedSession).toMatchObject({ id: SERVER_ID, name: 'Version 9.0.0', isLoaded: true, isDirty: false })
       expect(result.current.sessionManager.sessions.some(session => session.id === newId)).toBe(false)
       expect(result.current.sessionManager.activeSessionId).toBe(SERVER_ID)
-      expect(queryClient.getQueryData([`datastructures/${DATASTRUCTURE_ID}/versions`, SERVER_ID])).toMatchObject({
+      expect(queryClient.getQueryData(datastructureVersionQueryKey(DATASTRUCTURE_ID, SERVER_ID))).toMatchObject({
         data: { id: SERVER_ID },
       })
       expect(toast.success).toHaveBeenCalledWith('messages.versionsSaved')

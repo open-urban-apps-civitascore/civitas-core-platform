@@ -2,10 +2,11 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import {
+  datastructureVersionQueryKey,
   useCreateDatastructureVersion,
   useGetDatastructureVersion,
   useStatusUpdateDatastructureVersion,
@@ -16,6 +17,7 @@ import { hasInvalidNamesInDiagram } from '@/components/datastructure-editor/serv
 import { rootFailureMessage } from '@/components/datastructure-editor/services/rootFailureMessage'
 import { createEmptySession, isLoadedSession } from '@/components/datastructure-editor/services/sessionService'
 import type {
+  DiagramSession,
   DirtyField,
   LoadedDiagramSession,
   UnloadedDiagramSession,
@@ -88,6 +90,36 @@ const createUnloadedSession = (version: DatastructureVersionSummary, label: stri
   created: new Date(version.createdAt),
 })
 
+// Index before the next version in sort order that already has a session, otherwise the end.
+const insertionIndex = (sortedVersions: DatastructureVersionSummary[], index: number, sessionIds: string[]) => {
+  const nextExistingId = sortedVersions.slice(index + 1).find(next => sessionIds.includes(next.id))?.id
+  return nextExistingId ? sessionIds.indexOf(nextExistingId) : sessionIds.length
+}
+
+// Description and status come from the refreshed versions, unless they are still unsaved (for example after a failed save).
+const mergeRefreshedMetadata = (
+  previous: Record<string, VersionMetadata>,
+  sortedVersions: DatastructureVersionSummary[],
+  sessions: DiagramSession[],
+): Record<string, VersionMetadata> => ({
+  ...previous,
+  ...Object.fromEntries(
+    sortedVersions.map(version => {
+      const saved = metadataOf(version)
+      const current = previous[version.id]
+      const dirtyFields = sessions.find(session => session.id === version.id)?.dirtyFields
+      if (!current || !dirtyFields) return [version.id, saved]
+      return [
+        version.id,
+        {
+          description: dirtyFields.has('description') ? current.description : saved.description,
+          status: dirtyFields.has('status') ? current.status : saved.status,
+        },
+      ]
+    }),
+  ),
+})
+
 export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   const { datastructure, isEnabled, isPageReadOnly, canRelease } = input
   const tCommon = useTranslations('common')
@@ -107,8 +139,10 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     markFieldClean,
     markSessionClean,
     markSessionDirty,
+    removeSession,
     sessions,
     switchToSession,
+    updateSessionName,
   } = sessionManager
   const [loadedVersions, setLoadedVersions] = useState<Record<string, DatastructureVersion>>({})
   const [savedMetadata, setSavedMetadata] = useState<Record<string, VersionMetadata>>({})
@@ -128,17 +162,49 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     [sortedVersions],
   )
 
+  const latestSessions = useRef(sessions)
+  useLayoutEffect(() => {
+    latestSessions.current = sessions
+  }, [sessions])
+  const previousSummaryIds = useRef<Set<string> | null>(null)
+  const draftLabel = tCommon('status.DRAFT')
+
+  // Brings the sessions in line with the version list, initially and after every page refresh.
   useEffect(() => {
+    const currentSessions = latestSessions.current
+    const summaryIds = new Set(sortedVersions.map(version => version.id))
+    const deletedIds = [...(previousSummaryIds.current ?? [])].filter(id => !summaryIds.has(id))
+    previousSummaryIds.current = summaryIds
+
+    deletedIds.forEach(id => {
+      removeSession(id)
+      queryClient.removeQueries({ queryKey: datastructureVersionQueryKey(datastructure.id, id) })
+    })
+
+    const sessionIds = currentSessions.map(session => session.id).filter(id => !deletedIds.includes(id))
     sortedVersions.forEach((version, index) => {
-      addSession(createUnloadedSession(version, versionLabel(version.version, tCommon('status.DRAFT'))), { index })
+      const label = versionLabel(version.version, draftLabel)
+      const session = currentSessions.find(candidate => candidate.id === version.id)
+      if (session) {
+        if (session.name !== label) updateSessionName(version.id, label)
+        return
+      }
+      const position = insertionIndex(sortedVersions, index, sessionIds)
+      sessionIds.splice(position, 0, version.id)
+      addSession(createUnloadedSession(version, label), { index: position })
     })
-    const addMissingMetadata = (previous: Record<string, VersionMetadata>) => ({
-      ...Object.fromEntries(sortedVersions.map(version => [version.id, metadataOf(version)])),
+
+    setPendingServerIds(previous => {
+      const remaining = new Set([...previous].filter(id => !summaryIds.has(id)))
+      return remaining.size === previous.size ? previous : remaining
+    })
+
+    setSavedMetadata(previous => ({
       ...previous,
-    })
-    setSavedMetadata(addMissingMetadata)
-    setMetadata(addMissingMetadata)
-  }, [sortedVersions, addSession, tCommon])
+      ...Object.fromEntries(sortedVersions.map(version => [version.id, metadataOf(version)])),
+    }))
+    setMetadata(previous => mergeRefreshedMetadata(previous, sortedVersions, currentSessions))
+  }, [sortedVersions, draftLabel, datastructure.id, queryClient, addSession, removeSession, updateSessionName])
 
   const firstSessionId = sessions[0]?.id
   useEffect(() => {
@@ -227,12 +293,12 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   )
 
   const startEmptyVersion = useCallback(() => {
-    const session = createEmptySession(tCommon('status.DRAFT'))
+    const session = createEmptySession(draftLabel)
     addSession(session, { index: 0, shouldActivate: true })
     setSavedMetadata(previous => ({ ...previous, [session.id]: NEW_VERSION_METADATA }))
     setMetadata(previous => ({ ...previous, [session.id]: NEW_VERSION_METADATA }))
     markSessionDirty(session.id, 'model')
-  }, [addSession, markSessionDirty, tCommon])
+  }, [addSession, draftLabel, markSessionDirty])
 
   const isSavedAvailable = useCallback(
     (versionId: string) =>
@@ -325,13 +391,13 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   }
 
   const rememberSavedVersion = (version: DatastructureVersion) => {
-    queryClient.setQueryData([`datastructures/${datastructure.id}/versions`, version.id], { data: version })
+    queryClient.setQueryData(datastructureVersionQueryKey(datastructure.id, version.id), { data: version })
     setSavedMetadata(previous => ({ ...previous, [version.id]: metadataOf(version) }))
     setMetadata(previous => ({ ...previous, [version.id]: metadataOf(version) }))
     setLoadedVersions(previous => ({ ...previous, [version.id]: version }))
   }
 
-  const labelOf = (version: DatastructureVersion) => versionLabel(version.version, tCommon('status.DRAFT'))
+  const labelOf = (version: DatastructureVersion) => versionLabel(version.version, draftLabel)
 
   const savedSessionOf = (version: DatastructureVersion) => ({
     ...buildSessionFromVersion(version, version.id),

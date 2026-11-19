@@ -51,6 +51,13 @@ type UseGetDatastructureVersionOptions = {
   versionId: string
   isEnabled?: boolean
 }
+const datastructureVersionsKey = (datastructureId: string) => `datastructures/${datastructureId}/versions`
+
+export const datastructureVersionQueryKey = (datastructureId: string, versionId: string) => [
+  datastructureVersionsKey(datastructureId),
+  versionId,
+]
+
 export const useGetDatastructureVersion = ({
   datastructureId,
   versionId,
@@ -58,7 +65,7 @@ export const useGetDatastructureVersion = ({
 }: UseGetDatastructureVersionOptions) =>
   useDataQuery<DatastructureVersion>({
     id: versionId,
-    key: `datastructures/${datastructureId}/versions`,
+    key: datastructureVersionsKey(datastructureId),
     isEnabled,
     headers: { 'x-api-request': 'true' },
     errorMessage: 'An error occurred while fetching datastructure versions.',
