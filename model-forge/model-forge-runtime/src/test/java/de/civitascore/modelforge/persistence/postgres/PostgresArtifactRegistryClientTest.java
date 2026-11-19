@@ -1,5 +1,6 @@
 package de.civitascore.modelforge.persistence.postgres;
 
+import de.civitascore.modelforge.contract.VersionBump;
 import de.civitascore.modelforge.core.port.ArtifactSearchCriteria;
 import de.civitascore.modelforge.contract.RegistryConflictException;
 import de.civitascore.modelforge.contract.RegistryUnavailableException;
@@ -136,7 +137,7 @@ class PostgresArtifactRegistryClientTest {
         // the same translation: a transient storage failure inside it must become a 502, not escape raw.
         var client = clientWithFailingDb(new QueryTimeoutException("statement timed out"));
         assertThatThrownBy(() -> client.copyVersion(
-                "urn:core:platform:civitas:datastructure:common:f51bac76-4d03-87ae-9d36-53de0b058bcc:1.0.0", null, Map.of()))
+                "urn:core:platform:civitas:datastructure:common:f51bac76-4d03-87ae-9d36-53de0b058bcc:1.0.0", VersionBump.MAJOR, null, null, Map.of()))
             .isInstanceOf(RegistryUnavailableException.class);
     }
 
@@ -146,7 +147,7 @@ class PostgresArtifactRegistryClientTest {
         var client = clientWithFailingDb(new DataIntegrityViolationException(rawDbDetail));
 
         assertThatThrownBy(() -> client.copyVersion(
-                "urn:core:platform:civitas:datastructure:common:b3fc14fa-d95e-82ee-a922-927d2aba50c5:1.0.0", null, Map.of()))
+                "urn:core:platform:civitas:datastructure:common:b3fc14fa-d95e-82ee-a922-927d2aba50c5:1.0.0", VersionBump.MAJOR, null, null, Map.of()))
             .isInstanceOf(RegistryConflictException.class)
             .hasMessageContaining("conflicts with existing registry data")
             .hasMessageNotContaining(rawDbDetail);

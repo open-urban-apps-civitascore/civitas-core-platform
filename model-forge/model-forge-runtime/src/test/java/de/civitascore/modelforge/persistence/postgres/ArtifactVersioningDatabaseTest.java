@@ -136,7 +136,7 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         String firstBytes = storedContent(logical, "1.0.0");
         String secondBytes = storedContent(logical, "2.0.0");
 
-        String copyPin = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), null, Map.of());
+        String copyPin = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), VersionBump.MAJOR, null, null, Map.of());
 
         assertThat(copyPin).isEqualTo(UrnParser.withVersion(logical, "3.0.0"));
         assertThat(storedContent(logical, "3.0.0")).isEqualTo(firstBytes);
@@ -155,7 +155,7 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         String structureV1 = registry.storeDataStructure(structure, structureOf(stationV1), VersionBump.PATCH, null);
         registry.storeDataStructure(structure, structureOf(stationV2), VersionBump.MAJOR, null);
 
-        String copyPin = registry.copyVersion(structureV1, null, Map.of());
+        String copyPin = registry.copyVersion(structureV1, VersionBump.MAJOR, null, null, Map.of());
 
         assertThat(registry.fetchArtifactRefUrns(copyPin))
             .containsExactlyElementsOf(registry.fetchArtifactRefUrns(structureV1))
@@ -168,8 +168,8 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));
         storeUnder(logical, "humidity", VersionBump.MAJOR);
 
-        String firstCopy = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), null, Map.of());
-        String secondCopy = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), null, Map.of());
+        String firstCopy = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), VersionBump.MAJOR, null, null, Map.of());
+        String secondCopy = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), VersionBump.MAJOR, null, null, Map.of());
 
         assertThat(UrnParser.versionFromUrn(firstCopy)).isEqualTo("3.0.0");
         assertThat(UrnParser.versionFromUrn(secondCopy)).isEqualTo("4.0.0");
@@ -181,7 +181,7 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));
         registry.storeElement(schema(logical, "humidity"), Set.of(), Set.of(), "2.3.0", VersionBump.PATCH, null);
 
-        String copyPin = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), null, Map.of());
+        String copyPin = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), VersionBump.MAJOR, null, null, Map.of());
 
         assertThat(UrnParser.versionFromUrn(copyPin)).isEqualTo("3.0.0");
     }
@@ -191,7 +191,7 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
     void copyCountsAboveTheGivenVersionWhenItIsHigher() {
         String pin = registry.storeElement(schema(null, "temperature"), Set.of());
 
-        String copyPin = registry.copyVersion(pin, "4.2.0", Map.of());
+        String copyPin = registry.copyVersion(pin, VersionBump.MAJOR, null, "4.2.0", Map.of());
 
         assertThat(UrnParser.versionFromUrn(copyPin)).isEqualTo("5.0.0");
         assertThat(currentVersionOf(UrnParser.logicalUrn(pin))).isEqualTo("5.0.0");
@@ -203,7 +203,7 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));
         var before = snapshot();
 
-        assertThatThrownBy(() -> registry.copyVersion(UrnParser.withVersion(logical, "9.0.0"), null, Map.of()))
+        assertThatThrownBy(() -> registry.copyVersion(UrnParser.withVersion(logical, "9.0.0"), VersionBump.MAJOR, null, null, Map.of()))
             .isInstanceOf(IllegalArgumentException.class);
         assertThat(snapshot()).isEqualTo(before);
     }
@@ -403,7 +403,7 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         assertThat(currentVersionOf(logical)).isEqualTo("2.0.0");
         assertThat(UrnParser.versionFromUrn(storeUnder(logical, "wind", VersionBump.MAJOR))).isEqualTo("3.0.0");
         registry.deleteVersions(logical, List.of("3.0.0"));
-        assertThat(UrnParser.versionFromUrn(registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), null, Map.of())))
+        assertThat(UrnParser.versionFromUrn(registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), VersionBump.MAJOR, null, null, Map.of())))
             .isEqualTo("3.0.0");
     }
 

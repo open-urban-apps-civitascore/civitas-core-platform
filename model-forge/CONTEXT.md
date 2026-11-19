@@ -54,8 +54,9 @@ The identifier of one exact version. What a reference uses when it must not move
 _Avoid_: full urn, pinned id
 
 **Version line**:
-The versions of one artifact that share a major. A minor revises the line it counts from; a major
-opens a new line above the highest version the artifact holds. A line is deleted as one unit.
+The versions of one artifact that share a major. A minor is added to the line it counts from, above
+the highest version of that line; a major opens a new line above the highest version the artifact
+holds.
 _Avoid_: branch, version family
 
 **Pin**:
@@ -74,7 +75,9 @@ A number counts from the versions that exist, so the number of a deleted version
 when no higher version remains. A pin names a version: it names the same content until an
 Overwrite replaces that version's content, or until the version is deleted and its number is
 assigned again. A caller overwrites only a version whose readers are
-meant to follow it; every other write adds a version. A version an import preserves from upstream is
+meant to follow it; every other write adds a version. A version the host adds for a Data Structure,
+or with `alwaysAddsVersion` for any artifact, is added also when its content is empty or identical
+to a stored version. A version an import preserves from upstream is
 taken as given.
 
 ## References

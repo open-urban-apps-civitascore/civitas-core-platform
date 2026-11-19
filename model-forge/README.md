@@ -173,22 +173,24 @@ superseded version states what that version declared and stays readable, but it
 holds nothing back: a Data Sink repointed at a newer Data Structure leaves the
 older one free.
 
-A delete removes either the whole artifact with its history or one **version
-line**: the versions that share one major. A line goes as one unit, never one
-minor of it. A line has its own rule for what uses it, because an older version
-of the line can still be in use: besides an artifact's current version, every
-version of an Element or Data Structure and every version a reference pins
-counts, so a superseded Data Sink version a Pipeline still pins refuses the
-delete. A reference that names no version holds every line; from an Element of
-the same Data Structure it does not count while another version of its target
-stays. Data Set membership does not count for a line. The current version moves
-to the highest version left, and a member version the line owns goes with it
-unless another version owns it too. An Element's line also takes the versions of
-its own grouping that hold it. When the line is the last one, the whole artifact
-goes and leaves every Data Set it belonged to.
+A delete removes either the whole artifact with its history or one **version**.
+Other versions of its major stay. A version has its own rule for what uses it,
+because an older version can still be in use: besides an artifact's current
+version, every version of an Element or Data Structure and every version a
+reference pins counts, so a superseded Data Sink version a Pipeline still pins
+refuses the delete. A reference that names no version holds every version; from
+an Element of the same Data Structure it does not count while another version of
+its target stays. Data Set membership does not count for a version. The current
+version moves to the highest version left, and a member version the deleted
+version owns goes with it unless another version owns it too. An Element's
+version also takes the versions of its own grouping that hold it. When the
+version is the last one, the whole artifact goes and leaves every Data Set it
+belonged to.
 
-A version number counts from the versions that exist. After line 3 of three is
-deleted the next major is 3.0.0 again, and an artifact stored again under a
+A version number counts from the versions that exist. A major counts from the
+highest version, a minor from the highest version in the major it is added to,
+so 1.0.0, 1.1.0 and 2.0.0 give 3.0.0, 2.1.0 or 1.2.0. After 3.0.0 is the highest
+version and is deleted, the next major is 3.0.0 again, and an artifact stored again under a
 deleted URN starts at 1.0.0. A reference to a deleted version that did not
 block the delete, such as one a superseded Data Sink version recorded and nothing
 pins, stays unresolved and links to the new version when its number comes back.

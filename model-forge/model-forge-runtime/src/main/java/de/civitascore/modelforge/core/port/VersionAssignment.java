@@ -7,14 +7,21 @@ import java.util.Objects;
 public sealed interface VersionAssignment {
 
     /**
-     * A new version, numbered by {@code bump}.
+     * A new version, numbered by {@code bump}. A MAJOR counts from the highest version; a MINOR or
+     * PATCH from {@code from}, a MINOR from the highest version in the major of {@code from}.
      *
      * @param from the existing version the bump counts from; {@code null} counts from the newest
+     * @param alwaysAdds when {@code false}, content identical to the version the bump counts from
+     *     adds nothing and resolves to that version
      */
-    record Bump(VersionBump bump, String from) implements VersionAssignment {
+    record Bump(VersionBump bump, String from, boolean alwaysAdds) implements VersionAssignment {
 
         public Bump {
             Objects.requireNonNull(bump, "bump");
+        }
+
+        public Bump(VersionBump bump, String from) {
+            this(bump, from, false);
         }
     }
 

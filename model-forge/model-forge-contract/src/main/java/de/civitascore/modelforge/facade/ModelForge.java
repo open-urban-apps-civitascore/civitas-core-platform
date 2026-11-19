@@ -258,14 +258,16 @@ public interface ModelForge {
 
     /**
      * Copies one version of an artifact to a new version, with its content, every stored format and
-     * its References unchanged, and makes the copy current. A Versioned URN names the source
-     * version; a logical URN or {@code :latest} copies the current one. The new version is built
-     * from the stored rows, so a caller never reads content out and writes it back — a round trip
-     * that would drop the References the content does not spell out.
+     * its References unchanged, and makes the copy current when it is the highest version. A
+     * Versioned URN names the source version; a logical URN or {@code :latest} copies the current
+     * one. The new version is built from the stored rows, so a caller never reads content out and
+     * writes it back — a round trip that would drop the References the content does not spell out.
      *
-     * <p>The copy is numbered at the next MAJOR version above the highest version the artifact holds,
-     * whichever version is the source: copying 1.0.0 while 2.0.0 exists gives 3.0.0 with the
-     * content of 1.0.0.
+     * <p>A MAJOR copy is numbered at the next major above the highest version the artifact holds,
+     * whichever version is the source: copying 1.0.0 while 1.1.0 and 2.0.0 exist gives 3.0.0 with
+     * the content of 1.0.0. A MINOR copy is numbered at the next minor above the highest version in
+     * the major of {@link CopyVersionCommand#bumpFromVersion()}, by default the source's: the same
+     * copy as a MINOR gives 1.2.0, and 2.0.0 stays current.
      *
      * <p>This <em>always</em> mints a version, unlike every other write, which returns the existing
      * pin when the content is byte-identical. Carrying unchanged content forward is the whole point.
@@ -278,7 +280,8 @@ public interface ModelForge {
      * own, also when a grouping version with another number holds it.
      *
      * @throws IllegalArgumentException when the artifact is unknown, holds no version to copy, or
-     *     does not hold the requested version
+     *     does not hold the requested version or a version in the major a MINOR copy counts in; or
+     *     when a MINOR copy names an Element copied together with its grouping
      * @throws de.civitascore.modelforge.contract.RegistryConflictException when a version the copy
      *     needs exists already; nothing is written
      */
@@ -342,38 +345,38 @@ public interface ModelForge {
     List<String> deletionBlockers(ArtifactId artifactId);
 
     /**
-     * Deletes the version line a pinned id names: every version whose major is the pin's, as one
-     * unit. The current version moves to the highest version left. A member version that only the
-     * line holds goes with it, and so does a member left with no version; one another version
-     * still holds stays. An Element's line also takes the versions of its own grouping, the Data
-     * Structure of the same UUID, that hold one of the line's versions. When the line holds every
-     * version, the artifact goes as {@link #deleteArtifact(ArtifactId, boolean, boolean)} deletes
-     * it with cascade and without force.
+     * Deletes the one version a pinned id names. Other versions of its major stay. The current
+     * version moves to the highest version left. A member version that only the deleted version
+     * holds goes with it, and so does a member left with no version; one another version still
+     * holds stays. An Element's version also takes the versions of its own grouping, the Data
+     * Structure of the same UUID, that hold it. When it is the artifact's only version, the
+     * artifact goes as {@link #deleteArtifact(ArtifactId, boolean, boolean)} deletes it with
+     * cascade and without force.
      *
      * <p>A deleted version's number is assigned again when no higher version remains, and an
      * artifact stored again after the whole artifact is gone starts at 1.0.0; an import that names
      * an explicit version is stored with it as given. A no-op when the registry holds no such
-     * artifact or line.
+     * artifact or version.
      *
      * @throws IllegalArgumentException when the id is logical or {@code :latest}
      * @throws de.civitascore.modelforge.contract.ArtifactInUseException when
-     *     {@link #versionLineDeletionBlockers} names anything; nothing is deleted then
+     *     {@link #versionDeletionBlockers} names anything; nothing is deleted then
      */
-    void deleteVersionLine(ArtifactId pinnedVersion);
+    void deleteVersion(ArtifactId pinnedVersion);
 
     /**
-     * What stands in the way of {@link #deleteVersionLine}: whatever references any version the
+     * What stands in the way of {@link #deleteVersion}: whatever references any version the
      * delete removes. A referrer counts with its current version and with every version that can
      * still be in use: any version of an Element or Data Structure, and a version a reference pins.
      * A reference that names no version holds every version and so blocks. A referrer the same
      * delete removes does not count. An unpinned reference from an Element of any version of the
      * same Data Structure does not block while another version of its target survives; explicit
      * pins from surviving versions do. Data Set memberships do not count. Empty when nothing stands
-     * in the way or the registry holds no such line.
+     * in the way or the registry holds no such version.
      *
      * @throws IllegalArgumentException when the id is logical or {@code :latest}
      */
-    List<String> versionLineDeletionBlockers(ArtifactId pinnedVersion);
+    List<String> versionDeletionBlockers(ArtifactId pinnedVersion);
 
     // ── DataSet membership ─────────────────────────────────────────────────────
 

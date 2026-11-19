@@ -27,13 +27,16 @@ import java.util.UUID;
  * @param bumpFromVersion the existing version of the grouping that {@code bump} counts from, for a
  *     caller that revises one particular version rather than the newest. Applies to the
  *     DataStructure grouping only: a member Element records a content history, so its bump always
- *     counts from its own newest version. {@code null} counts from the grouping's newest version.
+ *     counts from its own newest version. A MINOR counts from the highest grouping version in the
+ *     major of this version. {@code null} counts from the grouping's newest version.
  * @param dataStructureId when non-null, the document is imported under this UUID, typically the
  *     id of the host entity it backs, and its grouping is the DataStructure with this UUID. A pure
  *     {@code $defs} library becomes that DataStructure; a document with a shape of its own becomes
  *     the root Element with this UUID. Either way its {@code $id} is replaced, and every
  *     {@code $defs} member gets an Element URN derived from the UUID and the member key, whatever
- *     {@code $id} the document carried. {@code null} keeps the document's own identities.
+ *     {@code $id} the document carried. The host then decides when a version starts, so an import
+ *     that adds a version always adds a grouping version, also for an empty document or content
+ *     identical to a stored version. {@code null} keeps the document's own identities.
  * @param overwriteVersion the stored version of the DataStructure grouping that the import
  *     replaces in place instead of adding a version; {@code latest} is refused, so an overwrite
  *     always names the version it changes. Only a pure {@code $defs} library is accepted

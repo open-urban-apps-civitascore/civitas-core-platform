@@ -40,12 +40,12 @@ import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.spy;
 
 /**
- * Deleting one version line, driven through the facade the way the portal stores its models: a
+ * Deleting one version, driven through the facade the way the portal stores its models: a
  * {@code $defs} library is the Data Structure itself, a model with a shape of its own is a root
  * Element grouped by the Data Structure of the same UUID on first store and saved as that Element
  * afterwards.
  */
-class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
+class VersionDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
 
     private static final String STATION_V1 = "{\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}}";
     private static final String STATION_V2 = "{\"type\": \"object\", \"properties\": {\"code\": {\"type\": \"string\"}}}";
@@ -87,104 +87,103 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
     // ── A $defs library ──────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("Deleting a line removes every minor of it and keeps the other lines")
-    void deletingALineRemovesEveryMinorAndKeepsTheOtherLines() {
+    @DisplayName("Deleting a version keeps the other versions of its major")
+    void deletingAVersionKeepsTheOtherVersionsOfItsMajor() {
         String first = library(VersionBump.MAJOR, null, "Station", STATION_V1);
-        library(VersionBump.MINOR, "1.0.0", "Station", STATION_V2);
+        String minor = library(VersionBump.MINOR, "1.0.0", "Station", STATION_V2);
         String second = library(VersionBump.MAJOR, null, "Station", STATION_V1);
 
-        modelForge.deleteVersionLine(new ArtifactId(first));
+        modelForge.deleteVersion(new ArtifactId(first));
 
-        assertThat(versionsOf(structure)).containsExactly("2.0.0");
+        assertThat(versionsOf(structure)).containsExactly("1.1.0", "2.0.0");
+        assertThat(registry.fetch(minor)).isPresent();
         assertThat(registry.fetch(second)).isPresent();
     }
 
     @Test
-    @DisplayName("Deleting the highest line moves the current version to the highest one left")
-    void deletingTheHighestLineMovesTheCurrentVersion() {
+    @DisplayName("Deleting the highest version moves the current version to the highest one left")
+    void deletingTheHighestVersionMovesTheCurrentVersion() {
         library(VersionBump.MAJOR, null, "Station", STATION_V1);
         library(VersionBump.MINOR, "1.0.0", "Station", STATION_V2);
         String second = library(VersionBump.MAJOR, null, "Station", STATION_V1);
 
-        modelForge.deleteVersionLine(new ArtifactId(second));
+        modelForge.deleteVersion(new ArtifactId(second));
 
         assertThat(registry.resolveReference(structure)).contains(UrnParser.withVersion(structure, "1.1.0"));
     }
 
     @Test
-    @DisplayName("A member version another line holds survives, one only the line holds goes")
-    void aMemberVersionAnotherLineHoldsSurvives() {
-        // Line 1 holds Station 1.0.0 and Legacy; line 2 reuses the unchanged Station 1.0.0; the edit
-        // of line 1 then changes Station, which mints Station 1.1.0 for line 1 alone.
+    @DisplayName("A member version another version holds survives, one only the deleted version holds goes")
+    void aMemberVersionAnotherVersionHoldsSurvives() {
+        // 1.0.0 holds Station 1.0.0 and Legacy; 2.0.0 reuses the unchanged Station 1.0.0; 1.1.0
+        // changes Station, which mints Station 1.1.0, and drops Legacy.
         String first = library(VersionBump.MAJOR, null, "Station", STATION_V1, "Legacy", LEGACY);
         library(VersionBump.MAJOR, null, "Station", STATION_V1);
-        library(VersionBump.MINOR, "1.0.0", "Station", STATION_V2, "Legacy", LEGACY);
+        library(VersionBump.MINOR, "1.0.0", "Station", STATION_V2);
         assertThat(versionsOf(station)).containsExactly("1.0.0", "1.1.0");
 
-        modelForge.deleteVersionLine(new ArtifactId(first));
+        modelForge.deleteVersion(new ArtifactId(first));
 
-        assertThat(versionsOf(station)).containsExactly("1.0.0");
-        assertThat(registry.resolveReference(station)).contains(UrnParser.withVersion(station, "1.0.0"));
+        assertThat(versionsOf(station)).containsExactly("1.0.0", "1.1.0");
         assertThat(registry.fetch(urns.member(dataStructureId, "Legacy"))).as("no version left").isEmpty();
     }
 
     @Test
-    @DisplayName("A reference pinned to a superseded minor of the line refuses the delete")
-    void aReferencePinnedToASupersededMinorRefuses() {
+    @DisplayName("A reference pinned to a version refuses its delete while a later minor survives")
+    void aReferencePinnedToAVersionRefusesItsDelete() {
         String first = library(VersionBump.MAJOR, null, "Station", STATION_V1);
-        String edited = library(VersionBump.MINOR, "1.0.0", "Station", STATION_V2);
+        library(VersionBump.MINOR, "1.0.0", "Station", STATION_V2);
         String sink = sinkInto(first);
         var before = snapshot();
 
-        assertThat(modelForge.versionLineDeletionBlockers(new ArtifactId(edited))).containsExactly(logical(sink));
-        assertThatThrownBy(() -> modelForge.deleteVersionLine(new ArtifactId(edited)))
+        assertThat(modelForge.versionDeletionBlockers(new ArtifactId(first))).containsExactly(logical(sink));
+        assertThatThrownBy(() -> modelForge.deleteVersion(new ArtifactId(first)))
             .isInstanceOf(ArtifactInUseException.class)
             .hasMessageContaining(logical(sink));
         assertThat(snapshot()).isEqualTo(before);
     }
 
     @Test
-    @DisplayName("A reference pinned to another line leaves this line free")
-    void aReferencePinnedToAnotherLineLeavesThisLineFree() {
+    @DisplayName("A reference pinned to another version leaves this version free")
+    void aReferencePinnedToAnotherVersionLeavesThisVersionFree() {
         String first = library(VersionBump.MAJOR, null, "Station", STATION_V1);
         sinkInto(library(VersionBump.MAJOR, null, "Station", STATION_V2));
 
-        assertThat(modelForge.versionLineDeletionBlockers(new ArtifactId(first))).isEmpty();
-        modelForge.deleteVersionLine(new ArtifactId(first));
+        assertThat(modelForge.versionDeletionBlockers(new ArtifactId(first))).isEmpty();
+        modelForge.deleteVersion(new ArtifactId(first));
 
         assertThat(versionsOf(structure)).containsExactly("2.0.0");
     }
 
     @Test
-    @DisplayName("A reference that names no version refuses every line")
+    @DisplayName("A reference that names no version refuses every version")
     void aReferenceThatNamesNoVersionRefuses() {
         String first = library(VersionBump.MAJOR, null, "Station", STATION_V1);
         library(VersionBump.MAJOR, null, "Station", STATION_V2);
         String sink = sinkInto(structure);
 
-        assertThat(modelForge.versionLineDeletionBlockers(new ArtifactId(first))).containsExactly(logical(sink));
+        assertThat(modelForge.versionDeletionBlockers(new ArtifactId(first))).containsExactly(logical(sink));
     }
 
     @Test
-    @DisplayName("A reference to a member version only the line holds refuses the delete")
-    void aReferenceToAMemberVersionOnlyTheLineHoldsRefuses() {
+    @DisplayName("A reference to a member version only the version holds refuses the delete")
+    void aReferenceToAMemberVersionOnlyTheVersionHoldsRefuses() {
         String first = library(VersionBump.MAJOR, null, "Station", STATION_V1);
         library(VersionBump.MAJOR, null, "Station", STATION_V2);
         String sink = sinkInto(UrnParser.withVersion(station, "1.0.0"));
 
-        assertThat(modelForge.versionLineDeletionBlockers(new ArtifactId(first))).containsExactly(logical(sink));
+        assertThat(modelForge.versionDeletionBlockers(new ArtifactId(first))).containsExactly(logical(sink));
     }
 
     @Test
-    @DisplayName("Deleting the only line deletes the artifact and unlinks its Data Sets")
-    void deletingTheOnlyLineDeletesTheArtifact() {
+    @DisplayName("Deleting the only version deletes the artifact and unlinks its Data Sets")
+    void deletingTheOnlyVersionDeletesTheArtifact() {
         String only = library(VersionBump.MAJOR, null, "Station", STATION_V1);
-        library(VersionBump.MINOR, "1.0.0", "Station", STATION_V2);
         String dataSet = registry.storeDataSet(urns.urn("dataset", UUID.randomUUID()),
             mapper.readTree("{\"title\": \"Weather\", \"datastructureRefs\": [\"%s\"]}".formatted(structure)),
             VersionBump.PATCH);
 
-        modelForge.deleteVersionLine(new ArtifactId(only));
+        modelForge.deleteVersion(new ArtifactId(only));
 
         assertThat(registry.fetch(structure)).isEmpty();
         assertThat(registry.fetch(station)).isEmpty();
@@ -192,14 +191,14 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
-    @DisplayName("A line delete inside a unit that fails afterwards removes nothing")
-    void aFailedUnitKeepsTheLine() {
+    @DisplayName("A version delete inside a unit that fails afterwards removes nothing")
+    void aFailedUnitKeepsTheVersion() {
         String first = library(VersionBump.MAJOR, null, "Station", STATION_V1);
         library(VersionBump.MAJOR, null, "Station", STATION_V2);
         var before = snapshot();
 
         assertThatThrownBy(() -> registry.<Void>inTransaction(() -> {
-            modelForge.deleteVersionLine(new ArtifactId(first));
+            modelForge.deleteVersion(new ArtifactId(first));
             throw new IllegalStateException("the caller fails after the delete");
         })).isInstanceOf(IllegalStateException.class);
 
@@ -212,7 +211,7 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
     void aPinFromASupersededMemberVersionOfAnotherStructureRefuses() {
         String first = library(VersionBump.MAJOR, null, "Station", STATION_V1);
         library(VersionBump.MAJOR, null, "Station", STATION_V2);
-        // Data Structure B's first line holds a member pinning Station 1.0.0; its second line
+        // Data Structure B's first version holds a member pinning Station 1.0.0; its second version
         // revises that member without the pin, so the pinning version is no longer current.
         UUID otherId = UUID.randomUUID();
         String other = urns.dataStructure(otherId);
@@ -223,8 +222,8 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
             Set.of(), Set.of(), null, VersionBump.MINOR, null);
         registry.storeDataStructure(other, defs("Visit", visitV2), VersionBump.MAJOR, null);
 
-        assertThat(modelForge.versionLineDeletionBlockers(new ArtifactId(first))).containsExactly(logical(visitV1));
-        assertThatThrownBy(() -> modelForge.deleteVersionLine(new ArtifactId(first)))
+        assertThat(modelForge.versionDeletionBlockers(new ArtifactId(first))).containsExactly(logical(visitV1));
+        assertThatThrownBy(() -> modelForge.deleteVersion(new ArtifactId(first)))
             .isInstanceOf(ArtifactInUseException.class);
         assertThat(registry.fetch(UrnParser.withVersion(station, "1.0.0"))).isPresent();
     }
@@ -234,8 +233,8 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
     void aPinFromAnOlderRootElementVersionRefuses() {
         String first = library(VersionBump.MAJOR, null, "Station", STATION_V1);
         library(VersionBump.MAJOR, null, "Station", STATION_V2);
-        // The edit of the other model's first line pins Station 1.0.0; its grouping owns only the
-        // imported 1.0.0, and its second line is current.
+        // The edit of the other model's first version pins Station 1.0.0; its grouping owns only the
+        // imported 1.0.0, and its second version is current.
         UUID otherId = UUID.randomUUID();
         String otherRoot = UrnParser.logicalUrn(modelForge.importSchema(new ImportSchemaCommand(
             rootDocument(STATION_V1), VersionBump.MAJOR, null, false, null, otherId)).rootArtifactId().value());
@@ -245,7 +244,7 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
         saveRoot(otherRoot, VersionBump.MAJOR, null, STATION_V2);
         assertThat(UrnParser.versionFromUrn(pinning)).isEqualTo("1.1.0");
 
-        assertThat(modelForge.versionLineDeletionBlockers(new ArtifactId(first))).containsExactly(otherRoot);
+        assertThat(modelForge.versionDeletionBlockers(new ArtifactId(first))).containsExactly(otherRoot);
     }
 
     @Test
@@ -258,7 +257,7 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
             mapper.readTree("{\"title\": \"Store\", \"element\": \"%s\"}".formatted(UrnParser.withVersion(structure, "2.0.0"))),
             VersionBump.MINOR);
 
-        assertThat(modelForge.versionLineDeletionBlockers(new ArtifactId(first))).isEmpty();
+        assertThat(modelForge.versionDeletionBlockers(new ArtifactId(first))).isEmpty();
     }
 
     @Test
@@ -275,12 +274,12 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
              "nodes": [{"id": "write", "kind": "sink", "sinkRef": "%s"}], "edges": []}
             """.formatted(sinkV1)), VersionBump.PATCH);
 
-        assertThat(modelForge.versionLineDeletionBlockers(new ArtifactId(first))).containsExactly(logical(sinkV1));
+        assertThat(modelForge.versionDeletionBlockers(new ArtifactId(first))).containsExactly(logical(sinkV1));
     }
 
     @Test
-    @DisplayName("A rolled-back delete of the only line leaves the graph as it was")
-    void aRolledBackLastLineDeleteKeepsTheGraph() {
+    @DisplayName("A rolled-back delete of the only version leaves the graph as it was")
+    void aRolledBackLastVersionDeleteKeepsTheGraph() {
         String only = library(VersionBump.MAJOR, null, "Station", STATION_V1);
         String dataSet = registry.storeDataSet(urns.urn("dataset", UUID.randomUUID()),
             mapper.readTree("{\"title\": \"Weather\", \"datastructureRefs\": [\"%s\"]}".formatted(structure)),
@@ -288,7 +287,7 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
         graph.registerFromRegistry(dataSet);
 
         assertThatThrownBy(() -> registry.<Void>inTransaction(() -> {
-            modelForge.deleteVersionLine(new ArtifactId(only));
+            modelForge.deleteVersion(new ArtifactId(only));
             throw new IllegalStateException("the caller fails after the delete");
         })).isInstanceOf(IllegalStateException.class);
 
@@ -297,13 +296,13 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
-    @DisplayName("After deleting the highest line the next line takes its number")
-    void theNextLineTakesTheNumberOfTheDeletedHighestLine() {
+    @DisplayName("After deleting the highest version the next version takes its number")
+    void theNextVersionTakesTheNumberOfTheDeletedHighestVersion() {
         library(VersionBump.MAJOR, null, "Station", STATION_V1);
         library(VersionBump.MAJOR, null, "Station", STATION_V2);
         String third = library(VersionBump.MAJOR, null, "Station", LEGACY);
 
-        modelForge.deleteVersionLine(new ArtifactId(third));
+        modelForge.deleteVersion(new ArtifactId(third));
         String next = library(VersionBump.MAJOR, null, "Station", STATION_V1);
 
         assertThat(UrnParser.versionFromUrn(next)).isEqualTo("3.0.0");
@@ -316,7 +315,7 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
         String second = library(VersionBump.MAJOR, null, "Station", STATION_V2);
         assertThat(graph.getDependencies(first)).isNotEmpty();
 
-        modelForge.deleteVersionLine(new ArtifactId(first));
+        modelForge.deleteVersion(new ArtifactId(first));
 
         assertThat(graph.getDependencies(first)).isEmpty();
         assertThat(graph.getDependencies(second)).isNotEmpty();
@@ -325,28 +324,28 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
     // ── A root Element with its grouping ─────────────────────────────────────
 
     @Test
-    @DisplayName("Deleting the first line of a root Element takes its grouping and the members only it holds")
-    void deletingTheFirstLineOfARootElementTakesItsGrouping() {
+    @DisplayName("Deleting the first version of a root Element takes its grouping and the members only it holds")
+    void deletingTheFirstVersionOfARootElementTakesItsGrouping() {
         String root = UrnParser.logicalUrn(rooted(STATION_V1));
         saveRoot(root, VersionBump.MINOR, "1.0.0", STATION_V2);
         String second = saveRoot(root, VersionBump.MAJOR, null, STATION_V1);
 
-        modelForge.deleteVersionLine(new ArtifactId(UrnParser.withVersion(root, "1.1.0")));
+        modelForge.deleteVersion(new ArtifactId(UrnParser.withVersion(root, "1.0.0")));
 
-        assertThat(versionsOf(root)).containsExactly("2.0.0");
+        assertThat(versionsOf(root)).containsExactly("1.1.0", "2.0.0");
         assertThat(registry.fetch(second)).isPresent();
-        assertThat(registry.fetch(structure)).as("its only version held the deleted line").isEmpty();
+        assertThat(registry.fetch(structure)).as("its only version held the deleted version").isEmpty();
         assertThat(registry.fetch(station)).as("held by nothing else").isEmpty();
     }
 
     @Test
-    @DisplayName("Deleting a later line of a root Element leaves its grouping and members")
-    void deletingALaterLineOfARootElementLeavesItsGrouping() {
+    @DisplayName("Deleting a later version of a root Element leaves its grouping and members")
+    void deletingALaterVersionOfARootElementLeavesItsGrouping() {
         String first = rooted(STATION_V1);
         String root = UrnParser.logicalUrn(first);
         String second = saveRoot(root, VersionBump.MAJOR, null, STATION_V2);
 
-        modelForge.deleteVersionLine(new ArtifactId(second));
+        modelForge.deleteVersion(new ArtifactId(second));
 
         assertThat(versionsOf(root)).containsExactly("1.0.0");
         assertThat(registry.fetch(structure)).isPresent();
@@ -354,22 +353,21 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
-    @DisplayName("A reference to a later line of a root Element refuses its delete")
-    void aReferenceToALaterLineOfARootElementRefuses() {
+    @DisplayName("A reference to a later version of a root Element refuses its delete")
+    void aReferenceToALaterVersionOfARootElementRefuses() {
         String root = UrnParser.logicalUrn(rooted(STATION_V1));
         String second = saveRoot(root, VersionBump.MAJOR, null, STATION_V2);
         String sink = sinkInto(second);
 
-        assertThat(modelForge.versionLineDeletionBlockers(new ArtifactId(second))).containsExactly(logical(sink));
+        assertThat(modelForge.versionDeletionBlockers(new ArtifactId(second))).containsExactly(logical(sink));
     }
 
     @Test
-    @DisplayName("Deleting the only line of a root Element deletes it with its grouping")
-    void deletingTheOnlyLineOfARootElementDeletesItWithItsGrouping() {
+    @DisplayName("Deleting the only version of a root Element deletes it with its grouping")
+    void deletingTheOnlyVersionOfARootElementDeletesItWithItsGrouping() {
         String first = rooted(STATION_V1);
-        saveRoot(UrnParser.logicalUrn(first), VersionBump.MINOR, "1.0.0", STATION_V2);
 
-        modelForge.deleteVersionLine(new ArtifactId(first));
+        modelForge.deleteVersion(new ArtifactId(first));
 
         assertThat(registry.fetch(logical(first))).isEmpty();
         assertThat(registry.fetch(structure)).isEmpty();
@@ -377,7 +375,7 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
-    @DisplayName("A surviving member that pins a member of the deleted line refuses the delete")
+    @DisplayName("A surviving member that pins a member of the deleted version refuses the delete")
     void aSurvivingSiblingPinRefusesDeletion() {
         String first = library(VersionBump.MAJOR, null, "Station", STATION_V1);
         String oldStation = UrnParser.withVersion(station, "1.0.0");
@@ -388,15 +386,15 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
         String visit = logical(urns.member(dataStructureId, "Visit"));
         var before = snapshot();
 
-        assertThat(modelForge.versionLineDeletionBlockers(new ArtifactId(first))).containsExactly(visit);
-        assertThatThrownBy(() -> modelForge.deleteVersionLine(new ArtifactId(first)))
+        assertThat(modelForge.versionDeletionBlockers(new ArtifactId(first))).containsExactly(visit);
+        assertThatThrownBy(() -> modelForge.deleteVersion(new ArtifactId(first)))
             .isInstanceOf(ArtifactInUseException.class);
         assertThat(snapshot()).isEqualTo(before);
         assertThat(registry.fetch(oldStation)).isPresent();
     }
 
     @Test
-    @DisplayName("A pin held only by a removed member does not block deleting its line")
+    @DisplayName("A pin held only by a removed member does not block deleting its version")
     void aRemovedSiblingPinDoesNotBlockDeletion() {
         String oldStation = UrnParser.withVersion(station, "1.0.0");
         String visitSchema = """
@@ -405,8 +403,8 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
         String first = library(VersionBump.MAJOR, null, "Station", STATION_V1, "Visit", visitSchema);
         library(VersionBump.MAJOR, null, "Station", STATION_V2);
 
-        assertThat(modelForge.versionLineDeletionBlockers(new ArtifactId(first))).isEmpty();
-        modelForge.deleteVersionLine(new ArtifactId(first));
+        assertThat(modelForge.versionDeletionBlockers(new ArtifactId(first))).isEmpty();
+        modelForge.deleteVersion(new ArtifactId(first));
 
         assertThat(registry.fetch(oldStation)).isEmpty();
         assertThat(registry.fetch(urns.member(dataStructureId, "Visit"))).isEmpty();
@@ -422,8 +420,8 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
         String first = library(VersionBump.MAJOR, null, "Station", STATION_V1, "Visit", visitSchema);
         library(VersionBump.MAJOR, null, "Station", STATION_V2, "Visit", visitSchema);
 
-        assertThat(modelForge.versionLineDeletionBlockers(new ArtifactId(first))).isEmpty();
-        modelForge.deleteVersionLine(new ArtifactId(first));
+        assertThat(modelForge.versionDeletionBlockers(new ArtifactId(first))).isEmpty();
+        modelForge.deleteVersion(new ArtifactId(first));
 
         assertThat(registry.fetch(UrnParser.withVersion(station, "1.0.0"))).isEmpty();
         assertThat(registry.fetch(urns.member(dataStructureId, "Visit"))).isPresent();
@@ -441,7 +439,7 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
             mapper, urns, new XsdToJsonSchemaConverter(mapper));
         wireTheFacade();
         ModelForge reads = modelForge;
-        assertThat(reads.versionLineDeletionBlockers(new ArtifactId(first))).isEmpty();
+        assertThat(reads.versionDeletionBlockers(new ArtifactId(first))).isEmpty();
         long initialQueries = mockingDetails(countedJdbc).getInvocations().stream()
             .filter(invocation -> invocation.getMethod().getName().equals("sql")).count();
         assertThat(initialQueries).isPositive();
@@ -460,12 +458,12 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
         }
         clearInvocations(countedJdbc);
 
-        assertThat(reads.versionLineDeletionBlockers(new ArtifactId(first))).isEmpty();
+        assertThat(reads.versionDeletionBlockers(new ArtifactId(first))).isEmpty();
         long queriesWithHistory = mockingDetails(countedJdbc).getInvocations().stream()
             .filter(invocation -> invocation.getMethod().getName().equals("sql")).count();
         assertThat(queriesWithHistory).isEqualTo(initialQueries).isLessThanOrEqualTo(8);
         String sink = sinkInto(first);
-        assertThat(reads.versionLineDeletionBlockers(new ArtifactId(first))).containsExactly(logical(sink));
+        assertThat(reads.versionDeletionBlockers(new ArtifactId(first))).containsExactly(logical(sink));
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
@@ -494,7 +492,7 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
     /** A later store of the rooted model, which the portal saves as a version of the root Element. */
     private String saveRoot(String rootLogical, VersionBump bump, String bumpFromVersion, String stationSchema) {
         return modelForge.saveArtifact(new SaveArtifactCommand(new ArtifactId(rootLogical), ArtifactKind.ELEMENT,
-            rootDocument(stationSchema), bump, null, bumpFromVersion)).artifactId().value();
+            rootDocument(stationSchema), bump, null, bumpFromVersion, false)).artifactId().value();
     }
 
     private JsonNode rootDocument(String stationSchema) {

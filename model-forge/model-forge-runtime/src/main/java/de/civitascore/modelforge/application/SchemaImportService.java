@@ -41,7 +41,7 @@ public class SchemaImportService {
     private final RemoteSchemaRepository   remoteFetcher;
     private final CoreSchemaValidator      coreSchemaValidator;
     private final RemoteRefResolver        remoteRefResolver;
-    private final VersionLineDeletion      versionLineDeletion;
+    private final VersionDeletion      versionDeletion;
 
     public SchemaImportService(ModelValidator validator,
                                ObjectMapper mapper,
@@ -63,7 +63,7 @@ public class SchemaImportService {
         this.remoteFetcher  = remoteFetcher;
         this.coreSchemaValidator = coreSchemaValidator;
         this.remoteRefResolver = new RemoteRefResolver(remoteFetcher, mapper);
-        this.versionLineDeletion = new VersionLineDeletion(registry, graph, artifacts);
+        this.versionDeletion = new VersionDeletion(registry, graph, artifacts);
     }
 
     // ── Import ────────────────────────────────────────────────────────────────
@@ -168,7 +168,8 @@ public class SchemaImportService {
             repinMemberRefs(dataStructure, pinByLogical);
             if (req.overwriteVersion() == null) {
                 return storeDataStructureManifest(dataStructure,
-                    new VersionAssignment.Bump(req.bump(), req.bumpFromVersion()), pendingNodes);
+                    new VersionAssignment.Bump(req.bump(), req.bumpFromVersion(), req.alwaysAddsVersion()),
+                    pendingNodes);
             }
             List<String> exclusiveMembers = registry.exclusivelyOwnedMemberVersions(
                 List.of(UrnParser.withVersion(dsRootUrn, req.overwriteVersion())));
@@ -176,7 +177,7 @@ public class SchemaImportService {
                 new VersionAssignment.Overwrite(req.overwriteVersion()), pendingNodes);
             Set<String> dropped = new LinkedHashSet<>(exclusiveMembers);
             registry.ownedMemberUrns(dsRootUrn, req.overwriteVersion()).forEach(dropped::remove);
-            versionLineDeletion.deleteFreedMembers(dsRootUrn, dropped);
+            versionDeletion.deleteFreedMembers(dsRootUrn, dropped);
             return overwritten;
         });
         // The dependency graph is in-memory and is not rolled back, so it is published only once the

@@ -182,16 +182,21 @@ public interface ArtifactRegistry {
 
     /**
      * Copies one stored version of an artifact to a new version — every stored representation and
-     * every Reference — and makes the copy current. Always writes a version: the content is
-     * unchanged apart from {@code retargets}, so the byte-identical short-circuit the store methods
-     * rely on would otherwise make this a no-op.
+     * every Reference — and makes the copy current when it is the highest version. Always writes a
+     * version: the content is unchanged apart from {@code retargets}, so the byte-identical
+     * short-circuit the store methods rely on would otherwise make this a no-op.
      *
-     * <p>The copy is numbered at the next MAJOR version above the artifact's current version, or
-     * above {@code countAbove} when that is higher. Copies of several artifacts that each pass the
-     * highest version of the others therefore share one number.
+     * <p>A MAJOR copy is numbered at the next major above the artifact's current version, or above
+     * {@code countAbove} when that is higher. Copies of several artifacts that each pass the highest
+     * version of the others therefore share one number. A MINOR copy is numbered at the next minor
+     * above the highest version in the major of {@code bumpFromVersion}.
      *
      * @param sourcePin the Versioned URN of the version to copy
-     * @param countAbove a version the new number must exceed; {@code null} for none
+     * @param bump MAJOR or MINOR
+     * @param bumpFromVersion the version whose major a MINOR copy counts in; {@code null} for the
+     *     source version. Ignored for a MAJOR copy
+     * @param countAbove a version a MAJOR copy must exceed; {@code null} for none. A MINOR copy
+     *     takes none
      * @param retargets Versioned URNs to replace in the copy, old to new: in the targets of its
      *     References and in every {@code $ref} value of its JSON content
      * @return the Pin of the copy
@@ -199,7 +204,8 @@ public interface ArtifactRegistry {
      * @throws de.civitascore.modelforge.contract.RegistryConflictException when the new version
      *     exists already
      */
-    String copyVersion(String sourcePin, String countAbove, Map<String, String> retargets);
+    String copyVersion(String sourcePin, VersionBump bump, String bumpFromVersion, String countAbove,
+                       Map<String, String> retargets);
 
     void deleteArtifact(String urn);
 

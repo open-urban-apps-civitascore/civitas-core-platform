@@ -30,10 +30,12 @@ import tools.jackson.databind.JsonNode;
  * @param overwriteVersion the stored grouping version the import replaces in place, see
  *     {@link de.civitascore.modelforge.contract.ImportSchemaCommand#overwriteVersion()}; {@code null}
  *     adds a version
+ * @param alwaysAddsVersion when {@code true}, the grouping gets a new version also for content
+ *     identical to the version the bump counts from; members keep their byte-identical rule
  */
 public record SchemaImportRequest(
         JsonNode schema, String version, boolean preserveVersion, VersionBump bump,
-        String bumpFromVersion, String overwriteVersion) {
+        String bumpFromVersion, String overwriteVersion, boolean alwaysAddsVersion) {
 
     public SchemaImportRequest {
         if (bump == null) {
@@ -43,7 +45,7 @@ public record SchemaImportRequest(
 
     public SchemaImportRequest(JsonNode schema, String version, boolean preserveVersion,
                                VersionBump bump, String bumpFromVersion) {
-        this(schema, version, preserveVersion, bump, bumpFromVersion, null);
+        this(schema, version, preserveVersion, bump, bumpFromVersion, null, false);
     }
 
     public SchemaImportRequest(JsonNode schema) {

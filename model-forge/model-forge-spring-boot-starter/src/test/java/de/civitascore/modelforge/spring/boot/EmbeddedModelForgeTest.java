@@ -150,12 +150,12 @@ class EmbeddedModelForgeTest {
                 }
 
                 @Override
-                public void deleteVersionLine(ArtifactId pinnedVersion) {
+                public void deleteVersion(ArtifactId pinnedVersion) {
                     // no-op fake
                 }
 
                 @Override
-                public List<String> versionLineDeletionBlockers(ArtifactId pinnedVersion) {
+                public List<String> versionDeletionBlockers(ArtifactId pinnedVersion) {
                     return List.of();
                 }
 
