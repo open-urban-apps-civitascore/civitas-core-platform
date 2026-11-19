@@ -2,7 +2,8 @@
 # Seeds APISIX for the edge test with the configuration of the deployment
 # (civitas-core-deployment: components/apisix/charts/configuration/values.yaml for the global rule,
 # components/service-gateway/apisix-plugins.yaml and apisix-routes.yaml). Keep the plugin sets in
-# sync with those files; only the addresses differ.
+# sync with those files; only the addresses differ (and ssl_verify, which has no effect on the
+# http URLs of Keycloak). The health check values are the defaults of the configuration chart.
 set -euo pipefail
 
 ADMIN="http://apisix:9180/apisix/admin"
@@ -55,6 +56,7 @@ put plugin_configs/service-gateway "$(jq -n --arg secret "$SESSION_SECRET" --arg
       introspection_endpoint: ($kc + "/protocol/openid-connect/token/introspect"),
       introspection_endpoint_auth_method: "client_secret_post"
     },
+    "proxy-rewrite": {headers: {remove: ["Authorization"]}},
     "limit-conn": {
       conn: 200, burst: 100, default_conn_delay: 0.1,
       key_type: "var", key: "server_addr", rejected_code: 503
@@ -82,8 +84,8 @@ put upstreams/service-gateway '{
   "type": "roundrobin", "nodes": {"gateway-echo:8080": 1},
   "timeout": {"connect": 6, "send": 6, "read": 6},
   "checks": {"active": {"type": "http", "http_path": "/health",
-    "healthy": {"interval": 2, "successes": 1},
-    "unhealthy": {"interval": 2, "http_failures": 3, "tcp_failures": 3, "timeouts": 3}}}
+    "healthy": {"interval": 10, "successes": 2},
+    "unhealthy": {"interval": 10, "http_failures": 3, "tcp_failures": 3, "timeouts": 3}}}
 }'
 
 # Service and route with the same id, as the configuration chart of the deployment makes them.

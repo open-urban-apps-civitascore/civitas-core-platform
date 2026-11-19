@@ -41,9 +41,9 @@ else fail "AC-19 valid token" "status $STATUS, echo $(echo_name), user '$USER'";
 if [ "$(hdr x-allowed-scope-ids)" = 11111111-1111-1111-1111-111111111111 ] && [ "$(hdr x-allowed-pool-ids)" = 22222222-2222-2222-2222-222222222222 ]; then
   pass "AC-19 valid token: the gateway gets the scope headers of OPA"
 else fail "AC-19 scope headers" "'$(hdr x-allowed-scope-ids)' '$(hdr x-allowed-pool-ids)'"; fi
-if [ -z "$(hdr x-access-token)" ]; then
-  pass "F-4 the gateway gets no X-Access-Token"
-else fail "F-4 X-Access-Token" "present"; fi
+if [ "$(echo_name)" = gateway ] && [ -z "$(hdr x-access-token)" ] && [ -z "$(hdr authorization)" ]; then
+  pass "F-4 the gateway gets no token (no X-Access-Token, no Authorization)"
+else fail "F-4 token forwarded" "x-access-token '$(hdr x-access-token)', authorization '$(hdr authorization)'"; fi
 
 call /v1/edge/open/a
 if [ "$STATUS" = 200 ] && [ "$(echo_name)" = gateway ] && [ -z "$(hdr x-userinfo)" ] && [ -z "$(hdr x-allowed-scope-ids)" ]; then
@@ -61,6 +61,10 @@ if [ "$STATUS" = 401 ] && [ "$(echo_name)" = none ]; then
 else fail "AC-19 invalid token" "status $STATUS, echo $(echo_name)"; fi
 
 SHORT=$(token edge-short)
+call /v1/edge/open/a -H "Authorization: Bearer $SHORT"
+if [ "$STATUS" = 200 ] && [ "$(echo_name)" = gateway ]; then
+  pass "AC-19 short-lived token: valid before it expires"
+else fail "AC-19 short-lived token before expiry" "status $STATUS, echo $(echo_name)"; fi
 sleep 8
 call /v1/edge/open/a -H "Authorization: Bearer $SHORT"
 if [ "$STATUS" = 401 ] && [ "$(echo_name)" = none ]; then
@@ -70,16 +74,19 @@ else fail "AC-19 expired token" "status $STATUS, echo $(echo_name)"; fi
 # --- AC-16 ---
 call /v1/edge/open/a -H "X-Userinfo: $FORGED_USER" -H "X-Allowed-Scope-Ids: *" \
   -H "X-Allowed-Pool-Ids: 33333333-3333-3333-3333-333333333333" -H "X-Access-Token: forged"
-if [ "$STATUS" = 200 ] && [ -z "$(hdr x-userinfo)" ] && [ -z "$(hdr x-allowed-scope-ids)" ] \
+if [ "$STATUS" = 200 ] && [ "$(echo_name)" = gateway ] && [ -z "$(hdr x-userinfo)" ] && [ -z "$(hdr x-allowed-scope-ids)" ] \
    && [ -z "$(hdr x-allowed-pool-ids)" ] && [ -z "$(hdr x-access-token)" ]; then
   pass "AC-16 forged headers without a token: the gateway gets none of them"
 else fail "AC-16 forged, anonymous" "status $STATUS, '$(hdr x-userinfo)' '$(hdr x-allowed-scope-ids)' '$(hdr x-allowed-pool-ids)'"; fi
 
-call /v1/edge/open/a -H "Authorization: Bearer $VALID" -H "X-Userinfo: $FORGED_USER" -H "X-Allowed-Scope-Ids: *"
+call /v1/edge/open/a -H "Authorization: Bearer $VALID" -H "X-Userinfo: $FORGED_USER" -H "X-Allowed-Scope-Ids: *" \
+  -H "X-Allowed-Pool-Ids: 33333333-3333-3333-3333-333333333333"
 USER=$(hdr x-userinfo | base64 -d 2>/dev/null | jq -r .preferred_username 2>/dev/null)
-if [ "$STATUS" = 200 ] && [ "$USER" = edge-user ] && [ "$(hdr x-allowed-scope-ids)" = 11111111-1111-1111-1111-111111111111 ]; then
+if [ "$STATUS" = 200 ] && [ "$(echo_name)" = gateway ] && [ "$USER" = edge-user ] \
+   && [ "$(hdr x-allowed-scope-ids)" = 11111111-1111-1111-1111-111111111111 ] \
+   && [ "$(hdr x-allowed-pool-ids)" = 22222222-2222-2222-2222-222222222222 ]; then
   pass "AC-16 forged headers with a token: the gateway gets only the values of APISIX and OPA"
-else fail "AC-16 forged, with token" "status $STATUS, user '$USER', scopes '$(hdr x-allowed-scope-ids)'"; fi
+else fail "AC-16 forged, with token" "status $STATUS, user '$USER', scopes '$(hdr x-allowed-scope-ids)', pools '$(hdr x-allowed-pool-ids)'"; fi
 
 # --- F-4: no session path ---
 call /v1/edge/closed/a -H "Cookie: session=forged; other=x"
@@ -110,7 +117,7 @@ else fail "AC-3 /health" "status $STATUS, echo $(echo_name)"; fi
 # configuration Job.
 curl -s -o /dev/null -H "Host: service-gateway-upstream-check.edge.svc.cluster.local" "$GW/upstream-check"
 CHECK=""
-for i in $(seq 1 15); do
+for i in $(seq 1 20); do
   CHECK=$(curl -s http://apisix:9090/v1/healthcheck \
     | jq -r '[.[]? | select(.name == "/apisix/upstreams/service-gateway") | .nodes[]?.status] | join(",")' 2>/dev/null)
   [ "$CHECK" = healthy ] && break
@@ -119,8 +126,9 @@ done
 if [ "$CHECK" = healthy ]; then
   pass "AC-15 the active health check of the upstream object runs (node healthy)"
 else fail "AC-15 health check" "status '$CHECK'; control API: $(curl -s http://apisix:9090/v1/healthcheck | head -c 800)"; fi
-HEALTH_REQUESTS=$(curl -s http://apisix:9090/v1/healthcheck | jq -r '[.[]? | select(.name == "/apisix/upstreams/service-gateway") | .nodes[]?.counter.success] | add // 0' 2>/dev/null)
-echo "Health check successes of the node: ${HEALTH_REQUESTS:-0}"
+# A node starts as healthy, so the status alone does not prove a probe: the CI job counts the probes
+# on /health in the log of the gateway echo. Wait for two intervals of the check.
+sleep 20
 
 echo "Passed: $PASSED, failed: $FAILED"
 [ "$FAILED" = 0 ]
