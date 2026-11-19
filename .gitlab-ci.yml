@@ -167,8 +167,11 @@ variables:
   # overrides it with a CI/CD variable (Settings > CI/CD > Variables) to run them on its own runner.
   HEAVY_JOB_RUNNER_TAG: saas-linux-medium-amd64
   MAVEN_CENTRAL_MIRROR: "https://maven-central.storage-download.googleapis.com/maven2/"
+  # renovate: datasource=npm depName=@usebruno/cli
   BRUNO_CLI_VERSION: '4.3.0' # api-test-backend; was installed unpinned on every run
+  # renovate: datasource=pypi depName=check-jsonschema
   CHECK_JSONSCHEMA_VERSION: '0.38.2' # validate-schemas-model-forge
+  # renovate: datasource=npm depName=depcheck
   DEPCHECK_VERSION: '1.4.7' # lint-frontend
   # renovate: datasource=npm depName=corepack
   COREPACK_VERSION: '0.36.0' # install-frontend, lint-frontend, test-frontend, build-frontend; same version as ARG COREPACK_VERSION in portal-frontend/Dockerfile
