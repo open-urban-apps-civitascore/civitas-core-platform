@@ -949,7 +949,7 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
         representations.insert(new ArtifactRepresentationRow(UUID.randomUUID(), row.id(), format,
             contentType, contentJson, contentText, hash, "stored", now));
         references.replaceForVersion(row.id(), refs);
-        artifacts.updateCurrentVersion(artifact.id(), artifact.currentVersion(), now);
+        artifacts.touch(artifact.id(), now);
         log.info("Overwrote {} v{} ({}, {} ref(s))", logical, version, format, refs.size());
         return pin;
     }

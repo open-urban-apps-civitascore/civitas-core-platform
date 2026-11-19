@@ -113,6 +113,13 @@ class ArtifactRepository {
             .update();
     }
 
+    void touch(UUID id, java.time.Instant updatedAt) {
+        jdbc.sql("update model_forge.artifact set updated_at = :u where id = :id")
+            .param("u", RegistryTime.toOffset(updatedAt))
+            .param("id", id)
+            .update();
+    }
+
     void updateName(String logicalUrn, String name) {
         jdbc.sql("update model_forge.artifact set name = :name where logical_urn = :urn")
             .param("name", name)
