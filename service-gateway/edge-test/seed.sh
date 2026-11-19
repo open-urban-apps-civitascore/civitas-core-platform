@@ -88,6 +88,17 @@ put upstreams/service-gateway '{
     "unhealthy": {"interval": 10, "http_failures": 3, "tcp_failures": 3, "timeouts": 3}}}
 }'
 
+# A second upstream object on the same echo, whose probes ask the echo for a 503: shows that a 503 on
+# /health makes the node unhealthy (the echo answers with the status of this request header).
+put upstreams/service-gateway-down '{
+  "type": "roundrobin", "nodes": {"gateway-echo:8080": 1},
+  "timeout": {"connect": 6, "send": 6, "read": 6},
+  "checks": {"active": {"type": "http", "http_path": "/health",
+    "req_headers": ["x-set-response-status-code: 503"],
+    "healthy": {"interval": 10, "successes": 2},
+    "unhealthy": {"interval": 10, "http_failures": 3, "tcp_failures": 3, "timeouts": 3}}}
+}'
+
 # Service and route with the same id, as the configuration chart of the deployment makes them.
 # $1 id, $2 upstream node or "id:<upstream id>", $3 uri, $4 plugin config, $5 host, $6 priority (or empty)
 route() {
@@ -113,5 +124,7 @@ route service-gateway-edge-closed id:service-gateway "/v1/edge/closed/*" service
 # The internal route of the deployment.
 route service-gateway-upstream-check id:service-gateway "/upstream-check" service-gateway-upstream-check \
   "service-gateway-upstream-check.edge.svc.cluster.local"
+route service-gateway-down-check id:service-gateway-down "/upstream-check" service-gateway-upstream-check \
+  "service-gateway-down-check.edge.svc.cluster.local"
 
 echo "Seed done."

@@ -32,6 +32,37 @@ FORGED_USER=$(printf '{"sub":"attacker","preferred_username":"attacker"}' | base
 VALID=$(token edge-client)
 [ -n "$VALID" ] && [ "$VALID" != "null" ] || { echo "No token from Keycloak"; exit 1; }
 
+# --- AC-15 (first, before any request on a module route) ---
+# The internal route alone must start the checker of the upstream object, as the configuration Job
+# does it. checker_status <upstream id>: the status of its node in the control API.
+checker_status() {
+  curl -s http://apisix:9090/v1/healthcheck \
+    | jq -r --arg id "$1" '[.[]? | select(.name == "/apisix/upstreams/" + $id) | .nodes[]?.status] | join(",")' 2>/dev/null
+}
+call /upstream-check -H "Host: service-gateway-upstream-check.edge.svc.cluster.local"
+if [ "$(echo_name)" = gateway ]; then
+  CHECK=""
+  for i in $(seq 1 20); do
+    CHECK=$(checker_status service-gateway)
+    [ -n "$CHECK" ] && break
+    sleep 2
+  done
+  if [ "$CHECK" = healthy ]; then
+    pass "AC-15 the internal route alone starts the active check of the upstream object (node healthy)"
+  else fail "AC-15 internal route" "checker status '$CHECK'"; fi
+else fail "AC-15 internal route" "status $STATUS, echo $(echo_name)"; fi
+# A 503 on /health makes the node unhealthy (thresholds of the chart: 3 failures, 10 s).
+curl -s -o /dev/null -H "Host: service-gateway-down-check.edge.svc.cluster.local" "$GW/upstream-check"
+DOWN=""
+for i in $(seq 1 25); do
+  DOWN=$(checker_status service-gateway-down)
+  [ "$DOWN" = unhealthy ] && break
+  sleep 2
+done
+if [ "$DOWN" = unhealthy ]; then
+  pass "AC-15 a 503 on /health makes the node unhealthy"
+else fail "AC-15 unhealthy transition" "checker status '$DOWN'"; fi
+
 # --- AC-19 ---
 call /v1/edge/open/a -H "Authorization: Bearer $VALID"
 USER=$(hdr x-userinfo | base64 -d 2>/dev/null | jq -r .preferred_username 2>/dev/null)
@@ -43,7 +74,7 @@ if [ "$(hdr x-allowed-scope-ids)" = 11111111-1111-1111-1111-111111111111 ] && [ 
 else fail "AC-19 scope headers" "'$(hdr x-allowed-scope-ids)' '$(hdr x-allowed-pool-ids)'"; fi
 if [ "$(echo_name)" = gateway ] && [ -z "$(hdr x-access-token)" ] && [ -z "$(hdr authorization)" ]; then
   pass "F-4 the gateway gets no token (no X-Access-Token, no Authorization)"
-else fail "F-4 token forwarded" "x-access-token '$(hdr x-access-token)', authorization '$(hdr authorization)'"; fi
+else fail "F-4 token forwarded" "x-access-token present: $([ -n "$(hdr x-access-token)" ] && echo yes || echo no), authorization present: $([ -n "$(hdr authorization)" ] && echo yes || echo no)"; fi
 
 call /v1/edge/open/a
 if [ "$STATUS" = 200 ] && [ "$(echo_name)" = gateway ] && [ -z "$(hdr x-userinfo)" ] && [ -z "$(hdr x-allowed-scope-ids)" ]; then
@@ -91,7 +122,7 @@ else fail "AC-16 forged, with token" "status $STATUS, user '$USER', scopes '$(hd
 # --- F-4: no session path ---
 call /v1/edge/closed/a -H "Cookie: session=forged; other=x"
 if [ "$STATUS" = 401 ] && [ "$(echo_name)" = none ]; then
-  pass "F-4 a session cookie does not authenticate a caller"
+  pass "F-4 a cookie does not authenticate a caller (the removal itself: next case)"
 else fail "F-4 session cookie" "status $STATUS"; fi
 call /v1/edge/open/a -H "Cookie: session=forged"
 if [ "$STATUS" = 200 ] && [ -z "$(hdr cookie)" ]; then
@@ -111,24 +142,6 @@ call /health
 if [ "$STATUS" = 404 ] && [ "$(echo_name)" = none ]; then
   pass "AC-3 /health is not reachable through APISIX"
 else fail "AC-3 /health" "status $STATUS, echo $(echo_name)"; fi
-
-# --- AC-15: the active health check on /health runs on the upstream object ---
-# The module requests above already used the upstream object; the internal route is the way of the
-# configuration Job.
-curl -s -o /dev/null -H "Host: service-gateway-upstream-check.edge.svc.cluster.local" "$GW/upstream-check"
-CHECK=""
-for i in $(seq 1 20); do
-  CHECK=$(curl -s http://apisix:9090/v1/healthcheck \
-    | jq -r '[.[]? | select(.name == "/apisix/upstreams/service-gateway") | .nodes[]?.status] | join(",")' 2>/dev/null)
-  [ "$CHECK" = healthy ] && break
-  sleep 2
-done
-if [ "$CHECK" = healthy ]; then
-  pass "AC-15 the active health check of the upstream object runs (node healthy)"
-else fail "AC-15 health check" "status '$CHECK'; control API: $(curl -s http://apisix:9090/v1/healthcheck | head -c 800)"; fi
-# A node starts as healthy, so the status alone does not prove a probe: the CI job counts the probes
-# on /health in the log of the gateway echo. Wait for two intervals of the check.
-sleep 20
 
 echo "Passed: $PASSED, failed: $FAILED"
 [ "$FAILED" = 0 ]
