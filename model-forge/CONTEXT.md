@@ -72,7 +72,8 @@ _Avoid_: update, edit in place
 
 A number counts from the versions that exist, so the number of a deleted version is assigned again
 when no higher version remains. A pin names a version: it names the same content until an
-Overwrite replaces that version's content. A caller overwrites only a version whose readers are
+Overwrite replaces that version's content, or until the version is deleted and its number is
+assigned again. A caller overwrites only a version whose readers are
 meant to follow it; every other write adds a version. A version an import preserves from upstream is
 taken as given.
 

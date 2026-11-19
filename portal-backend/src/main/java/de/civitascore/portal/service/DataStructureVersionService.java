@@ -450,7 +450,8 @@ public class DataStructureVersionService
   /**
    * Deletes the version's model line from Model Forge in the delete's transaction. Once the
    * registry holds nothing of the data structure's model any more, the data structure forgets its
-   * logical URN, so that its next model starts a new artifact at 1.0.0.
+   * logical URN, so that its next model is imported as a new Data structure and not saved as a
+   * version of the deleted model's Element.
    *
    * @param version the deleted version
    */
