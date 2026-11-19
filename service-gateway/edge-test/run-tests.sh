@@ -39,7 +39,9 @@ checker_status() {
   curl -s http://apisix:9090/v1/healthcheck \
     | jq -r --arg id "$1" '[.[]? | select(.name == "/apisix/upstreams/" + $id) | .nodes[]?.status] | join(",")' 2>/dev/null
 }
-call /upstream-check -H "Host: service-gateway-upstream-check.edge.svc.cluster.local"
+OUT_CHECK=$(curl -s -w '\n%{http_code}' -H "Host: service-gateway-upstream-check.edge.svc.cluster.local" "$GW/upstream-check")
+STATUS=${OUT_CHECK##*$'\n'}
+BODY=${OUT_CHECK%$'\n'*}
 if [ "$(echo_name)" = gateway ]; then
   CHECK=""
   for i in $(seq 1 20); do
