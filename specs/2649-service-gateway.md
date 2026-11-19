@@ -502,6 +502,8 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 | 2026-11-19 | AC-22: the gateway gets the Secret of a module only when the module is on; a Secret that the secrets component generates exists while the component is in the list. AC-22 changed; needs the approval of the Product Owner | The secrets component reads static files per component; a condition per module would change a shared component for one case (F-6) | Developer (Andreas Linneweber) |
 | 2026-11-19 | The chart knows the modules of the image (`images.yaml`, `modules`): another name under `modules` stops the rendering; the module `health` cannot be off | A typo in an entry without settings reached no start check (F-7); without `health` the APISIX check fails (F-8) | Developer (Andreas Linneweber) |
 | 2026-11-19 | With Linkerd, the application port of the gateway gets a Linkerd `Server` with an `AuthorizationPolicy` for the mesh identity of APISIX only; `Authorization` is removed after the token check; the ports 8080 and 8081 are fixed | Second verification of #413 (C2-1, X2-2): every meshed connection arrives on the proxy port 4143, so a NetworkPolicy cannot separate 8080 from 8081, and the rule for a meshed Prometheus opened 8080 to it. The gateway needs only the claims, not the token (X2-4). The upstream and the policies use the ports (X2-6). Also closes F-13 of round 1 | Developer (Andreas Linneweber) |
+| 2026-11-19 | Under Linkerd, the policy at a module target opens the proxy port 4143 of the target pods to the gateway; which port of the target the gateway reaches is limited by the mesh policy of the target component, not by the gateway chart. A module whose target has more than one listener brings a Linkerd `Server` in the target component | Third verification of #413 (X3-4): a `Server` of the gateway chart on the target would apply to all clients of the target | Developer (Andreas Linneweber) |
+| 2026-11-19 | The checker of the APISIX health check starts per APISIX pod with the first request on the upstream object; the configuration Job reaches some pods (first request, then ten more through the Service), the others start it with the next request on a route of the gateway. Accepted, because the check does not steer the traffic (entry above) | Third verification of #413 (X3-1): a checker in every pod at once needs the APISIX pods as targets of the Job, which have no stable address for it | Developer (Andreas Linneweber) |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->
@@ -1051,6 +1053,19 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - **Low, documented:** C2-5 (`limit-conn` is per APISIX pod; README), C2-6 (egress assumptions; README), C2-3 (texts of section 12 corrected below), C2-8 (CI scan of Kyverno; follow-up).
 - **Tests:** rendering of both environments and the Job script (gateway 404, 502, APISIX 404, APISIX not reachable, DELETE 200/404/500); `helm template` of the Linkerd policy and the port check; removal with quoted keys; `pre-commit` green. Edge test pipeline 3091746334: 15 of 15 passed, 2 probes on `/health`.
 
+#### Fixes after the third verification (2026-11-19)
+
+> AI:AMBER. Findings of round 3 in section 13.
+
+- **X3-1:** the Job repeats the first request also on 503 (APISIX has no upstream for the route yet), then sends ten more requests through the Service; the per-pod start is recorded in the Decision log.
+- **X3-2:** edge test: the internal route alone starts the checker before any module request; a second upstream object whose probes get a 503 shows the transition to unhealthy (3 failures, 10 s).
+- **X3-3 (C3-2):** the removal list takes template actions out of the files before it reads them as YAML; the README asks for literal route ids and `upstreamId`.
+- **X3-4:** documented in the README and the Decision log.
+- **X3-5:** fixed names (`service-gateway`), no name override.
+- **X3-6:** the edge test prints only whether a token header is present, not its value.
+- **Tests:** Job script with a fake `curl` (gateway 404 and 502: started; 503, APISIX 404, no answer: repeated, then `WARNING`); removal list with a `{{- if }}` block and a template at the start of a value; fixed names in `helm template`; `pre-commit` green. Edge test pipeline 3091820565: 16 of 16 passed (the internal route alone starts the check; a 503 on `/health` makes the node unhealthy), 8 probes on `/health`.
+- **Low, open:** C3-1 (the forged-cookie case cannot fail; the removal case proves it), C3-4 (time margin of the Job: up to 30 s + 20 × 7 s + 10 × 5 s), C3-5 (the vcluster smoke test does not sync `meshtlsauthentications`; relevant for a CI environment with the gateway).
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1308,6 +1323,28 @@ Findings (merged):
 - Low: C2-3 (texts of section 12), C2-4 (edge test is a copy of the deployment files), C2-5 (`limit-conn` per APISIX pod), C2-6 (egress assumptions), C2-8 (Kyverno scan in CI).
 
 Recommendation: ready for review **no** (R2-1, R2-2).
+
+#### Round 3
+
+**Date:** 2026-11-19 · **Commits:** 0386ddb (civitas-core-deployment), e11fc28f3 (civitas-core-platform) · **Checked by:** Claude (C3-n) and Codex (X3-n), independent, for Andreas Linneweber. The first Codex run stopped on a content filter of the provider; the second run used a brief worded as a defensive review.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed | passed |
+| AC-15 | passed (rendering, edge test) | failed (X3-1) |
+
+Round 2: R2-1, R2-3, R2-5, R2-7 fixed; R2-2, R2-4, R2-6 partly fixed (X3-1 to X3-3).
+
+Findings (merged):
+
+- **X3-1 · High · The Job reports a started checker for a 503 of APISIX**, and reaches only one APISIX pod.
+- **X3-2 · Medium · The edge test does not show that the internal route alone starts the check, nor the unhealthy transition.**
+- **X3-3 · Medium (C3-2 Low) · A template expression in `apisix-routes.yaml` stops the APISIX rendering of installations without the gateway.**
+- **X3-4 · Medium · Under Linkerd the target policy opens the proxy port 4143 of the target.**
+- **X3-5 · Medium · Name overrides break the APISIX upstream or the ingress selector.**
+- Low: X3-6 (token in the output of a failed test), C3-1, C3-3 (stray files in the worktree, removed), C3-4, C3-5.
+
+Recommendation: Claude ready for review yes; Codex no (X3-1).
 
 ## 14. Delivery
 
