@@ -1,9 +1,9 @@
-<!-- VENDORED from agent-context@61180a9b — DO NOT EDIT HERE.
+<!-- VENDORED from agent-context@49a41e8c — DO NOT EDIT HERE.
      Change it in civitas-connect/civitas-core/civitas-core-v2/agent-context, then run ./sync-to-targets.sh -->
 
 <!-- COPY — DO NOT EDIT HERE. Refresh with ./sync-guidelines.sh
-     Source: documentation@b94241e8 · not versioned · glossary/glossary-v2.json (converted to markdown)
-     Raw:    https://gitlab.com/civitas-connect/civitas-core/documentation/-/raw/b94241e89bb9f261885d174a9210e8dadb81d048/glossary/glossary-v2.json
+     Source: documentation@9dd9ddc6 · not versioned · glossary/glossary-v2.json (converted to markdown)
+     Raw:    https://gitlab.com/civitas-connect/civitas-core/documentation/-/raw/9dd9ddc6ff9c382b889840e6aa3136de774dee03/glossary/glossary-v2.json
      Web:    https://docs.core.civitasconnect.digital/glossary/v2 -->
 
 # CIVITAS/CORE V2 Glossary
