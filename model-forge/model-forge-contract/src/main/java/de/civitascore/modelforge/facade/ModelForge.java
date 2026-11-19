@@ -250,8 +250,8 @@ public interface ModelForge {
      * from the stored rows, so a caller never reads content out and writes it back — a round trip
      * that would drop the References the content does not spell out.
      *
-     * <p>The copy is numbered at the next MAJOR version above the highest version the artifact ever
-     * had, whichever version is the source: copying 1.0.0 while 2.0.0 exists gives 3.0.0 with the
+     * <p>The copy is numbered at the next MAJOR version above the highest version the artifact holds,
+     * whichever version is the source: copying 1.0.0 while 2.0.0 exists gives 3.0.0 with the
      * content of 1.0.0.
      *
      * <p>This <em>always</em> mints a version, unlike every other write, which returns the existing

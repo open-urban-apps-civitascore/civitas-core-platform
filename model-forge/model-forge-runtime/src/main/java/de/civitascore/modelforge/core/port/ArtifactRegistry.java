@@ -109,10 +109,9 @@ public interface ArtifactRegistry {
      * @param refs               {@code $ref} composition edges (schema-ref)
      * @param associationTargets concrete {@code x-core-ref} association (foreign-key) edges
      * @param explicitVersion    when non-blank, stored verbatim instead of Model Forge's usual
-     *     version authority (1.0.0 for a new artifact, or the next major after the highest version
-     *     its URN ever had; otherwise as {@code assignment} says) — the escape hatch for
-     *     imports (e.g. XÖV) that must preserve an upstream version identity. Accepted as given,
-     *     with no ordering check against the current version or the numbers deleted before.
+     *     version authority (1.0.0 for a new artifact; otherwise as {@code assignment} says) —
+     *     the escape hatch for imports (e.g. XÖV) that must preserve an upstream version identity.
+     *     Accepted as given, with no ordering check against the current version.
      * @param assignment         a new version (a bump, counting from a named version or from the
      *     newest) or an overwrite of a stored one. A caller whose versions of this artifact form
      *     independent lines names the version it revises, so the bump stays inside that line.
@@ -187,8 +186,8 @@ public interface ArtifactRegistry {
      * unchanged apart from {@code retargets}, so the byte-identical short-circuit the store methods
      * rely on would otherwise make this a no-op.
      *
-     * <p>The copy is numbered at the next MAJOR version above the highest version the artifact ever
-     * had, or above {@code countAbove} when that is higher. Copies of several artifacts that each pass the
+     * <p>The copy is numbered at the next MAJOR version above the artifact's current version, or
+     * above {@code countAbove} when that is higher. Copies of several artifacts that each pass the
      * highest version of the others therefore share one number.
      *
      * @param sourcePin the Versioned URN of the version to copy
@@ -216,7 +215,7 @@ public interface ArtifactRegistry {
     /**
      * Deletes the given versions of the artifact, with their representations and outgoing
      * references, and moves its current version to the highest version left. A reference that
-     * pinned a deleted version stays, unresolved. The numbers stay taken.
+     * pinned a deleted version stays, unresolved, until a version with that number is stored again.
      *
      * @throws IllegalArgumentException when no version would be left; that is
      *     {@link #deleteArtifact}

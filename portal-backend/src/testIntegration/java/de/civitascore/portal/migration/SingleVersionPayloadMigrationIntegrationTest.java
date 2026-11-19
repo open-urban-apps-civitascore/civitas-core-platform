@@ -55,7 +55,6 @@ class SingleVersionPayloadMigrationIntegrationTest {
 
   private static PostgreSQLContainer postgres;
   private static JdbcClient jdbc;
-  private static List<Map<String, Object>> highWaterBefore;
 
   @BeforeAll
   static void migrateMultiVersionRows() {
@@ -64,7 +63,6 @@ class SingleVersionPayloadMigrationIntegrationTest {
     DriverManagerDataSource dataSource = dataSource("test");
     jdbc = JdbcClient.create(dataSource);
     prepare(dataSource, "migration/multi-version-payloads.sql");
-    highWaterBefore = highWater(jdbc);
 
     registryFlyway(dataSource).load().migrate();
     portalFlyway(dataSource).load().migrate();
@@ -91,7 +89,6 @@ class SingleVersionPayloadMigrationIntegrationTest {
     assertThat(versionsOf(STRUCTURE)).containsExactly("1.0.0", "2.0.0");
     assertThat(currentVersionOf(STRUCTURE)).isEqualTo("2.0.0");
     assertThat(contentOf(KEPT_MAPPING_VERSION)).contains(STRUCTURE + ":1.0.0");
-    assertThat(highWater(jdbc)).isEqualTo(highWaterBefore);
   }
 
   @Test
@@ -271,13 +268,6 @@ class SingleVersionPayloadMigrationIntegrationTest {
         .schemas("model_forge")
         .table("model_forge_schema_history")
         .locations("classpath:db/model-forge/migration");
-  }
-
-  private static List<Map<String, Object>> highWater(JdbcClient client) {
-    return client
-        .sql("SELECT logical_urn, version FROM model_forge.version_high_water ORDER BY logical_urn")
-        .query()
-        .listOfRows();
   }
 
   private static List<String> versionsOf(String logicalUrn) {

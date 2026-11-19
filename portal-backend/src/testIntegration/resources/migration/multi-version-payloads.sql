@@ -96,6 +96,3 @@ VALUES ('d5000000-0000-4000-8000-000000000001', 'b5000000-0000-4000-8000-0000000
        ('d5000000-0000-4000-8000-000000000005', 'b5000000-0000-4000-8000-000000000042',
         'urn:core:platform:civitas:datastructure:common:55000000-0000-4000-8000-000000000001:1.0.0',
         'a5000000-0000-4000-8000-000000000008', 'b5000000-0000-4000-8000-000000000081', 'mapping-source', NULL, 0, now());
-
-INSERT INTO model_forge.version_high_water (logical_urn, version)
-SELECT logical_urn, current_version FROM model_forge.artifact;

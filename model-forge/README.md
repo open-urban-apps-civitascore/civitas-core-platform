@@ -187,12 +187,13 @@ unless another version owns it too. An Element's line also takes the versions of
 its own grouping that hold it. When the line is the last one, the whole artifact
 goes and leaves every Data Set it belonged to.
 
-A version number Model Forge assigns is never assigned again. After line 3 is
-deleted the next major is 4.0.0, also when the whole artifact was deleted and is
-stored again under its URN: a pinned URN always names the same version, and
-other artifacts and caches may still hold it. Its content changes only through an
-overwrite. An import that preserves an
-upstream version (XÖV) stores that version as given.
+A version number counts from the versions that exist. After line 3 of three is
+deleted the next major is 3.0.0 again, and an artifact stored again under a
+deleted URN starts at 1.0.0. A line that something still uses cannot be
+deleted. A reference that does not block the delete, such as Data Set
+membership, stays unresolved and links to the new version when its number
+comes back. The content of a version changes only through an overwrite. An import that preserves
+an upstream version (XÖV) stores that version as given.
 
 ## Local Build
 

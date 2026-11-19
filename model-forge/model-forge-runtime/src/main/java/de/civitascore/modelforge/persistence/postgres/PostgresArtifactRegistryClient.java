@@ -54,11 +54,10 @@ import java.util.function.Supplier;
  * content lives in {@code model_forge.artifact_representation}. Whether an model_forge.artifact is JSON Schema or XSD
  * is therefore a property of its stored representations, read from the DB — never inferred
  * from the URN. Versioning is backend-owned: the first version of a new model_forge.artifact is
- * {@code 1.0.0}, or the next major after the highest version its URN ever had; every update bumps by
- * the supplied {@link VersionBump} from the version the caller named as its base, or from the highest
- * version ever assigned when it named none or asked for a major. A number this registry assigns is
- * never assigned again, also after its version or the whole artifact is deleted
- * ({@code model_forge.version_high_water}); an explicit version is taken as given. An overwrite
+ * {@code 1.0.0}; every update bumps by the supplied {@link VersionBump} from the version the caller
+ * named as its base, or from the current version when it named none or asked for a major. A number
+ * counts only from versions that exist, so the number of a deleted version is assigned again when no
+ * higher version remains; an explicit version is taken as given. An overwrite
  * replaces the content and References of a stored version in place and assigns no number. Identical
  * authored content in the same format is idempotent
  * (matched by {@code content_hash}). The COMPLETE reference graph — including cycles — is persisted.
@@ -81,7 +80,6 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
     private final ArtifactRepresentationRepository representations;
     private final ArtifactReferenceRepository      references;
     private final XsdNamespaceRepository           namespaces;
-    private final VersionHighWaterRepository       highWater;
     private final XsdSchemaSupport                 xsd;
 
     public PostgresArtifactRegistryClient(JdbcClient jdbc,
@@ -98,7 +96,6 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
         this.representations = new ArtifactRepresentationRepository(jdbc);
         this.references      = new ArtifactReferenceRepository(jdbc);
         this.namespaces      = new XsdNamespaceRepository(jdbc);
-        this.highWater       = new VersionHighWaterRepository(jdbc);
         this.xsd             = new XsdSchemaSupport(xsdConverter, mapper);
     }
 
@@ -198,10 +195,10 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
                     .orElseThrow(() -> new IllegalArgumentException(
                         "Unknown version " + sourceVersion + " of " + logical));
                 String newVersion = SemVer.next(
-                    higher(highestAssigned(logical, artifact.currentVersion()), countAbove), VersionBump.MAJOR);
+                    SemVer.higher(artifact.currentVersion(), countAbove), VersionBump.MAJOR);
                 Instant now = Instant.now();
                 UUID versionId = UUID.randomUUID();
-                insertVersion(logical, new ArtifactVersionRow(versionId, artifact.id(), newVersion,
+                versions.insert(new ArtifactVersionRow(versionId, artifact.id(), newVersion,
                     source.primaryFormat(), source.title(), source.description(), now, source.createdBy()));
                 for (String format : representations.listFormats(source.id())) {
                     representations.find(source.id(), format).ifPresent(rep ->
@@ -228,10 +225,6 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
         } catch (DataAccessException e) {
             throw translate(e, "Registry version copy failed for " + logical);
         }
-    }
-
-    private static String higher(String version, String other) {
-        return other != null && SemVer.compare(other, version) > 0 ? other : version;
     }
 
     /** The representation for the copy, its JSON content's {@code $ref} values retargeted. */
@@ -844,10 +837,7 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
                 String newVersion;
                 if (existing.isEmpty()) {
                     artifactId = UUID.randomUUID();
-                    // An artifact recreated under a deleted one's URN continues after its numbers.
-                    newVersion = hasExplicitVersion ? explicitVersion : highWater.find(logical)
-                        .map(highest -> SemVer.next(highest, VersionBump.MAJOR))
-                        .orElse(SemVer.INITIAL);
+                    newVersion = hasExplicitVersion ? explicitVersion : SemVer.INITIAL;
                     // The URN carries no name; until a title or nameArtifact supplies one, the
                     // UUID stands in, because the column is the sort key of every listing.
                     String name = title != null ? title : UrnParser.idFromUrn(logical).toString();
@@ -885,11 +875,11 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
                     // A named base is the version being revised, so an artifact whose versions form
                     // independent lines keeps the bump inside the revised line. A major opens a new
                     // line, which no base can place below the highest.
-                    String base = revisesBase ? bumpFromVersion : highestAssigned(logical, row.currentVersion());
+                    String base = revisesBase ? bumpFromVersion : row.currentVersion();
                     newVersion = hasExplicitVersion ? explicitVersion : SemVer.next(base, bump);
                 }
                 UUID versionId = UUID.randomUUID();
-                insertVersion(logical, new ArtifactVersionRow(versionId, artifactId, newVersion, format,
+                versions.insert(new ArtifactVersionRow(versionId, artifactId, newVersion, format,
                     null, null, now, null));
                 representations.insert(new ArtifactRepresentationRow(UUID.randomUUID(), versionId, format,
                     contentType, contentJson, contentText, hash, "stored", now));
@@ -954,23 +944,12 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
         return pin;
     }
 
-    /** Inserts the version row and marks its number as taken for good. */
-    private void insertVersion(String logicalUrn, ArtifactVersionRow version) {
-        versions.insert(version);
-        highWater.raise(logicalUrn, version.version());
-    }
-
     /** The highest version in the major of {@code base}, or null when that line holds none. */
     private String latestInLine(UUID artifactId, String base) {
         return versions.listVersions(artifactId).stream()
             .filter(version -> UrnParser.sameMajor(version, base))
             .max(SemVer::compare)
             .orElse(null);
-    }
-
-    /** The highest version the artifact ever had, deleted ones included. */
-    private String highestAssigned(String logicalUrn, String currentVersion) {
-        return SemVer.higher(currentVersion, highWater.find(logicalUrn).orElse(null));
     }
 
     /**

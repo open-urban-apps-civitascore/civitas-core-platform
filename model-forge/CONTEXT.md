@@ -55,7 +55,7 @@ _Avoid_: full urn, pinned id
 
 **Version line**:
 The versions of one artifact that share a major. A minor revises the line it counts from; a major
-opens a new line above every number the artifact ever had. A line is deleted as one unit.
+opens a new line above the highest version the artifact holds. A line is deleted as one unit.
 _Avoid_: branch, version family
 
 **Pin**:
@@ -70,8 +70,8 @@ new version, and an unchanged member keeps the version it holds, because other v
 Data Structures may pin it.
 _Avoid_: update, edit in place
 
-A version number the registry assigns is assigned once. It stays taken after its version, its
-line or the whole artifact is deleted. A pin names a version: it names the same content until an
+A number counts from the versions that exist, so the number of a deleted version is assigned again
+when no higher version remains. A pin names a version: it names the same content until an
 Overwrite replaces that version's content. A caller overwrites only a version whose readers are
 meant to follow it; every other write adds a version. A version an import preserves from upstream is
 taken as given.

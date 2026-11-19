@@ -387,8 +387,8 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
-    @DisplayName("A deleted version's number is never given out again, by a write or by a bump")
-    void aDeletedNumberIsNeverReassigned() {
+    @DisplayName("The number of a deleted highest version is given out again, by a write or by a copy")
+    void aDeletedHighestNumberIsGivenOutAgain() {
         String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));
         storeUnder(logical, "humidity", VersionBump.MAJOR);
         storeUnder(logical, "pressure", VersionBump.MAJOR);
@@ -396,10 +396,10 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         registry.deleteVersions(logical, List.of("3.0.0"));
 
         assertThat(currentVersionOf(logical)).isEqualTo("2.0.0");
-        assertThat(UrnParser.versionFromUrn(storeUnder(logical, "wind", VersionBump.MAJOR))).isEqualTo("4.0.0");
-        registry.deleteVersions(logical, List.of("4.0.0"));
+        assertThat(UrnParser.versionFromUrn(storeUnder(logical, "wind", VersionBump.MAJOR))).isEqualTo("3.0.0");
+        registry.deleteVersions(logical, List.of("3.0.0"));
         assertThat(UrnParser.versionFromUrn(registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), null, Map.of())))
-            .isEqualTo("5.0.0");
+            .isEqualTo("3.0.0");
     }
 
     @Test
@@ -443,18 +443,6 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
 
         assertThat(revised).isEqualTo(lineLatest);
         assertThat(versionsOf(logical)).containsExactly("1.0.0", "1.1.0", "2.0.0");
-    }
-
-    @Test
-    @DisplayName("An artifact recreated under a deleted one's URN continues after its numbers")
-    void aRecreatedArtifactContinuesAfterTheDeletedNumbers() {
-        String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));
-        storeUnder(logical, "humidity", VersionBump.MINOR);
-        registry.deleteArtifact(logical);
-
-        String recreated = storeUnder(logical, "temperature", VersionBump.PATCH);
-
-        assertThat(UrnParser.versionFromUrn(recreated)).isEqualTo("2.0.0");
     }
 
     @Test

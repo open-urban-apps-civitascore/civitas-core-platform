@@ -904,21 +904,21 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
 
       ResponseEntity<DataStructureVersionOutputDTO> next = createWithModel("Fresh");
       assertThat(next.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-      assertThat(next.getBody().getVersion()).as("1.0.0 and 2.0.0 stay taken").isEqualTo("3.0.0");
+      assertThat(next.getBody().getVersion()).isEqualTo("1.0.0");
     }
 
     @Test
-    @DisplayName("After the highest version is deleted, neither a new version nor a copy reuses it")
-    void aDeletedVersionNumberIsNotGivenOutAgain() {
+    @DisplayName("After the highest version is deleted, a new version and a copy take its number")
+    void aDeletedHighestVersionNumberIsGivenOutAgain() {
       DataStructureVersionOutputDTO third = duplicate(versionId1).getBody();
       assertThat(third.getVersion()).isEqualTo("3.0.0");
       assertThat(delete(third.getId()).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
 
       DataStructureVersionOutputDTO created = createWithModel("Fourth").getBody();
-      assertThat(created.getVersion()).isEqualTo("4.0.0");
+      assertThat(created.getVersion()).isEqualTo("3.0.0");
       assertThat(delete(created.getId()).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
 
-      assertThat(duplicate(versionId1).getBody().getVersion()).isEqualTo("5.0.0");
+      assertThat(duplicate(versionId1).getBody().getVersion()).isEqualTo("3.0.0");
     }
 
     @Test

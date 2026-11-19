@@ -93,7 +93,6 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
         String pin = createMapping(source, source);
         String logical = UrnParser.logicalUrn(pin);
         Object versionId = versionRow(logical).get("id");
-        Object highWater = rows("version_high_water");
         insertGeneratedRepresentation(versionId);
 
         String overwritten = modelForge.overwriteVersion(new OverwriteVersionCommand(
@@ -104,7 +103,6 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
         assertThat(versionRow(logical).get("id")).isEqualTo(versionId);
         assertThat(storedContent(logical, "1.0.0")).contains(target);
         assertThat(registry.referencesByType(pin).get("mapping-target")).containsExactly(target);
-        assertThat(rows("version_high_water")).isEqualTo(highWater);
         assertThat(generatedRepresentations(versionId))
             .as("a projection of the replaced content must not survive it")
             .isZero();
