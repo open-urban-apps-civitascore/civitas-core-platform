@@ -85,8 +85,10 @@ const requestedVersionIds = () =>
 
 type SaveRequest = { method: string; endpoint: string; data?: Partial<DatastructureVersion> }
 
+const SERVER_ID = 'server-1'
+
 const savedVersionOf = ({ endpoint, data }: SaveRequest): DatastructureVersion => {
-  const [versionId, action] = endpoint.split('/versions/')[1].split('/')
+  const [versionId, action] = endpoint.endsWith('/versions') ? [SERVER_ID] : endpoint.split('/versions/')[1].split('/')
   const status = { release: 'AVAILABLE', unrelease: 'DRAFT' }[action] ?? data?.dataStructureVersionStatus ?? 'DRAFT'
   return {
     ...versionOf(versionId, data?.modelName ?? `Model ${versionId}`),
@@ -646,14 +648,93 @@ describe('useDatastructureEditor', () => {
       expect(sessionOf(result, 'v1')?.isDirty).toBe(false)
     })
 
-    it('skips a new tab and leaves it unsaved', async () => {
-      const { result } = await renderBothLoaded()
+    const startNewVersion = (
+      result: HookResult,
+      status: DatastructureVersion['dataStructureVersionStatus'] = DATASTRUCTURE_STATUS_TYPES.DRAFT,
+    ) => {
       act(() => result.current.startEmptyVersion())
+      const newId = result.current.sessionManager.activeSessionId!
+      replaceDiagram(result, newId, ['First'])
+      act(() => {
+        result.current.setDescription(newId, 'New')
+        result.current.setStatus(newId, status)
+      })
+      return newId
+    }
+
+    it('creates a new tab and replaces its temporary id by the server id at the same position', async () => {
+      const { result, queryClient } = await renderBothLoaded()
+      const newId = startNewVersion(result)
 
       expect(await save(result)).toBe(true)
 
-      expect(saveRequests()).toEqual([])
-      expect(result.current.sessionManager.sessions[0].isDirty).toBe(true)
+      expect(saveRequests()).toEqual([`POST /datastructures/${DATASTRUCTURE_ID}/versions`])
+      expect(saveRequest.mock.calls[0][0].data).toMatchObject({ description: 'New' })
+      expect(saveRequest.mock.calls[0][0].data).not.toHaveProperty('id')
+      const [savedSession] = result.current.sessionManager.sessions
+      expect(savedSession).toMatchObject({ id: SERVER_ID, name: 'Version 9.0.0', isLoaded: true, isDirty: false })
+      expect(result.current.sessionManager.sessions.some(session => session.id === newId)).toBe(false)
+      expect(result.current.sessionManager.activeSessionId).toBe(SERVER_ID)
+      expect(queryClient.getQueryData([`datastructures/${DATASTRUCTURE_ID}/versions`, SERVER_ID])).toMatchObject({
+        data: { id: SERVER_ID },
+      })
+      expect(toast.success).toHaveBeenCalledWith('messages.versionsSaved')
+    })
+
+    it('releases a new available version under its server id', async () => {
+      const { result } = await renderBothLoaded()
+      startNewVersion(result, DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequests()).toEqual([
+        `POST /datastructures/${DATASTRUCTURE_ID}/versions`,
+        `POST /datastructures/${DATASTRUCTURE_ID}/versions/${SERVER_ID}/release`,
+      ])
+      expect(result.current.isModelReadOnly(SERVER_ID)).toBe(true)
+    })
+
+    it('keeps the status unsaved under the server id when the release of a new version fails', async () => {
+      const { result } = await renderBothLoaded()
+      saveRequest.mockImplementation(request =>
+        request.endpoint.endsWith('/release')
+          ? Promise.reject(new Error('request failed'))
+          : Promise.resolve({ data: savedVersionOf(request) }),
+      )
+      startNewVersion(result, DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+
+      expect(await save(result)).toBe(false)
+
+      expect(result.current.getVersionMetadata(SERVER_ID).status).toBe(DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+      expect(sessionOf(result, SERVER_ID)?.dirtyFields).toEqual(new Set(['status']))
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage('Version 9.0.0', 'errors.statusChangeError'))
+    })
+
+    it('patches a created version on the next save before the page is refreshed', async () => {
+      const { result } = await renderBothLoaded()
+      startNewVersion(result)
+      await save(result)
+
+      expect(result.current.isNewVersion(SERVER_ID)).toBe(false)
+      expect(result.current.getVersionFormData(SERVER_ID)).toMatchObject({ id: SERVER_ID, version: '9.0.0' })
+      act(() => result.current.setDescription(SERVER_ID, 'Changed'))
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequests()).toEqual([
+        `POST /datastructures/${DATASTRUCTURE_ID}/versions`,
+        `PATCH /datastructures/${DATASTRUCTURE_ID}/versions/${SERVER_ID}`,
+      ])
+    })
+
+    it('names a new version that cannot be created and keeps it unsaved', async () => {
+      const { result } = await renderBothLoaded()
+      saveRequest.mockRejectedValueOnce(new Error('request failed'))
+      const newId = startNewVersion(result)
+
+      expect(await save(result)).toBe(false)
+
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage('status.DRAFT', 'errors.creationError'))
+      expect(sessionOf(result, newId)?.isDirty).toBe(true)
     })
 
     it('saves nothing, names the version with the reason and activates it when its form data is invalid', async () => {
@@ -757,7 +838,7 @@ describe('useDatastructureEditor', () => {
 
       expect(await save(result)).toBe(false)
 
-      expect(toast.error).toHaveBeenCalledWith(notSavedMessage('Version 1.0.0', 'errors.statusChangeError'))
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage('Version 9.0.0', 'errors.statusChangeError'))
       expect(result.current.getVersionMetadata('v1')).toEqual({
         description: 'Changed',
         status: DATASTRUCTURE_STATUS_TYPES.AVAILABLE,

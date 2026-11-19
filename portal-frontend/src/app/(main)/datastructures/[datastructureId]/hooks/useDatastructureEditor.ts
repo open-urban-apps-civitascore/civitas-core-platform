@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import {
+  useCreateDatastructureVersion,
   useGetDatastructureVersion,
   useStatusUpdateDatastructureVersion,
   useUpdateDatastructureVersion,
@@ -59,6 +60,7 @@ interface PreparedVersionSave {
   versionId: string
   label: string
   payload: DatastructureVersionPutData
+  isNew: boolean
   shouldPatch: boolean
   status: DatastructureStatusType
   statusEndpoint: 'release' | 'unrelease' | null
@@ -92,6 +94,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   const tVersions = useTranslations('datastructureVersions')
   const tEditor = useTranslations('datastructureEditor')
   const queryClient = useQueryClient()
+  const createVersion = useCreateDatastructureVersion()
   const updateVersion = useUpdateDatastructureVersion()
   const updateVersionStatus = useStatusUpdateDatastructureVersion()
   const sessionManager = useMultiSessionManager({ shouldStartWithoutSession: true })
@@ -100,6 +103,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     activeSession,
     addSession,
     loadSession,
+    replaceSession,
     markFieldClean,
     markSessionClean,
     markSessionDirty,
@@ -111,6 +115,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   const [metadata, setMetadata] = useState<Record<string, VersionMetadata>>({})
   const [isDraftBlockedNoticeOpen, setIsDraftBlockedNoticeOpen] = useState(false)
   const [isSavingVersions, setIsSavingVersions] = useState(false)
+  const [pendingServerIds, setPendingServerIds] = useState<Set<string>>(new Set())
   const isSaving = useRef(false)
 
   const sortedVersions = useMemo(
@@ -170,7 +175,10 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
 
   const hasActiveVersionError = query.isError || isActiveVersionInvalid
 
-  const isNewVersion = useCallback((versionId: string) => !summaryById[versionId], [summaryById])
+  const isNewVersion = useCallback(
+    (versionId: string) => !summaryById[versionId] && !pendingServerIds.has(versionId),
+    [pendingServerIds, summaryById],
+  )
 
   const getVersionMetadata = useCallback((versionId: string) => metadata[versionId] ?? NEW_VERSION_METADATA, [metadata])
 
@@ -251,7 +259,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
       const { description, status } = getVersionMetadata(versionId)
       return {
         id: isNewVersion(versionId) ? '' : versionId,
-        version: summaryById[versionId]?.version ?? '',
+        version: summaryById[versionId]?.version ?? loadedVersions[versionId]?.version ?? '',
         description,
         dataStructureVersionStatus: status,
         dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
@@ -260,7 +268,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
         edges: session.diagram.edges,
       }
     },
-    [findLoadedSession, getVersionMetadata, isNewVersion, summaryById],
+    [findLoadedSession, getVersionMetadata, isNewVersion, loadedVersions, summaryById],
   )
 
   const prepareSave = (session: LoadedDiagramSession): PreparedVersionSave | { reason: string } => {
@@ -296,6 +304,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
         builtModel.model,
         loadedVersions[session.id]?.importedStructureUrns ?? [],
       ),
+      isNew: isNewVersion(session.id),
       shouldPatch,
       status,
       statusEndpoint: status === savedStatus ? null : isDraft ? 'unrelease' : 'release',
@@ -305,7 +314,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   const prepareVersionSaves = (): VersionSavePreparation => {
     const saves: PreparedVersionSave[] = []
     for (const session of sessions) {
-      if (!isLoadedSession(session) || !session.isDirty || isNewVersion(session.id)) continue
+      if (!isLoadedSession(session) || !session.isDirty) continue
       const prepared = prepareSave(session)
       if ('reason' in prepared) {
         return { isValid: false, versionId: session.id, label: session.name, reason: prepared.reason }
@@ -315,15 +324,29 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     return { isValid: true, saves }
   }
 
-  const applySavedVersion = (version: DatastructureVersion) => {
+  const rememberSavedVersion = (version: DatastructureVersion) => {
     queryClient.setQueryData([`datastructures/${datastructure.id}/versions`, version.id], { data: version })
-    loadSession({
-      ...buildSessionFromVersion(version, version.id),
-      name: versionLabel(version.version, tCommon('status.DRAFT')),
-    })
     setSavedMetadata(previous => ({ ...previous, [version.id]: metadataOf(version) }))
     setMetadata(previous => ({ ...previous, [version.id]: metadataOf(version) }))
     setLoadedVersions(previous => ({ ...previous, [version.id]: version }))
+  }
+
+  const labelOf = (version: DatastructureVersion) => versionLabel(version.version, tCommon('status.DRAFT'))
+
+  const savedSessionOf = (version: DatastructureVersion) => ({
+    ...buildSessionFromVersion(version, version.id),
+    name: labelOf(version),
+  })
+
+  const applySavedVersion = (version: DatastructureVersion) => {
+    rememberSavedVersion(version)
+    loadSession(savedSessionOf(version))
+  }
+
+  const applyCreatedVersion = (temporaryId: string, version: DatastructureVersion) => {
+    rememberSavedVersion(version)
+    replaceSession(temporaryId, savedSessionOf(version))
+    setPendingServerIds(previous => new Set(previous).add(version.id))
   }
 
   const keepStatusUnsaved = (versionId: string, status: DatastructureStatusType) => {
@@ -334,40 +357,57 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     markSessionDirty(versionId, 'status')
   }
 
+  const showSaveError = (label: string, reason: string) =>
+    toast.error(tVersions('errors.versionNotSaved', { version: label, reason }))
+
+  // Returns the id and label the version is saved under, or null when the request failed.
+  const saveContent = async (save: PreparedVersionSave): Promise<{ id: string; label: string } | null> => {
+    const { versionId, label, payload, isNew, shouldPatch } = save
+    const versionsEndpoint = `/datastructures/${datastructure.id}/versions`
+    // eslint-disable-next-line unused-imports/no-unused-vars
+    const { id, ...data } = payload
+    try {
+      if (isNew) {
+        const response = await createVersion.mutateAsync({ data, endpoint: versionsEndpoint })
+        applyCreatedVersion(versionId, response.data)
+        return { id: response.data.id, label: labelOf(response.data) }
+      }
+      if (!shouldPatch) return { id: versionId, label }
+      const response = await updateVersion.mutateAsync({ data, endpoint: `${versionsEndpoint}/${versionId}` })
+      applySavedVersion(response.data)
+      return { id: versionId, label: labelOf(response.data) }
+    } catch (error) {
+      if (isNew) {
+        showSaveError(label, tVersions('errors.creationError'))
+      } else if (isResourceInUseError(error)) {
+        showSaveError(label, tVersions('errors.inUseError'))
+      } else {
+        showSaveError(label, tCommon('errors.updateError', { item: tCommon('items.datastructureVersion') }))
+      }
+      return null
+    }
+  }
+
   const saveVersion = async (save: PreparedVersionSave) => {
-    const { versionId, label, payload, shouldPatch, status, statusEndpoint } = save
-    const endpoint = `/datastructures/${datastructure.id}/versions/${versionId}`
-    const showError = (reason: string) => toast.error(tVersions('errors.versionNotSaved', { version: label, reason }))
-    if (shouldPatch) {
-      // eslint-disable-next-line unused-imports/no-unused-vars
-      const { id, ...data } = payload
-      try {
-        const response = await updateVersion.mutateAsync({ data, endpoint })
-        applySavedVersion(response.data)
-      } catch (error) {
-        showError(
-          isResourceInUseError(error)
-            ? tVersions('errors.inUseError')
-            : tCommon('errors.updateError', { item: tCommon('items.datastructureVersion') }),
-        )
-        return false
-      }
+    const { versionId, isNew, shouldPatch, status, statusEndpoint } = save
+    const saved = await saveContent(save)
+    if (!saved) return false
+    if (!statusEndpoint) {
+      if (!isNew && !shouldPatch) markSessionClean(versionId)
+      return true
     }
-    if (statusEndpoint) {
-      try {
-        const response = await updateVersionStatus.mutateAsync({
-          data: undefined,
-          endpoint: `${endpoint}/${statusEndpoint}`,
-        })
-        applySavedVersion(response.data)
-      } catch (error) {
-        showError(versionStatusChangeErrorMessage(error, tVersions, tCommon))
-        keepStatusUnsaved(versionId, status)
-        return false
-      }
+    try {
+      const response = await updateVersionStatus.mutateAsync({
+        data: undefined,
+        endpoint: `/datastructures/${datastructure.id}/versions/${saved.id}/${statusEndpoint}`,
+      })
+      applySavedVersion(response.data)
+      return true
+    } catch (error) {
+      showSaveError(saved.label, versionStatusChangeErrorMessage(error, tVersions, tCommon))
+      keepStatusUnsaved(saved.id, status)
+      return false
     }
-    if (!shouldPatch && !statusEndpoint) markSessionClean(versionId)
-    return true
   }
 
   const saveAllVersions = async (): Promise<boolean> => {
