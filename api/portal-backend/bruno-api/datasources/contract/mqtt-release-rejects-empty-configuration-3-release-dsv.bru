@@ -1,7 +1,7 @@
 meta {
-  name: Contract MQTT — release rejects empty config (2/6 release DSV)
+  name: Contract MQTT — release rejects empty config (3/6 release DSV)
   type: http
-  seq: 46
+  seq: 47
 }
 
 post {
@@ -21,10 +21,10 @@ tests {
 }
 
 docs {
-  Releases the DSV created in step 1 so it becomes AVAILABLE. Required
+  Releases the DSV created in step 1 and filled in step 2 so it becomes
+  AVAILABLE. Required
   because `DataSourceService.validateDataStructureVersionLinkable` rejects
-  linking a DRAFT DSV — step 3's DataSource POST would fail with 400
-  otherwise. The DSV's Model Atlas upload (configured in step 1's body)
-  must already have succeeded for this release to pass; the saga workflow
-  uses the same pattern.
+  linking a DRAFT DSV — step 4's DataSource POST would fail with 400
+  otherwise. The model saved in step 2 must have a single root for this release to
+  pass; the saga workflow uses the same pattern.
 }

@@ -128,6 +128,22 @@ class DataStructureControllerIntegrationTest
     }
 
     @Test
+    @DisplayName("A new data structure has a DRAFT version 1.0.0 with a model")
+    void aNewDataStructureHasADraftVersion1_0_0WithAModel() {
+      ResponseEntity<DataStructureOutputDTO> response = performCreate(createValidInput());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      assertThat(response.getBody().getDataStructureVersions())
+          .singleElement()
+          .satisfies(version -> {
+            assertThat(version.getVersion()).isEqualTo("1.0.0");
+            assertThat(version.getDataStructureVersionStatus())
+                .isEqualTo(DataStructureVersionStatus.DRAFT);
+            assertThat(version.getModelUrn()).endsWith(":1.0.0");
+          });
+    }
+
+    @Test
     @DisplayName("Should fail to create data structure with missing required field")
     void shouldFailToCreateDataStructureWithMissingName() {
       DataStructureInputDTO input = new DataStructureInputDTO();

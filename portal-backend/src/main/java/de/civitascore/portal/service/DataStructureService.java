@@ -30,6 +30,7 @@ public class DataStructureService
   private final AssignmentChangeAuthorizer assignmentChangeAuthorizer;
   private final ArtifactUsageLookup artifactUsageLookup;
   private final ModelRegistryGateway modelRegistryGateway;
+  private final DataStructureVersionService dataStructureVersionService;
   private final ObjectProvider<AllowedScopes> allowedScopesProvider;
 
   @Override
@@ -60,6 +61,13 @@ public class DataStructureService
   @Override
   protected ObjectProvider<AllowedScopes> getAllowedScopes() {
     return allowedScopesProvider;
+  }
+
+  /** A data structure starts with version 1.0.0, so that it always has a model to edit. */
+  @Override
+  protected DataStructure postCreate(DataStructure entity, DataStructureInputDTO input) {
+    dataStructureVersionService.addFirstVersion(entity);
+    return entity;
   }
 
   /**

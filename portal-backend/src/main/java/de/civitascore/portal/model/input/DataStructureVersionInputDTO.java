@@ -1,29 +1,25 @@
 package de.civitascore.portal.model.input;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
-import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 /**
- * Input DTO for creating and updating data structure version resources.
- *
- * <p>The version string is not a client input: Model Forge is the sole version authority and
- * assigns it when the model is stored.
+ * Input DTO for updating data structure version resources. A {@code model} that is absent leaves
+ * the stored model as it is; an empty one stores a model without members.
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class DataStructureVersionInputDTO extends DataStructureVersionMetaInputDTO {
 
-  @JsonIgnore private DataStructureVersionStatus dataStructureVersionStatus;
-
   private String modelName;
 
-  @Schema(description = "Data model definition as a JSON Schema document")
+  @Schema(
+      description =
+          "Data model definition as a JSON Schema document. Absent keeps the stored model; an"
+              + " empty object stores an empty model.")
   private Map<String, Object> model;
 
   private Map<String, Object> styles;
@@ -33,9 +29,4 @@ public class DataStructureVersionInputDTO extends DataStructureVersionMetaInputD
    * at. The editor derives them from the diagram, like the model document.
    */
   private List<String> importedStructureUrns;
-
-  @JsonIgnore
-  // The dataStructureId is required for the service layer to associate the version with the correct
-  // data structure, but it should not be provided by the client in the input DTO.
-  private UUID dataStructureId;
 }

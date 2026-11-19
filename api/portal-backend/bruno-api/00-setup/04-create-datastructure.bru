@@ -23,6 +23,11 @@ script:post-response {
     bru.setVar('dataStructureId', res.body.id);
     bru.setVar('setupDataStructureId', res.body.id);
   }
+  const firstVersion = res.body && res.body.dataStructureVersions && res.body.dataStructureVersions[0];
+  if (firstVersion) {
+    bru.setVar('dataStructureVersionId', firstVersion.id);
+    bru.setVar('setupDataStructureVersionId', firstVersion.id);
+  }
 }
 
 tests {
@@ -36,7 +41,9 @@ tests {
 docs {
   **Expected Response:** 201 Created, body contains `id`. 409 if the data structure already existed (idempotent setup).
 
-  **Post-condition:** Save `dataStructureId` and `setupDataStructureId` from `body.id`.
+  **Post-condition:** Save `dataStructureId` and `setupDataStructureId` from `body.id`, and
+  `dataStructureVersionId` and `setupDataStructureVersionId` from the id of the DRAFT version 1.0.0
+  that the create adds with an empty model.
 
   **System Impact:**
 

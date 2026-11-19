@@ -16,6 +16,7 @@ import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.input.DataSinkInputDTO;
+import de.civitascore.portal.model.input.DataStructureVersionCreateInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionMetaInputDTO;
 import de.civitascore.portal.model.output.DataStructureOutputDTO;
@@ -23,6 +24,7 @@ import de.civitascore.portal.model.output.DataStructureVersionOutputDTO;
 import de.civitascore.portal.model.output.summary.DataStructureSummaryDTO;
 import de.civitascore.portal.model.output.summary.DataStructureVersionUsageSummaryDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.modelregistry.VersionBump;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureRepository;
@@ -34,6 +36,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -133,53 +141,172 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     return new ParameterizedTypeReference<>() {};
   }
 
+  private ResponseEntity<DataStructureVersionOutputDTO> createVersion(
+      UUID structureId, VersionBump increment, UUID baseVersionId) {
+    DataStructureVersionCreateInputDTO input = new DataStructureVersionCreateInputDTO();
+    input.setVersionIncrement(increment);
+    input.setBaseVersionId(baseVersionId);
+    return send(
+        "/datastructures/" + structureId + "/versions",
+        HttpMethod.POST,
+        new HttpEntity<>(input, createAuthHeaders()),
+        getOutputTypeReference());
+  }
+
+  private DataStructureVersionOutputDTO created(
+      UUID structureId, VersionBump increment, UUID baseVersionId, String expectedVersion) {
+    ResponseEntity<DataStructureVersionOutputDTO> response =
+        createVersion(structureId, increment, baseVersionId);
+    assertThat(response.getStatusCode()).as("%s", response.getBody()).isEqualTo(HttpStatus.CREATED);
+    assertThat(response.getBody().getVersion()).isEqualTo(expectedVersion);
+    return response.getBody();
+  }
+
+  private ResponseEntity<DataStructureVersionOutputDTO> duplicateVersion(
+      UUID structureId, UUID id, VersionBump increment, UUID baseVersionId) {
+    Map<String, Object> body = new HashMap<>();
+    body.put("versionIncrement", increment);
+    body.put("baseVersionId", baseVersionId);
+    return send(
+        "/datastructures/" + structureId + "/versions/" + id + "/duplicate",
+        HttpMethod.POST,
+        new HttpEntity<>(body, createAuthHeaders()),
+        getOutputTypeReference());
+  }
+
+  private static Map<String, Object> library(List<String> members) {
+    Map<String, Object> defs = new HashMap<>();
+    for (String member : members) {
+      defs.put(
+          member, Map.of("type", "object", "properties", Map.of("name", Map.of("type", "string"))));
+    }
+    return Map.of(
+        "$schema", "https://json-schema.org/draft/2020-12/schema",
+        "title", "People",
+        "$defs", defs,
+        "$ref", "#/$defs/Person");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> membersOf(DataStructureVersionOutputDTO version) {
+    return (Map<String, Object>) version.getModel().get("$defs");
+  }
+
+  private static DataStructureVersionInputDTO modelInput(Map<String, Object> model) {
+    DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
+    input.setModelName("People");
+    input.setModel(model);
+    return input;
+  }
+
+  private DataStructureVersionOutputDTO saveModel(
+      UUID structureId, UUID versionId, Map<String, Object> model) {
+    ResponseEntity<DataStructureVersionOutputDTO> response =
+        send(
+            "/datastructures/" + structureId + "/versions/" + versionId,
+            HttpMethod.PUT,
+            new HttpEntity<>(modelInput(model), createAuthHeaders()),
+            getOutputTypeReference());
+    assertThat(response.getStatusCode()).as("%s", response.getBody()).isEqualTo(HttpStatus.OK);
+    return response.getBody();
+  }
+
+  private record NewDataStructure(UUID id, UUID firstVersion) {}
+
+  private NewDataStructure newDataStructure() {
+    ResponseEntity<DataStructureOutputDTO> response =
+        send(
+            "/datastructures",
+            HttpMethod.POST,
+            new HttpEntity<>(
+                Map.of("name", "Library " + UUID.randomUUID(), "description", "People"),
+                createAuthHeaders()),
+            DataStructureOutputDTO.class);
+    assertThat(response.getStatusCode()).as("%s", response.getBody()).isEqualTo(HttpStatus.CREATED);
+    return new NewDataStructure(
+        response.getBody().getId(),
+        response.getBody().getDataStructureVersions().getFirst().getId());
+  }
+
+  private record LibraryVersions(UUID structureId, UUID first, UUID minor, UUID second) {}
+
+  private LibraryVersions libraryWithVersions1_0_0And1_1_0And2_0_0() {
+    NewDataStructure structure = newDataStructure();
+    UUID structureId = structure.id();
+    UUID first = structure.firstVersion();
+    saveModel(structureId, first, library(List.of("Person")));
+    UUID second = created(structureId, VersionBump.MAJOR, null, "2.0.0").getId();
+    saveModel(structureId, second, library(List.of("Person", "Address")));
+    UUID minor = created(structureId, VersionBump.MINOR, first, "1.1.0").getId();
+    saveModel(structureId, minor, library(List.of("Person", "Phone")));
+    return new LibraryVersions(structureId, first, minor, second);
+  }
+
   @Nested
   @DisplayName("Create DataStructureVersion Tests")
   class CreateDataStructureVersionTests {
 
     @Test
-    @DisplayName("A version whose content already exists is refused")
-    void shouldRefuseAVersionWithContentThatAlreadyExists() {
-      // The registry returns the version already stored for a byte-identical write, so a second
-      // version cannot be given a number of its own. Refusing says so instead of yielding a
-      // version that shares another's number while claiming to be a new one.
-      DataStructureVersionInputDTO first = new DataStructureVersionInputDTO();
-      first.setDescription("first");
-      first.setModelName("SharedShape");
-      first.setModel(portalData.dataStructureVersionModel("SharedShape"));
+    @DisplayName("A version with the content of another version gets a number of its own")
+    void aVersionWithExistingContentGetsANumberOfItsOwn() {
+      NewDataStructure structure = newDataStructure();
+      DataStructureVersionOutputDTO first =
+          saveModel(structure.id(), structure.firstVersion(), library(List.of("Person")));
+      UUID secondId = created(structure.id(), VersionBump.MAJOR, null, "2.0.0").getId();
 
-      ResponseEntity<DataStructureVersionOutputDTO> firstResponse =
+      DataStructureVersionOutputDTO second =
+          saveModel(structure.id(), secondId, library(List.of("Person")));
+
+      assertThat(second.getVersion()).isEqualTo("2.0.0");
+      assertThat(second.getModelUrn()).isNotEqualTo(first.getModelUrn());
+    }
+
+    @Test
+    @DisplayName("A version without versionIncrement answers 400 and adds no version")
+    void aVersionWithoutIncrementIsRefused() {
+      ResponseEntity<ProblemDetail> response =
           send(
               getEndpoint(),
               HttpMethod.POST,
-              new HttpEntity<>(first, createAuthHeaders()),
+              new HttpEntity<>(Map.of("description", "No increment"), createAuthHeaders()),
+              ProblemDetail.class);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getType()).hasToString("urn:civitas:error:VALIDATION_FAILED");
+      assertThat(
+              dataStructureVersionRepository.findAllByDataStructure_IdIn(List.of(dataStructureId)))
+          .hasSize(2);
+    }
+
+    @Test
+    @DisplayName("A model in the create body is ignored and the version starts empty")
+    void aModelInTheCreateBodyIsIgnored() {
+      NewDataStructure structure = newDataStructure();
+
+      ResponseEntity<DataStructureVersionOutputDTO> response =
+          send(
+              "/datastructures/" + structure.id() + "/versions",
+              HttpMethod.POST,
+              new HttpEntity<>(
+                  Map.of("versionIncrement", "MAJOR", "model", library(List.of("Person"))),
+                  createAuthHeaders()),
               getOutputTypeReference());
-      assertThat(firstResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 
-      DataStructureVersionInputDTO second = new DataStructureVersionInputDTO();
-      second.setDescription("second, same content");
-      second.setModelName("SharedShape");
-      second.setModel(portalData.dataStructureVersionModel("SharedShape"));
-
-      ResponseEntity<ProblemDetail> secondResponse =
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      DataStructureVersionOutputDTO stored =
           send(
-              getEndpoint(),
-              HttpMethod.POST,
-              new HttpEntity<>(second, createAuthHeaders()),
-              new ParameterizedTypeReference<ProblemDetail>() {});
-
-      assertThat(secondResponse.getStatusCode())
-          .as("The number is already taken by the version holding this content")
-          .isEqualTo(HttpStatus.CONFLICT);
-      assertThat(secondResponse.getBody().getDetail())
-          .startsWith("The model is unchanged from version ")
-          .doesNotContain("data_structure_id");
+                  "/datastructures/" + structure.id() + "/versions/" + response.getBody().getId(),
+                  HttpMethod.GET,
+                  new HttpEntity<>(createAuthHeaders()),
+                  getOutputTypeReference())
+              .getBody();
+      assertThat(membersOf(stored)).isNullOrEmpty();
     }
 
     @Test
     void create_withMalformedDataStructureId_answers400InvalidInput() {
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDescription("version under a malformed parent id");
+      DataStructureVersionCreateInputDTO input = new DataStructureVersionCreateInputDTO();
+      input.setVersionIncrement(VersionBump.MAJOR);
 
       ResponseEntity<ProblemDetail> response =
           send(
@@ -195,46 +322,35 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @Test
     @DisplayName("A UML model is stored under the data structure's id")
     void umlModelIsStoredUnderTheDataStructureId() {
-      DataStructure structure = portalData.dataStructure(b -> b.name("OriginalName"));
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDescription("UML model");
-      input.setModelName("Uml");
-      input.setModel(
-          Map.of(
-              "$schema", "https://json-schema.org/draft/2020-12/schema",
-              "title", "OriginalName",
-              "$defs",
-                  Map.of(
-                      "Sensor",
-                      Map.of(
-                          "type", "object", "properties", Map.of("id", Map.of("type", "string")))),
-              "$ref", "#/$defs/Sensor"));
+      NewDataStructure structure = newDataStructure();
 
-      ResponseEntity<DataStructureVersionOutputDTO> created =
-          send(
-              "/datastructures/" + structure.getId() + "/versions",
-              HttpMethod.POST,
-              new HttpEntity<>(input, createAuthHeaders()),
-              getOutputTypeReference());
-      assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-      String modelUrn = created.getBody().getModelUrn();
-      assertThat(modelUrn)
-          .isEqualTo(
-              "urn:core:platform:civitas:datastructure:common:" + structure.getId() + ":1.0.0");
+      DataStructureVersionOutputDTO saved =
+          saveModel(
+              structure.id(),
+              structure.firstVersion(),
+              Map.of(
+                  "$schema", "https://json-schema.org/draft/2020-12/schema",
+                  "title", "OriginalName",
+                  "$defs",
+                      Map.of(
+                          "Sensor",
+                          Map.of(
+                              "type",
+                              "object",
+                              "properties",
+                              Map.of("id", Map.of("type", "string")))),
+                  "$ref", "#/$defs/Sensor"));
+
+      assertThat(saved.getModelUrn())
+          .isEqualTo("urn:core:platform:civitas:datastructure:common:" + structure.id() + ":1.0.0");
     }
 
     @Test
     @DisplayName("Should create data structure version successfully with valid data")
     void shouldCreateDataStructureVersionSuccessfully() {
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
+      DataStructureVersionCreateInputDTO input = new DataStructureVersionCreateInputDTO();
       input.setDescription("Third version with new features");
-      input.setModel(portalData.dataStructureVersionModel("Model3"));
-      input.setModelName("TestModel3");
-
-      Map<String, Object> styles = new HashMap<>();
-      styles.put("color", "green");
-      styles.put("size", 15);
-      input.setStyles(styles);
+      input.setVersionIncrement(VersionBump.MAJOR);
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
           send(
@@ -250,9 +366,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
 
       DataStructureVersionOutputDTO output = response.getBody();
       assertThat(output.getId()).as("ID should be generated").isNotNull();
-      assertThat(output.getVersion())
-          .as("A new version is a new contract, so its model starts the next major line")
-          .isEqualTo("3.0.0");
+      assertThat(output.getVersion()).isEqualTo("3.0.0");
       assertThat(output.getDescription())
           .as("Description should match input")
           .isEqualTo("Third version with new features");
@@ -262,13 +376,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(output.getDataStructureVersionSource())
           .as("Source is set by the backend, the input does not carry it")
           .isEqualTo(DataStructureVersionSource.OWN);
-      assertThat(output.getModel())
-          .as("Model (JSON Schema) should be persisted and returned")
-          .containsEntry("title", "Model3");
-      assertThat(output.getModelName()).as("Model name should match input").isEqualTo("TestModel3");
-      assertThat(output.getStyles().get("color"))
-          .as("Styles color should match input")
-          .isEqualTo("green");
+      assertThat(membersOf(output)).isNullOrEmpty();
       assertThat(output.getDataStructure().getId())
           .as("DataStructure ID should be set from path variable")
           .isEqualTo(dataStructureId);
@@ -280,51 +388,21 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     }
 
     @Test
-    @DisplayName("Should create a DRAFT version without a model")
+    @DisplayName("A version created without a model has a number and a model pin")
     void shouldCreateVersionWithoutModel() {
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setModelName("NoModelYet");
+      NewDataStructure structure = newDataStructure();
 
-      ResponseEntity<DataStructureVersionOutputDTO> response =
-          send(
-              getEndpoint(),
-              HttpMethod.POST,
-              new HttpEntity<>(input, createAuthHeaders()),
-              getOutputTypeReference());
+      DataStructureVersionOutputDTO empty =
+          created(structure.id(), VersionBump.MAJOR, null, "2.0.0");
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-      assertThat(response.getBody()).isNotNull();
-      assertThat(response.getBody().getModel())
-          .as("Model is optional in DRAFT and may be null")
-          .isNull();
-    }
-
-    @Test
-    @DisplayName("Should reject a model that is not a conforming JSON Schema")
-    void shouldRejectNonConformingModel() {
-      // portal-backend does not validate the model itself; the registry refuses it on the way in.
-      // Without this, a break anywhere in that chain would persist an invalid model behind a 2xx.
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setModelName("NonConforming");
-      input.setModel(Map.of("type", "object", "properties", Map.of("t", Map.of("type", "nubmer"))));
-
-      ResponseEntity<String> response =
-          send(
-              getEndpoint(),
-              HttpMethod.POST,
-              new HttpEntity<>(input, createAuthHeaders()),
-              String.class);
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-      assertThat(response.getBody())
-          .as("the rejection names the position the author has to fix")
-          .contains("/properties/t/type");
+      assertThat(empty.getModelUrn()).endsWith(":2.0.0");
     }
 
     @Test
     @DisplayName("Should fail to create version without authentication")
     void shouldFailToCreateVersionWithoutAuth() {
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
+      DataStructureVersionCreateInputDTO input = new DataStructureVersionCreateInputDTO();
+      input.setVersionIncrement(VersionBump.MAJOR);
 
       ResponseEntity<String> response =
           send(getEndpoint(), HttpMethod.POST, new HttpEntity<>(input), String.class);
@@ -344,16 +422,13 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       otherDataStructure = dataStructureRepository.save(otherDataStructure);
       UUID otherDataStructureId = otherDataStructure.getId();
 
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setModel(portalData.dataStructureVersionModel("Model5"));
-      // Try to set a different dataStructureId - should be ignored due to @JsonIgnore
-      input.setDataStructureId(otherDataStructureId);
-
       ResponseEntity<DataStructureVersionOutputDTO> response =
           send(
               getEndpoint(),
               HttpMethod.POST,
-              new HttpEntity<>(input, createAuthHeaders()),
+              new HttpEntity<>(
+                  Map.of("versionIncrement", "MAJOR", "dataStructureId", otherDataStructureId),
+                  createAuthHeaders()),
               getOutputTypeReference());
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
@@ -366,9 +441,6 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
           .isEqualTo(dataStructureId)
           .isNotEqualTo(otherDataStructureId);
     }
-
-    // Duplicate-version conflicts no longer exist: the version string is not a client input —
-    // Model Forge is the sole version authority and always assigns the next free version.
   }
 
   @Nested
@@ -405,30 +477,6 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(dataStructureSummary).isNotNull();
       assertThat(dataStructureSummary.getId()).isEqualTo(dataStructureId);
       assertThat(dataStructureSummary.getName()).isEqualTo("Test Data Structure");
-    }
-
-    @Test
-    @DisplayName("Should return model as null when none was persisted")
-    void shouldReturnNullModelWhenNoneSet() {
-      DataStructureVersion versionWithoutModel = new DataStructureVersion();
-      versionWithoutModel.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
-      versionWithoutModel.setVersion("3.0.0");
-      versionWithoutModel.setDataStructure(
-          dataStructureRepository.findById(dataStructureId).orElseThrow());
-      versionWithoutModel = dataStructureVersionRepository.save(versionWithoutModel);
-
-      ResponseEntity<DataStructureVersionOutputDTO> response =
-          send(
-              getEndpoint() + "/" + versionWithoutModel.getId(),
-              HttpMethod.GET,
-              new HttpEntity<>(createAuthHeaders()),
-              getOutputTypeReference());
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(response.getBody()).isNotNull();
-      assertThat(response.getBody().getModel())
-          .as("Model should be null when none was persisted")
-          .isNull();
     }
 
     @Test
@@ -503,10 +551,30 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     }
 
     @Test
+    @DisplayName("Should reject a model that is not a conforming JSON Schema")
+    void shouldRejectNonConformingModel() {
+      // portal-backend does not validate the model itself; the registry refuses it on the way in.
+      // Without this, a break anywhere in that chain would persist an invalid model behind a 2xx.
+      DataStructureVersionInputDTO input =
+          modelInput(Map.of("type", "object", "properties", Map.of("t", Map.of("type", "nubmer"))));
+
+      ResponseEntity<String> response =
+          send(
+              getEndpoint() + "/" + versionId1,
+              HttpMethod.PUT,
+              new HttpEntity<>(input, createAuthHeaders()),
+              String.class);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody())
+          .as("the rejection names the position the author has to fix")
+          .contains("/properties/t/type");
+    }
+
+    @Test
     @DisplayName("Should return 404 when updating non-existent version")
     void shouldReturn404WhenUpdatingNonExistent() {
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
 
       ResponseEntity<String> response =
           send(
@@ -578,28 +646,24 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @Test
     @DisplayName("Patching the description of a UML model leaves its version and pin alone")
     void patchingTheDescriptionOfAUmlModelKeepsItsVersion() {
-      DataStructure structure = portalData.dataStructure(b -> b.name("Uml"));
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDescription("UML model");
-      input.setModelName("Uml");
-      input.setModel(
-          Map.of(
-              "$schema", "https://json-schema.org/draft/2020-12/schema",
-              "title", "Uml",
-              "$defs",
-                  Map.of(
-                      "Sensor",
-                      Map.of(
-                          "type", "object", "properties", Map.of("id", Map.of("type", "string")))),
-              "$ref", "#/$defs/Sensor"));
-      String endpoint = "/datastructures/" + structure.getId() + "/versions";
+      NewDataStructure structure = newDataStructure();
       DataStructureVersionOutputDTO created =
-          send(
-                  endpoint,
-                  HttpMethod.POST,
-                  new HttpEntity<>(input, createAuthHeaders()),
-                  getOutputTypeReference())
-              .getBody();
+          saveModel(
+              structure.id(),
+              structure.firstVersion(),
+              Map.of(
+                  "$schema", "https://json-schema.org/draft/2020-12/schema",
+                  "title", "Uml",
+                  "$defs",
+                      Map.of(
+                          "Sensor",
+                          Map.of(
+                              "type",
+                              "object",
+                              "properties",
+                              Map.of("id", Map.of("type", "string")))),
+                  "$ref", "#/$defs/Sensor"));
+      String endpoint = "/datastructures/" + structure.id() + "/versions";
 
       ResponseEntity<DataStructureVersionOutputDTO> patched =
           send(
@@ -660,6 +724,36 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     }
 
     @Test
+    @DisplayName("Patching an empty model empties the version and keeps its number")
+    void patchingAnEmptyModelEmptiesTheVersion() {
+      NewDataStructure structure = newDataStructure();
+      DataStructureVersionOutputDTO version =
+          saveModel(structure.id(), structure.firstVersion(), library(List.of("Person")));
+      String path = "/datastructures/" + structure.id() + "/versions/" + version.getId();
+
+      ResponseEntity<DataStructureVersionOutputDTO> response =
+          send(
+              path,
+              HttpMethod.PATCH,
+              new HttpEntity<>(Map.of("model", Map.of()), createAuthHeaders()),
+              getOutputTypeReference());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody().getVersion()).isEqualTo("1.0.0");
+      assertThat(response.getBody().getModelUrn()).isEqualTo(version.getModelUrn());
+      assertThat(membersOf(response.getBody())).isNullOrEmpty();
+      assertThat(
+              send(
+                      path + "/release",
+                      HttpMethod.POST,
+                      new HttpEntity<>(createAuthHeaders()),
+                      ProblemDetail.class)
+                  .getBody()
+                  .getType())
+          .hasToString("urn:civitas:error:MODEL_ROOT_MISSING");
+    }
+
+    @Test
     @DisplayName("Should return 404 when patching non-existent version")
     void shouldReturn404WhenPatchingNonExistent() {
       Map<String, Object> patchMap = Collections.singletonMap("description", "Patched description");
@@ -715,22 +809,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     }
 
     private ResponseEntity<DataStructureVersionOutputDTO> duplicate(UUID id) {
-      return send(
-          getEndpoint() + "/" + id + "/duplicate",
-          HttpMethod.POST,
-          new HttpEntity<>(createAuthHeaders()),
-          getOutputTypeReference());
-    }
-
-    private ResponseEntity<DataStructureVersionOutputDTO> createWithModel(String title) {
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setModelName(title);
-      input.setModel(portalData.dataStructureVersionModel(title));
-      return send(
-          getEndpoint(),
-          HttpMethod.POST,
-          new HttpEntity<>(input, createAuthHeaders()),
-          getOutputTypeReference());
+      return duplicateVersion(dataStructureId, id, VersionBump.MAJOR, null);
     }
 
     @Test
@@ -811,51 +890,29 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(dataStructureVersionRepository.existsById(versionId1)).isTrue();
     }
 
-    private DataStructureVersion versionInTheModelLineOf(UUID versionId) {
-      DataStructureVersion owner = dataStructureVersionRepository.findById(versionId).orElseThrow();
-      DataStructure structure = dataStructureRepository.findById(dataStructureId).orElseThrow();
-      String pin =
-          portalData.storeMinorModel(
-              owner.getModelUrn(), portalData.dataStructureVersionModel("Sharing"));
-      String version = UrnParser.versionFromUrn(pin);
-      assertThat(version).startsWith("1.").isNotEqualTo(owner.getVersion());
-      return portalData.dataStructureVersion(structure, b -> b.modelUrn(pin).version(version));
-    }
-
-    private boolean inUse(UUID versionId) {
-      return send(
-              getEndpoint() + "/" + versionId,
-              HttpMethod.GET,
-              new HttpEntity<>(createAuthHeaders()),
-              getOutputTypeReference())
-          .getBody()
-          .isInUse();
-    }
-
     @Test
-    @DisplayName(
-        "Two versions whose models share a major refuse their deletes and keep both models")
-    void versionsSharingAModelLineRefuseTheirDeletes() {
-      String ownerModel =
-          dataStructureVersionRepository.findById(versionId1).orElseThrow().getModelUrn();
-      DataStructureVersion sharing = versionInTheModelLineOf(versionId1);
+    @DisplayName("Deleting a version keeps a minor of its major and that minor's model")
+    void deletingAVersionKeepsAMinorOfItsMajor() {
+      LibraryVersions versions = libraryWithVersions1_0_0And1_1_0And2_0_0();
+      String path = "/datastructures/" + versions.structureId();
+      String minorModel =
+          dataStructureVersionRepository.findById(versions.minor()).orElseThrow().getModelUrn();
 
-      ResponseEntity<String> response = delete(versionId1);
+      ResponseEntity<String> response =
+          send(
+              path + "/versions/" + versions.first(),
+              HttpMethod.DELETE,
+              new HttpEntity<>(createAuthHeaders()),
+              String.class);
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-      assertThat(response.getBody())
-          .contains("RESOURCE_IN_USE")
-          .contains("only deleting the whole data structure");
-      assertThat(delete(sharing.getId()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-      assertThat(modelRegistryGateway.fetchStoredModel(ownerModel)).isPresent();
-      assertThat(modelRegistryGateway.fetchStoredModel(sharing.getModelUrn())).isPresent();
-      assertThat(inUse(versionId1)).isTrue();
-      assertThat(inUse(sharing.getId())).isTrue();
-      assertThat(inUse(versionId2)).isFalse();
-
+      assertThat(response.getStatusCode())
+          .as("%s", response.getBody())
+          .isEqualTo(HttpStatus.NO_CONTENT);
+      assertThat(dataStructureVersionRepository.existsById(versions.first())).isFalse();
+      assertThat(modelRegistryGateway.fetchStoredModel(minorModel)).isPresent();
       DataStructureOutputDTO structure =
           send(
-                  "/datastructures/" + dataStructureId,
+                  path,
                   HttpMethod.GET,
                   new HttpEntity<>(createAuthHeaders()),
                   DataStructureOutputDTO.class)
@@ -865,24 +922,23 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
               DataStructureVersionUsageSummaryDTO::getId,
               DataStructureVersionUsageSummaryDTO::isInUse)
           .containsExactlyInAnyOrder(
-              tuple(versionId1, true), tuple(sharing.getId(), true), tuple(versionId2, false));
-      assertThat(structure.isInUse()).isFalse();
+              tuple(versions.minor(), false), tuple(versions.second(), false));
     }
 
     @Test
-    @DisplayName("A data structure whose versions share a model line can be deleted")
-    void aDataStructureWhoseVersionsShareAModelLineCanBeDeleted() {
-      versionInTheModelLineOf(versionId1);
+    @DisplayName("A data structure with two versions in one major can be deleted")
+    void aDataStructureWithTwoVersionsInOneMajorCanBeDeleted() {
+      LibraryVersions versions = libraryWithVersions1_0_0And1_1_0And2_0_0();
 
       ResponseEntity<String> response =
           send(
-              "/datastructures/" + dataStructureId,
+              "/datastructures/" + versions.structureId(),
               HttpMethod.DELETE,
               new HttpEntity<>(createAuthHeaders()),
               String.class);
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-      assertThat(dataStructureRepository.existsById(dataStructureId)).isFalse();
+      assertThat(dataStructureRepository.existsById(versions.structureId())).isFalse();
     }
 
     @Test
@@ -896,7 +952,8 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
           .noneMatch(version -> version.getDataStructure().getId().equals(dataStructureId));
       assertThat(structure.getModelLogicalUrn()).isNull();
 
-      ResponseEntity<DataStructureVersionOutputDTO> next = createWithModel("Fresh");
+      ResponseEntity<DataStructureVersionOutputDTO> next =
+          createVersion(dataStructureId, VersionBump.MAJOR, null);
       assertThat(next.getStatusCode()).isEqualTo(HttpStatus.CREATED);
       assertThat(next.getBody().getVersion()).isEqualTo("1.0.0");
     }
@@ -908,7 +965,8 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(third.getVersion()).isEqualTo("3.0.0");
       assertThat(delete(third.getId()).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
 
-      DataStructureVersionOutputDTO created = createWithModel("Fourth").getBody();
+      DataStructureVersionOutputDTO created =
+          createVersion(dataStructureId, VersionBump.MAJOR, null).getBody();
       assertThat(created.getVersion()).isEqualTo("3.0.0");
       assertThat(delete(created.getId()).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
 
@@ -960,32 +1018,26 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     }
 
     @Test
-    @DisplayName("Should fail to release version without a model")
+    @DisplayName("Releasing a version created without a model answers 400 and keeps it in DRAFT")
     void shouldFailToReleaseVersionWithoutModel() {
-      DataStructureVersion versionWithoutModel = new DataStructureVersion();
-      versionWithoutModel.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
-      versionWithoutModel.setVersion("3.0.0");
-      versionWithoutModel.setModelName("TestModel3");
-      versionWithoutModel.setDataStructure(
-          dataStructureRepository.findById(dataStructureId).orElseThrow());
-      versionWithoutModel = dataStructureVersionRepository.save(versionWithoutModel);
-      UUID versionWithoutModelId = versionWithoutModel.getId();
+      NewDataStructure structure = newDataStructure();
+      UUID structureId = structure.id();
+      UUID emptyVersionId = structure.firstVersion();
 
-      ResponseEntity<String> response =
+      ResponseEntity<ProblemDetail> response =
           send(
-              getEndpoint() + "/" + versionWithoutModelId + "/release",
+              "/datastructures/" + structureId + "/versions/" + emptyVersionId + "/release",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
-              String.class);
+              ProblemDetail.class);
 
-      assertThat(response.getStatusCode())
-          .as("Should return BAD_REQUEST status")
-          .isEqualTo(HttpStatus.BAD_REQUEST);
-
-      DataStructureVersion reloadedVersion =
-          dataStructureVersionRepository.findById(versionWithoutModelId).orElseThrow();
-      assertThat(reloadedVersion.getDataStructureVersionStatus())
-          .as("Status should remain DRAFT")
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getType()).hasToString("urn:civitas:error:MODEL_ROOT_MISSING");
+      assertThat(
+              dataStructureVersionRepository
+                  .findById(emptyVersionId)
+                  .orElseThrow()
+                  .getDataStructureVersionStatus())
           .isEqualTo(DataStructureVersionStatus.DRAFT);
     }
 
@@ -1659,9 +1711,10 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataStructureVersion notInUseVersion = new DataStructureVersion();
       notInUseVersion.setDataStructure(
           dataStructureRepository.findById(inUseDataStructureId).orElseThrow());
-      notInUseVersion.setVersion("2.0.0");
       notInUseVersion.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
       notInUseVersion = dataStructureVersionRepository.save(notInUseVersion);
+      notInUseVersion =
+          portalData.attachModel(notInUseVersion, portalData.dataStructureVersionModel("NotInUse"));
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
           send(
@@ -1760,25 +1813,6 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     }
 
     @Test
-    @DisplayName("POST refuses a model whose $id names another data structure")
-    void postRefusesAModelNamingAnotherDataStructure() {
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setModelName("Hijack");
-      input.setModel(modelClaimingTheForeignDataStructure());
-
-      ResponseEntity<ProblemDetail> response =
-          send(
-              getEndpoint(),
-              HttpMethod.POST,
-              new HttpEntity<>(input, createAuthHeaders()),
-              ProblemDetail.class);
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-      assertThat(modelRegistryGateway.fetchStoredModel(foreignDataStructureUrn))
-          .isEqualTo(foreignModelBefore);
-    }
-
-    @Test
     @DisplayName("PATCH refuses a model whose $id names another data structure")
     void patchRefusesAModelNamingAnotherDataStructure() {
       ResponseEntity<ProblemDetail> response =
@@ -1832,11 +1866,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
   class DuplicateDataStructureVersionTests {
 
     private ResponseEntity<DataStructureVersionOutputDTO> duplicate(UUID structureId, UUID id) {
-      return send(
-          "/datastructures/" + structureId + "/versions/" + id + "/duplicate",
-          HttpMethod.POST,
-          new HttpEntity<>(createAuthHeaders()),
-          getOutputTypeReference());
+      return duplicateVersion(structureId, id, VersionBump.MAJOR, null);
     }
 
     private DataStructureVersionOutputDTO duplicateCreated(UUID structureId, UUID id) {
@@ -1912,20 +1942,49 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     }
 
     @Test
-    @DisplayName("Duplicating a version without a model gives a copy without a model")
-    void duplicatingAVersionWithoutAModelGivesACopyWithoutAModel() {
-      DataStructureVersion source =
-          portalData.dataStructureVersion(
-              dataStructureRepository.findById(dataStructureId).orElseThrow(),
-              b -> b.version(null).description("No model yet").modelName("Pending"));
+    @DisplayName(
+        "Duplicating a version created without a model gives a copy with a number of its own")
+    void duplicatingAVersionWithoutAModelGivesANumberedCopy() {
+      NewDataStructure structure = newDataStructure();
+      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
+      input.setDescription("No model yet");
+      input.setModelName("People");
+      assertThat(
+              send(
+                      "/datastructures/" + structure.id() + "/versions/" + structure.firstVersion(),
+                      HttpMethod.PUT,
+                      new HttpEntity<>(input, createAuthHeaders()),
+                      getOutputTypeReference())
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.OK);
 
-      DataStructureVersionOutputDTO copy = duplicateCreated(dataStructureId, source.getId());
+      DataStructureVersionOutputDTO copy =
+          duplicateCreated(structure.id(), structure.firstVersion());
 
-      assertThat(copy.getVersion()).isNull();
-      assertThat(copy.getModelUrn()).isNull();
-      assertThat(copy.getModel()).isNull();
+      assertThat(copy.getVersion()).isEqualTo("2.0.0");
+      assertThat(copy.getModelUrn()).endsWith(":2.0.0");
       assertThat(copy.getDescription()).isEqualTo("No model yet");
-      assertThat(copy.getModelName()).isEqualTo("Pending");
+      assertThat(copy.getModelName()).isEqualTo("People");
+    }
+
+    @Test
+    @DisplayName(
+        "Duplicating without a body or without versionIncrement answers 400 and adds no version")
+    void duplicatingWithoutIncrementAnswers400() {
+      String path = getEndpoint() + "/" + versionId1 + "/duplicate";
+
+      ResponseEntity<String> withoutBody =
+          send(path, HttpMethod.POST, new HttpEntity<>(createAuthHeaders()), String.class);
+      ResponseEntity<String> withoutIncrement =
+          send(
+              path, HttpMethod.POST, new HttpEntity<>(Map.of(), createAuthHeaders()), String.class);
+
+      assertThat(withoutBody.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(withoutIncrement.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(withoutIncrement.getBody()).contains("versionIncrement");
+      assertThat(
+              dataStructureVersionRepository.findAllByDataStructure_IdIn(List.of(dataStructureId)))
+          .hasSize(2);
     }
 
     @Test
@@ -1982,25 +2041,6 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(edited.getBody().getVersion()).isEqualTo("3.0.0");
       assertThat(membersOf(edited.getBody())).containsOnlyKeys("Person", "Phone");
       assertThat(membersOf(get(structure.getId(), first.getId()))).containsOnlyKeys("Person");
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> membersOf(DataStructureVersionOutputDTO version) {
-      return (Map<String, Object>) version.getModel().get("$defs");
-    }
-
-    private static Map<String, Object> library(List<String> members) {
-      Map<String, Object> defs = new HashMap<>();
-      for (String member : members) {
-        defs.put(
-            member,
-            Map.of("type", "object", "properties", Map.of("name", Map.of("type", "string"))));
-      }
-      return Map.of(
-          "$schema", "https://json-schema.org/draft/2020-12/schema",
-          "title", "People",
-          "$defs", defs,
-          "$ref", "#/$defs/Person");
     }
 
     @Test
@@ -2092,7 +2132,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
           send(
               "/datastructures/" + dataStructureId + "/versions/" + versionId1 + "/duplicate",
               HttpMethod.POST,
-              new HttpEntity<>(createAuthHeaders()),
+              new HttpEntity<>(Map.of("versionIncrement", "MAJOR"), createAuthHeaders()),
               new ParameterizedTypeReference<ProblemDetail>() {});
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
@@ -2125,7 +2165,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
           send(
               "/datastructures/" + dataStructureId + "/versions/" + versionId1 + "/duplicate",
               HttpMethod.POST,
-              new HttpEntity<>(createAuthHeaders()),
+              new HttpEntity<>(Map.of("versionIncrement", "MAJOR"), createAuthHeaders()),
               new ParameterizedTypeReference<ProblemDetail>() {});
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
@@ -2139,6 +2179,146 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     void duplicatingAnUnknownVersionAnswers404() {
       assertThat(duplicate(dataStructureId, UUID.randomUUID()).getStatusCode())
           .isEqualTo(HttpStatus.NOT_FOUND);
+    }
+  }
+
+  @Nested
+  @DisplayName("Version numbering with versions 1.0.0, 1.1.0 and 2.0.0")
+  class VersionNumberingTests {
+
+    private LibraryVersions versions;
+
+    @BeforeEach
+    void storeVersions() {
+      versions = libraryWithVersions1_0_0And1_1_0And2_0_0();
+    }
+
+    private String createdVersion(VersionBump increment, UUID baseVersionId) {
+      ResponseEntity<DataStructureVersionOutputDTO> response =
+          createVersion(versions.structureId(), increment, baseVersionId);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      return response.getBody().getVersion();
+    }
+
+    private String duplicatedVersion(VersionBump increment, UUID baseVersionId) {
+      ResponseEntity<DataStructureVersionOutputDTO> response =
+          duplicateVersion(versions.structureId(), versions.first(), increment, baseVersionId);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      return response.getBody().getVersion();
+    }
+
+    private String currentRegistryVersion() {
+      return jdbcClient
+          .sql("SELECT current_version FROM model_forge.artifact WHERE logical_urn = :urn")
+          .param(
+              "urn",
+              UrnParser.logicalUrn(
+                  dataStructureVersionRepository
+                      .findById(versions.second())
+                      .orElseThrow()
+                      .getModelUrn()))
+          .query(String.class)
+          .single();
+    }
+
+    @Test
+    void createMajorTakesTheNextMajorAboveTheHighest() {
+      assertThat(createdVersion(VersionBump.MAJOR, null)).isEqualTo("3.0.0");
+    }
+
+    @Test
+    void createMinorWithoutBaseCountsInTheHighestMajor() {
+      assertThat(createdVersion(VersionBump.MINOR, null)).isEqualTo("2.1.0");
+    }
+
+    @Test
+    void createMinorWithBaseCountsInTheMajorOfTheBase() {
+      assertThat(createdVersion(VersionBump.MINOR, versions.first())).isEqualTo("1.2.0");
+    }
+
+    @Test
+    void duplicateAsMajorTakesTheNextMajorAboveTheHighest() {
+      assertThat(duplicatedVersion(VersionBump.MAJOR, null)).isEqualTo("3.0.0");
+    }
+
+    @Test
+    void duplicateAsMinorCountsInTheMajorOfTheSource() {
+      assertThat(duplicatedVersion(VersionBump.MINOR, null)).isEqualTo("1.2.0");
+    }
+
+    @Test
+    void duplicateAsMinorWithBaseCountsInTheMajorOfTheBase() {
+      assertThat(duplicatedVersion(VersionBump.MINOR, versions.second())).isEqualTo("2.1.0");
+    }
+
+    @Test
+    void aMinorCopyIntoAnOlderMajorDoesNotBecomeTheCurrentVersion() {
+      assertThat(currentRegistryVersion()).isEqualTo("2.0.0");
+
+      duplicatedVersion(VersionBump.MINOR, null);
+
+      assertThat(currentRegistryVersion()).isEqualTo("2.0.0");
+    }
+
+    @Test
+    void aSaveKeepsTheNumber() {
+      ResponseEntity<DataStructureVersionOutputDTO> saved =
+          send(
+              "/datastructures/" + versions.structureId() + "/versions/" + versions.minor(),
+              HttpMethod.PUT,
+              new HttpEntity<>(
+                  modelInput(library(List.of("Person", "Email"))), createAuthHeaders()),
+              getOutputTypeReference());
+
+      assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(saved.getBody().getVersion()).isEqualTo("1.1.0");
+      assertThat(membersOf(saved.getBody())).containsOnlyKeys("Person", "Email");
+    }
+
+    @Test
+    void aBaseVersionOfAnotherDataStructureAnswers404AndAddsNoVersion() {
+      ResponseEntity<DataStructureVersionOutputDTO> create =
+          createVersion(versions.structureId(), VersionBump.MINOR, versionId1);
+      ResponseEntity<DataStructureVersionOutputDTO> duplicate =
+          duplicateVersion(versions.structureId(), versions.first(), VersionBump.MINOR, versionId1);
+
+      assertThat(create.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+      assertThat(duplicate.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+      assertThat(
+              dataStructureVersionRepository.findAllByDataStructure_IdIn(
+                  List.of(versions.structureId())))
+          .hasSize(3);
+    }
+
+    @Test
+    void twoConcurrentCreatesGetTwoDifferentNumbers() throws Exception {
+      HttpEntity<Map<String, Object>> request =
+          new HttpEntity<>(Map.of("versionIncrement", "MAJOR"), createAuthHeaders());
+      CountDownLatch start = new CountDownLatch(1);
+      Callable<ResponseEntity<DataStructureVersionOutputDTO>> create =
+          () -> {
+            start.await();
+            return send(
+                "/datastructures/" + versions.structureId() + "/versions",
+                HttpMethod.POST,
+                request,
+                getOutputTypeReference());
+          };
+
+      try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+        Future<ResponseEntity<DataStructureVersionOutputDTO>> first = executor.submit(create);
+        Future<ResponseEntity<DataStructureVersionOutputDTO>> second = executor.submit(create);
+        start.countDown();
+
+        List<ResponseEntity<DataStructureVersionOutputDTO>> responses =
+            List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS));
+        assertThat(responses)
+            .extracting(ResponseEntity::getStatusCode)
+            .containsOnly(HttpStatus.CREATED);
+        assertThat(responses)
+            .extracting(response -> response.getBody().getVersion())
+            .containsExactlyInAnyOrder("3.0.0", "4.0.0");
+      }
     }
   }
 
@@ -2239,7 +2419,11 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     void duplicateAnswers404ForForeignVersion() {
       long versionsBefore = dataStructureVersionRepository.count();
 
-      assertThat(statusOf(pathUnderForeignDataStructure("/duplicate"), HttpMethod.POST, null))
+      assertThat(
+              statusOf(
+                  pathUnderForeignDataStructure("/duplicate"),
+                  HttpMethod.POST,
+                  Map.of("versionIncrement", "MAJOR")))
           .isEqualTo(HttpStatus.NOT_FOUND);
 
       assertThat(dataStructureVersionRepository.count()).isEqualTo(versionsBefore);

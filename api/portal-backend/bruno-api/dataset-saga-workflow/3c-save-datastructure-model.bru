@@ -1,0 +1,73 @@
+meta {
+  name: 3c. Save DataStructure Model
+  type: http
+  seq: 12
+}
+
+put {
+  url: {{baseUrl}}/datastructures/:dataStructureId/versions/:versionId
+  body: json
+  auth: inherit
+}
+
+params:path {
+  dataStructureId: {{sagaDataStructureId}}
+  versionId: {{sagaDataStructureVersionId}}
+}
+
+body:json {
+  {
+    "description": "Initial version for saga sensor data",
+    "modelName": "StudentDatabaseModel1",
+    "model": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "StudentDatabaseModel1",
+      "$ref": "#/$defs/StudentDatabaseModel1",
+      "$defs": {
+        "StudentDatabaseModel1": {
+          "type": "object",
+          "properties": {
+            "attribut": { "type": "string" }
+          }
+        }
+      }
+    },
+    "styles": {}
+  }
+}
+
+script:post-response {
+  if (res.body && res.body.modelUrn) {
+    bru.setVar('sagaDataStructureModelUrn', res.body.modelUrn);
+  }
+}
+
+tests {
+  test("Model saved", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("Has version string", function() {
+    expect(res.body.version).to.be.a('string');
+  });
+}
+
+docs {
+  ## Setup – Save DataStructure Model
+
+  **Precondition:** `sagaDataStructureId` and `sagaDataStructureVersionId` are set (from step 3b).
+
+  Saves a JSON Schema model into version 1.0.0, which the Data structure create added empty.
+
+  **Expected Response**
+  - Status: `200 OK`
+  - Body contains `modelUrn`
+
+  **Post-condition:** Saves `sagaDataStructureModelUrn` from `body.modelUrn`.
+
+  **System Impact**
+
+  | System | Expected Change |
+  |---|---|
+  | Backend | The version's model stored in the model registry under its existing number |
+}

@@ -216,7 +216,7 @@ class ModelRegistryGatewayTest {
       model.put("$id", id);
       model.put("type", "object");
       return gateway.storeModel(
-          existingLogicalUrn, HOST_ID, "Host", model, null, VersionBump.MINOR);
+          existingLogicalUrn, HOST_ID, "Host", model, null, VersionBump.MINOR, null);
     }
 
     @Test
@@ -395,21 +395,25 @@ class ModelRegistryGatewayTest {
     private static final String SOURCE_PIN =
         "urn:core:platform:civitas:datastructure:common:6ddf8001-3ba6-83db-8d23-b547419c1ff2:1.0.0";
     private static final String COPY_PIN =
-        "urn:core:platform:civitas:datastructure:common:6ddf8001-3ba6-83db-8d23-b547419c1ff2:3.0.0";
+        "urn:core:platform:civitas:datastructure:common:6ddf8001-3ba6-83db-8d23-b547419c1ff2:2.1.0";
 
     @Test
-    @DisplayName("copies the pinned version and returns the copy's pin")
+    @DisplayName("copies the pinned version with the chosen bump and returns the copy's pin")
     void copiesThePinnedVersion() {
       ArtifactId source = new ArtifactId(SOURCE_PIN);
       when(modelForge.existing(List.of(source))).thenReturn(Set.of(source));
       when(modelForge.copyVersion(any()))
           .thenReturn(new ArtifactWriteResult(new ArtifactId(COPY_PIN), Map.of()));
 
-      ModelRegistryGateway.ModelPin pin = gateway.copyModelVersion(SOURCE_PIN);
+      ModelRegistryGateway.ModelPin pin =
+          gateway.copyModelVersion(SOURCE_PIN, VersionBump.MINOR, "2.0.0");
 
-      verify(modelForge).copyVersion(new CopyVersionCommand(source));
+      verify(modelForge)
+          .copyVersion(
+              new CopyVersionCommand(
+                  source, de.civitascore.modelforge.contract.VersionBump.MINOR, "2.0.0"));
       assertThat(pin.versionedUrn()).isEqualTo(COPY_PIN);
-      assertThat(pin.version()).isEqualTo("3.0.0");
+      assertThat(pin.version()).isEqualTo("2.1.0");
     }
 
     @Test
@@ -417,7 +421,7 @@ class ModelRegistryGatewayTest {
     void refusesAMissingVersion() {
       when(modelForge.existing(any())).thenReturn(Set.of());
 
-      assertThatThrownBy(() -> gateway.copyModelVersion(SOURCE_PIN))
+      assertThatThrownBy(() -> gateway.copyModelVersion(SOURCE_PIN, VersionBump.MAJOR, null))
           .isInstanceOf(ModelMissingException.class);
       verify(modelForge, never()).copyVersion(any());
     }
@@ -439,7 +443,7 @@ class ModelRegistryGatewayTest {
     void deletesTheLineOfThePin() {
       gateway.deleteModelVersion(ROOT_PIN);
 
-      verify(modelForge).deleteVersionLine(new ArtifactId(ROOT_PIN));
+      verify(modelForge).deleteVersion(new ArtifactId(ROOT_PIN));
     }
 
     @ParameterizedTest
@@ -459,8 +463,7 @@ class ModelRegistryGatewayTest {
     void asksWhatBlocksTheLine() {
       String sink =
           "urn:core:platform:civitas:datasink:common:762a05c3-4783-8446-b3cb-8240eee1227a";
-      when(modelForge.versionLineDeletionBlockers(new ArtifactId(ROOT_PIN)))
-          .thenReturn(List.of(sink));
+      when(modelForge.versionDeletionBlockers(new ArtifactId(ROOT_PIN))).thenReturn(List.of(sink));
 
       assertThat(gateway.versionReferencesTo(ROOT_PIN)).containsExactly(sink);
     }

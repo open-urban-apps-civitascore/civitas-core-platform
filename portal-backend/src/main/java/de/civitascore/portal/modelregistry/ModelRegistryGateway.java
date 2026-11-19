@@ -129,15 +129,20 @@ public class ModelRegistryGateway {
    *       Element versions the whole document, so a changed member always yields a new version.
    * </ul>
    *
+   * <p>With a {@code dataStructureId}, every call adds a version, also for content equal to the
+   * highest version's. Without one, unchanged content keeps the version it has.
+   *
    * @param existingLogicalUrn the stored logical URN of a previous version, empty on first store
    * @param dataStructureId the id of the Data structure the model belongs to; null for a model that
    *     carries its own identity
    * @param name the data structure's display name, the model's title when it carries none
-   * @param model the JSON Schema document to store (must be non-empty)
+   * @param model the JSON Schema document to store; empty stores a Data structure version without
+   *     members when {@code dataStructureId} is given
    * @param styles the host's UI styles, merged into the document as {@value #X_UI_STYLES}; null or
    *     empty means the stored document carries no styles
-   * @param bump MAJOR for the first model of a data structure version, MINOR for a revised
-   *     published structure; ignored on first store
+   * @param bump MAJOR for the next major above the highest version, MINOR for the next minor in the
+   *     major of {@code bumpFromVersion}; ignored on first store, which is 1.0.0
+   * @param bumpFromVersion the version whose major a MINOR counts in; null for the highest version
    * @return the pin (logical URN, versioned URN, version) the caller persists on the shell
    * @throws InvalidInputException if {@code dataStructureId} is given and the model's {@code $id}
    *     is a {@code :datastructure:} URN of another data structure
@@ -148,7 +153,8 @@ public class ModelRegistryGateway {
       String name,
       Map<String, Object> model,
       Map<String, Object> styles,
-      VersionBump bump) {
+      VersionBump bump,
+      String bumpFromVersion) {
     JsonNode content = mergeStyles(model, styles);
     if (dataStructureId != null) {
       requireNoForeignDataStructureId(content, dataStructureId);
@@ -159,14 +165,15 @@ public class ModelRegistryGateway {
     // under that URN.
     ArtifactId root =
         storedAsElement && !isDataStructureUrn(content.path("$id").asText(null))
-            ? saveVersion(existingLogicalUrn.get(), ArtifactKind.ELEMENT, content, bump)
+            ? saveElementVersion(
+                existingLogicalUrn.get(), content, bump, bumpFromVersion, dataStructureId != null)
             : importRoot(
                 new ImportSchemaCommand(
                     withTitle(content, name),
                     toModelForgeBump(bump),
                     null,
                     false,
-                    null,
+                    bumpFromVersion,
                     dataStructureId));
     return toPin(root);
   }
@@ -184,7 +191,8 @@ public class ModelRegistryGateway {
    * @param modelUrn the version's pinned model URN
    * @param dataStructureId the id of the Data structure the model belongs to
    * @param name the data structure's display name, the model's title when it carries none
-   * @param model the JSON Schema document to store (must be non-empty)
+   * @param model the JSON Schema document to store; empty removes every member of a Data structure
+   *     version
    * @param styles the host's UI styles; null or empty means the stored document carries none
    * @throws ModelMissingException when the registry holds no such version
    * @throws InvalidInputException if the model's {@code $id} is a {@code :datastructure:} URN of
@@ -222,16 +230,21 @@ public class ModelRegistryGateway {
   }
 
   /**
-   * Copies one stored model version, with its styles and references, to a new major version
-   * numbered from the model's highest version.
+   * Copies one stored model version, with its styles and references, to a new version.
    *
    * @param versionedUrn the CORE URN pinned to the version to copy
+   * @param bump MAJOR for the next major above the highest version, MINOR for the next minor in the
+   *     major of {@code bumpFromVersion}
+   * @param bumpFromVersion the version whose major a MINOR counts in; null for the source's
    * @return the pin of the copy
    * @throws ModelMissingException when the registry holds no such version
    */
-  public ModelPin copyModelVersion(String versionedUrn) {
+  public ModelPin copyModelVersion(String versionedUrn, VersionBump bump, String bumpFromVersion) {
     ArtifactId source = requireExisting(versionedUrn);
-    return toPin(modelForge.copyVersion(new CopyVersionCommand(source)).artifactId());
+    return toPin(
+        modelForge
+            .copyVersion(new CopyVersionCommand(source, toModelForgeBump(bump), bumpFromVersion))
+            .artifactId());
   }
 
   private static void requireNoDataStructureId(JsonNode content, UUID dataStructureId) {
@@ -313,18 +326,16 @@ public class ModelRegistryGateway {
   }
 
   /**
-   * Deletes the stored model of one Data structure version: its version line, every registry
-   * version that shares the major of the pin, as {@link ModelForge#deleteVersionLine} defines it.
-   * One Data structure version is one such line: an edit overwrites the version, and the line also
-   * holds any minor created from it.
+   * Deletes the stored model of one Data structure version, the registry version its pin names, as
+   * {@link ModelForge#deleteVersion} defines it.
    *
    * @param modelUrn the version's pinned model URN; null or blank is a no-op
    * @throws de.civitascore.modelforge.contract.ArtifactInUseException when anything still
-   *     references the line
+   *     references the version
    */
   public void deleteModelVersion(String modelUrn) {
     if (modelUrn != null && !modelUrn.isBlank()) {
-      modelForge.deleteVersionLine(new ArtifactId(modelUrn));
+      modelForge.deleteVersion(new ArtifactId(modelUrn));
     }
   }
 
@@ -338,7 +349,7 @@ public class ModelRegistryGateway {
     if (modelUrn == null || modelUrn.isBlank()) {
       return List.of();
     }
-    return modelForge.versionLineDeletionBlockers(new ArtifactId(modelUrn));
+    return modelForge.versionDeletionBlockers(new ArtifactId(modelUrn));
   }
 
   /**
@@ -478,28 +489,6 @@ public class ModelRegistryGateway {
    */
   public static String versionOf(String urn) {
     return UrnParser.versionFromUrn(urn);
-  }
-
-  /**
-   * Whether two versions are in one Model Forge version line.
-   *
-   * @return false when either version is null
-   */
-  public static boolean sameMajor(String version, String otherVersion) {
-    return version != null && otherVersion != null && UrnParser.sameMajor(version, otherVersion);
-  }
-
-  /**
-   * Whether two pins name versions in one version line of one model, so that deleting the line of
-   * one deletes the other.
-   *
-   * @return false when either pin is null or names no version
-   */
-  public static boolean sameLine(String pin, String otherPin) {
-    return pin != null
-        && otherPin != null
-        && UrnParser.logicalUrn(pin).equals(UrnParser.logicalUrn(otherPin))
-        && sameMajor(versionOf(pin), versionOf(otherPin));
   }
 
   /**
@@ -786,12 +775,22 @@ public class ModelRegistryGateway {
   }
 
   /** Stores a follow-up version of an existing artifact; dependency edges are logged. */
-  private ArtifactId saveVersion(
-      String logicalUrn, ArtifactKind kind, JsonNode content, VersionBump bump) {
+  private ArtifactId saveElementVersion(
+      String logicalUrn,
+      JsonNode content,
+      VersionBump bump,
+      String bumpFromVersion,
+      boolean alwaysAddsVersion) {
     ArtifactWriteResult result =
         modelForge.saveArtifact(
             new SaveArtifactCommand(
-                new ArtifactId(logicalUrn), kind, content, toModelForgeBump(bump)));
+                new ArtifactId(logicalUrn),
+                ArtifactKind.ELEMENT,
+                content,
+                toModelForgeBump(bump),
+                null,
+                bumpFromVersion,
+                alwaysAddsVersion));
     logDependencies(result.artifactId(), result.dependencies());
     return result.artifactId();
   }
@@ -828,9 +827,8 @@ public class ModelRegistryGateway {
   }
 
   /**
-   * Maps the host change class onto the Model Forge one. The host only ever asks for a major (a new
-   * version) or a minor (an edit of one); a missing class defaults to the minor, the narrower of
-   * the two.
+   * Maps the host change class onto the Model Forge one. A missing class defaults to the minor, the
+   * narrower of the two.
    */
   private static de.civitascore.modelforge.contract.VersionBump toModelForgeBump(VersionBump bump) {
     return switch (bump == null ? VersionBump.MINOR : bump) {

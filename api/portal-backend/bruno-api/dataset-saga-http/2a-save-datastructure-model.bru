@@ -1,0 +1,76 @@
+meta {
+  name: 2a. Save DataStructure Model
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/datastructures/:dataStructureId/versions/:versionId
+  body: json
+  auth: inherit
+}
+
+params:path {
+  dataStructureId: {{httpSagaDataStructureId}}
+  versionId: {{httpSagaDataStructureVersionId}}
+}
+
+body:json {
+  {
+    "description": "A Thing with its reference and optional Point Locations",
+    "modelName": "HttpSagaThing",
+    "model": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "HttpSagaThing",
+      "$ref": "#/$defs/HttpSagaThing",
+      "$defs": {
+        "HttpSagaThing": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "description": { "type": "string" },
+            "properties": {
+              "type": "object",
+              "properties": {
+                "reference": { "type": "string" },
+                "next_cursor": { "type": "string" },
+                "count": { "type": "integer" },
+                "next": { "type": "object", "properties": { "href": { "type": "string" } } }
+              },
+              "required": ["reference"]
+            },
+            "Locations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "description": { "type": "string" },
+                  "encodingType": { "type": "string" },
+                  "location": { "$ref": "https://geojson.org/schema/Point.json" }
+                },
+                "required": ["name", "description", "encodingType", "location"]
+              }
+            }
+          },
+          "required": ["name", "description", "properties"]
+        }
+      }
+    },
+    "styles": {}
+  }
+}
+
+tests {
+  test("Model saved", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  The Data structure of the HTTP/REST Data source, saved into version 1.0.0 that step 2 created
+  empty. GetHttpApiCall validates each record of each response against it. The `$ref` to the
+  GeoJSON Point stays in the inlined schema, and the processor resolves it from the copy in its
+  NAR, without a network call. A response with a cursor, a count or a next link is one record, so
+  the Data structure also describes `next_cursor`, `count` and `next`.
+}

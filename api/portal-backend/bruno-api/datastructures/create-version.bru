@@ -16,25 +16,8 @@ params:path {
 
 body:json {
   {
-    "description": "Initial version",
-    "modelName": "StudentDatabaseModel1",
-    "model": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "StudentDatabaseModel1",
-      "type": "object",
-      "properties": {
-        "attribut": { "type": "string" }
-      }
-    },
-    "styles": {}
-  }
-}
-
-script:post-response {
-  if (res.body && res.body.id) {
-    bru.setVar('dataStructureVersionId', res.body.id);
-    bru.setVar('scopeType', 'DATASTRUCTURE');
-    bru.setVar('scopeId', bru.getVar('dataStructureId'));
+    "versionIncrement": "MAJOR",
+    "description": "Second version"
   }
 }
 
@@ -42,29 +25,32 @@ tests {
   test("Status code is 201", function() {
     expect(res.getStatus()).to.equal(201);
   });
-  test("Has id", function() {
-    expect(res.body.id).to.be.a('string');
+  test("A MAJOR version after 1.0.0 is 2.0.0", function() {
+    expect(res.body.version).to.equal("2.0.0");
   });
-  test("Has version", function() {
-    expect(res.body.version).to.be.a('string');
+  test("The empty version has a model pin at once", function() {
+    expect(res.body.modelUrn).to.be.a('string');
   });
-  test("Has dataStructureVersionStatus", function() {
-    expect(res.body.dataStructureVersionStatus).to.be.a('string');
+  test("Is a DRAFT", function() {
+    expect(res.body.dataStructureVersionStatus).to.equal("DRAFT");
   });
 }
 
 docs {
-  **Precondition:** `dataStructureId` is set.
+  **Precondition:** `dataStructureId` is set ("Create Data Structure" ran, so the Data structure
+  has version 1.0.0).
 
-  **Expected Response:** 201 Created, body contains `id`.
-
-  **Post-condition:** Save `dataStructureVersionId` from `body.id`.
+  **Expected Response:** 201 Created. The new version is a DRAFT with an empty model, numbered as
+  `versionIncrement` says: MAJOR gives the next major above the highest version, MINOR the next
+  minor in the major of `baseVersionId`, by default the highest version's. Without
+  `versionIncrement` the request answers 400. A `model` in the body is ignored; "Update Data
+  Structure Version" stores the model.
 
   **System Impact:**
 
   | Layer | Effect |
   |---|---|
-  | Backend | Version record created in `portal_backend` DB, linked to the DataStructure |
+  | Backend | Version record created, pinned to an empty model version in the model registry |
   | Config Adapter | -- |
   | External System | -- |
 }

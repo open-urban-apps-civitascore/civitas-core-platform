@@ -27,8 +27,6 @@ public interface DataStructureVersionRepository extends BaseRepository<DataStruc
 
   boolean existsByDataStructure_Id(UUID dataStructureId);
 
-  boolean existsByDataStructureIdAndModelUrn(UUID dataStructureId, String modelUrn);
-
   /**
    * Whether a version record pins exactly this model and has this status. Unlike the lookup by
    * structure and major, an old pin of a record does not match.
@@ -37,11 +35,12 @@ public interface DataStructureVersionRepository extends BaseRepository<DataStruc
       String modelUrn, DataStructureVersionStatus status);
 
   /**
-   * Every version record of these structures.
-   *
    * @param dataStructureIds the ids of the owning structures
    * @return every version record of those structures, parents eagerly fetched
    */
   @EntityGraph(attributePaths = {"dataStructure"})
   List<DataStructureVersion> findAllByDataStructure_IdIn(Collection<UUID> dataStructureIds);
+
+  @EntityGraph(attributePaths = {"dataStructure"})
+  List<DataStructureVersion> findAllByModelUrnIsNullOrderByCreatedAtAsc();
 }

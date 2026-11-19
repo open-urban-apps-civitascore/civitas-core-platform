@@ -1,0 +1,72 @@
+meta {
+  name: 2a. Save Source DataStructure Model
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/datastructures/:dataStructureId/versions/:versionId
+  body: json
+  auth: inherit
+}
+
+params:path {
+  dataStructureId: {{pgSourceDataStructureId}}
+  versionId: {{pgSourceVersionId}}
+}
+
+body:json {
+  {
+    "description": "Source version with scalar lon/lat for geoPoint input",
+    "modelName": "GeoSensorSource",
+    "model": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "GeoSensorSource",
+      "$ref": "#/$defs/GeoSensorSource",
+      "$defs": {
+        "GeoSensorSource": {
+          "type": "object",
+          "properties": {
+            "stationid": { "type": "string" },
+            "lon": { "type": "number" },
+            "lat": { "type": "number" }
+          },
+          "required": ["stationid"]
+        }
+      }
+    },
+    "styles": {}
+  }
+}
+
+script:post-response {
+  if (res.body && res.body.modelUrn) {
+    bru.setVar('pgSourceModelUrn', res.body.modelUrn);
+  }
+}
+
+tests {
+  test("Model saved", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("Keeps version 1.0.0", function() {
+    expect(res.body.version).to.equal("1.0.0");
+  });
+}
+
+docs {
+  **PostGIS saga step 2a** — Precondition: `pgSourceDataStructureId` and `pgSourceVersionId` are set (step 2).
+
+  Saves the model of version 1.0.0, which the Data structure create added empty. The model is a JSON Schema with scalar `lon`/`lat`/`stationid` fields (no geometry) — this is the input shape the `geoPoint` op consumes.
+
+  **Expected Response:** 200 OK, body contains `modelUrn`. The version keeps its number.
+
+  **Post-condition:** Saves `pgSourceModelUrn` from `body.modelUrn` (the mapping `source` in step 6c).
+
+  **System Impact**
+
+  | System | Expected Change |
+  |---|---|
+  | Backend | The version's model stored in the model registry under its existing number |
+}

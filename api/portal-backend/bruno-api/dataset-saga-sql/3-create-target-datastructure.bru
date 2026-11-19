@@ -22,6 +22,10 @@ script:post-response {
   if (res.body && res.body.id) {
     bru.setVar('sqlTargetDataStructureId', res.body.id);
   }
+  const firstVersion = res.body && res.body.dataStructureVersions && res.body.dataStructureVersions[0];
+  if (firstVersion) {
+    bru.setVar('sqlTargetVersionId', firstVersion.id);
+  }
 }
 
 tests {
@@ -46,7 +50,8 @@ docs {
 
   **Expected Response:** 201 Created, body contains `id`. A 409 means a previous run leaked (the test asserts a strict 201 and fails).
 
-  **Post-condition:** Save `sqlTargetDataStructureId` from `body.id`.
+  **Post-condition:** Save `sqlTargetDataStructureId` from `body.id`, and `sqlTargetVersionId` from the id of the empty
+  version 1.0.0 the create adds.
 
   **System Impact:**
 

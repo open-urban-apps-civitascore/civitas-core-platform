@@ -1,6 +1,7 @@
 # DataStructure Versions
 
-> Versions are nested resources under a DataStructure.
+> Versions are nested resources under a DataStructure. Creating a DataStructure adds its DRAFT
+> version 1.0.0 with an empty model; `dataStructureVersionId` is that version's id.
 
 ## TC-DSTV-01 – Get All DataStructure Versions
 
@@ -39,7 +40,7 @@ GET {{baseUrl}}/datastructures/:dataStructureId/versions/:id
 
 ## TC-DSTV-03 – Create DataStructure Version
 
-**Precondition:** `dataStructureId` is set.
+**Precondition:** `dataStructureId` is set; the DataStructure has version 1.0.0.
 
 **Request**
 ```
@@ -48,29 +49,25 @@ POST {{baseUrl}}/datastructures/:dataStructureId/versions
 Content-Type: application/json
 
 {
-  "description": "Initial version",
-  "modelName": "StudentDatabaseModel1",
-  "model": {
-    "$id": "http://civitas.org/model/StudentDatabaseModel1/1.0.4",
-    "title": "StudentDatabaseModel1",
-    "type": "object",
-    "properties": {}
-  },
-  "styles": {}
+  "versionIncrement": "MAJOR",
+  "description": "Second version"
 }
 ```
 
+`versionIncrement` is required: `MAJOR` gives the next major above the highest version, `MINOR`
+the next minor in the major of the optional `baseVersionId`, by default the highest version's.
+
 **Expected Response**
 - Status: `201 Created`
-- Body contains `id`
-
-**Post-condition:** Save `dataStructureVersionId` from `body.id`.
+- Body is a DRAFT version `2.0.0` with a `modelUrn` and an empty model
+- Without `versionIncrement`: `400 Bad Request` with type `VALIDATION_FAILED`
+- A `model` in the body is ignored; TC-DSTV-04 stores the model
 
 **System Impact**
 
 | System | Expected Change | Verified |
 |---|---|---|
-| Backend | Version record created in `portal_backend` DB, linked to the DataStructure | ☐ |
+| Backend | Version record created in `portal_backend` DB, pinned to an empty model version in the model registry | ☐ |
 | Config Adapter | — | ☐ |
 | External System | — | ☐ |
 
@@ -78,7 +75,7 @@ Content-Type: application/json
 
 ## TC-DSTV-04 – Update DataStructure Version (Full)
 
-**Precondition:** `dataStructureId` and `dataStructureVersionId` are set.
+**Precondition:** `dataStructureId` and `dataStructureVersionId` are set; the version is a DRAFT.
 
 **Request**
 ```
@@ -90,10 +87,17 @@ Content-Type: application/json
   "description": "Updated version",
   "modelName": "StudentDatabaseModel1",
   "model": {
-    "$id": "http://civitas.org/model/StudentDatabaseModel1/1.0.4",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "StudentDatabaseModel1",
-    "type": "object",
-    "properties": {}
+    "$ref": "#/$defs/Student",
+    "$defs": {
+      "Student": {
+        "type": "object",
+        "properties": {
+          "attribut": { "type": "string" }
+        }
+      }
+    }
   },
   "styles": {}
 }
@@ -101,7 +105,9 @@ Content-Type: application/json
 
 **Expected Response**
 - Status: `200 OK`
-- Body reflects the updated values
+- Body reflects the updated values; `version` stays `1.0.0`
+- An absent `model` keeps the stored model; `"model": {}` empties it
+- A model with content is a `$defs` library; a model with a shape of its own: `400 Bad Request`
 
 **System Impact**
 
@@ -164,7 +170,7 @@ DELETE {{baseUrl}}/datastructures/:dataStructureId/versions/:id
 
 | System | Expected Change | Verified |
 |---|---|---|
-| Backend | Version record removed from `portal_backend` DB; its model with every revision removed from the model registry | ☐ |
+| Backend | Version record removed from `portal_backend` DB; its model version removed from the model registry, other versions of its major stay | ☐ |
 | Config Adapter | — | ☐ |
 | External System | — | ☐ |
 
@@ -254,6 +260,12 @@ source version is in draft or released state.
 **Request**
 ```
 POST {{baseUrl}}/datastructures/:dataStructureId/versions/:versionId/duplicate
+
+Content-Type: application/json
+
+{
+  "versionIncrement": "MAJOR"
+}
 ```
 
 **Expected Response**
@@ -262,9 +274,10 @@ POST {{baseUrl}}/datastructures/:dataStructureId/versions/:versionId/duplicate
 - Body is a new version with a fresh `id`, `dataStructureVersionStatus: "DRAFT"`, and the
   `description`, `modelName` and `importedStructureUrns` of the source
 - `model` and `styles` are those of the source version, also when a later version exists
-- `version` is the next major after the highest existing version, for example `3.0.0` for a
-  copy of `1.0.0` while `2.0.0` exists
-- A source without a model gives a copy without a model and without a `version`
+- `versionIncrement` `MAJOR` gives the next major after the highest existing version, for example
+  `3.0.0` for a copy of `1.0.0` while `2.0.0` exists; `MINOR` gives the next minor in the major
+  of `baseVersionId`, by default the source's
+- Without `versionIncrement`: `400 Bad Request`
 - A version of another data structure: `404 Not Found`
 
 **System Impact**
@@ -284,11 +297,18 @@ POST {{baseUrl}}/datastructures/:dataStructureId/versions/:versionId/duplicate
 **Request**
 ```
 POST {{baseUrl}}/datastructures/:dataStructureId/versions/:versionId/duplicate
+
+Content-Type: application/json
+
+{
+  "versionIncrement": "MINOR"
+}
 ```
 
 **Expected Response**
 - Status: `201 Created`
-- Body is a version distinct from the first duplicate, with the next major number again
+- Body is a version distinct from the first duplicate, with the next minor in the source's major,
+  for example `1.1.0` for a source `1.0.0`
 
 **System Impact**
 

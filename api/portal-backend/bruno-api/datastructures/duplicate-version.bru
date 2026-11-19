@@ -6,13 +6,19 @@ meta {
 
 post {
   url: {{baseUrl}}/datastructures/:dataStructureId/versions/:versionId/duplicate
-  body: none
+  body: json
   auth: inherit
 }
 
 params:path {
   dataStructureId: {{dataStructureId}}
   versionId: {{dataStructureVersionId}}
+}
+
+body:json {
+  {
+    "versionIncrement": "MAJOR"
+  }
 }
 
 script:post-response {
@@ -34,6 +40,10 @@ tests {
     expect(res.body.id).to.not.equal(bru.getVar("dataStructureVersionId"));
     expect(res.body.dataStructureVersionStatus).to.equal("DRAFT");
   });
+
+  test("A major copy gets a major number", function() {
+    expect(res.body.version).to.match(/^[0-9]+\.0\.0$/);
+  });
 }
 
 docs {
@@ -43,8 +53,8 @@ docs {
   **Expected Response:** 201 Created, Location header pointing at the new version. The body is a
   new DRAFT with the description, model name and imported structures of the source. The model
   registry copies the stored model of exactly the source version, with its styles and
-  references, to the next major version after the highest existing version. A source without a
-  model gives a copy without a model.
+  references. `versionIncrement` MAJOR gives the next major after the highest version; MINOR gives
+  the next minor in the major of `baseVersionId`, by default the source's.
 
   **System Impact:**
 

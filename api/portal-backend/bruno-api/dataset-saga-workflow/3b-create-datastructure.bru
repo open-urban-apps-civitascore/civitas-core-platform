@@ -22,6 +22,10 @@ script:post-response {
   if (res.body && res.body.id) {
     bru.setVar('sagaDataStructureId', res.body.id);
   }
+  const firstVersion = res.body && res.body.dataStructureVersions && res.body.dataStructureVersions[0];
+  if (firstVersion) {
+    bru.setVar('sagaDataStructureVersionId', firstVersion.id);
+  }
 }
 
 tests {
@@ -45,7 +49,8 @@ docs {
 
   **Expected Response:** 201 Created, body contains `id`. 409 if the DataStructure already exists (idempotent).
 
-  **Post-condition:** Save `sagaDataStructureId` from `body.id`.
+  **Post-condition:** Save `sagaDataStructureId` from `body.id`, and `sagaDataStructureVersionId` from the id of the empty
+  version 1.0.0 the create adds.
 
   **System Impact:**
 

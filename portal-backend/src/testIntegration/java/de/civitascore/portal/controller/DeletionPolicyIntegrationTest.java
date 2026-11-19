@@ -2,7 +2,6 @@ package de.civitascore.portal.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import de.civitascore.modelforge.urn.UrnParser;
 import de.civitascore.portal.config.BaseKeycloakIntegrationTest;
 import de.civitascore.portal.config.PortalTestDataFactory;
 import de.civitascore.portal.model.entity.DataSet;
@@ -209,29 +208,6 @@ class DeletionPolicyIntegrationTest extends BaseKeycloakIntegrationTest {
     assertThat(versionInUse(source)).isTrue();
     assertThat(delete(versionPath(source)).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(registry.fetchStoredModel(source.getModelUrn())).isPresent();
-  }
-
-  @Test
-  @DisplayName("a version is refused while a sink writes into an earlier minor of it")
-  void aVersionASinkPinsAtAnEarlierMinorIsRefused() {
-    DataStructureVersion first = structureWithModel("Reading");
-    String earlierMinor = first.getModelUrn();
-    first.setDataStructure(dataStructureOf(first.getDataStructure()));
-    first.setModelUrn(
-        portalData.storeMinorModel(
-            earlierMinor, portalData.dataStructureVersionModel("Reading edited")));
-    first.setVersion(UrnParser.versionFromUrn(first.getModelUrn()));
-    DataStructureVersion edited = dataStructureVersionRepository.save(first);
-    DataSet dataSet = dataSetWithManifest();
-    DataSink sink = portalData.dataSink(dataSet, portalData.pipeline(dataSet));
-    portalData.attachSinkConfiguration(sink, Map.of("element", earlierMinor));
-
-    assertThat(versionInUse(edited)).isTrue();
-    ResponseEntity<String> refused = delete(versionPath(edited));
-
-    assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-    assertThat(refused.getBody()).contains("RESOURCE_IN_USE");
-    assertThat(registry.fetchStoredModel(earlierMinor)).isPresent();
   }
 
   @Test

@@ -43,7 +43,7 @@ class PublishedStructureRegistrarTest {
   }
 
   private void acceptWrites() {
-    when(modelRegistryGateway.storeModel(any(), any(), any(), any(), any(), any()))
+    when(modelRegistryGateway.storeModel(any(), any(), any(), any(), any(), any(), any()))
         .thenAnswer(call -> {
           String port = call.getArgument(2, String.class);
           String logical = PortStructureGenerator.logicalUrn(port);
@@ -81,7 +81,7 @@ class PublishedStructureRegistrarTest {
 
     ArgumentCaptor<VersionBump> bump = ArgumentCaptor.forClass(VersionBump.class);
     verify(modelRegistryGateway, org.mockito.Mockito.times(4))
-        .storeModel(any(), any(), any(), any(), eq(null), bump.capture());
+        .storeModel(any(), any(), any(), any(), eq(null), bump.capture(), eq(null));
     assertThat(bump.getAllValues()).containsOnly(VersionBump.MAJOR);
   }
 
@@ -96,7 +96,7 @@ class PublishedStructureRegistrarTest {
     // Four writes in total, from the first run. A restart that minted a version would move every
     // pin and make each Dataset look changed.
     verify(modelRegistryGateway, org.mockito.Mockito.times(4))
-        .storeModel(any(), any(), any(), any(), any(), any());
+        .storeModel(any(), any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -122,8 +122,9 @@ class PublishedStructureRegistrarTest {
             eq(null),
             // The shape of a port does not turn into another port, so the change stays inside the
             // major.
-            eq(VersionBump.MINOR));
+            eq(VersionBump.MINOR),
+            eq(null));
     verify(modelRegistryGateway, never())
-        .storeModel(any(), any(), eq("Things"), any(), any(), eq(VersionBump.MAJOR));
+        .storeModel(any(), any(), eq("Things"), any(), any(), eq(VersionBump.MAJOR), eq(null));
   }
 }

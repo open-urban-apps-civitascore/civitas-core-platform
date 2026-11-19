@@ -67,9 +67,11 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
     token = getValidAccessToken();
     group = portalData.groupOf(JWTParser.parse(token).getJWTClaimsSet().getSubject());
     bravo = createStructure("Bravo");
+    bravoVersion = firstVersionOf(bravo);
     ResponseEntity<String> version =
-        postVersion(
+        saveModel(
             bravo,
+            bravoVersion,
             library(
                 "BravoRoot",
                 Map.of(
@@ -83,8 +85,7 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
                         "properties",
                         Map.of("innerSecret", Map.of("type", "string"))))),
             "*");
-    assertThat(version.getStatusCode().value()).isEqualTo(201);
-    bravoVersion = UUID.fromString(json(version).get("id").asString());
+    assertThat(version.getStatusCode().value()).isEqualTo(200);
     JsonNode stored =
         mapper.valueToTree(
             gateway.fetchStoredModel(NS + "datastructure:common:" + bravo).orElseThrow().content());
@@ -126,11 +127,31 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
     return UUID.fromString(json(response).get("id").asString());
   }
 
-  private ResponseEntity<String> postVersion(UUID structure, Object model, String scope) {
+  private UUID firstVersionOf(UUID structure) {
+    return dataStructureVersionRepository
+        .findAllByDataStructure_IdIn(List.of(structure))
+        .getFirst()
+        .getId();
+  }
+
+  private UUID createVersion(UUID structure, String scope) {
+    ResponseEntity<String> response =
+        call(
+            HttpMethod.POST,
+            "/datastructures/" + structure + "/versions",
+            Map.of("versionIncrement", "MAJOR"),
+            scope);
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    return UUID.fromString(json(response).get("id").asString());
+  }
+
+  private ResponseEntity<String> saveModel(
+      UUID structure, UUID version, Object model, String scope) {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("description", "reference test");
     body.put("model", model);
-    return call(HttpMethod.POST, "/datastructures/" + structure + "/versions", body, scope);
+    return call(
+        HttpMethod.PUT, "/datastructures/" + structure + "/versions/" + version, body, scope);
   }
 
   /** A model in the shape the data structure editor exports. */
@@ -169,7 +190,7 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
 
   private ResponseEntity<String> attempt(Object model) {
     UUID charlie = charlie();
-    return postVersion(charlie, model, charlie.toString());
+    return saveModel(charlie, firstVersionOf(charlie), model, charlie.toString());
   }
 
   private static void assertRefused(ResponseEntity<String> response, ObjectMapper mapper) {
@@ -264,19 +285,19 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
     @Test
     @DisplayName("cannot reference it from a structure first stored with a shape of its own")
     void elementHostedStructureIsRefused() {
-      UUID charlie = charlie();
-      ResponseEntity<String> shaped =
-          postVersion(
-              charlie,
-              Map.of("type", "object", "properties", Map.of("name", Map.of("type", "string"))),
-              charlie.toString());
-      assertThat(shaped.getStatusCode().value()).isEqualTo(201);
+      DataStructure structure = portalData.dataStructure();
+      portalData.assignment(group, portalData.role(RoleDefault.DATA_ARCHITECT), structure);
+      DataStructureVersion shaped =
+          portalData.attachModel(
+              portalData.dataStructureVersion(structure),
+              Map.of("type", "object", "properties", Map.of("name", Map.of("type", "string"))));
 
       assertRefused(
-          postVersion(
-              charlie,
+          saveModel(
+              structure.getId(),
+              shaped.getId(),
               Map.of("$ref", NS + "datastructure:common:" + bravo + ":1.0.0"),
-              charlie.toString()),
+              structure.getId().toString()),
           mapper);
     }
 
@@ -294,7 +315,10 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
                               .findByName(PermissionName.DATASTRUCTURE_UPDATE.name())
                               .orElseThrow())))));
 
-      assertRefused(postVersion(charlie, referencing(Map.of("$ref", bravoMemberPin)), "*"), mapper);
+      assertRefused(
+          saveModel(
+              charlie, firstVersionOf(charlie), referencing(Map.of("$ref", bravoMemberPin)), "*"),
+          mapper);
     }
   }
 
@@ -308,7 +332,7 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
       grantRead(bravo);
 
       assertThat(attempt(referencing(Map.of("$ref", bravoMemberPin))).getStatusCode().value())
-          .isEqualTo(201);
+          .isEqualTo(200);
     }
 
     @Test
@@ -335,7 +359,7 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
                               Map.of("type", gateway.logicalUrn(bravoMemberPin)))))
                   .getStatusCode()
                   .value())
-          .isEqualTo(201);
+          .isEqualTo(200);
     }
 
     @Test
@@ -345,10 +369,14 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
       portalData.assignment(group, portalData.role(RoleDefault.DATA_ARCHITECT));
 
       assertThat(
-              postVersion(charlie, referencing(Map.of("$ref", bravoMemberPin)), "*")
+              saveModel(
+                      charlie,
+                      firstVersionOf(charlie),
+                      referencing(Map.of("$ref", bravoMemberPin)),
+                      "*")
                   .getStatusCode()
                   .value())
-          .isEqualTo(201);
+          .isEqualTo(200);
     }
   }
 
@@ -371,7 +399,7 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
           stored.path("$defs").properties().iterator().next().getValue().path("$ref").asString();
 
       assertThat(attempt(referencing(Map.of("$ref", member))).getStatusCode().value())
-          .isEqualTo(201);
+          .isEqualTo(200);
       assertRefused(attempt(referencing(Map.of("$ref", gateway.logicalUrn(member)))), mapper);
     }
 
@@ -379,9 +407,11 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
     @DisplayName("GeoJSON and the structure's own members, also of an earlier version")
     void ownAndGeoJsonReferencesAreAccepted() {
       UUID charlie = charlie();
+      UUID firstVersion = firstVersionOf(charlie);
       ResponseEntity<String> first =
-          postVersion(
+          saveModel(
               charlie,
+              firstVersion,
               library(
                   "CharlieRoot",
                   Map.of(
@@ -389,7 +419,7 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
                       "shared", Map.of("$ref", "#/$defs/Shared")),
                   Map.of("Shared", Map.of("type", "object"))),
               charlie.toString());
-      assertThat(first.getStatusCode().value()).isEqualTo(201);
+      assertThat(first.getStatusCode().value()).isEqualTo(200);
 
       JsonNode stored =
           mapper.valueToTree(
@@ -400,16 +430,17 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
       String shared =
           gateway.logicalUrn(stored.path("$defs").path("Shared").path("$ref").asString());
       ResponseEntity<String> second =
-          postVersion(
+          saveModel(
               charlie,
+              createVersion(charlie, charlie.toString()),
               library("CharlieNext", Map.of("shared", Map.of("$ref", shared)), Map.of()),
               charlie.toString());
 
-      assertThat(second.getStatusCode().value()).isEqualTo(201);
+      assertThat(second.getStatusCode().value()).isEqualTo(200);
       ResponseEntity<String> patch =
           call(
               HttpMethod.PATCH,
-              "/datastructures/" + charlie + "/versions/" + json(first).get("id").asString(),
+              "/datastructures/" + charlie + "/versions/" + firstVersion,
               Map.of("model", Map.of("title", "Renamed")),
               charlie.toString());
       assertThat(patch.getStatusCode().value()).isEqualTo(200);
@@ -504,7 +535,7 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
           call(
               HttpMethod.POST,
               "/datastructures/" + charlie + "/versions/" + version.getId() + "/duplicate",
-              null,
+              Map.of("versionIncrement", "MAJOR"),
               charlie.toString()),
           mapper);
       assertThat(dataStructureVersionRepository.findAllByDataStructure_IdIn(List.of(charlie)))

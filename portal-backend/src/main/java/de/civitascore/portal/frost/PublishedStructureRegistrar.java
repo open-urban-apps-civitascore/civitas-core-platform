@@ -77,7 +77,8 @@ public class PublishedStructureRegistrar implements ApplicationRunner {
             null,
             // The first store begins the history; a changed declaration revises it inside the same
             // major, because the shape of a port does not turn into another port.
-            stored.isPresent() ? VersionBump.MINOR : VersionBump.MAJOR);
+            stored.isPresent() ? VersionBump.MINOR : VersionBump.MAJOR,
+            null);
 
     PublishedStructure entity = stored.orElseGet(PublishedStructure::new);
     entity.setPort(structure.port());
