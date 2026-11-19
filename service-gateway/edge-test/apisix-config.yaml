@@ -25,3 +25,7 @@ deployment:
     host:
       - "http://etcd:2379"
     prefix: "/apisix"
+
+nginx_config:
+  # info: the health checker logs when it is created (needed to read the AC-15 check).
+  error_log_level: info

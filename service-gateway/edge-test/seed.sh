@@ -106,4 +106,18 @@ route service-gateway-upstream-check-ip "$ECHO_IP:8080" "/upstream-check" servic
   "service-gateway-upstream-check-ip.edge.svc.cluster.local" "" \
   '{"active":{"type":"http","http_path":"/health","healthy":{"interval":2,"successes":1},"unhealthy":{"interval":2,"http_failures":3,"tcp_failures":3,"timeouts":3}}}'
 
+# Variants to find where APISIX 3.19 runs the active check (diagnosis of AC-15):
+CHECKS='{"active":{"type":"http","http_path":"/health","healthy":{"interval":2,"successes":1},"unhealthy":{"interval":2,"http_failures":3,"tcp_failures":3,"timeouts":3}}}'
+# a) a route with an inline upstream and no service
+put routes/check-variant-route-only "$(jq -n --argjson checks "$CHECKS" '{
+  name: "check-variant-route-only", uri: "/upstream-check", host: "variant-route-only.edge.test",
+  plugin_config_id: "service-gateway-upstream-check",
+  upstream: {type: "roundrobin", nodes: {"gateway-echo:8080": 1}, checks: $checks}}')"
+# b) an upstream object, used by upstream_id
+put upstreams/check-variant-upstream "$(jq -n --argjson checks "$CHECKS" '{
+  type: "roundrobin", nodes: {"gateway-echo:8080": 1}, checks: $checks}')"
+put routes/check-variant-upstream-id '{
+  "name": "check-variant-upstream-id", "uri": "/upstream-check", "host": "variant-upstream-id.edge.test",
+  "plugin_config_id": "service-gateway-upstream-check", "upstream_id": "check-variant-upstream"}'
+
 echo "Seed done."

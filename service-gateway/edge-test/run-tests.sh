@@ -130,7 +130,12 @@ else fail "AC-15 DNS node" "checker status '$STATUS_OF_CHECK'; gateway requests 
 if wait_healthy service-gateway-upstream-check-ip service-gateway-upstream-check-ip.edge.svc.cluster.local; then
   pass "AC-15 IP node: the active health check runs after the first request (reference)"
 else fail "AC-15 IP node (reference)" "checker status '$STATUS_OF_CHECK'"; fi
-echo "Control API: $(curl -s http://apisix:9090/v1/healthcheck | head -c 1500)"
+# Diagnosis only (not counted): the two variants of seed.sh.
+for host in variant-route-only.edge.test variant-upstream-id.edge.test; do
+  curl -s -o /dev/null -H "Host: $host" "$GW/upstream-check"
+done
+sleep 10
+echo "Control API: $(curl -s http://apisix:9090/v1/healthcheck)"
 
 echo "Passed: $PASSED, failed: $FAILED"
 [ "$FAILED" = 0 ]
