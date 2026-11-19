@@ -75,49 +75,41 @@ put plugin_configs/service-gateway-upstream-check '{
 }'
 put plugin_configs/frost-plain '{"name": "frost-plain", "plugins": {"request-id": {}}}'
 
+# The upstream object of the gateway with the active health check, as the configuration chart
+# creates it for an entry with upstreamId and healthCheck (APISIX runs an active check only on an
+# upstream object).
+put upstreams/service-gateway '{
+  "type": "roundrobin", "nodes": {"gateway-echo:8080": 1},
+  "timeout": {"connect": 6, "send": 6, "read": 6},
+  "checks": {"active": {"type": "http", "http_path": "/health",
+    "healthy": {"interval": 2, "successes": 1},
+    "unhealthy": {"interval": 2, "http_failures": 3, "tcp_failures": 3, "timeouts": 3}}}
+}'
+
 # Service and route with the same id, as the configuration chart of the deployment makes them.
-# $1 id, $2 upstream node, $3 uri, $4 plugin config, $5 host, $6 priority (or empty), $7 checks (or empty)
+# $1 id, $2 upstream node or "id:<upstream id>", $3 uri, $4 plugin config, $5 host, $6 priority (or empty)
 route() {
-  local upstream
-  upstream=$(jq -n --arg node "$2" --argjson checks "${7:-null}" '{
-    type: "roundrobin", nodes: {($node): 1}, timeout: {connect: 6, send: 6, read: 6}
-  } + (if $checks then {checks: $checks} else {} end)')
-  put "services/$1" "$(jq -n --arg id "$1" --argjson up "$upstream" '{name: $id, upstream: $up}')"
+  local up
+  if [ "${2#id:}" != "$2" ]; then
+    up=$(jq -n --arg id "${2#id:}" '{upstream_id: $id}')
+  else
+    up=$(jq -n --arg node "$2" '{upstream: {type: "roundrobin", nodes: {($node): 1}, timeout: {connect: 6, send: 6, read: 6}}}')
+  fi
+  put "services/$1" "$(jq -n --arg id "$1" --argjson up "$up" '{name: $id} + $up')"
   put "routes/$1" "$(jq -n --arg id "$1" --arg uri "$3" --arg pc "$4" --arg host "$5" \
-    --arg prio "${6:-}" --argjson up "$upstream" '{
-      name: $id, uri: $uri, service_id: $id, plugin_config_id: $pc, upstream: $up, host: $host
-    } + (if $prio == "" then {} else {priority: ($prio | tonumber)} end)')"
+    --arg prio "${6:-}" --argjson up "$up" '{
+      name: $id, uri: $uri, service_id: $id, plugin_config_id: $pc, host: $host
+    } + $up + (if $prio == "" then {} else {priority: ($prio | tonumber)} end)')"
 }
 
 API_HOST="api.edge.test"
 # FROST: /v1/* without priority, as components/frost/apisix-routes.yaml.
 route frost-server frost-echo:8080 "/v1/*" frost-plain "$API_HOST"
-# Two module routes with the priority of the rule in components/service-gateway/apisix-routes.yaml.
-route service-gateway-edge-open gateway-echo:8080 "/v1/edge/open/*" service-gateway "$API_HOST" 20
-route service-gateway-edge-closed gateway-echo:8080 "/v1/edge/closed/*" service-gateway "$API_HOST" 20
-# The internal route with the active health check, as the configuration chart renders it.
-route service-gateway-upstream-check gateway-echo:8080 "/upstream-check" service-gateway-upstream-check \
-  "service-gateway-upstream-check.edge.svc.cluster.local" "" \
-  '{"active":{"type":"http","http_path":"/health","healthy":{"interval":2,"successes":1},"unhealthy":{"interval":2,"http_failures":3,"tcp_failures":3,"timeouts":3}}}'
-
-# Reference: the same check with the IP of the echo service as node.
-ECHO_IP=$(getent hosts gateway-echo | awk '{print $1; exit}')
-route service-gateway-upstream-check-ip "$ECHO_IP:8080" "/upstream-check" service-gateway-upstream-check \
-  "service-gateway-upstream-check-ip.edge.svc.cluster.local" "" \
-  '{"active":{"type":"http","http_path":"/health","healthy":{"interval":2,"successes":1},"unhealthy":{"interval":2,"http_failures":3,"tcp_failures":3,"timeouts":3}}}'
-
-# Variants to find where APISIX 3.19 runs the active check (diagnosis of AC-15):
-CHECKS='{"active":{"type":"http","http_path":"/health","healthy":{"interval":2,"successes":1},"unhealthy":{"interval":2,"http_failures":3,"tcp_failures":3,"timeouts":3}}}'
-# a) a route with an inline upstream and no service
-put routes/check-variant-route-only "$(jq -n --argjson checks "$CHECKS" '{
-  name: "check-variant-route-only", uri: "/upstream-check", host: "variant-route-only.edge.test",
-  plugin_config_id: "service-gateway-upstream-check",
-  upstream: {type: "roundrobin", nodes: {"gateway-echo:8080": 1}, checks: $checks}}')"
-# b) an upstream object, used by upstream_id
-put upstreams/check-variant-upstream "$(jq -n --argjson checks "$CHECKS" '{
-  type: "roundrobin", nodes: {"gateway-echo:8080": 1}, checks: $checks}')"
-put routes/check-variant-upstream-id '{
-  "name": "check-variant-upstream-id", "uri": "/upstream-check", "host": "variant-upstream-id.edge.test",
-  "plugin_config_id": "service-gateway-upstream-check", "upstream_id": "check-variant-upstream"}'
+# Two module routes with the priority and the upstream object of components/service-gateway/apisix-routes.yaml.
+route service-gateway-edge-open id:service-gateway "/v1/edge/open/*" service-gateway "$API_HOST" 20
+route service-gateway-edge-closed id:service-gateway "/v1/edge/closed/*" service-gateway "$API_HOST" 20
+# The internal route of the deployment.
+route service-gateway-upstream-check id:service-gateway "/upstream-check" service-gateway-upstream-check \
+  "service-gateway-upstream-check.edge.svc.cluster.local"
 
 echo "Seed done."

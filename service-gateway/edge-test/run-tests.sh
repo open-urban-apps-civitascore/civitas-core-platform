@@ -105,37 +105,22 @@ if [ "$STATUS" = 404 ] && [ "$(echo_name)" = none ]; then
   pass "AC-3 /health is not reachable through APISIX"
 else fail "AC-3 /health" "status $STATUS, echo $(echo_name)"; fi
 
-# --- AC-15: the first request starts the active health check on /health ---
-# checker_status <route id>: the status of the nodes of its checker in the control API
-checker_status() {
-  curl -s http://apisix:9090/v1/healthcheck \
-    | jq -r --arg id "$1" '[.[]? | select(.name == "/apisix/routes/" + $id) | .nodes[]?.status] | join(",")' 2>/dev/null
-}
-# wait_healthy <route id> <host header>
-wait_healthy() {
-  curl -s -o /dev/null -H "Host: $2" "$GW/upstream-check"
-  STATUS_OF_CHECK=""
-  for i in $(seq 1 15); do
-    STATUS_OF_CHECK=$(checker_status "$1")
-    [ "$STATUS_OF_CHECK" = healthy ] && return 0
-    sleep 2
-  done
-  return 1
-}
-# The node of the deployment is the DNS name of the Service.
-if wait_healthy service-gateway-upstream-check service-gateway-upstream-check.edge.svc.cluster.local; then
-  pass "AC-15 DNS node: the active health check runs after the first request"
-else fail "AC-15 DNS node" "checker status '$STATUS_OF_CHECK'; gateway requests on /health: see the log of gateway-echo"; fi
-# The same with an IP node, to tell an APISIX limit from a fault of the configuration.
-if wait_healthy service-gateway-upstream-check-ip service-gateway-upstream-check-ip.edge.svc.cluster.local; then
-  pass "AC-15 IP node: the active health check runs after the first request (reference)"
-else fail "AC-15 IP node (reference)" "checker status '$STATUS_OF_CHECK'"; fi
-# Diagnosis only (not counted): the two variants of seed.sh.
-for host in variant-route-only.edge.test variant-upstream-id.edge.test; do
-  curl -s -o /dev/null -H "Host: $host" "$GW/upstream-check"
+# --- AC-15: the active health check on /health runs on the upstream object ---
+# The module requests above already used the upstream object; the internal route is the way of the
+# configuration Job.
+curl -s -o /dev/null -H "Host: service-gateway-upstream-check.edge.svc.cluster.local" "$GW/upstream-check"
+CHECK=""
+for i in $(seq 1 15); do
+  CHECK=$(curl -s http://apisix:9090/v1/healthcheck \
+    | jq -r '[.[]? | select(.name == "/apisix/upstreams/service-gateway") | .nodes[]?.status] | join(",")' 2>/dev/null)
+  [ "$CHECK" = healthy ] && break
+  sleep 2
 done
-sleep 10
-echo "Control API: $(curl -s http://apisix:9090/v1/healthcheck)"
+if [ "$CHECK" = healthy ]; then
+  pass "AC-15 the active health check of the upstream object runs (node healthy)"
+else fail "AC-15 health check" "status '$CHECK'; control API: $(curl -s http://apisix:9090/v1/healthcheck | head -c 800)"; fi
+HEALTH_REQUESTS=$(curl -s http://apisix:9090/v1/healthcheck | jq -r '[.[]? | select(.name == "/apisix/upstreams/service-gateway") | .nodes[]?.counter.success] | add // 0' 2>/dev/null)
+echo "Health check successes of the node: ${HEALTH_REQUESTS:-0}"
 
 echo "Passed: $PASSED, failed: $FAILED"
 [ "$FAILED" = 0 ]
