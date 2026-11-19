@@ -50,7 +50,7 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
     !apiCall.headers.some(header => header.name.trim().toLowerCase() === 'content-type' && header.value.trim())
 
   const revalidateParameterNameCollisions = (editedPath?: string) =>
-    void triggerKeepingServerErrors(form, [...getParameterNameCollisionPaths(index)], editedPath ? [editedPath] : [])
+    triggerKeepingServerErrors(form, [...getParameterNameCollisionPaths(index)], editedPath ? [editedPath] : [])
 
   // The Content-Type error of the body depends on the headers, so a header edit revalidates it.
   const revalidateBody = () => {
@@ -58,19 +58,20 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
     if (form.getFieldState(bodyPath).error) void triggerKeepingServerErrors(form, bodyPath, [bodyPath])
   }
 
-  const handleHeaderNameChange = (editedPath: string) => {
-    revalidateParameterNameCollisions(editedPath)
+  // The body check keeps the server errors it finds at its start, so the stale name error must be gone by then.
+  const handleHeaderNameChange = async (editedPath: string) => {
+    await revalidateParameterNameCollisions(editedPath)
     revalidateBody()
   }
 
   const handleQueryParameterRemove = (parameterIndex: number) => {
     queryParameters.remove(parameterIndex)
-    revalidateParameterNameCollisions()
+    void revalidateParameterNameCollisions()
   }
 
   const handleHeaderRemove = (parameterIndex: number) => {
     headers.remove(parameterIndex)
-    revalidateParameterNameCollisions()
+    void revalidateParameterNameCollisions()
   }
 
   // The backend refuses a body with a method that sends none

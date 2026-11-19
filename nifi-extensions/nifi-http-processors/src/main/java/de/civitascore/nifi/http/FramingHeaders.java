@@ -12,6 +12,7 @@ package de.civitascore.nifi.http;
 import de.civitascore.nifi.http.ApiCall.Parameter;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -24,15 +25,30 @@ final class FramingHeaders {
 
   private static final Set<String> NAMES =
       Set.of("keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding");
+  private static final String VIOLATION = "names a header that a body does not allow";
 
   private FramingHeaders() {}
 
-  /** Adds a violation for each header of an API call with a body that sets the framing. */
-  static void addViolations(List<Parameter> headers, List<String> violations) {
+  /**
+   * Adds a violation for each header of an API call with a body that sets the framing, the cursor
+   * header included.
+   */
+  static void addViolations(
+      List<Parameter> headers, Optional<Pagination> pagination, List<String> violations) {
     for (int index = 0; index < headers.size(); index++) {
-      if (NAMES.contains(headers.get(index).name().toLowerCase(Locale.ROOT))) {
-        violations.add("headers[" + index + "].name names a header that a body does not allow");
+      if (isFraming(headers.get(index).name())) {
+        violations.add("headers[" + index + "].name " + VIOLATION);
       }
     }
+    if (pagination.orElse(null) instanceof CursorPagination cursor
+        && cursor.cursorIn() == ParameterLocation.HEADER
+        && isFraming(cursor.cursorParameter())) {
+      violations.add("pagination.cursorParameter " + VIOLATION);
+    }
+  }
+
+  /** A missing name has its own violation already. */
+  private static boolean isFraming(String name) {
+    return name != null && NAMES.contains(name.toLowerCase(Locale.ROOT));
   }
 }

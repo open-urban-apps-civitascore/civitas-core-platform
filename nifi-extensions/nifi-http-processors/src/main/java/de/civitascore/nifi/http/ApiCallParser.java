@@ -76,14 +76,14 @@ final class ApiCallParser {
         parameters(call.queryParameters(), "queryParameters", false, violations);
     List<Parameter> headers = parameters(call.headers(), "headers", true, violations);
     Optional<String> body = body(call.body(), method, violations);
-    if (body.isPresent()) {
-      FramingHeaders.addViolations(headers, violations);
-    }
     Optional<JsonPath> entriesPath =
         JsonPath.optional(call.entriesPath(), "entriesPath", violations);
     Optional<Pagination> pagination =
         PaginationParser.parse(
             call.pagination(), queryParameters, headers, entriesPath, violations);
+    if (body.isPresent()) {
+      FramingHeaders.addViolations(headers, pagination, violations);
+    }
 
     if (!violations.isEmpty()) {
       throw new InvalidApiCallException(violations);

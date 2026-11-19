@@ -31,10 +31,14 @@ export const ApiCallParameterRows = (props: ApiCallParameterRowsProps) => {
   const t = useTranslations('datasources.apiCallsTab.parameters')
   const parameters = useWatch({ control: form.control, name })
 
+  // Own keys only: a header name such as "constructor" would find an inherited property.
+  const valueSuggestionsFor = (headerName: string) =>
+    Object.hasOwn(HTTP_HEADER_SUGGESTIONS, headerName) ? HTTP_HEADER_SUGGESTIONS[headerName] : []
+
   const suggestionsFor = (key: (typeof PARAMETER_KEYS)[number], index: number) =>
     key === 'name'
       ? HTTP_HEADER_NAME_SUGGESTIONS
-      : (HTTP_HEADER_SUGGESTIONS[parameters?.[index]?.name.trim().toLowerCase() ?? ''] ?? [])
+      : valueSuggestionsFor(parameters?.[index]?.name.trim().toLowerCase() ?? '')
 
   const handleChange = (key: (typeof PARAMETER_KEYS)[number], path: string) => {
     if (key === 'name') onNameChange(path)

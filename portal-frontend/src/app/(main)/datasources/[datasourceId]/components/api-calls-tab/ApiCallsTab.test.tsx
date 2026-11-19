@@ -581,8 +581,8 @@ describe('ApiCallsTab', () => {
       ])
     })
 
-    it('suggests no value for a header name without suggestions', async () => {
-      const { user } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, headers: [{ name: 'X-Test', value: '' }] }] })
+    it.each(['X-Test', 'constructor', '__proto__'])('suggests no value for the header name %s', async name => {
+      const { user } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, headers: [{ name, value: '' }] }] })
       await openApiCall(user)
 
       await user.click(headerValue())
@@ -659,6 +659,20 @@ describe('ApiCallsTab', () => {
       const { user, getError, setServerError } = renderApiCallsTab({ apiCalls: [API_CALL_WITH_HEADERS] })
       await openApiCall(user)
       setServerError('configuration.apiCalls.0.headers.1.name')
+
+      await user.type(screen.getAllByRole('combobox', { name: 'parameters.header name' })[1], '-2')
+      await act(async () => {})
+
+      expect(getError('configuration.apiCalls.0.headers.1.name')).toBeUndefined()
+    })
+
+    it('removes the error of the edited header name while the body has an error', async () => {
+      const { user, getError, setServerError } = renderApiCallsTab({
+        apiCalls: [{ ...API_CALL_WITH_HEADERS, method: 'POST', body: '{"status":"active"}' }],
+      })
+      await openApiCall(user)
+      setServerError('configuration.apiCalls.0.headers.1.name')
+      setServerError('configuration.apiCalls.0.body')
 
       await user.type(screen.getAllByRole('combobox', { name: 'parameters.header name' })[1], '-2')
       await act(async () => {})
