@@ -44,9 +44,12 @@ script:post-response {
 
 tests {
   test("Saved or already released", function() {
-    const status = res.getStatus();
-    // 200=saved, 400=not in DRAFT state (released by an earlier run)
-    expect(status === 200 || status === 400).to.be.true;
+    if (res.getStatus() === 400) {
+      // An earlier run released the version; any other 400 is a failed save.
+      expect(res.body.detail).to.equal("Cannot update non-DRAFT DataStructureVersion.");
+    } else {
+      expect(res.getStatus()).to.equal(200);
+    }
   });
 
   test("Has version string", function() {
