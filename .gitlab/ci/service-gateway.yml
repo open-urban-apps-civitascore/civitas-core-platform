@@ -101,6 +101,33 @@ test-service-gateway:
         coverage_format: jacoco
         path: service-gateway/*/target/site/jacoco/jacoco.xml
 
+# Edge test (service-gateway/edge-test): the APISIX chain of the deployment (global rule, plugin
+# configuration "service-gateway", priority against FROST, health check) in front of two echo
+# services, with Keycloak and a stub of OPA. Proves AC-3, AC-15, AC-16, AC-19 and AC-24 of spec 2649
+# without a cluster. Needs no artifact of this pipeline.
+edge-test-service-gateway:
+  extends:
+    - .only-service-gateway-changes
+    - .docker-cli
+    - .dind
+  stage: test
+  needs: []
+  timeout: 20m
+  variables:
+    EDGE_COMPOSE: docker compose -p sg-edge -f service-gateway/edge-test/docker-compose.yml
+  script:
+    - $EDGE_COMPOSE up -d --build --wait --wait-timeout 300
+    - $EDGE_COMPOSE run --rm --build tests
+  after_script:
+    - EDGE_COMPOSE="docker compose -p sg-edge -f service-gateway/edge-test/docker-compose.yml"
+    - $EDGE_COMPOSE logs --no-color > edge-test-logs.txt 2>&1 || true
+    - $EDGE_COMPOSE down -v || true
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - edge-test-logs.txt
+
 build-service-gateway-image:
   extends:
     - .only-service-gateway-changes

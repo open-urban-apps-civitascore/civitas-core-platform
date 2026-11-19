@@ -280,12 +280,12 @@ Feature: Service gateway with modules
     When a required dependency of the test module does not answer
     Then the readiness is "not ready"
 
-  # AC-22 · SG-2
+  # AC-22 · SG-2 (changed on 2026-11-19 after the first verification of #413: the gateway gets the Secret only when the module is on)
   Scenario: Helm values, Secret and network policy per module
     Given the Operator sets values under "modules.<name>" for a module in the image
     When the deployment is done
     Then the gateway gets the values of the module as its configuration
-    And the Secret of the module exists only when the module is in the image and on
+    And the gateway gets the Secret of the module only when the module is in the image and on
     And the core gives the module only its own settings and not the settings of another module
     And the network policy of the module lets the gateway reach the services of the module only when the module is on
 
@@ -494,6 +494,13 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 | 2026-11-11 | Access mode `public` removed; `optional` is the only mode without a required caller. `/health` is `optional`. The test routes that were `public` are `optional`. AC-10, AC-11, AC-16 changed | Fifth verification round of this change (C11-1): with one plugin configuration, APISIX gives the scopes of the caller with its token; a mode that ignores `X-Userinfo` gave the module `anonymous` with the scopes of a user, and the access log did not name the user (L-1, L-2) | Developer (Andreas Linneweber) |
 | 2026-11-11 | A request header above the limit gives 400 (as Tomcat answers), not 431; the limit is 256 KB instead of 32 KB | X11-1: Tomcat answers 400. 256 KB hold about 7,000 scope ids; Tomcat keeps a header buffer of this size per connection, so 4 MB would cost about 400 MB of heap with 100 connections (X5-1) | Developer (Andreas Linneweber) |
 | 2026-11-11 | Q-8 closed: no ADR amendment needed; documentation#203 is to be closed. The work items still merge into `feat/service-gateway` until SG-2 is done | The deviation from ADR 023 no longer exists | Developer (Andreas Linneweber) |
+| 2026-11-19 | The component is switched on by the list `components` of the deployment, not by a value `enabled`. Switching off: remove the releases, then the entry; the APISIX configuration Job deletes the entries of an optional component that is not in the list | Routes, plugin configurations, network policies and secrets come from static files per listed component (mechanism of the repository); a value would leave the APISIX route (AC-14) | Developer (Andreas Linneweber) |
+| 2026-11-19 | The APISIX health check shows the state of the gateway; it does not steer the traffic. Kubernetes readiness takes a pod that is not ready out of the Service, which is the one node of the upstream. The configuration Job repeats the first request until it reaches the gateway and warns when it does not; APISIX starts the checker in the pod that gets it (APISIX 3.19 creates a checker per pod with the first request on the upstream) | First verification of #413 (F-1): one request did not start the check reliably, and with one node the check cannot take out a pod. A checker in every APISIX pod would need the pods as nodes (Kubernetes discovery), which the platform does not use | Developer (Andreas Linneweber) |
+| 2026-11-19 | Egress policy of the gateway: DNS, the targets of the modules that are on, the Linkerd control plane | Section 3 and AR-16: the gateway reaches only the services of its active modules (F-2). The policies at the targets stay | Developer (Andreas Linneweber) |
+| 2026-11-19 | Module routes: `limit-conn` 200 parallel requests (plus 100 delayed) per APISIX pod, 503 above; only a bearer token authenticates (APISIX removes `Cookie` before `openid-connect`, so no session path); no `X-Access-Token` to the gateway | Protection of the accepted risk of 2026-11-10 in APISIX (F-3); the caller comes only from a checked bearer token and only through `X-Userinfo` (F-4) | Developer (Andreas Linneweber) |
+| 2026-11-19 | AC-16, AC-19 and AC-24 (and AC-3, AC-15 in APISIX) are proven by an edge test in `service-gateway/edge-test`: APISIX 3.19 with the plugin set of the deployment, Keycloak, a stub of OPA and two echo services, CI job `edge-test-service-gateway`. It replaces the API test routes in the dev environment of the design | The API test stack starts the whole platform and has another APISIX set-up; the stub of OPA is enough, because the Rego of the gateway routes comes with the first module (F-5) | Developer (Andreas Linneweber) |
+| 2026-11-19 | AC-22: the gateway gets the Secret of a module only when the module is on; a Secret that the secrets component generates exists while the component is in the list. AC-22 changed; needs the approval of the Product Owner | The secrets component reads static files per component; a condition per module would change a shared component for one case (F-6) | Developer (Andreas Linneweber) |
+| 2026-11-19 | The chart knows the modules of the image (`images.yaml`, `modules`): another name under `modules` stops the rendering; the module `health` cannot be off | A typo in an entry without settings reached no start check (F-7); without `health` the APISIX check fails (F-8) | Developer (Andreas Linneweber) |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->
@@ -1013,6 +1020,22 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - Measure the memory of the gateway and set the resources (section 8).
 - The image tag is the one of `feat/service-gateway`; set the release tag at release.
 
+#### Fixes after the first verification (2026-11-19)
+
+> AI:AMBER. Findings F-1 to F-12 of section 13, round 1. Decisions in the Decision log of 2026-11-19.
+
+- **F-1:** the configuration Job repeats the first request (30 times, 5 s each) until the answer is not the 404 of APISIX itself, and prints a `WARNING` when no request reaches the gateway; the README says what the check does and does not do; the wrong comment on `preStopSleepSeconds` is corrected.
+- **F-2:** `templates/egress-networkpolicy.yaml`: egress only to DNS (`k8s-app: kube-dns`), to the targets of the modules that are on (with 4143 under Linkerd), to the Linkerd control plane (8080, 8086, 8090) and to `egress.extraRules`.
+- **F-3, F-4:** plugin set `service-gateway`: `limit-conn` (key `server_addr`, 200 + 100, 503), `serverless-pre-function` that removes `Cookie`, `set_access_token_header: false`.
+- **F-5:** `service-gateway/edge-test` in `civitas-core-platform` and the CI job `edge-test-service-gateway` (AC-3, AC-15, AC-16, AC-19, AC-24, F-4).
+- **F-6:** AC-22 changed (Decision log); the text of the deviation above is not exact: this MR has no module Secret and no database role; they come with the first module that needs them.
+- **F-7, F-8, F-12:** `imageModules` from `images.yaml`; `fail` for an unknown name and for `health` off; `image.tag` is required, `appVersion` is empty.
+- **F-9:** the APISIX configuration Job deletes the routes, services and plugin configurations of `service-gateway` when it is not in the list (`removedRoutes`, `removedPlugins`; 404 counts as done, another error stops the Job); the README describes how to switch off.
+- **F-10:** PodMonitor when `global.metrics.enabled`; Linkerd rule for meshed Prometheus on 4143. The policy for Prometheus stays open to all namespaces, as for the other components.
+- **F-11:** the path of a health check is checked (letters, digits, `/ _ . -`); `type: https` for a route with `scheme: https`.
+- **Low, not changed:** F-13 (no Linkerd `Server`/`AuthorizationPolicy`, as the portal backend), F-14 (correlation id from the caller, as on all platform routes), F-15 (rule for module names in the README and in `apisix-routes.yaml`).
+- **Tests:** rendering of both environments, the Job script with a fake `curl` for: upstream reached, APISIX 404, APISIX not reachable, DELETE 200/404/500; `helm template` for the egress policy and the three `fail` cases; the OPA stub with `opa eval`; `pre-commit` green. The edge test runs only in CI (no containers in this sandbox).
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1166,6 +1189,81 @@ Test name and README said "one entry" too.
 Ready for review: yes — no Critical, High or Medium finding is open after round 10. X5-1 is an accepted risk (protection by scaling and APISIX in SG-2). Twelve Low findings stay open (list above); proposal: one follow-up work item "service gateway: start checks and edge cases". AC-23 is failed only by the Low finding C6-1. The security team reviews the core in the MR (authorization, the module mechanism with C7-1 and C9-1, the audit design with the accepted limits). Next step: `/deliver 2649`.
 
 _Written by `/verify`, one sub-section for each work item._
+
+### civitas-core-deployment#413
+
+**Date:** 2026-11-19 · **Commit:** 1d3ba3b0 (civitas-core-deployment) · **Checked by:** two independent agents, Claude (C1-n) and Codex (X1-n), for Andreas Linneweber. Round 1. No Kubernetes cluster, no live APISIX and no `kyverno` CLI were available: rendering with `helmfile template` and `helm template`, the APISIX Job run in Bash with a stubbed `curl`, the gateway jar started locally with the rendered ConfigMap (Codex), the 106 gateway tests. MR !444 pipeline 3091313831: success.
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-3 | not testable without a cluster | Rendering: no APISIX route maps `/health`; the internal route matches only `/upstream-check` on its own host |
+| AC-14 | passed | `helmfile template` with the default list: no gateway resource, upstream or route; the selected manifests are identical to the base (both agents) |
+| AC-15 | failed | Rendering is complete (check on `/health`, ingress from APISIX on 8080 only, probes on 8081), but the start of the check is not reliable: F-1 |
+| AC-16 | code read only | Only the global rule `strip-forged-identity-headers` removes the headers; no echo test (F-5) |
+| AC-19 | code read only | Plugin set rendered as in contract 8; the session path of `openid-connect` is open (F-4); no echo test (F-5) |
+| AC-22 | failed | Settings, secret reference and target policy only for a module that is on (rendered and started); but the Secret itself (F-6) and an unknown enabled module (F-7) |
+| AC-24 | not testable without a cluster | A scratch module route renders with priority 20 above FROST (0); no module route in SG-2; no echo test (F-5) |
+
+Regression: with the gateway on, all existing APISIX payloads are identical to the base; a failed Admin API PUT still stops the Job. The 106 tests of the gateway pass.
+
+#### Findings
+
+**F-1 · High · The APISIX health check of the gateway does not start reliably** (X1-2 High, C1-3 Medium)
+Steps: run the rendered Job with a transport failure on the first request; read the start of the checker. · Expected (AC-15): APISIX checks the gateway. · Actual: the Job sends one request without a deadline and ignores the result (`|| true`, status `000`, exit 0); a 404 from APISIX before the route is synced looks the same as the expected 404 of the gateway. The request starts a checker only in the APISIX pod that gets it (production: 2 to 10 pods); after a restart, rollout or scale-out of APISIX no pod checks until the next Helm upgrade. The upstream is one node (the Service), so the check cannot take out one bad pod. The comment on `preStopSleepSeconds` ("for APISIX to remove the pod from its upstream") is wrong for the same reason.
+
+**F-2 · Medium · The egress of the gateway is not restricted** (X1-1 Critical)
+Steps: render with the gateway on and a module target. · Expected: section 3 and AR-16: "the gateway reaches only the services of its active modules". · Actual: all policies are ingress-only; the targets accept only the gateway, but the gateway can open connections to any other destination that accepts them (also outside the cluster). Severity: Codex rated it Critical. Rated Medium here: no repository component has egress policies, and the design chose the policy at the target (Decision log, 2026-11-10); but the text of section 3 and of AR-16 promises more than the build gives. Needs a decision of the security team: egress policy for the gateway, or a corrected AR-16 text.
+
+**F-3 · Medium · No connection limit in APISIX for the gateway routes** (C1-1)
+Expected: the protection of the accepted risk "heap with very many parallel connections" (Decision log, 2026-11-10; handed over to SG-2): a connection limit in APISIX. · Actual: no `limit-conn` in the plugin set `service-gateway`, and not in the deviations.
+
+**F-4 · Medium · The module plugin set accepts a session cookie, and gives the raw access token to the gateway** (X1-4, C1-7 Low)
+Actual: `openid-connect` with `bearer_only: false` and a `session.secret` (copied from `api-template`) enables the session path, so APISIX can set `X-Userinfo` from a session cookie, not only from a bearer token; `set_access_token_header` is not set (default true), so every module gets `X-Access-Token`. Expected: bearer token or anonymous only; the gateway takes the caller only from `X-Userinfo`. Not shown in a cluster.
+
+**F-5 · Medium · The API test routes of the dev environment for AC-16, AC-19 and AC-24 are missing** (C1-2)
+Expected: section 11, test approach: the API test stack puts the plugin configuration of the gateway in front of echo services. · Actual: not built in SG-1 nor SG-2, and not in the follow-up list. The three security criteria stay "code read only".
+
+**F-6 · Medium · AC-22: the module switch controls only the Secret reference** (X1-5 Medium, C1-5 Low)
+Actual: the chart leaves out the `secretKeyRef` of a module that is off; a generated Secret (secrets component, static files) would stay. This release has no module Secret. The text in section 12 suggests a generated Secret exists in this MR; it does not, and the read-only database role per module (contract 7) is not built either. Open decision (section 12, follow-up).
+
+**F-7 · Medium · An unknown module name with `enabled: true` and no settings is lost before the start check** (X1-6)
+Steps: render a module name that is not in the image, without settings; start the jar with the rendered ConfigMap. · Expected (AC-21, AC-22): the gateway does not start and names the value. · Actual: the chart writes no key for it, `/health` answers 200; a target network policy of that entry is still rendered. The same name with `enabled: false` stops the start.
+
+**F-8 · Medium · Switching off the module `health` makes the gateway unhealthy for APISIX** (X1-7)
+Steps: `modules.health.enabled: false`, start with the rendered ConfigMap. · Actual: `/health` gives 404, the static APISIX check counts 404 as a failure. Expected: the chart rejects the combination or the check does not depend on the module.
+
+**F-9 · Medium · Switching the gateway off again leaves its APISIX entries** (X1-9, C1-9 Low)
+Actual: removing `service-gateway` from the list removes it from the Job, but the Job only sends PUTs, so route, service and plugin sets stay in APISIX; `serviceGateway.gateway.enabled: false` while the component is listed removes the pod and keeps the APISIX entries. Helmfile does not delete a release that left its state. The README describes only how to switch on. Missed edge case of section 5.
+
+**F-10 · Medium · Metrics: no scrape set-up, no rule for meshed Prometheus, policy open to every namespace** (X1-8, C1-6 Low)
+Actual: port 8081 is open to pods with the label `app.kubernetes.io/name: prometheus` in any namespace; no ServiceMonitor or PodMonitor; with Linkerd, Prometheus needs port 4143 (as in the NiFi policy), which only APISIX gets.
+
+**F-11 · Low · The `healthCheck` block of the shared configuration chart has limits** (X1-3 Medium, C1-11)
+An apostrophe in `healthCheck.path` breaks the shell quoting and stops the Job for all later routes; the block always sets `type: http` (wrong for `scheme: https`); on a closed module route the first request is denied by OPA and starts no check, so the README sentence "APISIX checks the gateway on this route too" holds only for open routes. Rated Low: the values come from files in the repository, not from callers.
+
+**F-12 · Low · The chart alone renders the image tag `latest`** (X1-10, C1-10)
+`appVersion: 'latest'` and `tag: ''`; helmfile always sets the tag. The tag is not pinned by digest, as in most components.
+
+**F-13 · Low · The Linkerd identity control of contract 4 is not built** (C1-4)
+Only network policies protect the trust in `X-Userinfo` (as for the portal backend); no Linkerd `Server` or `AuthorizationPolicy`. Not listed as a deviation.
+
+**F-14 · Low · A caller can set the correlation id** (C1-8, plausible)
+`request-id` keeps an `X-Request-Id` from the caller, and the core accepts a UUID; a caller can give audit entries the id of another request. Same on the other platform routes.
+
+**F-15 · Low · No reserved module names against existing `/v1/` paths** (C1-12)
+A module named `datasets` with priority 20 would shadow the payload API on `api.<domain>/v1/datasets/…`. Missed edge case.
+
+#### Security check
+- Permissions: own ServiceAccount without token, no RBAC; ingress only from APISIX (8080) and Prometheus (8081, metrics on); egress open (F-2); one control for the trust in the headers (F-13). Allowed and blocked tests in a cluster: open.
+- Input: the forged headers are removed only by the global rule (code read); session path (F-4); correlation id (F-14).
+- Errors and logs: the Job hides a failed first request (F-1); no secret in the rendered output.
+- Defaults: off by default (AC-14 passed), CORS origins empty, limits from the image, 1 replica in development, 2 with PDB in production.
+- Secrets and URLs: ConfigMap without credentials, module secrets only as `secretKeyRef`; `settings` would take a password without a warning; image tag not pinned by digest (F-12).
+- TR-03187: AUT-3 and CT-8 met by the rendering; AR-16 and DH-3 open (F-2, F-13); W-13 and W-20 for the accepted risk open (F-3); CT-5 and DH-2 partly (F-6); AR-8, AR-12, AUT-1, AR-14, W-1 to W-4 and AUT-5 by configuration, not enforced in a test (F-4, F-5); AR-15 and CT-9 depend on Linkerd at runtime.
+- Deployment requirements and Kyverno rules (by reading): met.
+
+#### Recommendation
+Ready for review: **no.** F-1 (High) makes AC-15 unreliable in production. F-2 needs a decision of the security team (Codex rated it Critical). F-3 to F-10 are Medium. AC-15, AC-16, AC-19 and AC-24 also need a deployment with the gateway on or the dev-environment test routes (F-5).
 
 ## 14. Delivery
 
