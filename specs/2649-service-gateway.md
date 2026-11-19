@@ -501,6 +501,7 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 | 2026-11-19 | AC-16, AC-19 and AC-24 (and AC-3, AC-15 in APISIX) are proven by an edge test in `service-gateway/edge-test`: APISIX 3.19 with the plugin set of the deployment, Keycloak, a stub of OPA and two echo services, CI job `edge-test-service-gateway`. It replaces the API test routes in the dev environment of the design | The API test stack starts the whole platform and has another APISIX set-up; the stub of OPA is enough, because the Rego of the gateway routes comes with the first module (F-5) | Developer (Andreas Linneweber) |
 | 2026-11-19 | AC-22: the gateway gets the Secret of a module only when the module is on; a Secret that the secrets component generates exists while the component is in the list. AC-22 changed; needs the approval of the Product Owner | The secrets component reads static files per component; a condition per module would change a shared component for one case (F-6) | Developer (Andreas Linneweber) |
 | 2026-11-19 | The chart knows the modules of the image (`images.yaml`, `modules`): another name under `modules` stops the rendering; the module `health` cannot be off | A typo in an entry without settings reached no start check (F-7); without `health` the APISIX check fails (F-8) | Developer (Andreas Linneweber) |
+| 2026-11-19 | With Linkerd, the application port of the gateway gets a Linkerd `Server` with an `AuthorizationPolicy` for the mesh identity of APISIX only; `Authorization` is removed after the token check; the ports 8080 and 8081 are fixed | Second verification of #413 (C2-1, X2-2): every meshed connection arrives on the proxy port 4143, so a NetworkPolicy cannot separate 8080 from 8081, and the rule for a meshed Prometheus opened 8080 to it. The gateway needs only the claims, not the token (X2-4). The upstream and the policies use the ports (X2-6). Also closes F-13 of round 1 | Developer (Andreas Linneweber) |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->
@@ -1024,7 +1025,7 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 
 > AI:AMBER. Findings F-1 to F-12 of section 13, round 1. Decisions in the Decision log of 2026-11-19.
 
-- **F-1:** the edge test showed that APISIX 3.19 runs no active check on an upstream inside a route or service, so the check of the first build never ran. The configuration chart now creates an upstream object for an entry with `upstreamId` and `healthCheck` (before the services and routes) and lets routes and services use it by `upstream_id`; `healthCheck` without `upstreamId` stops the rendering. The internal route creates `service-gateway`; module routes use it. The rendered JSON of all other routes is unchanged. The Job repeats the first request (30 times, 5 s each) until the answer is not the 404 of APISIX itself, and prints a `WARNING` when no request reaches the gateway; the README says what the check does and does not do; the wrong comment on `preStopSleepSeconds` is corrected.
+- **F-1:** the edge test showed that APISIX 3.19 runs no active check on an upstream inside a route or service, so the check of the first build never ran. The configuration chart now creates an upstream object for an entry with `upstreamId` and `healthCheck` (before the services and routes) and lets routes and services use it by `upstream_id`; `healthCheck` without `upstreamId` stops the rendering. The internal route creates `service-gateway`; module routes use it. The rendered JSON of all other routes is unchanged. The Job repeats the first request (up to 30 times, 5 s timeout and 2 s pause each) until the answer is not the 404 of APISIX itself, and prints a `WARNING` when no request reaches the gateway; the README says what the check does and does not do; the wrong comment on `preStopSleepSeconds` is corrected.
 - **F-2:** `templates/egress-networkpolicy.yaml`: egress only to DNS (`k8s-app: kube-dns`), to the targets of the modules that are on (with 4143 under Linkerd), to the Linkerd control plane (8080, 8086, 8090) and to `egress.extraRules`.
 - **F-3, F-4:** plugin set `service-gateway`: `limit-conn` (key `server_addr`, 200 + 100, 503), `serverless-pre-function` that removes `Cookie`, `set_access_token_header: false`.
 - **F-5:** `service-gateway/edge-test` in `civitas-core-platform` and the CI job `edge-test-service-gateway` (AC-3, AC-15, AC-16, AC-19, AC-24, F-4).
@@ -1034,7 +1035,21 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - **F-10:** PodMonitor when `global.metrics.enabled`; Linkerd rule for meshed Prometheus on 4143. The policy for Prometheus stays open to all namespaces, as for the other components.
 - **F-11:** the path of a health check is checked (letters, digits, `/ _ . -`); `type: https` for a route with `scheme: https`.
 - **Low, not changed:** F-13 (no Linkerd `Server`/`AuthorizationPolicy`, as the portal backend), F-14 (correlation id from the caller, as on all platform routes), F-15 (rule for module names in the README and in `apisix-routes.yaml`).
-- **Tests:** rendering of both environments, the Job script with a fake `curl` for: upstream reached, APISIX 404, APISIX not reachable, DELETE 200/404/500; `helm template` for the egress policy and the three `fail` cases; the OPA stub with `opa eval`; `pre-commit` green. Edge test in CI (job `edge-test-service-gateway`, pipeline 3091700212): 14 of 14 passed — AC-3, AC-15 (and APISIX sent probes on `/health` every 2 s), AC-16 (two cases), AC-19 (valid, anonymous allowed and denied, invalid, expired token; scope headers of OPA), AC-24, no session cookie path, no `X-Access-Token`.
+- **Tests:** rendering of both environments, the Job script with a fake `curl` for: upstream reached, APISIX 404, APISIX not reachable, DELETE 200/404/500; `helm template` for the egress policy and the three `fail` cases; the OPA stub with `opa eval`; `pre-commit` green. Edge test in CI (job `edge-test-service-gateway`, pipelines 3091700212 and 3091711025, the second with the probe count): 14 of 14 passed — AC-3, AC-15 (and APISIX sent probes on `/health` every 2 s), AC-16 (two cases), AC-19 (valid, anonymous allowed and denied, invalid, expired token; scope headers of OPA), AC-24, no session cookie path, no `X-Access-Token`.
+
+#### Fixes after the second verification (2026-11-19)
+
+> AI:AMBER. Findings of round 2 in section 13.
+
+- **R2-1 (C2-1, X2-2):** `templates/linkerd-policy.yaml`: Linkerd `Server` for the port `http` (`accessPolicy: deny`), `MeshTLSAuthentication` for the ServiceAccount `apisix` in the APISIX namespace, `AuthorizationPolicy` that binds them. F-13 of round 1 is closed with it.
+- **R2-2 (X2-1):** the Job reports whether APISIX matched the internal route, with the HTTP status. APISIX creates the checker before it connects to the upstream (`set_by_route` in 3.19), so also a 502 while the gateway does not run starts it; only the 404 of APISIX itself and no answer are repeated and end with a `WARNING`.
+- **R2-3 (C2-2):** the description of MR !444 describes the current change, with the DELETE path of the shared Job in the review focus.
+- **R2-4 (X2-3, C2-4):** edge test: the echo must be the gateway in the forged-header cases; forged pool header with a token; the short-lived token is valid before it expires; no `Authorization` at the gateway; check intervals of the chart (10 s, 2 successes); the CI job counts the probes on `/health`. It stays a copy of the deployment configuration (see the Low findings).
+- **R2-5 (X2-4):** `proxy-rewrite` removes `Authorization` after `openid-connect` and before `opa`; the OPA policy does not read it (it masks it in the decision log).
+- **R2-6 (X2-5, C2-7):** the removal reads `apisix-routes.yaml` and `apisix-plugins.yaml` of the component with `fromYaml` (keys and `upstreamId`); quoted keys and values are found.
+- **R2-7 (X2-6):** `service.port` and `managementPort` other than 8080 and 8081 stop the rendering.
+- **Low, documented:** C2-5 (`limit-conn` is per APISIX pod; README), C2-6 (egress assumptions; README), C2-3 (texts of section 12 corrected below), C2-8 (CI scan of Kyverno; follow-up).
+- **Tests:** rendering of both environments and the Job script (gateway 404, 502, APISIX 404, APISIX not reachable, DELETE 200/404/500); `helm template` of the Linkerd policy and the port check; removal with quoted keys; `pre-commit` green. Edge test pipeline 3091746334: 15 of 15 passed, 2 probes on `/health`.
 
 ## 13. Verification
 ### civitas-core-platform#2649
@@ -1264,6 +1279,35 @@ A module named `datasets` with priority 20 would shadow the payload API on `api.
 
 #### Recommendation
 Ready for review: **no.** F-1 (High) makes AC-15 unreliable in production. F-2 needs a decision of the security team (Codex rated it Critical). F-3 to F-10 are Medium. AC-15, AC-16, AC-19 and AC-24 also need a deployment with the gateway on or the dev-environment test routes (F-5).
+
+#### Round 2
+
+**Date:** 2026-11-19 · **Commits:** 0d7bf54 (civitas-core-deployment), 27bc72d25 (civitas-core-platform) · **Checked by:** Claude (C2-n) and Codex (X2-n), independent, for Andreas Linneweber.
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-3 | passed (edge test) | `/health` 404, the echo gets no request |
+| AC-14 | passed (rendering) | no gateway resource; the Job adds only the DELETE calls |
+| AC-15 | failed | probes on `/health` in the edge test; but X2-1 (Job reports success too early) and R2-1 (port boundary with Linkerd) |
+| AC-16 | passed (edge test) | forged headers removed, with and without a token |
+| AC-19 | passed (edge test, stub of OPA) | valid, anonymous allowed and denied, invalid, expired token |
+| AC-22 | passed (rendering) | settings, secret reference, target policy and egress only for a module that is on |
+| AC-24 | passed (edge test) | module route to the gateway, another `/v1/` path to FROST |
+
+Round 1: F-2, F-3, F-6, F-7, F-8, F-11, F-12 fixed; F-1, F-4, F-5, F-9, F-10 partly fixed (see R2-1 to R2-6); F-13 to F-15 kept by decision.
+
+Findings (merged):
+
+- **R2-1 · High (C2-1 High, X2-2 Critical) · With Linkerd and metrics, the Prometheus rule on the proxy port 4143 opens the application port 8080** to labelled pods of any namespace. Rated High: no data route in SG-2; with the first data module it would be Critical.
+- **R2-2 · High (X2-1) · The Job reports a reached gateway also for an answer that is not from the gateway**, and in SG-2 no module route starts the checker later.
+- **R2-3 · Medium (C2-2) · The MR description describes round 1.**
+- **R2-4 · Medium (X2-3) · Gaps in the assertions and the configuration of the edge test.**
+- **R2-5 · Medium (X2-4) · The gateway gets the bearer token in `Authorization`.**
+- **R2-6 · Medium (X2-5, C2-7) · The removal of APISIX entries misses quoted keys.**
+- **R2-7 · Medium (X2-6) · Other ports break the APISIX upstream and the policies.**
+- Low: C2-3 (texts of section 12), C2-4 (edge test is a copy of the deployment files), C2-5 (`limit-conn` per APISIX pod), C2-6 (egress assumptions), C2-8 (Kyverno scan in CI).
+
+Recommendation: ready for review **no** (R2-1, R2-2).
 
 ## 14. Delivery
 
