@@ -48,19 +48,19 @@ class FlowDeploymentPlannerHttpSourceTest {
 
   private final ObjectMapper mapper = new ObjectMapper();
 
-  private DeploymentPlan plan(String apiCallName, String authenticationJson) throws Exception {
-    return plan(apiCallName, httpSource(authenticationJson), MAPPINGS);
+  private DeploymentPlan plan(String apiCallId, String authenticationJson) throws Exception {
+    return plan(apiCallId, httpSource(authenticationJson), MAPPINGS);
   }
 
   private DeploymentPlan plan(
-      String apiCallName, Datasource source, Map<String, Map<String, Object>> artifacts)
+      String apiCallId, Datasource source, Map<String, Map<String, Object>> artifacts)
       throws Exception {
     try (CredentialResolver resolver = new CredentialResolver(stretchedKey())) {
       return planner(resolver)
           .plan(
               new PipelineDeploymentRequest(
                   "p-http",
-                  graphWithHttpSource(apiCallName, CRON),
+                  graphWithHttpSource(apiCallId, CRON),
                   source,
                   postgisSink(),
                   artifacts));
@@ -141,8 +141,10 @@ class FlowDeploymentPlannerHttpSourceTest {
             "path", "/stations/search",
             "headers", List.of(Map.of("name", "Content-Type", "value", "application/json")),
             "body", "{\"status\": \"active\"}");
+    Map<String, Object> stored = new LinkedHashMap<>(search);
+    stored.put("id", "stations");
     Datasource source = httpSource(null);
-    source.handleUnknownProperty("apiCalls", List.of(search));
+    source.handleUnknownProperty("apiCalls", List.of(stored));
 
     JsonNode properties = httpProcessor(plan("stations", source, MAPPINGS)).path("properties");
 
@@ -156,6 +158,7 @@ class FlowDeploymentPlannerHttpSourceTest {
         "apiCalls",
         List.of(
             Map.of(
+                "id", "stations",
                 "name", "stations",
                 "method", "POST",
                 "path", "/stations",
@@ -174,6 +177,37 @@ class FlowDeploymentPlannerHttpSourceTest {
     assertEquals(
         mapper.valueToTree(MAPPINGS.get(HTTP_ELEMENT)),
         mapper.readTree(properties.path("Record Schema").asText()));
+  }
+
+  @Test
+  void recordSchemaIsTheDataStructureOfTheApiCallWhenItNamesOne() throws Exception {
+    String callElement =
+        "urn:core:platform:civitas:element:common:6d1c2b3a-0000-4000-8000-000000000001:1.0.0";
+    Map<String, Object> callStructure = Map.of("type", "object", "title", "Archive");
+    Datasource source = httpSource(null);
+    source.handleUnknownProperty(
+        "apiCalls",
+        List.of(
+            Map.of(
+                "id",
+                "stations",
+                "name",
+                "stations",
+                "path",
+                "/stations",
+                "element",
+                callElement)));
+    Map<String, Map<String, Object>> artifacts = new LinkedHashMap<>(MAPPINGS);
+    artifacts.put(callElement, callStructure);
+
+    JsonNode properties = httpProcessor(plan("stations", source, artifacts)).path("properties");
+
+    assertEquals(
+        mapper.valueToTree(callStructure),
+        mapper.readTree(properties.path("Record Schema").asText()));
+    assertEquals(
+        mapper.readTree("{ \"name\": \"stations\", \"path\": \"/stations\" }"),
+        mapper.readTree(properties.path("API Call").asText()));
   }
 
   @Test

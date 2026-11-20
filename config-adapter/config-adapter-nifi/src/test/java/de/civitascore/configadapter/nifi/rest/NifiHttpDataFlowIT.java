@@ -55,6 +55,7 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -845,14 +846,17 @@ class NifiHttpDataFlowIT extends AbstractNifiIT {
     source.handleUnknownProperty("element", "el-1");
     source.handleUnknownProperty("baseUrl", baseUrl);
     source.handleUnknownProperty("authentication", authentication);
-    source.handleUnknownProperty("apiCalls", List.of(apiCall));
+    // The source node names the call "readings" by id.
+    Map<String, Object> stored = new LinkedHashMap<>(apiCall);
+    stored.put("id", "readings");
+    source.handleUnknownProperty("apiCalls", List.of(stored));
     Map<String, Object> graph =
         map(
             """
             { "nodes": [
                 { "id": "s", "kind": "start" },
                 { "id": "c", "kind": "cron", "cronExpression": "%s" },
-                { "id": "src", "kind": "source", "sourceRef": "src-1", "apiCallName": "readings" },
+                { "id": "src", "kind": "source", "sourceRef": "src-1", "apiCallId": "readings" },
                 { "id": "m", "kind": "mapping", "mappingRef": "map-1" },
                 { "id": "k", "kind": "sink", "sinkRef": "sink-1" },
                 { "id": "e", "kind": "end" } ],

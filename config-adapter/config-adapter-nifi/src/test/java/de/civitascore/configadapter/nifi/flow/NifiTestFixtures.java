@@ -379,16 +379,16 @@ public final class NifiTestFixtures {
   }
 
   /**
-   * A graph from the source through ConvertRecord to the sink. A null {@code apiCallName} leaves
-   * the key out of the source node; a null {@code cronExpression} leaves out the cron node.
+   * A graph from the source through ConvertRecord to the sink. A null {@code apiCallId} leaves the
+   * key out of the source node; a null {@code cronExpression} leaves out the cron node.
    */
   @SuppressWarnings("unchecked")
-  static Map<String, Object> graphWithHttpSource(String apiCallName, String cronExpression)
+  static Map<String, Object> graphWithHttpSource(String apiCallId, String cronExpression)
       throws Exception {
     Map<String, Object> graph = graphWithoutMapping();
     List<Map<String, Object>> nodes = (List<Map<String, Object>>) graph.get("nodes");
-    if (apiCallName != null) {
-      nodes.get(1).put("apiCallName", apiCallName);
+    if (apiCallId != null) {
+      nodes.get(1).put("apiCallId", apiCallId);
     }
     if (cronExpression != null) {
       List<Map<String, Object>> edges = (List<Map<String, Object>>) graph.get("edges");
@@ -421,11 +421,11 @@ public final class NifiTestFixtures {
         "apiCalls",
         MAPPER.readValue(
             """
-            [ { "name": "stations", "method": "GET", "path": "/stations",
+            [ { "id": "stations", "name": "stations", "method": "GET", "path": "/stations",
                 "queryParameters": [ { "name": "limit", "value": "100" } ],
                 "headers": [ { "name": "Accept", "value": "application/json" } ],
                 "pagination": null },
-              { "name": "readings", "method": "GET", "path": "/readings",
+              { "id": "readings", "name": "readings", "method": "GET", "path": "/readings",
                 "queryParameters": [], "headers": [],
                 "pagination": { "type": "PAGE_NUMBER", "pageParameter": "page",
                                 "pageSizeParameter": "size", "pageSize": 50,

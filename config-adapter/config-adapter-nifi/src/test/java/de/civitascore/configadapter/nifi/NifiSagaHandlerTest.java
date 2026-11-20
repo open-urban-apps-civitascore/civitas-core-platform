@@ -576,7 +576,7 @@ class NifiSagaHandlerTest {
                 { "id": "ds-http", "connectionType": "http", "element": "el-http",
                   "baseUrl": "https://api.example.org/v1",
                   "authentication": { "type": "NONE" },
-                  "apiCalls": [ { "name": "stations", "method": "GET", "path": "/stations",
+                  "apiCalls": [ { "id": "stations", "name": "stations", "method": "GET", "path": "/stations",
                     "headers": [ { "name": "Accept", "value": "application/json" } ] } ] }
                 """));
     artifacts(payload)
@@ -596,7 +596,7 @@ class NifiSagaHandlerTest {
                       { "id": "start", "kind": "start" },
                       { "id": "cron", "kind": "cron", "cronExpression": "0 */10 * * * ?" },
                       { "id": "http-src", "kind": "source", "sourceRef": "ds-http",
-                        "apiCallName": "stations" },
+                        "apiCallId": "stations" },
                       { "id": "sink", "kind": "sink", "sinkRef": "sk-1" } ],
                     "edges": [
                       { "id": "e0", "source": "start", "target": "cron" },
@@ -643,17 +643,16 @@ class NifiSagaHandlerTest {
         Arguments.of(
             "unknown API call",
             (Consumer<Map<String, Object>>)
-                payload -> nodes(payload, 1).get(2).put("apiCallName", "readings"),
+                payload -> nodes(payload, 1).get(2).put("apiCallId", "readings"),
             List.of("'http-src'", "'readings'")),
         Arguments.of(
             "no API call",
-            (Consumer<Map<String, Object>>)
-                payload -> nodes(payload, 1).get(2).remove("apiCallName"),
+            (Consumer<Map<String, Object>>) payload -> nodes(payload, 1).get(2).remove("apiCallId"),
             List.of("'http-src'", "names no API call")),
         Arguments.of(
             "API call on an MQTT source node",
             (Consumer<Map<String, Object>>)
-                payload -> nodes(payload, 0).getFirst().put("apiCallName", "stations"),
+                payload -> nodes(payload, 0).getFirst().put("apiCallId", "stations"),
             List.of("'src'", "names an API call")),
         Arguments.of(
             "no cron node",
