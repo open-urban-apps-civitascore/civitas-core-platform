@@ -267,7 +267,7 @@ const buildClassSchema = (
  * (which those resolvers would not unescape), pointer-special characters are kept out of the keys
  * themselves, making every emitted ref a valid JSON Pointer for standard tooling too.
  */
-export const assignDefKeys = (elements: DatastructureElement[]): Map<string, string> => {
+export const assignDefKeys = (elements: Pick<DatastructureElement, 'id' | 'name'>[]): Map<string, string> => {
   const defKeyById = new Map<string, string>()
   const usedKeys = new Set<string>()
   for (const element of elements) {
