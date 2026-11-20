@@ -17,7 +17,7 @@ work_items:
   - work_item: civitas-core-deployment#413
     title: Helm component and APISIX upstream of the service gateway
     depends_on: [2649]
-    phase: implemented
+    phase: verified
 ---
 
 # 2649 · Service gateway with modules
@@ -1256,6 +1256,14 @@ Codex part of round 12 (after the Codex workspace had credits again):
 - **C19-1, X19-1:** accepted (Decision log, 2026-11-20): the environment of the Operator is trusted. Documented in `base-values.yaml.gotmpl`.
 - **Tests:** a Job with two routes with `healthCheck` (the gateway and a scratch Add-on), run with a fake `curl` and a fake clock (7 s per call): gateway answers (both loops end with success), 502 and no answer (both loops end with `WARNING` at the deadline, then the delete steps run, exit 0); `sh -n`; the `sg-on` and `sg-off` renders differ from `12ee7b6` only in the deadline lines; the six environments render. The image `alpine/curl` has `date +%s` (busybox).
 
+#### Fixes after the twentieth verification (2026-11-20)
+
+> AI:AMBER. Findings of round 20 in section 13. Fixed and tested by the implementer after the last round; not checked again by the two agents (decision of the developer: round 20 is the last round).
+
+- **X20-1:** each DELETE of the removal lists ends after 10 s (`--max-time 10`); no answer (`000`) stops the Job like any status other than 200 or 404. Before, a hanging Admin API answer could hold the Job past the Helm timeout.
+- **X20-2:** the first request of each start loop always goes out; the shared deadline limits only the repeats. So every upstream object gets at least one request, also when the deadline already passed.
+- **Tests:** the rendered Jobs with a fake `curl` and a fake clock: a DELETE that hangs stops the Job with `failed: 000` (exit 1); the normal `sg-off` run ends with exit 0; with the deadline passed at once (200 s per clock call), each of the two routes with `healthCheck` gets exactly one request, both warn, exit 0; with 7 s per call, 27 requests, both warn, exit 0; `sh -n`; the eight environments render.
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1830,6 +1838,23 @@ Round 18: X18-1 and C18-1 fixed. MR pipeline on `12ee7b6` green; edge test 23 of
 Findings: X19-2 High (two slow start loops can pass the Helm timeout), X19-3 Medium (the upstream of an Add-on that leaves the list stays), C19-1 and X19-1 Medium (an environment can override `ownerComponent`). X19-2 fixed; X19-3 documented as a limit; C19-1 and X19-1 accepted by the developer (Decision log, 2026-11-20).
 
 Recommendation: both no. Decision of the developer: one last round with both agents; overrides by the environment count as accepted.
+
+#### Round 20 (last round)
+
+**Date:** 2026-11-20 · **Commits:** 7ea6090 (civitas-core-deployment), 81df0c8d3 (civitas-core-platform) · **Checked by:** Claude (C20-n) and Codex (X20-n) for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed | passed |
+| AC-15 | partly passed (network part needs a cluster) | not testable without a cluster |
+
+Round 19: X19-2 fixed; X19-3, C19-1, X19-1 closed by the Decision log of 2026-11-20. MR pipeline on `7ea6090` green; edge test 23 of 23.
+
+Findings: Claude none. Codex: X20-1 High (a DELETE without a request time limit can hold the Job past the Helm timeout), X20-2 Medium (the shared deadline could leave a later route without any request). Both fixed after the round (section 12, commit `7a59183`), tested by the implementer, not checked again by the agents.
+
+Recommendation: Claude ready for review yes; Codex no (X20-1, X20-2, both fixed since).
+
+**End of the loop (decision of the developer, 2026-11-20, after round 19):** round 20 was the last round. Open Low findings and accepted points of #413: F-12 (tag, no digest), C2-4 (the edge test is a copy of the configuration), C2-8 (the CI Kyverno scan does not render the gateway), the hook Job with the default ServiceAccount, the Prometheus policy open to all namespaces, the correlation id, reserved module names, the APISIX checker without probes (Decision log, 2026-11-20), the trusted environment (Decision log, 2026-11-20), X19-3 (cleanup only for optional components), the deadline per container run, not per Job (C20, note), X4-7 (pre-existing, ticket proposed). Open before the merge: the cluster test of the network part of AC-15, the approval of the changed AC-22 by the Product Owner, and the review of !444.
 
 ## 14. Delivery
 
