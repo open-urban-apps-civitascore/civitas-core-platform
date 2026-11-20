@@ -280,8 +280,9 @@ public class DataSourceConnectionTestService {
   }
 
   private static int indexOfApiCall(HttpConnectorConfiguration http, String apiCall) {
-    for (int i = 0; i < http.apiCalls().size(); i++) {
-      if (apiCall.equals(http.apiCalls().get(i).name())) {
+    List<HttpConnectorConfiguration.ApiCall> apiCalls = apiCallsOf(http);
+    for (int i = 0; i < apiCalls.size(); i++) {
+      if (apiCall.equals(apiCalls.get(i).name())) {
         return i;
       }
     }
@@ -300,13 +301,19 @@ public class DataSourceConnectionTestService {
         violation.message());
   }
 
+  /** A draft may leave out the API calls. */
+  private static List<HttpConnectorConfiguration.ApiCall> apiCallsOf(
+      HttpConnectorConfiguration http) {
+    return http.apiCalls() == null ? List.of() : http.apiCalls();
+  }
+
   /** Only an HTTP connector takes an {@code apiCall}, which must name one of its API calls. */
   private static void requireFittingApiCall(ConnectorConfiguration connector, String apiCall) {
     String violation = null;
     if (connector instanceof HttpConnectorConfiguration http) {
       if (apiCall == null) {
         violation = "'apiCall' is required for an HTTP connector";
-      } else if (http.apiCalls().stream().noneMatch(call -> apiCall.equals(call.name()))) {
+      } else if (apiCallsOf(http).stream().noneMatch(call -> apiCall.equals(call.name()))) {
         violation = "'apiCall' must name one of the API calls of the connector";
       }
     } else if (apiCall != null) {

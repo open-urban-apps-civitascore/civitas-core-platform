@@ -423,7 +423,8 @@ public class DataSourceService
   /** The authorized Data structure versions that the API calls name, keyed by version id. */
   private Map<UUID, DataStructureVersion> resolveApiCallVersions(
       DataSource entity, DataSourceInputDTO input) {
-    if (!(input.getConnector() instanceof HttpConnectorConfiguration http)) {
+    if (!(input.getConnector() instanceof HttpConnectorConfiguration http)
+        || http.apiCalls() == null) {
       return Map.of();
     }
     Map<UUID, DataStructureVersion> versions = new LinkedHashMap<>();

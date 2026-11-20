@@ -976,6 +976,20 @@ class DataSourceServiceTest {
     }
 
     @Test
+    void create_withoutApiCalls_storesTheConnectorWithoutVersions() {
+      DataSource entity = new DataSource();
+      when(dataSourceMapper.toEntity(any())).thenReturn(entity);
+      when(dataSourceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+      DataSourceInputDTO input = new DataSourceInputDTO();
+      input.setName("weather");
+      input.setConnector(new HttpConnectorConfiguration("https://api.example.org", null, null));
+
+      dataSourceService.create(input);
+
+      verify(connectorStore).write(entity, input.getConnector(), Map.of());
+    }
+
+    @Test
     void create_withAnUnauthorizedVersionOfAnApiCall_answersAsForAMissingOne() {
       UUID versionId = UUID.randomUUID();
       when(dataSourceMapper.toEntity(any())).thenReturn(new DataSource());

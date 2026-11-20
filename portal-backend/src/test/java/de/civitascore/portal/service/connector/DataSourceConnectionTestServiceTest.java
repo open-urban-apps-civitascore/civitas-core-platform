@@ -390,6 +390,24 @@ class DataSourceConnectionTestServiceTest {
     }
 
     @Test
+    @DisplayName("HTTP connector without API calls is rejected with a field error for its apiCall")
+    void httpWithoutApiCalls_isRejectedAtTheApiCall() {
+      ConnectionTestInputDTO input =
+          input("{'connectorType':'HTTP','baseUrl':'https://api.example.org/v1'}", "stations");
+
+      assertThatThrownBy(() -> service.test(input))
+          .isInstanceOfSatisfying(
+              ConnectorValidationException.class,
+              e ->
+                  assertThat(e.getViolations())
+                      .containsExactly(
+                          new ConnectorViolation(
+                              "apiCall",
+                              "'apiCall' must name one of the API calls of the connector")));
+      verify(client, never()).test(any());
+    }
+
+    @Test
     @DisplayName("HTTP connector with an apiCall it does not have is rejected with a field error")
     void httpWithUnknownApiCall_isRejected() {
       assertThatThrownBy(() -> service.test(http("unknown")))
