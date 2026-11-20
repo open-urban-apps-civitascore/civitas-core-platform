@@ -507,6 +507,7 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 | 2026-11-19 | A hook Job of the gateway chart (`service-gateway-upstream-check`, post-install and post-upgrade) sends requests through APISIX and the internal route until the gateway answers, so that APISIX starts the health check also on the first sync, where the APISIX configuration Job runs before the gateway exists. A request counts only when the gateway itself answers (its 404 problem) | Fourth verification of #413 (C4-1, C4-2, X4-3): APISIX 3.19 queues a checker only with a request that reaches the upstream, and its timer can drop it | Developer (Andreas Linneweber) |
 | 2026-11-19 | The APISIX configuration Job does not print the answers of the Admin API for global rules and plugin configurations | Fourth verification (X4-1): the answers hold the client and session secrets of the plugin configurations. Also true for the plugin sets of the portal before this change | Developer (Andreas Linneweber) |
 | 2026-11-20 | The transition of a node to unhealthy is APISIX behaviour and not an acceptance criterion of SG-2; the edge test shows it as information. In some runs APISIX 3.19 listed a checker with its node but sent no probe (root cause unknown); a node in the control API does not prove probes. The proof that APISIX checks the gateway is the count of `/health` requests at the gateway | Sixth verification of #413 (C6-1, X6-1): the case was not repeatable with the same test code. The check does not steer the traffic (Decision log, 2026-11-19), so a missing probe has no effect on routing | Developer (Andreas Linneweber) |
+| 2026-11-20 | The gateway runs only in the namespace that `apisix-routes.yaml` computes from the global values (`<instanceSlug>-service-gateway`, or `<instanceSlug>` with `singleNamespace`); the chart stops for another namespace | Ninth verification of #413 (X9-2): `apisix-routes.yaml` is rendered before the values of the component and cannot see an override of the namespace | Developer (Andreas Linneweber) |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->
@@ -1129,6 +1130,17 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - **X8-4:** network policies at module targets are named `service-gateway-module-<module>-<name>`; they cannot have the name of a policy of the component.
 - **Tests:** `helm template` (empty `expectBody`, the new policy names), removal list with an inline map; `pre-commit` green. Edge test pipeline 3092006445: 19 of 19 passed (control without probes, then a probe at the real gateway after the hook loop alone).
 
+#### Fixes after the ninth verification (2026-11-20)
+
+> AI:AMBER. Findings of round 9 in section 13.
+
+- **C9-1, X9-1:** the removal list takes an `upstreamId` only as a key (block or inline map, quoted or not), not in a comment or inside another key.
+- **C9-2:** the edge test runs the DELETE calls of the Job against APISIX 3.19: absent ids give 404; the entries of the gateway are removed in the order of the Job (routes and services, upstream object, plugin configurations).
+- **C9-3:** texts of the MR and the edge test; the README says that APISIX 3.19 sometimes lists a checker and sends no probe, and how to see the probes.
+- **X9-2:** the chart stops when the release runs in another namespace than the one of the APISIX upstream (Decision log).
+- **X9-3:** a missing `/health` series in the metrics of the gateway gives an empty count, so the probe check fails.
+- **Tests:** removal list with a comment, a quoted key, an inline map and `myupstreamId`; the namespace check with an override; `pre-commit` green. Edge test pipeline 3092044897: 21 of 21 passed.
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1516,6 +1528,26 @@ Findings (merged):
 - **X8-2 Medium, C8-1 Low · An `expectBody` of only spaces accepted any answer.**
 - **X8-3 · Medium · The removal list missed the `upstreamId` of an inline YAML map.**
 - **X8-4 · Medium · A module policy could get the name of a policy of the component.**
+
+Recommendation: Claude ready for review yes; Codex no (and a cluster test of AC-15).
+
+#### Round 9
+
+**Date:** 2026-11-20 · **Commits:** 1561d0b (civitas-core-deployment), 7de8e91d7 (civitas-core-platform) · **Checked by:** Claude (C9-n) and Codex (X9-n), independent, for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed | passed |
+| AC-15 | partly passed (network part needs a cluster) | not testable without a cluster |
+
+Round 8: fixed or partly fixed (X9-1, X9-3).
+
+Findings (merged):
+
+- **X9-1 Medium, C9-1 Low · The removal list took an `upstreamId` from a comment and missed a quoted key.**
+- **X9-2 · Medium · An override of the namespace of the gateway left the APISIX upstream on the default namespace.**
+- **X9-3 · Medium · A missing metrics series could make the probe check pass.**
+- Low: C9-2 (DELETE path not run against APISIX), C9-3 (texts).
 
 Recommendation: Claude ready for review yes; Codex no (and a cluster test of AC-15).
 
