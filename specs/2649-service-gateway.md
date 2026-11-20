@@ -1108,6 +1108,17 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - **Low, open:** the meshed hook Job needs Linkerd with native sidecars (as the APISIX configuration Job) to end.
 - **Tests:** fake `curl` with the real body: started; with the URN in another field, 502, 403: `WARNING`; `pre-commit` green. Edge test pipeline 3091941048: 19 of 19 passed (hook loop through APISIX to the real gateway; probes counted by the gateway), the unhealthy transition shown.
 
+#### Fixes after the seventh verification (2026-11-20)
+
+> AI:AMBER. Findings of round 7 in section 13.
+
+- **X7-1:** the edge test counts the probes at the real gateway from a base taken before the loop of the hook Job and sends no other request on that route while it waits: the probes come from the checker that the loop started.
+- **X7-2:** both start loops compare the problem type after removing white space (`tr -d`), so the JSON layout does not matter.
+- **X7-3:** the removal list takes every APISIX id of letters, digits and `. _ -`, also with a leading `_` or `.`.
+- **X7-4:** two network policies of module targets with the same name after the cut at 63 characters stop the rendering.
+- **C7-1, X7-5:** README and MR: the probes show in `http_server_requests_seconds_count{uri="/health"}` of the gateway, not in its access log. **C7-2:** the message of the edge test counts only the probes of APISIX.
+- **Tests:** fake `curl` with compact and with formatted JSON (started), with the URN in another field (`WARNING`); `helm template` of the name collision; removal list with `_gateway.test`; `pre-commit` green. Edge test pipeline 3091969739: 19 of 19 passed; after the hook loop alone the gateway counted an APISIX probe.
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1456,6 +1467,27 @@ Findings (merged):
 - Low: C6-2 (ids with `_`, `.`, upper case), C6-3 (`expectStatus` not checked), C6-4 (MR text).
 
 Recommendation: Claude ready for review yes, with C6-1 fixed; Codex no.
+
+#### Round 7
+
+**Date:** 2026-11-20 · **Commits:** c042beb (civitas-core-deployment), 9c6b40b8c (civitas-core-platform) · **Checked by:** Claude (C7-n) and Codex (X7-n), independent, for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed | passed |
+| AC-15 | passed (network part needs a cluster) | not testable without a cluster |
+
+Round 6: X6-1, C6-1 accepted by decision; X6-3, C6-2, C6-3 fixed or partly fixed (X7-2, X7-3); X6-2 partly fixed (X7-1); C6-4 fixed.
+
+Findings (merged):
+
+- **X7-1 · Medium · The probe count of the edge test included the test's own request and requests after the hook loop.**
+- **X7-2 · Medium · The start loops depended on the compact JSON layout of the answer.**
+- **X7-3 · Medium · The removal list missed APISIX ids with a leading `_` or `.`.**
+- **X7-4 · Medium · Two target policies could get the same name after the cut at 63 characters.**
+- Low: C7-1, X7-5 (README and MR named the access log for the probes), C7-2 (message of the edge test).
+
+Recommendation: Claude ready for review yes; Codex no.
 
 ## 14. Delivery
 
