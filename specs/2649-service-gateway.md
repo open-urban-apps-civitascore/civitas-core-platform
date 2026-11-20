@@ -1119,6 +1119,16 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - **C7-1, X7-5:** README and MR: the probes show in `http_server_requests_seconds_count{uri="/health"}` of the gateway, not in its access log. **C7-2:** the message of the edge test counts only the probes of APISIX.
 - **Tests:** fake `curl` with compact and with formatted JSON (started), with the URN in another field (`WARNING`); `helm template` of the name collision; removal list with `_gateway.test`; `pre-commit` green. Edge test pipeline 3091969739: 19 of 19 passed; after the hook loop alone the gateway counted an APISIX probe.
 
+#### Fixes after the eighth verification (2026-11-20)
+
+> AI:AMBER. Findings of round 8 in section 13.
+
+- **X8-1, C8-2:** the edge test fails when the metrics of the gateway cannot be read, and checks first that the count stays the same for 12 s without a request on the route (control); then it counts the probes after the hook loop. The probe count on the gateway echo and the checker in the control API are information only: in one run APISIX listed a checker for the echo and sent no probe (Decision log, 2026-11-20).
+- **X8-2, C8-1:** an `expectBody` that is empty without white space stops the rendering.
+- **X8-3:** the removal list takes the `upstreamId` also from an inline YAML map.
+- **X8-4:** network policies at module targets are named `service-gateway-module-<module>-<name>`; they cannot have the name of a policy of the component.
+- **Tests:** `helm template` (empty `expectBody`, the new policy names), removal list with an inline map; `pre-commit` green. Edge test pipeline 3092006445: 19 of 19 passed (control without probes, then a probe at the real gateway after the hook loop alone).
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1488,6 +1498,26 @@ Findings (merged):
 - Low: C7-1, X7-5 (README and MR named the access log for the probes), C7-2 (message of the edge test).
 
 Recommendation: Claude ready for review yes; Codex no.
+
+#### Round 8
+
+**Date:** 2026-11-20 · **Commits:** 669d30a (civitas-core-deployment), b8a6ed2a2 (civitas-core-platform) · **Checked by:** Claude (C8-n) and Codex (X8-n), independent, for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed | passed |
+| AC-15 | partly passed (network part needs a cluster) | not testable without a cluster |
+
+Round 7: all fixed or partly fixed (X8-1 to X8-4).
+
+Findings (merged):
+
+- **X8-1 Medium, C8-2 Low · A failed scrape of the base count, or a missing control, could make the probe check of the edge test pass.**
+- **X8-2 Medium, C8-1 Low · An `expectBody` of only spaces accepted any answer.**
+- **X8-3 · Medium · The removal list missed the `upstreamId` of an inline YAML map.**
+- **X8-4 · Medium · A module policy could get the name of a policy of the component.**
+
+Recommendation: Claude ready for review yes; Codex no (and a cluster test of AC-15).
 
 ## 14. Delivery
 
