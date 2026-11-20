@@ -77,7 +77,11 @@ put plugin_configs/service-gateway-opa-down "$(curl -s "$ADMIN/plugin_configs/se
 
 put plugin_configs/service-gateway-upstream-check '{
   "name": "service-gateway-upstream-check",
-  "plugins": {"request-id": {"include_in_response": true}}
+  "plugins": {
+    "limit-conn": {"conn": 200, "burst": 100, "default_conn_delay": 0.1,
+      "key_type": "var", "key": "server_addr", "rejected_code": 503},
+    "request-id": {"include_in_response": true}
+  }
 }'
 put plugin_configs/frost-plain '{"name": "frost-plain", "plugins": {"request-id": {}}}'
 
