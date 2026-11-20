@@ -296,6 +296,22 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     markSessionDirty(id, 'model')
   }, [createSession, markSessionDirty, nextNewVersionLabel])
 
+  const removeNewVersion = useCallback(
+    (versionId: string) => {
+      if (!isNewVersion(versionId)) return
+      closeSession(versionId)
+      const withoutVersion = (previous: Record<string, VersionMetadata>) => {
+        const { [versionId]: _removed, ...rest } = previous
+        return rest
+      }
+      setSavedMetadata(withoutVersion)
+      setMetadata(withoutVersion)
+    },
+    [closeSession, isNewVersion],
+  )
+
+  const isPendingVersion = useCallback((versionId: string) => pendingServerIds.has(versionId), [pendingServerIds])
+
   const isSavedAvailable = useCallback(
     (versionId: string) =>
       (savedMetadata[versionId] ?? NEW_VERSION_METADATA).status === DATASTRUCTURE_STATUS_TYPES.AVAILABLE,
@@ -524,6 +540,8 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     setDescription,
     setStatus,
     startEmptyVersion,
+    removeNewVersion,
+    isPendingVersion,
     hasUnsavedVersions: sessions.some(session => session.isDirty),
     getVersionFormData,
     isDraftBlockedNoticeOpen,

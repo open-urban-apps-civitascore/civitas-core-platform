@@ -1547,6 +1547,11 @@
       "title": "Delete version?",
       "description": "Do you really want to delete this version? This action will permanently delete the version and cannot be undone."
     },
+    "discardConfirm": {
+      "title": "Discard new version?",
+      "description": "The unsaved version will be removed. This cannot be undone.",
+      "confirm": "Discard"
+    },
     "editor": {
       "noVersions": "This Data structure has no versions yet.",
       "retry": "Retry",
@@ -1973,10 +1978,6 @@
     }
   },
   "datastructureEditor": {
-    "closeTabModal": {
-      "title": "Discard model?",
-      "description": "This action deletes the model. It can not be undone."
-    },
     "import": {
       "title": "Import",
       "file": "Import diagram",
@@ -2001,10 +2002,10 @@
       }
     },
     "export": {
-      "title": "Export",
-      "file": "Export diagram",
       "success": "Diagram exported successfully",
-      "error": "Failed to export diagram. Please try again."
+      "error": "Failed to export diagram. Please try again.",
+      "menuTitle": "Export",
+      "menuSubtitle": "Export version as file"
     },
     "nameValidation": {
       "required": "Enter a name.",
@@ -2033,6 +2034,13 @@
       "title": "New version",
       "startEmpty": "Start empty",
       "startEmptySubtitle": "Starts with an empty canvas"
+    },
+    "tabActions": "Actions for {name}",
+    "tabMenu": {
+      "deleteTitle": "Delete",
+      "deleteSubtitle": "Delete version permanently",
+      "discardTitle": "Discard",
+      "discardSubtitle": "Remove the unsaved version"
     }
   },
   "datapools": {

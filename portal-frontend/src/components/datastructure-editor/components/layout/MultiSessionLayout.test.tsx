@@ -10,7 +10,7 @@ import * as diagramFileService from '../../services/diagramFileService'
 import { DiagramImportError } from '../../services/diagramFileService'
 import { SchemaExportError } from '../../services/jsonSchemaExportService'
 import type { DatastructureDiagram, DatastructureNode } from '../../types/diagram'
-import type { DiagramSession, UseMultiSessionReturn } from '../../types/session'
+import type { DiagramSession, RemoveTabAction, UseMultiSessionReturn } from '../../types/session'
 import { MultiSessionLayout } from './MultiSessionLayout'
 
 vi.mock('next-intl', () => ({
@@ -182,7 +182,7 @@ const openFileDialog = async () => {
   await user.click(await screen.findByText('import.fromFile'))
 }
 
-describe('MultiSessionLayout Import & Export', () => {
+describe('MultiSessionLayout Import', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -381,39 +381,127 @@ describe('MultiSessionLayout Import & Export', () => {
     expect(updated.dirtyFields.has('model')).toBe(true)
     expect(toast.success).toHaveBeenCalledWith('import.added')
   })
+})
 
-  it('hides the export button when datastructureId is missing or canExportDiagram is false', () => {
-    // 1. Missing datastructureId (e.g. on datasource page)
-    const { unmount } = renderLayout({ hasDatastructureId: false })
-    expect(screen.queryByText('export.title')).not.toBeInTheDocument()
-    unmount()
-
-    // 2. Explicit canExportDiagram={false}
-    renderLayout({ canExportDiagram: false })
-    expect(screen.queryByText('export.title')).not.toBeInTheDocument()
+describe('MultiSessionLayout export from the tab menu', () => {
+  const loadedSession = (id: string, name: string): DiagramSession => ({
+    ...createMockSession(createMockDiagram([], `Model ${id}`)),
+    id,
+    name,
   })
 
-  it('exports active diagram with correct filename and download on Export click', () => {
+  interface RenderTabsOptions {
+    getVersionName?: (sessionId: string) => string | null
+    canExportDiagram?: boolean
+    datastructureId?: string
+    isReadOnly?: boolean
+    isActiveSessionReadOnly?: boolean
+    getRemoveAction?: (sessionId: string) => RemoveTabAction | null
+  }
+
+  const renderTabs = (options: RenderTabsOptions = {}) => {
+    const {
+      getVersionName,
+      canExportDiagram,
+      datastructureId = '12345',
+      isReadOnly = false,
+      isActiveSessionReadOnly,
+      getRemoveAction,
+    } = options
+    const sessions = [loadedSession('v2', 'Version 2.0.0'), loadedSession('draft', 'Draft')]
+    const sessionManager = {
+      sessions,
+      activeSessionId: 'v2',
+      activeSession: sessions[0],
+      getActiveSession: vi.fn(() => sessions[0]),
+      getLoadedActiveSession: vi.fn(() => sessions[0]),
+      updateSessionDiagram: vi.fn(),
+      markSessionDirty: vi.fn(),
+      markFieldClean: vi.fn(),
+    } as unknown as UseMultiSessionReturn
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ReadOnlyProvider isReadOnly={isReadOnly}>
+          <MultiSessionLayout
+            externalSessionManager={sessionManager}
+            isMultiSessionMode={true}
+            dataStructureName="School"
+            versionName="2.0.0"
+            getVersionName={getVersionName}
+            canExportDiagram={canExportDiagram}
+            datastructureId={datastructureId}
+            isActiveSessionReadOnly={isActiveSessionReadOnly}
+            getRemoveAction={getRemoveAction}
+          />
+        </ReadOnlyProvider>
+      </QueryClientProvider>,
+    )
+  }
+
+  const exportTab = async (tabIndex: number) => {
+    const user = userEvent.setup()
+    await user.click(screen.getAllByRole('button', { name: 'tabActions' })[tabIndex])
+    await user.click(await screen.findByText('export.menuTitle'))
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('offers no export without a data structure id', () => {
+    renderTabs({ datastructureId: '' })
+    expect(screen.queryByRole('button', { name: 'tabActions' })).not.toBeInTheDocument()
+  })
+
+  it('offers no export when export is not allowed', () => {
+    renderTabs({ canExportDiagram: false })
+
+    expect(screen.queryByRole('button', { name: 'tabActions' })).not.toBeInTheDocument()
+  })
+
+  it('exports the diagram of an inactive tab named after its version', async () => {
     const buildExportSpy = vi.spyOn(diagramFileService, 'buildDiagramExport').mockReturnValueOnce({ test: true })
     const downloadSpy = vi.spyOn(diagramFileService, 'downloadDiagramFile').mockImplementation(() => {})
+    renderTabs({ getVersionName: id => (id === 'v2' ? '2.0.0' : null) })
 
-    renderLayout()
+    await exportTab(1)
 
-    fireEvent.click(screen.getByText('export.title'))
-
-    expect(buildExportSpy).toHaveBeenCalledTimes(1)
-    expect(downloadSpy).toHaveBeenCalledWith({ test: true }, 'School-v1.json')
+    expect(buildExportSpy).toHaveBeenCalledWith(expect.objectContaining({ name: 'Model draft' }))
+    expect(downloadSpy).toHaveBeenCalledWith({ test: true }, 'School-draft.json')
     expect(toast.success).toHaveBeenCalledWith('export.success')
   })
 
-  it('shows error toast when export fails with SchemaExportError', () => {
+  it('uses the version name of the editor without a version name per tab', async () => {
+    vi.spyOn(diagramFileService, 'buildDiagramExport').mockReturnValueOnce({ test: true })
+    const downloadSpy = vi.spyOn(diagramFileService, 'downloadDiagramFile').mockImplementation(() => {})
+    renderTabs()
+
+    await exportTab(1)
+
+    expect(downloadSpy).toHaveBeenCalledWith({ test: true }, 'School-2.0.0.json')
+  })
+
+  it.each([
+    ['only the active session is read-only', { isActiveSessionReadOnly: true }, false],
+    ['the page is read-only', { isReadOnly: true }, true],
+  ])('disables the remove entry only when the page is read-only: %s', async (_, readOnlyOptions, isDisabled) => {
+    const user = userEvent.setup()
+    renderTabs({ ...readOnlyOptions, getRemoveAction: () => ({ kind: 'delete', onSelect: vi.fn() }) })
+
+    await user.click(screen.getAllByRole('button', { name: 'tabActions' })[1])
+
+    const removeEntry = await screen.findByRole('menuitem', { name: /tabMenu.deleteTitle/ })
+    expect(removeEntry.getAttribute('aria-disabled') === 'true').toBe(isDisabled)
+  })
+
+  it('shows an error toast when the diagram has no single root', async () => {
     vi.spyOn(diagramFileService, 'buildDiagramExport').mockImplementationOnce(() => {
       throw new SchemaExportError({ code: 'noRoot' })
     })
+    renderTabs()
 
-    renderLayout()
-
-    fireEvent.click(screen.getByText('export.title'))
+    await exportTab(0)
 
     expect(toast.error).toHaveBeenCalledWith('rootValidation.noRoot')
   })
@@ -480,7 +568,6 @@ describe('MultiSessionLayout canvas and property inspector', () => {
     expect(screen.queryByTestId('datastructure-canvas')).not.toBeInTheDocument()
     expect(screen.queryByTestId('property-inspector')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'export.title' })).toBeDisabled()
   })
 
   it('keeps "New version" enabled when only the active session is read-only', () => {

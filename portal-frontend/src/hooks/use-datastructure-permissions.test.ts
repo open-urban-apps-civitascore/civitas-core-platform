@@ -23,21 +23,32 @@ describe('useDatastructurePermissions', () => {
     vi.clearAllMocks()
   })
 
-  it('may edit and release with the permissions on this data structure', () => {
-    mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE, PERMISSION_NAMES.DATASTRUCTURE_RELEASE])
+  it('may edit, release and delete with the permissions on this data structure', () => {
+    mockCurrentUser([
+      PERMISSION_NAMES.DATASTRUCTURE_UPDATE,
+      PERMISSION_NAMES.DATASTRUCTURE_RELEASE,
+      PERMISSION_NAMES.DATASTRUCTURE_DELETE,
+    ])
 
-    expect(setup().result.current).toEqual({ canEdit: true, canRelease: true })
+    expect(setup().result.current).toEqual({ canEdit: true, canRelease: true, canDelete: true })
   })
 
-  it('may not edit or release without the permissions', () => {
+  it('may not edit, release or delete without the permissions', () => {
     mockCurrentUser([])
 
-    expect(setup().result.current).toEqual({ canEdit: false, canRelease: false })
+    expect(setup().result.current).toEqual({ canEdit: false, canRelease: false, canDelete: false })
   })
 
-  it('may not edit or release with the permissions on another data structure', () => {
-    mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE, PERMISSION_NAMES.DATASTRUCTURE_RELEASE], 'structure-2')
+  it('may not edit, release or delete with the permissions on another data structure', () => {
+    mockCurrentUser(
+      [
+        PERMISSION_NAMES.DATASTRUCTURE_UPDATE,
+        PERMISSION_NAMES.DATASTRUCTURE_RELEASE,
+        PERMISSION_NAMES.DATASTRUCTURE_DELETE,
+      ],
+      'structure-2',
+    )
 
-    expect(setup().result.current).toEqual({ canEdit: false, canRelease: false })
+    expect(setup().result.current).toEqual({ canEdit: false, canRelease: false, canDelete: false })
   })
 })

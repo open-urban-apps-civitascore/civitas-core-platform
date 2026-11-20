@@ -24,7 +24,6 @@ import {
   DatastructureVersionFormData,
   DatastructureVersionFormDraftSchema,
   DatastructureVersionPutData,
-  DatastructureVersionsListData,
   DatastructureVersionSummary,
 } from '@/types/datastructures'
 import { isModelRootMissingError, isResourceInUseError, unreachableModelMembers } from '@/utils/errors'
@@ -92,20 +91,6 @@ export const mapDatastructuresApiToListData = (datastructures: Datastructure[]):
     }
   })
 }
-
-export const mapDatastructureVersionsApiToListData = (
-  versions: DatastructureVersionSummary[],
-): DatastructureVersionsListData[] =>
-  sortVersionsDesc(versions).map(version => ({
-    id: version.id,
-    versionNumber: version.version,
-    name: version.version ? `Version ${version.version}` : '-',
-    description: version.description || '-',
-    status: version.dataStructureVersionStatus,
-    source: version.dataStructureVersionSource,
-    inUse: version.inUse,
-    inUseByReleased: version.inUseByReleased,
-  }))
 
 export const mapDatastructureVersionApiToFormData = (version: DatastructureVersion): DatastructureVersionFormData => ({
   id: version.id,

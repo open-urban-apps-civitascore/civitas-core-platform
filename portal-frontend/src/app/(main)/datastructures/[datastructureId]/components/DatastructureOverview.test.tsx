@@ -82,8 +82,28 @@ vi.mock('./basic-info-tab/BasicInfoTab', () => ({
   ),
 }))
 
+const mockVersionActions = {
+  versionToDelete: null as { datastructureId: string; versionId: string; deleteLocally?: () => void } | null,
+  isInUseInfoOpen: false,
+  isDeleting: false,
+  requestDeletion: vi.fn(),
+  deleteVersion: vi.fn(),
+  cancelDeletion: vi.fn(),
+  closeInUseInfo: vi.fn(),
+}
+
+vi.mock('../../hooks/useDatastructureVersionActions', () => ({
+  useDatastructureVersionActions: () => mockVersionActions,
+}))
+
 vi.mock('./structure-definition-tab/StructureDefinition', () => ({
-  StructureDefinition: () => <div data-testid="structureDefinition" />,
+  StructureDefinition: ({ canDelete, versionActions }: { canDelete: boolean; versionActions: unknown }) => (
+    <div
+      data-testid="structureDefinition"
+      data-can-delete={String(canDelete)}
+      data-has-version-actions={String(versionActions === mockVersionActions)}
+    />
+  ),
 }))
 
 vi.mock('./access-management-tab/AccessManagementTab', () => ({
@@ -203,6 +223,8 @@ describe('DatastructureOverview', () => {
     mockEditor.isSavingVersions = false
     mockEditor.saveAllVersions.mockResolvedValue(true)
     mockSaveDatastructure.mockResolvedValue(true)
+    mockVersionActions.versionToDelete = null
+    mockVersionActions.isInUseInfoOpen = false
     mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE, PERMISSION_NAMES.ASSIGNMENT_READ])
   })
 
@@ -298,6 +320,19 @@ describe('DatastructureOverview', () => {
       expect(screen.getByTestId('structureDefinition')).toBeInTheDocument()
     })
 
+    it.each([
+      [[PERMISSION_NAMES.DATASTRUCTURE_UPDATE, PERMISSION_NAMES.DATASTRUCTURE_DELETE], 'true'],
+      [[PERMISSION_NAMES.DATASTRUCTURE_UPDATE], 'false'],
+    ])('passes the delete permission and the deletion to the editor', (permissions, canDelete) => {
+      mockCurrentUser(permissions)
+      mockSelectedTab = 'structureDefinition'
+      render(<DatastructureOverview {...defaultProps} />)
+
+      const structureDefinition = screen.getByTestId('structureDefinition')
+      expect(structureDefinition).toHaveAttribute('data-can-delete', canDelete)
+      expect(structureDefinition).toHaveAttribute('data-has-version-actions', 'true')
+    })
+
     it('keeps the editor instead of a spinner while the versions are saved', () => {
       mockSelectedTab = 'structureDefinition'
       mockEditor.isSavingVersions = true
@@ -384,6 +419,34 @@ describe('DatastructureOverview', () => {
       fireEvent.click(screen.getByTestId('discardButton'))
 
       expect(mockEditor.resetAllVersions).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('Version deletion dialogs', () => {
+    it('asks before deleting a saved version', () => {
+      mockVersionActions.versionToDelete = { datastructureId: 'test-id', versionId: 'v1' }
+      render(<DatastructureOverview {...defaultProps} />)
+
+      expect(screen.getByText('deleteConfirm.title')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'actions.delete' }))
+      expect(mockVersionActions.deleteVersion).toHaveBeenCalledTimes(1)
+    })
+
+    it('asks with its own texts before discarding an unsaved version', () => {
+      mockVersionActions.versionToDelete = { datastructureId: 'test-id', versionId: 'new', deleteLocally: vi.fn() }
+      render(<DatastructureOverview {...defaultProps} />)
+
+      expect(screen.getByText('discardConfirm.title')).toBeInTheDocument()
+      expect(screen.getByText('discardConfirm.description')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'discardConfirm.confirm' }))
+      expect(mockVersionActions.deleteVersion).toHaveBeenCalledTimes(1)
+    })
+
+    it('explains that a version in use cannot be deleted', () => {
+      mockVersionActions.isInUseInfoOpen = true
+      render(<DatastructureOverview {...defaultProps} />)
+
+      expect(screen.getByText('infoModal.title')).toBeInTheDocument()
     })
   })
 })

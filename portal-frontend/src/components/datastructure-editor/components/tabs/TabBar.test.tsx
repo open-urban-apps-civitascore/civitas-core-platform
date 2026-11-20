@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ReadOnlyProvider } from '../../hooks/use-read-only'
-import type { LoadedDiagramSession } from '../../types/session'
+import type { DiagramSession, LoadedDiagramSession } from '../../types/session'
 import { TabBar } from './TabBar'
 
 vi.mock('next-intl', () => ({
@@ -51,12 +51,10 @@ const renderTabBar = (props?: Partial<React.ComponentProps<typeof TabBar>>, isRe
     activeSessionId: 'session-1',
     isMultiSessionMode: true,
     isActiveSessionLoaded: true,
-    canCloseSessions: true,
     isNewVersionDisabled: false,
+    isRemoveDisabled: false,
     onSelectSession: vi.fn(),
-    onCloseSession: vi.fn(),
     onImportClick: vi.fn(),
-    onExportClick: vi.fn(),
     getSessionDiagram: vi.fn(() => null),
     mergeStructureIntoSession: vi.fn(() => false),
     ...props,
@@ -101,11 +99,10 @@ describe('TabBar', () => {
     expect(screen.getByText('SchoolModel')).toBeInTheDocument()
   })
 
-  it('renders Import and Export buttons when callbacks are provided', () => {
+  it('renders the Import button', () => {
     renderTabBar()
 
-    expect(screen.getByText('import.title')).toBeInTheDocument()
-    expect(screen.getByText('export.title')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeInTheDocument()
   })
 
   it('calls onImportClick when choosing the file in the Import menu', async () => {
@@ -117,40 +114,122 @@ describe('TabBar', () => {
     expect(props.onImportClick).toHaveBeenCalledTimes(1)
   })
 
-  it('enables Import and Export when the active session is loaded', () => {
-    renderTabBar()
-
+  it('enables Import when the active session is loaded and disables it when it is not', () => {
+    const { unmount } = renderTabBar()
     expect(screen.getByRole('button', { name: 'import.title' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'export.title' })).toBeEnabled()
-  })
+    unmount()
 
-  it('disables Import and Export when the active session is not loaded', () => {
     renderTabBar({ isActiveSessionLoaded: false })
-
     expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'export.title' })).toBeDisabled()
   })
 
-  it('calls onExportClick when clicking the Export button', () => {
-    const { props } = renderTabBar()
-
-    fireEvent.click(screen.getByText('export.title'))
-    expect(props.onExportClick).toHaveBeenCalledTimes(1)
-  })
-
-  it('shows the Import button disabled in read-only mode while keeping the Export button enabled', () => {
+  it('shows the Import button disabled in read-only mode', () => {
     renderTabBar({}, true)
 
     expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'export.title' })).toBeEnabled()
   })
 
   it('does not render session tabs when isMultiSessionMode is false', () => {
     renderTabBar({ isMultiSessionMode: false, sessions: [createMockSession({ name: 'SchoolModel' })] })
 
     expect(screen.queryByText('SchoolModel')).not.toBeInTheDocument()
-    expect(screen.getByText('import.title')).toBeInTheDocument()
-    expect(screen.getByText('export.title')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeInTheDocument()
+  })
+
+  it('exports an inactive tab from its menu without switching to it', async () => {
+    const user = userEvent.setup()
+    const onExportSession = vi.fn()
+    const { props } = renderTabBar({
+      sessions: [
+        createMockSession({ id: 'session-1', name: 'Version 1.0.0' }),
+        createMockSession({ id: 'session-2', name: 'Version 2.0.0' }),
+      ],
+      onExportSession,
+    })
+
+    await user.click(screen.getAllByRole('button', { name: 'tabActions' })[1])
+    await user.click(await screen.findByText('export.menuTitle'))
+
+    expect(onExportSession).toHaveBeenCalledWith('session-2')
+    expect(props.onSelectSession).not.toHaveBeenCalled()
+  })
+
+  it('shows the export entry with its subtitle and disables it for an unloaded session', async () => {
+    const user = userEvent.setup()
+    const unloaded: DiagramSession = {
+      id: 'session-1',
+      name: 'Version 1.0.0',
+      isLoaded: false,
+      isDirty: false,
+      dirtyFields: new Set(),
+      lastModified: new Date(),
+      created: new Date(),
+    }
+    renderTabBar({ sessions: [unloaded], onExportSession: vi.fn() })
+
+    await user.click(screen.getByRole('button', { name: 'tabActions' }))
+
+    expect(await screen.findByText('export.menuSubtitle')).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /export.menuTitle/ })).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('shows a red delete below a separator under the export entry', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const { props } = renderTabBar({ onExportSession: vi.fn(), getRemoveAction: () => ({ kind: 'delete', onSelect }) })
+
+    await user.click(screen.getByRole('button', { name: 'tabActions' }))
+
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.map(item => item.textContent)).toEqual([
+      'export.menuTitleexport.menuSubtitle',
+      'tabMenu.deleteTitletabMenu.deleteSubtitle',
+    ])
+    expect(screen.getByRole('separator')).toBeInTheDocument()
+    expect(items[1]).toHaveAttribute('data-variant', 'destructive')
+    expect(items[1].querySelector('.lucide-trash-2')).toBeInTheDocument()
+    await user.click(items[1])
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(props.onSelectSession).not.toHaveBeenCalled()
+  })
+
+  it('shows discard instead of delete for a tab that asks for it', async () => {
+    const user = userEvent.setup()
+    renderTabBar({ getRemoveAction: () => ({ kind: 'discard', onSelect: vi.fn() }) })
+
+    await user.click(screen.getByRole('button', { name: 'tabActions' }))
+
+    expect(await screen.findByRole('menuitem', { name: /tabMenu.discardTitle/ })).toHaveAttribute(
+      'data-variant',
+      'default',
+    )
+    expect(screen.getByText('tabMenu.discardSubtitle')).toBeInTheDocument()
+    expect(screen.queryByText('tabMenu.deleteTitle')).not.toBeInTheDocument()
+  })
+
+  it('offers no remove entry for a tab without one', async () => {
+    const user = userEvent.setup()
+    renderTabBar({ onExportSession: vi.fn(), getRemoveAction: () => null })
+
+    await user.click(screen.getByRole('button', { name: 'tabActions' }))
+
+    expect(await screen.findAllByRole('menuitem')).toHaveLength(1)
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument()
+  })
+
+  it('disables the remove entry when asked to', async () => {
+    const user = userEvent.setup()
+    renderTabBar({ getRemoveAction: () => ({ kind: 'delete', onSelect: vi.fn() }), isRemoveDisabled: true })
+
+    await user.click(screen.getByRole('button', { name: 'tabActions' }))
+
+    expect(await screen.findByRole('menuitem')).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('offers no tab menu without export and remove', () => {
+    renderTabBar()
+
+    expect(screen.queryByRole('button', { name: 'tabActions' })).not.toBeInTheDocument()
   })
 
   it('shows "New version" before the first tab when it can start an empty version', async () => {
@@ -178,13 +257,9 @@ describe('TabBar', () => {
     expect(screen.getByTestId('newVersionButton')).toBeDisabled()
   })
 
-  it('offers no button to add a tab', () => {
+  it('offers no button to add, close or export a tab in the bar', () => {
     renderTabBar({ sessions: [createMockSession({ name: 'Version 1.0.0' })] })
 
-    expect(screen.getAllByRole('button').map(button => button.getAttribute('title'))).toEqual([
-      'Close tab',
-      'import.title',
-      'export.file',
-    ])
+    expect(screen.getAllByRole('button').map(button => button.getAttribute('title'))).toEqual(['import.title'])
   })
 })

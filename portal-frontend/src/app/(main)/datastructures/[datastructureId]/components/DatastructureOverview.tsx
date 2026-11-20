@@ -7,6 +7,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { GroupRoleAssignmentTable } from '@/components/access-management/AccessManagementTable'
 import { LoadingSpinner } from '@/components/loading-spinner/LoadingSpinner'
 import { ExitWarningModal } from '@/components/modals/exit-warning-modal/ExitWarningModal'
+import { InfoModal } from '@/components/modals/info-modal/InfoModal'
+import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
 import { PageBackground } from '@/components/page-background/PageBackground'
 import { PageContainer } from '@/components/page-container/PageContainer'
 import PageEditControls from '@/components/page-edit-controls/PageEditControls'
@@ -17,6 +19,7 @@ import { useDatastructurePermissions } from '@/hooks/use-datastructure-permissio
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { Datastructure, DatastructureTab } from '@/types/datastructures'
 
+import { useDatastructureVersionActions } from '../../hooks/useDatastructureVersionActions'
 import { useDatastructure } from '../hooks/useDatastructure'
 import { useDatastructureEditor } from '../hooks/useDatastructureEditor'
 import { AccessManagementTab } from './access-management-tab/AccessManagementTab'
@@ -51,7 +54,10 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
   const pathname = usePathname()
 
   const tCommon = useTranslations('common')
-  const { canEdit, canRelease } = useDatastructurePermissions(datastructure)
+  const tVersions = useTranslations('datastructureVersions')
+  const { canEdit, canRelease, canDelete } = useDatastructurePermissions(datastructure)
+  const versionActions = useDatastructureVersionActions()
+  const isDiscardRequested = Boolean(versionActions.versionToDelete?.deleteLocally)
 
   const [isExitModalOpen, setIsExitModalOpen] = useState(false)
   const [isReadOnly, setIsReadOnly] = useState(searchParams.get('mode') !== 'edit' || !canEdit)
@@ -145,7 +151,15 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
       case 'basicInfo':
         return <BasicInfoTab form={datastructureForm} isReadOnly={isReadOnly} />
       case 'structureDefinition':
-        return <StructureDefinition editor={editor} datastructure={datastructure} isPageReadOnly={isReadOnly} />
+        return (
+          <StructureDefinition
+            editor={editor}
+            datastructure={datastructure}
+            isPageReadOnly={isReadOnly}
+            canDelete={canDelete}
+            versionActions={versionActions}
+          />
+        )
       case 'accessManagement':
         return (
           <AccessManagementTab
@@ -210,6 +224,21 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
         onOpenChange={setIsExitModalOpen}
         onDiscard={handleDiscardAndExit}
         onConfirm={handleSaveAndExit}
+      />
+      <InfoModal
+        open={versionActions.isInUseInfoOpen}
+        title={tVersions('infoModal.title')}
+        description={tVersions('infoModal.description')}
+        onClose={versionActions.closeInUseInfo}
+      />
+      <WarningModal
+        open={!!versionActions.versionToDelete}
+        title={tVersions(isDiscardRequested ? 'discardConfirm.title' : 'deleteConfirm.title')}
+        description={tVersions(isDiscardRequested ? 'discardConfirm.description' : 'deleteConfirm.description')}
+        onDiscard={versionActions.cancelDeletion}
+        confirmButtonTitle={isDiscardRequested ? tVersions('discardConfirm.confirm') : tCommon('actions.delete')}
+        onConfirm={versionActions.deleteVersion}
+        isLoading={versionActions.isDeleting}
       />
     </PageContainer>
   )

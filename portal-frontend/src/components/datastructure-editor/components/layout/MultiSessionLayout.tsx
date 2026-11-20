@@ -2,10 +2,8 @@
 
 import { ReactFlowProvider } from '@xyflow/react'
 import { useTranslations } from 'next-intl'
-import { JSX, ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { JSX, ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-
-import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
 
 import { useMultiSessionManager } from '../../hooks/use-multi-session-manager'
 import { ReadOnlyProvider, useReadOnly } from '../../hooks/use-read-only'
@@ -24,7 +22,7 @@ import { rootFailureMessage } from '../../services/rootFailureMessage'
 import { isLoadedSession } from '../../services/sessionService'
 import { mergeStructureIntoDiagram } from '../../services/structureMergeService'
 import type { DatastructureDiagram, MergeStructurePayload } from '../../types/diagram'
-import type { DirtyField, UseMultiSessionReturn } from '../../types/session'
+import type { DirtyField, RemoveTabAction, UseMultiSessionReturn } from '../../types/session'
 import { PropertyInspector } from '../inspector/PropertyInspector'
 import { ElementPalette } from '../palette/ElementPalette'
 import { ActiveDiagramProviderComponent } from '../providers/ActiveDiagramProvider'
@@ -42,12 +40,14 @@ interface MultiSessionLayoutProps {
   onImportFromDatastructure?: () => void
   dataStructureName?: string
   versionName?: string | null
+  getVersionName?: (sessionId: string) => string | null
   datastructureId?: string
   canExportDiagram?: boolean
   // Shown instead of canvas and properties panel.
   canvasFallback?: ReactNode
   isActiveSessionReadOnly?: boolean
   onStartEmptyVersion?: () => void
+  getRemoveAction?: (sessionId: string) => RemoveTabAction | null
 }
 
 const getImportErrorMessage = (error: unknown, t: (key: string) => string): string => {
@@ -67,38 +67,23 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     onImportFromDatastructure,
     dataStructureName,
     versionName,
+    getVersionName,
     datastructureId,
     canExportDiagram,
     canvasFallback,
     isActiveSessionReadOnly = false,
     onStartEmptyVersion,
+    getRemoveAction,
   } = props
   const { isReadOnly } = useReadOnly()
   const shouldAllowExport = canExportDiagram ?? Boolean(datastructureId)
   const t = useTranslations('datastructureEditor')
-  const tCommon = useTranslations('common')
   const sessionManager = useMultiSessionManager({ sessionManager: externalSessionManager })
-  const [isWarningModalOpen, setIsWarningModalOpen] = useState(false)
   const [isOverwriteModalOpen, setIsOverwriteModalOpen] = useState(false)
   const [pendingImport, setPendingImport] = useState<DiagramImportFile | null>(null)
   const fileImportSessionId = useRef<string | null>(null)
   const tLoad = useTranslations('datastructureEditor.loadStandard')
   const fileInputRef = useRef<HTMLInputElement>(null)
-
-  const activeSessionId = useMemo(() => sessionManager.activeSessionId || '', [sessionManager.activeSessionId])
-  // Tab management handlers
-  const handleCloseSession = () => {
-    setIsWarningModalOpen(true)
-  }
-
-  const handleConfirmCloseSession = () => {
-    setIsWarningModalOpen(false)
-    sessionManager.closeSession(activeSessionId)
-  }
-
-  const handleDiscardCloseSession = () => {
-    setIsWarningModalOpen(false)
-  }
 
   const handleSelectSession = useCallback(
     (sessionId: string) => {
@@ -261,24 +246,28 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     [getLoadedSession, applyImportedDiagram, t],
   )
 
-  const handleExportClick = useCallback(() => {
-    const currentActiveSession = sessionManager.getLoadedActiveSession()
-    if (!currentActiveSession) return
+  const handleExportSession = useCallback(
+    (sessionId: string) => {
+      const session = getLoadedSession(sessionId)
+      if (!session) return
 
-    try {
-      const fileName = buildDiagramFileName(dataStructureName || currentActiveSession.name, versionName)
-      const exportDoc = buildDiagramExport(currentActiveSession.diagram)
-      downloadDiagramFile(exportDoc, fileName)
-      toast.success(t('export.success'))
-    } catch (error) {
-      if (error instanceof SchemaExportError) {
-        toast.error(rootFailureMessage(t, error.failure))
-        return
+      try {
+        const sessionVersionName = getVersionName ? getVersionName(sessionId) : versionName
+        const fileName = buildDiagramFileName(dataStructureName || session.name, sessionVersionName)
+        const exportDoc = buildDiagramExport(session.diagram)
+        downloadDiagramFile(exportDoc, fileName)
+        toast.success(t('export.success'))
+      } catch (error) {
+        if (error instanceof SchemaExportError) {
+          toast.error(rootFailureMessage(t, error.failure))
+          return
+        }
+        console.error('Diagram export failed', error)
+        toast.error(t('export.error'))
       }
-      console.error('Diagram export failed', error)
-      toast.error(t('export.error'))
-    }
-  }, [sessionManager, dataStructureName, versionName, t])
+    },
+    [getLoadedSession, getVersionName, dataStructureName, versionName, t],
+  )
 
   return (
     <ReadOnlyProvider isReadOnly={isReadOnly || isActiveSessionReadOnly}>
@@ -295,16 +284,16 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
                 sessions={sessionManager.sessions}
                 activeSessionId={sessionManager.activeSessionId}
                 onSelectSession={handleSelectSession}
-                onCloseSession={handleCloseSession}
                 isMultiSessionMode={isMultiSessionMode}
                 isActiveSessionLoaded={isActiveSessionLoaded}
-                canCloseSessions={!isReadOnly}
                 isNewVersionDisabled={isReadOnly}
                 onStartEmptyVersion={onStartEmptyVersion}
                 onImportClick={handleImportClick}
                 getSessionDiagram={getSessionDiagram}
                 mergeStructureIntoSession={mergeStructureIntoSession}
-                onExportClick={shouldAllowExport ? handleExportClick : undefined}
+                onExportSession={shouldAllowExport ? handleExportSession : undefined}
+                getRemoveAction={getRemoveAction}
+                isRemoveDisabled={isReadOnly}
               />
 
               {/* Toolbar */}
@@ -339,15 +328,6 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
           className="hidden"
           aria-hidden="true"
           data-testid="diagram-file-input"
-        />
-        <WarningModal
-          title={t('closeTabModal.title')}
-          description={t('closeTabModal.description')}
-          confirmButtonTitle={tCommon('actions.close')}
-          open={isWarningModalOpen}
-          onOpenChange={() => setIsWarningModalOpen(false)}
-          onDiscard={handleDiscardCloseSession}
-          onConfirm={handleConfirmCloseSession}
         />
         <ImportChoiceModal
           isOpen={isOverwriteModalOpen}

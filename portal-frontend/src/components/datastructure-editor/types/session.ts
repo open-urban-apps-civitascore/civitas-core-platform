@@ -28,6 +28,12 @@ export interface MultiSessionState {
   activeSessionId: string | null
 }
 
+// The tab menu entry that removes a tab.
+export interface RemoveTabAction {
+  kind: 'delete' | 'discard'
+  onSelect: () => void
+}
+
 export interface CreateSessionOptions {
   id?: string
   name?: string

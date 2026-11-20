@@ -581,6 +581,24 @@ describe('useDatastructureEditor', () => {
       expect(result.current.hasUnsavedVersions).toBe(true)
     })
 
+    it('removes only unsaved new tabs with their metadata and activates the neighbour', async () => {
+      const { result } = await renderLoaded()
+      act(() => result.current.startEmptyVersion())
+      const newId = result.current.sessionManager.activeSessionId!
+      act(() => result.current.setDescription(newId, 'New'))
+
+      act(() => result.current.removeNewVersion('v2'))
+      act(() => result.current.removeNewVersion(newId))
+
+      expect(result.current.sessionManager.sessions.map(({ id }) => id)).toEqual(['v2', 'v1'])
+      expect(result.current.sessionManager.activeSessionId).toBe('v2')
+      expect(result.current.getVersionMetadata(newId)).toEqual({
+        description: '',
+        status: DATASTRUCTURE_STATUS_TYPES.DRAFT,
+      })
+      expect(result.current.hasUnsavedVersions).toBe(false)
+    })
+
     it('numbers further new tabs and gives the first free label to the next one', async () => {
       const { result } = await renderLoaded()
       const labels = () => result.current.sessionManager.sessions.map(({ name }) => name)
@@ -871,6 +889,17 @@ describe('useDatastructureEditor', () => {
       expect(result.current.getVersionMetadata(SERVER_ID).status).toBe(DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
       expect(sessionOf(result, SERVER_ID)?.dirtyFields).toEqual(new Set(['status']))
       expect(toast.error).toHaveBeenCalledWith(notSavedMessage('Version 9.0.0', 'errors.statusChangeError'))
+    })
+
+    it('knows a created version as pending until the version list contains it', async () => {
+      const { result } = await renderBothLoaded()
+      startNewVersion(result)
+      expect(result.current.isPendingVersion(SERVER_ID)).toBe(false)
+
+      await save(result)
+
+      expect(result.current.isPendingVersion(SERVER_ID)).toBe(true)
+      expect(result.current.isPendingVersion('v1')).toBe(false)
     })
 
     it('patches a created version on the next save before the page is refreshed', async () => {

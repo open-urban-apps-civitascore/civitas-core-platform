@@ -1,34 +1,32 @@
 'use client'
 
-import { Download, X } from 'lucide-react'
+import { EllipsisVertical, Trash2, Undo2, Upload } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useCallback } from 'react'
+import { ReactNode } from 'react'
 
-import { Button } from '@/components/ui/button'
+import { MenuItemWithSubtitle } from '@/components/menu-item-with-subtitle/MenuItemWithSubtitle'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 
 import type { DatastructureDiagram, MergeStructurePayload } from '../../types/diagram'
-import type { DiagramSession } from '../../types/session'
+import type { DiagramSession, RemoveTabAction } from '../../types/session'
 import { ImportMenu } from './ImportMenu'
 import { NewVersionMenu } from './NewVersionMenu'
 
 interface TabProps {
   session: DiagramSession
   isActive: boolean
-  canClose: boolean
+  menuItems: ReactNode
   onSelect: (sessionId: string) => void
-  onClose: (sessionId: string) => void
 }
 
 const Tab: React.FC<TabProps> = props => {
-  const { session, isActive, onSelect, onClose, canClose } = props
-
-  const handleClose = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation()
-      onClose(session.id)
-    },
-    [session.id, onClose],
-  )
+  const { session, isActive, menuItems, onSelect } = props
+  const t = useTranslations('datastructureEditor')
 
   return (
     <div
@@ -51,15 +49,23 @@ const Tab: React.FC<TabProps> = props => {
         </span>
       </div>
 
-      {/* Close Button */}
-      {canClose && (
-        <button
-          onClick={handleClose}
-          className="flex-shrink-0 p-1 rounded hover:bg-gray-200 opacity-0 group-hover:opacity-100 transition-opacity"
-          title="Close tab"
-        >
-          <X className="h-3 w-3" />
-        </button>
+      {menuItems && (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              onClick={event => event.stopPropagation()}
+              className="flex-shrink-0 rounded p-1 text-gray-600 hover:bg-gray-200"
+              aria-label={t('tabActions', { name: session.name })}
+            >
+              <EllipsisVertical className="h-3.5 w-3.5" />
+            </button>
+          </DropdownMenuTrigger>
+          {/* Clicks in the menu reach the tab through the portal. */}
+          <DropdownMenuContent align="start" onClick={event => event.stopPropagation()}>
+            {menuItems}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </div>
   )
@@ -70,13 +76,13 @@ interface TabBarProps {
   activeSessionId: string | null
   isMultiSessionMode: boolean
   isActiveSessionLoaded: boolean
-  canCloseSessions: boolean
   isNewVersionDisabled: boolean
   onStartEmptyVersion?: () => void
   onSelectSession: (sessionId: string) => void
-  onCloseSession: (sessionId: string) => void
   onImportClick?: () => void
-  onExportClick?: () => void
+  onExportSession?: (sessionId: string) => void
+  getRemoveAction?: (sessionId: string) => RemoveTabAction | null
+  isRemoveDisabled: boolean
   getSessionDiagram: (sessionId: string) => DatastructureDiagram | null
   mergeStructureIntoSession: (sessionId: string, payload: MergeStructurePayload) => boolean
 }
@@ -87,17 +93,49 @@ export const TabBar: React.FC<TabBarProps> = props => {
     activeSessionId,
     isMultiSessionMode,
     isActiveSessionLoaded,
-    canCloseSessions,
     isNewVersionDisabled,
     onStartEmptyVersion,
     onSelectSession,
-    onCloseSession,
     onImportClick,
-    onExportClick,
+    onExportSession,
+    getRemoveAction,
+    isRemoveDisabled,
     getSessionDiagram,
     mergeStructureIntoSession,
   } = props
   const t = useTranslations('datastructureEditor')
+  const hasTabMenu = Boolean(onExportSession || getRemoveAction)
+
+  const menuItemsOf = (session: DiagramSession) => {
+    const removeAction = getRemoveAction?.(session.id)
+    return (
+      <>
+        {onExportSession && (
+          <MenuItemWithSubtitle
+            icon={Upload}
+            title={t('export.menuTitle')}
+            subtitle={t('export.menuSubtitle')}
+            isDisabled={!session.isLoaded}
+            onSelect={() => onExportSession(session.id)}
+          />
+        )}
+        {removeAction && (
+          <>
+            {onExportSession && <DropdownMenuSeparator />}
+            <MenuItemWithSubtitle
+              icon={removeAction.kind === 'delete' ? Trash2 : Undo2}
+              title={t(`tabMenu.${removeAction.kind}Title`)}
+              subtitle={t(`tabMenu.${removeAction.kind}Subtitle`)}
+              isDisabled={isRemoveDisabled}
+              isDestructive={removeAction.kind === 'delete'}
+              onSelect={removeAction.onSelect}
+            />
+          </>
+        )}
+      </>
+    )
+  }
+
   return (
     <div className="flex items-center bg-gray-50 border-b border-gray-200 overflow-hidden min-h-[38px]">
       {onStartEmptyVersion && (
@@ -113,9 +151,8 @@ export const TabBar: React.FC<TabBarProps> = props => {
               key={session.id}
               session={session}
               isActive={session.id === activeSessionId}
+              menuItems={hasTabMenu && menuItemsOf(session)}
               onSelect={onSelectSession}
-              onClose={onCloseSession}
-              canClose={canCloseSessions}
             />
           ))}
         </div>
@@ -124,7 +161,7 @@ export const TabBar: React.FC<TabBarProps> = props => {
       {/* Fill remaining space */}
       <div className="flex-1 bg-gray-50" />
 
-      {/* Actions (Import & Export) */}
+      {/* Actions */}
       <div className="flex items-center gap-1 px-2">
         {/* A file and the standard structures share one menu: both bring a structure in. */}
         <ImportMenu
@@ -133,20 +170,6 @@ export const TabBar: React.FC<TabBarProps> = props => {
           getSessionDiagram={getSessionDiagram}
           mergeStructureIntoSession={mergeStructureIntoSession}
         />
-        {onExportClick && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onExportClick}
-            disabled={!isActiveSessionLoaded}
-            className="h-8 px-2 text-xs font-normal text-gray-700 hover:text-gray-900"
-            title={t('export.file')}
-          >
-            <Download className="h-3.5 w-3.5 mr-1 text-gray-600" />
-            <span>{t('export.title')}</span>
-          </Button>
-        )}
       </div>
     </div>
   )

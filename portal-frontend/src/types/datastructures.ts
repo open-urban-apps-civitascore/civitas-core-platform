@@ -125,17 +125,6 @@ export type DatastructureVersionCreateData = z.infer<typeof DatastructureVersion
 export type DatastructureVersionPutData = DatastructureVersionCreateData & WithId
 export type DatastructureVersionPatchData = Partial<DatastructureVersionCreateData>
 
-export type DatastructureVersionsListData = {
-  id: string
-  name: string
-  description: string
-  status: DatastructureStatusType
-  source: DatastructureVersionSource
-  versionNumber: string | null
-  inUse?: boolean
-  inUseByReleased?: boolean
-}
-
 // DATASTRUCTURE TYPES
 
 export const DatastructureApiResponseSchema = z.object({

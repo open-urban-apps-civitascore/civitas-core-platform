@@ -1534,6 +1534,11 @@
       "title": "Version löschen?",
       "description": "Soll diese Version wirklich gelöscht werden? Diese Aktion löscht die Version dauerhaft und kann nicht rückgängig gemacht werden."
     },
+    "discardConfirm": {
+      "title": "Neue Version verwerfen?",
+      "description": "Die ungespeicherte Version wird entfernt. Das kann nicht rückgängig gemacht werden.",
+      "confirm": "Verwerfen"
+    },
     "editor": {
       "noVersions": "Diese Datenstruktur hat noch keine Versionen.",
       "retry": "Erneut versuchen",
@@ -1960,10 +1965,6 @@
     }
   },
   "datastructureEditor": {
-    "closeTabModal": {
-      "title": "Modell wirklich verwerfen?",
-      "description": "Diese Aktion löscht das Modell. Sie kann nicht rückgängig gemacht werden."
-    },
     "import": {
       "title": "Importieren",
       "file": "Diagramm importieren",
@@ -1988,10 +1989,10 @@
       }
     },
     "export": {
-      "title": "Exportieren",
-      "file": "Diagramm exportieren",
       "success": "Diagramm erfolgreich exportiert",
-      "error": "Diagramm konnte nicht exportiert werden. Bitte versuchen Sie es erneut."
+      "error": "Diagramm konnte nicht exportiert werden. Bitte versuchen Sie es erneut.",
+      "menuTitle": "Exportieren",
+      "menuSubtitle": "Version als Datei exportieren"
     },
     "nameValidation": {
       "required": "Geben Sie einen Namen ein.",
@@ -2020,6 +2021,13 @@
       "title": "Neue Version",
       "startEmpty": "Leer beginnen",
       "startEmptySubtitle": "Beginnt mit einem leeren Canvas"
+    },
+    "tabActions": "Aktionen für {name}",
+    "tabMenu": {
+      "deleteTitle": "Löschen",
+      "deleteSubtitle": "Version dauerhaft löschen",
+      "discardTitle": "Verwerfen",
+      "discardSubtitle": "Ungespeicherte Version entfernen"
     }
   },
   "datapools": {

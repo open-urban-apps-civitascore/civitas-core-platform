@@ -8,6 +8,7 @@ import type { Datastructure } from '@/types/datastructures'
 export interface DatastructurePermissions {
   canEdit: boolean
   canRelease: boolean
+  canDelete: boolean
 }
 
 export const useDatastructurePermissions = (datastructure: Pick<Datastructure, 'id'>): DatastructurePermissions => {
@@ -19,5 +20,6 @@ export const useDatastructurePermissions = (datastructure: Pick<Datastructure, '
   return {
     canEdit: scoped(PERMISSION_NAMES.DATASTRUCTURE_UPDATE),
     canRelease: scoped(PERMISSION_NAMES.DATASTRUCTURE_RELEASE),
+    canDelete: scoped(PERMISSION_NAMES.DATASTRUCTURE_DELETE),
   }
 }

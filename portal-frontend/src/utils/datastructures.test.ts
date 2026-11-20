@@ -21,8 +21,8 @@ import {
   mapDatastructuresApiToListData,
   mapDatastructureVersionApiToFormData,
   mapDatastructureVersionFormToApiData,
-  mapDatastructureVersionsApiToListData,
   parseDatastructureVersionFormData,
+  sortVersionsDesc,
   versionLabel,
   versionStatusChangeErrorMessage,
 } from './datastructures'
@@ -280,15 +280,6 @@ describe('mapDatastructuresApiToListData', () => {
 })
 
 describe('a version with no stored model', () => {
-  it('has no number to list, and is labelled rather than named after one', () => {
-    const noModel = createVersionSummary({ version: null })
-
-    const [row] = mapDatastructureVersionsApiToListData([noModel])
-
-    expect(row.versionNumber).toBeNull()
-    expect(row.name).toBe('-')
-  })
-
   it('is skipped when picking the number a datastructure shows', () => {
     const structure = createDatastructure(['1.0.0'])
     structure.dataStructureVersions.push(createVersionSummary({ id: 'no-model', version: null }))
@@ -305,49 +296,13 @@ describe('a version with no stored model', () => {
   })
 })
 
-describe('mapDatastructureVersionsApiToListData', () => {
-  it('maps version summaries to list rows', () => {
-    const versions = [createVersionSummary()]
-
-    const result = mapDatastructureVersionsApiToListData(versions)
-
-    expect(result).toEqual([
-      {
-        id: versions[0].id,
-        versionNumber: versions[0].version,
-        name: `Version ${versions[0].version}`,
-        description: versions[0].description,
-        status: versions[0].dataStructureVersionStatus,
-        source: versions[0].dataStructureVersionSource,
-      },
-    ])
-  })
-
-  it('carries the in-use flag of each version', () => {
-    const result = mapDatastructureVersionsApiToListData([
-      createVersionSummary({ id: 'v1', version: '1.0', inUse: true }),
-      createVersionSummary({ id: 'v2', version: '2.0', inUse: false }),
-    ])
-    const byId = Object.fromEntries(result.map(version => [version.id, version]))
-
-    expect(byId.v1.inUse).toBe(true)
-    expect(byId.v2.inUse).toBe(false)
-  })
-
-  it('falls back to "-" when description is null', () => {
-    const versions = [createVersionSummary({ description: null })]
-
-    const result = mapDatastructureVersionsApiToListData(versions)
-
-    expect(result[0].description).toBe('-')
-  })
-
+describe('sortVersionsDesc', () => {
   it('sorts by version number, highest first, regardless of input order', () => {
     const low = createVersionSummary({ id: 'v1', version: '1.0' })
     const high = createVersionSummary({ id: 'v3', version: '2.0' })
     const mid = createVersionSummary({ id: 'v2', version: '1.1' })
 
-    const result = mapDatastructureVersionsApiToListData([low, high, mid])
+    const result = sortVersionsDesc([low, high, mid])
 
     expect(result.map(version => version.id)).toEqual(['v3', 'v2', 'v1'])
   })
@@ -356,7 +311,7 @@ describe('mapDatastructureVersionsApiToListData', () => {
     const v2 = createVersionSummary({ id: 'v2', version: '1.2.0' })
     const v10 = createVersionSummary({ id: 'v10', version: '1.10.0' })
 
-    const result = mapDatastructureVersionsApiToListData([v2, v10])
+    const result = sortVersionsDesc([v2, v10])
 
     expect(result.map(version => version.id)).toEqual(['v10', 'v2'])
   })
@@ -365,7 +320,7 @@ describe('mapDatastructureVersionsApiToListData', () => {
     const draft = createVersionSummary({ id: 'draft', version: null, createdAt: '2024-01-01T00:00:00.000Z' })
     const numbered = createVersionSummary({ id: 'v1', version: '2.0', createdAt: '2025-01-01T00:00:00.000Z' })
 
-    const result = mapDatastructureVersionsApiToListData([numbered, draft])
+    const result = sortVersionsDesc([numbered, draft])
 
     expect(result.map(version => version.id)).toEqual(['draft', 'v1'])
   })
@@ -374,7 +329,7 @@ describe('mapDatastructureVersionsApiToListData', () => {
     const olderDraft = createVersionSummary({ id: 'draft1', version: null, createdAt: '2024-01-01T00:00:00.000Z' })
     const newerDraft = createVersionSummary({ id: 'draft2', version: null, createdAt: '2024-02-01T00:00:00.000Z' })
 
-    const result = mapDatastructureVersionsApiToListData([olderDraft, newerDraft])
+    const result = sortVersionsDesc([olderDraft, newerDraft])
 
     expect(result.map(version => version.id)).toEqual(['draft2', 'draft1'])
   })

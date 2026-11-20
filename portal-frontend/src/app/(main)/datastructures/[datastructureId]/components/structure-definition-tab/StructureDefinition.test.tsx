@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -14,6 +14,7 @@ import {
   type DatastructureVersionSummary,
 } from '@/types/datastructures'
 
+import type { DatastructureVersionActions } from '../../../hooks/useDatastructureVersionActions'
 import { useDatastructureEditor } from '../../hooks/useDatastructureEditor'
 import { StructureDefinition } from './StructureDefinition'
 
@@ -85,22 +86,49 @@ let latestEditor: ReturnType<typeof useDatastructureEditor>
 interface EditorWithHookProps {
   datastructure: Datastructure
   isPageReadOnly: boolean
+  canDelete: boolean
 }
 
 const EditorWithHook = (props: EditorWithHookProps) => {
-  const { datastructure, isPageReadOnly } = props
+  const { datastructure, isPageReadOnly, canDelete } = props
   const editor = useDatastructureEditor({ datastructure, isEnabled: true, isPageReadOnly, canRelease: true })
   latestEditor = editor
-  return <StructureDefinition editor={editor} datastructure={datastructure} isPageReadOnly={isPageReadOnly} />
+  return (
+    <StructureDefinition
+      editor={editor}
+      datastructure={datastructure}
+      isPageReadOnly={isPageReadOnly}
+      canDelete={canDelete}
+      versionActions={{ requestDeletion } as unknown as DatastructureVersionActions}
+    />
+  )
 }
 
-const renderStructureDefinition = (datastructure = twoVersions, isPageReadOnly = false) => {
+const renderStructureDefinition = (datastructure = twoVersions, isPageReadOnly = false, canDelete = true) => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
-      <EditorWithHook datastructure={datastructure} isPageReadOnly={isPageReadOnly} />
+      <EditorWithHook datastructure={datastructure} isPageReadOnly={isPageReadOnly} canDelete={canDelete} />
     </QueryClientProvider>,
   )
+}
+
+const writeRequest = vi.fn()
+const requestDeletion = vi.fn()
+
+const lastDeletionRequest = () => requestDeletion.mock.lastCall![0]
+
+const deleteRequests = () =>
+  vi.mocked(apiRequest).mock.calls.flatMap(([{ method, endpoint }]) => (method === 'DELETE' ? [endpoint] : []))
+
+const openTabMenu = async (tabLabel: string) => {
+  const tab = screen.getByText(tabLabel).closest('.group') as HTMLElement
+  await userEvent.click(within(tab).getByRole('button', { name: /^tabActions/ }))
+}
+
+const showLoadedVersion = async () => {
+  await respond('v2')
+  await screen.findByText('Class_v2')
 }
 
 const tabLabels = () => screen.getAllByText(/^Version /).map(element => element.textContent)
@@ -109,7 +137,9 @@ describe('StructureDefinition', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     for (const versionId of Object.keys(pendingResponses)) delete pendingResponses[versionId]
-    vi.mocked(apiRequest).mockImplementation(({ endpoint }) => {
+    writeRequest.mockResolvedValue({ data: undefined })
+    vi.mocked(apiRequest).mockImplementation(({ endpoint, method }) => {
+      if (method !== 'GET') return writeRequest() as ReturnType<typeof apiRequest>
       const versionId = endpoint.split('/').at(-1)!
       return new Promise((resolve, reject) => {
         pendingResponses[versionId] = [
@@ -208,15 +238,113 @@ describe('StructureDefinition', () => {
     expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
   })
 
-  it('exports the active version with its version number in the file name', async () => {
+  it('exports a version from its tab menu with its own version number in the file name', async () => {
     const download = vi.spyOn(diagramFileService, 'downloadDiagramFile').mockImplementation(() => {})
     renderStructureDefinition()
-    await respond('v2')
-    await screen.findByText('Class_v2')
+    await showLoadedVersion()
+    act(() => latestEditor.startEmptyVersion())
 
-    await userEvent.click(screen.getByRole('button', { name: 'export.title' }))
+    await openTabMenu('Version 2.0.0')
+    await userEvent.click(await screen.findByText('export.menuTitle'))
 
-    expect(download).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('2.0.0'))
+    expect(download).toHaveBeenCalledWith(expect.anything(), 'School-2.0.0.json')
+  })
+
+  it('shows a red delete with its subtitle below a separator in the tab menu', async () => {
+    renderStructureDefinition()
+    await showLoadedVersion()
+
+    await openTabMenu('Version 2.0.0')
+
+    expect(await screen.findByText('tabMenu.deleteSubtitle')).toBeInTheDocument()
+    expect(screen.getByRole('separator')).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /tabMenu.deleteTitle/ })).toHaveAttribute('data-variant', 'destructive')
+  })
+
+  it('requests the deletion of a saved version with its in-use flag', async () => {
+    renderStructureDefinition(datastructureOf([{ ...summaryOf('v1', '1.0.0'), inUse: true }, summaryOf('v2', '2.0.0')]))
+    await showLoadedVersion()
+
+    await openTabMenu('Version 1.0.0')
+    await userEvent.click(await screen.findByText('tabMenu.deleteTitle'))
+
+    expect(requestDeletion).toHaveBeenCalledWith({ datastructureId: DATASTRUCTURE_ID, versionId: 'v1', inUse: true })
+    expect(deleteRequests()).toEqual([])
+  })
+
+  it('discards a new tab locally without a request and activates its neighbour', async () => {
+    renderStructureDefinition()
+    await showLoadedVersion()
+    act(() => latestEditor.startEmptyVersion())
+
+    await openTabMenu('editor.newVersionTab')
+    await userEvent.click(await screen.findByText('tabMenu.discardTitle'))
+    expect(lastDeletionRequest()).toMatchObject({ inUse: false, deleteLocally: expect.any(Function) })
+    act(() => lastDeletionRequest().deleteLocally())
+
+    await waitFor(() => expect(screen.queryByText('editor.newVersionTab')).not.toBeInTheDocument())
+    expect(deleteRequests()).toEqual([])
+    expect(latestEditor.sessionManager.activeSessionId).toBe('v2')
+  })
+
+  it('names the next new tab "New version" again after "New version" was discarded', async () => {
+    renderStructureDefinition()
+    await showLoadedVersion()
+    act(() => latestEditor.startEmptyVersion())
+    act(() => latestEditor.startEmptyVersion())
+
+    await openTabMenu('editor.newVersionTab')
+    await userEvent.click(await screen.findByText('tabMenu.discardTitle'))
+    expect(lastDeletionRequest()).toMatchObject({ inUse: false, deleteLocally: expect.any(Function) })
+    act(() => lastDeletionRequest().deleteLocally())
+    await waitFor(() => expect(screen.queryByText('editor.newVersionTab')).not.toBeInTheDocument())
+    act(() => latestEditor.startEmptyVersion())
+
+    expect(await screen.findByText('editor.newVersionTab')).toBeInTheDocument()
+  })
+
+  it('offers discard for a new tab also without the delete permission', async () => {
+    renderStructureDefinition(twoVersions, false, false)
+    await showLoadedVersion()
+    act(() => latestEditor.startEmptyVersion())
+
+    await openTabMenu('editor.newVersionTab')
+
+    expect(await screen.findByText('tabMenu.discardTitle')).toBeInTheDocument()
+    expect(screen.queryByText('tabMenu.deleteTitle')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['without the permission', false, false],
+    ['outside the edit mode', true, true],
+  ])('offers no delete %s', async (_, isPageReadOnly, canDelete) => {
+    renderStructureDefinition(twoVersions, isPageReadOnly, canDelete)
+    await showLoadedVersion()
+
+    await openTabMenu('Version 2.0.0')
+
+    expect(await screen.findByText('export.menuTitle')).toBeInTheDocument()
+    expect(screen.queryByText('tabMenu.deleteTitle')).not.toBeInTheDocument()
+  })
+
+  it('offers no delete for a version created by the last save that the list does not contain yet', async () => {
+    renderStructureDefinition()
+    await showLoadedVersion()
+    act(() => latestEditor.startEmptyVersion())
+    const newId = latestEditor.sessionManager.activeSessionId!
+    act(() =>
+      latestEditor.sessionManager.updateSessionDiagram(newId, diagram('Model', [cls('First', 'First', [])], [])),
+    )
+    writeRequest.mockResolvedValue({ data: { ...versionOf('server-1'), version: '3.0.0' } })
+    await act(async () => {
+      await latestEditor.saveAllVersions()
+    })
+    expect(latestEditor.isPendingVersion('server-1')).toBe(true)
+
+    await openTabMenu('Version 3.0.0')
+
+    expect(await screen.findByText('export.menuTitle')).toBeInTheDocument()
+    expect(screen.queryByText('tabMenu.deleteTitle')).not.toBeInTheDocument()
   })
 
   it('shows "New version" as the first element of the tab bar and starts an empty version on the left', async () => {
@@ -263,7 +391,7 @@ describe('StructureDefinition', () => {
     expect(screen.getByTestId('newVersionButton')).toBeInTheDocument()
   })
 
-  it('disables "New version" while the versions are saved', async () => {
+  it('disables "New version" and delete while the versions are saved', async () => {
     vi.mocked(apiRequest).mockImplementation(({ endpoint, method }) => {
       if (method !== 'GET') return new Promise(() => {}) as ReturnType<typeof apiRequest>
       const versionId = endpoint.split('/').at(-1)!
@@ -278,5 +406,10 @@ describe('StructureDefinition', () => {
     })
 
     await waitFor(() => expect(screen.getByTestId('newVersionButton')).toBeDisabled())
+    await openTabMenu('Version 2.0.0')
+    expect(await screen.findByRole('menuitem', { name: /tabMenu.deleteTitle/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
   })
 })

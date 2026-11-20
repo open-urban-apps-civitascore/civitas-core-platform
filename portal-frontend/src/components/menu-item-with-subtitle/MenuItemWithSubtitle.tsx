@@ -8,17 +8,24 @@ interface MenuItemWithSubtitleProps {
   icon: LucideIcon
   title: string
   subtitle: string
+  isDisabled?: boolean
+  isDestructive?: boolean
   onSelect: () => void
 }
 
 export const MenuItemWithSubtitle = (props: MenuItemWithSubtitleProps) => {
-  const { icon: Icon, title, subtitle, onSelect } = props
+  const { icon: Icon, title, subtitle, isDisabled = false, isDestructive = false, onSelect } = props
 
   return (
-    <DropdownMenuItem onSelect={onSelect} className="items-start gap-3">
+    <DropdownMenuItem
+      variant={isDestructive ? 'destructive' : 'default'}
+      disabled={isDisabled}
+      onSelect={onSelect}
+      className="items-start gap-3"
+    >
       <Icon className="mt-0.5" />
       <span className="flex flex-col">
-        <span className="font-semibold">{title}</span>
+        <span className={isDestructive ? undefined : 'font-semibold'}>{title}</span>
         <span className="text-xs text-muted-foreground">{subtitle}</span>
       </span>
     </DropdownMenuItem>
