@@ -1074,12 +1074,27 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 
 - **X4-1:** `curl -sS --fail -o /dev/null` for the PUT of global rules and plugin configurations; the Job log shows no Admin API answer with secrets. This was also the case for the plugin sets of the portal before this change.
 - **X4-2, C4-1:** the edge test repeats the request every 3 s until the checker has its node in the control API, for the healthy and for the 503 upstream object.
-- **C4-2, X4-3:** a request counts only when the upstream answers itself (404 with `"not-found"`, configurable per route with `healthCheck.expectStatus`, `expectBody`); 502, 503, 403 and the APISIX 404 are repeated and end with a `WARNING`. New hook Job `service-gateway-upstream-check` in the gateway chart (post-install, post-upgrade, image of the configuration Job, no token, `activeDeadlineSeconds: 240`).
+- **C4-2, X4-3:** a request counts only when the upstream answers itself (404 with `"not-found"`, configurable per route with `healthCheck.expectStatus`, `expectBody`); 502, 503, 403 and the APISIX 404 are repeated and end with a `WARNING`. New hook Job `service-gateway-upstream-check` in the gateway chart (post-install, post-upgrade, image `alpine/curl` of `components/apisix/images.yaml`, no token).
 - **X4-4, C4-3:** the removal list reads the ids as text (top-level keys, quoted or not, and `upstreamId` lines), not as YAML.
 - **X4-5, X4-6:** an empty `podSelector` or `ports` of a module target, and two modules with the same secret environment variable, stop the rendering.
 - **X4-7:** not a finding of this work item: APISIX logs the full request line (with the query string) on all routes since before this change. Proposal for a work item: an access log format of APISIX without the query string, or with the query string masked.
 - **C4-4:** README: a module that serves `/v1/<module>` without a slash needs a route for it. **C4-5:** texts of section 12 and of the MR corrected.
 - **Tests:** the Job script and the hook script with a fake `curl` (gateway 404: started; 502, 503, 403, APISIX 404, no answer: `WARNING`); the removal list with an `if`/`else` block, a quoted key and a `}` inside an action; `helm template` of the new `fail` cases; `pre-commit` green. Edge test pipeline 3091872154: 16 of 16 passed, 7 probes on `/health`.
+
+#### Fixes after the fifth verification (2026-11-20)
+
+> AI:AMBER. Findings of round 5 in section 13.
+
+- **C5-1, X5-1:** both start loops wait for the real answer of the gateway: 404 with the problem type `urn:civitas:error:not-found` (the gateway has no JSON value `"not-found"`). Tested with the body of the gateway jar (started locally) in the fake `curl`; the edge test now also starts the image of the deployment and checks that its answer on `/upstream-check` has this status and type.
+- **C5-2, X5-2:** the hook Job tries 25 times; worst case 260 s, below `activeDeadlineSeconds` (280 s) and the Helm timeout (300 s).
+- **C5-3, X5-4:** a port entry of a module target without a port stops the rendering.
+- **X5-3:** the removal list allows spaces before the colon of an id and of `upstreamId`.
+- **X5-5:** `healthCheck.expectBody` allows only letters, digits, space and `: . _ / -`.
+- **X5-6:** the edge test checks the answer that both loops wait for, with the real gateway; the loops themselves are tested in the deployment repository with the real answer. The edge test does not render the charts of the deployment (another repository).
+- **C5-4:** text corrected: the hook Job uses the image `alpine/curl` of `components/apisix/images.yaml` (the configuration Job uses the default of its chart, as before this change).
+- **Low, open:** the hook Job runs with the default ServiceAccount of the namespace, without a token; the images are pinned by tag, not by digest (F-12).
+- The 503 case of the edge test uses its own target (`frost-echo`), because two checkers on the same node shared the target in APISIX and the case was not repeatable.
+- **Tests:** fake `curl` with the real body of the gateway: started; 502, 503, 403, APISIX 404, no answer: `WARNING`; the new `fail` cases with `helm template`; `pre-commit` green. Edge test pipeline 3091909579: 18 of 18 passed.
 
 ## 13. Verification
 ### civitas-core-platform#2649
@@ -1383,6 +1398,30 @@ Findings (merged):
 - **X4-6 · Medium · Two module names can give the same secret environment variable.**
 - **X4-7 · Medium · The APISIX access log has the query string** (pre-existing, all routes).
 - Low: C4-4, C4-5.
+
+Recommendation: ready for review **no** (both).
+
+#### Round 5
+
+**Date:** 2026-11-20 · **Commits:** ffd12db (civitas-core-deployment), 17c1ab35d (civitas-core-platform) · **Checked by:** Claude (C5-n) and Codex (X5-n), independent, for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-24 | passed | passed |
+| AC-15 | passed, with C5-1 | failed (X5-1, X5-2) |
+| AC-22 | passed | failed (X5-4) |
+
+Round 4: X4-1, X4-6, C4-4, C4-5 fixed; X4-2 to X4-5 partly fixed; X4-7 pre-existing (section 12).
+
+Findings (merged):
+
+- **C5-1 Medium, X5-1 High · Both start loops reject the real 404 of the gateway** (they searched `"not-found"`, the gateway sends the type `urn:civitas:error:not-found`).
+- **C5-2 Low, X5-2 High · The hook Job can pass its deadline and fail the Helm release.**
+- **C5-3 Low, X5-4 Medium · A port entry without a port allows all ports.**
+- **X5-3 · Medium · The removal list misses an id with a space before the colon.**
+- **X5-5 · Medium · A quote in `expectBody` breaks the shared Job.**
+- **X5-6 · Medium · The edge test does not run the start logic of the deployment.**
+- Low: C5-4.
 
 Recommendation: ready for review **no** (both).
 
