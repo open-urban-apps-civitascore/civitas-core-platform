@@ -90,7 +90,7 @@ for i in $(seq 1 30); do
   sleep 3
 done
 if [ "${PROBES%.*}" -gt 1 ]; then
-  pass "AC-15 APISIX probes /health of the real gateway (${PROBES%.*} requests counted by the gateway)"
+  pass "AC-15 APISIX probes /health of the real gateway ($(( ${PROBES%.*} - 1 )) probes counted by the gateway, besides the one request of this test)"
 else fail "AC-15 probes on the real gateway" "the gateway counted ${PROBES} requests on /health"; fi
 
 # --- AC-15 (first, before any request on a module route) ---
