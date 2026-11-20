@@ -134,7 +134,7 @@
         "apiCalls": {
           "type": ["array", "null"],
           "items": { "$ref": "#/$defs/HttpApiCall" },
-          "description": "The API calls. A source node names the one it reads by 'apiCallName'."
+          "description": "The API calls. A source node names the one it reads by 'apiCallId'."
         }
       }
     },
@@ -202,7 +202,14 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "id":              { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "description": "Identifier of the API call, unique within the DataSource and kept across renames. Model Forge assigns it to a call that has none." },
         "name":            { "type": ["string", "null"], "description": "Name of the API call, unique within the DataSource." },
+        "element": {
+          "type": ["string", "null"],
+          "description": "Versioned CORE URN of the DataStructure that describes the payload of this API call. Null or absent uses the DataSource's 'element'.",
+          "pattern": "^urn:core:[^:]+:[^:]+:(datastructure|element):[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$",
+          "x-core-ref": { "type": "urn:core:type:DataStructure" }
+        },
         "method":          { "enum": ["GET", "POST", "PATCH", "PUT", "DELETE"], "description": "HTTP method; absent is GET. Only POST, PATCH and PUT send a 'body'." },
         "path":            { "type": ["string", "null"], "description": "Path relative to 'baseUrl', starting with '/'." },
         "queryParameters": { "type": ["array", "null"], "items": { "$ref": "#/$defs/HttpParameter" }, "description": "Query parameters, in clear text." },

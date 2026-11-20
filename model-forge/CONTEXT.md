@@ -103,3 +103,15 @@ belonging to several cannot. A Data Structure's memberships are not counted: a D
 groups it, and the Mapping or Data Sink that uses it holds the version it uses. A membership change
 revises the Data Set's current version in place.
 _Avoid_: dataset link, containment
+
+**Part**:
+An object inside one document that other documents name on its own, such as an API call of a Data
+Source. The registry gives every part a key that stays across renames: a new part gets a new key; only
+when a write has no keys at all, each part takes the key of the stored part with the same name.
+_Avoid_: member (a Data Structure's Elements), item, sub-artifact
+
+**Part reference**:
+A field that names a part of another artifact by its key, such as the API call a Pipeline's source
+node reads. It is checked on every write. A write that removes the part detaches the field from the
+current version of every referrer, in place.
+_Avoid_: member reference, sub-reference

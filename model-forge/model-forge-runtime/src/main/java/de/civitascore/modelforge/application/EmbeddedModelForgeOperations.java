@@ -80,6 +80,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
     private final UrnService urns;
     private final ForeignReferenceResolver foreignReferenceResolver;
     private final VersionLineDeletion versionLineDeletion;
+    private final PartReferences partReferences;
 
     public EmbeddedModelForgeOperations(
         SchemaImportService schemaImportService,
@@ -109,6 +110,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
         this.urns = urns;
         this.foreignReferenceResolver = new ForeignReferenceResolver(registry, urns);
         this.versionLineDeletion = new VersionLineDeletion(registry, dependencyGraph, elementCommandService);
+        this.partReferences = new PartReferences(registry, dependencyGraph);
     }
 
     @Override
@@ -530,6 +532,15 @@ public class EmbeddedModelForgeOperations implements ModelForge {
 
     private ArtifactWriteResult write(String urn, ArtifactKind kind, JsonNode requested, String dataSet,
                                       VersionAssignment assignment) {
+        // Keying parts and detaching references hold the artifact's lock in the write's transaction.
+        if (PartReferences.keysParts(kind)) {
+            return registry.inTransaction(() -> writeContent(urn, kind, requested, dataSet, assignment));
+        }
+        return writeContent(urn, kind, requested, dataSet, assignment);
+    }
+
+    private ArtifactWriteResult writeContent(String urn, ArtifactKind kind, JsonNode requested, String dataSet,
+                                             VersionAssignment assignment) {
         // Stamp the CORE $schema for the opaque payload kinds (Mapping/Pipeline/DataSource/DataSink)
         // so the stored document self-describes and satisfies its schema's required:["$schema"].
         // DataStructure/DataSet keep the JSON-Schema meta-schema $schema they already carry; Element
@@ -549,6 +560,8 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             stamped.put("$schema", schemaUri);
             content = stamped;
         }
+        PartReferences.Keyed keyed = partReferences.key(kind, UrnParser.logicalUrn(urn), content, assignment);
+        content = keyed.content();
         // Mandatory structural validation: every artifact must satisfy the CORE schema for its kind
         // (Element excepted — it is an arbitrary JSON Schema validated on import). No more opt-in.
         List<Diagnostic> violations = coreSchemaValidator.validate(kind, content);
@@ -567,6 +580,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             throw new ValidationFailedException(
                 "Artifact has unresolved x-core-ref foreign keys", unresolvedRefs);
         }
+        partReferences.requireReferencedParts(kind, content);
         // Every write returns the concrete versioned URN (pin) the registry assigned INSIDE the
         // write itself — no read-back, so the pin is correct even when the write runs inside a
         // surrounding, not-yet-committed host transaction.
@@ -598,6 +612,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
         // logical URN — deliberately NOT a resolveReference read-back.
         var pin = new ArtifactId(assigned != null && !assigned.isBlank()
             ? assigned : UrnParser.logicalUrn(urn));
+        partReferences.detach(kind, UrnParser.logicalUrn(urn), keyed.removedKeys());
         // DataSet membership: when the write requested it, link this artifact into the DataSet's
         // manifest (dataset-ref edges). A Pipeline drags its whole reference closure in too — the
         // sources/sinks/mappings it uses and, transitively, their DataStructures. A DataSet manifest
@@ -909,7 +924,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
     }
 
     /** The registry {@code artifact_type} segment for a kind (matches the CORE URN's type segment). */
-    private static String typeSegmentFor(ArtifactKind kind) {
+    static String typeSegmentFor(ArtifactKind kind) {
         return switch (kind) {
             case MAPPING -> "mapping";
             case PIPELINE -> "pipeline";

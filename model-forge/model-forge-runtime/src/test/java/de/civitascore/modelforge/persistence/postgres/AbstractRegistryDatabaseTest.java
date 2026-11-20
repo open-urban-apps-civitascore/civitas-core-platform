@@ -51,10 +51,11 @@ abstract class AbstractRegistryDatabaseTest {
     protected JdbcClient jdbc;
     protected UrnService urns;
     protected PostgresArtifactRegistryClient registry;
+    protected DataSource dataSource;
 
     @BeforeEach
     void openRegistry() {
-        DataSource dataSource = dataSource();
+        dataSource = dataSource();
         migrate(dataSource);
         mapper = new ObjectMapper();
         jdbc = JdbcClient.create(dataSource);
