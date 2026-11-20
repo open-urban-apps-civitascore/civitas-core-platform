@@ -88,6 +88,16 @@ put upstreams/service-gateway '{
     "unhealthy": {"interval": 10, "http_failures": 3, "tcp_failures": 3, "timeouts": 3}}}
 }'
 
+# The real gateway behind APISIX, with the health check values of the chart: the path of the
+# deployment (hook Job through APISIX and the internal route to the gateway) in run-tests.sh.
+put upstreams/service-gateway-real '{
+  "type": "roundrobin", "nodes": {"gateway-real:8080": 1},
+  "timeout": {"connect": 6, "send": 6, "read": 6},
+  "checks": {"active": {"type": "http", "http_path": "/health",
+    "healthy": {"interval": 10, "successes": 2},
+    "unhealthy": {"interval": 10, "http_failures": 3, "tcp_failures": 3, "timeouts": 3}}}
+}'
+
 # A second upstream object, on the other echo (its own target, so that its checker does not share a
 # target with the one of service-gateway), whose probes ask the echo for a 503: shows that a 503 on
 # /health makes the node unhealthy (the echo answers with the status of this request header).
@@ -125,6 +135,8 @@ route service-gateway-edge-closed id:service-gateway "/v1/edge/closed/*" service
 # The internal route of the deployment.
 route service-gateway-upstream-check id:service-gateway "/upstream-check" service-gateway-upstream-check \
   "service-gateway-upstream-check.edge.svc.cluster.local"
+route service-gateway-real-check id:service-gateway-real "/upstream-check" service-gateway-upstream-check \
+  "service-gateway-real-check.edge.svc.cluster.local"
 route service-gateway-down-check id:service-gateway-down "/upstream-check" service-gateway-upstream-check \
   "service-gateway-down-check.edge.svc.cluster.local"
 

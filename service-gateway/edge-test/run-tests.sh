@@ -47,6 +47,52 @@ if [ "$(curl -s -o /dev/null -w '%{http_code}' http://gateway-real:8080/health)"
   pass "AC-15 the gateway answers its health endpoint with 200"
 else fail "AC-15 health endpoint of the gateway" "not 200"; fi
 
+# --- AC-15: the start path of the deployment, through APISIX to the real gateway ---
+# The loop is a copy of the hook Job of the chart (civitas-core-deployment,
+# components/service-gateway/charts/service-gateway/templates/upstream-check-job.yaml); keep them the same.
+APISIX_URL="$GW"
+CHECK_HOST="service-gateway-real-check.edge.svc.cluster.local"
+HOOK_OUT=$(
+  STARTED=false
+  for i in $(seq 1 25); do
+    OUT=$(curl -s --max-time 5 -w '\n%{http_code}' -H "Host: ${CHECK_HOST}" "${APISIX_URL}/upstream-check") || OUT=""
+    CODE=$(echo "${OUT}" | tail -n 1)
+    if [ "${CODE}" = "404" ] && echo "${OUT}" | grep -F -q '"type":"urn:civitas:error:not-found"'; then
+      STARTED=true
+      break
+    fi
+    sleep 3
+  done
+  if [ "${STARTED}" = "true" ]; then
+    for i in $(seq 1 10); do
+      curl -s -o /dev/null --max-time 5 -H "Host: ${CHECK_HOST}" "${APISIX_URL}/upstream-check" || true
+      sleep 1
+    done
+    echo "The gateway answered through APISIX; APISIX queued the health checker in the pods that got the requests"
+  else
+    echo "WARNING: the gateway did not answer through APISIX (last status ${CODE:-none}); the health check starts with a later request on the upstream object"
+  fi
+)
+if echo "$HOOK_OUT" | grep -q "^The gateway answered through APISIX"; then
+  pass "AC-15 the loop of the hook Job gets the answer of the real gateway through APISIX"
+else fail "AC-15 hook loop through APISIX" "$HOOK_OUT"; fi
+# Probes of APISIX on /health of the real gateway, counted by the gateway itself (Prometheus). The
+# requests continue while waiting, as traffic would, because APISIX 3.19 can drop a queued checker.
+health_count() {
+  curl -s http://gateway-real:8081/actuator/prometheus \
+    | awk '/^http_server_requests_seconds_count\{/ && /uri="\/health"/ {sum += $NF} END {print sum + 0}'
+}
+PROBES=0
+for i in $(seq 1 30); do
+  PROBES=$(health_count)
+  [ "${PROBES%.*}" -gt 1 ] && break
+  curl -s -o /dev/null -H "Host: ${CHECK_HOST}" "${APISIX_URL}/upstream-check"
+  sleep 3
+done
+if [ "${PROBES%.*}" -gt 1 ]; then
+  pass "AC-15 APISIX probes /health of the real gateway (${PROBES%.*} requests counted by the gateway)"
+else fail "AC-15 probes on the real gateway" "the gateway counted ${PROBES} requests on /health"; fi
+
 # --- AC-15 (first, before any request on a module route) ---
 # APISIX 3.19 queues the checker of an upstream object with a request on it and creates it in a
 # timer, which can drop the entry; so the request is repeated until the checker has its node, as the
@@ -78,6 +124,7 @@ if start_checker service-gateway-down service-gateway-down-check.edge.svc.cluste
   for i in $(seq 1 30); do
     DOWN=$(checker_status service-gateway-down)
     [ "$DOWN" = unhealthy ] && break
+    curl -s -o /dev/null -H "Host: service-gateway-down-check.edge.svc.cluster.local" "$GW/upstream-check"
     sleep 2
   done
 fi
