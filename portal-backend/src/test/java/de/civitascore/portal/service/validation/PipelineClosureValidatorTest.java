@@ -249,7 +249,6 @@ class PipelineClosureValidatorTest {
     @DisplayName("passes a dataset with no pipelines")
     void noPipelinesIsNothingToValidate() {
       assertThatCode(() -> validator().validate(List.of(), List.of())).doesNotThrowAnyException();
-      assertThatCode(() -> validator().validate(null, List.of())).doesNotThrowAnyException();
     }
   }
 
@@ -448,6 +447,18 @@ class PipelineClosureValidatorTest {
       assertThat(((PipelineClosureValidationException) thrown).getOffendingDataSinkIds())
           .containsExactly(sink.getId());
       assertThat(blockedPipelinesOf(thrown)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("leaves a sink that a participating pipeline writes into to that pipeline's walk")
+    void skipsASinkOfAParticipatingPipeline() {
+      DataSink sink = sink(SINK_URN);
+      sink.getPipelines().add(pipeline(pipelineId, PIPELINE_URN));
+      closureOf(PIPELINE_URN, Set.of(), Set.of());
+
+      validator().validate(List.of(), List.of(sink));
+
+      verify(modelRegistryGateway, never()).closure(eq(SINK_URN), anyInt());
     }
 
     @Test

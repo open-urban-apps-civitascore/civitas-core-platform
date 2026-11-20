@@ -37,8 +37,9 @@ import org.springframework.stereotype.Component;
  * follows the recorded references. Pipeline content is never parsed, and a Dataset member that no
  * flow reaches does not block it.
  *
- * <p>Every Data sink given is walked from its configuration as well, because the release provisions
- * the storage of every active Data sink, also one that no Pipeline writes into.
+ * <p>A Data sink that no participating Pipeline writes into is walked from its configuration as
+ * well, because the release provisions the storage of every active Data sink. The others are
+ * reached through their Pipeline, where the Data source exemption applies.
  *
  * <p>Every Data source of a participating Pipeline must be AVAILABLE. Every registry artifact must
  * resolve. An artifact with a Data structure version row must also be released, and readable unless
@@ -63,7 +64,7 @@ public class PipelineClosureValidator {
    *
    * @param pipelines the Data Set's pipelines; one with no stored model yet contributes no flow
    * @param dataSinks the Data Set's sinks whose storage the release provisions; one with no stored
-   *     configuration contributes nothing
+   *     configuration, or one that a participating Pipeline writes into, is not walked on its own
    * @throws PipelineClosureValidationException naming every pipeline and sink that blocks, so one
    *     attempt reports them all
    */
@@ -72,7 +73,7 @@ public class PipelineClosureValidator {
     // same structure, and each decision otherwise reads the caller's Assignments again.
     Map<UUID, Boolean> structureReadability = new HashMap<>();
     List<UUID> offendingPipelines = new ArrayList<>();
-    for (Pipeline pipeline : Objects.requireNonNullElse(pipelines, List.<Pipeline>of())) {
+    for (Pipeline pipeline : pipelines) {
       if (isBlank(pipeline.getModelUrn())) {
         continue;
       }
@@ -90,6 +91,7 @@ public class PipelineClosureValidator {
     List<UUID> offendingDataSinks = new ArrayList<>();
     for (DataSink dataSink : dataSinks) {
       if (!isBlank(dataSink.getConfigurationUrn())
+          && dataSink.getPipelines().stream().allMatch(pipeline -> isBlank(pipeline.getModelUrn()))
           && closureBlocks(
               "data sink " + dataSink.getId(),
               dataSink.getConfigurationUrn(),

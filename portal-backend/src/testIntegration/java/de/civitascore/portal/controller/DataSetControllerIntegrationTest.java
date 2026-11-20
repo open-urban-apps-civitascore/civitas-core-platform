@@ -11,6 +11,7 @@ import de.civitascore.portal.messaging.saga.SagaResultPayload;
 import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.ConnectorType;
 import de.civitascore.portal.model.embedded.DataSetStatus;
+import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
@@ -2285,7 +2286,8 @@ class DataSetControllerIntegrationTest
         allowedScopes.setPoolIds(Set.of(pool.getId()));
         txTemplate.executeWithoutResult(status ->
             pipelineClosureValidator.validate(
-                dataSetRepository.findById(dataSetId).orElseThrow().getPipelines(), List.of()));
+                dataSetRepository.findById(dataSetId).orElseThrow().getPipelines(),
+                dataSinkRepository.findByDataSetIdAndState(dataSetId, DataSinkState.ACTIVE)));
       } finally {
         SecurityContextHolder.clearContext();
         RequestContextHolder.resetRequestAttributes();
@@ -2320,8 +2322,11 @@ class DataSetControllerIntegrationTest
       DataSet dataSet =
           portalData.dataSet(b -> b.dataPool(pool).dataSetStatus(DataSetStatus.READY));
       Pipeline pipeline = portalData.pipeline(dataSet, b -> b.dataSources(Set.of(dataSource)));
-      DataSink frostSink =
-          portalData.attachSinkConfiguration(portalData.dataSink(dataSet, pipeline), Map.of());
+      DataSink sink =
+          portalData.attachSinkConfiguration(
+              portalData.dataSink(
+                  dataSet, pipeline, postgis -> postgis.setDataSinkType(DataSinkType.POSTGIS)),
+              Map.of("tableName", "readings", "element", version.getModelUrn()));
       portalData.attachPipelineDefinition(
           pipeline,
           Map.of(
@@ -2344,7 +2349,7 @@ class DataSetControllerIntegrationTest
                       "label",
                       "Sink",
                       "sinkRef",
-                      frostSink.getConfigurationUrn())),
+                      sink.getConfigurationUrn())),
               "edges",
               List.of(Map.of("id", "edge-1", "source", "src-1", "target", "sink-1"))),
           createSampleStyles());
