@@ -88,10 +88,11 @@ put upstreams/service-gateway '{
     "unhealthy": {"interval": 10, "http_failures": 3, "tcp_failures": 3, "timeouts": 3}}}
 }'
 
-# A second upstream object on the same echo, whose probes ask the echo for a 503: shows that a 503 on
+# A second upstream object, on the other echo (its own target, so that its checker does not share a
+# target with the one of service-gateway), whose probes ask the echo for a 503: shows that a 503 on
 # /health makes the node unhealthy (the echo answers with the status of this request header).
 put upstreams/service-gateway-down '{
-  "type": "roundrobin", "nodes": {"gateway-echo:8080": 1},
+  "type": "roundrobin", "nodes": {"frost-echo:8080": 1},
   "timeout": {"connect": 6, "send": 6, "read": 6},
   "checks": {"active": {"type": "http", "http_path": "/health",
     "req_headers": ["x-set-response-status-code: 503"],
