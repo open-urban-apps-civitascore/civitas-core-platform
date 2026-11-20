@@ -43,7 +43,8 @@ import org.springframework.stereotype.Component;
  * its versions is.
  *
  * <p>A Dataset counts as released until its unrelease saga completes, because a failed saga
- * restores it to AVAILABLE.
+ * restores it to AVAILABLE. A Data sink counts as released while its Dataset does, and also while
+ * its storage is provisioned.
  *
  * <p>A referrer the platform keeps no row for counts as released: the unrelease it guards then
  * fails closed.

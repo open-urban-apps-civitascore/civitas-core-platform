@@ -413,7 +413,8 @@ public class DataStructureVersionService
    * @param id the version ID
    * @return the unreleased version
    * @throws InvalidInputException if version is already DRAFT
-   * @throws ResourceInUseException if a released entity references the version
+   * @throws ResourceInUseException if a released entity or a provisioned Data sink references the
+   *     version
    */
   @Transactional
   DataStructureVersion unrelease(UUID id) {
