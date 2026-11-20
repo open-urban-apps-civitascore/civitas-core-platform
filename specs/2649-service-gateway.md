@@ -1239,6 +1239,13 @@ Codex part of round 12 (after the Codex workspace had credits again):
 - **X17-3:** the values of the APISIX configuration quote the route and plugin ids, so an id such as `'0123'` stays a text and matches `createdBy`.
 - **Tests:** an APISIX-only list with `globalRules: null` renders the Job with the 5 DELETE calls; a creator route from another Add-on (stops); a valid Add-on pair, a stale `apisixRouteOwners` value, an inactive template branch, a templated route id with a helper and a quoted id `'0123'` (render); the id `'0123'` without `healthCheck` (stops); on and off render byte-identical to `810131c`; the six environments render.
 
+#### Fixes after the eighteenth verification (2026-11-20)
+
+> AI:AMBER. Findings of round 18 in section 13.
+
+- **X18-1 (High), C18-1:** the second rendering of the route files in the APISIX configuration values (round 17) is removed: it resolved relative paths from another directory and used other values than the route collection. Instead, the route collection `defaults/environment/apisix-routes.yaml.gotmpl` renders each component on its own, with the same helper, values and paths as before, and adds `ownerComponent` to each route. The chart checks that the `createdBy` route has the `ownerComponent` of the upstream owner. Only the fields that the consumers read are used (Job, Ingress hosts, Keycloak and NiFi values), so the new field changes no output.
+- **Tests:** an Add-on route that reads its URI with `readFile` (renders, also with its own upstream); a creator route from another Add-on (stops); a creator route only in an inactive branch (stops, as the route does not exist); a creator route only in `rawValues` (stops, no `ownerComponent`); a valid pair and the id `'0123'` (render); on and off render byte-identical to `810131c`; the six environments render.
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1783,6 +1790,21 @@ Round 16: C16-1 fixed; X16-1 fixed (Codex: partly, see X17-2). MR pipeline on `8
 Findings: X17-1 Medium (no Job, so no delete, when nothing else is to write), X17-2 Medium and C17-1 Low (the route owner map was an environment value that an environment can replace), X17-3 Medium (an unquoted route id `0123` became the number 83). All fixed (section 12).
 
 Recommendation: Claude yes; Codex no. Open: the cluster test of the network part of AC-15.
+
+#### Round 18
+
+**Date:** 2026-11-20 · **Commits:** ee5da5b (civitas-core-deployment), 4c67bbe69 (civitas-core-platform) · **Checked by:** Claude (C18-n) and Codex (X18-n) for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed | passed |
+| AC-15 | partly passed (network part needs a cluster) | not testable without a cluster |
+
+Round 17: X17-1, X17-3 fixed; X17-2 and C17-1 fixed, but the fix brought C18-1 and X18-1. MR pipeline on `ee5da5b` green.
+
+Findings: X18-1 High (an Add-on route that reads a relative file stopped the APISIX render, also with the gateway off), C18-1 Medium (the `createdBy` check rendered the routes with other values than the route collection). Both fixed (section 12).
+
+Recommendation: Claude yes with C18-1 open; Codex no (X18-1). Open: the cluster test of the network part of AC-15.
 
 ## 14. Delivery
 
