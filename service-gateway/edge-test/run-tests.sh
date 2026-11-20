@@ -33,35 +33,38 @@ VALID=$(token edge-client)
 [ -n "$VALID" ] && [ "$VALID" != "null" ] || { echo "No token from Keycloak"; exit 1; }
 
 # --- AC-15 (first, before any request on a module route) ---
-# The internal route alone must start the checker of the upstream object, as the configuration Job
-# does it. checker_status <upstream id>: the status of its node in the control API.
+# APISIX 3.19 queues the checker of an upstream object with a request on it and creates it in a
+# timer, which can drop the entry; so the request is repeated until the checker has its node, as the
+# configuration Job and the hook Job of the gateway do it. The control API lists an upstream with
+# checks also without a checker, then with no nodes.
+# checker_status <upstream id>: the status of its node in the control API ("" = no checker yet).
 checker_status() {
   curl -s http://apisix:9090/v1/healthcheck \
     | jq -r --arg id "$1" '[.[]? | select(.name == "/apisix/upstreams/" + $id) | .nodes[]?.status] | join(",")' 2>/dev/null
 }
-OUT_CHECK=$(curl -s -w '\n%{http_code}' -H "Host: service-gateway-upstream-check.edge.svc.cluster.local" "$GW/upstream-check")
-STATUS=${OUT_CHECK##*$'\n'}
-BODY=${OUT_CHECK%$'\n'*}
-if [ "$(echo_name)" = gateway ]; then
-  CHECK=""
+# start_checker <upstream id> <host of its route>: requests every 3 s until the checker exists.
+start_checker() {
   for i in $(seq 1 20); do
-    CHECK=$(checker_status service-gateway)
-    [ -n "$CHECK" ] && break
+    OUT_CHECK=$(curl -s -w '\n%{http_code}' -H "Host: $2" "$GW/upstream-check")
+    BODY=${OUT_CHECK%$'\n'*}
+    [ -n "$(checker_status "$1")" ] && return 0
+    sleep 3
+  done
+  return 1
+}
+if start_checker service-gateway service-gateway-upstream-check.edge.svc.cluster.local \
+   && [ "$(echo_name)" = gateway ] && [ "$(checker_status service-gateway)" = healthy ]; then
+  pass "AC-15 requests on the internal route alone start the active check of the upstream object"
+else fail "AC-15 internal route" "checker status '$(checker_status service-gateway)', echo $(echo_name)"; fi
+# A 503 on /health makes the node unhealthy (thresholds of the chart: 3 failures, 10 s).
+DOWN=""
+if start_checker service-gateway-down service-gateway-down-check.edge.svc.cluster.local; then
+  for i in $(seq 1 30); do
+    DOWN=$(checker_status service-gateway-down)
+    [ "$DOWN" = unhealthy ] && break
     sleep 2
   done
-  if [ "$CHECK" = healthy ]; then
-    pass "AC-15 the internal route alone starts the active check of the upstream object (node healthy)"
-  else fail "AC-15 internal route" "checker status '$CHECK'"; fi
-else fail "AC-15 internal route" "status $STATUS, echo $(echo_name)"; fi
-# A 503 on /health makes the node unhealthy (thresholds of the chart: 3 failures, 10 s; wait up to
-# 90 s, because the checker starts with the request and needs three probes).
-curl -s -o /dev/null -H "Host: service-gateway-down-check.edge.svc.cluster.local" "$GW/upstream-check"
-DOWN=""
-for i in $(seq 1 45); do
-  DOWN=$(checker_status service-gateway-down)
-  [ "$DOWN" = unhealthy ] && break
-  sleep 2
-done
+fi
 if [ "$DOWN" = unhealthy ]; then
   pass "AC-15 a 503 on /health makes the node unhealthy"
 else fail "AC-15 unhealthy transition" "checker status '$DOWN'"; fi
