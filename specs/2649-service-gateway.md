@@ -1173,6 +1173,16 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - Section 8 names that the routes of a switched-off module stay in APISIX; section 12 names the decision on the Secret.
 - **Tests:** on and off render with an undeclared upstreamId (stops) and an example in a folded description (ignored); secret key `12345`; existing routes unchanged; `pre-commit` green. Edge test pipeline 3092102550: 23 of 23 passed (with the OPA outage).
 
+#### Fixes after the twelfth verification (2026-11-20)
+
+> AI:AMBER. Findings of round 12 in section 13 (Claude only).
+
+- **C12-1:** a `secretName` or `key` that YAML reads as a number stops the rendering, with a hint to quote it.
+- **C12-2:** the `upstreamId` check reads `apisix-upstreams.yaml` of every component in the list; its message names the file.
+- **C12-3:** the internal route `service-gateway-upstream-check` has the same `limit-conn` as the module routes.
+- **C12-4:** MR description updated.
+- **Tests:** `helm template` with a key `0123` (stops) and `"0123"` (renders); on and off render of the APISIX configuration; `pre-commit` green. MR pipeline on `ba8e82f`: success. Edge test pipeline 3092123665: 23 of 23 passed.
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1624,6 +1634,21 @@ Findings (merged):
 - Low: C11-2 (MR text).
 
 Recommendation: Claude ready for review yes; Codex no.
+
+#### Round 12
+
+**Date:** 2026-11-20 · **Commits:** 068f01d (civitas-core-deployment), 6f0bafa38 (civitas-core-platform) · **Checked by:** Claude (C12-n) for Andreas Linneweber. The Codex run did not take place: the Codex workspace had no credits left.
+
+| AC | Claude |
+|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed |
+| AC-15 | partly passed (network part needs a cluster) |
+
+Round 11: X11-1, C11-1, X11-3 fixed; X11-2, C11-2 partly fixed (C12-1, C12-4).
+
+Findings: only Low — C12-1 (number-like secret references), C12-2 (`upstreamId` only for the optional components), C12-3 (no `limit-conn` on the internal route), C12-4 (MR text). All four fixed (section 12).
+
+Recommendation (Claude): ready for review yes. Open: the second check by Codex for this round; the cluster test of the network part of AC-15.
 
 ## 14. Delivery
 
