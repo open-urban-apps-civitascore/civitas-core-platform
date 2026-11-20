@@ -226,8 +226,11 @@ if [ "$GW_NAME" = gateway ] && [ "$(echo_name)" = frost ]; then
 else fail "AC-24 priority" "module path -> $GW_NAME, other path -> $(echo_name)"; fi
 
 # --- AC-3 ---
+# APISIX itself must answer ("Route Not Found"): a 404 of an upstream (an echo, or the gateway with its
+# RFC 9457 problem) would mean that the request reached it.
 call /health
-if [ "$STATUS" = 404 ] && [ "$(echo_name)" = none ]; then
+if [ "$STATUS" = 404 ] && [ "$(echo_name)" = none ] && echo "$BODY" | grep -q "Route Not Found" \
+   && ! echo "$BODY" | grep -q "urn:civitas"; then
   pass "AC-3 /health is not reachable through APISIX"
 else fail "AC-3 /health" "status $STATUS, echo $(echo_name)"; fi
 
