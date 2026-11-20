@@ -80,7 +80,7 @@ class PartReferencesDatabaseTest extends AbstractRegistryDatabaseTest {
         assertThat(ids).hasSize(2).doesNotContainNull().doesNotHaveDuplicates();
         List<String> after = apiCallIds(source);
         assertThat(after.subList(0, 2)).containsExactly(ids.get(1), ids.get(0));
-        assertThat(after.get(2)).isNotIn(ids);
+        assertThat(after.get(2)).isNotNull().isNotIn(ids);
     }
 
     @Test
@@ -140,6 +140,19 @@ class PartReferencesDatabaseTest extends AbstractRegistryDatabaseTest {
             .isInstanceOf(ValidationFailedException.class);
         assertThatThrownBy(() -> modelForge.overwriteVersion(new OverwriteVersionCommand(new ArtifactId(source),
                 ArtifactKind.DATA_SOURCE, httpSource(call(id, "Forecast") + "," + call(id, "Archive")), null)))
+            .isInstanceOf(ValidationFailedException.class);
+        assertThat(apiCallIds(source)).containsExactly(id);
+    }
+
+    @Test
+    @DisplayName("An API call id that is not a text is refused, so it cannot detach a Pipeline")
+    void nonTextApiCallIdIsRefused() {
+        String source = createSource(calls("Forecast"));
+        String id = apiCallIds(source).getFirst();
+
+        assertThatThrownBy(() -> modelForge.overwriteVersion(new OverwriteVersionCommand(new ArtifactId(source),
+                ArtifactKind.DATA_SOURCE, httpSource("{\"id\": 17, \"name\": \"Forecast v2\", \"path\": \"/forecast\"}"),
+                null)))
             .isInstanceOf(ValidationFailedException.class);
         assertThat(apiCallIds(source)).containsExactly(id);
     }

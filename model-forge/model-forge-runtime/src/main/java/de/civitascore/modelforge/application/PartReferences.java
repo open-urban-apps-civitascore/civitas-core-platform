@@ -63,6 +63,7 @@ final class PartReferences {
 
     static final String DUPLICATE_KEY = "part-key-duplicate";
     static final String UNKNOWN_KEY = "part-key-unknown";
+    static final String INVALID_KEY = "part-key-invalid";
     static final String UNKNOWN_PART = "part-reference-unknown";
 
     private static final List<Parts> PARTS = List.of(API_CALLS);
@@ -130,6 +131,11 @@ final class PartReferences {
             }
             String path = "/" + parts.collection() + "/" + i + "/" + parts.key();
             String key = text(part, parts.key());
+            if (key == null && part.has(parts.key())) {
+                problems.add(new Diagnostic(DiagnosticSeverity.ERROR,
+                    "A key must be a non-blank text; a new part comes without a key", INVALID_KEY, path));
+                continue;
+            }
             if (key == null) {
                 String matched = given.isEmpty() ? storedKeyByMatch.get(text(part, parts.matchField())) : null;
                 key = matched != null && !keys.contains(matched) ? matched : UUID.randomUUID().toString();
