@@ -110,7 +110,7 @@ else fail "AC-15 probes on the real gateway after the hook loop" "the gateway co
 # timer, which can drop the entry; so the request is repeated until the checker has its node, as the
 # configuration Job and the hook Job of the gateway do it. The control API lists an upstream with
 # checks also without a checker, then with no nodes. A node in the control API does not prove that
-# probes run; the CI job counts the probes on /health in the log of the gateway echo.
+# probes run; the proof is the count at the real gateway above.
 # checker_status <upstream id>: the status of its node in the control API ("" = no checker yet).
 checker_status() {
   curl -s http://apisix:9090/v1/healthcheck \
@@ -143,7 +143,7 @@ if start_checker service-gateway-down service-gateway-down-check.edge.svc.cluste
 fi
 # Information only, not counted: in some runs APISIX 3.19 lists the checker with its node in the
 # control API but sends no probe (root cause unknown). The transition itself is APISIX behaviour; the
-# proof that probes run is the probe count of the CI job on the gateway echo.
+# proof that probes run is the count at the real gateway above.
 if [ "$DOWN" = unhealthy ]; then
   echo "INFO  AC-15 a 503 on /health made the node unhealthy"
 else
@@ -229,6 +229,29 @@ call /health
 if [ "$STATUS" = 404 ] && [ "$(echo_name)" = none ]; then
   pass "AC-3 /health is not reachable through APISIX"
 else fail "AC-3 /health" "status $STATUS, echo $(echo_name)"; fi
+
+# --- AC-14: the DELETE path of the APISIX configuration Job, against APISIX 3.19 ---
+# With the gateway off, the Job deletes routes and services, then upstream objects, then plugin
+# configurations, and accepts 200 and 404. First for ids that do not exist (every installation
+# without the gateway), then for entries that exist, in the order of the Job.
+ADMIN="http://apisix:9180/apisix/admin"
+del() { curl -s -o /dev/null -w '%{http_code}' -X DELETE "$ADMIN/$1" -H "X-API-KEY: edge-test-admin-key"; }
+CODES="$(del routes/sg-removed-none) $(del services/sg-removed-none) $(del upstreams/sg-removed-none) $(del plugin_configs/sg-removed-none)"
+OK=true
+for c in $CODES; do case "$c" in 200|404) ;; *) OK=false ;; esac; done
+if [ "$OK" = true ] && [ "$(echo "$CODES" | wc -w)" = 4 ]; then
+  pass "AC-14 DELETE of absent APISIX entries gives 200 or 404 ($CODES)"
+else fail "AC-14 DELETE of absent entries" "$CODES"; fi
+CODES=""
+for id in service-gateway-upstream-check service-gateway-edge-open service-gateway-edge-closed \
+          service-gateway-real-check service-gateway-down-check; do
+  CODES="$CODES $(del routes/$id) $(del services/$id)"
+done
+CODES="$CODES $(del upstreams/service-gateway) $(del plugin_configs/service-gateway-upstream-check) $(del plugin_configs/service-gateway)"
+CODES=${CODES# }
+if [ "$CODES" = "200 200 200 200 200 200 200 200 200 200 200 200 200" ]; then
+  pass "AC-14 DELETE in the order of the Job removes routes, services, the upstream object and a plugin configuration"
+else fail "AC-14 DELETE in the order of the Job" "$CODES"; fi
 
 echo "Passed: $PASSED, failed: $FAILED"
 [ "$FAILED" = 0 ]
