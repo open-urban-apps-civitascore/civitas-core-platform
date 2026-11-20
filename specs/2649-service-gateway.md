@@ -504,6 +504,8 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 | 2026-11-19 | With Linkerd, the application port of the gateway gets a Linkerd `Server` with an `AuthorizationPolicy` for the mesh identity of APISIX only; `Authorization` is removed after the token check; the ports 8080 and 8081 are fixed | Second verification of #413 (C2-1, X2-2): every meshed connection arrives on the proxy port 4143, so a NetworkPolicy cannot separate 8080 from 8081, and the rule for a meshed Prometheus opened 8080 to it. The gateway needs only the claims, not the token (X2-4). The upstream and the policies use the ports (X2-6). Also closes F-13 of round 1 | Developer (Andreas Linneweber) |
 | 2026-11-19 | Under Linkerd, the policy at a module target opens the proxy port 4143 of the target pods to the gateway; which port of the target the gateway reaches is limited by the mesh policy of the target component, not by the gateway chart. A module whose target has more than one listener brings a Linkerd `Server` in the target component | Third verification of #413 (X3-4): a `Server` of the gateway chart on the target would apply to all clients of the target | Developer (Andreas Linneweber) |
 | 2026-11-19 | The checker of the APISIX health check starts per APISIX pod with the first request on the upstream object; the configuration Job reaches some pods (first request, then ten more through the Service), the others start it with the next request on a route of the gateway. Accepted, because the check does not steer the traffic (entry above) | Third verification of #413 (X3-1): a checker in every pod at once needs the APISIX pods as targets of the Job, which have no stable address for it | Developer (Andreas Linneweber) |
+| 2026-11-19 | A hook Job of the gateway chart (`service-gateway-upstream-check`, post-install and post-upgrade) sends requests through APISIX and the internal route until the gateway answers, so that APISIX starts the health check also on the first sync, where the APISIX configuration Job runs before the gateway exists. A request counts only when the gateway itself answers (its 404 problem) | Fourth verification of #413 (C4-1, C4-2, X4-3): APISIX 3.19 queues a checker only with a request that reaches the upstream, and its timer can drop it | Developer (Andreas Linneweber) |
+| 2026-11-19 | The APISIX configuration Job does not print the answers of the Admin API for global rules and plugin configurations | Fourth verification (X4-1): the answers hold the client and session secrets of the plugin configurations. Also true for the plugin sets of the portal before this change | Developer (Andreas Linneweber) |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->
@@ -749,7 +751,7 @@ flowchart LR
 | AC-19 | E2E (dev environment and deployment) | The API test stack of the dev environment (APISIX, Keycloak, OPA) puts the plugin configuration of the gateway in front of an echo service: valid token gives `X-Userinfo` of the caller and the scope headers of OPA; no token gives no `X-Userinfo` when OPA allows `anonymous`, and 401 when it does not; invalid or expired token gives 401 and the echo service gets no request; forged `X-Userinfo` and scope headers are removed. The deployment check shows the plugin configuration on the module routes in the APISIX admin API. |
 | AC-20 | Integration | POST route of the test module declared as a read: Operation `read` in the access log, no `started` entry, no 503 when stdout fails; body above the limit gives 413. |
 | AC-21 | Integration | Start test with settings of the test module (a value and a CORS origin): the module gets its value; the origin works on its CORS route; settings for a module that is not in the image stop the start; a required dependency of the test module that is down makes the readiness not ready. |
-| AC-22 | E2E (deployment) and integration | `helmfile template` with values of two test modules, one of them off: the environment of the gateway has the settings of both modules in the image; the Secret and the network policy at the target exist only for the module that is on. Integration (SG-1, AC-21): the settings object of a module has only its own values. All modules run in one JVM, so this is a rule of the contract, not a security boundary (contract 9). |
+| AC-22 | E2E (deployment) and integration | `helmfile template` with values of two test modules, one of them off: the gateway gets the settings, the secret reference and the network policy at the target only for the module that is on (changed on 2026-11-19 with AC-22). Integration (SG-1, AC-21): the settings object of a module has only its own values. All modules run in one JVM, so this is a rule of the contract, not a security boundary (contract 9). |
 | AC-23 | Integration | Route of the test module with its own renderer: 401, 403 (scope header missing), 405, 413 and a container error (header above the limit) come in the format of the renderer with the status of the core and without details; other routes stay RFC 9457; a renderer that throws gives RFC 9457. |
 | AC-24 | E2E (dev environment and deployment) | API test stack: a route `/v1/*` without priority to an echo service "FROST" and a module route `/v1/<module>/*` with the priority of the chart to an echo service "gateway": the module path reaches "gateway", another `/v1/` path reaches "FROST". `helmfile template`: the module routes have a priority above the FROST route. |
 | Edge cases | Unit and integration | Same prefix twice, reserved path, XML with an external entity or a DTD (400), scope header missing or invalid (403), write on a read-only route. |
@@ -1008,7 +1010,7 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 **Deviations from the design**
 
 - **Switch:** the component is off because it is not in the list `components` of `global.yaml`, not through a value `service-gateway.service-gateway.enabled: false`. Routes, plugin configurations, network policies and secrets come from static files per listed component; a value `enabled: false` would still create the APISIX route and upstream and break AC-14. The list is the switch of the repository for all components.
-- **Removal of forged headers:** no `serverless-pre-function` and no `proxy-rewrite` in the plugin sets. Since the design, `develop` has the global rule `strip-forged-identity-headers` (priority 10000, before `openid-connect` and `opa`), which removes `X-Userinfo`, `X-Access-Token`, `X-Id-Token`, both scope headers and the refresh tokens on every route.
+- **Removal of forged headers:** no `serverless-pre-function` for the identity and scope headers (changed later: the plugin set `service-gateway` has a `serverless-pre-function` for `Cookie` and a `proxy-rewrite` for `Authorization`, see the fixes after rounds 1 and 2). Since the design, `develop` has the global rule `strip-forged-identity-headers` (priority 10000, before `openid-connect` and `opa`), which removes `X-Userinfo`, `X-Access-Token`, `X-Id-Token`, both scope headers and the refresh tokens on every route.
 - **Host of the internal route:** `service-gateway-upstream-check.<APISIX namespace>.svc.cluster.local` instead of `service-gateway.internal`. The configuration chart sets only `<subDomain>.<domain>` or `<host>.<namespace>.svc.cluster.local`; the name has no DNS entry and no certificate, as in the design.
 - **Module routes:** they are not values `modules.<name>.routes`, but entries in `apisix-routes.yaml` that come with each module. `apisix-routes.yaml` is rendered with the environment values of `defaults/`, before the values of the Operator; a route from the values of the Operator is not possible with the mechanism of the repository.
 - **Secret per module (AC-22, open):** a generated Secret (`secrets.yaml`, `databases.yaml`) exists as soon as the component is listed, also when the module is off. The secrets component reads static files. The gateway gets the Secret only when the module is on. See the follow-up work.
@@ -1065,6 +1067,19 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - **X3-6:** the edge test prints only whether a token header is present, not its value.
 - **Tests:** Job script with a fake `curl` (gateway 404 and 502: started; 503, APISIX 404, no answer: repeated, then `WARNING`); removal list with a `{{- if }}` block and a template at the start of a value; fixed names in `helm template`; `pre-commit` green. Edge test pipeline 3091820565: 16 of 16 passed (the internal route alone starts the check; a 503 on `/health` makes the node unhealthy), 8 probes on `/health`.
 - **Low, open:** C3-1 (the forged-cookie case cannot fail; the removal case proves it), C3-4 (time margin of the Job: up to 30 s + 20 × 7 s + 10 × 5 s), C3-5 (the vcluster smoke test does not sync `meshtlsauthentications`; relevant for a CI environment with the gateway).
+
+#### Fixes after the fourth verification (2026-11-19)
+
+> AI:AMBER. Findings of round 4 in section 13.
+
+- **X4-1:** `curl -sS --fail -o /dev/null` for the PUT of global rules and plugin configurations; the Job log shows no Admin API answer with secrets. This was also the case for the plugin sets of the portal before this change.
+- **X4-2, C4-1:** the edge test repeats the request every 3 s until the checker has its node in the control API, for the healthy and for the 503 upstream object.
+- **C4-2, X4-3:** a request counts only when the upstream answers itself (404 with `"not-found"`, configurable per route with `healthCheck.expectStatus`, `expectBody`); 502, 503, 403 and the APISIX 404 are repeated and end with a `WARNING`. New hook Job `service-gateway-upstream-check` in the gateway chart (post-install, post-upgrade, image of the configuration Job, no token, `activeDeadlineSeconds: 240`).
+- **X4-4, C4-3:** the removal list reads the ids as text (top-level keys, quoted or not, and `upstreamId` lines), not as YAML.
+- **X4-5, X4-6:** an empty `podSelector` or `ports` of a module target, and two modules with the same secret environment variable, stop the rendering.
+- **X4-7:** not a finding of this work item: APISIX logs the full request line (with the query string) on all routes since before this change. Proposal for a work item: an access log format of APISIX without the query string, or with the query string masked.
+- **C4-4:** README: a module that serves `/v1/<module>` without a slash needs a route for it. **C4-5:** texts of section 12 and of the MR corrected.
+- **Tests:** the Job script and the hook script with a fake `curl` (gateway 404: started; 502, 503, 403, APISIX 404, no answer: `WARNING`); the removal list with an `if`/`else` block, a quoted key and a `}` inside an action; `helm template` of the new `fail` cases; `pre-commit` green. Edge test pipeline 3091872154: 16 of 16 passed, 7 probes on `/health`.
 
 ## 13. Verification
 ### civitas-core-platform#2649
@@ -1345,6 +1360,31 @@ Findings (merged):
 - Low: X3-6 (token in the output of a failed test), C3-1, C3-3 (stray files in the worktree, removed), C3-4, C3-5.
 
 Recommendation: Claude ready for review yes; Codex no (X3-1).
+
+#### Round 4
+
+**Date:** 2026-11-19 · **Commits:** 5a29b7f (civitas-core-deployment), 28be7c630 (civitas-core-platform) · **Checked by:** Claude (C4-n) and Codex (X4-n), independent, for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-24 | passed | passed |
+| AC-15 | failed (C4-1, C4-2) | failed (X4-2, X4-3) |
+| AC-22 | passed | failed (X4-5, X4-6) |
+
+Round 3: X3-5, X3-6 fixed; X3-4 accepted; X3-1 to X3-3 partly fixed.
+
+Findings (merged):
+
+- **X4-1 · Critical · The APISIX configuration Job prints the Admin API answers with the client and session secrets.** Also before this change for the portal.
+- **X4-2 · High, C4-1 · Medium · The checker does not start reliably; the edge test was red on the target branch.**
+- **C4-2, X4-3 · Medium · The Job reports a started check for a 502 (gateway not deployed yet) or a 403.**
+- **X4-4 · Medium, C4-3 · Low · Template actions in the files of the component break the removal list.**
+- **X4-5 · Medium · An empty target selector or port list opens all pods or ports.**
+- **X4-6 · Medium · Two module names can give the same secret environment variable.**
+- **X4-7 · Medium · The APISIX access log has the query string** (pre-existing, all routes).
+- Low: C4-4, C4-5.
+
+Recommendation: ready for review **no** (both).
 
 ## 14. Delivery
 
