@@ -1,9 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "customManagers:dockerfileVersions",
-    "gitlab>civitas-connect/civitas-core/civitas-core-v2/renovate-config//platform.json#main"
-  ],
+  "extends": ["gitlab>civitas-connect/civitas-core/civitas-core-v2/renovate-config//platform.json#main"],
   "packageRules": [
     {
       "description": "Reviewers for backend dependency MRs. They stay in this file because .gitlab/ci/scripts/update-openapi-spec.mjs reads them from here. Everything else is in the renovate-config preset.",
