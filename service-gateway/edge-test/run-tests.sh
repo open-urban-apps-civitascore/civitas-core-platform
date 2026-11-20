@@ -50,11 +50,12 @@ else fail "AC-15 health endpoint of the gateway" "not 200"; fi
 # --- AC-15: the start path of the deployment, through APISIX to the real gateway ---
 # The loop is a copy of the hook Job of the chart (civitas-core-deployment,
 # components/service-gateway/charts/service-gateway/templates/upstream-check-job.yaml); keep them the same.
-# health_count: the requests on /health that the gateway counted; empty when the scrape fails.
+# health_count: the requests on /health that the gateway counted; empty when the scrape fails or has
+# no series for /health (the direct request of the test above makes one).
 health_count() {
   local metrics
   metrics=$(curl -sf --max-time 5 http://gateway-real:8081/actuator/prometheus) || return 0
-  echo "$metrics" | awk '/^http_server_requests_seconds_count\{/ && /uri="\/health"/ {sum += $NF} END {print sum + 0}'
+  echo "$metrics" | awk '/^http_server_requests_seconds_count\{/ && /uri="\/health"/ {sum += $NF; n++} END {if (n > 0) print sum}'
 }
 APISIX_URL="$GW"
 CHECK_HOST="service-gateway-real-check.edge.svc.cluster.local"
