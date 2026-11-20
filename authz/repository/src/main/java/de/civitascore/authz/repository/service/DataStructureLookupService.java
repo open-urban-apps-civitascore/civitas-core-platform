@@ -32,11 +32,10 @@ public class DataStructureLookupService {
   public Optional<DataSourceStructureResponse> getDataSourceStructureVersion(UUID dataSourceId) {
     return dataSourceRepository
         .findById(dataSourceId)
-        .map(
-            dataSource -> {
-              DataStructureVersion version = dataSource.getDataStructureVersion();
-              return new DataSourceStructureResponse(version != null ? version.getId() : null);
-            });
+        .map(dataSource -> {
+          DataStructureVersion version = dataSource.getDataStructureVersion();
+          return new DataSourceStructureResponse(version != null ? version.getId() : null);
+        });
   }
 
   /**
