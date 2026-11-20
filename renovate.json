@@ -2,6 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "customManagers:dockerfileVersions",
+    "customManagers:gitlabPipelineVersions",
     "gitlab>civitas-connect/civitas-core/civitas-core-v2/renovate-config//platform.json#main"
   ],
   "packageRules": [
