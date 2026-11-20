@@ -1746,7 +1746,6 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
 
     private Map<String, Object> modelWithAMemberClaimingTheForeignMember() {
       Map<String, Object> model = portalData.dataStructureVersionModel("Hijack");
-      model.put("$id", "urn:core:platform:civitas:datastructure:common:" + dataStructureId);
       model.put(
           "$defs",
           Map.of(
@@ -1814,9 +1813,25 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
                   Map.of("model", modelWithAMemberClaimingTheForeignMember()), createAuthHeaders()),
               getOutputTypeReference());
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(modelRegistryGateway.fetchStoredModel(foreignMemberUrn))
           .isEqualTo(foreignMemberBefore);
+    }
+
+    @Test
+    @DisplayName("PATCH refuses a model naming its own data structure while stored as one Element")
+    void patchRefusesADataStructureIdOnAModelStoredAsOneElement() {
+      Map<String, Object> model = portalData.dataStructureVersionModel("Library");
+      model.put("$id", "urn:core:platform:civitas:datastructure:common:" + dataStructureId);
+
+      ResponseEntity<String> response =
+          restTemplate.exchange(
+              getEndpoint() + "/" + versionId1,
+              HttpMethod.PATCH,
+              new HttpEntity<>(Map.of("model", model), createAuthHeaders()),
+              String.class);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
   }
 
