@@ -23,6 +23,7 @@ import de.civitascore.portal.configuration.PipelineClosureValidationProperties;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.embedded.ScopeType;
+import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
@@ -175,7 +176,7 @@ class PipelineClosureValidatorTest {
     void passesTheConfiguredDepth() {
       closureOf(PIPELINE_URN, Set.of(), Set.of());
 
-      validator(7).validate(List.of(pipeline(pipelineId, PIPELINE_URN)));
+      validator(7).validate(List.of(pipeline(pipelineId, PIPELINE_URN)), List.of());
 
       verify(modelRegistryGateway).closure(PIPELINE_URN, 7);
     }
@@ -194,7 +195,7 @@ class PipelineClosureValidatorTest {
       closureOf(PIPELINE_URN, Set.of(STRUCTURE_URN), Set.of());
       when(governingVersions.governingAll(any())).thenReturn(governedBy(List.of(first, second)));
 
-      validator().validate(pipelines());
+      validator().validate(pipelines(), List.of());
 
       verify(scopeAccessAuthorizer, times(1)).authorizeReferences(any(), any());
     }
@@ -206,7 +207,7 @@ class PipelineClosureValidatorTest {
       pipeline.setDataSources(Set.of(dataSource(DataSourceStatus.DRAFT)));
       closureOf(PIPELINE_URN, Set.of(), Set.of());
 
-      assertThatThrownBy(() -> validator().validate(List.of(pipeline)))
+      assertThatThrownBy(() -> validator().validate(List.of(pipeline), List.of()))
           .isInstanceOf(PipelineClosureValidationException.class);
 
       verify(scopeAccessAuthorizer, never()).authorizeReferences(eq(ScopeType.DATASOURCE), any());
@@ -215,7 +216,7 @@ class PipelineClosureValidatorTest {
     @Test
     @DisplayName("skips a pipeline whose flow has not been authored yet")
     void skipsPipelineWithoutAModel() {
-      validator().validate(List.of(pipeline(pipelineId, null)));
+      validator().validate(List.of(pipeline(pipelineId, null)), List.of());
 
       verify(modelRegistryGateway, never()).closure(any(), anyInt());
     }
@@ -227,7 +228,9 @@ class PipelineClosureValidatorTest {
       when(governingVersions.governingAll(any()))
           .thenReturn(governedBy(List.of(released(STRUCTURE_URN))));
 
-      assertThat(blockedPipelinesOf(catchThrowable(() -> validator().validate(pipelines()))))
+      assertThat(
+              blockedPipelinesOf(
+                  catchThrowable(() -> validator().validate(pipelines(), List.of()))))
           .as("what the walk did not see is the reason, not what it saw")
           .containsExactly(pipelineId);
     }
@@ -239,14 +242,13 @@ class PipelineClosureValidatorTest {
       when(governingVersions.governingAll(any()))
           .thenReturn(governedBy(List.of(released(STRUCTURE_URN))));
 
-      assertThatCode(() -> validator().validate(pipelines())).doesNotThrowAnyException();
+      assertThatCode(() -> validator().validate(pipelines(), List.of())).doesNotThrowAnyException();
     }
 
     @Test
     @DisplayName("passes a dataset with no pipelines")
     void noPipelinesIsNothingToValidate() {
-      assertThatCode(() -> validator().validate(List.of())).doesNotThrowAnyException();
-      assertThatCode(() -> validator().validate(null)).doesNotThrowAnyException();
+      assertThatCode(() -> validator().validate(List.of(), List.of())).doesNotThrowAnyException();
     }
   }
 
@@ -259,7 +261,8 @@ class PipelineClosureValidatorTest {
     void unresolvedArtifactBlocks() {
       closureOf(PIPELINE_URN, Set.of(ELEMENT_URN), Set.of(ELEMENT_URN));
 
-      assertThatThrownBy(() -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN))))
+      assertThatThrownBy(
+              () -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN)), List.of()))
           .isInstanceOf(PipelineClosureValidationException.class)
           .satisfies(thrown -> assertThat(blockedPipelinesOf(thrown)).containsExactly(pipelineId));
     }
@@ -271,7 +274,8 @@ class PipelineClosureValidatorTest {
       closureOf(PIPELINE_URN, Set.of(ELEMENT_URN), Set.of());
       when(governingVersions.governingAll(any())).thenReturn(governedBy(List.of()));
 
-      assertThatCode(() -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN))))
+      assertThatCode(
+              () -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN)), List.of()))
           .as("a member element, a mapping and a sink configuration all fall here")
           .doesNotThrowAnyException();
     }
@@ -283,7 +287,8 @@ class PipelineClosureValidatorTest {
       when(governingVersions.governingAll(any()))
           .thenReturn(governedBy(List.of(released(STRUCTURE_URN))));
 
-      assertThatCode(() -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN))))
+      assertThatCode(
+              () -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN)), List.of()))
           .doesNotThrowAnyException();
     }
 
@@ -296,7 +301,7 @@ class PipelineClosureValidatorTest {
       pipeline.setDataSources(Set.of(dataSource));
       closureOf(PIPELINE_URN, Set.of(), Set.of());
 
-      assertThatThrownBy(() -> validator().validate(List.of(pipeline)))
+      assertThatThrownBy(() -> validator().validate(List.of(pipeline), List.of()))
           .isInstanceOf(PipelineClosureValidationException.class)
           .hasMessageNotContaining(dataSource.getId().toString())
           .hasMessageNotContaining(dataSource.getName())
@@ -310,7 +315,8 @@ class PipelineClosureValidatorTest {
       pipeline.setDataSources(Set.of(dataSource(DataSourceStatus.AVAILABLE)));
       closureOf(PIPELINE_URN, Set.of(), Set.of());
 
-      assertThatCode(() -> validator().validate(List.of(pipeline))).doesNotThrowAnyException();
+      assertThatCode(() -> validator().validate(List.of(pipeline), List.of()))
+          .doesNotThrowAnyException();
     }
 
     @Test
@@ -321,7 +327,8 @@ class PipelineClosureValidatorTest {
           .thenReturn(
               governedBy(List.of(version(STRUCTURE_URN, DataStructureVersionStatus.DRAFT))));
 
-      assertThatThrownBy(() -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN))))
+      assertThatThrownBy(
+              () -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN)), List.of()))
           .satisfies(thrown -> assertThat(blockedPipelinesOf(thrown)).containsExactly(pipelineId));
     }
 
@@ -336,7 +343,8 @@ class PipelineClosureValidatorTest {
                       version(STRUCTURE_URN, DataStructureVersionStatus.DRAFT),
                       released(STRUCTURE_URN))));
 
-      assertThatCode(() -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN))))
+      assertThatCode(
+              () -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN)), List.of()))
           .as("two records pin one artifact when their content is identical")
           .doesNotThrowAnyException();
     }
@@ -355,7 +363,8 @@ class PipelineClosureValidatorTest {
           .when(scopeAccessAuthorizer)
           .authorizeReferences(any(), any());
 
-      assertThatCode(() -> validator().validate(List.of(pipeline))).doesNotThrowAnyException();
+      assertThatCode(() -> validator().validate(List.of(pipeline), List.of()))
+          .doesNotThrowAnyException();
     }
 
     @Test
@@ -366,7 +375,9 @@ class PipelineClosureValidatorTest {
       closureOf(PIPELINE_URN, Set.of(STRUCTURE_URN), Set.of());
       when(governingVersions.governingAll(any())).thenReturn(governedBy(List.of(version)));
 
-      assertThat(blockedPipelinesOf(catchThrowable(() -> validator().validate(List.of(pipeline)))))
+      assertThat(
+              blockedPipelinesOf(
+                  catchThrowable(() -> validator().validate(List.of(pipeline), List.of()))))
           .containsExactly(pipelineId);
       verify(scopeAccessAuthorizer, never()).authorizeReferences(any(), any());
     }
@@ -381,7 +392,9 @@ class PipelineClosureValidatorTest {
           .thenReturn(governedBy(List.of(version, released(NESTED_STRUCTURE_URN))));
       denyEveryStructure();
 
-      assertThat(blockedPipelinesOf(catchThrowable(() -> validator().validate(List.of(pipeline)))))
+      assertThat(
+              blockedPipelinesOf(
+                  catchThrowable(() -> validator().validate(List.of(pipeline), List.of()))))
           .containsExactly(pipelineId);
     }
 
@@ -397,11 +410,63 @@ class PipelineClosureValidatorTest {
                   .validate(
                       List.of(
                           pipeline(pipelineId, PIPELINE_URN),
-                          pipeline(otherPipeline, OTHER_PIPELINE_URN))))
+                          pipeline(otherPipeline, OTHER_PIPELINE_URN)),
+                      List.of()))
           .satisfies(thrown ->
               assertThat(blockedPipelinesOf(thrown))
                   .as("one attempt names everything that needs repairing")
                   .containsExactly(pipelineId, otherPipeline));
+    }
+  }
+
+  @Nested
+  @DisplayName("a data sink the release provisions")
+  class DataSinks {
+
+    private static final String SINK_URN =
+        "urn:core:platform:civitas:datasink:common:5b0e7c1d-2f3a-8c4e-9d6b-7a1e3c5f9b20:1.0.0";
+
+    private DataSink sink(String configurationUrn) {
+      DataSink sink = new DataSink();
+      sink.setId(UUID.randomUUID());
+      sink.setConfigurationUrn(configurationUrn);
+      return sink;
+    }
+
+    @Test
+    @DisplayName("blocks the release when it reaches a draft, with no pipeline writing into it")
+    void aSinkReachingADraftBlocks() {
+      DataSink sink = sink(SINK_URN);
+      closureOf(SINK_URN, Set.of(SINK_URN, STRUCTURE_URN), Set.of());
+      when(governingVersions.governingAll(any()))
+          .thenReturn(
+              governedBy(List.of(version(STRUCTURE_URN, DataStructureVersionStatus.DRAFT))));
+
+      Throwable thrown = catchThrowable(() -> validator().validate(List.of(), List.of(sink)));
+
+      assertThat(((PipelineClosureValidationException) thrown).getOffendingDataSinkIds())
+          .containsExactly(sink.getId());
+      assertThat(blockedPipelinesOf(thrown)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("leaves a sink that a participating pipeline writes into to that pipeline's walk")
+    void skipsASinkOfAParticipatingPipeline() {
+      DataSink sink = sink(SINK_URN);
+      sink.getPipelines().add(pipeline(pipelineId, PIPELINE_URN));
+      closureOf(PIPELINE_URN, Set.of(), Set.of());
+
+      validator().validate(List.of(), List.of(sink));
+
+      verify(modelRegistryGateway, never()).closure(eq(SINK_URN), anyInt());
+    }
+
+    @Test
+    @DisplayName("skips a sink whose configuration has not been stored yet")
+    void skipsASinkWithoutAConfiguration() {
+      validator().validate(List.of(), List.of(sink(null)));
+
+      verify(modelRegistryGateway, never()).closure(any(), anyInt());
     }
   }
 
@@ -430,7 +495,9 @@ class PipelineClosureValidatorTest {
           .thenReturn(governedBy(List.of(released(STRUCTURE_URN))));
       denyEveryStructure();
 
-      assertThat(blockedPipelinesOf(catchThrowable(() -> validator().validate(pipelines()))))
+      assertThat(
+              blockedPipelinesOf(
+                  catchThrowable(() -> validator().validate(pipelines(), List.of()))))
           .as("a CORE URN spells the model's name, so the reply names the pipeline only")
           .containsExactly(pipelineId);
     }
@@ -443,7 +510,9 @@ class PipelineClosureValidatorTest {
           .thenReturn(
               governedBy(List.of(version(STRUCTURE_URN, DataStructureVersionStatus.DRAFT))));
 
-      assertThat(blockedPipelinesOf(catchThrowable(() -> validator().validate(pipelines()))))
+      assertThat(
+              blockedPipelinesOf(
+                  catchThrowable(() -> validator().validate(pipelines(), List.of()))))
           .containsExactly(pipelineId);
     }
 
@@ -453,7 +522,9 @@ class PipelineClosureValidatorTest {
       closureOf(
           PIPELINE_URN, Set.of(STRUCTURE_URN, ELEMENT_URN), Set.of(STRUCTURE_URN, ELEMENT_URN));
 
-      assertThat(blockedPipelinesOf(catchThrowable(() -> validator().validate(pipelines()))))
+      assertThat(
+              blockedPipelinesOf(
+                  catchThrowable(() -> validator().validate(pipelines(), List.of()))))
           .as("entries that name no artifact are indistinguishable, so repeating them says nothing")
           .containsExactly(pipelineId);
     }
@@ -464,8 +535,8 @@ class PipelineClosureValidatorTest {
       closureOf(PIPELINE_URN, Set.of(STRUCTURE_URN), Set.of(STRUCTURE_URN));
       List<UUID> onUnresolved =
           blockedPipelinesOf(
-              catchThrowable(
-                  () -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN)))));
+              catchThrowable(() ->
+                  validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN)), List.of())));
 
       closureOf(PIPELINE_URN, Set.of(STRUCTURE_URN), Set.of());
       when(governingVersions.governingAll(any()))
@@ -473,8 +544,8 @@ class PipelineClosureValidatorTest {
       denyEveryStructure();
       List<UUID> onUnreadable =
           blockedPipelinesOf(
-              catchThrowable(
-                  () -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN)))));
+              catchThrowable(() ->
+                  validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN)), List.of())));
 
       assertThat(onUnreadable)
           .as("the difference would be an existence oracle over artifact URNs")
@@ -490,7 +561,8 @@ class PipelineClosureValidatorTest {
               governedBy(List.of(version(STRUCTURE_URN, DataStructureVersionStatus.DRAFT))));
       denyEveryStructure();
 
-      assertThatThrownBy(() -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN))))
+      assertThatThrownBy(
+              () -> validator().validate(List.of(pipeline(pipelineId, PIPELINE_URN)), List.of()))
           .satisfies(thrown ->
               assertThat(blockedPipelinesOf(thrown))
                   .as("a draft reason would confirm the structure exists")
@@ -509,7 +581,7 @@ class PipelineClosureValidatorTest {
           captureLogsAt(
               Level.INFO,
               () ->
-                  assertThatThrownBy(() -> validator().validate(List.of(pipeline)))
+                  assertThatThrownBy(() -> validator().validate(List.of(pipeline), List.of()))
                       .isInstanceOf(PipelineClosureValidationException.class));
 
       assertThat(infos)
@@ -526,7 +598,7 @@ class PipelineClosureValidatorTest {
           .thenReturn(governedBy(List.of(released(STRUCTURE_URN))));
       denyEveryStructure();
 
-      assertThat(catchThrowable(() -> validator().validate(pipelines())))
+      assertThat(catchThrowable(() -> validator().validate(pipelines(), List.of())))
           .as("the message is what a caller reads, so a URN appended here undoes the withholding")
           .hasMessageNotContaining("urn:core:")
           .hasMessageNotContaining("Sensor")

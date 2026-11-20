@@ -4,6 +4,7 @@ import de.civitascore.portal.configuration.PipelineClosureValidationProperties;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.embedded.ScopeType;
+import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Pipeline;
@@ -11,9 +12,9 @@ import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.security.ScopeAccessAuthorizer;
 import de.civitascore.portal.service.GoverningVersionLookup;
 import de.civitascore.portal.util.PipelineClosureValidationException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -36,13 +37,17 @@ import org.springframework.stereotype.Component;
  * follows the recorded references. Pipeline content is never parsed, and a Dataset member that no
  * flow reaches does not block it.
  *
+ * <p>A Data sink that no participating Pipeline writes into is walked from its configuration as
+ * well, because the release provisions the storage of every active Data sink. The others are
+ * reached through their Pipeline, where the Data source exemption applies.
+ *
  * <p>Every Data source of a participating Pipeline must be AVAILABLE. Every registry artifact must
  * resolve. An artifact with a Data structure version row must also be released, and readable unless
  * a Data source of the flow names it. The row, not the URN's kind, gives it a lifecycle and a
  * Scope. An artifact without a row is held to resolvability alone. Elements are reusable, so
  * inheriting a lifecycle would block a shared element on an unrelated draft.
  *
- * <p>Findings are collected across every flow and reported together.
+ * <p>Findings are collected across every Pipeline and Data sink and reported together.
  */
 @Component
 @RequiredArgsConstructor
@@ -55,54 +60,84 @@ public class PipelineClosureValidator {
   private final PipelineClosureValidationProperties properties;
 
   /**
-   * Validates the artifacts participating in every one of the Data Set's flows.
+   * Validates the artifacts that every one of the Data Set's flows and Data sinks reach.
    *
    * @param pipelines the Data Set's pipelines; one with no stored model yet contributes no flow
-   * @throws PipelineClosureValidationException naming every pipeline whose flow blocks, so one
+   * @param dataSinks the Data Set's sinks whose storage the release provisions; one with no stored
+   *     configuration, or one that a participating Pipeline writes into, is not walked on its own
+   * @throws PipelineClosureValidationException naming every pipeline and sink that blocks, so one
    *     attempt reports them all
    */
-  public void validate(Collection<Pipeline> pipelines) {
-    if (pipelines == null || pipelines.isEmpty()) {
-      return;
-    }
-    Set<UUID> offending = new LinkedHashSet<>();
+  public void validate(Collection<Pipeline> pipelines, Collection<DataSink> dataSinks) {
     // Keep one verdict per structure for the whole call. Several versions and flows can reach the
     // same structure, and each decision otherwise reads the caller's Assignments again.
     Map<UUID, Boolean> structureReadability = new HashMap<>();
+    List<UUID> offendingPipelines = new ArrayList<>();
     for (Pipeline pipeline : pipelines) {
-      if (pipeline.getModelUrn() == null || pipeline.getModelUrn().isBlank()) {
+      if (isBlank(pipeline.getModelUrn())) {
         continue;
       }
-      if (flowBlocks(pipeline, structureReadability)) {
-        offending.add(pipeline.getId());
+      boolean dataSourcesBlock = dataSourcesBlock(pipeline);
+      boolean closureBlocks =
+          closureBlocks(
+              "pipeline " + pipeline.getId(),
+              pipeline.getModelUrn(),
+              dataSourceStructures(pipeline),
+              structureReadability);
+      if (dataSourcesBlock || closureBlocks) {
+        offendingPipelines.add(pipeline.getId());
       }
     }
-    if (!offending.isEmpty()) {
-      throw new PipelineClosureValidationException(List.copyOf(offending));
+    List<UUID> offendingDataSinks = new ArrayList<>();
+    for (DataSink dataSink : dataSinks) {
+      if (!isBlank(dataSink.getConfigurationUrn())
+          && dataSink.getPipelines().stream().allMatch(pipeline -> isBlank(pipeline.getModelUrn()))
+          && closureBlocks(
+              "data sink " + dataSink.getId(),
+              dataSink.getConfigurationUrn(),
+              Set.of(),
+              structureReadability)) {
+        offendingDataSinks.add(dataSink.getId());
+      }
+    }
+    if (!offendingPipelines.isEmpty() || !offendingDataSinks.isEmpty()) {
+      throw new PipelineClosureValidationException(offendingPipelines, offendingDataSinks);
     }
   }
 
-  /**
-   * Whether this flow blocks a release. The reply names only the Pipeline; the log gives detail.
-   */
-  private boolean flowBlocks(Pipeline pipeline, Map<UUID, Boolean> structureReadability) {
-    ModelRegistryGateway.ArtifactClosure closure =
-        modelRegistryGateway.closure(pipeline.getModelUrn(), properties.maxDepth());
+  private static boolean isBlank(String urn) {
+    return urn == null || urn.isBlank();
+  }
 
-    boolean blocks = dataSourcesBlock(pipeline);
+  /**
+   * Whether what the registry walk from {@code rootUrn} reaches blocks a release. The reply names
+   * only the root; the log gives detail.
+   *
+   * @param root what the log names as having reached an artifact
+   * @param dataSourceStructures the Data structure versions the root's Data sources name
+   */
+  private boolean closureBlocks(
+      String root,
+      String rootUrn,
+      Set<String> dataSourceStructures,
+      Map<UUID, Boolean> structureReadability) {
+    ModelRegistryGateway.ArtifactClosure closure =
+        modelRegistryGateway.closure(rootUrn, properties.maxDepth());
+
+    boolean blocks = false;
     if (closure.truncated()) {
-      // Passing here would report "nothing found" for a flow nobody walked to its end.
+      // Passing here would report "nothing found" for a walk nobody took to its end.
       log.warn(
-          "Closure validation: the flow of pipeline {} reaches beyond the configured depth of {}",
-          pipeline.getId(),
+          "Closure validation: {} reaches beyond the configured depth of {}",
+          root,
           properties.maxDepth());
       blocks = true;
     }
     for (String urn : closure.unresolved()) {
       log.warn(
-          "Closure validation: unresolved reference to {} reached by pipeline {}",
+          "Closure validation: unresolved reference to {} reached by {}",
           Encode.forJava(urn),
-          pipeline.getId());
+          root);
       blocks = true;
     }
     List<String> resolved =
@@ -110,7 +145,6 @@ public class PipelineClosureValidator {
     if (resolved.isEmpty()) {
       return blocks;
     }
-    Set<String> dataSourceStructures = dataSourceStructures(pipeline);
     Map<String, List<DataStructureVersion>> governed = governingVersions.governingAll(resolved);
     for (String urn : resolved) {
       List<DataStructureVersion> records = governed.get(urn);
@@ -119,8 +153,8 @@ public class PipelineClosureValidator {
       }
       boolean urnBlocks =
           dataSourceStructures.contains(urn)
-              ? unreleased(pipeline.getId(), urn, records)
-              : governedBlocks(pipeline.getId(), urn, records, structureReadability);
+              ? unreleased(root, urn, records)
+              : governedBlocks(root, urn, records, structureReadability);
       if (urnBlocks) {
         blocks = true;
       }
@@ -165,31 +199,23 @@ public class PipelineClosureValidator {
    * reporting a draft state to a caller who may not read the artifact would confirm it exists.
    */
   private boolean governedBlocks(
-      UUID pipelineId,
-      String urn,
-      List<DataStructureVersion> records,
-      Map<UUID, Boolean> readability) {
+      String root, String urn, List<DataStructureVersion> records, Map<UUID, Boolean> readability) {
     List<DataStructureVersion> readable =
         records.stream().filter(version -> isReadable(version, readability)).toList();
     if (readable.isEmpty()) {
       log.warn(
-          "Closure validation: caller may not read any data structure holding {} reached by"
-              + " pipeline {}",
+          "Closure validation: caller may not read any data structure holding {} reached by {}",
           Encode.forJava(urn),
-          pipelineId);
+          root);
       return true;
     }
-    return unreleased(pipelineId, urn, readable);
+    return unreleased(root, urn, readable);
   }
 
   /** Several records can pin the same artifact, so one released record is enough. */
-  private static boolean unreleased(
-      UUID pipelineId, String urn, List<DataStructureVersion> records) {
+  private static boolean unreleased(String root, String urn, List<DataStructureVersion> records) {
     if (records.stream().noneMatch(PipelineClosureValidator::isReleased)) {
-      log.info(
-          "Closure validation: {} reached by pipeline {} is still a draft",
-          Encode.forJava(urn),
-          pipelineId);
+      log.info("Closure validation: {} reached by {} is still a draft", Encode.forJava(urn), root);
       return true;
     }
     return false;

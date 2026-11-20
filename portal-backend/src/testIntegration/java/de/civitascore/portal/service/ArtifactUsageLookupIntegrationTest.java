@@ -259,6 +259,25 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
     }
 
     @Test
+    @DisplayName("a provisioned sink of a DRAFT dataset uses a version as released work")
+    void provisionedSinkOfDraftDataSet_isReleased() {
+      DataStructureVersion version = releasedVersion("Reading");
+      DataSet dataSet = portalData.dataSet();
+      DataSink sink =
+          portalData.dataSink(
+              dataSet,
+              portalData.pipeline(dataSet),
+              provisioned -> provisioned.setProvisioned(true));
+      portalData.attachSinkConfiguration(sink, Map.of("element", version.getModelUrn()));
+
+      ArtifactUsage usage = usageOf(version);
+
+      assertThat(usage.releasedReferrers())
+          .extracting(ArtifactUsageLookup.ReleasedReferrer::kind)
+          .containsExactly(ReferrerKind.DATA_SINK);
+    }
+
+    @Test
     @DisplayName("a mapping counts as released only once its pipeline's dataset is AVAILABLE")
     void mappingFollowsItsPipelinesDataSet() {
       DataStructureVersion source = releasedVersion("Source");

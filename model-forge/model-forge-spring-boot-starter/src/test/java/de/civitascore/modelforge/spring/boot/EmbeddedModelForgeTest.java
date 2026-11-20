@@ -120,6 +120,13 @@ class EmbeddedModelForgeTest {
                 }
 
                 @Override
+                public de.civitascore.modelforge.contract.ArtifactWriteResult overwriteVersion(
+                        de.civitascore.modelforge.contract.OverwriteVersionCommand command) {
+                    return new de.civitascore.modelforge.contract.ArtifactWriteResult(
+                        command.artifactId(), java.util.Map.of());
+                }
+
+                @Override
                 public de.civitascore.modelforge.contract.ArtifactWriteResult copyVersion(
                         de.civitascore.modelforge.contract.CopyVersionCommand command) {
                     return new de.civitascore.modelforge.contract.ArtifactWriteResult(

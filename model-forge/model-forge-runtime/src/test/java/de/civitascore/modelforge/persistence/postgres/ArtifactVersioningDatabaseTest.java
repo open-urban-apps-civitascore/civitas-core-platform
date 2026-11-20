@@ -29,6 +29,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -387,8 +392,8 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
-    @DisplayName("A deleted version's number is never given out again, by a write or by a bump")
-    void aDeletedNumberIsNeverReassigned() {
+    @DisplayName("The number of a deleted highest version is given out again, by a write or by a copy")
+    void aDeletedHighestNumberIsGivenOutAgain() {
         String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));
         storeUnder(logical, "humidity", VersionBump.MAJOR);
         storeUnder(logical, "pressure", VersionBump.MAJOR);
@@ -396,10 +401,38 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         registry.deleteVersions(logical, List.of("3.0.0"));
 
         assertThat(currentVersionOf(logical)).isEqualTo("2.0.0");
-        assertThat(UrnParser.versionFromUrn(storeUnder(logical, "wind", VersionBump.MAJOR))).isEqualTo("4.0.0");
-        registry.deleteVersions(logical, List.of("4.0.0"));
+        assertThat(UrnParser.versionFromUrn(storeUnder(logical, "wind", VersionBump.MAJOR))).isEqualTo("3.0.0");
+        registry.deleteVersions(logical, List.of("3.0.0"));
         assertThat(UrnParser.versionFromUrn(registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), null, Map.of())))
-            .isEqualTo("5.0.0");
+            .isEqualTo("3.0.0");
+    }
+
+    @Test
+    @DisplayName("Two concurrent new majors of one artifact get different numbers")
+    void concurrentMajorsGetDifferentNumbers() throws Exception {
+        String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));
+        var firstWritten = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+
+        // The common pool may have a single worker, which the blocked first write would hold.
+        try (ExecutorService writes = Executors.newFixedThreadPool(2)) {
+            CompletableFuture<String> first = CompletableFuture.supplyAsync(() -> registry.inTransaction(() -> {
+                String pin = storeUnder(logical, "humidity", VersionBump.MAJOR);
+                firstWritten.countDown();
+                await(release);
+                return pin;
+            }), writes);
+            await(firstWritten);
+            CompletableFuture<String> second = CompletableFuture.supplyAsync(
+                () -> storeUnder(logical, "pressure", VersionBump.MAJOR), writes);
+            awaitAdvisoryLockWaiter();
+            release.countDown();
+
+            assertThat(List.of(
+                    UrnParser.versionFromUrn(first.get(30, TimeUnit.SECONDS)),
+                    UrnParser.versionFromUrn(second.get(30, TimeUnit.SECONDS))))
+                .containsExactly("2.0.0", "3.0.0");
+        }
     }
 
     @Test
@@ -443,18 +476,6 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
 
         assertThat(revised).isEqualTo(lineLatest);
         assertThat(versionsOf(logical)).containsExactly("1.0.0", "1.1.0", "2.0.0");
-    }
-
-    @Test
-    @DisplayName("An artifact recreated under a deleted one's URN continues after its numbers")
-    void aRecreatedArtifactContinuesAfterTheDeletedNumbers() {
-        String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));
-        storeUnder(logical, "humidity", VersionBump.MINOR);
-        registry.deleteArtifact(logical);
-
-        String recreated = storeUnder(logical, "temperature", VersionBump.PATCH);
-
-        assertThat(UrnParser.versionFromUrn(recreated)).isEqualTo("2.0.0");
     }
 
     @Test

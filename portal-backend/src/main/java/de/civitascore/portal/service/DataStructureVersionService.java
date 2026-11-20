@@ -202,8 +202,9 @@ public class DataStructureVersionService
   /**
    * Stores the input's model (styles merged in as {@code x-ui-styles} by the gateway) in Model
    * Forge (the version authority) and mirrors the assigned versioned URN and version string onto
-   * the shell. Skipped when the input carries no model — a draft without a model stays unpinned, an
-   * update without a model keeps the version's current content pin.
+   * the shell. A version that holds a model already has it overwritten in place, so its pin and
+   * version name stay. Skipped when the input carries no model — a draft without a model stays
+   * unpinned, an update without a model keeps the version's current content pin.
    *
    * @param entity the data structure version entity
    * @param input the input DTO carrying the model and its styles
@@ -216,14 +217,25 @@ public class DataStructureVersionService
     if (entity.getModelUrn() != null
         && modelRegistryGateway.isUnchanged(
             entity.getModelUrn(), input.getModel(), input.getStyles())) {
-      // Unchanged content keeps the existing pin — an update that only touches metadata
-      // (description, modelName) must not mint a new registry version.
+      // An update that only touches metadata (description, modelName) must not overwrite the
+      // registry version.
       return;
     }
     DataStructure parent = entity.getDataStructure();
     // Before anything is written: a refused write must leave no trace in the registry.
     modelReferenceAuthorizer.authorizeWrite(
         parent.getId(), input.getModel(), input.getStyles(), entity.getModelUrn());
+    // Keyed on the stored pin rather than on how the version was saved, so a model arriving on a
+    // later save still starts a major.
+    if (entity.getModelUrn() != null) {
+      modelRegistryGateway.overwriteModel(
+          entity.getModelUrn(),
+          parent.getId(),
+          parent.getName(),
+          input.getModel(),
+          input.getStyles());
+      return;
+    }
     ModelRegistryGateway.ModelPin pin =
         modelRegistryGateway.storeModel(
             Optional.ofNullable(parent.getModelLogicalUrn()),
@@ -231,15 +243,8 @@ public class DataStructureVersionService
             parent.getName(),
             input.getModel(),
             input.getStyles(),
-            // A version's first model starts a new major and has no number to count from;
-            // changing a model it already has advances the minor from the version's own number, so
-            // the revision stays inside its major. Keyed on the stored pin rather than on how the
-            // version was saved, so a model arriving on a later save still starts a major.
-            entity.getModelUrn() == null ? VersionBump.MAJOR : VersionBump.MINOR,
-            entity.getModelUrn() == null ? null : entity.getVersion());
-    if (entity.getModelUrn() == null) {
-      requireNewModelVersion(parent.getId(), pin);
-    }
+            VersionBump.MAJOR);
+    requireNewModelVersion(parent.getId(), pin);
     if (parent.getModelLogicalUrn() == null) {
       parent.setModelLogicalUrn(pin.logicalUrn());
     }
@@ -408,7 +413,8 @@ public class DataStructureVersionService
    * @param id the version ID
    * @return the unreleased version
    * @throws InvalidInputException if version is already DRAFT
-   * @throws ResourceInUseException if a released entity references the version
+   * @throws ResourceInUseException if a released entity or a provisioned Data sink references the
+   *     version
    */
   @Transactional
   DataStructureVersion unrelease(UUID id) {
@@ -445,8 +451,8 @@ public class DataStructureVersionService
   /**
    * Deletes the version's model line from Model Forge in the delete's transaction. Once the
    * registry holds nothing of the data structure's model any more, the data structure forgets its
-   * logical URN, so that its next model starts a new artifact; the registry still numbers that one
-   * above every version it ever gave out.
+   * logical URN, so that its next model is imported as a new Data structure and not saved as a
+   * version of the deleted model's Element.
    *
    * @param version the deleted version
    */

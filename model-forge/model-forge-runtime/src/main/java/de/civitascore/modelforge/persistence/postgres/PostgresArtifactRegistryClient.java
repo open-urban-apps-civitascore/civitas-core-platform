@@ -8,6 +8,7 @@ import de.civitascore.modelforge.contract.RegistryUnavailableException;
 import de.civitascore.modelforge.core.port.ArtifactRegistry;
 import de.civitascore.modelforge.core.port.ArtifactSearchCriteria;
 import de.civitascore.modelforge.core.port.ArtifactSearchResult;
+import de.civitascore.modelforge.core.port.VersionAssignment;
 import de.civitascore.modelforge.contract.VersionBump;
 import de.civitascore.modelforge.core.port.XsdSchemaConverter;
 import de.civitascore.modelforge.urn.UrnParser;
@@ -53,12 +54,12 @@ import java.util.function.Supplier;
  * content lives in {@code model_forge.artifact_representation}. Whether an model_forge.artifact is JSON Schema or XSD
  * is therefore a property of its stored representations, read from the DB — never inferred
  * from the URN. Versioning is backend-owned: the first version of a new model_forge.artifact is
- * {@code 1.0.0}, or the next major after the highest version its URN ever had; every update bumps by
- * the supplied {@link VersionBump} from the version the caller named as its base, or from the highest
- * version ever assigned when it named none or asked for a major. A number this registry assigns is
- * never assigned again, also after its version or the whole artifact is deleted
- * ({@code model_forge.version_high_water}); an explicit version is taken as given. Identical authored
- * content in the same format is idempotent
+ * {@code 1.0.0}; every update bumps by the supplied {@link VersionBump} from the version the caller
+ * named as its base, or from the current version when it named none or asked for a major. A number
+ * counts only from versions that exist, so the number of a deleted version is assigned again when no
+ * higher version remains; an explicit version is taken as given. An overwrite
+ * replaces the content and References of a stored version in place and assigns no number. Identical
+ * authored content in the same format is idempotent
  * (matched by {@code content_hash}). The COMPLETE reference graph — including cycles — is persisted.
  *
  * <p>Every write runs in a single transaction (model_forge.artifact upsert → version insert →
@@ -79,7 +80,6 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
     private final ArtifactRepresentationRepository representations;
     private final ArtifactReferenceRepository      references;
     private final XsdNamespaceRepository           namespaces;
-    private final VersionHighWaterRepository       highWater;
     private final XsdSchemaSupport                 xsd;
 
     public PostgresArtifactRegistryClient(JdbcClient jdbc,
@@ -96,7 +96,6 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
         this.representations = new ArtifactRepresentationRepository(jdbc);
         this.references      = new ArtifactReferenceRepository(jdbc);
         this.namespaces      = new XsdNamespaceRepository(jdbc);
-        this.highWater       = new VersionHighWaterRepository(jdbc);
         this.xsd             = new XsdSchemaSupport(xsdConverter, mapper);
     }
 
@@ -104,56 +103,56 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
 
     @Override
     public String storeElement(JsonNode schema, Set<String> refs, Set<String> associationTargets,
-                                String explicitVersion, VersionBump bump, String bumpFromVersion) {
+                                String explicitVersion, VersionAssignment assignment) {
         String urn = schemaUrn(schema);
         List<ReferenceRow> rows = new ArrayList<>(ReferenceExtraction.schemaRefs(refs));
         rows.addAll(ReferenceExtraction.associationRefs(associationTargets));
         return writeArtifact(urn, RegistryMapping.TYPE_ELEMENT, RegistryMapping.FORMAT_JSONSCHEMA,
             RegistryMapping.CONTENT_TYPE_JSON,
-            writeJson(schema), null, rows, bump, explicitVersion, bumpFromVersion, null);
+            writeJson(schema), null, rows, assignment, explicitVersion, null);
     }
 
     @Override
-    public String storeMapping(String id, JsonNode m, VersionBump bump) {
+    public String storeMapping(String id, JsonNode m, VersionAssignment assignment) {
         JsonNode payload = m;
         return writeArtifact(id, RegistryMapping.TYPE_MAPPING, RegistryMapping.FORMAT_CORE_JSON,
             RegistryMapping.CONTENT_TYPE_JSON,
-            writeJson(payload), null, ReferenceExtraction.mappingRefs(payload), bump, null, null, null);
+            writeJson(payload), null, ReferenceExtraction.mappingRefs(payload), assignment, null, null);
     }
 
     @Override
-    public String storePipeline(String id, JsonNode p, VersionBump bump) {
+    public String storePipeline(String id, JsonNode p, VersionAssignment assignment) {
         JsonNode payload = p;
         return writeArtifact(id, RegistryMapping.TYPE_PIPELINE, RegistryMapping.FORMAT_CORE_JSON,
             RegistryMapping.CONTENT_TYPE_JSON,
-            writeJson(payload), null, ReferenceExtraction.pipelineRefs(payload), bump, null, null, null);
+            writeJson(payload), null, ReferenceExtraction.pipelineRefs(payload), assignment, null, null);
     }
 
     @Override
-    public String storeDataSource(String id, JsonNode s, VersionBump bump) {
+    public String storeDataSource(String id, JsonNode s, VersionAssignment assignment) {
         JsonNode payload = s;
         return writeArtifact(id, RegistryMapping.TYPE_DATASOURCE, RegistryMapping.FORMAT_CORE_JSON,
-            RegistryMapping.CONTENT_TYPE_JSON, writeJson(payload), null, ReferenceExtraction.dataSourceRefs(payload), bump, null, null, null);
+            RegistryMapping.CONTENT_TYPE_JSON, writeJson(payload), null, ReferenceExtraction.dataSourceRefs(payload), assignment, null, null);
     }
 
     @Override
-    public String storeDataSink(String id, JsonNode s, VersionBump bump) {
+    public String storeDataSink(String id, JsonNode s, VersionAssignment assignment) {
         JsonNode payload = s;
         return writeArtifact(id, RegistryMapping.TYPE_DATASINK, RegistryMapping.FORMAT_CORE_JSON,
-            RegistryMapping.CONTENT_TYPE_JSON, writeJson(payload), null, ReferenceExtraction.dataSinkRefs(payload), bump, null, null, null);
+            RegistryMapping.CONTENT_TYPE_JSON, writeJson(payload), null, ReferenceExtraction.dataSinkRefs(payload), assignment, null, null);
     }
 
     @Override
-    public String storeDataSet(String urn, JsonNode manifest, VersionBump bump) {
+    public String storeDataSet(String urn, JsonNode manifest, VersionAssignment assignment) {
         return writeArtifact(UrnParser.logicalUrn(urn), RegistryMapping.TYPE_DATASET, RegistryMapping.FORMAT_CORE_JSON,
-            RegistryMapping.CONTENT_TYPE_JSON, writeJson(manifest), null, ReferenceExtraction.dataSetRefs(manifest), bump, null, null, null);
+            RegistryMapping.CONTENT_TYPE_JSON, writeJson(manifest), null, ReferenceExtraction.dataSetRefs(manifest), assignment, null, null);
     }
 
     @Override
-    public String storeDataStructure(String urn, JsonNode manifest, VersionBump bump, String bumpFromVersion) {
+    public String storeDataStructure(String urn, JsonNode manifest, VersionAssignment assignment) {
         return writeArtifact(UrnParser.logicalUrn(urn), RegistryMapping.TYPE_DATASTRUCTURE, RegistryMapping.FORMAT_CORE_JSON,
-            RegistryMapping.CONTENT_TYPE_JSON, writeJson(manifest), null, ReferenceExtraction.dataStructureRefs(manifest), bump,
-            null, bumpFromVersion, null);
+            RegistryMapping.CONTENT_TYPE_JSON, writeJson(manifest), null, ReferenceExtraction.dataStructureRefs(manifest), assignment,
+            null, null);
     }
 
     @Override
@@ -162,8 +161,8 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
         XmlInputGuard.rejectUnsafeXml(xsdContent);
         xsd.evict(urn);
         return writeArtifact(UrnParser.logicalUrn(urn), RegistryMapping.TYPE_ELEMENT, RegistryMapping.FORMAT_XSD,
-            RegistryMapping.CONTENT_TYPE_XML, null, xsdContent, ReferenceExtraction.xsdImportRefs(refs), bump,
-            explicitVersion, null,
+            RegistryMapping.CONTENT_TYPE_XML, null, xsdContent, ReferenceExtraction.xsdImportRefs(refs),
+            new VersionAssignment.Bump(bump, null), explicitVersion,
             (artifactId, versionId, now) -> {
                 // Drop this model_forge.artifact's previously-indexed namespace(s) first so an in-place
                 // targetNamespace change/removal cannot leave a stale namespace → model_forge.artifact row.
@@ -196,10 +195,10 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
                     .orElseThrow(() -> new IllegalArgumentException(
                         "Unknown version " + sourceVersion + " of " + logical));
                 String newVersion = SemVer.next(
-                    higher(highestAssigned(logical, artifact.currentVersion()), countAbove), VersionBump.MAJOR);
+                    SemVer.higher(artifact.currentVersion(), countAbove), VersionBump.MAJOR);
                 Instant now = Instant.now();
                 UUID versionId = UUID.randomUUID();
-                insertVersion(logical, new ArtifactVersionRow(versionId, artifact.id(), newVersion,
+                versions.insert(new ArtifactVersionRow(versionId, artifact.id(), newVersion,
                     source.primaryFormat(), source.title(), source.description(), now, source.createdBy()));
                 for (String format : representations.listFormats(source.id())) {
                     representations.find(source.id(), format).ifPresent(rep ->
@@ -226,10 +225,6 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
         } catch (DataAccessException e) {
             throw translate(e, "Registry version copy failed for " + logical);
         }
-    }
-
-    private static String higher(String version, String other) {
-        return other != null && SemVer.compare(other, version) > 0 ? other : version;
     }
 
     /** The representation for the copy, its JSON content's {@code $ref} values retargeted. */
@@ -778,6 +773,8 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
      * the named base's major for a non-MAJOR bump with a base, otherwise the current version),
      * stores the version's authored representation, replaces its reference edges, advances the
      * current-version pointer, and runs an optional post-insert hook (e.g. the XSD namespace upsert).
+     * An {@link VersionAssignment.Overwrite} replaces the named version instead, see
+     * {@link #replaceVersion}.
      *
      * @param explicitVersion when non-blank, stored verbatim instead of MF's usual version
      *     authority (see the class documentation) —
@@ -792,7 +789,7 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
      */
     private String writeArtifact(String urn, String artifactType, String format, String contentType,
                                  String contentJson, String contentText, List<ReferenceRow> refs,
-                                 VersionBump bump, String explicitVersion, String bumpFromVersion,
+                                 VersionAssignment assignment, String explicitVersion,
                                  PostInsert postInsert) {
         // Reject control characters (CR/LF, etc.) in the client-supplied URN before it is persisted
         // or written to a plain-text log line — closes a CWE-117 log-forging/injection vector.
@@ -816,6 +813,10 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
         String title     = titleOf(contentJson);
         String canonical = contentText != null ? contentText : contentJson;
         String hash      = sha256(canonical);
+        boolean hasExplicitVersion = explicitVersion != null && !explicitVersion.isBlank();
+        if (assignment instanceof VersionAssignment.Overwrite && hasExplicitVersion) {
+            throw new IllegalArgumentException("An overwrite keeps the version it names; it claims none");
+        }
         try {
             return inTxResult(() -> {
                 // Serialise all writers for this logical URN (create + update, across instances)
@@ -823,17 +824,20 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
                 // instead of reading the same current_version and colliding on the unique
                 // constraint — which would otherwise surface as a misleading 502.
                 lockArtifactWrite(logical);
+                if (assignment instanceof VersionAssignment.Overwrite(String version)) {
+                    return replaceVersion(logical, version, format, contentType, contentJson,
+                        contentText, hash, title, refs);
+                }
+                VersionAssignment.Bump numbering = (VersionAssignment.Bump) assignment;
+                VersionBump bump = numbering.bump();
+                String bumpFromVersion = numbering.from();
                 Optional<ArtifactRow> existing = artifacts.findByLogicalUrn(logical);
                 Instant now = Instant.now();
                 UUID artifactId;
                 String newVersion;
-                boolean hasExplicitVersion = explicitVersion != null && !explicitVersion.isBlank();
                 if (existing.isEmpty()) {
                     artifactId = UUID.randomUUID();
-                    // An artifact recreated under a deleted one's URN continues after its numbers.
-                    newVersion = hasExplicitVersion ? explicitVersion : highWater.find(logical)
-                        .map(highest -> SemVer.next(highest, VersionBump.MAJOR))
-                        .orElse(SemVer.INITIAL);
+                    newVersion = hasExplicitVersion ? explicitVersion : SemVer.INITIAL;
                     // The URN carries no name; until a title or nameArtifact supplies one, the
                     // UUID stands in, because the column is the sort key of every listing.
                     String name = title != null ? title : UrnParser.idFromUrn(logical).toString();
@@ -871,11 +875,11 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
                     // A named base is the version being revised, so an artifact whose versions form
                     // independent lines keeps the bump inside the revised line. A major opens a new
                     // line, which no base can place below the highest.
-                    String base = revisesBase ? bumpFromVersion : highestAssigned(logical, row.currentVersion());
+                    String base = revisesBase ? bumpFromVersion : row.currentVersion();
                     newVersion = hasExplicitVersion ? explicitVersion : SemVer.next(base, bump);
                 }
                 UUID versionId = UUID.randomUUID();
-                insertVersion(logical, new ArtifactVersionRow(versionId, artifactId, newVersion, format,
+                versions.insert(new ArtifactVersionRow(versionId, artifactId, newVersion, format,
                     null, null, now, null));
                 representations.insert(new ArtifactRepresentationRow(UUID.randomUUID(), versionId, format,
                     contentType, contentJson, contentText, hash, "stored", now));
@@ -897,10 +901,47 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
         }
     }
 
-    /** Inserts the version row and marks its number as taken for good. */
-    private void insertVersion(String logicalUrn, ArtifactVersionRow version) {
-        versions.insert(version);
-        highWater.raise(logicalUrn, version.version());
+    /**
+     * Replaces the content and the outgoing References of a stored version in place. The version
+     * row and its id stay, so every Reference to it stays linked; no number is assigned. Must run
+     * under the artifact's write lock.
+     *
+     * @return the pin of the replaced version
+     * @throws IllegalArgumentException when the registry does not hold the version, or holds it in
+     *     another format
+     */
+    private String replaceVersion(String logical, String version, String format, String contentType,
+                                  String contentJson, String contentText, String hash, String title,
+                                  List<ReferenceRow> refs) {
+        ArtifactRow artifact = artifacts.findByLogicalUrn(logical)
+            .orElseThrow(() -> new IllegalArgumentException("Unknown artifact: " + logical));
+        ArtifactVersionRow row = versions.find(artifact.id(), version)
+            .orElseThrow(() -> new IllegalArgumentException(
+                "Unknown version " + version + " of " + logical));
+        if (!format.equals(row.primaryFormat())) {
+            throw new IllegalArgumentException("Version " + version + " of " + logical
+                + " is stored as " + row.primaryFormat() + "; an overwrite keeps the format");
+        }
+        String pin = UrnParser.withVersion(logical, version);
+        boolean unchanged = representations.find(row.id(), format)
+            .map(ArtifactRepresentationRow::contentHash)
+            .filter(hash::equals)
+            .isPresent();
+        if (unchanged) {
+            return pin;
+        }
+        Instant now = Instant.now();
+        // The artifact's name follows its current version, so editing an older line renames nothing.
+        if (version.equals(artifact.currentVersion()) && title != null && !title.equals(artifact.name())) {
+            artifacts.updateName(logical, title);
+        }
+        representations.deleteForVersion(row.id());
+        representations.insert(new ArtifactRepresentationRow(UUID.randomUUID(), row.id(), format,
+            contentType, contentJson, contentText, hash, "stored", now));
+        references.replaceForVersion(row.id(), refs);
+        artifacts.touch(artifact.id(), now);
+        log.info("Overwrote {} v{} ({}, {} ref(s))", logical, version, format, refs.size());
+        return pin;
     }
 
     /** The highest version in the major of {@code base}, or null when that line holds none. */
@@ -909,11 +950,6 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
             .filter(version -> UrnParser.sameMajor(version, base))
             .max(SemVer::compare)
             .orElse(null);
-    }
-
-    /** The highest version the artifact ever had, deleted ones included. */
-    private String highestAssigned(String logicalUrn, String currentVersion) {
-        return SemVer.higher(currentVersion, highWater.find(logicalUrn).orElse(null));
     }
 
     /**

@@ -55,7 +55,7 @@ _Avoid_: full urn, pinned id
 
 **Version line**:
 The versions of one artifact that share a major. A minor revises the line it counts from; a major
-opens a new line above every number the artifact ever had. A line is deleted as one unit.
+opens a new line above the highest version the artifact holds. A line is deleted as one unit.
 _Avoid_: branch, version family
 
 **Pin**:
@@ -63,9 +63,19 @@ The versioned URN a write resolved to, returned by the write itself so a caller 
 back what it just stored.
 _Avoid_: result id, assigned version
 
-A version number the registry assigns is assigned once. It stays taken after its version, its
-line or the whole artifact is deleted, so a pin never names different content. A version an
-import preserves from upstream is taken as given.
+**Overwrite**:
+Replacing the content of a stored version and the References it holds, keeping its number and every
+Reference to it. An import that overwrites a Data Structure version gives a changed member Element a
+new version, and an unchanged member keeps the version it holds, because other versions and other
+Data Structures may pin it.
+_Avoid_: update, edit in place
+
+A number counts from the versions that exist, so the number of a deleted version is assigned again
+when no higher version remains. A pin names a version: it names the same content until an
+Overwrite replaces that version's content, or until the version is deleted and its number is
+assigned again. A caller overwrites only a version whose readers are
+meant to follow it; every other write adds a version. A version an import preserves from upstream is
+taken as given.
 
 ## References
 
@@ -90,5 +100,6 @@ _Avoid_: external reference, cross-structure reference
 The one kind of reference that does not by itself prevent its target from being deleted. It is
 counted instead, so a member that belongs to a single Data Set can still be removed, while one
 belonging to several cannot. A Data Structure's memberships are not counted: a Data Set only
-groups it, and the Mapping or Data Sink that uses it holds the version it uses.
+groups it, and the Mapping or Data Sink that uses it holds the version it uses. A membership change
+revises the Data Set's current version in place.
 _Avoid_: dataset link, containment

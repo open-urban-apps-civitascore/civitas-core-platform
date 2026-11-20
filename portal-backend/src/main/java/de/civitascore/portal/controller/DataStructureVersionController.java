@@ -117,8 +117,9 @@ public class DataStructureVersionController {
       summary = "Delete a data structure version",
       description =
           "Deletes a DRAFT or AVAILABLE version that nothing uses, and its model with every"
-              + " revision of it from the model registry. A deleted version number is not given"
-              + " out again. The data structure stays, also without versions.")
+              + " revision of it from the model registry. When no higher version remains, the"
+              + " next new version takes the deleted number again. The data structure stays, also"
+              + " without versions.")
   @Problems({
     ProblemType.NOT_FOUND,
     ProblemType.RESOURCE_IN_USE,

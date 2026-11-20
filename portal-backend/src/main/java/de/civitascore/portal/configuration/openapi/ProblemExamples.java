@@ -57,7 +57,8 @@ class ProblemExamples {
       case SAGA_IN_FLIGHT -> Map.of("pendingSagaType", "CREATE");
       case REMOVAL_NOT_CONFIRMED -> Map.of("removal", exampleRemoval());
       case DATASOURCE_SCOPE_VIOLATION -> Map.of("offendingDataSourceIds", List.of(EXAMPLE_ID));
-      case PIPELINE_CLOSURE_INVALID -> Map.of("offendingPipelineIds", List.of(EXAMPLE_ID));
+      case PIPELINE_CLOSURE_INVALID ->
+          Map.of("offendingPipelineIds", List.of(EXAMPLE_ID), "offendingDataSinkIds", List.of());
       default -> Map.of();
     };
   }

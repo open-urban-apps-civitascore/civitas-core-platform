@@ -24,6 +24,7 @@ import de.civitascore.modelforge.contract.ValidateInstanceCommand;
 import de.civitascore.modelforge.contract.ValidateSchemaCommand;
 import de.civitascore.modelforge.contract.ValidationFailedException;
 import de.civitascore.modelforge.contract.NonConformingArtifact;
+import de.civitascore.modelforge.contract.OverwriteVersionCommand;
 import de.civitascore.modelforge.contract.ValidationResult;
 import de.civitascore.modelforge.contract.XRepositoryHit;
 import de.civitascore.modelforge.contract.XRepositorySearchQuery;
@@ -60,8 +61,8 @@ public interface ModelForge {
      * {@link ImportResult}).
      *
      * <p>The import stores the Elements (splitting {@code $defs}) and their automatic
-     * DataStructure grouping. Composition into a DataSet is the caller's concern: build or update
-     * the DataSet manifest through {@link #saveArtifact(SaveArtifactCommand)}.
+     * DataStructure grouping. Composition into a DataSet is the caller's concern: link the members
+     * through {@link #linkToDataSet}, which overwrites the manifest's current version.
      *
      * @throws ValidationFailedException when the document fails schema validation or has an
      *     unresolved {@code x-core-ref} foreign key
@@ -202,8 +203,10 @@ public interface ModelForge {
      * document's {@code id}, records the display name beside it when the document has no title of
      * its own and returns the <em>versioned</em> pin plus the artifact's outgoing
      * {@link ArtifactWriteResult#dependencies() dependency lists}.
-     * Store the returned id and pass it to {@link #saveArtifact(SaveArtifactCommand)} for follow-up
-     * versions. Elements are created via {@link #importSchema(ImportSchemaCommand)} instead.
+     * Store the returned id and pass it to {@link #overwriteVersion(OverwriteVersionCommand)} to
+     * change the content under the same version, or to {@link #saveArtifact(SaveArtifactCommand)}
+     * to add a version. Elements are created via {@link #importSchema(ImportSchemaCommand)}
+     * instead.
      *
      * @throws IllegalArgumentException when {@code command.kind()} is {@code ELEMENT}
      * @throws ValidationFailedException when the content fails schema validation or has an
@@ -224,14 +227,31 @@ public interface ModelForge {
     ArtifactWriteResult saveArtifact(SaveArtifactCommand command);
 
     /**
+     * Replaces the content of a stored version and the References it holds, and returns the same
+     * pin with the version's outgoing {@link ArtifactWriteResult#dependencies() dependency lists}.
+     * No number is assigned, and References to the version stay, so every pin of it reads the new
+     * content afterwards. Stamping, validation and DataSet linking are those of
+     * {@link #saveArtifact}. Content identical to the stored content writes nothing. The
+     * dependency graph that {@link #dependencies} and {@link #closure} read takes the new
+     * References over once the surrounding transaction commits.
+     *
+     * @throws IllegalArgumentException when the registry does not hold the version, when its stored
+     *     format differs, when the content is an XSD document, or when the version is a Data
+     *     Structure's, which {@link #importSchema} overwrites together with its member Elements
+     * @throws ValidationFailedException when the content fails schema validation or has an
+     *     unresolved {@code x-core-ref} foreign key
+     */
+    ArtifactWriteResult overwriteVersion(OverwriteVersionCommand command);
+
+    /**
      * Copies one version of an artifact to a new version, with its content, every stored format and
      * its References unchanged, and makes the copy current. A Versioned URN names the source
      * version; a logical URN or {@code :latest} copies the current one. The new version is built
      * from the stored rows, so a caller never reads content out and writes it back — a round trip
      * that would drop the References the content does not spell out.
      *
-     * <p>The copy is numbered at the next MAJOR version above the highest version the artifact ever
-     * had, whichever version is the source: copying 1.0.0 while 2.0.0 exists gives 3.0.0 with the
+     * <p>The copy is numbered at the next MAJOR version above the highest version the artifact holds,
+     * whichever version is the source: copying 1.0.0 while 2.0.0 exists gives 3.0.0 with the
      * content of 1.0.0.
      *
      * <p>This <em>always</em> mints a version, unlike every other write, which returns the existing
@@ -317,9 +337,10 @@ public interface ModelForge {
      * version, the artifact goes as {@link #deleteArtifact(ArtifactId, boolean, boolean)} deletes
      * it with cascade and without force.
      *
-     * <p>Model Forge does not assign a deleted version's number again, also after the whole artifact
-     * is gone; an import that names an explicit version is stored with it as given. A no-op when
-     * the registry holds no such artifact or line.
+     * <p>A deleted version's number is assigned again when no higher version remains, and an
+     * artifact stored again after the whole artifact is gone starts at 1.0.0; an import that names
+     * an explicit version is stored with it as given. A no-op when the registry holds no such
+     * artifact or line.
      *
      * @throws IllegalArgumentException when the id is logical or {@code :latest}
      * @throws de.civitascore.modelforge.contract.ArtifactInUseException when

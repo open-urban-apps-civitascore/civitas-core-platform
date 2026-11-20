@@ -2823,9 +2823,9 @@ class DataSetServiceTest {
       UUID id = UUID.randomUUID();
       DataSet ds = releasable(id);
       when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
-      doThrow(new PipelineClosureValidationException(List.of(UUID.randomUUID())))
+      doThrow(new PipelineClosureValidationException(List.of(UUID.randomUUID()), List.of()))
           .when(pipelineClosureValidator)
-          .validate(any());
+          .validate(any(), any());
 
       assertThatThrownBy(() -> createService().release(id))
           .isInstanceOf(PipelineClosureValidationException.class);
