@@ -1191,6 +1191,17 @@ Codex part of round 12 (after the Codex workspace had credits again):
 - **X12-4:** `apisix-upstreams.yaml` of an Add-on is read from `deployment/addons/<name>/`, as the route and plugin files are; the same for the removal lists.
 - **Tests:** a scratch Add-on with its own upstream (renders; undeclared: stops), a route without a creating route (stops), the Add-on declares `service-gateway` with the gateway off (stops), `helm template` with an empty key (stops) and `"pw"` (renders); on and off render of the APISIX configuration byte-identical to `ba8e82f`; `pre-commit` green except the Helmfile hooks, which need the chart repositories (CI).
 
+#### Fixes after the thirteenth verification (2026-11-20)
+
+> AI:AMBER. Findings of round 13 in section 13.
+
+- **X13-1 (High):** the checks of route and plugin ids against `removedRoutes` and `removedPlugins` run in the APISIX configuration chart, not in its values file, so they also see `rawValues`; an id in a removal list that the Job also configures stops the rendering.
+- **C13-1, X13-2:** an upstream id has one owner: two components that name it stop the rendering. Exactly one route creates the object (`healthCheck`), and it must be a route of the owner; a second creating route (also from `rawValues`) stops the rendering.
+- **C13-2:** the checks work when no listed component has routes or plugins (`| default dict`).
+- **X13-3:** `secretName` and `key` of a module secret must follow the Kubernetes rules (DNS subdomain; `[-._a-zA-Z0-9]+`, not `.` or `..`).
+- **C13-3:** MR description updated (new `fail` cases, `pre-commit` statement).
+- **Tests:** a list with APISIX and no route component (renders); `rawValues` route and plugin with a removed id (stop); a second creating route from `rawValues` (stops); an Add-on route that creates the upstream of the gateway (stops); two owners (stops); an Add-on with its own upstream (renders); `helm template` with name `" "`, `S`, key `" "`, `.` (stop) and `db-meta.ro` / `pass_word-1.txt` (renders); on and off render byte-identical to `c6a817f`.
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1660,6 +1671,21 @@ Findings: only Low — C12-1 (number-like secret references), C12-2 (`upstreamId
 Findings of Codex: X12-1 Medium (an empty secret key passes), X12-2 Medium (a declared upstream with no route that creates it), X12-3 Medium (the cleanup of a switched-off component can delete an id of a component in the list), X12-4 Medium (the `upstreamId` check skips Add-ons). Codex re-check: X11-1, C11-1, C11-2, C12-3, C12-4 fixed; X11-2 and C12-1 fixed for number-like values (X12-1); X11-3 partly fixed (no edge test for a slow OPA); C12-2 partly fixed (X12-2 to X12-4). All four X12 findings fixed (section 12).
 
 Recommendation: Claude ready for review yes; Codex no. Open: the cluster test of the network part of AC-15.
+
+#### Round 13
+
+**Date:** 2026-11-20 · **Commits:** c6a817f (civitas-core-deployment), 40836cdb3 (civitas-core-platform) · **Checked by:** Claude (C13-n) and Codex (X13-n) for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed | passed |
+| AC-15 | partly passed (network part needs a cluster) | not testable without a cluster |
+
+Round 12: all eight findings fixed (Codex: C12-2 and X12-3 partly, see X13-1 and X13-2).
+
+Findings: X13-1 High (a route or plugin from `rawValues` with an id of the switched-off gateway is deleted by the Job; the check ran before `rawValues`), C13-1 and X13-2 Medium (a second route or another component can create the upstream object `service-gateway` and change its nodes), C13-2 Medium (regression of the X12-3 fix: no route component in the list stops the rendering), X13-3 Low (whitespace in secret references), C13-3 Low (MR text). All fixed (section 12).
+
+Recommendation: both no (X13-1, C13-1, C13-2). Open: the cluster test of the network part of AC-15.
 
 ## 14. Delivery
 
