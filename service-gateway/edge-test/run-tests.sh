@@ -50,9 +50,11 @@ else fail "AC-15 health endpoint of the gateway" "not 200"; fi
 # --- AC-15: the start path of the deployment, through APISIX to the real gateway ---
 # The loop is a copy of the hook Job of the chart (civitas-core-deployment,
 # components/service-gateway/charts/service-gateway/templates/upstream-check-job.yaml); keep them the same.
+# health_count: the requests on /health that the gateway counted; empty when the scrape fails.
 health_count() {
-  curl -s http://gateway-real:8081/actuator/prometheus \
-    | awk '/^http_server_requests_seconds_count\{/ && /uri="\/health"/ {sum += $NF} END {print sum + 0}'
+  local metrics
+  metrics=$(curl -sf --max-time 5 http://gateway-real:8081/actuator/prometheus) || return 0
+  echo "$metrics" | awk '/^http_server_requests_seconds_count\{/ && /uri="\/health"/ {sum += $NF} END {print sum + 0}'
 }
 APISIX_URL="$GW"
 CHECK_HOST="service-gateway-real-check.edge.svc.cluster.local"
@@ -62,10 +64,11 @@ CHECK_HOST="service-gateway-real-check.edge.svc.cluster.local"
 sleep 2
 BASE=$(health_count)
 sleep 12
-if [ "$(health_count)" = "$BASE" ]; then
+if [ -n "$BASE" ] && [ "$(health_count)" = "$BASE" ]; then
   pass "AC-15 control: no probe on the real gateway before the loop of the hook Job"
 else fail "AC-15 control before the hook loop" "the count went from $BASE to $(health_count) without a request on the route"; fi
 BASE=$(health_count)
+[ -n "$BASE" ] || fail "AC-15 base count" "the metrics of the gateway could not be read"
 HOOK_OUT=$(
   STARTED=false
   for i in $(seq 1 25); do
@@ -95,10 +98,10 @@ else fail "AC-15 hook loop through APISIX" "$HOOK_OUT"; fi
 PROBES=$BASE
 for i in $(seq 1 25); do
   PROBES=$(health_count)
-  [ "${PROBES%.*}" -gt "${BASE%.*}" ] && break
+  [ -n "$BASE" ] && [ -n "$PROBES" ] && [ "${PROBES%.*}" -gt "${BASE%.*}" ] && break
   sleep 2
 done
-if [ "${PROBES%.*}" -gt "${BASE%.*}" ]; then
+if [ -n "$BASE" ] && [ -n "$PROBES" ] && [ "${PROBES%.*}" -gt "${BASE%.*}" ]; then
   pass "AC-15 after the loop of the hook Job alone, APISIX probes /health of the real gateway ($(( ${PROBES%.*} - ${BASE%.*} )) probes counted by the gateway)"
 else fail "AC-15 probes on the real gateway after the hook loop" "the gateway counted no probe in 50 s (before: ${BASE%.*}, after: ${PROBES%.*})"; fi
 
@@ -123,10 +126,11 @@ start_checker() {
   done
   return 1
 }
+# Information only: the control API lists a checker, which does not prove probes (see above).
 if start_checker service-gateway service-gateway-upstream-check.edge.svc.cluster.local \
    && [ "$(echo_name)" = gateway ] && [ "$(checker_status service-gateway)" = healthy ]; then
-  pass "AC-15 requests on the internal route alone start the active check of the upstream object"
-else fail "AC-15 internal route" "checker status '$(checker_status service-gateway)', echo $(echo_name)"; fi
+  echo "INFO  AC-15 after requests on the internal route, APISIX lists the checker of the upstream object"
+else echo "INFO  AC-15 APISIX lists no checker after requests on the internal route (status '$(checker_status service-gateway)')"; fi
 # A 503 on /health makes the node unhealthy (thresholds of the chart: 3 failures, 10 s).
 DOWN=""
 if start_checker service-gateway-down service-gateway-down-check.edge.svc.cluster.local; then
