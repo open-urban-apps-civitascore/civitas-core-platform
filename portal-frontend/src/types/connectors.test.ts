@@ -902,6 +902,16 @@ describe('HTTP API call schemas', () => {
     })
   })
 
+  it('sends the id of a renamed API call, so its Pipelines keep it', () => {
+    const id = '7f1c2b5e-0d3a-4c6e-9b8f-2a4d6e8f0b1c'
+    const result = ConnectorFormToApiSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: { apiCalls: [{ ...API_CALL, id, name: 'Renamed' }] },
+    })
+
+    expect(result).toMatchObject({ apiCalls: [{ id, name: 'Renamed' }] })
+  })
+
   it.each(['POST', 'PATCH', 'PUT'] as const)('sends the body as entered with %s', method => {
     const body = '  {"status": "active"}\n'
     const result = ConnectorFormToApiSchema.parse({

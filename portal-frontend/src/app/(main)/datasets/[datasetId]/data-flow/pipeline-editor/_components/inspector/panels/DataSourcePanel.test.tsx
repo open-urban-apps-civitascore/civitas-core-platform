@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { Datasource } from '@/types/datasources'
@@ -64,7 +64,9 @@ const datasource = (
 const detailsValue = (label: string) =>
   within(screen.getByText(label).parentElement as HTMLElement).getByTestId('statusBadge')
 
-const apiCall = (name: string, method: string | null = 'GET') => ({ name, method, path: '/items' })
+// The id differs from the name, so a test fails when the panel selects by name.
+const apiCallId = (name: string) => `${name.toLowerCase().replaceAll(' ', '-')}-id`
+const apiCall = (name: string, method: string | null = 'GET') => ({ id: apiCallId(name), name, method, path: '/items' })
 
 const HTTP_ONE_CALL = datasource('http-1', 'Test HTTP Source 1', {
   connectorType: 'HTTP',
@@ -127,7 +129,9 @@ describe('DataSourcePanel', () => {
 
     await toggleInDialog('Test HTTP Source 1')
 
-    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'http-1', apiCallName: 'Test Call 1' }))
+    expect(onUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ entityId: 'http-1', apiCallId: apiCallId('Test Call 1') }),
+    )
   })
 
   it('sets no API call when an HTTP data source with two API calls is selected', async () => {
@@ -135,7 +139,7 @@ describe('DataSourcePanel', () => {
 
     await toggleInDialog('Test HTTP Source 2')
 
-    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'http-2', apiCallName: undefined }))
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'http-2', apiCallId: undefined }))
   })
 
   it('sets the API call chosen in the API call select', async () => {
@@ -143,7 +147,7 @@ describe('DataSourcePanel', () => {
 
     await chooseApiCall(/Test Call 2/)
 
-    expect(onUpdate).toHaveBeenCalledWith({ apiCallName: 'Test Call 2' })
+    expect(onUpdate).toHaveBeenCalledWith({ apiCallId: apiCallId('Test Call 2') })
   })
 
   it('shows the method before each API call name', async () => {
@@ -176,40 +180,22 @@ describe('DataSourcePanel', () => {
   })
 
   it('clears the API call when the data source is cleared', async () => {
-    const onUpdate = renderPanel({ ...selectedNode(HTTP_ONE_CALL), apiCallName: 'Test Call 1' })
+    const onUpdate = renderPanel({ ...selectedNode(HTTP_ONE_CALL), apiCallId: apiCallId('Test Call 1') })
 
     await toggleInDialog('Test HTTP Source 1')
 
-    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ entityId: undefined, apiCallName: undefined }))
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ entityId: undefined, apiCallId: undefined }))
   })
 
-  it('shows the stored API call name when the data source no longer has it', () => {
-    renderPanel({ ...selectedNode(HTTP_ONE_CALL), apiCallName: 'Test Old Call' })
-
-    expect(screen.getByRole('combobox')).toHaveTextContent('Test Old Call')
-    expect(screen.getByRole('combobox')).not.toHaveTextContent('GET')
-  })
-
-  it('marks the API call select as invalid when the data source no longer has the stored name', () => {
-    renderPanel({ ...selectedNode(HTTP_ONE_CALL), apiCallName: 'Test Old Call' })
+  it('marks the API call select as invalid when the data source no longer has the stored API call', () => {
+    renderPanel({ ...selectedNode(HTTP_ONE_CALL), apiCallId: 'Test Old Call' })
 
     expect(screen.getByRole('combobox')).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByText('dataSourcePanel.apiCallNotFound')).toBeInTheDocument()
   })
 
-  it('shows the stored API call name in grey when the data source no longer has it', async () => {
-    renderPanel({ ...selectedNode(HTTP_ONE_CALL), apiCallName: 'Test Old Call' })
-
-    await userEvent.click(screen.getByRole('combobox'))
-
-    const option = screen.getByRole('option', { name: 'Test Old Call' })
-    expect(within(option).getByText('Test Old Call')).toHaveClass('text-muted-foreground')
-    const currentOption = screen.getByRole('option', { name: 'GET Test Call 1' })
-    expect(within(currentOption).getByText(/Test Call 1/)).not.toHaveClass('text-muted-foreground')
-  })
-
   it('does not mark an API call that the data source has', () => {
-    renderPanel({ ...selectedNode(HTTP_ONE_CALL), apiCallName: 'Test Call 1' })
+    renderPanel({ ...selectedNode(HTTP_ONE_CALL), apiCallId: apiCallId('Test Call 1') })
 
     expect(screen.getByRole('combobox')).toHaveAttribute('aria-invalid', 'false')
     expect(screen.queryByText('dataSourcePanel.apiCallNotFound')).not.toBeInTheDocument()
@@ -230,7 +216,7 @@ describe('DataSourcePanel', () => {
     })
     mockUseGetDatasources.mockReturnValue({ data: { data: [httpUnreadable] }, isLoading: false, isError: false })
 
-    renderPanel({ ...selectedNode(httpUnreadable), apiCallName: 'Test Call 1' })
+    renderPanel({ ...selectedNode(httpUnreadable), apiCallId: apiCallId('Test Call 1') })
 
     expect(screen.getByText('entitySelector.errorLoading')).toBeInTheDocument()
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
@@ -252,6 +238,41 @@ describe('DataSourcePanel', () => {
     expect(screen.getByText('1.2.0')).toBeInTheDocument()
     expect(detailsValue('dataSourcePanel.status')).toHaveTextContent('status.AVAILABLE')
     expect(detailsValue('dataSourcePanel.dataStructureVersionStatus')).toHaveTextContent('status.DRAFT')
+  })
+
+  it('shows the Data structure of the selected API call, else the one of the Data source', () => {
+    const httpWithOwnStructure = {
+      ...datasource('http-3', 'Test HTTP Source 3', HTTP_TWO_CALLS.connector as Record<string, unknown>, {
+        id: VERSION_ID,
+        version: '1.0.0',
+        dataStructureVersionStatus: 'DRAFT',
+        dataStructureId: DATASTRUCTURE_ID,
+      }),
+      apiCallDataStructureVersions: [
+        {
+          apiCallId: apiCallId('Test Call 2'),
+          dataStructureVersion: {
+            id: 'version-2',
+            version: '2.0.0',
+            dataStructureVersionStatus: 'AVAILABLE',
+            dataStructureId: DATASTRUCTURE_ID,
+          },
+        },
+      ],
+    } as unknown as Datasource
+    mockUseGetDatasources.mockReturnValue({
+      data: { data: [httpWithOwnStructure] },
+      isLoading: false,
+      isError: false,
+      error: null,
+    })
+
+    renderPanel({ ...selectedNode(httpWithOwnStructure), apiCallId: apiCallId('Test Call 2') })
+    expect(screen.getByText('2.0.0')).toBeInTheDocument()
+    cleanup()
+
+    renderPanel({ ...selectedNode(httpWithOwnStructure), apiCallId: apiCallId('Test Call 1') })
+    expect(screen.getByText('1.0.0')).toBeInTheDocument()
   })
 
   it('opens the Data structure version used by the Data source', async () => {
@@ -306,7 +327,7 @@ describe('Data source selection dialog', () => {
       entityId: 'sql-1',
       entityName: 'Test SQL Source',
       configurationUrn: 'urn:test:sql-1',
-      apiCallName: undefined,
+      apiCallId: undefined,
       configured: true,
       entityMetadata: { connector: 'SQL' },
     })

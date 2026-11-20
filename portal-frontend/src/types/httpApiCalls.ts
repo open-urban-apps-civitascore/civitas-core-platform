@@ -102,6 +102,7 @@ const HttpParameterApiResponseSchema = z
 
 export const HttpApiCallApiResponseSchema = z
   .object({
+    id: z.string().nullable().optional(),
     name: z.string().nullable().optional(),
     method: z.enum(HTTP_METHODS).nullable().optional(),
     path: z.string().nullable().optional(),
@@ -110,7 +111,8 @@ export const HttpApiCallApiResponseSchema = z
     body: z.string().nullable().optional(),
     pagination: HttpPaginationApiResponseSchema.nullable().optional(),
   })
-  .transform(({ name, method, path, queryParameters, headers, body, pagination }) => ({
+  .transform(({ id, name, method, path, queryParameters, headers, body, pagination }) => ({
+    ...(id ? { id } : {}),
     name: name ?? '',
     method: method ?? HTTP_METHODS.GET,
     path: path ?? '',
@@ -421,6 +423,8 @@ const validatePaginationNames = (apiCall: HttpApiCallBaseFormOutput, ctx: z.Refi
 }
 
 const HttpApiCallBaseFormSchema = z.object({
+  // Given by the server on save; a new API call has none.
+  id: z.string().optional(),
   name: z.string().trim(),
   method: z.enum(HTTP_METHODS),
   path: HttpPathSchema,
