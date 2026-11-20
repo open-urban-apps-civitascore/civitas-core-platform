@@ -1230,6 +1230,15 @@ Codex part of round 12 (after the Codex workspace had credits again):
 - **C16-1:** the `rawValues` guard checks only the part `configuration` of the APISIX component.
 - **Tests:** a creator route from another Add-on (stops); an Add-on that creates its upstream and another that uses it (renders); an inactive template branch and a templated route id (render); `createdBy` that names a route only in `rawValues` (stops); `rawValues.removedRoutes` on the part `apisix` (no guard) and on `configuration` (stops); on and off render byte-identical to `a85b7a3`; the six environments render. An empty `apisix-routes.yaml` in an Add-on already stops the route aggregation before this change; not changed here.
 
+#### Fixes after the seventeenth verification (2026-11-20)
+
+> AI:AMBER. Findings of round 17 in section 13.
+
+- **X17-1:** the APISIX configuration Job also runs when it has only entries to delete (no routes, plugin configurations or global rules to write).
+- **X17-2, C17-1:** the routes of a component for the `createdBy` check are rendered in `components/apisix/values/configuration/base-values.yaml.gotmpl` (`tpl` with the helpers of `defaults/environment/_helpers.tpl`), not taken from an environment value; an environment cannot replace them. The environment file `apisix-route-owners.yaml.gotmpl` of round 16 is removed again.
+- **X17-3:** the values of the APISIX configuration quote the route and plugin ids, so an id such as `'0123'` stays a text and matches `createdBy`.
+- **Tests:** an APISIX-only list with `globalRules: null` renders the Job with the 5 DELETE calls; a creator route from another Add-on (stops); a valid Add-on pair, a stale `apisixRouteOwners` value, an inactive template branch, a templated route id with a helper and a quoted id `'0123'` (render); the id `'0123'` without `healthCheck` (stops); on and off render byte-identical to `810131c`; the six environments render.
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1759,6 +1768,21 @@ Round 15: all fixed. MR pipeline on `a85b7a3` green; edge test 23 of 23.
 Findings: X16-1 Medium (the `createdBy` route could come from another component), C16-1 Low (the `rawValues` guard also ran for the part `apisix`). Both fixed (section 12).
 
 Recommendation: Claude yes; Codex no (X16-1). Open: the cluster test of the network part of AC-15.
+
+#### Round 17
+
+**Date:** 2026-11-20 · **Commits:** 810131c (civitas-core-deployment), 8b6cfd7bd (civitas-core-platform) · **Checked by:** Claude (C17-n) and Codex (X17-n) for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed | passed |
+| AC-15 | partly passed (network part needs a cluster) | not testable without a cluster |
+
+Round 16: C16-1 fixed; X16-1 fixed (Codex: partly, see X17-2). MR pipeline on `810131c` green (`87b03f1` was red because of a yamllint line length, fixed in `810131c`).
+
+Findings: X17-1 Medium (no Job, so no delete, when nothing else is to write), X17-2 Medium and C17-1 Low (the route owner map was an environment value that an environment can replace), X17-3 Medium (an unquoted route id `0123` became the number 83). All fixed (section 12).
+
+Recommendation: Claude yes; Codex no. Open: the cluster test of the network part of AC-15.
 
 ## 14. Delivery
 
