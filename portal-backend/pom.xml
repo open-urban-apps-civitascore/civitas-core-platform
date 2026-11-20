@@ -236,7 +236,7 @@
         <dependency>
             <groupId>org.keycloak</groupId>
             <artifactId>keycloak-admin-client</artifactId>
-            <version>26.0.12</version>
+            <version>26.0.13</version>
             <scope>test</scope>
         </dependency>
         <!-- Runtime requirement of commons-compress, which Testcontainers uses to tar files
