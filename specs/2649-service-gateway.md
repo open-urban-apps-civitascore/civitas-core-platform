@@ -1183,6 +1183,14 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - **C12-4:** MR description updated.
 - **Tests:** `helm template` with a key `0123` (stops) and `"0123"` (renders); on and off render of the APISIX configuration; `pre-commit` green. MR pipeline on `ba8e82f`: success. Edge test pipeline 3092123665: 23 of 23 passed.
 
+Codex part of round 12 (after the Codex workspace had credits again):
+
+- **X12-1:** an empty `secretName` or `key` of a module secret stops the rendering (the type check of C12-1 had replaced the check for an empty value).
+- **X12-2:** a route with an `upstreamId` stops the rendering when no route with that id has a `healthCheck`; only such a route creates the upstream object, and APISIX rejects a service that refers to a missing one.
+- **X12-3:** an id that the Job deletes for a switched-off optional component (route, plugin configuration, upstream) stops the rendering when a component in the list uses it.
+- **X12-4:** `apisix-upstreams.yaml` of an Add-on is read from `deployment/addons/<name>/`, as the route and plugin files are; the same for the removal lists.
+- **Tests:** a scratch Add-on with its own upstream (renders; undeclared: stops), a route without a creating route (stops), the Add-on declares `service-gateway` with the gateway off (stops), `helm template` with an empty key (stops) and `"pw"` (renders); on and off render of the APISIX configuration byte-identical to `ba8e82f`; `pre-commit` green except the Helmfile hooks, which need the chart repositories (CI).
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1637,18 +1645,21 @@ Recommendation: Claude ready for review yes; Codex no.
 
 #### Round 12
 
-**Date:** 2026-11-20 · **Commits:** 068f01d (civitas-core-deployment), 6f0bafa38 (civitas-core-platform) · **Checked by:** Claude (C12-n) for Andreas Linneweber. The Codex run did not take place: the Codex workspace had no credits left.
+**Date:** 2026-11-20 · **Commits:** 068f01d (civitas-core-deployment), 6f0bafa38 (civitas-core-platform) for Claude; ba8e82f and 5a999977f for Codex (run later, when the Codex workspace had credits again) · **Checked by:** Claude (C12-n) and Codex (X12-n) for Andreas Linneweber.
 
-| AC | Claude |
-|---|---|
-| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed |
-| AC-15 | partly passed (network part needs a cluster) |
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-24 | passed | passed |
+| AC-22 | passed | failed (X12-1) |
+| AC-15 | partly passed (network part needs a cluster) | not testable without a cluster |
 
 Round 11: X11-1, C11-1, X11-3 fixed; X11-2, C11-2 partly fixed (C12-1, C12-4).
 
 Findings: only Low — C12-1 (number-like secret references), C12-2 (`upstreamId` only for the optional components), C12-3 (no `limit-conn` on the internal route), C12-4 (MR text). All four fixed (section 12).
 
-Recommendation (Claude): ready for review yes. Open: the second check by Codex for this round; the cluster test of the network part of AC-15.
+Findings of Codex: X12-1 Medium (an empty secret key passes), X12-2 Medium (a declared upstream with no route that creates it), X12-3 Medium (the cleanup of a switched-off component can delete an id of a component in the list), X12-4 Medium (the `upstreamId` check skips Add-ons). Codex re-check: X11-1, C11-1, C11-2, C12-3, C12-4 fixed; X11-2 and C12-1 fixed for number-like values (X12-1); X11-3 partly fixed (no edge test for a slow OPA); C12-2 partly fixed (X12-2 to X12-4). All four X12 findings fixed (section 12).
+
+Recommendation: Claude ready for review yes; Codex no. Open: the cluster test of the network part of AC-15.
 
 ## 14. Delivery
 
