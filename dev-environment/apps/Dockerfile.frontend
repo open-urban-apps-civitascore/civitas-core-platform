@@ -3,26 +3,32 @@
 # Used by dev-environment/apps/docker-compose.yml for the "auto" frontend mode.
 # Note: this is a separate Dockerfile from portal-frontend/Dockerfile, because portal-frontend/Dockerfile needs an existing build output. We want to decouple this, for the dev env.
 
+# renovate: datasource=npm depName=corepack
+ARG COREPACK_VERSION=0.36.0
+
 FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS deps
+ARG COREPACK_VERSION
 WORKDIR /app
-RUN npm install -g corepack@0.36.0 && corepack enable
+RUN npm install -g corepack@${COREPACK_VERSION} && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
+ARG COREPACK_VERSION
 WORKDIR /app
-RUN npm install -g corepack@0.36.0 && corepack enable
+RUN npm install -g corepack@${COREPACK_VERSION} && corepack enable
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # Build Next.js production bundle
 RUN pnpm build
 
 FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS runner
+ARG COREPACK_VERSION
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 
-RUN npm install -g corepack@0.36.0 && corepack enable
+RUN npm install -g corepack@${COREPACK_VERSION} && corepack enable
 
 RUN addgroup -g 1001 -S nodejs && \
     adduser -S nextjs -u 1001
