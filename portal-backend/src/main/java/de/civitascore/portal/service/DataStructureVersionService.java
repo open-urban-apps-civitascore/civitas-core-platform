@@ -200,19 +200,6 @@ public class DataStructureVersionService
     return super.postConvertToEntity(entity, input);
   }
 
-  /**
-   * Gives a version that has no model yet an empty one, numbered as the next major of its data
-   * structure.
-   */
-  @Transactional
-  public void addEmptyModel(DataStructureVersion version) {
-    ModelRegistryGateway.ModelPin pin =
-        storeEmptyModel(version.getDataStructure(), VersionBump.MAJOR, null);
-    version.setModelUrn(pin.versionedUrn());
-    version.setVersion(pin.version());
-    save(version);
-  }
-
   private DataStructureVersion addVersion(
       DataStructure parent, VersionBump bump, String bumpFromVersion, String description) {
     ModelRegistryGateway.ModelPin pin = storeEmptyModel(parent, bump, bumpFromVersion);

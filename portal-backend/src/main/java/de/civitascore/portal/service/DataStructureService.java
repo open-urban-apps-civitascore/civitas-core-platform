@@ -67,7 +67,7 @@ public class DataStructureService
   @Override
   protected DataStructure postCreate(DataStructure entity, DataStructureInputDTO input) {
     dataStructureVersionService.addFirstVersion(entity);
-    return entity;
+    return super.postCreate(entity, input);
   }
 
   /**

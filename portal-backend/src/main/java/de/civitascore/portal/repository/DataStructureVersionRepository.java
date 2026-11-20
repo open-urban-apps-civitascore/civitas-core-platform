@@ -40,7 +40,4 @@ public interface DataStructureVersionRepository extends BaseRepository<DataStruc
    */
   @EntityGraph(attributePaths = {"dataStructure"})
   List<DataStructureVersion> findAllByDataStructure_IdIn(Collection<UUID> dataStructureIds);
-
-  @EntityGraph(attributePaths = {"dataStructure"})
-  List<DataStructureVersion> findAllByModelUrnIsNullOrderByCreatedAtAsc();
 }

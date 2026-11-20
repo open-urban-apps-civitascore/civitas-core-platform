@@ -66,8 +66,12 @@ public class DataStructureController {
 
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  @Operation(summary = "Create a new data structure")
-  @Problems({ProblemType.INVALID_INPUT, ProblemType.NOT_FOUND})
+  @Operation(
+      summary = "Create a new data structure",
+      description =
+          "Creates the data structure with DRAFT version 1.0.0, whose empty model is stored in the"
+              + " model registry.")
+  @Problems({ProblemType.INVALID_INPUT, ProblemType.NOT_FOUND, ProblemType.REGISTRY_UNAVAILABLE})
   public ResponseEntity<DataStructureOutputDTO> createDataStructure(
       @Valid @RequestBody DataStructureInputDTO input) {
     DataStructure created = dataStructureService.create(input);

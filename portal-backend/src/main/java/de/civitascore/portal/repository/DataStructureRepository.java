@@ -39,15 +39,4 @@ public interface DataStructureRepository extends NamedEntityRepository<DataStruc
           + " FROM DataStructure s WHERE s.modelLogicalUrn IN :urns")
   List<ReferrerReleaseState> findReleaseStatesByModelLogicalUrnIn(
       @Param("urns") Collection<String> urns, @Param("status") DataStructureVersionStatus status);
-
-  /**
-   * Waits for and takes a transaction-scoped lock that serializes the model backfill across portal
-   * instances started at the same time.
-   */
-  @Query(
-      value =
-          "SELECT true FROM (SELECT pg_advisory_xact_lock(hashtext('data-structure-model-backfill')))"
-              + " locked",
-      nativeQuery = true)
-  boolean lockForModelBackfill();
 }

@@ -471,28 +471,6 @@ class DataStructureVersionServiceTest {
       verifyNoInteractions(modelRegistryGateway);
     }
 
-    @Test
-    @DisplayName("A version without a model gets an empty model as the next major")
-    void aVersionWithoutModelGetsAnEmptyMajor() {
-      DataStructure dataStructure = existingStructure();
-      DataStructureVersion version = new DataStructureVersion();
-      version.setDataStructure(dataStructure);
-
-      dataStructureVersionService.addEmptyModel(version);
-
-      verify(modelRegistryGateway)
-          .storeModel(
-              eq(Optional.of(EXISTING_LOGICAL_URN)),
-              eq(dataStructure.getId()),
-              any(),
-              eq(Map.of()),
-              isNull(),
-              eq(VersionBump.MAJOR),
-              isNull());
-      assertThat(version.getVersion()).isEqualTo("1.0.0");
-      verify(dataStructureVersionRepository).save(version);
-    }
-
     private DataStructureVersionCreateInputDTO createInput(VersionBump bump, UUID baseVersionId) {
       DataStructureVersionCreateInputDTO input = new DataStructureVersionCreateInputDTO();
       input.setVersionIncrement(bump);
