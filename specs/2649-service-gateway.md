@@ -406,6 +406,8 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
   - As built (#413): the component is switched on by the list `components` of the deployment; switching off needs the removal of the releases, then of the entry (README of the component). The namespace (`<instanceSlug>-service-gateway`, or `<instanceSlug>` with `singleNamespace`), the ports (8080, 8081) and the names (`service-gateway`) of the gateway are fixed; the chart stops for other values. The modules of the image are in `images.yaml` next to the tag; `health` cannot be off.
   - The gateway reaches only DNS, the targets of its modules that are on, and the Linkerd control plane (egress policy). A cluster with another DNS set-up (for example NodeLocal DNSCache) needs `egress.dns`.
   - A hook Job after each install and upgrade sends requests through APISIX to start the health check; it needs Linkerd with native sidecars to end in a meshed namespace, as the APISIX configuration Job.
+  - The APISIX routes of a module are static entries of the component: when the Operator switches a module off with `modules.<name>.enabled: false`, its routes stay in APISIX and the gateway answers them with 404 (switched-off module, AC-2).
+  - The component names its APISIX upstream objects in `apisix-upstreams.yaml`; switching the component off deletes them.
 - The routes of the gateway on `api.<domain>/v1/<module>/` take priority over the FROST route `/v1/*`.
 - `gateway.limits.buffered-bodies`: memory for all request bodies at the same time (default a quarter of the heap); above it, a request with a body gets 503.
 - The log format must stay structured (`logging.structured.format.console`, default `ecs`); without it the gateway does not start. Liveness is down while stdout fails.
@@ -1018,7 +1020,7 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - **Removal of forged headers:** no `serverless-pre-function` for the identity and scope headers (changed later: the plugin set `service-gateway` has a `serverless-pre-function` for `Cookie` and a `proxy-rewrite` for `Authorization`, see the fixes after rounds 1 and 2). Since the design, `develop` has the global rule `strip-forged-identity-headers` (priority 10000, before `openid-connect` and `opa`), which removes `X-Userinfo`, `X-Access-Token`, `X-Id-Token`, both scope headers and the refresh tokens on every route.
 - **Host of the internal route:** `service-gateway-upstream-check.<APISIX namespace>.svc.cluster.local` instead of `service-gateway.internal`. The configuration chart sets only `<subDomain>.<domain>` or `<host>.<namespace>.svc.cluster.local`; the name has no DNS entry and no certificate, as in the design.
 - **Module routes:** they are not values `modules.<name>.routes`, but entries in `apisix-routes.yaml` that come with each module. `apisix-routes.yaml` is rendered with the environment values of `defaults/`, before the values of the Operator; a route from the values of the Operator is not possible with the mechanism of the repository.
-- **Secret per module (AC-22, open):** a generated Secret (`secrets.yaml`, `databases.yaml`) exists as soon as the component is listed, also when the module is off. The secrets component reads static files. The gateway gets the Secret only when the module is on. See the follow-up work.
+- **Secret per module (AC-22; decided on 2026-11-19, AC-22 changed, Product Owner approval open):** a generated Secret (`secrets.yaml`, `databases.yaml`) exists as soon as the component is listed, also when the module is off. The secrets component reads static files. The gateway gets the Secret only when the module is on. See the follow-up work.
 - **Network policy per module:** rendered by the chart of the gateway in the namespace of the target, not through the networkpolicies component, because only the chart sees whether the module is on.
 - **No OPA address and no OPA network policy:** the issue text of #413 still names them; since 2026-11-11 the gateway has no connection to OPA.
 - **Added after the verification rounds** (details in the fixes below and in the Decision log of 2026-11-19 and 2026-11-20):
@@ -1159,6 +1161,17 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - **X10-3:** the AC-3 case of the edge test needs the 404 of APISIX itself ("Route Not Found"), not the 404 of an upstream.
 - **C10-2:** the deviation list above and section 8 name the limits of the build.
 - **Tests:** removal list with comments, quoted texts, `upstreamId:nospace` and quoted keys; the namespace check with `rawValues`; `singleNamespace`; `pre-commit` green. Edge test pipeline 3092072256: 21 of 21 passed.
+
+#### Fixes after the eleventh verification (2026-11-20)
+
+> AI:AMBER. Findings of round 11 in section 13.
+
+- **C11-1, X11-1:** the text search for `upstreamId` in the route file is gone. The component names its upstream objects in `apisix-upstreams.yaml`; switching off deletes the objects named there (top-level keys only). With the component on, every `upstreamId` of a route (read from the parsed values) must be named there, else the rendering stops.
+- **X11-2:** `secretKeyRef.name` and `key` are rendered as strings (a key `12345` stays a string).
+- **X11-3:** the edge test has an OPA outage: a module route whose plugin set points to an OPA address that does not answer gives 403, with and without a token, and the gateway gets no request.
+- **C11-2:** MR description updated (fixed namespace, ports, names; number of rounds).
+- Section 8 names that the routes of a switched-off module stay in APISIX; section 12 names the decision on the Secret.
+- **Tests:** on and off render with an undeclared upstreamId (stops) and an example in a folded description (ignored); secret key `12345`; existing routes unchanged; `pre-commit` green. Edge test pipeline 3092102550: 23 of 23 passed (with the OPA outage).
 
 ## 13. Verification
 ### civitas-core-platform#2649
@@ -1588,6 +1601,27 @@ Findings (merged):
 - **X10-2 · Medium · A raw value of the chart could switch off the namespace check.**
 - **X10-3 · Medium · The AC-3 case did not tell the 404 of APISIX from the 404 of an upstream.**
 - Low: C10-2 (limits not in one list in section 12 and section 8).
+
+Recommendation: Claude ready for review yes; Codex no.
+
+#### Round 11
+
+**Date:** 2026-11-20 · **Commits:** 552c393 (civitas-core-deployment), 87b02a96d (civitas-core-platform) · **Checked by:** Claude (C11-n) and Codex (X11-n), independent, for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-24 | passed | passed |
+| AC-15 | partly passed (network part needs a cluster) | not testable without a cluster |
+| AC-22 | passed | failed (X11-2) |
+
+Round 10: X10-2, X10-3 fixed; X10-1, C10-1, C10-2 partly fixed (X11-1).
+
+Findings (merged):
+
+- **X11-1 Medium, C11-1 Low · The text search for `upstreamId` missed an inline map with quoted values and took an example in a multi-line description.**
+- **X11-2 · Medium · A secret key of digits became a YAML number.**
+- **X11-3 · Medium · The edge test did not show the OPA outage of section 5.**
+- Low: C11-2 (MR text).
 
 Recommendation: Claude ready for review yes; Codex no.
 
