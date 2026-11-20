@@ -11,6 +11,7 @@ import de.civitascore.modelforge.application.XRepositoryService;
 import de.civitascore.modelforge.contract.ArtifactId;
 import de.civitascore.modelforge.contract.CopyVersionCommand;
 import de.civitascore.modelforge.contract.RegistryConflictException;
+import de.civitascore.modelforge.contract.ValidationFailedException;
 import de.civitascore.modelforge.contract.VersionBump;
 import de.civitascore.modelforge.facade.ModelForge;
 import de.civitascore.modelforge.graph.DependencyGraphService;
@@ -476,6 +477,17 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
 
         assertThat(revised).isEqualTo(lineLatest);
         assertThat(versionsOf(logical)).containsExactly("1.0.0", "1.1.0", "2.0.0");
+    }
+
+    @Test
+    @DisplayName("A minor counting in a major that holds no version is refused as invalid input and writes nothing")
+    void minorInAMajorWithoutVersionsIsRefused() {
+        String pin = registry.storeElement(schema(null, "temperature"), Set.of());
+        var before = snapshot();
+
+        assertThatThrownBy(() -> registry.copyVersion(pin, VersionBump.MINOR, "3.0.0", null, Map.of()))
+            .isInstanceOf(ValidationFailedException.class);
+        assertThat(snapshot()).isEqualTo(before);
     }
 
     @Test

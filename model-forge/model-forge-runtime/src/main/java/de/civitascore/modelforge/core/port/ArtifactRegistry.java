@@ -201,6 +201,8 @@ public interface ArtifactRegistry {
      *     References and in every {@code $ref} value of its JSON content
      * @return the Pin of the copy
      * @throws IllegalArgumentException when the artifact or the source version is unknown
+     * @throws de.civitascore.modelforge.contract.ValidationFailedException when a MINOR copy counts
+     *     from a major that holds no version
      * @throws de.civitascore.modelforge.contract.RegistryConflictException when the new version
      *     exists already
      */
@@ -214,9 +216,9 @@ public interface ArtifactRegistry {
 
     /**
      * The versioned URNs of every version, of any artifact and whether current or not, that owns
-     * any of these pinned versions, as {@link #ownedMemberUrns(String, String)} reads ownership.
+     * this pinned version, as {@link #ownedMemberUrns(String, String)} reads ownership.
      */
-    List<String> versionOwners(Collection<String> pinnedUrns);
+    List<String> versionOwners(String pinnedUrn);
 
     /**
      * Deletes the given versions of the artifact, with their representations and outgoing

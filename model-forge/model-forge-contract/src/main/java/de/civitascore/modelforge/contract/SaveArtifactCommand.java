@@ -14,8 +14,9 @@ import java.util.Objects;
  * @param bumpFromVersion the artifact's existing version that {@code versionBump} counts from, for
  *                a caller that revises one particular version rather than the newest. {@code null}
  *                counts from the artifact's newest version (the default).
- * @param alwaysAddsVersion whether the save adds a version also when the content equals the
- *                current version's; {@code false} leaves an unchanged artifact at its version.
+ * @param alwaysAddsVersion whether the save adds a version also when the content equals that of
+ *                the version the new number counts from; {@code false} resolves such a save to
+ *                that version.
  */
 public record SaveArtifactCommand(
     ArtifactId artifactId,

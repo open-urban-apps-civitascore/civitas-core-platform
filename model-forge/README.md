@@ -174,7 +174,7 @@ holds nothing back: a Data Sink repointed at a newer Data Structure leaves the
 older one free.
 
 A delete removes either the whole artifact with its history or one **version**.
-Other versions of its major stay. A version has its own rule for what uses it,
+Other versions stay. A version has its own rule for what uses it,
 because an older version can still be in use: besides an artifact's current
 version, every version of an Element or Data Structure and every version a
 reference pins counts, so a superseded Data Sink version a Pipeline still pins
@@ -190,8 +190,9 @@ belonged to.
 A version number counts from the versions that exist. A major counts from the
 highest version, a minor from the highest version in the major it is added to,
 so 1.0.0, 1.1.0 and 2.0.0 give 3.0.0, 2.1.0 or 1.2.0. After 3.0.0 is the highest
-version and is deleted, the next major is 3.0.0 again, and an artifact stored again under a
-deleted URN starts at 1.0.0. A reference to a deleted version that did not
+version and is deleted, the next major is 3.0.0 again. After 1.1.0 is deleted,
+the next minor of 1.0.0 is 1.1.0 again, also while 2.0.0 stays. An artifact
+stored again under a deleted URN starts at 1.0.0. A reference to a deleted version that did not
 block the delete, such as one a superseded Data Sink version recorded and nothing
 pins, stays unresolved and links to the new version when its number comes back.
 An import that preserves an upstream version (XÖV) stores that version as given.

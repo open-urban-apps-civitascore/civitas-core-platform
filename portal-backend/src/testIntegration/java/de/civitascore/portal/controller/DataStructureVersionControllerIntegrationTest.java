@@ -2118,6 +2118,25 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     }
 
     @Test
+    @DisplayName(
+        "Duplicating a version stored as one root Element as a minor answers 400 and adds no"
+            + " version")
+    void duplicatingASingleRootVersionAsAMinorAnswers400() {
+      ResponseEntity<ProblemDetail> response =
+          send(
+              getEndpoint() + "/" + versionId1 + "/duplicate",
+              HttpMethod.POST,
+              new HttpEntity<>(Map.of("versionIncrement", "MINOR"), createAuthHeaders()),
+              new ParameterizedTypeReference<ProblemDetail>() {});
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getType()).hasToString("urn:civitas:error:INVALID_INPUT");
+      assertThat(
+              dataStructureVersionRepository.findAllByDataStructure_IdIn(List.of(dataStructureId)))
+          .hasSize(2);
+    }
+
+    @Test
     @DisplayName("Duplicating a version whose model is gone answers 409 and adds no version")
     void duplicatingAVersionWhoseModelIsGoneAnswers409() {
       DataStructureVersion source =

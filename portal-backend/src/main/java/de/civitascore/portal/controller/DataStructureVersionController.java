@@ -60,6 +60,7 @@ public class DataStructureVersionController {
               + " already.")
   @Problems({
     ProblemType.VALIDATION_FAILED,
+    ProblemType.INVALID_INPUT,
     ProblemType.NOT_FOUND,
     ProblemType.UNIQUE_CONSTRAINT_VIOLATION,
     ProblemType.REGISTRY_UNAVAILABLE
@@ -124,10 +125,10 @@ public class DataStructureVersionController {
   @Operation(
       summary = "Delete a data structure version",
       description =
-          "Deletes a DRAFT or AVAILABLE version that nothing uses, and its model with every"
-              + " revision of it from the model registry. When no higher version remains, the"
-              + " next new version takes the deleted number again. The data structure stays, also"
-              + " without versions.")
+          "Deletes a DRAFT or AVAILABLE version that nothing uses, and its model version from the"
+              + " model registry. Other versions stay. A deleted major's number is given out again"
+              + " when no higher version remains, a deleted minor's when no higher version remains"
+              + " in its major. The data structure stays, also without versions.")
   @Problems({
     ProblemType.NOT_FOUND,
     ProblemType.RESOURCE_IN_USE,
@@ -208,6 +209,7 @@ public class DataStructureVersionController {
               + " duplicated.")
   @Problems({
     ProblemType.VALIDATION_FAILED,
+    ProblemType.INVALID_INPUT,
     ProblemType.NOT_FOUND,
     ProblemType.MODEL_REFERENCE_NOT_AVAILABLE,
     ProblemType.MODEL_MISSING,

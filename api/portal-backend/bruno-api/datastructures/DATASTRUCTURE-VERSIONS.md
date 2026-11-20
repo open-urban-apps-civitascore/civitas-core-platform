@@ -160,8 +160,8 @@ DELETE {{baseUrl}}/datastructures/:dataStructureId/versions/:id
 
 **Expected Response**
 - Status: `204 No Content`
-- A version that a Data source, Data sink, Mapping or other model references, on any revision of
-  its model: `409 Conflict` with type `RESOURCE_IN_USE`
+- A version that a Data source, Data sink, Mapping or other model references: `409 Conflict` with
+  type `RESOURCE_IN_USE`
 - A version of another data structure: `404 Not Found`
 
 **Verification:** Issue TC-DSTV-02 for `duplicatedVersionId` and confirm a `404` response.

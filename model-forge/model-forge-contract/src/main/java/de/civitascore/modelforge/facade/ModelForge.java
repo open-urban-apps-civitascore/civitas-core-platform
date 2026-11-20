@@ -269,8 +269,8 @@ public interface ModelForge {
      * the major of {@link CopyVersionCommand#bumpFromVersion()}, by default the source's: the same
      * copy as a MINOR gives 1.2.0, and 2.0.0 stays current.
      *
-     * <p>This <em>always</em> mints a version, unlike every other write, which returns the existing
-     * pin when the content is byte-identical. Carrying unchanged content forward is the whole point.
+     * <p>This <em>always</em> mints a version, also when the content is byte-identical to a stored
+     * one. Carrying unchanged content forward is the whole point.
      *
      * <p>When the grouping version with the same number as the source Element holds that Element as
      * a member, the grouping version is copied together with it, atomically and to the same new
@@ -280,8 +280,9 @@ public interface ModelForge {
      * own, also when a grouping version with another number holds it.
      *
      * @throws IllegalArgumentException when the artifact is unknown, holds no version to copy, or
-     *     does not hold the requested version or a version in the major a MINOR copy counts in; or
-     *     when a MINOR copy names an Element copied together with its grouping
+     *     does not hold the requested version
+     * @throws ValidationFailedException when a MINOR copy counts in a major that holds no version,
+     *     or names an Element copied together with its grouping
      * @throws de.civitascore.modelforge.contract.RegistryConflictException when a version the copy
      *     needs exists already; nothing is written
      */
@@ -345,18 +346,18 @@ public interface ModelForge {
     List<String> deletionBlockers(ArtifactId artifactId);
 
     /**
-     * Deletes the one version a pinned id names. Other versions of its major stay. The current
-     * version moves to the highest version left. A member version that only the deleted version
-     * holds goes with it, and so does a member left with no version; one another version still
-     * holds stays. An Element's version also takes the versions of its own grouping, the Data
-     * Structure of the same UUID, that hold it. When it is the artifact's only version, the
-     * artifact goes as {@link #deleteArtifact(ArtifactId, boolean, boolean)} deletes it with
-     * cascade and without force.
+     * Deletes the one version a pinned id names. Other versions stay. The current version moves to
+     * the highest version left. A member version that only the deleted version holds goes with it,
+     * and so does a member left with no version; one another version still holds stays. An
+     * Element's version also takes the versions of its own grouping, the Data Structure of the same
+     * UUID, that hold it. When it is the artifact's only version, the artifact goes as
+     * {@link #deleteArtifact(ArtifactId, boolean, boolean)} deletes it with cascade and without
+     * force.
      *
-     * <p>A deleted version's number is assigned again when no higher version remains, and an
-     * artifact stored again after the whole artifact is gone starts at 1.0.0; an import that names
-     * an explicit version is stored with it as given. A no-op when the registry holds no such
-     * artifact or version.
+     * <p>A deleted major's number is assigned again when no higher version remains, a deleted
+     * minor's when no higher version remains in its major. An artifact stored again after the whole
+     * artifact is gone starts at 1.0.0; an import that names an explicit version is stored with it
+     * as given. A no-op when the registry holds no such artifact or version.
      *
      * @throws IllegalArgumentException when the id is logical or {@code :latest}
      * @throws de.civitascore.modelforge.contract.ArtifactInUseException when

@@ -60,7 +60,7 @@ final class VersionDeletion {
             if (removal.coversArtifact()) {
                 deleteWholeArtifact(removal);
             } else {
-                deleteVersions(logical, removal.versions());
+                deleteVersions(logical, List.of(removal.version()));
                 deleteOwned(removal);
             }
             return null;
@@ -146,28 +146,27 @@ final class VersionDeletion {
 
     private Removal removalOf(String pin) {
         String logical = UrnParser.logicalUrn(pin);
-        String pinned = UrnParser.versionFromUrn(pin);
+        String version = UrnParser.versionFromUrn(pin);
         List<String> all = registry.versionsOf(logical);
-        List<String> versions = all.stream().filter(pinned::equals).toList();
-        if (versions.isEmpty()) {
+        if (!all.contains(version)) {
             return Removal.EMPTY;
         }
+        String versionPin = UrnParser.withVersion(logical, version);
         String grouping = groupingOf(logical).orElse(null);
-        List<String> groupingVersions = grouping == null ? List.of() : registry.versionOwners(versions.stream()
-            .map(version -> UrnParser.withVersion(logical, version)).toList()).stream()
+        List<String> groupingVersions = grouping == null ? List.of() : registry.versionOwners(versionPin).stream()
             .filter(holder -> grouping.equals(UrnParser.logicalUrn(holder)))
             .map(UrnParser::versionFromUrn)
             .distinct()
             .toList();
         Set<String> removed = new LinkedHashSet<>();
-        versions.forEach(version -> removed.add(UrnParser.withVersion(logical, version)));
-        groupingVersions.forEach(version -> removed.add(UrnParser.withVersion(grouping, version)));
+        removed.add(versionPin);
+        groupingVersions.forEach(groupingVersion -> removed.add(UrnParser.withVersion(grouping, groupingVersion)));
         Set<String> removedArtifacts = new HashSet<>();
         removedArtifacts.add(logical);
         if (grouping != null) {
             removedArtifacts.add(grouping);
         }
-        return new Removal(logical, versions, versions.size() == all.size(), grouping, groupingVersions,
+        return new Removal(logical, version, all.size() == 1, grouping, groupingVersions,
             List.copyOf(removed), freedMembers(removed, removedArtifacts));
     }
 
@@ -207,17 +206,17 @@ final class VersionDeletion {
      */
     private record Removal(
         String logical,
-        List<String> versions,
+        String version,
         boolean coversArtifact,
         String grouping,
         List<String> groupingVersions,
         List<String> removedPins,
         List<String> freedMembers) {
 
-        static final Removal EMPTY = new Removal(null, List.of(), false, null, List.of(), List.of(), List.of());
+        static final Removal EMPTY = new Removal(null, null, false, null, List.of(), List.of(), List.of());
 
         boolean isEmpty() {
-            return versions.isEmpty();
+            return version == null;
         }
     }
 }

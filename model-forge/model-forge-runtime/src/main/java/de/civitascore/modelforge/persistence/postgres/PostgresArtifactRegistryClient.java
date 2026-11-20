@@ -5,6 +5,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 import de.civitascore.modelforge.contract.RegistryConflictException;
 import de.civitascore.modelforge.contract.RegistryUnavailableException;
+import de.civitascore.modelforge.contract.ValidationFailedException;
 import de.civitascore.modelforge.core.port.ArtifactRegistry;
 import de.civitascore.modelforge.core.port.ArtifactSearchCriteria;
 import de.civitascore.modelforge.core.port.ArtifactSearchResult;
@@ -57,8 +58,9 @@ import java.util.function.Supplier;
  * {@code 1.0.0}; every update bumps by the supplied {@link VersionBump} from the version the caller
  * named as its base, or from the current version when it named none or asked for a major; a minor
  * counts from the highest version in the major of its base. A number
- * counts only from versions that exist, so the number of a deleted version is assigned again when no
- * higher version remains; an explicit version is taken as given. An overwrite
+ * counts only from versions that exist, so a deleted major's number is assigned again when no higher
+ * version remains, a deleted minor's when no higher version remains in its major; an explicit
+ * version is taken as given. An overwrite
  * replaces the content and References of a stored version in place and assigns no number. Identical
  * authored content in the same format is idempotent unless the write always adds a version
  * (matched by {@code content_hash}). The COMPLETE reference graph — including cycles — is persisted.
@@ -196,10 +198,8 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
                 ArtifactVersionRow source = versions.find(artifact.id(), sourceVersion)
                     .orElseThrow(() -> new IllegalArgumentException(
                         "Unknown version " + sourceVersion + " of " + logical));
-                String newVersion = bump == VersionBump.MAJOR
-                    ? SemVer.next(SemVer.higher(artifact.currentVersion(), countAbove), VersionBump.MAJOR)
-                    : SemVer.next(countsFrom(artifact, bump,
-                        bumpFromVersion != null ? bumpFromVersion : sourceVersion), bump);
+                String newVersion = SemVer.next(SemVer.higher(countsFrom(artifact, bump,
+                    bumpFromVersion != null ? bumpFromVersion : sourceVersion), countAbove), bump);
                 Instant now = Instant.now();
                 UUID versionId = UUID.randomUUID();
                 versions.insert(new ArtifactVersionRow(versionId, artifact.id(), newVersion,
@@ -288,9 +288,9 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
     }
 
     @Override
-    public List<String> versionOwners(Collection<String> pinnedUrns) {
-        pinnedUrns.forEach(UrnParser::requireNoControlChars);
-        return pinnedUrns.isEmpty() ? List.of() : read(() -> references.ownersOfVersions(pinnedUrns));
+    public List<String> versionOwners(String pinnedUrn) {
+        UrnParser.requireNoControlChars(pinnedUrn);
+        return read(() -> references.ownersOfVersion(pinnedUrn));
     }
 
     @Override
@@ -952,7 +952,7 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
      * highest version in the major of {@code base}, so it never lands on a minor that line holds; a
      * patch counts from {@code base} itself.
      *
-     * @throws IllegalArgumentException when a minor names a base whose major holds no version
+     * @throws ValidationFailedException when a minor names a base whose major holds no version
      */
     private String countsFrom(ArtifactRow artifact, VersionBump bump, String base) {
         if (bump == VersionBump.MAJOR || base == null || base.isBlank()) {
@@ -963,7 +963,9 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
         }
         String latest = latestInLine(artifact.id(), base);
         if (latest == null) {
-            throw new IllegalArgumentException("Unknown version " + base + " of " + artifact.logicalUrn());
+            throw new ValidationFailedException(
+                "A minor counts from a version in its major, and " + artifact.logicalUrn()
+                    + " holds none in the major of " + base, List.of());
         }
         return latest;
     }

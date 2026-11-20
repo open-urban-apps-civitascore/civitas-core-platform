@@ -311,7 +311,7 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
         for (String member : List.of(station, sensor)) {
             for (String version : versionsOf(member)) {
                 String pin = UrnParser.withVersion(member, version);
-                assertThat(registry.versionOwners(List.of(pin))).as("owners of %s", pin).isNotEmpty();
+                assertThat(registry.versionOwners(pin)).as("owners of %s", pin).isNotEmpty();
             }
         }
         assertThat(versionsOf(sensor)).containsExactly(UrnParser.versionFromUrn(sensorInFirst));

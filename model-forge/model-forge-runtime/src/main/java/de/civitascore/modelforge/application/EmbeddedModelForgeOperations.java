@@ -826,8 +826,8 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             return List.of(registry.copyVersion(source, bump, bumpFromVersion, null, Map.of()));
         }
         if (bump != VersionBump.MAJOR) {
-            throw new IllegalArgumentException(
-                "An Element copied with its grouping is copied as a major: " + source);
+            throw new ValidationFailedException(
+                "An Element copied with its grouping is copied as a major: " + source, List.of());
         }
         String groupingCurrent = registry.resolveReference(grouping).map(UrnParser::versionFromUrn).orElseThrow();
         String copy = registry.copyVersion(source, bump, null, groupingCurrent, Map.of());

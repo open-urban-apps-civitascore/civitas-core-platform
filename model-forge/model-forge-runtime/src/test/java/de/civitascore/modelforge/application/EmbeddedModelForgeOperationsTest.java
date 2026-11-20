@@ -1003,7 +1003,7 @@ class EmbeddedModelForgeOperationsTest {
 
         assertThatThrownBy(() -> operations.copyVersion(
                 new CopyVersionCommand(new ArtifactId(ELEMENT_TO_COPY + ":1.0.0"), VersionBump.MINOR, null)))
-            .isInstanceOf(IllegalArgumentException.class);
+            .isInstanceOf(ValidationFailedException.class);
         verify(registry, never()).copyVersion(any(), any(), any(), any(), any());
     }
 

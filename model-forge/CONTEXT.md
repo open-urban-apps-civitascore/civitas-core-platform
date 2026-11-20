@@ -71,10 +71,10 @@ new version, and an unchanged member keeps the version it holds, because other v
 Data Structures may pin it.
 _Avoid_: update, edit in place
 
-A number counts from the versions that exist, so the number of a deleted version is assigned again
-when no higher version remains. A pin names a version: it names the same content until an
-Overwrite replaces that version's content, or until the version is deleted and its number is
-assigned again. A caller overwrites only a version whose readers are
+A number counts from the versions that exist, so a deleted major's number is assigned again when no
+higher version remains, a deleted minor's when no higher version remains in its major. A pin names
+a version: it names the same content until an Overwrite replaces that version's content, or until
+the version is deleted and its number is assigned again. A caller overwrites only a version whose readers are
 meant to follow it; every other write adds a version. A version the host adds for a Data Structure,
 or with `alwaysAddsVersion` for any artifact, is added also when its content is empty or identical
 to a stored version. A version an import preserves from upstream is

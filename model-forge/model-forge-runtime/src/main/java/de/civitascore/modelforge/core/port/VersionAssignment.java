@@ -7,8 +7,8 @@ import java.util.Objects;
 public sealed interface VersionAssignment {
 
     /**
-     * A new version, numbered by {@code bump}. A MAJOR counts from the highest version; a MINOR or
-     * PATCH from {@code from}, a MINOR from the highest version in the major of {@code from}.
+     * A new version, numbered by {@code bump}. A MAJOR counts from the highest version, a PATCH from
+     * {@code from}, and a MINOR from the highest version in the major of {@code from}.
      *
      * @param from the existing version the bump counts from; {@code null} counts from the newest
      * @param alwaysAdds when {@code false}, content identical to the version the bump counts from

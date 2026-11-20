@@ -74,8 +74,8 @@ public class ArtifactUsageLookup {
    *
    * @param inUse whether anything references the artifact
    * @param referrers what a refused delete logs as blocking it: the CORE URNs that reference the
-   *     artifact in the model registry and, for a Data structure version, the Data sources pinned
-   *     to it and the model pins of the versions in its line; empty for a Data source
+   *     artifact in the model registry and, for a Data structure version, the CORE URNs that
+   *     reference its model version and the Data sources pinned to it; empty for a Data source
    * @param releasedReferrers the released entities among the referrers; empty when none is
    */
   public record ArtifactUsage(
