@@ -491,6 +491,19 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
+    @DisplayName("A store counting a minor in a major that holds no version is refused as invalid input and adds no version")
+    void storingAMinorInAMajorWithoutVersionsIsRefused() {
+        String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));
+        var before = snapshot();
+
+        assertThatThrownBy(() -> registry.storeElement(
+                schema(logical, "humidity"), Set.of(), Set.of(), null, VersionBump.MINOR, "3.0.0"))
+            .isInstanceOf(ValidationFailedException.class);
+        assertThat(snapshot()).isEqualTo(before);
+        assertThat(versionsOf(logical)).containsExactly("1.0.0");
+    }
+
+    @Test
     @DisplayName("Deleting every version is refused; that deletes the artifact")
     void deletingEveryVersionIsRefused() {
         String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));

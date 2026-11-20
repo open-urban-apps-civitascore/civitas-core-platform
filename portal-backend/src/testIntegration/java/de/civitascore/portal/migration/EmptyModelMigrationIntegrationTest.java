@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import db.migration.V1_2_36__empty_model_for_versions_without_one;
 import de.civitascore.portal.util.TestContainerImages;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -30,6 +31,7 @@ class EmptyModelMigrationIntegrationTest {
   private static final String TYPED_URN = PREFIX + ":" + TYPED;
   private static final String ELEMENT_URN =
       "urn:core:platform:civitas:element:common:" + AS_ELEMENT;
+  private static final String UNSTORED_URN = PREFIX + ":" + UNSTORED;
 
   private static PostgreSQLContainer postgres;
   private static DriverManagerDataSource dataSource;
@@ -54,7 +56,7 @@ class EmptyModelMigrationIntegrationTest {
         .migrate();
 
     dataStructure(TYPED, "Typed", TYPED_URN);
-    artifact(TYPED_URN, "datastructure", "core-json");
+    UUID typedModel = artifact(TYPED_URN, "datastructure", "core-json");
     version(TYPED, "1.0.0", TYPED_URN + ":1.0.0", 1);
     version(TYPED, "1.1.0", null, 2);
     version(TYPED, "2.0.0", null, 3);
@@ -62,6 +64,8 @@ class EmptyModelMigrationIntegrationTest {
     dataStructure(UNSTORED, "Unstored", null);
     version(UNSTORED, "0.9.0", null, 1);
     version(UNSTORED, null, null, 2);
+    reference(typedModel, UNSTORED_URN);
+    reference(typedModel, UNSTORED_URN + ":2.0.0");
 
     dataStructure(AS_ELEMENT, "Element", ELEMENT_URN);
     artifact(ELEMENT_URN, "element", "jsonschema");
@@ -128,6 +132,25 @@ class EmptyModelMigrationIntegrationTest {
   }
 
   @Test
+  void migrate_resolvesReferencesToTheNewModelAndItsPinnedVersion() {
+    UUID artifactId =
+        jdbc.sql("SELECT id FROM model_forge.artifact WHERE logical_urn = :urn")
+            .param("urn", UNSTORED_URN)
+            .query(UUID.class)
+            .single();
+    UUID versionId =
+        jdbc.sql(
+                "SELECT id FROM model_forge.artifact_version"
+                    + " WHERE artifact_id = :artifact AND version = '2.0.0'")
+            .param("artifact", artifactId)
+            .query(UUID.class)
+            .single();
+
+    assertThat(referenceTargets(UNSTORED_URN)).containsExactly(artifactId, null);
+    assertThat(referenceTargets(UNSTORED_URN + ":2.0.0")).containsExactly(artifactId, versionId);
+  }
+
+  @Test
   void migrate_addsAnEmptyElementVersionToAModelStoredAsElement() {
     assertThat(versionsOf(AS_ELEMENT))
         .containsExactly(
@@ -174,8 +197,8 @@ class EmptyModelMigrationIntegrationTest {
         .update();
   }
 
-  /** A registry artifact holding version 1.0.0. */
-  private static void artifact(String logicalUrn, String type, String format) {
+  /** A registry artifact holding version 1.0.0; returns the id of that version. */
+  private static UUID artifact(String logicalUrn, String type, String format) {
     UUID artifactId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     jdbc.sql(
@@ -198,6 +221,30 @@ class EmptyModelMigrationIntegrationTest {
         .param("artifact", artifactId)
         .param("format", format)
         .update();
+    return versionId;
+  }
+
+  private static void reference(UUID fromVersion, String targetUrn) {
+    jdbc.sql(
+            """
+            INSERT INTO model_forge.artifact_reference
+              (id, from_version_id, target_urn, reference_type, created_at)
+            VALUES (gen_random_uuid(), :version, :target, 'datastructure-ref', now())
+            """)
+        .param("version", fromVersion)
+        .param("target", targetUrn)
+        .update();
+  }
+
+  private static List<UUID> referenceTargets(String targetUrn) {
+    return jdbc.sql(
+            """
+            SELECT target_artifact_id, target_version_id FROM model_forge.artifact_reference
+            WHERE target_urn = :urn
+            """)
+        .param("urn", targetUrn)
+        .query((rs, row) -> Arrays.asList(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)))
+        .single();
   }
 
   private static List<List<String>> versionsOf(UUID dataStructure) {

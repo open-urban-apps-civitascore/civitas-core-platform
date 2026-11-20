@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import db.migration.V1_2_36__empty_model_for_versions_without_one;
 import de.civitascore.portal.config.BaseKeycloakIntegrationTest;
 import de.civitascore.portal.config.PortalTestDataFactory;
+import de.civitascore.portal.model.entity.DataStructure;
+import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.input.DataStructureVersionCreateInputDTO;
 import de.civitascore.portal.model.output.DataStructureOutputDTO;
 import de.civitascore.portal.model.output.DataStructureVersionOutputDTO;
@@ -77,17 +79,7 @@ class EmptyModelMigrationApplicationIntegrationTest extends BaseKeycloakIntegrat
     DataStructureOutputDTO structure = createDataStructure();
     DataStructureVersionOutputDTO created =
         version(structure.getId(), structure.getDataStructureVersions().getFirst().getId());
-    UUID legacy = UUID.randomUUID();
-    jdbc.sql(
-            """
-            INSERT INTO data_structure_versions
-              (id, created_at, data_structure_version_status, data_structure_version_source,
-               version, data_structure_id)
-            VALUES (:id, now(), 'AVAILABLE', 'OWN', '1.1.0', :dataStructure)
-            """)
-        .param("id", legacy)
-        .param("dataStructure", structure.getId())
-        .update();
+    UUID legacy = legacyVersion(structure.getId(), "1.1.0");
 
     try (Connection connection = dataSource.getConnection()) {
       new V1_2_36__empty_model_for_versions_without_one().migrate(contextOf(connection));
@@ -100,6 +92,43 @@ class EmptyModelMigrationApplicationIntegrationTest extends BaseKeycloakIntegrat
     assertThat(representation(migrated.getModelUrn()))
         .isEqualTo(representation(created.getModelUrn()));
     assertThat(createVersion(structure.getId()).getVersion()).isEqualTo("3.0.0");
+  }
+
+  @Test
+  void aMigratedVersionOfAModelStoredAsElementStoresTheRowsACreatedOneStores() throws SQLException {
+    DataStructure structure = portalData.dataStructure();
+    DataStructureVersion stored =
+        portalData.attachModel(
+            portalData.dataStructureVersion(structure),
+            portalData.dataStructureVersionModel("Root"));
+    DataStructureVersionOutputDTO created = createVersion(structure.getId());
+    UUID legacy = legacyVersion(structure.getId(), "2.1.0");
+
+    try (Connection connection = dataSource.getConnection()) {
+      new V1_2_36__empty_model_for_versions_without_one().migrate(contextOf(connection));
+    }
+
+    DataStructureVersionOutputDTO migrated = version(structure.getId(), legacy);
+    assertThat(stored.getModelUrn()).contains(":element:");
+    assertThat(migrated.getModelUrn()).isEqualTo(created.getModelUrn().replace(":2.0.0", ":3.0.0"));
+    assertThat(representation(migrated.getModelUrn()))
+        .isEqualTo(representation(created.getModelUrn()));
+  }
+
+  private UUID legacyVersion(UUID dataStructureId, String number) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            """
+            INSERT INTO data_structure_versions
+              (id, created_at, data_structure_version_status, data_structure_version_source,
+               version, data_structure_id)
+            VALUES (:id, now(), 'AVAILABLE', 'OWN', :version, :dataStructure)
+            """)
+        .param("id", id)
+        .param("version", number)
+        .param("dataStructure", dataStructureId)
+        .update();
+    return id;
   }
 
   private Context contextOf(Connection connection) {
