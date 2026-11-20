@@ -5,6 +5,7 @@ import de.civitascore.portal.model.connector.ConnectorSchema;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.output.summary.DataStructureVersionSummaryDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.util.List;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -30,6 +31,13 @@ public class DataSourceOutputDTO extends BaseOutputDTO {
   private String configurationUrn;
 
   private DataStructureVersionSummaryDTO dataStructureVersion;
+
+  @Schema(
+      description =
+          "The Data structure versions of the API calls that name one of their own. An API call"
+              + " that is not listed uses dataStructureVersion",
+      accessMode = Schema.AccessMode.READ_ONLY)
+  private List<ApiCallDataStructureVersionDTO> apiCallDataStructureVersions = List.of();
 
   @Schema(
       description =

@@ -12,7 +12,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.mapper.DataSourceMapper;
+import de.civitascore.portal.model.connector.ConnectorConfiguration;
 import de.civitascore.portal.model.connector.ConnectorJson;
+import de.civitascore.portal.model.connector.HttpConnectorConfiguration;
 import de.civitascore.portal.model.connector.MqttConnectorConfiguration;
 import de.civitascore.portal.model.connector.Secret;
 import de.civitascore.portal.model.connector.SqlConnectorConfiguration;
@@ -121,9 +123,12 @@ class DataSourceServiceTest {
     String urn = "urn:core:platform:civitas:datasource:common:" + entity.getId();
     entity.setConfigurationLogicalUrn(urn);
     entity.setConfigurationUrn(urn + ":1.0.0");
+    ConnectorConfiguration connector =
+        ConnectorJson.readStored(entity.getConnectorType(), document);
+    lenient().when(connectorStore.read(entity)).thenReturn(connector);
     lenient()
-        .when(connectorStore.read(entity))
-        .thenReturn(ConnectorJson.readStored(entity.getConnectorType(), document));
+        .when(connectorStore.readWithStructures(entity))
+        .thenReturn(new DataSourceConnectorStore.StoredConnector(connector, Map.of()));
   }
 
   @Nested
@@ -164,7 +169,7 @@ class DataSourceServiceTest {
       dataSourceService.create(input);
 
       ArgumentCaptor<DataSource> written = ArgumentCaptor.forClass(DataSource.class);
-      verify(connectorStore).write(written.capture(), eq(input.getConnector()));
+      verify(connectorStore).write(written.capture(), eq(input.getConnector()), eq(Map.of()));
       assertThat(written.getValue().getId())
           .as("the registry artifact takes the id of the saved Data source")
           .isNotNull();
@@ -230,7 +235,7 @@ class DataSourceServiceTest {
       DataSource result = dataSourceService.release(id);
 
       InOrder order = inOrder(connectorStore, dataSourceRepository);
-      order.verify(connectorStore).read(entity);
+      order.verify(connectorStore).readWithStructures(entity);
       order.verify(dataSourceRepository).save(entity);
       order.verify(connectorStore).refreshElement(entity);
       assertThat(result).isSameAs(entity);
@@ -576,7 +581,7 @@ class DataSourceServiceTest {
 
       DataSource result = dataSourceService.updateReleasedMeta(id, input);
 
-      verify(connectorStore, never()).write(any(), any());
+      verify(connectorStore, never()).write(any(), any(), any());
       assertThat(result.getConfigurationUrn())
           .as("the stored content pin stays untouched")
           .isEqualTo(originalPin);
@@ -925,6 +930,119 @@ class DataSourceServiceTest {
   }
 
   @Nested
+  @DisplayName("Data structure versions of API calls")
+  class ApiCallStructureTests {
+
+    private static final String MODEL_URN =
+        "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000031:1.0.0";
+
+    private DataSourceInputDTO httpInput(UUID versionId) {
+      DataSourceInputDTO input = new DataSourceInputDTO();
+      input.setName("weather");
+      input.setConnector(
+          new HttpConnectorConfiguration(
+              "https://api.example.org",
+              null,
+              List.of(
+                  new HttpConnectorConfiguration.ApiCall(
+                      null, "archive", null, "/archive", null, null, null, null, null, versionId),
+                  new HttpConnectorConfiguration.ApiCall(
+                      null, "forecast", null, "/forecast", null, null, null, null, null, null))));
+      return input;
+    }
+
+    private DataStructureVersion versionWithModel(UUID versionId) {
+      DataStructureVersion version = createDataStructureVersion();
+      version.setId(versionId);
+      version.setModelUrn(MODEL_URN);
+      return version;
+    }
+
+    @Test
+    void create_storesTheAuthorizedVersionOfEachApiCall() {
+      UUID versionId = UUID.randomUUID();
+      DataStructureVersion version = versionWithModel(versionId);
+      DataSource entity = new DataSource();
+      when(dataSourceMapper.toEntity(any())).thenReturn(entity);
+      when(dataStructureVersionService.findByIdOrThrow(versionId)).thenReturn(version);
+      when(dataSourceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+      DataSourceInputDTO input = httpInput(versionId);
+
+      dataSourceService.create(input);
+
+      verify(connectorStore).write(entity, input.getConnector(), Map.of(versionId, version));
+      verify(scopeAccessAuthorizer)
+          .authorizeReferences(ScopeType.DATASTRUCTURE, Set.of(version.getDataStructure().getId()));
+    }
+
+    @Test
+    void create_withAnUnauthorizedVersionOfAnApiCall_answersAsForAMissingOne() {
+      UUID versionId = UUID.randomUUID();
+      when(dataSourceMapper.toEntity(any())).thenReturn(new DataSource());
+      when(dataStructureVersionService.findByIdOrThrow(versionId))
+          .thenReturn(versionWithModel(versionId));
+      when(dataSourceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+      doThrow(new AccessDeniedException("denied"))
+          .when(scopeAccessAuthorizer)
+          .authorizeReferences(eq(ScopeType.DATASTRUCTURE), any());
+
+      assertThatThrownBy(() -> dataSourceService.create(httpInput(versionId)))
+          .isInstanceOf(ResourceNotFoundException.class);
+      verify(connectorStore, never()).write(any(), any(), any());
+    }
+
+    @Test
+    void update_withAnUnauthorizedVersionOfAnApiCall_answersAsForAMissingOne() {
+      UUID id = UUID.randomUUID();
+      UUID versionId = UUID.randomUUID();
+      DataSource entity = new DataSource();
+      entity.setId(id);
+      entity.setDataSourceStatus(DataSourceStatus.DRAFT);
+      when(dataSourceRepository.findById(id)).thenReturn(Optional.of(entity));
+      when(dataStructureVersionService.findByIdOrThrow(versionId))
+          .thenReturn(versionWithModel(versionId));
+      doThrow(new AccessDeniedException("denied"))
+          .when(scopeAccessAuthorizer)
+          .authorizeReferences(eq(ScopeType.DATASTRUCTURE), any());
+
+      assertThatThrownBy(() -> dataSourceService.update(id, httpInput(versionId)))
+          .isInstanceOf(ResourceNotFoundException.class);
+      verify(connectorStore, never()).write(any(), any(), any());
+    }
+
+    @Test
+    void create_withAVersionWithoutModelForAnApiCall_isRefused() {
+      UUID versionId = UUID.randomUUID();
+      DataStructureVersion version = createDataStructureVersion();
+      version.setId(versionId);
+      when(dataSourceMapper.toEntity(any())).thenReturn(new DataSource());
+      when(dataStructureVersionService.findByIdOrThrow(versionId)).thenReturn(version);
+      when(dataSourceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+      assertThatThrownBy(() -> dataSourceService.create(httpInput(versionId)))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("must have a model");
+      verify(connectorStore, never()).write(any(), any(), any());
+    }
+
+    @Test
+    void release_withADraftVersionOfAnApiCall_isRefused() {
+      UUID id = UUID.randomUUID();
+      DataSource entity = createMqttDataSource(id);
+      DataStructureVersion draft = createDataStructureVersion();
+      draft.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
+      when(dataSourceRepository.findById(id)).thenReturn(Optional.of(entity));
+      when(connectorStore.readWithStructures(entity))
+          .thenReturn(new DataSourceConnectorStore.StoredConnector(null, Map.of("archive", draft)));
+
+      assertThatThrownBy(() -> dataSourceService.release(id))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("AVAILABLE");
+      verify(connectorStore, never()).refreshElement(any());
+    }
+  }
+
+  @Nested
   @DisplayName("Update DataSource")
   class UpdateTests {
 
@@ -989,7 +1107,7 @@ class DataSourceServiceTest {
 
       dataSourceService.update(id, input);
 
-      verify(connectorStore).write(entity, input.getConnector());
+      verify(connectorStore).write(entity, input.getConnector(), Map.of());
     }
 
     @Test

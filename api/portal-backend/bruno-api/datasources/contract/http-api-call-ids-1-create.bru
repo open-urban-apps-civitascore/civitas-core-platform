@@ -1,0 +1,57 @@
+meta {
+  name: Contract HTTP — API call ids (1/3 create)
+  type: http
+  seq: 147
+}
+
+post {
+  url: {{baseUrl}}/datasources
+  body: json
+  auth: inherit
+}
+
+
+body:json {
+  {
+    "name": "contract_http_api_call_ids",
+    "description": "contract — HTTP",
+    "connector": {
+      "connectorType": "HTTP",
+      "baseUrl": "https://api.example.org/v1",
+      "apiCalls": [
+        { "name": "forecast", "path": "/forecast" },
+        { "name": "archive", "path": "/archive" }
+      ]
+    },
+    "dataStructureVersionId": null
+  }
+}
+
+script:post-response {
+  if (!res.body || !res.body.id) {
+    throw new Error("Expected create response to include non-empty 'id'");
+  }
+  bru.setVar('contractHttpApiCallIdsId', res.body.id);
+  bru.setVar('contractHttpApiCallIdsForecast', res.body.connector.apiCalls[0].id);
+  bru.setVar('contractHttpApiCallIdsArchive', res.body.connector.apiCalls[1].id);
+}
+
+tests {
+  test("Status is 201", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+  test("Each API call gets its own id", function() {
+    const calls = res.body.connector.apiCalls;
+    expect(calls[0].id).to.match(/^[0-9a-f-]{36}$/);
+    expect(calls[1].id).to.match(/^[0-9a-f-]{36}$/);
+    expect(calls[0].id).to.not.equal(calls[1].id);
+  });
+  test("No API call has a Data structure of its own", function() {
+    expect(res.body.apiCallDataStructureVersions).to.eql([]);
+  });
+}
+
+docs {
+  Creates an HTTP/REST Data source with two API calls. The server gives
+  each API call an id, which a Pipeline source node names.
+}

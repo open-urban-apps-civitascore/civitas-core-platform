@@ -229,6 +229,36 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
   class RegistryReferrers {
 
     @Test
+    @DisplayName("an API call of a released data source uses a version and holds it released")
+    void apiCallOfReleasedDataSource_usesTheVersionAsReleased() {
+      DataStructureVersion version = releasedVersion("Archive");
+      Map<String, Object> document =
+          Map.of(
+              "connectionType",
+              "http",
+              "apiCalls",
+              List.of(
+                  Map.of("name", "archive", "path", "/archive", "element", version.getModelUrn())));
+      ModelRegistryGateway.ModelPin pin =
+          modelRegistryGateway.storePayload(
+              PayloadKind.DATA_SOURCE,
+              Optional.empty(),
+              UUID.randomUUID(),
+              "weather",
+              document,
+              null);
+      portalData.dataSource(b ->
+          b.dataSourceStatus(DataSourceStatus.AVAILABLE)
+              .configurationLogicalUrn(pin.logicalUrn())
+              .configurationUrn(pin.versionedUrn()));
+
+      ArtifactUsage usage = usageOf(version);
+
+      assertThat(usage.inUse()).isTrue();
+      assertThat(usage.inUseByReleased()).isTrue();
+    }
+
+    @Test
     @DisplayName("a sink of a DRAFT dataset uses a version without releasing it")
     void sinkOfDraftDataSet_isNotReleased() {
       DataStructureVersion version = releasedVersion("Reading");

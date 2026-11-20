@@ -109,6 +109,7 @@ Range checks such as MQTT `qos` run on every write
 | `http-bearer-token-*`, `http-api-token-*`, `http-oauth2-*`, `http-client-certificate-*` | Each HTTP authentication reads back with its secret masked |
 | `http-pagination-create-and-read-*` | Limit/offset, cursor and next link pagination read back as sent |
 | `http-method-create-and-read-*` | An API call with `POST` and a body reads back as sent |
+| `http-api-call-ids-*` | Each API call gets an id; a patch without ids keeps them by name |
 | `http-validation-body-with-get-or-delete` | A body with `GET` or `DELETE` is refused at `connector.apiCalls[i].body` |
 | `sql-update-masked-secret-*`, `http-update-masked-secret-*` | PUT with `"********"` keeps the stored password |
 | `sql-masked-password-without-stored-secret-*` | PUT with `"********"` and no stored password stores none |

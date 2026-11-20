@@ -15,12 +15,11 @@ import de.civitascore.portal.util.PipelineClosureValidationException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.owasp.encoder.Encode;
@@ -182,16 +181,20 @@ public class PipelineClosureValidator {
   }
 
   /**
-   * The Data structure versions that the Data sources of this flow name. The caller needs no
-   * permission to read them: they chose the Data source, not the Data structure it delivers.
+   * The Data structure versions that the Data sources of this flow name, for the Data source and
+   * for each of its API calls. The caller needs no permission to read them: they chose the Data
+   * source, not the Data structure it delivers.
    */
-  private static Set<String> dataSourceStructures(Pipeline pipeline) {
-    return pipeline.getDataSources().stream()
-        .map(DataSource::getDataStructureVersion)
-        .filter(Objects::nonNull)
-        .map(DataStructureVersion::getModelUrn)
-        .filter(Objects::nonNull)
-        .collect(Collectors.toSet());
+  private Set<String> dataSourceStructures(Pipeline pipeline) {
+    Set<String> structures = new HashSet<>();
+    for (DataSource dataSource : pipeline.getDataSources()) {
+      DataStructureVersion version = dataSource.getDataStructureVersion();
+      if (version != null && version.getModelUrn() != null) {
+        structures.add(version.getModelUrn());
+      }
+      structures.addAll(modelRegistryGateway.dependencyUrns(dataSource.getConfigurationUrn()));
+    }
+    return structures;
   }
 
   /**

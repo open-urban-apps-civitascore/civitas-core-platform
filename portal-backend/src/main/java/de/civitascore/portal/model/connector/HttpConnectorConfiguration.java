@@ -15,6 +15,7 @@ import jakarta.validation.constraints.Size;
 import jakarta.validation.groups.ConvertGroup;
 import jakarta.validation.groups.Default;
 import java.util.List;
+import java.util.UUID;
 
 /** Connector configuration of an HTTP/REST Data source. */
 @Schema(name = "HttpConnector", description = "Connector of an HTTP/REST Data source.")
@@ -55,6 +56,10 @@ public record HttpConnectorConfiguration(
   static final String JSON_PATH =
       "^\\$(\\.[A-Za-z_][A-Za-z0-9_-]*|\\['[^'\\\\]+'\\]|\\[[0-9]+\\])+$";
 
+  /** The identifier the registry gives an API call: a lowercase UUID. */
+  static final String API_CALL_ID =
+      "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+
   private static final String JSON_PATH_MESSAGE =
       " must start with '$' and hold only member names and array indexes, as in $.data[0].id or"
           + " $['next cursor']";
@@ -63,6 +68,11 @@ public record HttpConnectorConfiguration(
     baseUrl = ConnectorUris.httpBaseUrl(baseUrl, "baseUrl");
     authentication = authentication == null ? new None() : authentication;
     apiCalls = ConnectorValues.listOf(apiCalls, "apiCalls");
+  }
+
+  /** This connector with other API calls. */
+  public HttpConnectorConfiguration withApiCalls(List<ApiCall> calls) {
+    return new HttpConnectorConfiguration(baseUrl, authentication, calls);
   }
 
   @Override
@@ -286,9 +296,14 @@ public record HttpConnectorConfiguration(
   public record ApiCall(
       @Schema(
               description =
-                  "Name of the API call, unique within the connector. A source node of a"
-                      + " pipeline refers to the API call by this name, so a rename breaks that"
-                      + " reference.",
+                  "Identifier of the API call, which a source node of a pipeline refers to. The"
+                      + " server assigns it on save and keeps it across renames. A new API call"
+                      + " comes without one; an API call without one takes the identifier of the"
+                      + " stored API call with the same name.",
+              example = "5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa")
+          @Pattern(regexp = API_CALL_ID, message = "'id' must be a UUID") String id,
+      @Schema(
+              description = "Name of the API call, unique within the connector.",
               example = "Get all weather stations")
           @NotNull(groups = OnRelease.class, message = "'name' is required") String name,
       @Schema(
@@ -347,9 +362,16 @@ public record HttpConnectorConfiguration(
       @Schema(
               description = "Pagination of the API call. Absent or null is no pagination.",
               oneOf = {PageNumber.class, LimitOffset.class, Cursor.class, NextLink.class})
-          @Valid Pagination pagination) {
+          @Valid Pagination pagination,
+      @Schema(
+              description =
+                  "Data structure version that describes the payload of this API call. Absent or"
+                      + " null uses the Data structure version of the Data source.",
+              example = "3fa85f64-5717-4562-b3fc-2c963f66afa6")
+          UUID dataStructureVersionId) {
 
     public ApiCall {
+      id = ConnectorValues.blankToNull(id);
       name = ConnectorValues.blankToNull(name);
       method = method == null ? Method.GET : method;
       path = ConnectorValues.blankToNull(path);
@@ -357,6 +379,21 @@ public record HttpConnectorConfiguration(
       headers = ConnectorValues.listOf(headers, "headers");
       body = ConnectorValues.blankToNull(body);
       entriesPath = ConnectorValues.blankToNull(entriesPath);
+    }
+
+    /** This API call with another Data structure version. */
+    public ApiCall withDataStructureVersionId(UUID versionId) {
+      return new ApiCall(
+          id,
+          name,
+          method,
+          path,
+          queryParameters,
+          headers,
+          body,
+          entriesPath,
+          pagination,
+          versionId);
     }
   }
 

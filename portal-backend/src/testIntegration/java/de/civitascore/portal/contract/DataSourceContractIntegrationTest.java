@@ -10,6 +10,7 @@ import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.modelregistry.PayloadKind;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.security.AllowedScopesFilter;
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.json.JSONArray;
@@ -1030,6 +1032,208 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
           .endsWith("MALFORMED_REQUEST");
       assertThat((String) JsonPath.read(response.getBody(), "$.detail"))
           .isEqualTo("Invalid value: connector.apiCalls[0].pagination." + key);
+    }
+  }
+
+  @Nested
+  @DisplayName("HTTP/REST API calls")
+  class ApiCalls {
+
+    private static final String UUID_PATTERN =
+        "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+
+    /** A version whose model pin names its own structure, as a stored model does. */
+    private DataStructureVersion versionWithModel(DataStructureVersionStatus status) {
+      var structure = portalData.dataStructure();
+      return portalData.dataStructureVersion(
+          structure,
+          b ->
+              b.version("1.0.0")
+                  .dataStructureVersionStatus(status)
+                  .modelUrn(
+                      "urn:core:platform:civitas:datastructure:common:"
+                          + structure.getId()
+                          + ":1.0.0"));
+    }
+
+    private static String connector(String archive, String forecast) {
+      return """
+      { "connectorType": "HTTP", "baseUrl": "https://api.example.org/v1",
+        "apiCalls": [ %s, %s ] }
+      """
+          .formatted(archive, forecast);
+    }
+
+    private String create(UUID archiveVersionId) {
+      return exchange(
+          HttpMethod.POST,
+          DATASOURCES_ENDPOINT,
+          HttpConnector.body(
+              "contract_http_api_calls",
+              connector(
+                  """
+                  { "name": "archive", "path": "/archive", "dataStructureVersionId": "%s" }
+                  """
+                      .formatted(archiveVersionId),
+                  """
+                  { "name": "forecast", "path": "/forecast" }
+                  """),
+              createAvailableDataStructureVersionId()));
+    }
+
+    @Test
+    @DisplayName(
+        "gives each API call an id, stores its Data structure by model and serves it by version")
+    void apiCallsGetIdsAndADataStructureOfTheirOwn() {
+      DataStructureVersion archive = versionWithModel(DataStructureVersionStatus.AVAILABLE);
+
+      String created = create(archive.getId());
+
+      String id = JsonPath.read(created, "$.id");
+      List<String> ids = JsonPath.read(created, "$.connector.apiCalls[*].id");
+      assertThat(ids).hasSize(2).allMatch(callId -> callId.matches(UUID_PATTERN));
+      assertThat((String) JsonPath.read(created, "$.connector.apiCalls[0].dataStructureVersionId"))
+          .isEqualTo(archive.getId().toString());
+      assertThat((Object) JsonPath.read(created, "$.connector.apiCalls[1].dataStructureVersionId"))
+          .isNull();
+      assertThat(
+              (List<String>) JsonPath.read(created, "$.apiCallDataStructureVersions[*].apiCallId"))
+          .containsExactly(ids.getFirst());
+      assertThat(
+              (String)
+                  JsonPath.read(
+                      created, "$.apiCallDataStructureVersions[0].dataStructureVersion.id"))
+          .isEqualTo(archive.getId().toString());
+      String stored = readStoredConfiguration(id);
+      assertThat((String) JsonPath.read(stored, "$.apiCalls[0].element"))
+          .isEqualTo(archive.getModelUrn());
+      assertThat((Map<String, Object>) JsonPath.read(stored, "$.apiCalls[0]"))
+          .doesNotContainKey("dataStructureVersionId");
+    }
+
+    @Test
+    @DisplayName(
+        "keeps ids and Data structures on a patch of other fields, and the ids of API calls that a"
+            + " patch sends without ids")
+    void aPatchKeepsTheIdsAndDataStructures() {
+      DataStructureVersion archive = versionWithModel(DataStructureVersionStatus.AVAILABLE);
+      String created = create(archive.getId());
+      String id = JsonPath.read(created, "$.id");
+      List<String> ids = JsonPath.read(created, "$.connector.apiCalls[*].id");
+
+      String patched =
+          exchange(
+              HttpMethod.PATCH,
+              DATASOURCES_ENDPOINT + "/" + id,
+              """
+              { "connector": { "baseUrl": "https://api.example.org/v2" } }
+              """);
+      assertThat((List<String>) JsonPath.read(patched, "$.connector.apiCalls[*].id"))
+          .containsExactlyElementsOf(ids);
+      assertThat((String) JsonPath.read(patched, "$.connector.apiCalls[0].dataStructureVersionId"))
+          .isEqualTo(archive.getId().toString());
+
+      String withoutIds =
+          exchange(
+              HttpMethod.PATCH,
+              DATASOURCES_ENDPOINT + "/" + id,
+              """
+              { "connector": { "apiCalls": [
+                  { "name": "forecast", "path": "/forecast" },
+                  { "name": "archive", "path": "/archive" } ] } }
+              """);
+      assertThat((List<String>) JsonPath.read(withoutIds, "$.connector.apiCalls[*].id"))
+          .containsExactly(ids.get(1), ids.get(0));
+    }
+
+    @Test
+    @DisplayName("keeps the id of a renamed API call")
+    void aRenamedApiCallKeepsItsId() {
+      String created = create(versionWithModel(DataStructureVersionStatus.AVAILABLE).getId());
+      String id = JsonPath.read(created, "$.id");
+      List<String> ids = JsonPath.read(created, "$.connector.apiCalls[*].id");
+
+      String renamed =
+          exchange(
+              HttpMethod.PATCH,
+              DATASOURCES_ENDPOINT + "/" + id,
+              """
+              { "connector": { "apiCalls": [
+                  { "id": "%s", "name": "archive v2", "path": "/archive" },
+                  { "id": "%s", "name": "forecast", "path": "/forecast" } ] } }
+              """
+                  .formatted(ids.get(0), ids.get(1)));
+
+      assertThat((List<String>) JsonPath.read(renamed, "$.connector.apiCalls[*].id"))
+          .containsExactlyElementsOf(ids);
+      assertThat((String) JsonPath.read(renamed, "$.connector.apiCalls[0].name"))
+          .isEqualTo("archive v2");
+    }
+
+    @Test
+    @DisplayName("refuses to release while the Data structure of an API call is a draft")
+    void releaseRefusesADraftDataStructureOfAnApiCall() {
+      DataStructureVersion draft = versionWithModel(DataStructureVersionStatus.DRAFT);
+      String id = JsonPath.read(create(draft.getId()), "$.id");
+
+      ResponseEntity<String> release =
+          send(HttpMethod.POST, DATASOURCES_ENDPOINT + "/" + id + "/release", null);
+
+      assertThat(release.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(release.getBody()).contains("AVAILABLE");
+    }
+
+    @Test
+    @DisplayName("removing an API call detaches it from the Pipeline that reads it")
+    void removingAnApiCallDetachesItFromThePipeline() {
+      String created = create(versionWithModel(DataStructureVersionStatus.AVAILABLE).getId());
+      String id = JsonPath.read(created, "$.id");
+      List<String> ids = JsonPath.read(created, "$.connector.apiCalls[*].id");
+      DataSource dataSource = dataSourceRepository.findById(UUID.fromString(id)).orElseThrow();
+      String sourceRef = dataSource.getConfigurationLogicalUrn() + ":latest";
+      Map<String, Object> pipeline = new LinkedHashMap<>();
+      pipeline.put(
+          "nodes",
+          List.of(
+              Map.of(
+                  "id",
+                  "archive",
+                  "kind",
+                  "source",
+                  "sourceRef",
+                  sourceRef,
+                  "apiCallId",
+                  ids.get(0)),
+              Map.of(
+                  "id",
+                  "forecast",
+                  "kind",
+                  "source",
+                  "sourceRef",
+                  sourceRef,
+                  "apiCallId",
+                  ids.get(1))));
+      pipeline.put("edges", List.of());
+      String pipelineUrn =
+          modelRegistryGateway
+              .storePayload(
+                  PayloadKind.PIPELINE, Optional.empty(), UUID.randomUUID(), "flow", pipeline, null)
+              .versionedUrn();
+
+      exchange(
+          HttpMethod.PATCH,
+          DATASOURCES_ENDPOINT + "/" + id,
+          """
+          { "connector": { "apiCalls": [ { "id": "%s", "name": "forecast", "path": "/forecast" } ] } }
+          """
+              .formatted(ids.get(1)));
+
+      Map<String, Object> stored =
+          modelRegistryGateway.fetchPayload(pipelineUrn).orElseThrow().content();
+      String json = new JSONObject(stored).toString();
+      assertThat((Object) JsonPath.read(json, "$.nodes[1].apiCallId")).isEqualTo(ids.get(1));
+      assertThat((Map<String, Object>) JsonPath.read(json, "$.nodes[0]"))
+          .doesNotContainKey("apiCallId");
     }
   }
 
