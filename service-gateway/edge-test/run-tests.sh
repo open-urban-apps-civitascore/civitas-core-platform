@@ -50,14 +50,21 @@ else fail "AC-15 health endpoint of the gateway" "not 200"; fi
 # --- AC-15: the start path of the deployment, through APISIX to the real gateway ---
 # The loop is a copy of the hook Job of the chart (civitas-core-deployment,
 # components/service-gateway/charts/service-gateway/templates/upstream-check-job.yaml); keep them the same.
+health_count() {
+  curl -s http://gateway-real:8081/actuator/prometheus \
+    | awk '/^http_server_requests_seconds_count\{/ && /uri="\/health"/ {sum += $NF} END {print sum + 0}'
+}
 APISIX_URL="$GW"
 CHECK_HOST="service-gateway-real-check.edge.svc.cluster.local"
+# No request on this route before the loop: the probes counted after it come from the checker that
+# the loop started. BASE is the count before (the direct requests of the test above).
+BASE=$(health_count)
 HOOK_OUT=$(
   STARTED=false
   for i in $(seq 1 25); do
     OUT=$(curl -s --max-time 5 -w '\n%{http_code}' -H "Host: ${CHECK_HOST}" "${APISIX_URL}/upstream-check") || OUT=""
     CODE=$(echo "${OUT}" | tail -n 1)
-    if [ "${CODE}" = "404" ] && echo "${OUT}" | grep -F -q '"type":"urn:civitas:error:not-found"'; then
+    if [ "${CODE}" = "404" ] && echo "${OUT}" | tr -d ' \t\r\n' | grep -F -q '"type":"urn:civitas:error:not-found"'; then
       STARTED=true
       break
     fi
@@ -76,22 +83,17 @@ HOOK_OUT=$(
 if echo "$HOOK_OUT" | grep -q "^The gateway answered through APISIX"; then
   pass "AC-15 the loop of the hook Job gets the answer of the real gateway through APISIX"
 else fail "AC-15 hook loop through APISIX" "$HOOK_OUT"; fi
-# Probes of APISIX on /health of the real gateway, counted by the gateway itself (Prometheus). The
-# requests continue while waiting, as traffic would, because APISIX 3.19 can drop a queued checker.
-health_count() {
-  curl -s http://gateway-real:8081/actuator/prometheus \
-    | awk '/^http_server_requests_seconds_count\{/ && /uri="\/health"/ {sum += $NF} END {print sum + 0}'
-}
-PROBES=0
-for i in $(seq 1 30); do
+# Probes of APISIX on /health of the real gateway, counted by the gateway itself (Prometheus). No
+# more requests on the route while waiting: only the loop of the hook Job starts the checker.
+PROBES=$BASE
+for i in $(seq 1 25); do
   PROBES=$(health_count)
-  [ "${PROBES%.*}" -gt 1 ] && break
-  curl -s -o /dev/null -H "Host: ${CHECK_HOST}" "${APISIX_URL}/upstream-check"
-  sleep 3
+  [ "${PROBES%.*}" -gt "${BASE%.*}" ] && break
+  sleep 2
 done
-if [ "${PROBES%.*}" -gt 1 ]; then
-  pass "AC-15 APISIX probes /health of the real gateway ($(( ${PROBES%.*} - 1 )) probes counted by the gateway, besides the one request of this test)"
-else fail "AC-15 probes on the real gateway" "the gateway counted ${PROBES} requests on /health"; fi
+if [ "${PROBES%.*}" -gt "${BASE%.*}" ]; then
+  pass "AC-15 after the loop of the hook Job alone, APISIX probes /health of the real gateway ($(( ${PROBES%.*} - ${BASE%.*} )) probes counted by the gateway)"
+else fail "AC-15 probes on the real gateway after the hook loop" "the gateway counted no probe in 50 s (before: ${BASE%.*}, after: ${PROBES%.*})"; fi
 
 # --- AC-15 (first, before any request on a module route) ---
 # APISIX 3.19 queues the checker of an upstream object with a request on it and creates it in a
