@@ -290,14 +290,28 @@ describe('useDatastructureEditor', () => {
     expect(requestedVersionIds()).toEqual(['v2'])
   })
 
-  it('activates the first session when the active one is removed', async () => {
+  it('activates the previous session when the active last one is closed', async () => {
     const { result } = renderEditorHook(twoVersions, { isEnabled: false })
     await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v2'))
     act(() => result.current.selectVersion('v1'))
 
-    act(() => result.current.sessionManager.removeSession('v1'))
+    act(() => result.current.sessionManager.closeSession('v1'))
 
-    await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v2'))
+    expect(result.current.sessionManager.activeSessionId).toBe('v2')
+  })
+
+  it('activates the session at the same position when the active one in the middle is closed', async () => {
+    const { result } = renderEditorHook(
+      datastructureOf([summaryOf('v1', '1.0.0'), summaryOf('v2', '2.0.0'), summaryOf('v3', '3.0.0')]),
+      { isEnabled: false },
+    )
+    await waitFor(() => expect(result.current.sessionManager.sessions).toHaveLength(3))
+    act(() => result.current.selectVersion('v2'))
+
+    act(() => result.current.sessionManager.closeSession('v2'))
+
+    expect(result.current.sessionManager.sessions.map(({ id }) => id)).toEqual(['v3', 'v1'])
+    expect(result.current.sessionManager.activeSessionId).toBe('v1')
   })
 
   describe('after a page refresh', () => {
@@ -332,7 +346,21 @@ describe('useDatastructureEditor', () => {
       expect(result.current.sessionManager.activeSessionId).toBe(newId)
     })
 
-    it('removes a deleted version with its cached response and activates the first session', async () => {
+    it('activates the tab at the same position when the active version in the middle is deleted', async () => {
+      const { result, rerender } = renderEditorHook(
+        datastructureOf([summaryOf('v1', '1.0.0'), summaryOf('v2', '2.0.0'), summaryOf('v3', '3.0.0')]),
+        { isEnabled: false },
+      )
+      await waitFor(() => expect(sessionIds(result)).toEqual(['v3', 'v2', 'v1']))
+      act(() => result.current.selectVersion('v2'))
+
+      refresh(rerender, [summaryOf('v1', '1.0.0'), summaryOf('v3', '3.0.0')])
+
+      await waitFor(() => expect(sessionIds(result)).toEqual(['v3', 'v1']))
+      expect(result.current.sessionManager.activeSessionId).toBe('v1')
+    })
+
+    it('removes a deleted version with its cached response and activates its neighbour', async () => {
       const { result, rerender, queryClient } = await renderActiveLoaded()
       act(() => result.current.selectVersion('v1'))
       await respond('v1')

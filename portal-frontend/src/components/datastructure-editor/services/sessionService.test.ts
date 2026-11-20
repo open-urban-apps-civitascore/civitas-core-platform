@@ -28,6 +28,10 @@ describe('createEmptySession', () => {
   it('creates a loaded session', () => {
     expect(createEmptySession().isLoaded).toBe(true)
   })
+
+  it('takes the name and the id', () => {
+    expect(createEmptySession({ name: 'Model', id: 'session-1' })).toMatchObject({ name: 'Model', id: 'session-1' })
+  })
 })
 
 describe('sessionReducer with an unloaded session', () => {
@@ -73,7 +77,7 @@ describe('getLoadedActiveSession', () => {
 
 describe('sessionReducer UPDATE_SESSION_NAME', () => {
   it('changes the tab label and leaves the model name unchanged', () => {
-    const session = createEmptySession('Model')
+    const session = createEmptySession({ name: 'Model' })
     const state: MultiSessionState = { sessions: [session], activeSessionId: session.id }
 
     const next = sessionReducer(state, {
@@ -106,33 +110,38 @@ describe('sessionReducer session actions by id', () => {
   const second = createUnloadedSession('second')
   const state: MultiSessionState = { sessions: [first, second], activeSessionId: first.id }
 
-  describe('ADD_SESSION', () => {
-    it('adds the session at the end and keeps the active session', () => {
-      const added = createUnloadedSession('added')
+  describe('CREATE_SESSION', () => {
+    it('adds a loaded empty session at the end and activates it without options', () => {
+      const next = sessionReducer(state, { type: 'CREATE_SESSION', payload: { id: 'created' } })
 
-      const next = sessionReducer(state, { type: 'ADD_SESSION', payload: { session: added } })
+      expect(next.sessions.map(({ id }) => id)).toEqual([first.id, second.id, 'created'])
+      expect(next.sessions[2]).toMatchObject({ isLoaded: true, isDirty: false })
+      expect(next.activeSessionId).toBe('created')
+    })
 
-      expect(next.sessions).toEqual([first, second, added])
+    it('adds the session with its name at the index and keeps the active session when asked to', () => {
+      const next = sessionReducer(state, {
+        type: 'CREATE_SESSION',
+        payload: { id: 'created', name: 'Version 3.0.0', index: 1, shouldActivate: false },
+      })
+
+      expect(next.sessions.map(({ id }) => id)).toEqual([first.id, 'created', second.id])
+      expect(next.sessions[1].name).toBe('Version 3.0.0')
       expect(next.activeSessionId).toBe(first.id)
     })
 
-    it('adds the session at the index and activates it when asked to', () => {
-      const added = createUnloadedSession('added')
-
+    it('adds an unloaded session without a diagram', () => {
       const next = sessionReducer(state, {
-        type: 'ADD_SESSION',
-        payload: { session: added, index: 0, shouldActivate: true },
+        type: 'CREATE_SESSION',
+        payload: { id: 'created', name: 'Version 3.0.0', isLoaded: false },
       })
 
-      expect(next.sessions).toEqual([added, first, second])
-      expect(next.activeSessionId).toBe(added.id)
+      expect(next.sessions[2]).toMatchObject({ id: 'created', isLoaded: false, isDirty: false })
+      expect(next.sessions[2]).not.toHaveProperty('diagram')
     })
 
     it('keeps the state when the id exists', () => {
-      const next = sessionReducer(state, {
-        type: 'ADD_SESSION',
-        payload: { session: createUnloadedSession('second'), shouldActivate: true },
-      })
+      const next = sessionReducer(state, { type: 'CREATE_SESSION', payload: { id: second.id } })
 
       expect(next).toBe(state)
     })
@@ -140,7 +149,7 @@ describe('sessionReducer session actions by id', () => {
 
   describe('LOAD_SESSION', () => {
     it('replaces the session with the same id at its position', () => {
-      const loaded = { ...createEmptySession('second'), id: second.id }
+      const loaded = createEmptySession({ name: 'second', id: second.id })
 
       const next = sessionReducer(state, { type: 'LOAD_SESSION', payload: { session: loaded } })
 
@@ -199,31 +208,47 @@ describe('sessionReducer session actions by id', () => {
     })
   })
 
-  describe('REMOVE_SESSION', () => {
-    it('removes an inactive session and keeps the active one', () => {
-      const next = sessionReducer(state, { type: 'REMOVE_SESSION', payload: { sessionId: second.id } })
+  describe('CLOSE_SESSION', () => {
+    const third = createUnloadedSession('third')
+    const threeSessions = (activeSessionId: string): MultiSessionState => ({
+      sessions: [first, second, third],
+      activeSessionId,
+    })
 
-      expect(next.sessions).toEqual([first])
+    it('activates the session at the same position when the active one in the middle is closed', () => {
+      const next = sessionReducer(threeSessions(second.id), {
+        type: 'CLOSE_SESSION',
+        payload: { sessionId: second.id },
+      })
+
+      expect(next.sessions).toEqual([first, third])
+      expect(next.activeSessionId).toBe(third.id)
+    })
+
+    it('activates the previous session when the active last one is closed', () => {
+      const next = sessionReducer(threeSessions(third.id), { type: 'CLOSE_SESSION', payload: { sessionId: third.id } })
+
+      expect(next.sessions).toEqual([first, second])
+      expect(next.activeSessionId).toBe(second.id)
+    })
+
+    it('keeps the active session when an inactive one is closed', () => {
+      const next = sessionReducer(threeSessions(first.id), { type: 'CLOSE_SESSION', payload: { sessionId: third.id } })
+
+      expect(next.sessions).toEqual([first, second])
       expect(next.activeSessionId).toBe(first.id)
     })
 
-    it('leaves no active session when the active one is removed', () => {
-      const next = sessionReducer(state, { type: 'REMOVE_SESSION', payload: { sessionId: first.id } })
-
-      expect(next.sessions).toEqual([second])
-      expect(next.activeSessionId).toBeNull()
-    })
-
-    it('leaves no session when the last one is removed', () => {
+    it('leaves no session and no active one when the last session is closed', () => {
       const onlySession: MultiSessionState = { sessions: [first], activeSessionId: first.id }
 
-      const next = sessionReducer(onlySession, { type: 'REMOVE_SESSION', payload: { sessionId: first.id } })
+      const next = sessionReducer(onlySession, { type: 'CLOSE_SESSION', payload: { sessionId: first.id } })
 
       expect(next).toEqual({ sessions: [], activeSessionId: null })
     })
 
     it('keeps the state for an unknown id', () => {
-      const next = sessionReducer(state, { type: 'REMOVE_SESSION', payload: { sessionId: 'unknown' } })
+      const next = sessionReducer(state, { type: 'CLOSE_SESSION', payload: { sessionId: 'unknown' } })
 
       expect(next).toBe(state)
     })

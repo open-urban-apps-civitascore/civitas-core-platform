@@ -86,7 +86,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   const activeSessionId = useMemo(() => sessionManager.activeSessionId || '', [sessionManager.activeSessionId])
   // Tab management handlers
   const handleCreateSession = useCallback(() => {
-    sessionManager.createSession(DEFAULT_DIAGRAM_NAME)
+    sessionManager.createSession({ name: DEFAULT_DIAGRAM_NAME })
   }, [sessionManager])
 
   const handleCloseSession = () => {

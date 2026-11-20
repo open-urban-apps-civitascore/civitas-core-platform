@@ -185,7 +185,7 @@ export const buildSessionFromVersion = (
 ): LoadedDiagramSession => {
   const diagram = diagramOfVersion(versionData)
   const modelName = versionData?.modelName || null
-  const fallbackSession = createEmptySession(modelName || undefined)
+  const fallbackSession = createEmptySession({ name: modelName || undefined })
 
   return {
     id: sessionId || diagram?.id || fallbackSession.id,

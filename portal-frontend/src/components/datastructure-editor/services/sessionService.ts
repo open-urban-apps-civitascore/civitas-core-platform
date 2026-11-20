@@ -1,4 +1,5 @@
 import {
+  type CreateSessionOptions,
   type DiagramSession,
   DirtyField,
   type LoadedDiagramSession,
@@ -8,10 +9,11 @@ import {
 import { createEmptyDiagram, DEFAULT_DIAGRAM_NAME } from './diagramService'
 
 // Initial session state factory
-export const createEmptySession = (name?: string): LoadedDiagramSession => {
+export const createEmptySession = (options: Pick<CreateSessionOptions, 'name' | 'id'> = {}): LoadedDiagramSession => {
+  const { name, id = crypto.randomUUID() } = options
   const now = new Date()
   return {
-    id: crypto.randomUUID(),
+    id,
     name: name || DEFAULT_DIAGRAM_NAME,
     isLoaded: true,
     diagram: createEmptyDiagram(),
@@ -28,7 +30,7 @@ export const createInitialSessionState = (
   shouldStartWithoutSession = false,
 ): MultiSessionState => {
   if (shouldStartWithoutSession) return { sessions: [], activeSessionId: null }
-  const firstSession = initialSession || createEmptySession(DEFAULT_DIAGRAM_NAME)
+  const firstSession = initialSession || createEmptySession({ name: DEFAULT_DIAGRAM_NAME })
   return {
     sessions: [firstSession],
     activeSessionId: firstSession.id,
@@ -41,17 +43,31 @@ export const isLoadedSession = (session: DiagramSession): session is LoadedDiagr
 export const sessionReducer = (state: MultiSessionState, action: SessionAction): MultiSessionState => {
   switch (action.type) {
     case 'CREATE_SESSION': {
-      const { name } = action.payload
-      const newSession = createEmptySession(name)
+      const { id, name, isLoaded = true, index = state.sessions.length, shouldActivate = true } = action.payload
+      if (state.sessions.some(candidate => candidate.id === id)) return state
 
+      const now = new Date()
+      const newSession: DiagramSession = isLoaded
+        ? createEmptySession({ name, id })
+        : {
+            id,
+            name: name || DEFAULT_DIAGRAM_NAME,
+            isLoaded: false,
+            isDirty: false,
+            dirtyFields: new Set(),
+            lastModified: now,
+            created: now,
+          }
+      const sessions = [...state.sessions]
+      sessions.splice(index, 0, newSession)
       return {
-        sessions: [...state.sessions, newSession],
-        activeSessionId: newSession.id,
+        sessions,
+        activeSessionId: shouldActivate ? id : state.activeSessionId,
       }
     }
 
     case 'CLOSE_SESSION': {
-      const { sessionId, sessionName } = action.payload
+      const { sessionId } = action.payload
       const sessionIndex = state.sessions.findIndex(s => s.id === sessionId)
 
       if (sessionIndex === -1) return state
@@ -61,18 +77,9 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
       // If closing the active session, switch to another one
       let newActiveId = state.activeSessionId
       if (state.activeSessionId === sessionId) {
-        if (newSessions.length > 0) {
-          // Try to activate session after the closed one, or the previous one
-          const nextIndex = Math.min(sessionIndex, newSessions.length - 1)
-          newActiveId = newSessions[nextIndex].id
-        } else {
-          // No sessions left, create a new one
-          const newSession = createEmptySession(sessionName)
-          return {
-            sessions: [newSession],
-            activeSessionId: newSession.id,
-          }
-        }
+        // Try to activate session after the closed one, or the previous one
+        const nextIndex = Math.min(sessionIndex, newSessions.length - 1)
+        newActiveId = newSessions[nextIndex]?.id ?? null
       }
 
       return {
@@ -190,18 +197,6 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
       }
     }
 
-    case 'ADD_SESSION': {
-      const { session, index = state.sessions.length, shouldActivate = false } = action.payload
-      if (state.sessions.some(candidate => candidate.id === session.id)) return state
-
-      const sessions = [...state.sessions]
-      sessions.splice(index, 0, session)
-      return {
-        sessions,
-        activeSessionId: shouldActivate ? session.id : state.activeSessionId,
-      }
-    }
-
     case 'LOAD_SESSION': {
       const { session } = action.payload
       if (!state.sessions.some(candidate => candidate.id === session.id)) return state
@@ -220,16 +215,6 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
       return {
         sessions: state.sessions.map(candidate => (candidate.id === sessionId ? session : candidate)),
         activeSessionId: state.activeSessionId === sessionId ? session.id : state.activeSessionId,
-      }
-    }
-
-    case 'REMOVE_SESSION': {
-      const { sessionId } = action.payload
-      if (!state.sessions.some(candidate => candidate.id === sessionId)) return state
-
-      return {
-        sessions: state.sessions.filter(candidate => candidate.id !== sessionId),
-        activeSessionId: state.activeSessionId === sessionId ? null : state.activeSessionId,
       }
     }
 

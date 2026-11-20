@@ -11,7 +11,7 @@ import {
 } from '../services/sessionService'
 import type { DatastructureDiagram } from '../types/diagram'
 import type {
-  AddSessionOptions,
+  CreateSessionOptions,
   DiagramSession,
   DirtyField,
   LoadedDiagramSession,
@@ -34,22 +34,22 @@ export const useMultiSessionManager = ({
   )
 
   const createSession = useCallback(
-    (name?: string): string => {
-      const newSessionId = crypto.randomUUID()
+    (options: CreateSessionOptions = {}): string => {
+      const id = options.id ?? crypto.randomUUID()
       dispatch({
         type: 'CREATE_SESSION',
-        payload: { name },
+        payload: { ...options, id },
       })
-      return newSessionId
+      return id
     },
     [dispatch],
   )
 
   const closeSession = useCallback(
-    (sessionId: string, sessionName?: string): void => {
+    (sessionId: string): void => {
       dispatch({
         type: 'CLOSE_SESSION',
-        payload: { sessionId, sessionName },
+        payload: { sessionId },
       })
     },
     [dispatch],
@@ -125,16 +125,6 @@ export const useMultiSessionManager = ({
     [dispatch],
   )
 
-  const addSession = useCallback(
-    (session: DiagramSession, options?: AddSessionOptions): void => {
-      dispatch({
-        type: 'ADD_SESSION',
-        payload: { session, ...options },
-      })
-    },
-    [dispatch],
-  )
-
   const loadSession = useCallback(
     (session: LoadedDiagramSession): void => {
       dispatch({
@@ -150,16 +140,6 @@ export const useMultiSessionManager = ({
       dispatch({
         type: 'REPLACE_SESSION',
         payload: { sessionId, session },
-      })
-    },
-    [dispatch],
-  )
-
-  const removeSession = useCallback(
-    (sessionId: string): void => {
-      dispatch({
-        type: 'REMOVE_SESSION',
-        payload: { sessionId },
       })
     },
     [dispatch],
@@ -193,10 +173,8 @@ export const useMultiSessionManager = ({
       markSessionDirty,
       markSessionClean,
       markFieldClean,
-      addSession,
       loadSession,
       replaceSession,
-      removeSession,
       getActiveSession,
       getLoadedActiveSession,
       getAllSessions,
