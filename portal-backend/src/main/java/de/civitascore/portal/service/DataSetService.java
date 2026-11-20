@@ -646,7 +646,9 @@ public class DataSetService
 
     revalidatePipelineDataSourcesAgainstPool(dataSet);
     verifyPublishedSurfacesAreServable(dataSet);
-    pipelineClosureValidator.validate(dataSet.getPipelines());
+    pipelineClosureValidator.validate(
+        dataSet.getPipelines(),
+        dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE));
 
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setPendingSagaType(PendingSagaType.CREATE);

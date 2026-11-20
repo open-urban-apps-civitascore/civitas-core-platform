@@ -116,7 +116,7 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
       allowedScopes.setWildcard();
       transactionTemplate.executeWithoutResult(status ->
           pipelineClosureValidator.validate(
-              dataSetRepository.findById(dataSetId).orElseThrow().getPipelines()));
+              dataSetRepository.findById(dataSetId).orElseThrow().getPipelines(), List.of()));
     } finally {
       SecurityContextHolder.clearContext();
       RequestContextHolder.resetRequestAttributes();
