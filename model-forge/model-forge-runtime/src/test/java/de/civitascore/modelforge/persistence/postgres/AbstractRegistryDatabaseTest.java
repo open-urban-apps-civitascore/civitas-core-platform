@@ -12,9 +12,13 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
 import javax.sql.DataSource;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Drives the real {@link PostgresArtifactRegistryClient} against a Testcontainers Postgres with the
@@ -142,5 +146,28 @@ abstract class AbstractRegistryDatabaseTest {
             .param("urn", logicalUrn)
             .query(String.class)
             .list();
+    }
+
+    /** Waits until a transaction blocks on an advisory lock, which is where a concurrent write must wait. */
+    protected void awaitAdvisoryLockWaiter() {
+        Instant deadline = Instant.now().plus(Duration.ofSeconds(30));
+        while (jdbc.sql("select count(*) from pg_locks where locktype = 'advisory' and not granted")
+                .query(Integer.class).single() == 0) {
+            if (Instant.now().isAfter(deadline)) {
+                throw new AssertionError("no concurrent write waited for an advisory lock");
+            }
+            Thread.onSpinWait();
+        }
+    }
+
+    protected static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(30, TimeUnit.SECONDS)) {
+                throw new AssertionError("timed out");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 }

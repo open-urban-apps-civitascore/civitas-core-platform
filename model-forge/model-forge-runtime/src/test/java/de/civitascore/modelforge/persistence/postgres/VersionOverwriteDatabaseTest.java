@@ -30,8 +30,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -536,28 +534,5 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
             .param("urn", UrnParser.logicalUrn(pipelinePin))
             .query(UUID.class)
             .single();
-    }
-
-    /** Waits until a transaction blocks on an advisory lock, which is where the second link must wait. */
-    private void awaitAdvisoryLockWaiter() {
-        Instant deadline = Instant.now().plus(Duration.ofSeconds(30));
-        while (jdbc.sql("select count(*) from pg_locks where locktype = 'advisory' and not granted")
-                .query(Integer.class).single() == 0) {
-            if (Instant.now().isAfter(deadline)) {
-                throw new AssertionError("the second link never waited for the Data Set's lock");
-            }
-            Thread.onSpinWait();
-        }
-    }
-
-    private static void await(CountDownLatch latch) {
-        try {
-            if (!latch.await(30, TimeUnit.SECONDS)) {
-                throw new AssertionError("timed out");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
-        }
     }
 }
