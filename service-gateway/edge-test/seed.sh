@@ -71,6 +71,10 @@ put plugin_configs/service-gateway "$(jq -n --arg secret "$SESSION_SECRET" --arg
   }
 }')"
 
+# The same plugin set with an OPA address that does not answer: an OPA outage on a module route.
+put plugin_configs/service-gateway-opa-down "$(curl -s "$ADMIN/plugin_configs/service-gateway" -H "X-API-KEY: $KEY" \
+  | jq '.value | del(.create_time, .update_time, .id) | .plugins.opa.host = "http://opa-down.invalid:8181" | .name = "service-gateway-opa-down"')"
+
 put plugin_configs/service-gateway-upstream-check '{
   "name": "service-gateway-upstream-check",
   "plugins": {"request-id": {"include_in_response": true}}
@@ -132,6 +136,7 @@ route frost-server frost-echo:8080 "/v1/*" frost-plain "$API_HOST"
 # Two module routes with the priority and the upstream object of components/service-gateway/apisix-routes.yaml.
 route service-gateway-edge-open id:service-gateway "/v1/edge/open/*" service-gateway "$API_HOST" 20
 route service-gateway-edge-closed id:service-gateway "/v1/edge/closed/*" service-gateway "$API_HOST" 20
+route service-gateway-edge-opa-down id:service-gateway "/v1/edge/opa-down/*" service-gateway-opa-down "$API_HOST" 20
 # The internal route of the deployment.
 route service-gateway-upstream-check id:service-gateway "/upstream-check" service-gateway-upstream-check \
   "service-gateway-upstream-check.edge.svc.cluster.local"

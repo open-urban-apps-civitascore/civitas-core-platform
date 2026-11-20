@@ -190,6 +190,16 @@ if [ "$STATUS" = 401 ] && [ "$(echo_name)" = none ]; then
   pass "AC-19 expired token: 401, the gateway gets no request"
 else fail "AC-19 expired token" "status $STATUS, echo $(echo_name)"; fi
 
+# --- Edge case of section 5: OPA slow or down ---
+call /v1/edge/opa-down/a -H "Authorization: Bearer $VALID"
+if [ "$STATUS" = 403 ] && [ "$(echo_name)" = none ]; then
+  pass "OPA down: APISIX denies the request (403), the gateway gets no request"
+else fail "OPA down" "status $STATUS, echo $(echo_name)"; fi
+call /v1/edge/opa-down/a
+if [ "$STATUS" = 403 ] && [ "$(echo_name)" = none ]; then
+  pass "OPA down, anonymous: APISIX denies the request (403), the gateway gets no request"
+else fail "OPA down, anonymous" "status $STATUS, echo $(echo_name)"; fi
+
 # --- AC-16 ---
 call /v1/edge/open/a -H "X-Userinfo: $FORGED_USER" -H "X-Allowed-Scope-Ids: *" \
   -H "X-Allowed-Pool-Ids: 33333333-3333-3333-3333-333333333333" -H "X-Access-Token: forged"
@@ -248,12 +258,12 @@ if [ "$OK" = true ] && [ "$(echo "$CODES" | wc -w)" = 4 ]; then
 else fail "AC-14 DELETE of absent entries" "$CODES"; fi
 CODES=""
 for id in service-gateway-upstream-check service-gateway-edge-open service-gateway-edge-closed \
-          service-gateway-real-check service-gateway-down-check; do
+          service-gateway-edge-opa-down service-gateway-real-check service-gateway-down-check; do
   CODES="$CODES $(del routes/$id) $(del services/$id)"
 done
-CODES="$CODES $(del upstreams/service-gateway) $(del plugin_configs/service-gateway-upstream-check) $(del plugin_configs/service-gateway)"
+CODES="$CODES $(del upstreams/service-gateway) $(del plugin_configs/service-gateway-upstream-check) $(del plugin_configs/service-gateway-opa-down) $(del plugin_configs/service-gateway)"
 CODES=${CODES# }
-if [ "$CODES" = "200 200 200 200 200 200 200 200 200 200 200 200 200" ]; then
+if [ "$CODES" = "200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200" ]; then
   pass "AC-14 DELETE in the order of the Job removes routes, services, the upstream object and a plugin configuration"
 else fail "AC-14 DELETE in the order of the Job" "$CODES"; fi
 
