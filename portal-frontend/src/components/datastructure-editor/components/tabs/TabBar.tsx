@@ -1,8 +1,8 @@
 'use client'
 
-import { EllipsisVertical, Trash2, Undo2, Upload } from 'lucide-react'
+import { ChevronLeft, ChevronRight, EllipsisVertical, Trash2, Undo2, Upload } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { ReactNode } from 'react'
+import { ReactNode, useEffect, useRef } from 'react'
 
 import { MenuItemWithSubtitle } from '@/components/menu-item-with-subtitle/MenuItemWithSubtitle'
 import {
@@ -11,7 +11,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { cn } from '@/lib/utils'
 
+import { useHorizontalScroll } from '../../hooks/use-horizontal-scroll'
 import type { DatastructureDiagram, MergeStructurePayload } from '../../types/diagram'
 import type { DiagramSession, RemoveTabAction } from '../../types/session'
 import { ImportMenu } from './ImportMenu'
@@ -30,41 +32,51 @@ const Tab: React.FC<TabProps> = props => {
 
   return (
     <div
-      className={`
-        group relative flex items-center px-3 py-2 border-r border-gray-200 cursor-pointer
-        transition-colors min-w-0 max-w-48
-        ${
-          isActive
-            ? 'bg-white border-b-white text-gray-900'
-            : 'bg-gray-50 hover:bg-gray-100 text-gray-600 hover:text-gray-800'
-        }
-      `}
-      onClick={() => onSelect(session.id)}
+      className={cn(
+        'flex flex-shrink-0 items-center rounded-t-md border-x border-t border-b-2 transition-colors',
+        isActive
+          ? 'border-x-gray-200 border-t-gray-200 border-b-primary bg-white'
+          : 'border-transparent hover:bg-gray-100',
+      )}
     >
-      {/* Tab Content */}
-      <div className="flex-1 min-w-0 mr-2">
-        <span className="text-sm truncate flex items-center">
-          <span>{session.name}</span>
-          {session.isDirty && <span className="ml-1 text-blue-500">•</span>}
+      <button
+        type="button"
+        aria-current={isActive ? 'true' : undefined}
+        onClick={() => onSelect(session.id)}
+        className={cn(
+          'flex items-center px-3 py-2 text-sm',
+          isActive ? 'font-semibold text-gray-900' : 'text-gray-600 hover:text-gray-800',
+        )}
+      >
+        {/* The invisible bold copy keeps the width the same in both states. */}
+        <span
+          data-label={session.name}
+          className="flex max-w-40 flex-col after:invisible after:h-0 after:overflow-hidden after:font-semibold after:content-[attr(data-label)]"
+        >
+          <span className="truncate">{session.name}</span>
         </span>
-      </div>
+        {session.isDirty && (
+          <>
+            <span aria-hidden="true" className="ml-1 text-primary">
+              •
+            </span>
+            <span className="sr-only">{t('unsavedTab')}</span>
+          </>
+        )}
+      </button>
 
       {menuItems && (
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              onClick={event => event.stopPropagation()}
-              className="flex-shrink-0 rounded p-1 text-gray-600 hover:bg-gray-200"
+              className="mr-2 flex-shrink-0 rounded p-1 text-gray-500 hover:bg-gray-200"
               aria-label={t('tabActions', { name: session.name })}
             >
               <EllipsisVertical className="h-3.5 w-3.5" />
             </button>
           </DropdownMenuTrigger>
-          {/* Clicks in the menu reach the tab through the portal. */}
-          <DropdownMenuContent align="start" onClick={event => event.stopPropagation()}>
-            {menuItems}
-          </DropdownMenuContent>
+          <DropdownMenuContent align="start">{menuItems}</DropdownMenuContent>
         </DropdownMenu>
       )}
     </div>
@@ -105,6 +117,12 @@ export const TabBar: React.FC<TabBarProps> = props => {
   } = props
   const t = useTranslations('datastructureEditor')
   const hasTabMenu = Boolean(onExportSession || getRemoveAction)
+  const tabGroup = useRef<HTMLDivElement>(null)
+  const { canScrollLeft, canScrollRight, scrollByPage } = useHorizontalScroll(tabGroup, sessions)
+
+  useEffect(() => {
+    tabGroup.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [activeSessionId])
 
   const menuItemsOf = (session: DiagramSession) => {
     const removeAction = getRemoveAction?.(session.id)
@@ -143,9 +161,24 @@ export const TabBar: React.FC<TabBarProps> = props => {
           <NewVersionMenu isDisabled={isNewVersionDisabled} onStartEmptyVersion={onStartEmptyVersion} />
         </div>
       )}
+      {isMultiSessionMode && canScrollLeft && (
+        <button
+          type="button"
+          onClick={() => scrollByPage('left')}
+          className="flex-shrink-0 self-stretch px-1 text-gray-600 hover:bg-gray-100"
+          aria-label={t('scrollTabsLeft')}
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+      )}
       {/* Scrollable Tabs Container */}
       {isMultiSessionMode && (
-        <div className="flex overflow-x-auto scrollbar-hide">
+        <div
+          ref={tabGroup}
+          role="group"
+          aria-label={t('versionTabs')}
+          className="flex min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
           {sessions.map(session => (
             <Tab
               key={session.id}
@@ -156,6 +189,16 @@ export const TabBar: React.FC<TabBarProps> = props => {
             />
           ))}
         </div>
+      )}
+      {isMultiSessionMode && canScrollRight && (
+        <button
+          type="button"
+          onClick={() => scrollByPage('right')}
+          className="flex-shrink-0 self-stretch px-1 text-gray-600 hover:bg-gray-100"
+          aria-label={t('scrollTabsRight')}
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
       )}
 
       {/* Fill remaining space */}

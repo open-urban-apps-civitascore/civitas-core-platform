@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Suspense, use, useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
@@ -68,12 +69,15 @@ vi.mock('../hooks/useDatastructure', () => ({
 const mockEditor = {
   hasUnsavedVersions: false,
   isSavingVersions: false,
+  isSaveInProgress: false,
   saveAllVersions: vi.fn(),
   resetAllVersions: vi.fn(),
 }
 
+const mockUseDatastructureEditor = vi.fn((_input: { isSaveLocked: boolean }) => mockEditor)
+
 vi.mock('../hooks/useDatastructureEditor', () => ({
-  useDatastructureEditor: () => mockEditor,
+  useDatastructureEditor: (input: { isSaveLocked: boolean }) => mockUseDatastructureEditor(input),
 }))
 
 vi.mock('./basic-info-tab/BasicInfoTab', () => ({
@@ -81,6 +85,8 @@ vi.mock('./basic-info-tab/BasicInfoTab', () => ({
     <div data-testid="basicInfoTab" data-readonly={isReadOnly} />
   ),
 }))
+
+let mockVersionActionsInput: { refresh: () => void } | undefined
 
 const mockVersionActions = {
   versionToDelete: null as { datastructureId: string; versionId: string; deleteLocally?: () => void } | null,
@@ -93,7 +99,10 @@ const mockVersionActions = {
 }
 
 vi.mock('../../hooks/useDatastructureVersionActions', () => ({
-  useDatastructureVersionActions: () => mockVersionActions,
+  useDatastructureVersionActions: (input: { refresh: () => void }) => {
+    mockVersionActionsInput = input
+    return mockVersionActions
+  },
 }))
 
 vi.mock('./structure-definition-tab/StructureDefinition', () => ({
@@ -221,7 +230,8 @@ describe('DatastructureOverview', () => {
     mockSelectedTab = 'basicInfo'
     mockEditor.hasUnsavedVersions = false
     mockEditor.isSavingVersions = false
-    mockEditor.saveAllVersions.mockResolvedValue(true)
+    mockEditor.saveAllVersions.mockResolvedValue({ isSaved: true, hasSentRequest: true })
+    mockVersionActions.isDeleting = false
     mockSaveDatastructure.mockResolvedValue(true)
     mockVersionActions.versionToDelete = null
     mockVersionActions.isInUseInfoOpen = false
@@ -372,7 +382,9 @@ describe('DatastructureOverview', () => {
       renderInEditMode()
       const saveBeforeNavigation = vi.mocked(useRegisterUnsavedChanges).mock.lastCall![1]!
 
-      expect(await saveBeforeNavigation()).toBe(false)
+      await act(async () => {
+        expect(await saveBeforeNavigation()).toBe(false)
+      })
 
       expect(mockEditor.saveAllVersions).toHaveBeenCalledTimes(1)
     })
@@ -382,7 +394,9 @@ describe('DatastructureOverview', () => {
       renderInEditMode()
       const saveBeforeNavigation = vi.mocked(useRegisterUnsavedChanges).mock.lastCall![1]!
 
-      expect(await saveBeforeNavigation()).toBe(true)
+      await act(async () => {
+        expect(await saveBeforeNavigation()).toBe(true)
+      })
 
       expect(mockEditor.saveAllVersions).toHaveBeenCalledTimes(1)
       expect(mockRefresh).not.toHaveBeenCalled()
@@ -447,6 +461,148 @@ describe('DatastructureOverview', () => {
       render(<DatastructureOverview {...defaultProps} />)
 
       expect(screen.getByText('infoModal.title')).toBeInTheDocument()
+    })
+  })
+
+  describe('Save lock until the refresh has finished', () => {
+    let finishRefresh = () => {}
+    let setRefreshPromise: (promise: Promise<void>) => void = () => {}
+
+    // Like the Next router: the refresh suspends inside the transition until the server answer is there.
+    const RefreshTarget = () => {
+      const [promise, setPromise] = useState<Promise<void> | null>(null)
+      setRefreshPromise = setPromise
+      if (promise) use(promise)
+      return null
+    }
+
+    const renderWithRouter = () => {
+      mockSearchParams = new URLSearchParams('mode=edit')
+      render(
+        <>
+          <DatastructureOverview {...defaultProps} />
+          <Suspense fallback={null}>
+            <RefreshTarget />
+          </Suspense>
+        </>,
+      )
+    }
+
+    const lastEditorInput = () => mockUseDatastructureEditor.mock.lastCall![0]
+
+    beforeEach(() => {
+      mockRefresh.mockImplementation(() => {
+        setRefreshPromise(new Promise<void>(resolve => (finishRefresh = resolve)))
+      })
+    })
+
+    it('keeps Save, Exit and the editor locked until the refresh has finished', async () => {
+      mockEditor.hasUnsavedVersions = true
+      let finishSave = () => {}
+      mockEditor.saveAllVersions.mockReturnValue(
+        new Promise(resolve => (finishSave = () => resolve({ isSaved: true, hasSentRequest: true }))),
+      )
+      renderWithRouter()
+
+      fireEvent.click(screen.getByTestId('confirmButton'))
+      await waitFor(() => expect(mockEditor.saveAllVersions).toHaveBeenCalledTimes(1))
+      mockUseDatastructureEditor.mockClear()
+      await act(async () => finishSave())
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+
+      expect(screen.getByTestId('confirmButton')).toBeDisabled()
+      expect(screen.getByTestId('cancelButton')).toBeDisabled()
+      expect(screen.getByTestId('loadingSpinner')).toBeInTheDocument()
+      expect(mockUseDatastructureEditor.mock.calls.some(([input]) => input.isSaveLocked)).toBe(true)
+
+      await act(async () => finishRefresh())
+
+      expect(screen.getByTestId('confirmButton')).toBeEnabled()
+      expect(lastEditorInput().isSaveLocked).toBe(false)
+    })
+
+    it('saves only once when a second save starts before the first has finished', async () => {
+      mockEditor.hasUnsavedVersions = true
+      mockEditor.saveAllVersions.mockReturnValue(new Promise(() => {}))
+      renderWithRouter()
+      const save = vi.mocked(useRegisterUnsavedChanges).mock.lastCall![1]!
+
+      let isSecondSaved = true
+      await act(async () => {
+        void save()
+        isSecondSaved = await save()
+      })
+
+      expect(isSecondSaved).toBe(false)
+      expect(mockEditor.saveAllVersions).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not refresh when nothing was sent', async () => {
+      mockEditor.hasUnsavedVersions = true
+      mockEditor.saveAllVersions.mockResolvedValue({ isSaved: false, hasSentRequest: false })
+      renderWithRouter()
+
+      fireEvent.click(screen.getByTestId('confirmButton'))
+
+      await waitFor(() => expect(mockEditor.saveAllVersions).toHaveBeenCalledTimes(1))
+      expect(mockRefresh).not.toHaveBeenCalled()
+    })
+
+    it('refreshes before a navigation only when the save failed', async () => {
+      mockEditor.hasUnsavedVersions = true
+      mockEditor.saveAllVersions.mockResolvedValue({ isSaved: false, hasSentRequest: true })
+      renderWithRouter()
+      const saveBeforeNavigation = vi.mocked(useRegisterUnsavedChanges).mock.lastCall![1]!
+
+      await act(async () => {
+        expect(await saveBeforeNavigation()).toBe(false)
+      })
+
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves the edit mode after "Save and exit" without an extra refresh', async () => {
+      mockEditor.hasUnsavedVersions = true
+      renderWithRouter()
+
+      fireEvent.click(screen.getByTestId('cancelButton'))
+      fireEvent.click(screen.getByTestId('confirmSaveButton'))
+
+      await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/datastructures/test-id', { scroll: false }))
+      expect(mockRefresh).not.toHaveBeenCalled()
+    })
+
+    it('locks Save, Exit and the editor while a version is deleted and until its refresh has finished', async () => {
+      mockEditor.hasUnsavedVersions = true
+      mockVersionActions.isDeleting = true
+      renderWithRouter()
+
+      expect(screen.getByTestId('confirmButton')).toBeDisabled()
+      expect(screen.getByTestId('cancelButton')).toBeDisabled()
+      expect(lastEditorInput().isSaveLocked).toBe(true)
+
+      mockVersionActions.isDeleting = false
+      await act(async () => mockVersionActionsInput!.refresh())
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId('confirmButton')).toBeDisabled()
+      expect(screen.getByTestId('cancelButton')).toBeDisabled()
+
+      await act(async () => finishRefresh())
+      expect(screen.getByTestId('confirmButton')).toBeEnabled()
+    })
+
+    it('does not lock when an unsaved version is discarded', () => {
+      mockEditor.hasUnsavedVersions = true
+      mockVersionActions.versionToDelete = { datastructureId: 'test-id', versionId: 'new', deleteLocally: vi.fn() }
+      renderWithRouter()
+
+      fireEvent.click(screen.getByRole('button', { name: 'discardConfirm.confirm' }))
+
+      expect(mockVersionActions.deleteVersion).toHaveBeenCalledTimes(1)
+      expect(mockRefresh).not.toHaveBeenCalled()
+      const [saveButton] = screen.getAllByTestId('confirmButton')
+      expect(saveButton).toBeEnabled()
+      expect(lastEditorInput().isSaveLocked).toBe(false)
     })
   })
 })

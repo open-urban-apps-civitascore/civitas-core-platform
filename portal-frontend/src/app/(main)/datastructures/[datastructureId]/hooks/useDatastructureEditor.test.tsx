@@ -124,16 +124,24 @@ interface RenderOptions {
   canRelease?: boolean
 }
 
+interface HookProps {
+  isEnabled: boolean
+  datastructure: Datastructure
+  isSaveLocked?: boolean
+}
+
 const renderEditorHook = (datastructure: Datastructure, options: RenderOptions = {}) => {
   const { isEnabled = true, isPageReadOnly = false, canRelease = true } = options
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
-  const rendered = renderHook(props => useDatastructureEditor({ ...props, isPageReadOnly, canRelease }), {
-    wrapper,
-    initialProps: { isEnabled, datastructure },
-  })
+  const initialProps: HookProps = { isEnabled, datastructure }
+  const rendered = renderHook(
+    ({ isSaveLocked = false, ...props }: HookProps) =>
+      useDatastructureEditor({ ...props, isSaveLocked, isPageReadOnly, canRelease }),
+    { wrapper, initialProps },
+  )
   return { ...rendered, queryClient }
 }
 
@@ -730,7 +738,7 @@ describe('useDatastructureEditor', () => {
     const save = async (result: HookResult) => {
       let isSaved = false
       await act(async () => {
-        isSaved = await result.current.saveAllVersions()
+        isSaved = (await result.current.saveAllVersions()).isSaved
       })
       return isSaved
     }
@@ -1049,15 +1057,16 @@ describe('useDatastructureEditor', () => {
       )
       act(() => result.current.setDescription('v1', 'Changed'))
 
-      let firstSave: Promise<boolean> = Promise.resolve(false)
+      let firstSave: Promise<unknown> = Promise.resolve()
       let isSecondSaved = true
       await act(async () => {
         firstSave = result.current.saveAllVersions()
-        isSecondSaved = await result.current.saveAllVersions()
+        isSecondSaved = (await result.current.saveAllVersions()).isSaved
       })
 
       expect(isSecondSaved).toBe(false)
       expect(result.current.isSavingVersions).toBe(true)
+      expect(result.current.isSaveInProgress).toBe(true)
       expect(result.current.isModelReadOnly('v1')).toBe(true)
       expect(result.current.isStatusReadOnly('v1')).toBe(true)
 
@@ -1168,6 +1177,60 @@ describe('useDatastructureEditor', () => {
 
       expect(result.current.sessionManager.sessions).toEqual([loadedSession, unloadedSession])
       expect(result.current.sessionManager.sessions[0]).toBe(loadedSession)
+    })
+  })
+
+  describe('save lock', () => {
+    const renderLocked = async () => {
+      const rendered = renderEditorHook(twoVersions)
+      await respond('v2')
+      await waitFor(() => expect(rendered.result.current.isActiveSessionReady).toBe(true))
+      rendered.rerender({ isEnabled: true, datastructure: twoVersions, isSaveLocked: true })
+      return rendered
+    }
+
+    it('protects model and status while the save is locked and frees them afterwards', async () => {
+      const { result, rerender } = await renderLocked()
+
+      expect(result.current.isSaveInProgress).toBe(true)
+      expect(result.current.isModelReadOnly('v2')).toBe(true)
+      expect(result.current.isStatusReadOnly('v2')).toBe(true)
+
+      rerender({ isEnabled: true, datastructure: twoVersions, isSaveLocked: false })
+
+      expect(result.current.isSaveInProgress).toBe(false)
+      expect(result.current.isModelReadOnly('v2')).toBe(false)
+      expect(result.current.isStatusReadOnly('v2')).toBe(false)
+    })
+
+    it('changes nothing while the save is locked', async () => {
+      const { result } = await renderLocked()
+
+      act(() => {
+        result.current.setDescription('v2', 'Changed')
+        result.current.setStatus('v2', DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+        result.current.startEmptyVersion()
+      })
+
+      expect(result.current.getVersionMetadata('v2')).toEqual({
+        description: '',
+        status: DATASTRUCTURE_STATUS_TYPES.DRAFT,
+      })
+      expect(result.current.sessionManager.sessions.map(({ id }) => id)).toEqual(['v2', 'v1'])
+      expect(result.current.hasUnsavedVersions).toBe(false)
+    })
+
+    it('removes no new tab while the save is locked', async () => {
+      const { result, rerender } = renderEditorHook(twoVersions)
+      await respond('v2')
+      await waitFor(() => expect(result.current.isActiveSessionReady).toBe(true))
+      act(() => result.current.startEmptyVersion())
+      const newId = result.current.sessionManager.activeSessionId!
+      rerender({ isEnabled: true, datastructure: twoVersions, isSaveLocked: true })
+
+      act(() => result.current.removeNewVersion(newId))
+
+      expect(result.current.sessionManager.sessions.some(({ id }) => id === newId)).toBe(true)
     })
   })
 })

@@ -97,7 +97,7 @@ export const ImportMenu: React.FC<ImportMenuProps> = props => {
         importedStructures: result.importedStructures,
       })
       if (!isMerged) {
-        toast.warning(t('targetGone'))
+        if (!isReadOnly) toast.warning(t('targetGone'))
         return
       }
       // The loaded classes are placed clear of what is already drawn, which puts them outside the
@@ -116,7 +116,7 @@ export const ImportMenu: React.FC<ImportMenuProps> = props => {
       }
       toast.success(t('loaded'))
     },
-    [activeSessionId, getSessionDiagram, mergeStructureIntoSession, fitView, t],
+    [activeSessionId, getSessionDiagram, isReadOnly, mergeStructureIntoSession, fitView, t],
   )
 
   useEffect(() => {

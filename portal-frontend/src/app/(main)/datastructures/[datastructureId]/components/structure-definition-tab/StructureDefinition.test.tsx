@@ -87,11 +87,18 @@ interface EditorWithHookProps {
   datastructure: Datastructure
   isPageReadOnly: boolean
   canDelete: boolean
+  isSaveLocked: boolean
 }
 
 const EditorWithHook = (props: EditorWithHookProps) => {
-  const { datastructure, isPageReadOnly, canDelete } = props
-  const editor = useDatastructureEditor({ datastructure, isEnabled: true, isPageReadOnly, canRelease: true })
+  const { datastructure, isPageReadOnly, canDelete, isSaveLocked } = props
+  const editor = useDatastructureEditor({
+    datastructure,
+    isEnabled: true,
+    isPageReadOnly,
+    canRelease: true,
+    isSaveLocked,
+  })
   latestEditor = editor
   return (
     <StructureDefinition
@@ -104,11 +111,21 @@ const EditorWithHook = (props: EditorWithHookProps) => {
   )
 }
 
-const renderStructureDefinition = (datastructure = twoVersions, isPageReadOnly = false, canDelete = true) => {
+const renderStructureDefinition = (
+  datastructure = twoVersions,
+  isPageReadOnly = false,
+  canDelete = true,
+  isSaveLocked = false,
+) => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
-      <EditorWithHook datastructure={datastructure} isPageReadOnly={isPageReadOnly} canDelete={canDelete} />
+      <EditorWithHook
+        datastructure={datastructure}
+        isPageReadOnly={isPageReadOnly}
+        canDelete={canDelete}
+        isSaveLocked={isSaveLocked}
+      />
     </QueryClientProvider>,
   )
 }
@@ -122,7 +139,9 @@ const deleteRequests = () =>
   vi.mocked(apiRequest).mock.calls.flatMap(([{ method, endpoint }]) => (method === 'DELETE' ? [endpoint] : []))
 
 const openTabMenu = async (tabLabel: string) => {
-  const tab = screen.getByText(tabLabel).closest('.group') as HTMLElement
+  const tabGroup = within(screen.getByRole('group', { name: 'versionTabs' }))
+  const tab = tabGroup.getByRole('button', { name: name => name.replace(/ unsavedTab$/, '') === tabLabel })
+    .parentElement as HTMLElement
   await userEvent.click(within(tab).getByRole('button', { name: /^tabActions/ }))
 }
 
@@ -187,8 +206,8 @@ describe('StructureDefinition', () => {
 
     act(() => latestEditor.setDescription('v2', 'Changed'))
 
-    expect(screen.getByText('Version 2.0.0').parentElement).toHaveTextContent('•')
-    expect(screen.getByText('Version 1.0.0').parentElement).not.toHaveTextContent('•')
+    expect(screen.getByRole('button', { name: 'Version 2.0.0 unsavedTab' })).toHaveTextContent('•')
+    expect(screen.getByRole('button', { name: 'Version 1.0.0' })).not.toHaveTextContent('•')
   })
 
   it('shows an error with a retry that loads the version again', async () => {
@@ -391,7 +410,7 @@ describe('StructureDefinition', () => {
     expect(screen.getByTestId('newVersionButton')).toBeInTheDocument()
   })
 
-  it('disables "New version" and delete while the versions are saved', async () => {
+  it('disables import, "New version" and delete while the versions are saved and still switches tabs', async () => {
     vi.mocked(apiRequest).mockImplementation(({ endpoint, method }) => {
       if (method !== 'GET') return new Promise(() => {}) as ReturnType<typeof apiRequest>
       const versionId = endpoint.split('/').at(-1)!
@@ -406,10 +425,34 @@ describe('StructureDefinition', () => {
     })
 
     await waitFor(() => expect(screen.getByTestId('newVersionButton')).toBeDisabled())
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
     await openTabMenu('Version 2.0.0')
     expect(await screen.findByRole('menuitem', { name: /tabMenu.deleteTitle/ })).toHaveAttribute(
       'aria-disabled',
       'true',
     )
+
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: 'Version 1.0.0' }))
+    expect(latestEditor.sessionManager.activeSessionId).toBe('v1')
+  })
+
+  it('makes the editor read-only while the save is locked without hiding anything and still switches tabs', async () => {
+    renderStructureDefinition(twoVersions, false, true, true)
+    await showLoadedVersion()
+
+    expect(screen.getByTestId('newVersionButton')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
+    expect(screen.getByText('Elements')).toBeInTheDocument()
+    expect(screen.getByText('Properties')).toBeInTheDocument()
+    await openTabMenu('Version 2.0.0')
+    expect(await screen.findByRole('menuitem', { name: /tabMenu.deleteTitle/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: 'Version 1.0.0' }))
+    expect(latestEditor.sessionManager.activeSessionId).toBe('v1')
   })
 })

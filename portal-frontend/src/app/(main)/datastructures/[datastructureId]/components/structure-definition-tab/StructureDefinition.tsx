@@ -78,7 +78,7 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
   return (
     <DatastructureEditor
       modelSessionManager={sessionManager}
-      isReadOnly={isPageReadOnly || editor.isSavingVersions}
+      isReadOnly={isPageReadOnly || editor.isSaveInProgress}
       isActiveSessionReadOnly={!!activeSessionId && isModelReadOnly(activeSessionId)}
       isMultiSessionMode
       dataStructureName={datastructure.name}

@@ -2028,7 +2028,11 @@
       "deleteSubtitle": "Version dauerhaft löschen",
       "discardTitle": "Verwerfen",
       "discardSubtitle": "Ungespeicherte Version entfernen"
-    }
+    },
+    "unsavedTab": "ungespeichert",
+    "versionTabs": "Versionen",
+    "scrollTabsLeft": "Tabs nach links scrollen",
+    "scrollTabsRight": "Tabs nach rechts scrollen"
   },
   "datapools": {
     "title": "Datenpools",

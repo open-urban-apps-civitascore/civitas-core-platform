@@ -44,6 +44,12 @@ interface UseDatastructureEditorInput {
   isEnabled: boolean
   isPageReadOnly: boolean
   canRelease: boolean
+  isSaveLocked: boolean
+}
+
+interface SaveAllVersionsResult {
+  isSaved: boolean
+  hasSentRequest: boolean
 }
 
 interface VersionMetadata {
@@ -106,7 +112,7 @@ const mergeRefreshedMetadata = (
 })
 
 export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
-  const { datastructure, isEnabled, isPageReadOnly, canRelease } = input
+  const { datastructure, isEnabled, isPageReadOnly, canRelease, isSaveLocked } = input
   const tCommon = useTranslations('common')
   const tVersions = useTranslations('datastructureVersions')
   const tEditor = useTranslations('datastructureEditor')
@@ -136,6 +142,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   const [isSavingVersions, setIsSavingVersions] = useState(false)
   const [pendingServerIds, setPendingServerIds] = useState<Set<string>>(new Set())
   const isSaving = useRef(false)
+  const isSaveInProgress = isSavingVersions || isSaveLocked
 
   const sortedVersions = useMemo(
     () => sortVersionsDesc(datastructure.dataStructureVersions),
@@ -259,22 +266,22 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
 
   const setDescription = useCallback(
     (versionId: string, description: string) => {
-      if (!findLoadedSession(versionId)) return
+      if (isSaveInProgress || !findLoadedSession(versionId)) return
       updateMetadata(versionId, 'description', description)
     },
-    [findLoadedSession, updateMetadata],
+    [findLoadedSession, isSaveInProgress, updateMetadata],
   )
 
   const setStatus = useCallback(
     (versionId: string, status: DatastructureStatusType) => {
-      if (!findLoadedSession(versionId)) return
+      if (isSaveInProgress || !findLoadedSession(versionId)) return
       if (status === DATASTRUCTURE_STATUS_TYPES.DRAFT && summaryById[versionId]?.inUseByReleased) {
         setIsDraftBlockedNoticeOpen(true)
         return
       }
       updateMetadata(versionId, 'status', status)
     },
-    [findLoadedSession, summaryById, updateMetadata],
+    [findLoadedSession, isSaveInProgress, summaryById, updateMetadata],
   )
 
   // The first label no unsaved new tab carries.
@@ -290,15 +297,16 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   }, [isNewVersion, sessions, tVersions])
 
   const startEmptyVersion = useCallback(() => {
+    if (isSaveInProgress) return
     const id = createSession({ name: nextNewVersionLabel(), index: 0 })
     setSavedMetadata(previous => ({ ...previous, [id]: NEW_VERSION_METADATA }))
     setMetadata(previous => ({ ...previous, [id]: NEW_VERSION_METADATA }))
     markSessionDirty(id, 'model')
-  }, [createSession, markSessionDirty, nextNewVersionLabel])
+  }, [createSession, isSaveInProgress, markSessionDirty, nextNewVersionLabel])
 
   const removeNewVersion = useCallback(
     (versionId: string) => {
-      if (!isNewVersion(versionId)) return
+      if (isSaveInProgress || !isNewVersion(versionId)) return
       closeSession(versionId)
       const withoutVersion = (previous: Record<string, VersionMetadata>) => {
         const { [versionId]: _removed, ...rest } = previous
@@ -307,7 +315,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
       setSavedMetadata(withoutVersion)
       setMetadata(withoutVersion)
     },
-    [closeSession, isNewVersion],
+    [closeSession, isNewVersion, isSaveInProgress],
   )
 
   const isPendingVersion = useCallback((versionId: string) => pendingServerIds.has(versionId), [pendingServerIds])
@@ -319,13 +327,13 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   )
 
   const isModelReadOnly = useCallback(
-    (versionId: string) => isPageReadOnly || isSavingVersions || isSavedAvailable(versionId),
-    [isPageReadOnly, isSavedAvailable, isSavingVersions],
+    (versionId: string) => isPageReadOnly || isSaveInProgress || isSavedAvailable(versionId),
+    [isPageReadOnly, isSavedAvailable, isSaveInProgress],
   )
 
   const isStatusReadOnly = useCallback(
-    (versionId: string) => isPageReadOnly || isSavingVersions || (isSavedAvailable(versionId) && !canRelease),
-    [canRelease, isPageReadOnly, isSavedAvailable, isSavingVersions],
+    (versionId: string) => isPageReadOnly || isSaveInProgress || (isSavedAvailable(versionId) && !canRelease),
+    [canRelease, isPageReadOnly, isSavedAvailable, isSaveInProgress],
   )
 
   const closeDraftBlockedNotice = useCallback(() => setIsDraftBlockedNoticeOpen(false), [])
@@ -488,15 +496,15 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     }
   }
 
-  const saveAllVersions = async (): Promise<boolean> => {
-    if (isSaving.current) return false
+  const saveAllVersions = async (): Promise<SaveAllVersionsResult> => {
+    if (isSaving.current) return { isSaved: false, hasSentRequest: false }
     const preparation = prepareVersionSaves()
     if (!preparation.isValid) {
       toast.error(tVersions('errors.versionNotSaved', { version: preparation.label, reason: preparation.reason }))
       switchToSession(preparation.versionId)
-      return false
+      return { isSaved: false, hasSentRequest: false }
     }
-    if (preparation.saves.length === 0) return true
+    if (preparation.saves.length === 0) return { isSaved: true, hasSentRequest: false }
 
     isSaving.current = true
     setIsSavingVersions(true)
@@ -507,7 +515,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
         isEverySaveSuccessful = isEverySaveSuccessful && isSaved
       }
       if (isEverySaveSuccessful) toast.success(tVersions('messages.versionsSaved'))
-      return isEverySaveSuccessful
+      return { isSaved: isEverySaveSuccessful, hasSentRequest: true }
     } finally {
       isSaving.current = false
       setIsSavingVersions(false)
@@ -551,5 +559,6 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     saveAllVersions,
     resetAllVersions,
     isSavingVersions,
+    isSaveInProgress,
   }
 }

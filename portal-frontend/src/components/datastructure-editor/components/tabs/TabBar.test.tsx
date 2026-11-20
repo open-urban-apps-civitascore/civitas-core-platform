@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -260,6 +260,99 @@ describe('TabBar', () => {
   it('offers no button to add, close or export a tab in the bar', () => {
     renderTabBar({ sessions: [createMockSession({ name: 'Version 1.0.0' })] })
 
-    expect(screen.getAllByRole('button').map(button => button.getAttribute('title'))).toEqual(['import.title'])
+    const tabGroup = screen.getByRole('group', { name: 'versionTabs' })
+    const barButtons = screen.getAllByRole('button').flatMap(button => (tabGroup.contains(button) ? [] : [button]))
+    expect(barButtons.map(button => button.getAttribute('title'))).toEqual(['import.title'])
+  })
+
+  it('groups the tabs under a name and marks the active one as current with a blue line', () => {
+    renderTabBar({
+      sessions: [
+        createMockSession({ id: 'session-1', name: 'Version 2.0.0' }),
+        createMockSession({ id: 'session-2', name: 'Version 1.0.0' }),
+      ],
+    })
+
+    const group = screen.getByRole('group', { name: 'versionTabs' })
+    const activeTab = within(group).getByRole('button', { name: 'Version 2.0.0' })
+    const otherTab = within(group).getByRole('button', { name: 'Version 1.0.0' })
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(activeTab).toHaveAttribute('aria-current', 'true')
+    expect(otherTab).not.toHaveAttribute('aria-current')
+    expect(activeTab.parentElement).toHaveClass('border-b-primary')
+    expect(otherTab.parentElement).toHaveClass('border-transparent')
+  })
+
+  it('names an unsaved tab without reading out the dot', () => {
+    renderTabBar({ sessions: [createMockSession({ name: 'Version 1.0.0', isDirty: true })] })
+
+    expect(screen.getByRole('button', { name: 'Version 1.0.0 unsavedTab' })).toBeInTheDocument()
+    expect(screen.getByText('•')).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('places the tab menu next to the tab, not inside it', () => {
+    renderTabBar({ sessions: [createMockSession({ name: 'Version 1.0.0' })], onExportSession: vi.fn() })
+
+    const tab = screen.getByRole('button', { name: 'Version 1.0.0' })
+    const menuButton = screen.getByRole('button', { name: 'tabActions' })
+    expect(tab).not.toContainElement(menuButton)
+    expect(tab.parentElement).toContainElement(menuButton)
+  })
+
+  describe('when the tabs do not fit', () => {
+    const fakeScrolling = (
+      element: HTMLElement,
+      size: { scrollWidth: number; clientWidth: number; scrollLeft: number },
+    ) => {
+      Object.defineProperty(element, 'scrollWidth', { configurable: true, value: size.scrollWidth })
+      Object.defineProperty(element, 'clientWidth', { configurable: true, value: size.clientWidth })
+      Object.defineProperty(element, 'scrollLeft', { configurable: true, value: size.scrollLeft })
+      fireEvent.scroll(element)
+    }
+
+    const tabGroup = () => screen.getByRole('group', { name: 'versionTabs' })
+
+    it('shows no arrows while all tabs fit', () => {
+      renderTabBar()
+
+      expect(screen.queryByRole('button', { name: 'scrollTabsLeft' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'scrollTabsRight' })).not.toBeInTheDocument()
+    })
+
+    it('shows an arrow to each side that has hidden tabs and scrolls by a page', () => {
+      renderTabBar()
+      const group = tabGroup()
+      group.scrollBy = vi.fn()
+
+      fakeScrolling(group, { scrollWidth: 600, clientWidth: 200, scrollLeft: 0 })
+      expect(screen.queryByRole('button', { name: 'scrollTabsLeft' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'scrollTabsRight' }))
+      expect(group.scrollBy).toHaveBeenCalledWith({ left: 160, behavior: 'smooth' })
+
+      fakeScrolling(group, { scrollWidth: 600, clientWidth: 200, scrollLeft: 400 })
+      expect(screen.queryByRole('button', { name: 'scrollTabsRight' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'scrollTabsLeft' }))
+      expect(group.scrollBy).toHaveBeenLastCalledWith({ left: -160, behavior: 'smooth' })
+    })
+
+    it('scrolls the active tab into view', () => {
+      const scrollIntoView = vi.fn()
+      Element.prototype.scrollIntoView = scrollIntoView
+      const sessions = [
+        createMockSession({ id: 'session-1', name: 'Version 2.0.0' }),
+        createMockSession({ id: 'session-2', name: 'Version 1.0.0' }),
+      ]
+      const { rerender, props } = renderTabBar({ sessions })
+      scrollIntoView.mockClear()
+
+      rerender(
+        <ReadOnlyProvider isReadOnly={false}>
+          <TabBar {...props} activeSessionId="session-2" />
+        </ReadOnlyProvider>,
+      )
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+      expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByRole('button', { name: 'Version 1.0.0' }))
+    })
   })
 })

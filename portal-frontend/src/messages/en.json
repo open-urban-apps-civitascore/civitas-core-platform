@@ -2041,7 +2041,11 @@
       "deleteSubtitle": "Delete version permanently",
       "discardTitle": "Discard",
       "discardSubtitle": "Remove the unsaved version"
-    }
+    },
+    "unsavedTab": "unsaved",
+    "versionTabs": "Versions",
+    "scrollTabsLeft": "Scroll tabs left",
+    "scrollTabsRight": "Scroll tabs right"
   },
   "datapools": {
     "title": "Data pools",

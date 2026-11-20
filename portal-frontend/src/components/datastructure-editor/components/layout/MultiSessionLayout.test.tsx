@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -675,9 +675,10 @@ describe('MultiSessionLayout import after a tab switch', () => {
   type SwitchableSessionManager = ReturnType<typeof createSwitchableSessionManager>
 
   const renderWithManager = (manager: SwitchableSessionManager) => {
+    let isReadOnly = false
     const renderElement = () => (
       <QueryClientProvider client={queryClient}>
-        <ReadOnlyProvider isReadOnly={false}>
+        <ReadOnlyProvider isReadOnly={isReadOnly}>
           <MultiSessionLayout
             externalSessionManager={{ ...manager } as unknown as UseMultiSessionReturn}
             isMultiSessionMode={true}
@@ -686,7 +687,11 @@ describe('MultiSessionLayout import after a tab switch', () => {
       </QueryClientProvider>
     )
     const utils = render(renderElement())
-    return { ...utils, rerenderLayout: () => utils.rerender(renderElement()) }
+    const rerenderLayout = (isNextReadOnly = isReadOnly) => {
+      isReadOnly = isNextReadOnly
+      utils.rerender(renderElement())
+    }
+    return { ...utils, rerenderLayout }
   }
 
   const selectThingTree = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -762,6 +767,26 @@ describe('MultiSessionLayout import after a tab switch', () => {
     expect(manager.setSession).not.toHaveBeenCalledWith('s2', expect.anything())
   })
 
+  it('writes no file that arrives after the editor became read-only', async () => {
+    const user = userEvent.setup()
+    const imported = createMockDiagram([createSampleNode('node-1', 'ImportedClass')], 'ImportedModel')
+    const { promise, resolve } = Promise.withResolvers<diagramFileService.DiagramImportFile>()
+    vi.spyOn(diagramFileService, 'readImportFile').mockReturnValueOnce(promise)
+    const manager = createSwitchableSessionManager([createLoadedSession('s1')], 's1')
+    const { rerenderLayout } = renderWithManager(manager)
+
+    await user.click(screen.getByRole('button', { name: 'import.title' }))
+    await user.click(await screen.findByText('import.fromFile'))
+    fireEvent.change(screen.getByTestId('diagram-file-input'), {
+      target: { files: [new File(['{}'], 'model.json', { type: 'application/json' })] },
+    })
+    rerenderLayout(true)
+    await act(async () => resolve({ diagram: imported, document: {} }))
+
+    expect(manager.setSession).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
   it('writes no file and warns when the start session is removed while the file is read', async () => {
     const user = userEvent.setup()
     const imported = createMockDiagram([createSampleNode('node-1', 'ImportedClass')], 'ImportedModel')
@@ -822,4 +847,49 @@ describe('MultiSessionLayout import after a tab switch', () => {
       expect(toast.success).not.toHaveBeenCalled()
     },
   )
+
+  it('writes no standard structure and shows no warning when it arrives after the editor became read-only', async () => {
+    const user = userEvent.setup()
+    const manager = createSwitchableSessionManager([createLoadedSession('s1')], 's1')
+    const { rerenderLayout } = renderWithManager(manager)
+
+    await selectThingTree(user)
+    publishedStructure.document = STATION_DOCUMENT
+    rerenderLayout(true)
+
+    expect(manager.updateSessionDiagram).not.toHaveBeenCalled()
+    expect(manager.markSessionDirty).not.toHaveBeenCalled()
+    expect(toast.warning).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('adds no file when the import question is answered after the editor became read-only', async () => {
+    const user = userEvent.setup()
+    const imported = createMockDiagram([createSampleNode('node-1', 'ImportedClass')], 'ImportedModel')
+    vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({
+      diagram: imported,
+      document: STATION_DOCUMENT,
+    })
+    const startSession = {
+      ...createLoadedSession('s1'),
+      diagram: createMockDiagram([createSampleNode('node-existing', 'ExistingClass')], 'Model s1'),
+    }
+    const manager = createSwitchableSessionManager([startSession], 's1')
+    const { rerenderLayout } = renderWithManager(manager)
+
+    await user.click(screen.getByRole('button', { name: 'import.title' }))
+    await user.click(await screen.findByText('import.fromFile'))
+    fireEvent.change(screen.getByTestId('diagram-file-input'), {
+      target: { files: [new File(['{}'], 'model.json', { type: 'application/json' })] },
+    })
+    await waitFor(() => {
+      expect(screen.getByText('import.overwriteModal.title')).toBeInTheDocument()
+    })
+    rerenderLayout(true)
+    fireEvent.click(screen.getByTestId('addButton'))
+
+    expect(manager.setSession).not.toHaveBeenCalled()
+    expect(manager.updateSessionDiagram).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
 })

@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 
 import { GroupRoleAssignmentTable } from '@/components/access-management/AccessManagementTable'
 import { LoadingSpinner } from '@/components/loading-spinner/LoadingSpinner'
@@ -56,7 +56,11 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
   const tCommon = useTranslations('common')
   const tVersions = useTranslations('datastructureVersions')
   const { canEdit, canRelease, canDelete } = useDatastructurePermissions(datastructure)
-  const versionActions = useDatastructureVersionActions()
+  const [isRefreshing, startRefreshTransition] = useTransition()
+  const refreshPage = useCallback(() => startRefreshTransition(() => router.refresh()), [router])
+  const versionActions = useDatastructureVersionActions({ refresh: refreshPage })
+  const [isSavingAll, setIsSavingAll] = useState(false)
+  const isSavingAllRef = useRef(false)
   const isDiscardRequested = Boolean(versionActions.versionToDelete?.deleteLocally)
 
   const [isExitModalOpen, setIsExitModalOpen] = useState(false)
@@ -99,11 +103,13 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     isEnabled: selectedTab === 'structureDefinition',
     isPageReadOnly: isReadOnly,
     canRelease,
+    isSaveLocked: isSavingAll || isRefreshing || versionActions.isDeleting,
   })
 
   const hasDatastructureChanges = datastructureForm.formState.isDirty || areAssignmentsDirty
   const hasUnsavedChanges = hasDatastructureChanges || editor.hasUnsavedVersions
-  const isLoading = isUpdatingDatastructure || editor.isSavingVersions
+  const isLoading =
+    isUpdatingDatastructure || isSavingAll || editor.isSavingVersions || isRefreshing || versionActions.isDeleting
   const isConfirmButtonDisabled = !hasUnsavedChanges || hasFormErrors || isLoading
 
   const exitEditMode = () => {
@@ -118,32 +124,47 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     setIsExitModalOpen(false)
   }
 
-  const handleSave = async (shouldRefresh = true): Promise<boolean> => {
-    const isDatastructureSaved = hasDatastructureChanges ? await saveDatastructure(false) : true
-    if (hasDatastructureChanges && isDatastructureSaved) {
-      setAssignedGroups(prev => prev.filter(g => g.assignedRoles.length > 0))
+  // afterSave runs while the save is still locked.
+  const saveAll = async (afterSave: (isSaved: boolean, hasSentRequest: boolean) => void): Promise<boolean> => {
+    if (isSavingAllRef.current) return false
+    isSavingAllRef.current = true
+    setIsSavingAll(true)
+    try {
+      const isDatastructureSaved = hasDatastructureChanges ? await saveDatastructure(false) : true
+      if (hasDatastructureChanges && isDatastructureSaved) {
+        setAssignedGroups(prev => prev.filter(g => g.assignedRoles.length > 0))
+      }
+      const versions = await editor.saveAllVersions()
+      const isSaved = isDatastructureSaved && versions.isSaved
+      afterSave(isSaved, hasDatastructureChanges || versions.hasSentRequest)
+      return isSaved
+    } finally {
+      isSavingAllRef.current = false
+      setIsSavingAll(false)
     }
-    const areVersionsSaved = await editor.saveAllVersions()
-    if (shouldRefresh) router.refresh()
-    return isDatastructureSaved && areVersionsSaved
   }
 
-  const handleSaveAndExit = async (): Promise<boolean> => {
-    const isSaved = await handleSave()
-    if (isSaved) {
-      setIsExitModalOpen(false)
-      updateMode(false)
-    }
-    return isSaved
-  }
+  // Before a navigation (shouldRefresh false) only a failed save refreshes.
+  const handleSave = (shouldRefresh = true) =>
+    saveAll((isSaved, hasSentRequest) => {
+      if (hasSentRequest && (shouldRefresh || !isSaved)) refreshPage()
+    })
+
+  const handleSaveAndExit = () =>
+    saveAll((isSaved, hasSentRequest) => {
+      if (isSaved) {
+        setIsExitModalOpen(false)
+        startRefreshTransition(() => updateMode(false))
+      } else if (hasSentRequest) {
+        refreshPage()
+      }
+    })
 
   const handleExit = () => {
     if (hasUnsavedChanges) setIsExitModalOpen(true)
     else exitEditMode()
   }
 
-  // shouldRefresh === false when navigating away. The router refresh is done by the
-  // UnsavedChangesProvider after the push (a refresh before the push would cancel the navigation).
   useRegisterUnsavedChanges(hasUnsavedChanges, () => handleSave(false), true)
 
   const renderTabContent = () => {

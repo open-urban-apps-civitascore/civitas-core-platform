@@ -107,6 +107,10 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   useLayoutEffect(() => {
     currentSessions.current = sessionManager.sessions
   }, [sessionManager.sessions])
+  const isCurrentlyReadOnly = useRef(isReadOnly)
+  useLayoutEffect(() => {
+    isCurrentlyReadOnly.current = isReadOnly
+  }, [isReadOnly])
 
   const getLoadedSession = useCallback((sessionId: string | null) => {
     const session = currentSessions.current.find(candidate => candidate.id === sessionId)
@@ -121,7 +125,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   const mergeStructureIntoSession = useCallback(
     (sessionId: string, payload: MergeStructurePayload) => {
       const session = getLoadedSession(sessionId)
-      if (!session) return false
+      if (!session || isCurrentlyReadOnly.current) return false
       const mergedDiagram = diagramReducer(session.diagram, { type: 'MERGE_STRUCTURE', payload })
       sessionManager.updateSessionDiagram(sessionId, mergedDiagram)
       sessionManager.markSessionDirty(sessionId, 'model')
@@ -137,6 +141,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
         toast.warning(tLoad('targetGone'))
         return
       }
+      if (isCurrentlyReadOnly.current) return
 
       const hasCustomName = Boolean(targetSession.name) && targetSession.name !== DEFAULT_DIAGRAM_NAME
       const targetName = hasCustomName ? targetSession.name : importedDiagram.name || targetSession.name
@@ -172,6 +177,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
         toast.warning(tLoad('targetGone'))
         return
       }
+      if (isCurrentlyReadOnly.current) return
 
       let result
       try {
