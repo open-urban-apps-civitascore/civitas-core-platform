@@ -48,6 +48,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
@@ -348,6 +349,8 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @Test
     @DisplayName("Should create data structure version successfully with valid data")
     void shouldCreateDataStructureVersionSuccessfully() {
+      saveModel(dataStructureId, versionId1, library(List.of("Person")));
+      saveModel(dataStructureId, versionId2, library(List.of("Person", "Address")));
       DataStructureVersionCreateInputDTO input = new DataStructureVersionCreateInputDTO();
       input.setDescription("Third version with new features");
       input.setVersionIncrement(VersionBump.MAJOR);
@@ -2267,7 +2270,13 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
 
     @Test
     void duplicateAsMinorWithBaseCountsInTheMajorOfTheBase() {
-      assertThat(duplicatedVersion(VersionBump.MINOR, versions.second())).isEqualTo("2.1.0");
+      ResponseEntity<DataStructureVersionOutputDTO> copy =
+          duplicateVersion(
+              versions.structureId(), versions.first(), VersionBump.MINOR, versions.second());
+
+      assertThat(copy.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      assertThat(copy.getBody().getVersion()).isEqualTo("2.1.0");
+      assertThat(membersOf(copy.getBody())).containsOnlyKeys("Person");
     }
 
     @Test
@@ -2309,24 +2318,20 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
           .hasSize(3);
     }
 
-    @Test
-    void twoConcurrentCreatesGetTwoDifferentNumbers() throws Exception {
+    private List<String> numbersOfTwoConcurrentPosts(String path, VersionBump increment)
+        throws Exception {
       HttpEntity<Map<String, Object>> request =
-          new HttpEntity<>(Map.of("versionIncrement", "MAJOR"), createAuthHeaders());
+          new HttpEntity<>(Map.of("versionIncrement", increment), createAuthHeaders());
       CountDownLatch start = new CountDownLatch(1);
-      Callable<ResponseEntity<DataStructureVersionOutputDTO>> create =
+      Callable<ResponseEntity<DataStructureVersionOutputDTO>> post =
           () -> {
             start.await();
-            return send(
-                "/datastructures/" + versions.structureId() + "/versions",
-                HttpMethod.POST,
-                request,
-                getOutputTypeReference());
+            return send(path, HttpMethod.POST, request, getOutputTypeReference());
           };
 
       try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-        Future<ResponseEntity<DataStructureVersionOutputDTO>> first = executor.submit(create);
-        Future<ResponseEntity<DataStructureVersionOutputDTO>> second = executor.submit(create);
+        Future<ResponseEntity<DataStructureVersionOutputDTO>> first = executor.submit(post);
+        Future<ResponseEntity<DataStructureVersionOutputDTO>> second = executor.submit(post);
         start.countDown();
 
         List<ResponseEntity<DataStructureVersionOutputDTO>> responses =
@@ -2334,10 +2339,33 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
         assertThat(responses)
             .extracting(ResponseEntity::getStatusCode)
             .containsOnly(HttpStatus.CREATED);
-        assertThat(responses)
-            .extracting(response -> response.getBody().getVersion())
-            .containsExactlyInAnyOrder("3.0.0", "4.0.0");
+        return responses.stream().map(response -> response.getBody().getVersion()).toList();
       }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"MAJOR, 3.0.0, 4.0.0", "MINOR, 2.1.0, 2.2.0"})
+    void twoConcurrentCreatesGetTwoDifferentNumbers(
+        VersionBump increment, String oneNumber, String otherNumber) throws Exception {
+      assertThat(
+              numbersOfTwoConcurrentPosts(
+                  "/datastructures/" + versions.structureId() + "/versions", increment))
+          .containsExactlyInAnyOrder(oneNumber, otherNumber);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"MAJOR, 3.0.0, 4.0.0", "MINOR, 1.2.0, 1.3.0"})
+    void twoConcurrentDuplicatesGetTwoDifferentNumbers(
+        VersionBump increment, String oneNumber, String otherNumber) throws Exception {
+      assertThat(
+              numbersOfTwoConcurrentPosts(
+                  "/datastructures/"
+                      + versions.structureId()
+                      + "/versions/"
+                      + versions.first()
+                      + "/duplicate",
+                  increment))
+          .containsExactlyInAnyOrder(oneNumber, otherNumber);
     }
   }
 
