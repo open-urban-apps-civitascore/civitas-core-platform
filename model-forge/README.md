@@ -190,9 +190,9 @@ goes and leaves every Data Set it belonged to.
 A version number counts from the versions that exist. After line 3 of three is
 deleted the next major is 3.0.0 again, and an artifact stored again under a
 deleted URN starts at 1.0.0. A reference to a deleted version that did not
-block the delete, such as Data Set membership, stays unresolved and links to the
-new version when its number comes back. An import that preserves an upstream
-version (XÖV) stores that version as given.
+block the delete, such as one a superseded Data Sink version recorded and nothing
+pins, stays unresolved and links to the new version when its number comes back.
+An import that preserves an upstream version (XÖV) stores that version as given.
 
 ## Local Build
 
