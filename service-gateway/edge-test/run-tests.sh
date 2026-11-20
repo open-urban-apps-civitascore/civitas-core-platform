@@ -32,6 +32,21 @@ FORGED_USER=$(printf '{"sub":"attacker","preferred_username":"attacker"}' | base
 VALID=$(token edge-client)
 [ -n "$VALID" ] && [ "$VALID" != "null" ] || { echo "No token from Keycloak"; exit 1; }
 
+# --- AC-15: the answer that the start loops of the deployment wait for ---
+# Both loops (APISIX configuration Job, hook Job of the chart) count a request as started only when the
+# gateway answers 404 with the problem type urn:civitas:error:not-found on /upstream-check.
+for i in $(seq 1 30); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' http://gateway-real:8081/actuator/health/readiness)" = 200 ] && break
+  sleep 2
+done
+REAL=$(curl -s -w '\n%{http_code}' http://gateway-real:8080/upstream-check)
+if [ "${REAL##*$'\n'}" = 404 ] && echo "$REAL" | grep -q 'urn:civitas:error:not-found'; then
+  pass "AC-15 the gateway answers /upstream-check as the start loops expect (404, urn:civitas:error:not-found)"
+else fail "AC-15 answer of the gateway on /upstream-check" "status ${REAL##*$'\n'}"; fi
+if [ "$(curl -s -o /dev/null -w '%{http_code}' http://gateway-real:8080/health)" = 200 ]; then
+  pass "AC-15 the gateway answers its health endpoint with 200"
+else fail "AC-15 health endpoint of the gateway" "not 200"; fi
+
 # --- AC-15 (first, before any request on a module route) ---
 # APISIX 3.19 queues the checker of an upstream object with a request on it and creates it in a
 # timer, which can drop the entry; so the request is repeated until the checker has its node, as the

@@ -84,6 +84,13 @@ services:
       timeout: 3s
       retries: 10
 
+  # The real gateway, with the image that the deployment uses (components/service-gateway/images.yaml
+  # of civitas-core-deployment): its answer on /upstream-check is what the APISIX configuration Job
+  # and the hook Job of the chart wait for.
+  gateway-real:
+    # No healthcheck: the image has no HTTP client (probes come from Kubernetes); the test waits.
+    image: registry.gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/service-gateway:v1.0.0-3227-g4af50a3e7
+
   # Stands for FROST on /v1/*.
   frost-echo:
     image: mendhak/http-https-echo:43@sha256:c4a81744e620ad3cfbffa97374c9c0e545bb3d132b07ebc7745cce6ddee745a1
@@ -113,3 +120,5 @@ services:
         condition: service_healthy
       frost-echo:
         condition: service_healthy
+      gateway-real:
+        condition: service_started
