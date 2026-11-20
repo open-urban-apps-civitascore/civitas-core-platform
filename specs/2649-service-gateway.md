@@ -1222,6 +1222,14 @@ Codex part of round 12 (after the Codex workspace had credits again):
 - **X15-3:** no own check for YAML errors: Helmfile stops on text that is not YAML, and the upstream id `Error` works.
 - **Tests:** `createdBy` names a route of another component (stops); two ids with the same `createdBy` (stops); `rawValues` with `upstreamOwners` or `removedRoutes` (stops); a plain `rawValues` route (renders); an upstream with the id `Error` and an empty `apisix-upstreams.yaml` (render); invalid YAML (Helmfile stops); on and off render byte-identical to `c16ff2d`; the environments `verify-c10-single`, `verify-dev`, `verify-prod`, `local`, `production`, `try-it-out` render.
 
+#### Fixes after the sixteenth verification (2026-11-20)
+
+> AI:AMBER. Findings of round 16 in section 13.
+
+- **X16-1:** the route named in `createdBy` must be a route in the rendered `apisix-routes.yaml` of the component that declares the upstream. The new environment file `defaults/environment/apisix-route-owners.yaml.gotmpl` gives `apisixRouteOwners` (route id → component), rendered with the same helper as the routes, so template branches count as rendered.
+- **C16-1:** the `rawValues` guard checks only the part `configuration` of the APISIX component.
+- **Tests:** a creator route from another Add-on (stops); an Add-on that creates its upstream and another that uses it (renders); an inactive template branch and a templated route id (render); `createdBy` that names a route only in `rawValues` (stops); `rawValues.removedRoutes` on the part `apisix` (no guard) and on `configuration` (stops); on and off render byte-identical to `a85b7a3`; the six environments render. An empty `apisix-routes.yaml` in an Add-on already stops the route aggregation before this change; not changed here.
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1736,6 +1744,21 @@ Round 14: all fixed (Codex: X14-2 partly, see X15-2). MR pipeline on `c16ff2d` g
 Findings: C15-1 and X15-1 Medium (the `createdBy` route was not checked for the declared `upstreamId`), X15-2 Medium (`rawValues` could set `upstreamOwners`), X15-3 Low (upstream id `Error` read as a YAML error). All fixed (section 12).
 
 Recommendation: both no (C15-1/X15-1; Codex also X15-2). Open: the cluster test of the network part of AC-15.
+
+#### Round 16
+
+**Date:** 2026-11-20 · **Commits:** a85b7a3 (civitas-core-deployment), b5fc7972b (civitas-core-platform) · **Checked by:** Claude (C16-n) and Codex (X16-n) for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed | passed |
+| AC-15 | partly passed (network part needs a cluster) | not testable without a cluster |
+
+Round 15: all fixed. MR pipeline on `a85b7a3` green; edge test 23 of 23.
+
+Findings: X16-1 Medium (the `createdBy` route could come from another component), C16-1 Low (the `rawValues` guard also ran for the part `apisix`). Both fixed (section 12).
+
+Recommendation: Claude yes; Codex no (X16-1). Open: the cluster test of the network part of AC-15.
 
 ## 14. Delivery
 
