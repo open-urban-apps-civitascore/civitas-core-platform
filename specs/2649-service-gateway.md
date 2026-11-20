@@ -403,6 +403,9 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 ## 8. Operator impact
 
 - New component `service-gateway` in `civitas-core-deployment`, off by default. Values: switch on/off, modules that are off, limits, resources, and per module `modules.<name>.*` (for example data source, CORS origins) with one Secret and one network policy per module. Secure default for each, see section 7.
+  - As built (#413): the component is switched on by the list `components` of the deployment; switching off needs the removal of the releases, then of the entry (README of the component). The namespace (`<instanceSlug>-service-gateway`, or `<instanceSlug>` with `singleNamespace`), the ports (8080, 8081) and the names (`service-gateway`) of the gateway are fixed; the chart stops for other values. The modules of the image are in `images.yaml` next to the tag; `health` cannot be off.
+  - The gateway reaches only DNS, the targets of its modules that are on, and the Linkerd control plane (egress policy). A cluster with another DNS set-up (for example NodeLocal DNSCache) needs `egress.dns`.
+  - A hook Job after each install and upgrade sends requests through APISIX to start the health check; it needs Linkerd with native sidecars to end in a meshed namespace, as the APISIX configuration Job.
 - The routes of the gateway on `api.<domain>/v1/<module>/` take priority over the FROST route `/v1/*`.
 - `gateway.limits.buffered-bodies`: memory for all request bodies at the same time (default a quarter of the heap); above it, a request with a body gets 503.
 - The log format must stay structured (`logging.structured.format.console`, default `ecs`); without it the gateway does not start. Liveness is down while stdout fails.
@@ -1018,6 +1021,12 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - **Secret per module (AC-22, open):** a generated Secret (`secrets.yaml`, `databases.yaml`) exists as soon as the component is listed, also when the module is off. The secrets component reads static files. The gateway gets the Secret only when the module is on. See the follow-up work.
 - **Network policy per module:** rendered by the chart of the gateway in the namespace of the target, not through the networkpolicies component, because only the chart sees whether the module is on.
 - **No OPA address and no OPA network policy:** the issue text of #413 still names them; since 2026-11-11 the gateway has no connection to OPA.
+- **Added after the verification rounds** (details in the fixes below and in the Decision log of 2026-11-19 and 2026-11-20):
+  - the health check runs on an APISIX upstream object (`upstreamId`), not on the upstream of a route; a hook Job of the chart starts it after install and upgrade;
+  - the plugin set of the module routes has `limit-conn`, removes `Cookie` before `openid-connect` and `Authorization` after it;
+  - the gateway has an egress policy and, with Linkerd, an `AuthorizationPolicy` for the identity of APISIX on port 8080;
+  - namespace, ports and names of the gateway are fixed; the settings of the modules go into a ConfigMap, their secrets only as `secretKeyRef`;
+  - a module route sets its priority above FROST itself (rule in the README and in `apisix-routes.yaml`).
 
 **Follow-up work**
 
@@ -1140,6 +1149,16 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - **X9-2:** the chart stops when the release runs in another namespace than the one of the APISIX upstream (Decision log).
 - **X9-3:** a missing `/health` series in the metrics of the gateway gives an empty count, so the probe check fails.
 - **Tests:** removal list with a comment, a quoted key, an inline map and `myupstreamId`; the namespace check with an override; `pre-commit` green. Edge test pipeline 3092044897: 21 of 21 passed.
+
+#### Fixes after the tenth verification (2026-11-20)
+
+> AI:AMBER. Findings of round 10 in section 13.
+
+- **X10-1, C10-1:** the removal list takes out comments and quoted texts with `upstreamId:` before it reads the keys, and needs a space or a quote after the colon.
+- **X10-2:** the namespace check is in the helmfile of the component, so a raw value of the chart cannot switch it off.
+- **X10-3:** the AC-3 case of the edge test needs the 404 of APISIX itself ("Route Not Found"), not the 404 of an upstream.
+- **C10-2:** the deviation list above and section 8 name the limits of the build.
+- **Tests:** removal list with comments, quoted texts, `upstreamId:nospace` and quoted keys; the namespace check with `rawValues`; `singleNamespace`; `pre-commit` green. Edge test pipeline 3092072256: 21 of 21 passed.
 
 ## 13. Verification
 ### civitas-core-platform#2649
@@ -1550,6 +1569,27 @@ Findings (merged):
 - Low: C9-2 (DELETE path not run against APISIX), C9-3 (texts).
 
 Recommendation: Claude ready for review yes; Codex no (and a cluster test of AC-15).
+
+#### Round 10
+
+**Date:** 2026-11-20 · **Commits:** 182c110 (civitas-core-deployment), 2d60ea2b6 (civitas-core-platform) · **Checked by:** Claude (C10-n) and Codex (X10-n), independent, for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-14, AC-16, AC-19, AC-22, AC-24 | passed | passed |
+| AC-3 | passed (edge test) | not testable without a cluster (X10-3) |
+| AC-15 | partly passed (network part needs a cluster) | not testable without a cluster |
+
+Round 9: X9-3, C9-2, C9-3 fixed; X9-1, X9-2 partly fixed (X10-1, X10-2).
+
+Findings (merged):
+
+- **X10-1 Medium, C10-1 Low · The removal list read `upstreamId` from inline examples in comments and from quoted texts.**
+- **X10-2 · Medium · A raw value of the chart could switch off the namespace check.**
+- **X10-3 · Medium · The AC-3 case did not tell the 404 of APISIX from the 404 of an upstream.**
+- Low: C10-2 (limits not in one list in section 12 and section 8).
+
+Recommendation: Claude ready for review yes; Codex no.
 
 ## 14. Delivery
 
