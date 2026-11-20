@@ -513,6 +513,7 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 | 2026-11-19 | The APISIX configuration Job does not print the answers of the Admin API for global rules and plugin configurations | Fourth verification (X4-1): the answers hold the client and session secrets of the plugin configurations. Also true for the plugin sets of the portal before this change | Developer (Andreas Linneweber) |
 | 2026-11-20 | The transition of a node to unhealthy is APISIX behaviour and not an acceptance criterion of SG-2; the edge test shows it as information. In some runs APISIX 3.19 listed a checker with its node but sent no probe (root cause unknown); a node in the control API does not prove probes. The proof that APISIX checks the gateway is the count of `/health` requests at the gateway | Sixth verification of #413 (C6-1, X6-1): the case was not repeatable with the same test code. The check does not steer the traffic (Decision log, 2026-11-19), so a missing probe has no effect on routing | Developer (Andreas Linneweber) |
 | 2026-11-20 | The gateway runs only in the namespace that `apisix-routes.yaml` computes from the global values (`<instanceSlug>-service-gateway`, or `<instanceSlug>` with `singleNamespace`); the chart stops for another namespace | Ninth verification of #413 (X9-2): `apisix-routes.yaml` is rendered before the values of the component and cannot see an override of the namespace | Developer (Andreas Linneweber) |
+| 2026-11-20 | The render checks of upstream ids in the APISIX configuration (declaration in `apisix-upstreams.yaml`, one owner, `createdBy`, `ownerComponent`, the removal lists) protect against mistakes in the files of components and Add-ons. The environment of the Operator (environment values, `rawValues`) is trusted: it can override these checks, as it can override `routes` completely. Overrides of `ownerComponent` or of a route through the environment are accepted. Only the optional components of the list in `values/configuration/base-values.yaml.gotmpl` (today `service-gateway`) get the removal lists; the APISIX entries of another component or Add-on that leaves the list stay until the Operator deletes them, as before | Verifications 13 to 19 of #413 (X13-1 to C19-1, X19-1, X19-3): each lock against an override of the environment brought new edge cases (round 18: a regression, X18-1); an environment that can replace `routes` cannot be stopped by a check of route fields | Developer (Andreas Linneweber) |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->
@@ -1246,6 +1247,15 @@ Codex part of round 12 (after the Codex workspace had credits again):
 - **X18-1 (High), C18-1:** the second rendering of the route files in the APISIX configuration values (round 17) is removed: it resolved relative paths from another directory and used other values than the route collection. Instead, the route collection `defaults/environment/apisix-routes.yaml.gotmpl` renders each component on its own, with the same helper, values and paths as before, and adds `ownerComponent` to each route. The chart checks that the `createdBy` route has the `ownerComponent` of the upstream owner. Only the fields that the consumers read are used (Job, Ingress hosts, Keycloak and NiFi values), so the new field changes no output.
 - **Tests:** an Add-on route that reads its URI with `readFile` (renders, also with its own upstream); a creator route from another Add-on (stops); a creator route only in an inactive branch (stops, as the route does not exist); a creator route only in `rawValues` (stops, no `ownerComponent`); a valid pair and the id `'0123'` (render); on and off render byte-identical to `810131c`; the six environments render.
 
+#### Fixes after the nineteenth verification (2026-11-20)
+
+> AI:AMBER. Findings of round 19 in section 13; decision of the developer after round 19 (Decision log, 2026-11-20).
+
+- **X19-2 (High):** all start loops of health checks in the APISIX configuration Job share one deadline, 180 s after the start of the Job; then each loop stops with a `WARNING`. Several routes with `healthCheck` keep the Job below the Helm timeout of 300 s. This adds three lines to the Job of every installation.
+- **X19-3:** documented as a limit (chart `values.yaml`, `base-values.yaml.gotmpl`): only the optional components of the list get the removal lists.
+- **C19-1, X19-1:** accepted (Decision log, 2026-11-20): the environment of the Operator is trusted. Documented in `base-values.yaml.gotmpl`.
+- **Tests:** a Job with two routes with `healthCheck` (the gateway and a scratch Add-on), run with a fake `curl` and a fake clock (7 s per call): gateway answers (both loops end with success), 502 and no answer (both loops end with `WARNING` at the deadline, then the delete steps run, exit 0); `sh -n`; the `sg-on` and `sg-off` renders differ from `12ee7b6` only in the deadline lines; the six environments render. The image `alpine/curl` has `date +%s` (busybox).
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1805,6 +1815,21 @@ Round 17: X17-1, X17-3 fixed; X17-2 and C17-1 fixed, but the fix brought C18-1 a
 Findings: X18-1 High (an Add-on route that reads a relative file stopped the APISIX render, also with the gateway off), C18-1 Medium (the `createdBy` check rendered the routes with other values than the route collection). Both fixed (section 12).
 
 Recommendation: Claude yes with C18-1 open; Codex no (X18-1). Open: the cluster test of the network part of AC-15.
+
+#### Round 19
+
+**Date:** 2026-11-20 · **Commits:** 12ee7b6 (civitas-core-deployment), 9eaac0ca9 (civitas-core-platform) · **Checked by:** Claude (C19-n) and Codex (X19-n) for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed | passed |
+| AC-15 | partly passed (network part needs a cluster) | not testable without a cluster |
+
+Round 18: X18-1 and C18-1 fixed. MR pipeline on `12ee7b6` green; edge test 23 of 23.
+
+Findings: X19-2 High (two slow start loops can pass the Helm timeout), X19-3 Medium (the upstream of an Add-on that leaves the list stays), C19-1 and X19-1 Medium (an environment can override `ownerComponent`). X19-2 fixed; X19-3 documented as a limit; C19-1 and X19-1 accepted by the developer (Decision log, 2026-11-20).
+
+Recommendation: both no. Decision of the developer: one last round with both agents; overrides by the environment count as accepted.
 
 ## 14. Delivery
 
