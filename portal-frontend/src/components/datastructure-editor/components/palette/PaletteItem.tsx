@@ -6,6 +6,7 @@ import { useCallback } from 'react'
 import { cn } from '@/lib/utils'
 
 import { ELEMENT_COLORS } from '../../constants/attributeTypes'
+import { useReadOnly } from '../../hooks/use-read-only'
 import type { ElementType } from '../../types/elements'
 
 interface PaletteItemProps {
@@ -25,6 +26,7 @@ const ICON_MAP = {
 
 export const PaletteItem: React.FC<PaletteItemProps> = props => {
   const { elementType, label, description, icon } = props
+  const { isReadOnly } = useReadOnly()
   const onDragStart = useCallback((event: React.DragEvent, nodeType: ElementType) => {
     event.dataTransfer.setData('application/reactflow', nodeType)
     event.dataTransfer.effectAllowed = 'move'
@@ -34,11 +36,12 @@ export const PaletteItem: React.FC<PaletteItemProps> = props => {
 
   return (
     <div
-      draggable
+      draggable={!isReadOnly}
+      aria-disabled={isReadOnly}
       onDragStart={event => onDragStart(event, elementType)}
       className={cn(
         'flex items-center gap-3 p-2 rounded-lg border border-gray-200  transition-colors group',
-        'hover:border-gray-300 hover:bg-gray-50 cursor-move',
+        isReadOnly ? 'cursor-not-allowed opacity-50' : 'hover:border-gray-300 hover:bg-gray-50 cursor-move',
       )}
       title={description}
     >

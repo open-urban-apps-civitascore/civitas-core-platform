@@ -111,13 +111,26 @@ const createMockSession = (diagram: DatastructureDiagram): DiagramSession => ({
   created: new Date(),
 })
 
-const renderLayout = (
-  diagram = createMockDiagram(),
-  isReadOnly = false,
-  canExportDiagram?: boolean,
-  hasDatastructureId = true,
-  toolbarContent?: ReactNode,
-) => {
+interface RenderLayoutOptions {
+  diagram?: DatastructureDiagram
+  isReadOnly?: boolean
+  canExportDiagram?: boolean
+  hasDatastructureId?: boolean
+  toolbarContent?: ReactNode
+  isActiveSessionReadOnly?: boolean
+  onStartEmptyVersion?: () => void
+}
+
+const renderLayout = (options: RenderLayoutOptions = {}) => {
+  const {
+    diagram = createMockDiagram(),
+    isReadOnly = false,
+    canExportDiagram,
+    hasDatastructureId = true,
+    toolbarContent,
+    isActiveSessionReadOnly,
+    onStartEmptyVersion,
+  } = options
   const session = createMockSession(diagram)
   let currentSession = session
   const mockSessionManager = {
@@ -149,6 +162,8 @@ const renderLayout = (
           externalSessionManager={mockSessionManager as unknown as UseMultiSessionReturn}
           isMultiSessionMode={false}
           toolbarContent={toolbarContent}
+          isActiveSessionReadOnly={isActiveSessionReadOnly}
+          onStartEmptyVersion={onStartEmptyVersion}
           canExportDiagram={canExportDiagram}
           dataStructureName="School"
           versionName="v1"
@@ -206,7 +221,7 @@ describe('MultiSessionLayout Import & Export', () => {
     const imported = createMockDiagram([createSampleNode('node-1', 'ImportedClass')], 'ImportedModel')
     vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({ diagram: imported, document: {} })
 
-    const { mockSessionManager } = renderLayout(createMockDiagram([], 'Untitled Diagram'))
+    const { mockSessionManager } = renderLayout({ diagram: createMockDiagram([], 'Untitled Diagram') })
 
     const fileInput = screen.getByTestId('diagram-file-input')
     const file = new File(['{}'], 'valid.json', { type: 'application/json' })
@@ -233,7 +248,7 @@ describe('MultiSessionLayout Import & Export', () => {
     const imported = createMockDiagram([createSampleNode('node-1', 'ImportedClass')], 'ImportedModel')
     vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({ diagram: imported, document: {} })
 
-    const { mockSessionManager } = renderLayout(createMockDiagram([], 'MyCustomStructure'))
+    const { mockSessionManager } = renderLayout({ diagram: createMockDiagram([], 'MyCustomStructure') })
 
     const fileInput = screen.getByTestId('diagram-file-input')
     const file = new File(['{}'], 'valid.json', { type: 'application/json' })
@@ -260,7 +275,7 @@ describe('MultiSessionLayout Import & Export', () => {
     const imported = createMockDiagram([createSampleNode('node-imported', 'ImportedClass')], 'ImportedModel')
     vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({ diagram: imported, document: {} })
 
-    const { mockSessionManager } = renderLayout(createMockDiagram([existingNode], 'Untitled Diagram'))
+    const { mockSessionManager } = renderLayout({ diagram: createMockDiagram([existingNode], 'Untitled Diagram') })
 
     const fileInput = screen.getByTestId('diagram-file-input')
     const file = new File(['{}'], 'valid.json', { type: 'application/json' })
@@ -284,7 +299,7 @@ describe('MultiSessionLayout Import & Export', () => {
     const imported = createMockDiagram([createSampleNode('node-imported', 'ImportedClass')], 'ImportedModel')
     vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({ diagram: imported, document: {} })
 
-    const { mockSessionManager } = renderLayout(createMockDiagram([existingNode], 'Untitled Diagram'))
+    const { mockSessionManager } = renderLayout({ diagram: createMockDiagram([existingNode], 'Untitled Diagram') })
 
     const fileInput = screen.getByTestId('diagram-file-input')
     const file = new File(['{}'], 'valid.json', { type: 'application/json' })
@@ -314,7 +329,7 @@ describe('MultiSessionLayout Import & Export', () => {
   it('keeps the other unsaved fields of the session when a file replaces the diagram', async () => {
     const imported = createMockDiagram([createSampleNode('node-1', 'ImportedClass')], 'ImportedModel')
     vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({ diagram: imported, document: {} })
-    const { mockSessionManager } = renderLayout(createMockDiagram([], 'MyCustomStructure'))
+    const { mockSessionManager } = renderLayout({ diagram: createMockDiagram([], 'MyCustomStructure') })
     mockSessionManager.sessions[0].dirtyFields = new Set(['description', 'status'])
 
     await openFileDialog()
@@ -345,7 +360,7 @@ describe('MultiSessionLayout Import & Export', () => {
     const imported = { ...createMockDiagram([], 'Stations'), importedStructures: pins }
     vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({ diagram: imported, document })
 
-    const { mockSessionManager } = renderLayout(createMockDiagram([existingNode], 'Untitled Diagram'))
+    const { mockSessionManager } = renderLayout({ diagram: createMockDiagram([existingNode], 'Untitled Diagram') })
 
     await openFileDialog()
     fireEvent.change(screen.getByTestId('diagram-file-input'), {
@@ -369,12 +384,12 @@ describe('MultiSessionLayout Import & Export', () => {
 
   it('hides the export button when datastructureId is missing or canExportDiagram is false', () => {
     // 1. Missing datastructureId (e.g. on datasource page)
-    const { unmount } = renderLayout(createMockDiagram(), false, undefined, false)
+    const { unmount } = renderLayout({ hasDatastructureId: false })
     expect(screen.queryByText('export.title')).not.toBeInTheDocument()
     unmount()
 
     // 2. Explicit canExportDiagram={false}
-    renderLayout(createMockDiagram(), false, false, true)
+    renderLayout({ canExportDiagram: false })
     expect(screen.queryByText('export.title')).not.toBeInTheDocument()
   })
 
@@ -410,12 +425,12 @@ describe('MultiSessionLayout Toolbar', () => {
   })
 
   it('hides the toolbar when it has nothing to show', () => {
-    renderLayout(createMockDiagram(), true)
+    renderLayout({ isReadOnly: true })
     expect(screen.queryByTestId('toolbar')).not.toBeInTheDocument()
   })
 
   it('shows the toolbar when only toolbar content is given', () => {
-    renderLayout(createMockDiagram(), true, undefined, true, <span>Test info</span>)
+    renderLayout({ isReadOnly: true, toolbarContent: <span>Test info</span> })
     expect(screen.getByTestId('toolbar')).toBeInTheDocument()
   })
 })
@@ -466,6 +481,29 @@ describe('MultiSessionLayout canvas and property inspector', () => {
     expect(screen.queryByTestId('property-inspector')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'export.title' })).toBeDisabled()
+  })
+
+  it('keeps "New version" enabled when only the active session is read-only', () => {
+    renderLayout({ isActiveSessionReadOnly: true, onStartEmptyVersion: vi.fn() })
+
+    expect(screen.getByTestId('newVersionButton')).toBeEnabled()
+  })
+
+  it.each([
+    ['the page', { isReadOnly: true }],
+    ['the active session', { isActiveSessionReadOnly: true }],
+  ])('keeps palette, property panel and import visible when %s is read-only', (_, readOnlyOptions) => {
+    renderLayout(readOnlyOptions)
+
+    expect(screen.getByTestId('element-palette')).toBeInTheDocument()
+    expect(screen.getByTestId('property-inspector')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
+  })
+
+  it('disables "New version" when the page is read-only', () => {
+    renderLayout({ isReadOnly: true, onStartEmptyVersion: vi.fn() })
+
+    expect(screen.getByTestId('newVersionButton')).toBeDisabled()
   })
 
   it('renders the canvas fallback instead of canvas and property inspector and keeps the tabs', () => {

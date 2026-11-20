@@ -2,10 +2,9 @@
 
 import { useReactFlow } from '@xyflow/react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 
 import { ELEMENT_PALETTE_ITEMS, RELATIONSHIP_PALETTE_ITEMS } from '../../constants/paletteItems'
-import { useReadOnly } from '../../hooks/use-read-only'
 import { PaletteCategory } from './PaletteCategory'
 import { PaletteItem } from './PaletteItem'
 import { RelationshipTool } from './RelationshipTool'
@@ -16,7 +15,6 @@ interface ElementPaletteProps {
 
 export const ElementPalette: React.FC<ElementPaletteProps> = props => {
   const { className = '' } = props
-  const { isReadOnly } = useReadOnly()
   const { fitView } = useReactFlow()
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [areClassesExpanded, setAreClassesExpanded] = useState(true)
@@ -31,12 +29,6 @@ export const ElementPalette: React.FC<ElementPaletteProps> = props => {
     },
     [fitView],
   )
-
-  useEffect(() => {
-    togglePalette(false)
-  }, [isReadOnly, togglePalette])
-
-  if (isReadOnly) return null
 
   if (isCollapsed) {
     return (

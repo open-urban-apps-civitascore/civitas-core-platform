@@ -1536,7 +1536,9 @@
     },
     "editor": {
       "noVersions": "Diese Datenstruktur hat noch keine Versionen.",
-      "retry": "Erneut versuchen"
+      "retry": "Erneut versuchen",
+      "newVersionTab": "Neue Version",
+      "newVersionTabNumbered": "Neue Version {number}"
     }
   },
   "pipelineEditor": {
@@ -1958,7 +1960,6 @@
     }
   },
   "datastructureEditor": {
-    "modelNamePlaceholder": "Modellname",
     "closeTabModal": {
       "title": "Modell wirklich verwerfen?",
       "description": "Diese Aktion löscht das Modell. Sie kann nicht rückgängig gemacht werden."
@@ -2014,6 +2015,11 @@
       "pinned": "Aufgebaut aus:",
       "emptyStructure": "Die Struktur enthält keine Klassen, es wurde nichts geladen.",
       "targetGone": "Die Struktur konnte nicht geladen werden, weil die Version nicht mehr geöffnet ist."
+    },
+    "newVersion": {
+      "title": "Neue Version",
+      "startEmpty": "Leer beginnen",
+      "startEmptySubtitle": "Beginnt mit einem leeren Canvas"
     }
   },
   "datapools": {

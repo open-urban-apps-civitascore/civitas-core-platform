@@ -6,6 +6,7 @@ import { useCallback } from 'react'
 import { cn } from '@/lib/utils'
 
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
+import { useReadOnly } from '../../hooks/use-read-only'
 import type { RelationshipType } from '../../types/elements'
 
 interface RelationshipToolProps {
@@ -28,6 +29,7 @@ const ICON_MAP = {
 export const RelationshipTool: React.FC<RelationshipToolProps> = props => {
   const { relationshipType, label, description, icon } = props
   const { activeRelationshipType, setActiveRelationshipType } = useActiveDiagram()
+  const { isReadOnly } = useReadOnly()
 
   const isActive = activeRelationshipType === relationshipType
 
@@ -37,6 +39,8 @@ export const RelationshipTool: React.FC<RelationshipToolProps> = props => {
 
   return (
     <button
+      type="button"
+      disabled={isReadOnly}
       onClick={handleClick}
       className={cn(
         'w-full flex items-center gap-3 p-2 rounded-lg border transition-colors text-left',

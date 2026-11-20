@@ -47,6 +47,7 @@ interface MultiSessionLayoutProps {
   // Shown instead of canvas and properties panel.
   canvasFallback?: ReactNode
   isActiveSessionReadOnly?: boolean
+  onStartEmptyVersion?: () => void
 }
 
 const getImportErrorMessage = (error: unknown, t: (key: string) => string): string => {
@@ -70,6 +71,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     canExportDiagram,
     canvasFallback,
     isActiveSessionReadOnly = false,
+    onStartEmptyVersion,
   } = props
   const { isReadOnly } = useReadOnly()
   const shouldAllowExport = canExportDiagram ?? Boolean(datastructureId)
@@ -85,10 +87,6 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
 
   const activeSessionId = useMemo(() => sessionManager.activeSessionId || '', [sessionManager.activeSessionId])
   // Tab management handlers
-  const handleCreateSession = useCallback(() => {
-    sessionManager.createSession({ name: DEFAULT_DIAGRAM_NAME })
-  }, [sessionManager])
-
   const handleCloseSession = () => {
     setIsWarningModalOpen(true)
   }
@@ -298,10 +296,11 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
                 activeSessionId={sessionManager.activeSessionId}
                 onSelectSession={handleSelectSession}
                 onCloseSession={handleCloseSession}
-                onCreateSession={handleCreateSession}
                 isMultiSessionMode={isMultiSessionMode}
                 isActiveSessionLoaded={isActiveSessionLoaded}
-                canChangeSessions={!isReadOnly}
+                canCloseSessions={!isReadOnly}
+                isNewVersionDisabled={isReadOnly}
+                onStartEmptyVersion={onStartEmptyVersion}
                 onImportClick={handleImportClick}
                 getSessionDiagram={getSessionDiagram}
                 mergeStructureIntoSession={mergeStructureIntoSession}

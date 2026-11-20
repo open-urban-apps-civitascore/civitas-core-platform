@@ -146,8 +146,6 @@ export const ImportMenu: React.FC<ImportMenuProps> = props => {
     }
   }, [selected, structure.data, structure.isPlaceholderData, structure.isError, merge, t])
 
-  if (isReadOnly) return null
-
   const groups = sinks.data?.data ?? []
   const isLoading = sinks.isLoading || Boolean(selectedKey)
 
@@ -160,7 +158,7 @@ export const ImportMenu: React.FC<ImportMenuProps> = props => {
           size="sm"
           className="h-8 px-2 text-xs font-normal text-gray-700 hover:text-gray-900"
           title={tDatastructureEditor('import.title')}
-          disabled={isLoading || isDisabled}
+          disabled={isLoading || isDisabled || isReadOnly}
         >
           {isLoading ? (
             <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />

@@ -18,7 +18,8 @@ import { useDatastructureEditor } from '../../hooks/useDatastructureEditor'
 import { StructureDefinition } from './StructureDefinition'
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
+    values ? `${key} ${JSON.stringify(values)}` : key,
 }))
 
 vi.mock('@/app/services/api/request/apiRequest', () => ({
@@ -189,22 +190,22 @@ describe('StructureDefinition', () => {
     await respond('v2')
     await screen.findByText('Class_v2')
 
-    expect(screen.getByTitle('New diagram')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'import.title' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('newVersionButton')).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
 
     await userEvent.click(screen.getByText('Version 1.0.0'))
     await respond('v1')
     await screen.findByText('Class_v1')
-    expect(screen.getByRole('button', { name: 'import.title' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeEnabled()
   })
 
-  it('offers no new tab and no import outside the edit mode', async () => {
+  it('offers no new tab and only a disabled import outside the edit mode', async () => {
     renderStructureDefinition(twoVersions, true)
     await respond('v2')
     await screen.findByText('Class_v2')
 
-    expect(screen.queryByTitle('New diagram')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'import.title' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
   })
 
   it('exports the active version with its version number in the file name', async () => {
@@ -216,5 +217,66 @@ describe('StructureDefinition', () => {
     await userEvent.click(screen.getByRole('button', { name: 'export.title' }))
 
     expect(download).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('2.0.0'))
+  })
+
+  it('shows "New version" as the first element of the tab bar and starts an empty version on the left', async () => {
+    renderStructureDefinition()
+    await respond('v2')
+    await screen.findByText('Class_v2')
+    const newVersionButton = screen.getByTestId('newVersionButton')
+    expect(
+      newVersionButton.compareDocumentPosition(screen.getByText('Version 2.0.0')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+
+    await userEvent.click(newVersionButton)
+    await userEvent.click(await screen.findByText('startEmpty'))
+
+    const newTab = await screen.findByText('editor.newVersionTab')
+    expect(
+      newTab.compareDocumentPosition(screen.getByText('Version 2.0.0')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    const [newSession] = latestEditor.sessionManager.sessions
+    expect(latestEditor.sessionManager.activeSessionId).toBe(newSession.id)
+    expect(latestEditor.isNewVersion(newSession.id)).toBe(true)
+    expect(newSession.isDirty).toBe(true)
+  })
+
+  it('names a second new tab "New version 2"', async () => {
+    renderStructureDefinition()
+    await respond('v2')
+    await screen.findByText('Class_v2')
+
+    for (let count = 0; count < 2; count++) {
+      await userEvent.click(screen.getByTestId('newVersionButton'))
+      await userEvent.click(await screen.findByText('startEmpty'))
+    }
+
+    const secondTab = await screen.findByText('editor.newVersionTabNumbered {"number":2}')
+    expect(
+      secondTab.compareDocumentPosition(screen.getByText('editor.newVersionTab')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('offers "New version" also without versions', () => {
+    renderStructureDefinition(datastructureOf([]))
+
+    expect(screen.getByTestId('newVersionButton')).toBeInTheDocument()
+  })
+
+  it('disables "New version" while the versions are saved', async () => {
+    vi.mocked(apiRequest).mockImplementation(({ endpoint, method }) => {
+      if (method !== 'GET') return new Promise(() => {}) as ReturnType<typeof apiRequest>
+      const versionId = endpoint.split('/').at(-1)!
+      return Promise.resolve({ data: versionOf(versionId) }) as ReturnType<typeof apiRequest>
+    })
+    renderStructureDefinition()
+    await screen.findByText('Class_v2')
+    act(() => latestEditor.setDescription('v2', 'Changed'))
+
+    act(() => {
+      void latestEditor.saveAllVersions()
+    })
+
+    await waitFor(() => expect(screen.getByTestId('newVersionButton')).toBeDisabled())
   })
 })

@@ -20,10 +20,14 @@ const renderPalette = (isReadOnly: boolean) =>
   )
 
 describe('ElementPalette', () => {
-  it('renders nothing in read-only mode', () => {
-    const { container } = renderPalette(true)
+  it('stays visible in read-only mode and lets no element be dragged or chosen', () => {
+    renderPalette(true)
 
-    expect(container).toBeEmptyDOMElement()
+    expect(screen.getByText('Elements')).toBeInTheDocument()
+    const classItem = screen.getByText('Class').closest('[aria-disabled]')
+    expect(classItem).toHaveAttribute('draggable', 'false')
+    expect(classItem).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByText('Composition').closest('button')).toBeDisabled()
   })
 
   it('shows the expanded palette when the modeler is editable', () => {

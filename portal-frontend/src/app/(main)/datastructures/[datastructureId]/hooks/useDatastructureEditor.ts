@@ -277,12 +277,24 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     [findLoadedSession, summaryById, updateMetadata],
   )
 
+  // The first label no unsaved new tab carries.
+  const nextNewVersionLabel = useCallback(() => {
+    const usedLabels = sessions.filter(session => isNewVersion(session.id)).map(session => session.name)
+    const labels = [
+      tVersions('editor.newVersionTab'),
+      ...Array.from({ length: usedLabels.length }, (_, index) =>
+        tVersions('editor.newVersionTabNumbered', { number: index + 2 }),
+      ),
+    ]
+    return labels.find(label => !usedLabels.includes(label)) ?? labels[0]
+  }, [isNewVersion, sessions, tVersions])
+
   const startEmptyVersion = useCallback(() => {
-    const id = createSession({ name: draftLabel, index: 0 })
+    const id = createSession({ name: nextNewVersionLabel(), index: 0 })
     setSavedMetadata(previous => ({ ...previous, [id]: NEW_VERSION_METADATA }))
     setMetadata(previous => ({ ...previous, [id]: NEW_VERSION_METADATA }))
     markSessionDirty(id, 'model')
-  }, [createSession, draftLabel, markSessionDirty])
+  }, [createSession, markSessionDirty, nextNewVersionLabel])
 
   const isSavedAvailable = useCallback(
     (versionId: string) =>

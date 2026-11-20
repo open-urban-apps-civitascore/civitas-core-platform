@@ -140,10 +140,10 @@ describe('ImportMenu', () => {
     expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
   })
 
-  it('is not offered on a released version', () => {
+  it('is shown but disabled in read-only mode', () => {
     renderMenu(vi.fn(), true)
 
-    expect(screen.queryByText('import.title')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
   })
 
   it('writes the structure into the session it was selected in, also after a tab switch', async () => {

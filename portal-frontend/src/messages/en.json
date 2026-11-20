@@ -1549,7 +1549,9 @@
     },
     "editor": {
       "noVersions": "This Data structure has no versions yet.",
-      "retry": "Retry"
+      "retry": "Retry",
+      "newVersionTab": "New version",
+      "newVersionTabNumbered": "New version {number}"
     }
   },
   "pipelineEditor": {
@@ -1971,7 +1973,6 @@
     }
   },
   "datastructureEditor": {
-    "modelNamePlaceholder": "Model name",
     "closeTabModal": {
       "title": "Discard model?",
       "description": "This action deletes the model. It can not be undone."
@@ -2027,6 +2028,11 @@
       "pinned": "Built from:",
       "emptyStructure": "The structure carries no classes, so nothing was loaded.",
       "targetGone": "The structure could not be loaded because the version is no longer open."
+    },
+    "newVersion": {
+      "title": "New version",
+      "startEmpty": "Start empty",
+      "startEmptySubtitle": "Starts with an empty canvas"
     }
   },
   "datapools": {

@@ -18,7 +18,11 @@ import {
 
 import { useDatastructureEditor } from './useDatastructureEditor'
 
-const translate = (key: string, values?: Record<string, string>) => (values ? `${key} ${JSON.stringify(values)}` : key)
+const translate = (key: string, values?: Record<string, string | number>) =>
+  values ? `${key} ${JSON.stringify(values)}` : key
+
+const NEW_VERSION_LABEL = translate('editor.newVersionTab')
+const numberedNewVersionLabel = (number: number) => translate('editor.newVersionTabNumbered', { number })
 
 vi.mock('next-intl', () => ({
   useTranslations: () => translate,
@@ -566,7 +570,7 @@ describe('useDatastructureEditor', () => {
 
       const [newSession] = result.current.sessionManager.sessions
       expect(result.current.sessionManager.sessions).toHaveLength(3)
-      expect(newSession).toMatchObject({ name: 'status.DRAFT', isLoaded: true, isDirty: true })
+      expect(newSession).toMatchObject({ name: NEW_VERSION_LABEL, isLoaded: true, isDirty: true })
       expect(result.current.sessionManager.activeSessionId).toBe(newSession.id)
       expect(result.current.isNewVersion(newSession.id)).toBe(true)
       expect(result.current.isNewVersion('v2')).toBe(false)
@@ -575,6 +579,22 @@ describe('useDatastructureEditor', () => {
         status: DATASTRUCTURE_STATUS_TYPES.DRAFT,
       })
       expect(result.current.hasUnsavedVersions).toBe(true)
+    })
+
+    it('numbers further new tabs and gives the first free label to the next one', async () => {
+      const { result } = await renderLoaded()
+      const labels = () => result.current.sessionManager.sessions.map(({ name }) => name)
+
+      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion())
+      expect(labels().slice(0, 3)).toEqual([numberedNewVersionLabel(3), numberedNewVersionLabel(2), NEW_VERSION_LABEL])
+
+      const firstNewId = result.current.sessionManager.sessions[2].id
+      act(() => result.current.sessionManager.closeSession(firstNewId))
+      act(() => result.current.startEmptyVersion())
+
+      expect(labels().slice(0, 3)).toEqual([NEW_VERSION_LABEL, numberedNewVersionLabel(3), numberedNewVersionLabel(2)])
     })
 
     it('builds the form data of a loaded version from its metadata and diagram', async () => {
@@ -876,7 +896,7 @@ describe('useDatastructureEditor', () => {
 
       expect(await save(result)).toBe(false)
 
-      expect(toast.error).toHaveBeenCalledWith(notSavedMessage('status.DRAFT', 'errors.creationError'))
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage(NEW_VERSION_LABEL, 'errors.creationError'))
       expect(sessionOf(result, newId)?.isDirty).toBe(true)
     })
 

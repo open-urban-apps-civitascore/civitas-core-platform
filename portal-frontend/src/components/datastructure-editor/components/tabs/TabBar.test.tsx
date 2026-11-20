@@ -51,10 +51,10 @@ const renderTabBar = (props?: Partial<React.ComponentProps<typeof TabBar>>, isRe
     activeSessionId: 'session-1',
     isMultiSessionMode: true,
     isActiveSessionLoaded: true,
-    canChangeSessions: true,
+    canCloseSessions: true,
+    isNewVersionDisabled: false,
     onSelectSession: vi.fn(),
     onCloseSession: vi.fn(),
-    onCreateSession: vi.fn(),
     onImportClick: vi.fn(),
     onExportClick: vi.fn(),
     getSessionDiagram: vi.fn(() => null),
@@ -73,24 +73,10 @@ const renderTabBar = (props?: Partial<React.ComponentProps<typeof TabBar>>, isRe
 }
 
 describe('TabBar', () => {
-  it('displays modelNamePlaceholder when session name is "Untitled Diagram"', () => {
-    renderTabBar({ sessions: [createMockSession({ name: 'Untitled Diagram' })] })
+  it('displays the session name as the tab label', () => {
+    renderTabBar({ sessions: [createMockSession({ name: 'Version 1.0.0' })] })
 
-    expect(screen.getByText('modelNamePlaceholder')).toBeInTheDocument()
-    expect(screen.queryByText('Untitled Diagram')).not.toBeInTheDocument()
-  })
-
-  it('displays modelNamePlaceholder when session name is empty', () => {
-    renderTabBar({ sessions: [createMockSession({ name: '' })] })
-
-    expect(screen.getByText('modelNamePlaceholder')).toBeInTheDocument()
-  })
-
-  it('displays the custom session name when provided', () => {
-    renderTabBar({ sessions: [createMockSession({ name: 'SchoolModel' })] })
-
-    expect(screen.getByText('SchoolModel')).toBeInTheDocument()
-    expect(screen.queryByText('modelNamePlaceholder')).not.toBeInTheDocument()
+    expect(screen.getByText('Version 1.0.0')).toBeInTheDocument()
   })
 
   it('displays dirty indicator bullet when session is dirty', () => {
@@ -102,7 +88,7 @@ describe('TabBar', () => {
   it('calls onSelectSession when clicking a tab', () => {
     const { props } = renderTabBar()
 
-    fireEvent.click(screen.getByText('modelNamePlaceholder'))
+    fireEvent.click(screen.getByText('Untitled Diagram'))
     expect(props.onSelectSession).toHaveBeenCalledWith('session-1')
   })
 
@@ -152,11 +138,11 @@ describe('TabBar', () => {
     expect(props.onExportClick).toHaveBeenCalledTimes(1)
   })
 
-  it('hides the Import button in read-only mode while keeping the Export button visible', () => {
+  it('shows the Import button disabled in read-only mode while keeping the Export button enabled', () => {
     renderTabBar({}, true)
 
-    expect(screen.queryByText('import.title')).not.toBeInTheDocument()
-    expect(screen.getByText('export.title')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'export.title' })).toBeEnabled()
   })
 
   it('does not render session tabs when isMultiSessionMode is false', () => {
@@ -165,5 +151,40 @@ describe('TabBar', () => {
     expect(screen.queryByText('SchoolModel')).not.toBeInTheDocument()
     expect(screen.getByText('import.title')).toBeInTheDocument()
     expect(screen.getByText('export.title')).toBeInTheDocument()
+  })
+
+  it('shows "New version" before the first tab when it can start an empty version', async () => {
+    const onStartEmptyVersion = vi.fn()
+    renderTabBar({ sessions: [createMockSession({ name: 'Version 1.0.0' })], onStartEmptyVersion })
+
+    const newVersionButton = screen.getByTestId('newVersionButton')
+    expect(
+      newVersionButton.compareDocumentPosition(screen.getByText('Version 1.0.0')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    await userEvent.click(newVersionButton)
+    await userEvent.click(await screen.findByText('startEmpty'))
+    expect(onStartEmptyVersion).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows no "New version" without the callback', () => {
+    renderTabBar()
+
+    expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
+  })
+
+  it('disables "New version" when asked to', () => {
+    renderTabBar({ onStartEmptyVersion: vi.fn(), isNewVersionDisabled: true })
+
+    expect(screen.getByTestId('newVersionButton')).toBeDisabled()
+  })
+
+  it('offers no button to add a tab', () => {
+    renderTabBar({ sessions: [createMockSession({ name: 'Version 1.0.0' })] })
+
+    expect(screen.getAllByRole('button').map(button => button.getAttribute('title'))).toEqual([
+      'Close tab',
+      'import.title',
+      'export.file',
+    ])
   })
 })

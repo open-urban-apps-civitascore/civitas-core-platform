@@ -1,16 +1,15 @@
 'use client'
 
-import { Download, Plus, X } from 'lucide-react'
+import { Download, X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useCallback } from 'react'
 
 import { Button } from '@/components/ui/button'
 
-import { useReadOnly } from '../../hooks/use-read-only'
-import { DEFAULT_DIAGRAM_NAME } from '../../services/diagramService'
 import type { DatastructureDiagram, MergeStructurePayload } from '../../types/diagram'
 import type { DiagramSession } from '../../types/session'
 import { ImportMenu } from './ImportMenu'
+import { NewVersionMenu } from './NewVersionMenu'
 
 interface TabProps {
   session: DiagramSession
@@ -22,9 +21,6 @@ interface TabProps {
 
 const Tab: React.FC<TabProps> = props => {
   const { session, isActive, onSelect, onClose, canClose } = props
-  const t = useTranslations('datastructureEditor')
-  const isDefaultOrEmpty = !session.name || session.name === DEFAULT_DIAGRAM_NAME
-  const displayName = isDefaultOrEmpty ? '' : session.name
 
   const handleClose = useCallback(
     (e: React.MouseEvent) => {
@@ -50,11 +46,7 @@ const Tab: React.FC<TabProps> = props => {
       {/* Tab Content */}
       <div className="flex-1 min-w-0 mr-2">
         <span className="text-sm truncate flex items-center">
-          {displayName ? (
-            <span>{displayName}</span>
-          ) : (
-            <span className="text-gray-400 italic">{t('modelNamePlaceholder')}</span>
-          )}
+          <span>{session.name}</span>
           {session.isDirty && <span className="ml-1 text-blue-500">•</span>}
         </span>
       </div>
@@ -78,10 +70,11 @@ interface TabBarProps {
   activeSessionId: string | null
   isMultiSessionMode: boolean
   isActiveSessionLoaded: boolean
-  canChangeSessions: boolean
+  canCloseSessions: boolean
+  isNewVersionDisabled: boolean
+  onStartEmptyVersion?: () => void
   onSelectSession: (sessionId: string) => void
   onCloseSession: (sessionId: string) => void
-  onCreateSession: () => void
   onImportClick?: () => void
   onExportClick?: () => void
   getSessionDiagram: (sessionId: string) => DatastructureDiagram | null
@@ -94,20 +87,24 @@ export const TabBar: React.FC<TabBarProps> = props => {
     activeSessionId,
     isMultiSessionMode,
     isActiveSessionLoaded,
-    canChangeSessions,
+    canCloseSessions,
+    isNewVersionDisabled,
+    onStartEmptyVersion,
     onSelectSession,
     onCloseSession,
-    onCreateSession,
     onImportClick,
     onExportClick,
     getSessionDiagram,
     mergeStructureIntoSession,
   } = props
   const t = useTranslations('datastructureEditor')
-  const { isReadOnly: isModelerReadOnly } = useReadOnly()
-  const canCreateSession = isMultiSessionMode
   return (
     <div className="flex items-center bg-gray-50 border-b border-gray-200 overflow-hidden min-h-[38px]">
+      {onStartEmptyVersion && (
+        <div className="flex-shrink-0 px-2">
+          <NewVersionMenu isDisabled={isNewVersionDisabled} onStartEmptyVersion={onStartEmptyVersion} />
+        </div>
+      )}
       {/* Scrollable Tabs Container */}
       {isMultiSessionMode && (
         <div className="flex overflow-x-auto scrollbar-hide">
@@ -118,21 +115,10 @@ export const TabBar: React.FC<TabBarProps> = props => {
               isActive={session.id === activeSessionId}
               onSelect={onSelectSession}
               onClose={onCloseSession}
-              canClose={canChangeSessions}
+              canClose={canCloseSessions}
             />
           ))}
         </div>
-      )}
-
-      {/* New Tab Button */}
-      {canChangeSessions && canCreateSession && (
-        <button
-          onClick={onCreateSession}
-          className="flex-shrink-0 p-2 hover:bg-gray-100 border-r border-gray-200 transition-colors"
-          title="New diagram"
-        >
-          <Plus className="h-4 w-4 text-gray-600" />
-        </button>
       )}
 
       {/* Fill remaining space */}
@@ -141,14 +127,12 @@ export const TabBar: React.FC<TabBarProps> = props => {
       {/* Actions (Import & Export) */}
       <div className="flex items-center gap-1 px-2">
         {/* A file and the standard structures share one menu: both bring a structure in. */}
-        {!isModelerReadOnly && (
-          <ImportMenu
-            onImportFile={onImportClick}
-            isDisabled={!isActiveSessionLoaded}
-            getSessionDiagram={getSessionDiagram}
-            mergeStructureIntoSession={mergeStructureIntoSession}
-          />
-        )}
+        <ImportMenu
+          onImportFile={onImportClick}
+          isDisabled={!isActiveSessionLoaded}
+          getSessionDiagram={getSessionDiagram}
+          mergeStructureIntoSession={mergeStructureIntoSession}
+        />
         {onExportClick && (
           <Button
             type="button"

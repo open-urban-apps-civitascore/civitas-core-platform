@@ -48,13 +48,14 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
   return (
     <DatastructureEditor
       modelSessionManager={sessionManager}
-      isReadOnly={isPageReadOnly}
+      isReadOnly={isPageReadOnly || editor.isSavingVersions}
       isActiveSessionReadOnly={!!activeSessionId && isModelReadOnly(activeSessionId)}
       isMultiSessionMode
       dataStructureName={datastructure.name}
       versionName={activeVersionNumber ?? null}
       canExportDiagram
       canvasFallback={renderCanvasFallback()}
+      onStartEmptyVersion={isPageReadOnly ? undefined : editor.startEmptyVersion}
     />
   )
 }
