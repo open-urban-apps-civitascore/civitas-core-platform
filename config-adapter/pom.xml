@@ -48,7 +48,7 @@
 		<argLine />
 
 		<kafka.version>4.4.0</kafka.version>
-		<keycloak.version>26.0.12</keycloak.version>
+		<keycloak.version>26.0.13</keycloak.version>
 		<cloudevents.version>5.1.0</cloudevents.version>
 		<slf4j.version>2.0.20</slf4j.version>
 		<jackson.version>2.23.0</jackson.version>
