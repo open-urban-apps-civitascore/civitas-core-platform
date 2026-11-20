@@ -17,7 +17,7 @@ work_items:
   - work_item: civitas-core-deployment#413
     title: Helm component and APISIX upstream of the service gateway
     depends_on: [2649]
-    phase: verified
+    phase: delivered
 ---
 
 # 2649 · Service gateway with modules
@@ -280,7 +280,7 @@ Feature: Service gateway with modules
     When a required dependency of the test module does not answer
     Then the readiness is "not ready"
 
-  # AC-22 · SG-2 (changed on 2026-11-19 after the first verification of #413: the gateway gets the Secret only when the module is on)
+  # AC-22 · SG-2 (changed on 2026-11-19 after the first verification of #413: the gateway gets the Secret only when the module is on; approved by the Product Owner on 2026-11-20)
   Scenario: Helm values, Secret and network policy per module
     Given the Operator sets values under "modules.<name>" for a module in the image
     When the deployment is done
@@ -504,7 +504,7 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 | 2026-11-19 | Egress policy of the gateway: DNS, the targets of the modules that are on, the Linkerd control plane | Section 3 and AR-16: the gateway reaches only the services of its active modules (F-2). The policies at the targets stay | Developer (Andreas Linneweber) |
 | 2026-11-19 | Module routes: `limit-conn` 200 parallel requests (plus 100 delayed) per APISIX pod, 503 above; only a bearer token authenticates (APISIX removes `Cookie` before `openid-connect`, so no session path); no `X-Access-Token` to the gateway | Protection of the accepted risk of 2026-11-10 in APISIX (F-3); the caller comes only from a checked bearer token and only through `X-Userinfo` (F-4) | Developer (Andreas Linneweber) |
 | 2026-11-19 | AC-16, AC-19 and AC-24 (and AC-3, AC-15 in APISIX) are proven by an edge test in `service-gateway/edge-test`: APISIX 3.19 with the plugin set of the deployment, Keycloak, a stub of OPA and two echo services, CI job `edge-test-service-gateway`. It replaces the API test routes in the dev environment of the design | The API test stack starts the whole platform and has another APISIX set-up; the stub of OPA is enough, because the Rego of the gateway routes comes with the first module (F-5) | Developer (Andreas Linneweber) |
-| 2026-11-19 | AC-22: the gateway gets the Secret of a module only when the module is on; a Secret that the secrets component generates exists while the component is in the list. AC-22 changed; needs the approval of the Product Owner | The secrets component reads static files per component; a condition per module would change a shared component for one case (F-6) | Developer (Andreas Linneweber) |
+| 2026-11-19 | AC-22: the gateway gets the Secret of a module only when the module is on; a Secret that the secrets component generates exists while the component is in the list. AC-22 changed; approved by the Product Owner on 2026-11-20 | The secrets component reads static files per component; a condition per module would change a shared component for one case (F-6) | Developer (Andreas Linneweber) |
 | 2026-11-19 | The chart knows the modules of the image (`images.yaml`, `modules`): another name under `modules` stops the rendering; the module `health` cannot be off | A typo in an entry without settings reached no start check (F-7); without `health` the APISIX check fails (F-8) | Developer (Andreas Linneweber) |
 | 2026-11-19 | With Linkerd, the application port of the gateway gets a Linkerd `Server` with an `AuthorizationPolicy` for the mesh identity of APISIX only; `Authorization` is removed after the token check; the ports 8080 and 8081 are fixed | Second verification of #413 (C2-1, X2-2): every meshed connection arrives on the proxy port 4143, so a NetworkPolicy cannot separate 8080 from 8081, and the rule for a meshed Prometheus opened 8080 to it. The gateway needs only the claims, not the token (X2-4). The upstream and the policies use the ports (X2-6). Also closes F-13 of round 1 | Developer (Andreas Linneweber) |
 | 2026-11-19 | Under Linkerd, the policy at a module target opens the proxy port 4143 of the target pods to the gateway; which port of the target the gateway reaches is limited by the mesh policy of the target component, not by the gateway chart. A module whose target has more than one listener brings a Linkerd `Server` in the target component | Third verification of #413 (X3-4): a `Server` of the gateway chart on the target would apply to all clients of the target | Developer (Andreas Linneweber) |
@@ -1021,7 +1021,7 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - **Removal of forged headers:** no `serverless-pre-function` for the identity and scope headers (changed later: the plugin set `service-gateway` has a `serverless-pre-function` for `Cookie` and a `proxy-rewrite` for `Authorization`, see the fixes after rounds 1 and 2). Since the design, `develop` has the global rule `strip-forged-identity-headers` (priority 10000, before `openid-connect` and `opa`), which removes `X-Userinfo`, `X-Access-Token`, `X-Id-Token`, both scope headers and the refresh tokens on every route.
 - **Host of the internal route:** `service-gateway-upstream-check.<APISIX namespace>.svc.cluster.local` instead of `service-gateway.internal`. The configuration chart sets only `<subDomain>.<domain>` or `<host>.<namespace>.svc.cluster.local`; the name has no DNS entry and no certificate, as in the design.
 - **Module routes:** they are not values `modules.<name>.routes`, but entries in `apisix-routes.yaml` that come with each module. `apisix-routes.yaml` is rendered with the environment values of `defaults/`, before the values of the Operator; a route from the values of the Operator is not possible with the mechanism of the repository.
-- **Secret per module (AC-22; decided on 2026-11-19, AC-22 changed, Product Owner approval open):** a generated Secret (`secrets.yaml`, `databases.yaml`) exists as soon as the component is listed, also when the module is off. The secrets component reads static files. The gateway gets the Secret only when the module is on. See the follow-up work.
+- **Secret per module (AC-22; decided on 2026-11-19, AC-22 changed, approved by the Product Owner on 2026-11-20):** a generated Secret (`secrets.yaml`, `databases.yaml`) exists as soon as the component is listed, also when the module is off. The secrets component reads static files. The gateway gets the Secret only when the module is on. See the follow-up work.
 - **Network policy per module:** rendered by the chart of the gateway in the namespace of the target, not through the networkpolicies component, because only the chart sees whether the module is on.
 - **No OPA address and no OPA network policy:** the issue text of #413 still names them; since 2026-11-11 the gateway has no connection to OPA.
 - **Added after the verification rounds** (details in the fixes below and in the Decision log of 2026-11-19 and 2026-11-20):
@@ -1886,3 +1886,31 @@ _Written by `/deliver`, one sub-section for each work item._
 - Users: none. SG-1 has no route that a user can call.
 
 **For the tester:** the scenarios marked SG-1 (`#2649`) in section 4 are the UAT test case: AC-1, AC-2, AC-4 to AC-13, AC-17, AC-18, AC-20, AC-21, AC-23. AC-3 moved to SG-2.
+
+### civitas-core-deployment#413
+
+> AI:AMBER. Written by `/deliver` on 2026-11-20.
+
+- **MR:** https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-deployment/-/merge_requests/444 (`feat/413-service-gateway-helm` → `feat/service-gateway`), labels `AI::AMBER`, `cop devops`, `cop it-sec`. The security team reviews it; the review focus is the shared APISIX configuration chart.
+- **Work item:** https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-deployment/-/work_items/413. It closes only when the feature branch reaches the default branch.
+- **AC-22:** the change of 2026-11-19 is approved by the Product Owner (2026-11-20).
+- **Follow-up work items (proposals, not filed):**
+  - "Service gateway: cluster test of the network boundary" — AC-15, network part: only APISIX and the kubelet reach port 8080 (NetworkPolicy and Linkerd), in a cluster with the component on.
+  - "APISIX: no query string in the access log" — X4-7, pre-existing for all routes.
+  - "Kyverno scan in CI with the optional components" — C2-8.
+  - The open Low findings and accepted points of the end of the loop (section 13, round 20).
+
+**Operator notes**
+
+- New component `service-gateway`, off by default. To switch it on, add it to `components` in the environment (README of the component). Fixed namespace (`<instanceSlug>-service-gateway`, or `<instanceSlug>` with `singleNamespace`), fixed ports 8080 and 8081.
+- Values of the gateway: `modules.<name>.*` (settings, CORS origins, secret references, network policies at the targets); secure defaults: CORS off, limits of the image, only the module `health`.
+- Shared APISIX configuration (every installation): `apisix-upstreams.yaml` per component with `createdBy`; the route collection adds `ownerComponent`; the values `upstreamOwners`, `removedRoutes`, `removedPlugins`, `removedUpstreams` are computed and cannot be set in `rawValues`. The Job does not print Admin API answers of global rules and plugin configurations.
+- Upgrade: an installation without the gateway gets 5 DELETE calls per run of the APISIX configuration Job (404, no effect). Switch off: see the README of the component (destroy the releases, then remove it from the list). No migration, no data.
+- Linkerd: the hook Job needs native sidecars (section 8).
+
+**Documentation impact**
+
+- Operators: `components/service-gateway/README.md` in the deployment repository documents switch on and off, the health check, network, plugin set, values and module routes. The operator documentation needs a page for the service gateway (proposal from #2649: a work item in the documentation repository).
+- Users: none. SG-2 has no public route; each module brings its routes.
+
+**For the tester:** the scenarios marked SG-2 (`#413`) in section 4 are the UAT test case: AC-3, AC-14, AC-15, AC-16, AC-19, AC-22, AC-24. AC-15 (network part) needs a cluster.
