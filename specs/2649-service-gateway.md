@@ -506,6 +506,7 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 | 2026-11-19 | The checker of the APISIX health check starts per APISIX pod with the first request on the upstream object; the configuration Job reaches some pods (first request, then ten more through the Service), the others start it with the next request on a route of the gateway. Accepted, because the check does not steer the traffic (entry above) | Third verification of #413 (X3-1): a checker in every pod at once needs the APISIX pods as targets of the Job, which have no stable address for it | Developer (Andreas Linneweber) |
 | 2026-11-19 | A hook Job of the gateway chart (`service-gateway-upstream-check`, post-install and post-upgrade) sends requests through APISIX and the internal route until the gateway answers, so that APISIX starts the health check also on the first sync, where the APISIX configuration Job runs before the gateway exists. A request counts only when the gateway itself answers (its 404 problem) | Fourth verification of #413 (C4-1, C4-2, X4-3): APISIX 3.19 queues a checker only with a request that reaches the upstream, and its timer can drop it | Developer (Andreas Linneweber) |
 | 2026-11-19 | The APISIX configuration Job does not print the answers of the Admin API for global rules and plugin configurations | Fourth verification (X4-1): the answers hold the client and session secrets of the plugin configurations. Also true for the plugin sets of the portal before this change | Developer (Andreas Linneweber) |
+| 2026-11-20 | The transition of a node to unhealthy is APISIX behaviour and not an acceptance criterion of SG-2; the edge test shows it as information. In some runs APISIX 3.19 listed a checker with its node but sent no probe (root cause unknown); a node in the control API does not prove probes. The proof that APISIX checks the gateway is the count of `/health` requests at the gateway | Sixth verification of #413 (C6-1, X6-1): the case was not repeatable with the same test code. The check does not steer the traffic (Decision log, 2026-11-19), so a missing probe has no effect on routing | Developer (Andreas Linneweber) |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->
@@ -1096,6 +1097,17 @@ The Kyverno rules of `.ci/policies/base` and `production` were checked by hand a
 - The 503 case of the edge test uses its own target (`frost-echo`), because two checkers on the same node shared the target in APISIX and the case was not repeatable.
 - **Tests:** fake `curl` with the real body of the gateway: started; 502, 503, 403, APISIX 404, no answer: `WARNING`; the new `fail` cases with `helm template`; `pre-commit` green. Edge test pipeline 3091909579: 18 of 18 passed.
 
+#### Fixes after the sixth verification (2026-11-20)
+
+> AI:AMBER. Findings of round 6 in section 13.
+
+- **C6-1, X6-1:** the unhealthy transition is information in the edge test (Decision log, 2026-11-20); the wait keeps sending requests. The README and the edge test say that a node in the control API does not prove probes.
+- **X6-2:** the edge test runs a copy of the loop of the hook Job through APISIX to the real gateway image (route `service-gateway-real-check`, upstream object with the values of the chart) and counts the APISIX probes on `/health` at the gateway (Prometheus, `http_server_requests_seconds_count`).
+- **X6-3:** both loops compare `"type":"urn:civitas:error:not-found"` literally (`grep -F`); the text in another field or a pattern character does not count. `expectBody` allows `"`.
+- **C6-2:** the removal list takes ids of letters (also upper case), digits and `. _ -`; the README names them. **C6-3:** `expectStatus` must have three digits; `grep -e`. **C6-4:** MR description updated.
+- **Low, open:** the meshed hook Job needs Linkerd with native sidecars (as the APISIX configuration Job) to end.
+- **Tests:** fake `curl` with the real body: started; with the URN in another field, 502, 403: `WARNING`; `pre-commit` green. Edge test pipeline 3091941048: 19 of 19 passed (hook loop through APISIX to the real gateway; probes counted by the gateway), the unhealthy transition shown.
+
 ## 13. Verification
 ### civitas-core-platform#2649
 
@@ -1424,6 +1436,26 @@ Findings (merged):
 - Low: C5-4.
 
 Recommendation: ready for review **no** (both).
+
+#### Round 6
+
+**Date:** 2026-11-20 · **Commits:** 97d41be (civitas-core-deployment), 43f1e40e7 (civitas-core-platform) · **Checked by:** Claude (C6-n) and Codex (X6-n), independent, for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed | passed |
+| AC-15 | passed, with C6-1 | failed (X6-1 to X6-3) |
+
+Round 5: fixed, except X5-6 and C5-1/X5-1 partly (X6-2, X6-3).
+
+Findings (merged):
+
+- **C6-1 Medium, X6-1 High · The unhealthy case of the edge test is not repeatable; a node in the control API does not prove probes.**
+- **X6-2 · Medium · The edge test does not run the start path of the deployment through APISIX to the real gateway.**
+- **X6-3 · Medium · The start loops accept the URN in another field, and `expectBody` as a pattern.**
+- Low: C6-2 (ids with `_`, `.`, upper case), C6-3 (`expectStatus` not checked), C6-4 (MR text).
+
+Recommendation: Claude ready for review yes, with C6-1 fixed; Codex no.
 
 ## 14. Delivery
 
