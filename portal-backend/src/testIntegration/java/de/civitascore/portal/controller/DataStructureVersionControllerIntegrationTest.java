@@ -1814,7 +1814,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
                   Map.of("model", modelWithAMemberClaimingTheForeignMember()), createAuthHeaders()),
               getOutputTypeReference());
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
       assertThat(modelRegistryGateway.fetchStoredModel(foreignMemberUrn))
           .isEqualTo(foreignMemberBefore);
     }

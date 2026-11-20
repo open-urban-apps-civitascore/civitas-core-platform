@@ -186,7 +186,8 @@ public class ModelRegistryGateway {
    * @param styles the host's UI styles; null or empty means the stored document carries none
    * @throws ModelMissingException when the registry holds no such version
    * @throws InvalidInputException if the model's {@code $id} is a {@code :datastructure:} URN of
-   *     another data structure
+   *     another data structure, or any {@code :datastructure:} URN while the model is pinned as an
+   *     Element
    * @throws de.civitascore.modelforge.contract.ValidationFailedException when a DataStructure is
    *     replaced by a document with a shape of its own instead of a {@code $defs} library
    */
@@ -200,6 +201,7 @@ public class ModelRegistryGateway {
     requireNoForeignDataStructureId(content, dataStructureId);
     ArtifactId pinned = requireExisting(modelUrn);
     if ("element".equals(artifactType(modelUrn))) {
+      requireNoDataStructureId(content, dataStructureId);
       ArtifactWriteResult result =
           modelForge.overwriteVersion(
               new OverwriteVersionCommand(pinned, ArtifactKind.ELEMENT, content, null));
@@ -228,6 +230,16 @@ public class ModelRegistryGateway {
   public ModelPin copyModelVersion(String versionedUrn) {
     ArtifactId source = requireExisting(versionedUrn);
     return toPin(modelForge.copyVersion(new CopyVersionCommand(source)).artifactId());
+  }
+
+  private static void requireNoDataStructureId(JsonNode content, UUID dataStructureId) {
+    if (isDataStructureUrn(content.path("$id").asText(null))) {
+      throw new InvalidInputException(
+          "model",
+          dataStructureId,
+          "This version stores its model as one element, so its $id cannot name a data"
+              + " structure.");
+    }
   }
 
   private static void requireNoForeignDataStructureId(JsonNode content, UUID dataStructureId) {

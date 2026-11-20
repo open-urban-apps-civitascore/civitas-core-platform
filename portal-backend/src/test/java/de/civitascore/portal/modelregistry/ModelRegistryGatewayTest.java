@@ -368,6 +368,24 @@ class ModelRegistryGatewayTest {
                   null));
       verify(modelForge, never()).importSchema(any());
     }
+
+    @Test
+    @DisplayName("refuses a model pinned as an Element whose $id names its Data Structure")
+    void refusesADataStructureIdOnAnElementPinnedModel() {
+      ArtifactId pinned =
+          new ArtifactId(STRUCTURE.replace(":datastructure:", ":element:") + ":1.0.0");
+      when(modelForge.existing(List.of(pinned))).thenReturn(Set.of(pinned));
+
+      assertThatThrownBy(() ->
+              gateway.overwriteModel(
+                  pinned.value(),
+                  UrnParser.idFromUrn(STRUCTURE),
+                  "Weather",
+                  Map.of("$id", STRUCTURE, "$defs", Map.of()),
+                  null))
+          .isInstanceOf(InvalidInputException.class);
+      verify(modelForge, never()).overwriteVersion(any());
+    }
   }
 
   @Nested
