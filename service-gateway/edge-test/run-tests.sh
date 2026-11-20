@@ -57,7 +57,14 @@ health_count() {
 APISIX_URL="$GW"
 CHECK_HOST="service-gateway-real-check.edge.svc.cluster.local"
 # No request on this route before the loop: the probes counted after it come from the checker that
-# the loop started. BASE is the count before (the direct requests of the test above).
+# the loop started. Control: the count stays the same for more than one check interval (10 s) before
+# the loop, so no checker probes the gateway yet. BASE is the count before the loop.
+sleep 2
+BASE=$(health_count)
+sleep 12
+if [ "$(health_count)" = "$BASE" ]; then
+  pass "AC-15 control: no probe on the real gateway before the loop of the hook Job"
+else fail "AC-15 control before the hook loop" "the count went from $BASE to $(health_count) without a request on the route"; fi
 BASE=$(health_count)
 HOOK_OUT=$(
   STARTED=false
