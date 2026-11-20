@@ -458,6 +458,35 @@ describe('useDatasourceForm with an HTTP connector', () => {
     })
   })
 
+  it('sends the id and the own Data structure version of an API call', async () => {
+    const connector = await submitAfter(form =>
+      form.setValue(
+        'configuration.apiCalls',
+        [
+          {
+            id: '5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa',
+            name: 'Get all stations',
+            method: 'GET',
+            path: '/stations',
+            queryParameters: [],
+            headers: [],
+            body: '',
+            pagination: EMPTY_PAGINATION,
+            dataStructureVersionId: 'version-archive',
+          },
+        ],
+        { shouldDirty: true },
+      ),
+    )
+
+    expect(connector?.apiCalls).toEqual([
+      expect.objectContaining({
+        id: '5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa',
+        dataStructureVersionId: 'version-archive',
+      }),
+    ])
+  })
+
   it('sends a new password', async () => {
     const connector = await submitAfter(form =>
       form.setValue(

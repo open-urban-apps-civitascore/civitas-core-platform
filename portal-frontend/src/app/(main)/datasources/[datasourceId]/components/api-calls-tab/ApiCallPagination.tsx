@@ -160,7 +160,7 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
   }
 
   return (
-    <Collapsible open={isOpen} onOpenChange={onOpenChange} className="group/pagination pt-2">
+    <Collapsible open={isOpen} onOpenChange={onOpenChange} className="group/pagination rounded-md border px-4 py-3">
       <CollapsibleTrigger asChild>
         <button type="button" className="flex w-full items-center justify-between text-left">
           <span className="text-sm font-semibold uppercase tracking-wide text-primary">{t('title')}</span>

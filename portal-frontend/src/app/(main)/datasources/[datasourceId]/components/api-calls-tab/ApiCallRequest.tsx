@@ -97,7 +97,7 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
   }
 
   return (
-    <Collapsible open={isOpen} onOpenChange={onOpenChange} className="group/request">
+    <Collapsible open={isOpen} onOpenChange={onOpenChange} className="group/request rounded-md border px-4 py-3">
       <CollapsibleTrigger asChild>
         <button type="button" className="flex w-full items-center justify-between text-left">
           <span className="text-sm font-semibold uppercase tracking-wide text-primary">{t('request.title')}</span>

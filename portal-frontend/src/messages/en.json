@@ -1035,7 +1035,7 @@
       "baseUrlHttpsRequired": "The API host must use https with authentication.",
       "apiTokenNameCollision": "A query parameter, header or pagination parameter of the API calls already has this name.",
       "invalidPath": "The path must start with / and contain only allowed characters.",
-      "apiCallsMax": "Only one API call is possible.",
+      "apiCallNameDuplicate": "Another API call already has this name.",
       "invalidHeaderName": "Allowed in the header name: a–z A–Z 0–9 and ! # $ % & ' * + - . ^ _ ` | ~. No spaces.",
       "credentialHeader": "Use the authentication for credentials.",
       "headerValueLineBreak": "The header value must not contain a line break.",
@@ -1108,13 +1108,20 @@
       "availableInfo": "This Data source has the status \"Available\". To change the API calls, set it to \"Draft\" first.",
       "copyUrl": "Copy URL",
       "copySuccess": "URL copied to clipboard.",
-      "add": "Create API call",
+      "add": "Add API call",
       "empty": {
         "title": "No API call yet"
       },
       "unnamed": "Unnamed API call",
       "collapseAll": "Collapse all",
       "expandAll": "Expand all",
+      "test": "Test",
+      "testApiCall": "Test API call {name}",
+      "showResponse": "Show response of {name}",
+      "response": {
+        "title": "Response",
+        "empty": "Not tested yet. \"Test\" sends the request to the source."
+      },
       "moreActions": "More actions for {name}",
       "request": {
         "title": "Request",
@@ -1148,6 +1155,15 @@
       "delete": {
         "title": "Delete API call?",
         "description": "Pipelines that use \"{name}\" lose this API call. Select another API call there."
+      },
+      "dataStructure": {
+        "title": "Data structure",
+        "restricted": "You have no permission to read this Data structure.",
+        "hint": "Select the Data structure that describes the response of this API call. Without its own, the Data structure of the Data source applies.",
+        "standard": "Data structure of the Data source",
+        "other": "Select another Data structure …",
+        "pickerTitle": "Select Data structure",
+        "unnamedDefault": "No Data structure assigned"
       },
       "pagination": {
         "title": "Pagination",
@@ -1200,7 +1216,8 @@
         "countPath": {
           "label": "Count path"
         }
-      }
+      },
+      "count": "{count, plural, one {# call} other {# calls}}"
     },
     "connectorTab": {
       "title1": "Connector",
@@ -1343,9 +1360,13 @@
         "failure": "Connection failed",
         "cause": "Cause:",
         "details": "Details:",
-        "httpStatus": "HTTP status: {status}",
         "previewTruncated": "Preview truncated.",
         "reenterSecrets": "The configuration was changed. Enter the secrets again to test the connection.",
+        "dataChanging": {
+          "title": "Really test the connection?",
+          "description": "This API call uses the method {method}. The test really sends the request to the source. This can change or delete data in the source. You cannot undo this.",
+          "confirm": "Yes, really test the connection"
+        },
         "causes": {
           "INVALID_CONNECTOR": "The configuration is invalid.",
           "SOURCE_ERROR": "The source could not be reached or answered with an error.",

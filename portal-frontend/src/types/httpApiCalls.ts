@@ -9,7 +9,6 @@ import {
   HTTP_METHODS,
   HTTP_PAGINATION_TYPES,
   HTTP_PARAMETER_LOCATIONS,
-  MAX_HTTP_API_CALLS,
   MAX_HTTP_BODY_LENGTH,
   MAX_PAGE_NUMBER,
 } from '@/const/connectors'
@@ -110,8 +109,9 @@ export const HttpApiCallApiResponseSchema = z
     headers: z.array(HttpParameterApiResponseSchema).nullable().optional(),
     body: z.string().nullable().optional(),
     pagination: HttpPaginationApiResponseSchema.nullable().optional(),
+    dataStructureVersionId: z.string().nullable().optional(),
   })
-  .transform(({ id, name, method, path, queryParameters, headers, body, pagination }) => ({
+  .transform(({ id, name, method, path, queryParameters, headers, body, pagination, dataStructureVersionId }) => ({
     ...(id ? { id } : {}),
     name: name ?? '',
     method: method ?? HTTP_METHODS.GET,
@@ -120,6 +120,7 @@ export const HttpApiCallApiResponseSchema = z
     headers: headers ?? [],
     body: body ?? '',
     pagination: pagination ?? EMPTY_PAGINATION,
+    dataStructureVersionId: dataStructureVersionId ?? null,
   }))
 const HttpPathSchema = z
   .string()
@@ -432,6 +433,8 @@ const HttpApiCallBaseFormSchema = z.object({
   headers: z.array(HttpParameterFormSchema.superRefine(validateHeader)),
   body: z.string(),
   pagination: HttpPaginationFormSchema.superRefine(validatePagination),
+  // Null or absent uses the Data structure of the Data source.
+  dataStructureVersionId: z.string().nullable().optional(),
 })
 
 type HttpApiCallBaseFormOutput = z.output<typeof HttpApiCallBaseFormSchema>
@@ -498,14 +501,22 @@ const HttpApiCallStrictFormSchema = HttpApiCallBaseFormSchema.extend({
   .superRefine(validateBodyLength)
   .superRefine(requireContentType)
 
-export const HttpApiCallsLooseSchema = z
-  .array(HttpApiCallFormSchema)
-  .max(MAX_HTTP_API_CALLS, 'datasources.errors.apiCallsMax')
+// Pipelines show an API call by its name, so two API calls must not share one.
+const requireUniqueNames = (apiCalls: { name: string }[], ctx: z.RefinementCtx) => {
+  apiCalls.forEach((apiCall, index) => {
+    const name = apiCall.name.trim()
+    if (name && apiCalls.slice(0, index).some(earlier => earlier.name.trim() === name)) {
+      ctx.addIssue({ code: 'custom', path: [index, 'name'], message: 'datasources.errors.apiCallNameDuplicate' })
+    }
+  })
+}
+
+export const HttpApiCallsLooseSchema = z.array(HttpApiCallFormSchema).superRefine(requireUniqueNames)
 
 export const HttpApiCallsStrictSchema = z
   .array(HttpApiCallStrictFormSchema)
   .min(1, 'common.errors.required')
-  .max(MAX_HTTP_API_CALLS, 'datasources.errors.apiCallsMax')
+  .superRefine(requireUniqueNames)
 export const getApiTokenCollisionPaths = (token: RequestParameter, apiCall: z.output<typeof HttpApiCallFormSchema>) => {
   const parameterPaths = PARAMETER_LISTS.flatMap(({ list, location }) =>
     getParameterIndexes(apiCall[list], location, token).map(index => [list, index, 'name']),

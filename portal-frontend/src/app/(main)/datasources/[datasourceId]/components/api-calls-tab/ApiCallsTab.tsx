@@ -1,6 +1,6 @@
 import { Globe, Plus } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { get, useFieldArray, UseFormReturn } from 'react-hook-form'
 
 import { ContentCard } from '@/components/content-card/ContentCard'
@@ -10,7 +10,8 @@ import { NoDataCard } from '@/components/no-data/no-data-card/NoDataCard'
 import { SubHeader } from '@/components/page-header/sub-header/SubHeader'
 import { InfoBox } from '@/components/text-box/TextBox'
 import { Button } from '@/components/ui/button'
-import { EMPTY_PAGINATION, HTTP_METHODS, MAX_HTTP_API_CALLS } from '@/const/connectors'
+import { Separator } from '@/components/ui/separator'
+import { EMPTY_PAGINATION, HTTP_METHODS } from '@/const/connectors'
 import { DatasourceFormDraft } from '@/types/datasources'
 import {
   ApiCallSection,
@@ -31,6 +32,7 @@ const EMPTY_API_CALL: HttpApiCallForm = {
   headers: [],
   body: '',
   pagination: EMPTY_PAGINATION,
+  dataStructureVersionId: null,
 }
 
 type ArrayError = { message?: string; root?: { message?: string } }
@@ -55,9 +57,17 @@ const removeEntryAndShift = <T,>(entries: ReadonlyMap<number, T>, removedIndex: 
 
 interface ApiCallsTabProps {
   form: UseFormReturn<DatasourceFormDraft>
+  datasourceId: string
+  isConnectorComplete: boolean
+  isConnectorChanged: boolean
   isReadOnly?: boolean
   isDatasourceReleased?: boolean
+  datasourceTitle: string
   dataStructureName?: string
+  dataStructureVersion?: string
+  // Key: id of a Data structure version that an API call names. Value: id of its Data structure.
+  dataStructureIds: ReadonlyMap<string, string>
+  onDataStructureSelect: (versionId: string, dataStructureId: string) => void
   editingApiCalls: ApiCallSnapshots
   collapsedSections: CollapsedApiCallSections
   onEditingApiCallsChange: (editingApiCalls: ApiCallSnapshots) => void
@@ -69,9 +79,16 @@ interface ApiCallsTabProps {
 export const ApiCallsTab = (props: ApiCallsTabProps) => {
   const {
     form,
+    datasourceId,
+    isConnectorComplete,
+    isConnectorChanged,
     isReadOnly = false,
     isDatasourceReleased = false,
+    datasourceTitle,
     dataStructureName,
+    dataStructureVersion,
+    dataStructureIds,
+    onDataStructureSelect,
     editingApiCalls,
     collapsedSections,
     onEditingApiCallsChange,
@@ -93,7 +110,7 @@ export const ApiCallsTab = (props: ApiCallsTabProps) => {
 
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null)
 
-  const canAdd = !isDisabled && fields.length < MAX_HTTP_API_CALLS
+  const canAdd = !isDisabled
   const arrayError: ArrayError | undefined = get(form.formState.errors, 'configuration.apiCalls')
   const arrayErrorMessage = arrayError?.root?.message ?? arrayError?.message
 
@@ -125,6 +142,11 @@ export const ApiCallsTab = (props: ApiCallsTabProps) => {
     update(index, snapshot)
     void triggerKeepingServerErrors(apiCallsForm, [`configuration.apiCalls.${index}`, API_TOKEN_NAME_PATH])
     handleClose(index)
+  }
+
+  const dataStructureIdOf = (index: number) => {
+    const versionId = apiCallsForm.getValues(`configuration.apiCalls.${index}.dataStructureVersionId`)
+    return (versionId && dataStructureIds.get(versionId)) || null
   }
 
   const handleCollapsedSectionsChange = (index: number, sections: ReadonlySet<ApiCallSection>) =>
@@ -167,26 +189,55 @@ export const ApiCallsTab = (props: ApiCallsTabProps) => {
         />
       ) : (
         <ContentCard className="h-full overflow-auto" footerElement={<FooterElement />}>
-          <SubHeader title={tApiCalls('title')} className="pb-4 border-b-1" customElement={addButton} />
+          <SubHeader
+            title={tApiCalls('title')}
+            subtitle={tApiCalls('count', { count: fields.length })}
+            className="pb-4 border-b-1"
+            customElement={addButton}
+          />
           {arrayErrorMessage && <p className="pt-3 text-sm text-destructive">{t(arrayErrorMessage)}</p>}
-          <div className="flex flex-col gap-4 pt-3">
+          <div className="flex flex-col pt-3">
             {fields.map((field, index) => (
-              <ApiCallItem
-                key={field.id}
-                form={apiCallsForm}
-                index={index}
-                isEditing={editingApiCalls.has(index)}
-                collapsedSections={collapsedSections.get(index) ?? NO_COLLAPSED_SECTIONS}
-                isDisabled={isDisabled}
-                dataStructureName={dataStructureName}
-                onEdit={() => handleEdit(index)}
-                onCollapsedSectionsChange={sections => handleCollapsedSectionsChange(index, sections)}
-                onDelete={() => setDeleteIndex(index)}
-                onClose={() => handleClose(index)}
-                onCancel={() => handleCancel(index)}
-              />
+              <Fragment key={field.id}>
+                {index > 0 && <Separator className="my-1" />}
+                <ApiCallItem
+                  form={apiCallsForm}
+                  index={index}
+                  datasourceId={datasourceId}
+                  isConnectorComplete={isConnectorComplete}
+                  isConnectorChanged={isConnectorChanged}
+                  isEditing={editingApiCalls.has(index)}
+                  collapsedSections={collapsedSections.get(index) ?? NO_COLLAPSED_SECTIONS}
+                  isDisabled={isDisabled}
+                  datasourceTitle={datasourceTitle}
+                  dataStructureName={dataStructureName}
+                  dataStructureVersion={dataStructureVersion}
+                  dataStructureId={dataStructureIdOf(index)}
+                  onDataStructureSelect={(versionId, dataStructureId) => {
+                    if (versionId && dataStructureId) onDataStructureSelect(versionId, dataStructureId)
+                  }}
+                  onEdit={() => handleEdit(index)}
+                  onCollapsedSectionsChange={sections => handleCollapsedSectionsChange(index, sections)}
+                  onDelete={() => setDeleteIndex(index)}
+                  onClose={() => handleClose(index)}
+                  onCancel={() => handleCancel(index)}
+                />
+              </Fragment>
             ))}
           </div>
+          {canAdd && (
+            <div className="mt-3 border-t pt-3">
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full justify-center text-muted-foreground"
+                onClick={handleAdd}
+              >
+                <Plus />
+                {tApiCalls('add')}
+              </Button>
+            </div>
+          )}
         </ContentCard>
       )}
 

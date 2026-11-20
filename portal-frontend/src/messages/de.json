@@ -1027,7 +1027,7 @@
       "baseUrlHttpsRequired": "Der API-Host muss mit Authentifizierung https verwenden.",
       "apiTokenNameCollision": "Ein Query-Parameter, Header oder Paginierungsparameter der API-Aufrufe hat bereits diesen Namen.",
       "invalidPath": "Der Pfad muss mit / beginnen und darf nur erlaubte Zeichen enthalten.",
-      "apiCallsMax": "Es ist nur ein API-Aufruf möglich.",
+      "apiCallNameDuplicate": "Ein anderer API-Aufruf hat diesen Namen schon.",
       "invalidHeaderName": "Erlaubte Zeichen im Header-Namen: a–z, A–Z, 0–9 und ! # $ % & ' * + - . ^ _ ` | ~. Keine Leerzeichen.",
       "credentialHeader": "Zugangsdaten gehören in die Authentifizierung.",
       "headerValueLineBreak": "Der Header-Wert darf keinen Zeilenumbruch enthalten.",
@@ -1095,13 +1095,20 @@
       "availableInfo": "Diese Datenquelle hat den Status \"Verfügbar\". Um die API-Aufrufe zu ändern, setzen Sie den Status zuerst auf \"Entwurf\".",
       "copyUrl": "URL kopieren",
       "copySuccess": "URL wurde in die Zwischenablage kopiert.",
-      "add": "API-Aufruf erstellen",
+      "add": "API-Aufruf hinzufügen",
       "empty": {
         "title": "Noch kein API-Aufruf"
       },
       "unnamed": "Unbenannter API-Aufruf",
       "collapseAll": "Alle zuklappen",
       "expandAll": "Alle aufklappen",
+      "test": "Testen",
+      "testApiCall": "API-Aufruf {name} testen",
+      "showResponse": "Response von {name} anzeigen",
+      "response": {
+        "title": "Response",
+        "empty": "Noch nicht getestet. „Testen“ sendet die Anfrage an die Quelle."
+      },
       "moreActions": "Weitere Aktionen für {name}",
       "request": {
         "title": "Request",
@@ -1135,6 +1142,15 @@
       "delete": {
         "title": "API-Aufruf löschen?",
         "description": "Pipelines, die „{name}“ verwenden, verlieren diesen API-Aufruf. Wählen Sie dort einen anderen API-Aufruf."
+      },
+      "dataStructure": {
+        "title": "Datenstruktur",
+        "restricted": "Sie haben keine Leseberechtigung für diese Datenstruktur.",
+        "hint": "Wählen Sie die Datenstruktur, die die Antwort dieses API-Aufrufs beschreibt. Ohne eigene gilt die Datenstruktur der Datenquelle.",
+        "standard": "Datenstruktur der Datenquelle",
+        "other": "Andere Datenstruktur wählen …",
+        "pickerTitle": "Datenstruktur wählen",
+        "unnamedDefault": "Keine Datenstruktur zugeordnet"
       },
       "pagination": {
         "title": "Paginierung",
@@ -1187,7 +1203,8 @@
         "countPath": {
           "label": "Pfad zur Anzahl"
         }
-      }
+      },
+      "count": "{count, plural, one {# Aufruf} other {# Aufrufe}}"
     },
     "connectorTab": {
       "title1": "Konnektor",
@@ -1330,9 +1347,13 @@
         "failure": "Verbindung fehlgeschlagen",
         "cause": "Ursache:",
         "details": "Details:",
-        "httpStatus": "HTTP-Status: {status}",
         "previewTruncated": "Vorschau gekürzt.",
         "reenterSecrets": "Die Konfiguration wurde geändert. Geben Sie die Secrets erneut ein, um die Verbindung zu testen.",
+        "dataChanging": {
+          "title": "Verbindung wirklich testen?",
+          "description": "Dieser API-Aufruf nutzt die Methode {method}. Der Test sendet die Anfrage wirklich an die Quelle. Dabei können Daten in der Quelle geändert oder gelöscht werden. Das lässt sich nicht rückgängig machen.",
+          "confirm": "Ja, Verbindung wirklich testen"
+        },
         "causes": {
           "INVALID_CONNECTOR": "Die Konfiguration ist ungültig.",
           "SOURCE_ERROR": "Die Quelle ist nicht erreichbar oder hat mit einem Fehler geantwortet.",

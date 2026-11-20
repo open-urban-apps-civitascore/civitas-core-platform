@@ -128,6 +128,13 @@ describe('findApiCallGap', () => {
     expect(findApiCallGap({ connectorType: 'HTTP', configuration: httpConfiguration() })).toBeNull()
   })
 
+  it('checks only the API call at the given index', () => {
+    const configuration = httpConfiguration({ apiCalls: [{ ...API_CALL, path: '' }, API_CALL] })
+
+    expect(findApiCallGap({ connectorType: 'HTTP', configuration }, 0)).toBe('requiredField')
+    expect(findApiCallGap({ connectorType: 'HTTP', configuration }, 1)).toBeNull()
+  })
+
   it('returns no gap for HTTP with a body and a Content-Type header in another case', () => {
     const apiCall = { ...API_CALL, method: 'POST', headers: [{ name: 'content-type', value: 'text/plain' }], body: 'x' }
 

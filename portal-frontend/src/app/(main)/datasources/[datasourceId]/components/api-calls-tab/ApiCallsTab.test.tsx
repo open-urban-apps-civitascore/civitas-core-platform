@@ -1,11 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { Path, useForm, UseFormReturn, useFormState } from 'react-hook-form'
 import { toast } from 'sonner'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { apiRequest } from '@/app/services/api/request/apiRequest'
 import {
   DISABLED_CHECKBOX_CLASS_NAME,
   DISABLED_INPUT_CLASS_NAME,
@@ -32,9 +34,52 @@ vi.mock('next-intl', () => ({
   useTranslations: () => (key: string, values?: { name?: string }) => (values?.name ? `${key}:${values.name}` : key),
 }))
 
+vi.mock('@/app/services/api/request/apiRequest', () => ({
+  apiRequest: vi.fn(),
+}))
+
+const mockApiRequest = vi.mocked(apiRequest)
+
 vi.mock('sonner', () => ({
   toast: { success: vi.fn() },
 }))
+
+vi.mock('@/hooks/use-permissions', () => ({
+  usePermissions: () => ({ hasPermission: () => true, hasScopedPermission: () => true }),
+}))
+
+vi.mock('@/app/services/api/datastructures/versions/clientRequests', () => ({
+  useGetDatastructureVersion: ({ isEnabled }: { isEnabled: boolean }) => ({
+    data: isEnabled
+      ? {
+          data: {
+            id: 'version-archive',
+            dataStructure: { name: 'Archive' },
+            version: '2.0.0',
+            dataStructureVersionStatus: 'AVAILABLE',
+          },
+        }
+      : undefined,
+  }),
+}))
+
+// The picker lists Data structures from the server; the test selects one version or none.
+/* eslint-disable react/boolean-prop-naming */
+vi.mock('../datastructure-tab/DataModelImportModal', () => ({
+  DataModelImportModal: ({
+    open,
+    onSelectVersion,
+  }: {
+    open: boolean
+    onSelectVersion: (selection: Record<string, boolean>) => void
+  }) =>
+    open ? (
+      <button type="button" onClick={() => onSelectVersion({ 'structure-archive/version-archive': true })}>
+        pick archive
+      </button>
+    ) : null,
+}))
+/* eslint-enable react/boolean-prop-naming */
 
 const API_CALL: HttpApiCallForm = {
   name: 'stations',
@@ -51,8 +96,11 @@ interface RenderOptions {
   isReadOnly?: boolean
   isDatasourceReleased?: boolean
   dataStructureName?: string
+  dataStructureVersion?: string
+  dataStructureIds?: ReadonlyMap<string, string>
   baseUrl?: string
   authentication?: HttpAuthenticationForm
+  isConnectorComplete?: boolean
 }
 
 const renderApiCallsTab = (options: RenderOptions = {}) => {
@@ -61,8 +109,11 @@ const renderApiCallsTab = (options: RenderOptions = {}) => {
     isReadOnly = false,
     isDatasourceReleased = false,
     dataStructureName,
+    dataStructureVersion,
+    dataStructureIds = new Map(),
     baseUrl = '',
     authentication = { type: 'NONE' },
+    isConnectorComplete = true,
   } = options
   const defaultValues: DatasourceFormDraft = {
     id: '1',
@@ -93,9 +144,16 @@ const renderApiCallsTab = (options: RenderOptions = {}) => {
         <ApiCallsTab
           key={tabKey}
           form={form}
+          datasourceId="1"
+          isConnectorComplete={isConnectorComplete}
+          isConnectorChanged={false}
           isReadOnly={isReadOnly}
           isDatasourceReleased={isDatasourceReleased}
+          datasourceTitle="Weather"
           dataStructureName={dataStructureName}
+          dataStructureVersion={dataStructureVersion}
+          dataStructureIds={dataStructureIds}
+          onDataStructureSelect={vi.fn()}
           editingApiCalls={editingApiCalls}
           collapsedSections={collapsedSections}
           onEditingApiCallsChange={setEditingApiCalls}
@@ -107,7 +165,11 @@ const renderApiCallsTab = (options: RenderOptions = {}) => {
     )
   }
 
-  render(<Wrapper />)
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Wrapper />
+    </QueryClientProvider>,
+  )
   const getApiCalls = () => form?.getValues('configuration.apiCalls') as HttpApiCallForm[] | undefined
   const isDirty = () => isFormDirty
   const resetForm = () => act(() => form?.reset(defaultValues))
@@ -171,15 +233,187 @@ describe('ApiCallsTab', () => {
         headers: [],
         body: '',
         pagination: EMPTY_PAGINATION,
+        dataStructureVersionId: null,
       },
     ])
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'path.label' })).toHaveFocus())
   })
 
-  it('hides the create button while one API call exists', () => {
-    renderApiCallsTab({ apiCalls: [API_CALL] })
+  it('adds a second API call below the first one', async () => {
+    const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [API_CALL] })
 
-    expect(screen.queryByRole('button', { name: 'add' })).not.toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: 'add' }).at(-1)!)
+
+    expect(getApiCalls()).toHaveLength(2)
+    expect(getApiCalls()?.[0]).toEqual(API_CALL)
+  })
+
+  it('shows an error for a name that another API call already has', async () => {
+    const { user, getError } = renderApiCallsTab({ apiCalls: [API_CALL, { ...API_CALL, name: 'archive' }] })
+    await user.click(screen.getByRole('button', { name: /^[A-Z]+ archive/ }))
+
+    const name = screen.getByRole('textbox', { name: /^name\.label/ })
+    await user.clear(name)
+    await user.type(name, 'stations')
+
+    await waitFor(() =>
+      expect(getError('configuration.apiCalls.1.name')).toBe('datasources.errors.apiCallNameDuplicate'),
+    )
+    expect(getError('configuration.apiCalls.0.name')).toBeUndefined()
+  })
+
+  describe('data structure of an API call', () => {
+    it('names the data structure of the data source in the row of an API call without its own', () => {
+      renderApiCallsTab({ apiCalls: [API_CALL], dataStructureName: 'ChargingStation', dataStructureVersion: '1.2.0' })
+
+      expect(screen.getByText('ChargingStation 1.2.0')).toBeInTheDocument()
+    })
+
+    it('names the own data structure and its version in the row', () => {
+      renderApiCallsTab({
+        apiCalls: [{ ...API_CALL, dataStructureVersionId: 'version-archive' }],
+        dataStructureName: 'ChargingStation',
+        dataStructureIds: new Map([['version-archive', 'structure-archive']]),
+      })
+
+      expect(screen.getByText('Archive 2.0.0')).toBeInTheDocument()
+      expect(screen.queryByText('ChargingStation')).not.toBeInTheDocument()
+    })
+
+    it('selects an own data structure and returns to the one of the data source', async () => {
+      const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [API_CALL], dataStructureName: 'ChargingStation' })
+      await openApiCall(user)
+      expect(screen.getByRole('radio', { name: /ChargingStation/ })).toBeChecked()
+
+      await user.click(screen.getByRole('button', { name: 'dataStructure.other' }))
+      await user.click(screen.getByRole('button', { name: 'pick archive' }))
+      expect(getApiCalls()?.[0].dataStructureVersionId).toBe('version-archive')
+
+      await user.click(screen.getByRole('radio', { name: /ChargingStation/ }))
+      expect(getApiCalls()?.[0].dataStructureVersionId).toBeNull()
+    })
+
+    it('shows the data structure in the closed section', async () => {
+      const { user } = renderApiCallsTab({
+        apiCalls: [{ ...API_CALL, dataStructureVersionId: 'version-archive' }],
+        dataStructureIds: new Map([['version-archive', 'structure-archive']]),
+      })
+      await openApiCall(user)
+
+      await user.click(screen.getByRole('button', { name: /^dataStructure\.title/ }))
+
+      expect(screen.getByText('Archive · 2.0.0')).toBeInTheDocument()
+    })
+
+    it('offers no other data structure when read-only', async () => {
+      const { user } = renderApiCallsTab({
+        apiCalls: [API_CALL],
+        dataStructureName: 'ChargingStation',
+        isReadOnly: true,
+      })
+      await openApiCall(user)
+
+      expect(screen.getByRole('radio', { name: /ChargingStation/ })).toBeDisabled()
+      expect(screen.queryByRole('button', { name: 'dataStructure.other' })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('connection test of an API call', () => {
+    const READINGS: HttpApiCallForm = { ...API_CALL, name: 'readings', path: '/readings', queryParameters: [] }
+
+    beforeEach(() => mockApiRequest.mockReset())
+
+    it('opens the tested API call with only its response open', async () => {
+      mockApiRequest.mockResolvedValue({
+        data: {
+          success: true,
+          reason: null,
+          message: null,
+          preview: '{"id":1}',
+          previewTruncated: false,
+          rowCount: null,
+          httpStatus: 200,
+        },
+      })
+      const { user } = renderApiCallsTab({ apiCalls: [API_CALL, READINGS], baseUrl: 'https://api.example.org' })
+
+      await user.click(screen.getByRole('button', { name: 'testApiCall:stations' }))
+
+      expect(await screen.findByText('success')).toBeInTheDocument()
+      expect(mockApiRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ apiCall: 'stations' }) }),
+      )
+      expect(screen.queryByText('request.question')).not.toBeInTheDocument()
+      expect(screen.queryByText('readings')).toBeInTheDocument()
+      expect(screen.getAllByText('success')).toHaveLength(1)
+      // The header of the API call and the header of its response show the status, the result line does not.
+      expect(screen.getAllByText('200')).toHaveLength(2)
+    })
+
+    it('shows only the HTTP status in a closed row and opens the response on a click on it', async () => {
+      mockApiRequest.mockResolvedValue({
+        data: {
+          success: true,
+          reason: null,
+          message: null,
+          preview: null,
+          previewTruncated: false,
+          rowCount: null,
+          httpStatus: 200,
+        },
+      })
+      const { user } = renderApiCallsTab({ apiCalls: [API_CALL], baseUrl: 'https://api.example.org' })
+      await user.click(screen.getByRole('button', { name: 'testApiCall:stations' }))
+      await screen.findByText('success')
+
+      await openApiCall(user)
+
+      expect(screen.queryByText('success')).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'showResponse:stations' }))
+      expect(screen.getByText('success')).toBeInTheDocument()
+      expect(screen.queryByText('request.question')).not.toBeInTheDocument()
+    })
+
+    it('keeps the result of an API call when another API call changes', async () => {
+      mockApiRequest.mockResolvedValue({
+        data: {
+          success: true,
+          reason: null,
+          message: null,
+          preview: null,
+          previewTruncated: false,
+          rowCount: null,
+          httpStatus: 200,
+        },
+      })
+      const { user } = renderApiCallsTab({ apiCalls: [API_CALL, READINGS], baseUrl: 'https://api.example.org' })
+
+      await user.click(screen.getByRole('button', { name: 'testApiCall:stations' }))
+      await screen.findByText('success')
+      await user.click(screen.getByRole('button', { name: /^[A-Z]+ readings/ }))
+      await user.type(screen.getByDisplayValue('/readings'), '/latest')
+
+      expect(screen.getByText('success')).toBeInTheDocument()
+      expect(screen.getByText('response.empty')).toBeInTheDocument()
+    })
+
+    it('asks for a confirmation before it tests an API call that can change data', async () => {
+      const { user } = renderApiCallsTab({
+        apiCalls: [{ ...API_CALL, method: 'DELETE' }],
+        baseUrl: 'https://api.example.org',
+      })
+
+      await user.click(screen.getByRole('button', { name: 'testApiCall:stations' }))
+
+      expect(screen.getByText('dataChanging.title')).toBeInTheDocument()
+      expect(mockApiRequest).not.toHaveBeenCalled()
+    })
+
+    it('disables the test while the connector is incomplete', () => {
+      renderApiCallsTab({ apiCalls: [API_CALL], baseUrl: 'https://api.example.org', isConnectorComplete: false })
+
+      expect(screen.getByRole('button', { name: 'testApiCall:stations' })).toBeDisabled()
+    })
   })
 
   it('shows method, name, path with query and data structure in the closed row', () => {
@@ -198,7 +432,7 @@ describe('ApiCallsTab', () => {
     await openApiCall(user)
 
     expect(screen.getByText('/stations?status=active')).toBeInTheDocument()
-    expect(screen.getByText('ChargingStation')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /ChargingStation/, expanded: true })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'moreActions:stations' })).toBeInTheDocument()
   })
 
