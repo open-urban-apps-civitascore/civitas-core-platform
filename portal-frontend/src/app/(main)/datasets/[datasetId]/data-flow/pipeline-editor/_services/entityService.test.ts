@@ -220,6 +220,15 @@ describe('apiCallsOf', () => {
     expect(apiCallsOf(datasource)).toEqual([{ id: 'call-1', name: 'Test Call 1', method: 'GET' }])
   })
 
+  it('leaves out API calls without a name, which a Data source cannot release', () => {
+    const datasource = httpDatasource([
+      { id: 'call-0', name: '  ', path: '/a' },
+      { id: 'call-1', name: 'Test Call 1', path: '/b' },
+    ])
+
+    expect(apiCallsOf(datasource)).toEqual([{ id: 'call-1', name: 'Test Call 1', method: 'GET' }])
+  })
+
   it('returns only the ids for apiCallIdsOf', () => {
     const datasource = httpDatasource([{ id: 'call-1', name: 'Test Call 1', method: 'GET', path: '/items' }])
 

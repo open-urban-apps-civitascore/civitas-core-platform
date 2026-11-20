@@ -120,12 +120,14 @@ export interface ApiCallSummary {
   method: HttpMethod
 }
 
-// Only a saved API call has an id that a pipeline can name.
+// Only a saved API call has an id that a pipeline can name; one without a name cannot be released, so it is left out.
 export const apiCallsOf = (datasource: Datasource): ApiCallSummary[] => {
   if (datasource.connector?.connectorType !== CONNECTOR_TYPES.HTTP) return []
   const parsed = HttpApiResponseSchema.safeParse(datasource.connector)
   if (!parsed.success) return []
-  return (parsed.data.apiCalls ?? []).flatMap(({ id, name, method }) => (id ? [{ id, name, method }] : []))
+  return (parsed.data.apiCalls ?? []).flatMap(({ id, name, method }) =>
+    id && name.trim() ? [{ id, name, method }] : [],
+  )
 }
 
 export const apiCallIdsOf = (datasource: Datasource): string[] => apiCallsOf(datasource).map(apiCall => apiCall.id)
