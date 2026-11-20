@@ -57,10 +57,8 @@ import java.util.function.Supplier;
  * from the URN. Versioning is backend-owned: the first version of a new model_forge.artifact is
  * {@code 1.0.0}; every update bumps by the supplied {@link VersionBump} from the version the caller
  * named as its base, or from the current version when it named none or asked for a major; a minor
- * counts from the highest version in the major of its base. A number
- * counts only from versions that exist, so a deleted major's number is assigned again when no higher
- * version remains, a deleted minor's when no higher version remains in its major; an explicit
- * version is taken as given. An overwrite
+ * counts from the highest version in the major of its base. An explicit version is taken as
+ * given. An overwrite
  * replaces the content and References of a stored version in place and assigns no number. Identical
  * authored content in the same format is idempotent unless the write always adds a version
  * (matched by {@code content_hash}). The COMPLETE reference graph — including cycles — is persisted.
