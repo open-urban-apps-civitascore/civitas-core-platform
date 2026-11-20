@@ -996,7 +996,7 @@ Open Low findings after round 8 (section 13): X6-1, C6-1, C6-4, C6-5, C6-6, C6-7
 
 - **Component `components/service-gateway/`**, from `template-component/` (component `serviceGateway`, part `gateway`, release `service-gateway-gateway`, namespace suffix `service-gateway`): own chart `charts/service-gateway` (Deployment, Service with port `http` 8080, ServiceAccount without token, ConfigMap, PodDisruptionBudget from 2 replicas, network policies of the modules); values per profile; `images.yaml` with the image of `feat/service-gateway` (`v1.0.0-3227-g4af50a3e7`); README with the switch, the values and the rules for module routes.
 - **Chart:** probes on the management port 8081 (startup, liveness, readiness), `preStop` sleep and grace period, read-only root file system with an `emptyDir` on `/tmp`, labels after the Kubernetes recommendation. The settings go into a ConfigMap `application.yaml` that the gateway reads with `SPRING_CONFIG_ADDITIONAL_LOCATION`: `gateway.limits.*` (only when set), `gateway.modules.disabled` (modules with `enabled: false`), and `gateway.modules.<name>.*` from `modules.<name>.settings` and `modules.<name>.cors.allowedOrigins`. `modules.<name>.secrets` gives one `secretKeyRef` per setting (`GATEWAY_MODULES_<NAME>_<PATH>`). `modules.<name>.networkPolicies` gives one network policy at each target (namespace and pods of the target, ingress only from the gateway pods; with Linkerd also port 4143). For a module that is off, the chart leaves out its settings, its secrets and its network policies (AC-22).
-- **APISIX:** `apisix-routes.yaml` with the internal route `service-gateway-upstream-check` (URI `/upstream-check`) and the health check on `/health`; `apisix-plugins.yaml` with the plugin configuration `service-gateway` for the module routes (`openid-connect` with `unauth_action: pass`, `opa` with `send_headers_upstream` for both scope headers, `request-id`) and the set of the internal route (`request-id` only). The configuration chart (`components/apisix/charts/configuration`) has an optional block `healthCheck` per route entry (path, interval, thresholds; gives `checks.active` on the upstream of the service and of the route), and after a route with this block the Job sends one request through the data plane (`apisix-gateway:80`), so that APISIX starts the check. Entries without the block render as before (diff of the rendered Job against `develop`: none).
+- **APISIX:** `apisix-routes.yaml` with the internal route `service-gateway-upstream-check` (URI `/upstream-check`) and the health check on `/health`; `apisix-plugins.yaml` with the plugin configuration `service-gateway` for the module routes (`openid-connect` with `unauth_action: pass`, `opa` with `send_headers_upstream` for both scope headers, `request-id`) and the set of the internal route (`request-id` only). The configuration chart (`components/apisix/charts/configuration`) has an optional block `healthCheck` per route entry (path, interval, thresholds; gives `checks.active` on the upstream of the service and of the route), and after a route with this block the Job sends one request through the data plane (`apisix-gateway:80`), so that APISIX starts the check. Entries without the block render as before (diff of the rendered Job against `develop`: none). This was the first build; the fixes after the verifications below changed it: the health check runs on an upstream object (`upstreamId`), the internal set has `limit-conn` too, and the Job changes for every installation (the PUTs of global rules and plugin configurations no longer print the answer, X4-1; with the gateway off it sends 5 DELETE calls, AC-14). The JSON of the existing routes and services is still unchanged.
 - **Network policies:** the gateway accepts only APISIX on 8080 (`networkpolicies.yaml`), Prometheus on 8081 only with `global.metrics.enabled` (label `de.civitascore/feature: metrics`), and the Linkerd ports from APISIX (`networkpolicies-linkerd.yaml`). The namespace gets the default deny of the networkpolicies component.
 - **`defaults/environment/global.yaml`:** a comment names `service-gateway` as an optional component; the component is not in the list.
 
@@ -1201,6 +1201,17 @@ Codex part of round 12 (after the Codex workspace had credits again):
 - **X13-3:** `secretName` and `key` of a module secret must follow the Kubernetes rules (DNS subdomain; `[-._a-zA-Z0-9]+`, not `.` or `..`).
 - **C13-3:** MR description updated (new `fail` cases, `pre-commit` statement).
 - **Tests:** a list with APISIX and no route component (renders); `rawValues` route and plugin with a removed id (stop); a second creating route from `rawValues` (stops); an Add-on route that creates the upstream of the gateway (stops); two owners (stops); an Add-on with its own upstream (renders); `helm template` with name `" "`, `S`, key `" "`, `.` (stop) and `db-meta.ro` / `pass_word-1.txt` (renders); on and off render byte-identical to `c6a817f`.
+
+#### Fixes after the fourteenth verification (2026-11-20)
+
+> AI:AMBER. Findings of round 14 in section 13.
+
+- **X14-1 (High), X14-2:** the owner of an upstream id and the route that creates the object come from `apisix-upstreams.yaml` (new field `createdBy`), not from the text of `apisix-routes.yaml`; an inactive template branch no longer matters. All route checks run in the APISIX configuration chart with the final values, also `rawValues`: every `upstreamId` is declared (value `upstreamOwners`), only the `createdBy` route has the `healthCheck` and it exists with it, nothing that the Job deletes is configured or used.
+- **C14-1:** a route that uses the plugin configuration of a switched-off component (`pluginConfig`) stops the rendering.
+- **X14-3:** a Secret key that starts with `..` stops the rendering (Kubernetes rule).
+- **C14-2:** the red MR pipeline (`prettier` not found by npx in CI) is replaced by the pipeline of the new commit.
+- **C14-3:** the sentence on the rendered Job in the first build account above is corrected.
+- **Tests:** 19 render cases: valid (APISIX-only list, an Add-on with an inactive template branch that names the gateway route, an Add-on with its own upstream, an Add-on route on the gateway upstream) and stopping (no `createdBy`, creator without `healthCheck`, undeclared id, second creator from an Add-on and from `rawValues`, two owners, `rawValues` that renames the `upstreamId` or adds a new one, gateway off with an Add-on that owns its id, a `pluginConfig` reference, `rawValues` route and plugin ids); keys `..password` and `..` stop, `.password` renders; on and off render byte-identical to `c27ec00`; the environments `verify-c10-single`, `verify-dev`, `verify-prod`, `local` render.
 
 ## 13. Verification
 ### civitas-core-platform#2649
@@ -1686,6 +1697,21 @@ Round 12: all eight findings fixed (Codex: C12-2 and X12-3 partly, see X13-1 and
 Findings: X13-1 High (a route or plugin from `rawValues` with an id of the switched-off gateway is deleted by the Job; the check ran before `rawValues`), C13-1 and X13-2 Medium (a second route or another component can create the upstream object `service-gateway` and change its nodes), C13-2 Medium (regression of the X12-3 fix: no route component in the list stops the rendering), X13-3 Low (whitespace in secret references), C13-3 Low (MR text). All fixed (section 12).
 
 Recommendation: both no (X13-1, C13-1, C13-2). Open: the cluster test of the network part of AC-15.
+
+#### Round 14
+
+**Date:** 2026-11-20 · **Commits:** c27ec00 (civitas-core-deployment), 30fc58bea (civitas-core-platform) · **Checked by:** Claude (C14-n) and Codex (X14-n) for Andreas Linneweber.
+
+| AC | Claude | Codex |
+|---|---|---|
+| AC-3, AC-14, AC-16, AC-19, AC-22, AC-24 | passed | passed |
+| AC-15 | partly passed (network part needs a cluster) | not testable without a cluster |
+
+Round 13: Claude all fixed; Codex X13-1, C13-2, C13-3 fixed, C13-1, X13-2, X13-3 partly (X14-1 to X14-3).
+
+Findings: X14-1 High (the owner check read the text of `apisix-routes.yaml`, so an inactive template branch stopped a valid render), X14-2 Medium (`rawValues` could use an undeclared upstream id), X14-3 Medium (key `..password` passed), C14-1 Low (`pluginConfig` reference to a removed plugin configuration), C14-2 Low (MR pipeline red because of `prettier` in CI), C14-3 Low (stale sentence in section 12). All fixed (section 12).
+
+Recommendation: Claude yes; Codex no (X14-1). Open: the cluster test of the network part of AC-15.
 
 ## 14. Delivery
 
