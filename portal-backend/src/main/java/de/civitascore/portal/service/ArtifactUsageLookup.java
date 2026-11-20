@@ -162,7 +162,7 @@ public class ArtifactUsageLookup {
   public enum ReferrerKind {
     DATA_SOURCE("a released Data source"),
     PIPELINE("a Pipeline of a released Dataset"),
-    DATA_SINK("a Data sink of a released Dataset"),
+    DATA_SINK("a Data sink of a released Dataset or with provisioned storage"),
     MAPPING("a Mapping used by a released Dataset"),
     DATA_SET("a released Dataset"),
     DATA_STRUCTURE("a Data structure with a released version"),

@@ -146,7 +146,8 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
    * {@code element} on a provisioned POSTGIS sink would therefore leave its table behind, so such a
    * change is refused outright. On a provisioned FROST sink it requires {@code
    * confirmDataLoss=true}. The current configuration is read back from the Model Forge registry;
-   * comparing the versioned {@code element} URN is enough because its content is immutable.
+   * comparing the versioned {@code element} URN is enough because a provisioned sink counts as a
+   * released referrer, so the Data structure version it pins cannot return to Draft and change.
    */
   private void guardProvisionedStorageChange(DataSinkInputDTO input, DataSink existingEntity) {
     boolean postgis = existingEntity.getDataSinkType() == DataSinkType.POSTGIS;
