@@ -1,10 +1,7 @@
 package de.civitascore.portal.repository;
 
 import de.civitascore.portal.model.entity.UseCase;
-import java.util.Optional;
 import java.util.UUID;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 /**
@@ -33,22 +30,4 @@ public interface UseCaseRepository extends JpaRepository<UseCase, UUID> {
   boolean existsByPackageIdAndDatapoolIdIsNullAndUninstalledAtIsNull(String packageId);
 
   boolean existsByPackageIdAndDatapoolIdAndUninstalledAtIsNull(String packageId, UUID datapoolId);
-
-  /**
-   * Returns a page of the use cases of a Data pool, the active and the uninstalled ones.
-   *
-   * @param datapoolId the Data pool
-   * @param pageable the page and the sort order
-   * @return the use cases of the page
-   */
-  Page<UseCase> findByDatapoolId(UUID datapoolId, Pageable pageable);
-
-  /**
-   * Returns a use case only if it is in the Data pool.
-   *
-   * @param id the id of the use case
-   * @param datapoolId the Data pool
-   * @return the use case, or empty if it does not exist or is in another Data pool
-   */
-  Optional<UseCase> findByIdAndDatapoolId(UUID id, UUID datapoolId);
 }

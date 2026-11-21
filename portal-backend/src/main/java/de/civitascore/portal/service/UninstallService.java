@@ -64,24 +64,6 @@ public class UninstallService {
             .orElseThrow(() -> new ResourceNotFoundException("UseCase", id.toString())));
   }
 
-  /**
-   * Uninstalls a use case of a Data pool, as {@link #uninstall(UUID)} does. For a use case of
-   * another Data pool, the result is the same as for a use case that does not exist, and nothing
-   * changes.
-   *
-   * @param datapoolId the Data pool
-   * @param id the id of the use case
-   * @throws ResourceNotFoundException if the use case does not exist in the Data pool
-   * @throws ResourceInUseException under the same conditions as {@link #uninstall(UUID)}
-   */
-  @Transactional
-  public void uninstallInDatapool(UUID datapoolId, UUID id) {
-    uninstall(
-        useCaseRepository
-            .findByIdAndDatapoolId(id, datapoolId)
-            .orElseThrow(() -> new ResourceNotFoundException("UseCase", id.toString())));
-  }
-
   private void uninstall(UseCase useCase) {
     if (useCase.isUninstalled()) {
       return;

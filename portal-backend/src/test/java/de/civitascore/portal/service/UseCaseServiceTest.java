@@ -189,7 +189,6 @@ class UseCaseServiceTest {
     useCaseService =
         new UseCaseService(
             useCaseRepository,
-            dataPoolRepository,
             dataStructureService,
             dataStructureVersionService,
             dataSourceService,
@@ -239,52 +238,6 @@ class UseCaseServiceTest {
 
     assertThat(useCase.getDatapoolId()).isNull();
     verify(useCaseRepository).existsActive(PACKAGE_ID, null);
-  }
-
-  @Test
-  void installInDatapool_whenPackageHasOnlyDataStructures_recordsTheDatapool() {
-    stubDatapool();
-    stubCreate();
-
-    UseCase useCase = useCaseService.installInDatapool(DATAPOOL_ID, request(tree()));
-
-    assertThat(useCase.getDatapoolId()).isEqualTo(DATAPOOL_ID);
-    verify(useCaseRepository).existsActive(PACKAGE_ID, DATAPOOL_ID);
-  }
-
-  @Test
-  void installInDatapool_whenRequestLeavesOutTheDatapool_createsTheDataSourceInThePathDatapool() {
-    stubCreate();
-    stubDatapool();
-    stubDataSource();
-
-    useCaseService.installInDatapool(DATAPOOL_ID, request(tree(), sqlSource(FOREIGN_URN)));
-
-    verify(dataSourceService).create(sourceCaptor.capture());
-    assertThat(sourceCaptor.getValue().getDatapoolScope().getDatapoolIds())
-        .containsExactly(DATAPOOL_ID);
-  }
-
-  @Test
-  void installInDatapool_whenRequestNamesAnotherDatapool_changesNothing() {
-    UUID otherDatapoolId = UUID.fromString("22222222-2222-4000-8000-000000000002");
-
-    assertThatThrownBy(
-            () -> useCaseService.installInDatapool(DATAPOOL_ID, request(otherDatapoolId, tree())))
-        .isInstanceOf(InvalidInputException.class)
-        .hasMessageContaining(otherDatapoolId.toString());
-
-    verifyNoChange();
-  }
-
-  @Test
-  void installInDatapool_whenDatapoolDoesNotExist_throwsResourceNotFound() {
-    when(dataPoolRepository.existsById(DATAPOOL_ID)).thenReturn(false);
-
-    assertThatThrownBy(() -> useCaseService.installInDatapool(DATAPOOL_ID, request(tree())))
-        .isInstanceOf(ResourceNotFoundException.class);
-
-    verifyNoChange();
   }
 
   @Test

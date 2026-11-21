@@ -65,33 +65,6 @@ class UninstallServiceTest {
   }
 
   @Test
-  void uninstallInDatapool_whenUseCaseIsInAnotherDatapool_throwsResourceNotFound() {
-    UUID datapoolId = UUID.fromString("b0b0b0b0-b0b0-4000-8000-00000000000b");
-    when(useCaseRepository.findByIdAndDatapoolId(USE_CASE_ID, datapoolId))
-        .thenReturn(Optional.empty());
-
-    assertThatThrownBy(() -> uninstallService.uninstallInDatapool(datapoolId, USE_CASE_ID))
-        .isInstanceOf(ResourceNotFoundException.class);
-
-    verifyNoInteractions(uninstallGuard, dataSetService, dataSourceService, dataStructureService);
-  }
-
-  @Test
-  void uninstallInDatapool_whenUseCaseIsInTheDatapool_removesItsArtifacts() {
-    UUID datapoolId = UUID.fromString("b0b0b0b0-b0b0-4000-8000-00000000000b");
-    UseCase useCase = treeMap();
-    when(useCaseRepository.findByIdAndDatapoolId(USE_CASE_ID, datapoolId))
-        .thenReturn(Optional.of(useCase));
-    allArtifactsExist();
-
-    uninstallService.uninstallInDatapool(datapoolId, USE_CASE_ID);
-
-    verify(uninstallGuard).requireRemovable(USE_CASE_ID, useCase.getArtifacts());
-    verify(dataSetService).deleteById(DATASET_ID);
-    assertThat(useCase.isUninstalled()).isTrue();
-  }
-
-  @Test
   void uninstall_whenUseCaseIsUninstalled_changesNothing() {
     UseCase useCase = treeMap();
     LocalDateTime uninstalledAt = LocalDateTime.of(2026, 10, 23, 9, 0);

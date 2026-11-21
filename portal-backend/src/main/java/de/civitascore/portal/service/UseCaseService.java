@@ -1,6 +1,5 @@
 package de.civitascore.portal.service;
 
-import static de.civitascore.portal.service.PackagePreparer.DATAPOOL_ID;
 import static de.civitascore.portal.service.PackagePreparer.needsDatapool;
 
 import de.civitascore.portal.model.embedded.UseCaseArtifactType;
@@ -19,7 +18,6 @@ import de.civitascore.portal.model.input.PackageManifestInputDTO;
 import de.civitascore.portal.model.input.PackageMemberKind;
 import de.civitascore.portal.model.input.UseCaseInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
-import de.civitascore.portal.repository.DataPoolRepository;
 import de.civitascore.portal.repository.UseCaseRepository;
 import de.civitascore.portal.service.PreparedMember.Copy;
 import de.civitascore.portal.util.InvalidInputException;
@@ -68,7 +66,6 @@ import tools.jackson.databind.ObjectMapper;
 public class UseCaseService {
 
   private final UseCaseRepository useCaseRepository;
-  private final DataPoolRepository dataPoolRepository;
   private final DataStructureService dataStructureService;
   private final DataStructureVersionService dataStructureVersionService;
   private final DataSourceService dataSourceService;
@@ -103,33 +100,6 @@ public class UseCaseService {
     // A package without Data sources and without a Dataset puts nothing into the Data pool, so its
     // record keeps no Data pool. Such a package has only one active use case on this instance.
     return install(manifest, datapoolId, needsDatapool(manifest.getMembers()) ? datapoolId : null);
-  }
-
-  /**
-   * Installs a package in a Data pool and returns the record of the install. The record keeps the
-   * Data pool also for a package without Data sources and without a Dataset. Thus the Data pool
-   * lists the use case, and a user of the Data pool can read and uninstall it.
-   *
-   * @param datapoolId the Data pool from the path of the request
-   * @param input the package to install. If the request names a Data pool, it must be the same.
-   * @return the record, with one line for each artifact that the install created
-   * @throws ResourceNotFoundException if the Data pool does not exist
-   * @throws InvalidInputException if the request names another Data pool, if the package or one of
-   *     its members fails a check, or if the platform refuses a member
-   * @throws UniqueConstraintViolationException if the Data pool has an active use case of the
-   *     package
-   */
-  @Transactional
-  public UseCase installInDatapool(UUID datapoolId, UseCaseInputDTO input) {
-    if (input.getDatapoolId() != null && !input.getDatapoolId().equals(datapoolId)) {
-      throw new InvalidInputException(
-          DATAPOOL_ID,
-          input.getDatapoolId(),
-          "The request names the Data pool '%s', but the path names the Data pool '%s'."
-              .formatted(input.getDatapoolId(), datapoolId));
-    }
-    requireDatapool(datapoolId);
-    return install(input.getPackageManifest(), datapoolId, datapoolId);
   }
 
   /**
@@ -216,42 +186,6 @@ public class UseCaseService {
     return useCaseRepository
         .findById(id)
         .orElseThrow(() -> new ResourceNotFoundException("UseCase", id.toString()));
-  }
-
-  /**
-   * Returns a page of the use cases of a Data pool.
-   *
-   * @param datapoolId the Data pool
-   * @param pageable the page and the sort order
-   * @return the use cases of the page, each with its lines
-   * @throws ResourceNotFoundException if the Data pool does not exist
-   */
-  @Transactional(readOnly = true)
-  public Page<UseCase> findAllInDatapool(UUID datapoolId, Pageable pageable) {
-    requireDatapool(datapoolId);
-    return useCaseRepository.findByDatapoolId(datapoolId, pageable);
-  }
-
-  /**
-   * Returns one use case of a Data pool. For a use case of another Data pool, the result is the
-   * same as for a use case that does not exist.
-   *
-   * @param datapoolId the Data pool
-   * @param id the id of the use case
-   * @return the use case with its lines
-   * @throws ResourceNotFoundException if the use case does not exist in the Data pool
-   */
-  @Transactional(readOnly = true)
-  public UseCase findInDatapoolOrThrow(UUID datapoolId, UUID id) {
-    return useCaseRepository
-        .findByIdAndDatapoolId(id, datapoolId)
-        .orElseThrow(() -> new ResourceNotFoundException("UseCase", id.toString()));
-  }
-
-  private void requireDatapool(UUID datapoolId) {
-    if (!dataPoolRepository.existsById(datapoolId)) {
-      throw new ResourceNotFoundException("DataPool", datapoolId.toString());
-    }
   }
 
   /**
