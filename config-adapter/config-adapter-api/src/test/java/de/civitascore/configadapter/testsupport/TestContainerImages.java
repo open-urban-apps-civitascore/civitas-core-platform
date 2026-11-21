@@ -32,7 +32,7 @@ public final class TestContainerImages {
   public static final String ETCD = "quay.io/coreos/etcd:v3.7.3";
 
   // renovate: datasource=docker
-  public static final String APISIX = "apache/apisix:3.19.0-debian";
+  public static final String APISIX = "apache/apisix:3.20.0-debian";
 
   // renovate: datasource=docker
   public static final String HTTP_ECHO = "mendhak/http-https-echo:43";
