@@ -1206,7 +1206,9 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
     }
 
     @Test
-    @DisplayName("removing an API call detaches it from the Pipeline that reads it")
+    @DisplayName(
+        "removing an API call detaches it from the Pipeline that reads it, which then has a source"
+            + " node without an API call")
     void removingAnApiCallDetachesItFromThePipeline() {
       String created = create(versionWithModel(DataStructureVersionStatus.AVAILABLE).getId());
       String id = JsonPath.read(created, "$.id");
@@ -1241,6 +1243,7 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
               .storePayload(
                   PayloadKind.PIPELINE, Optional.empty(), UUID.randomUUID(), "flow", pipeline, null)
               .versionedUrn();
+      assertThat(modelRegistryGateway.hasSourceNodeWithoutApiCall(pipelineUrn)).isFalse();
 
       exchange(
           HttpMethod.PATCH,
@@ -1256,6 +1259,7 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
       assertThat((Object) JsonPath.read(json, "$.nodes[1].apiCallId")).isEqualTo(ids.get(1));
       assertThat((Map<String, Object>) JsonPath.read(json, "$.nodes[0]"))
           .doesNotContainKey("apiCallId");
+      assertThat(modelRegistryGateway.hasSourceNodeWithoutApiCall(pipelineUrn)).isTrue();
     }
   }
 

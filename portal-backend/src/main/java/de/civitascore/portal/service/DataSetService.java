@@ -575,6 +575,7 @@ public class DataSetService
     }
 
     revalidatePipelineDataSourcesAgainstPool(dataSet);
+    requireApiCallOnEverySourceNode(dataSet);
 
     dataSet.setDataSetStatus(DataSetStatus.READY);
     return dataSetRepository.save(dataSet);
@@ -645,6 +646,7 @@ public class DataSetService
     }
 
     revalidatePipelineDataSourcesAgainstPool(dataSet);
+    requireApiCallOnEverySourceNode(dataSet);
     verifyPublishedSurfacesAreServable(dataSet);
     pipelineClosureValidator.validate(
         dataSet.getPipelines(),
@@ -657,6 +659,23 @@ public class DataSetService
     sagaPublisher.publishCreateRequested(saved);
 
     return saved;
+  }
+
+  /**
+   * Rejects a Pipeline with a source node that names no API call of its HTTP/REST Data source, such
+   * as one whose API call was removed. NiFi refuses it only at deploy, after every other system is
+   * provisioned.
+   */
+  private void requireApiCallOnEverySourceNode(DataSet dataSet) {
+    for (Pipeline pipeline : dataSet.getPipelines()) {
+      if (!StringUtils.isBlank(pipeline.getModelUrn())
+          && modelRegistryGateway.hasSourceNodeWithoutApiCall(pipeline.getModelUrn())) {
+        throw new InvalidInputException(
+            "pipelines",
+            dataSet.getId(),
+            "Pipeline '" + pipeline.getName() + "' has a source node without an API call");
+      }
+    }
   }
 
   /**
