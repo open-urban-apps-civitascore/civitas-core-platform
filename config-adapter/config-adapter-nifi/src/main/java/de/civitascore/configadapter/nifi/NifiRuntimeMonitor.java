@@ -176,10 +176,10 @@ final class NifiRuntimeMonitor implements AutoCloseable {
 
   /**
    * Decides whether this poll's status is worth publishing, updating the pipeline's debounce state.
-   * An ERROR is published as soon as the pipeline leaves the OK state and then once a minute while
-   * it lasts, not on every poll. A return to OK is only published after {@link
-   * #HEALTHY_ROUNDS_FOR_RECOVERY} consecutive healthy polls, so a flapping pipeline does not emit
-   * an OK/ERROR storm.
+   * An ERROR is published as soon as the pipeline leaves the OK state and then every {@link
+   * #REPEAT_INTERVAL} while it lasts, not on every poll. A return to OK is only published after
+   * {@link #HEALTHY_ROUNDS_FOR_RECOVERY} consecutive healthy polls, so a flapping pipeline does not
+   * emit an OK/ERROR storm.
    */
   private boolean shouldPublish(Pipeline pipeline, RuntimeStatus status) {
     if (!status.healthy()) {
@@ -260,12 +260,12 @@ final class NifiRuntimeMonitor implements AutoCloseable {
     private final String pipelineId;
     private final String datasetId;
     private volatile String processGroupId;
-    // Whether the last published event for this pipeline was an ERROR (so a repeated ERROR poll is
-    // not re-published), and how many consecutive healthy polls have been seen since (gates the
-    // OK recovery event).
+    // Whether the last published event for this pipeline was an ERROR (so an ERROR poll publishes
+    // only at the repeat interval), and how many consecutive healthy polls have been seen since
+    // (gates the OK recovery event).
     private volatile boolean lastPublishedError;
     private volatile int healthyStreak;
-    // Polls in error since the last published ERROR (gates its repeat).
+    // Polls in error since the pipeline left the OK state (gates the repeat of its ERROR).
     private volatile long errorPolls;
 
     private Pipeline(String pipelineId, String datasetId, String processGroupId) {
