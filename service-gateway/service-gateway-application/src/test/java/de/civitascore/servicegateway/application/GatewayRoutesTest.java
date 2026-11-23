@@ -604,16 +604,29 @@ class GatewayRoutesTest {
     client.scopes("alice", null);
     HttpResponse<String> anonymousWithoutScopes = client.get("/v1/test/optional/items");
     HttpResponse<String> callerWithoutScopes = client.getAs("alice", "/v1/test/optional/items");
+    // #2806: OPA gives a pool and an empty scope header, APISIX forwards only the pool header
+    HttpResponse<String> callerWithPoolOnly =
+        client.send(
+            client
+                .requestAs("alice", "/v1/test/optional/items")
+                .header(AllowedScopes.POOL_HEADER, TestItem.POOL_B.toString())
+                .GET());
 
     assertThat(withCaller.body()).contains("\"caller\":\"alice\"").contains("[\"A\",\"C\"]");
     assertThat(anonymous.statusCode()).isEqualTo(200);
     assertThat(anonymous.body()).contains("\"caller\":\"anonymous\"").contains("[\"A\"]");
     assertThat(malformed.statusCode()).isEqualTo(401);
-    // An anonymous request without a scope header gets empty scopes; a caller gets 403.
+    // Without a scope header, anonymous and a caller get empty scopes on an optional route (#2806);
+    // a caller keeps the Data pools of its pool header.
     assertThat(anonymousWithoutScopes.statusCode()).isEqualTo(200);
     assertThat(anonymousWithoutScopes.body()).contains("\"items\":[]");
-    assertThat(callerWithoutScopes.statusCode()).isEqualTo(403);
-    assertThat(calls.count()).isEqualTo(4);
+    assertThat(callerWithoutScopes.statusCode()).isEqualTo(200);
+    assertThat(callerWithoutScopes.body())
+        .contains("\"caller\":\"alice\"")
+        .contains("\"items\":[]");
+    assertThat(callerWithPoolOnly.statusCode()).isEqualTo(200);
+    assertThat(callerWithPoolOnly.body()).contains("\"items\":[\"B\"]");
+    assertThat(calls.count()).isEqualTo(5);
     // C4-6: an anonymous request gets an entry because its module read the scopes.
     assertThat(accessEntries(output, anonymousRead))
         .singleElement()

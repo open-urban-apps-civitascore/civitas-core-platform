@@ -20,7 +20,8 @@ class HeaderAllowedScopesTest {
 
   @Test
   void parse_whenScopeIds_shouldGiveTheIdsAndThePools() {
-    Scopes scopes = HeaderAllowedScopes.parse(values(A + ", " + B), values(B.toString()), false);
+    Scopes scopes =
+        HeaderAllowedScopes.parse(values(A + ", " + B), values(B.toString()), false, false);
 
     assertThat(scopes.all()).isFalse();
     assertThat(scopes.scopeIds()).containsExactlyInAnyOrder(A, B);
@@ -32,7 +33,7 @@ class HeaderAllowedScopesTest {
 
   @Test
   void parse_whenWildcard_shouldAllowEverythingAndIgnoreThePools() {
-    Scopes scopes = HeaderAllowedScopes.parse(values("*"), values(A.toString()), false);
+    Scopes scopes = HeaderAllowedScopes.parse(values("*"), values(A.toString()), false, false);
 
     assertThat(scopes.all()).isTrue();
     assertThat(scopes.poolIds()).isEmpty();
@@ -41,31 +42,32 @@ class HeaderAllowedScopesTest {
 
   @Test
   void parse_whenEmptyHeader_shouldGiveNoScopes() {
-    Scopes scopes = HeaderAllowedScopes.parse(values(""), values(), false);
+    Scopes scopes = HeaderAllowedScopes.parse(values(""), values(), false, false);
 
     assertThat(scopes).isEqualTo(new Scopes(false, Set.of(), Set.of()));
     assertThat(scopes.allows(A, A)).isFalse();
   }
 
   @Test
-  void parse_whenScopeHeaderMissing_shouldRefuse() {
-    assertThatThrownBy(() -> HeaderAllowedScopes.parse(values(), values(A.toString()), false))
+  void parse_whenScopeHeaderMissingOnAuthenticatedRoute_shouldRefuse() {
+    assertThatThrownBy(
+            () -> HeaderAllowedScopes.parse(values(), values(A.toString()), false, false))
         .isInstanceOf(ScopesMissingException.class)
         .hasMessageContaining("missing");
   }
 
   @Test
   void parse_whenAnonymousWithoutScopeHeader_shouldGiveNoScopes() {
-    Scopes scopes = HeaderAllowedScopes.parse(values(), values(), true);
+    Scopes scopes = HeaderAllowedScopes.parse(values(), values(), true, true);
 
     assertThat(scopes).isEqualTo(new Scopes(false, Set.of(), Set.of()));
   }
 
   @Test
   void parse_whenAnonymousWithInvalidOrPoolOnlyHeader_shouldRefuse() {
-    assertThatThrownBy(() -> HeaderAllowedScopes.parse(values("x"), values(), true))
+    assertThatThrownBy(() -> HeaderAllowedScopes.parse(values("x"), values(), true, true))
         .isInstanceOf(ScopesMissingException.class);
-    assertThatThrownBy(() -> HeaderAllowedScopes.parse(values(), values(A.toString()), true))
+    assertThatThrownBy(() -> HeaderAllowedScopes.parse(values(), values(A.toString()), true, true))
         .isInstanceOf(ScopesMissingException.class);
   }
 
@@ -78,12 +80,35 @@ class HeaderAllowedScopesTest {
             List.of(A + ",,"),
             List.of("*," + A),
             List.of(A.toString(), B.toString()))) {
-      assertThatThrownBy(() -> HeaderAllowedScopes.parse(values(scope), values(), false))
+      assertThatThrownBy(() -> HeaderAllowedScopes.parse(values(scope), values(), false, false))
           .isInstanceOf(ScopesMissingException.class)
           .message()
           .doesNotContain("not-a-uuid");
     }
-    assertThatThrownBy(() -> HeaderAllowedScopes.parse(values(A.toString()), values("x"), false))
+    assertThatThrownBy(
+            () -> HeaderAllowedScopes.parse(values(A.toString()), values("x"), false, false))
+        .isInstanceOf(ScopesMissingException.class);
+  }
+
+  // #2806: APISIX does not forward an empty header that OPA returns
+  @Test
+  void parse_whenCallerOnOptionalRouteWithoutScopeHeader_shouldGiveNoScopesAndThePools() {
+    assertThat(HeaderAllowedScopes.parse(values(), values(), false, true))
+        .isEqualTo(new Scopes(false, Set.of(), Set.of()));
+    assertThat(HeaderAllowedScopes.parse(values(), values(A.toString()), false, true))
+        .isEqualTo(new Scopes(false, Set.of(), Set.of(A)));
+  }
+
+  @Test
+  void parse_whenCallerOnOptionalRouteWithInvalidHeader_shouldRefuse() {
+    assertThatThrownBy(() -> HeaderAllowedScopes.parse(values("x"), values(), false, true))
+        .isInstanceOf(ScopesMissingException.class);
+    assertThatThrownBy(() -> HeaderAllowedScopes.parse(values(), values("x"), false, true))
+        .isInstanceOf(ScopesMissingException.class);
+    assertThatThrownBy(
+            () ->
+                HeaderAllowedScopes.parse(
+                    values(A.toString(), B.toString()), values(), false, true))
         .isInstanceOf(ScopesMissingException.class);
   }
 

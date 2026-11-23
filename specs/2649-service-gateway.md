@@ -131,13 +131,13 @@ Feature: Service gateway with modules
     Then the caller gets 401
     And the access log does not contain the token
 
-  # AC-7 · SG-1 (changed on 2026-11-11: scopes from headers)
+  # AC-7 · SG-1 (changed on 2026-11-11: scopes from headers; changed on 2026-11-23: only routes with the access mode "authenticated", #2806)
   Scenario: The allowed scopes are missing or invalid
     Given the test module with a route that filters its result with the allowed scopes
-    When a request with a caller from APISIX and without the header "X-Allowed-Scope-Ids" reaches the route
+    When a request with a caller from APISIX and without the header "X-Allowed-Scope-Ids" reaches the route, and the route has the access mode "authenticated"
     Then the caller gets 403 and no data
     And the access log has an entry "rejected" with the correlation id
-    When the header "X-Allowed-Scope-Ids" or "X-Allowed-Pool-Ids" contains a value that is not a UUID, and is not "*" in "X-Allowed-Scope-Ids"
+    When the header "X-Allowed-Scope-Ids" or "X-Allowed-Pool-Ids" contains a value that is not a UUID, and is not "*" in "X-Allowed-Scope-Ids", on a route with any access mode
     Then the caller gets 403 and no data
 
   # AC-8 · SG-1
@@ -231,7 +231,7 @@ Feature: Service gateway with modules
     Then the caller gets the entry "B"
     When the caller adds a filter for "B" to the request with the scopes of "A" and "C"
     Then the caller still gets no entry "B"
-  # AC-18 · SG-1 (changed on 2026-11-11: scopes from headers; anonymous without scope header)
+  # AC-18 · SG-1 (changed on 2026-11-11: scopes from headers; anonymous without scope header; changed on 2026-11-23: caller without scope header, #2806)
   Scenario: A route with the access mode "optional"
     Given the test module with a route declared as optional
     When a request with a caller from APISIX reaches the route
@@ -241,6 +241,8 @@ Feature: Service gateway with modules
     And the caller gets only the entries of the scopes that APISIX gives for "anonymous"
     When a request without the header "X-Userinfo" and without the header "X-Allowed-Scope-Ids" reaches the route
     Then the module gets empty allowed scopes and the caller gets no entry of a scope
+    When a request with a caller from APISIX and without the header "X-Allowed-Scope-Ids" reaches the route
+    Then the module gets empty allowed scopes and the Data pools of the header "X-Allowed-Pool-Ids"
     When a request with a malformed "X-Userinfo" reaches the route
     Then the caller gets 401 and the module code is not called
 
@@ -316,14 +318,15 @@ Feature: Service gateway with modules
 - **Dependency of a module is down at start** (for example the database of a later metadata module): the gateway starts; readiness is "not ready" until the dependency answers. The core itself has no dependency; it has no connection to OPA.
 - **A module brings a route with the same path as the health endpoint:** the gateway does not start. The health path is reserved.
 - **OPA is slow or down:** APISIX denies the request (ADR 023); the gateway gets no request.
-- **Scope header missing or invalid** on a route whose module reads the scopes (the request did not come through APISIX and OPA, or OPA gave no scope header): 403 and no data, never an unfiltered result (AC-7). An empty header is valid and means "no scopes".
+- **Scope header missing or invalid** on a route whose module reads the scopes (the request did not come through APISIX and OPA, or OPA gave no scope header): 403 and no data, never an unfiltered result (AC-7). An empty header is valid and means "no scopes". On a route with the access mode `optional`, a missing scope header means "no scopes" (AC-18, #2806).
 - **Very many scopes:** the scope header grows with the scopes of the caller. The gateway accepts headers up to 256 KB (about 7,000 scope ids); above it the container answers 400. Accepted limit (Decision log, 2026-11-11).
 - **Write request to a route that a module declares as read-only:** 405, and the module code is not called.
 - **Write request with a decision that depends on the request content** (for example a move of a Dataset to another Data pool): APISIX gives the facts from the body to OPA (draft ADR civitas-connect/civitas-core/documentation#199). The module gives no facts to OPA.
 - **A module reads XML with an external entity or a DTD:** the hardened parser of the core rejects it with 400. Unit test in SG-1, because SG-1 has no XML route.
 - **Audit entry cannot be written** (for example the log output is blocked): the write request fails with 503 and the module code is not called. A write without an audit entry must not happen.
 - **Invalid or expired token on any module route:** APISIX answers 401. An invalid token never becomes anonymous access (AC-19).
-- **Anonymous request without a scope header** (OPA allowed the route for `anonymous` and, as for the open-data payload today, set no scope header): the module gets empty allowed scopes. With a caller, a missing scope header stays 403 (AC-7, AC-18).
+- **Anonymous request without a scope header** (OPA allowed the route for `anonymous` and, as for the open-data payload today, set no scope header): the module gets empty allowed scopes. With a caller, the same is true on a route with the access mode `optional`; on a route with the access mode `authenticated`, a missing scope header stays 403 (AC-7, AC-18).
+- **Empty header from OPA:** APISIX does not forward a header that OPA returns with an empty value. The gateway sees a missing header (#2806).
 - **Malformed `X-Userinfo` on a route with the access mode `optional`:** 401 from the core, never anonymous access (AC-18).
 - **A POST route declared as a read with a large body:** the body limit applies (AC-20).
 - **Configuration for a module that is not in the image:** the gateway does not start and names the value (AC-21), as for the switch.
@@ -514,6 +517,7 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 | 2026-11-20 | The transition of a node to unhealthy is APISIX behaviour and not an acceptance criterion of SG-2; the edge test shows it as information. In some runs APISIX 3.19 listed a checker with its node but sent no probe (root cause unknown); a node in the control API does not prove probes. The proof that APISIX checks the gateway is the count of `/health` requests at the gateway | Sixth verification of #413 (C6-1, X6-1): the case was not repeatable with the same test code. The check does not steer the traffic (Decision log, 2026-11-19), so a missing probe has no effect on routing | Developer (Andreas Linneweber) |
 | 2026-11-20 | The gateway runs only in the namespace that `apisix-routes.yaml` computes from the global values (`<instanceSlug>-service-gateway`, or `<instanceSlug>` with `singleNamespace`); the chart stops for another namespace | Ninth verification of #413 (X9-2): `apisix-routes.yaml` is rendered before the values of the component and cannot see an override of the namespace | Developer (Andreas Linneweber) |
 | 2026-11-20 | The render checks of upstream ids in the APISIX configuration (declaration in `apisix-upstreams.yaml`, one owner, `createdBy`, `ownerComponent`, the removal lists) protect against mistakes in the files of components and Add-ons. The environment of the Operator (environment values, `rawValues`) is trusted: it can override these checks, as it can override `routes` completely. Overrides of `ownerComponent` or of a route through the environment are accepted. Only the optional components of the list in `values/configuration/base-values.yaml.gotmpl` (today `service-gateway`) get the removal lists; the APISIX entries of another component or Add-on that leaves the list stay until the Operator deletes them, as before | Verifications 13 to 19 of #413 (X13-1 to C19-1, X19-1, X19-3): each lock against an override of the environment brought new edge cases (round 18: a regression, X18-1); an environment that can replace `routes` cannot be stopped by a check of route fields | Developer (Andreas Linneweber) |
+| 2026-11-23 | On a route with the access mode `optional`, a missing `X-Allowed-Scope-Ids` of a caller gives empty scopes; a present `X-Allowed-Pool-Ids` still gives the pools. On a route with the access mode `authenticated`, a missing scope header stays 403; an invalid value or a header sent twice stays 403 everywhere; an anonymous request with only a pool header stays 403. AC-7 and AC-18 changed | #2806: OPA returns an empty scope header for a caller without scopes, and APISIX (`opa` plugin, 3.19) does not forward an empty header, so signed-in callers got 403 on the metadata search. An `optional` route is open to `anonymous` with the same empty scopes, so the caller never sees more than OPA allowed and the result is never unfiltered. Not taken: APISIX forwards the empty value (unclear that nginx can, change also in the deployment), a marker value from OPA (new value in the contract; rule 4 also sets an empty header for routes of the portal backend). Open: a route with the access mode `authenticated` that filters with the scopes gets the same empty header from rule 4 for a caller with only pool grants; no such route exists today. Needs the approval of the product architect in the MR | Developer (Andreas Linneweber) |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->
@@ -570,7 +574,8 @@ None in SG-1. The access log contains the user id of an authenticated caller (L-
 
 - APISIX asks OPA (`civitas/authz/decision`) on every route to the gateway, also on `optional` routes without a token. OPA sets the headers `X-Allowed-Scope-Ids` (`*` for the whole Tenant, or scope ids separated by commas, or empty) and `X-Allowed-Pool-Ids` (pool ids; only when the caller has pool grants), and APISIX gives them upstream (`send_headers_upstream`). APISIX removes both headers when they come from outside (see 8).
 - The core reads the headers only when the module asks for the scopes, and gives the module a value with: `*` (all), the scope ids, the pool ids. The module never reads the headers itself.
-- Fail closed: with a caller, a missing `X-Allowed-Scope-Ids` gives 403 and no data (AC-7); for `anonymous` it gives empty scopes (AC-18). A value that is not a UUID (and not `*` in `X-Allowed-Scope-Ids`) gives 403 for every caller. An empty header is valid: no scopes, an empty result. A missing `X-Allowed-Pool-Ids` means no pools.
+- Fail closed: on a route with the access mode `authenticated`, a missing `X-Allowed-Scope-Ids` gives 403 and no data (AC-7). On a route with the access mode `optional`, it gives empty scopes, for `anonymous` and for a caller; a caller keeps the pools of `X-Allowed-Pool-Ids` (AC-18, #2806). A value that is not a UUID (and not `*` in `X-Allowed-Scope-Ids`) gives 403 for every caller. An empty header is valid: no scopes, an empty result. A missing `X-Allowed-Pool-Ids` means no pools.
+- APISIX does not forward a header that OPA returns with an empty value (`opa` plugin, APISIX 3.19). So an empty header from OPA reaches the gateway as a missing header (#2806).
 - Anonymous caller: OPA decides whether `anonymous` may call the route (permission map). It can set scopes for `anonymous`; usually it sets none, as for the open-data payload today. Which entries of a list are open is a fact of each entry; the module shows an anonymous caller only open entries, as its spec defines (for metadata: `openDataAccess`, O-04).
 - OPA down or slow: APISIX denies the request; the gateway gets no request.
 - Size: the header grows with the number of scopes. The gateway accepts 256 KB of headers (about 7,000 scope ids); above it the container answers 400, in the format of the route. Tomcat keeps a buffer of this size per connection, so the limit is not higher (accepted limit, Decision log 2026-11-11).
@@ -986,6 +991,7 @@ Open Low findings after round 8 (section 13): X6-1, C6-1, C6-4, C6-5, C6-6, C6-7
 - **Documentation:** `service-gateway/README.md` and `service-gateway/docs/adding-a-module.md` describe the scope headers.
 - **Anonymous without scope header** (second refinement of 2026-11-11): `HeaderAllowedScopes` gives empty scopes when the request has no caller and neither scope header nor pool header; with a caller, or with only a pool header, it stays 403. Tests: `HeaderAllowedScopesTest#parse_whenAnonymous…`, `GatewayRoutesTest#optionalRoute_…` (anonymous without header 200 and no entry, caller without header 403). 102 tests, all green.
 - **Verification round 11** (C11-1, X11-1, C11-2, X11-2): access mode `public` and `RouteDescriptor.Builder#publicAccess()` removed; `CallerResolver#forLog` no longer needs the mode; `/health`, the probe routes and the test routes `/v1/test/public`, `/v1/test/public/new` and `/v1/test/cond/open` are `optional` (the paths stay). `server.max-http-request-header-size` is 256 KB; a header above it gives 400 (test with 300,000 bytes); new test `GatewayRoutesTest#scopes_whenVeryManyScopes_shouldStillFilter` (5,000 scope ids). The AC-11 test now proves that an optional route keeps a sent caller. Texts of spec, README and guide corrected. 103 tests, all green.
+- **Empty header from OPA** (#2806, 2026-11-23): `HeaderAllowedScopes.parse` takes the access mode of the route. On an `optional` route, a caller without scope header gets empty scopes with the pools of its pool header; on an `authenticated` route it stays 403. Tests: `HeaderAllowedScopesTest` (caller on an optional route: without header, with pool header only, invalid values), `GatewayRoutesTest#optionalRoute_…` (caller without header 200 and no entry, caller with pool header only sees `B`).
 - **Not in SG-1:** the permission map entries and the Rego that allow the gateway routes (also for `anonymous`) and set the scope headers (first module); the one plugin configuration with `unauth_action: pass`, `opa` and `send_headers_upstream` on every module route and the removal of the headers from outside (SG-2, AC-16, AC-19).
 - **Verification:** section 13 describes the state before this change. #2649 needs a new `/verify`.
 
