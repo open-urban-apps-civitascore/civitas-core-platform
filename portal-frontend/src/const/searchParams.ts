@@ -5,6 +5,7 @@ export const QUERY_PARAMS = {
   search: 'q',
   tabValue: 'tab',
   subTabValue: 'subtab',
+  versionId: 'version',
 } as const
 
 /** The backend caps every page at this size (spring.data.web.pageable.max-page-size). */

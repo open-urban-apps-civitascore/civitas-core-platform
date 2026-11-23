@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom'
 
-import { vi } from 'vitest'
+import { beforeEach, vi } from 'vitest'
 
 // Object.groupBy was added in Node.js 21; polyfill for Node 20 test environments
 if (!('groupBy' in Object)) {
@@ -37,3 +37,8 @@ vi.mock('@/contexts/unsaved-changes/UnsavedChangesContext', () => ({
 vi.mock('@/hooks/use-register-unsaved-changes', () => ({
   useRegisterUnsavedChanges: vi.fn(),
 }))
+
+// Every test starts with an empty URL.
+beforeEach(() => {
+  if (typeof window !== 'undefined') window.history.replaceState(null, '', '/')
+})

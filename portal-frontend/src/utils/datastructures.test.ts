@@ -18,8 +18,8 @@ import {
   buildSessionFromVersion,
   buildValidatedVersionModel,
   getDatastructureFieldOptions,
+  getDatastructureVersionHref,
   mapDatastructuresApiToListData,
-  mapDatastructureVersionApiToFormData,
   mapDatastructureVersionFormToApiData,
   parseDatastructureVersionFormData,
   sortVersionsDesc,
@@ -288,12 +288,6 @@ describe('a version with no stored model', () => {
 
     expect(row.versionNumber).toBe('1.0.0')
   })
-
-  it('maps to an empty version on the form, so the placeholder shows', () => {
-    const form = mapDatastructureVersionApiToFormData(createVersionDetail({ version: null }))
-
-    expect(form.version).toBe('')
-  })
 })
 
 describe('sortVersionsDesc', () => {
@@ -332,35 +326,6 @@ describe('sortVersionsDesc', () => {
     const result = sortVersionsDesc([olderDraft, newerDraft])
 
     expect(result.map(version => version.id)).toEqual(['draft2', 'draft1'])
-  })
-})
-
-describe('mapDatastructureVersionApiToFormData', () => {
-  it('maps api version details to form data', () => {
-    const version = createVersionDetail()
-
-    const result = mapDatastructureVersionApiToFormData(version)
-
-    expect(result).toEqual({
-      id: version.id,
-      version: version.version,
-      description: version.description,
-      dataStructureVersionStatus: version.dataStructureVersionStatus,
-      dataStructureVersionSource: version.dataStructureVersionSource,
-      modelName: version.modelName,
-      nodes: version.styles?.nodes ?? [],
-      edges: version.styles?.edges ?? [],
-    })
-  })
-
-  it('maps null description and styles to safe defaults', () => {
-    const version = createVersionDetail({ description: null, styles: null })
-
-    const result = mapDatastructureVersionApiToFormData(version)
-
-    expect(result.description).toBe('')
-    expect(result.nodes).toEqual([])
-    expect(result.edges).toEqual([])
   })
 })
 
@@ -606,7 +571,7 @@ describe('buildSessionFromVersion', () => {
     })
   })
 
-  it('reads the retired Json type of a stored drawing as String, in the session and in the form', () => {
+  it('reads the retired Json type of a stored drawing as String in the session', () => {
     const element = {
       id: 'n1',
       name: 'Observation',
@@ -624,15 +589,10 @@ describe('buildSessionFromVersion', () => {
     }
     const version = createVersionDetail({ styles: drawn as never })
 
-    for (const node of [
-      buildSessionFromVersion(version).diagram.nodes[0],
-      mapDatastructureVersionApiToFormData(version).nodes[0],
-    ]) {
-      expect(node.data.element).toMatchObject({
-        attributes: [{ name: 'resultQuality', type: 'String' }],
-        operations: [{ returnType: 'String', parameters: [{ type: 'String' }] }],
-      })
-    }
+    expect(buildSessionFromVersion(version).diagram.nodes[0].data.element).toMatchObject({
+      attributes: [{ name: 'resultQuality', type: 'String' }],
+      operations: [{ returnType: 'String', parameters: [{ type: 'String' }] }],
+    })
     // The stored data changes on the next save, not on reading it.
     expect(element.attributes[0].type).toBe('Json')
   })
@@ -1035,5 +995,11 @@ describe('versionStatusChangeErrorMessage', () => {
     ['for any other reason', new Error('request failed'), 'errors.statusChangeError'],
   ])('explains a status change that failed %s', (_case, error, message) => {
     expect(versionStatusChangeErrorMessage(error, translate, translate)).toBe(message)
+  })
+})
+
+describe('getDatastructureVersionHref', () => {
+  it('opens the structure definition tab of the data structure with the version', () => {
+    expect(getDatastructureVersionHref('ds-1', 'v-1')).toBe('/datastructures/ds-1?tab=structureDefinition&version=v-1')
   })
 })

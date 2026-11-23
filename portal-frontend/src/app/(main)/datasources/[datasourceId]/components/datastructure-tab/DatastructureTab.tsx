@@ -2,20 +2,17 @@ import { RowSelectionState } from '@tanstack/react-table'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
 
-import {
-  defaultDatastructureVersionFormData,
-  useDatastructureVersion,
-} from '@/app/(main)/datastructures/[datastructureId]/(versions)/hooks/useDatastructureVersion'
 import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
 import type { VersionInfoSectionProps } from '@/components/datastructure-editor/components/info-panel/VersionInfoSection'
 import { DatastructureEditor } from '@/components/datastructure-editor/DatastructureEditor'
+import { useMultiSessionManager } from '@/components/datastructure-editor/hooks/use-multi-session-manager'
 import { GuardedLink } from '@/components/guarded-link/GuardedLink'
 import { InfoBox } from '@/components/text-box/TextBox'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructureVersion } from '@/types/datastructures'
-import { mapDatastructureVersionApiToFormData } from '@/utils/datastructures'
+import { buildSessionFromVersion } from '@/utils/datastructures'
 
 import { DataModelImportModal } from './DataModelImportModal'
 
@@ -72,15 +69,13 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
     }
   }, [selectedDatastructureVersionId, canReadSelectedDatastructure, datastructureVersionData?.data])
 
-  const { modelSessionManager, resetFormAndSession } = useDatastructureVersion({
-    datastructureId: selectedDatastructureId || '',
-    version: datastructureVersion,
-    isCreateMode: false,
-  })
+  const [initialSession] = useState(() => buildSessionFromVersion(null))
+  const modelSessionManager = useMultiSessionManager({ initialSession })
+  const { activeSessionId, activeSession, setSession } = modelSessionManager
 
   useEffect(() => {
-    if (!datastructureVersion) resetFormAndSession(defaultDatastructureVersionFormData, null)
-    else resetFormAndSession(mapDatastructureVersionApiToFormData(datastructureVersion), datastructureVersion)
+    if (!activeSessionId) return
+    setSession(activeSessionId, buildSessionFromVersion(datastructureVersion, activeSessionId, activeSession?.created))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datastructureVersion])
 

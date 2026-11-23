@@ -110,7 +110,8 @@ describe('NodePropertyEditor view', () => {
     isReadOnly = true
     renderEditor(node({}))
 
-    expect(screen.getByLabelText('Name*')).toBeDisabled()
+    // A field that cannot be changed is not marked as required.
+    expect(screen.getByLabelText('Name')).toBeDisabled()
     expect(screen.getByLabelText('Description')).toBeDisabled()
     expect(rootSwitch()).toBeDisabled()
     expect(screen.getByText(messages.datastructureEditor.inspector.readOnlyNotice)).toBeInTheDocument()

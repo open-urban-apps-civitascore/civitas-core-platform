@@ -79,7 +79,7 @@ export const VersionInfoSection = (props: VersionInfoSectionProps) => {
         <Label htmlFor="version-info-description" className="gap-0 font-semibold">
           {t('description')}
           {/* Required for the status Available. */}
-          <span className="ml-1 text-red-500">*</span>
+          {!isDescriptionDisabled && <span className="ml-1 text-red-500">*</span>}
         </Label>
         <Textarea
           id="version-info-description"

@@ -19,6 +19,7 @@ import { CONNECTOR_TYPES } from '@/const/connectors'
 import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
 import { cn } from '@/lib/utils'
 import { type Datasource, isConnectorReadable } from '@/types/datasources'
+import { getDatastructureVersionHref } from '@/utils/datastructures'
 
 import { useDatastructureVersionInfo } from '../../../_hooks/use-datastructure-version-info'
 import { usePipelineDatasources } from '../../../_hooks/use-pipeline-datasources'
@@ -172,7 +173,7 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({ data, onUpdate
                 size="sm"
                 onClick={() =>
                   window.open(
-                    `/datastructures/${dataStructureVersion.dataStructureId}/${dataStructureVersion.id}`,
+                    getDatastructureVersionHref(dataStructureVersion.dataStructureId, dataStructureVersion.id),
                     '_blank',
                   )
                 }

@@ -75,7 +75,7 @@ export const NodePropertyEditor: React.FC<NodePropertyEditorProps> = ({
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={nameId} className="gap-0">
             {t('element.name')}
-            <span className="ml-1 text-red-500">*</span>
+            {!isReadOnly && <span className="ml-1 text-red-500">*</span>}
           </Label>
           <Input
             id={nameId}

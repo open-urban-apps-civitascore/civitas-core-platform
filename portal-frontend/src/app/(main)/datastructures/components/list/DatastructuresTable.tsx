@@ -23,6 +23,7 @@ import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructuresListData } from '@/types/datastructures'
 import { TableProps } from '@/types/table'
+import { getDatastructureVersionHref } from '@/utils/datastructures'
 import { resolveUpdater } from '@/utils/table'
 
 interface DatastructuresTableProps extends TableProps<DatastructuresListData> {
@@ -65,7 +66,9 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
       header: ({ column }) => <SortableTableHeader column={column} title={t('tableHeaders.name')} />,
       cell: ({ row }: CellContext<DatastructuresListData, unknown>) => {
         const href =
-          row.depth === 0 ? `datastructures/${row.original.id}` : `datastructures/${row.parentId}/${row.original.id}`
+          row.depth === 0
+            ? `datastructures/${row.original.id}`
+            : getDatastructureVersionHref(row.parentId as string, row.original.id)
         return (
           <ExpanderCell row={row} className="font-medium">
             <LinkCell

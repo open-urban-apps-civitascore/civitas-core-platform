@@ -37,6 +37,15 @@ describe('VersionInfoSection', () => {
     expect(screen.getByLabelText('description*')).toBe(screen.getByRole('textbox'))
   })
 
+  it.each([
+    ['without a callback', { onDescriptionChange: undefined }],
+    ['when read-only', { isDescriptionReadOnly: true }],
+  ])('does not mark the description as required %s', (_case, overrides) => {
+    render(<VersionInfoSection {...propsOf(overrides)} />)
+
+    expect(screen.getByLabelText('description')).toBe(screen.getByRole('textbox'))
+  })
+
   it('shows the name of the data structure only when it is given', () => {
     const { rerender } = render(<VersionInfoSection {...propsOf()} />)
     expect(screen.queryByText('datastructure')).not.toBeInTheDocument()

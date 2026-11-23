@@ -17,6 +17,7 @@ import { hasInvalidNamesInDiagram } from '@/components/datastructure-editor/serv
 import { rootFailureMessage } from '@/components/datastructure-editor/services/rootFailureMessage'
 import { isLoadedSession } from '@/components/datastructure-editor/services/sessionService'
 import type { DiagramSession, DirtyField, LoadedDiagramSession } from '@/components/datastructure-editor/types/session'
+import { QUERY_PARAMS } from '@/const/searchParams'
 import {
   type Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
@@ -38,6 +39,7 @@ import {
   versionStatusChangeErrorMessage,
 } from '@/utils/datastructures'
 import { isResourceInUseError } from '@/utils/errors'
+import { replaceSearchParam } from '@/utils/searchParams'
 
 interface UseDatastructureEditorInput {
   datastructure: Datastructure
@@ -200,8 +202,11 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
 
   const firstSessionId = sessions[0]?.id
   useEffect(() => {
-    if (!activeSessionId && firstSessionId) switchToSession(firstSessionId)
-  }, [activeSessionId, firstSessionId, switchToSession])
+    if (activeSessionId || !firstSessionId) return
+    const requestedId = new URLSearchParams(window.location.search).get(QUERY_PARAMS.versionId)
+    const hasRequestedSession = sessions.some(session => session.id === requestedId)
+    switchToSession(hasRequestedSession && requestedId ? requestedId : firstSessionId)
+  }, [activeSessionId, firstSessionId, sessions, switchToSession])
 
   const isActiveSessionReady = activeSession?.isLoaded === true
   const query = useGetDatastructureVersion({
@@ -237,6 +242,12 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     (versionId: string) => !summaryById[versionId] && !pendingServerIds.has(versionId),
     [pendingServerIds, summaryById],
   )
+
+  // A URL change during a save discards the refresh that follows it.
+  useEffect(() => {
+    if (!isEnabled || isSaveInProgress || !activeSessionId || isNewVersion(activeSessionId)) return
+    replaceSearchParam(QUERY_PARAMS.versionId, activeSessionId)
+  }, [isEnabled, isSaveInProgress, activeSessionId, isNewVersion])
 
   const getVersionMetadata = useCallback((versionId: string) => metadata[versionId] ?? NEW_VERSION_METADATA, [metadata])
 

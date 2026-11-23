@@ -12,6 +12,7 @@ import type { Translate } from '@/components/datastructure-editor/services/rootF
 import { createEmptySession } from '@/components/datastructure-editor/services/sessionService'
 import { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import type { DirtyField, LoadedDiagramSession } from '@/components/datastructure-editor/types/session'
+import { QUERY_PARAMS } from '@/const/searchParams'
 import { DataStructureDraftSchema } from '@/generated/core'
 import { SelectOption } from '@/types/common'
 import {
@@ -93,18 +94,6 @@ export const mapDatastructuresApiToListData = (datastructures: Datastructure[]):
   })
 }
 
-export const mapDatastructureVersionApiToFormData = (version: DatastructureVersion): DatastructureVersionFormData => ({
-  id: version.id,
-  version: version.version ?? '',
-  description: version.description || '',
-  dataStructureVersionStatus: version.dataStructureVersionStatus,
-  dataStructureVersionSource: version.dataStructureVersionSource,
-  modelName: version.modelName,
-  // The nodes the editor opens, so a type retired since the save does not set the form apart from them.
-  nodes: (version.styles && withCurrentTypes(version.styles).nodes) || [],
-  edges: version.styles?.edges || [],
-})
-
 export const mapDatastructureVersionFormToApiData = (
   version: DatastructureVersionFormData,
   sessionDiagram: DatastructureDiagram | null,
@@ -132,9 +121,6 @@ export const parseDatastructureVersionFormData = (values: DatastructureVersionFo
     ? DatastructureVersionFormDraftSchema.safeParse(values)
     : DatastructureVersionFormAvailableSchema.safeParse(values)
 }
-
-export const containsNonStatusField = (fieldsToUpdate: Partial<DatastructureVersionFormData>) =>
-  Object.keys(fieldsToUpdate).some(key => key !== 'dataStructureVersionStatus')
 
 /**
  * The diagram of a version, drawn or derived.
@@ -224,4 +210,12 @@ export const versionStatusChangeErrorMessage = (error: unknown, tVersions: Trans
     return tVersions('errors.modelMemberUnreachableError', { names: unreachableMembers.join(', ') })
   }
   return tCommon('errors.statusChangeError')
+}
+
+export const getDatastructureVersionHref = (datastructureId: string, versionId: string): string => {
+  const params = new URLSearchParams({
+    [QUERY_PARAMS.tabValue]: 'structureDefinition',
+    [QUERY_PARAMS.versionId]: versionId,
+  })
+  return `/datastructures/${datastructureId}?${params.toString()}`
 }

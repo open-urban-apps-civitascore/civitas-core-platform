@@ -132,7 +132,7 @@ export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge, is
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={typeId} className="gap-0">
             {t('type')}
-            <span className="ml-1 text-red-500">*</span>
+            {!isReadOnly && <span className="ml-1 text-red-500">*</span>}
           </Label>
           <Select
             value={relationship.type}

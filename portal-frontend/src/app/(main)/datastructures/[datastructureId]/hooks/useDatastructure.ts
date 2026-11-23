@@ -3,14 +3,15 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { AxiosError } from 'axios'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 
 import { useUpdateDatastructure } from '@/app/services/api/datastructures/clientRequests'
 import { GroupRoleAssignmentTable } from '@/components/access-management/AccessManagementTable'
+import { QUERY_PARAMS } from '@/const/searchParams'
 import { useError } from '@/hooks/use-error'
 import {
   Datastructure,
@@ -22,8 +23,16 @@ import {
 import { hasAssignmentChanges, mapGroupRoleAssignmentsToApiPayload } from '@/utils/assignments'
 import { mapDatastructureApiToFormData } from '@/utils/datastructures'
 import { isResourceInUseError } from '@/utils/errors'
+import { replaceSearchParam } from '@/utils/searchParams'
 
 import { tabs } from '../components/DatastructureOverview'
+
+const initialTab = (searchParams: URLSearchParams): DatastructureTab => {
+  const requestedTab = tabs.find(tab => tab.value === searchParams.get(QUERY_PARAMS.tabValue))
+  if (requestedTab) return requestedTab.value
+  if (searchParams.has(QUERY_PARAMS.versionId)) return 'structureDefinition'
+  return tabs[0].value
+}
 
 interface UseDatastructureProps {
   datastructure: Datastructure
@@ -37,7 +46,13 @@ export const useDatastructure = ({ datastructure, assignedGroups, initialAssignm
   const t = useTranslations('datastructures')
   const tCommon = useTranslations('common')
   const { handleFormValidationError } = useError()
-  const [selectedTab, setSelectedTab] = useState(tabs[0].value)
+  const searchParams = useSearchParams()
+  const [selectedTab, setSelectedTabState] = useState(() => initialTab(searchParams))
+
+  const setSelectedTab = useCallback((tab: DatastructureTab) => {
+    setSelectedTabState(tab)
+    replaceSearchParam(QUERY_PARAMS.tabValue, tab)
+  }, [])
 
   const defaultValues = useMemo<DatastructureFormData>(
     () => mapDatastructureApiToFormData(datastructure),

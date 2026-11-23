@@ -29,8 +29,6 @@ export type DatastructureStatusType = (typeof DATASTRUCTURE_STATUS_TYPES)[keyof 
 
 export type DatastructureTab = 'basicInfo' | 'structureDefinition' | 'accessManagement'
 
-export type DatastructureVersionTab = 'structure' | 'versionInfo'
-
 export const DATASTRUCTURE_VERSION_SOURCE = {
   OWN: 'OWN',
 } as const

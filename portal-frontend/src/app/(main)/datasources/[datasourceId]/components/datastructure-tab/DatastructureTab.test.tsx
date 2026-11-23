@@ -4,6 +4,7 @@ import { ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
+import { cls, diagram } from '@/test-support/datastructureFixtures'
 import { AssignmentScope } from '@/types/assignments'
 import { MeAssignment, PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructureVersion } from '@/types/datastructures'
@@ -55,16 +56,6 @@ const readAssignment = (scopeType: AssignmentScope, scopeId: string | null) => (
   scopeId,
   permissions: [PERMISSION_NAMES.DATASTRUCTURE_READ],
 })
-
-vi.mock('@/app/(main)/datastructures/[datastructureId]/(versions)/hooks/useDatastructureVersion', () => ({
-  defaultDatastructureVersionFormData: {},
-  useDatastructureVersion: () => ({
-    modelSessionManager: null,
-    hasUserChanges: false,
-    resetToInitialState: vi.fn(),
-    resetFormAndSession: vi.fn(),
-  }),
-}))
 
 const defaultProps: ComponentProps<typeof DatastructureTab> = {
   datasourceTitle: 'Test Datasource',
@@ -157,6 +148,27 @@ describe('DatastructureTab', () => {
     expect(within(panel).getByTestId('statusBadge')).toHaveTextContent(/^status.AVAILABLE$/)
     expect(screen.queryByTestId('bottomBar')).not.toBeInTheDocument()
     expect(screen.queryByTestId('datastructureVersionInfo')).not.toBeInTheDocument()
+  })
+
+  it('shows the model of the assigned version on the canvas and replaces it when another version is assigned', () => {
+    const versionWith = (id: string, className: string): DatastructureVersion => ({
+      ...mockVersion,
+      id,
+      styles: diagram('Model', [cls(`${id}-class`, className, [])], []),
+    })
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: versionWith('version-1', 'Sensor') } })
+    const { rerender } = renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
+    expect(screen.getByText('Sensor')).toBeInTheDocument()
+
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: versionWith('version-2', 'Station') } })
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <DatastructureTab {...defaultProps} selectedVersionId="datastructure-1/version-2" />
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByText('Station')).toBeInTheDocument()
+    expect(screen.queryByText('Sensor')).not.toBeInTheDocument()
   })
 
   it('shows the name of the data structure in the version information', () => {

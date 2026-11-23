@@ -241,7 +241,7 @@ describe('EdgePropertyEditor delete and read-only', () => {
     isReadOnly = true
     renderEditor(sensorsOfStation())
 
-    expect(screen.getByRole('combobox', { name: 'Relation type *' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Relation type' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Swap direction' })).toBeDisabled()
     expect(screen.getByRole('combobox', { name: 'Cardinality' })).toBeDisabled()
     expect(screen.getByLabelText('Role')).toBeDisabled()

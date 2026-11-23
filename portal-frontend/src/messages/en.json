@@ -1502,25 +1502,10 @@
     }
   },
   "datastructureVersions": {
-    "newVersion": "New Version",
-    "tabs": {
-      "structure": "Structure Definition",
-      "versionInfo": "Version Information"
-    },
-    "versionInfo": {
-      "title": "Version Information",
-      "versionNumber": "Version Number",
-      "versionNumberPlaceholder": "Assigned when the model is saved",
-      "description": "Version Description",
-      "source": "Source",
-      "builtFrom": "Built from"
-    },
     "source": {
       "OWN": "Own"
     },
     "messages": {
-      "createSuccess": "The version of the Data structure has been successfully created.",
-      "updateSuccess": "The version of the data has been successfully updated.",
       "duplicateSuccess": "The version has been successfully duplicated.",
       "versionsSaved": "The changed versions have been saved.",
       "isAvailableModelHint": "The version information and the structure definition can not be edited since this version already has the status 'Available'."
@@ -1531,7 +1516,6 @@
       "deletionError": "An error occurred while deleting the Data structure version.",
       "inUseError": "This version is still used by a Data source or data storage.",
       "versionNotSaved": "{version} cannot be saved: {reason}",
-      "saveInvalidModel": "The version cannot be saved: {reason}",
       "modelRootMissingError": "The version cannot be set to \"Available\" because its saved model has no root class. Mark the root class in the diagram, save the version, then set it to \"Available\".",
       "modelMemberUnreachableError": "The version cannot be set to \"Available\" because these classes are not connected to the root class: {names}. Connect them to the root class or remove them, save the version, then set it to \"Available\"."
     },

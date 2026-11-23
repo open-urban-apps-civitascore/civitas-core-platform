@@ -275,6 +275,25 @@ describe('DatastructuresTable', () => {
     expect(within(topLevelRow).getByTestId('countBadge')).toHaveTextContent(/^0$/)
   })
 
+  it('links a data structure to its page and a version to its tab in the editor', () => {
+    const [datastructure] = mockDatastructures
+    renderTable({
+      ...defaultProps,
+      datastructures: [{ ...datastructure, versions: [createVersion('11')] }],
+      rowCount: 1,
+    })
+
+    const [topLevelRow] = screen.getAllByRole('row').slice(1)
+    expandRow(topLevelRow)
+
+    const [, , subRow] = screen.getAllByRole('row')
+    expect(within(topLevelRow).getByRole('link')).toHaveAttribute('href', `datastructures/${datastructure.id}`)
+    expect(within(subRow).getByRole('link')).toHaveAttribute(
+      'href',
+      `/datastructures/${datastructure.id}?tab=structureDefinition&version=00000000-0000-0000-0000-000000000011`,
+    )
+  })
+
   it('shows no version count on a version row', () => {
     const [datastructure] = mockDatastructures
     renderTable({

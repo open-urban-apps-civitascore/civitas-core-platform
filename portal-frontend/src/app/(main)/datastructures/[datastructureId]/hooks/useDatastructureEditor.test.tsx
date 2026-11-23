@@ -291,6 +291,73 @@ describe('useDatastructureEditor', () => {
     await waitFor(() => expect(result.current.isActiveSessionReady).toBe(true))
   })
 
+  describe('version in the URL', () => {
+    const versionInUrl = () => new URLSearchParams(window.location.search).get('version')
+
+    it('opens the version from the URL', async () => {
+      window.history.replaceState(null, '', '/datastructures/ds-1?tab=structureDefinition&version=v1')
+
+      const { result } = renderEditorHook(twoVersions)
+
+      await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v1'))
+      await respond('v1')
+      expect(requestedVersionIds()).toEqual(['v1'])
+    })
+
+    it('opens the first tab for an unknown version', async () => {
+      window.history.replaceState(null, '', '/datastructures/ds-1?version=gone')
+
+      const { result } = renderEditorHook(twoVersions)
+
+      await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v2'))
+    })
+
+    it('writes the active version into the URL and keeps the other parameters', async () => {
+      window.history.replaceState(null, '', '/datastructures/ds-1?mode=edit&tab=structureDefinition')
+      const { result } = renderEditorHook(twoVersions)
+      await waitFor(() => expect(versionInUrl()).toBe('v2'))
+
+      act(() => result.current.selectVersion('v1'))
+
+      await waitFor(() => expect(versionInUrl()).toBe('v1'))
+      expect(window.location.pathname).toBe('/datastructures/ds-1')
+      expect(new URLSearchParams(window.location.search).get('mode')).toBe('edit')
+      expect(new URLSearchParams(window.location.search).get('tab')).toBe('structureDefinition')
+    })
+
+    it('writes no version while the versions tab is not shown', async () => {
+      const { result } = renderEditorHook(twoVersions, { isEnabled: false })
+
+      await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v2'))
+      expect(versionInUrl()).toBeNull()
+    })
+
+    it('writes no version while a save is in progress and writes it afterwards', async () => {
+      const { result, rerender } = renderEditorHook(twoVersions)
+      await waitFor(() => expect(versionInUrl()).toBe('v2'))
+
+      rerender({ isEnabled: true, datastructure: twoVersions, isSaveLocked: true })
+      act(() => result.current.selectVersion('v1'))
+      await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v1'))
+      expect(versionInUrl()).toBe('v2')
+
+      rerender({ isEnabled: true, datastructure: twoVersions, isSaveLocked: false })
+      await waitFor(() => expect(versionInUrl()).toBe('v1'))
+    })
+
+    it('writes no id of a new tab into the URL', async () => {
+      const { result } = renderEditorHook(twoVersions)
+      await waitFor(() => expect(versionInUrl()).toBe('v2'))
+
+      act(() => result.current.startEmptyVersion())
+
+      await waitFor(() =>
+        expect(result.current.isNewVersion(result.current.sessionManager.activeSessionId!)).toBe(true),
+      )
+      expect(versionInUrl()).toBe('v2')
+    })
+  })
+
   it('loads the active session once it is enabled', async () => {
     const { result, rerender } = renderEditorHook(twoVersions, { isEnabled: false })
     await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v2'))
