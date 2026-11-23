@@ -11,6 +11,8 @@ package de.civitascore.configadapter.nifi.flow;
 
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.HTTP_ELEMENT;
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.MAPPINGS;
+import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.READINGS_API_CALL_ID;
+import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.STATIONS_API_CALL_ID;
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.encrypted;
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.graphWithHttpSource;
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.httpSource;
@@ -69,7 +71,8 @@ class FlowDeploymentPlannerHttpSourceTest {
 
   private FatalAdapterException refusal(
       Datasource source, Map<String, Map<String, Object>> artifacts) {
-    return assertThrows(FatalAdapterException.class, () -> plan("stations", source, artifacts));
+    return assertThrows(
+        FatalAdapterException.class, () -> plan(STATIONS_API_CALL_ID, source, artifacts));
   }
 
   private static Map<String, Map<String, Object>> artifactsWithDataStructure(
@@ -117,7 +120,7 @@ class FlowDeploymentPlannerHttpSourceTest {
 
   @Test
   void flowCallsTheApiCallThatTheSourceNodeNames() throws Exception {
-    JsonNode properties = httpProcessor(plan("stations", null)).path("properties");
+    JsonNode properties = httpProcessor(plan(STATIONS_API_CALL_ID, null)).path("properties");
 
     assertEquals("https://api.example.org/v1", properties.path("Base URL").asText());
     assertEquals("NONE", properties.path("Authentication Type").asText());
@@ -142,11 +145,12 @@ class FlowDeploymentPlannerHttpSourceTest {
             "headers", List.of(Map.of("name", "Content-Type", "value", "application/json")),
             "body", "{\"status\": \"active\"}");
     Map<String, Object> stored = new LinkedHashMap<>(search);
-    stored.put("id", "stations");
+    stored.put("id", STATIONS_API_CALL_ID);
     Datasource source = httpSource(null);
     source.handleUnknownProperty("apiCalls", List.of(stored));
 
-    JsonNode properties = httpProcessor(plan("stations", source, MAPPINGS)).path("properties");
+    JsonNode properties =
+        httpProcessor(plan(STATIONS_API_CALL_ID, source, MAPPINGS)).path("properties");
 
     assertEquals(mapper.valueToTree(search), mapper.readTree(properties.path("API Call").asText()));
   }
@@ -158,7 +162,7 @@ class FlowDeploymentPlannerHttpSourceTest {
         "apiCalls",
         List.of(
             Map.of(
-                "id", "stations",
+                "id", STATIONS_API_CALL_ID,
                 "name", "stations",
                 "method", "POST",
                 "path", "/stations",
@@ -172,7 +176,7 @@ class FlowDeploymentPlannerHttpSourceTest {
 
   @Test
   void recordSchemaIsTheDataStructureThatTheDataSourceNames() throws Exception {
-    JsonNode properties = httpProcessor(plan("stations", null)).path("properties");
+    JsonNode properties = httpProcessor(plan(STATIONS_API_CALL_ID, null)).path("properties");
 
     assertEquals(
         mapper.valueToTree(MAPPINGS.get(HTTP_ELEMENT)),
@@ -190,7 +194,7 @@ class FlowDeploymentPlannerHttpSourceTest {
         List.of(
             Map.of(
                 "id",
-                "stations",
+                STATIONS_API_CALL_ID,
                 "name",
                 "stations",
                 "path",
@@ -200,7 +204,8 @@ class FlowDeploymentPlannerHttpSourceTest {
     Map<String, Map<String, Object>> artifacts = new LinkedHashMap<>(MAPPINGS);
     artifacts.put(callElement, callStructure);
 
-    JsonNode properties = httpProcessor(plan("stations", source, artifacts)).path("properties");
+    JsonNode properties =
+        httpProcessor(plan(STATIONS_API_CALL_ID, source, artifacts)).path("properties");
 
     assertEquals(
         mapper.valueToTree(callStructure),
@@ -248,8 +253,9 @@ class FlowDeploymentPlannerHttpSourceTest {
 
   @Test
   void stopOfTheProcessorEndsInTheStopSinkThroughAStopStamp() throws Exception {
-    JsonNode flow = mapper.readTree(plan("stations", null).snapshotJson());
-    String processorId = httpProcessor(plan("stations", null)).path("identifier").asText();
+    JsonNode flow = mapper.readTree(plan(STATIONS_API_CALL_ID, null).snapshotJson());
+    String processorId =
+        httpProcessor(plan(STATIONS_API_CALL_ID, null)).path("identifier").asText();
     JsonNode stopSink = processorNamed(flow, NifiRestClient.STOP_SINK);
 
     List<JsonNode> toStamp = connectionsFrom(flow, processorId, "\"stop\"");
@@ -270,7 +276,7 @@ class FlowDeploymentPlannerHttpSourceTest {
         stopSink.path("identifier").asText(),
         toSink.getFirst().path("destination").path("id").asText());
     assertFalse(
-        httpProcessor(plan("stations", null))
+        httpProcessor(plan(STATIONS_API_CALL_ID, null))
             .path("autoTerminatedRelationships")
             .toString()
             .contains("stop"));
@@ -278,7 +284,7 @@ class FlowDeploymentPlannerHttpSourceTest {
 
   @Test
   void stopSinkLogsTheCauseAtErrorWithoutAPrefix() throws Exception {
-    JsonNode flow = mapper.readTree(plan("stations", null).snapshotJson());
+    JsonNode flow = mapper.readTree(plan(STATIONS_API_CALL_ID, null).snapshotJson());
 
     JsonNode properties = processorNamed(flow, NifiRestClient.STOP_SINK).path("properties");
 
@@ -290,7 +296,7 @@ class FlowDeploymentPlannerHttpSourceTest {
 
   @Test
   void flowCallsTheSecondApiCallWithItsPaginationUnchanged() throws Exception {
-    JsonNode properties = httpProcessor(plan("readings", null)).path("properties");
+    JsonNode properties = httpProcessor(plan(READINGS_API_CALL_ID, null)).path("properties");
 
     assertEquals(
         mapper.readTree(
@@ -306,7 +312,7 @@ class FlowDeploymentPlannerHttpSourceTest {
 
   @Test
   void cronNodeSchedulesOneRunAtATimeOnThePrimaryNode() throws Exception {
-    JsonNode processor = httpProcessor(plan("stations", null));
+    JsonNode processor = httpProcessor(plan(STATIONS_API_CALL_ID, null));
 
     assertEquals("CRON_DRIVEN", processor.path("schedulingStrategy").asText());
     assertEquals(CRON, processor.path("schedulingPeriod").asText());
@@ -316,7 +322,7 @@ class FlowDeploymentPlannerHttpSourceTest {
 
   @Test
   void webClientOfTheProcessorDoesNotFollowRedirects() throws Exception {
-    DeploymentPlan plan = plan("stations", null);
+    DeploymentPlan plan = plan(STATIONS_API_CALL_ID, null);
     String serviceId =
         httpProcessor(plan).path("properties").path("Web Client Service Provider").asText();
 
@@ -333,7 +339,7 @@ class FlowDeploymentPlannerHttpSourceTest {
 
   @Test
   void failureOfTheProcessorEndsInTheErrorSink() throws Exception {
-    DeploymentPlan plan = plan("stations", null);
+    DeploymentPlan plan = plan(STATIONS_API_CALL_ID, null);
     JsonNode flow = mapper.readTree(plan.snapshotJson());
     String processorId = httpProcessor(plan).path("identifier").asText();
     String errorSinkId =
@@ -350,7 +356,7 @@ class FlowDeploymentPlannerHttpSourceTest {
   }
 
   private DeploymentPlan plan(Map<String, Object> authentication) throws Exception {
-    return plan("stations", mapper.writeValueAsString(authentication));
+    return plan(STATIONS_API_CALL_ID, mapper.writeValueAsString(authentication));
   }
 
   private JsonNode controllerServiceNamed(DeploymentPlan plan, String name) throws Exception {
@@ -367,7 +373,7 @@ class FlowDeploymentPlannerHttpSourceTest {
   void basicAuthPasswordReachesOnlyTheSensitiveMap() throws Exception {
     DeploymentPlan plan =
         plan(
-            "stations",
+            STATIONS_API_CALL_ID,
             "{ \"type\": \"BASIC\", \"username\": \"reader\", \"password\": \"%s\" }"
                 .formatted(encrypted(SECRET)));
 
@@ -632,7 +638,7 @@ class FlowDeploymentPlannerHttpSourceTest {
   void withoutAuthenticationNothingIsPushedToTheProcessor() throws Exception {
     DeploymentPlan plan =
         plan(
-            "stations",
+            STATIONS_API_CALL_ID,
             "{ \"type\": \"NONE\", \"password\": \"%s\" }".formatted(encrypted(SECRET)));
 
     assertEquals(

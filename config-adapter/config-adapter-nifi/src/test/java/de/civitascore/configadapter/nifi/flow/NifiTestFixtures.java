@@ -76,6 +76,13 @@ public final class NifiTestFixtures {
       "urn:core:dataset:acme:mapping:sensors:e519292a-7dc6-85c6-bbc6-9d2bf792cd44:1.0.0";
 
   /** The Data structure the {@link #httpSource} names in its {@code element}. */
+  /**
+   * Ids of the API calls of {@link #httpSource}; a real id is a UUID that differs from the name.
+   */
+  public static final String STATIONS_API_CALL_ID = "3f6b2c1e-8d4a-4c7b-9e21-5a0f7d3c9b14";
+
+  public static final String READINGS_API_CALL_ID = "b8e14d27-6c3f-4a95-8d02-1e7f4b6a2c58";
+
   static final String HTTP_ELEMENT =
       "urn:core:dataset:acme:element:stations:4c3b2a19-8d7e-8f6a-b5c4-d3e2f1a0b9c8:1.0.0";
 
@@ -421,16 +428,17 @@ public final class NifiTestFixtures {
         "apiCalls",
         MAPPER.readValue(
             """
-            [ { "id": "stations", "name": "stations", "method": "GET", "path": "/stations",
+            [ { "id": "%s", "name": "stations", "method": "GET", "path": "/stations",
                 "queryParameters": [ { "name": "limit", "value": "100" } ],
                 "headers": [ { "name": "Accept", "value": "application/json" } ],
                 "pagination": null },
-              { "id": "readings", "name": "readings", "method": "GET", "path": "/readings",
+              { "id": "%s", "name": "readings", "method": "GET", "path": "/readings",
                 "queryParameters": [], "headers": [],
                 "pagination": { "type": "PAGE_NUMBER", "pageParameter": "page",
                                 "pageSizeParameter": "size", "pageSize": 50,
                                 "startPage": 1, "endPage": 9 } } ]
-            """,
+            """
+                .formatted(STATIONS_API_CALL_ID, READINGS_API_CALL_ID),
             List.class));
     return source;
   }

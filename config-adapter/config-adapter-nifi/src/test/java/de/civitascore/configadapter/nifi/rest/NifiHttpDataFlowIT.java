@@ -846,9 +846,9 @@ class NifiHttpDataFlowIT extends AbstractNifiIT {
     source.handleUnknownProperty("element", "el-1");
     source.handleUnknownProperty("baseUrl", baseUrl);
     source.handleUnknownProperty("authentication", authentication);
-    // The source node names the call "readings" by id.
+    // The source node names the call "readings" by its id.
     Map<String, Object> stored = new LinkedHashMap<>(apiCall);
-    stored.put("id", "readings");
+    stored.put("id", NifiTestFixtures.READINGS_API_CALL_ID);
     source.handleUnknownProperty("apiCalls", List.of(stored));
     Map<String, Object> graph =
         map(
@@ -856,7 +856,7 @@ class NifiHttpDataFlowIT extends AbstractNifiIT {
             { "nodes": [
                 { "id": "s", "kind": "start" },
                 { "id": "c", "kind": "cron", "cronExpression": "%s" },
-                { "id": "src", "kind": "source", "sourceRef": "src-1", "apiCallId": "readings" },
+                { "id": "src", "kind": "source", "sourceRef": "src-1", "apiCallId": "%s" },
                 { "id": "m", "kind": "mapping", "mappingRef": "map-1" },
                 { "id": "k", "kind": "sink", "sinkRef": "sink-1" },
                 { "id": "e", "kind": "end" } ],
@@ -867,7 +867,7 @@ class NifiHttpDataFlowIT extends AbstractNifiIT {
                 { "id": "e3", "source": "m", "target": "k" },
                 { "id": "e4", "source": "k", "target": "e" } ] }
             """
-                .formatted(EVERY_SECOND));
+                .formatted(EVERY_SECOND, NifiTestFixtures.READINGS_API_CALL_ID));
     Map<String, Map<String, Object>> artifacts = NifiTestFixtures.artifacts(records);
     DeploymentPlan plan =
         NifiTestFixtures.planner(
