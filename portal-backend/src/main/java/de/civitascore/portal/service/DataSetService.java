@@ -235,7 +235,7 @@ public class DataSetService
    */
   @Override
   protected DataSet postConvertToEntity(DataSet entity, DataSetInputDTO input) {
-    // Sets the pool on create. An update carries at most the current pool (requireCurrentPool).
+    // Sets the pool on create.
     if (input.getDatapoolId() != null && !input.getDatapoolId().equals(poolIdOf(entity))) {
       entity.setDataPool(findDataPool(input.getDatapoolId()));
     }

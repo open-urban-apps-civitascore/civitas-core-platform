@@ -66,7 +66,6 @@ public interface DataSetMapper extends DtoMapper<DataSetInputDTO, DataSetOutputD
   @Mapping(target = "datapoolIdPresent", ignore = true)
   DataSetMetaInputDTO toMetaInput(DataSet entity);
 
-  // The pool changes only through the move endpoint; updates check datapoolId against it.
   @Mapping(target = "namedApis", ignore = true)
   @Mapping(target = "datapoolId", ignore = true)
   @Mapping(target = "datapoolIdPresent", ignore = true)
