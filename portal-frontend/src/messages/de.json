@@ -1965,7 +1965,6 @@
         "FILE_TOO_LARGE": "Die Datei ist zu groß (maximal 5 MB erlaubt).",
         "INVALID_JSON": "Die Datei enthält kein gültiges JSON.",
         "INVALID_DATASTRUCTURE_DOCUMENT": "Die Datei enthält keine gültige Datenstruktur.",
-        "INVALID_DIAGRAM_SCHEMA": "Die Diagrammdaten in der Datei sind ungültig.",
         "UNREADABLE_MODEL": "Das Modell in der Datei ist nicht lesbar."
       }
     },

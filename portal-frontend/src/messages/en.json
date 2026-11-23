@@ -1978,7 +1978,6 @@
         "FILE_TOO_LARGE": "The file is too large (maximum 5 MB allowed).",
         "INVALID_JSON": "The file does not contain valid JSON.",
         "INVALID_DATASTRUCTURE_DOCUMENT": "The file does not contain a valid data structure.",
-        "INVALID_DIAGRAM_SCHEMA": "The diagram data in the file is invalid.",
         "UNREADABLE_MODEL": "The model in the file cannot be read."
       }
     },
