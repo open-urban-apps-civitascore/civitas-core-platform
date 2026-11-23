@@ -204,7 +204,7 @@ api-test-backend:
   stage: test # runs after build jobs provide JAR artifacts
   timeout: 1h
   variables:
-    # The NGSI-LD services (Scorpio built from scorpio/, context backend) for dataset-saga-ngsild
+    # The NGSI-LD services (Scorpio of scorpio/, context backend) for dataset-saga-ngsild
     API_TEST_NGSILD: "true"
   needs:
     - job: build-backend

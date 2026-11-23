@@ -5,7 +5,7 @@
 # API_TEST_NGSILD=true (job api-test-backend). The services and settings follow
 # dev-environment/ngsi-ld/docker-compose.yml and dev-environment/apps/docker-compose.yml; the files
 # are baked into the images, because the CI daemon (Docker-in-Docker) has no host bind mounts.
-# Scorpio is built from scorpio/ of this commit, like NiFi from the NARs of this pipeline.
+# Scorpio is the image of scorpio/ of this commit: api-test-stack.sh sets SCORPIO_IMAGE.
 # ============================================================
 
 services:
@@ -31,8 +31,8 @@ services:
           - civitas-ngsild-db
 
   scorpio:
-    build:
-      context: ../../scorpio
+    # Set by api_test_scorpio_image in .gitlab/ci/scripts/api-test-stack.sh.
+    image: ${SCORPIO_IMAGE:-scorpio-api-test}
     environment:
       DBHOST: civitas-ngsild-db
       DBUSER: scorpio
