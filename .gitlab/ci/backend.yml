@@ -206,8 +206,6 @@ api-test-backend:
   variables:
     # The NGSI-LD services (Scorpio built from scorpio/, context backend) for dataset-saga-ngsild
     API_TEST_NGSILD: "true"
-    # scorpio/Dockerfile needs BuildKit
-    DOCKER_BUILDKIT: "1"
   needs:
     - job: build-backend
       artifacts: true

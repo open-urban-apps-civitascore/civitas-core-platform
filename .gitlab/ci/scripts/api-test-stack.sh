@@ -47,9 +47,7 @@ api_test_compose() {
 api_test_up() {
   # Login to the registry in case any service still needs a pre-built image
   printf '%s' "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-  docker compose version
   # Start the full stack, which blocks until all services are healthy
-  echo "Stack start: $(date -u +%H:%M:%S)"
   if ! api_test_compose up -d --build --wait --wait-timeout 600; then
     echo "--- Container health status ---"
     api_test_compose ps -a
@@ -63,7 +61,6 @@ api_test_up() {
     done
     return 1
   fi
-  echo "Stack healthy: $(date -u +%H:%M:%S)"
   # Seed APISIX routes (services, plugin config, portal-backend route)
   api_test_compose run --rm apisix-seed
   # Provision the NiFi parameter context the MQTT-TLS flows resolve their truststore password from
