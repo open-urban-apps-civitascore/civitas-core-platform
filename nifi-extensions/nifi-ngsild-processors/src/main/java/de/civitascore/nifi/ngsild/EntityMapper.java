@@ -46,7 +46,7 @@ import java.util.regex.Pattern;
  *       always gets the Context URL.
  *   <li>Keys must be compact terms: no {@code :} or {@code /} and no JSON-LD keyword, as in the
  *       plugin.
- *   <li>A ready entity keeps its own {@code observedAt}; only its format is checked (D4).
+ *   <li>A ready entity keeps its own {@code observedAt}; it must be a UTC date-time (D4).
  * </ul>
  *
  * <p>Entity ids and Relationship objects are URNs: any other value becomes {@code
@@ -74,10 +74,10 @@ final class EntityMapper {
   private static final String SCOPE = "scope";
   private static final String OBSERVED_AT = "observedAt";
 
-  /** The range of a four-digit year in UTC. */
-  private static final Instant FIRST_INSTANT = Instant.parse("0000-01-01T00:00:00Z");
-
-  private static final Instant LAST_INSTANT = Instant.parse("+10000-01-01T00:00:00Z");
+  private static final Pattern NGSI_LD_DATE_TIME =
+      Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z");
+  private static final Instant START_OF_YEAR_ONE = Instant.parse("0001-01-01T00:00:00Z");
+  private static final Instant END_OF_FOUR_DIGIT_YEARS = Instant.parse("+10000-01-01T00:00:00Z");
 
   private static final String LANGUAGE_MAP = "languageMap";
   private static final String OBJECT_TYPE = "objectType";
@@ -410,15 +410,18 @@ final class EntityMapper {
   }
 
   /**
-   * The time of observation of a flat record: the value of the Observed At Field in UTC. A missing
-   * value or a ready attribute gives none, because a writer of NGSI-LD sets observedAt itself.
+   * The time of observation of the flat attributes: the value of the Observed At Field in UTC, also
+   * when the field is a ready attribute. A missing value or a list of instances gives none.
    */
   private String observedAt(JsonNode record) {
     if (observedAtField == null) {
       return null;
     }
     JsonNode value = record.get(observedAtField);
-    if (value == null || value.isNull() || isInstanceList(value) || isReadyAttribute(value)) {
+    if (value != null && isReadyAttribute(value)) {
+      value = value.get("value");
+    }
+    if (value == null || value.isNull() || isInstanceList(value)) {
       return null;
     }
     if (!value.isTextual() || !ValueSchemas.hasFormat(value.asText(), "date-time")) {
@@ -426,10 +429,11 @@ final class EntityMapper {
     }
     // The shared format rules allow a lower-case T and Z, which the ISO parser does not.
     Instant utc = OffsetDateTime.parse(value.asText().toUpperCase(Locale.ROOT)).toInstant();
-    // NGSI-LD has a four-digit year; the offset can move the year out of that range.
-    if (utc.isBefore(FIRST_INSTANT) || !utc.isBefore(LAST_INSTANT)) {
+    // NGSI-LD has a four-digit year, the history of the broker has no year 0000, and the offset can
+    // move the year out of that range.
+    if (utc.isBefore(START_OF_YEAR_ONE) || !utc.isBefore(END_OF_FOUR_DIGIT_YEARS)) {
       throw new IllegalArgumentException(
-          "the field '" + observedAtField + "' is outside the years 0000 to 9999 in UTC");
+          "the field '" + observedAtField + "' is outside the years 0001 to 9999 in UTC");
     }
     // NGSI-LD allows at most six fraction digits.
     return utc.truncatedTo(ChronoUnit.MICROS).toString();
@@ -567,7 +571,7 @@ final class EntityMapper {
   /**
    * A member of a ready attribute besides its type and value. Only the metadata that a writer can
    * set is allowed; a sub-attribute or a system member is not part of the Data structure (closed
-   * world). observedAt is a date-time (shared format rules of the plugin); the others are texts.
+   * world). observedAt is a UTC date-time; the others are texts.
    */
   private static JsonNode metadata(String name, String key, JsonNode value) {
     if (!ATTRIBUTE_METADATA.contains(key)) {
@@ -579,9 +583,11 @@ final class EntityMapper {
               + "', which the Data structure does not define");
     }
     if (OBSERVED_AT.equals(key)) {
-      if (!value.isTextual() || !ValueSchemas.hasFormat(value.asText(), "date-time")) {
+      if (!value.isTextual() || !isNgsiLdDateTime(value.asText())) {
         throw new IllegalArgumentException(
-            "the observedAt of the attribute '" + name + "' is not a date-time");
+            "the observedAt of the attribute '"
+                + name
+                + "' is not a UTC date-time (YYYY-MM-DDThh:mm:ss[.ssssss]Z)");
       }
       return value;
     }
@@ -590,6 +596,16 @@ final class EntityMapper {
           "the " + key + " of the attribute '" + name + "' is not a text");
     }
     return value;
+  }
+
+  /**
+   * An NGSI-LD DateTime: UTC with Z, seconds, at most six fraction digits, and no year 0000, which
+   * the history of the broker cannot store. The same rule as in the plugin.
+   */
+  private static boolean isNgsiLdDateTime(String text) {
+    return NGSI_LD_DATE_TIME.matcher(text).matches()
+        && !text.startsWith("0000")
+        && ValueSchemas.hasFormat(text, "date-time");
   }
 
   private JsonNode value(String name, AttributeType type, JsonNode value) {

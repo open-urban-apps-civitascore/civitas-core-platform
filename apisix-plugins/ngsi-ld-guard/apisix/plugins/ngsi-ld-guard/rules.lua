@@ -853,6 +853,16 @@ local FORMATS = {
     end,
 }
 
+-- An NGSI-LD DateTime: UTC with Z, seconds, at most six fraction digits, and no year 0000, which
+-- the history of the broker cannot store.
+local function is_ngsi_ld_date_time(s)
+    local y, frac = s:match("^(%d%d%d%d)%-%d%d%-%d%dT%d%d:%d%d:%d%d(.-)Z$")
+    if not y or y == "0000" or not FORMATS["date-time"](s) then
+        return false
+    end
+    return frac == "" or frac:match("^%.%d%d?%d?%d?%d?%d?$") ~= nil
+end
+
 -- `[]` and `{}` against the `type` keyword (a string or a list of strings).
 local function table_kind_allowed(types, v)
     if type(v) ~= "table" or v == _M.null then
@@ -1004,8 +1014,9 @@ local function check_members(name, raw, value_key, partial)
                     .. " must be an entity type or a list of entity types"
             end
         elseif k == "observedAt" then
-            if type(v) ~= "string" or not FORMATS["date-time"](v) then
-                return nil, 400, "the observedAt of attribute " .. name .. " is not a date-time"
+            if type(v) ~= "string" or not is_ngsi_ld_date_time(v) then
+                return nil, 400, "the observedAt of attribute " .. name
+                    .. " is not a UTC date-time (YYYY-MM-DDThh:mm:ss[.ssssss]Z)"
             end
         elseif k ~= value_key and k ~= "type" and type(v) ~= "string" then
             return nil, 400, "the member " .. tostring(k) .. " of attribute " .. name

@@ -72,7 +72,7 @@ class PutNgsiLdEntityObservedAtTest {
     "2026-10-15T23:50:47-05:30:15, 2026-10-16T05:21:02Z",
     "2026-10-15T23:50:47.1234567+02:00, 2026-10-15T21:50:47.123456Z",
     "2026-10-15T23:50:47.123456789Z, 2026-10-15T23:50:47.123456Z",
-    "0000-01-01T01:00:00+01:00, 0000-01-01T00:00:00Z",
+    "0001-01-01T01:00:00+01:00, 0001-01-01T00:00:00Z",
     "9999-12-31T22:59:59-01:00, 9999-12-31T23:59:59Z"
   })
   void everyAcceptedFormOfDateTimeIsConvertedToUtc(String dateObserved, String observedAt)
@@ -92,11 +92,17 @@ class PutNgsiLdEntityObservedAtTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"\"0000-01-01T00:30:00+01:00\"", "\"9999-12-31T23:59:59-01:00\""})
+  @ValueSource(
+      strings = {
+        "\"0000-06-01T12:00:00Z\"",
+        "\"0001-01-01T00:30:00+01:00\"",
+        "\"9999-12-31T23:00:00-01:00\"",
+        "\"9999-12-31T23:59:59-01:00\""
+      })
   void aDateTimeOutsideTheFourDigitYearsInUtcSendsOnlyThatRecordToFailure(String dateObserved)
       throws InitializationException {
     assertOnlyThisRecordFails(
-        dateObserved, "the field 'dateObserved' is outside the years 0000 to 9999 in UTC");
+        dateObserved, "the field 'dateObserved' is outside the years 0001 to 9999 in UTC");
   }
 
   private static void assertOnlyThisRecordFails(String dateObserved, String reason)
@@ -135,21 +141,39 @@ class PutNgsiLdEntityObservedAtTest {
     assertFalse(entity.get("temperature").has("observedAt"));
   }
 
-  /** A writer that sends NGSI-LD sets observedAt itself; the field is no flat value then. */
   @Test
-  void aReadyFieldGivesNoTimeOfObservationAndReadyAttributesKeepTheirOwn()
+  void theValueOfAReadyFieldGivesTheTimeOfObservationOfTheFlatAttributes()
       throws InitializationException {
     JsonNode entity =
         stored(
             "{\"id\":\"A\",\"dateObserved\":{\"type\":\"Property\","
-                + "\"value\":\"2026-10-15T23:50:47Z\"},"
+                + "\"value\":\"2026-10-15T23:50:47+02:00\"},"
                 + "\"temperature\":{\"type\":\"Property\",\"value\":12,"
-                + "\"observedAt\":\"2026-10-15T23:00:00+02:00\"},"
+                + "\"observedAt\":\"2026-10-15T21:00:00Z\"},"
                 + "\"refStation\":\"urn:ngsi-ld:Station:1\"}");
 
+    assertEquals("2026-10-15T21:50:47Z", entity.at("/refStation/observedAt").asText());
     assertFalse(entity.get("dateObserved").has("observedAt"));
-    assertFalse(entity.get("refStation").has("observedAt"));
-    assertEquals("2026-10-15T23:00:00+02:00", entity.at("/temperature/observedAt").asText());
+    assertEquals("2026-10-15T21:00:00Z", entity.at("/temperature/observedAt").asText());
+  }
+
+  @Test
+  void theValueOfAConciseFieldGivesTheTimeOfObservationOfTheFlatAttributes()
+      throws InitializationException {
+    JsonNode entity =
+        stored(
+            "{\"id\":\"A\",\"dateObserved\":{\"value\":\"2026-10-15T23:50:47Z\"},"
+                + "\"temperature\":12}");
+
+    assertEquals("2026-10-15T23:50:47Z", entity.at("/temperature/observedAt").asText());
+  }
+
+  @Test
+  void aReadyFieldWhoseValueIsNoDateTimeSendsOnlyThatRecordToFailure()
+      throws InitializationException {
+    assertOnlyThisRecordFails(
+        "{\"type\":\"Property\",\"value\":\"yesterday\"}",
+        "the field 'dateObserved' is not a date-time");
   }
 
   @Test
@@ -170,10 +194,10 @@ class PutNgsiLdEntityObservedAtTest {
         stored(
             "{\"id\":\"A\",\"dateObserved\":\"2026-10-15T23:50:47Z\","
                 + "\"temperature\":{\"type\":\"Property\",\"value\":12,"
-                + "\"observedAt\":\"2026-10-15T23:00:00+02:00\"},"
+                + "\"observedAt\":\"2026-10-15T21:00:00Z\"},"
                 + "\"refStation\":\"urn:ngsi-ld:Station:1\"}");
 
-    assertEquals("2026-10-15T23:00:00+02:00", entity.at("/temperature/observedAt").asText());
+    assertEquals("2026-10-15T21:00:00Z", entity.at("/temperature/observedAt").asText());
     assertEquals("2026-10-15T23:50:47Z", entity.at("/refStation/observedAt").asText());
   }
 
