@@ -113,5 +113,6 @@ _Avoid_: member (a Data Structure's Elements), item, sub-artifact
 **Part reference**:
 A field that names a part of another artifact by its key, such as the API call a Pipeline's source
 node reads. It is checked on every write. A write that removes the part detaches the field from the
-current version of every referrer, in place.
+current version of every referrer, in place. A write may leave the field unset; a step that needs it
+set, such as staging, asks which nodes name no part.
 _Avoid_: member reference, sub-reference

@@ -273,6 +273,17 @@ public class EmbeddedModelForgeOperations implements ModelForge {
         return rootCheckOf(dataStructure);
     }
 
+    @Override
+    public List<Diagnostic> unnamedParts(ArtifactId pipeline) {
+        String urn = pipeline.value();
+        if (!typeSegmentFor(ArtifactKind.PIPELINE).equals(UrnParser.artifactTypeFromUrn(urn))) {
+            throw new IllegalArgumentException("Only a Pipeline names parts; " + urn + " is not one");
+        }
+        JsonNode content = registry.fetch(urn)
+            .orElseThrow(() -> new IllegalArgumentException("No Pipeline " + urn + " in the registry"));
+        return partReferences.unnamedParts(ArtifactKind.PIPELINE, content);
+    }
+
     private RootCheck rootCheckOf(JsonNode dataStructure) {
         Map<String, Member> membersByLogicalUrn = new LinkedHashMap<>();
         dataStructure.path("$defs").properties().forEach(def -> {

@@ -12,6 +12,7 @@ import de.civitascore.modelforge.contract.ArtifactId;
 import de.civitascore.modelforge.contract.ArtifactKind;
 import de.civitascore.modelforge.contract.CreateArtifactCommand;
 import de.civitascore.modelforge.contract.DependencyQuery;
+import de.civitascore.modelforge.contract.Diagnostic;
 import de.civitascore.modelforge.contract.ImportSchemaCommand;
 import de.civitascore.modelforge.contract.OverwriteVersionCommand;
 import de.civitascore.modelforge.contract.SaveArtifactCommand;
@@ -34,6 +35,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.mock;
 
 /**
@@ -205,6 +207,45 @@ class PartReferencesDatabaseTest extends AbstractRegistryDatabaseTest {
 
         JsonNode node = mapper.readTree(storedContent(UrnParser.logicalUrn(pipeline), "1.0.0")).path("nodes").path(0);
         assertThat(node.path("apiCallId").asText()).isEqualTo(ids.get(1));
+    }
+
+    @Test
+    @DisplayName("Reports a source node that names no API call of a DataSource with API calls, and only that one")
+    void sourceNodeWithoutAnApiCallIsReported() {
+        String http = createSource(calls("Forecast"));
+        String mqtt = modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.DATA_SOURCE, "Sensors",
+            mapper.readTree("""
+                {"connectionType": "mqtt", "urls": ["tcp://broker:1883"], "topics": ["sensors/#"]}
+                """))).artifactId().value();
+        String pipeline = modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.PIPELINE, "Flow",
+            mapper.readTree("""
+                {"nodes": [
+                  {"id": "named", "kind": "source", "sourceRef": "%1$s", "apiCallId": "%2$s"},
+                  {"id": "unnamed", "kind": "source", "sourceRef": "%1$s"},
+                  {"id": "mqtt", "kind": "source", "sourceRef": "%3$s"}],
+                 "edges": []}
+                """.formatted(latest(http), apiCallIds(http).getFirst(), latest(mqtt))))).artifactId().value();
+
+        List<Diagnostic> unnamed = modelForge.unnamedParts(new ArtifactId(pipeline));
+
+        assertThat(unnamed).extracting(Diagnostic::code, Diagnostic::path)
+            .containsExactly(tuple("part-reference-missing", "/nodes/1/apiCallId"));
+        assertThat(unnamed.getFirst().message()).contains("'unnamed'");
+    }
+
+    @Test
+    @DisplayName("Reports the source node whose API call was removed")
+    void sourceNodeOfARemovedApiCallIsReported() {
+        String source = createSource(calls("Forecast", "Archive"));
+        List<String> ids = apiCallIds(source);
+        String pipeline = createPipeline(source, ids.get(1));
+        assertThat(modelForge.unnamedParts(new ArtifactId(pipeline))).isEmpty();
+
+        modelForge.overwriteVersion(new OverwriteVersionCommand(new ArtifactId(source), ArtifactKind.DATA_SOURCE,
+            httpSource(call(ids.get(0), "Forecast")), null));
+
+        assertThat(modelForge.unnamedParts(new ArtifactId(pipeline)))
+            .extracting(Diagnostic::path).containsExactly("/nodes/0/apiCallId");
     }
 
     private String createSource(String calls) {

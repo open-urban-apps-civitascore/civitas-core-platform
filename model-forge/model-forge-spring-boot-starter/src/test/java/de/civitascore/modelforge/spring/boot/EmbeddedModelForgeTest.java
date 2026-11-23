@@ -9,6 +9,7 @@ import de.civitascore.modelforge.contract.ArtifactView;
 import de.civitascore.modelforge.contract.DependencyClosureView;
 import de.civitascore.modelforge.contract.DependencyGraphView;
 import de.civitascore.modelforge.contract.DependencyQuery;
+import de.civitascore.modelforge.contract.Diagnostic;
 import de.civitascore.modelforge.contract.ForeignReference;
 import de.civitascore.modelforge.contract.ForeignReferencesQuery;
 import de.civitascore.modelforge.contract.ImportResult;
@@ -89,6 +90,11 @@ class EmbeddedModelForgeTest {
                 @Override
                 public RootCheck checkRoot(ArtifactId artifactId) {
                     return new RootCheck.Rooted();
+                }
+
+                @Override
+                public List<Diagnostic> unnamedParts(ArtifactId pipeline) {
+                    return List.of();
                 }
 
                 @Override

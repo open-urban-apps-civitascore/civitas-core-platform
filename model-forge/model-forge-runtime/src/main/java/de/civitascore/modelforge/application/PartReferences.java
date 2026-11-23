@@ -48,6 +48,12 @@ final class PartReferences {
                 ? text(node, partField) : null;
         }
 
+        /** Whether {@code node} is a referring node that names no part. */
+        boolean namesNoPart(JsonNode node) {
+            return kindValue.equals(text(node, kindField)) && text(node, targetField) != null
+                && text(node, partField) == null;
+        }
+
         /** The logical URN of the artifact whose part {@code node} names. */
         String targetOf(JsonNode node) {
             return UrnParser.logicalUrn(text(node, targetField));
@@ -65,6 +71,7 @@ final class PartReferences {
     static final String UNKNOWN_KEY = "part-key-unknown";
     static final String INVALID_KEY = "part-key-invalid";
     static final String UNKNOWN_PART = "part-reference-unknown";
+    static final String UNNAMED_PART = "part-reference-missing";
 
     private static final List<Parts> PARTS = List.of(API_CALLS);
     private static final List<Reference> REFERENCES = List.of(SOURCE_NODE_API_CALL);
@@ -188,6 +195,34 @@ final class PartReferences {
         if (!problems.isEmpty()) {
             throw new ValidationFailedException("Artifact names parts that do not exist", problems);
         }
+    }
+
+    /** The nodes of a {@code kind} document that reference an artifact with parts but name none of them. */
+    List<Diagnostic> unnamedParts(ArtifactKind kind, JsonNode content) {
+        List<Diagnostic> problems = new ArrayList<>();
+        Map<String, Boolean> hasParts = new HashMap<>();
+        for (Reference reference : REFERENCES) {
+            if (reference.referrerKind() != kind) {
+                continue;
+            }
+            JsonNode nodes = content.path(reference.nodes());
+            for (int i = 0; i < nodes.size(); i++) {
+                JsonNode node = nodes.get(i);
+                if (!reference.namesNoPart(node)) {
+                    continue;
+                }
+                String target = reference.targetOf(node);
+                boolean targetHasParts = hasParts.computeIfAbsent(target, logical -> registry.fetch(logical)
+                    .map(document -> document.path(reference.parts().collection()).isArray())
+                    .orElse(false));
+                if (targetHasParts) {
+                    problems.add(new Diagnostic(DiagnosticSeverity.ERROR,
+                        "Node '" + text(node, "id") + "' names no part of " + target, UNNAMED_PART,
+                        "/" + reference.nodes() + "/" + i + "/" + reference.partField()));
+                }
+            }
+        }
+        return problems;
     }
 
     /** Removes the fields that name a removed part from the current version of every referrer. */

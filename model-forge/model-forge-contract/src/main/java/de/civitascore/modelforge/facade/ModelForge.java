@@ -11,6 +11,7 @@ import de.civitascore.modelforge.contract.CreateArtifactCommand;
 import de.civitascore.modelforge.contract.DependencyClosureView;
 import de.civitascore.modelforge.contract.DependencyGraphView;
 import de.civitascore.modelforge.contract.DependencyQuery;
+import de.civitascore.modelforge.contract.Diagnostic;
 import de.civitascore.modelforge.contract.ForeignReference;
 import de.civitascore.modelforge.contract.ForeignReferencesQuery;
 import de.civitascore.modelforge.contract.ImportResult;
@@ -143,6 +144,18 @@ public interface ModelForge {
      *     Element nor a DataStructure
      */
     RootCheck checkRoot(ArtifactId artifactId);
+
+    /**
+     * The nodes of a Pipeline that reference an artifact with parts but name none of its parts, such as a source node of
+     * a DataSource with API calls that names no API call.
+     *
+     * <p>Writes accept such a Pipeline, so that modelling is not interrupted, and removing a part detaches the nodes
+     * that named it. A caller whose step needs every part named, such as staging, asks here.
+     *
+     * @return one diagnostic per such node, with the JSON pointer of its missing field; empty when there is none
+     * @throws IllegalArgumentException when the registry holds no such Pipeline
+     */
+    List<Diagnostic> unnamedParts(ArtifactId pipeline);
 
     /**
      * The artifacts a DataStructure model references that are not its own, each with the
