@@ -116,31 +116,26 @@ public class InfraTestDataFactory {
    * Creates a pipeline whose model is a fixed Start → Mapping → End document without refs. The
    * {@code dataSource} parameter is linked as an entity relation only.
    */
-  public Pipeline createGeneratePipeline(DataSet dataSet, DataSource dataSource) {
-    return createGeneratePipeline(dataSet, dataSource, "default");
-  }
-
-  public Pipeline createGeneratePipeline(
-      DataSet dataSet, DataSource dataSource, String nameSuffix) {
+  public Pipeline createMappingPipeline(DataSet dataSet, DataSource dataSource, String nameSuffix) {
     Pipeline pipeline =
         portalData.pipeline(
             dataSet,
             b ->
                 b.name("pipeline-" + nameSuffix + "-" + System.nanoTime())
-                    .description("Generate → FROST pipeline")
+                    .description("Mapping pipeline")
                     .dataSources(Set.of(dataSource)));
     return portalData.attachPipelineDefinition(
-        pipeline, loadPipelineConfig("pipelines/generate-pipeline-config.json"), null);
+        pipeline, loadPipelineConfig("pipelines/mapping-pipeline-config.json"), null);
   }
 
   /**
-   * Creates a generate pipeline carrying a POSTGIS sink whose data-structure version carries the
+   * Creates a mapping pipeline carrying a POSTGIS sink whose data-structure version carries the
    * given JSON Schema {@code model}. The saga publisher reads this persisted model and ships it on
    * the sink payload at release.
    */
   public Pipeline createGeoPipeline(
       DataSet dataSet, DataSource dataSource, String tableName, Map<String, Object> model) {
-    Pipeline pipeline = createGeneratePipeline(dataSet, dataSource, "geo");
+    Pipeline pipeline = createMappingPipeline(dataSet, dataSource, "geo");
     var dataStructure = portalData.dataStructure();
     var version = portalData.dataStructureVersion(dataStructure);
     portalData.attachModel(version, model);
