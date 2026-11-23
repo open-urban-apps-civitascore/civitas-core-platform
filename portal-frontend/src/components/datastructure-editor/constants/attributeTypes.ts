@@ -115,7 +115,6 @@ export const DEFAULT_NAMES = {
   attribute: 'neuesAttribut',
   operation: 'neueOperation',
   parameter: 'parameter',
-  enumLiteral: 'WERT',
 }
 
 // Node dimensions and styling constants
@@ -167,41 +166,5 @@ export const ELEMENT_COLORS = {
   invalid: {
     border: 'var(--destructive)',
     selectedShadow: '0 0 0 5px rgba(45, 104, 168, 0.5)',
-  },
-}
-
-// Edge/Relationship styling
-export const RELATIONSHIP_STYLES = {
-  association: {
-    stroke: '#333333',
-    strokeWidth: 1,
-    markerEnd: 'none',
-  },
-  aggregation: {
-    stroke: '#333333',
-    strokeWidth: 1,
-    markerEnd: 'aggregation',
-  },
-  composition: {
-    stroke: '#333333',
-    strokeWidth: 1,
-    markerEnd: 'composition',
-  },
-  inheritance: {
-    stroke: '#333333',
-    strokeWidth: 1,
-    markerEnd: 'inheritance',
-  },
-  realization: {
-    stroke: '#333333',
-    strokeWidth: 1,
-    strokeDasharray: '5,5',
-    markerEnd: 'realization',
-  },
-  dependency: {
-    stroke: '#666666',
-    strokeWidth: 1,
-    strokeDasharray: '3,3',
-    markerEnd: 'dependency',
   },
 }

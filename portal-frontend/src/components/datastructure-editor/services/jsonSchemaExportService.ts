@@ -196,6 +196,7 @@ const buildClassSchema = (
     const enumeration = element as EnumerationElement
     return {
       title: element.name,
+      ...(element.documentation ? { description: element.documentation } : {}),
       enum: enumeration.literals.map(literal => literal.value ?? literal.name),
     }
   }

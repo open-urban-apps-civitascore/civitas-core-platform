@@ -886,13 +886,19 @@ describe('VersionOverview - hasUserChanges Modal', () => {
 
     const versionWithSelectedNode = versionSelecting({ id: 'attr-1', name: 'serial', type: 'Uuid' })
 
+    // Type and multiplicity of the first attribute in the table of the properties panel.
+    const attributeSelects = () =>
+      within(screen.getByRole('textbox', { name: 'Name von Attribut 1' }).closest('tr') as HTMLElement).getAllByRole(
+        'combobox',
+      )
+
     it('enables the save button after a class was renamed in the inspector', async () => {
       const user = userEvent.setup()
       renderComponent({ version: versionWithSelectedNode })
 
       expect(screen.getByTestId('confirmButton')).toBeDisabled()
 
-      await user.type(screen.getByPlaceholderText('Element name'), 'X')
+      await user.type(screen.getByLabelText('Name*'), 'X')
 
       await waitFor(() => expect(screen.getByTestId('confirmButton')).toBeEnabled())
     })
@@ -901,7 +907,7 @@ describe('VersionOverview - hasUserChanges Modal', () => {
       const user = userEvent.setup()
       renderComponent({ version: versionWithSelectedNode })
 
-      await user.type(screen.getByPlaceholderText('Element name'), 'X')
+      await user.type(screen.getByLabelText('Name*'), 'X')
       await user.click(screen.getByTestId('confirmButton'))
 
       await waitFor(() => expect(mockUpdateMutateAsync).toHaveBeenCalled())
@@ -917,8 +923,7 @@ describe('VersionOverview - hasUserChanges Modal', () => {
       const user = userEvent.setup()
       renderComponent({ version: versionWithSelectedNode })
 
-      await user.click(screen.getByText('Attributes'))
-      await user.click(screen.getByRole('button', { name: /Add Attribute/ }))
+      await user.click(screen.getByRole('button', { name: 'Attribut hinzufügen' }))
       await user.click(screen.getByTestId('confirmButton'))
 
       await waitFor(() => expect(mockUpdateMutateAsync).toHaveBeenCalled())
@@ -941,9 +946,7 @@ describe('VersionOverview - hasUserChanges Modal', () => {
       }
       renderComponent({ version: versionSelecting(geometry) })
 
-      await user.click(screen.getByText('Attributes'))
-      const type = screen.getByText('Type').closest('div') as HTMLElement
-      fireEvent.click(within(type).getByRole('combobox'))
+      fireEvent.click(attributeSelects()[0])
       fireEvent.click(screen.getByRole('option', { name: 'String' }))
       await user.click(screen.getByTestId('confirmButton'))
 
@@ -959,9 +962,7 @@ describe('VersionOverview - hasUserChanges Modal', () => {
       const user = userEvent.setup()
       renderComponent({ version: versionSelecting({ id: 'attr-1', name: 'location' }) })
 
-      await user.click(screen.getByText('Attributes'))
-      const type = screen.getByText('Type').closest('div') as HTMLElement
-      fireEvent.click(within(type).getByRole('combobox'))
+      fireEvent.click(attributeSelects()[0])
       fireEvent.click(screen.getByRole('option', { name: 'Point' }))
       await user.click(screen.getByTestId('confirmButton'))
 
@@ -978,10 +979,8 @@ describe('VersionOverview - hasUserChanges Modal', () => {
       const user = userEvent.setup()
       renderComponent({ version: versionWithSelectedNode })
 
-      await user.click(screen.getByText('Attributes'))
       // Radix Select opens on the raw pointer event, which userEvent does not emit in jsdom.
-      const cardinality = screen.getByText('Cardinality').closest('div') as HTMLElement
-      fireEvent.click(within(cardinality).getByRole('combobox'))
+      fireEvent.click(attributeSelects()[1])
       fireEvent.click(screen.getByRole('option', { name: '0..*' }))
       await user.click(screen.getByTestId('confirmButton'))
 
@@ -998,7 +997,7 @@ describe('VersionOverview - hasUserChanges Modal', () => {
       const user = userEvent.setup()
       renderComponent({ version: versionWithSelectedNode })
 
-      await user.click(screen.getByRole('checkbox', { name: /Root class/ }))
+      await user.click(screen.getByRole('switch', { name: 'Wurzelklasse' }))
       await openStatusDropdown(user)
       await user.click(screen.getByTestId('statusOption-available'))
       await user.click(screen.getByTestId('confirmButton'))
@@ -1037,7 +1036,7 @@ describe('VersionOverview - hasUserChanges Modal', () => {
       })
 
       // A status change alone sends no model.
-      await user.click(screen.getByRole('checkbox', { name: /Root class/ }))
+      await user.click(screen.getByRole('switch', { name: 'Wurzelklasse' }))
       await openStatusDropdown(user)
       await user.click(screen.getByTestId('statusOption-available'))
       await user.click(screen.getByTestId('confirmButton'))

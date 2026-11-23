@@ -3,7 +3,7 @@
 import { type EdgeProps, getBezierPath, Position } from '@xyflow/react'
 import React from 'react'
 
-import { RELATIONSHIP_STYLES } from '../../constants/attributeTypes'
+import { RELATIONSHIP_STYLES, SELECTED_EDGE_COLOR } from '../../constants/edgeStyles'
 import type { DatastructureEdge } from '../../types/diagram'
 import type { RelationshipType } from '../../types/elements'
 
@@ -69,7 +69,7 @@ export const BaseDatastructureEdge: React.FC<BaseDatastructureEdgeProps> = ({
         id={id}
         style={{
           ...style,
-          stroke: isSelected ? '#0066cc' : style.stroke,
+          stroke: isSelected ? SELECTED_EDGE_COLOR : style.stroke,
           strokeWidth: isSelected ? 2 : style.strokeWidth,
         }}
         className="react-flow__edge-path"

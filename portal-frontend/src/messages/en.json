@@ -2005,6 +2005,7 @@
       "duplicateElement": "Another element in the diagram already has this name.",
       "duplicateAttribute": "Another attribute of this class already has this name.",
       "duplicateEnumValue": "Several values have the same name.",
+      "emptyEnumValue": "The value must not be empty.",
       "invalidNames": "At least one name of an element, attribute or enumeration value is not valid or is used more than once."
     },
     "rootValidation": {
@@ -2081,6 +2082,77 @@
       },
       "collapse": "Collapse {name}",
       "expand": "Expand {name}"
+    },
+    "inspector": {
+      "title": "Properties",
+      "readOnly": "Read-only",
+      "noSelection": "No element selected",
+      "noSelectionHint": "Click an element on the canvas to edit it.",
+      "readOnlyNotice": "Read-only: This version cannot be changed.",
+      "element": {
+        "class": "Class",
+        "enumeration": "Enumeration",
+        "name": "Name",
+        "description": "Description",
+        "rootClass": "Root class",
+        "rootClassHint": "The entry point of the schema.",
+        "stereotype": "Stereotype",
+        "noStereotype": "None"
+      },
+      "attributes": {
+        "title": "Attributes · {count}",
+        "name": "Name",
+        "type": "Type",
+        "multiplicity": "Mult.",
+        "nameOf": "Name of attribute {number}",
+        "delete": "Delete attribute",
+        "add": "Add attribute",
+        "crs": "CRS",
+        "defaultValue": "Default value",
+        "static": "Static (underlined)",
+        "move": "Move",
+        "moveOf": "Move attribute {number}",
+        "primaryKeyShort": "PK",
+        "primaryKeyOf": "Attribute {number} is the primary key",
+        "legendMultiplicity": "Mult. = Multiplicity",
+        "legendPrimaryKey": "PK = Primary key (on the node as '{id}')"
+      },
+      "values": {
+        "title": "Values · {count}",
+        "value": "Value {number}",
+        "delete": "Delete value",
+        "add": "Add value"
+      },
+      "relationships": {
+        "title": "Relationships · {count}",
+        "none": "No relationships."
+      },
+      "relation": {
+        "title": "Relation",
+        "type": "Relation type",
+        "types": {
+          "inheritance": "Inheritance",
+          "composition": "Composition"
+        },
+        "direction": "Direction",
+        "specialization": "Specialization",
+        "base": "Base",
+        "whole": "Whole",
+        "part": "Part",
+        "inheritsFrom": "{source} inherits from {target}.",
+        "contains": "{source} contains {target}.",
+        "swap": "Swap direction",
+        "swapNotAllowed": "This relation is not allowed in the other direction.",
+        "inheritanceHint": "Inheritance has no cardinalities or roles. Choose Composition instead.",
+        "partSection": "Part · Target",
+        "cardinality": "Cardinality",
+        "noCardinality": "–",
+        "role": "Role",
+        "optional": "optional",
+        "roleHint": "The role is the property name in the JSON Schema; without a role, the name of the target is used.",
+        "delete": "Delete relation",
+        "deleted": "Relation deleted"
+      }
     }
   },
   "datapools": {

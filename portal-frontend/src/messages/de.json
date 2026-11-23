@@ -1992,6 +1992,7 @@
       "duplicateElement": "Ein anderes Element im Diagramm hat bereits diesen Namen.",
       "duplicateAttribute": "Ein anderes Attribut dieser Klasse hat bereits diesen Namen.",
       "duplicateEnumValue": "Mehrere Werte haben denselben Namen.",
+      "emptyEnumValue": "Der Wert darf nicht leer sein.",
       "invalidNames": "Mindestens ein Name eines Elements, Attributs oder Enum-Werts ist ungültig oder wird mehrfach verwendet."
     },
     "rootValidation": {
@@ -2068,6 +2069,77 @@
       },
       "collapse": "{name} einklappen",
       "expand": "{name} ausklappen"
+    },
+    "inspector": {
+      "title": "Eigenschaften",
+      "readOnly": "Read-only",
+      "noSelection": "Kein Element ausgewählt",
+      "noSelectionHint": "Klicke auf ein Element im Canvas, um es zu bearbeiten.",
+      "readOnlyNotice": "Read-only: Diese Version kann nicht geändert werden.",
+      "element": {
+        "class": "Klasse",
+        "enumeration": "Enumeration",
+        "name": "Name",
+        "description": "Beschreibung",
+        "rootClass": "Wurzelklasse",
+        "rootClassHint": "Der Einstiegspunkt des Schemas.",
+        "stereotype": "Stereotyp",
+        "noStereotype": "Keiner"
+      },
+      "attributes": {
+        "title": "Attribute · {count}",
+        "name": "Name",
+        "type": "Typ",
+        "multiplicity": "Mult.",
+        "nameOf": "Name von Attribut {number}",
+        "delete": "Attribut löschen",
+        "add": "Attribut hinzufügen",
+        "crs": "CRS",
+        "defaultValue": "Standardwert",
+        "static": "Statisch (unterstrichen)",
+        "move": "Verschieben",
+        "moveOf": "Attribut {number} verschieben",
+        "primaryKeyShort": "PS",
+        "primaryKeyOf": "Attribut {number} ist Primärschlüssel",
+        "legendMultiplicity": "Mult. = Multiplizität",
+        "legendPrimaryKey": "PS = Primärschlüssel (im Knoten als '{id}')"
+      },
+      "values": {
+        "title": "Werte · {count}",
+        "value": "Wert {number}",
+        "delete": "Wert löschen",
+        "add": "Wert hinzufügen"
+      },
+      "relationships": {
+        "title": "Beziehungen · {count}",
+        "none": "Keine Beziehungen."
+      },
+      "relation": {
+        "title": "Beziehung",
+        "type": "Beziehungstyp",
+        "types": {
+          "inheritance": "Vererbung",
+          "composition": "Komposition"
+        },
+        "direction": "Richtung",
+        "specialization": "Spezialisierung",
+        "base": "Basis",
+        "whole": "Ganzes",
+        "part": "Teil",
+        "inheritsFrom": "{source} erbt von {target}.",
+        "contains": "{source} enthält {target}.",
+        "swap": "Richtung tauschen",
+        "swapNotAllowed": "In der anderen Richtung ist diese Beziehung nicht erlaubt.",
+        "inheritanceHint": "Vererbungen haben keine Kardinalitäten oder Rollen. Dafür den Typ Komposition wählen.",
+        "partSection": "Teil · Ziel",
+        "cardinality": "Kardinalität",
+        "noCardinality": "–",
+        "role": "Rolle",
+        "optional": "optional",
+        "roleHint": "Die Rolle ist der Eigenschaftsname im JSON Schema; ohne Rolle gilt der Name des Ziels.",
+        "delete": "Beziehung löschen",
+        "deleted": "Beziehung gelöscht"
+      }
     }
   },
   "datapools": {

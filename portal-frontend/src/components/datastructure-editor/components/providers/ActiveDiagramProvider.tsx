@@ -1,18 +1,20 @@
 'use client'
 
 import type { Connection } from '@xyflow/react'
-import { type ReactNode, useCallback, useMemo } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { createDatastructureNode } from '../../constants/elementTemplates'
 import { DEFAULT_RELATIONSHIP_TYPE } from '../../constants/paletteItems'
 import { ActiveDiagramProvider } from '../../hooks/use-active-diagram'
 import { InvalidNodeIdsProvider } from '../../hooks/use-invalid-node-ids'
 import {
+  canReverseEdge,
   createEmptyDiagram,
   diagramReducer,
   getDiagramStats,
   getSelectedEdges,
   getSelectedNodes,
+  reversedEdge,
   validateRelationshipConnection,
 } from '../../services/diagramService'
 import { getNextElementName } from '../../services/elementNameService'
@@ -144,11 +146,41 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
   )
 
   // Edge operations
+  const [newEdgeId, setNewEdgeId] = useState<string | null>(null)
+  const hasNewEdgeBeenSelected = useRef(false)
+  const clearNewEdgeId = useCallback(() => setNewEdgeId(null), [])
+
+  // The new edge stays new until something else is selected after it.
+  useEffect(() => {
+    if (newEdgeId === null) return
+    if (selectedEdge?.id === newEdgeId && !selectedNode) {
+      hasNewEdgeBeenSelected.current = true
+    } else if (hasNewEdgeBeenSelected.current) {
+      setNewEdgeId(null)
+    }
+  }, [newEdgeId, selectedEdge, selectedNode])
+
+  // Clears the new edge when another version is shown.
+  useEffect(() => {
+    setNewEdgeId(null)
+  }, [sessionManager.activeSessionId])
+
+  const selectOnlyEdge = useCallback(
+    (edgeId: string) => {
+      updateDiagram(diagram => ({
+        ...diagram,
+        edges: diagram.edges.map(edge => ({ ...edge, selected: edge.id === edgeId })),
+        nodes: diagram.nodes.map(node => ({ ...node, selected: false })),
+      }))
+    },
+    [updateDiagram],
+  )
+
   const addEdge = useCallback(
     (drawnConnection: Connection) => {
       const edgeType = DEFAULT_RELATIONSHIP_TYPE
       const connection = toEdgeConnection(drawnConnection)
-      if (!validateRelationshipConnection(diagram, connection, edgeType)) return
+      if (!validateRelationshipConnection(diagram, connection, edgeType)) return undefined
       const newEdge: DatastructureEdge = {
         id: crypto.randomUUID(),
         type: edgeType,
@@ -170,6 +202,9 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       }
 
       dispatch({ type: 'SET_EDGES', payload: [...diagram.edges, newEdge] })
+      hasNewEdgeBeenSelected.current = false
+      setNewEdgeId(newEdge.id)
+      return newEdge.id
     },
     [diagram, dispatch],
   )
@@ -179,6 +214,18 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       dispatch({ type: 'UPDATE_EDGE', payload: { id: edgeId, updates } })
     },
     [dispatch],
+  )
+
+  const reverseEdge = useCallback(
+    (edgeId: string) => {
+      const edge = diagram.edges.find(candidate => candidate.id === edgeId)
+      if (!edge || !canReverseEdge(diagram, edge)) return
+      dispatch({
+        type: 'SET_EDGES',
+        payload: diagram.edges.map(candidate => (candidate.id === edgeId ? reversedEdge(candidate) : candidate)),
+      })
+    },
+    [diagram, dispatch],
   )
 
   const deleteEdges = useCallback(
@@ -264,8 +311,12 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       // Edge operations
       addEdge,
       updateEdge,
+      reverseEdge,
       deleteEdges,
       selectEdge,
+      selectOnlyEdge,
+      newEdgeId,
+      clearNewEdgeId,
 
       // Selection operations
       clearSelection,
@@ -293,8 +344,12 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       selectNode,
       addEdge,
       updateEdge,
+      reverseEdge,
       deleteEdges,
       selectEdge,
+      selectOnlyEdge,
+      newEdgeId,
+      clearNewEdgeId,
       clearSelection,
       selectAll,
       getSelectedNodesCallback,

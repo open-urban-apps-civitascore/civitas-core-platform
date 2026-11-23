@@ -211,7 +211,8 @@ describe('DatastructureTab with an assigned data structure', () => {
     mockAssignments([])
     renderComponent(assignedProps)
 
-    expect(screen.getByText('title')).toBeInTheDocument()
+    // The properties panel has a title too, as a heading.
+    expect(screen.getByText('title', { selector: 'p' })).toBeInTheDocument()
     expect(screen.getByText('description')).toBeInTheDocument()
     expect(screen.queryByText('noDatastructures')).not.toBeInTheDocument()
     expect(mockUseGetDatastructureVersion).toHaveBeenLastCalledWith(expect.objectContaining({ isEnabled: false }))

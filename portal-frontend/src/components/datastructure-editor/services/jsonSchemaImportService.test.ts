@@ -209,6 +209,24 @@ describe('importFromJsonSchema — round trip against the export', () => {
     )
   })
 
+  it('keeps the description of an enumeration', () => {
+    expectRoundTrip(
+      diagram(
+        [
+          { id: 'e1', name: 'Station', type: 'class', attributes: [], operations: [], isRoot: true },
+          {
+            id: 'e2',
+            name: 'Quality',
+            type: 'enumeration',
+            documentation: 'How good a reading is',
+            literals: [{ id: 'l1', name: 'good' }],
+          },
+        ],
+        [composition('e2', 'e1', '0..1')],
+      ),
+    )
+  })
+
   it('keeps the root designation', () => {
     const { first, second } = roundTrip(
       diagram(

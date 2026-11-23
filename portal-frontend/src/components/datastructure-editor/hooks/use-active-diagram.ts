@@ -36,10 +36,18 @@ interface ActiveDiagramContextValue {
   selectNode: (nodeId: string, isMultiSelect?: boolean) => void
 
   // Edge operations
-  addEdge: (connection: Connection) => void
+  /** Returns the id of the new edge, or undefined if the connection is not valid. */
+  addEdge: (connection: Connection) => string | undefined
   updateEdge: (edgeId: string, updates: Partial<Relationship>) => void
+  /** Swaps source and target of the edge, if it stays a valid relationship that way. */
+  reverseEdge: (edgeId: string) => void
   deleteEdges: (edgeIds: string[]) => void
   selectEdge: (edgeId: string, isMultiSelect?: boolean) => void
+  /** Selects the edge and nothing else. */
+  selectOnlyEdge: (edgeId: string) => void
+  /** The edge drawn last, until another element is selected after it. */
+  newEdgeId: string | null
+  clearNewEdgeId: () => void
 
   // Selection operations
   clearSelection: () => void
@@ -75,10 +83,14 @@ export const useActiveDiagram = (): ActiveDiagramContextValue => {
       setRootNode: () => {},
       deleteNodes: () => {},
       selectNode: () => {},
-      addEdge: () => {},
+      addEdge: () => undefined,
       updateEdge: () => {},
+      reverseEdge: () => {},
       deleteEdges: () => {},
       selectEdge: () => {},
+      selectOnlyEdge: () => {},
+      newEdgeId: null,
+      clearNewEdgeId: () => {},
       clearSelection: () => {},
       selectAll: () => {},
       getSelectedNodes: () => [],

@@ -9,10 +9,13 @@ import {
   type EdgeChange,
   type NodeChange,
   ReactFlow,
+  useConnection,
   useReactFlow,
+  useStoreApi,
 } from '@xyflow/react'
-import { JSX, useCallback, useMemo, useRef } from 'react'
+import { JSX, useCallback, useEffect, useMemo, useRef } from 'react'
 
+import { CONNECTION_LINE_STYLE } from '../../constants/edgeStyles'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
 import type { ElementType } from '../../types/elements'
@@ -31,8 +34,31 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
   const { className, placeHolder, hasBottomBar = true } = props
   const wrapper = useRef<HTMLDivElement>(null)
   const { isReadOnly } = useReadOnly()
-  const { diagram, dispatch, addEdge, validateConnection, addNode, isDirty } = useActiveDiagram()
+  const { diagram, dispatch, addEdge, validateConnection, addNode, isDirty, selectOnlyEdge } = useActiveDiagram()
   const { screenToFlowPosition } = useReactFlow()
+  const storeApi = useStoreApi()
+  const isConnecting = useConnection(connection => connection.inProgress)
+  const isConnectionCanceled = useRef(false)
+  // The latest selectOnlyEdge, for the call after the timeout.
+  const selectOnlyEdgeRef = useRef(selectOnlyEdge)
+
+  useEffect(() => {
+    selectOnlyEdgeRef.current = selectOnlyEdge
+  }, [selectOnlyEdge])
+
+  // React Flow does not cancel a connection on Escape.
+  useEffect(() => {
+    if (!isConnecting) return
+    const cancelOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      isConnectionCanceled.current = true
+      // Ends the drag in React Flow, auto-pan included.
+      document.dispatchEvent(new MouseEvent('mouseup'))
+      storeApi.getState().cancelConnection()
+    }
+    document.addEventListener('keydown', cancelOnEscape)
+    return () => document.removeEventListener('keydown', cancelOnEscape)
+  }, [isConnecting, storeApi])
 
   // Without the inline style that older versions saved with each node.
   const nodes = useMemo(() => (diagram?.nodes ?? []).map(({ style: _style, ...node }) => node), [diagram?.nodes])
@@ -77,12 +103,18 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
 
   const onConnect = useCallback(
     (connection: Connection) => {
-      if (validateConnection(connection)) {
-        addEdge(connection)
-      }
+      if (isConnectionCanceled.current || !validateConnection(connection)) return
+      const newEdgeId = addEdge(connection)
+      if (!newEdgeId) return
+      // Runs after the click that follows the release and clears the selection.
+      setTimeout(() => selectOnlyEdgeRef.current(newEdgeId), 0)
     },
     [validateConnection, addEdge],
   )
+
+  const onConnectStart = useCallback(() => {
+    isConnectionCanceled.current = false
+  }, [])
 
   const addElementAtCenter = useCallback(
     (elementType: ElementType) => {
@@ -118,6 +150,8 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
         onNodesChange={isReadOnly ? onNodeSelect : onNodesChange}
         onEdgesChange={isReadOnly ? onEdgeSelect : onEdgesChange}
         onConnect={isReadOnly ? () => {} : onConnect}
+        onConnectStart={onConnectStart}
+        connectionLineStyle={CONNECTION_LINE_STYLE}
         connectionMode={ConnectionMode.Loose}
         fitView
         fitViewOptions={{ padding: 0.1 }}

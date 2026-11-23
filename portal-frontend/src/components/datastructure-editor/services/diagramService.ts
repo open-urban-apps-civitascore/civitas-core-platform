@@ -8,7 +8,8 @@ import {
 } from '@xyflow/react'
 
 import type { DatastructureDiagram, DatastructureEdge, DatastructureNode, DiagramAction } from '../types/diagram'
-import type { ElementType, Relationship } from '../types/elements'
+import type { ElementType, Relationship, RelationshipType } from '../types/elements'
+import { classifyStructuralEdge } from './containment'
 
 const hasSemanticNodeChanges = (changes: NodeChange[]) =>
   changes.some(change => change.type !== 'select' && change.type !== 'dimensions')
@@ -273,6 +274,63 @@ export const getElementRelationships = (diagram: DatastructureDiagram, elementId
     .filter(edge => edge.data.relationship.source === elementId || edge.data.relationship.target === elementId)
     .map(edge => edge.data.relationship)
 }
+
+// Cardinality and role stay at source and target: they belong to the part, not to an element.
+export const reversedEdge = (edge: DatastructureEdge): DatastructureEdge => {
+  const relationship = edge.data.relationship
+  return {
+    ...edge,
+    source: edge.target,
+    target: edge.source,
+    sourceHandle: edge.targetHandle,
+    targetHandle: edge.sourceHandle,
+    data: {
+      ...edge.data,
+      relationship: {
+        ...relationship,
+        source: relationship.target,
+        target: relationship.source,
+      },
+      isDirty: true,
+    },
+  }
+}
+
+// Whether the edge would still be a valid relationship the other way round.
+export const canReverseEdge = (diagram: DatastructureDiagram, edge: DatastructureEdge): boolean => {
+  const sourceType = findNodeById(diagram, edge.source)?.data.element.type
+  const targetType = findNodeById(diagram, edge.target)?.data.element.type
+  if (!sourceType || !targetType) return false
+  return isRelationshipAllowedBetween(targetType, sourceType, edge.data.relationship.type)
+}
+
+export interface OutgoingRelationship {
+  edgeId: string
+  type: RelationshipType
+  targetId: string
+  targetName: string
+  role?: string
+}
+
+// A composition starts at its container, every other relationship at its source.
+const outgoingEnd = (relationship: Relationship, nodeId: string): { targetId: string; role?: string } | undefined => {
+  const containment = classifyStructuralEdge(relationship)
+  if (containment) {
+    if (containment.containerId !== nodeId) return undefined
+    return { targetId: containment.partId, role: containment.role }
+  }
+  if (relationship.source !== nodeId) return undefined
+  return { targetId: relationship.target, role: relationship.targetRole }
+}
+
+export const getOutgoingRelationships = (diagram: DatastructureDiagram, nodeId: string): OutgoingRelationship[] =>
+  diagram.edges.flatMap(edge => {
+    const relationship = edge.data.relationship
+    const outgoing = outgoingEnd(relationship, nodeId)
+    if (!outgoing) return []
+    const targetName = findNodeById(diagram, outgoing.targetId)?.data.element.name ?? outgoing.targetId
+    return [{ edgeId: edge.id, type: relationship.type, ...outgoing, targetName }]
+  })
 
 // Validation helpers
 export const validateConnection = (diagram: DatastructureDiagram, connection: Connection): boolean => {

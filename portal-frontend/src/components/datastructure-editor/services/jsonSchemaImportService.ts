@@ -166,6 +166,8 @@ const fillElement = (
 ): void => {
   if (element.type === 'enumeration') {
     element.literals = (member.enum as unknown[]).map(literalOf)
+    const enumerationDocumentation = asString(member.description)
+    if (enumerationDocumentation) element.documentation = enumerationDocumentation
     return
   }
 

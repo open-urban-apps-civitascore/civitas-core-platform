@@ -381,6 +381,29 @@ describe('exportToJsonSchema', () => {
     expect(defs.Status.enum).toEqual(['ACTIVE', 'INACTIVE'])
   })
 
+  it.each([
+    ['Measured quantity', { description: 'Measured quantity' }],
+    [undefined, {}],
+  ])('carries the description of an enumeration only when it has one (%s)', (documentation, expected) => {
+    const diagram = baseDiagram({
+      nodes: [
+        rootNodeWithAttributes([{ id: 'a4', name: 'status', type: { id: 'elem-2' }, visibility: 'public' }]),
+        {
+          id: 'node-2',
+          type: 'enumeration',
+          position: { x: 200, y: 0 },
+          data: {
+            element: { id: 'elem-2', name: 'Status', type: 'enumeration', documentation, literals: [] },
+            label: 'Status',
+          },
+        },
+      ],
+    })
+
+    const defs = exportToJsonSchema(diagram).$defs as Record<string, Record<string, unknown>>
+    expect(defs.Status).toEqual({ title: 'Status', ...expected, enum: [] })
+  })
+
   it('emits $ref with crs sibling for a geometry attribute that has meta.gisInfo.crs', () => {
     const diagram = baseDiagram({
       nodes: [

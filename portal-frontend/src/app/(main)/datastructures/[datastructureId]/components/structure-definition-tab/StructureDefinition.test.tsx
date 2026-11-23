@@ -445,7 +445,8 @@ describe('StructureDefinition', () => {
     expect(screen.getByTestId('newVersionButton')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
     expect(screen.getByTestId('versionInfoSection')).toBeInTheDocument()
-    expect(screen.getByText('Properties')).toBeInTheDocument()
+    // The properties panel shows its read-only badge.
+    expect(screen.getByText('readOnly')).toBeInTheDocument()
     await openTabMenu('Version 2.0.0')
     expect(await screen.findByRole('menuitem', { name: /tabMenu.deleteTitle/ })).toHaveAttribute(
       'aria-disabled',

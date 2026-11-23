@@ -4,7 +4,7 @@ import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import { buildDatastructureModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
 import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import { DataStructureDraftSchema } from '@/generated/core'
-import { cls, datastructureFixtures, diagram } from '@/test-support/datastructureFixtures'
+import { cls, datastructureFixtures, diagram, enm } from '@/test-support/datastructureFixtures'
 import type {
   Datastructure,
   DatastructuresListData,
@@ -403,6 +403,53 @@ describe('mapDatastructureVersionFormToApiData', () => {
     // Derived from the diagram, like the model document — the pin carries the version, because a
     // later version of a structure must leave this one untouched.
     expect(result.importedStructureUrns).toEqual(imported.map(structure => structure.urn))
+  })
+
+  it('saves the attributes in the order they were moved to', () => {
+    const moved = diagram(
+      'Sensors',
+      [
+        cls('c1', 'Sensor', [
+          { id: 'a2', name: 'model' },
+          { id: 'a0', name: 'id' },
+          { id: 'a1', name: 'name' },
+        ]),
+      ],
+      [],
+    )
+
+    const persisted = JSON.parse(
+      JSON.stringify(mapDatastructureVersionFormToApiData(createVersionFormData(), moved, null)),
+    )
+
+    const names = persisted.styles.nodes[0].data.element.attributes.map((attribute: { name: string }) => attribute.name)
+    expect(names).toEqual(['model', 'id', 'name'])
+  })
+
+  it('keeps cardinality and role of the part of a composition through save and load', () => {
+    const relationship = {
+      id: 'r1',
+      type: 'composition',
+      source: 'node-s',
+      target: 'node-t',
+      sourceMultiplicity: '1..*',
+      sourceRole: 'sensors',
+    }
+    const drawn = diagram(
+      'Stations',
+      [cls('t', 'Station', []), cls('s', 'Sensor', [])],
+      [{ id: 'r1', type: 'composition', source: 'node-s', target: 'node-t', data: { relationship } }],
+    )
+
+    const persisted = JSON.parse(
+      JSON.stringify(mapDatastructureVersionFormToApiData(createVersionFormData(), drawn, null)),
+    )
+    const loaded = buildSessionFromVersion(createVersionDetail({ modelName: 'Stations', styles: persisted.styles }))
+
+    expect(loaded.diagram.edges[0].data.relationship).toMatchObject({
+      sourceMultiplicity: '1..*',
+      sourceRole: 'sensors',
+    })
   })
 
   it('keeps the stored pins when the save carries no diagram', () => {
@@ -892,6 +939,34 @@ describe('the exported model survives a save/rehydrate round-trip', () => {
 })
 
 describe('buildValidatedVersionModel', () => {
+  it('saves the descriptions of a class and an enumeration into the model', () => {
+    const station = cls('s', 'Station', [], { isRoot: true })
+    const unit = enm('u', 'Unit', ['CELSIUS'])
+    const described = diagram(
+      'Stations',
+      [
+        { ...station, data: { ...station.data, element: { ...station.data.element, documentation: 'A station' } } },
+        { ...unit, data: { ...unit.data, element: { ...unit.data.element, documentation: 'A unit' } } },
+      ],
+      [
+        {
+          id: 'e1',
+          type: 'composition',
+          source: 'node-u',
+          target: 'node-s',
+          data: { relationship: { id: 'e1', type: 'composition', source: 'u', target: 's' } },
+        },
+      ],
+    )
+
+    const result = buildValidatedVersionModel(described)
+
+    assert(result.success)
+    const defs = (result.model as { $defs: Record<string, { description?: string }> }).$defs
+    expect(defs.Station.description).toBe('A station')
+    expect(defs.Unit.description).toBe('A unit')
+  })
+
   const validDiagram = datastructureFixtures[0].diagram
 
   afterEach(() => {

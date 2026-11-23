@@ -2,7 +2,7 @@
 
 import { useReactFlow } from '@xyflow/react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { ReactNode, useCallback, useState } from 'react'
+import { ReactNode, useCallback, useEffect, useState } from 'react'
 
 import { cn } from '@/lib/utils'
 
@@ -10,20 +10,22 @@ interface SidePanelProps {
   side: 'left' | 'right'
   collapseLabel: string
   expandLabel: string
+  /** Opens a collapsed panel, e.g. for a new relation. */
+  isOpenRequested?: boolean
   className?: string
   children: ReactNode
 }
 
 // Collapsible frame beside the canvas. The canvas fits its view again after a toggle, because its width changes.
 export const SidePanel = (props: SidePanelProps) => {
-  const { side, collapseLabel, expandLabel, className, children } = props
+  const { side, collapseLabel, expandLabel, isOpenRequested = false, className, children } = props
   const { fitView } = useReactFlow()
   const [isCollapsed, setIsCollapsed] = useState(false)
   const CollapseIcon = side === 'left' ? ChevronLeft : ChevronRight
   const ExpandIcon = side === 'left' ? ChevronRight : ChevronLeft
   const borderClassName = side === 'left' ? 'border-r' : 'border-l'
   // The properties panel on the right needs more room for its forms than the info panel on the left.
-  const widthClassName = side === 'left' ? 'w-64' : 'w-80'
+  const widthClassName = side === 'left' ? 'w-60' : 'w-96'
 
   const toggle = useCallback(
     (isNextCollapsed: boolean) => {
@@ -34,6 +36,10 @@ export const SidePanel = (props: SidePanelProps) => {
     },
     [fitView],
   )
+
+  useEffect(() => {
+    if (isOpenRequested && isCollapsed) toggle(false)
+  }, [isOpenRequested, isCollapsed, toggle])
 
   if (isCollapsed) {
     return (

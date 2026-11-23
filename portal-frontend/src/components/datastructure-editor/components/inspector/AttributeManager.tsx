@@ -1,12 +1,18 @@
 'use client'
 
-import { Plus, Trash2 } from 'lucide-react'
+import { PointerActivationConstraints } from '@dnd-kit/dom'
+import { move } from '@dnd-kit/helpers'
+import { DragDropProvider, type DragEndEvent, PointerSensor } from '@dnd-kit/react'
+import { Plus, X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useCallback } from 'react'
+import { type ReactNode, useCallback } from 'react'
 
 import { BasicSelect } from '@/components/select/basicSelect/BasicSelect'
 import { GroupedSelect } from '@/components/select/grouped-select/GroupedSelect'
-import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { SelectOption } from '@/types/common'
 
 import {
@@ -21,6 +27,11 @@ import { useReadOnly } from '../../hooks/use-read-only'
 import { getAttributeNameError, getNextAttributeName, getOtherMemberNames } from '../../services/elementNameService'
 import { canMultiplicityBePrimaryKey } from '../../services/jsonSchemaExportService'
 import { type Attribute, type DatastructureElement, type GeometryType, type PrimitiveType } from '../../types/elements'
+import { SortableAttributeBody } from './SortableAttributeBody'
+
+const ATTRIBUTE_COLUMN_COUNT = 6
+// A click on the handle does not start a drag.
+const DRAG_ACTIVATION_DISTANCE_PX = 8
 
 interface AttributeManagerProps {
   nodeId: string
@@ -34,7 +45,8 @@ interface AttributeManagerProps {
 export const AttributeManager: React.FC<AttributeManagerProps> = props => {
   const { nodeId, element, isStaticVisible = false, isDefaultValueVisible = false } = props
   const { isReadOnly } = useReadOnly()
-  const t = useTranslations('datastructureEditor.nameValidation')
+  const t = useTranslations('datastructureEditor.inspector.attributes')
+  const tValidation = useTranslations('datastructureEditor.nameValidation')
 
   const { updateNode } = useActiveDiagram()
 
@@ -155,156 +167,208 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
       .map(attribute => attribute.id),
   )
 
+  const reorder = (event: DragEndEvent) => {
+    const reordered = reorderAttributes(element.attributes, event)
+    if (reordered) updateNode(nodeId, { attributes: reordered })
+  }
+
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h5 className="text-sm font-medium text-gray-700">Attributes</h5>
-        {!isReadOnly && (
-          <button
-            onClick={addAttribute}
-            className="inline-flex items-center gap-1 px-2 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700"
-          >
-            <Plus size={12} />
-            Add Attribute
-          </button>
-        )}
-      </div>
+    <section className="flex flex-col gap-3">
+      <h5 className="text-sm font-semibold">{t('title', { count: element.attributes.length })}</h5>
 
-      <div className="space-y-3">
-        {element.attributes.map((attribute, index) => (
-          <div key={attribute.id} className="p-3 border border-gray-200 rounded-lg space-y-2">
-            {!isReadOnly && (
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-gray-500">Attribute {index + 1}</span>
-                <button
-                  onClick={() => removeAttribute(attribute.id)}
-                  className="text-red-500 hover:text-red-700"
-                  title="Remove attribute"
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            )}
+      <AttributeDragDrop isReadOnly={isReadOnly} onDragEnd={reorder}>
+        <Table className="table-fixed text-xs">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="h-8 w-4 px-0">
+                <span className="sr-only">{t('move')}</span>
+              </TableHead>
+              <TableHead className="h-8 px-1">{t('name')}</TableHead>
+              <TableHead className="h-8 w-[5.5rem] px-1">{t('type')}</TableHead>
+              <TableHead className="h-8 w-16 px-1">{t('multiplicity')}</TableHead>
+              <TableHead className="h-8 w-7 px-1 text-center">{t('primaryKeyShort')}</TableHead>
+              <TableHead className="h-8 w-7 px-1">
+                <span className="sr-only">{t('delete')}</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          {element.attributes.map((attribute, index) => {
+            const number = index + 1
+            const isDuplicate = duplicateAttributeIds.has(attribute.id)
+            const canBePrimaryKey = canMultiplicityBePrimaryKey(attribute.multiplicity)
+            const rows = (handle?: ReactNode) => (
+              <>
+                <TableRow className="border-0 hover:bg-transparent">
+                  <TableCell className="px-0 py-1">{handle}</TableCell>
+                  <TableCell className="px-1 py-1">
+                    <Input
+                      value={attribute.name}
+                      onChange={event => updateAttribute(attribute.id, { name: event.target.value })}
+                      className="h-8 px-2 text-xs md:text-xs"
+                      disabled={isReadOnly}
+                      aria-label={t('nameOf', { number })}
+                      aria-invalid={isDuplicate}
+                    />
+                  </TableCell>
+                  <TableCell className="px-1 py-1">
+                    <GroupedSelect
+                      groupedOptions={ATTRIBUTE_TYPE_GROUPED_OPTIONS}
+                      onValueChange={value => handleTypeChange(value, attribute)}
+                      disabled={isReadOnly}
+                      value={typeof attribute.type === 'string' ? attribute.type : attribute.type.name}
+                      size="sm"
+                      triggerClassName="w-full px-2 text-xs"
+                    />
+                  </TableCell>
+                  <TableCell className="px-1 py-1">
+                    <BasicSelect
+                      options={getMultiplicityOptions(attribute.multiplicity)}
+                      onValueChange={value => {
+                        const multiplicity = cardinalityForStorage(value)
+                        updateAttribute(attribute.id, {
+                          multiplicity,
+                          ...(canMultiplicityBePrimaryKey(multiplicity) ? {} : { isId: false }),
+                        })
+                      }}
+                      value={cardinalityForDisplay(attribute.multiplicity)}
+                      triggerClassName="w-full px-2 text-xs"
+                      size="sm"
+                      disabled={isReadOnly}
+                    />
+                  </TableCell>
+                  <TableCell className="px-1 py-1 text-center">
+                    <Checkbox
+                      checked={attribute.isId === true}
+                      onCheckedChange={isChecked => updateAttribute(attribute.id, { isId: isChecked === true })}
+                      disabled={isReadOnly || !canBePrimaryKey}
+                      aria-label={t('primaryKeyOf', { number })}
+                      className="size-3.5 align-middle"
+                    />
+                  </TableCell>
+                  <TableCell className="px-1 py-1 text-center">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => removeAttribute(attribute.id)}
+                      disabled={isReadOnly}
+                      aria-label={t('delete')}
+                    >
+                      <X className="size-3 text-muted-foreground" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
 
-            {/* Name */}
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Name</label>
-              <input
-                type="text"
-                value={attribute.name}
-                onChange={e => updateAttribute(attribute.id, { name: e.target.value })}
-                className={cn(
-                  'w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-blue-500',
-                  duplicateAttributeIds.has(attribute.id) ? 'border-destructive' : 'border-gray-300',
+                {isGeometryType(attribute.type as string) && (
+                  <TableRow className="border-0 hover:bg-transparent">
+                    <TableCell colSpan={ATTRIBUTE_COLUMN_COUNT} className="px-1 pt-0 pb-1">
+                      <div className="flex items-center gap-2" aria-label={t('crs')}>
+                        <span className="text-muted-foreground">{t('crs')}</span>
+                        <BasicSelect
+                          options={crsOptions}
+                          onValueChange={value => handleCrsChange(value, attribute.id)}
+                          value={attribute.meta?.gisInfo?.crs}
+                          disabled={isReadOnly || !isFirstGeomAttr(attribute.id)}
+                          size="sm"
+                          triggerClassName="w-full px-2 text-xs"
+                        />
+                      </div>
+                    </TableCell>
+                  </TableRow>
                 )}
-                placeholder="attributeName"
-                disabled={isReadOnly}
-                aria-invalid={duplicateAttributeIds.has(attribute.id)}
-              />
-              {duplicateAttributeIds.has(attribute.id) && (
-                <p className="mt-1 text-xs text-destructive">{t('duplicateAttribute')}</p>
-              )}
-            </div>
 
-            {/* Type */}
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Type</label>
-              <GroupedSelect
-                groupedOptions={ATTRIBUTE_TYPE_GROUPED_OPTIONS}
-                onValueChange={e => handleTypeChange(e, attribute)}
-                disabled={isReadOnly}
-                value={typeof attribute.type === 'string' ? attribute.type : attribute.type.name}
-                size="sm"
-                triggerClassName="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
-              />
-            </div>
+                {(isDefaultValueVisible || isStaticVisible) && (
+                  <TableRow className="border-0 hover:bg-transparent">
+                    <TableCell colSpan={ATTRIBUTE_COLUMN_COUNT} className="space-y-1 px-1 pt-0 pb-1">
+                      {isDefaultValueVisible && (
+                        <Input
+                          value={attribute.defaultValue || ''}
+                          onChange={event =>
+                            updateAttribute(attribute.id, { defaultValue: event.target.value || undefined })
+                          }
+                          className="h-8 px-2 text-xs md:text-xs"
+                          placeholder={t('defaultValue')}
+                          aria-label={t('defaultValue')}
+                          disabled={isReadOnly}
+                        />
+                      )}
+                      {isStaticVisible && (
+                        <label className="flex items-center gap-2 text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={attribute.isStatic || false}
+                            onChange={event => updateAttribute(attribute.id, { isStatic: event.target.checked })}
+                            disabled={isReadOnly}
+                          />
+                          {t('static')}
+                        </label>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </>
+            )
+            // One body per attribute: a geometry attribute moves with its CRS row.
+            return isReadOnly ? (
+              <TableBody key={attribute.id}>{rows()}</TableBody>
+            ) : (
+              <SortableAttributeBody
+                key={attribute.id}
+                id={attribute.id}
+                index={index}
+                handleLabel={t('moveOf', { number })}
+              >
+                {rows}
+              </SortableAttributeBody>
+            )
+          })}
+        </Table>
+      </AttributeDragDrop>
 
-            {/* Cardinality / multiplicity */}
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Cardinality</label>
-              <BasicSelect
-                options={getMultiplicityOptions(attribute.multiplicity)}
-                onValueChange={e => {
-                  const multiplicity = cardinalityForStorage(e)
-                  updateAttribute(attribute.id, {
-                    multiplicity,
-                    ...(canMultiplicityBePrimaryKey(multiplicity) ? {} : { isId: false }),
-                  })
-                }}
-                value={cardinalityForDisplay(attribute.multiplicity)}
-                triggerClassName="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
-                size="sm"
-                disabled={isReadOnly}
-              />
-            </div>
-
-            {/* meta info - CRS */}
-            <div className={cn(!isGeometryType(attribute.type as string) && 'hidden')}>
-              <label className="block text-xs font-medium text-gray-600 mb-1">CRS</label>
-              <BasicSelect
-                options={crsOptions}
-                onValueChange={e => handleCrsChange(e, attribute.id)}
-                value={attribute.meta?.gisInfo?.crs}
-                disabled={isReadOnly || !isFirstGeomAttr(attribute.id)}
-                size="sm"
-                triggerClassName="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
-              />
-            </div>
-
-            {/* Default Value */}
-            {isDefaultValueVisible && (
-              <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Default Value</label>
-                <input
-                  type="text"
-                  value={attribute.defaultValue || ''}
-                  onChange={e => updateAttribute(attribute.id, { defaultValue: e.target.value || undefined })}
-                  className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  placeholder="Optional default value"
-                  disabled={isReadOnly}
-                />
-              </div>
-            )}
-
-            {/* Static checkbox */}
-            {isStaticVisible && (
-              <div className="flex items-center">
-                <input
-                  type="checkbox"
-                  id={`static-${attribute.id}`}
-                  checked={attribute.isStatic || false}
-                  onChange={e => updateAttribute(attribute.id, { isStatic: e.target.checked })}
-                  className="mr-2"
-                  disabled={isReadOnly}
-                />
-                <label htmlFor={`static-${attribute.id}`} className="text-xs text-gray-600">
-                  Static (underlined)
-                </label>
-              </div>
-            )}
-
-            {canMultiplicityBePrimaryKey(attribute.multiplicity) && (
-              <div className="flex items-center">
-                <input
-                  type="checkbox"
-                  id={`primary-key-${attribute.id}`}
-                  checked={attribute.isId || false}
-                  onChange={e => updateAttribute(attribute.id, { isId: e.target.checked })}
-                  className="mr-2"
-                  disabled={isReadOnly}
-                />
-                <label htmlFor={`primary-key-${attribute.id}`} className="text-xs text-gray-600">
-                  Primary Key {'{id}'}
-                </label>
-              </div>
-            )}
-          </div>
-        ))}
-
-        {element.attributes.length === 0 && (
-          <p className="text-sm text-gray-500 text-center py-4">No attributes defined</p>
-        )}
+      <div className="text-xs text-muted-foreground">
+        <p>{t('legendMultiplicity')}</p>
+        <p>{t('legendPrimaryKey')}</p>
       </div>
-    </div>
+
+      {duplicateAttributeIds.size > 0 && (
+        <p className="text-xs text-destructive">{tValidation('duplicateAttribute')}</p>
+      )}
+
+      <Button type="button" variant="outline" className="w-full" onClick={addAttribute} disabled={isReadOnly}>
+        <Plus className="size-4" />
+        {t('add')}
+      </Button>
+    </section>
+  )
+}
+
+// The attributes in their new order, or undefined if the drag changed nothing.
+export const reorderAttributes = (attributes: Attribute[], event: DragEndEvent): Attribute[] | undefined => {
+  const reordered = move(attributes, event)
+  return reordered === attributes ? undefined : reordered
+}
+
+interface AttributeDragDropProps {
+  isReadOnly: boolean
+  onDragEnd: (event: DragEndEvent) => void
+  children: ReactNode
+}
+
+// Without a provider in read-only mode, no row can be dragged.
+const AttributeDragDrop = (props: AttributeDragDropProps) => {
+  const { isReadOnly, onDragEnd, children } = props
+  if (isReadOnly) return children
+  return (
+    <DragDropProvider
+      onDragEnd={onDragEnd}
+      sensors={defaults => [
+        ...defaults.filter(sensor => sensor !== PointerSensor),
+        PointerSensor.configure({
+          activationConstraints: [new PointerActivationConstraints.Distance({ value: DRAG_ACTIVATION_DISTANCE_PX })],
+        }),
+      ]}
+    >
+      {children}
+    </DragDropProvider>
   )
 }

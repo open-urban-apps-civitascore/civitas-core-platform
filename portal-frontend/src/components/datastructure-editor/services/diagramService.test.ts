@@ -6,6 +6,7 @@ import type { DatastructureElement, ElementType } from '../types/elements'
 import { classifyStructuralEdge } from './containment'
 import {
   diagramReducer,
+  getOutgoingRelationships,
   isRelationshipAllowedBetween,
   validateRelationshipConnection,
   withSideHandles,
@@ -217,5 +218,36 @@ describe('withSideHandles', () => {
     const result = withSideHandles({ ...diagram([]), edges: [edge] })
 
     expect(result.edges[0]).toBe(edge)
+  })
+})
+
+describe('getOutgoingRelationships', () => {
+  // A station contains sensors (the station is the container at the edge target), a sensor inherits
+  // from a device.
+  const relation = (id: string, type: string, source: string, target: string, roles: object = {}) =>
+    ({ id, source, target, type, data: { relationship: { id, type, source, target, ...roles } } }) as never
+
+  const network = {
+    ...diagram([node('station', 'Station'), node('sensor', 'Sensor'), node('device', 'Device')]),
+    edges: [
+      relation('e1', 'composition', 'sensor', 'station', { sourceRole: 'sensors', targetRole: 'station' }),
+      relation('e2', 'inheritance', 'sensor', 'device', { targetRole: 'ignored' }),
+    ],
+  }
+
+  it('lists the parts of a container for a composition, with the role of the part', () => {
+    expect(getOutgoingRelationships(network, 'station')).toEqual([
+      { edgeId: 'e1', type: 'composition', targetId: 'sensor', targetName: 'Sensor', role: 'sensors' },
+    ])
+  })
+
+  it('lists the base class for an inheritance and leaves out incoming compositions', () => {
+    expect(getOutgoingRelationships(network, 'sensor')).toEqual([
+      { edgeId: 'e2', type: 'inheritance', targetId: 'device', targetName: 'Device', role: 'ignored' },
+    ])
+  })
+
+  it('is empty for an element with only incoming relationships', () => {
+    expect(getOutgoingRelationships(network, 'device')).toEqual([])
   })
 })
