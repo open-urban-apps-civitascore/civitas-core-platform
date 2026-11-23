@@ -1,7 +1,7 @@
 meta {
   name: 17. Cleanup: W, Data sources, Data structures
   type: http
-  seq: 53
+  seq: 57
 }
 
 delete {
@@ -45,10 +45,6 @@ script:pre-request {
   };
   const api = async (method, path, data) =>
     call(method, `${baseUrl}${path}`, data, Object.assign({ 'Content-Type': 'application/json' }, await auth()));
-  const must = (r, codes, what) => {
-    if (!codes.includes(r.status)) throw new Error(`${what}: HTTP ${r.status} ${JSON.stringify(r.data)}`);
-    return r.data;
-  };
 
   // The delete of P runs its saga; wait for the 404 before the Data sources are released.
   for (let i = 0; i < 60; i++) {
@@ -92,10 +88,6 @@ script:post-response {
   };
   const api = async (method, path, data) =>
     call(method, `${baseUrl}${path}`, data, Object.assign({ 'Content-Type': 'application/json' }, await auth()));
-  const must = (r, codes, what) => {
-    if (!codes.includes(r.status)) throw new Error(`${what}: HTTP ${r.status} ${JSON.stringify(r.data)}`);
-    return r.data;
-  };
 
   for (let i = 0; i < 60; i++) {
     if ((await api('get', `/datasets/${bru.getVar('ngsildW')}`)).status === 404) break;
@@ -106,6 +98,7 @@ script:post-response {
     await api('post', `/datasources/${id}/unrelease`);
     await api('delete', `/datasources/${id}`);
   }
+  if (bru.getVar('ngsildNoneUserId')) await api('delete', `/users/${bru.getVar('ngsildNoneUserId')}`);
   for (const key of ['Weather', 'Parking', 'Ev', 'ParkingSource', 'Raw']) {
     await api('delete', `/datastructures/${bru.getVar(`ngsild${key}StructureId`)}`);
   }

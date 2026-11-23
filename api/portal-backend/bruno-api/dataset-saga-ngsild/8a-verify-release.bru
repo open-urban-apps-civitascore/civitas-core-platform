@@ -45,10 +45,6 @@ script:pre-request {
   };
   const api = async (method, path, data) =>
     call(method, `${baseUrl}${path}`, data, Object.assign({ 'Content-Type': 'application/json' }, await auth()));
-  const must = (r, codes, what) => {
-    if (!codes.includes(r.status)) throw new Error(`${what}: HTTP ${r.status} ${JSON.stringify(r.data)}`);
-    return r.data;
-  };
   const waitSaga = async (id, status) => {
     let d = null;
     for (let i = 0; i < 100; i++) {

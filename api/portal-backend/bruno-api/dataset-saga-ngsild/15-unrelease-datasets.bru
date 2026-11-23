@@ -1,7 +1,7 @@
 meta {
   name: 15. Unrelease P and W
   type: http
-  seq: 49
+  seq: 53
 }
 
 post {
@@ -13,7 +13,6 @@ post {
 script:pre-request {
   const axios = require('axios');
   const baseUrl = bru.getEnvVar('baseUrl');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
   let token = null;
   let tokenAt = 0;
   const auth = async () => {
@@ -45,10 +44,6 @@ script:pre-request {
   };
   const api = async (method, path, data) =>
     call(method, `${baseUrl}${path}`, data, Object.assign({ 'Content-Type': 'application/json' }, await auth()));
-  const must = (r, codes, what) => {
-    if (!codes.includes(r.status)) throw new Error(`${what}: HTTP ${r.status} ${JSON.stringify(r.data)}`);
-    return r.data;
-  };
 
   await api('post', `/datasets/${bru.getVar('ngsildW')}/unrelease`);
 }

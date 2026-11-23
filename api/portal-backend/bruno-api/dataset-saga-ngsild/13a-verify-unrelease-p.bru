@@ -1,7 +1,7 @@
 meta {
   name: 13a. Verify the unrelease of P: data and subscriptions kept
   type: http
-  seq: 44
+  seq: 48
 }
 
 get {
@@ -45,10 +45,6 @@ script:pre-request {
   };
   const api = async (method, path, data) =>
     call(method, `${baseUrl}${path}`, data, Object.assign({ 'Content-Type': 'application/json' }, await auth()));
-  const must = (r, codes, what) => {
-    if (!codes.includes(r.status)) throw new Error(`${what}: HTTP ${r.status} ${JSON.stringify(r.data)}`);
-    return r.data;
-  };
   const waitSaga = async (id, status) => {
     let d = null;
     for (let i = 0; i < 100; i++) {
@@ -59,8 +55,8 @@ script:pre-request {
     }
     return d;
   };
-  const journalCount = async (urlPattern, contains) => {
-    const body = { method: 'POST', urlPathPattern: urlPattern };
+  const journalCount = async (method, urlPattern, contains) => {
+    const body = { method, urlPathPattern: urlPattern };
     if (contains) body.bodyPatterns = [{ contains }];
     const r = await call('post', `${bru.getEnvVar('wiremockUrl')}/__admin/requests/count`, body,
       { 'Content-Type': 'application/json' });
@@ -80,10 +76,14 @@ script:pre-request {
   bru.setVar('ngsildDataKept', (await call('get', `${scorpio}/ngsi-ld/v1/entities/urn:ngsi-ld:WeatherObserved:api-1`, null, tenant)).status);
   const sub = await call('get', `${scorpio}/ngsi-ld/v1/subscriptions/${bru.getVar('ngsildSubscriptionId')}`, null, tenant);
   bru.setVar('ngsildSubscriptionActive', sub.status === 200 && sub.data.isActive !== false);
-  // No change while P is not released: no notification.
-  const before = await journalCount('/dataset-saga-ngsild/hook/.*');
+  // The Pipelines of P read WireMock every 10 s while they run: no new read in 15 s means they are
+  // stopped, so nothing changes and no notification fires.
+  const reads = '/dataset-saga-ngsild/(weather|locations|parking|ev|ready|ready-invalid)';
+  const readsBefore = await journalCount('GET', reads);
+  const before = await journalCount('POST', '/dataset-saga-ngsild/hook/.*');
   await sleep(15000);
-  bru.setVar('ngsildNotifiedWhileReady', (await journalCount('/dataset-saga-ngsild/hook/.*')) - before);
+  bru.setVar('ngsildPipelineReadsWhileReady', (await journalCount('GET', reads)) - readsBefore);
+  bru.setVar('ngsildNotifiedWhileReady', (await journalCount('POST', '/dataset-saga-ngsild/hook/.*')) - before);
 }
 
 tests {
@@ -107,7 +107,8 @@ tests {
     expect(bru.getVar('ngsildSubscriptionActive')).to.equal(true);
   });
 
-  test("No notification while P is not released", function() {
+  test("No Pipeline of P runs and no notification is sent while P is not released", function() {
+    expect(bru.getVar('ngsildPipelineReadsWhileReady')).to.equal(0);
     expect(bru.getVar('ngsildNotifiedWhileReady')).to.equal(0);
   });
 }

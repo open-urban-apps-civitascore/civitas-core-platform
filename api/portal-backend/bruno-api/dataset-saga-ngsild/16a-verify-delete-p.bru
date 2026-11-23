@@ -1,7 +1,7 @@
 meta {
   name: 16a. Verify the delete of P in Scorpio
   type: http
-  seq: 52
+  seq: 56
 }
 
 get {
@@ -16,28 +16,7 @@ headers {
 
 script:pre-request {
   const axios = require('axios');
-  const baseUrl = bru.getEnvVar('baseUrl');
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  let token = null;
-  let tokenAt = 0;
-  const auth = async () => {
-    if (!token || Date.now() - tokenAt > 60000) {
-      // Bruno's QuickJS sandbox has no URLSearchParams: build the form body by hand.
-      const form = [
-        ['grant_type', 'password'],
-        ['client_id', bru.getEnvVar('clientId')],
-        ['client_secret', bru.getEnvVar('clientSecret')],
-        ['username', bru.getEnvVar('username')],
-        ['password', bru.getEnvVar('password')],
-      ].map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
-      const r = await axios.post(
-        `${bru.getEnvVar('keycloakUrl')}/realms/${bru.getEnvVar('realm')}/protocol/openid-connect/token`,
-        form, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-      token = r.data.access_token;
-      tokenAt = Date.now();
-    }
-    return { Authorization: `Bearer ${token}` };
-  };
   const call = async (method, url, data, headers) => {
     try {
       const r = await axios({ method, url, data, headers: headers || {} });
@@ -46,12 +25,6 @@ script:pre-request {
       if (e.response) return { status: e.response.status, data: e.response.data, headers: e.response.headers };
       return { status: 0, data: null, headers: {} };
     }
-  };
-  const api = async (method, path, data) =>
-    call(method, `${baseUrl}${path}`, data, Object.assign({ 'Content-Type': 'application/json' }, await auth()));
-  const must = (r, codes, what) => {
-    if (!codes.includes(r.status)) throw new Error(`${what}: HTTP ${r.status} ${JSON.stringify(r.data)}`);
-    return r.data;
   };
 
   const scorpio = bru.getEnvVar('scorpioUrl');

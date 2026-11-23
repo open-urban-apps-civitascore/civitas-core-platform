@@ -1,7 +1,7 @@
 meta {
   name: 11i. Temporal API: values by the time of observation
   type: http
-  seq: 35
+  seq: 39
 }
 
 get {
@@ -12,6 +12,21 @@ get {
 
 headers {
   Link: <{{ngsildCtxWeather}}>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+}
+
+script:pre-request {
+  const axios = require('axios');
+  // Scorpio writes the history in a flush about every 10 s: poll until it has station-3, at most 2 minutes.
+  const url = `${bru.getEnvVar('apisixApiUrl')}/v1/datasets/${bru.getVar('ngsildP')}/ngsi-ld/ngsi-ld/v1/temporal/entities`
+    + '?type=WeatherObserved&timerel=between&timeAt=2026-10-13T10:15:00Z&endTimeAt=2026-10-13T10:45:00Z';
+  const headers = { Link: `<${bru.getVar('ngsildCtxWeather')}>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"` };
+  for (let i = 0; i < 60; i++) {
+    try {
+      const r = await axios.get(url, { headers });
+      if (Array.isArray(r.data) && r.data.some(e => e.id === 'urn:ngsi-ld:WeatherObserved:station-3')) break;
+    } catch (e) { /* not ready yet */ }
+    await new Promise(r => setTimeout(r, 2000));
+  }
 }
 
 tests {
