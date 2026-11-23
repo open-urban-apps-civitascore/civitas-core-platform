@@ -1319,6 +1319,7 @@
         "incompleteHint": "Alle Pflichtfelder ausfüllen, um die Verbindung zu testen.",
         "httpIncompleteHint": "Alle Pflichtfelder in den Tabs „Konnektor“ und „API-Aufrufe“ ausfüllen, um die Verbindung zu testen.",
         "invalidHint": "Die Konfiguration enthält ungültige Werte. Prüfen Sie auch die API-Aufrufe.",
+        "contentTypeMissingHint": "Ein API-Aufruf mit Body braucht den Header Content-Type. Ergänzen Sie ihn im Tab „API-Aufrufe“, um die Verbindung zu testen.",
         "connecting": "Verbindung wird aufgebaut …",
         "outdatedPending": "Die Konfiguration wurde geändert. Der laufende Verbindungstest wird verworfen. Danach können Sie erneut testen.",
         "testAgain": "Erneut testen",

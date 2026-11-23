@@ -912,6 +912,22 @@ describe('HTTP API call schemas', () => {
     expect(result).toMatchObject({ apiCalls: [{ method, body }] })
   })
 
+  it.each(['GET', 'DELETE'] as const)('leaves a kept body out of the request with %s', method => {
+    const result = ConnectorFormToApiSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: { apiCalls: [{ ...API_CALL, method, body: '{"status": "active"}' }] },
+    })
+
+    expect(result).toMatchObject({ apiCalls: [{ method, body: '' }] })
+  })
+
+  it.each(['GET', 'DELETE'] as const)('checks neither length nor Content-Type of a kept body with %s', method => {
+    const apiCalls = [{ ...API_CALL, method, body: 'x'.repeat(65537) }]
+
+    expect(issues(HttpLooseSchema, apiCalls)).toEqual([])
+    expect(issues(HttpStrictSchema, apiCalls)).toEqual([])
+  })
+
   it('rejects a body longer than 65536 characters', () => {
     const apiCall = { ...API_CALL, method: 'POST' as const }
 

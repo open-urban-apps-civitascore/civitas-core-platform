@@ -22,7 +22,12 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
 import { DatasourceFormDraft } from '@/types/datasources'
 import { HttpApiCallForm } from '@/types/httpApiCalls'
-import { hasMaskedSecret, isApiCallIncomplete, toConnectionTestInput } from '@/utils/connectionTest'
+import {
+  hasMaskedSecret,
+  isApiCallIncomplete,
+  isOnlyContentTypeMissing,
+  toConnectionTestInput,
+} from '@/utils/connectionTest'
 import { toConnectionTestProblem } from '@/utils/errors'
 
 import { ConnectionTestStatus } from './ConnectionTestStatus'
@@ -49,7 +54,6 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
   const configuration = useWatch({ control: form.control, name: 'configuration' })
   const apiCalls: HttpApiCallForm[] =
     connectorType === CONNECTOR_TYPES.HTTP ? (get(configuration, 'apiCalls') ?? []) : []
-  // The main button tests the API call at the index last chosen in the menu, or the first one if that index is gone.
   const apiCallIndex = selectedApiCallIndex < apiCalls.length ? selectedApiCallIndex : 0
   const currentInput = useMemo(
     () => toConnectionTestInput({ connectorType, configuration }, apiCallIndex),
@@ -58,7 +62,11 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
   const currentKey = JSON.stringify(currentInput)
   const canTest = isConnectorComplete && currentInput !== null
   const isIncomplete = !isConnectorComplete || isApiCallIncomplete({ connectorType, configuration })
-  const incompleteHint = connectorType === CONNECTOR_TYPES.HTTP ? 'httpIncompleteHint' : 'incompleteHint'
+  const httpIncompleteHint =
+    isConnectorComplete && isOnlyContentTypeMissing({ connectorType, configuration })
+      ? 'contentTypeMissingHint'
+      : 'httpIncompleteHint'
+  const incompleteHint = connectorType === CONNECTOR_TYPES.HTTP ? httpIncompleteHint : 'incompleteHint'
   const isPending = lastRun?.status === 'pending'
   const lastRunVariables = lastRun?.variables
   const lastRunKey = lastRunVariables ? JSON.stringify(lastRunVariables.input) : null

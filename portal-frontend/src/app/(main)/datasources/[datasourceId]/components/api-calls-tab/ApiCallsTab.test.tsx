@@ -440,16 +440,23 @@ describe('ApiCallsTab', () => {
       expect(getApiCalls()?.[0]).toMatchObject({ method, body: 'status=active' })
     })
 
-    it.each(['GET', 'DELETE'])('hides and clears the body after a switch to %s', async method => {
-      const { user, getApiCalls, isDirty } = renderApiCallsTab({ apiCalls: [POST_CALL] })
-      await openApiCall(user)
+    it.each(['GET', 'DELETE'])(
+      'hides the body after a switch to %s and shows it again after a switch back',
+      async method => {
+        const { user, getApiCalls, isDirty } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+        await openApiCall(user)
 
-      await selectOption(user, 'method.label', method)
+        await selectOption(user, 'method.label', method)
 
-      expect(getBody()).not.toBeInTheDocument()
-      expect(getApiCalls()?.[0]).toMatchObject({ method, body: '' })
-      expect(isDirty()).toBe(true)
-    })
+        expect(getBody()).not.toBeInTheDocument()
+        expect(getApiCalls()?.[0]).toMatchObject({ method })
+        expect(isDirty()).toBe(true)
+
+        await selectOption(user, 'method.label', 'POST')
+
+        expect(getBody()).toHaveValue(POST_CALL.body)
+      },
+    )
 
     it('keeps the body after a switch to another method with a body', async () => {
       const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [POST_CALL] })

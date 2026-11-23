@@ -46,14 +46,12 @@ export const HTTP_BODY_METHODS: readonly HttpMethod[] = [HTTP_METHODS.POST, HTTP
 
 export const MAX_HTTP_BODY_LENGTH = 65536
 
-// Suggested header values by lower-case header name; credentials belong to the authentication.
-export const HTTP_HEADER_SUGGESTIONS: Record<string, readonly string[]> = {
-  'content-type': ['application/json', 'application/x-www-form-urlencoded', 'text/plain', 'application/xml'],
-  accept: ['application/json', 'application/geo+json'],
-  'accept-language': ['de', 'en'],
-}
-
-export const HTTP_HEADER_NAME_SUGGESTIONS = ['Content-Type', 'Accept', 'Accept-Language'] as const
+// Suggested header names with their suggested values; credentials belong to the authentication.
+export const HTTP_HEADER_SUGGESTIONS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['Content-Type', ['application/json', 'application/x-www-form-urlencoded', 'text/plain', 'application/xml']],
+  ['Accept', ['application/json', 'application/geo+json']],
+  ['Accept-Language', ['de', 'en']],
+])
 
 export const HTTP_PAGINATION_TYPES = {
   PAGE_NUMBER: 'PAGE_NUMBER',

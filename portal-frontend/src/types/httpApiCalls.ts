@@ -5,6 +5,7 @@ import {
   DEFAULT_OFFSET,
   DEFAULT_START_PAGE,
   EMPTY_PAGINATION,
+  HTTP_BODY_METHODS,
   HTTP_METHODS,
   HTTP_PAGINATION_TYPES,
   HTTP_PARAMETER_LOCATIONS,
@@ -425,19 +426,30 @@ const HttpApiCallBaseFormSchema = z.object({
   path: HttpPathSchema,
   queryParameters: z.array(HttpParameterFormSchema),
   headers: z.array(HttpParameterFormSchema.superRefine(validateHeader)),
-  body: z.string().max(MAX_HTTP_BODY_LENGTH, 'datasources.errors.bodyMax'),
+  body: z.string(),
   pagination: HttpPaginationFormSchema.superRefine(validatePagination),
 })
 
 type HttpApiCallBaseFormOutput = z.output<typeof HttpApiCallBaseFormSchema>
 
-const HttpApiCallFormSchema = HttpApiCallBaseFormSchema.superRefine(validatePaginationNames)
+// The form keeps the body of a method without a body, but leaves it out of the request.
+const hasSentBody = (apiCall: HttpApiCallBaseFormOutput) =>
+  HTTP_BODY_METHODS.includes(apiCall.method) && !!apiCall.body.trim()
+
+const validateBodyLength = (apiCall: HttpApiCallBaseFormOutput, ctx: z.RefinementCtx) => {
+  if (hasSentBody(apiCall) && apiCall.body.length > MAX_HTTP_BODY_LENGTH) {
+    ctx.addIssue({ code: 'custom', path: ['body'], message: 'datasources.errors.bodyMax' })
+  }
+}
+
+const HttpApiCallFormSchema =
+  HttpApiCallBaseFormSchema.superRefine(validatePaginationNames).superRefine(validateBodyLength)
 
 export const CONTENT_TYPE_REQUIRED_MESSAGE = 'datasources.errors.contentTypeRequired'
 
 // With a body, a release and the connection test need exactly one Content-Type with a value; a draft does not.
 const requireContentType = (apiCall: HttpApiCallBaseFormOutput, ctx: z.RefinementCtx) => {
-  if (!apiCall.body.trim()) return
+  if (!hasSentBody(apiCall)) return
   const contentTypes = apiCall.headers.filter(header => header.name.toLowerCase() === 'content-type')
   if (contentTypes.length > 1) {
     ctx.addIssue({ code: 'custom', path: ['body'], message: 'datasources.errors.contentTypeDuplicate' })
@@ -479,6 +491,7 @@ const HttpApiCallStrictFormSchema = HttpApiCallBaseFormSchema.extend({
   pagination: HttpPaginationFormSchema.superRefine(validatePagination).superRefine(requirePagination),
 })
   .superRefine(validatePaginationNames)
+  .superRefine(validateBodyLength)
   .superRefine(requireContentType)
 
 export const HttpApiCallsLooseSchema = z

@@ -4,7 +4,13 @@ import { EMPTY_PAGINATION, SECRET_PLACEHOLDER } from '@/const/connectors'
 import { ConnectionTestResult } from '@/types/connectionTest'
 import { ConnectorFormToApiSchema } from '@/types/connectors'
 
-import { hasMaskedSecret, isApiCallIncomplete, toConnectionTestInput, toPreviewText } from './connectionTest'
+import {
+  hasMaskedSecret,
+  isApiCallIncomplete,
+  isOnlyContentTypeMissing,
+  toConnectionTestInput,
+  toPreviewText,
+} from './connectionTest'
 
 const MQTT_CONFIGURATION = {
   urls: 'mqtt://broker.example.org:1883',
@@ -141,6 +147,24 @@ describe('isApiCallIncomplete', () => {
     ['SQL', SQL_CONFIGURATION],
   ] as const)('returns false for %s', (connectorType, configuration) => {
     expect(isApiCallIncomplete({ connectorType, configuration })).toBe(false)
+  })
+})
+
+describe('isOnlyContentTypeMissing', () => {
+  it('returns true for HTTP with a body without a Content-Type header', () => {
+    const configuration = httpConfiguration({ apiCalls: [{ ...API_CALL, method: 'POST', body: '{}' }] })
+
+    expect(isOnlyContentTypeMissing({ connectorType: 'HTTP', configuration })).toBe(true)
+  })
+
+  it.each([
+    ['a complete API call', httpConfiguration()],
+    [
+      'a body without a Content-Type header and an empty path',
+      httpConfiguration({ apiCalls: [{ ...API_CALL, method: 'POST', body: '{}', path: '' }] }),
+    ],
+  ])('returns false for HTTP with %s', (_, configuration) => {
+    expect(isOnlyContentTypeMissing({ connectorType: 'HTTP', configuration })).toBe(false)
   })
 })
 

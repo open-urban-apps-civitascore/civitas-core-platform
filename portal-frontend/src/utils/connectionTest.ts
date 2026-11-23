@@ -16,19 +16,32 @@ const toApiCallName = (configuration: ConnectorValues['configuration'], apiCallI
   return typeof name === 'string' ? name.trim() : ''
 }
 
-const REQUIRED_MESSAGES = new Set(['common.errors.required', CONTENT_TYPE_REQUIRED_MESSAGE])
+const REQUIRED_MESSAGE = 'common.errors.required'
+
+// The messages of the API call issues, or null when the values have stale keys.
+const apiCallIssueMessages = (values: ConnectorValues): Set<string> | null => {
+  try {
+    const parsed = HttpApiCallsStrictSchema.safeParse(get(values.configuration, 'apiCalls') ?? [])
+    return new Set(parsed.success ? [] : parsed.error.issues.map(issue => issue.message))
+  } catch {
+    // Zod v4: safeParse throws on stale keys
+    return null
+  }
+}
 
 // The backend requires an API call for HTTP, and a Content-Type with a body. Invalid values of the API calls
 // are left to the invalid hint.
 export const isApiCallIncomplete = (values: ConnectorValues) => {
   if (values.connectorType !== CONNECTOR_TYPES.HTTP) return false
-  try {
-    const parsed = HttpApiCallsStrictSchema.safeParse(get(values.configuration, 'apiCalls') ?? [])
-    return !parsed.success && parsed.error.issues.some(issue => REQUIRED_MESSAGES.has(issue.message))
-  } catch {
-    // Zod v4: safeParse throws on stale keys
-    return true
-  }
+  const messages = apiCallIssueMessages(values)
+  return !messages || messages.has(REQUIRED_MESSAGE) || messages.has(CONTENT_TYPE_REQUIRED_MESSAGE)
+}
+
+// True when a missing Content-Type is the only gap in the API calls, so that the hint can name it.
+export const isOnlyContentTypeMissing = (values: ConnectorValues) => {
+  if (values.connectorType !== CONNECTOR_TYPES.HTTP) return false
+  const messages = apiCallIssueMessages(values)
+  return !!messages && messages.has(CONTENT_TYPE_REQUIRED_MESSAGE) && !messages.has(REQUIRED_MESSAGE)
 }
 
 // The backend validates the whole connector, so any incomplete API call blocks the test of every API call.

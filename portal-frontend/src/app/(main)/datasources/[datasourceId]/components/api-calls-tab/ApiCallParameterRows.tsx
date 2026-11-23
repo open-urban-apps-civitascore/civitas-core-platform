@@ -6,7 +6,7 @@ import { DISABLED_INPUT_CLASS_NAME } from '@/components/form/fields/disabledFiel
 import { Button } from '@/components/ui/button'
 import { FormControl, FormField, FormItem, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import { HTTP_HEADER_NAME_SUGGESTIONS, HTTP_HEADER_SUGGESTIONS } from '@/const/connectors'
+import { HTTP_HEADER_SUGGESTIONS } from '@/const/connectors'
 import { HttpApiCallsForm, HttpParameterListPath } from '@/types/httpApiCalls'
 
 import { SuggestionInput } from './SuggestionInput'
@@ -31,13 +31,13 @@ export const ApiCallParameterRows = (props: ApiCallParameterRowsProps) => {
   const t = useTranslations('datasources.apiCallsTab.parameters')
   const parameters = useWatch({ control: form.control, name })
 
-  // Own keys only: a header name such as "constructor" would find an inherited property.
+  // Header names are case-insensitive.
   const valueSuggestionsFor = (headerName: string) =>
-    Object.hasOwn(HTTP_HEADER_SUGGESTIONS, headerName) ? HTTP_HEADER_SUGGESTIONS[headerName] : []
+    [...HTTP_HEADER_SUGGESTIONS].find(([name]) => name.toLowerCase() === headerName)?.[1] ?? []
 
   const suggestionsFor = (key: (typeof PARAMETER_KEYS)[number], index: number) =>
     key === 'name'
-      ? HTTP_HEADER_NAME_SUGGESTIONS
+      ? [...HTTP_HEADER_SUGGESTIONS.keys()]
       : valueSuggestionsFor(parameters?.[index]?.name.trim().toLowerCase() ?? '')
 
   const handleChange = (key: (typeof PARAMETER_KEYS)[number], path: string) => {
