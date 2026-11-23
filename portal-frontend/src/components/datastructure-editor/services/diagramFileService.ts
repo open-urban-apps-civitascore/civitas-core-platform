@@ -74,6 +74,8 @@ export const cleanDiagramForExport = (diagram: DatastructureDiagram): Record<str
       type: edge.type,
       source: edge.source,
       target: edge.target,
+      ...(edge.sourceHandle ? { sourceHandle: edge.sourceHandle } : {}),
+      ...(edge.targetHandle ? { targetHandle: edge.targetHandle } : {}),
       data: cleanData,
     }
   })
@@ -256,6 +258,8 @@ export const readImportFile = async (file: File): Promise<DiagramImportFile> => 
     type: edge.type,
     source: edge.source,
     target: edge.target,
+    ...(edge.sourceHandle ? { sourceHandle: edge.sourceHandle } : {}),
+    ...(edge.targetHandle ? { targetHandle: edge.targetHandle } : {}),
     data: {
       ...edge.data,
       relationship: edge.data?.relationship || {

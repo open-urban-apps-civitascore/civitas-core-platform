@@ -2067,7 +2067,20 @@
       "addEnumeration": "Enumeration",
       "addEnumerationHint": "Add a new enumeration.",
       "importFile": "Import file",
-      "importHint": "Import elements from a file into the Data structure."
+      "importHint": "Import elements from a file into the Data structure.",
+      "collapse": "Collapse",
+      "collapseHint": "Hides the attributes of all elements."
+    },
+    "node": {
+      "kind": {
+        "class": "class",
+        "rootClass": "root class",
+        "abstractClass": "abstract class",
+        "interface": "interface",
+        "enumeration": "enumeration"
+      },
+      "collapse": "Collapse {name}",
+      "expand": "Expand {name}"
     }
   },
   "datapools": {

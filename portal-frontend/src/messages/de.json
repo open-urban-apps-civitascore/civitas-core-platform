@@ -2054,7 +2054,20 @@
       "addEnumeration": "Enumeration",
       "addEnumerationHint": "Neue Enumeration hinzufügen.",
       "importFile": "Datei importieren",
-      "importHint": "Elemente aus einer Datei in die Datenstruktur importieren."
+      "importHint": "Elemente aus einer Datei in die Datenstruktur importieren.",
+      "collapse": "Einklappen",
+      "collapseHint": "Blendet die Attribute aller Elemente aus."
+    },
+    "node": {
+      "kind": {
+        "class": "class",
+        "rootClass": "root class",
+        "abstractClass": "abstract class",
+        "interface": "interface",
+        "enumeration": "enumeration"
+      },
+      "collapse": "{name} einklappen",
+      "expand": "{name} ausklappen"
     }
   },
   "datapools": {

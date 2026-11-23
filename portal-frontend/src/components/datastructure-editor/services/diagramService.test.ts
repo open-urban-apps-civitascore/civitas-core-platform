@@ -4,7 +4,12 @@ import { describe, expect, it } from 'vitest'
 import type { DatastructureDiagram, DatastructureNode } from '../types/diagram'
 import type { DatastructureElement, ElementType } from '../types/elements'
 import { classifyStructuralEdge } from './containment'
-import { diagramReducer, isRelationshipAllowedBetween, validateRelationshipConnection } from './diagramService'
+import {
+  diagramReducer,
+  isRelationshipAllowedBetween,
+  validateRelationshipConnection,
+  withSideHandles,
+} from './diagramService'
 
 const node = (id: string, name: string, isRoot?: boolean): DatastructureNode =>
   ({
@@ -167,6 +172,7 @@ describe('diagramReducer — MERGE_STRUCTURE', () => {
     // render — a second action in the same handler would drop what this one added.
     expect(merged.nodes).toHaveLength(2)
     expect(merged.edges).toHaveLength(1)
+    expect(merged.edges[0]).toMatchObject({ sourceHandle: 'left', targetHandle: 'right' })
     expect(merged.importedStructures).toEqual(pins)
     // The change is the modeller's to save.
     expect(merged.isDirty).toBe(true)
@@ -181,5 +187,35 @@ describe('diagramReducer — MERGE_STRUCTURE', () => {
     })
 
     expect(rootFlags(merged)).toEqual([true, undefined])
+  })
+})
+
+describe('withSideHandles', () => {
+  const edgeWith = (handles: { sourceHandle?: string; targetHandle?: string }) =>
+    ({
+      id: 'e1',
+      source: 'n2',
+      target: 'n1',
+      type: 'composition',
+      ...handles,
+      data: { relationship: { id: 'r1', type: 'composition', source: 'n2', target: 'n1' } },
+    }) as unknown as DatastructureDiagram['edges'][number]
+
+  it.each([
+    [{}],
+    [{ sourceHandle: 'universal', targetHandle: 'universal' }],
+    [{ sourceHandle: 'left', targetHandle: 'universal' }],
+  ])('runs an edge without side handles from the right of its target to the left of its source (%o)', handles => {
+    const result = withSideHandles({ ...diagram([]), edges: [edgeWith(handles)] })
+
+    expect(result.edges[0]).toMatchObject({ sourceHandle: 'left', targetHandle: 'right' })
+  })
+
+  it('keeps the side handles an edge was drawn between', () => {
+    const edge = edgeWith({ sourceHandle: 'right', targetHandle: 'left' })
+
+    const result = withSideHandles({ ...diagram([]), edges: [edge] })
+
+    expect(result.edges[0]).toBe(edge)
   })
 })

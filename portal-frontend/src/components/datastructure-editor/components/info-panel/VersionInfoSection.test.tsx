@@ -31,6 +31,12 @@ describe('VersionInfoSection', () => {
     expect(screen.getByTestId('statusDropdown')).toBeInTheDocument()
   })
 
+  it('marks the description as required', () => {
+    render(<VersionInfoSection {...propsOf()} />)
+
+    expect(screen.getByLabelText('description*')).toBe(screen.getByRole('textbox'))
+  })
+
   it('shows the name of the data structure only when it is given', () => {
     const { rerender } = render(<VersionInfoSection {...propsOf()} />)
     expect(screen.queryByText('datastructure')).not.toBeInTheDocument()

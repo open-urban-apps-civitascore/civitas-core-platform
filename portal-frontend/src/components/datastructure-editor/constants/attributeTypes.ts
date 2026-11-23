@@ -132,31 +132,41 @@ export const NODE_DIMENSIONS = {
 export const ELEMENT_COLORS = {
   class: {
     background: '#fff2cc',
-    border: '#d6b656',
+    border: '#a88b3b',
     text: '#333333',
+    // The kind in the node header, darker than the border so it stays readable.
+    kind: '#7d6620',
   },
   interface: {
     background: '#e1d5e7',
     border: '#9673a6',
     text: '#333333',
+    kind: '#9673a6',
   },
   abstractClass: {
     background: '#dae8fc',
     border: '#6c8ebf',
     text: '#333333',
+    kind: '#6c8ebf',
   },
   enumeration: {
-    background: '#d5e8d4',
-    border: '#82b366',
+    background: '#efebfb',
+    border: '#8c7bd1',
     text: '#333333',
+    kind: '#8c7bd1',
   },
+  // A node that cannot be edited keeps the border of its type.
+  readOnly: {
+    background: '#f4f4f5',
+  },
+  // A selected node gets a thicker border and a light halo around it.
   selected: {
-    border: '#0066cc',
-    shadow: '0 0 0 2px rgba(0, 102, 204, 0.3)',
+    border: '#2d68a8',
+    shadow: '0 0 0 5px rgba(45, 104, 168, 0.25)',
   },
   invalid: {
     border: 'var(--destructive)',
-    selectedShadow: '0 0 0 3px rgba(0, 102, 204, 0.8)',
+    selectedShadow: '0 0 0 5px rgba(45, 104, 168, 0.5)',
   },
 }
 

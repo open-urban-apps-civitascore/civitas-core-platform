@@ -34,6 +34,9 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
   const { diagram, dispatch, addEdge, validateConnection, addNode, isDirty } = useActiveDiagram()
   const { screenToFlowPosition } = useReactFlow()
 
+  // Without the inline style that older versions saved with each node.
+  const nodes = useMemo(() => (diagram?.nodes ?? []).map(({ style: _style, ...node }) => node), [diagram?.nodes])
+
   // Node types registry - node components
   const nodeTypes = useMemo(() => datastructureNodeTypes, [])
 
@@ -108,7 +111,7 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
       <ReactFlow
         nodesDraggable={!isReadOnly}
         nodesConnectable={!isReadOnly}
-        nodes={diagram.nodes}
+        nodes={nodes}
         edges={diagram.edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
@@ -118,7 +121,7 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
         connectionMode={ConnectionMode.Loose}
         fitView
         fitViewOptions={{ padding: 0.1 }}
-        className="bg-gray-50"
+        className="bg-[#fcfcfd]"
         deleteKeyCode={['Delete', 'Backspace']}
         multiSelectionKeyCode={['Meta', 'Ctrl']}
       >

@@ -14,7 +14,7 @@ export const EnumNode: React.FC<NodeProps> = ({ data, selected: isSelected = fal
     <BaseDatastructureNode
       elementType="enumeration"
       isSelected={isSelected}
-      stereotype={element.stereotype || '<<enumeration>>'}
+      stereotype={element.stereotype}
       name={element.name}
     >
       {/* Literals Section - Enumerations have literal values */}

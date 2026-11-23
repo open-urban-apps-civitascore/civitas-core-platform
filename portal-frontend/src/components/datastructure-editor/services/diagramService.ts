@@ -29,6 +29,20 @@ export const createEmptyDiagram = (name = DEFAULT_DIAGRAM_NAME): DatastructureDi
   isDirty: false,
 })
 
+const SIDE_HANDLE_IDS = new Set(['left', 'right'])
+
+// An edge without side handles runs from the right handle of its target to the left handle of its source,
+// like an edge drawn from left to right, which starts at its target. A composition then leaves the whole on the right.
+const withEdgeSideHandles = (edge: DatastructureEdge): DatastructureEdge => {
+  const hasSideHandles = SIDE_HANDLE_IDS.has(edge.sourceHandle ?? '') && SIDE_HANDLE_IDS.has(edge.targetHandle ?? '')
+  return hasSideHandles ? edge : { ...edge, sourceHandle: 'left', targetHandle: 'right' }
+}
+
+export const withSideHandles = (diagram: DatastructureDiagram): DatastructureDiagram => ({
+  ...diagram,
+  edges: diagram.edges.map(withEdgeSideHandles),
+})
+
 // Diagram reducer for state management
 export const diagramReducer = (state: DatastructureDiagram, action: DiagramAction): DatastructureDiagram => {
   switch (action.type) {
@@ -205,7 +219,7 @@ export const diagramReducer = (state: DatastructureDiagram, action: DiagramActio
       return {
         ...state,
         nodes: [...state.nodes, ...action.payload.nodes],
-        edges: [...state.edges, ...action.payload.edges],
+        edges: [...state.edges, ...action.payload.edges.map(withEdgeSideHandles)],
         importedStructures: action.payload.importedStructures,
         lastModified: new Date(),
         isDirty: true,

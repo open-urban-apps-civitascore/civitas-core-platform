@@ -529,6 +529,36 @@ describe('buildSessionFromVersion', () => {
     expect(buildSessionFromVersion(version).diagram.nodes).toHaveLength(1)
   })
 
+  it('runs a stored edge without handle ids from the right of its target to the left of its source', () => {
+    const element = (id: string) => ({ id, name: id, type: 'class', attributes: [], operations: [] })
+    const drawn = {
+      id: 'diagram-id',
+      name: 'Drawn',
+      nodes: ['n1', 'n2'].map(id => ({
+        id,
+        type: 'class',
+        position: { x: 0, y: 0 },
+        data: { element: element(id), label: id },
+      })),
+      edges: [
+        {
+          id: 'e1',
+          type: 'composition',
+          source: 'n2',
+          target: 'n1',
+          data: { relationship: { id: 'r1', type: 'composition', source: 'n2', target: 'n1' } },
+        },
+      ],
+      isDirty: false,
+    }
+    const version = createVersionDetail({ modelName: 'Drawn', styles: drawn as never })
+
+    expect(buildSessionFromVersion(version).diagram.edges[0]).toMatchObject({
+      sourceHandle: 'left',
+      targetHandle: 'right',
+    })
+  })
+
   it('reads the retired Json type of a stored drawing as String, in the session and in the form', () => {
     const element = {
       id: 'n1',

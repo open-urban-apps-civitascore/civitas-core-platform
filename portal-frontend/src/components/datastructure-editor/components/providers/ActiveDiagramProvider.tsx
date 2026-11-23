@@ -33,6 +33,14 @@ interface ActiveDiagramProviderComponentProps {
 
 const EMPTY_DIAGRAM = createEmptyDiagram()
 
+// The node where the drag starts becomes the edge target, the whole of a composition.
+const toEdgeConnection = (connection: Connection): Connection => ({
+  source: connection.target,
+  target: connection.source,
+  sourceHandle: connection.targetHandle,
+  targetHandle: connection.sourceHandle,
+})
+
 const isSemanticDiagramChange = (action: DiagramAction): boolean => {
   if (action.type === 'MARK_CLEAN') return false
   if (action.type === 'NODE_CHANGES') {
@@ -137,20 +145,23 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
 
   // Edge operations
   const addEdge = useCallback(
-    (connection: Connection) => {
+    (drawnConnection: Connection) => {
       const edgeType = DEFAULT_RELATIONSHIP_TYPE
+      const connection = toEdgeConnection(drawnConnection)
       if (!validateRelationshipConnection(diagram, connection, edgeType)) return
       const newEdge: DatastructureEdge = {
         id: crypto.randomUUID(),
         type: edgeType,
-        source: connection.source!,
-        target: connection.target!,
+        source: connection.source,
+        target: connection.target,
+        sourceHandle: connection.sourceHandle,
+        targetHandle: connection.targetHandle,
         data: {
           relationship: {
             id: crypto.randomUUID(),
             type: edgeType,
-            source: connection.source!,
-            target: connection.target!,
+            source: connection.source,
+            target: connection.target,
           },
           label: '',
           isSelected: false,
@@ -224,7 +235,8 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
   }, [diagram, deleteNodes, deleteEdges])
 
   const validateConnectionCallback = useCallback(
-    (connection: Connection) => validateRelationshipConnection(diagram, connection, DEFAULT_RELATIONSHIP_TYPE),
+    (drawnConnection: Connection) =>
+      validateRelationshipConnection(diagram, toEdgeConnection(drawnConnection), DEFAULT_RELATIONSHIP_TYPE),
     [diagram],
   )
 

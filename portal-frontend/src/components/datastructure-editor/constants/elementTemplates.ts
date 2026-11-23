@@ -35,7 +35,6 @@ export const createInterfaceTemplate = (name?: string): InterfaceElement => ({
   id: generateId(),
   name: name || getNextElementName('interface'),
   type: 'interface',
-  stereotype: '<<interface>>',
   operations: [],
 })
 
@@ -61,7 +60,6 @@ export const createEnumerationTemplate = (name?: string): EnumerationElement => 
   id: generateId(),
   name: name || getNextElementName('enumeration'),
   type: 'enumeration',
-  stereotype: '<<enumeration>>',
   literals: [
     {
       id: generateId(),
@@ -111,13 +109,6 @@ export const datastructureNodeFor = (
     position,
     data: nodeData,
     dragHandle: '.node-header',
-    style: {
-      border: '2px solid #333',
-      borderRadius: '8px',
-      background: '#fff',
-      minWidth: 150,
-      minHeight: 80,
-    },
   }
 }
 

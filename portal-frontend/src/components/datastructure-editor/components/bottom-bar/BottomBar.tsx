@@ -1,7 +1,7 @@
 'use client'
 
 import { Panel } from '@xyflow/react'
-import { Import, SquarePlus } from 'lucide-react'
+import { Import, ListChevronsDownUp, SquarePlus } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { ReactNode } from 'react'
 
@@ -9,7 +9,9 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 import { ELEMENT_COLORS } from '../../constants/attributeTypes'
+import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useCanvasActions } from '../../hooks/use-canvas-actions'
+import { useNodeExpansion } from '../../hooks/use-node-expansion'
 import { useReadOnly } from '../../hooks/use-read-only'
 import type { ElementType } from '../../types/elements'
 
@@ -65,6 +67,10 @@ export const BottomBar = (props: BottomBarProps) => {
   const t = useTranslations('datastructureEditor.bottomBar')
   const { isReadOnly } = useReadOnly()
   const { onImportFileClick } = useCanvasActions()
+  const { diagram } = useActiveDiagram()
+  const { isAllCollapsed, setAllCollapsed } = useNodeExpansion()
+  const nodeIds = diagram.nodes.map(node => node.id)
+  const isEveryNodeCollapsed = isAllCollapsed(nodeIds)
 
   return (
     <Panel position="bottom-center">
@@ -86,6 +92,21 @@ export const BottomBar = (props: BottomBarProps) => {
           >
             <Import className="size-5 text-gray-600" />
             {t('importFile')}
+          </Button>
+        </BarEntry>
+        <div className="mx-1 h-5 w-px bg-gray-200" aria-hidden="true" />
+        {/* Enabled in a read-only version too. */}
+        <BarEntry hint={t('collapseHint')}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-pressed={isEveryNodeCollapsed}
+            onClick={() => setAllCollapsed(!isEveryNodeCollapsed, nodeIds)}
+            className="h-7 px-2 text-xs font-normal aria-pressed:bg-gray-100"
+          >
+            <ListChevronsDownUp className="size-5 text-gray-600" />
+            {t('collapse')}
           </Button>
         </BarEntry>
       </div>

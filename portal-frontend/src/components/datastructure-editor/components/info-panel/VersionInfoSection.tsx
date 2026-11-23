@@ -57,31 +57,29 @@ export const VersionInfoSection = (props: VersionInfoSectionProps) => {
 
       {datastructureName && (
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="version-info-datastructure" className="font-normal text-muted-foreground">
+          <Label htmlFor="version-info-datastructure" className="font-semibold">
             {t('datastructure')}
           </Label>
-          <div
-            id="version-info-datastructure"
-            className="truncate rounded-md bg-gray-100 px-3 py-2 text-sm font-semibold"
-            title={datastructureName}
-          >
+          <div id="version-info-datastructure" className="truncate text-sm" title={datastructureName}>
             {datastructureName}
           </div>
         </div>
       )}
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="version-info-version" className="font-normal text-muted-foreground">
+        <Label htmlFor="version-info-version" className="font-semibold">
           {t('version')}
         </Label>
-        <div id="version-info-version" className="rounded-md bg-gray-100 px-3 py-2 text-sm font-semibold">
+        <div id="version-info-version" className="text-sm">
           {version ?? t('draft')}
         </div>
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="version-info-description" className="font-normal text-muted-foreground">
+        <Label htmlFor="version-info-description" className="gap-0 font-semibold">
           {t('description')}
+          {/* Required for the status Available. */}
+          <span className="ml-1 text-red-500">*</span>
         </Label>
         <Textarea
           id="version-info-description"
@@ -97,7 +95,7 @@ export const VersionInfoSection = (props: VersionInfoSectionProps) => {
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <span className="text-sm text-muted-foreground">{t('status')}</span>
+        <span className="text-sm font-semibold">{t('status')}</span>
         <div className="flex items-center gap-2">
           <StatusDropdown
             status={status}

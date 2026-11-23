@@ -11,6 +11,7 @@ import { DATASTRUCTURE_STATUS_TYPES, type DatastructureStatusType } from '@/type
 
 import { CanvasActionsProvider } from '../../hooks/use-canvas-actions'
 import { useMultiSessionManager } from '../../hooks/use-multi-session-manager'
+import { NodeExpansionProvider } from '../../hooks/use-node-expansion'
 import { ReadOnlyProvider, useReadOnly } from '../../hooks/use-read-only'
 import {
   buildDiagramExport,
@@ -20,7 +21,7 @@ import {
   downloadDiagramFile,
   readImportFile,
 } from '../../services/diagramFileService'
-import { DEFAULT_DIAGRAM_NAME, diagramReducer } from '../../services/diagramService'
+import { DEFAULT_DIAGRAM_NAME, diagramReducer, withSideHandles } from '../../services/diagramService'
 import { SchemaExportError } from '../../services/jsonSchemaExportService'
 import { SchemaImportError } from '../../services/jsonSchemaImportService'
 import { rootFailureMessage } from '../../services/rootFailureMessage'
@@ -167,7 +168,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
       sessionManager.setSession(targetSession.id, {
         ...targetSession,
         name: targetName,
-        diagram: importedDiagram,
+        diagram: withSideHandles(importedDiagram),
         isDirty: true,
         dirtyFields,
         lastModified: new Date(),
@@ -328,18 +329,23 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
                 )}
 
                 <div className="flex-1 relative overflow-hidden">
-                  {activeSessionState
-                    ? renderActiveSessionState()
-                    : shouldShowCanvas &&
-                      sessionManager.sessions.map(session => (
-                        <TabContent
-                          key={session.id}
-                          session={session}
-                          isActive={session.id === sessionManager.activeSessionId}
-                          placeHolder={placeHolder}
-                          hasBottomBar={hasBottomBar}
-                        />
-                      ))}
+                  {activeSessionState ? (
+                    renderActiveSessionState()
+                  ) : (
+                    // Every version opens with all nodes expanded.
+                    <NodeExpansionProvider key={sessionManager.activeSessionId}>
+                      {shouldShowCanvas &&
+                        sessionManager.sessions.map(session => (
+                          <TabContent
+                            key={session.id}
+                            session={session}
+                            isActive={session.id === sessionManager.activeSessionId}
+                            placeHolder={placeHolder}
+                            hasBottomBar={hasBottomBar}
+                          />
+                        ))}
+                    </NodeExpansionProvider>
+                  )}
                 </div>
               </div>
 

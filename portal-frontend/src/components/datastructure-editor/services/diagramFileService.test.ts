@@ -307,6 +307,39 @@ describe('diagramFileService', () => {
       expect(document).toEqual(docWithoutStyles)
     })
 
+    it('keeps the handles of an edge through export and import', async () => {
+      const part = {
+        ...sampleDiagram.nodes[0],
+        id: 'node-2',
+        data: {
+          element: { id: 'node-2', name: 'Part', type: 'class', attributes: [], operations: [] },
+          label: 'Part',
+        },
+      } as DatastructureDiagram['nodes'][number]
+      const withEdge: DatastructureDiagram = {
+        ...sampleDiagram,
+        nodes: [...sampleDiagram.nodes, part],
+        edges: [
+          {
+            id: 'edge-1',
+            type: 'composition',
+            source: 'node-2',
+            target: 'node-1',
+            sourceHandle: 'left',
+            targetHandle: 'right',
+            data: { relationship: { id: 'rel-1', type: 'composition', source: 'node-2', target: 'node-1' } },
+          },
+        ],
+      }
+      const file = new File([JSON.stringify(buildDiagramExport(withEdge))], 'handles.json', {
+        type: 'application/json',
+      })
+
+      const diagram = await readDiagramFile(file)
+
+      expect(diagram.edges[0]).toMatchObject({ sourceHandle: 'left', targetHandle: 'right' })
+    })
+
     it('keeps the pins of the published structures through export and import', async () => {
       const pins = [
         {

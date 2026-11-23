@@ -194,6 +194,96 @@ describe('MultiSessionLayout Import', () => {
     })
   })
 
+  it('runs an imported edge without side handles from the right of its target to the left of its source', async () => {
+    const imported = {
+      ...createMockDiagram([createSampleNode('node-1', 'Whole'), createSampleNode('node-2', 'Part')], 'ImportedModel'),
+      edges: [
+        {
+          id: 'edge-1',
+          type: 'composition',
+          source: 'node-2',
+          target: 'node-1',
+          data: { relationship: { id: 'rel-1', type: 'composition', source: 'node-2', target: 'node-1' } },
+        },
+      ],
+    } as DatastructureDiagram
+    vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({ diagram: imported, document: {} })
+    const { mockSessionManager } = renderLayout({ diagram: createMockDiagram([], 'Untitled Diagram') })
+
+    await openFileDialog()
+    fireEvent.change(screen.getByTestId('diagram-file-input'), {
+      target: { files: [new File(['{}'], 'valid.json', { type: 'application/json' })] },
+    })
+
+    await waitFor(() => {
+      expect(mockSessionManager.setSession).toHaveBeenCalledWith(
+        'session-1',
+        expect.objectContaining({
+          diagram: expect.objectContaining({
+            edges: [expect.objectContaining({ sourceHandle: 'left', targetHandle: 'right' })],
+          }),
+        }),
+      )
+    })
+  })
+
+  it('draws a node without the inline border that older versions saved with it', () => {
+    const node = { ...createSampleNode('n1', 'Sensor'), style: { border: '2px solid #333', minHeight: 80 } }
+    const { container } = renderLayout({ diagram: createMockDiagram([node]) })
+
+    const wrapper = container.querySelector('.react-flow__node')
+    expect(wrapper).not.toBeNull()
+    expect(wrapper?.getAttribute('style')).not.toContain('#333')
+    expect(wrapper?.getAttribute('style')).not.toContain('min-height')
+  })
+
+  it('adds a new class without an inline style on the node', () => {
+    const { mockSessionManager } = renderLayout()
+
+    fireEvent.click(screen.getByRole('button', { name: 'addClass' }))
+
+    const added = vi.mocked(mockSessionManager.updateSessionDiagram).mock.calls[0][1] as DatastructureDiagram
+    expect(added.nodes[0].style).toBeUndefined()
+  })
+
+  it('opens every version with all nodes expanded', () => {
+    const sessions = [
+      { ...createMockSession(createMockDiagram([createSampleNode('n1', 'Sensor')])), id: 's1', name: 'Version 1.0.0' },
+      { ...createMockSession(createMockDiagram([createSampleNode('n1', 'Station')])), id: 's2', name: 'Version 2.0.0' },
+    ]
+    const manager = {
+      sessions,
+      activeSessionId: 's1',
+      getActiveSession: () => sessions.find(session => session.id === manager.activeSessionId) ?? null,
+      getLoadedActiveSession: () => sessions.find(session => session.id === manager.activeSessionId) ?? null,
+      switchToSession: vi.fn((id: string) => {
+        manager.activeSessionId = id
+      }),
+      updateSessionDiagram: vi.fn(),
+      markSessionDirty: vi.fn(),
+      markFieldClean: vi.fn(),
+    }
+    const renderElement = () => (
+      <QueryClientProvider client={queryClient}>
+        <ReadOnlyProvider isReadOnly={false}>
+          <MultiSessionLayout
+            externalSessionManager={{ ...manager } as unknown as UseMultiSessionReturn}
+            isMultiSessionMode={true}
+          />
+        </ReadOnlyProvider>
+      </QueryClientProvider>
+    )
+    const { rerender } = render(renderElement())
+
+    fireEvent.click(screen.getByRole('button', { name: 'collapse' }))
+    expect(screen.getByRole('button', { name: 'collapse' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByText('Version 2.0.0'))
+    rerender(renderElement())
+
+    expect(screen.getByRole('button', { name: 'collapse' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
   it('imports directly without modal when the canvas has no existing nodes', async () => {
     const imported = createMockDiagram([createSampleNode('node-1', 'ImportedClass')], 'ImportedModel')
     vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({ diagram: imported, document: {} })

@@ -1,6 +1,6 @@
 'use client'
 
-import { type EdgeProps, getBezierPath } from '@xyflow/react'
+import { type EdgeProps, getBezierPath, Position } from '@xyflow/react'
 import React from 'react'
 
 import { RELATIONSHIP_STYLES } from '../../constants/attributeTypes'
@@ -11,6 +11,14 @@ interface BaseDatastructureEdgeProps extends EdgeProps<DatastructureEdge> {
   relationshipType: RelationshipType
   markerEnd?: string
 }
+
+const END_LABEL_GAP = 8
+
+// A label at an end of the edge starts beside the handle and runs away from the node, so the node does not cover it.
+const endLabelPlacement = (x: number, position: Position): { x: number; textAnchor: 'start' | 'end' } =>
+  position === Position.Left
+    ? { x: x - END_LABEL_GAP, textAnchor: 'end' }
+    : { x: x + END_LABEL_GAP, textAnchor: 'start' }
 
 /**
  * Base component for all relationship edges
@@ -42,9 +50,8 @@ export const BaseDatastructureEdge: React.FC<BaseDatastructureEdgeProps> = ({
   const style = RELATIONSHIP_STYLES[relationshipType]
   const relationship = data?.relationship
 
-  // Calculate middle point for labels
-  const midX = (sourceX + targetX) / 2
-  const midY = (sourceY + targetY) / 2
+  const sourceLabel = endLabelPlacement(sourceX, sourcePosition)
+  const targetLabel = endLabelPlacement(targetX, targetPosition)
 
   return (
     <>
@@ -73,13 +80,13 @@ export const BaseDatastructureEdge: React.FC<BaseDatastructureEdgeProps> = ({
       {/* Source multiplicity label */}
       {relationship?.sourceMultiplicity && (
         <text
-          x={sourceX + (midX - sourceX) * 0.2}
-          y={sourceY + (midY - sourceY) * 0.2 - 10}
+          x={sourceLabel.x}
+          y={sourceY - 6}
           className="react-flow__edge-text"
           style={{
             fontSize: '12px',
             fill: '#333333',
-            textAnchor: 'middle',
+            textAnchor: sourceLabel.textAnchor,
             pointerEvents: 'none',
           }}
         >
@@ -108,13 +115,13 @@ export const BaseDatastructureEdge: React.FC<BaseDatastructureEdgeProps> = ({
       {/* Target multiplicity label */}
       {relationship?.targetMultiplicity && (
         <text
-          x={targetX + (midX - targetX) * 0.2}
-          y={targetY + (midY - targetY) * 0.2 - 10}
+          x={targetLabel.x}
+          y={targetY - 6}
           className="react-flow__edge-text"
           style={{
             fontSize: '12px',
             fill: '#333333',
-            textAnchor: 'middle',
+            textAnchor: targetLabel.textAnchor,
             pointerEvents: 'none',
           }}
         >
@@ -125,13 +132,13 @@ export const BaseDatastructureEdge: React.FC<BaseDatastructureEdgeProps> = ({
       {/* Source role label */}
       {relationship?.sourceRole && (
         <text
-          x={sourceX + (midX - sourceX) * 0.3}
-          y={sourceY + (midY - sourceY) * 0.3 + 15}
+          x={sourceLabel.x}
+          y={sourceY + 14}
           className="react-flow__edge-text"
           style={{
             fontSize: '11px',
             fill: '#666666',
-            textAnchor: 'middle',
+            textAnchor: sourceLabel.textAnchor,
             pointerEvents: 'none',
           }}
         >
@@ -142,13 +149,13 @@ export const BaseDatastructureEdge: React.FC<BaseDatastructureEdgeProps> = ({
       {/* Target role label */}
       {relationship?.targetRole && (
         <text
-          x={targetX + (midX - targetX) * 0.3}
-          y={targetY + (midY - targetY) * 0.3 + 15}
+          x={targetLabel.x}
+          y={targetY + 14}
           className="react-flow__edge-text"
           style={{
             fontSize: '11px',
             fill: '#666666',
-            textAnchor: 'middle',
+            textAnchor: targetLabel.textAnchor,
             pointerEvents: 'none',
           }}
         >

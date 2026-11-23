@@ -28,7 +28,7 @@ export const InterfaceNode: React.FC<NodeProps> = ({ data, selected: isSelected 
     <BaseDatastructureNode
       elementType="interface"
       isSelected={isSelected}
-      stereotype={element.stereotype || '<<interface>>'}
+      stereotype={element.stereotype}
       name={element.name}
       isRoot={element.isRoot}
     >

@@ -1,5 +1,6 @@
 import { versionToSchemaTree } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_components/mapping-editor/schema/versionTree'
 import type { RootResolutionFailure } from '@/components/datastructure-editor/services/containment'
+import { withSideHandles } from '@/components/datastructure-editor/services/diagramService'
 import { SchemaExportError } from '@/components/datastructure-editor/services/jsonSchemaExportService'
 import {
   diagramFromJsonSchema,
@@ -150,12 +151,12 @@ const diagramOfVersion = (versionData: DatastructureVersion | null): Datastructu
   // A saved diagram carries a node array, even an empty one: a modeller may save a blank canvas,
   // and that is a drawing too. What a document-born version carries instead is no array at all.
   const drawn = versionData?.styles
-  if (drawn && Array.isArray(drawn.nodes)) return withCurrentTypes(drawn)
+  if (drawn && Array.isArray(drawn.nodes)) return withSideHandles(withCurrentTypes(drawn))
 
   const model = versionData?.model
   if (!model) return null
   try {
-    return diagramFromJsonSchema(model, versionData?.modelName ?? undefined)
+    return withSideHandles(diagramFromJsonSchema(model, versionData?.modelName ?? undefined))
   } catch (error) {
     if (!(error instanceof SchemaImportError)) throw error
     console.warn('data structure: the stored model cannot be read into a diagram', error)
