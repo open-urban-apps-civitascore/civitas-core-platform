@@ -15,6 +15,7 @@ import {
   type DatastructureVersion,
   type DatastructureVersionSummary,
 } from '@/types/datastructures'
+import { getDatastructureType, getDatastructureVersionType } from '@/utils/datastructures'
 
 import { useDatastructureEditor } from './useDatastructureEditor'
 
@@ -31,6 +32,16 @@ vi.mock('next-intl', () => ({
 vi.mock('@/app/services/api/request/apiRequest', () => ({
   apiRequest: vi.fn(),
 }))
+
+// Every version is custom until the backend delivers the type.
+vi.mock('@/utils/datastructures', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/utils/datastructures')>()
+  return {
+    ...actual,
+    getDatastructureType: vi.fn(actual.getDatastructureType),
+    getDatastructureVersionType: vi.fn(actual.getDatastructureVersionType),
+  }
+})
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
@@ -152,6 +163,8 @@ describe('useDatastructureEditor', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(getDatastructureVersionType).mockReturnValue('CUSTOM')
+    vi.mocked(getDatastructureType).mockReturnValue('CUSTOM')
     for (const versionId of Object.keys(pendingResponses)) delete pendingResponses[versionId]
     saveRequest.mockImplementation(request => Promise.resolve({ data: savedVersionOf(request) }))
     vi.mocked(apiRequest).mockImplementation(request => {
@@ -727,6 +740,25 @@ describe('useDatastructureEditor', () => {
     const flagsOf = (result: { current: ReturnType<typeof useDatastructureEditor> }, versionId: string) => ({
       isModelReadOnly: result.current.isModelReadOnly(versionId),
       isStatusReadOnly: result.current.isStatusReadOnly(versionId),
+    })
+
+    it('protects model and status of a standard version and offers no empty start', () => {
+      vi.mocked(getDatastructureVersionType).mockReturnValue('STANDARD')
+      vi.mocked(getDatastructureType).mockReturnValue('STANDARD')
+      const { result } = renderEditorHook(draftAndAvailable, { isEnabled: false })
+
+      expect(flagsOf(result, 'draft')).toEqual({ isModelReadOnly: true, isStatusReadOnly: true })
+      expect(result.current.isStandardVersion('draft')).toBe(true)
+      expect(result.current.canStartEmpty).toBe(false)
+      act(() => result.current.startEmptyVersion())
+      expect(result.current.sessionManager.sessions).toHaveLength(2)
+    })
+
+    it('offers an empty start for a custom data structure', () => {
+      const { result } = renderEditorHook(draftAndAvailable, { isEnabled: false })
+
+      expect(result.current.canStartEmpty).toBe(true)
+      expect(result.current.isStandardVersion('draft')).toBe(false)
     })
 
     it('lets a draft be edited in edit mode', () => {

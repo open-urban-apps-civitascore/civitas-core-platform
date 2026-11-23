@@ -9,7 +9,7 @@ import type { DatastructureStatusType } from '@/types/datastructures'
 import type { VersionInfoSectionProps } from './components/info-panel/VersionInfoSection'
 import { MultiSessionLayout } from './components/layout/MultiSessionLayout'
 import { ReadOnlyProvider } from './hooks/use-read-only'
-import { ActiveSessionState, RemoveTabAction, UseMultiSessionReturn } from './types/session'
+import { ActiveSessionState, type ReadOnlyReason, RemoveTabAction, UseMultiSessionReturn } from './types/session'
 
 interface DatastructureEditorProps {
   className?: string
@@ -29,6 +29,8 @@ interface DatastructureEditorProps {
   onRetry?: () => void
   hasBottomBar?: boolean
   isActiveSessionReadOnly?: boolean
+  // Why the active version is read-only, for the notice in the properties panel.
+  readOnlyReason?: ReadOnlyReason
   onStartEmptyVersion?: () => void
   getRemoveAction?: (sessionId: string) => RemoveTabAction | null
 }
@@ -52,6 +54,7 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
     onRetry,
     hasBottomBar,
     isActiveSessionReadOnly,
+    readOnlyReason,
     onStartEmptyVersion,
     getRemoveAction,
   } = props
@@ -76,6 +79,7 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
             onRetry={onRetry}
             hasBottomBar={hasBottomBar}
             isActiveSessionReadOnly={isActiveSessionReadOnly}
+            readOnlyReason={readOnlyReason}
             onStartEmptyVersion={onStartEmptyVersion}
             getRemoveAction={getRemoveAction}
           />

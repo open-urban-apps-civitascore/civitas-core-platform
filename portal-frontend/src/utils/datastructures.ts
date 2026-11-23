@@ -18,6 +18,8 @@ import { SelectOption } from '@/types/common'
 import {
   Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
+  DATASTRUCTURE_VERSION_ORIGINS,
+  DATASTRUCTURE_VERSION_TYPES,
   DatastructureFormData,
   DatastructuresListData,
   DatastructureStatusType,
@@ -25,8 +27,10 @@ import {
   DatastructureVersionFormAvailableSchema,
   DatastructureVersionFormData,
   DatastructureVersionFormDraftSchema,
+  type DatastructureVersionOriginInfo,
   DatastructureVersionPutData,
   DatastructureVersionSummary,
+  type DatastructureVersionType,
 } from '@/types/datastructures'
 import { isModelRootMissingError, isResourceInUseError, unreachableModelMembers } from '@/utils/errors'
 
@@ -48,15 +52,17 @@ export const sortVersionsDesc = (versions: DatastructureVersionSummary[]): Datas
     return b.version.localeCompare(a.version, undefined, { numeric: true })
   })
 
+// A version with no stored model has no number, so it has no place in the ordering.
+export const highestNumberedVersion = (versions: DatastructureVersionSummary[]): DatastructureVersionSummary | null =>
+  versions.reduce<DatastructureVersionSummary | null>((highest, current) => {
+    if (!current.version) return highest
+    if (!highest?.version) return current
+    return current.version.localeCompare(highest.version, undefined, { numeric: true }) > 0 ? current : highest
+  }, null)
+
 export const mapDatastructuresApiToListData = (datastructures: Datastructure[]): DatastructuresListData[] => {
   return datastructures.map(datastructure => {
-    const highestVersion: DatastructureVersionSummary | null =
-      datastructure.dataStructureVersions.reduce<DatastructureVersionSummary | null>((highest, current) => {
-        // A version with no stored model has no number, so it has no place in the ordering.
-        if (!current.version) return highest
-        if (!highest?.version) return current
-        return current.version.localeCompare(highest.version, undefined, { numeric: true }) > 0 ? current : highest
-      }, null)
+    const highestVersion = highestNumberedVersion(datastructure.dataStructureVersions)
     const versionCountByStatus = datastructure.dataStructureVersions.reduce<Record<DatastructureStatusType, number>>(
       (counts, version) => ({
         ...counts,
@@ -72,7 +78,8 @@ export const mapDatastructuresApiToListData = (datastructures: Datastructure[]):
       description: datastructure.description || '-',
       status: null,
       versionNumber: highestVersion?.version ?? null,
-      source: highestVersion?.dataStructureVersionSource || null,
+      type: highestVersion ? getDatastructureVersionType(highestVersion) : null,
+      origin: highestVersion ? getDatastructureVersionOrigin(highestVersion) : null,
       inUse: datastructure.inUse,
       inUseByReleased: datastructure.inUseByReleased,
       versionCountByStatus,
@@ -85,7 +92,8 @@ export const mapDatastructuresApiToListData = (datastructures: Datastructure[]):
         name: version.version ? `Version ${version.version}` : '-',
         description: version.description || '-',
         status: version.dataStructureVersionStatus,
-        source: version.dataStructureVersionSource,
+        type: getDatastructureVersionType(version),
+        origin: getDatastructureVersionOrigin(version),
         inUse: version.inUse,
         inUseByReleased: version.inUseByReleased,
         versions: [],
@@ -218,4 +226,28 @@ export const getDatastructureVersionHref = (datastructureId: string, versionId: 
     [QUERY_PARAMS.versionId]: versionId,
   })
   return `/datastructures/${datastructureId}?${params.toString()}`
+}
+
+// Until the backend delivers the type, every version is custom.
+export const getDatastructureVersionType = (
+  _version: DatastructureVersionSummary | DatastructureVersion,
+): DatastructureVersionType => DATASTRUCTURE_VERSION_TYPES.CUSTOM
+
+// Until the backend delivers the origin, every version is individual.
+export const getDatastructureVersionOrigin = (
+  _version: DatastructureVersionSummary | DatastructureVersion,
+): DatastructureVersionOriginInfo => ({ kind: DATASTRUCTURE_VERSION_ORIGINS.INDIVIDUAL })
+
+export const datastructureVersionOriginLabel = (origin: DatastructureVersionOriginInfo, tVersions: Translate): string =>
+  origin.name ?? tVersions(`origin.${origin.kind}`)
+
+// Type and origin of a data structure are those of its highest numbered version.
+export const getDatastructureType = (datastructure: Datastructure): DatastructureVersionType => {
+  const version = highestNumberedVersion(datastructure.dataStructureVersions)
+  return version ? getDatastructureVersionType(version) : DATASTRUCTURE_VERSION_TYPES.CUSTOM
+}
+
+export const getDatastructureOrigin = (datastructure: Datastructure): DatastructureVersionOriginInfo => {
+  const version = highestNumberedVersion(datastructure.dataStructureVersions)
+  return version ? getDatastructureVersionOrigin(version) : { kind: DATASTRUCTURE_VERSION_ORIGINS.INDIVIDUAL }
 }

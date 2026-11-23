@@ -1450,7 +1450,8 @@
     "tableHeaders": {
       "name": "Name",
       "description": "Description",
-      "source": "Source",
+      "type": "Type",
+      "origin": "Origin",
       "versionNumber": "Version",
       "status": "Status"
     },
@@ -1502,9 +1503,6 @@
     }
   },
   "datastructureVersions": {
-    "source": {
-      "OWN": "Own"
-    },
     "messages": {
       "duplicateSuccess": "The version has been successfully duplicated.",
       "versionsSaved": "The changed versions have been saved.",
@@ -1535,6 +1533,14 @@
     "editor": {
       "newVersionTab": "New version",
       "newVersionTabNumbered": "New version {number}"
+    },
+    "type": {
+      "STANDARD": "Standard",
+      "ADAPTED": "Adapted",
+      "CUSTOM": "Custom"
+    },
+    "origin": {
+      "INDIVIDUAL": "Individual"
     }
   },
   "pipelineEditor": {
@@ -2000,7 +2006,6 @@
     "loadStandard": {
       "renamed": "The name “{from}” was taken, so the loaded class is called “{to}”.",
       "unreadable": "The structure cannot be read: it holds “{construct}”, which the editor does not know.",
-      "pinned": "Built from:",
       "emptyStructure": "The structure carries no classes, so nothing was loaded.",
       "targetGone": "The structure could not be loaded because the version is no longer open."
     },
@@ -2036,7 +2041,8 @@
       "status": "Status",
       "inUse": "In use",
       "inUseByReleased": "In use by a released version",
-      "notInUse": "Not in use"
+      "notInUse": "Not in use",
+      "origin": "Origin"
     },
     "readOnlyNotice": {
       "inUse": "This version is in use and therefore read-only.",
@@ -2073,6 +2079,7 @@
       "noSelection": "No element selected",
       "noSelectionHint": "Click an element on the canvas to edit it.",
       "readOnlyNotice": "Read-only: This version cannot be changed.",
+      "readOnlyNoticeStandard": "Read-only: standard data structure. Changes are possible through an adaptation.",
       "element": {
         "class": "Class",
         "enumeration": "Enumeration",
@@ -2137,6 +2144,10 @@
         "delete": "Delete relation",
         "deleted": "Relation deleted"
       }
+    },
+    "elementsAndReferences": {
+      "title": "Elements and References",
+      "localElements": "Local Elements"
     }
   },
   "datapools": {

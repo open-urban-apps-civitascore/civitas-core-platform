@@ -83,3 +83,6 @@ export interface UseMultiSessionReturn extends MultiSessionActions {
   activeSessionId: string | null
   activeSession: DiagramSession | null
 }
+
+// Why a version cannot be changed, when the editor shows a reason.
+export type ReadOnlyReason = 'standard'

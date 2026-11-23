@@ -9,6 +9,7 @@ import { MARKUP_NAME } from '@/test-support/markup'
 
 import { InvalidNodeIdsProvider } from '../../hooks/use-invalid-node-ids'
 import { NodeExpansionProvider, useNodeExpansion } from '../../hooks/use-node-expansion'
+import { NodeHighlightProvider, useNodeHighlight } from '../../hooks/use-node-highlight'
 import { ReadOnlyProvider } from '../../hooks/use-read-only'
 import type { DatastructureNode } from '../../types/diagram'
 import { AbstractClassNode } from './AbstractClassNode'
@@ -21,6 +22,21 @@ vi.mock('@xyflow/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@xyflow/react')>()),
   useNodeId: () => nodeId,
 }))
+
+// Stands in for hovering "Local Elements" in the info panel.
+const HighlightButton = () => {
+  const { setHighlightedNodeIds } = useNodeHighlight()
+  return (
+    <>
+      <button type="button" onClick={() => setHighlightedNodeIds(new Set(nodeId ? [nodeId] : []))}>
+        highlight
+      </button>
+      <button type="button" onClick={() => setHighlightedNodeIds(new Set(['node-other']))}>
+        highlight another
+      </button>
+    </>
+  )
+}
 
 // Stands in for the "Collapse" entry of the bottom bar.
 const CollapseAllButton = () => {
@@ -45,12 +61,15 @@ const renderNode = (node: ReturnType<typeof cls>, options: RenderOptions = {}, N
       <ReactFlowProvider>
         <ReadOnlyProvider isReadOnly={isReadOnly}>
           <NodeExpansionProvider>
-            <InvalidNodeIdsProvider nodes={diagramNodes}>
-              <CollapseAllButton />
-              <div onClick={onParentClick}>
-                <Node {...({ id: node.id, data: node.data, selected: isSelected } as unknown as NodeProps)} />
-              </div>
-            </InvalidNodeIdsProvider>
+            <NodeHighlightProvider>
+              <InvalidNodeIdsProvider nodes={diagramNodes}>
+                <CollapseAllButton />
+                <HighlightButton />
+                <div onClick={onParentClick}>
+                  <Node {...({ id: node.id, data: node.data, selected: isSelected } as unknown as NodeProps)} />
+                </div>
+              </InvalidNodeIdsProvider>
+            </NodeHighlightProvider>
           </NodeExpansionProvider>
         </ReadOnlyProvider>
       </ReactFlowProvider>
@@ -200,6 +219,27 @@ describe('ClassNode', () => {
     const selected = renderNode(node, { isSelected: true })
     expect(nodeStyle(selected.container)).toContain('border: 2px solid #2d68a8')
     expect(nodeStyle(selected.container)).toContain('box-shadow: 0 0 0 5px rgba(45, 104, 168, 0.25)')
+  })
+
+  it('has the halo of a selected node while it is highlighted, and keeps its own border', () => {
+    nodeId = 'node-c1'
+    const { container } = renderNode(cls('c1', 'Sensor', []))
+
+    fireEvent.click(screen.getByRole('button', { name: 'highlight' }))
+
+    expect(nodeStyle(container)).toContain('border: 1.5px solid #a88b3b')
+    expect(nodeStyle(container)).toContain('box-shadow: 0 0 0 5px rgba(45, 104, 168, 0.25)')
+  })
+
+  it('shows no selection while a group is highlighted, also when it is not in the group', () => {
+    nodeId = 'node-c1'
+    const { container } = renderNode(cls('c1', 'Sensor', []), { isSelected: true })
+    expect(nodeStyle(container)).toContain('box-shadow: 0 0 0 5px rgba(45, 104, 168, 0.25)')
+
+    fireEvent.click(screen.getByRole('button', { name: 'highlight another' }))
+
+    expect(nodeStyle(container)).toContain('border: 1.5px solid #a88b3b')
+    expect(nodeStyle(container)).toContain('box-shadow: none')
   })
 
   it('has a red border when the name has invalid characters', () => {

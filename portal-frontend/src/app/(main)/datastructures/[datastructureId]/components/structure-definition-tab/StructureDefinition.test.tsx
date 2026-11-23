@@ -13,6 +13,7 @@ import {
   type DatastructureVersion,
   type DatastructureVersionSummary,
 } from '@/types/datastructures'
+import { getDatastructureType, getDatastructureVersionType } from '@/utils/datastructures'
 
 import type { DatastructureVersionActions } from '../../../hooks/useDatastructureVersionActions'
 import { useDatastructureEditor } from '../../hooks/useDatastructureEditor'
@@ -26,6 +27,15 @@ vi.mock('next-intl', () => ({
 vi.mock('@/app/services/api/request/apiRequest', () => ({
   apiRequest: vi.fn(),
 }))
+
+vi.mock('@/utils/datastructures', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/utils/datastructures')>()
+  return {
+    ...actual,
+    getDatastructureType: vi.fn(actual.getDatastructureType),
+    getDatastructureVersionType: vi.fn(actual.getDatastructureVersionType),
+  }
+})
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
@@ -155,6 +165,8 @@ const tabLabels = () => screen.getAllByText(/^Version /).map(element => element.
 
 describe('StructureDefinition', () => {
   beforeEach(() => {
+    vi.mocked(getDatastructureVersionType).mockReturnValue('CUSTOM')
+    vi.mocked(getDatastructureType).mockReturnValue('CUSTOM')
     vi.clearAllMocks()
     for (const versionId of Object.keys(pendingResponses)) delete pendingResponses[versionId]
     writeRequest.mockResolvedValue({ data: undefined })
@@ -247,6 +259,20 @@ describe('StructureDefinition', () => {
     await respond('v1')
     await screen.findByText('Class_v1')
     expect(screen.getByRole('button', { name: 'importFile' })).toBeEnabled()
+  })
+
+  it('offers no new version and only a disabled import for a standard data structure', async () => {
+    vi.mocked(getDatastructureVersionType).mockReturnValue('STANDARD')
+    vi.mocked(getDatastructureType).mockReturnValue('STANDARD')
+    renderStructureDefinition(twoVersions)
+    await respond('v2')
+    await screen.findByText('Class_v2')
+
+    expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
+
+    fireEvent.click(screen.getByText('Class_v2'))
+    expect(await screen.findByText('readOnlyNoticeStandard')).toBeInTheDocument()
   })
 
   it('offers no new tab and only a disabled import outside the edit mode', async () => {

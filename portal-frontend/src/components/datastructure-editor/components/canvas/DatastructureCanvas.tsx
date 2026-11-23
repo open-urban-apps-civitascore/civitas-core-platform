@@ -135,7 +135,7 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
   }
 
   return (
-    <div ref={wrapper} className={`h-full w-full ${className}`} data-testid="datastructureCanvas">
+    <div ref={wrapper} className={`@container h-full w-full ${className}`} data-testid="datastructureCanvas">
       <RelationshipMarkers />
       {diagram.nodes.length === 0 && !isDirty && placeHolder && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">{placeHolder}</div>
@@ -160,7 +160,14 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
         multiSelectionKeyCode={['Meta', 'Ctrl']}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#464646" />
-        <Controls position="bottom-left" showZoom showFitView showInteractive={!isReadOnly} />
+        {/* On a narrow canvas the controls move up above the bottom bar. */}
+        <Controls
+          position="bottom-left"
+          className={hasBottomBar ? '@max-3xl:!mb-16' : undefined}
+          showZoom
+          showFitView
+          showInteractive={!isReadOnly}
+        />
         {hasBottomBar && <BottomBar onAddElement={addElementAtCenter} />}
       </ReactFlow>
     </div>

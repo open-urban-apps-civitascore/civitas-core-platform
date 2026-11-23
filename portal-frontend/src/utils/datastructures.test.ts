@@ -17,8 +17,14 @@ import { DATASTRUCTURE_STATUS_TYPES, DATASTRUCTURE_VERSION_SOURCE } from '@/type
 import {
   buildSessionFromVersion,
   buildValidatedVersionModel,
+  datastructureVersionOriginLabel,
   getDatastructureFieldOptions,
+  getDatastructureOrigin,
+  getDatastructureType,
   getDatastructureVersionHref,
+  getDatastructureVersionOrigin,
+  getDatastructureVersionType,
+  highestNumberedVersion,
   mapDatastructuresApiToListData,
   mapDatastructureVersionFormToApiData,
   parseDatastructureVersionFormData,
@@ -113,7 +119,8 @@ describe('mapDatastructuresApiToListData', () => {
       name: datastructure.name,
       description: datastructure.description,
       status: null,
-      source: datastructure.dataStructureVersions[0].dataStructureVersionSource,
+      type: 'CUSTOM',
+      origin: { kind: 'INDIVIDUAL' },
       versionNumber: '1.0',
       inUse: datastructure.inUse,
     })
@@ -128,7 +135,8 @@ describe('mapDatastructuresApiToListData', () => {
       id: datastructure.id,
       name: datastructure.name,
       description: datastructure.description as string,
-      source: expectedVersions[0].dataStructureVersionSource,
+      type: 'CUSTOM',
+      origin: { kind: 'INDIVIDUAL' },
       status: null,
       versionNumber: expectedVersions[0].version,
       versionCountByStatus: { AVAILABLE: 0, DRAFT: 1 },
@@ -138,7 +146,8 @@ describe('mapDatastructuresApiToListData', () => {
           id: expectedVersions[0].id,
           name: `Version ${expectedVersions[0].version}`,
           description: expectedVersions[0].description as string,
-          source: expectedVersions[0].dataStructureVersionSource,
+          type: 'CUSTOM',
+          origin: { kind: 'INDIVIDUAL' },
           status: expectedVersions[0].dataStructureVersionStatus,
           versionNumber: expectedVersions[0].version,
           versions: [],
@@ -1001,5 +1010,42 @@ describe('versionStatusChangeErrorMessage', () => {
 describe('getDatastructureVersionHref', () => {
   it('opens the structure definition tab of the data structure with the version', () => {
     expect(getDatastructureVersionHref('ds-1', 'v-1')).toBe('/datastructures/ds-1?tab=structureDefinition&version=v-1')
+  })
+})
+
+describe('type and origin of a version', () => {
+  it('is custom and individual until the backend delivers them', () => {
+    const version = createVersionSummary({ id: 'v1' })
+
+    expect(getDatastructureVersionType(version)).toBe('CUSTOM')
+    expect(getDatastructureVersionOrigin(version)).toEqual({ kind: 'INDIVIDUAL' })
+  })
+
+  it('names the origin by its name, else by its kind', () => {
+    const translate = (key: string) => `translated ${key}`
+
+    expect(datastructureVersionOriginLabel({ kind: 'INDIVIDUAL' }, translate)).toBe('translated origin.INDIVIDUAL')
+    expect(datastructureVersionOriginLabel({ kind: 'INDIVIDUAL', name: 'XPlanung' }, translate)).toBe('XPlanung')
+  })
+})
+
+describe('type and origin of a data structure', () => {
+  it('come from the highest numbered version, which skips a version without a number', () => {
+    const structure = createDatastructure(['1.0.0', '2.0.0'])
+    structure.dataStructureVersions.push(createVersionSummary({ id: 'draft', version: null }))
+
+    expect(highestNumberedVersion(structure.dataStructureVersions)?.version).toBe('2.0.0')
+    expect(getDatastructureType(structure)).toBe('CUSTOM')
+    expect(getDatastructureOrigin(structure)).toEqual({ kind: 'INDIVIDUAL' })
+  })
+
+  it('are custom and individual without a numbered version, and the list row stays empty', () => {
+    const structure = createDatastructure([])
+    structure.dataStructureVersions.push(createVersionSummary({ id: 'draft', version: null }))
+
+    expect(highestNumberedVersion(structure.dataStructureVersions)).toBeNull()
+    expect(getDatastructureType(structure)).toBe('CUSTOM')
+    expect(getDatastructureOrigin(structure)).toEqual({ kind: 'INDIVIDUAL' })
+    expect(mapDatastructuresApiToListData([structure])[0]).toMatchObject({ type: null, origin: null })
   })
 })

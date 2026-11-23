@@ -12,6 +12,7 @@ import { DATASTRUCTURE_STATUS_TYPES, type DatastructureStatusType } from '@/type
 import { CanvasActionsProvider } from '../../hooks/use-canvas-actions'
 import { useMultiSessionManager } from '../../hooks/use-multi-session-manager'
 import { NodeExpansionProvider } from '../../hooks/use-node-expansion'
+import { NodeHighlightProvider } from '../../hooks/use-node-highlight'
 import { ReadOnlyProvider, useReadOnly } from '../../hooks/use-read-only'
 import {
   buildDiagramExport,
@@ -32,6 +33,7 @@ import type {
   ActiveSessionState,
   DirtyField,
   LoadedDiagramSession,
+  ReadOnlyReason,
   RemoveTabAction,
   UseMultiSessionReturn,
 } from '../../types/session'
@@ -63,6 +65,7 @@ interface MultiSessionLayoutProps {
   onRetry?: () => void
   hasBottomBar?: boolean
   isActiveSessionReadOnly?: boolean
+  readOnlyReason?: ReadOnlyReason
   onStartEmptyVersion?: () => void
   getRemoveAction?: (sessionId: string) => RemoveTabAction | null
 }
@@ -92,6 +95,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     onRetry,
     hasBottomBar = true,
     isActiveSessionReadOnly = false,
+    readOnlyReason,
     onStartEmptyVersion,
     getRemoveAction,
   } = props
@@ -117,11 +121,6 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   const loadedActiveSession = sessionManager.getLoadedActiveSession()
   const isActiveSessionLoaded = loadedActiveSession !== null
   const shouldShowCanvas = !activeSession || isActiveSessionLoaded
-
-  // The toolbar says which published structures the diagram was built from, so a diagram with pins
-  // shows it even when it owns nothing else.
-  const hasImportedStructures = (loadedActiveSession?.diagram.importedStructures?.length ?? 0) > 0
-  const shouldShowToolBar = !!onImportFromDatastructure || hasImportedStructures
 
   // An import writes after an await or a dialog, when the list of the render that started it can be outdated.
   const currentSessions = useRef(sessionManager.sessions)
@@ -302,55 +301,63 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
       <ActiveDiagramProviderComponent sessionManager={sessionManager}>
         <CanvasActionsProvider onImportFileClick={handleImportClick}>
           <ReactFlowProvider>
-            <div className={`h-full flex bg-gray-100 ${className}`}>
-              {versionInfoSectionProps && (
-                <InfoPanel versionInfoSectionProps={versionInfoSectionProps} className="flex-shrink-0" />
-              )}
-
-              <div className="flex-1 flex flex-col min-w-0">
-                <TabBar
-                  sessions={sessionManager.sessions}
-                  activeSessionId={sessionManager.activeSessionId}
-                  onSelectSession={handleSelectSession}
-                  isMultiSessionMode={isMultiSessionMode}
-                  isNewVersionDisabled={isReadOnly}
-                  onStartEmptyVersion={onStartEmptyVersion}
-                  onExportSession={shouldAllowExport ? handleExportSession : undefined}
-                  getRemoveAction={getRemoveAction}
-                  isRemoveDisabled={isReadOnly}
-                />
-
-                {shouldShowToolBar && <Toolbar onImportFromDatastructure={onImportFromDatastructure} />}
-
-                {readOnlyNotice && (
-                  <p className="border-b border-gray-200 bg-white px-4 py-2 text-sm text-muted-foreground">
-                    {readOnlyNotice}
-                  </p>
+            <NodeHighlightProvider>
+              <div className={`h-full flex bg-gray-100 ${className}`}>
+                {versionInfoSectionProps && (
+                  <InfoPanel
+                    versionInfoSectionProps={versionInfoSectionProps}
+                    isActiveSessionLoaded={isActiveSessionLoaded}
+                    className="flex-shrink-0"
+                  />
                 )}
 
-                <div className="flex-1 relative overflow-hidden">
-                  {activeSessionState ? (
-                    renderActiveSessionState()
-                  ) : (
-                    // Every version opens with all nodes expanded.
-                    <NodeExpansionProvider key={sessionManager.activeSessionId}>
-                      {shouldShowCanvas &&
-                        sessionManager.sessions.map(session => (
-                          <TabContent
-                            key={session.id}
-                            session={session}
-                            isActive={session.id === sessionManager.activeSessionId}
-                            placeHolder={placeHolder}
-                            hasBottomBar={hasBottomBar}
-                          />
-                        ))}
-                    </NodeExpansionProvider>
-                  )}
-                </div>
-              </div>
+                <div className="flex-1 flex flex-col min-w-0">
+                  <TabBar
+                    sessions={sessionManager.sessions}
+                    activeSessionId={sessionManager.activeSessionId}
+                    onSelectSession={handleSelectSession}
+                    isMultiSessionMode={isMultiSessionMode}
+                    isNewVersionDisabled={isReadOnly}
+                    onStartEmptyVersion={onStartEmptyVersion}
+                    onExportSession={shouldAllowExport ? handleExportSession : undefined}
+                    getRemoveAction={getRemoveAction}
+                    isRemoveDisabled={isReadOnly}
+                  />
 
-              {shouldShowCanvas && !activeSessionState && <PropertyInspector className="flex-shrink-0" />}
-            </div>
+                  {onImportFromDatastructure && <Toolbar onImportFromDatastructure={onImportFromDatastructure} />}
+
+                  {readOnlyNotice && (
+                    <p className="border-b border-gray-200 bg-white px-4 py-2 text-sm text-muted-foreground">
+                      {readOnlyNotice}
+                    </p>
+                  )}
+
+                  <div className="flex-1 relative overflow-hidden">
+                    {activeSessionState ? (
+                      renderActiveSessionState()
+                    ) : (
+                      // Every version opens with all nodes expanded.
+                      <NodeExpansionProvider key={sessionManager.activeSessionId}>
+                        {shouldShowCanvas &&
+                          sessionManager.sessions.map(session => (
+                            <TabContent
+                              key={session.id}
+                              session={session}
+                              isActive={session.id === sessionManager.activeSessionId}
+                              placeHolder={placeHolder}
+                              hasBottomBar={hasBottomBar}
+                            />
+                          ))}
+                      </NodeExpansionProvider>
+                    )}
+                  </div>
+                </div>
+
+                {shouldShowCanvas && !activeSessionState && (
+                  <PropertyInspector className="flex-shrink-0" readOnlyReason={readOnlyReason} />
+                )}
+              </div>
+            </NodeHighlightProvider>
           </ReactFlowProvider>
           <input
             type="file"

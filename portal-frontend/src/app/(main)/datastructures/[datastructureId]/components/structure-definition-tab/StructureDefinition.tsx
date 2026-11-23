@@ -9,8 +9,10 @@ import { InfoModal } from '@/components/modals/info-modal/InfoModal'
 import {
   type Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
+  DATASTRUCTURE_VERSION_ORIGINS,
   DatastructureVersionFormAvailableSchema,
 } from '@/types/datastructures'
+import { datastructureVersionOriginLabel, getDatastructureVersionOrigin } from '@/utils/datastructures'
 
 import type { DatastructureVersionActions } from '../../../hooks/useDatastructureVersionActions'
 import type { useDatastructureEditor } from '../../hooks/useDatastructureEditor'
@@ -27,6 +29,7 @@ interface StructureDefinitionProps {
 export const StructureDefinition = (props: StructureDefinitionProps) => {
   const { editor, datastructure, isPageReadOnly, canDelete, canRelease, versionActions } = props
   const tCommon = useTranslations('common')
+  const tVersions = useTranslations('datastructureVersions')
   const { sessionManager, isModelReadOnly, isStatusReadOnly, loadedVersions } = editor
   const { activeSessionId, sessions } = sessionManager
 
@@ -76,6 +79,10 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
       version: versionNumberOf(versionId),
       description,
       status,
+      origin: datastructureVersionOriginLabel(
+        summary ? getDatastructureVersionOrigin(summary) : { kind: DATASTRUCTURE_VERSION_ORIGINS.INDIVIDUAL },
+        tVersions,
+      ),
       isInUse: summary?.inUse ?? false,
       isInUseByReleased: summary?.inUseByReleased ?? false,
       onDescriptionChange: value => editor.setDescription(versionId, value),
@@ -94,6 +101,7 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
         modelSessionManager={sessionManager}
         isReadOnly={isPageReadOnly || editor.isSaveInProgress}
         isActiveSessionReadOnly={!!activeSessionId && isModelReadOnly(activeSessionId)}
+        readOnlyReason={activeSessionId && editor.isStandardVersion(activeSessionId) ? 'standard' : undefined}
         isMultiSessionMode
         dataStructureName={datastructure.name}
         getVersionName={versionNumberOf}
@@ -106,7 +114,7 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
         }
         activeSessionState={activeSessionState}
         onRetry={() => void editor.retryActiveVersion()}
-        onStartEmptyVersion={isPageReadOnly ? undefined : editor.startEmptyVersion}
+        onStartEmptyVersion={isPageReadOnly || !editor.canStartEmpty ? undefined : editor.startEmptyVersion}
         getRemoveAction={getRemoveAction}
       />
       <InfoModal

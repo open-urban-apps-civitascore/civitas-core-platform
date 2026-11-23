@@ -26,7 +26,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useQueryParams } from '@/hooks/use-query-params'
 import { DatastructuresListData } from '@/types/datastructures'
-import { mapDatastructuresApiToListData } from '@/utils/datastructures'
+import { datastructureVersionOriginLabel, mapDatastructuresApiToListData } from '@/utils/datastructures'
 import { isPageIndexHigherThanTotalPages, resolveUpdater } from '@/utils/table'
 
 export interface SelectedDatastructureVersion {
@@ -168,9 +168,22 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
         },
       },
     }),
-    columnHelper.accessor('source', {
-      header: tDatastructures('tableHeaders.source'),
-      cell: info => (info.getValue() ? tVersion(`source.${info.getValue()}`) : '-'),
+    columnHelper.accessor('type', {
+      header: tDatastructures('tableHeaders.type'),
+      cell: info => (info.getValue() ? tVersion(`type.${info.getValue()}`) : '-'),
+      meta: {
+        style: {
+          width: '10%',
+          minWidth: '100px',
+        },
+      },
+    }),
+    columnHelper.accessor('origin', {
+      header: tDatastructures('tableHeaders.origin'),
+      cell: info => {
+        const origin = info.getValue()
+        return origin ? datastructureVersionOriginLabel(origin, tVersion) : '-'
+      },
       meta: {
         style: {
           width: '10%',

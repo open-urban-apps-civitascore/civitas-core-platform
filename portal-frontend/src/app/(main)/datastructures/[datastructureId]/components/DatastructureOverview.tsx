@@ -18,6 +18,7 @@ import { Form } from '@/components/ui/form'
 import { useDatastructurePermissions } from '@/hooks/use-datastructure-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { Datastructure, DatastructureTab } from '@/types/datastructures'
+import { datastructureVersionOriginLabel, getDatastructureOrigin } from '@/utils/datastructures'
 
 import { useDatastructureVersionActions } from '../../hooks/useDatastructureVersionActions'
 import { useDatastructure } from '../hooks/useDatastructure'
@@ -105,6 +106,8 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     canRelease,
     isSaveLocked: isSavingAll || isRefreshing || versionActions.isDeleting,
   })
+
+  const originLabel = datastructureVersionOriginLabel(getDatastructureOrigin(datastructure), tVersions)
 
   const hasDatastructureChanges = datastructureForm.formState.isDirty || areAssignmentsDirty
   const hasUnsavedChanges = hasDatastructureChanges || editor.hasUnsavedVersions
@@ -199,6 +202,7 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     <PageContainer testId="datastructureOverviewPage" headerType="withSubTabsOrSubtitle" className="overflow-hidden">
       <PageHeader
         title={datastructure.name}
+        badgeTitle={originLabel}
         segmentedControlBarProps={{
           tabs,
           selectedTab: selectedTab,

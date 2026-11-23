@@ -22,6 +22,7 @@ import {
   type Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
   DATASTRUCTURE_VERSION_SOURCE,
+  DATASTRUCTURE_VERSION_TYPES,
   type DatastructureStatusType,
   type DatastructureVersion,
   DatastructureVersionApiResponseSchema,
@@ -32,6 +33,8 @@ import {
 import {
   buildSessionFromVersion,
   buildValidatedVersionModel,
+  getDatastructureType,
+  getDatastructureVersionType,
   mapDatastructureVersionFormToApiData,
   parseDatastructureVersionFormData,
   sortVersionsDesc,
@@ -307,13 +310,16 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     return labels.find(label => !usedLabels.includes(label)) ?? labels[0]
   }, [isNewVersion, sessions, tVersions])
 
+  // A standard data structure gets new versions only through an adaptation.
+  const canStartEmpty = getDatastructureType(datastructure) !== DATASTRUCTURE_VERSION_TYPES.STANDARD
+
   const startEmptyVersion = useCallback(() => {
-    if (isSaveInProgress) return
+    if (isSaveInProgress || !canStartEmpty) return
     const id = createSession({ name: nextNewVersionLabel(), index: 0 })
     setSavedMetadata(previous => ({ ...previous, [id]: NEW_VERSION_METADATA }))
     setMetadata(previous => ({ ...previous, [id]: NEW_VERSION_METADATA }))
     markSessionDirty(id, 'model')
-  }, [createSession, isSaveInProgress, markSessionDirty, nextNewVersionLabel])
+  }, [canStartEmpty, createSession, isSaveInProgress, markSessionDirty, nextNewVersionLabel])
 
   const removeNewVersion = useCallback(
     (versionId: string) => {
@@ -337,14 +343,27 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     [savedMetadata],
   )
 
+  const isStandardVersion = useCallback(
+    (versionId: string) => {
+      const summary = summaryById[versionId]
+      return !!summary && getDatastructureVersionType(summary) === DATASTRUCTURE_VERSION_TYPES.STANDARD
+    },
+    [summaryById],
+  )
+
   const isModelReadOnly = useCallback(
-    (versionId: string) => isPageReadOnly || isSaveInProgress || isVersionAvailable(versionId),
-    [isPageReadOnly, isVersionAvailable, isSaveInProgress],
+    (versionId: string) =>
+      isPageReadOnly || isSaveInProgress || isStandardVersion(versionId) || isVersionAvailable(versionId),
+    [isPageReadOnly, isStandardVersion, isVersionAvailable, isSaveInProgress],
   )
 
   const isStatusReadOnly = useCallback(
-    (versionId: string) => isPageReadOnly || isSaveInProgress || (isVersionAvailable(versionId) && !canRelease),
-    [canRelease, isPageReadOnly, isVersionAvailable, isSaveInProgress],
+    (versionId: string) =>
+      isPageReadOnly ||
+      isSaveInProgress ||
+      isStandardVersion(versionId) ||
+      (isVersionAvailable(versionId) && !canRelease),
+    [canRelease, isPageReadOnly, isStandardVersion, isVersionAvailable, isSaveInProgress],
   )
 
   const closeDraftBlockedNotice = useCallback(() => setIsDraftBlockedNoticeOpen(false), [])
@@ -548,6 +567,8 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
 
   return {
     sessionManager,
+    canStartEmpty,
+    isStandardVersion,
     selectVersion: switchToSession,
     isActiveSessionReady,
     isActiveVersionLoading: !!activeSession && !isActiveSessionReady && !hasActiveVersionError,

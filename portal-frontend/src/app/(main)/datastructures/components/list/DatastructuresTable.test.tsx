@@ -37,7 +37,8 @@ const mockDatastructures: DatastructuresListData[] = [
     name: 'Customer Schema',
     description: 'Schema for customer data',
     status: null,
-    source: 'OWN',
+    type: 'CUSTOM',
+    origin: { kind: 'INDIVIDUAL' },
     versionNumber: '1.0.0',
     versions: [],
   },
@@ -46,7 +47,8 @@ const mockDatastructures: DatastructuresListData[] = [
     name: 'Order Schema',
     description: 'Schema for order data',
     status: null,
-    source: null,
+    type: null,
+    origin: null,
     versionNumber: null,
     versions: [],
   },
@@ -95,6 +97,16 @@ describe('DatastructuresTable', () => {
   it('renders the table', () => {
     renderTable()
     expect(screen.getByRole('table')).toBeDefined()
+  })
+
+  it('shows the type and the origin of a data structure and leaves them empty without versions', () => {
+    renderTable()
+
+    expect(screen.getByRole('columnheader', { name: /^Typ/ })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /^Herkunft/ })).toBeInTheDocument()
+    const [first, second] = screen.getAllByRole('row').slice(1)
+    expect(within(first).getAllByText('Individuell')).toHaveLength(2)
+    expect(within(second).queryByText('Individuell')).not.toBeInTheDocument()
   })
 
   it('renders rows correctly', () => {

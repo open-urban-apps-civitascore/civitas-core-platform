@@ -7,15 +7,17 @@ import { Badge } from '@/components/ui/badge'
 
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
+import type { ReadOnlyReason } from '../../types/session'
 import { SidePanel } from '../layout/SidePanel'
 import { EdgePropertyEditor } from './EdgePropertyEditor'
 import { NodePropertyEditor } from './NodePropertyEditor'
 
 interface PropertyInspectorProps {
+  readOnlyReason?: ReadOnlyReason
   className?: string
 }
 
-export const PropertyInspector: React.FC<PropertyInspectorProps> = ({ className }) => {
+export const PropertyInspector: React.FC<PropertyInspectorProps> = ({ readOnlyReason, className }) => {
   const { selectedNode, selectedEdge, newEdgeId } = useActiveDiagram()
   const { isReadOnly } = useReadOnly()
   const tSidePanel = useTranslations('datastructureEditor.sidePanel')
@@ -35,7 +37,9 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({ className 
       </div>
 
       <div className="p-4">
-        {selectedNode && <NodePropertyEditor key={selectedNode.id} node={selectedNode} />}
+        {selectedNode && (
+          <NodePropertyEditor key={selectedNode.id} node={selectedNode} readOnlyReason={readOnlyReason} />
+        )}
 
         {/* The key restarts the editor state when another edge is selected. */}
         {selectedEdge && <EdgePropertyEditor key={selectedEdge.id} edge={selectedEdge} />}

@@ -694,6 +694,26 @@ describe('MultiSessionLayout canvas and property inspector', () => {
   })
 })
 
+describe('MultiSessionLayout built-from structures', () => {
+  it('shows no built-from structures and no empty toolbar for a diagram built from a structure', () => {
+    const builtFrom = {
+      ...createMockDiagram([], 'Stations'),
+      importedStructures: [
+        {
+          urn: 'urn:core:platform:civitas:datastructure:frost:9cc6ed95-0f8b-8ace-ab6e-83cdee87b3dd:1.0.0',
+          name: 'ThingTree',
+        },
+      ],
+    }
+
+    renderLayout({ diagram: builtFrom })
+
+    expect(screen.queryByText('ThingTree', { exact: false })).not.toBeInTheDocument()
+    expect(screen.queryByText('loadStandard.pinned')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('toolbar')).not.toBeInTheDocument()
+  })
+})
+
 describe('MultiSessionLayout version information', () => {
   const versionInfoSectionPropsOf = (overrides: Partial<VersionInfoSectionProps> = {}): VersionInfoSectionProps => ({
     version: '1.0.0',
@@ -711,6 +731,50 @@ describe('MultiSessionLayout version information', () => {
 
     renderLayout()
     expect(screen.queryByTestId('versionInfoSection')).not.toBeInTheDocument()
+  })
+
+  it('shows the elements of the loaded version below the version information', () => {
+    renderLayout({ versionInfoSectionProps: versionInfoSectionPropsOf() })
+
+    expect(screen.getByTestId('elementsAndReferencesSection')).toBeInTheDocument()
+  })
+
+  it('shows no elements while the content of the active version is not loaded', () => {
+    const unloadedSession: DiagramSession = {
+      id: 'version-1',
+      name: 'Version 1.0.0',
+      isLoaded: false,
+      isDirty: false,
+      dirtyFields: new Set(),
+      lastModified: new Date(),
+      created: new Date(),
+    }
+    const sessionManager = {
+      sessions: [unloadedSession],
+      activeSessionId: unloadedSession.id,
+      activeSession: unloadedSession,
+      getActiveSession: vi.fn(() => unloadedSession),
+      getLoadedActiveSession: vi.fn(() => null),
+      updateSessionDiagram: vi.fn(),
+      markSessionDirty: vi.fn(),
+      markFieldClean: vi.fn(),
+    } as unknown as UseMultiSessionReturn
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ReadOnlyProvider isReadOnly={false}>
+          <MultiSessionLayout
+            externalSessionManager={sessionManager}
+            isMultiSessionMode={true}
+            datastructureId="12345"
+            versionInfoSectionProps={versionInfoSectionPropsOf()}
+          />
+        </ReadOnlyProvider>
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByTestId('versionInfoSection')).toBeInTheDocument()
+    expect(screen.queryByTestId('elementsAndReferencesSection')).not.toBeInTheDocument()
   })
 
   it('collapses and expands the panel and keeps it collapsed after a tab switch', () => {

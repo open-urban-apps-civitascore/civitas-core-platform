@@ -8,6 +8,7 @@ import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import { ELEMENT_COLORS, NODE_DIMENSIONS } from '../../constants/attributeTypes'
 import { useInvalidNodeIds } from '../../hooks/use-invalid-node-ids'
 import { useNodeExpansion } from '../../hooks/use-node-expansion'
+import { useNodeHighlight } from '../../hooks/use-node-highlight'
 import { useReadOnly } from '../../hooks/use-read-only'
 import type { ElementType } from '../../types/elements'
 
@@ -27,6 +28,7 @@ interface NodeStyleOptions {
   isInvalid: boolean
   isReadOnly: boolean
   isCollapsed: boolean
+  isHighlighted: boolean
 }
 
 const getBorderColor = (elementType: ElementType, isSelected: boolean, isInvalid: boolean): string => {
@@ -35,7 +37,9 @@ const getBorderColor = (elementType: ElementType, isSelected: boolean, isInvalid
   return ELEMENT_COLORS[elementType].border
 }
 
-const getBoxShadow = (isSelected: boolean, isInvalid: boolean): string => {
+// A highlighted node gets only the halo of a selected one.
+const getBoxShadow = (isSelected: boolean, isInvalid: boolean, isHighlighted: boolean): string => {
+  if (isHighlighted) return ELEMENT_COLORS.selected.shadow
   if (!isSelected) return 'none'
   if (isInvalid) return ELEMENT_COLORS.invalid.selectedShadow
   return ELEMENT_COLORS.selected.shadow
@@ -46,7 +50,7 @@ const HANDLE_STYLE: CSSProperties = { width: 7, height: 7 }
 
 // Get styling for a node based on type and state
 export const getNodeStyle = (elementType: ElementType, options: NodeStyleOptions): CSSProperties => {
-  const { isSelected, isInvalid, isReadOnly, isCollapsed } = options
+  const { isSelected, isInvalid, isReadOnly, isCollapsed, isHighlighted } = options
   return {
     background: isReadOnly ? ELEMENT_COLORS.readOnly.background : ELEMENT_COLORS[elementType].background,
     border: `${isSelected ? 2 : 1.5}px solid ${getBorderColor(elementType, isSelected, isInvalid)}`,
@@ -54,7 +58,7 @@ export const getNodeStyle = (elementType: ElementType, options: NodeStyleOptions
     minWidth: NODE_DIMENSIONS.minWidth,
     fontSize: '12px',
     color: ELEMENT_COLORS[elementType].text,
-    boxShadow: getBoxShadow(isSelected, isInvalid),
+    boxShadow: getBoxShadow(isSelected, isInvalid, isHighlighted),
     transition: 'box-shadow 0.2s ease, border-color 0.2s ease',
     display: 'flex',
     flexDirection: 'column',
@@ -81,6 +85,10 @@ export const BaseDatastructureNode: React.FC<BaseDatastructureNodeProps> = ({
   const { isNodeCollapsed, toggleNode } = useNodeExpansion()
   const isInvalid = nodeId !== null && invalidNodeIds.has(nodeId)
   const isCollapsed = nodeId !== null && isNodeCollapsed(nodeId)
+  const { highlightedNodeIds } = useNodeHighlight()
+  const isHighlighted = nodeId !== null && highlightedNodeIds.has(nodeId)
+  // While a group is highlighted, no node shows that it is selected.
+  const isSelectionShown = isSelected && highlightedNodeIds.size === 0
   const isRootClass = isRoot && elementType === 'class'
   const kind = isRootClass ? t('kind.rootClass') : t(`kind.${elementType}`)
   // Older versions saved "<<enumeration>>" and "<<interface>>" as stereotype, which only repeats the kind.
@@ -94,7 +102,13 @@ export const BaseDatastructureNode: React.FC<BaseDatastructureNodeProps> = ({
   return (
     <div
       className={`datastructure-node ${className}`}
-      style={getNodeStyle(elementType, { isSelected, isInvalid, isReadOnly, isCollapsed })}
+      style={getNodeStyle(elementType, {
+        isSelected: isSelectionShown,
+        isInvalid,
+        isReadOnly,
+        isCollapsed,
+        isHighlighted,
+      })}
     >
       <Handle type="source" position={Position.Left} id="left" style={HANDLE_STYLE} />
       <Handle type="source" position={Position.Right} id="right" style={HANDLE_STYLE} />

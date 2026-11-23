@@ -7,6 +7,7 @@ import messages from '@/messages/en.json'
 import { cls } from '@/test-support/datastructureFixtures'
 
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
+import { CanvasActionsProvider } from '../../hooks/use-canvas-actions'
 import { useMultiSessionManager } from '../../hooks/use-multi-session-manager'
 import { ReadOnlyProvider } from '../../hooks/use-read-only'
 import { createEmptyDiagram } from '../../services/diagramService'
@@ -47,7 +48,7 @@ const connectionInProgress = {
   pointer: { x: 100, y: 0 },
 } as unknown as ReactFlowState['connection']
 
-const setup = () => {
+const setup = (hasBottomBar = false) => {
   const view: { store?: ReturnType<typeof useStoreApi>; diagram?: DatastructureDiagram } = {}
 
   const Probe = () => {
@@ -60,7 +61,9 @@ const setup = () => {
     const sessionManager = useMultiSessionManager({ initialSession: session })
     return (
       <ActiveDiagramProviderComponent sessionManager={sessionManager}>
-        <DatastructureCanvas hasBottomBar={false} />
+        <CanvasActionsProvider onImportFileClick={() => {}}>
+          <DatastructureCanvas hasBottomBar={hasBottomBar} />
+        </CanvasActionsProvider>
         <Probe />
       </ActiveDiagramProviderComponent>
     )
@@ -90,6 +93,17 @@ const setup = () => {
 
   return { container, view, state, startConnection, release }
 }
+
+describe('DatastructureCanvas controls', () => {
+  it.each([
+    [true, true],
+    [false, false],
+  ])('move above the bottom bar on a narrow canvas only with a bottom bar (%s)', (hasBottomBar, isMoved) => {
+    const { container } = setup(hasBottomBar)
+
+    expect(container.querySelector('.react-flow__controls')?.classList.contains('@max-3xl:!mb-16')).toBe(isMoved)
+  })
+})
 
 describe('DatastructureCanvas when a relation is drawn', () => {
   it('shows the preview as a dashed blue line', () => {

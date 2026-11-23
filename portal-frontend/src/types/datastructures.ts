@@ -33,6 +33,27 @@ export const DATASTRUCTURE_VERSION_SOURCE = {
   OWN: 'OWN',
 } as const
 
+export const DATASTRUCTURE_VERSION_TYPES = {
+  STANDARD: 'STANDARD',
+  ADAPTED: 'ADAPTED',
+  CUSTOM: 'CUSTOM',
+} as const
+
+export type DatastructureVersionType = (typeof DATASTRUCTURE_VERSION_TYPES)[keyof typeof DATASTRUCTURE_VERSION_TYPES]
+
+export const DATASTRUCTURE_VERSION_ORIGINS = {
+  INDIVIDUAL: 'INDIVIDUAL',
+} as const
+
+export type DatastructureVersionOrigin =
+  (typeof DATASTRUCTURE_VERSION_ORIGINS)[keyof typeof DATASTRUCTURE_VERSION_ORIGINS]
+
+// A later origin, such as a repository, brings its own name.
+export interface DatastructureVersionOriginInfo {
+  kind: DatastructureVersionOrigin
+  name?: string
+}
+
 export const DatastructureModelStylesPayloadSchema = z.object({
   viewport: z.object({ x: z.number(), y: z.number(), zoom: z.number() }).optional(),
   nodePositions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
@@ -200,7 +221,8 @@ export type DatastructuresListData = {
   name: string
   description: string
   status: DatastructureStatusType | null
-  source: DatastructureVersionSource | null
+  type: DatastructureVersionType | null
+  origin: DatastructureVersionOriginInfo | null
   versionNumber: string | null
   modelUrn?: string | null
   versions: DatastructuresListData[]

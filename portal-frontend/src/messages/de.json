@@ -1437,7 +1437,8 @@
     "tableHeaders": {
       "name": "Name",
       "description": "Beschreibung",
-      "source": "Quelle",
+      "type": "Typ",
+      "origin": "Herkunft",
       "versionNumber": "Version",
       "status": "Status"
     },
@@ -1489,9 +1490,6 @@
     }
   },
   "datastructureVersions": {
-    "source": {
-      "OWN": "Eigene"
-    },
     "messages": {
       "duplicateSuccess": "Die Version wurde erfolgreich dupliziert.",
       "versionsSaved": "Die geänderten Versionen wurden gespeichert.",
@@ -1522,6 +1520,14 @@
     "editor": {
       "newVersionTab": "Neue Version",
       "newVersionTabNumbered": "Neue Version {number}"
+    },
+    "type": {
+      "STANDARD": "Standard",
+      "ADAPTED": "Adaptiert",
+      "CUSTOM": "Individuell"
+    },
+    "origin": {
+      "INDIVIDUAL": "Individuell"
     }
   },
   "pipelineEditor": {
@@ -1987,7 +1993,6 @@
     "loadStandard": {
       "renamed": "Der Name „{from}\" war vergeben, die geladene Klasse heißt daher „{to}\".",
       "unreadable": "Die Struktur ist nicht lesbar: sie enthält „{construct}\", das der Editor nicht kennt.",
-      "pinned": "Aufgebaut aus:",
       "emptyStructure": "Die Struktur enthält keine Klassen, es wurde nichts geladen.",
       "targetGone": "Die Struktur konnte nicht geladen werden, weil die Version nicht mehr geöffnet ist."
     },
@@ -2023,7 +2028,8 @@
       "status": "Status",
       "inUse": "Wird genutzt",
       "inUseByReleased": "Wird von einer freigegebenen Version genutzt",
-      "notInUse": "Nicht genutzt"
+      "notInUse": "Nicht genutzt",
+      "origin": "Herkunft"
     },
     "readOnlyNotice": {
       "inUse": "Diese Version wird aktiv genutzt und ist daher read-only.",
@@ -2060,6 +2066,7 @@
       "noSelection": "Kein Element ausgewählt",
       "noSelectionHint": "Klicke auf ein Element im Canvas, um es zu bearbeiten.",
       "readOnlyNotice": "Read-only: Diese Version kann nicht geändert werden.",
+      "readOnlyNoticeStandard": "Read-only: Standard-Datenstruktur. Änderungen sind über eine Adaption möglich.",
       "element": {
         "class": "Klasse",
         "enumeration": "Enumeration",
@@ -2124,6 +2131,10 @@
         "delete": "Beziehung löschen",
         "deleted": "Beziehung gelöscht"
       }
+    },
+    "elementsAndReferences": {
+      "title": "Elemente und Referenzen",
+      "localElements": "Lokale Elemente"
     }
   },
   "datapools": {

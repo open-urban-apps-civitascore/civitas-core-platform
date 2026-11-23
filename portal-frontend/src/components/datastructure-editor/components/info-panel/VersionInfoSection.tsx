@@ -18,6 +18,8 @@ export interface VersionInfoSectionProps {
   version: string | null
   description: string
   status: DatastructureStatusType
+  // The text of the origin, e.g. "Individual".
+  origin?: string
   isInUse: boolean
   isInUseByReleased: boolean
   onDescriptionChange?: (description: string) => void
@@ -36,6 +38,7 @@ export const VersionInfoSection = (props: VersionInfoSectionProps) => {
     version,
     description,
     status,
+    origin,
     isInUse,
     isInUseByReleased,
     onDescriptionChange,
@@ -123,6 +126,15 @@ export const VersionInfoSection = (props: VersionInfoSectionProps) => {
           </Tooltip>
         </div>
       </div>
+
+      {origin && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold">{t('origin')}</span>
+          <span className="text-sm" data-testid="versionOrigin">
+            {origin}
+          </span>
+        </div>
+      )}
     </section>
   )
 }

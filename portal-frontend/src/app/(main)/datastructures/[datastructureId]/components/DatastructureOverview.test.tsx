@@ -127,35 +127,44 @@ vi.mock('@/components/page-container/PageContainer', () => ({
   PageContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }))
 
-vi.mock('@/components/page-header/PageHeader', () => ({
-  PageHeader: ({
-    customElement,
-    segmentedControlBarProps,
-  }: {
-    customElement: React.ReactNode
-    segmentedControlBarProps?: {
-      tabs: { value: string; label: string }[]
-      onTabChange: (tab: string) => void
-    }
-  }) => (
-    <div>
-      {customElement}
-      {segmentedControlBarProps && (
-        <div data-testid="segmentedControlBar">
-          {segmentedControlBarProps.tabs.map(tab => (
-            <button
-              key={tab.value}
-              data-testid={`tab-${tab.value}`}
-              onClick={() => segmentedControlBarProps.onTabChange(tab.value)}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  ),
-}))
+// Title and badge come from the real header; only the tabs are buttons that tests can click.
+vi.mock('@/components/page-header/PageHeader', async importOriginal => {
+  const { PageHeader: RealPageHeader } = await importOriginal<typeof import('@/components/page-header/PageHeader')>()
+  return {
+    PageHeader: ({
+      title,
+      badgeTitle,
+      customElement,
+      segmentedControlBarProps,
+    }: {
+      title: string
+      badgeTitle?: string
+      customElement: React.ReactNode
+      segmentedControlBarProps?: {
+        tabs: { value: string; label: string }[]
+        onTabChange: (tab: string) => void
+      }
+    }) => (
+      <div>
+        <RealPageHeader title={title} badgeTitle={badgeTitle} />
+        {customElement}
+        {segmentedControlBarProps && (
+          <div data-testid="segmentedControlBar">
+            {segmentedControlBarProps.tabs.map(tab => (
+              <button
+                key={tab.value}
+                data-testid={`tab-${tab.value}`}
+                onClick={() => segmentedControlBarProps.onTabChange(tab.value)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    ),
+  }
+})
 
 vi.mock('@/components/page-background/PageBackground', () => ({
   PageBackground: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -236,6 +245,12 @@ describe('DatastructureOverview', () => {
     mockVersionActions.versionToDelete = null
     mockVersionActions.isInUseInfoOpen = false
     mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE, PERMISSION_NAMES.ASSIGNMENT_READ])
+  })
+
+  it('shows the origin of the data structure as badge next to its name', () => {
+    render(<DatastructureOverview {...defaultProps} />)
+
+    expect(screen.getByTestId('pageHeaderBadge')).toHaveTextContent('origin.INDIVIDUAL')
   })
 
   describe('Permission gating', () => {

@@ -23,7 +23,7 @@ import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructuresListData } from '@/types/datastructures'
 import { TableProps } from '@/types/table'
-import { getDatastructureVersionHref } from '@/utils/datastructures'
+import { datastructureVersionOriginLabel, getDatastructureVersionHref } from '@/utils/datastructures'
 import { resolveUpdater } from '@/utils/table'
 
 interface DatastructuresTableProps extends TableProps<DatastructuresListData> {
@@ -99,9 +99,22 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
         },
       },
     }),
-    columnHelper.accessor('source', {
-      header: t('tableHeaders.source'),
-      cell: info => (info.getValue() ? tVersion(`source.${info.getValue()}`) : '-'),
+    columnHelper.accessor('type', {
+      header: t('tableHeaders.type'),
+      cell: info => (info.getValue() ? tVersion(`type.${info.getValue()}`) : '-'),
+      meta: {
+        style: {
+          width: '10%',
+          minWidth: '100px',
+        },
+      },
+    }),
+    columnHelper.accessor('origin', {
+      header: t('tableHeaders.origin'),
+      cell: info => {
+        const origin = info.getValue()
+        return origin ? datastructureVersionOriginLabel(origin, tVersion) : '-'
+      },
       meta: {
         style: {
           width: '10%',

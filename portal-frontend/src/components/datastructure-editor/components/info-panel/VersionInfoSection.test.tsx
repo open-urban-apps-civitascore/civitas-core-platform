@@ -46,6 +46,15 @@ describe('VersionInfoSection', () => {
     expect(screen.getByLabelText('description')).toBe(screen.getByRole('textbox'))
   })
 
+  it('shows the origin only when it is given', () => {
+    const { rerender } = render(<VersionInfoSection {...propsOf()} />)
+    expect(screen.queryByTestId('versionOrigin')).not.toBeInTheDocument()
+
+    rerender(<VersionInfoSection {...propsOf({ origin: 'Individual' })} />)
+    expect(screen.getByText('origin')).toBeInTheDocument()
+    expect(screen.getByTestId('versionOrigin')).toHaveTextContent('Individual')
+  })
+
   it('shows the name of the data structure only when it is given', () => {
     const { rerender } = render(<VersionInfoSection {...propsOf()} />)
     expect(screen.queryByText('datastructure')).not.toBeInTheDocument()

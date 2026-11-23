@@ -15,12 +15,14 @@ import { useReadOnly } from '../../hooks/use-read-only'
 import { getElementNameError, getOtherElementNames } from '../../services/elementNameService'
 import type { DatastructureNode } from '../../types/diagram'
 import { hasAttributes } from '../../types/elements'
+import type { ReadOnlyReason } from '../../types/session'
 import { AttributeManager } from './AttributeManager'
 import { EnumerationValues } from './EnumerationValues'
 import { OutgoingRelationships } from './OutgoingRelationships'
 
 interface NodePropertyEditorProps {
   node: DatastructureNode
+  readOnlyReason?: ReadOnlyReason
   /** Off until the stereotype field is supported end to end. */
   isStereotypeVisible?: boolean
   /** Off until the static modifier is supported end to end. */
@@ -31,6 +33,7 @@ interface NodePropertyEditorProps {
 
 export const NodePropertyEditor: React.FC<NodePropertyEditorProps> = ({
   node,
+  readOnlyReason,
   isStereotypeVisible = false,
   isStaticVisible = false,
   isDefaultValueVisible = false,
@@ -153,7 +156,7 @@ export const NodePropertyEditor: React.FC<NodePropertyEditorProps> = ({
       {isReadOnly && (
         <p className="flex items-start gap-2 rounded-md border p-3 text-xs text-muted-foreground">
           <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          {t('readOnlyNotice')}
+          {readOnlyReason === 'standard' ? t('readOnlyNoticeStandard') : t('readOnlyNotice')}
         </p>
       )}
     </div>

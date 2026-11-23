@@ -106,6 +106,18 @@ describe('NodePropertyEditor view', () => {
     expect(screen.queryByText(messages.datastructureEditor.inspector.readOnlyNotice)).not.toBeInTheDocument()
   })
 
+  it('names a standard data structure as the reason in the read-only notice', () => {
+    isReadOnly = true
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <NodePropertyEditor node={node({})} readOnlyReason="standard" />
+      </NextIntlClientProvider>,
+    )
+
+    expect(screen.getByText(messages.datastructureEditor.inspector.readOnlyNoticeStandard)).toBeInTheDocument()
+    expect(screen.queryByText(messages.datastructureEditor.inspector.readOnlyNotice)).not.toBeInTheDocument()
+  })
+
   it('disables every field and shows the notice in read-only mode', () => {
     isReadOnly = true
     renderEditor(node({}))
