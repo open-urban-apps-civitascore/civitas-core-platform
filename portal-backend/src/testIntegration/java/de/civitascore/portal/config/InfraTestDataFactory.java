@@ -28,8 +28,8 @@ import tools.jackson.databind.json.JsonMapper;
  * Test helper for creating and cleaning up saga / infrastructure integration test entities.
  *
  * <p>Delegates common entity creation (DataSet, DataSource, Group, Role, Assignment, Pipeline) to
- * {@link PortalTestDataFactory} and keeps saga-specific concerns: pipeline JSON loading, encrypted
- * credentials, and datasource-ID injection.
+ * {@link PortalTestDataFactory} and keeps saga-specific concerns: pipeline JSON loading and
+ * encrypted credentials.
  *
  * <p>Registered as a Spring {@code @TestComponent} so it can be injected via {@code @Autowired} in
  * any integration test that extends {@link BaseKeycloakIntegrationTest}.
@@ -113,9 +113,8 @@ public class InfraTestDataFactory {
   }
 
   /**
-   * Creates a pipeline with a synthetic {@code generate} input — no real datasource container
-   * needed. The {@code dataSource} parameter is linked as an entity relation only; the pipeline
-   * model contains no placeholder because {@code generate} produces its own data.
+   * Creates a pipeline whose model is a fixed Start → Mapping → End document without refs. The
+   * {@code dataSource} parameter is linked as an entity relation only.
    */
   public Pipeline createGeneratePipeline(DataSet dataSet, DataSource dataSource) {
     return createGeneratePipeline(dataSet, dataSource, "default");
@@ -132,48 +131,6 @@ public class InfraTestDataFactory {
                     .dataSources(Set.of(dataSource)));
     return portalData.attachPipelineDefinition(
         pipeline, loadPipelineConfig("pipelines/generate-pipeline-config.json"), null);
-  }
-
-  /**
-   * Creates a pipeline that reads from PostgreSQL using Redpanda Connect's sql_raw input. The
-   * pipeline model uses a datasource placeholder that the config-adapter's DatasourceInjector
-   * resolves at deploy time using the datasource's UUID.
-   */
-  public Pipeline createSqlPipeline(DataSet dataSet, DataSource dataSource) {
-    Pipeline pipeline =
-        portalData.pipeline(
-            dataSet,
-            b ->
-                b.name("sql-pipeline-" + System.nanoTime())
-                    .description("SQL → FROST pipeline")
-                    .dataSources(Set.of(dataSource)));
-    return portalData.attachPipelineDefinition(
-        pipeline,
-        injectDatasourceId(
-            loadPipelineConfig("pipelines/sql-pipeline-config.json"),
-            dataSource.getId().toString()),
-        null);
-  }
-
-  /**
-   * Creates a pipeline that subscribes to an MQTT topic and posts incoming messages to FROST. The
-   * pipeline model uses a datasource placeholder that the config-adapter's DatasourceInjector
-   * resolves at deploy time using the datasource's UUID.
-   */
-  public Pipeline createMqttPipeline(DataSet dataSet, DataSource dataSource) {
-    Pipeline pipeline =
-        portalData.pipeline(
-            dataSet,
-            b ->
-                b.name("mqtt-pipeline-" + System.nanoTime())
-                    .description("MQTT → FROST pipeline")
-                    .dataSources(Set.of(dataSource)));
-    return portalData.attachPipelineDefinition(
-        pipeline,
-        injectDatasourceId(
-            loadPipelineConfig("pipelines/mqtt-pipeline-config.json"),
-            dataSource.getId().toString()),
-        null);
   }
 
   /**
@@ -222,31 +179,6 @@ public class InfraTestDataFactory {
     } catch (JacksonException | IOException e) {
       throw new RuntimeException("Failed to load pipeline config from " + resourcePath, e);
     }
-  }
-
-  /**
-   * Replaces the {@code PLACEHOLDER} token inside a pipeline model's input label with the real
-   * datasource UUID. This mirrors exactly what the frontend does when it embeds {@code label:
-   * "${datasource_<uuid>}"} into the pipeline model.
-   *
-   * <p>The config-adapter's {@code DatasourceInjector} then resolves the label at deploy time by
-   * matching the UUID against the {@code datasources[].id} in the Kafka trigger.
-   *
-   * @param model the pipeline model loaded from a JSON template
-   * @param datasourceId the UUID of the datasource to inject
-   * @return the same model map with the placeholder replaced
-   */
-  @SuppressWarnings("unchecked")
-  private static Map<String, Object> injectDatasourceId(
-      Map<String, Object> model, String datasourceId) {
-    Object inputObj = model.get("input");
-    if (!(inputObj instanceof Map<?, ?> inputMap)) return model;
-
-    Object label = inputMap.get("label");
-    if (label instanceof String labelStr && labelStr.contains("PLACEHOLDER")) {
-      ((Map<String, Object>) inputMap).put("label", labelStr.replace("PLACEHOLDER", datasourceId));
-    }
-    return model;
   }
 
   /**
