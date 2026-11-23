@@ -170,16 +170,16 @@ interface PipelineNode {
 
 #### Node Types
 
-| Category       | Node Type     | Description                    | Configurable     |
-| -------------- | ------------- | ------------------------------ | ---------------- |
-| Control        | `start`       | Pipeline entry point (●)       | No               |
-| Control        | `end`         | Pipeline exit point (○)        | No               |
-| Sources        | `dataSource`  | Input data source              | Yes (entity)     |
-| Trigger        | `apiRequest`  | REST API trigger               | Yes (entity)     |
-| Trigger        | `apiResponse` | REST API response              | Yes (entity)     |
-| Trigger        | `cron`        | Scheduled trigger              | Yes (expression) |
-| Storage        | `frost`       | FROST/SensorThings persistence | Yes (entity)     |
-| Transformation | `mapping`     | Bloblang data transformation   | Yes (code)       |
+| Category       | Node Type     | Description                    | Configurable         |
+| -------------- | ------------- | ------------------------------ | -------------------- |
+| Control        | `start`       | Pipeline entry point (●)       | No                   |
+| Control        | `end`         | Pipeline exit point (○)        | No                   |
+| Sources        | `dataSource`  | Input data source              | Yes (entity)         |
+| Trigger        | `apiRequest`  | REST API trigger               | Yes (entity)         |
+| Trigger        | `apiResponse` | REST API response              | Yes (entity)         |
+| Trigger        | `cron`        | Scheduled trigger              | Yes (expression)     |
+| Storage        | `frost`       | FROST/SensorThings persistence | Yes (entity)         |
+| Transformation | `mapping`     | Mapping                        | Yes (Mapping Editor) |
 
 ### Edges
 
