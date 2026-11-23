@@ -1,7 +1,8 @@
 package de.civitascore.portal.model.embedded;
 
 /**
- * Where the model of a data structure comes from. All versions of a data structure share its type.
+ * How the model of a data structure relates to a standard model from a repository. All versions of
+ * a data structure share its type.
  */
 public enum DataStructureType {
   /** Imported unchanged from a repository of standard models. */
