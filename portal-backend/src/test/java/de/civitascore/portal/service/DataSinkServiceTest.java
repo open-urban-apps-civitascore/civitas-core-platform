@@ -1412,7 +1412,12 @@ class DataSinkServiceTest {
       DataSinkInputDTO input = ngsiLdInput(dataSetId, "TrafficFlowObserved");
 
       assertThatThrownBy(() -> dataSinkService.update(existing.getId(), input))
-          .isInstanceOf(RemovalNotConfirmedException.class)
+          .isInstanceOfSatisfying(
+              RemovalNotConfirmedException.class,
+              e ->
+                  assertThat(e.getRemoval().dataSinks())
+                      .singleElement()
+                      .satisfies(removed -> assertThat(removed.id()).isEqualTo(existing.getId())))
           .hasMessageContaining(
               "entities and subscriptions of the old type are deleted at the next release")
           .hasMessageNotContaining("table");

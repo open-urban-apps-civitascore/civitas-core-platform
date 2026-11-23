@@ -194,8 +194,9 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
     store.deleteFolder(datasetId);
     List<String> written = new ArrayList<>();
     for (NgsiLdSinks.Sink sink : sinks) {
-      store.put(datasetId, new NgsiLdContextId(sink.element(), sink.entityType()), sink.context());
-      written.add(NgsiLdContextId.of(sink.element(), sink.entityType()));
+      written.add(
+          store.put(
+              datasetId, new NgsiLdContextId(sink.element(), sink.entityType()), sink.context()));
     }
     return Set.copyOf(written);
   }

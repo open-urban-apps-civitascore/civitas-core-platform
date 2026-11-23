@@ -80,11 +80,13 @@ class ContextStoreClient {
   /**
    * Writes the {@code @context} document of one entity type of the Dataset.
    *
+   * @return the ID of the written document
    * @throws IllegalArgumentException if the Dataset ID is no UUID
    * @throws SagaApiException if the backend does not answer 2xx
    */
-  void put(String datasetId, NgsiLdContextId contextId, Map<String, Object> document) {
-    HttpUrl url = folder(datasetId).addPathSegment(contextId.value()).build();
+  String put(String datasetId, NgsiLdContextId contextId, Map<String, Object> document) {
+    String id = contextId.value();
+    HttpUrl url = folder(datasetId).addPathSegment(id).build();
     Request request =
         new Request.Builder()
             .url(url)
@@ -94,6 +96,7 @@ class ContextStoreClient {
     try (Response response = OkHttpJson.execute(client.get(), request)) {
       check(response, "Write of an @context document of dataset " + datasetId);
     }
+    return id;
   }
 
   /**

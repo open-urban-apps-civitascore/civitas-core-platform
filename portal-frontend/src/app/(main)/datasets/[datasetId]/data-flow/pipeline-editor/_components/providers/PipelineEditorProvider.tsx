@@ -92,7 +92,6 @@ import {
   hasDataSinkChanged,
   hasMappingChanged,
   isDataSinkSavedInSnapshots,
-  isDestructiveDataSinkChange,
   type MappingSnapshot,
   MissingDataStructureUrnError,
   updateNodeData,
@@ -133,7 +132,6 @@ type PreparedSession = {
 const NEW_DATA_SINK_ID_PREFIX = 'new:'
 const UNSAVED_PIPELINE_ID_PREFIX = 'unsaved:'
 
-// The texts of the data-loss dialog for each kind of destructive sink change.
 const DATA_LOSS_TEXTS = {
   table: { title: 'dataLoss.title', description: 'dataLoss.description', confirm: 'dataLoss.confirm' },
   ngsiLdEntityType: {
@@ -148,8 +146,8 @@ const DATA_LOSS_TEXTS = {
   },
 } as const
 type DataLossKind = keyof typeof DATA_LOSS_TEXTS
+type DataLossChange = { kind: DataLossKind; storageNames: string[] }
 
-// One save can change several sinks; the dialog takes the title of the most severe change and names every kind.
 const DATA_LOSS_RANK: Record<DataLossKind, number> = { ngsiLdVersion: 1, ngsiLdEntityType: 2, table: 3 }
 
 /**
@@ -222,6 +220,14 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
   const requestedPipelineId = searchParams.get('pipeline')
   const t = useTranslations('pipelineEditor')
   const nodeName = useNodeName()
+  // A Data storage has no own label; its sublabel (table name, entity type) tells it apart on the canvas.
+  const storageName = useCallback(
+    (node: PipelineNode) => {
+      const sublabel = getNodeDef(node.type)?.getSublabel?.(node.data)
+      return sublabel ? `${nodeName(node)} (${sublabel})` : nodeName(node)
+    },
+    [nodeName],
+  )
   const datasetId = params.datasetId
   const activeSession = sessionManager.getActiveSession()
   const activeSessionId = activeSession?.id
@@ -295,7 +301,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
   // Destructive sink change on a provisioned dataset: tableName or element, for NGSI_LD also entityType.
   // Save All waits for this confirmation before it sends confirmDataLoss.
   const { confirm: confirmDataLoss, dialog: dataLossDialog } = useConfirmation()
-  const [dataLossKinds, setDataLossKinds] = useState<DataLossKind[]>(['table'])
+  const [dataLossChanges, setDataLossChanges] = useState<DataLossChange[]>([{ kind: 'table', storageNames: [] }])
 
   // ===== Load pipelines from backend on mount =====
   useEffect(() => {
@@ -805,15 +811,18 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
 
     // A destructive sink change only risks data once the dataset's table physically exists.
     const isProvisioned = datasetQuery.data?.data?.provisioned ?? false
-    // The kinds of destructive change select the dialog text, the most severe first.
-    const changeKinds = new Set<DataLossKind>()
+    const storageNamesByKind = new Map<DataLossKind, Set<string>>()
     if (isProvisioned) {
       for (const session of dirtySessions) {
         const snapshot = dataSinkSnapshotsRef.current[session.id] ?? {}
         try {
           for (const { nodeId, payload } of buildDataSinkPayloads(session.pipeline)) {
             const kind = dataSinkChangeKind(nodeId, payload, snapshot)
-            if (kind !== 'none') changeKinds.add(kind)
+            if (kind === 'none') continue
+            const node = session.pipeline.nodes.find(candidate => candidate.id === nodeId)
+            const names = storageNamesByKind.get(kind) ?? new Set<string>()
+            names.add(node ? storageName(node) : nodeId)
+            storageNamesByKind.set(kind, names)
           }
         } catch (error) {
           // A schema-invalid sink document is reported properly by the per-session save loop below
@@ -823,8 +832,10 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
         }
       }
     }
-    const sortedChangeKinds = [...changeKinds].sort((a, b) => DATA_LOSS_RANK[b] - DATA_LOSS_RANK[a])
-    const hasDestructiveChange = sortedChangeKinds.length > 0
+    const dataLossChangesOfSave = [...storageNamesByKind]
+      .map(([kind, names]) => ({ kind, storageNames: [...names] }))
+      .sort((a, b) => DATA_LOSS_RANK[b.kind] - DATA_LOSS_RANK[a.kind])
+    const hasDestructiveChange = dataLossChangesOfSave.length > 0
 
     // Claim the guard before awaiting the dialog: the confirmation is async, so without this a
     // second trigger (double-click, shortcut) would slip past the isSavingAll check above, reopen
@@ -967,7 +978,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
 
     try {
       if (hasDestructiveChange) {
-        setDataLossKinds(sortedChangeKinds)
+        setDataLossChanges(dataLossChangesOfSave)
         const isConfirmed = await confirmDataLoss()
         if (!isConfirmed) return false
       }
@@ -1040,7 +1051,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
               // backend permits the table rebuild. Only the sinks that are actually destructive
               // carry the flag — a harmless change in the same save batch does not.
               const data =
-                hasDestructiveChange && isDestructiveDataSinkChange(nodeId, payload, snapshot)
+                hasDestructiveChange && dataSinkChangeKind(nodeId, payload, snapshot) !== 'none'
                   ? { ...payload, confirmDataLoss: true }
                   : payload
               const response = await updateDataSinkMutation.mutateAsync({
@@ -1204,6 +1215,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     datasetId,
     datasetQuery.data,
     confirmDataLoss,
+    storageName,
     confirmSaveRemoval,
     removalState,
     validationContextFor,
@@ -1330,9 +1342,16 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
         onOpenChange={isOpen => {
           if (!isOpen) dataLossDialog.onCancel()
         }}
-        title={t(DATA_LOSS_TEXTS[dataLossKinds[0]].title)}
-        description={dataLossKinds.map(kind => t(DATA_LOSS_TEXTS[kind].description)).join(' ')}
-        confirmButtonTitle={t(DATA_LOSS_TEXTS[dataLossKinds[0]].confirm)}
+        title={t(DATA_LOSS_TEXTS[dataLossChanges[0].kind].title)}
+        description={dataLossChanges
+          .map(({ kind, storageNames }) =>
+            t(DATA_LOSS_TEXTS[kind].description, {
+              count: storageNames.length,
+              storages: storageNames.join(', '),
+            }),
+          )
+          .join(' ')}
+        confirmButtonTitle={t(DATA_LOSS_TEXTS[dataLossChanges[0].kind].confirm)}
         onConfirm={dataLossDialog.onConfirm}
         onDiscard={dataLossDialog.onCancel}
       />

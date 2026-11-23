@@ -26,7 +26,6 @@ import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -215,16 +214,13 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
           "DataSink is provisioned; its table name and data structure can no longer change."
               + " Create a new DataSink and attach it to the Pipeline instead");
     }
-    // An NGSI_LD sink has no table: the next release removes the @context of the old version and
-    // type, so it deletes the subscriptions that name it, and the entities of an old type. A new
-    // version alone keeps the entities, so the removal lists no stored data.
     String effect;
     UnconfirmedRemoval removal = UnconfirmedRemoval.storedDataOf(existingEntity);
     if (typeChanged) {
       effect = "The entities and subscriptions of the old type are deleted at the next release";
     } else if (ngsiLd) {
       effect = "The subscriptions of the entity type are deleted at the next release";
-      removal = new UnconfirmedRemoval(List.of(), List.of(), List.of());
+      removal = UnconfirmedRemoval.none();
     } else {
       effect = "This change rebuilds the sink's table and discards all stored data";
     }

@@ -22,7 +22,6 @@ import {
   getRemovedMappingUrns,
   hasMappingChanged,
   isDataSinkSavedInSnapshots,
-  isDestructiveDataSinkChange,
   MappingDocumentValidationError,
   MissingDataStructureUrnError,
   PipelineModelValidationError,
@@ -161,10 +160,10 @@ describe('buildDataSinkPayloads — PostGIS configuration', () => {
     expect(() => buildDataSinkPayloads(p)).toThrow(MissingDataStructureUrnError)
   })
 
-  it('flags a version change on a saved sink without mapping as destructive', () => {
+  it('classifies a version change on a saved sink without mapping as a table rebuild', () => {
     const snapshot = createDataSinkSnapshot(pipeline([postgisNodeWithUrn(NODE_URN)], []))
     const [{ payload }] = buildDataSinkPayloads(pipeline([postgisNodeWithUrn(OTHER_NODE_URN)], []))
-    expect(isDestructiveDataSinkChange('postgis-1', payload, snapshot)).toBe(true)
+    expect(dataSinkChangeKind('postgis-1', payload, snapshot)).toBe('table')
   })
 })
 
@@ -519,36 +518,11 @@ const snapshotFor = (payload: DataSinkPayload, entityId: string | null): DataSin
   'node-1': { entityId, configJson: JSON.stringify(payload) },
 })
 
-describe('isDestructiveDataSinkChange', () => {
-  it('flags a tableName change on an existing sink', () => {
-    const snapshot = snapshotFor(postgisPayload('old', 'v1'), 'sink-1')
-    expect(isDestructiveDataSinkChange('node-1', postgisPayload('new', 'v1'), snapshot)).toBe(true)
-  })
-
-  it('flags an element change on an existing sink', () => {
-    const snapshot = snapshotFor(postgisPayload('t', 'v1'), 'sink-1')
-    expect(isDestructiveDataSinkChange('node-1', postgisPayload('t', 'v2'), snapshot)).toBe(true)
-  })
-
-  it('does not flag an unchanged sink', () => {
-    const snapshot = snapshotFor(postgisPayload('t', 'v1'), 'sink-1')
-    expect(isDestructiveDataSinkChange('node-1', postgisPayload('t', 'v1'), snapshot)).toBe(false)
-  })
-
-  it('does not flag a brand-new sink (no entity, no table to lose)', () => {
-    // Not in the snapshot at all → new node.
-    expect(isDestructiveDataSinkChange('node-1', postgisPayload('t', 'v1'), {})).toBe(false)
-  })
-
-  it('does not flag a sink whose snapshot entry has no entityId', () => {
-    const snapshot = snapshotFor(postgisPayload('old', 'v1'), null)
-    expect(isDestructiveDataSinkChange('node-1', postgisPayload('new', 'v1'), snapshot)).toBe(false)
-  })
-})
-
 describe('dataSinkChangeKind', () => {
   it.each([
     ['a table rebuild for a changed tableName', postgisPayload('t', 'v1'), postgisPayload('new', 'v1'), 'table'],
+    ['a table rebuild for a changed element', postgisPayload('t', 'v1'), postgisPayload('t', 'v2'), 'table'],
+    ['no change for an unchanged sink', postgisPayload('t', 'v1'), postgisPayload('t', 'v1'), 'none'],
     [
       'a new entity type',
       ngsiLdPayload('WeatherObserved', 'v1'),
@@ -579,6 +553,11 @@ describe('dataSinkChangeKind', () => {
 
   it('classifies a new sink as no change', () => {
     expect(dataSinkChangeKind('node-1', ngsiLdPayload('WeatherObserved', 'v1'), {})).toBe('none')
+  })
+
+  it('classifies a sink whose snapshot entry has no entityId as no change', () => {
+    const snapshot = snapshotFor(postgisPayload('old', 'v1'), null)
+    expect(dataSinkChangeKind('node-1', postgisPayload('new', 'v1'), snapshot)).toBe('none')
   })
 })
 

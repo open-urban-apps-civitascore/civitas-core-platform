@@ -478,13 +478,6 @@ export const dataSinkChangeKind = (
   return isElementChanged || tableNameOf(payload) !== tableNameOf(previous) ? 'table' : 'none'
 }
 
-/** Whether saving this sink loses stored data, see {@link dataSinkChangeKind}. */
-export const isDestructiveDataSinkChange = (
-  nodeId: string,
-  payload: DataSinkPayload,
-  snapshot: DataSinkSnapshot,
-): boolean => dataSinkChangeKind(nodeId, payload, snapshot) !== 'none'
-
 const tableNameOf = (payload: Pick<DataSinkPayload, 'configuration'>): string | undefined =>
   'tableName' in payload.configuration ? payload.configuration.tableName : undefined
 
