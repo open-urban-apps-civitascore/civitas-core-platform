@@ -23,7 +23,7 @@
 
 lint-frontend:
   extends: .only-frontend-changes
-  image: node:22.23.4
+  image: node:26.13.1@sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac
   stage: lint
   needs: []
   variables:
@@ -43,7 +43,8 @@ lint-frontend:
     - set -euo pipefail
     - echo "[]" > eslint-report.json
 
-    - corepack enable >/dev/null 2>&1 || true
+    - npm install -g corepack@$COREPACK_VERSION
+    - corepack enable
     - pnpm config set store-dir $PNPM_STORE_DIR
     - pnpm install --frozen-lockfile
 
@@ -60,7 +61,7 @@ lint-frontend:
 
 dependency-prune-frontend:
   extends: .only-frontend-changes
-  image: node:22.23.4
+  image: node:26.13.1@sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac
   stage: lint
   needs: []
   variables:
@@ -75,7 +76,8 @@ dependency-prune-frontend:
   script:
     - cd portal-frontend
     - set -euo pipefail
-    - corepack enable >/dev/null 2>&1 || true
+    - npm install -g corepack@$COREPACK_VERSION
+    - corepack enable
     - pnpm config set store-dir $PNPM_STORE_DIR
     - pnpm install --frozen-lockfile
     - pnpm dlx depcheck --json --ignore-dev > depcheck-report.json || true
@@ -88,7 +90,7 @@ dependency-prune-frontend:
 
 test-frontend:
   extends: .only-frontend-changes
-  image: node:22.23.4
+  image: node:26.13.1@sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac
   stage: test
   needs: []
   variables:
@@ -103,7 +105,8 @@ test-frontend:
   script:
     - cd portal-frontend
     - set -euo pipefail
-    - corepack enable >/dev/null 2>&1 || true
+    - npm install -g corepack@$COREPACK_VERSION
+    - corepack enable
     - pnpm config set store-dir $PNPM_STORE_DIR
     - pnpm install --frozen-lockfile
     - pnpm run test:coverage
@@ -122,7 +125,7 @@ test-frontend:
 
 build-frontend:
   extends: .only-frontend-changes
-  image: node:22.23.4
+  image: node:26.13.1@sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac
   stage: build
   needs: ['lint-frontend', 'dependency-prune-frontend']
   variables:
@@ -138,7 +141,8 @@ build-frontend:
   script:
     - cd portal-frontend
     - set -euo pipefail
-    - corepack enable >/dev/null 2>&1 || true
+    - npm install -g corepack@$COREPACK_VERSION
+    - corepack enable
     - pnpm config set store-dir $PNPM_STORE_DIR
     - pnpm install --frozen-lockfile
     - pnpm build
