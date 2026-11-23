@@ -75,6 +75,16 @@ describe('toConnectionTestInput', () => {
     })
   })
 
+  it('sends the name of the API call at the given index', () => {
+    const configuration = httpConfiguration({ apiCalls: [API_CALL, { ...API_CALL, name: 'Get readings' }] })
+    const values = { connectorType: 'HTTP' as const, configuration }
+
+    expect(toConnectionTestInput(values, 1)).toEqual({
+      connector: ConnectorFormToApiSchema.parse(values),
+      apiCall: 'Get readings',
+    })
+  })
+
   it.each([
     ['no API call', httpConfiguration({ apiCalls: [] })],
     ['an API call with an empty name', httpConfiguration({ apiCalls: [{ ...API_CALL, name: '  ' }] })],

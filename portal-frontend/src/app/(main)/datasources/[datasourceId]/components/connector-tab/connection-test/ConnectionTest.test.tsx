@@ -732,6 +732,27 @@ describe('ConnectionTest', () => {
       )
     })
 
+    it('tests the second API call when it is chosen in the menu', async () => {
+      mockApiRequest.mockResolvedValue({ data: testResult() })
+      const user = userEvent.setup()
+      const configuration = {
+        ...HTTP_CONFIGURATION,
+        apiCalls: [
+          HTTP_CONFIGURATION.apiCalls[0],
+          { ...HTTP_CONFIGURATION.apiCalls[0], name: 'Get readings', path: '/readings' },
+        ],
+      }
+      renderConnectionTest({ connectorType: 'HTTP', configuration })
+
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+      await user.click(screen.getByRole('menuitem', { name: /Get readings/ }))
+
+      await waitFor(() => expect(mockApiRequest).toHaveBeenCalledTimes(1))
+      expect(mockApiRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ apiCall: 'Get readings' }) }),
+      )
+    })
+
     it.each(['PUT', 'PATCH', 'DELETE'])('marks a %s call as changing data', async method => {
       const user = userEvent.setup()
       renderConnectionTest({ connectorType: 'HTTP', configuration: withMethod(method) })
@@ -843,6 +864,46 @@ describe('ConnectionTest', () => {
       expect(mockApiRequest).toHaveBeenLastCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ apiCall: 'Get readings' }) }),
       )
+    })
+
+    describe('saved API calls', () => {
+      const [stations, readings] = twoCalls.apiCalls
+      const alerts = { ...stations, id: 'call-3', name: 'Get alerts', path: '/alerts' }
+      const savedCalls = [
+        { ...stations, id: 'call-1' },
+        { ...readings, id: 'call-2' },
+      ]
+
+      const chooseReadingsAndChangeList = async (apiCalls: Record<string, unknown>[]) => {
+        mockApiRequest.mockResolvedValue({ data: testResult() })
+        const user = userEvent.setup()
+        const { form } = renderConnectionTest({
+          connectorType: 'HTTP',
+          configuration: { ...HTTP_CONFIGURATION, apiCalls: [...savedCalls, alerts] },
+        })
+        await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+        await user.click(screen.getByRole('menuitem', { name: /Get readings/ }))
+        await waitFor(() => expect(mockApiRequest).toHaveBeenCalledTimes(1))
+        act(() => form.setValue('configuration.apiCalls', apiCalls))
+        await user.click(screen.getByRole('button', { name: /^(button|testAgain)$/ }))
+        await waitFor(() => expect(mockApiRequest).toHaveBeenCalledTimes(2))
+      }
+
+      it('keeps the chosen API call when an API call is added before it', async () => {
+        await chooseReadingsAndChangeList([{ ...alerts, id: 'call-4', name: 'Get forecast' }, ...savedCalls])
+
+        expect(mockApiRequest).toHaveBeenLastCalledWith(
+          expect.objectContaining({ data: expect.objectContaining({ apiCall: 'Get readings' }) }),
+        )
+      })
+
+      it('tests the first API call when the chosen one is deleted', async () => {
+        await chooseReadingsAndChangeList([savedCalls[0], alerts])
+
+        expect(mockApiRequest).toHaveBeenLastCalledWith(
+          expect.objectContaining({ data: expect.objectContaining({ apiCall: 'Get all stations' }) }),
+        )
+      })
     })
 
     it('blocks the test of an API call whose name another API call has', () => {
