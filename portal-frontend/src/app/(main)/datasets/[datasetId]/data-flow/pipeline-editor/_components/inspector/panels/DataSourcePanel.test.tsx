@@ -201,11 +201,11 @@ describe('DataSourcePanel', () => {
     expect(screen.queryByText('dataSourcePanel.apiCallNotFound')).not.toBeInTheDocument()
   })
 
-  it('does not mark a missing API call', () => {
+  it('marks the API call select as invalid when the node has no API call', () => {
     renderPanel(selectedNode(HTTP_TWO_CALLS))
 
-    expect(screen.getByRole('combobox')).toHaveAttribute('aria-invalid', 'false')
-    expect(screen.queryByText('dataSourcePanel.apiCallNotFound')).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('dataSourcePanel.apiCallMissing')).toBeInTheDocument()
   })
 
   it('shows an error instead of the API call select when the frontend cannot read the HTTP data source', () => {
@@ -229,6 +229,7 @@ describe('DataSourcePanel', () => {
     renderPanel(selectedNode(httpNoCalls))
 
     expect(screen.getByRole('combobox')).toHaveTextContent('dataSourcePanel.noApiCalls')
+    expect(screen.queryByText('dataSourcePanel.apiCallMissing')).not.toBeInTheDocument()
   })
 
   it('shows the Data structure, its version and status in the details', () => {

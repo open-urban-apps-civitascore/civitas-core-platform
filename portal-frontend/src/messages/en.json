@@ -1612,6 +1612,7 @@
       "apiCallPlaceholder": "Select an API call...",
       "noApiCalls": "No API calls",
       "apiCallNotFound": "This API call does not exist in the Data source. Select another API call.",
+      "apiCallMissing": "This node has no API call. Select an API call.",
       "selectDialog": {
         "title": "Select Data source",
         "description": "Select the Data source this Pipeline reads from.",

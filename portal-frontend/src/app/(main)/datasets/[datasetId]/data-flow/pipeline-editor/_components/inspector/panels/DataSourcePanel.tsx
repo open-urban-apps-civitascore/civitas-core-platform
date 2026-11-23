@@ -44,7 +44,6 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({ data, onUpdate
   const { canReadDatastructures } = useDatasetPermissionsById(datasetId)
 
   const selectedEntity = data.entityId !== undefined ? getEntityById(data.entityId) : undefined
-  // The Data structure of the selected API call, else the one of the Data source.
   const dataStructureVersion =
     selectedEntity?.apiCallDataStructureVersions?.find(({ apiCallId }) => apiCallId === data.apiCallId)
       ?.dataStructureVersion ??
@@ -91,6 +90,7 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({ data, onUpdate
   const selectableApiCalls = apiCalls.map(apiCall => ({ id: apiCall.id, name: apiCall.name }))
   const methodByApiCallId = new Map(apiCalls.map(apiCall => [apiCall.id, apiCall.method]))
   const isApiCallNotFound = data.apiCallId !== undefined && !methodByApiCallId.has(data.apiCallId)
+  const isApiCallMissing = data.apiCallId === undefined && apiCalls.length > 0
 
   const renderApiCallName = (apiCall: SelectableEntity) => {
     const method = methodByApiCallId.get(apiCall.id)
@@ -130,7 +130,13 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({ data, onUpdate
           isError={isError || !isConnectorReadable(selectedEntity.connector)}
           onChange={apiCall => onUpdate({ apiCallId: apiCall?.id })}
           renderEntityName={renderApiCallName}
-          errorMessage={isApiCallNotFound ? t('dataSourcePanel.apiCallNotFound') : undefined}
+          errorMessage={
+            isApiCallNotFound
+              ? t('dataSourcePanel.apiCallNotFound')
+              : isApiCallMissing
+                ? t('dataSourcePanel.apiCallMissing')
+                : undefined
+          }
         />
       )}
 
