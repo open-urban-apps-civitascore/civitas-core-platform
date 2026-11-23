@@ -13,7 +13,6 @@ A visual pipeline editor for defining data processing pipelines in CIVITAS/CORE,
 - [Extending the Editor](#extending-the-editor)
 - [Validation](#validation)
 - [Backend Integration](#backend-integration)
-- [Pipeline Types](#pipeline-types)
 
 ---
 
@@ -106,7 +105,6 @@ pipeline-editor/
 │   ├── sessionService.ts               # Session management
 │   ├── validationService.ts            # Pipeline validation
 │   ├── entityService.ts                # Entity data fetching
-│   ├── modelBuilderService.ts          # RedPandaConnect model generation
 │   └── payloadBuilderService.ts        # Backend payload assembly
 ├── _types/
 │   ├── pipeline.ts                     # Core types
@@ -269,7 +267,6 @@ const { sessions, activeSessionId, createSession, closeSession, switchToSession,
 | `sessionService`        | Session reducer, multi-tab management        |
 | `validationService`     | Pipeline validation rules                    |
 | `entityService`         | Entity data fetching (datasources, APIs)     |
-| `modelBuilderService`   | RedPandaConnect config generation from graph |
 | `payloadBuilderService` | Assembles full backend payload from pipeline |
 
 ---
@@ -585,12 +582,11 @@ When saving a pipeline, the `payloadBuilderService` assembles the following payl
 ```typescript
 interface PipelinePayload {
   name: string // Pipeline name from session
-  description: string // Always "-" for now
+  description: string // "-" when empty
   styles: PipelineStylesPayload // Viewport + node positions (for reload)
-  dataSources: number[] // Entity IDs from DataSource nodes
-  apis: string[] // API paths from ApiRequest/ApiResponse nodes
-  persistences: string[] // Hardcoded ["frost"] if FROST node exists
-  model: string // RedPandaConnect config as JSON string (empty for provide pipelines)
+  dataSourceIds: string[] // Entity IDs from DataSource nodes
+  dataSinkIds: string[] // Entity IDs from FROST and GeoPersistence nodes
+  model: CorePipelineModel // CORE Pipeline document
 }
 
 interface PipelineStylesPayload {
@@ -604,35 +600,22 @@ interface PipelineStylesPayload {
 The `buildPipelinePayload()` function extracts data from the pipeline graph:
 
 1. **Styles** – Captures viewport and all node positions for frontend reload
-2. **DataSources** – Numeric entity IDs from configured DataSource nodes
-3. **APIs** – Unique `apiPath` strings from ApiRequest/ApiResponse nodes
-4. **Persistences** – Hardcoded `["frost"]` when any FROST node is present
-5. **Model** – RedPandaConnect config JSON string from `modelBuilderService`, or empty string for provide pipelines
+2. **Model** – The CORE Pipeline document from `buildPipelineModel()`, validated against `PipelineDraftSchema`. An invalid document throws `PipelineModelValidationError` and blocks the save.
+3. **DataSourceIds / DataSinkIds** – Entity IDs of the DataSource, FROST and GeoPersistence nodes that have one
 
-### Model Generation (`modelBuilderService`)
+### Model Generation (`buildPipelineModel`)
 
-The `buildRedPandaConnectModel()` function transforms the visual graph into a RedPandaConnect configuration. It is a pure-function service with no hooks or side effects.
+`buildPipelineModel()` maps every editor node to a CORE node with `id`, `kind` and `x-ui-position`, and every edge to a CORE edge. The backend stores the document as it is; Model Forge validates it against `pipeline.schema.json`.
 
-**Process:**
+| Node Type                 | `kind`    | Reference                                            |
+| ------------------------- | --------- | ---------------------------------------------------- |
+| `dataSource`              | `source`  | `sourceRef`, and `apiCallName` for an HTTP connector |
+| `mapping`                 | `mapping` | `mappingRef`                                         |
+| `frost`, `geoPersistence` | `sink`    | `sinkRef`                                            |
+| `cron`                    | `cron`    | `cronExpression`                                     |
+| `start`, `end`            | same name | none                                                 |
 
-1. Traverse graph from Start → End following edges to get ordered nodes
-2. Detect pipeline type (`feedin` or `provide`) based on node composition
-3. If `provide` → return `null` (no model needed)
-4. If `feedin` → build input, processors, and output sections
-
-**Node Handler Registry:**
-
-Each node type that contributes to the model registers a handler:
-
-| Node Type    | Section     | Output                                           |
-| ------------ | ----------- | ------------------------------------------------ |
-| `dataSource` | `input`     | Connector config with `label: "datasource_<id>"` |
-| `mapping`    | `processor` | `{ bloblang: "<user's mapping code>" }`          |
-| `frost`      | `output`    | Static FROST switch + branch template            |
-
-The DataSource input uses the connector type from entity metadata (mqtt, sql, csv, etc.). The backend resolves actual connection credentials from the label.
-
-The FROST section is a fixed template that generates thing/observation upsert logic with `${FROST_BASE}` placeholders, which are resolved by the config-adapter before deployment.
+A reference is left out while its node is not configured, so a draft pipeline is still a valid document.
 
 ### Save Flow
 
@@ -698,30 +681,6 @@ A failed refetch after a successful first load does not change the mode. The edi
 
 ---
 
-## Pipeline Types
-
-Pipeline type is detected automatically by `modelBuilderService` based on node composition.
-
-### Feed-in Pipeline
-
-**Flow:** `Start → DataSource → Mapping → FROST → End`
-
-Ingests data from an external source, transforms it, and writes to a FROST server. Generates a full RedPandaConnect config with:
-
-- `input` – DataSource connector config (type from entity metadata, label with datasource ID)
-- `pipeline.processors[]` – User's Bloblang mapping + FROST switch/branch logic
-- `output` – FROST HTTP client (POST on match, drop on no match)
-
-### Provide Pipeline
-
-**Flow:** `Start → API Request → Data from FROST → API Response → End`
-
-Exposes data from a FROST server via a REST API. Does **not** generate a RedPandaConnect config (`model: ""`). The backend uses the `apis` array to configure APISIX routes and the `persistences` array to know which FROST server to read from.
-
----
-
 ## External References
 
 - [React Flow Documentation](https://reactflow.dev/)
-- [Bloblang Documentation](https://docs.redpanda.com/redpanda-connect/guides/bloblang/about/)
-- [RedPandaConnect Configuration](https://docs.redpanda.com/redpanda-connect/configuration/about/)
