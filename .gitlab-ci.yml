@@ -104,6 +104,8 @@ stages: [
   ]
 
 variables:
+  # renovate: datasource=npm depName=corepack
+  COREPACK_VERSION: '0.36.0' # frontend jobs (.gitlab/ci/frontend.yml); same version as ARG COREPACK_VERSION in portal-frontend/Dockerfile and dev-environment/apps/Dockerfile.frontend
   GITLAB_ADVANCED_SAST_ENABLED: 'true'
   AST_ENABLE_MR_PIPELINES: 'true' # Enable secret detection in MR pipelines
   SAST_EXCLUDED_ANALYZERS: 'semgrep' # Disable fall bock sast scanner (only use advanced sast)
