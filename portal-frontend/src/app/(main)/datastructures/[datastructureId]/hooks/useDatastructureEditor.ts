@@ -320,20 +320,20 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
 
   const isPendingVersion = useCallback((versionId: string) => pendingServerIds.has(versionId), [pendingServerIds])
 
-  const isSavedAvailable = useCallback(
+  const isVersionAvailable = useCallback(
     (versionId: string) =>
       (savedMetadata[versionId] ?? NEW_VERSION_METADATA).status === DATASTRUCTURE_STATUS_TYPES.AVAILABLE,
     [savedMetadata],
   )
 
   const isModelReadOnly = useCallback(
-    (versionId: string) => isPageReadOnly || isSaveInProgress || isSavedAvailable(versionId),
-    [isPageReadOnly, isSavedAvailable, isSaveInProgress],
+    (versionId: string) => isPageReadOnly || isSaveInProgress || isVersionAvailable(versionId),
+    [isPageReadOnly, isVersionAvailable, isSaveInProgress],
   )
 
   const isStatusReadOnly = useCallback(
-    (versionId: string) => isPageReadOnly || isSaveInProgress || (isSavedAvailable(versionId) && !canRelease),
-    [canRelease, isPageReadOnly, isSavedAvailable, isSaveInProgress],
+    (versionId: string) => isPageReadOnly || isSaveInProgress || (isVersionAvailable(versionId) && !canRelease),
+    [canRelease, isPageReadOnly, isVersionAvailable, isSaveInProgress],
   )
 
   const closeDraftBlockedNotice = useCallback(() => setIsDraftBlockedNoticeOpen(false), [])
@@ -365,8 +365,8 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     const parsed = parseDatastructureVersionFormData(values, isDraft)
     if (!parsed.success) return { reason: tCommon('errors.formInvalid') }
     const shouldPatch = CONTENT_FIELDS.some(field => session.dirtyFields.has(field))
-    if (shouldPatch && isSavedAvailable(session.id)) return { reason: tVersions('messages.isAvailableModelHint') }
-    const isUnreleasing = isSavedAvailable(session.id) && isDraft
+    if (shouldPatch && isVersionAvailable(session.id)) return { reason: tVersions('messages.isAvailableModelHint') }
+    const isUnreleasing = isVersionAvailable(session.id) && isDraft
     if (!isUnreleasing && hasInvalidNamesInDiagram(session.diagram.nodes)) {
       return { reason: tEditor('nameValidation.invalidNames') }
     }
@@ -554,6 +554,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     getVersionFormData,
     isDraftBlockedNoticeOpen,
     closeDraftBlockedNotice,
+    isVersionAvailable,
     isModelReadOnly,
     isStatusReadOnly,
     saveAllVersions,

@@ -1401,10 +1401,6 @@
         "title": "Import Data Model",
         "to": "into {name}"
       },
-      "versionInfo": {
-        "version": "Version {version}",
-        "noVersion": "No version number"
-      },
       "availableInfo": "This Data source has the status \"Available\". To change the Data structure, set it to \"Draft\" first."
     },
     "accessManagementTab": {
@@ -1553,8 +1549,6 @@
       "confirm": "Discard"
     },
     "editor": {
-      "noVersions": "This Data structure has no versions yet.",
-      "retry": "Retry",
       "newVersionTab": "New version",
       "newVersionTabNumbered": "New version {number}"
     }
@@ -1982,8 +1976,6 @@
       "title": "Import",
       "file": "Import diagram",
       "fromPlatform": "from the platform",
-      "fromFile": "From file …",
-      "standard": "Standard structure",
       "success": "Diagram imported successfully",
       "added": "The file was added to the diagram.",
       "fileError": "Failed to import file.",
@@ -2021,11 +2013,8 @@
       "misdirected": "The relationship between {name1} and {name2} is drawn the wrong way round."
     },
     "loadStandard": {
-      "loaded": "The structure was loaded into the diagram.",
       "renamed": "The name “{from}” was taken, so the loaded class is called “{to}”.",
       "unreadable": "The structure cannot be read: it holds “{construct}”, which the editor does not know.",
-      "error": "The structure could not be loaded.",
-      "empty": "No sink publishes a structure",
       "pinned": "Built from:",
       "emptyStructure": "The structure carries no classes, so nothing was loaded.",
       "targetGone": "The structure could not be loaded because the version is no longer open."
@@ -2045,7 +2034,41 @@
     "unsavedTab": "unsaved",
     "versionTabs": "Versions",
     "scrollTabsLeft": "Scroll tabs left",
-    "scrollTabsRight": "Scroll tabs right"
+    "scrollTabsRight": "Scroll tabs right",
+    "sidePanel": {
+      "collapseInfo": "Collapse info panel",
+      "expandInfo": "Expand info panel",
+      "collapseProperties": "Collapse properties",
+      "expandProperties": "Expand properties"
+    },
+    "versionInfo": {
+      "title": "Version information",
+      "datastructure": "Data structure",
+      "version": "Version",
+      "draft": "Draft",
+      "description": "Description",
+      "descriptionPlaceholder": "What is this version for?",
+      "status": "Status",
+      "inUse": "In use",
+      "inUseByReleased": "In use by a released version",
+      "notInUse": "Not in use"
+    },
+    "readOnlyNotice": {
+      "inUse": "This version is in use and therefore read-only.",
+      "available": "This version is available and therefore read-only."
+    },
+    "activeSession": {
+      "retry": "Retry",
+      "noVersions": "This Data structure has no versions yet."
+    },
+    "bottomBar": {
+      "addClass": "Class",
+      "addClassHint": "Add a new class.",
+      "addEnumeration": "Enumeration",
+      "addEnumerationHint": "Add a new enumeration.",
+      "importFile": "Import file",
+      "importHint": "Import elements from a file into the Data structure."
+    }
   },
   "datapools": {
     "title": "Data pools",

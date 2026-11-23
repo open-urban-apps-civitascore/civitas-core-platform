@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -25,11 +25,6 @@ vi.mock('next-intl', () => ({
 
 vi.mock('@/app/services/api/request/apiRequest', () => ({
   apiRequest: vi.fn(),
-}))
-
-vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
-  useGetPublishedStructures: () => ({ isLoading: false, data: { data: [] } }),
-  useGetPublishedStructure: () => ({ data: undefined, isPlaceholderData: false, isError: false }),
 }))
 
 vi.mock('sonner', () => ({
@@ -87,16 +82,17 @@ interface EditorWithHookProps {
   datastructure: Datastructure
   isPageReadOnly: boolean
   canDelete: boolean
+  canRelease: boolean
   isSaveLocked: boolean
 }
 
 const EditorWithHook = (props: EditorWithHookProps) => {
-  const { datastructure, isPageReadOnly, canDelete, isSaveLocked } = props
+  const { datastructure, isPageReadOnly, canDelete, canRelease, isSaveLocked } = props
   const editor = useDatastructureEditor({
     datastructure,
     isEnabled: true,
     isPageReadOnly,
-    canRelease: true,
+    canRelease,
     isSaveLocked,
   })
   latestEditor = editor
@@ -106,17 +102,21 @@ const EditorWithHook = (props: EditorWithHookProps) => {
       datastructure={datastructure}
       isPageReadOnly={isPageReadOnly}
       canDelete={canDelete}
+      canRelease={canRelease}
       versionActions={{ requestDeletion } as unknown as DatastructureVersionActions}
     />
   )
 }
 
-const renderStructureDefinition = (
-  datastructure = twoVersions,
-  isPageReadOnly = false,
-  canDelete = true,
-  isSaveLocked = false,
-) => {
+interface RenderOptions {
+  isPageReadOnly?: boolean
+  canDelete?: boolean
+  canRelease?: boolean
+  isSaveLocked?: boolean
+}
+
+const renderStructureDefinition = (datastructure = twoVersions, options: RenderOptions = {}) => {
+  const { isPageReadOnly = false, canDelete = true, canRelease = true, isSaveLocked = false } = options
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
@@ -124,6 +124,7 @@ const renderStructureDefinition = (
         datastructure={datastructure}
         isPageReadOnly={isPageReadOnly}
         canDelete={canDelete}
+        canRelease={canRelease}
         isSaveLocked={isSaveLocked}
       />
     </QueryClientProvider>,
@@ -216,7 +217,7 @@ describe('StructureDefinition', () => {
     await fail('v2')
 
     expect(await screen.findByText('errors.loadingError')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'retry' }))
+    await userEvent.click(screen.getByRole('button', { name: 'activeSession.retry' }))
     expect(await screen.findByText('loading')).toBeInTheDocument()
     expect(screen.queryByText('errors.loadingError')).not.toBeInTheDocument()
     await respond('v2')
@@ -226,7 +227,7 @@ describe('StructureDefinition', () => {
   it('shows a hint when the data structure has no versions', () => {
     renderStructureDefinition(datastructureOf([]))
 
-    expect(screen.getByText('noVersions')).toBeInTheDocument()
+    expect(screen.getByText('activeSession.noVersions')).toBeInTheDocument()
   })
 
   it('protects only the tab of a released version and still offers a new tab', async () => {
@@ -240,21 +241,21 @@ describe('StructureDefinition', () => {
     await screen.findByText('Class_v2')
 
     expect(screen.getByTestId('newVersionButton')).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
 
     await userEvent.click(screen.getByText('Version 1.0.0'))
     await respond('v1')
     await screen.findByText('Class_v1')
-    expect(screen.getByRole('button', { name: 'import.title' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'importFile' })).toBeEnabled()
   })
 
   it('offers no new tab and only a disabled import outside the edit mode', async () => {
-    renderStructureDefinition(twoVersions, true)
+    renderStructureDefinition(twoVersions, { isPageReadOnly: true })
     await respond('v2')
     await screen.findByText('Class_v2')
 
     expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
   })
 
   it('exports a version from its tab menu with its own version number in the file name', async () => {
@@ -323,7 +324,7 @@ describe('StructureDefinition', () => {
   })
 
   it('offers discard for a new tab also without the delete permission', async () => {
-    renderStructureDefinition(twoVersions, false, false)
+    renderStructureDefinition(twoVersions, { canDelete: false })
     await showLoadedVersion()
     act(() => latestEditor.startEmptyVersion())
 
@@ -337,7 +338,7 @@ describe('StructureDefinition', () => {
     ['without the permission', false, false],
     ['outside the edit mode', true, true],
   ])('offers no delete %s', async (_, isPageReadOnly, canDelete) => {
-    renderStructureDefinition(twoVersions, isPageReadOnly, canDelete)
+    renderStructureDefinition(twoVersions, { isPageReadOnly, canDelete })
     await showLoadedVersion()
 
     await openTabMenu('Version 2.0.0')
@@ -425,7 +426,7 @@ describe('StructureDefinition', () => {
     })
 
     await waitFor(() => expect(screen.getByTestId('newVersionButton')).toBeDisabled())
-    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
     await openTabMenu('Version 2.0.0')
     expect(await screen.findByRole('menuitem', { name: /tabMenu.deleteTitle/ })).toHaveAttribute(
       'aria-disabled',
@@ -438,12 +439,12 @@ describe('StructureDefinition', () => {
   })
 
   it('makes the editor read-only while the save is locked without hiding anything and still switches tabs', async () => {
-    renderStructureDefinition(twoVersions, false, true, true)
+    renderStructureDefinition(twoVersions, { isSaveLocked: true })
     await showLoadedVersion()
 
     expect(screen.getByTestId('newVersionButton')).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
-    expect(screen.getByText('Elements')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
+    expect(screen.getByTestId('versionInfoSection')).toBeInTheDocument()
     expect(screen.getByText('Properties')).toBeInTheDocument()
     await openTabMenu('Version 2.0.0')
     expect(await screen.findByRole('menuitem', { name: /tabMenu.deleteTitle/ })).toHaveAttribute(
@@ -454,5 +455,90 @@ describe('StructureDefinition', () => {
     await userEvent.keyboard('{Escape}')
     await userEvent.click(screen.getByRole('button', { name: 'Version 1.0.0' }))
     expect(latestEditor.sessionManager.activeSessionId).toBe('v1')
+  })
+
+  describe('version information', () => {
+    const releasedVersions = (inUseByReleased = false) =>
+      datastructureOf([
+        { ...summaryOf('v1', '1.0.0'), description: 'First' },
+        {
+          ...summaryOf('v2', '2.0.0'),
+          description: 'Second',
+          dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.AVAILABLE,
+          inUseByReleased,
+        },
+      ])
+
+    const panel = () => within(screen.getByTestId('versionInfoSection'))
+
+    it('shows the information of the active version and follows a tab switch', async () => {
+      renderStructureDefinition(releasedVersions())
+      await showLoadedVersion()
+      expect(panel().getByText('2.0.0')).toBeInTheDocument()
+      expect(panel().getByRole('textbox')).toHaveValue('Second')
+
+      await userEvent.click(screen.getByRole('button', { name: 'Version 1.0.0' }))
+      await respond('v1')
+
+      await waitFor(() => expect(panel().getByText('1.0.0')).toBeInTheDocument())
+      expect(panel().getByRole('textbox')).toHaveValue('First')
+    })
+
+    it('locks the description while the version loads, for a released version and while the save is locked', async () => {
+      const { unmount } = renderStructureDefinition(releasedVersions())
+      expect(panel().getByRole('textbox')).toBeDisabled()
+      await showLoadedVersion()
+      expect(panel().getByRole('textbox')).toBeDisabled()
+      unmount()
+
+      renderStructureDefinition(twoVersions, { isSaveLocked: true })
+      await showLoadedVersion()
+      expect(panel().getByRole('textbox')).toBeDisabled()
+    })
+
+    it('locks the status of a draft while the version loads and while the save is locked', async () => {
+      const { unmount } = renderStructureDefinition()
+      expect(panel().queryByTestId('statusDropdown')).not.toBeInTheDocument()
+      await showLoadedVersion()
+      expect(panel().getByTestId('statusDropdown')).toBeEnabled()
+      unmount()
+
+      renderStructureDefinition(twoVersions, { isSaveLocked: true })
+      await showLoadedVersion()
+      expect(panel().queryByTestId('statusDropdown')).not.toBeInTheDocument()
+      expect(panel().getByTestId('statusBadge')).toBeInTheDocument()
+    })
+
+    it('lets the description of a loaded draft be changed', async () => {
+      renderStructureDefinition()
+      await showLoadedVersion()
+
+      fireEvent.change(panel().getByRole('textbox'), { target: { value: 'Changed' } })
+
+      expect(latestEditor.getVersionMetadata('v2').description).toBe('Changed')
+    })
+
+    it('lets the status of a released version go back to draft only with the release permission', async () => {
+      const { unmount } = renderStructureDefinition(releasedVersions())
+      await showLoadedVersion()
+      expect(panel().getByTestId('statusDropdown')).toBeEnabled()
+      unmount()
+
+      renderStructureDefinition(releasedVersions(), { canRelease: false })
+      await showLoadedVersion()
+      expect(panel().queryByTestId('statusDropdown')).not.toBeInTheDocument()
+      expect(panel().getByTestId('statusBadge')).toBeInTheDocument()
+    })
+
+    it('explains instead of setting a version that a released element uses back to draft', async () => {
+      renderStructureDefinition(releasedVersions(true))
+      await showLoadedVersion()
+
+      await userEvent.click(panel().getByTestId('statusDropdown'))
+      await userEvent.click(await screen.findByTestId('statusOption-draft'))
+
+      expect(await screen.findByText('draftBlockedModal.title')).toBeInTheDocument()
+      expect(latestEditor.getVersionMetadata('v2').status).toBe(DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+    })
   })
 })

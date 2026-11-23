@@ -10,7 +10,7 @@ import { findNodeById, isRelationshipAllowedBetween } from '../../services/diagr
 import type { DatastructureEdge } from '../../types/diagram'
 import type { RelationshipType } from '../../types/elements'
 
-// Same supported scope the palette offers, so retyping an edge can never leave it.
+// The supported relationship scope, so retyping an edge can never leave it.
 const RELATIONSHIP_TYPE_OPTIONS = RELATIONSHIP_PALETTE_ITEMS.map(item => ({ value: item.type, label: item.label }))
 
 interface EdgePropertyEditorProps {

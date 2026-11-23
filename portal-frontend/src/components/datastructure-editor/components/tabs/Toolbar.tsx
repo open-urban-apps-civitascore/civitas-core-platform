@@ -1,7 +1,6 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { ReactNode } from 'react'
 
 import { BasicDropdownMenu } from '@/components/dropdown-menu/BasicDropdownMenu'
 import { versionOfUrn } from '@/utils/coreUrn'
@@ -10,7 +9,6 @@ import { useActiveDiagram } from '../../hooks/use-active-diagram'
 
 interface ToolbarProps {
   onImportFromDatastructure?: () => void
-  content?: ReactNode
 }
 
 /**
@@ -36,12 +34,11 @@ const ImportedStructures: React.FC = () => {
   )
 }
 
-export const Toolbar: React.FC<ToolbarProps> = ({ onImportFromDatastructure, content }) => {
+export const Toolbar: React.FC<ToolbarProps> = ({ onImportFromDatastructure }) => {
   const t = useTranslations('datastructureEditor')
 
   return (
     <div className="flex h-12 shrink-0 items-center gap-1 px-3 bg-white border-b border-gray-200">
-      {content && <div className="mr-3 min-w-0">{content}</div>}
       <div className="flex-1" />
       <div className="text-xs text-gray-500">
         <ImportedStructures />

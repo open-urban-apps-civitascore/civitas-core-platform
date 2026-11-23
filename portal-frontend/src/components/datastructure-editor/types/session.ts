@@ -2,6 +2,9 @@ import type { DatastructureDiagram } from './diagram'
 
 export type DirtyField = 'modelName' | 'model' | 'description' | 'status'
 
+// What the editor shows instead of the canvas while the active version cannot be edited yet.
+export type ActiveSessionState = 'loading' | 'error' | 'noVersions'
+
 interface DiagramSessionBase {
   id: string
   name: string

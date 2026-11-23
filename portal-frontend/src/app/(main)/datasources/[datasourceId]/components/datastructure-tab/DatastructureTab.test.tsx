@@ -147,39 +147,56 @@ describe('DatastructureTab', () => {
     expect(screen.queryByText('availableInfo')).not.toBeInTheDocument()
   })
 
-  it('shows name, version number and status of the assigned version', () => {
+  it('shows the information of the assigned version read-only in the left panel without a bottom bar', () => {
     mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
     renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
 
-    const header = screen.getByTestId('datastructureVersionInfo')
-    expect(header).toHaveTextContent('Test Datastructure')
-    expect(header).toHaveTextContent('version{"version":"2"}')
-    expect(within(header).getByTestId('statusBadge')).toHaveTextContent(/^status.AVAILABLE$/)
+    const panel = screen.getByTestId('versionInfoSection')
+    expect(panel).toHaveTextContent('2')
+    expect(within(panel).getByRole('textbox')).toBeDisabled()
+    expect(within(panel).getByTestId('statusBadge')).toHaveTextContent(/^status.AVAILABLE$/)
+    expect(screen.queryByTestId('bottomBar')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('datastructureVersionInfo')).not.toBeInTheDocument()
   })
 
-  it('shows the fallback when the assigned version has no number', () => {
+  it('shows the name of the data structure in the version information', () => {
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
+
+    expect(screen.getByTestId('versionInfoSection')).toHaveTextContent('Test Datastructure')
+  })
+
+  it.each([
+    [{ inUse: true, inUseByReleased: false }, 'inUse', 'readOnlyNotice.inUse'],
+    [{ inUse: true, inUseByReleased: true }, 'inUseByReleased', 'readOnlyNotice.inUse'],
+    [{}, 'notInUse', 'readOnlyNotice.available'],
+  ])('shows the usage of the assigned version %o', (usage, usageLabel, notice) => {
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: { ...mockVersion, ...usage } } })
+    renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
+
+    expect(within(screen.getByTestId('versionInfoSection')).getByRole('img', { name: usageLabel })).toBeInTheDocument()
+    expect(screen.getByText(notice)).toBeInTheDocument()
+  })
+
+  it('shows "Draft" when the assigned version has no number', () => {
     mockUseGetDatastructureVersion.mockReturnValue({
       data: { data: { ...mockVersion, version: null, dataStructureVersionStatus: 'DRAFT' } },
     })
     renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
 
-    const header = screen.getByTestId('datastructureVersionInfo')
-    expect(header).toHaveTextContent('noVersion')
-    expect(within(header).getByTestId('statusBadge')).toHaveTextContent(/^status.DRAFT$/)
+    const panel = screen.getByTestId('versionInfoSection')
+    expect(panel).toHaveTextContent('draft')
+    expect(within(panel).getByTestId('statusBadge')).toHaveTextContent(/^status.DRAFT$/)
   })
 
-  it('keeps the toolbar with an empty placeholder while the assigned version loads', () => {
+  it('shows no version information while the assigned version loads or when none is assigned', () => {
     mockUseGetDatastructureVersion.mockReturnValue({ data: undefined, isLoading: true })
-    renderComponent({ ...defaultProps, isReadOnly: true, selectedVersionId: 'datastructure-1/version-1' })
+    const { unmount } = renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
+    expect(screen.queryByTestId('versionInfoSection')).not.toBeInTheDocument()
+    unmount()
 
-    expect(screen.getByTestId('datastructureVersionInfoPlaceholder')).toBeInTheDocument()
-    expect(screen.queryByTestId('datastructureVersionInfo')).not.toBeInTheDocument()
-  })
-
-  it('shows no version info when no version is assigned', () => {
     renderComponent()
-
-    expect(screen.queryByTestId('datastructureVersionInfo')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('versionInfoSection')).not.toBeInTheDocument()
   })
 })
 

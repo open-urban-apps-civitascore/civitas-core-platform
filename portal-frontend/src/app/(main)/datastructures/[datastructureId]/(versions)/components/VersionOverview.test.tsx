@@ -1073,9 +1073,7 @@ describe('VersionOverview - hasUserChanges Modal', () => {
       }
       renderComponent({ version: versionWithRoot })
 
-      // The palette hands the element type over in a drag payload; userEvent has no drag-and-drop.
-      const canvas = document.querySelector('.react-flow') as HTMLElement
-      fireEvent.drop(canvas, { dataTransfer: { getData: () => 'class' } })
+      await user.click(await screen.findByRole('button', { name: messages.datastructureEditor.bottomBar.addClass }))
 
       await waitFor(() => expect(screen.getByTestId('confirmButton')).toBeEnabled())
       await user.click(screen.getByTestId('confirmButton'))

@@ -1,26 +1,10 @@
-import type { ElementType, RelationshipType } from '../types/elements'
+import type { RelationshipType } from '../types/elements'
 
-// Element palette items for drag & drop
-export const ELEMENT_PALETTE_ITEMS = [
-  {
-    id: 'class',
-    type: 'class' as ElementType,
-    label: 'Class',
-    description: 'UML Class with attributes and operations',
-    icon: 'box',
-  },
-  {
-    id: 'enumeration',
-    type: 'enumeration' as ElementType,
-    label: 'Enumeration',
-    description: 'UML Enumeration with literal values',
-    icon: 'list',
-  },
-]
+// A newly drawn relationship is always a composition. Its type can be changed in the properties panel.
+export const DEFAULT_RELATIONSHIP_TYPE: RelationshipType = 'composition'
 
-// Relationship palette items for drawing connections. Single source of the supported relationship
-// scope: the palette (drawing) and the edge inspector (retyping) both derive what users may pick
-// from here. Adding a type widens the scope for the whole editor; the export/mapping side
+// The relationship types a user may pick. Single source of the supported relationship scope: the
+// edge inspector (retyping) derives its options from here. Adding a type widens the scope for the whole editor; the export/mapping side
 // additionally needs its containment category registered in containment.ts.
 export const RELATIONSHIP_PALETTE_ITEMS: {
   id: string

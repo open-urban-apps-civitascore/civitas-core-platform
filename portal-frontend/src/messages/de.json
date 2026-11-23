@@ -1388,10 +1388,6 @@
         "title": "Datenmodell importieren",
         "to": "in {name}"
       },
-      "versionInfo": {
-        "version": "Version {version}",
-        "noVersion": "Keine Versionsnummer"
-      },
       "availableInfo": "Diese Datenquelle hat den Status \"Verfügbar\". Um die Datenstruktur zu ändern, setzen Sie den Status zuerst auf \"Entwurf\"."
     },
     "accessManagementTab": {
@@ -1540,8 +1536,6 @@
       "confirm": "Verwerfen"
     },
     "editor": {
-      "noVersions": "Diese Datenstruktur hat noch keine Versionen.",
-      "retry": "Erneut versuchen",
       "newVersionTab": "Neue Version",
       "newVersionTabNumbered": "Neue Version {number}"
     }
@@ -1969,8 +1963,6 @@
       "title": "Importieren",
       "file": "Diagramm importieren",
       "fromPlatform": "aus der Plattform",
-      "fromFile": "Aus Datei …",
-      "standard": "Standardstruktur",
       "success": "Diagramm erfolgreich importiert",
       "added": "Die Datei wurde zum Diagramm hinzugefügt.",
       "fileError": "Fehler beim Importieren der Datei.",
@@ -2008,11 +2000,8 @@
       "misdirected": "Die Beziehung zwischen {name1} und {name2} ist falsch herum gezeichnet."
     },
     "loadStandard": {
-      "loaded": "Die Struktur wurde in das Diagramm geladen.",
       "renamed": "Der Name „{from}\" war vergeben, die geladene Klasse heißt daher „{to}\".",
       "unreadable": "Die Struktur ist nicht lesbar: sie enthält „{construct}\", das der Editor nicht kennt.",
-      "error": "Die Struktur konnte nicht geladen werden.",
-      "empty": "Keine Senke veröffentlicht eine Struktur",
       "pinned": "Aufgebaut aus:",
       "emptyStructure": "Die Struktur enthält keine Klassen, es wurde nichts geladen.",
       "targetGone": "Die Struktur konnte nicht geladen werden, weil die Version nicht mehr geöffnet ist."
@@ -2032,7 +2021,41 @@
     "unsavedTab": "ungespeichert",
     "versionTabs": "Versionen",
     "scrollTabsLeft": "Tabs nach links scrollen",
-    "scrollTabsRight": "Tabs nach rechts scrollen"
+    "scrollTabsRight": "Tabs nach rechts scrollen",
+    "sidePanel": {
+      "collapseInfo": "Info-Panel einklappen",
+      "expandInfo": "Info-Panel ausklappen",
+      "collapseProperties": "Eigenschaften einklappen",
+      "expandProperties": "Eigenschaften ausklappen"
+    },
+    "versionInfo": {
+      "title": "Versionsinformationen",
+      "datastructure": "Datenstruktur",
+      "version": "Version",
+      "draft": "Entwurf",
+      "description": "Beschreibung",
+      "descriptionPlaceholder": "Wozu dient diese Version?",
+      "status": "Status",
+      "inUse": "Wird genutzt",
+      "inUseByReleased": "Wird von einer freigegebenen Version genutzt",
+      "notInUse": "Nicht genutzt"
+    },
+    "readOnlyNotice": {
+      "inUse": "Diese Version wird aktiv genutzt und ist daher read-only.",
+      "available": "Diese Version ist verfügbar und daher read-only."
+    },
+    "activeSession": {
+      "retry": "Erneut versuchen",
+      "noVersions": "Diese Datenstruktur hat noch keine Versionen."
+    },
+    "bottomBar": {
+      "addClass": "Klasse",
+      "addClassHint": "Neue Klasse hinzufügen.",
+      "addEnumeration": "Enumeration",
+      "addEnumerationHint": "Neue Enumeration hinzufügen.",
+      "importFile": "Datei importieren",
+      "importHint": "Elemente aus einer Datei in die Datenstruktur importieren."
+    }
   },
   "datapools": {
     "title": "Datenpools",

@@ -7,6 +7,7 @@ import {
   useDatastructureVersion,
 } from '@/app/(main)/datastructures/[datastructureId]/(versions)/hooks/useDatastructureVersion'
 import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
+import type { VersionInfoSectionProps } from '@/components/datastructure-editor/components/info-panel/VersionInfoSection'
 import { DatastructureEditor } from '@/components/datastructure-editor/DatastructureEditor'
 import { GuardedLink } from '@/components/guarded-link/GuardedLink'
 import { InfoBox } from '@/components/text-box/TextBox'
@@ -17,7 +18,6 @@ import { DatastructureVersion } from '@/types/datastructures'
 import { mapDatastructureVersionApiToFormData } from '@/utils/datastructures'
 
 import { DataModelImportModal } from './DataModelImportModal'
-import { DatastructureVersionInfo } from './DatastructureVersionInfo'
 
 interface DatastructureTabProps {
   datasourceTitle: string
@@ -56,7 +56,7 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
   const isSelectedDatastructureRestricted = !!selectedDatastructureVersionId && !canReadSelectedDatastructure
 
   // Fetch the full version data (needed for model/styles)
-  const { data: datastructureVersionData, isLoading: isDatastructureVersionLoading } = useGetDatastructureVersion({
+  const { data: datastructureVersionData } = useGetDatastructureVersion({
     datastructureId: selectedDatastructureId || '',
     versionId: selectedDatastructureVersionId || '',
     isEnabled: !!selectedDatastructureVersionId && canReadSelectedDatastructure,
@@ -93,12 +93,16 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
     setIsImportDatastructureModalOpen(false)
   }
 
-  // The empty placeholder keeps the toolbar visible while the version loads.
-  const versionInfo = datastructureVersion ? (
-    <DatastructureVersionInfo version={datastructureVersion} />
-  ) : (
-    isDatastructureVersionLoading && <div data-testid="datastructureVersionInfoPlaceholder" />
-  )
+  const versionInfoSectionProps: VersionInfoSectionProps | undefined = datastructureVersion
+    ? {
+        datastructureName: datastructureVersion.dataStructure.name,
+        version: datastructureVersion.version,
+        description: datastructureVersion.description ?? '',
+        status: datastructureVersion.dataStructureVersionStatus,
+        isInUse: datastructureVersion.inUse ?? false,
+        isInUseByReleased: datastructureVersion.inUseByReleased ?? false,
+      }
+    : undefined
 
   const DatastructureCanvasPlaceholder = (
     <div className="text-center">
@@ -137,7 +141,9 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
         modelSessionManager={modelSessionManager}
         isMultiSessionMode={false}
         placeHolder={isSelectedDatastructureRestricted ? RestrictedPlaceholder : DatastructureCanvasPlaceholder}
-        toolbarContent={versionInfo}
+        versionInfoSectionProps={versionInfoSectionProps}
+        savedStatus={datastructureVersion?.dataStructureVersionStatus}
+        hasBottomBar={false}
         onImportFromDatastructure={canImport ? handleImportFromDatastructure : undefined}
       />
       <DataModelImportModal

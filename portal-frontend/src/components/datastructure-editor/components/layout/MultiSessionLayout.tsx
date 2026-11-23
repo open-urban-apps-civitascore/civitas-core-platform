@@ -2,9 +2,14 @@
 
 import { ReactFlowProvider } from '@xyflow/react'
 import { useTranslations } from 'next-intl'
-import { JSX, ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { JSX, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
+import { LoadingSpinner } from '@/components/loading-spinner/LoadingSpinner'
+import { Button } from '@/components/ui/button'
+import { DATASTRUCTURE_STATUS_TYPES, type DatastructureStatusType } from '@/types/datastructures'
+
+import { CanvasActionsProvider } from '../../hooks/use-canvas-actions'
 import { useMultiSessionManager } from '../../hooks/use-multi-session-manager'
 import { ReadOnlyProvider, useReadOnly } from '../../hooks/use-read-only'
 import {
@@ -22,9 +27,16 @@ import { rootFailureMessage } from '../../services/rootFailureMessage'
 import { isLoadedSession } from '../../services/sessionService'
 import { mergeStructureIntoDiagram } from '../../services/structureMergeService'
 import type { DatastructureDiagram, MergeStructurePayload } from '../../types/diagram'
-import type { DirtyField, RemoveTabAction, UseMultiSessionReturn } from '../../types/session'
+import type {
+  ActiveSessionState,
+  DirtyField,
+  LoadedDiagramSession,
+  RemoveTabAction,
+  UseMultiSessionReturn,
+} from '../../types/session'
+import { InfoPanel } from '../info-panel/InfoPanel'
+import type { VersionInfoSectionProps } from '../info-panel/VersionInfoSection'
 import { PropertyInspector } from '../inspector/PropertyInspector'
-import { ElementPalette } from '../palette/ElementPalette'
 import { ActiveDiagramProviderComponent } from '../providers/ActiveDiagramProvider'
 import { TabBar } from '../tabs/TabBar'
 import { TabContent } from '../tabs/TabContent'
@@ -36,15 +48,19 @@ interface MultiSessionLayoutProps {
   externalSessionManager?: UseMultiSessionReturn
   isMultiSessionMode: boolean
   placeHolder?: JSX.Element
-  toolbarContent?: ReactNode
   onImportFromDatastructure?: () => void
   dataStructureName?: string
   versionName?: string | null
   getVersionName?: (sessionId: string) => string | null
   datastructureId?: string
   canExportDiagram?: boolean
+  versionInfoSectionProps?: VersionInfoSectionProps
+  // The saved status of the active version, not a changed one. A saved available version shows the read-only notice.
+  savedStatus?: DatastructureStatusType
   // Shown instead of canvas and properties panel.
-  canvasFallback?: ReactNode
+  activeSessionState?: ActiveSessionState
+  onRetry?: () => void
+  hasBottomBar?: boolean
   isActiveSessionReadOnly?: boolean
   onStartEmptyVersion?: () => void
   getRemoveAction?: (sessionId: string) => RemoveTabAction | null
@@ -63,14 +79,17 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     externalSessionManager,
     isMultiSessionMode,
     placeHolder,
-    toolbarContent,
     onImportFromDatastructure,
     dataStructureName,
     versionName,
     getVersionName,
     datastructureId,
     canExportDiagram,
-    canvasFallback,
+    versionInfoSectionProps,
+    savedStatus,
+    activeSessionState,
+    onRetry,
+    hasBottomBar = true,
     isActiveSessionReadOnly = false,
     onStartEmptyVersion,
     getRemoveAction,
@@ -78,6 +97,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   const { isReadOnly } = useReadOnly()
   const shouldAllowExport = canExportDiagram ?? Boolean(datastructureId)
   const t = useTranslations('datastructureEditor')
+  const tCommon = useTranslations('common')
   const sessionManager = useMultiSessionManager({ sessionManager: externalSessionManager })
   const [isOverwriteModalOpen, setIsOverwriteModalOpen] = useState(false)
   const [pendingImport, setPendingImport] = useState<DiagramImportFile | null>(null)
@@ -100,7 +120,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   // The toolbar says which published structures the diagram was built from, so a diagram with pins
   // shows it even when it owns nothing else.
   const hasImportedStructures = (loadedActiveSession?.diagram.importedStructures?.length ?? 0) > 0
-  const shouldShowToolBar = !!onImportFromDatastructure || hasImportedStructures || !!toolbarContent
+  const shouldShowToolBar = !!onImportFromDatastructure || hasImportedStructures
 
   // An import writes after an await or a dialog, when the list of the render that started it can be outdated.
   const currentSessions = useRef(sessionManager.sessions)
@@ -117,21 +137,13 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     return session && isLoadedSession(session) ? session : null
   }, [])
 
-  const getSessionDiagram = useCallback(
-    (sessionId: string) => getLoadedSession(sessionId)?.diagram ?? null,
-    [getLoadedSession],
-  )
-
   const mergeStructureIntoSession = useCallback(
-    (sessionId: string, payload: MergeStructurePayload) => {
-      const session = getLoadedSession(sessionId)
-      if (!session || isCurrentlyReadOnly.current) return false
+    (session: LoadedDiagramSession, payload: MergeStructurePayload) => {
       const mergedDiagram = diagramReducer(session.diagram, { type: 'MERGE_STRUCTURE', payload })
-      sessionManager.updateSessionDiagram(sessionId, mergedDiagram)
-      sessionManager.markSessionDirty(sessionId, 'model')
-      return true
+      sessionManager.updateSessionDiagram(session.id, mergedDiagram)
+      sessionManager.markSessionDirty(session.id, 'model')
     },
-    [getLoadedSession, sessionManager],
+    [sessionManager],
   )
 
   const applyImportedDiagram = useCallback(
@@ -165,11 +177,9 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     [getLoadedSession, sessionManager, t, tLoad],
   )
 
-  /**
-   * Adds the file's classes beside the ones the diagram has, the way a standard structure is loaded:
-   * a taken name gets a suffix, and the file's root becomes a part of the diagram's root. The layout
-   * of the file is not kept — its classes are placed below what is drawn.
-   */
+  // Adds the file's classes beside the ones the diagram has: a taken name gets a suffix, and the
+  // file's root becomes a part of the diagram's root. The layout of the file is not kept, its
+  // classes are placed below what is drawn.
   const addImportedDocument = useCallback(
     (sessionId: string | null, imported: DiagramImportFile) => {
       const targetSession = getLoadedSession(sessionId)
@@ -196,26 +206,17 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
         return
       }
 
-      sessionManager.setSession(targetSession.id, {
-        ...targetSession,
-        diagram: {
-          ...targetSession.diagram,
-          nodes: [...targetSession.diagram.nodes, ...result.nodes],
-          edges: [...targetSession.diagram.edges, ...result.edges],
-          importedStructures: result.importedStructures,
-          isDirty: true,
-          lastModified: new Date(),
-        },
-        isDirty: true,
-        dirtyFields: new Set<DirtyField>([...targetSession.dirtyFields, 'model']),
-        lastModified: new Date(),
+      mergeStructureIntoSession(targetSession, {
+        nodes: result.nodes,
+        edges: result.edges,
+        importedStructures: result.importedStructures,
       })
       for (const renamed of result.renamed) {
         toast.warning(tLoad('renamed', { from: renamed.from, to: renamed.to }))
       }
       toast.success(t('import.added'))
     },
-    [getLoadedSession, sessionManager, t, tLoad],
+    [getLoadedSession, mergeStructureIntoSession, t, tLoad],
   )
 
   const handleImportClick = useCallback(() => {
@@ -275,83 +276,103 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     [getLoadedSession, getVersionName, dataStructureName, versionName, t],
   )
 
+  const readOnlyNotice =
+    savedStatus === DATASTRUCTURE_STATUS_TYPES.AVAILABLE
+      ? t(versionInfoSectionProps?.isInUse ? 'readOnlyNotice.inUse' : 'readOnlyNotice.available')
+      : null
+
+  const renderActiveSessionState = () => {
+    if (activeSessionState === 'loading') return <LoadingSpinner className="h-full" />
+    if (activeSessionState === 'error') {
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-3">
+          <p className="text-sm text-muted-foreground">{tCommon('errors.loadingError')}</p>
+          <Button type="button" variant="outline" onClick={onRetry}>
+            {t('activeSession.retry')}
+          </Button>
+        </div>
+      )
+    }
+    return <p className="p-6 text-sm text-muted-foreground">{t('activeSession.noVersions')}</p>
+  }
+
   return (
     <ReadOnlyProvider isReadOnly={isReadOnly || isActiveSessionReadOnly}>
       <ActiveDiagramProviderComponent sessionManager={sessionManager}>
-        <ReactFlowProvider>
-          <div className={`h-full flex bg-gray-100 ${className}`}>
-            {/* Element Palette - Left Sidebar */}
-            <ElementPalette className="flex-shrink-0" />
-
-            {/* Center Area with Tabs, Toolbar, and Canvas */}
-            <div className="flex-1 flex flex-col min-w-0">
-              {/* Tab Bar */}
-              <TabBar
-                sessions={sessionManager.sessions}
-                activeSessionId={sessionManager.activeSessionId}
-                onSelectSession={handleSelectSession}
-                isMultiSessionMode={isMultiSessionMode}
-                isActiveSessionLoaded={isActiveSessionLoaded}
-                isNewVersionDisabled={isReadOnly}
-                onStartEmptyVersion={onStartEmptyVersion}
-                onImportClick={handleImportClick}
-                getSessionDiagram={getSessionDiagram}
-                mergeStructureIntoSession={mergeStructureIntoSession}
-                onExportSession={shouldAllowExport ? handleExportSession : undefined}
-                getRemoveAction={getRemoveAction}
-                isRemoveDisabled={isReadOnly}
-              />
-
-              {/* Toolbar */}
-              {shouldShowToolBar && (
-                <Toolbar onImportFromDatastructure={onImportFromDatastructure} content={toolbarContent} />
+        <CanvasActionsProvider onImportFileClick={handleImportClick}>
+          <ReactFlowProvider>
+            <div className={`h-full flex bg-gray-100 ${className}`}>
+              {versionInfoSectionProps && (
+                <InfoPanel versionInfoSectionProps={versionInfoSectionProps} className="flex-shrink-0" />
               )}
 
-              {/* Tab Content Area */}
-              <div className="flex-1 relative overflow-hidden">
-                {canvasFallback ??
-                  (shouldShowCanvas &&
-                    sessionManager.sessions.map(session => (
-                      <TabContent
-                        key={session.id}
-                        session={session}
-                        isActive={session.id === sessionManager.activeSessionId}
-                        placeHolder={placeHolder}
-                      />
-                    )))}
-              </div>
-            </div>
+              <div className="flex-1 flex flex-col min-w-0">
+                <TabBar
+                  sessions={sessionManager.sessions}
+                  activeSessionId={sessionManager.activeSessionId}
+                  onSelectSession={handleSelectSession}
+                  isMultiSessionMode={isMultiSessionMode}
+                  isNewVersionDisabled={isReadOnly}
+                  onStartEmptyVersion={onStartEmptyVersion}
+                  onExportSession={shouldAllowExport ? handleExportSession : undefined}
+                  getRemoveAction={getRemoveAction}
+                  isRemoveDisabled={isReadOnly}
+                />
 
-            {/* Property Inspector - Right Sidebar */}
-            {shouldShowCanvas && !canvasFallback && <PropertyInspector className="flex-shrink-0" />}
-          </div>
-        </ReactFlowProvider>
-        <input
-          type="file"
-          ref={fileInputRef}
-          onChange={handleFileChange}
-          accept=".json,application/json"
-          className="hidden"
-          aria-hidden="true"
-          data-testid="diagram-file-input"
-        />
-        <ImportChoiceModal
-          isOpen={isOverwriteModalOpen}
-          onCancel={() => {
-            setIsOverwriteModalOpen(false)
-            setPendingImport(null)
-          }}
-          onAdd={() => {
-            if (pendingImport) addImportedDocument(fileImportSessionId.current, pendingImport)
-            setPendingImport(null)
-            setIsOverwriteModalOpen(false)
-          }}
-          onReplace={() => {
-            if (pendingImport) applyImportedDiagram(fileImportSessionId.current, pendingImport.diagram)
-            setPendingImport(null)
-            setIsOverwriteModalOpen(false)
-          }}
-        />
+                {shouldShowToolBar && <Toolbar onImportFromDatastructure={onImportFromDatastructure} />}
+
+                {readOnlyNotice && (
+                  <p className="border-b border-gray-200 bg-white px-4 py-2 text-sm text-muted-foreground">
+                    {readOnlyNotice}
+                  </p>
+                )}
+
+                <div className="flex-1 relative overflow-hidden">
+                  {activeSessionState
+                    ? renderActiveSessionState()
+                    : shouldShowCanvas &&
+                      sessionManager.sessions.map(session => (
+                        <TabContent
+                          key={session.id}
+                          session={session}
+                          isActive={session.id === sessionManager.activeSessionId}
+                          placeHolder={placeHolder}
+                          hasBottomBar={hasBottomBar}
+                        />
+                      ))}
+                </div>
+              </div>
+
+              {shouldShowCanvas && !activeSessionState && <PropertyInspector className="flex-shrink-0" />}
+            </div>
+          </ReactFlowProvider>
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFileChange}
+            accept=".json,application/json"
+            className="hidden"
+            aria-hidden="true"
+            data-testid="diagram-file-input"
+          />
+          <ImportChoiceModal
+            isOpen={isOverwriteModalOpen}
+            onCancel={() => {
+              setIsOverwriteModalOpen(false)
+              setPendingImport(null)
+            }}
+            onAdd={() => {
+              if (pendingImport) addImportedDocument(fileImportSessionId.current, pendingImport)
+              setPendingImport(null)
+              setIsOverwriteModalOpen(false)
+            }}
+            onReplace={() => {
+              if (pendingImport) applyImportedDiagram(fileImportSessionId.current, pendingImport.diagram)
+              setPendingImport(null)
+              setIsOverwriteModalOpen(false)
+            }}
+          />
+        </CanvasActionsProvider>
       </ActiveDiagramProviderComponent>
     </ReadOnlyProvider>
   )

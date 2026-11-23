@@ -1,9 +1,10 @@
 'use client'
 
-import { ChevronLeft, ChevronRight, Settings } from 'lucide-react'
-import { useState } from 'react'
+import { Settings } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
+import { SidePanel } from '../layout/SidePanel'
 import { EdgePropertyEditor } from './EdgePropertyEditor'
 import { NodePropertyEditor } from './NodePropertyEditor'
 
@@ -11,42 +12,24 @@ interface PropertyInspectorProps {
   className?: string
 }
 
-export const PropertyInspector: React.FC<PropertyInspectorProps> = ({ className = '' }) => {
+export const PropertyInspector: React.FC<PropertyInspectorProps> = ({ className }) => {
   const { selectedNode, selectedEdge } = useActiveDiagram()
-  const [isCollapsed, setIsCollapsed] = useState(false)
+  const t = useTranslations('datastructureEditor.sidePanel')
 
   // Get the currently selected element
   const selectedElement = selectedNode || selectedEdge
 
-  if (isCollapsed) {
-    return (
-      <div className={`w-12 bg-white border-l border-gray-200 ${className}`}>
-        <button
-          onClick={() => setIsCollapsed(false)}
-          className="w-full h-12 flex items-center justify-center hover:bg-gray-50 border-b border-gray-200"
-          title="Expand Inspector"
-        >
-          <ChevronLeft size={16} />
-        </button>
-      </div>
-    )
-  }
-
   return (
-    <div className={`w-80 bg-white border-l border-gray-200 overflow-y-auto ${className}`}>
+    <SidePanel
+      side="right"
+      collapseLabel={t('collapseProperties')}
+      expandLabel={t('expandProperties')}
+      className={className}
+    >
       {/* Header */}
-      <div className="flex items-center justify-between p-3 border-b border-gray-200 bg-gray-50">
-        <div className="flex items-center gap-2">
-          <Settings size={16} className="text-gray-600" />
-          <h3 className="font-semibold text-sm text-gray-700">Properties</h3>
-        </div>
-        <button
-          onClick={() => setIsCollapsed(true)}
-          className="p-1 hover:bg-gray-200 rounded"
-          title="Collapse Inspector"
-        >
-          <ChevronRight size={16} />
-        </button>
+      <div className="flex items-center gap-2 p-3 pr-10 border-b border-gray-200 bg-gray-50">
+        <Settings size={16} className="text-gray-600" />
+        <h3 className="font-semibold text-sm text-gray-700">Properties</h3>
       </div>
 
       {/* Content */}
@@ -82,6 +65,6 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({ className 
           </div>
         )}
       </div>
-    </div>
+    </SidePanel>
   )
 }

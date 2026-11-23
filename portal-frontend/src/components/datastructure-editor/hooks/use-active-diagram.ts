@@ -12,15 +12,13 @@ import type {
   DiagramAction,
   NodeCreationContext,
 } from '../types/diagram'
-import type { Relationship, RelationshipType } from '../types/elements'
+import type { Relationship } from '../types/elements'
 
 interface ActiveDiagramContextValue {
   // Current active diagram
   diagram: DatastructureDiagram
   stats: ReturnType<typeof getDiagramStats>
   isDirty: boolean
-  // null = no relationship tool selected (neutral). Connections cannot be drawn until a tool is picked.
-  activeRelationshipType: RelationshipType | null
 
   // Selected elements
   selectedNode: DatastructureNode | undefined
@@ -43,9 +41,6 @@ interface ActiveDiagramContextValue {
   deleteEdges: (edgeIds: string[]) => void
   selectEdge: (edgeId: string, isMultiSelect?: boolean) => void
 
-  // Relationship type setting
-  setActiveRelationshipType: (type: RelationshipType | null) => void
-
   // Selection operations
   clearSelection: () => void
   selectAll: () => void
@@ -67,13 +62,11 @@ export const useActiveDiagram = (): ActiveDiagramContextValue => {
 
   if (!context) {
     // Provide a fallback context for shared components when no provider exists
-    // This allows components like ElementPalette to function without being inside a specific session
     const emptyDiagram = createEmptyDiagram()
     return {
       diagram: emptyDiagram,
       stats: getDiagramStats(emptyDiagram),
       isDirty: false,
-      activeRelationshipType: null,
       selectedNode: undefined,
       selectedEdge: undefined,
       dispatch: () => {},
@@ -86,7 +79,6 @@ export const useActiveDiagram = (): ActiveDiagramContextValue => {
       updateEdge: () => {},
       deleteEdges: () => {},
       selectEdge: () => {},
-      setActiveRelationshipType: () => {},
       clearSelection: () => {},
       selectAll: () => {},
       getSelectedNodes: () => [],

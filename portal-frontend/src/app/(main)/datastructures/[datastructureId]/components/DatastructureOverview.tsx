@@ -178,6 +178,7 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
             datastructure={datastructure}
             isPageReadOnly={isReadOnly}
             canDelete={canDelete}
+            canRelease={canRelease}
             versionActions={versionActions}
           />
         )

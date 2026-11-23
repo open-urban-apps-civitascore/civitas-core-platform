@@ -21,11 +21,6 @@ vi.mock('../../hooks/use-active-diagram', () => ({
   }),
 }))
 
-vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
-  useGetPublishedStructures: () => ({ isLoading: false, data: { data: [] } }),
-  useGetPublishedStructure: () => ({ data: undefined, isPlaceholderData: false, isError: false }),
-}))
-
 const createMockSession = (overrides?: Partial<LoadedDiagramSession>): LoadedDiagramSession => ({
   id: 'session-1',
   name: 'Untitled Diagram',
@@ -50,13 +45,9 @@ const renderTabBar = (props?: Partial<React.ComponentProps<typeof TabBar>>, isRe
     sessions: [createMockSession()],
     activeSessionId: 'session-1',
     isMultiSessionMode: true,
-    isActiveSessionLoaded: true,
     isNewVersionDisabled: false,
     isRemoveDisabled: false,
     onSelectSession: vi.fn(),
-    onImportClick: vi.fn(),
-    getSessionDiagram: vi.fn(() => null),
-    mergeStructureIntoSession: vi.fn(() => false),
     ...props,
   }
 
@@ -99,41 +90,10 @@ describe('TabBar', () => {
     expect(screen.getByText('SchoolModel')).toBeInTheDocument()
   })
 
-  it('renders the Import button', () => {
-    renderTabBar()
-
-    expect(screen.getByRole('button', { name: 'import.title' })).toBeInTheDocument()
-  })
-
-  it('calls onImportClick when choosing the file in the Import menu', async () => {
-    const user = userEvent.setup()
-    const { props } = renderTabBar()
-
-    await user.click(screen.getByRole('button', { name: 'import.title' }))
-    await user.click(await screen.findByText('import.fromFile'))
-    expect(props.onImportClick).toHaveBeenCalledTimes(1)
-  })
-
-  it('enables Import when the active session is loaded and disables it when it is not', () => {
-    const { unmount } = renderTabBar()
-    expect(screen.getByRole('button', { name: 'import.title' })).toBeEnabled()
-    unmount()
-
-    renderTabBar({ isActiveSessionLoaded: false })
-    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
-  })
-
-  it('shows the Import button disabled in read-only mode', () => {
-    renderTabBar({}, true)
-
-    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
-  })
-
   it('does not render session tabs when isMultiSessionMode is false', () => {
     renderTabBar({ isMultiSessionMode: false, sessions: [createMockSession({ name: 'SchoolModel' })] })
 
     expect(screen.queryByText('SchoolModel')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'import.title' })).toBeInTheDocument()
   })
 
   it('exports an inactive tab from its menu without switching to it', async () => {
@@ -257,12 +217,12 @@ describe('TabBar', () => {
     expect(screen.getByTestId('newVersionButton')).toBeDisabled()
   })
 
-  it('offers no button to add, close or export a tab in the bar', () => {
+  it('offers no button to add, close, export or import in the bar', () => {
     renderTabBar({ sessions: [createMockSession({ name: 'Version 1.0.0' })] })
 
     const tabGroup = screen.getByRole('group', { name: 'versionTabs' })
     const barButtons = screen.getAllByRole('button').flatMap(button => (tabGroup.contains(button) ? [] : [button]))
-    expect(barButtons.map(button => button.getAttribute('title'))).toEqual(['import.title'])
+    expect(barButtons).toEqual([])
   })
 
   it('groups the tabs under a name and marks the active one as current with a blue line', () => {

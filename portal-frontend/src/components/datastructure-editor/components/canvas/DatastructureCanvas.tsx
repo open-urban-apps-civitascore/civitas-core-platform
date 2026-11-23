@@ -11,11 +11,12 @@ import {
   ReactFlow,
   useReactFlow,
 } from '@xyflow/react'
-import { JSX, useCallback, useMemo } from 'react'
+import { JSX, useCallback, useMemo, useRef } from 'react'
 
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
 import type { ElementType } from '../../types/elements'
+import { BottomBar } from '../bottom-bar/BottomBar'
 import { edgeTypes as datastructureEdgeTypes } from '../edges/edgeTypes'
 import { RelationshipMarkers } from '../edges/RelationshipMarkers'
 import { nodeTypes as datastructureNodeTypes } from '../nodes/nodeTypes'
@@ -23,10 +24,12 @@ import { nodeTypes as datastructureNodeTypes } from '../nodes/nodeTypes'
 interface DatastructureCanvasProps {
   className?: string
   placeHolder?: JSX.Element
+  hasBottomBar?: boolean
 }
 
 export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => {
-  const { className, placeHolder } = props
+  const { className, placeHolder, hasBottomBar = true } = props
+  const wrapper = useRef<HTMLDivElement>(null)
   const { isReadOnly } = useReadOnly()
   const { diagram, dispatch, addEdge, validateConnection, addNode, isDirty } = useActiveDiagram()
   const { screenToFlowPosition } = useReactFlow()
@@ -78,32 +81,12 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
     [validateConnection, addEdge],
   )
 
-  const onDragOver = useCallback((event: React.DragEvent) => {
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'move'
-  }, [])
-
-  const onDrop = useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault()
-
-      const elementType = event.dataTransfer.getData('application/reactflow') as ElementType
-
-      if (!elementType) {
-        return
-      }
-
-      const position = screenToFlowPosition({
-        x: event.clientX,
-        y: event.clientY,
-      })
-
-      const NodeCreationContext = {
-        elementType,
-        position,
-      }
-
-      addNode(NodeCreationContext)
+  const addElementAtCenter = useCallback(
+    (elementType: ElementType) => {
+      const bounds = wrapper.current?.getBoundingClientRect()
+      if (!bounds) return
+      const position = screenToFlowPosition({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 })
+      addNode({ elementType, position })
     },
     [screenToFlowPosition, addNode],
   )
@@ -117,7 +100,7 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
   }
 
   return (
-    <div className={`h-full w-full ${className}`}>
+    <div ref={wrapper} className={`h-full w-full ${className}`} data-testid="datastructureCanvas">
       <RelationshipMarkers />
       {diagram.nodes.length === 0 && !isDirty && placeHolder && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">{placeHolder}</div>
@@ -132,8 +115,6 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
         onNodesChange={isReadOnly ? onNodeSelect : onNodesChange}
         onEdgesChange={isReadOnly ? onEdgeSelect : onEdgesChange}
         onConnect={isReadOnly ? () => {} : onConnect}
-        onDrop={onDrop}
-        onDragOver={onDragOver}
         connectionMode={ConnectionMode.Loose}
         fitView
         fitViewOptions={{ padding: 0.1 }}
@@ -143,6 +124,7 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#464646" />
         <Controls position="bottom-left" showZoom showFitView showInteractive={!isReadOnly} />
+        {hasBottomBar && <BottomBar onAddElement={addElementAtCenter} />}
       </ReactFlow>
     </div>
   )

@@ -1,9 +1,10 @@
 'use client'
 
 import type { Connection } from '@xyflow/react'
-import { type ReactNode, useCallback, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useMemo } from 'react'
 
 import { createDatastructureNode } from '../../constants/elementTemplates'
+import { DEFAULT_RELATIONSHIP_TYPE } from '../../constants/paletteItems'
 import { ActiveDiagramProvider } from '../../hooks/use-active-diagram'
 import { InvalidNodeIdsProvider } from '../../hooks/use-invalid-node-ids'
 import {
@@ -22,7 +23,7 @@ import type {
   DiagramAction,
   NodeCreationContext,
 } from '../../types/diagram'
-import type { Relationship, RelationshipType } from '../../types/elements'
+import type { Relationship } from '../../types/elements'
 import type { UseMultiSessionReturn } from '../../types/session'
 
 interface ActiveDiagramProviderComponentProps {
@@ -48,7 +49,6 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
   sessionManager,
 }) => {
   const activeSession = sessionManager.getLoadedActiveSession()
-  const [activeRelationshipType, setActiveRelationshipType] = useState<RelationshipType | null>(null)
 
   const diagram = activeSession?.diagram ?? EMPTY_DIAGRAM
 
@@ -138,8 +138,7 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
   // Edge operations
   const addEdge = useCallback(
     (connection: Connection) => {
-      if (!activeRelationshipType) return
-      const edgeType = activeRelationshipType
+      const edgeType = DEFAULT_RELATIONSHIP_TYPE
       if (!validateRelationshipConnection(diagram, connection, edgeType)) return
       const newEdge: DatastructureEdge = {
         id: crypto.randomUUID(),
@@ -161,7 +160,7 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
 
       dispatch({ type: 'SET_EDGES', payload: [...diagram.edges, newEdge] })
     },
-    [diagram, activeRelationshipType, dispatch],
+    [diagram, dispatch],
   )
 
   const updateEdge = useCallback(
@@ -225,9 +224,8 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
   }, [diagram, deleteNodes, deleteEdges])
 
   const validateConnectionCallback = useCallback(
-    (connection: Connection) =>
-      activeRelationshipType ? validateRelationshipConnection(diagram, connection, activeRelationshipType) : false,
-    [diagram, activeRelationshipType],
+    (connection: Connection) => validateRelationshipConnection(diagram, connection, DEFAULT_RELATIONSHIP_TYPE),
+    [diagram],
   )
 
   const contextValue = useMemo(
@@ -236,7 +234,6 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       diagram,
       stats,
       isDirty: diagram.isDirty,
-      activeRelationshipType,
 
       // Selected elements
       selectedNode,
@@ -258,9 +255,6 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       deleteEdges,
       selectEdge,
 
-      // Relationship type
-      setActiveRelationshipType,
-
       // Selection operations
       clearSelection,
       selectAll,
@@ -277,7 +271,6 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
     [
       diagram,
       stats,
-      activeRelationshipType,
       selectedNode,
       selectedEdge,
       dispatch,
@@ -290,7 +283,6 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       updateEdge,
       deleteEdges,
       selectEdge,
-      setActiveRelationshipType,
       clearSelection,
       selectAll,
       getSelectedNodesCallback,

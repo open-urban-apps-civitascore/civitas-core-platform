@@ -84,7 +84,7 @@ export type DiagramAction =
   | { type: 'DELETE_NODES'; payload: string[] }
   | { type: 'DELETE_EDGES'; payload: string[] }
   | { type: 'SET_VIEWPORT'; payload: { x: number; y: number; zoom: number } }
-  // One published structure loaded into the diagram. Atomic on purpose: the provider recomputes
+  // The classes of an imported file added beside the existing ones. Atomic on purpose: the provider recomputes
   // every dispatch from the diagram of the current render, so a sequence of actions inside one
   // handler would have the last one overwrite the ones before it.
   | {

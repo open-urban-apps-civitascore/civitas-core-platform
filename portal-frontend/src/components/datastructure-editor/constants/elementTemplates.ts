@@ -91,11 +91,9 @@ export const createElement = (elementType: ElementType, name?: string) => {
 }
 
 // Create node from element template
-/**
- * The canvas node of an element. Every producer goes through here — the palette, and the import of
- * a published structure — so a node a modeller draws and a node that is loaded behave the same:
- * the same drag handle, the same minimum size.
- */
+// The canvas node of an element. Every producer goes through here, the bottom bar and the import
+// of a file, so a node a modeller adds and a node that is imported behave the same: the same drag
+// handle, the same minimum size.
 export const datastructureNodeFor = (
   element: DatastructureElement,
   position: { x: number; y: number },

@@ -1,16 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ReactNode } from 'react'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { DatastructureStatusType } from '@/types/datastructures'
 
 import { ReadOnlyProvider } from '../../hooks/use-read-only'
 import * as diagramFileService from '../../services/diagramFileService'
 import { DiagramImportError } from '../../services/diagramFileService'
 import { SchemaExportError } from '../../services/jsonSchemaExportService'
 import type { DatastructureDiagram, DatastructureNode } from '../../types/diagram'
-import type { DiagramSession, RemoveTabAction, UseMultiSessionReturn } from '../../types/session'
+import type { ActiveSessionState, DiagramSession, RemoveTabAction, UseMultiSessionReturn } from '../../types/session'
+import type { VersionInfoSectionProps } from '../info-panel/VersionInfoSection'
 import { MultiSessionLayout } from './MultiSessionLayout'
 
 vi.mock('next-intl', () => ({
@@ -25,47 +27,12 @@ vi.mock('sonner', () => ({
   },
 }))
 
-vi.mock('../canvas/DatastructureCanvas', () => ({
-  DatastructureCanvas: () => <div data-testid="datastructure-canvas" />,
-}))
-
 vi.mock('../inspector/PropertyInspector', () => ({
   PropertyInspector: () => <div data-testid="property-inspector" />,
 }))
 
-vi.mock('../palette/ElementPalette', () => ({
-  ElementPalette: () => <div data-testid="element-palette" />,
-}))
-
 vi.mock('../tabs/Toolbar', () => ({
   Toolbar: () => <div data-testid="toolbar" />,
-}))
-
-const publishedStructure = vi.hoisted(() => ({ document: undefined as Record<string, unknown> | undefined }))
-
-vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
-  useGetPublishedStructures: () => ({
-    isLoading: false,
-    data: {
-      data: [
-        {
-          sink: 'FROST',
-          structures: [
-            {
-              key: 'thing-tree',
-              name: 'ThingTree',
-              urn: 'urn:core:platform:civitas:datastructure:frost:9cc6ed95-0f8b-8ace-ab6e-83cdee87b3dd:1.0.0',
-            },
-          ],
-        },
-      ],
-    },
-  }),
-  useGetPublishedStructure: () => ({
-    data: publishedStructure.document ? { data: publishedStructure.document } : undefined,
-    isPlaceholderData: false,
-    isError: false,
-  }),
 }))
 
 const queryClient = new QueryClient({
@@ -116,9 +83,13 @@ interface RenderLayoutOptions {
   isReadOnly?: boolean
   canExportDiagram?: boolean
   hasDatastructureId?: boolean
-  toolbarContent?: ReactNode
   isActiveSessionReadOnly?: boolean
   onStartEmptyVersion?: () => void
+  versionInfoSectionProps?: VersionInfoSectionProps
+  savedStatus?: DatastructureStatusType
+  activeSessionState?: ActiveSessionState
+  onRetry?: () => void
+  hasBottomBar?: boolean
 }
 
 const renderLayout = (options: RenderLayoutOptions = {}) => {
@@ -127,9 +98,13 @@ const renderLayout = (options: RenderLayoutOptions = {}) => {
     isReadOnly = false,
     canExportDiagram,
     hasDatastructureId = true,
-    toolbarContent,
     isActiveSessionReadOnly,
     onStartEmptyVersion,
+    versionInfoSectionProps,
+    savedStatus,
+    activeSessionState,
+    onRetry,
+    hasBottomBar,
   } = options
   const session = createMockSession(diagram)
   let currentSession = session
@@ -161,9 +136,13 @@ const renderLayout = (options: RenderLayoutOptions = {}) => {
         <MultiSessionLayout
           externalSessionManager={mockSessionManager as unknown as UseMultiSessionReturn}
           isMultiSessionMode={false}
-          toolbarContent={toolbarContent}
           isActiveSessionReadOnly={isActiveSessionReadOnly}
           onStartEmptyVersion={onStartEmptyVersion}
+          versionInfoSectionProps={versionInfoSectionProps}
+          savedStatus={savedStatus}
+          activeSessionState={activeSessionState}
+          onRetry={onRetry}
+          hasBottomBar={hasBottomBar}
           canExportDiagram={canExportDiagram}
           dataStructureName="School"
           versionName="v1"
@@ -178,8 +157,7 @@ const renderLayout = (options: RenderLayoutOptions = {}) => {
 
 const openFileDialog = async () => {
   const user = userEvent.setup()
-  await user.click(screen.getByRole('button', { name: 'import.title' }))
-  await user.click(await screen.findByText('import.fromFile'))
+  await user.click(screen.getByRole('button', { name: 'importFile' }))
 }
 
 describe('MultiSessionLayout Import', () => {
@@ -194,8 +172,7 @@ describe('MultiSessionLayout Import', () => {
     const fileInput = screen.getByTestId('diagram-file-input') as HTMLInputElement
     const clickSpy = vi.spyOn(fileInput, 'click')
 
-    await user.click(screen.getByRole('button', { name: 'import.title' }))
-    await user.click(await screen.findByText('import.fromFile'))
+    await user.click(screen.getByRole('button', { name: 'importFile' }))
     expect(clickSpy).toHaveBeenCalledTimes(1)
   })
 
@@ -372,13 +349,11 @@ describe('MultiSessionLayout Import', () => {
 
     fireEvent.click(screen.getByTestId('addButton'))
 
-    const [, updated] = mockSessionManager.setSession.mock.calls[0]
-    expect(updated.diagram.nodes.map((node: DatastructureNode) => node.data.element.name)).toEqual([
-      'ExistingClass',
-      'Station',
-    ])
-    expect(updated.diagram.importedStructures).toEqual(pins)
-    expect(updated.dirtyFields.has('model')).toBe(true)
+    const [sessionId, updated] = mockSessionManager.updateSessionDiagram.mock.calls[0]
+    expect(sessionId).toBe('session-1')
+    expect(updated.nodes.map((node: DatastructureNode) => node.data.element.name)).toEqual(['ExistingClass', 'Station'])
+    expect(updated.importedStructures).toEqual(pins)
+    expect(mockSessionManager.markSessionDirty).toHaveBeenCalledWith('session-1', 'model')
     expect(toast.success).toHaveBeenCalledWith('import.added')
   })
 })
@@ -516,18 +491,13 @@ describe('MultiSessionLayout Toolbar', () => {
     renderLayout({ isReadOnly: true })
     expect(screen.queryByTestId('toolbar')).not.toBeInTheDocument()
   })
-
-  it('shows the toolbar when only toolbar content is given', () => {
-    renderLayout({ isReadOnly: true, toolbarContent: <span>Test info</span> })
-    expect(screen.getByTestId('toolbar')).toBeInTheDocument()
-  })
 })
 
 describe('MultiSessionLayout canvas and property inspector', () => {
   it('renders canvas and property inspector for a loaded active session', () => {
     renderLayout()
 
-    expect(screen.getByTestId('datastructure-canvas')).toBeInTheDocument()
+    expect(screen.getByTestId('datastructureCanvas')).toBeInTheDocument()
     expect(screen.getByTestId('property-inspector')).toBeInTheDocument()
   })
 
@@ -565,9 +535,9 @@ describe('MultiSessionLayout canvas and property inspector', () => {
     )
 
     expect(screen.getByText('Version 1.0.0')).toBeInTheDocument()
-    expect(screen.queryByTestId('datastructure-canvas')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('datastructureCanvas')).not.toBeInTheDocument()
     expect(screen.queryByTestId('property-inspector')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'importFile' })).not.toBeInTheDocument()
   })
 
   it('keeps "New version" enabled when only the active session is read-only', () => {
@@ -579,12 +549,12 @@ describe('MultiSessionLayout canvas and property inspector', () => {
   it.each([
     ['the page', { isReadOnly: true }],
     ['the active session', { isActiveSessionReadOnly: true }],
-  ])('keeps palette, property panel and import visible when %s is read-only', (_, readOnlyOptions) => {
+  ])('keeps the property panel, the bottom bar and the import visible when %s is read-only', (_, readOnlyOptions) => {
     renderLayout(readOnlyOptions)
 
-    expect(screen.getByTestId('element-palette')).toBeInTheDocument()
     expect(screen.getByTestId('property-inspector')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'import.title' })).toBeDisabled()
+    expect(screen.getByTestId('bottomBar')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
   })
 
   it('disables "New version" when the page is read-only', () => {
@@ -593,35 +563,126 @@ describe('MultiSessionLayout canvas and property inspector', () => {
     expect(screen.getByTestId('newVersionButton')).toBeDisabled()
   })
 
-  it('renders the canvas fallback instead of canvas and property inspector and keeps the tabs', () => {
-    const session = { ...createMockSession(createMockDiagram()), name: 'Version 1.0.0' }
-    const sessionManager = {
-      sessions: [session],
-      activeSessionId: session.id,
-      activeSession: session,
-      getActiveSession: vi.fn(() => session),
-      getLoadedActiveSession: vi.fn(() => session),
+  it.each([
+    ['addClass', 'class'],
+    ['addEnumeration', 'enumeration'],
+  ])('adds an element from the bottom bar with %s', async (button, elementType) => {
+    const { mockSessionManager } = renderLayout()
+
+    await userEvent.click(screen.getByRole('button', { name: button }))
+
+    const [sessionId, diagram] = vi.mocked(mockSessionManager.updateSessionDiagram).mock.calls.at(-1)!
+    expect(sessionId).toBe('session-1')
+    expect(diagram.nodes.map((node: DatastructureNode) => node.data.element.type)).toEqual([elementType])
+  })
+
+  it('shows no bottom bar when asked not to', () => {
+    renderLayout({ hasBottomBar: false })
+
+    expect(screen.getByTestId('datastructureCanvas')).toBeInTheDocument()
+    expect(screen.queryByTestId('bottomBar')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['loading', 'loading'],
+    ['noVersions', 'activeSession.noVersions'],
+  ] as const)('shows the %s state instead of canvas and property panel', (activeSessionState, text) => {
+    renderLayout({ activeSessionState })
+
+    expect(screen.getByText(text)).toBeInTheDocument()
+    expect(screen.queryByTestId('datastructureCanvas')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('property-inspector')).not.toBeInTheDocument()
+  })
+
+  it('shows the error state with a retry', () => {
+    const onRetry = vi.fn()
+    renderLayout({ activeSessionState: 'error', onRetry })
+
+    expect(screen.getByText('errors.loadingError')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'activeSession.retry' }))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('MultiSessionLayout version information', () => {
+  const versionInfoSectionPropsOf = (overrides: Partial<VersionInfoSectionProps> = {}): VersionInfoSectionProps => ({
+    version: '1.0.0',
+    description: 'First',
+    status: 'DRAFT',
+    isInUse: false,
+    isInUseByReleased: false,
+    ...overrides,
+  })
+
+  it('shows the version information on the left only when it is given', () => {
+    const { unmount } = renderLayout({ versionInfoSectionProps: versionInfoSectionPropsOf() })
+    expect(screen.getByTestId('versionInfoSection')).toBeInTheDocument()
+    unmount()
+
+    renderLayout()
+    expect(screen.queryByTestId('versionInfoSection')).not.toBeInTheDocument()
+  })
+
+  it('collapses and expands the panel and keeps it collapsed after a tab switch', () => {
+    const sessions = [
+      { ...createMockSession(createMockDiagram([], 'Model 1')), id: 's1', name: 'Version 1.0.0' },
+      { ...createMockSession(createMockDiagram([], 'Model 2')), id: 's2', name: 'Version 2.0.0' },
+    ]
+    const manager = {
+      sessions,
+      activeSessionId: 's1',
+      getActiveSession: () => sessions.find(session => session.id === manager.activeSessionId) ?? null,
+      getLoadedActiveSession: () => sessions.find(session => session.id === manager.activeSessionId) ?? null,
+      switchToSession: vi.fn((id: string) => {
+        manager.activeSessionId = id
+      }),
       updateSessionDiagram: vi.fn(),
       markSessionDirty: vi.fn(),
       markFieldClean: vi.fn(),
-    } as unknown as UseMultiSessionReturn
-
-    render(
+    }
+    const renderElement = () => (
       <QueryClientProvider client={queryClient}>
         <ReadOnlyProvider isReadOnly={false}>
           <MultiSessionLayout
-            externalSessionManager={sessionManager}
+            externalSessionManager={{ ...manager } as unknown as UseMultiSessionReturn}
             isMultiSessionMode={true}
-            canvasFallback={<p>Fallback</p>}
+            versionInfoSectionProps={versionInfoSectionPropsOf({
+              version: manager.activeSessionId === 's1' ? '1.0.0' : '2.0.0',
+            })}
           />
         </ReadOnlyProvider>
-      </QueryClientProvider>,
+      </QueryClientProvider>
     )
+    const { rerender } = render(renderElement())
 
-    expect(screen.getByText('Fallback')).toBeInTheDocument()
-    expect(screen.getByText('Version 1.0.0')).toBeInTheDocument()
-    expect(screen.queryByTestId('datastructure-canvas')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('property-inspector')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'collapseInfo' }))
+    expect(screen.queryByTestId('versionInfoSection')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('Version 2.0.0'))
+    expect(manager.switchToSession).toHaveBeenCalledWith('s2')
+    rerender(renderElement())
+    expect(screen.queryByTestId('versionInfoSection')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'expandInfo' }))
+    expect(within(screen.getByTestId('versionInfoSection')).getByText('2.0.0')).toBeInTheDocument()
+  })
+
+  it.each([
+    [true, 'readOnlyNotice.inUse'],
+    [false, 'readOnlyNotice.available'],
+  ])('shows a read-only notice for a saved available version (in use: %s)', (inUse, notice) => {
+    renderLayout({
+      versionInfoSectionProps: versionInfoSectionPropsOf({ status: 'AVAILABLE', isInUse: inUse }),
+      savedStatus: 'AVAILABLE',
+    })
+
+    expect(screen.getByText(notice)).toBeInTheDocument()
+  })
+
+  it('shows no read-only notice for a draft', () => {
+    renderLayout({ versionInfoSectionProps: versionInfoSectionPropsOf({ status: 'AVAILABLE' }), savedStatus: 'DRAFT' })
+
+    expect(screen.queryByText(/readOnlyNotice/)).not.toBeInTheDocument()
   })
 })
 
@@ -635,16 +696,6 @@ describe('MultiSessionLayout import after a tab switch', () => {
     ...createMockSession(createMockDiagram([], `Model ${id}`)),
     id,
     name: `Tab ${id}`,
-  })
-
-  const createUnloadedSession = (id: string): DiagramSession => ({
-    id,
-    name: `Tab ${id}`,
-    isLoaded: false,
-    isDirty: false,
-    dirtyFields: new Set(),
-    lastModified: new Date(),
-    created: new Date(),
   })
 
   const createSwitchableSessionManager = (sessions: DiagramSession[], activeSessionId: string) => {
@@ -694,56 +745,8 @@ describe('MultiSessionLayout import after a tab switch', () => {
     return { ...utils, rerenderLayout }
   }
 
-  const selectThingTree = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(screen.getByRole('button', { name: 'import.title' }))
-    await user.click(await screen.findByText('import.standard'))
-    ;(await screen.findByText('FROST')).focus()
-    await user.keyboard('{ArrowRight}')
-    ;(await screen.findByText('ThingTree')).focus()
-    await user.keyboard('{Enter}')
-  }
-
   beforeEach(() => {
     vi.clearAllMocks()
-    publishedStructure.document = undefined
-  })
-
-  it('writes a standard structure into the session it was selected in', async () => {
-    const user = userEvent.setup()
-    const manager = createSwitchableSessionManager([createLoadedSession('s1'), createLoadedSession('s2')], 's1')
-    const { rerenderLayout } = renderWithManager(manager)
-
-    await selectThingTree(user)
-    manager.activeSessionId = 's2'
-    publishedStructure.document = STATION_DOCUMENT
-    rerenderLayout()
-
-    expect(manager.updateSessionDiagram).toHaveBeenCalledTimes(1)
-    const [sessionId, diagram] = manager.updateSessionDiagram.mock.calls[0]
-    expect(sessionId).toBe('s1')
-    expect(diagram.nodes.map((node: DatastructureNode) => node.data.element.name)).toEqual(['Station'])
-    expect(manager.markSessionDirty).toHaveBeenCalledWith('s1', 'model')
-    expect(toast.success).toHaveBeenCalledWith('loaded')
-  })
-
-  it.each([
-    ['removed', [createLoadedSession('s2')]],
-    ['no longer loaded', [createUnloadedSession('s1'), createLoadedSession('s2')]],
-  ])('writes no standard structure and warns when the start session is %s', async (_case, laterSessions) => {
-    const user = userEvent.setup()
-    const manager = createSwitchableSessionManager([createLoadedSession('s1'), createLoadedSession('s2')], 's1')
-    const { rerenderLayout } = renderWithManager(manager)
-
-    await selectThingTree(user)
-    manager.sessions = laterSessions
-    manager.activeSessionId = 's2'
-    publishedStructure.document = STATION_DOCUMENT
-    rerenderLayout()
-
-    expect(manager.updateSessionDiagram).not.toHaveBeenCalled()
-    expect(manager.markSessionDirty).not.toHaveBeenCalled()
-    expect(toast.warning).toHaveBeenCalledWith('targetGone')
-    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it('writes a file into the session the file dialog was opened in', async () => {
@@ -753,8 +756,7 @@ describe('MultiSessionLayout import after a tab switch', () => {
     const manager = createSwitchableSessionManager([createLoadedSession('s1'), createLoadedSession('s2')], 's1')
     const { rerenderLayout } = renderWithManager(manager)
 
-    await user.click(screen.getByRole('button', { name: 'import.title' }))
-    await user.click(await screen.findByText('import.fromFile'))
+    await user.click(screen.getByRole('button', { name: 'importFile' }))
     manager.activeSessionId = 's2'
     rerenderLayout()
     fireEvent.change(screen.getByTestId('diagram-file-input'), {
@@ -775,8 +777,7 @@ describe('MultiSessionLayout import after a tab switch', () => {
     const manager = createSwitchableSessionManager([createLoadedSession('s1')], 's1')
     const { rerenderLayout } = renderWithManager(manager)
 
-    await user.click(screen.getByRole('button', { name: 'import.title' }))
-    await user.click(await screen.findByText('import.fromFile'))
+    await user.click(screen.getByRole('button', { name: 'importFile' }))
     fireEvent.change(screen.getByTestId('diagram-file-input'), {
       target: { files: [new File(['{}'], 'model.json', { type: 'application/json' })] },
     })
@@ -795,8 +796,7 @@ describe('MultiSessionLayout import after a tab switch', () => {
     const manager = createSwitchableSessionManager([createLoadedSession('s1'), createLoadedSession('s2')], 's1')
     const { rerenderLayout } = renderWithManager(manager)
 
-    await user.click(screen.getByRole('button', { name: 'import.title' }))
-    await user.click(await screen.findByText('import.fromFile'))
+    await user.click(screen.getByRole('button', { name: 'importFile' }))
     fireEvent.change(screen.getByTestId('diagram-file-input'), {
       target: { files: [new File(['{}'], 'model.json', { type: 'application/json' })] },
     })
@@ -829,8 +829,7 @@ describe('MultiSessionLayout import after a tab switch', () => {
       const manager = createSwitchableSessionManager([startSession, createLoadedSession('s2')], 's1')
       const { rerenderLayout } = renderWithManager(manager)
 
-      await user.click(screen.getByRole('button', { name: 'import.title' }))
-      await user.click(await screen.findByText('import.fromFile'))
+      await user.click(screen.getByRole('button', { name: 'importFile' }))
       fireEvent.change(screen.getByTestId('diagram-file-input'), {
         target: { files: [new File(['{}'], 'model.json', { type: 'application/json' })] },
       })
@@ -848,21 +847,6 @@ describe('MultiSessionLayout import after a tab switch', () => {
     },
   )
 
-  it('writes no standard structure and shows no warning when it arrives after the editor became read-only', async () => {
-    const user = userEvent.setup()
-    const manager = createSwitchableSessionManager([createLoadedSession('s1')], 's1')
-    const { rerenderLayout } = renderWithManager(manager)
-
-    await selectThingTree(user)
-    publishedStructure.document = STATION_DOCUMENT
-    rerenderLayout(true)
-
-    expect(manager.updateSessionDiagram).not.toHaveBeenCalled()
-    expect(manager.markSessionDirty).not.toHaveBeenCalled()
-    expect(toast.warning).not.toHaveBeenCalled()
-    expect(toast.success).not.toHaveBeenCalled()
-  })
-
   it('adds no file when the import question is answered after the editor became read-only', async () => {
     const user = userEvent.setup()
     const imported = createMockDiagram([createSampleNode('node-1', 'ImportedClass')], 'ImportedModel')
@@ -877,8 +861,7 @@ describe('MultiSessionLayout import after a tab switch', () => {
     const manager = createSwitchableSessionManager([startSession], 's1')
     const { rerenderLayout } = renderWithManager(manager)
 
-    await user.click(screen.getByRole('button', { name: 'import.title' }))
-    await user.click(await screen.findByText('import.fromFile'))
+    await user.click(screen.getByRole('button', { name: 'importFile' }))
     fireEvent.change(screen.getByTestId('diagram-file-input'), {
       target: { files: [new File(['{}'], 'model.json', { type: 'application/json' })] },
     })

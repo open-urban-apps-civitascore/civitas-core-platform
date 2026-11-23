@@ -14,9 +14,7 @@ import {
 import { cn } from '@/lib/utils'
 
 import { useHorizontalScroll } from '../../hooks/use-horizontal-scroll'
-import type { DatastructureDiagram, MergeStructurePayload } from '../../types/diagram'
 import type { DiagramSession, RemoveTabAction } from '../../types/session'
-import { ImportMenu } from './ImportMenu'
 import { NewVersionMenu } from './NewVersionMenu'
 
 interface TabProps {
@@ -87,16 +85,12 @@ interface TabBarProps {
   sessions: DiagramSession[]
   activeSessionId: string | null
   isMultiSessionMode: boolean
-  isActiveSessionLoaded: boolean
   isNewVersionDisabled: boolean
   onStartEmptyVersion?: () => void
   onSelectSession: (sessionId: string) => void
-  onImportClick?: () => void
   onExportSession?: (sessionId: string) => void
   getRemoveAction?: (sessionId: string) => RemoveTabAction | null
   isRemoveDisabled: boolean
-  getSessionDiagram: (sessionId: string) => DatastructureDiagram | null
-  mergeStructureIntoSession: (sessionId: string, payload: MergeStructurePayload) => boolean
 }
 
 export const TabBar: React.FC<TabBarProps> = props => {
@@ -104,16 +98,12 @@ export const TabBar: React.FC<TabBarProps> = props => {
     sessions,
     activeSessionId,
     isMultiSessionMode,
-    isActiveSessionLoaded,
     isNewVersionDisabled,
     onStartEmptyVersion,
     onSelectSession,
-    onImportClick,
     onExportSession,
     getRemoveAction,
     isRemoveDisabled,
-    getSessionDiagram,
-    mergeStructureIntoSession,
   } = props
   const t = useTranslations('datastructureEditor')
   const hasTabMenu = Boolean(onExportSession || getRemoveAction)
@@ -203,17 +193,6 @@ export const TabBar: React.FC<TabBarProps> = props => {
 
       {/* Fill remaining space */}
       <div className="flex-1 bg-gray-50" />
-
-      {/* Actions */}
-      <div className="flex items-center gap-1 px-2">
-        {/* A file and the standard structures share one menu: both bring a structure in. */}
-        <ImportMenu
-          onImportFile={onImportClick}
-          isDisabled={!isActiveSessionLoaded}
-          getSessionDiagram={getSessionDiagram}
-          mergeStructureIntoSession={mergeStructureIntoSession}
-        />
-      </div>
     </div>
   )
 }

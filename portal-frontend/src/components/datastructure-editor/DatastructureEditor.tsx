@@ -1,13 +1,15 @@
 'use client'
 import '@xyflow/react/dist/style.css'
 
-import { JSX, ReactNode } from 'react'
+import { JSX } from 'react'
 
 import { cn } from '@/lib/utils'
+import type { DatastructureStatusType } from '@/types/datastructures'
 
+import type { VersionInfoSectionProps } from './components/info-panel/VersionInfoSection'
 import { MultiSessionLayout } from './components/layout/MultiSessionLayout'
 import { ReadOnlyProvider } from './hooks/use-read-only'
-import { RemoveTabAction, UseMultiSessionReturn } from './types/session'
+import { ActiveSessionState, RemoveTabAction, UseMultiSessionReturn } from './types/session'
 
 interface DatastructureEditorProps {
   className?: string
@@ -15,14 +17,17 @@ interface DatastructureEditorProps {
   isMultiSessionMode?: boolean
   modelSessionManager?: UseMultiSessionReturn
   placeHolder?: JSX.Element
-  toolbarContent?: ReactNode
   onImportFromDatastructure?: () => void
   dataStructureName?: string
   versionName?: string | null
   getVersionName?: (sessionId: string) => string | null
   datastructureId?: string
   canExportDiagram?: boolean
-  canvasFallback?: ReactNode
+  versionInfoSectionProps?: VersionInfoSectionProps
+  savedStatus?: DatastructureStatusType
+  activeSessionState?: ActiveSessionState
+  onRetry?: () => void
+  hasBottomBar?: boolean
   isActiveSessionReadOnly?: boolean
   onStartEmptyVersion?: () => void
   getRemoveAction?: (sessionId: string) => RemoveTabAction | null
@@ -35,14 +40,17 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
     isMultiSessionMode = true,
     modelSessionManager,
     placeHolder,
-    toolbarContent,
     onImportFromDatastructure,
     dataStructureName,
     versionName,
     getVersionName,
     datastructureId,
     canExportDiagram,
-    canvasFallback,
+    versionInfoSectionProps,
+    savedStatus,
+    activeSessionState,
+    onRetry,
+    hasBottomBar,
     isActiveSessionReadOnly,
     onStartEmptyVersion,
     getRemoveAction,
@@ -57,13 +65,16 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
             isMultiSessionMode={isMultiSessionMode}
             canExportDiagram={canExportDiagram}
             placeHolder={placeHolder}
-            toolbarContent={toolbarContent}
             onImportFromDatastructure={onImportFromDatastructure}
             dataStructureName={dataStructureName}
             versionName={versionName}
             getVersionName={getVersionName}
             datastructureId={datastructureId}
-            canvasFallback={canvasFallback}
+            versionInfoSectionProps={versionInfoSectionProps}
+            savedStatus={savedStatus}
+            activeSessionState={activeSessionState}
+            onRetry={onRetry}
+            hasBottomBar={hasBottomBar}
             isActiveSessionReadOnly={isActiveSessionReadOnly}
             onStartEmptyVersion={onStartEmptyVersion}
             getRemoveAction={getRemoveAction}
