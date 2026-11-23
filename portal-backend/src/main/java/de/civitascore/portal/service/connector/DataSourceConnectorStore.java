@@ -40,8 +40,8 @@ public class DataSourceConnectorStore {
 
   private static final String FALLBACK_NAME = "datasource";
   private static final String API_CALLS = "apiCalls";
-  private static final String API_CALL_ID = "id";
-  private static final String API_CALL_VERSION = "dataStructureVersionId";
+  static final String API_CALL_ID = "id";
+  static final String API_CALL_VERSION = "dataStructureVersionId";
 
   private final ModelRegistryGateway modelRegistryGateway;
   private final TextEncryptor textEncryptor;
@@ -221,9 +221,7 @@ public class DataSourceConnectorStore {
       }
       DataStructureVersion version =
           versionId == null ? null : versions.get(UUID.fromString(versionId.toString()));
-      if (version == null) {
-        fields.remove(ConnectorJson.ELEMENT);
-      } else {
+      if (version != null) {
         fields.put(ConnectorJson.ELEMENT, version.getModelUrn());
       }
       stamped.add(fields);

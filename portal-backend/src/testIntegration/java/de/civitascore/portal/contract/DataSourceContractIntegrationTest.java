@@ -33,6 +33,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.skyscreamer.jsonassert.Customization;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
@@ -1168,6 +1169,27 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
           .containsExactlyElementsOf(ids);
       assertThat((String) JsonPath.read(renamed, "$.connector.apiCalls[0].name"))
           .isEqualTo("archive v2");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not-a-uuid", "00000000-0000-4000-8000-000000000000"})
+    @DisplayName("refuses an API call id that is no UUID or that the Data source does not have")
+    void aBadApiCallIdIsRefused(String badId) {
+      String id =
+          JsonPath.read(
+              create(versionWithModel(DataStructureVersionStatus.AVAILABLE).getId()), "$.id");
+
+      ResponseEntity<String> response =
+          send(
+              HttpMethod.PATCH,
+              DATASOURCES_ENDPOINT + "/" + id,
+              """
+              { "connector": { "apiCalls": [
+                  { "id": "%s", "name": "archive", "path": "/archive" } ] } }
+              """
+                  .formatted(badId));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test

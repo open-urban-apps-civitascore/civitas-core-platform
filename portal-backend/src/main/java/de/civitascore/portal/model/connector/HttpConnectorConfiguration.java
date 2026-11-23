@@ -298,8 +298,8 @@ public record HttpConnectorConfiguration(
               description =
                   "Identifier of the API call, which a source node of a pipeline refers to. The"
                       + " server assigns it on save and keeps it across renames. A new API call"
-                      + " comes without one; an API call without one takes the identifier of the"
-                      + " stored API call with the same name.",
+                      + " comes without one. Only when a save sends no identifier at all, each"
+                      + " API call takes the identifier of the stored API call with the same name.",
               example = "5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa")
           @Pattern(regexp = API_CALL_ID, message = "'id' must be a UUID") String id,
       @Schema(

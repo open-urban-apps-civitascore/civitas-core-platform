@@ -149,7 +149,9 @@ public class DataSourceConnectionTestService {
     if (tree.get("apiCalls") instanceof ArrayNode calls) {
       calls.forEach(call -> {
         if (call instanceof ObjectNode fields) {
-          fields.remove(List.of("id", "dataStructureVersionId"));
+          fields.remove(
+              List.of(
+                  DataSourceConnectorStore.API_CALL_ID, DataSourceConnectorStore.API_CALL_VERSION));
         }
       });
     }
