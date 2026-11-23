@@ -6,7 +6,10 @@ import {
   diagramFromJsonSchema,
   SchemaImportError,
 } from '@/components/datastructure-editor/services/jsonSchemaImportService'
-import { buildDatastructureModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
+import {
+  buildDatastructureModelPayload,
+  type DatastructureModelPayload,
+} from '@/components/datastructure-editor/services/modelUploadService'
 import type { Translate } from '@/components/datastructure-editor/services/rootFailureMessage'
 import { createEmptySession } from '@/components/datastructure-editor/services/sessionService'
 import { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
@@ -22,6 +25,7 @@ import {
   DatastructureFormData,
   DatastructuresListData,
   DatastructureStatusType,
+  DatastructureStyles,
   DatastructureVersion,
   DatastructureVersionFormAvailableSchema,
   DatastructureVersionFormData,
@@ -106,6 +110,7 @@ export const mapDatastructureVersionFormToApiData = (
   version: DatastructureVersionFormData,
   sessionDiagram: DatastructureDiagram | null,
   model: Record<string, unknown> | null,
+  styles: DatastructureStyles | null,
   existingImportedStructureUrns: string[] = [],
 ): DatastructureVersionPutData => {
   return {
@@ -114,7 +119,7 @@ export const mapDatastructureVersionFormToApiData = (
     dataStructureVersionStatus: version.dataStructureVersionStatus,
     modelName: version.modelName,
     model,
-    styles: sessionDiagram,
+    styles,
     // Derived from the diagram, like the model document: the import happens there, and this makes
     // the provenance readable without opening the editor.
     // A save without a diagram changes no content, so it keeps the pins the version has.
@@ -175,27 +180,27 @@ export const getDatastructureFieldOptions = (
 }
 
 type ValidatedVersionModel =
-  | { success: true; model: Record<string, unknown> | null }
+  | { success: true; model: Record<string, unknown> | null; styles: DatastructureStyles | null }
   | { success: false; reason: 'export'; failure: RootResolutionFailure }
   | { success: false; reason: 'schema' }
 
 export const buildValidatedVersionModel = (diagram: DatastructureDiagram | null): ValidatedVersionModel => {
-  if (!diagram || diagram.nodes.length === 0) return { success: true, model: null }
+  if (!diagram || diagram.nodes.length === 0) return { success: true, model: null, styles: null }
 
-  let model: Record<string, unknown>
+  let payload: DatastructureModelPayload
   try {
-    model = buildDatastructureModelPayload(diagram).model
+    payload = buildDatastructureModelPayload(diagram)
   } catch (error) {
     if (!(error instanceof SchemaExportError)) throw error
     return { success: false, reason: 'export', failure: error.failure }
   }
   // The frontend guarantees a schema-valid payload to the schema-agnostic backend.
-  const validated = DataStructureDraftSchema.safeParse(model)
+  const validated = DataStructureDraftSchema.safeParse(payload.model)
   if (!validated.success) {
-    console.error('DataStructure model failed CORE schema validation:', validated.error.issues, model)
+    console.error('DataStructure model failed CORE schema validation:', validated.error.issues, payload.model)
     return { success: false, reason: 'schema' }
   }
-  return { success: true, model }
+  return { success: true, model: payload.model, styles: payload.styles }
 }
 
 export const versionStatusChangeErrorMessage = (error: unknown, tVersions: Translate, tCommon: Translate): string => {

@@ -357,7 +357,9 @@ describe('mapDatastructureVersionFormToApiData', () => {
     const diagram = emptyDiagram()
     const model = { $id: 'http://civitas.org/model/test', type: 'object', properties: {} }
 
-    const result = mapDatastructureVersionFormToApiData(formData, diagram, model)
+    const styles = { viewport: { x: 1, y: 2, zoom: 3 }, nodePositions: { Alpha: { x: 10, y: 20 } } }
+
+    const result = mapDatastructureVersionFormToApiData(formData, diagram, model, styles)
 
     // The registry owns the version, so the client does not send one.
     expect(result).toEqual({
@@ -366,7 +368,7 @@ describe('mapDatastructureVersionFormToApiData', () => {
       dataStructureVersionStatus: formData.dataStructureVersionStatus,
       modelName: formData.modelName,
       model,
-      styles: diagram,
+      styles,
       importedStructureUrns: [],
     })
   })
@@ -385,7 +387,7 @@ describe('mapDatastructureVersionFormToApiData', () => {
     ]
     const diagram = { ...emptyDiagram(), importedStructures: imported }
 
-    const result = mapDatastructureVersionFormToApiData(formData, diagram, null)
+    const result = mapDatastructureVersionFormToApiData(formData, diagram, null, null)
 
     // Derived from the diagram, like the model document — the pin carries the version, because a
     // later version of a structure must leave this one untouched.
@@ -406,11 +408,12 @@ describe('mapDatastructureVersionFormToApiData', () => {
     )
 
     const persisted = JSON.parse(
-      JSON.stringify(mapDatastructureVersionFormToApiData(createVersionFormData(), moved, null)),
+      JSON.stringify(
+        mapDatastructureVersionFormToApiData(createVersionFormData(), moved, exportToJsonSchema(moved), null),
+      ),
     )
 
-    const names = persisted.styles.nodes[0].data.element.attributes.map((attribute: { name: string }) => attribute.name)
-    expect(names).toEqual(['model', 'id', 'name'])
+    expect(Object.keys(persisted.model.$defs.Sensor.properties)).toEqual(['model', 'id', 'name'])
   })
 
   it('keeps cardinality and role of the part of a composition through save and load', () => {
@@ -421,7 +424,9 @@ describe('mapDatastructureVersionFormToApiData', () => {
     )
 
     const persisted = JSON.parse(
-      JSON.stringify(mapDatastructureVersionFormToApiData(createVersionFormData(), drawn, exportToJsonSchema(drawn))),
+      JSON.stringify(
+        mapDatastructureVersionFormToApiData(createVersionFormData(), drawn, exportToJsonSchema(drawn), null),
+      ),
     )
     const loaded = buildSessionFromVersion(createVersionDetail({ modelName: 'Stations', model: persisted.model }))
 
@@ -431,10 +436,16 @@ describe('mapDatastructureVersionFormToApiData', () => {
     })
   })
 
+  it('sends no styles when the save carries no diagram', () => {
+    const result = mapDatastructureVersionFormToApiData(createVersionFormData(), null, null, null)
+
+    expect(result.styles).toBeNull()
+  })
+
   it('keeps the stored pins when the save carries no diagram', () => {
     const pinned = ['urn:core:platform:civitas:datastructure:frost:9cc6ed95-0f8b-8ace-ab6e-83cdee87b3dd:1.0.0']
 
-    const result = mapDatastructureVersionFormToApiData(createVersionFormData(), null, null, pinned)
+    const result = mapDatastructureVersionFormToApiData(createVersionFormData(), null, null, null, pinned)
 
     expect(result.importedStructureUrns).toEqual(pinned)
   })
@@ -639,7 +650,7 @@ describe('buildSessionFromVersion', () => {
   })
 })
 
-describe('root designation round-trip through persisted styles', () => {
+describe('root designation round-trip through the saved model', () => {
   it('keeps the isRoot flag across save payload and session rebuild', () => {
     const flagged = {
       id: 'node-a',
@@ -681,6 +692,7 @@ describe('root designation round-trip through persisted styles', () => {
       },
       diagram,
       exportToJsonSchema(diagram),
+      null,
     )
     // The designation must survive JSON.
     const persisted = JSON.parse(JSON.stringify(payload)) as { model: Record<string, unknown> }
@@ -789,11 +801,11 @@ describe('the exported model survives a save/rehydrate round-trip', () => {
     diagram: DatastructureDiagram,
     edit: (diagram: DatastructureDiagram) => DatastructureDiagram = noEdit,
   ) => {
-    const before = buildDatastructureModelPayload(diagram).model
+    const { model: before, styles } = buildDatastructureModelPayload(diagram)
     const form = { ...formOf(), modelName: diagram.name }
-    const persisted = JSON.parse(JSON.stringify(mapDatastructureVersionFormToApiData(form, diagram, before)))
+    const persisted = JSON.parse(JSON.stringify(mapDatastructureVersionFormToApiData(form, diagram, before, styles)))
     const rehydrated = buildSessionFromVersion(persisted as DatastructureVersion).diagram
-    return { before, after: buildDatastructureModelPayload(edit(rehydrated)).model }
+    return { before, after: buildDatastructureModelPayload(edit(rehydrated)).model, rehydrated }
   }
 
   it.each(datastructureFixtures)('$label exports an equivalent model after rehydration', ({ diagram }) => {
@@ -852,6 +864,35 @@ describe('the exported model survives a save/rehydrate round-trip', () => {
     return fixture.diagram
   }
 
+  it('keeps the positions and the viewport across the round-trip', () => {
+    const source = { ...fixtureNamed('composition'), viewport: { x: 10, y: 20, zoom: 2 } }
+    source.nodes = source.nodes.map((node, index) => ({ ...node, position: { x: 100 * (index + 1), y: 7 } }))
+
+    const { rehydrated } = roundTrip(source)
+
+    expect(rehydrated.viewport).toEqual({ x: 10, y: 20, zoom: 2 })
+    expect(rehydrated.nodes.map(node => node.position)).toEqual(source.nodes.map(node => node.position))
+  })
+
+  it('keeps the positions of two classes with the same name', () => {
+    const [first, second] = [cls('a', 'Same', []), cls('b', 'Same', [])]
+    const source = {
+      ...diagram('Struct', [first, second], []),
+      nodes: [
+        { ...first, position: { x: 11, y: 12 } },
+        { ...second, position: { x: 21, y: 22 } },
+      ],
+    } as unknown as DatastructureDiagram
+    source.nodes[0].data.element.isRoot = true
+
+    const { rehydrated } = roundTrip(source)
+
+    expect(rehydrated.nodes.map(node => node.position)).toEqual([
+      { x: 11, y: 12 },
+      { x: 21, y: 22 },
+    ])
+  })
+
   it('moving a node changes no part of the exported model', () => {
     const moveFirstNode = (diagram: DatastructureDiagram): DatastructureDiagram => ({
       ...diagram,
@@ -899,16 +940,16 @@ describe('buildValidatedVersionModel', () => {
     vi.restoreAllMocks()
   })
 
-  it('returns the exported model of a valid diagram', () => {
-    expect(buildValidatedVersionModel(validDiagram)).toEqual({
-      success: true,
-      model: buildDatastructureModelPayload(validDiagram).model,
-    })
+  it('returns the exported model and styles of a valid diagram', () => {
+    const { model, styles } = buildDatastructureModelPayload(validDiagram)
+
+    expect(buildValidatedVersionModel(validDiagram)).toEqual({ success: true, model, styles })
   })
 
-  it('returns no model without a diagram or without nodes', () => {
-    expect(buildValidatedVersionModel(null)).toEqual({ success: true, model: null })
-    expect(buildValidatedVersionModel(diagram('Empty', [], []))).toEqual({ success: true, model: null })
+  it('returns no model and no styles without a diagram or without nodes', () => {
+    const empty = { success: true, model: null, styles: null }
+    expect(buildValidatedVersionModel(null)).toEqual(empty)
+    expect(buildValidatedVersionModel(diagram('Empty', [], []))).toEqual(empty)
   })
 
   it('fails with the root failure when the diagram has no single root', () => {

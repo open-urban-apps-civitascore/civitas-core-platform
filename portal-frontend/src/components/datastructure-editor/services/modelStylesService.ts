@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { DatastructureModelStylesPayloadSchema } from '@/types/datastructures'
+import { DatastructureStylesSchema } from '@/types/datastructures'
 
 import { assignDefKeys } from './jsonSchemaExportService'
 
@@ -14,7 +14,7 @@ export interface ModelStyles {
 const PositionSchema = z.object({ x: z.number(), y: z.number() })
 
 const OldStylesSchema = z.object({
-  viewport: DatastructureModelStylesPayloadSchema.shape.viewport,
+  viewport: DatastructureStylesSchema.shape.viewport,
   nodes: z.array(
     z.object({
       position: PositionSchema,
@@ -37,7 +37,7 @@ const readOldStyles = (styles: z.infer<typeof OldStylesSchema>): ModelStyles => 
 }
 
 export const readModelStyles = (styles: unknown): ModelStyles => {
-  const current = DatastructureModelStylesPayloadSchema.safeParse(styles)
+  const current = DatastructureStylesSchema.safeParse(styles)
   if (current.success) {
     return {
       viewport: current.data.viewport,

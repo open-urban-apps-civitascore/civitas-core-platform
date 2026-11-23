@@ -901,6 +901,20 @@ describe('useDatastructureEditor', () => {
       expect(toast.success).toHaveBeenCalledWith('messages.versionsSaved')
     })
 
+    it('saves the positions by member key and no diagram in the styles', async () => {
+      const { result } = await renderBothLoaded()
+      const positioned = diagram('Model', [cls('Alpha', 'Alpha', [])], [])
+      positioned.nodes[0].position = { x: 11, y: 12 }
+      act(() => {
+        result.current.sessionManager.updateSessionDiagram('v1', positioned)
+        result.current.sessionManager.markSessionDirty('v1', 'model')
+      })
+
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequest.mock.calls[0][0].data).toHaveProperty('styles', { nodePositions: { Alpha: { x: 11, y: 12 } } })
+    })
+
     it('releases a version whose status changed to available without patching it', async () => {
       const { result } = await renderBothLoaded()
       act(() => result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.AVAILABLE))
