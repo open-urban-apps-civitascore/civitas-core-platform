@@ -5,6 +5,7 @@ import static org.assertj.core.groups.Tuple.tuple;
 
 import de.civitascore.portal.config.PortalTestDataFactory;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
+import de.civitascore.portal.model.embedded.DataStructureType;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.embedded.RoleType;
 import de.civitascore.portal.model.embedded.ScopeType;
@@ -120,6 +121,7 @@ class DataStructureControllerIntegrationTest
       assertThat(output.getDescription())
           .as("Description should match input")
           .isEqualTo("A new test data structure");
+      assertThat(output.getType()).isEqualTo(DataStructureType.CUSTOM);
       assertThat(output.getCreatedAt()).as("Created timestamp should be set").isNotNull();
 
       assertThat(response.getHeaders().getLocation())
@@ -409,6 +411,17 @@ class DataStructureControllerIntegrationTest
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(response.getBody().getName()).isEqualTo("Patched with a released version");
       assertThat(response.getBody().getDescription()).isEqualTo(dataStructure.getDescription());
+    }
+
+    @Test
+    void patch_withType_keepsTheTypeOfTheDataStructure() {
+      UUID dataStructureId = createTestEntity();
+
+      performPatch(dataStructureId, Map.of("name", "Patched", "type", "STANDARD"));
+
+      assertThat(dataStructureRepository.findById(dataStructureId))
+          .hasValueSatisfying(dataStructure ->
+              assertThat(dataStructure.getType()).isEqualTo(DataStructureType.CUSTOM));
     }
   }
 

@@ -120,9 +120,8 @@ class EmptyModelMigrationApplicationIntegrationTest extends BaseKeycloakIntegrat
     jdbc.sql(
             """
             INSERT INTO data_structure_versions
-              (id, created_at, data_structure_version_status, data_structure_version_source,
-               version, data_structure_id)
-            VALUES (:id, now(), 'AVAILABLE', 'OWN', :version, :dataStructure)
+              (id, created_at, data_structure_version_status, version, data_structure_id)
+            VALUES (:id, now(), 'AVAILABLE', :version, :dataStructure)
             """)
         .param("id", id)
         .param("version", number)

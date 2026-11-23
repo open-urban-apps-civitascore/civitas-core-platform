@@ -1,5 +1,6 @@
 package de.civitascore.portal.model.output;
 
+import de.civitascore.portal.model.embedded.DataStructureType;
 import de.civitascore.portal.model.output.summary.DataStructureVersionUsageSummaryDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.ArrayList;
@@ -17,6 +18,8 @@ public class DataStructureOutputDTO extends BaseOutputDTO {
 
   @Schema(example = "Schema for traffic sensor readings")
   private String description;
+
+  private DataStructureType type;
 
   private List<DataStructureVersionUsageSummaryDTO> dataStructureVersions = new ArrayList<>();
 

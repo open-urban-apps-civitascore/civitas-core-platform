@@ -1,5 +1,6 @@
 package de.civitascore.portal.model.output.summary;
 
+import de.civitascore.portal.model.embedded.DataStructureType;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -9,4 +10,6 @@ import lombok.EqualsAndHashCode;
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class DataStructureSummaryDTO extends BaseSummaryNamedDTO {}
+public class DataStructureSummaryDTO extends BaseSummaryNamedDTO {
+  private DataStructureType type;
+}

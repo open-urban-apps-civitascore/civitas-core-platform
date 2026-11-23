@@ -9,7 +9,7 @@ import de.civitascore.portal.config.PortalTestDataFactory;
 import de.civitascore.portal.model.embedded.DataSetStatus;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
-import de.civitascore.portal.model.embedded.DataStructureVersionSource;
+import de.civitascore.portal.model.embedded.DataStructureType;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSource;
@@ -376,9 +376,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(output.getDataStructureVersionStatus())
           .as("Status should be set to DRAFT by preProcessCreateInput hook")
           .isEqualTo(DataStructureVersionStatus.DRAFT);
-      assertThat(output.getDataStructureVersionSource())
-          .as("Source is set by the backend, the input does not carry it")
-          .isEqualTo(DataStructureVersionSource.OWN);
+      assertThat(output.getDataStructure().getType()).isEqualTo(DataStructureType.CUSTOM);
       assertThat(membersOf(output)).isNullOrEmpty();
       assertThat(output.getDataStructure().getId())
           .as("DataStructure ID should be set from path variable")
@@ -469,7 +467,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(output.getDescription()).isEqualTo("First version of the test data structure");
       assertThat(output.getDataStructureVersionStatus())
           .isEqualTo(DataStructureVersionStatus.DRAFT);
-      assertThat(output.getDataStructureVersionSource()).isEqualTo(DataStructureVersionSource.OWN);
+      assertThat(output.getDataStructure().getType()).isEqualTo(DataStructureType.CUSTOM);
       assertThat(output.getModelName()).isEqualTo("TestModel1");
       assertThat(output.getStyles().get("color")).isEqualTo("blue");
       assertThat(output.getModel())
