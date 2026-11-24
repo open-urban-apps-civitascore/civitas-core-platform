@@ -10,7 +10,14 @@ import { Input } from '@/components/ui/input'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
 import { getEnumValueNameError, getOtherMemberNames, hasDuplicateMemberNames } from '../../services/elementNameService'
-import type { EnumerationElement } from '../../types/elements'
+import type { EnumerationElement, EnumLiteral } from '../../types/elements'
+
+// A number stays a number if the new name is one; otherwise the export takes the name.
+const valueAfterRename = (previous: EnumLiteral['value'], name: string): EnumLiteral['value'] => {
+  if (typeof previous !== 'number') return undefined
+  const number = Number(name)
+  return name.trim() !== '' && Number.isFinite(number) ? number : undefined
+}
 
 interface EnumerationValuesProps {
   nodeId: string
@@ -41,7 +48,9 @@ export const EnumerationValues = (props: EnumerationValuesProps) => {
 
   const renameValue = (valueId: string, name: string) =>
     updateNode(nodeId, {
-      literals: element.literals.map(literal => (literal.id === valueId ? { ...literal, name } : literal)),
+      literals: element.literals.map(literal =>
+        literal.id === valueId ? { ...literal, name, value: valueAfterRename(literal.value, name) } : literal,
+      ),
     })
 
   const removeValue = (valueId: string) =>

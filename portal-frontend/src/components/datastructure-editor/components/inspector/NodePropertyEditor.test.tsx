@@ -266,4 +266,21 @@ describe('NodePropertyEditor enumeration values', () => {
     expect(screen.getByRole('button', { name: 'Delete value' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Add value' })).toBeDisabled()
   })
+
+  it.each([
+    { from: 'red', value: 'red', to: 'blue', expected: undefined },
+    { from: '1', value: 1, to: '2', expected: 2 },
+    { from: '1', value: 1, to: 'one', expected: undefined },
+  ])('gives $from renamed to $to the value $expected', ({ from, value, to, expected }) => {
+    renderEditor(
+      node({
+        type: 'enumeration',
+        name: 'Status',
+        literals: [{ id: 'l0', name: from, value }],
+      } as Partial<DatastructureElement>),
+    )
+    fireEvent.change(valueField(1), { target: { value: to } })
+
+    expect(updateNode).toHaveBeenCalledWith('node-1', { literals: [{ id: 'l0', name: to, value: expected }] })
+  })
 })
