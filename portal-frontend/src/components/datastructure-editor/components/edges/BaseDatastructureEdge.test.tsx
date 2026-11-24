@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { DatastructureEdge } from '../../types/diagram'
 import { BaseDatastructureEdge, getSelfLoopPath } from './BaseDatastructureEdge'
 
-const renderEdge = (sourcePosition: Position, targetPosition: Position) =>
+const renderEdge = (sourcePosition: Position, targetPosition: Position, type = 'composition') =>
   render(
     <ReactFlowProvider>
       <svg>
@@ -23,7 +23,7 @@ const renderEdge = (sourcePosition: Position, targetPosition: Position) =>
             data: {
               relationship: {
                 id: 'r1',
-                type: 'composition',
+                type,
                 source: 'a',
                 target: 'b',
                 sourceMultiplicity: '0..*',
@@ -59,6 +59,12 @@ describe('BaseDatastructureEdge', () => {
 
     expect(placementOf('0..*')).toEqual({ x: 92, textAnchor: 'end' })
     expect(placementOf('1')).toEqual({ x: 308, textAnchor: 'start' })
+  })
+
+  it('shows no cardinality or role on an inheritance', () => {
+    renderEdge(Position.Right, Position.Left, 'inheritance')
+
+    for (const label of ['0..*', 'parts', '1', 'whole']) expect(screen.queryByText(label)).not.toBeInTheDocument()
   })
 })
 

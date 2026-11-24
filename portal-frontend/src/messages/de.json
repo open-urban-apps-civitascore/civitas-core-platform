@@ -2147,6 +2147,7 @@
         "noCardinality": "–",
         "role": "Rolle",
         "optional": "optional",
+        "cardinalityHint": "Ein Teil gehört zu höchstens einem Ganzen.",
         "roleHint": "Die Rolle ist der Eigenschaftsname im JSON Schema; ohne Rolle gilt der Name des Ziels.",
         "delete": "Beziehung löschen",
         "deleted": "Beziehung gelöscht"

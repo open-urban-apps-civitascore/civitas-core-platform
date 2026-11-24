@@ -8,12 +8,14 @@ import { DEFAULT_RELATIONSHIP_TYPE } from '../../constants/paletteItems'
 import { ActiveDiagramProvider } from '../../hooks/use-active-diagram'
 import { InvalidNodeIdsProvider } from '../../hooks/use-invalid-node-ids'
 import {
+  canRetypeEdge,
   canReverseEdge,
   createEmptyDiagram,
   diagramReducer,
   getDiagramStats,
   getSelectedEdges,
   getSelectedNodes,
+  retypedEdge,
   reversedEdge,
   validateRelationshipConnection,
 } from '../../services/diagramService'
@@ -25,7 +27,7 @@ import type {
   DiagramAction,
   NodeCreationContext,
 } from '../../types/diagram'
-import type { Relationship } from '../../types/elements'
+import type { Relationship, RelationshipType } from '../../types/elements'
 import type { UseMultiSessionReturn } from '../../types/session'
 
 interface ActiveDiagramProviderComponentProps {
@@ -229,6 +231,18 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
     [diagram, dispatch],
   )
 
+  const changeRelationshipType = useCallback(
+    (edgeId: string, type: RelationshipType) => {
+      const edge = diagram.edges.find(candidate => candidate.id === edgeId)
+      if (!edge || !canRetypeEdge(diagram, edge, type)) return
+      dispatch({
+        type: 'SET_EDGES',
+        payload: diagram.edges.map(candidate => (candidate.id === edgeId ? retypedEdge(candidate, type) : candidate)),
+      })
+    },
+    [diagram, dispatch],
+  )
+
   const deleteEdges = useCallback(
     (edgeIds: string[]) => {
       dispatch({ type: 'DELETE_EDGES', payload: edgeIds })
@@ -313,6 +327,7 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       addEdge,
       updateEdge,
       reverseEdge,
+      changeRelationshipType,
       deleteEdges,
       selectEdge,
       selectOnlyEdge,
@@ -346,6 +361,7 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       addEdge,
       updateEdge,
       reverseEdge,
+      changeRelationshipType,
       deleteEdges,
       selectEdge,
       selectOnlyEdge,

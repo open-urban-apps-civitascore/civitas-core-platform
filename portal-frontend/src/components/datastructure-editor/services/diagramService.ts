@@ -261,9 +261,15 @@ export const getSelectedEdges = (diagram: DatastructureDiagram): DatastructureEd
   return diagram.edges.filter(edge => edge.selected)
 }
 
-// Cardinality and role stay at source and target: they belong to the part, not to an element.
+// Drops cardinality and role at both ends.
 export const reversedEdge = (edge: DatastructureEdge): DatastructureEdge => {
-  const relationship = edge.data.relationship
+  const {
+    sourceMultiplicity: _sourceMultiplicity,
+    sourceRole: _sourceRole,
+    targetMultiplicity: _targetMultiplicity,
+    targetRole: _targetRole,
+    ...relationship
+  } = edge.data.relationship
   return {
     ...edge,
     source: edge.target,
@@ -280,6 +286,34 @@ export const reversedEdge = (edge: DatastructureEdge): DatastructureEdge => {
       isDirty: true,
     },
   }
+}
+
+// The element a relationship is read from: the whole of a composition, else the source.
+const readingStartOf = (relationship: Relationship): string =>
+  classifyStructuralEdge(relationship)?.containerId ?? relationship.source
+
+// Reverses the edge when the new type is read the other way round.
+export const retypedEdge = (edge: DatastructureEdge, type: RelationshipType): DatastructureEdge => {
+  const relationship = edge.data.relationship
+  const retyped: DatastructureEdge = {
+    ...edge,
+    type,
+    data: { ...edge.data, relationship: { ...relationship, type }, isDirty: true },
+  }
+  return readingStartOf(retyped.data.relationship) === readingStartOf(relationship) ? retyped : reversedEdge(retyped)
+}
+
+// Whether the edge would be a valid relationship of the given type.
+export const canRetypeEdge = (
+  diagram: DatastructureDiagram,
+  edge: DatastructureEdge,
+  type: RelationshipType,
+): boolean => {
+  const retyped = retypedEdge(edge, type)
+  if (retyped.source === retyped.target && type !== 'composition') return false
+  const sourceType = findNodeById(diagram, retyped.source)?.data.element.type
+  const targetType = findNodeById(diagram, retyped.target)?.data.element.type
+  return !!sourceType && !!targetType && isRelationshipAllowedBetween(sourceType, targetType, type)
 }
 
 // Whether the edge would still be a valid relationship the other way round.

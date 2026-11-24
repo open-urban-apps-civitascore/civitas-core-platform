@@ -8,11 +8,14 @@ import messages from '@/messages/en.json'
 import { ReadOnlyProvider } from '../../hooks/use-read-only'
 import { PropertyInspector } from './PropertyInspector'
 
-let newEdgeId: string | null = null
+let selectedEdge: { id: string } | null = null
 
 vi.mock('../../hooks/use-active-diagram', () => ({
-  useActiveDiagram: () => ({ selectedNode: null, selectedEdge: null, newEdgeId }),
+  useActiveDiagram: () => ({ selectedNode: null, selectedEdge }),
 }))
+
+// Only the open panel is checked, not the form of the relation.
+vi.mock('./EdgePropertyEditor', () => ({ EdgePropertyEditor: () => <div /> }))
 
 const withProviders = (isReadOnly: boolean) => (
   <NextIntlClientProvider locale="en" messages={messages}>
@@ -26,7 +29,7 @@ const renderInspector = (isReadOnly: boolean) => render(withProviders(isReadOnly
 
 describe('PropertyInspector', () => {
   afterEach(() => {
-    newEdgeId = null
+    selectedEdge = null
   })
 
   it.each([false, true])('starts open with read-only %s', isReadOnly => {
@@ -66,13 +69,31 @@ describe('PropertyInspector', () => {
     expect(screen.getByRole('heading', { name: 'Properties' })).toBeInTheDocument()
   })
 
-  it('opens the collapsed panel for a new relation', () => {
-    const { rerender } = renderInspector(false)
+  const collapse = () =>
     fireEvent.click(screen.getByRole('button', { name: messages.datastructureEditor.sidePanel.collapseProperties }))
+  const isOpen = () => screen.queryByRole('heading', { name: 'Properties' }) !== null
 
-    newEdgeId = 'edge-1'
+  it('opens the collapsed panel for each relation that is selected', () => {
+    const { rerender } = renderInspector(false)
+    collapse()
+
+    selectedEdge = { id: 'edge-1' }
+    rerender(withProviders(false))
+    expect(isOpen()).toBe(true)
+
+    collapse()
+    selectedEdge = { id: 'edge-2' }
+    rerender(withProviders(false))
+    expect(isOpen()).toBe(true)
+  })
+
+  it('stays collapsed when it is collapsed while a relation is selected', () => {
+    selectedEdge = { id: 'edge-1' }
+    const { rerender } = renderInspector(false)
+
+    collapse()
     rerender(withProviders(false))
 
-    expect(screen.getByRole('heading', { name: 'Properties' })).toBeInTheDocument()
+    expect(isOpen()).toBe(false)
   })
 })

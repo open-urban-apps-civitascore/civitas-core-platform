@@ -12,7 +12,7 @@ import type {
   DiagramAction,
   NodeCreationContext,
 } from '../types/diagram'
-import type { Relationship } from '../types/elements'
+import type { Relationship, RelationshipType } from '../types/elements'
 
 interface ActiveDiagramContextValue {
   // Current active diagram
@@ -41,6 +41,8 @@ interface ActiveDiagramContextValue {
   updateEdge: (edgeId: string, updates: Partial<Relationship>) => void
   /** Swaps source and target of the edge, if it stays a valid relationship that way. */
   reverseEdge: (edgeId: string) => void
+  /** Changes the type of the relationship and keeps its reading direction, if that is allowed. */
+  changeRelationshipType: (edgeId: string, type: RelationshipType) => void
   deleteEdges: (edgeIds: string[]) => void
   selectEdge: (edgeId: string, isMultiSelect?: boolean) => void
   /** Selects the edge and nothing else. */
@@ -86,6 +88,7 @@ export const useActiveDiagram = (): ActiveDiagramContextValue => {
       addEdge: () => undefined,
       updateEdge: () => {},
       reverseEdge: () => {},
+      changeRelationshipType: () => {},
       deleteEdges: () => {},
       selectEdge: () => {},
       selectOnlyEdge: () => {},

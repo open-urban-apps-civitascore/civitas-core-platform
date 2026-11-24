@@ -2160,6 +2160,7 @@
         "noCardinality": "–",
         "role": "Role",
         "optional": "optional",
+        "cardinalityHint": "A part belongs to at most one whole.",
         "roleHint": "The role is the property name in the JSON Schema; without a role, the name of the target is used.",
         "delete": "Delete relation",
         "deleted": "Relation deleted"

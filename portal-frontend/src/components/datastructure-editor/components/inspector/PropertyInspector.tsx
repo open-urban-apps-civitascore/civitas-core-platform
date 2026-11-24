@@ -18,7 +18,7 @@ interface PropertyInspectorProps {
 }
 
 export const PropertyInspector: React.FC<PropertyInspectorProps> = ({ readOnlyReason, className }) => {
-  const { selectedNode, selectedEdge, newEdgeId } = useActiveDiagram()
+  const { selectedNode, selectedEdge } = useActiveDiagram()
   const { isReadOnly } = useReadOnly()
   const tSidePanel = useTranslations('datastructureEditor.sidePanel')
   const t = useTranslations('datastructureEditor.inspector')
@@ -28,7 +28,7 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({ readOnlyRe
       side="right"
       collapseLabel={tSidePanel('collapseProperties')}
       expandLabel={tSidePanel('expandProperties')}
-      isOpenRequested={newEdgeId !== null}
+      openRequestKey={selectedEdge?.id ?? null}
       className={className}
     >
       <div className="flex items-center gap-2 border-b p-3 pr-10">

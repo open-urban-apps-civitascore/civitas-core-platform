@@ -6,13 +6,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import messages from '@/messages/en.json'
 
-import { reversedEdge } from '../../services/diagramService'
+import { retypedEdge, reversedEdge } from '../../services/diagramService'
 import type { DatastructureDiagram, DatastructureEdge } from '../../types/diagram'
 import type { ElementType, Relationship } from '../../types/elements'
 import { EdgePropertyEditor } from './EdgePropertyEditor'
 
 const updateEdge = vi.fn()
 const reverseEdge = vi.fn()
+const changeRelationshipType = vi.fn()
 const deleteEdges = vi.fn()
 const clearNewEdgeId = vi.fn()
 let isReadOnly = false
@@ -33,7 +34,15 @@ const diagram = {
 } as unknown as DatastructureDiagram
 
 vi.mock('../../hooks/use-active-diagram', () => ({
-  useActiveDiagram: () => ({ diagram, updateEdge, reverseEdge, deleteEdges, newEdgeId, clearNewEdgeId }),
+  useActiveDiagram: () => ({
+    diagram,
+    updateEdge,
+    reverseEdge,
+    changeRelationshipType,
+    deleteEdges,
+    newEdgeId,
+    clearNewEdgeId,
+  }),
 }))
 
 vi.mock('../../hooks/use-read-only', () => ({
@@ -73,6 +82,7 @@ const typeOptions = () => {
 beforeEach(() => {
   updateEdge.mockClear()
   reverseEdge.mockClear()
+  changeRelationshipType.mockClear()
   deleteEdges.mockClear()
   clearNewEdgeId.mockClear()
   newEdgeId = null
@@ -99,7 +109,16 @@ describe('EdgePropertyEditor type', () => {
     fireEvent.click(screen.getByRole('combobox', { name: 'Relation type *' }))
     fireEvent.click(screen.getByRole('option', { name: 'Inheritance' }))
 
-    expect(updateEdge).toHaveBeenCalledWith('edge-1', { type: 'inheritance' })
+    expect(changeRelationshipType).toHaveBeenCalledWith('edge-1', 'inheritance')
+  })
+
+  it.each([
+    ['a composition becomes an inheritance', sensorsOfStation(), 'inheritance', 'Station inherits from Sensor.'],
+    ['an inheritance becomes a composition', sensorInheritsFromStation(), 'composition', 'Sensor contains Station.'],
+  ] as const)('keeps the element that is read first when %s', (_case, shownEdge, type, sentence) => {
+    renderEditor(retypedEdge(shownEdge, type))
+
+    expect(screen.getByText(sentence)).toBeInTheDocument()
   })
 
   it('has no field for a name', () => {
@@ -183,10 +202,12 @@ describe('EdgePropertyEditor direction', () => {
 })
 
 describe('EdgePropertyEditor for a relation of a class to itself', () => {
-  it('offers only composition and cannot swap', () => {
+  it('offers only composition and cannot swap, without explaining another direction', () => {
     renderEditor(edge('Station', 'Station'))
 
-    expect(screen.getByRole('button', { name: 'Swap direction' })).toBeDisabled()
+    const swap = screen.getByRole('button', { name: 'Swap direction' })
+    expect(swap).toBeDisabled()
+    expect(swap.closest('[data-slot="tooltip-trigger"]')).toBeNull()
     expect(typeOptions()).toEqual(['Composition'])
   })
 
@@ -214,13 +235,14 @@ describe('EdgePropertyEditor for a relation of a class to itself', () => {
 })
 
 describe('EdgePropertyEditor composition', () => {
-  it('has only the section of the part, with cardinality, role and the role hint', () => {
+  it('has only the section of the part, with cardinality, role and both hints', () => {
     renderEditor(sensorsOfStation())
 
     expect(screen.getByRole('heading', { name: 'Part · Target' })).toBeInTheDocument()
     expect(screen.queryByText(/Whole · Source/)).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Cardinality' })).toHaveTextContent('–')
     expect(screen.getByLabelText('Role')).toHaveAttribute('placeholder', 'optional')
+    expect(screen.getByText(relation.cardinalityHint)).toBeInTheDocument()
     expect(screen.getByText(relation.roleHint)).toBeInTheDocument()
   })
 

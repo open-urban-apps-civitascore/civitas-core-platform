@@ -10,6 +10,7 @@ import { useMultiSessionManager } from '../../hooks/use-multi-session-manager'
 import { classifyStructuralEdge } from '../../services/containment'
 import { createEmptyDiagram } from '../../services/diagramService'
 import type { DatastructureDiagram, DatastructureNode } from '../../types/diagram'
+import type { Relationship, RelationshipType } from '../../types/elements'
 import type { LoadedDiagramSession, UnloadedDiagramSession, UseMultiSessionReturn } from '../../types/session'
 import { ActiveDiagramProviderComponent } from './ActiveDiagramProvider'
 
@@ -133,11 +134,11 @@ describe('ActiveDiagramProviderComponent when a relationship is drawn', () => {
   })
 })
 
-describe('ActiveDiagramProviderComponent when the direction of a relationship is swapped', () => {
+describe('ActiveDiagramProviderComponent when the direction or type of a relationship changes', () => {
   // A station (node-a) contains sensors (node-b); the quality enumeration (node-q) is a part of the station.
-  const relation = (id: string, source: string, target: string) => ({
+  const relation = (id: string, source: string, target: string, type = 'composition') => ({
     id,
-    type: 'composition',
+    type,
     source,
     target,
     sourceHandle: 'left',
@@ -145,7 +146,7 @@ describe('ActiveDiagramProviderComponent when the direction of a relationship is
     data: {
       relationship: {
         id,
-        type: 'composition',
+        type,
         source,
         target,
         sourceMultiplicity: '0..*',
@@ -157,7 +158,7 @@ describe('ActiveDiagramProviderComponent when the direction of a relationship is
     },
   })
 
-  const reverse = (edgeId: string) => {
+  const apply = (change: (current: ReturnType<typeof useActiveDiagram>) => void) => {
     const session: LoadedDiagramSession = {
       id: 'version-1',
       name: 'Version 1.0.0',
@@ -177,7 +178,12 @@ describe('ActiveDiagramProviderComponent when the direction of a relationship is
             data: { element: { id: 'q', name: 'Quality', type: 'enumeration', literals: [] } },
           },
         ] as unknown as DatastructureNode[],
-        edges: [relation('e1', 'node-b', 'node-a'), relation('e2', 'node-q', 'node-a')] as never,
+        // The sensor inherits from the station (e3).
+        edges: [
+          relation('e1', 'node-b', 'node-a'),
+          relation('e2', 'node-q', 'node-a'),
+          relation('e3', 'node-b', 'node-a', 'inheritance'),
+        ] as never,
       },
     }
     const sessionManager = {
@@ -189,23 +195,53 @@ describe('ActiveDiagramProviderComponent when the direction of a relationship is
     } as unknown as UseMultiSessionReturn
     const { result } = renderWithSessionManager(sessionManager)
 
-    act(() => result.current.reverseEdge(edgeId))
+    act(() => change(result.current))
 
     return vi.mocked(sessionManager.updateSessionDiagram).mock.calls[0]?.[1] as DatastructureDiagram | undefined
   }
 
-  it('swaps source and target with their handles and keeps cardinality and role at the part', () => {
+  const reverse = (edgeId: string) => apply(current => current.reverseEdge(edgeId))
+  const retype = (edgeId: string, type: RelationshipType) =>
+    apply(current => current.changeRelationshipType(edgeId, type))
+  const endsOf = (relationship: Relationship) => {
+    const { sourceMultiplicity, sourceRole, targetMultiplicity, targetRole } = relationship
+    return { sourceMultiplicity, sourceRole, targetMultiplicity, targetRole }
+  }
+  const noEnds = {
+    sourceMultiplicity: undefined,
+    sourceRole: undefined,
+    targetMultiplicity: undefined,
+    targetRole: undefined,
+  }
+
+  it('swaps source and target with their handles and drops cardinality and role', () => {
     const edge = reverse('e1')!.edges[0]
 
     expect(edge).toMatchObject({ source: 'node-a', target: 'node-b', sourceHandle: 'right', targetHandle: 'left' })
-    expect(edge.data!.relationship).toMatchObject({
-      source: 'node-a',
-      target: 'node-b',
-      sourceMultiplicity: '0..*',
-      sourceRole: 'sensors',
-      targetMultiplicity: '1',
-      targetRole: 'station',
-    })
+    expect(edge.data!.relationship).toMatchObject({ source: 'node-a', target: 'node-b' })
+    expect(endsOf(edge.data!.relationship)).toEqual(noEnds)
+  })
+
+  it('keeps the reading direction when a composition becomes an inheritance', () => {
+    // The station contains the sensor; as an inheritance, the station inherits from the sensor.
+    const edge = retype('e1', 'inheritance')!.edges[0]
+
+    expect(edge).toMatchObject({ type: 'inheritance', source: 'node-a', target: 'node-b' })
+    expect(edge.data!.relationship).toMatchObject({ type: 'inheritance', source: 'node-a', target: 'node-b' })
+    expect(endsOf(edge.data!.relationship)).toEqual(noEnds)
+  })
+
+  it('keeps the reading direction when an inheritance becomes a composition', () => {
+    // The sensor inherits from the station; as a composition, the sensor contains the station.
+    const edge = retype('e3', 'composition')!.edges.find(candidate => candidate.id === 'e3')!
+
+    expect(edge).toMatchObject({ type: 'composition', source: 'node-a', target: 'node-b' })
+    expect(classifyStructuralEdge(edge.data!.relationship)).toMatchObject({ containerId: 'node-b', partId: 'node-a' })
+  })
+
+  it('leaves an edge unchanged when the new type is not allowed in the reading direction', () => {
+    // As an inheritance, the station would inherit from the quality enumeration.
+    expect(retype('e2', 'inheritance')).toBeUndefined()
   })
 
   it('leaves an edge unchanged when the other direction is not allowed', () => {

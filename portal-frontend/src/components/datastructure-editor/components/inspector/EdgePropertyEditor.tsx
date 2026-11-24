@@ -17,7 +17,7 @@ import { RELATIONSHIP_PALETTE_ITEMS } from '../../constants/paletteItems'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
 import { classifyStructuralEdge } from '../../services/containment'
-import { canReverseEdge, findNodeById, isRelationshipAllowedBetween } from '../../services/diagramService'
+import { canRetypeEdge, canReverseEdge, findNodeById } from '../../services/diagramService'
 import type { DatastructureEdge } from '../../types/diagram'
 import type { RelationshipType } from '../../types/elements'
 
@@ -37,7 +37,8 @@ interface EdgePropertyEditorProps {
 }
 
 export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge, isNavigationVisible = false }) => {
-  const { diagram, updateEdge, reverseEdge, deleteEdges, newEdgeId, clearNewEdgeId } = useActiveDiagram()
+  const { diagram, updateEdge, reverseEdge, changeRelationshipType, deleteEdges, newEdgeId, clearNewEdgeId } =
+    useActiveDiagram()
   const { isReadOnly } = useReadOnly()
   const t = useTranslations('datastructureEditor.inspector.relation')
 
@@ -57,19 +58,11 @@ export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge, is
   const fromName = nameOf(from)
   const toName = nameOf(to)
 
-  // The current type is kept even when disallowed, so a legacy edge does not read as another type.
-  const sourceType = findNodeById(diagram, edge.source)?.data.element.type
-  const targetType = findNodeById(diagram, edge.target)?.data.element.type
   const isSelfRelation = edge.source === edge.target
-  const isTypeAllowed = (type: RelationshipType) =>
-    (!isSelfRelation || type === 'composition') &&
-    !!sourceType &&
-    !!targetType &&
-    isRelationshipAllowedBetween(sourceType, targetType, type)
-  const typeOptions =
-    sourceType && targetType
-      ? RELATIONSHIP_TYPES.filter(type => type === relationship.type || isTypeAllowed(type))
-      : RELATIONSHIP_TYPES
+  // The current type stays offered, also when it is not allowed.
+  const typeOptions = RELATIONSHIP_TYPES.filter(
+    type => type === relationship.type || canRetypeEdge(diagram, edge, type),
+  )
   const isReversible = canReverseEdge(diagram, edge)
   // An imported cardinality such as 2..* stays selectable.
   const storedCardinality = relationship.sourceMultiplicity
@@ -80,8 +73,8 @@ export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge, is
       : offeredCardinalities
 
   const handleTypeChange = useCallback(
-    (type: string) => updateEdge(edge.id, { type: type as RelationshipType }),
-    [edge.id, updateEdge],
+    (type: string) => changeRelationshipType(edge.id, type as RelationshipType),
+    [edge.id, changeRelationshipType],
   )
 
   const handleTypeOpenChange = useCallback(
@@ -184,13 +177,18 @@ export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge, is
                 </span>
               </div>
             </div>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                {/* A disabled button gets no pointer events. */}
-                {isReversible ? swapButton : <span tabIndex={0}>{swapButton}</span>}
-              </TooltipTrigger>
-              <TooltipContent>{isReversible ? t('swap') : t('swapNotAllowed')}</TooltipContent>
-            </Tooltip>
+            {/* A relation to itself has no other direction to explain. */}
+            {isSelfRelation ? (
+              swapButton
+            ) : (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  {/* A disabled button gets no pointer events. */}
+                  {isReversible ? swapButton : <span tabIndex={0}>{swapButton}</span>}
+                </TooltipTrigger>
+                <TooltipContent>{isReversible ? t('swap') : t('swapNotAllowed')}</TooltipContent>
+              </Tooltip>
+            )}
           </div>
           <p className="text-xs text-muted-foreground">
             {isInheritance
@@ -238,6 +236,7 @@ export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge, is
               />
             </div>
           </div>
+          <p className="text-xs text-muted-foreground">{t('cardinalityHint')}</p>
           <p className="text-xs text-muted-foreground">{t('roleHint')}</p>
         </section>
       )}

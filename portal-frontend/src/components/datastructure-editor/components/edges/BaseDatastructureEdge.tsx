@@ -4,6 +4,7 @@ import { type EdgeProps, getBezierPath, Position, useInternalNode } from '@xyflo
 import React from 'react'
 
 import { RELATIONSHIP_STYLES, SELECTED_EDGE_COLOR } from '../../constants/edgeStyles'
+import { classifyStructuralEdge } from '../../services/containment'
 import type { DatastructureEdge } from '../../types/diagram'
 import type { RelationshipType } from '../../types/elements'
 
@@ -89,6 +90,8 @@ export const BaseDatastructureEdge: React.FC<BaseDatastructureEdgeProps> = ({
 
   const style = RELATIONSHIP_STYLES[relationshipType]
   const relationship = data?.relationship
+  // Only a part has a cardinality and a role.
+  const hasEndLabels = !!relationship && classifyStructuralEdge(relationship) !== null
 
   const sourceLabel = endLabelPlacement(sourceX, sourcePosition)
   const targetLabel = endLabelPlacement(targetX, targetPosition)
@@ -118,7 +121,7 @@ export const BaseDatastructureEdge: React.FC<BaseDatastructureEdgeProps> = ({
       />
 
       {/* Source multiplicity label */}
-      {relationship?.sourceMultiplicity && (
+      {hasEndLabels && relationship?.sourceMultiplicity && (
         <text
           x={sourceLabel.x}
           y={sourceY - 6}
@@ -153,7 +156,7 @@ export const BaseDatastructureEdge: React.FC<BaseDatastructureEdgeProps> = ({
       )}
 
       {/* Target multiplicity label */}
-      {relationship?.targetMultiplicity && (
+      {hasEndLabels && relationship?.targetMultiplicity && (
         <text
           x={targetLabel.x}
           y={targetY - 6}
@@ -170,7 +173,7 @@ export const BaseDatastructureEdge: React.FC<BaseDatastructureEdgeProps> = ({
       )}
 
       {/* Source role label */}
-      {relationship?.sourceRole && (
+      {hasEndLabels && relationship?.sourceRole && (
         <text
           x={sourceLabel.x}
           y={sourceY + 14}
@@ -187,7 +190,7 @@ export const BaseDatastructureEdge: React.FC<BaseDatastructureEdgeProps> = ({
       )}
 
       {/* Target role label */}
-      {relationship?.targetRole && (
+      {hasEndLabels && relationship?.targetRole && (
         <text
           x={targetLabel.x}
           y={targetY + 14}
