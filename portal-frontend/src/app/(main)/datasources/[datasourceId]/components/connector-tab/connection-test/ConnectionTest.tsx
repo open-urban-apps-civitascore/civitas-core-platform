@@ -22,12 +22,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
 import { DatasourceFormDraft } from '@/types/datasources'
 import { HttpApiCallForm } from '@/types/httpApiCalls'
-import {
-  hasMaskedSecret,
-  isApiCallIncomplete,
-  isOnlyContentTypeMissing,
-  toConnectionTestInput,
-} from '@/utils/connectionTest'
+import { findApiCallGap, hasMaskedSecret, toConnectionTestInput } from '@/utils/connectionTest'
 import { toConnectionTestProblem } from '@/utils/errors'
 
 import { ConnectionTestStatus } from './ConnectionTestStatus'
@@ -61,11 +56,10 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
   )
   const currentKey = JSON.stringify(currentInput)
   const canTest = isConnectorComplete && currentInput !== null
-  const isIncomplete = !isConnectorComplete || isApiCallIncomplete({ connectorType, configuration })
+  const apiCallGap = findApiCallGap({ connectorType, configuration })
+  const isIncomplete = !isConnectorComplete || apiCallGap !== null
   const httpIncompleteHint =
-    isConnectorComplete && isOnlyContentTypeMissing({ connectorType, configuration })
-      ? 'contentTypeMissingHint'
-      : 'httpIncompleteHint'
+    isConnectorComplete && apiCallGap === 'contentType' ? 'contentTypeMissingHint' : 'httpIncompleteHint'
   const incompleteHint = connectorType === CONNECTOR_TYPES.HTTP ? httpIncompleteHint : 'incompleteHint'
   const isPending = lastRun?.status === 'pending'
   const lastRunVariables = lastRun?.variables

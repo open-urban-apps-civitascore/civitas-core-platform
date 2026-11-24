@@ -4,7 +4,6 @@ import { z } from 'zod'
 import {
   CONNECTOR_TYPES,
   HTTP_AUTHENTICATION_TYPES,
-  HTTP_BODY_METHODS,
   HTTP_METHODS,
   HTTP_PARAMETER_LOCATIONS,
   SECRET_PLACEHOLDER,
@@ -12,6 +11,7 @@ import {
 import {
   getApiTokenCollisionPaths,
   getHeaderNameError,
+  hasSentBody,
   HttpApiCallApiResponseSchema,
   HttpApiCallsLooseSchema,
   HttpApiCallsStrictSchema,
@@ -494,7 +494,7 @@ const HttpFormToApiSchema = HttpLooseSchema.transform(({ authentication, apiCall
   ...rest,
   apiCalls: apiCalls?.map(apiCall => ({
     ...removeEmptyParameters(apiCall),
-    body: HTTP_BODY_METHODS.includes(apiCall.method) ? apiCall.body : '',
+    body: hasSentBody(apiCall) ? apiCall.body : '',
     pagination: toPaginationApi(apiCall.pagination),
   })),
   authentication: toAuthenticationApi(authentication),

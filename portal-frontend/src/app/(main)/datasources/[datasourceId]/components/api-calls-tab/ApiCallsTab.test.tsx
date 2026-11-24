@@ -11,7 +11,12 @@ import {
   DISABLED_INPUT_CLASS_NAME,
 } from '@/components/form/fields/disabledFieldClassNames'
 import { Form } from '@/components/ui/form'
-import { EMPTY_CURSOR_PAGINATION, EMPTY_LIMIT_OFFSET_PAGINATION, EMPTY_PAGINATION } from '@/const/connectors'
+import {
+  EMPTY_CURSOR_PAGINATION,
+  EMPTY_LIMIT_OFFSET_PAGINATION,
+  EMPTY_PAGINATION,
+  MAX_HTTP_BODY_LENGTH,
+} from '@/const/connectors'
 import {
   CURSOR_PAGINATION_FORM,
   LIMIT_OFFSET_PAGINATION_FORM,
@@ -475,6 +480,17 @@ describe('ApiCallsTab', () => {
       await selectOption(user, 'method.label', 'GET')
 
       expect(getError('configuration.apiCalls.0.body')).toBeUndefined()
+    })
+
+    it('checks a kept body that is too long again after a switch to a method with a body', async () => {
+      const { user, getError } = renderApiCallsTab({
+        apiCalls: [{ ...POST_CALL, method: 'GET', body: 'x'.repeat(MAX_HTTP_BODY_LENGTH + 1) }],
+      })
+      await openApiCall(user)
+
+      await selectOption(user, 'method.label', 'POST')
+
+      await waitFor(() => expect(getError('configuration.apiCalls.0.body')).toBe('datasources.errors.bodyMax'))
     })
 
     it('clears the Content-Type error of the body when the user edits a header', async () => {

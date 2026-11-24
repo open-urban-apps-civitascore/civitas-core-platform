@@ -928,11 +928,14 @@ describe('HTTP API call schemas', () => {
     expect(issues(HttpStrictSchema, apiCalls)).toEqual([])
   })
 
-  it('rejects a body longer than 65536 characters', () => {
-    const apiCall = { ...API_CALL, method: 'POST' as const }
+  it.each([
+    ['draft', HttpLooseSchema],
+    ['release', HttpStrictSchema],
+  ] as const)('rejects a body longer than 65536 characters for a %s', (_, schema) => {
+    const apiCall = { ...API_CALL, method: 'POST' as const, headers: [{ name: 'Content-Type', value: 'text/plain' }] }
 
-    expect(issues(HttpLooseSchema, [{ ...apiCall, body: 'x'.repeat(65536) }])).toEqual([])
-    expect(issues(HttpLooseSchema, [{ ...apiCall, body: 'x'.repeat(65537) }])).toContainEqual(
+    expect(issues(schema, [{ ...apiCall, body: 'x'.repeat(65536) }])).toEqual([])
+    expect(issues(schema, [{ ...apiCall, body: 'x'.repeat(65537) }])).toContainEqual(
       expect.objectContaining({ path: [0, 'body'], message: 'datasources.errors.bodyMax' }),
     )
   })

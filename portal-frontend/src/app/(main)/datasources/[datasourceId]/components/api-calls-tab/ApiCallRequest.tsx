@@ -78,10 +78,11 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
     void handleHeaderChange()
   }
 
-  // A method without a body keeps the typed body for a switch back, but the request leaves it out.
+  // A switch back to a method with a body checks the kept body, because saving marks no field.
   const handleMethodChange = (newMethod: HttpMethod) => {
     form.setValue(`${apiCallPath}.method`, newMethod, { shouldDirty: true })
-    if (!HTTP_BODY_METHODS.includes(newMethod)) form.clearErrors(bodyPath)
+    if (HTTP_BODY_METHODS.includes(newMethod)) void triggerKeepingServerErrors(form, bodyPath, [bodyPath])
+    else form.clearErrors(bodyPath)
   }
 
   const handleCopyUrl = async () => {

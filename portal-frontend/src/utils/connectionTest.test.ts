@@ -4,13 +4,7 @@ import { EMPTY_PAGINATION, SECRET_PLACEHOLDER } from '@/const/connectors'
 import { ConnectionTestResult } from '@/types/connectionTest'
 import { ConnectorFormToApiSchema } from '@/types/connectors'
 
-import {
-  hasMaskedSecret,
-  isApiCallIncomplete,
-  isOnlyContentTypeMissing,
-  toConnectionTestInput,
-  toPreviewText,
-} from './connectionTest'
+import { findApiCallGap, hasMaskedSecret, toConnectionTestInput, toPreviewText } from './connectionTest'
 
 const MQTT_CONFIGURATION = {
   urls: 'mqtt://broker.example.org:1883',
@@ -96,7 +90,7 @@ describe('toConnectionTestInput', () => {
   })
 })
 
-describe('isApiCallIncomplete', () => {
+describe('findApiCallGap', () => {
   it.each([
     ['no API call', httpConfiguration({ apiCalls: [] })],
     ['an API call with an empty name', httpConfiguration({ apiCalls: [{ ...API_CALL, name: '  ' }] })],
@@ -104,10 +98,6 @@ describe('isApiCallIncomplete', () => {
     [
       'a query parameter without a name',
       httpConfiguration({ apiCalls: [{ ...API_CALL, queryParameters: [{ name: '', value: 'x' }] }] }),
-    ],
-    [
-      'a body without a Content-Type header',
-      httpConfiguration({ apiCalls: [{ ...API_CALL, method: 'POST', body: '{}' }] }),
     ],
     [
       'an enabled pagination without a page size',
@@ -120,51 +110,43 @@ describe('isApiCallIncomplete', () => {
         ],
       }),
     ],
-  ])('returns true for HTTP with %s', (_, configuration) => {
-    expect(isApiCallIncomplete({ connectorType: 'HTTP', configuration })).toBe(true)
+    [
+      'a body without a Content-Type header and an empty path',
+      httpConfiguration({ apiCalls: [{ ...API_CALL, method: 'POST', body: '{}', path: '' }] }),
+    ],
+  ])('returns a missing required field for HTTP with %s', (_, configuration) => {
+    expect(findApiCallGap({ connectorType: 'HTTP', configuration })).toBe('requiredField')
   })
 
-  it('returns false for HTTP with a complete API call', () => {
-    expect(isApiCallIncomplete({ connectorType: 'HTTP', configuration: httpConfiguration() })).toBe(false)
+  it('returns a missing Content-Type for HTTP with a body without a Content-Type header', () => {
+    const configuration = httpConfiguration({ apiCalls: [{ ...API_CALL, method: 'POST', body: '{}' }] })
+
+    expect(findApiCallGap({ connectorType: 'HTTP', configuration })).toBe('contentType')
   })
 
-  it('returns false for HTTP with a body and a Content-Type header in another case', () => {
+  it('returns no gap for HTTP with a complete API call', () => {
+    expect(findApiCallGap({ connectorType: 'HTTP', configuration: httpConfiguration() })).toBeNull()
+  })
+
+  it('returns no gap for HTTP with a body and a Content-Type header in another case', () => {
     const apiCall = { ...API_CALL, method: 'POST', headers: [{ name: 'content-type', value: 'text/plain' }], body: 'x' }
 
     expect(
-      isApiCallIncomplete({ connectorType: 'HTTP', configuration: httpConfiguration({ apiCalls: [apiCall] }) }),
-    ).toBe(false)
+      findApiCallGap({ connectorType: 'HTTP', configuration: httpConfiguration({ apiCalls: [apiCall] }) }),
+    ).toBeNull()
   })
 
-  it('returns false for HTTP with a complete API call with an invalid path', () => {
+  it('returns no gap for HTTP with a complete API call with an invalid path', () => {
     const configuration = httpConfiguration({ apiCalls: [{ ...API_CALL, path: 'stations' }] })
 
-    expect(isApiCallIncomplete({ connectorType: 'HTTP', configuration })).toBe(false)
+    expect(findApiCallGap({ connectorType: 'HTTP', configuration })).toBeNull()
   })
 
   it.each([
     ['MQTT', MQTT_CONFIGURATION],
     ['SQL', SQL_CONFIGURATION],
-  ] as const)('returns false for %s', (connectorType, configuration) => {
-    expect(isApiCallIncomplete({ connectorType, configuration })).toBe(false)
-  })
-})
-
-describe('isOnlyContentTypeMissing', () => {
-  it('returns true for HTTP with a body without a Content-Type header', () => {
-    const configuration = httpConfiguration({ apiCalls: [{ ...API_CALL, method: 'POST', body: '{}' }] })
-
-    expect(isOnlyContentTypeMissing({ connectorType: 'HTTP', configuration })).toBe(true)
-  })
-
-  it.each([
-    ['a complete API call', httpConfiguration()],
-    [
-      'a body without a Content-Type header and an empty path',
-      httpConfiguration({ apiCalls: [{ ...API_CALL, method: 'POST', body: '{}', path: '' }] }),
-    ],
-  ])('returns false for HTTP with %s', (_, configuration) => {
-    expect(isOnlyContentTypeMissing({ connectorType: 'HTTP', configuration })).toBe(false)
+  ] as const)('returns no gap for %s', (connectorType, configuration) => {
+    expect(findApiCallGap({ connectorType, configuration })).toBeNull()
   })
 })
 

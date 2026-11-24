@@ -18,35 +18,24 @@ const toApiCallName = (configuration: ConnectorValues['configuration'], apiCallI
 
 const REQUIRED_MESSAGE = 'common.errors.required'
 
-// The messages of the API call issues, or null when the values have stale keys.
-const apiCallIssueMessages = (values: ConnectorValues): Set<string> | null => {
-  try {
-    const parsed = HttpApiCallsStrictSchema.safeParse(get(values.configuration, 'apiCalls') ?? [])
-    return new Set(parsed.success ? [] : parsed.error.issues.map(issue => issue.message))
-  } catch {
-    // Zod v4: safeParse throws on stale keys
-    return null
-  }
-}
-
 // The backend requires an API call for HTTP, and a Content-Type with a body. Invalid values of the API calls
 // are left to the invalid hint.
-export const isApiCallIncomplete = (values: ConnectorValues) => {
-  if (values.connectorType !== CONNECTOR_TYPES.HTTP) return false
-  const messages = apiCallIssueMessages(values)
-  return !messages || messages.has(REQUIRED_MESSAGE) || messages.has(CONTENT_TYPE_REQUIRED_MESSAGE)
-}
-
-// True when a missing Content-Type is the only gap in the API calls, so that the hint can name it.
-export const isOnlyContentTypeMissing = (values: ConnectorValues) => {
-  if (values.connectorType !== CONNECTOR_TYPES.HTTP) return false
-  const messages = apiCallIssueMessages(values)
-  return !!messages && messages.has(CONTENT_TYPE_REQUIRED_MESSAGE) && !messages.has(REQUIRED_MESSAGE)
+export const findApiCallGap = (values: ConnectorValues): 'requiredField' | 'contentType' | null => {
+  if (values.connectorType !== CONNECTOR_TYPES.HTTP) return null
+  try {
+    const parsed = HttpApiCallsStrictSchema.safeParse(get(values.configuration, 'apiCalls') ?? [])
+    const messages = new Set(parsed.success ? [] : parsed.error.issues.map(issue => issue.message))
+    if (messages.has(REQUIRED_MESSAGE)) return 'requiredField'
+    return messages.has(CONTENT_TYPE_REQUIRED_MESSAGE) ? 'contentType' : null
+  } catch {
+    // Zod v4: safeParse throws on stale keys
+    return 'requiredField'
+  }
 }
 
 // The backend validates the whole connector, so any incomplete API call blocks the test of every API call.
 export const toConnectionTestInput = (values: ConnectorValues, apiCallIndex = 0): ConnectionTestInput | null => {
-  if (isApiCallIncomplete(values)) return null
+  if (findApiCallGap(values)) return null
   try {
     const parsed = ConnectorFormToApiSchema.safeParse(values)
     if (!parsed.success) return null

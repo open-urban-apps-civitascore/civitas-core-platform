@@ -197,6 +197,18 @@ describe('ConnectionTest', () => {
     expect(screen.queryByText('httpIncompleteHint')).not.toBeInTheDocument()
   })
 
+  it('shows the HTTP hint when the connector also has a gap besides the missing Content-Type header', () => {
+    const apiCalls = [{ ...HTTP_CONFIGURATION.apiCalls[0], method: 'POST', body: '{}' }]
+    renderConnectionTest({
+      connectorType: 'HTTP',
+      configuration: { ...HTTP_CONFIGURATION, apiCalls },
+      isConnectorComplete: false,
+    })
+
+    expect(screen.getByText('httpIncompleteHint')).toBeInTheDocument()
+    expect(screen.queryByText('contentTypeMissingHint')).not.toBeInTheDocument()
+  })
+
   it('shows the HTTP hint for an incomplete HTTP connector', () => {
     renderConnectionTest({ connectorType: 'HTTP', isConnectorComplete: false })
 

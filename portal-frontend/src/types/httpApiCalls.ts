@@ -433,7 +433,7 @@ const HttpApiCallBaseFormSchema = z.object({
 type HttpApiCallBaseFormOutput = z.output<typeof HttpApiCallBaseFormSchema>
 
 // The form keeps the body of a method without a body, but leaves it out of the request.
-const hasSentBody = (apiCall: HttpApiCallBaseFormOutput) =>
+export const hasSentBody = (apiCall: HttpApiCallBaseFormOutput) =>
   HTTP_BODY_METHODS.includes(apiCall.method) && !!apiCall.body.trim()
 
 const validateBodyLength = (apiCall: HttpApiCallBaseFormOutput, ctx: z.RefinementCtx) => {
