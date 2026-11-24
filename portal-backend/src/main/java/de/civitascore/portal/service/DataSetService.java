@@ -615,7 +615,7 @@ public class DataSetService
 
   /**
    * Releases a dataset, transitioning it from READY to AVAILABLE. Triggers a DATASET_CREATE saga to
-   * provision infrastructure (FROST, APISIX, Redpanda). The Kafka publish is synchronous — if the
+   * provision infrastructure (FROST, APISIX, NiFi). The Kafka publish is synchronous — if the
    * broker is unreachable the exception propagates before the transaction commits, rolling back the
    * status change and preventing the dual-write problem.
    *

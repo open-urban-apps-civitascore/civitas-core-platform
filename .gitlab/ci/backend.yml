@@ -149,8 +149,8 @@ integration-test-backend:
       junit: portal-backend/target/failsafe-reports/TEST-*.xml
 
 # Saga E2E integration tests — cross-module tests validating the full dataset saga workflow
-# (portal-backend + Flowable saga engine in-process, with real FROST, Kafka, Redpanda Connect —
-#  pipeline-engine migration to NiFi still pending, see WI 1622).
+# (portal-backend + Flowable saga engine in-process, with real FROST and Kafka; the NiFi and
+#  GeoServer steps are stubbed).
 saga-e2e-test-backend:
   extends:
     - .dind
