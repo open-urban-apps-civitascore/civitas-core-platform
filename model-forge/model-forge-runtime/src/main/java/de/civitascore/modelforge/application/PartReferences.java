@@ -44,14 +44,17 @@ final class PartReferences {
 
         /** The key of the part that {@code node} names, or null when the node names none. */
         String partOf(JsonNode node) {
-            return kindValue.equals(text(node, kindField)) && text(node, targetField) != null
-                ? text(node, partField) : null;
+            return refers(node) ? text(node, partField) : null;
         }
 
         /** Whether {@code node} is a referring node that names no part. */
         boolean namesNoPart(JsonNode node) {
-            return kindValue.equals(text(node, kindField)) && text(node, targetField) != null
-                && text(node, partField) == null;
+            return refers(node) && text(node, partField) == null;
+        }
+
+        /** Whether {@code node} is of the referring kind and references a target artifact. */
+        private boolean refers(JsonNode node) {
+            return kindValue.equals(text(node, kindField)) && text(node, targetField) != null;
         }
 
         /** The logical URN of the artifact whose part {@code node} names. */
