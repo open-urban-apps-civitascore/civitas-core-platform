@@ -24,7 +24,7 @@
 # - develop: snapshot version (e.g., 1.0.2-SNAPSHOT)
 # - MR: merge request version (e.g., 1.0.2-MR-123)
 setup-version-config-adapter:
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: .pre
   variables:
     MAVEN_OPTS: '-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository'
@@ -67,7 +67,7 @@ setup-version-config-adapter:
 # This must always run (needs: []) to ensure dependency scanning has the graph
 # even when the build job is skipped due to no changes
 generate-graph-config-adapter:
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: lint
   needs:
     - job: setup-version-config-adapter
@@ -105,7 +105,7 @@ generate-graph-config-adapter:
 
 lint-config-adapter:
   extends: .api-test-stack-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: lint
   needs:
     - job: setup-version-config-adapter
@@ -125,7 +125,7 @@ lint-config-adapter:
 
 dependency-prune-config-adapter:
   extends: .api-test-stack-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: lint
   needs:
     - job: setup-version-config-adapter
@@ -147,7 +147,7 @@ dependency-prune-config-adapter:
 # this job requires no Docker.
 test-config-adapter:
   extends: .only-config-adapter-changes
-  image: maven:3.9-eclipse-temurin-25
+  image: maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7
   stage: build-package
   needs:
     - job: setup-version-config-adapter
@@ -202,7 +202,7 @@ test-config-adapter:
 # needs: by plain name — a matrix generates names of the form "job: [value]" instead.
 .integration-test-config-adapter:
   extends: .only-config-adapter-changes
-  image: maven:3.9-eclipse-temurin-25
+  image: maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7
   stage: build-package
   needs:
     - job: setup-version-config-adapter
@@ -265,7 +265,7 @@ integration-test-config-adapter-data-services:
 
 build-config-adapter:
   extends: .api-test-stack-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: build-package
   needs:
     - job: setup-version-config-adapter
@@ -310,7 +310,7 @@ build-config-adapter:
 # Runs in QA stage so backend tests can use the published artifacts
 publish-config-adapter:
   extends: .only-config-adapter-changes # overridden by rules: below, kept for documentation
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: deploy-package
   rules:
     # Same conditions as .only-config-adapter-changes, but with per-rule needs:

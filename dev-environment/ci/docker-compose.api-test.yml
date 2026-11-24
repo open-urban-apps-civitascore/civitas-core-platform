@@ -125,6 +125,8 @@ services:
         COPY realm-export.json /opt/keycloak/data/import/realm-export.json
     command: start-dev --import-realm
     environment:
+      # Java4Shell (CVE-2026-114938): this image's JDK predates the fix; remove once it is patched.
+      JAVA_TOOL_OPTIONS: "-XX:-UseBASE64Intrinsics"
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres-keycloak:5432/keycloak
       KC_DB_USERNAME: keycloak
@@ -300,6 +302,8 @@ services:
     platform: linux/amd64
     hostname: civitas-frost
     environment:
+      # Java4Shell (CVE-2026-114938): this image's JDK predates the fix; remove once it is patched.
+      - JAVA_TOOL_OPTIONS=-XX:-UseBASE64Intrinsics
       - serviceRootUrl=http://apisix:9080/FROST-Server/
       - plugins_projects_enable=true
       - plugins_projects_enableDefaultRules=false
@@ -364,6 +368,8 @@ services:
       keycloak:
         condition: service_healthy
     environment:
+      # Java4Shell (CVE-2026-114938): this image's JDK predates the fix; remove once it is patched.
+      JAVA_TOOL_OPTIONS: "-XX:-UseBASE64Intrinsics"
       AUTH: "oidc"
       NIFI_WEB_HTTPS_PORT: "8443"
       NIFI_WEB_PROXY_HOST: "nifi:8443"

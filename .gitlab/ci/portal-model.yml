@@ -35,7 +35,7 @@
 # - develop: snapshot version (e.g., 1.0.0-SNAPSHOT)
 # - MR: merge request version (e.g., 1.0.0-MR-123)
 setup-version-portal-model:
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: .pre
   variables:
     MAVEN_OPTS: '-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository'
@@ -72,7 +72,7 @@ setup-version-portal-model:
 # This must always run (needs: []) to ensure dependency scanning has the graph
 # even when the build job is skipped due to no changes
 generate-graph-portal-model:
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: lint
   needs:
     - job: setup-version-portal-model
@@ -109,7 +109,7 @@ generate-graph-portal-model:
 
 lint-portal-model:
   extends: .only-portal-model-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: lint
   needs:
     - job: setup-version-portal-model
@@ -128,7 +128,7 @@ lint-portal-model:
 
 dependency-prune-portal-model:
   extends: .only-portal-model-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: lint
   needs:
     - job: setup-version-portal-model
@@ -150,7 +150,7 @@ dependency-prune-portal-model:
 
 build-portal-model:
   extends: .only-portal-model-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: build-package
   needs:
     - job: setup-version-portal-model
@@ -177,7 +177,7 @@ build-portal-model:
 # Run portal-model unit tests
 test-portal-model:
   extends: .only-portal-model-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: build-package
   needs:
     - job: setup-version-portal-model
@@ -205,7 +205,7 @@ test-portal-model:
 # Runs in deploy-package stage so backend tests can use the published artifacts
 publish-portal-model:
   extends: .only-portal-model-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: deploy-package
   needs:
     - job: setup-version-portal-model

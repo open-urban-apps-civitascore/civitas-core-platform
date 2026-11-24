@@ -29,6 +29,8 @@ services:
       - ./realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
       - keycloak_data:/opt/keycloak/data
     environment:
+      # Java4Shell (CVE-2026-114938): this image's JDK predates the fix; remove once it is patched.
+      JAVA_TOOL_OPTIONS: "-XX:-UseBASE64Intrinsics"
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres-keycloak:5432/keycloak
       KC_DB_USERNAME: keycloak

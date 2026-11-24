@@ -30,7 +30,7 @@
 # This must always run (needs: []) to ensure dependency scanning has the graph
 # even when the build job is skipped due to no changes
 generate-graph-backend:
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: lint
   needs: []
   rules:
@@ -66,7 +66,7 @@ generate-graph-backend:
 
 lint-backend:
   extends: .only-backend-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: lint
   needs: []
   variables:
@@ -104,7 +104,7 @@ check-migrations-backend:
 
 dependency-prune-backend:
   extends: .only-backend-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: test
   needs:
     - job: setup-version-portal-model
@@ -132,7 +132,7 @@ dependency-prune-backend:
 
 test-backend:
   extends: .only-backend-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: test
   needs:
     - job: build-backend
@@ -178,7 +178,7 @@ test-backend:
 
 integration-test-backend:
   extends: .only-backend-changes
-  image: maven:3.9-eclipse-temurin-25
+  image: maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7
   stage: test
   needs:
     - job: build-backend
@@ -231,7 +231,7 @@ integration-test-backend:
 #  pipeline-engine migration to NiFi still pending, see WI 1622).
 # Auto-runs on main/develop, manual trigger on MRs (heavy: ~2 min, 6+ containers).
 saga-e2e-test-backend:
-  image: maven:3.9-eclipse-temurin-25
+  image: maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7
   stage: test
   needs:
     - job: build-backend
@@ -296,7 +296,7 @@ saga-e2e-test-backend:
 # extensions change, and the API test would then lose its FROST Pipelines in every other MR.
 build-frost-nar-api-test:
   extends: .api-test-stack-changes
-  image: maven:3.9-eclipse-temurin-25
+  image: maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7
   stage: build-package
   needs: []
   variables:
@@ -432,7 +432,7 @@ api-test-backend:
 
 report-test-backend:
   extends: .only-backend-changes
-  image: maven:3.9-eclipse-temurin-25
+  image: maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7
   stage: test
   dependencies:
     - build-backend
@@ -457,7 +457,7 @@ report-test-backend:
 
 build-backend:
   extends: .only-backend-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: build
   needs:
     - job: setup-version

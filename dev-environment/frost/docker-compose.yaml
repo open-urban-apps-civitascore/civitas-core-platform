@@ -6,6 +6,8 @@ services:
     container_name: civitas-frost
     hostname: civitas-frost
     environment:
+      # Java4Shell (CVE-2026-114938): this image's JDK predates the fix; remove once it is patched.
+      - JAVA_TOOL_OPTIONS=-XX:-UseBASE64Intrinsics
       # For all settings see: https://fraunhoferiosb.github.io/FROST-Server/settings/settings.html
       - serviceRootUrl=http://localhost:9080/FROST-Server/
       # Projects data model (project-scoped Things, Users, Roles) — ships in core since 2.7.0,
