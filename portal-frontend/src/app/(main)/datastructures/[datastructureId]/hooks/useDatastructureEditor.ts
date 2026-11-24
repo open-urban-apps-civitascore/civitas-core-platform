@@ -315,11 +315,11 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
 
   const startEmptyVersion = useCallback(() => {
     if (isSaveInProgress || !canStartEmpty) return
-    const id = createSession({ name: nextNewVersionLabel(), index: 0 })
+    const id = createSession({ name: nextNewVersionLabel(), index: 0, modelName: datastructure.name })
     setSavedMetadata(previous => ({ ...previous, [id]: NEW_VERSION_METADATA }))
     setMetadata(previous => ({ ...previous, [id]: NEW_VERSION_METADATA }))
     markSessionDirty(id, 'model')
-  }, [canStartEmpty, createSession, isSaveInProgress, markSessionDirty, nextNewVersionLabel])
+  }, [canStartEmpty, createSession, datastructure.name, isSaveInProgress, markSessionDirty, nextNewVersionLabel])
 
   const removeNewVersion = useCallback(
     (versionId: string) => {

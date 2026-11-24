@@ -729,6 +729,15 @@ describe('useDatastructureEditor', () => {
       const newId = result.current.sessionManager.activeSessionId!
       expect(result.current.getVersionFormData(newId)).toMatchObject({ id: '', version: '' })
     })
+
+    it('names the model of a new version after the data structure', async () => {
+      const { result } = await renderLoaded()
+
+      act(() => result.current.startEmptyVersion())
+
+      const newId = result.current.sessionManager.activeSessionId!
+      expect(result.current.getVersionFormData(newId)?.modelName).toBe('School')
+    })
   })
 
   describe('read-only flags', () => {

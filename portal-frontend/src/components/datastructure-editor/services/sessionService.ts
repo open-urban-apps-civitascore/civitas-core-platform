@@ -9,14 +9,16 @@ import {
 import { createEmptyDiagram, DEFAULT_DIAGRAM_NAME } from './diagramService'
 
 // Initial session state factory
-export const createEmptySession = (options: Pick<CreateSessionOptions, 'name' | 'id'> = {}): LoadedDiagramSession => {
-  const { name, id = crypto.randomUUID() } = options
+export const createEmptySession = (
+  options: Pick<CreateSessionOptions, 'name' | 'id' | 'modelName'> = {},
+): LoadedDiagramSession => {
+  const { name, id = crypto.randomUUID(), modelName } = options
   const now = new Date()
   return {
     id,
     name: name || DEFAULT_DIAGRAM_NAME,
     isLoaded: true,
-    diagram: createEmptyDiagram(),
+    diagram: createEmptyDiagram(modelName),
     isDirty: false,
     dirtyFields: new Set(),
     lastModified: now,
@@ -43,12 +45,19 @@ export const isLoadedSession = (session: DiagramSession): session is LoadedDiagr
 export const sessionReducer = (state: MultiSessionState, action: SessionAction): MultiSessionState => {
   switch (action.type) {
     case 'CREATE_SESSION': {
-      const { id, name, isLoaded = true, index = state.sessions.length, shouldActivate = true } = action.payload
+      const {
+        id,
+        name,
+        modelName,
+        isLoaded = true,
+        index = state.sessions.length,
+        shouldActivate = true,
+      } = action.payload
       if (state.sessions.some(candidate => candidate.id === id)) return state
 
       const now = new Date()
       const newSession: DiagramSession = isLoaded
-        ? createEmptySession({ name, id })
+        ? createEmptySession({ name, id, modelName })
         : {
             id,
             name: name || DEFAULT_DIAGRAM_NAME,

@@ -155,9 +155,10 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
       }
       if (isCurrentlyReadOnly.current) return
 
-      const hasCustomName = Boolean(targetSession.name) && targetSession.name !== DEFAULT_DIAGRAM_NAME
-      const targetName = hasCustomName ? targetSession.name : importedDiagram.name || targetSession.name
-      const hasNameChanged = targetName !== targetSession.name
+      const fileModelName = importedDiagram.name
+      const modelName =
+        fileModelName && fileModelName !== DEFAULT_DIAGRAM_NAME ? fileModelName : targetSession.diagram.name
+      const hasNameChanged = modelName !== targetSession.diagram.name
 
       const dirtyFields = new Set<DirtyField>([...targetSession.dirtyFields, 'model'])
       if (hasNameChanged) {
@@ -166,8 +167,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
 
       sessionManager.setSession(targetSession.id, {
         ...targetSession,
-        name: targetName,
-        diagram: withSideHandles(importedDiagram),
+        diagram: withSideHandles({ ...importedDiagram, name: modelName }),
         isDirty: true,
         dirtyFields,
         lastModified: new Date(),

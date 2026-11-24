@@ -32,6 +32,13 @@ describe('createEmptySession', () => {
   it('takes the name and the id', () => {
     expect(createEmptySession({ name: 'Model', id: 'session-1' })).toMatchObject({ name: 'Model', id: 'session-1' })
   })
+
+  it('sets the tab label and the model name separately', () => {
+    const session = createEmptySession({ name: 'Draft', modelName: 'Stations' })
+
+    expect(session.name).toBe('Draft')
+    expect(session.diagram.name).toBe('Stations')
+  })
 })
 
 describe('sessionReducer with an unloaded session', () => {
@@ -117,6 +124,16 @@ describe('sessionReducer session actions by id', () => {
       expect(next.sessions.map(({ id }) => id)).toEqual([first.id, second.id, 'created'])
       expect(next.sessions[2]).toMatchObject({ isLoaded: true, isDirty: false })
       expect(next.activeSessionId).toBe('created')
+    })
+
+    it('gives a new session the model name separate from its tab label', () => {
+      const next = sessionReducer(state, {
+        type: 'CREATE_SESSION',
+        payload: { id: 'created', name: 'Draft', modelName: 'Stations' },
+      })
+
+      const created = next.sessions.find(({ id }) => id === 'created')
+      expect(created).toMatchObject({ name: 'Draft', isLoaded: true, diagram: { name: 'Stations' } })
     })
 
     it('adds the session with its name at the index and keeps the active session when asked to', () => {

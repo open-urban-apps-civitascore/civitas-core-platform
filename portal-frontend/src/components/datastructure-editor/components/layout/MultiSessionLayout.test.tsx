@@ -289,6 +289,7 @@ describe('MultiSessionLayout Import', () => {
     vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({ diagram: imported, document: {} })
 
     const { mockSessionManager } = renderLayout({ diagram: createMockDiagram([], 'Untitled Diagram') })
+    const tabLabel = mockSessionManager.sessions[0].name
 
     const fileInput = screen.getByTestId('diagram-file-input')
     const file = new File(['{}'], 'valid.json', { type: 'application/json' })
@@ -300,8 +301,8 @@ describe('MultiSessionLayout Import', () => {
       expect(mockSessionManager.setSession).toHaveBeenCalledWith(
         'session-1',
         expect.objectContaining({
-          diagram: imported,
-          name: 'ImportedModel',
+          diagram: expect.objectContaining({ name: 'ImportedModel', nodes: imported.nodes }),
+          name: tabLabel,
           isDirty: true,
           dirtyFields: new Set(['model', 'modelName']),
         }),
@@ -311,31 +312,52 @@ describe('MultiSessionLayout Import', () => {
     expect(screen.queryByText('import.overwriteModal.title')).not.toBeInTheDocument()
   })
 
-  it('preserves existing custom session name on import without marking modelName dirty', async () => {
+  it('takes the model name of the file over a custom one and keeps the tab label', async () => {
     const imported = createMockDiagram([createSampleNode('node-1', 'ImportedClass')], 'ImportedModel')
     vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({ diagram: imported, document: {} })
-
     const { mockSessionManager } = renderLayout({ diagram: createMockDiagram([], 'MyCustomStructure') })
-
-    const fileInput = screen.getByTestId('diagram-file-input')
-    const file = new File(['{}'], 'valid.json', { type: 'application/json' })
+    const tabLabel = mockSessionManager.sessions[0].name
 
     await openFileDialog()
-    fireEvent.change(fileInput, { target: { files: [file] } })
+    fireEvent.change(screen.getByTestId('diagram-file-input'), {
+      target: { files: [new File(['{}'], 'valid.json', { type: 'application/json' })] },
+    })
 
     await waitFor(() => {
       expect(mockSessionManager.setSession).toHaveBeenCalledWith(
         'session-1',
         expect.objectContaining({
-          diagram: imported,
-          name: 'MyCustomStructure',
-          isDirty: true,
-          dirtyFields: new Set(['model']),
+          diagram: expect.objectContaining({ name: 'ImportedModel' }),
+          name: tabLabel,
+          dirtyFields: new Set(['model', 'modelName']),
         }),
       )
-      expect(toast.success).toHaveBeenCalledWith('import.success')
     })
   })
+
+  it.each(['', 'Untitled Diagram'])(
+    'keeps the current model name when the file has none (%j) and does not mark it unsaved',
+    async fileModelName => {
+      const imported = createMockDiagram([createSampleNode('node-1', 'ImportedClass')], fileModelName)
+      vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({ diagram: imported, document: {} })
+      const { mockSessionManager } = renderLayout({ diagram: createMockDiagram([], 'MyCustomStructure') })
+
+      await openFileDialog()
+      fireEvent.change(screen.getByTestId('diagram-file-input'), {
+        target: { files: [new File(['{}'], 'valid.json', { type: 'application/json' })] },
+      })
+
+      await waitFor(() => {
+        expect(mockSessionManager.setSession).toHaveBeenCalledWith(
+          'session-1',
+          expect.objectContaining({
+            diagram: expect.objectContaining({ name: 'MyCustomStructure' }),
+            dirtyFields: new Set(['model']),
+          }),
+        )
+      })
+    },
+  )
 
   it('opens overwrite confirmation modal when canvas has existing nodes', async () => {
     const existingNode = createSampleNode('node-existing', 'ExistingClass')
@@ -383,8 +405,7 @@ describe('MultiSessionLayout Import', () => {
     expect(mockSessionManager.setSession).toHaveBeenCalledWith(
       'session-1',
       expect.objectContaining({
-        diagram: imported,
-        name: 'ImportedModel',
+        diagram: expect.objectContaining({ name: 'ImportedModel', nodes: imported.nodes }),
         isDirty: true,
         dirtyFields: new Set(['model', 'modelName']),
       }),
@@ -407,7 +428,7 @@ describe('MultiSessionLayout Import', () => {
     await waitFor(() => {
       expect(mockSessionManager.setSession).toHaveBeenCalledWith(
         'session-1',
-        expect.objectContaining({ dirtyFields: new Set(['description', 'status', 'model']) }),
+        expect.objectContaining({ dirtyFields: new Set(['description', 'status', 'model', 'modelName']) }),
       )
     })
   })

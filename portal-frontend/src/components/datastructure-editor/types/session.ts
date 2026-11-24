@@ -40,6 +40,8 @@ export interface RemoveTabAction {
 export interface CreateSessionOptions {
   id?: string
   name?: string
+  // The name of the model, separate from the tab label in `name`.
+  modelName?: string
   isLoaded?: boolean
   index?: number
   shouldActivate?: boolean
