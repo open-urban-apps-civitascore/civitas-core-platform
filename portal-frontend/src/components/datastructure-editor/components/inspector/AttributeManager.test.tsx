@@ -19,6 +19,16 @@ vi.mock('../../hooks/use-read-only', () => ({
   useReadOnly: () => readOnly,
 }))
 
+// jsdom cannot drag: the provider hands its drag end to the test, the rows work without it.
+const dragDrop = vi.hoisted(() => ({ onDragEnd: undefined as ((event: unknown) => void) | undefined }))
+vi.mock('@dnd-kit/react', async importOriginal => ({
+  ...(await importOriginal<typeof import('@dnd-kit/react')>()),
+  DragDropProvider: ({ onDragEnd, children }: { onDragEnd: (event: unknown) => void; children: React.ReactNode }) => {
+    dragDrop.onDragEnd = onDragEnd
+    return children
+  },
+}))
+
 const NODE_ID = 'node-1'
 
 const elementWith = (attribute: Partial<Attribute>): ClassElement => ({
@@ -281,6 +291,21 @@ describe('AttributeManager reordering', () => {
       'model',
       'id',
     ])
+  })
+
+  it('saves the new order of the attributes at the end of a drag', () => {
+    updateNode.mockClear()
+    renderManager(elementWithNames(['id', 'name', 'model']))
+
+    dragDrop.onDragEnd?.(dragEnd(false))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [
+        expect.objectContaining({ name: 'name' }),
+        expect.objectContaining({ name: 'model' }),
+        expect.objectContaining({ name: 'id' }),
+      ],
+    })
   })
 
   it('reports no new order when the drag is canceled', () => {

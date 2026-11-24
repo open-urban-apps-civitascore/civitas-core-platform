@@ -32,8 +32,9 @@ interface BarEntryProps {
 // The span keeps the tooltip working on a disabled button.
 const BarEntry = (props: BarEntryProps) => {
   const { label, hint, isTooltipHidden = false, children } = props
+  const [isTooltipOpen, setIsTooltipOpen] = useState(false)
   return (
-    <Tooltip open={isTooltipHidden ? false : undefined}>
+    <Tooltip open={isTooltipOpen && !isTooltipHidden} onOpenChange={setIsTooltipOpen}>
       <TooltipTrigger asChild>
         <span className="flex">{children}</span>
       </TooltipTrigger>
@@ -46,7 +47,11 @@ const BarEntry = (props: BarEntryProps) => {
 }
 
 // On a narrow canvas only the icon is shown, the label stays for screen readers.
-const BarLabel = ({ children }: { children: string }) => <span className="@max-3xl:sr-only">{children}</span>
+interface BarLabelProps {
+  children: string
+}
+
+const BarLabel = (props: BarLabelProps) => <span className="@max-3xl:sr-only">{props.children}</span>
 
 interface AddElementButtonProps {
   elementType: ElementType

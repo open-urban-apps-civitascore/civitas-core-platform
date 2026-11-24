@@ -240,7 +240,6 @@
     "permissions": "Permissions",
     "roles": "Roles",
     "create": "Create",
-    "createVersion": "New version",
     "edit": "Edit",
     "users": "User",
     "groups": "Groups",
@@ -1446,7 +1445,6 @@
     "title": "Overview: Data structures",
     "subtitle": "All Data sources available in our tenant.",
     "newDatasource": "Create Data structure",
-    "newVersion": "Create version",
     "tableHeaders": {
       "name": "Name",
       "description": "Description",
@@ -2058,15 +2056,17 @@
       "retry": "Retry",
       "noVersions": {
         "title": "No version yet",
-        "description": "Create a first version to define the structure."
+        "description": "Create a first version to define the structure.",
+        "readOnlyDescription": "This Data structure has no version yet."
       }
     },
     "emptyCanvas": {
       "title": "No structure yet",
-      "description": "Create a class or enumeration, import a file or load a standard structure.",
+      "description": "Create a Class or Enumeration, import a file or load a standard structure.",
       "import": "Import",
-      "addClass": "New class",
-      "addEnumeration": "New enumeration"
+      "addClass": "New Class",
+      "addEnumeration": "New Enumeration",
+      "readOnlyDescription": "This version has no elements yet."
     },
     "bottomBar": {
       "addClass": "Class",
@@ -2097,9 +2097,9 @@
       "title": "Properties",
       "readOnly": "Read-only",
       "noSelection": "No element selected",
-      "noSelectionHint": "Click an element on the canvas to edit it.",
+      "noSelectionHint": "Select an element on the canvas to edit it.",
       "readOnlyNotice": "Read-only: This version cannot be changed.",
-      "readOnlyNoticeStandard": "Read-only: standard data structure. Changes are possible through an adaptation.",
+      "readOnlyNoticeStandard": "Read-only: Standard Data structure. Changes are possible through an adaptation.",
       "element": {
         "class": "Class",
         "enumeration": "Enumeration",

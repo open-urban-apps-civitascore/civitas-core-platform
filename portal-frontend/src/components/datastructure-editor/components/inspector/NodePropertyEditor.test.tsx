@@ -67,13 +67,15 @@ describe('NodePropertyEditor view', () => {
     expect(screen.queryByRole('button', { name: 'Basic' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Class' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Attributes · 0' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Relationships · 0' })).toBeInTheDocument()
   })
 
-  it('titles an enumeration "Enumeration" and shows its values below', () => {
+  it('titles an enumeration "Enumeration" and shows its values below, without relationships', () => {
     renderEditor(enumerationWith(['ACTIVE']))
 
     expect(screen.getByRole('heading', { name: 'Enumeration' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Values · 1' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Relationships/ })).not.toBeInTheDocument()
   })
 
   it('marks the name as required', () => {

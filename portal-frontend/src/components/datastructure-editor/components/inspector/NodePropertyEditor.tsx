@@ -151,7 +151,7 @@ export const NodePropertyEditor: React.FC<NodePropertyEditorProps> = ({
 
       {element.type === 'enumeration' && <EnumerationValues nodeId={node.id} element={element} />}
 
-      <OutgoingRelationships nodeId={node.id} />
+      {element.type !== 'enumeration' && <OutgoingRelationships nodeId={node.id} />}
 
       {isReadOnly && (
         <p className="flex items-start gap-2 rounded-md border p-3 text-xs text-muted-foreground">

@@ -99,7 +99,7 @@ export interface EnumerationElement extends BaseDatastructureElement {
 export type DatastructureElement = ClassElement | InterfaceElement | AbstractClassElement | EnumerationElement
 
 // Relationship types. The full historical vocabulary; the supported subset a user may actually draw
-// or pick is defined once as RELATIONSHIP_PALETTE_ITEMS in constants/paletteItems.ts. Out-of-scope
+// or pick is defined once as RELATIONSHIP_TYPES in constants/relationshipTypes.ts. Out-of-scope
 // types are not rejected — legacy models keep them — but carry no semantics and are ignored on export.
 export type RelationshipType =
   'association' | 'aggregation' | 'composition' | 'inheritance' | 'realization' | 'dependency'

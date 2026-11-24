@@ -4,7 +4,7 @@ import type { Connection } from '@xyflow/react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { createDatastructureNode } from '../../constants/elementTemplates'
-import { DEFAULT_RELATIONSHIP_TYPE } from '../../constants/paletteItems'
+import { DEFAULT_RELATIONSHIP_TYPE } from '../../constants/relationshipTypes'
 import { ActiveDiagramProvider } from '../../hooks/use-active-diagram'
 import { InvalidNodeIdsProvider } from '../../hooks/use-invalid-node-ids'
 import {

@@ -24,8 +24,11 @@ const endLabelPlacement = (x: number, position: Position): { x: number; textAnch
 const SELF_LOOP_REACH = 60
 const SELF_LOOP_CLEARANCE = 30
 
-const outwardOf = (position: Position): number =>
-  position === Position.Left ? -1 : position === Position.Right ? 1 : 0
+const outwardOf = (position: Position): number => {
+  if (position === Position.Left) return -1
+  if (position === Position.Right) return 1
+  return 0
+}
 
 // A loop from one handle to the other whose top lies a fixed distance above the top of the node.
 export const getSelfLoopPath = (

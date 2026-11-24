@@ -7,6 +7,7 @@ import {
   type NodeChange,
 } from '@xyflow/react'
 
+import { NODE_DIMENSIONS } from '../constants/attributeTypes'
 import type { DatastructureDiagram, DatastructureEdge, DatastructureNode, DiagramAction } from '../types/diagram'
 import type { ElementType, Relationship, RelationshipType } from '../types/elements'
 import { classifyStructuralEdge } from './containment'
@@ -32,8 +33,7 @@ export const createEmptyDiagram = (name = DEFAULT_DIAGRAM_NAME): DatastructureDi
 
 const SIDE_HANDLE_IDS = new Set(['left', 'right'])
 
-// An edge without side handles runs from the right handle of its target to the left handle of its source,
-// like an edge drawn from left to right, which starts at its target. A composition then leaves the whole on the right.
+// An edge without side handles runs from the right handle of its target to the left handle of its source.
 const withEdgeSideHandles = (edge: DatastructureEdge): DatastructureEdge => {
   const hasSideHandles = SIDE_HANDLE_IDS.has(edge.sourceHandle ?? '') && SIDE_HANDLE_IDS.has(edge.targetHandle ?? '')
   return hasSideHandles ? edge : { ...edge, sourceHandle: 'left', targetHandle: 'right' }
@@ -251,6 +251,21 @@ export const diagramReducer = (state: DatastructureDiagram, action: DiagramActio
 
 export const findNodeById = (diagram: DatastructureDiagram, nodeId: string): DatastructureNode | undefined => {
   return diagram.nodes.find(node => node.id === nodeId)
+}
+
+const NEW_NODE_OFFSET = 30
+
+// Centred on the point, and moved down and right while another node starts at that place.
+export const newNodePosition = (nodes: DatastructureNode[], center: { x: number; y: number }) => {
+  let position = { x: center.x - NODE_DIMENSIONS.minWidth / 2, y: center.y - NODE_DIMENSIONS.minHeight / 2 }
+  const isTaken = () =>
+    nodes.some(
+      node =>
+        Math.abs(node.position.x - position.x) < NEW_NODE_OFFSET &&
+        Math.abs(node.position.y - position.y) < NEW_NODE_OFFSET,
+    )
+  while (isTaken()) position = { x: position.x + NEW_NODE_OFFSET, y: position.y + NEW_NODE_OFFSET }
+  return position
 }
 
 export const getSelectedNodes = (diagram: DatastructureDiagram): DatastructureNode[] => {

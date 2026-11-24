@@ -255,6 +255,14 @@ describe('StructureDefinition', () => {
     expect(screen.getByRole('button', { name: 'addClass' })).toBeEnabled()
   })
 
+  // The bottom bar of a version that cannot be changed.
+  const expectOnlyCollapsingEnabled = () => {
+    for (const name of ['addClass', 'addEnumeration', 'import']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+    }
+    for (const name of ['collapse', 'collapseBranches']) expect(screen.getByRole('button', { name })).toBeEnabled()
+  }
+
   it('protects only the tab of a released version and still offers a new tab', async () => {
     renderStructureDefinition(
       datastructureOf([
@@ -266,7 +274,7 @@ describe('StructureDefinition', () => {
     await screen.findByText('Class_v2')
 
     expect(screen.getByTestId('newVersionButton')).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'import' })).toBeDisabled()
+    expectOnlyCollapsingEnabled()
 
     await userEvent.click(screen.getByText('Version 1.0.0'))
     await respond('v1')
@@ -282,7 +290,7 @@ describe('StructureDefinition', () => {
     await screen.findByText('Class_v2')
 
     expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'import' })).toBeDisabled()
+    expectOnlyCollapsingEnabled()
 
     fireEvent.click(screen.getByText('Class_v2'))
     expect(await screen.findByText('readOnlyNoticeStandard')).toBeInTheDocument()

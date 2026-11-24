@@ -76,11 +76,11 @@ describe('EmptyCanvasState', () => {
 
     expect(emptyState()).toBeInTheDocument()
     expect(
-      screen.getByText('Create a class or enumeration, import a file or load a standard structure.'),
+      screen.getByText('Create a Class or Enumeration, import a file or load a standard structure.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Import' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'New class' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'New enumeration' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'New Class' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'New Enumeration' })).toBeEnabled()
   })
 
   it('shows neither the bottom bar nor the properties panel in an empty version', () => {
@@ -91,8 +91,8 @@ describe('EmptyCanvasState', () => {
   })
 
   it.each([
-    ['New class', 'class'],
-    ['New enumeration', 'enumeration'],
+    ['New Class', 'class'],
+    ['New Enumeration', 'enumeration'],
   ])('disappears with the first element from "%s" and shows bottom bar and properties panel', async (button, kind) => {
     const user = userEvent.setup()
     renderEditor()
@@ -133,11 +133,13 @@ describe('EmptyCanvasState', () => {
     expect(propertiesPanel()).toBeInTheDocument()
   })
 
-  it('disables the actions in a read-only version', () => {
+  it('only informs in a read-only version', () => {
     renderEditor({ isReadOnly: true })
 
-    expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'New class' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'New enumeration' })).toBeDisabled()
+    expect(emptyState()).toBeInTheDocument()
+    expect(screen.getByText('This version has no elements yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Import' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New Class' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New Enumeration' })).not.toBeInTheDocument()
   })
 })

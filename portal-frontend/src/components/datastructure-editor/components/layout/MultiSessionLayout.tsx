@@ -306,7 +306,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
         </div>
       )
     }
-    return <NoVersionsState onStartEmptyVersion={onStartEmptyVersion} isDisabled={isReadOnly} />
+    return <NoVersionsState onStartEmptyVersion={onStartEmptyVersion} isReadOnly={isReadOnly} />
   }
 
   return (

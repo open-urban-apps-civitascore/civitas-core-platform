@@ -103,6 +103,21 @@ describe('exportToJsonSchema', () => {
     expect(schema.$id).toBe('http://civitas.org/model/trafficsensor')
   })
 
+  it('writes the properties in the order of the attributes', () => {
+    const diagram = baseDiagram({
+      nodes: [
+        rootNodeWithAttributes([
+          { id: 'z', name: 'zone', type: 'String' },
+          { id: 'b', name: 'brand', type: 'String' },
+        ]),
+      ],
+    })
+    const properties = classDef(exportToJsonSchema(diagram), 'TrafficSensor').properties as Record<string, unknown>
+    const ownNames = Object.keys(properties)
+
+    expect(ownNames.slice(-2)).toEqual(['zone', 'brand'])
+  })
+
   it('maps attributes to properties with correct types', () => {
     const def = classDef(exportToJsonSchema(baseDiagram()), 'TrafficSensor')
     const properties = def.properties as Record<string, Record<string, unknown>>

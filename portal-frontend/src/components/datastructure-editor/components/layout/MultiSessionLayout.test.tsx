@@ -746,16 +746,15 @@ describe('MultiSessionLayout canvas and property inspector', () => {
     expect(onStartEmptyVersion).toHaveBeenCalledTimes(1)
   })
 
-  it('offers no "New version" menu without versions when none may be created', () => {
-    renderLayout({ activeSessionState: 'noVersions' })
+  it.each([
+    ['no version may be created', {}],
+    ['the editor is read-only', { onStartEmptyVersion: vi.fn(), isReadOnly: true }],
+  ])('only informs without versions when %s', (_case, options) => {
+    renderLayout({ activeSessionState: 'noVersions', ...options })
 
+    expect(screen.getByText('readOnlyDescription')).toBeInTheDocument()
+    expect(screen.queryByText('description')).not.toBeInTheDocument()
     expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
-  })
-
-  it('disables the "New version" menu without versions while the editor is read-only', () => {
-    renderLayout({ activeSessionState: 'noVersions', onStartEmptyVersion: vi.fn(), isReadOnly: true })
-
-    expect(screen.getByTestId('newVersionButton')).toBeDisabled()
   })
 
   it('shows the error state with a retry', () => {

@@ -1,7 +1,6 @@
 'use client'
 
-// Loads a published structure into the version it was selected in. Sits above the tabs, so a
-// selection outlives a tab switch.
+// Loads a published structure into the version it was selected in, also after a tab switch.
 
 import { useReactFlow } from '@xyflow/react'
 import { useTranslations } from 'next-intl'
@@ -42,7 +41,7 @@ const useStandardStructureLoader = (): StandardStructureImport => {
 
   const [selected, setSelected] = useState<PublishedStructureSummary | null>(null)
   const selectedKey = selected?.key ?? null
-  // The document arrives after the click. The guard keeps a re-render from merging it twice.
+  // The key of the structure being merged.
   const merging = useRef<string | null>(null)
   const targetSessionId = useRef<string | null>(null)
 
@@ -54,9 +53,7 @@ const useStandardStructureLoader = (): StandardStructureImport => {
 
   const merge = useCallback(
     (document: Record<string, unknown>, source: PublishedStructureSummary, sessionId: string | null) => {
-      // The version is pinned, not the identity: a later version of the structure must leave a
-      // Data structure that took an earlier one untouched.
-      // The menu offers only published structures. A pin without a version would name nothing.
+      // The pin is the URN of the published version.
       if (!source.urn) throw new Error(`the structure '${source.key}' has no published version`)
       const diagram = sessionId ? getSessionDiagram(sessionId) : null
       if (!sessionId || !diagram) {
@@ -65,12 +62,9 @@ const useStandardStructureLoader = (): StandardStructureImport => {
       }
       const result = mergeStructureIntoDiagram(diagram, document, { urn: source.urn, name: source.name })
       if (result.nodes.length === 0) {
-        // Nothing was loaded. Saying otherwise would send the modeller looking for classes that
-        // are not there, and a pin for it would record a structure the diagram does not hold.
         toast.warning(t('emptyStructure'))
         return
       }
-      // The root flag needs no call of its own: it is on the element the merge answers.
       const isMerged = mergeStructureIntoSession(sessionId, {
         nodes: result.nodes,
         edges: result.edges,
@@ -80,9 +74,7 @@ const useStandardStructureLoader = (): StandardStructureImport => {
         if (!isReadOnly) toast.warning(t('targetGone'))
         return
       }
-      // The loaded classes are placed clear of what is already drawn, which puts them outside the
-      // view the modeller is looking at. Showing them is the point of the click, so the canvas
-      // moves to them — after the frame in which React Flow learns about them.
+      // The view moves to the loaded classes in the next frame.
       if (sessionId === activeSessionId) {
         const loaded = result.nodes.map(node => ({ id: node.id }))
         requestAnimationFrame(() => {
@@ -90,7 +82,6 @@ const useStandardStructureLoader = (): StandardStructureImport => {
         })
       }
 
-      // A renamed class is not a failure, but the modeller has to learn that the name moved.
       for (const renamed of result.renamed) {
         toast.warning(t('renamed', { from: renamed.from, to: renamed.to }))
       }
@@ -100,14 +91,13 @@ const useStandardStructureLoader = (): StandardStructureImport => {
   )
 
   useEffect(() => {
-    // A failed request ends the selection; otherwise the menu would wait for it forever.
+    // A failed request ends the selection.
     if (selected && structure.isError) {
       setSelected(null)
       return
     }
     const document = structure.data?.data
-    // Placeholder data is the answer to the previous selection, kept while this one loads. Merging
-    // it would put the wrong structure into the diagram.
+    // Placeholder data belongs to the previous selection.
     if (structure.isPlaceholderData) return
     if (!selected || !document || merging.current === selected.key) return
     merging.current = selected.key
@@ -140,7 +130,12 @@ const useStandardStructureLoader = (): StandardStructureImport => {
   return { groups, isLoading, select }
 }
 
-export const StandardStructureImportProvider = ({ children }: { children: ReactNode }) => {
+interface StandardStructureImportProviderProps {
+  children: ReactNode
+}
+
+export const StandardStructureImportProvider = (props: StandardStructureImportProviderProps) => {
+  const { children } = props
   const value = useStandardStructureLoader()
   return <StandardStructureImportContext.Provider value={value}>{children}</StandardStructureImportContext.Provider>
 }

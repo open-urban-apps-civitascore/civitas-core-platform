@@ -13,16 +13,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils'
 
 import { MULTIPLICITY_VALUES } from '../../constants/attributeTypes'
-import { RELATIONSHIP_PALETTE_ITEMS } from '../../constants/paletteItems'
+import { RELATIONSHIP_TYPES } from '../../constants/relationshipTypes'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
 import { classifyStructuralEdge } from '../../services/containment'
 import { canRetypeEdge, canReverseEdge, findNodeById } from '../../services/diagramService'
 import type { DatastructureEdge } from '../../types/diagram'
 import type { RelationshipType } from '../../types/elements'
-
-// The supported relationship scope, so retyping an edge can never leave it.
-const RELATIONSHIP_TYPES = RELATIONSHIP_PALETTE_ITEMS.map(item => item.type)
 
 // Radix Select has no empty value.
 const NO_CARDINALITY = 'none'
@@ -32,11 +29,9 @@ const SELF_COMPOSITION_CARDINALITIES = ['0..1', '*']
 
 interface EdgePropertyEditorProps {
   edge: DatastructureEdge
-  /** Off until navigability is supported end to end. */
-  isNavigationVisible?: boolean
 }
 
-export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge, isNavigationVisible = false }) => {
+export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge }) => {
   const { diagram, updateEdge, reverseEdge, changeRelationshipType, deleteEdges, newEdgeId, clearNewEdgeId } =
     useActiveDiagram()
   const { isReadOnly } = useReadOnly()
@@ -91,16 +86,6 @@ export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge, is
 
   const handleSourceRoleChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => updateEdge(edge.id, { sourceRole: event.target.value || undefined }),
-    [edge.id, updateEdge],
-  )
-
-  const handleNavigableChange = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => updateEdge(edge.id, { isNavigable: event.target.checked }),
-    [edge.id, updateEdge],
-  )
-
-  const handleBidirectionalChange = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => updateEdge(edge.id, { isBidirectional: event.target.checked }),
     [edge.id, updateEdge],
   )
 
@@ -238,29 +223,6 @@ export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge, is
           </div>
           <p className="text-xs text-muted-foreground">{t('cardinalityHint')}</p>
           <p className="text-xs text-muted-foreground">{t('roleHint')}</p>
-        </section>
-      )}
-
-      {isNavigationVisible && (
-        <section className="flex flex-col gap-2 text-sm">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={relationship.isNavigable || false}
-              onChange={handleNavigableChange}
-              disabled={isReadOnly}
-            />
-            Navigable relationship
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={relationship.isBidirectional || false}
-              onChange={handleBidirectionalChange}
-              disabled={isReadOnly}
-            />
-            Bidirectional navigation
-          </label>
         </section>
       )}
 

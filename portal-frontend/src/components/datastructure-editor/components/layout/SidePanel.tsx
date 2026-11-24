@@ -16,7 +16,7 @@ interface SidePanelProps {
   children: ReactNode
 }
 
-// Collapsible frame beside the canvas. The canvas fits its view again after a toggle, because its width changes.
+// Collapsible frame beside the canvas. A toggle fits the view of the canvas again.
 export const SidePanel = (props: SidePanelProps) => {
   const { side, collapseLabel, expandLabel, openRequestKey = null, className, children } = props
   const { fitView } = useReactFlow()
@@ -24,7 +24,7 @@ export const SidePanel = (props: SidePanelProps) => {
   const CollapseIcon = side === 'left' ? ChevronLeft : ChevronRight
   const ExpandIcon = side === 'left' ? ChevronRight : ChevronLeft
   const borderClassName = side === 'left' ? 'border-r' : 'border-l'
-  // The properties panel on the right needs more room for its forms than the info panel on the left.
+  // The properties panel on the right is wider than the info panel on the left.
   const widthClassName = side === 'left' ? 'w-60' : 'w-96'
 
   const toggle = useCallback(

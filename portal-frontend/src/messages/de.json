@@ -239,7 +239,6 @@
     "permissions": "Berechtigungen",
     "roles": "Rollen",
     "create": "erstellen",
-    "createVersion": "Neue Version",
     "edit": "bearbeiten",
     "users": "User",
     "groups": "Gruppen",
@@ -1433,7 +1432,6 @@
     "title": "Übersicht: Datenstrukturen",
     "subtitle": "Alle Datenstrukturen, die in unserem Mandanten verfügbar sind.",
     "newDatasource": "Datenstruktur erstellen",
-    "newVersion": "Version anlegen",
     "tableHeaders": {
       "name": "Name",
       "description": "Beschreibung",
@@ -1991,7 +1989,7 @@
       "noRoot": "Im Diagramm lässt sich keine Wurzelklasse bestimmen — jede Klasse ist in eine andere eingebettet (zyklische Struktur).",
       "ambiguousRoot": "Das Diagramm hat mehrere mögliche Wurzelklassen ({names}). Markieren Sie die Wurzelklasse in den Klasseneigenschaften oder verbinden Sie die Klassen zu einer Hierarchie.",
       "misdirected": "Die Beziehung zwischen {name1} und {name2} ist falsch herum gezeichnet.",
-      "requiredSelfComposition": "{name} enthält sich selbst als Pflichtteil. Wählen Sie für diese Komposition die Kardinalität 0..1 oder *."
+      "requiredSelfComposition": "{name} enthält sich selbst als Pflichtteil. Für diese Komposition die Kardinalität 0..1 oder * auswählen."
     },
     "loadStandard": {
       "loaded": "Die Struktur wurde in das Diagramm geladen.",
@@ -2032,9 +2030,9 @@
       "description": "Beschreibung",
       "descriptionPlaceholder": "Wozu dient diese Version?",
       "status": "Status",
-      "inUse": "Wird genutzt",
-      "inUseByReleased": "Wird von einer freigegebenen Version genutzt",
-      "notInUse": "Nicht genutzt",
+      "inUse": "In Verwendung",
+      "inUseByReleased": "In Verwendung durch eine freigegebene Version",
+      "notInUse": "Nicht in Verwendung",
       "origin": "Herkunft"
     },
     "readOnlyNotice": {
@@ -2045,15 +2043,17 @@
       "retry": "Erneut versuchen",
       "noVersions": {
         "title": "Noch keine Version",
-        "description": "Legen Sie eine erste Version an, um die Struktur zu definieren."
+        "description": "Eine erste Version erstellen, um die Struktur zu definieren.",
+        "readOnlyDescription": "Diese Datenstruktur hat noch keine Version."
       }
     },
     "emptyCanvas": {
       "title": "Noch keine Struktur",
-      "description": "Eine Class oder Enumeration anlegen, eine Datei importieren oder eine Standardstruktur laden.",
+      "description": "Eine Klasse oder Enumeration erstellen, eine Datei importieren oder eine Standardstruktur laden.",
       "import": "Importieren",
-      "addClass": "Neue Class",
-      "addEnumeration": "Neue Enumeration"
+      "addClass": "Neue Klasse",
+      "addEnumeration": "Neue Enumeration",
+      "readOnlyDescription": "Diese Version enthält noch keine Elemente."
     },
     "bottomBar": {
       "addClass": "Klasse",
@@ -2084,7 +2084,7 @@
       "title": "Eigenschaften",
       "readOnly": "Read-only",
       "noSelection": "Kein Element ausgewählt",
-      "noSelectionHint": "Klicke auf ein Element im Canvas, um es zu bearbeiten.",
+      "noSelectionHint": "Element im Canvas auswählen, um es zu bearbeiten.",
       "readOnlyNotice": "Read-only: Diese Version kann nicht geändert werden.",
       "readOnlyNoticeStandard": "Read-only: Standard-Datenstruktur. Änderungen sind über eine Adaption möglich.",
       "element": {

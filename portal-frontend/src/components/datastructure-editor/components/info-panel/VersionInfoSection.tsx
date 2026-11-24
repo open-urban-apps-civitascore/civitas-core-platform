@@ -11,9 +11,15 @@ import { cn } from '@/lib/utils'
 import { MAX_DESCRIPTION_LENGTH } from '@/types/common'
 import { DATASTRUCTURE_STATUS_TYPES, type DatastructureStatusType } from '@/types/datastructures'
 
+const usageKeyOf = (isInUse: boolean, isInUseByReleased: boolean) => {
+  if (isInUseByReleased) return 'inUseByReleased'
+  if (isInUse) return 'inUse'
+  return 'notInUse'
+}
+
 // Without a callback the field is read-only.
 export interface VersionInfoSectionProps {
-  // Only for a caller that does not show the data structure elsewhere, like the data source tab.
+  // Shown only where the page does not name the data structure, like the data source tab.
   datastructureName?: string
   version: string | null
   description: string
@@ -52,7 +58,7 @@ export const VersionInfoSection = (props: VersionInfoSectionProps) => {
   } = props
   const t = useTranslations('datastructureEditor.versionInfo')
   const isDescriptionDisabled = isDescriptionReadOnly || !onDescriptionChange
-  const usageLabel = isInUseByReleased ? t('inUseByReleased') : isInUse ? t('inUse') : t('notInUse')
+  const usageLabel = t(usageKeyOf(isInUse, isInUseByReleased))
 
   return (
     <section className="flex flex-col gap-4 p-4" data-testid="versionInfoSection">

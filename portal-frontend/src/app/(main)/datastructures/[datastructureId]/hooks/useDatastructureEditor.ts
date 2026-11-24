@@ -116,6 +116,11 @@ const mergeRefreshedMetadata = (
   ),
 })
 
+const statusEndpointOf = (status: string, savedStatus: string, isDraft: boolean) => {
+  if (status === savedStatus) return null
+  return isDraft ? 'unrelease' : 'release'
+}
+
 export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   const { datastructure, isEnabled, isPageReadOnly, canRelease, isSaveLocked } = input
   const tCommon = useTranslations('common')
@@ -423,7 +428,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
       isNew: isNewVersion(session.id),
       shouldPatch,
       status,
-      statusEndpoint: status === savedStatus ? null : isDraft ? 'unrelease' : 'release',
+      statusEndpoint: statusEndpointOf(status, savedStatus, isDraft),
     }
   }
 

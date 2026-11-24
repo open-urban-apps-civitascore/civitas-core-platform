@@ -30,24 +30,24 @@ interface ActiveDiagramContextValue {
   // Node operations
   addNode: (context: NodeCreationContext) => void
   updateNode: (nodeId: string, updates: DatastructureElementUpdate) => void
-  /** Designates the node as the diagram's root (clearing any other flag); `null` clears it. */
+  // Designates the node as the diagram's root (clearing any other flag); `null` clears it.
   setRootNode: (nodeId: string | null) => void
   deleteNodes: (nodeIds: string[]) => void
   selectNode: (nodeId: string, isMultiSelect?: boolean) => void
 
   // Edge operations
-  /** Returns the id of the new edge, or undefined if the connection is not valid. */
+  // Returns the id of the new edge, or undefined if the connection is not valid.
   addEdge: (connection: Connection) => string | undefined
   updateEdge: (edgeId: string, updates: Partial<Relationship>) => void
-  /** Swaps source and target of the edge, if it stays a valid relationship that way. */
+  // Swaps source and target of the edge, if it stays a valid relationship that way.
   reverseEdge: (edgeId: string) => void
-  /** Changes the type of the relationship and keeps its reading direction, if that is allowed. */
+  // Changes the type of the relationship and keeps its reading direction, if that is allowed.
   changeRelationshipType: (edgeId: string, type: RelationshipType) => void
   deleteEdges: (edgeIds: string[]) => void
   selectEdge: (edgeId: string, isMultiSelect?: boolean) => void
-  /** Selects the edge and nothing else. */
+  // Selects the edge and nothing else.
   selectOnlyEdge: (edgeId: string) => void
-  /** The edge drawn last, until another element is selected after it. */
+  // The edge drawn last, until another element is selected after it.
   newEdgeId: string | null
   clearNewEdgeId: () => void
 

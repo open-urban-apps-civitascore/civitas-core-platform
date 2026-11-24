@@ -1,19 +1,6 @@
 'use client'
 
-/**
- * ImportMenu Component
- *
- * The one way into the diagram from outside: a file, or a structure the platform publishes.
- *
- * The file is read by the caller, which owns the file input and the question whether the file
- * replaces the diagram or is added to it. A standard structure is always added, by
- * useStandardStructureImport. Its submenu has two levels: the sinks that publish structures, and the
- * structures of the sink. Both come from the platform, so a sink that begins to publish, and a
- * structure a sink adds, appear here without a change in this file.
- *
- * It is not offered on a released version: an import writes into the diagram, and a released
- * version does not change.
- */
+// Imports a file or a standard structure the platform publishes, in two levels: sink, then structure.
 
 import { useTranslations } from 'next-intl'
 import { type ReactElement } from 'react'
@@ -33,10 +20,9 @@ import { useReadOnly } from '../../hooks/use-read-only'
 import { useStandardStructureImport } from '../../hooks/use-standard-structure-import'
 
 interface ImportMenuProps {
-  /** Opens the file dialog. Without it the menu offers the standard structures only. */
+  // Without it, the menu offers only the standard structures.
   onImportFile?: () => void
   isDisabled?: boolean
-  /** The button that opens the menu. */
   renderTrigger: (state: { isLoading: boolean; isDisabled: boolean }) => ReactElement
   onOpenChange?: (isOpen: boolean) => void
 }

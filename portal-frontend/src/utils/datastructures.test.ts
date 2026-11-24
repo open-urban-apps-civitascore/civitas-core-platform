@@ -19,7 +19,6 @@ import {
   buildValidatedVersionModel,
   datastructureVersionOriginLabel,
   getDatastructureFieldOptions,
-  getDatastructureOrigin,
   getDatastructureType,
   getDatastructureVersionHref,
   getDatastructureVersionOrigin,
@@ -1029,23 +1028,21 @@ describe('type and origin of a version', () => {
   })
 })
 
-describe('type and origin of a data structure', () => {
-  it('come from the highest numbered version, which skips a version without a number', () => {
+describe('type of a data structure', () => {
+  it('comes from the highest numbered version, which skips a version without a number', () => {
     const structure = createDatastructure(['1.0.0', '2.0.0'])
     structure.dataStructureVersions.push(createVersionSummary({ id: 'draft', version: null }))
 
     expect(highestNumberedVersion(structure.dataStructureVersions)?.version).toBe('2.0.0')
     expect(getDatastructureType(structure)).toBe('CUSTOM')
-    expect(getDatastructureOrigin(structure)).toEqual({ kind: 'INDIVIDUAL' })
   })
 
-  it('are custom and individual without a numbered version, and the list row stays empty', () => {
+  it('is custom without a numbered version, and the list row stays empty', () => {
     const structure = createDatastructure([])
     structure.dataStructureVersions.push(createVersionSummary({ id: 'draft', version: null }))
 
     expect(highestNumberedVersion(structure.dataStructureVersions)).toBeNull()
     expect(getDatastructureType(structure)).toBe('CUSTOM')
-    expect(getDatastructureOrigin(structure)).toEqual({ kind: 'INDIVIDUAL' })
     expect(mapDatastructuresApiToListData([structure])[0]).toMatchObject({ type: null, origin: null })
   })
 })

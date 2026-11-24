@@ -22,11 +22,20 @@ export const EmptyCanvasState = (props: EmptyCanvasStateProps) => {
   const { onImportFileClick } = useCanvasActions()
 
   const addElementButton = (elementType: ElementType, label: string) => (
-    <Button type="button" variant="outline" disabled={isReadOnly} onClick={() => onAddElement(elementType)}>
+    <Button type="button" variant="outline" onClick={() => onAddElement(elementType)}>
       <AddElementIcon elementType={elementType} />
       {label}
     </Button>
   )
+
+  if (isReadOnly) {
+    return (
+      <div className="pointer-events-auto flex w-full max-w-md flex-col items-center gap-2 px-4 text-center">
+        <h3 className="text-lg font-semibold text-gray-700">{t('title')}</h3>
+        <p className="text-sm text-muted-foreground">{t('readOnlyDescription')}</p>
+      </div>
+    )
+  }
 
   return (
     <div className="pointer-events-auto flex w-full max-w-md flex-col items-center gap-2 px-4 text-center">

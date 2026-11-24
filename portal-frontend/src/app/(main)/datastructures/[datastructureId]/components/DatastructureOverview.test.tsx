@@ -247,10 +247,10 @@ describe('DatastructureOverview', () => {
     mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE, PERMISSION_NAMES.ASSIGNMENT_READ])
   })
 
-  it('shows the origin of the data structure as badge next to its name', () => {
+  it('shows the type of the data structure as badge next to its name', () => {
     render(<DatastructureOverview {...defaultProps} />)
 
-    expect(screen.getByTestId('pageHeaderBadge')).toHaveTextContent('origin.INDIVIDUAL')
+    expect(screen.getByTestId('pageHeaderBadge')).toHaveTextContent('type.CUSTOM')
   })
 
   describe('Permission gating', () => {

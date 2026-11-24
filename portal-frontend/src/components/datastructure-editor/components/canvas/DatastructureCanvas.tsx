@@ -20,6 +20,7 @@ import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useNodeExpansion } from '../../hooks/use-node-expansion'
 import { useReadOnly } from '../../hooks/use-read-only'
 import { collectCollapsedBranches, collectPartsByContainer } from '../../services/containment'
+import { newNodePosition } from '../../services/diagramService'
 import type { ElementType } from '../../types/elements'
 import { BottomBar } from '../bottom-bar/BottomBar'
 import { edgeTypes as datastructureEdgeTypes } from '../edges/edgeTypes'
@@ -181,10 +182,10 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
     (elementType: ElementType) => {
       const bounds = wrapper.current?.getBoundingClientRect()
       if (!bounds) return
-      const position = screenToFlowPosition({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 })
-      addNode({ elementType, position })
+      const center = screenToFlowPosition({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 })
+      addNode({ elementType, position: newNodePosition(diagram?.nodes ?? [], center) })
     },
-    [screenToFlowPosition, addNode],
+    [screenToFlowPosition, addNode, diagram?.nodes],
   )
 
   if (!diagram) {

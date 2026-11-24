@@ -99,6 +99,18 @@ const setup = (hasBottomBar = false, initialSession = session, hasEmptyState = f
   return { container, view, state, startConnection, release }
 }
 
+describe('DatastructureCanvas when elements are added from the bottom bar', () => {
+  it('puts each new class at its own place', () => {
+    const { view } = setup(true)
+
+    for (let count = 0; count < 3; count++) fireEvent.click(screen.getByRole('button', { name: 'Class' }))
+
+    const positions = view.diagram!.nodes.slice(2).map(node => `${node.position.x},${node.position.y}`)
+    expect(positions).toHaveLength(3)
+    expect(new Set(positions).size).toBe(3)
+  })
+})
+
 describe('DatastructureCanvas controls', () => {
   it.each([
     [true, true],
@@ -117,7 +129,7 @@ describe('DatastructureCanvas with an empty version', () => {
     const { state } = setup(false, emptySession, true)
     expect(state().fitViewOptions).not.toMatchObject({ maxZoom: 1 })
 
-    fireEvent.click(screen.getByRole('button', { name: 'New class' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New Class' }))
 
     await waitFor(() => expect(state().fitViewOptions).toMatchObject({ maxZoom: 1 }))
   })

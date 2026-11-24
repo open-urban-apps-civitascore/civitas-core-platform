@@ -9,6 +9,7 @@ import {
   diagramReducer,
   getOutgoingRelationships,
   isRelationshipAllowedBetween,
+  newNodePosition,
   validateRelationshipConnection,
   withSideHandles,
 } from './diagramService'
@@ -283,5 +284,21 @@ describe('getOutgoingRelationships', () => {
 
   it('is empty for an element with only incoming relationships', () => {
     expect(getOutgoingRelationships(network, 'device')).toEqual([])
+  })
+})
+
+describe('newNodePosition', () => {
+  const at = (x: number, y: number) => ({ ...node('n', 'N'), position: { x, y } })
+
+  it('centres a new node on the point', () => {
+    expect(newNodePosition([], { x: 400, y: 300 })).toEqual({ x: 325, y: 260 })
+  })
+
+  it('moves a new node down and right while another node starts at that place', () => {
+    expect(newNodePosition([at(325, 260), at(355, 290)], { x: 400, y: 300 })).toEqual({ x: 385, y: 320 })
+  })
+
+  it('keeps the place when the other nodes start elsewhere', () => {
+    expect(newNodePosition([at(0, 0)], { x: 400, y: 300 })).toEqual({ x: 325, y: 260 })
   })
 })

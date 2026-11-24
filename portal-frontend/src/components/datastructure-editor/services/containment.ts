@@ -5,7 +5,7 @@
  * Only relationship types in the supported release scope carry semantics here; every other type is
  * silently ignored (no containment, no parent), so a legacy model with out-of-scope edges still
  * maps — those edges simply contribute nothing. The scope itself is defined once in
- * constants/paletteItems.ts; widening it means adding the type there AND registering its
+ * constants/relationshipTypes.ts; widening it means adding the type there AND registering its
  * containment category in the set below.
  *
  * Direction rules:

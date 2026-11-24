@@ -16,7 +16,7 @@ vi.mock('@xyflow/react', async importOriginal => ({
   useNodeId: () => 'node-e1',
 }))
 
-const renderNode = (isReadOnly = false, stereotype?: string) =>
+const renderNode = (isReadOnly = false, stereotype?: string, data = unitWith(stereotype)) =>
   render(
     <NextIntlClientProvider locale="en" messages={messages}>
       <ReactFlowProvider>
@@ -26,7 +26,7 @@ const renderNode = (isReadOnly = false, stereotype?: string) =>
               <EnumNode
                 {...({
                   id: 'node-e1',
-                  data: unitWith(stereotype),
+                  data,
                 } as unknown as NodeProps)}
               />
             </InvalidNodeIdsProvider>
@@ -55,6 +55,15 @@ describe('EnumNode', () => {
 
     expect(screen.queryByText('CELSIUS')).not.toBeInTheDocument()
     expect(screen.getByText('Unit')).toBeInTheDocument()
+  })
+
+  it('shows only the names of its values, also when they carry a value', () => {
+    const data = unitWith()
+    const literals = data.element.literals.map(literal => ({ ...literal, value: literal.name }))
+    renderNode(false, undefined, { ...data, element: { ...data.element, literals } })
+
+    expect(screen.getByText('CELSIUS')).toBeInTheDocument()
+    expect(screen.queryByText(/=/)).not.toBeInTheDocument()
   })
 
   it('is violet, and grey with a violet border when read-only', () => {

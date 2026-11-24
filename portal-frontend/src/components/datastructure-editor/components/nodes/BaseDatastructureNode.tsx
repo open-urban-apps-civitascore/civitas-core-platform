@@ -48,7 +48,7 @@ const getBoxShadow = (isSelected: boolean, isInvalid: boolean, isHighlighted: bo
   return ELEMENT_COLORS.selected.shadow
 }
 
-// A bit larger than React Flow's default of 6 px, so the handle is easier to hit.
+// One pixel larger than React Flow's default.
 const HANDLE_STYLE: CSSProperties = { width: 7, height: 7 }
 
 // Get styling for a node based on type and state
@@ -97,7 +97,7 @@ export const BaseDatastructureNode: React.FC<BaseDatastructureNodeProps> = ({
   const isSelectionShown = isSelected && highlightedNodeIds.size === 0
   const isRootClass = isRoot && elementType === 'class'
   const kind = isRootClass ? t('kind.rootClass') : t(`kind.${elementType}`)
-  // Older versions saved "<<enumeration>>" and "<<interface>>" as stereotype, which only repeats the kind.
+  // A stereotype that repeats the kind, like "<<enumeration>>", is not shown.
   const shownStereotype = stereotype === `<<${elementType}>>` ? undefined : stereotype
 
   const handleToggle = (event: MouseEvent) => {
