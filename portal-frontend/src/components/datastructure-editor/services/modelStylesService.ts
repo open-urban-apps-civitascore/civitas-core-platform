@@ -7,14 +7,12 @@ import { assignDefKeys } from './jsonSchemaExportService'
 type Position = DatastructureStyles['nodePositions'][string]
 
 export interface ModelStyles {
-  viewport?: DatastructureStyles['viewport']
   positionByKey: Map<string, Position>
 }
 
 const PositionSchema = DatastructureStylesSchema.shape.nodePositions.valueType
 
 const OldStylesSchema = z.object({
-  viewport: DatastructureStylesSchema.shape.viewport,
   nodes: z.array(
     z.object({
       position: PositionSchema,
@@ -33,14 +31,13 @@ const readOldStyles = (styles: z.infer<typeof OldStylesSchema>): ModelStyles => 
     const key = keyById.get(element.id)
     if (key) positionByKey.set(key, position)
   }
-  return { viewport: styles.viewport, positionByKey }
+  return { positionByKey }
 }
 
 export const readModelStyles = (styles: unknown): ModelStyles => {
   const current = DatastructureStylesSchema.safeParse(styles)
   if (current.success) {
     return {
-      viewport: current.data.viewport,
       positionByKey: new Map(Object.entries(current.data.nodePositions)),
     }
   }

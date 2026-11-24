@@ -51,7 +51,6 @@ export interface DatastructureVersionOriginInfo {
 }
 
 export const DatastructureStylesSchema = z.object({
-  viewport: z.object({ x: z.number(), y: z.number(), zoom: z.number() }).optional(),
   nodePositions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
 })
 

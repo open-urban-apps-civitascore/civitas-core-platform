@@ -131,8 +131,7 @@ export const importFromJsonSchema = (document: JsonSchemaObject, options: Import
 }
 
 /**
- * Reads a document into a whole diagram. Saved positions and viewport from `styles` replace the
- * automatic layout.
+ * Reads a document into a whole diagram. Saved positions from `styles` replace the automatic layout.
  */
 export const diagramFromJsonSchema = (
   document: JsonSchemaObject,
@@ -140,7 +139,7 @@ export const diagramFromJsonSchema = (
   styles?: unknown,
 ): DatastructureDiagram => {
   const { nodes, edges, keyByElementId } = importFromJsonSchema(document)
-  const { viewport, positionByKey } = readModelStyles(styles)
+  const { positionByKey } = readModelStyles(styles)
   const placedNodes = nodes.map(node => {
     const key = keyByElementId.get(node.id)
     const position = key === undefined ? undefined : positionByKey.get(key)
@@ -150,7 +149,6 @@ export const diagramFromJsonSchema = (
     id: crypto.randomUUID(),
     name: name ?? asString(document.title) ?? 'Imported',
     nodes: placedNodes,
-    viewport,
     edges,
     lastModified: new Date(),
     isDirty: false,

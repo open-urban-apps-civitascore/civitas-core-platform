@@ -100,10 +100,10 @@ describe('buildDatastructureModelPayload', () => {
     expect(Object.keys(payload.model.$defs as Record<string, unknown>)).toEqual(['Same', 'Same_1'])
   })
 
-  it('should hold only the viewport and the positions in the styles', () => {
+  it('should hold only the positions in the styles', () => {
     const payload = buildDatastructureModelPayload(createTestDiagram({ viewport: { x: 1, y: 2, zoom: 3 } }))
 
-    expect(Object.keys(payload.styles).sort()).toEqual(['nodePositions', 'viewport'])
+    expect(Object.keys(payload.styles)).toEqual(['nodePositions'])
   })
 
   it('should give no position to a node without an element', () => {
@@ -112,20 +112,6 @@ describe('buildDatastructureModelPayload', () => {
     const diagram = createTestDiagram({ nodes: [first, withoutElement], edges: [] })
 
     expect(buildDatastructureModelPayload(diagram).styles.nodePositions).toEqual({ MyClass: { x: 100, y: 200 } })
-  })
-
-  it('should include viewport in styles when present', () => {
-    const diagram = createTestDiagram({ viewport: { x: 10, y: 20, zoom: 1.5 } })
-    const payload = buildDatastructureModelPayload(diagram)
-
-    expect(payload.styles.viewport).toEqual({ x: 10, y: 20, zoom: 1.5 })
-  })
-
-  it('should have undefined viewport when not set', () => {
-    const diagram = createTestDiagram()
-    const payload = buildDatastructureModelPayload(diagram)
-
-    expect(payload.styles.viewport).toBeUndefined()
   })
 
   it('should produce a JSON Schema object in the model field', () => {

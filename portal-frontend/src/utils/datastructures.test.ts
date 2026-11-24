@@ -365,7 +365,7 @@ describe('mapDatastructureVersionFormToApiData', () => {
     const diagram = emptyDiagram()
     const model = { $id: 'http://civitas.org/model/test', type: 'object', properties: {} }
 
-    const styles = { viewport: { x: 1, y: 2, zoom: 3 }, nodePositions: { Alpha: { x: 10, y: 20 } } }
+    const styles = { nodePositions: { Alpha: { x: 10, y: 20 } } }
 
     const result = mapDatastructureVersionFormToApiData(formData, diagram, model, styles)
 
@@ -564,7 +564,7 @@ describe('buildSessionFromVersion', () => {
     const alpha = diagram.nodes.find(node => node.data.element.name === 'Alpha')
     expect(beta?.position).toEqual({ x: 500, y: 600 })
     expect(alpha?.position).not.toEqual({ x: 500, y: 600 })
-    expect(diagram.viewport).toEqual({ x: 1, y: 2, zoom: 3 })
+    expect(diagram.viewport).toBeUndefined()
   })
 
   it('reads the positions of old styles that hold a whole diagram', () => {
@@ -882,13 +882,12 @@ describe('the exported model survives a save/rehydrate round-trip', () => {
     return fixture.diagram
   }
 
-  it('keeps the positions and the viewport across the round-trip', () => {
-    const source = { ...fixtureNamed('composition'), viewport: { x: 10, y: 20, zoom: 2 } }
+  it('keeps the positions across the round-trip', () => {
+    const source = { ...fixtureNamed('composition') }
     source.nodes = source.nodes.map((node, index) => ({ ...node, position: { x: 100 * (index + 1), y: 7 } }))
 
     const { rehydrated } = roundTrip(source)
 
-    expect(rehydrated.viewport).toEqual({ x: 10, y: 20, zoom: 2 })
     expect(rehydrated.nodes.map(node => node.position)).toEqual(source.nodes.map(node => node.position))
   })
 

@@ -9,21 +9,16 @@ const oldNode = (id: string, name: string | null, x: number, y: number) => ({
 })
 
 describe('readModelStyles', () => {
-  it('reads positions by key and the viewport from the new format', () => {
-    const result = readModelStyles({
-      viewport: { x: 1, y: 2, zoom: 3 },
-      nodePositions: { Sensor: { x: 10, y: 20 } },
-    })
+  it('reads positions by key from the new format', () => {
+    const result = readModelStyles({ nodePositions: { Sensor: { x: 10, y: 20 } } })
 
-    expect(result.viewport).toEqual({ x: 1, y: 2, zoom: 3 })
     expect(result.positionByKey.get('Sensor')).toEqual({ x: 10, y: 20 })
   })
 
-  it('reads the new format without a viewport', () => {
-    const result = readModelStyles({ nodePositions: { Sensor: { x: 10, y: 20 } } })
+  it('ignores a saved viewport', () => {
+    const result = readModelStyles({ viewport: { x: 1, y: 2, zoom: 3 }, nodePositions: { Sensor: { x: 10, y: 20 } } })
 
-    expect(result.viewport).toBeUndefined()
-    expect(result.positionByKey.size).toBe(1)
+    expect(result).toEqual({ positionByKey: new Map([['Sensor', { x: 10, y: 20 }]]) })
   })
 
   it('builds keys from the element names in node order in the old format', () => {
@@ -32,7 +27,6 @@ describe('readModelStyles', () => {
       nodes: [oldNode('a', 'Sensor', 1, 2), oldNode('b', 'Station', 3, 4)],
     })
 
-    expect(result.viewport).toEqual({ x: 0, y: 0, zoom: 1 })
     expect(result.positionByKey.get('Sensor')).toEqual({ x: 1, y: 2 })
     expect(result.positionByKey.get('Station')).toEqual({ x: 3, y: 4 })
   })
@@ -60,7 +54,6 @@ describe('readModelStyles', () => {
     value => {
       const result = readModelStyles(value)
 
-      expect(result.viewport).toBeUndefined()
       expect(result.positionByKey.size).toBe(0)
     },
   )

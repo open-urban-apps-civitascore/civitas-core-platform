@@ -502,14 +502,10 @@ describe('diagramFromJsonSchema — styles', () => {
     expect(positionOf(result, 'Alpha')).toEqual(positionOf(automatic, 'Alpha'))
   })
 
-  it('sets the saved viewport', () => {
+  it('sets no viewport', () => {
     const styles = { viewport: { x: 1, y: 2, zoom: 0.5 }, nodePositions: {} }
 
-    expect(diagramFromJsonSchema(document, undefined, styles).viewport).toEqual({ x: 1, y: 2, zoom: 0.5 })
-  })
-
-  it('sets no viewport without styles', () => {
-    expect(diagramFromJsonSchema(document).viewport).toBeUndefined()
+    expect(diagramFromJsonSchema(document, undefined, styles).viewport).toBeUndefined()
   })
 })
 

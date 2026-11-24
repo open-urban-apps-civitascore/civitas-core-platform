@@ -2,7 +2,7 @@
  * Model Upload Service
  *
  * Builds the payload for saving data structure models to the backend.
- * - styles: viewport and node positions by `$defs` member key
+ * - styles: node positions by `$defs` member key
  * - model: JSON Schema document
  */
 
@@ -30,7 +30,6 @@ const nodePositionsByKey = (diagram: DatastructureDiagram): DatastructureStyles[
 
 export const buildDatastructureModelPayload = (diagram: DatastructureDiagram): DatastructureModelPayload => {
   const styles: DatastructureStyles = {
-    viewport: diagram.viewport,
     nodePositions: nodePositionsByKey(diagram),
   }
   const model = exportToJsonSchema(diagram)
