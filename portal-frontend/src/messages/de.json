@@ -1600,6 +1600,7 @@
       "noApiCalls": "Keine API-Aufrufe",
       "apiCallNotFound": "Dieser API-Aufruf existiert nicht in der Datenquelle. Bitte einen anderen API-Aufruf wählen.",
       "apiCallMissing": "Dieser Knoten hat keinen API-Aufruf. Bitte einen API-Aufruf auswählen.",
+      "dataSourceHasNoApiCalls": "Die Datenquelle hat keine API-Aufrufe. Bitte in der Datenquelle einen API-Aufruf anlegen.",
       "selectDialog": {
         "title": "Datenquelle auswählen",
         "description": "Wählen Sie die Datenquelle, aus der diese Pipeline liest.",

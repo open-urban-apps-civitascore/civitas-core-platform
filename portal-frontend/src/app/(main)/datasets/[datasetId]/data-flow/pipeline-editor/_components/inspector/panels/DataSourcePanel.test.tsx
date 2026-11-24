@@ -222,14 +222,15 @@ describe('DataSourcePanel', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
   })
 
-  it('shows a placeholder when the HTTP data source has no API calls', () => {
+  it('marks the API call select as invalid when the HTTP data source has no API calls', () => {
     const httpNoCalls = datasource('http-3', 'Test HTTP Source 3', { connectorType: 'HTTP', apiCalls: [] })
     mockUseGetDatasources.mockReturnValue({ data: { data: [httpNoCalls] }, isLoading: false, isError: false })
 
     renderPanel(selectedNode(httpNoCalls))
 
     expect(screen.getByRole('combobox')).toHaveTextContent('dataSourcePanel.noApiCalls')
-    expect(screen.queryByText('dataSourcePanel.apiCallMissing')).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('dataSourcePanel.dataSourceHasNoApiCalls')).toBeInTheDocument()
   })
 
   it('shows the Data structure, its version and status in the details', () => {
