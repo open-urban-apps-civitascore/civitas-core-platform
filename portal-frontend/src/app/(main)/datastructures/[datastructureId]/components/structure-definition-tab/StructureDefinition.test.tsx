@@ -37,7 +37,7 @@ vi.mock('@/utils/datastructures', async importOriginal => {
   }
 })
 
-// No sink publishes a structure: the import menu only offers the file.
+// No sink publishes a structure.
 vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
   useGetPublishedStructures: () => ({ isLoading: false, data: { data: [] } }),
   useGetPublishedStructure: () => ({ data: undefined, isPlaceholderData: false, isError: false }),

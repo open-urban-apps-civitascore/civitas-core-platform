@@ -6,8 +6,8 @@
  * The one way into the diagram from outside: a file, or a structure the platform publishes.
  *
  * The file is read by the caller, which owns the file input and the question whether the file
- * replaces the diagram or is added to it. A standard structure is always added; useStandardStructureImport
- * loads and merges it. Its submenu has two levels: the sinks that publish structures, and the
+ * replaces the diagram or is added to it. A standard structure is always added, by
+ * useStandardStructureImport. Its submenu has two levels: the sinks that publish structures, and the
  * structures of the sink. Both come from the platform, so a sink that begins to publish, and a
  * structure a sink adds, appear here without a change in this file.
  *
@@ -36,7 +36,7 @@ interface ImportMenuProps {
   /** Opens the file dialog. Without it the menu offers the standard structures only. */
   onImportFile?: () => void
   isDisabled?: boolean
-  /** The button that opens the menu. The bottom bar and the empty canvas each show their own. */
+  /** The button that opens the menu. */
   renderTrigger: (state: { isLoading: boolean; isDisabled: boolean }) => ReactElement
   onOpenChange?: (isOpen: boolean) => void
 }

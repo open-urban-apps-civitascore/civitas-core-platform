@@ -62,7 +62,11 @@ const setup = (hasBottomBar = false, initialSession = session, hasEmptyState = f
     const sessionManager = useMultiSessionManager({ initialSession })
     return (
       <ActiveDiagramProviderComponent sessionManager={sessionManager}>
-        <CanvasActionsProvider onImportFileClick={() => {}}>
+        <CanvasActionsProvider
+          onImportFileClick={() => {}}
+          getSessionDiagram={() => null}
+          mergeStructureIntoSession={() => false}
+        >
           <DatastructureCanvas hasBottomBar={hasBottomBar} hasEmptyState={hasEmptyState} />
         </CanvasActionsProvider>
         <Probe />
@@ -220,7 +224,11 @@ describe('DatastructureCanvas with collapsed branches', () => {
       const sessionManager = useMultiSessionManager({ initialSession: branchSession })
       return (
         <ActiveDiagramProviderComponent sessionManager={sessionManager}>
-          <CanvasActionsProvider onImportFileClick={() => {}}>
+          <CanvasActionsProvider
+            onImportFileClick={() => {}}
+            getSessionDiagram={() => null}
+            mergeStructureIntoSession={() => false}
+          >
             <DatastructureCanvas hasBottomBar={false} />
           </CanvasActionsProvider>
           <Probe />

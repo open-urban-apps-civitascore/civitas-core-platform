@@ -1,11 +1,7 @@
 'use client'
 
-/**
- * Loads a structure the platform publishes and merges it into the version it was selected in.
- *
- * It lives above the tabs, so a selection outlives a tab switch while its document loads. The menu
- * that offers the structures is ImportMenu.
- */
+// Loads a published structure into the version it was selected in. Sits above the tabs, so a
+// selection outlives a tab switch.
 
 import { useReactFlow } from '@xyflow/react'
 import { useTranslations } from 'next-intl'

@@ -20,18 +20,12 @@ const NO_CANVAS_ACTIONS: CanvasActions = {
 
 const CanvasActionsContext = createContext<CanvasActions>(NO_CANVAS_ACTIONS)
 
-type CanvasActionsProviderProps = Pick<CanvasActions, 'onImportFileClick'> &
-  Partial<CanvasActions> & {
-    children: ReactNode
-  }
+type CanvasActionsProviderProps = CanvasActions & {
+  children: ReactNode
+}
 
 export const CanvasActionsProvider = (props: CanvasActionsProviderProps) => {
-  const {
-    children,
-    onImportFileClick,
-    getSessionDiagram = NO_CANVAS_ACTIONS.getSessionDiagram,
-    mergeStructureIntoSession = NO_CANVAS_ACTIONS.mergeStructureIntoSession,
-  } = props
+  const { children, onImportFileClick, getSessionDiagram, mergeStructureIntoSession } = props
 
   return (
     <CanvasActionsContext.Provider value={{ onImportFileClick, getSessionDiagram, mergeStructureIntoSession }}>

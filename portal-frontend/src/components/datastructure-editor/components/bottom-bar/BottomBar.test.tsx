@@ -39,7 +39,11 @@ const renderBar = (isReadOnly = false) => {
   render(
     <ReactFlowProvider>
       <ReadOnlyProvider isReadOnly={isReadOnly}>
-        <CanvasActionsProvider onImportFileClick={onImportFileClick}>
+        <CanvasActionsProvider
+          onImportFileClick={onImportFileClick}
+          getSessionDiagram={() => null}
+          mergeStructureIntoSession={() => false}
+        >
           <NodeExpansionProvider>
             <BottomBar onAddElement={onAddElement} />
             <CollapsedNodes />
