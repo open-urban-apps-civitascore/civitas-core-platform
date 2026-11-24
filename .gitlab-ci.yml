@@ -17,7 +17,6 @@ include:
   - .gitlab/ci/authz.yml
   - .gitlab/ci/model-forge.yml
   - .gitlab/ci/openapi.yml
-  - .gitlab/ci/java-runtime.yml
   - template: Jobs/SAST.gitlab-ci.yml
   - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
     inputs:
