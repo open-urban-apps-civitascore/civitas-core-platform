@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
+import type { Connection } from '@xyflow/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -89,7 +90,7 @@ describe('ActiveDiagramProviderComponent when a relationship is drawn', () => {
     },
   }
 
-  const drawFromStationToSensor = () => {
+  const draw = (connection: Connection) => {
     const sessionManager = {
       ...createSessionManager(),
       sessions: [loadedSession],
@@ -98,7 +99,6 @@ describe('ActiveDiagramProviderComponent when a relationship is drawn', () => {
       getLoadedActiveSession: vi.fn(() => loadedSession),
     } as unknown as UseMultiSessionReturn
     const { result } = renderWithSessionManager(sessionManager)
-    const connection = { source: 'node-a', sourceHandle: 'right', target: 'node-b', targetHandle: 'left' }
 
     const isValid = result.current.validateConnection(connection)
     act(() => result.current.addEdge(connection))
@@ -106,6 +106,9 @@ describe('ActiveDiagramProviderComponent when a relationship is drawn', () => {
     const diagram = vi.mocked(sessionManager.updateSessionDiagram).mock.calls[0][1] as DatastructureDiagram
     return { isValid, edge: diagram.edges[0] }
   }
+
+  const drawFromStationToSensor = () =>
+    draw({ source: 'node-a', sourceHandle: 'right', target: 'node-b', targetHandle: 'left' })
 
   it('makes the class where the drag starts the whole of the composition', () => {
     const { isValid, edge } = drawFromStationToSensor()
@@ -119,6 +122,14 @@ describe('ActiveDiagramProviderComponent when a relationship is drawn', () => {
     const { edge } = drawFromStationToSensor()
 
     expect(edge).toMatchObject({ sourceHandle: 'left', targetHandle: 'right' })
+  })
+
+  it('starts a composition of a class with itself as an optional part, and only that one', () => {
+    const { isValid, edge } = draw({ source: 'node-a', sourceHandle: 'right', target: 'node-a', targetHandle: 'left' })
+
+    expect(isValid).toBe(true)
+    expect(edge.data!.relationship).toMatchObject({ source: 'node-a', target: 'node-a', sourceMultiplicity: '0..1' })
+    expect(drawFromStationToSensor().edge.data!.relationship.sourceMultiplicity).toBeUndefined()
   })
 })
 

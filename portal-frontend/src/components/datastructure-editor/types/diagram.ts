@@ -18,6 +18,9 @@ export interface DatastructureNodeData extends Record<string, unknown> {
   label: string
   isSelected?: boolean
   isDirty?: boolean // Has unsaved changes
+  // Only on the canvas: whether the element contains parts, and how many of them are hidden.
+  hasBranch?: boolean
+  hiddenBranchCount?: number
 }
 
 // Edge data

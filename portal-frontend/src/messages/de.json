@@ -1988,7 +1988,8 @@
     "rootValidation": {
       "noRoot": "Im Diagramm lässt sich keine Wurzelklasse bestimmen — jede Klasse ist in eine andere eingebettet (zyklische Struktur).",
       "ambiguousRoot": "Das Diagramm hat mehrere mögliche Wurzelklassen ({names}). Markieren Sie die Wurzelklasse in den Klasseneigenschaften oder verbinden Sie die Klassen zu einer Hierarchie.",
-      "misdirected": "Die Beziehung zwischen {name1} und {name2} ist falsch herum gezeichnet."
+      "misdirected": "Die Beziehung zwischen {name1} und {name2} ist falsch herum gezeichnet.",
+      "requiredSelfComposition": "{name} enthält sich selbst als Pflichtteil. Wählen Sie für diese Komposition die Kardinalität 0..1 oder *."
     },
     "loadStandard": {
       "renamed": "Der Name „{from}\" war vergeben, die geladene Klasse heißt daher „{to}\".",
@@ -2047,7 +2048,9 @@
       "importFile": "Datei importieren",
       "importHint": "Elemente aus einer Datei in die Datenstruktur importieren.",
       "collapse": "Einklappen",
-      "collapseHint": "Blendet die Attribute aller Elemente aus."
+      "collapseHint": "Blendet die Attribute aller Elemente aus.",
+      "collapseBranches": "Zweige einklappen",
+      "collapseBranchesHint": "Klappt untergeordnete Klassen ein und zeigt ihre Anzahl als +N an."
     },
     "node": {
       "kind": {
@@ -2058,7 +2061,9 @@
         "enumeration": "enumeration"
       },
       "collapse": "{name} einklappen",
-      "expand": "{name} ausklappen"
+      "expand": "{name} ausklappen",
+      "collapseBranch": "Zweig von {name} einklappen",
+      "expandBranch": "Zweig von {name} ausklappen ({count, plural, one {# Element} other {# Elemente}})"
     },
     "inspector": {
       "title": "Eigenschaften",

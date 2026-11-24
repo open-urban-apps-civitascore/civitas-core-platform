@@ -17,7 +17,9 @@ import { JSX, useCallback, useEffect, useMemo, useRef } from 'react'
 
 import { CONNECTION_LINE_STYLE } from '../../constants/edgeStyles'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
+import { useNodeExpansion } from '../../hooks/use-node-expansion'
 import { useReadOnly } from '../../hooks/use-read-only'
+import { collectCollapsedBranches, collectPartsByContainer } from '../../services/containment'
 import type { ElementType } from '../../types/elements'
 import { BottomBar } from '../bottom-bar/BottomBar'
 import { edgeTypes as datastructureEdgeTypes } from '../edges/edgeTypes'
@@ -60,8 +62,46 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
     return () => document.removeEventListener('keydown', cancelOnEscape)
   }, [isConnecting, storeApi])
 
+  const { collapsedBranchIds } = useNodeExpansion()
+  const partsByContainer = useMemo(() => (diagram ? collectPartsByContainer(diagram) : new Map()), [diagram])
+  const collapsedBranches = useMemo(
+    () => (diagram && collapsedBranchIds.size > 0 ? collectCollapsedBranches(diagram, collapsedBranchIds) : null),
+    [collapsedBranchIds, diagram],
+  )
+
   // Without the inline style that older versions saved with each node.
-  const nodes = useMemo(() => (diagram?.nodes ?? []).map(({ style: _style, ...node }) => node), [diagram?.nodes])
+  const nodes = useMemo(
+    () =>
+      (diagram?.nodes ?? []).map(({ style: _style, ...node }) => {
+        if (collapsedBranches?.hiddenIds.has(node.id)) return { ...node, hidden: true, deletable: false }
+        if (!partsByContainer.has(node.id)) return node
+        const hiddenBranchCount = collapsedBranches?.countByContainerId.get(node.id)
+        return { ...node, data: { ...node.data, hasBranch: true, hiddenBranchCount } }
+      }),
+    [diagram?.nodes, partsByContainer, collapsedBranches],
+  )
+
+  const edges = useMemo(() => {
+    const diagramEdges = diagram?.edges ?? []
+    if (!collapsedBranches) return diagramEdges
+    const { hiddenIds } = collapsedBranches
+    return diagramEdges.map(edge =>
+      hiddenIds.has(edge.source) || hiddenIds.has(edge.target) ? { ...edge, hidden: true, deletable: false } : edge,
+    )
+  }, [diagram?.edges, collapsedBranches])
+
+  // A hidden node or edge does not stay selected.
+  useEffect(() => {
+    if (!collapsedBranches) return
+    const nodeChanges: NodeChange[] = nodes
+      .filter(node => node.hidden && node.selected)
+      .map(node => ({ type: 'select', id: node.id, selected: false }))
+    const edgeChanges: EdgeChange[] = edges
+      .filter(edge => edge.hidden && edge.selected)
+      .map(edge => ({ type: 'select', id: edge.id, selected: false }))
+    if (nodeChanges.length > 0) dispatch({ type: 'NODE_CHANGES', payload: nodeChanges })
+    if (edgeChanges.length > 0) dispatch({ type: 'EDGE_CHANGES', payload: edgeChanges })
+  }, [collapsedBranches, nodes, edges, dispatch])
 
   // Node types registry - node components
   const nodeTypes = useMemo(() => datastructureNodeTypes, [])
@@ -144,7 +184,7 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
         nodesDraggable={!isReadOnly}
         nodesConnectable={!isReadOnly}
         nodes={nodes}
-        edges={diagram.edges}
+        edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         onNodesChange={isReadOnly ? onNodeSelect : onNodesChange}

@@ -14,6 +14,8 @@ export const rootFailureMessage = (t: Translate, failure: RootResolutionFailure)
       return t('rootValidation.ambiguousRoot', { names: failure.candidateNames.join(', ') })
     case 'misdirected':
       return t('rootValidation.misdirected', { name1: failure.name1, name2: failure.name2 })
+    case 'requiredSelfComposition':
+      return t('rootValidation.requiredSelfComposition', { name: failure.name })
     default: {
       // A new RootResolutionFailure variant must fail the build here, not silently return undefined.
       const exhaustive: never = failure

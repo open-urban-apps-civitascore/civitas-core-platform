@@ -1,7 +1,7 @@
 'use client'
 
 import { Panel } from '@xyflow/react'
-import { Import, ListChevronsDownUp, SquarePlus } from 'lucide-react'
+import { Import, ListChevronsDownUp, ListTree, SquarePlus } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { ReactNode } from 'react'
 
@@ -13,6 +13,7 @@ import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useCanvasActions } from '../../hooks/use-canvas-actions'
 import { useNodeExpansion } from '../../hooks/use-node-expansion'
 import { useReadOnly } from '../../hooks/use-read-only'
+import { collectPartsByContainer } from '../../services/containment'
 import type { ElementType } from '../../types/elements'
 
 interface BottomBarProps {
@@ -20,22 +21,29 @@ interface BottomBarProps {
 }
 
 interface BarEntryProps {
+  label: string
   hint: string
   children: ReactNode
 }
 
 // The span keeps the tooltip working on a disabled button.
 const BarEntry = (props: BarEntryProps) => {
-  const { hint, children } = props
+  const { label, hint, children } = props
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <span className="flex">{children}</span>
       </TooltipTrigger>
-      <TooltipContent>{hint}</TooltipContent>
+      <TooltipContent>
+        <p className="font-medium">{label}</p>
+        <p>{hint}</p>
+      </TooltipContent>
     </Tooltip>
   )
 }
+
+// On a narrow canvas only the icon is shown, the label stays for screen readers.
+const BarLabel = ({ children }: { children: string }) => <span className="@max-3xl:sr-only">{children}</span>
 
 interface AddElementButtonProps {
   elementType: ElementType
@@ -57,7 +65,7 @@ const AddElementButton = (props: AddElementButtonProps) => {
       className="h-7 px-2 text-xs font-normal"
     >
       <SquarePlus className="size-5" style={{ color: colors.border, fill: colors.background }} />
-      {label}
+      <BarLabel>{label}</BarLabel>
     </Button>
   )
 }
@@ -68,20 +76,22 @@ export const BottomBar = (props: BottomBarProps) => {
   const { isReadOnly } = useReadOnly()
   const { onImportFileClick } = useCanvasActions()
   const { diagram } = useActiveDiagram()
-  const { isAllCollapsed, setAllCollapsed } = useNodeExpansion()
+  const { isAllCollapsed, setAllCollapsed, areAllBranchesCollapsed, setAllBranchesCollapsed } = useNodeExpansion()
   const nodeIds = diagram.nodes.map(node => node.id)
   const isEveryNodeCollapsed = isAllCollapsed(nodeIds)
+  const containerIds = [...collectPartsByContainer(diagram).keys()]
+  const isEveryBranchCollapsed = areAllBranchesCollapsed(containerIds)
 
   return (
     <Panel position="bottom-center">
       <div className="flex items-center gap-1 rounded-lg border bg-white px-2 py-1 shadow-sm" data-testid="bottomBar">
-        <BarEntry hint={t('addClassHint')}>
+        <BarEntry label={t('addClass')} hint={t('addClassHint')}>
           <AddElementButton elementType="class" label={t('addClass')} onAddElement={onAddElement} />
         </BarEntry>
-        <BarEntry hint={t('addEnumerationHint')}>
+        <BarEntry label={t('addEnumeration')} hint={t('addEnumerationHint')}>
           <AddElementButton elementType="enumeration" label={t('addEnumeration')} onAddElement={onAddElement} />
         </BarEntry>
-        <BarEntry hint={t('importHint')}>
+        <BarEntry label={t('importFile')} hint={t('importHint')}>
           <Button
             type="button"
             variant="ghost"
@@ -91,12 +101,12 @@ export const BottomBar = (props: BottomBarProps) => {
             className="h-7 px-2 text-xs font-normal"
           >
             <Import className="size-5 text-gray-600" />
-            {t('importFile')}
+            <BarLabel>{t('importFile')}</BarLabel>
           </Button>
         </BarEntry>
         <div className="mx-1 h-5 w-px bg-gray-200" aria-hidden="true" />
         {/* Enabled in a read-only version too. */}
-        <BarEntry hint={t('collapseHint')}>
+        <BarEntry label={t('collapse')} hint={t('collapseHint')}>
           <Button
             type="button"
             variant="ghost"
@@ -106,7 +116,20 @@ export const BottomBar = (props: BottomBarProps) => {
             className="h-7 px-2 text-xs font-normal aria-pressed:bg-gray-100"
           >
             <ListChevronsDownUp className="size-5 text-gray-600" />
-            {t('collapse')}
+            <BarLabel>{t('collapse')}</BarLabel>
+          </Button>
+        </BarEntry>
+        <BarEntry label={t('collapseBranches')} hint={t('collapseBranchesHint')}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-pressed={isEveryBranchCollapsed}
+            onClick={() => setAllBranchesCollapsed(!isEveryBranchCollapsed, containerIds)}
+            className="h-7 px-2 text-xs font-normal aria-pressed:bg-gray-100"
+          >
+            <ListTree className="size-5 text-gray-600" />
+            <BarLabel>{t('collapseBranches')}</BarLabel>
           </Button>
         </BarEntry>
       </div>

@@ -27,6 +27,8 @@ const RELATIONSHIP_TYPES = RELATIONSHIP_PALETTE_ITEMS.map(item => item.type)
 // Radix Select has no empty value.
 const NO_CARDINALITY = 'none'
 const CARDINALITIES = MULTIPLICITY_VALUES.filter(value => value !== '')
+// A class that contains itself may only do so optionally.
+const SELF_COMPOSITION_CARDINALITIES = ['0..1', '*']
 
 interface EdgePropertyEditorProps {
   edge: DatastructureEdge
@@ -58,19 +60,24 @@ export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge, is
   // The current type is kept even when disallowed, so a legacy edge does not read as another type.
   const sourceType = findNodeById(diagram, edge.source)?.data.element.type
   const targetType = findNodeById(diagram, edge.target)?.data.element.type
+  const isSelfRelation = edge.source === edge.target
+  const isTypeAllowed = (type: RelationshipType) =>
+    (!isSelfRelation || type === 'composition') &&
+    !!sourceType &&
+    !!targetType &&
+    isRelationshipAllowedBetween(sourceType, targetType, type)
   const typeOptions =
     sourceType && targetType
-      ? RELATIONSHIP_TYPES.filter(
-          type => type === relationship.type || isRelationshipAllowedBetween(sourceType, targetType, type),
-        )
+      ? RELATIONSHIP_TYPES.filter(type => type === relationship.type || isTypeAllowed(type))
       : RELATIONSHIP_TYPES
   const isReversible = canReverseEdge(diagram, edge)
   // An imported cardinality such as 2..* stays selectable.
   const storedCardinality = relationship.sourceMultiplicity
+  const offeredCardinalities = isSelfRelation ? SELF_COMPOSITION_CARDINALITIES : CARDINALITIES
   const cardinalities =
-    storedCardinality && !CARDINALITIES.includes(storedCardinality)
-      ? [...CARDINALITIES, storedCardinality]
-      : CARDINALITIES
+    storedCardinality && !offeredCardinalities.includes(storedCardinality)
+      ? [...offeredCardinalities, storedCardinality]
+      : offeredCardinalities
 
   const handleTypeChange = useCallback(
     (type: string) => updateEdge(edge.id, { type: type as RelationshipType }),
@@ -211,7 +218,7 @@ export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge, is
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NO_CARDINALITY}>{t('noCardinality')}</SelectItem>
+                  {!isSelfRelation && <SelectItem value={NO_CARDINALITY}>{t('noCardinality')}</SelectItem>}
                   {cardinalities.map(value => (
                     <SelectItem key={value} value={value}>
                       {value}

@@ -298,6 +298,7 @@ export const reversedEdge = (edge: DatastructureEdge): DatastructureEdge => {
 
 // Whether the edge would still be a valid relationship the other way round.
 export const canReverseEdge = (diagram: DatastructureDiagram, edge: DatastructureEdge): boolean => {
+  if (edge.source === edge.target) return false
   const sourceType = findNodeById(diagram, edge.source)?.data.element.type
   const targetType = findNodeById(diagram, edge.target)?.data.element.type
   if (!sourceType || !targetType) return false
@@ -335,11 +336,6 @@ export const getOutgoingRelationships = (diagram: DatastructureDiagram, nodeId: 
 // Validation helpers
 export const validateConnection = (diagram: DatastructureDiagram, connection: Connection): boolean => {
   const { source, target } = connection
-
-  // Prevent self-connections
-  if (source === target) {
-    return false
-  }
 
   // Check if nodes exist
   const sourceNode = findNodeById(diagram, source!)
@@ -410,6 +406,11 @@ export const validateRelationshipConnection = (
   const targetNode = findNodeById(diagram, connection.target!)
 
   if (!sourceNode || !targetNode) {
+    return false
+  }
+
+  // A relation to itself is only a composition.
+  if (connection.source === connection.target && relationshipType !== 'composition') {
     return false
   }
 

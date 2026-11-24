@@ -182,6 +182,37 @@ describe('EdgePropertyEditor direction', () => {
   })
 })
 
+describe('EdgePropertyEditor for a relation of a class to itself', () => {
+  it('offers only composition and cannot swap', () => {
+    renderEditor(edge('Station', 'Station'))
+
+    expect(screen.getByRole('button', { name: 'Swap direction' })).toBeDisabled()
+    expect(typeOptions()).toEqual(['Composition'])
+  })
+
+  it('offers only optional cardinalities', () => {
+    renderEditor(edge('Station', 'Station', { sourceMultiplicity: '0..1' }))
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Cardinality' }))
+
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['0..1', '*'])
+  })
+
+  it('keeps an imported required cardinality visible', () => {
+    renderEditor(edge('Station', 'Station', { sourceMultiplicity: '1' }))
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Cardinality' }))
+
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['0..1', '*', '1'])
+  })
+
+  it('offers no other type for an enumeration related to itself', () => {
+    renderEditor(edge('Quality', 'Quality', { type: 'inheritance' }))
+
+    expect(typeOptions()).toEqual(['Inheritance'])
+  })
+})
+
 describe('EdgePropertyEditor composition', () => {
   it('has only the section of the part, with cardinality, role and the role hint', () => {
     renderEditor(sensorsOfStation())

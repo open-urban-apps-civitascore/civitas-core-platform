@@ -1,40 +1,42 @@
 import { render, screen } from '@testing-library/react'
-import { type EdgeProps, Position } from '@xyflow/react'
+import { type EdgeProps, type Node, Position, ReactFlowProvider } from '@xyflow/react'
 import { describe, expect, it } from 'vitest'
 
 import type { DatastructureEdge } from '../../types/diagram'
-import { BaseDatastructureEdge } from './BaseDatastructureEdge'
+import { BaseDatastructureEdge, getSelfLoopPath } from './BaseDatastructureEdge'
 
 const renderEdge = (sourcePosition: Position, targetPosition: Position) =>
   render(
-    <svg>
-      <BaseDatastructureEdge
-        {...({
-          id: 'e1',
-          source: 'a',
-          target: 'b',
-          sourceX: 100,
-          sourceY: 50,
-          targetX: 300,
-          targetY: 50,
-          sourcePosition,
-          targetPosition,
-          data: {
-            relationship: {
-              id: 'r1',
-              type: 'composition',
-              source: 'a',
-              target: 'b',
-              sourceMultiplicity: '0..*',
-              targetMultiplicity: '1',
-              sourceRole: 'parts',
-              targetRole: 'whole',
+    <ReactFlowProvider>
+      <svg>
+        <BaseDatastructureEdge
+          {...({
+            id: 'e1',
+            source: 'a',
+            target: 'b',
+            sourceX: 100,
+            sourceY: 50,
+            targetX: 300,
+            targetY: 50,
+            sourcePosition,
+            targetPosition,
+            data: {
+              relationship: {
+                id: 'r1',
+                type: 'composition',
+                source: 'a',
+                target: 'b',
+                sourceMultiplicity: '0..*',
+                targetMultiplicity: '1',
+                sourceRole: 'parts',
+                targetRole: 'whole',
+              },
             },
-          },
-        } as unknown as EdgeProps<DatastructureEdge>)}
-        relationshipType="composition"
-      />
-    </svg>,
+          } as unknown as EdgeProps<DatastructureEdge>)}
+          relationshipType="composition"
+        />
+      </svg>
+    </ReactFlowProvider>,
   )
 
 const placementOf = (text: string) => {
@@ -57,5 +59,43 @@ describe('BaseDatastructureEdge', () => {
 
     expect(placementOf('0..*')).toEqual({ x: 92, textAnchor: 'end' })
     expect(placementOf('1')).toEqual({ x: 308, textAnchor: 'start' })
+  })
+})
+
+describe('a relation of a class to itself', () => {
+  it('runs as a loop out of both handles whose top lies above the top of the node', () => {
+    const [path, labelX, labelY] = getSelfLoopPath(100, 100, Position.Left, 300, 100, Position.Right, 10)
+
+    expect(path).toBe('M 100,100 C 40,-60 360,-60 300,100')
+    expect(labelX).toBe(200)
+    expect(labelY).toBe(-20)
+  })
+
+  it('is drawn above the node it belongs to', () => {
+    // The top of the node lies 150 px above its handles.
+    const nodes: Node[] = [{ id: 'a', position: { x: 100, y: -100 }, data: {} }]
+    const { container } = render(
+      <ReactFlowProvider initialNodes={nodes}>
+        <svg>
+          <BaseDatastructureEdge
+            {...({
+              id: 'e1',
+              source: 'a',
+              target: 'a',
+              sourceX: 100,
+              sourceY: 50,
+              targetX: 300,
+              targetY: 50,
+              sourcePosition: Position.Left,
+              targetPosition: Position.Right,
+              data: { relationship: { id: 'r1', type: 'composition', source: 'a', target: 'a' } },
+            } as unknown as EdgeProps<DatastructureEdge>)}
+            relationshipType="composition"
+          />
+        </svg>
+      </ReactFlowProvider>,
+    )
+
+    expect(container.querySelector('#e1')).toHaveAttribute('d', 'M 100,50 C 40,-190 360,-190 300,50')
   })
 })

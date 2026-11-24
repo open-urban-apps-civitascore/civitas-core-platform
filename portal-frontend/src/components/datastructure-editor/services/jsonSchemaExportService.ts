@@ -37,6 +37,7 @@
  * rewriting the local pointers to those URNs.
  */
 
+import { GEOMETRY_TYPES } from '../constants/attributeTypes'
 import type { DatastructureDiagram } from '../types/diagram'
 import type {
   Attribute,
@@ -47,7 +48,13 @@ import type {
 } from '../types/elements'
 import { hasAttributes } from '../types/elements'
 import type { RootResolutionFailure } from './containment'
-import { classifyStructuralEdge, collectParentIds, parseMultiplicity, resolveRootElement } from './containment'
+import {
+  classifyStructuralEdge,
+  collectParentIds,
+  findRequiredSelfComposition,
+  parseMultiplicity,
+  resolveRootElement,
+} from './containment'
 
 const JSON_SCHEMA_DIALECT = 'https://json-schema.org/draft/2020-12/schema'
 const BASE_MODEL_URI = 'http://civitas.org/model'
@@ -67,15 +74,7 @@ const PRIMITIVE_TYPE_MAP: Record<string, JsonSchemaObject> = {
   DateTime: { type: 'string', format: 'date-time' },
 }
 
-const GEOMETRY_TYPE_SET = new Set([
-  'Point',
-  'LineString',
-  'Polygon',
-  'MultiPoint',
-  'MultiLineString',
-  'MultiPolygon',
-  'GeometryCollection',
-])
+const GEOMETRY_TYPE_SET = new Set<string>(GEOMETRY_TYPES)
 
 /**
  * GeoJSON reference base for geometry types.
@@ -296,8 +295,9 @@ export class SchemaExportError extends Error {
 /**
  * Main export function - converts a DatastructureDiagram into a JSON Schema document.
  *
- * @throws SchemaExportError when the diagram has no unique root class, or a relation points away
- *   from it — callers surface this as a validation message instead of persisting a guessed schema
+ * @throws SchemaExportError when the diagram has no unique root class, a relation points away
+ *   from it, or a class contains itself as a required part — callers surface this as a validation
+ *   message instead of persisting a guessed schema
  */
 export const exportToJsonSchema = (diagram: DatastructureDiagram): JsonSchemaObject => {
   const elements = (diagram.nodes ?? []).map(node => node.data?.element).filter((e): e is DatastructureElement => !!e)
@@ -309,6 +309,10 @@ export const exportToJsonSchema = (diagram: DatastructureDiagram): JsonSchemaObj
 
   const resolution = resolveRootElement(diagram)
   if (resolution.kind === 'invalid') throw new SchemaExportError(resolution.failure)
+  const requiredSelfComposition = findRequiredSelfComposition(diagram)
+  if (requiredSelfComposition) {
+    throw new SchemaExportError({ code: 'requiredSelfComposition', name: requiredSelfComposition })
+  }
 
   const schema: JsonSchemaObject = {
     $id: id,

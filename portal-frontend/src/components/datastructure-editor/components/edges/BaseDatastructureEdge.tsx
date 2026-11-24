@@ -1,6 +1,6 @@
 'use client'
 
-import { type EdgeProps, getBezierPath, Position } from '@xyflow/react'
+import { type EdgeProps, getBezierPath, Position, useInternalNode } from '@xyflow/react'
 import React from 'react'
 
 import { RELATIONSHIP_STYLES, SELECTED_EDGE_COLOR } from '../../constants/edgeStyles'
@@ -20,6 +20,32 @@ const endLabelPlacement = (x: number, position: Position): { x: number; textAnch
     ? { x: x - END_LABEL_GAP, textAnchor: 'end' }
     : { x: x + END_LABEL_GAP, textAnchor: 'start' }
 
+const SELF_LOOP_REACH = 60
+const SELF_LOOP_CLEARANCE = 30
+
+const outwardOf = (position: Position): number =>
+  position === Position.Left ? -1 : position === Position.Right ? 1 : 0
+
+// A loop from one handle to the other whose top lies a fixed distance above the top of the node.
+export const getSelfLoopPath = (
+  sourceX: number,
+  sourceY: number,
+  sourcePosition: Position,
+  targetX: number,
+  targetY: number,
+  targetPosition: Position,
+  nodeTopY: number,
+): [path: string, labelX: number, labelY: number] => {
+  const sourceControlX = sourceX + outwardOf(sourcePosition) * SELF_LOOP_REACH
+  const targetControlX = targetX + outwardOf(targetPosition) * SELF_LOOP_REACH
+  const labelY = nodeTopY - SELF_LOOP_CLEARANCE
+  // The middle of a cubic curve with two equal control heights c lies at (sourceY + 6c + targetY) / 8.
+  const controlY = (8 * labelY - sourceY - targetY) / 6
+  const path = `M ${sourceX},${sourceY} C ${sourceControlX},${controlY} ${targetControlX},${controlY} ${targetX},${targetY}`
+  const labelX = (sourceX + 3 * sourceControlX + 3 * targetControlX + targetX) / 8
+  return [path, labelX, labelY]
+}
+
 /**
  * Base component for all relationship edges
  * Provides common functionality for styling, labels, and path calculation
@@ -36,16 +62,30 @@ export const BaseDatastructureEdge: React.FC<BaseDatastructureEdgeProps> = ({
   sourcePosition,
   targetPosition,
   markerEnd,
+  source,
+  target,
 }) => {
-  const [edgePath, labelX, labelY] = getBezierPath({
-    sourceX,
-    sourceY,
-    sourcePosition,
-    targetX,
-    targetY,
-    targetPosition,
-    curvature: 0.25,
-  })
+  const sourceNode = useInternalNode(source)
+  const [edgePath, labelX, labelY] =
+    source === target
+      ? getSelfLoopPath(
+          sourceX,
+          sourceY,
+          sourcePosition,
+          targetX,
+          targetY,
+          targetPosition,
+          sourceNode?.internals.positionAbsolute.y ?? Math.min(sourceY, targetY),
+        )
+      : getBezierPath({
+          sourceX,
+          sourceY,
+          sourcePosition,
+          targetX,
+          targetY,
+          targetPosition,
+          curvature: 0.25,
+        })
 
   const style = RELATIONSHIP_STYLES[relationshipType]
   const relationship = data?.relationship

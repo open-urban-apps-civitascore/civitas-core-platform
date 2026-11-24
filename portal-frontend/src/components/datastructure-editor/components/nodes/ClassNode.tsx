@@ -25,6 +25,8 @@ export const ClassNode: React.FC<NodeProps> = ({ data, selected: isSelected = fa
       stereotype={element.stereotype}
       name={element.name}
       isRoot={element.isRoot}
+      hasBranch={nodeData.hasBranch}
+      hiddenBranchCount={nodeData.hiddenBranchCount}
     >
       {/* Attributes Section */}
       <NodeSection isEmpty={!element.attributes || element.attributes.length === 0}>

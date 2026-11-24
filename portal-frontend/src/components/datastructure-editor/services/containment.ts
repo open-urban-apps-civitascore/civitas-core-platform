@@ -99,9 +99,72 @@ export const collectContainedIds = (diagram: DatastructureDiagram): Set<string> 
       continue
     }
     const containment = classifyStructuralEdge(rel)
-    if (containment) containedIds.add(containment.partId)
+    // An element that contains itself is not embedded by that.
+    if (containment && containment.partId !== containment.containerId) containedIds.add(containment.partId)
   }
   return containedIds
+}
+
+// An element that contains itself as a required part allows no finite record.
+export const findRequiredSelfComposition = (diagram: DatastructureDiagram): string | null => {
+  const nameById = new Map(elementsOf(diagram).map(e => [e.id, e.name || e.type]))
+  for (const edge of diagram.edges ?? []) {
+    const containment = edge.data?.relationship ? classifyStructuralEdge(edge.data.relationship) : null
+    if (!containment || containment.partId !== containment.containerId) continue
+    if (parseMultiplicity(containment.multiplicity).lower >= 1) {
+      return nameById.get(containment.partId) ?? containment.partId
+    }
+  }
+  return null
+}
+
+export interface CollapsedBranches {
+  hiddenIds: Set<string>
+  countByContainerId: Map<string, number>
+}
+
+// The parts of each container, without an element that contains itself.
+export const collectPartsByContainer = (diagram: DatastructureDiagram): Map<string, string[]> => {
+  const partsByContainer = new Map<string, string[]>()
+  for (const edge of diagram.edges ?? []) {
+    const rel = edge.data?.relationship
+    const containment = rel ? classifyStructuralEdge(rel) : null
+    if (!containment || containment.partId === containment.containerId) continue
+    partsByContainer.set(containment.containerId, [
+      ...(partsByContainer.get(containment.containerId) ?? []),
+      containment.partId,
+    ])
+  }
+  return partsByContainer
+}
+
+// Hides all parts below each collapsed container that is still shown and counts them there, each once.
+export const collectCollapsedBranches = (
+  diagram: DatastructureDiagram,
+  collapsedContainerIds: ReadonlySet<string>,
+): CollapsedBranches => {
+  const partsByContainer = collectPartsByContainer(diagram)
+  const hiddenIds = new Set<string>()
+  const countByContainerId = new Map<string, number>()
+  for (const containerId of partsByContainer.keys()) {
+    if (!collapsedContainerIds.has(containerId) || hiddenIds.has(containerId)) continue
+    const visited = new Set<string>([containerId])
+    const queue = [containerId]
+    while (queue.length > 0) {
+      for (const partId of partsByContainer.get(queue.shift() as string) ?? []) {
+        if (visited.has(partId)) continue
+        visited.add(partId)
+        queue.push(partId)
+      }
+    }
+    visited.delete(containerId)
+    visited.forEach(partId => hiddenIds.add(partId))
+    countByContainerId.set(containerId, visited.size)
+  }
+  for (const containerId of countByContainerId.keys()) {
+    if (hiddenIds.has(containerId)) countByContainerId.delete(containerId)
+  }
+  return { hiddenIds, countByContainerId }
 }
 
 /** Inheritance parents of one element, in edge declaration order. */
@@ -121,6 +184,7 @@ export type RootResolutionFailure =
   | { code: 'noRoot' }
   | { code: 'ambiguousRoot'; candidateNames: string[] }
   | { code: 'misdirected'; name1: string; name2: string }
+  | { code: 'requiredSelfComposition'; name: string }
 
 export type RootResolution =
   | { kind: 'empty' }
@@ -193,9 +257,10 @@ const findRelationEmbeddingRoot = (
     const rel = edge.data?.relationship
     if (!rel) continue
 
+    const containment = classifyStructuralEdge(rel)
     const isRootEmbedded = INHERITANCE_RELATIONS.has(rel.type)
       ? rel.target === rootId
-      : classifyStructuralEdge(rel)?.partId === rootId
+      : containment?.partId === rootId && containment.containerId !== rootId
     if (!isRootEmbedded) continue
 
     const name1 = nameById.get(rel.source)

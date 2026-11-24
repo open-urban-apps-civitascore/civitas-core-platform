@@ -1,4 +1,4 @@
-import { act, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { type Connection, ReactFlowProvider, type ReactFlowState, useStoreApi } from '@xyflow/react'
 import { NextIntlClientProvider } from 'next-intl'
 import { describe, expect, it } from 'vitest'
@@ -9,9 +9,10 @@ import { cls } from '@/test-support/datastructureFixtures'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { CanvasActionsProvider } from '../../hooks/use-canvas-actions'
 import { useMultiSessionManager } from '../../hooks/use-multi-session-manager'
+import { NodeExpansionProvider } from '../../hooks/use-node-expansion'
 import { ReadOnlyProvider } from '../../hooks/use-read-only'
 import { createEmptyDiagram } from '../../services/diagramService'
-import type { DatastructureDiagram, DatastructureNode } from '../../types/diagram'
+import type { DatastructureDiagram, DatastructureEdge, DatastructureNode } from '../../types/diagram'
 import type { LoadedDiagramSession } from '../../types/session'
 import { ActiveDiagramProviderComponent } from '../providers/ActiveDiagramProvider'
 import { DatastructureCanvas } from './DatastructureCanvas'
@@ -168,5 +169,119 @@ describe('DatastructureCanvas when a relation is drawn', () => {
     release()
 
     expect(view.diagram!.edges).toHaveLength(1)
+  })
+})
+
+describe('DatastructureCanvas with collapsed branches', () => {
+  // The sensor is a part of the station, the reading a part of the sensor.
+  const composition = (part: string, whole: string) =>
+    ({
+      id: `edge-${part}`,
+      type: 'composition',
+      source: part,
+      target: whole,
+      data: { relationship: { id: `rel-${part}`, type: 'composition', source: part, target: whole } },
+    }) as unknown as DatastructureEdge
+
+  const branchSession: LoadedDiagramSession = {
+    ...session,
+    diagram: {
+      ...createEmptyDiagram(),
+      nodes: [
+        cls('a', 'Station', []),
+        { ...cls('b', 'Sensor', []), selected: true },
+        cls('c', 'Reading', []),
+      ] as unknown as DatastructureNode[],
+      edges: [composition('node-b', 'node-a'), { ...composition('node-c', 'node-b'), selected: true }],
+    },
+  }
+
+  const renderWithBranches = () => {
+    const view: { store?: ReturnType<typeof useStoreApi>; diagram?: DatastructureDiagram } = {}
+    const Probe = () => {
+      view.store = useStoreApi()
+      view.diagram = useActiveDiagram().diagram
+      return null
+    }
+    const Editor = () => {
+      const sessionManager = useMultiSessionManager({ initialSession: branchSession })
+      return (
+        <ActiveDiagramProviderComponent sessionManager={sessionManager}>
+          <CanvasActionsProvider onImportFileClick={() => {}}>
+            <DatastructureCanvas hasBottomBar={false} />
+          </CanvasActionsProvider>
+          <Probe />
+        </ActiveDiagramProviderComponent>
+      )
+    }
+    const { container } = render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <ReactFlowProvider initialWidth={800} initialHeight={600}>
+          <ReadOnlyProvider isReadOnly={false}>
+            <NodeExpansionProvider>
+              <Editor />
+            </NodeExpansionProvider>
+          </ReadOnlyProvider>
+        </ReactFlowProvider>
+      </NextIntlClientProvider>,
+    )
+    const shownNames = () => [...container.querySelectorAll('.react-flow__node')].map(node => node.textContent)
+    return { container, view, shownNames }
+  }
+
+  // React Flow keeps nodes invisible until they are measured, which jsdom never does.
+  const branchButton = (name: string) => screen.getByLabelText(name, { selector: 'button' })
+
+  it('has a branch button only at a container', () => {
+    renderWithBranches()
+
+    expect(branchButton('Collapse the branch of Station')).toBeInTheDocument()
+    expect(branchButton('Collapse the branch of Sensor')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Collapse the branch of Reading', { selector: 'button' })).not.toBeInTheDocument()
+  })
+
+  it('hides the parts on every level below the container and shows their number on its button', () => {
+    const { view, shownNames } = renderWithBranches()
+    expect(shownNames()).toHaveLength(3)
+
+    fireEvent.click(branchButton('Collapse the branch of Station'))
+
+    expect(shownNames()).toHaveLength(1)
+    expect(shownNames()[0]).toContain('Station')
+    expect(branchButton('Expand the branch of Station (2 elements)')).toHaveTextContent('+2')
+    expect(view.store!.getState().edges.map(edge => edge.hidden)).toEqual([true, true])
+  })
+
+  it('hides only the branch of the container whose button is clicked', () => {
+    const { shownNames } = renderWithBranches()
+
+    fireEvent.click(branchButton('Collapse the branch of Sensor'))
+
+    expect(shownNames()).toHaveLength(2)
+    expect(branchButton('Expand the branch of Sensor (1 element)')).toHaveTextContent('+1')
+  })
+
+  it('unselects the hidden node and edge and keeps them from being deleted', async () => {
+    const { view } = renderWithBranches()
+
+    fireEvent.click(branchButton('Collapse the branch of Station'))
+
+    await waitFor(() => expect(view.diagram!.nodes.map(node => !!node.selected)).toEqual([false, false, false]))
+    expect(view.diagram!.edges.map(edge => !!edge.selected)).toEqual([false, false])
+    expect(view.diagram).toMatchObject({ isDirty: false })
+    const { nodes, edges } = view.store!.getState()
+    expect(nodes.filter(node => node.hidden).map(node => node.deletable)).toEqual([false, false])
+    expect(edges.map(edge => edge.deletable)).toEqual([false, false])
+  })
+
+  it('shows the branch again and leaves the diagram unchanged', () => {
+    const { view, shownNames } = renderWithBranches()
+
+    fireEvent.click(branchButton('Collapse the branch of Station'))
+    fireEvent.click(branchButton('Expand the branch of Station (2 elements)'))
+
+    expect(shownNames()).toHaveLength(3)
+    expect(view.diagram).toMatchObject({ isDirty: false })
+    expect(view.diagram!.nodes.some(node => node.hidden || 'hiddenBranchCount' in node.data)).toBe(false)
   })
 })

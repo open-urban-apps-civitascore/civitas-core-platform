@@ -194,6 +194,7 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
             type: edgeType,
             source: connection.source,
             target: connection.target,
+            ...(connection.source === connection.target ? { sourceMultiplicity: '0..1' } : {}),
           },
           label: '',
           isSelected: false,

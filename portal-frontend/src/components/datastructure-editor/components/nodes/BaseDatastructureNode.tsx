@@ -1,7 +1,7 @@
 'use client'
 
 import { Handle, Position, useNodeId } from '@xyflow/react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight, Minus } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 
@@ -19,6 +19,9 @@ interface BaseDatastructureNodeProps {
   name: string
   // The diagram's designated root class. Its header says "root class".
   isRoot?: boolean
+  // The node contains parts, which its branch button hides and shows.
+  hasBranch?: boolean
+  hiddenBranchCount?: number
   children: ReactNode
   className?: string
 }
@@ -75,6 +78,8 @@ export const BaseDatastructureNode: React.FC<BaseDatastructureNodeProps> = ({
   stereotype,
   name,
   isRoot = false,
+  hasBranch = false,
+  hiddenBranchCount = 0,
   children,
   className = '',
 }) => {
@@ -82,9 +87,10 @@ export const BaseDatastructureNode: React.FC<BaseDatastructureNodeProps> = ({
   const nodeId = useNodeId()
   const invalidNodeIds = useInvalidNodeIds()
   const { isReadOnly } = useReadOnly()
-  const { isNodeCollapsed, toggleNode } = useNodeExpansion()
+  const { isNodeCollapsed, toggleNode, isBranchCollapsed, toggleBranch } = useNodeExpansion()
   const isInvalid = nodeId !== null && invalidNodeIds.has(nodeId)
   const isCollapsed = nodeId !== null && isNodeCollapsed(nodeId)
+  const isBranchShown = nodeId === null || !isBranchCollapsed(nodeId)
   const { highlightedNodeIds } = useNodeHighlight()
   const isHighlighted = nodeId !== null && highlightedNodeIds.has(nodeId)
   // While a group is highlighted, no node shows that it is selected.
@@ -97,6 +103,11 @@ export const BaseDatastructureNode: React.FC<BaseDatastructureNodeProps> = ({
   const handleToggle = (event: MouseEvent) => {
     event.stopPropagation()
     if (nodeId !== null) toggleNode(nodeId)
+  }
+
+  const handleBranchToggle = (event: MouseEvent) => {
+    event.stopPropagation()
+    if (nodeId !== null) toggleBranch(nodeId)
   }
 
   return (
@@ -158,6 +169,20 @@ export const BaseDatastructureNode: React.FC<BaseDatastructureNodeProps> = ({
       </div>
 
       {!isCollapsed && children}
+
+      {hasBranch && (
+        <button
+          type="button"
+          className="nodrag absolute -right-2.5 top-[calc(50%+10px)] flex h-5 min-w-5 items-center justify-center rounded-full border border-gray-300 bg-white px-0.5 text-[9px] font-medium text-gray-700 shadow-sm hover:bg-gray-50"
+          onClick={handleBranchToggle}
+          aria-label={
+            isBranchShown ? t('collapseBranch', { name }) : t('expandBranch', { name, count: hiddenBranchCount })
+          }
+          aria-expanded={isBranchShown}
+        >
+          {isBranchShown ? <Minus size={10} /> : `+${hiddenBranchCount}`}
+        </button>
+      )}
     </div>
   )
 }

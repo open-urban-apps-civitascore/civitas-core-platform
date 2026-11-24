@@ -5,6 +5,7 @@ import type { DatastructureDiagram, DatastructureNode } from '../types/diagram'
 import type { DatastructureElement, ElementType } from '../types/elements'
 import { classifyStructuralEdge } from './containment'
 import {
+  canReverseEdge,
   diagramReducer,
   getOutgoingRelationships,
   isRelationshipAllowedBetween,
@@ -123,6 +124,39 @@ describe('validateRelationshipConnection composition/aggregation direction', () 
     })
 
     expect(containment).toEqual(expect.objectContaining({ containerId: 'Whole', partId: 'Quality' }))
+  })
+})
+
+describe('a relation of an element to itself', () => {
+  const state = diagram([typedNode('Folder', 'class'), typedNode('Quality', 'enumeration')])
+  const selfEdge = (type: string) =>
+    ({
+      id: 'e1',
+      source: 'Folder',
+      target: 'Folder',
+      data: { relationship: { id: 'r1', type, source: 'Folder', target: 'Folder' } },
+    }) as unknown as DatastructureDiagram['edges'][number]
+
+  it('is allowed as composition of a class', () => {
+    expect(validateRelationshipConnection(state, connect('Folder', 'Folder'), 'composition')).toBe(true)
+  })
+
+  it.each(['inheritance', 'association', 'aggregation'])('is not allowed as %s', type => {
+    expect(validateRelationshipConnection(state, connect('Folder', 'Folder'), type)).toBe(false)
+  })
+
+  it('is not allowed for an enumeration', () => {
+    expect(validateRelationshipConnection(state, connect('Quality', 'Quality'), 'composition')).toBe(false)
+  })
+
+  it('is allowed only once per element', () => {
+    const withSelfComposition = { ...state, edges: [selfEdge('composition')] }
+
+    expect(validateRelationshipConnection(withSelfComposition, connect('Folder', 'Folder'), 'composition')).toBe(false)
+  })
+
+  it('cannot be reversed', () => {
+    expect(canReverseEdge(state, selfEdge('composition'))).toBe(false)
   })
 })
 

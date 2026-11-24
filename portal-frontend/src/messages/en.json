@@ -2001,7 +2001,8 @@
     "rootValidation": {
       "noRoot": "No root class can be determined in the diagram — every class is embedded in another one (cyclic structure).",
       "ambiguousRoot": "The diagram has several possible root classes ({names}). Mark the root class in the class properties or connect the classes into a hierarchy.",
-      "misdirected": "The relationship between {name1} and {name2} is drawn the wrong way round."
+      "misdirected": "The relationship between {name1} and {name2} is drawn the wrong way round.",
+      "requiredSelfComposition": "{name} contains itself as a required part. Choose the cardinality 0..1 or * for this composition."
     },
     "loadStandard": {
       "renamed": "The name “{from}” was taken, so the loaded class is called “{to}”.",
@@ -2060,7 +2061,9 @@
       "importFile": "Import file",
       "importHint": "Import elements from a file into the Data structure.",
       "collapse": "Collapse",
-      "collapseHint": "Hides the attributes of all elements."
+      "collapseHint": "Hides the attributes of all elements.",
+      "collapseBranches": "Collapse branches",
+      "collapseBranchesHint": "Collapses nested classes and displays their count as +N."
     },
     "node": {
       "kind": {
@@ -2071,7 +2074,9 @@
         "enumeration": "enumeration"
       },
       "collapse": "Collapse {name}",
-      "expand": "Expand {name}"
+      "expand": "Expand {name}",
+      "collapseBranch": "Collapse the branch of {name}",
+      "expandBranch": "Expand the branch of {name} ({count, plural, one {# element} other {# elements}})"
     },
     "inspector": {
       "title": "Properties",

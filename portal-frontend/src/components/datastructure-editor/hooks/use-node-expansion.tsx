@@ -1,13 +1,18 @@
 'use client'
 
-import { createContext, ReactNode, useCallback, useContext, useMemo, useState } from 'react'
+import { createContext, Dispatch, ReactNode, SetStateAction, useCallback, useContext, useMemo, useState } from 'react'
 
-// Which nodes show only their header. UI state only, not part of the diagram.
+// Which nodes show only their header and which containers hide their parts. UI state only, not part of the diagram.
 interface NodeExpansionContextType {
   isNodeCollapsed: (nodeId: string) => boolean
   isAllCollapsed: (nodeIds: string[]) => boolean
   toggleNode: (nodeId: string) => void
   setAllCollapsed: (isCollapsed: boolean, nodeIds: string[]) => void
+  isBranchCollapsed: (containerId: string) => boolean
+  areAllBranchesCollapsed: (containerIds: string[]) => boolean
+  toggleBranch: (containerId: string) => void
+  setAllBranchesCollapsed: (isCollapsed: boolean, containerIds: string[]) => void
+  collapsedBranchIds: ReadonlySet<string>
 }
 
 // Lets a node render without a provider: nothing is collapsed and toggling does nothing.
@@ -16,7 +21,48 @@ const NodeExpansionContext = createContext<NodeExpansionContextType>({
   isAllCollapsed: () => false,
   toggleNode: () => {},
   setAllCollapsed: () => {},
+  isBranchCollapsed: () => false,
+  areAllBranchesCollapsed: () => false,
+  toggleBranch: () => {},
+  setAllBranchesCollapsed: () => {},
+  collapsedBranchIds: new Set(),
 })
+
+type IdSetState = [ReadonlySet<string>, Dispatch<SetStateAction<ReadonlySet<string>>>]
+
+const useCollapsedIds = ([collapsedIds, setCollapsedIds]: IdSetState) => {
+  const isCollapsed = useCallback((id: string) => collapsedIds.has(id), [collapsedIds])
+
+  const areAllCollapsed = useCallback(
+    (ids: string[]) => ids.length > 0 && ids.every(id => collapsedIds.has(id)),
+    [collapsedIds],
+  )
+
+  const toggle = useCallback(
+    (id: string) => {
+      setCollapsedIds(previous => {
+        const next = new Set(previous)
+        if (next.has(id)) {
+          next.delete(id)
+        } else {
+          next.add(id)
+        }
+        return next
+      })
+    },
+    [setCollapsedIds],
+  )
+
+  const setAll = useCallback(
+    (shouldCollapse: boolean, ids: string[]) => setCollapsedIds(shouldCollapse ? new Set(ids) : new Set()),
+    [setCollapsedIds],
+  )
+
+  return useMemo(
+    () => ({ isCollapsed, areAllCollapsed, toggle, setAll }),
+    [isCollapsed, areAllCollapsed, toggle, setAll],
+  )
+}
 
 interface NodeExpansionProviderProps {
   children: ReactNode
@@ -24,34 +70,24 @@ interface NodeExpansionProviderProps {
 
 export const NodeExpansionProvider = (props: NodeExpansionProviderProps) => {
   const { children } = props
-  const [collapsedNodeIds, setCollapsedNodeIds] = useState<ReadonlySet<string>>(new Set())
-
-  const isNodeCollapsed = useCallback((nodeId: string) => collapsedNodeIds.has(nodeId), [collapsedNodeIds])
-
-  const isAllCollapsed = useCallback(
-    (nodeIds: string[]) => nodeIds.length > 0 && nodeIds.every(nodeId => collapsedNodeIds.has(nodeId)),
-    [collapsedNodeIds],
-  )
-
-  const toggleNode = useCallback((nodeId: string) => {
-    setCollapsedNodeIds(previous => {
-      const next = new Set(previous)
-      if (next.has(nodeId)) {
-        next.delete(nodeId)
-      } else {
-        next.add(nodeId)
-      }
-      return next
-    })
-  }, [])
-
-  const setAllCollapsed = useCallback((isCollapsed: boolean, nodeIds: string[]) => {
-    setCollapsedNodeIds(isCollapsed ? new Set(nodeIds) : new Set())
-  }, [])
+  const collapsedNodes = useCollapsedIds(useState<ReadonlySet<string>>(new Set()))
+  const branchState = useState<ReadonlySet<string>>(new Set())
+  const collapsedBranches = useCollapsedIds(branchState)
+  const [collapsedBranchIds] = branchState
 
   const value = useMemo(
-    () => ({ isNodeCollapsed, isAllCollapsed, toggleNode, setAllCollapsed }),
-    [isNodeCollapsed, isAllCollapsed, toggleNode, setAllCollapsed],
+    () => ({
+      isNodeCollapsed: collapsedNodes.isCollapsed,
+      isAllCollapsed: collapsedNodes.areAllCollapsed,
+      toggleNode: collapsedNodes.toggle,
+      setAllCollapsed: collapsedNodes.setAll,
+      isBranchCollapsed: collapsedBranches.isCollapsed,
+      areAllBranchesCollapsed: collapsedBranches.areAllCollapsed,
+      toggleBranch: collapsedBranches.toggle,
+      setAllBranchesCollapsed: collapsedBranches.setAll,
+      collapsedBranchIds,
+    }),
+    [collapsedNodes, collapsedBranches, collapsedBranchIds],
   )
 
   return <NodeExpansionContext.Provider value={value}>{children}</NodeExpansionContext.Provider>

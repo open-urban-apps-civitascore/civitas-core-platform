@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ReactFlowProvider } from '@xyflow/react'
 import { describe, expect, it, vi } from 'vitest'
@@ -13,13 +13,24 @@ vi.mock('next-intl', () => ({
 }))
 
 vi.mock('../../hooks/use-active-diagram', () => ({
-  useActiveDiagram: () => ({ diagram: { nodes: [{ id: 'n1' }, { id: 'n2' }] } }),
+  // n2 is a part of n1.
+  useActiveDiagram: () => ({
+    diagram: {
+      nodes: [{ id: 'n1' }, { id: 'n2' }],
+      edges: [{ id: 'e1', data: { relationship: { id: 'r1', type: 'composition', source: 'n2', target: 'n1' } } }],
+    },
+  }),
 }))
 
 // Shows which nodes the nodes on the canvas would render collapsed.
 const CollapsedNodes = () => {
-  const { isNodeCollapsed } = useNodeExpansion()
-  return <p data-testid="collapsedNodes">{['n1', 'n2'].filter(isNodeCollapsed).join(',')}</p>
+  const { isNodeCollapsed, collapsedBranchIds } = useNodeExpansion()
+  return (
+    <>
+      <p data-testid="collapsedNodes">{['n1', 'n2'].filter(isNodeCollapsed).join(',')}</p>
+      <p data-testid="collapsedBranches">{[...collapsedBranchIds].join(',')}</p>
+    </>
+  )
 }
 
 const renderBar = (isReadOnly = false) => {
@@ -77,5 +88,40 @@ describe('BottomBar', () => {
     await userEvent.click(collapse)
     expect(screen.getByTestId('collapsedNodes')).toBeEmptyDOMElement()
     expect(collapse).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it.each([false, true])(
+    'collapses and expands the branches of all containers, also with read-only %s',
+    async isReadOnly => {
+      renderBar(isReadOnly)
+      const collapseBranches = screen.getByRole('button', { name: 'collapseBranches' })
+
+      await userEvent.click(collapseBranches)
+      expect(screen.getByTestId('collapsedBranches')).toHaveTextContent('n1')
+      expect(collapseBranches).toHaveAttribute('aria-pressed', 'true')
+
+      await userEvent.click(collapseBranches)
+      expect(screen.getByTestId('collapsedBranches')).toBeEmptyDOMElement()
+      expect(collapseBranches).toHaveAttribute('aria-pressed', 'false')
+    },
+  )
+
+  it('shows only the icons on a narrow canvas and keeps the labels as button names', () => {
+    renderBar()
+
+    for (const label of ['addClass', 'addEnumeration', 'importFile', 'collapse', 'collapseBranches']) {
+      const button = screen.getByRole('button', { name: label })
+      expect(within(button).getByText(label)).toHaveClass('@max-3xl:sr-only')
+    }
+  })
+
+  it('names the entry and explains it in the tooltip', async () => {
+    renderBar()
+
+    fireEvent.focus(screen.getByRole('button', { name: 'addClass' }).closest('[data-state]') as HTMLElement)
+
+    const tooltip = await screen.findByRole('tooltip')
+    expect(within(tooltip).getByText('addClass')).toBeInTheDocument()
+    expect(within(tooltip).getByText('addClassHint')).toBeInTheDocument()
   })
 })
