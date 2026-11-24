@@ -356,6 +356,24 @@ describe('importFromJsonSchema', () => {
     expect(imported.nodes[1].position.y).toBeGreaterThan(imported.nodes[0].position.y)
   })
 
+  it('places each part of a chain one row below its container', () => {
+    const chain = {
+      title: 'Chain',
+      $ref: '#/$defs/Root',
+      $defs: {
+        Root: { type: 'object', title: 'Root', properties: { a: { $ref: '#/$defs/A' } } },
+        A: { type: 'object', title: 'A', properties: { b: { $ref: '#/$defs/B' } } },
+        B: { type: 'object', title: 'B', properties: { name: { type: 'string' } } },
+      },
+    }
+
+    const { nodes } = importFromJsonSchema(chain)
+    const rowOf = (name: string) => nodes.find(node => node.data.element.name === name)?.position.y ?? NaN
+
+    expect(rowOf('Root')).toBeLessThan(rowOf('A'))
+    expect(rowOf('A')).toBeLessThan(rowOf('B'))
+  })
+
   it('refuses a construct the platform does not write', () => {
     const alien = {
       $defs: {

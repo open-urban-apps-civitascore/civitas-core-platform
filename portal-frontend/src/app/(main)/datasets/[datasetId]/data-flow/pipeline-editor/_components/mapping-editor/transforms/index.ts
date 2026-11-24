@@ -89,7 +89,7 @@ export const LITERAL_DEFAULT_TYPE = 'String'
 
 /**
  * The attribute type of a saved Literal node. A mapping saved before a type was retired still names it,
- * and the node reads it as the type that replaced it, as the structure editor does.
+ * and the node reads it as the type that replaced it.
  */
 export const literalTypeOf = (valueType?: string): string => readStoredType(valueType ?? LITERAL_DEFAULT_TYPE)
 
