@@ -75,6 +75,7 @@ abstract class KeycloakAdapterITBase {
             .withNetworkAliases("keycloak")
             .withExposedPorts(8080)
             .withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
+            .withEnv("JAVA_TOOL_OPTIONS", "-XX:-UseBASE64Intrinsics")
             .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin")
             .withCommand("start-dev")
             // Realm-endpoint readiness gates container start, so it is checked once per JVM instead

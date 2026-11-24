@@ -298,12 +298,10 @@ services:
   # ── FROST SensorThings API ──────────────────────────────
 
   frost:
-    image: fraunhoferiosb/frost-server-http:2.7.3
+    image: fraunhoferiosb/frost-server-http:2.7.4
     platform: linux/amd64
     hostname: civitas-frost
     environment:
-      # Java4Shell (CVE-2026-114938): this image's JDK predates the fix; remove once it is patched.
-      - JAVA_TOOL_OPTIONS=-XX:-UseBASE64Intrinsics
       - serviceRootUrl=http://apisix:9080/FROST-Server/
       - plugins_projects_enable=true
       - plugins_projects_enableDefaultRules=false

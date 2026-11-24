@@ -48,7 +48,7 @@ public final class TestContainerImages {
   public static final String GEOSERVER_CLOUD_REST = "geoservercloud/geoserver-cloud-rest:3.0.1.1";
 
   // renovate: datasource=docker
-  public static final String FROST = "fraunhoferiosb/frost-server-http:2.7.3";
+  public static final String FROST = "fraunhoferiosb/frost-server-http:2.7.4";
 
   // renovate: datasource=docker
   public static final String RABBITMQ = "rabbitmq:4.1.3-alpine";
