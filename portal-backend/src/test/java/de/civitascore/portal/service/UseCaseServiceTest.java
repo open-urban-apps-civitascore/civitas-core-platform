@@ -300,15 +300,14 @@ class UseCaseServiceTest {
     assertThat(useCase.getPackageVersion()).isEqualTo("1.0.0");
     assertThat(useCase.getArtifacts())
         .singleElement()
-        .satisfies(
-            line -> {
-              assertThat(line.getArtifactType()).isEqualTo(UseCaseArtifactType.DATA_STRUCTURE);
-              assertThat(line.getName()).isEqualTo("Tree");
-              assertThat(line.getShellId()).isEqualTo(STRUCTURE_ID);
-              assertThat(line.getUrn()).isEqualTo(LOGICAL_URN);
-              assertThat(line.getVersionedUrn()).isEqualTo(VERSIONED_URN);
-              assertThat(line.getOrigin()).isEqualTo(FOREIGN_URN);
-            });
+        .satisfies(line -> {
+          assertThat(line.getArtifactType()).isEqualTo(UseCaseArtifactType.DATA_STRUCTURE);
+          assertThat(line.getName()).isEqualTo("Tree");
+          assertThat(line.getShellId()).isEqualTo(STRUCTURE_ID);
+          assertThat(line.getUrn()).isEqualTo(LOGICAL_URN);
+          assertThat(line.getVersionedUrn()).isEqualTo(VERSIONED_URN);
+          assertThat(line.getOrigin()).isEqualTo(FOREIGN_URN);
+        });
   }
 
   @Test
@@ -451,12 +450,11 @@ class UseCaseServiceTest {
     assertThat(useCase.getArtifacts())
         .filteredOn(line -> line.getArtifactType() == UseCaseArtifactType.DATA_SOURCE)
         .singleElement()
-        .satisfies(
-            line -> {
-              assertThat(line.getShellId()).isEqualTo(SOURCE_ID);
-              assertThat(line.getUrn()).isEqualTo(SOURCE_LOGICAL_URN);
-              assertThat(line.getOrigin()).isEqualTo(SOURCE_URN);
-            });
+        .satisfies(line -> {
+          assertThat(line.getShellId()).isEqualTo(SOURCE_ID);
+          assertThat(line.getUrn()).isEqualTo(SOURCE_LOGICAL_URN);
+          assertThat(line.getOrigin()).isEqualTo(SOURCE_URN);
+        });
   }
 
   @Test
@@ -550,18 +548,17 @@ class UseCaseServiceTest {
   void install_whenPipelineUsesADataSinkOfAnotherDataSet_changesNothing() {
     stubDatapool();
 
-    assertThatThrownBy(
-            () ->
-                useCaseService.install(
-                    request(
-                        DATAPOOL_ID,
-                        tree(),
-                        sqlSource(FOREIGN_URN),
-                        dataSet(),
-                        parks(),
-                        mapping(),
-                        in(PARKS_URN, postgisSink()),
-                        pipeline(SINK_URN))))
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(
+                    DATAPOOL_ID,
+                    tree(),
+                    sqlSource(FOREIGN_URN),
+                    dataSet(),
+                    parks(),
+                    mapping(),
+                    in(PARKS_URN, postgisSink()),
+                    pipeline(SINK_URN))))
         .isInstanceOf(InvalidInputException.class)
         .hasMessageContaining("nodes[3].sinkRef")
         .hasMessageContaining("belongs to another Dataset");
@@ -573,16 +570,15 @@ class UseCaseServiceTest {
   void install_whenLayerUsesAStyleOfAnotherDataSet_changesNothing() {
     stubDatapool();
 
-    assertThatThrownBy(
-            () ->
-                useCaseService.install(
-                    request(
-                        DATAPOOL_ID,
-                        dataSet(),
-                        parks(),
-                        frostSink(),
-                        in(PARKS_URN, style(GREEN_STYLE_URN, "trees-green")),
-                        layer("trees", GREEN_STYLE_URN, null))))
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(
+                    DATAPOOL_ID,
+                    dataSet(),
+                    parks(),
+                    frostSink(),
+                    in(PARKS_URN, style(GREEN_STYLE_URN, "trees-green")),
+                    layer("trees", GREEN_STYLE_URN, null))))
         .isInstanceOf(InvalidInputException.class)
         .hasMessageContaining("defaultStyleRef")
         .hasMessageContaining("belongs to another Dataset");
@@ -642,12 +638,11 @@ class UseCaseServiceTest {
     assertThat(input.getDatapoolId()).isEqualTo(DATAPOOL_ID);
     assertThat(input.getNamedApis())
         .singleElement()
-        .satisfies(
-            api -> {
-              assertThat(api.getName()).isEqualTo("Tree map");
-              assertThat(api.getSlug()).isEqualTo("map");
-              assertThat(api.getStandard()).isEqualTo(ApiStandard.OWS);
-            });
+        .satisfies(api -> {
+          assertThat(api.getName()).isEqualTo("Tree map");
+          assertThat(api.getSlug()).isEqualTo("map");
+          assertThat(api.getStandard()).isEqualTo(ApiStandard.OWS);
+        });
     assertThat(useCase.getArtifacts())
         .extracting(
             UseCaseArtifact::getArtifactType,
@@ -764,16 +759,15 @@ class UseCaseServiceTest {
   void install_whenPipelineReferencesAMemberOfAnotherKind_changesNothing() {
     stubDatapool();
 
-    assertThatThrownBy(
-            () ->
-                useCaseService.install(
-                    request(
-                        DATAPOOL_ID,
-                        tree(),
-                        sqlSource(FOREIGN_URN),
-                        dataSet(),
-                        mapping(),
-                        pipeline(MAPPING_URN))))
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(
+                    DATAPOOL_ID,
+                    tree(),
+                    sqlSource(FOREIGN_URN),
+                    dataSet(),
+                    mapping(),
+                    pipeline(MAPPING_URN))))
         .isInstanceOf(InvalidInputException.class)
         .hasMessageContaining("nodes[3].sinkRef")
         .hasMessageContaining("is not of the kind datasink");
@@ -786,10 +780,9 @@ class UseCaseServiceTest {
     stubDatapool();
     String unknown = "urn:core:standard:test:style:environment:other:z9y8x7w6v5";
 
-    assertThatThrownBy(
-            () ->
-                useCaseService.install(
-                    request(DATAPOOL_ID, dataSet(), frostSink(), layer("trees", unknown, null))))
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(DATAPOOL_ID, dataSet(), frostSink(), layer("trees", unknown, null))))
         .isInstanceOf(InvalidInputException.class)
         .hasMessageContaining("defaultStyleRef")
         .hasMessageContaining("the package has no member with this identity");
@@ -812,10 +805,9 @@ class UseCaseServiceTest {
   void install_whenLayerNameIsInvalid_changesNothingAndNamesTheField() {
     stubDatapool();
 
-    assertThatThrownBy(
-            () ->
-                useCaseService.install(
-                    request(DATAPOOL_ID, dataSet(), frostSink(), layer("1trees", null, null))))
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(DATAPOOL_ID, dataSet(), frostSink(), layer("1trees", null, null))))
         .isInstanceOf(InvalidInputException.class)
         .hasMessageContaining(LAYER_URN)
         .hasMessageContaining("field 'layerName'");
@@ -899,18 +891,17 @@ class UseCaseServiceTest {
   /** The Dataset service gives each of the two Datasets the id that belongs to its name. */
   private void stubTwoDataSets() {
     when(dataSetService.create(any()))
-        .thenAnswer(
-            invocation -> {
-              DataSetInputDTO input = invocation.getArgument(0);
-              UUID id = "Parks".equals(input.getName()) ? PARKS_ID : DATASET_ID;
-              DataSet dataSet =
-                  DataSet.builder()
-                      .name(input.getName())
-                      .manifestLogicalUrn("urn:core:platform:civitas:dataset:common:" + id)
-                      .build();
-              dataSet.setId(id);
-              return dataSet;
-            });
+        .thenAnswer(invocation -> {
+          DataSetInputDTO input = invocation.getArgument(0);
+          UUID id = "Parks".equals(input.getName()) ? PARKS_ID : DATASET_ID;
+          DataSet dataSet =
+              DataSet.builder()
+                  .name(input.getName())
+                  .manifestLogicalUrn("urn:core:platform:civitas:dataset:common:" + id)
+                  .build();
+          dataSet.setId(id);
+          return dataSet;
+        });
   }
 
   private static DataSet dataSetWithApi(UUID dataSetId, String slug, UUID apiId) {
@@ -948,14 +939,13 @@ class UseCaseServiceTest {
   /** The style service gives each style the id that belongs to its name. */
   private void stubStyles() {
     when(styleService.create(any()))
-        .thenAnswer(
-            invocation -> {
-              StyleInputDTO input = invocation.getArgument(0);
-              Style style = new Style();
-              style.setId("trees-green".equals(input.getName()) ? GREEN_ID : ORANGE_ID);
-              style.setName(input.getName());
-              return style;
-            });
+        .thenAnswer(invocation -> {
+          StyleInputDTO input = invocation.getArgument(0);
+          Style style = new Style();
+          style.setId("trees-green".equals(input.getName()) ? GREEN_ID : ORANGE_ID);
+          style.setName(input.getName());
+          return style;
+        });
   }
 
   private void stubLayer() {

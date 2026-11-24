@@ -261,26 +261,24 @@ class RoleInitializerTest {
     verify(roleRepository).saveAll(rolesCaptor.capture());
     List<Role> installers =
         rolesCaptor.getValue().stream()
-            .filter(
-                role ->
-                    role.getPermissions().stream()
-                        .anyMatch(permission -> "USECASE_CREATE".equals(permission.getName())))
+            .filter(role ->
+                role.getPermissions().stream()
+                    .anyMatch(permission -> "USECASE_CREATE".equals(permission.getName())))
             .toList();
 
     // POST /v1/use-cases requires these permissions together with USECASE_CREATE
     // (the route map of the policy, authz/rego/data/backends/portal_backend/data.json).
     assertThat(installers)
         .isNotEmpty()
-        .allSatisfy(
-            role ->
-                assertThat(role.getPermissions())
-                    .extracting(Permission::getName)
-                    .contains(
-                        "DATASTRUCTURE_CREATE",
-                        "DATASTRUCTURE_UPDATE",
-                        "DATASOURCE_CREATE",
-                        "DATASET_CREATE",
-                        "DATASET_UPDATE"));
+        .allSatisfy(role ->
+            assertThat(role.getPermissions())
+                .extracting(Permission::getName)
+                .contains(
+                    "DATASTRUCTURE_CREATE",
+                    "DATASTRUCTURE_UPDATE",
+                    "DATASOURCE_CREATE",
+                    "DATASET_CREATE",
+                    "DATASET_UPDATE"));
   }
 
   @ParameterizedTest
@@ -319,21 +317,19 @@ class RoleInitializerTest {
     verify(roleRepository).saveAll(rolesCaptor.capture());
     List<Role> uninstallers =
         rolesCaptor.getValue().stream()
-            .filter(
-                role ->
-                    role.getPermissions().stream()
-                        .anyMatch(permission -> "USECASE_DELETE".equals(permission.getName())))
+            .filter(role ->
+                role.getPermissions().stream()
+                    .anyMatch(permission -> "USECASE_DELETE".equals(permission.getName())))
             .toList();
 
     // DELETE /v1/use-cases/{id} requires these permissions together with USECASE_DELETE
     // (the route map of the policy, authz/rego/data/backends/portal_backend/data.json).
     assertThat(uninstallers)
         .isNotEmpty()
-        .allSatisfy(
-            role ->
-                assertThat(role.getPermissions())
-                    .extracting(Permission::getName)
-                    .contains("DATASET_DELETE", "DATASOURCE_DELETE", "DATASTRUCTURE_DELETE"));
+        .allSatisfy(role ->
+            assertThat(role.getPermissions())
+                .extracting(Permission::getName)
+                .contains("DATASET_DELETE", "DATASOURCE_DELETE", "DATASTRUCTURE_DELETE"));
   }
 
   @Test

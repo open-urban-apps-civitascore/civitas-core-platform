@@ -163,10 +163,8 @@ public class UninstallGuard {
         versions.stream().map(DataStructureVersion::getId).collect(Collectors.toSet());
     List<String> dataSources =
         Stream.of(DataSourceStatus.values())
-            .map(
-                status ->
-                    dataSourceRepository.findIdsByDataStructureVersionIdInAndStatus(
-                        versionIds, status))
+            .map(status ->
+                dataSourceRepository.findIdsByDataStructureVersionIdInAndStatus(versionIds, status))
             .flatMap(Collection::stream)
             .filter(id -> !created.dataSourceIds().contains(id))
             .map(UUID::toString)

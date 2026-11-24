@@ -216,15 +216,14 @@ class UninstallGuardTest {
   private void pipelinesOfTheDataSourceAreIn(UUID... dataSetIds) {
     List<Pipeline> pipelines =
         List.of(dataSetIds).stream()
-            .map(
-                dataSetId -> {
-                  DataSet dataSet = new DataSet();
-                  dataSet.setId(dataSetId);
-                  Pipeline pipeline = new Pipeline();
-                  pipeline.setId(UUID.randomUUID());
-                  pipeline.setDataSet(dataSet);
-                  return pipeline;
-                })
+            .map(dataSetId -> {
+              DataSet dataSet = new DataSet();
+              dataSet.setId(dataSetId);
+              Pipeline pipeline = new Pipeline();
+              pipeline.setId(UUID.randomUUID());
+              pipeline.setDataSet(dataSet);
+              return pipeline;
+            })
             .toList();
     when(pipelineRepository.findByDataSourcesId(SOURCE_ID)).thenReturn(pipelines);
   }
@@ -240,11 +239,10 @@ class UninstallGuardTest {
     dataStructure.getDataStructureVersions().add(version);
     when(dataStructureService.findById(STRUCTURE_ID)).thenReturn(Optional.of(dataStructure));
     when(dataSourceRepository.findIdsByDataStructureVersionIdInAndStatus(any(), any()))
-        .thenAnswer(
-            invocation ->
-                invocation.getArgument(1) == DataSourceStatus.DRAFT
-                    ? List.of(dataSourceIds)
-                    : List.of());
+        .thenAnswer(invocation ->
+            invocation.getArgument(1) == DataSourceStatus.DRAFT
+                ? List.of(dataSourceIds)
+                : List.of());
   }
 
   private static DataSet dataSet(DataSetStatus status) {

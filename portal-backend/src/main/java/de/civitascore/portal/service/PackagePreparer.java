@@ -110,10 +110,9 @@ public class PackagePreparer {
    */
   static boolean needsDatapool(List<PackageMemberInputDTO> members) {
     return members.stream()
-        .anyMatch(
-            member ->
-                member.getKind() == PackageMemberKind.DATASOURCE
-                    || member.getKind() == PackageMemberKind.DATASET);
+        .anyMatch(member ->
+            member.getKind() == PackageMemberKind.DATASOURCE
+                || member.getKind() == PackageMemberKind.DATASET);
   }
 
   /**
@@ -186,10 +185,9 @@ public class PackagePreparer {
         checkOptionalReference(member, DEFAULT_STYLE_REF, PackageMemberKind.STYLE, kinds);
         List<String> alternativeStyles = stringList(member, ALTERNATIVE_STYLE_REFS);
         if (alternativeStyles != null) {
-          alternativeStyles.forEach(
-              reference ->
-                  checkReference(
-                      member, ALTERNATIVE_STYLE_REFS, reference, PackageMemberKind.STYLE, kinds));
+          alternativeStyles.forEach(reference ->
+              checkReference(
+                  member, ALTERNATIVE_STYLE_REFS, reference, PackageMemberKind.STYLE, kinds));
         }
         requireValidLayerName(layerInput(member, name), member);
         yield new PreparedMember(member, name, null, null);
@@ -476,10 +474,9 @@ public class PackagePreparer {
     }
     connectorValidator.validate(connector, ConnectorValidator.Stage.DRAFT).stream()
         .findFirst()
-        .ifPresent(
-            violation -> {
-              throw invalidField(member, violation.path(), violation.message());
-            });
+        .ifPresent(violation -> {
+          throw invalidField(member, violation.path(), violation.message());
+        });
     return connector;
   }
 
@@ -492,11 +489,10 @@ public class PackagePreparer {
         .min(
             Comparator.comparing(
                 (ConstraintViolation<T> violation) -> violation.getPropertyPath().toString()))
-        .ifPresent(
-            violation -> {
-              throw invalidField(
-                  member, violation.getPropertyPath().toString(), violation.getMessage());
-            });
+        .ifPresent(violation -> {
+          throw invalidField(
+              member, violation.getPropertyPath().toString(), violation.getMessage());
+        });
   }
 
   /**
@@ -506,10 +502,9 @@ public class PackagePreparer {
   private void requireValidLayerName(LayerInputDTO input, PackageMemberInputDTO member) {
     validator.validateProperty(input, LAYER_NAME).stream()
         .findFirst()
-        .ifPresent(
-            violation -> {
-              throw invalidField(member, LAYER_NAME, violation.getMessage());
-            });
+        .ifPresent(violation -> {
+          throw invalidField(member, LAYER_NAME, violation.getMessage());
+        });
   }
 
   private static InvalidInputException invalidField(
