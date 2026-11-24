@@ -53,12 +53,12 @@ import tools.jackson.databind.ObjectMapper;
  * dataSetRef}. The install does not release what it creates. Each copy stays DRAFT, and the release
  * goes through the endpoint of each artifact.
  *
- * <p>The install makes all changes to the database in one transaction. If one member fails, the
- * install keeps nothing. Model Forge keeps its dependency graph in memory, and a rollback does not
- * restore the graph. For this reason, {@link PackagePreparer} makes its checks before the first
- * change to the registry. Some rules of the platform apply only when the install updates a Dataset,
- * for example that an OWS named API needs a PostGIS Data sink. A package that breaks such a rule
- * fails after the first change to the registry.
+ * <p>The install makes all changes to the database and to the registry in one transaction. If one
+ * member fails, the install keeps nothing. {@link PackagePreparer} checks the whole package before
+ * the first change, so that a bad package fails early and the message names the member and the
+ * field. Some rules of the platform apply only when the install updates a Dataset, for example that
+ * an OWS named API needs a PostGIS Data sink. A package that breaks such a rule fails later, and
+ * the rollback removes what the install created before.
  */
 @Slf4j
 @Service

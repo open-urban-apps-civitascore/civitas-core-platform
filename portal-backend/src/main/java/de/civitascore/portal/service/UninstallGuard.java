@@ -29,10 +29,9 @@ import org.springframework.stereotype.Component;
  * Decides, before an uninstall changes anything, whether the artifacts of a use case can be
  * removed.
  *
- * <p>The services of the artifacts make the same decisions when they delete. The uninstall cannot
- * wait for them: Model Forge keeps its dependency graph in memory, and a rollback does not restore
- * the graph. A refusal after the first removal would leave the graph without artifacts that the
- * database has again. The check thus comes first and only reads.
+ * <p>The services of the artifacts make the same decisions when they delete. The uninstall checks
+ * first, and the check only reads: a refused uninstall changes nothing, and the message says what
+ * blocks it.
  *
  * <p>An artifact is in use when something that the use case did not create references it. The
  * references between the artifacts of the use case do not count, because the uninstall removes both

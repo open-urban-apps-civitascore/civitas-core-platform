@@ -55,11 +55,10 @@ import org.springframework.stereotype.Component;
  * Checks a package before an install changes anything, and returns its members as {@link
  * PreparedMember} instances in the order of the install.
  *
- * <p>Model Forge keeps its dependency graph in memory, and a rollback does not restore the graph.
- * For this reason, the checks run before the first change to the database or the registry. The
- * install creates the Inputs of the Dataset, the named APIs, the styles and the layers itself, so
- * no controller validates them; this component applies the same constraints with {@link Validator}
- * and {@link ConnectorValidator}.
+ * <p>The checks run before the first change to the database or the registry, so that a bad package
+ * fails early and the message names the member and the field. The install creates the Inputs of the
+ * Dataset, the named APIs, the styles and the layers itself, so no controller validates them; this
+ * component applies the same constraints with {@link Validator} and {@link ConnectorValidator}.
  */
 @Component
 @RequiredArgsConstructor
