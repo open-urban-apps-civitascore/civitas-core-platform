@@ -586,7 +586,9 @@
       "moveForbidden": "Der Datensatz kann nicht verschoben werden. Eine Berechtigung fehlt.",
       "poolChangedError": "Der Datenpool des Datensatzes wurde zwischenzeitlich geändert. Der Datensatz wurde neu geladen.",
       "moveTargetNotFound": "Der ausgewählte Datenpool existiert nicht.",
-      "moveError": "Beim Verschieben des Datensatzes ist ein Fehler aufgetreten."
+      "moveError": "Beim Verschieben des Datensatzes ist ein Fehler aufgetreten.",
+      "changesNotSavedAfterMove": "Der Datensatz wurde verschoben, aber die Änderungen wurden nicht gespeichert.",
+      "changesNotSavedAfterMoveForbidden": "Der Datensatz wurde verschoben, aber die Änderungen wurden nicht gespeichert. Du hast im neuen Datenpool keine Berechtigung mehr, ihn zu bearbeiten."
     },
     "warningModal": {
       "title": "Datensatz löschen?",

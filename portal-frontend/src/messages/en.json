@@ -588,7 +588,9 @@
       "moveForbidden": "The Dataset cannot be moved. A Permission is missing.",
       "poolChangedError": "The Data pool of the Dataset was changed in the meantime. The Dataset was reloaded.",
       "moveTargetNotFound": "The selected Data pool does not exist.",
-      "moveError": "An error occurred while moving the Dataset."
+      "moveError": "An error occurred while moving the Dataset.",
+      "changesNotSavedAfterMove": "The Dataset was moved, but the changes were not saved.",
+      "changesNotSavedAfterMoveForbidden": "The Dataset was moved, but the changes were not saved. You no longer have the Permission to edit it in the new Data pool."
     },
     "warningModal": {
       "title": "Delete Dataset?",
