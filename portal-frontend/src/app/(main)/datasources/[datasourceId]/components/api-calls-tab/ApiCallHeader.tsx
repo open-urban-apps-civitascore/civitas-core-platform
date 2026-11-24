@@ -9,11 +9,12 @@ interface ApiCallHeaderProps {
   name: string
   pathWithQuery: string
   dataStructureName?: string
+  dataStructureVersion?: string
   isOpen: boolean
 }
 
 export const ApiCallHeader = (props: ApiCallHeaderProps) => {
-  const { method, name, pathWithQuery, dataStructureName, isOpen } = props
+  const { method, name, pathWithQuery, dataStructureName, dataStructureVersion, isOpen } = props
   const Chevron = isOpen ? ChevronDown : ChevronRight
   return (
     <span className="flex min-w-0 flex-1 items-center gap-3">
@@ -25,7 +26,7 @@ export const ApiCallHeader = (props: ApiCallHeaderProps) => {
       </span>
       {dataStructureName && (
         <Badge variant="secondary" className="font-mono">
-          {dataStructureName}
+          {dataStructureVersion ? `${dataStructureName} ${dataStructureVersion}` : dataStructureName}
         </Badge>
       )}
     </span>

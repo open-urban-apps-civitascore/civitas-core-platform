@@ -75,6 +75,16 @@ describe('toConnectionTestInput', () => {
     })
   })
 
+  it('sends the name of the API call at the given index', () => {
+    const configuration = httpConfiguration({ apiCalls: [API_CALL, { ...API_CALL, name: 'Get readings' }] })
+    const values = { connectorType: 'HTTP' as const, configuration }
+
+    expect(toConnectionTestInput(values, 1)).toEqual({
+      connector: ConnectorFormToApiSchema.parse(values),
+      apiCall: 'Get readings',
+    })
+  })
+
   it.each([
     ['no API call', httpConfiguration({ apiCalls: [] })],
     ['an API call with an empty name', httpConfiguration({ apiCalls: [{ ...API_CALL, name: '  ' }] })],
@@ -126,6 +136,13 @@ describe('findApiCallGap', () => {
 
   it('returns no gap for HTTP with a complete API call', () => {
     expect(findApiCallGap({ connectorType: 'HTTP', configuration: httpConfiguration() })).toBeNull()
+  })
+
+  it('checks only the API call at the given index', () => {
+    const configuration = httpConfiguration({ apiCalls: [{ ...API_CALL, path: '' }, API_CALL] })
+
+    expect(findApiCallGap({ connectorType: 'HTTP', configuration }, 0)).toBe('requiredField')
+    expect(findApiCallGap({ connectorType: 'HTTP', configuration }, 1)).toBeNull()
   })
 
   it('returns no gap for HTTP with a body and a Content-Type header in another case', () => {

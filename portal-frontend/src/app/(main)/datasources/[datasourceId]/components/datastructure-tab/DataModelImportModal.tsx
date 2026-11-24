@@ -41,6 +41,9 @@ interface DataModelImportModalProps extends DialogProps {
   isUpdating?: boolean
   // If true, the import button is enabled when a saved datastructure gets unselected
   canRemoveSelection?: boolean
+  // Texts for a caller that picks a version instead of importing a model.
+  title?: string
+  confirmButtonTitle?: string
 }
 
 export const DataModelImportModal = (props: DataModelImportModalProps) => {
@@ -52,6 +55,8 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
     onSelectVersion,
     isUpdating = false,
     canRemoveSelection = true,
+    title,
+    confirmButtonTitle,
   } = props
   const t = useTranslations('datasources.dataModel.importModal')
   const tCommon = useTranslations('common')
@@ -254,7 +259,7 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
         className="block sm:max-w-[95%] sm:w-[95%] md:max-w-[1061px] h-[80%] max-h-[743px]  [--title-height:64px] [--button-height:60px]"
       >
         <DialogHeader>
-          <DialogTitle>{t('title')}</DialogTitle>
+          <DialogTitle>{title ?? t('title')}</DialogTitle>
           <DialogDescription>{t('to', { name: datasourceTitle })}</DialogDescription>
         </DialogHeader>
         <SearchHeader
@@ -281,7 +286,7 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
           onCancelClick={() => onOpenChange(false)}
           isConfirmButtonDisabled={isImportButtonDisabled}
           hasCard={false}
-          confirmButtonTitle={tCommon('actions.import')}
+          confirmButtonTitle={confirmButtonTitle ?? tCommon('actions.import')}
         />
       </DialogContent>
     </Dialog>

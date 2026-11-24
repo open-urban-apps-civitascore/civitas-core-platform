@@ -1,13 +1,8 @@
 import { ChevronDown, TriangleAlert } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { get, UseFormReturn, useWatch } from 'react-hook-form'
 
-import {
-  useDiscardConnectionTestRuns,
-  useLastConnectionTestRun,
-  useTestDatasourceConnection,
-} from '@/app/services/api/datasources/clientRequests'
 import { HttpMethodBadge } from '@/components/http-method-badge/HttpMethodBadge'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,10 +17,25 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
 import { DatasourceFormDraft } from '@/types/datasources'
 import { HttpApiCallForm } from '@/types/httpApiCalls'
-import { findApiCallGap, hasMaskedSecret, toConnectionTestInput } from '@/utils/connectionTest'
-import { toConnectionTestProblem } from '@/utils/errors'
 
 import { ConnectionTestStatus } from './ConnectionTestStatus'
+import { DataChangingTestModal } from './DataChangingTestModal'
+import { useConnectionTest } from './useConnectionTest'
+
+// The API call chosen in the menu: a saved one by its id, a new one by its position.
+interface ApiCallChoice {
+  id?: string
+  index: number
+}
+
+// A change to the list keeps a saved API call by its id; a gone id falls back to the first API call.
+const indexOfChoice = (apiCalls: HttpApiCallForm[], choice: ApiCallChoice) => {
+  if (!choice.id) return choice.index
+  return Math.max(
+    apiCalls.findIndex(apiCall => apiCall.id === choice.id),
+    0,
+  )
+}
 
 interface ConnectionTestProps {
   form: UseFormReturn<DatasourceFormDraft>
@@ -39,55 +49,21 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
   const t = useTranslations('datasources.connectorTab.connectionTest')
   const tApiCalls = useTranslations('datasources.apiCallsTab')
   const isMobile = useIsMobile()
-  const mutation = useTestDatasourceConnection(datasourceId)
-  const lastRun = useLastConnectionTestRun(datasourceId)
-  const discardRuns = useDiscardConnectionTestRuns(datasourceId)
-  const [passwordRequiredKey, setPasswordRequiredKey] = useState<string | null>(null)
-  const [selectedApiCallIndex, setSelectedApiCallIndex] = useState(0)
-
-  const connectorType = useWatch({ control: form.control, name: 'connectorType' })
+  const [choice, setChoice] = useState<ApiCallChoice>({ index: 0 })
   const configuration = useWatch({ control: form.control, name: 'configuration' })
-  const apiCalls: HttpApiCallForm[] =
-    connectorType === CONNECTOR_TYPES.HTTP ? (get(configuration, 'apiCalls') ?? []) : []
-  const apiCallIndex = selectedApiCallIndex < apiCalls.length ? selectedApiCallIndex : 0
-  const currentInput = useMemo(
-    () => toConnectionTestInput({ connectorType, configuration }, apiCallIndex),
-    [connectorType, configuration, apiCallIndex],
-  )
-  const currentKey = JSON.stringify(currentInput)
-  const canTest = isConnectorComplete && currentInput !== null
-  const apiCallGap = findApiCallGap({ connectorType, configuration })
-  const isIncomplete = !isConnectorComplete || apiCallGap !== null
-  const httpIncompleteHint =
-    isConnectorComplete && apiCallGap === 'contentType' ? 'contentTypeMissingHint' : 'httpIncompleteHint'
+  const formApiCalls: HttpApiCallForm[] = get(configuration, 'apiCalls') ?? []
+  const test = useConnectionTest({
+    form,
+    datasourceId,
+    apiCallIndex: indexOfChoice(formApiCalls, choice),
+    isConnectorComplete,
+    isConnectorChanged,
+    onRun: index => setChoice({ id: formApiCalls[index]?.id || undefined, index }),
+  })
+  const { connectorType, apiCalls, apiCallIndex, canTest, isRunning } = test
+  const testedApiCall = apiCalls[apiCallIndex]
+  const httpIncompleteHint = test.isContentTypeMissing ? 'contentTypeMissingHint' : 'httpIncompleteHint'
   const incompleteHint = connectorType === CONNECTOR_TYPES.HTTP ? httpIncompleteHint : 'incompleteHint'
-  const isPending = lastRun?.status === 'pending'
-  const lastRunVariables = lastRun?.variables
-  const lastRunKey = lastRunVariables ? JSON.stringify(lastRunVariables.input) : null
-  const isOutdated = !!lastRunVariables?.marker.isOutdated
-  const isRunOutdated = isOutdated || lastRunKey !== currentKey
-  const isPasswordRequired = passwordRequiredKey === currentKey
-  const isTestCurrent = lastRunKey === currentKey && !isOutdated
-  const isRunCurrent = isTestCurrent || isPasswordRequired
-
-  useEffect(() => {
-    if (lastRunKey !== null && (lastRunKey !== currentKey || isOutdated)) discardRuns()
-  }, [lastRunKey, currentKey, isOutdated, isPending, discardRuns])
-
-  if (passwordRequiredKey !== null && !isPasswordRequired) setPasswordRequiredKey(null)
-
-  const runTest = (index = apiCallIndex) => {
-    const values = form.getValues()
-    const input = toConnectionTestInput(values, index)
-    setSelectedApiCallIndex(index)
-    if (isConnectorChanged && hasMaskedSecret(values)) {
-      setPasswordRequiredKey(JSON.stringify(input))
-      return
-    }
-    if (!input) return
-    setPasswordRequiredKey(null)
-    mutation.mutate({ input, marker: { isOutdated: false } })
-  }
 
   if (!connectorType) return null
 
@@ -102,10 +78,10 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
                 type="button"
                 variant="secondary"
                 className={cn(apiCalls.length > 0 && 'rounded-r-none')}
-                disabled={!canTest || isPending}
-                onClick={() => runTest()}
+                disabled={!canTest || isRunning}
+                onClick={() => test.start()}
               >
-                {isRunCurrent && !isPending ? t('testAgain') : t('button')}
+                {test.isRunCurrent && !isRunning ? t('testAgain') : t('button')}
               </Button>
               {apiCalls.length > 0 && (
                 <DropdownMenu modal={false}>
@@ -116,7 +92,7 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
                       size="icon"
                       aria-label={t('apiCallMenu')}
                       className="rounded-l-none border-l"
-                      disabled={!canTest || isPending}
+                      disabled={!isConnectorComplete || isRunning}
                     >
                       <ChevronDown />
                     </Button>
@@ -126,8 +102,12 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
                       {t('singleApiCall')}
                     </DropdownMenuLabel>
                     {apiCalls.map((apiCall, index) => (
-                      // eslint-disable-next-line react/no-array-index-key -- API calls have no id; the index is what runTest selects by
-                      <DropdownMenuItem key={index} onSelect={() => runTest(index)}>
+                      <DropdownMenuItem
+                        // eslint-disable-next-line react/no-array-index-key -- a new API call has no id yet; the test selects by index
+                        key={index}
+                        disabled={!test.canTestAt(index)}
+                        onSelect={() => test.start(index)}
+                      >
                         <HttpMethodBadge method={apiCall.method} />
                         <span className="flex-1">{apiCall.name || tApiCalls('unnamed')}</span>
                         {DATA_CHANGING_HTTP_METHODS.includes(apiCall.method) && (
@@ -144,20 +124,18 @@ export const ConnectionTest = (props: ConnectionTestProps) => {
             </div>
             {!canTest && (
               <span className="text-sm text-muted-foreground">
-                {isIncomplete ? t(incompleteHint) : t('invalidHint')}
+                {test.isIncomplete ? t(incompleteHint) : t('invalidHint')}
               </span>
             )}
           </div>
           <ConnectionTestStatus
             connectorType={connectorType}
-            isPending={isPending && !isRunOutdated}
-            isOutdatedPending={isPending && isRunOutdated}
-            isPasswordRequired={isPasswordRequired}
-            result={isTestCurrent && lastRun?.status === 'success' ? lastRun.data?.data : undefined}
-            problem={isTestCurrent && lastRun?.status === 'error' ? toConnectionTestProblem(lastRun.error) : undefined}
+            apiCall={testedApiCall && { method: testedApiCall.method, name: testedApiCall.name }}
+            {...test.status}
           />
         </div>
       </div>
+      <DataChangingTestModal test={test.dataChangingTest} onConfirm={test.confirm} onCancel={test.cancel} />
     </div>
   )
 }

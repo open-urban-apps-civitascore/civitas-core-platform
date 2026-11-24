@@ -727,10 +727,17 @@ describe('HTTP API call schemas', () => {
   it.each([
     ['loose', HttpLooseSchema],
     ['strict', HttpStrictSchema],
-  ] as const)('rejects a second API call in the %s schema', (_name, schema) => {
-    expect(issues(schema, [API_CALL, { ...API_CALL, name: 'Other' }])).toContainEqual(
-      expect.objectContaining({ path: [], message: 'datasources.errors.apiCallsMax' }),
-    )
+  ] as const)('accepts several API calls with different names in the %s schema', (_name, schema) => {
+    expect(issues(schema, [API_CALL, { ...API_CALL, name: 'Other' }])).toEqual([])
+  })
+
+  it.each([
+    ['loose', HttpLooseSchema],
+    ['strict', HttpStrictSchema],
+  ] as const)('marks the second of two API calls with one name in the %s schema', (_name, schema) => {
+    expect(issues(schema, [API_CALL, { ...API_CALL }])).toEqual([
+      expect.objectContaining({ path: [1, 'name'], message: 'datasources.errors.apiCallNameDuplicate' }),
+    ])
   })
 
   it.each([
