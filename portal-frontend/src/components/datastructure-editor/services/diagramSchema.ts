@@ -264,5 +264,3 @@ export const DatastructureDiagramSchema = RawDatastructureDiagramSchema.superRef
     }
   }
 })
-
-export type ValidatedDatastructureDiagram = z.infer<typeof DatastructureDiagramSchema>

@@ -118,27 +118,6 @@ export interface Relationship {
   isBidirectional?: boolean
 }
 
-// Helper functions
-export const isClassifierElement = (
-  element: DatastructureElement,
-): element is ClassElement | InterfaceElement | AbstractClassElement => {
-  return ['class', 'interface', 'abstractClass'].includes(element.type)
-}
-
 export const hasAttributes = (element: DatastructureElement): element is ClassElement | AbstractClassElement => {
   return element.type === 'class' || element.type === 'abstractClass'
-}
-
-export const hasOperations = (
-  element: DatastructureElement,
-): element is ClassElement | InterfaceElement | AbstractClassElement => {
-  return ['class', 'interface', 'abstractClass'].includes(element.type)
-}
-
-export const isAbstractElement = (element: DatastructureElement): boolean => {
-  return (
-    element.type === 'abstractClass' ||
-    element.type === 'interface' ||
-    (element.type === 'class' && (element as ClassElement).isAbstract === true)
-  )
 }

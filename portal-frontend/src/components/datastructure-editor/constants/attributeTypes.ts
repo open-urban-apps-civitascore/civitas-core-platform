@@ -1,6 +1,6 @@
 import type { GroupedOption } from '@/components/select/grouped-select/GroupedSelect'
 
-import type { GeometryType, PrimitiveType, TypeReference } from '../types/elements'
+import type { GeometryType, PrimitiveType } from '../types/elements'
 
 // Selectable primitive and geometry types. The `PrimitiveType` /
 // `GeometryType` unions are the source of truth; these lists drive the
@@ -30,38 +30,6 @@ export const GEOMETRY_TYPES: readonly GeometryType[] = [
 export const ATTRIBUTE_TYPE_GROUPED_OPTIONS: GroupedOption[] = [
   { label: 'Primitive Types', options: PRIMITIVE_TYPES.map(type => ({ label: type, value: type })) },
   { label: 'Geometry Types', options: GEOMETRY_TYPES.map(type => ({ label: type, value: type })) },
-]
-
-// Categorized primitive types for UI dropdowns
-export const PRIMITIVE_TYPE_CATEGORIES = {
-  Text: ['String', 'Uuid'] as PrimitiveType[],
-  Numbers: ['Integer', 'Number'] as PrimitiveType[],
-  Other: ['Boolean', 'Date', 'DateTime'] as PrimitiveType[],
-}
-
-// Common external type references (Java, C#, etc.)
-export const COMMON_EXTERNAL_TYPES: TypeReference[] = [
-  // Java types
-  { id: 'java.lang.String', name: 'String', isExternal: true },
-  { id: 'java.lang.Integer', name: 'Integer', isExternal: true },
-  { id: 'java.lang.Boolean', name: 'Boolean', isExternal: true },
-  { id: 'java.lang.Double', name: 'Double', isExternal: true },
-  { id: 'java.lang.Float', name: 'Float', isExternal: true },
-  { id: 'java.lang.Long', name: 'Long', isExternal: true },
-  { id: 'java.util.Date', name: 'Date', isExternal: true },
-  { id: 'java.util.List', name: 'List', isExternal: true },
-  { id: 'java.util.Map', name: 'Map', isExternal: true },
-  { id: 'java.util.Set', name: 'Set', isExternal: true },
-
-  // C# types
-  { id: 'System.String', name: 'string', isExternal: true },
-  { id: 'System.Int32', name: 'int', isExternal: true },
-  { id: 'System.Boolean', name: 'bool', isExternal: true },
-  { id: 'System.Double', name: 'double', isExternal: true },
-  { id: 'System.Single', name: 'float', isExternal: true },
-  { id: 'System.DateTime', name: 'DateTime', isExternal: true },
-  { id: 'System.Collections.Generic.List', name: 'List<T>', isExternal: true },
-  { id: 'System.Collections.Generic.Dictionary', name: 'Dictionary<K,V>', isExternal: true },
 ]
 
 // Default multiplicity values

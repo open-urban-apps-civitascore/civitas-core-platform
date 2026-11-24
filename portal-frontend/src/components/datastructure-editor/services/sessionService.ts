@@ -249,20 +249,3 @@ export const getLoadedActiveSession = (state: MultiSessionState): LoadedDiagramS
 export const getAllSessions = (state: MultiSessionState): DiagramSession[] => {
   return [...state.sessions]
 }
-
-// Session serialization
-export const serializeSessions = (state: MultiSessionState): string => {
-  return JSON.stringify(state, null, 2)
-}
-
-export const deserializeSessions = (data: string): MultiSessionState => {
-  const parsed = JSON.parse(data) as { sessions: DiagramSession[]; activeSessionId: string | null }
-  return {
-    ...parsed,
-    sessions: parsed.sessions.map(session => ({
-      ...session,
-      lastModified: new Date(session.lastModified),
-      created: new Date(session.created),
-    })),
-  }
-}

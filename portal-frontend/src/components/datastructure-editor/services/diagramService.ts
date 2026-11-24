@@ -253,26 +253,12 @@ export const findNodeById = (diagram: DatastructureDiagram, nodeId: string): Dat
   return diagram.nodes.find(node => node.id === nodeId)
 }
 
-export const findEdgeById = (diagram: DatastructureDiagram, edgeId: string): DatastructureEdge | undefined => {
-  return diagram.edges.find(edge => edge.id === edgeId)
-}
-
 export const getSelectedNodes = (diagram: DatastructureDiagram): DatastructureNode[] => {
   return diagram.nodes.filter(node => node.selected)
 }
 
 export const getSelectedEdges = (diagram: DatastructureDiagram): DatastructureEdge[] => {
   return diagram.edges.filter(edge => edge.selected)
-}
-
-export const getConnectedEdges = (diagram: DatastructureDiagram, nodeId: string): DatastructureEdge[] => {
-  return diagram.edges.filter(edge => edge.source === nodeId || edge.target === nodeId)
-}
-
-export const getElementRelationships = (diagram: DatastructureDiagram, elementId: string): Relationship[] => {
-  return diagram.edges
-    .filter(edge => edge.data.relationship.source === elementId || edge.data.relationship.target === elementId)
-    .map(edge => edge.data.relationship)
 }
 
 // Cardinality and role stay at source and target: they belong to the part, not to an element.
@@ -417,19 +403,6 @@ export const validateRelationshipConnection = (
   return isRelationshipAllowedBetween(sourceNode.data.element.type, targetNode.data.element.type, relationshipType)
 }
 
-// Diagram serialization
-export const serializeDiagram = (diagram: DatastructureDiagram): string => {
-  return JSON.stringify(diagram, null, 2)
-}
-
-export const deserializeDiagram = (data: string): DatastructureDiagram => {
-  const parsed = JSON.parse(data)
-  return {
-    ...parsed,
-    lastModified: new Date(parsed.lastModified),
-  }
-}
-
 // Diagram statistics
 export interface DiagramStats {
   nodeCount: number
@@ -460,22 +433,4 @@ export const getDiagramStats = (diagram: DatastructureDiagram): DiagramStats => 
     elementTypes,
     relationshipTypes,
   }
-}
-
-// Auto-layout helpers (basic grid layout)
-export const autoLayoutNodes = (nodes: DatastructureNode[], spacing = 200): DatastructureNode[] => {
-  const gridSize = Math.ceil(Math.sqrt(nodes.length))
-
-  return nodes.map((node, index) => {
-    const row = Math.floor(index / gridSize)
-    const col = index % gridSize
-
-    return {
-      ...node,
-      position: {
-        x: col * spacing + 50,
-        y: row * spacing + 50,
-      },
-    }
-  })
 }

@@ -26,8 +26,8 @@
  * single root class — the `isRoot`-designated element or, absent a designation,
  * the one class not embedded by any structural or inheritance edge — is
  * designated by a top-level `$ref`, so clients that need a root-shaped schema
- * can still derive one; every other element must be reachable from
- * the root, otherwise (or when no unique root exists) the export throws
+ * can still derive one. An element the root does not reach is still emitted
+ * under `$defs`. When no unique root exists the export throws
  * {@link SchemaExportError} instead of guessing. An empty diagram exports a
  * library with no members and no root.
  *

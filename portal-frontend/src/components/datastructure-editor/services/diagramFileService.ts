@@ -149,14 +149,6 @@ export interface DiagramImportFile {
 /**
  * Reads, parses, and validates an uploaded CORE DataStructure file.
  *
- * @see readImportFile
- * @throws DiagramImportError with specific error codes for each failure category.
- */
-export const readDiagramFile = async (file: File): Promise<DatastructureDiagram> => (await readImportFile(file)).diagram
-
-/**
- * Reads, parses, and validates an uploaded CORE DataStructure file.
- *
  * Performs a two-stage validation:
  * 1. Stage 1: Validates the root CORE JSON document envelope: a document read from the platform
  *    satisfies DataStructureSchema, one the editor exported satisfies DataStructureDraftSchema.

@@ -19,7 +19,6 @@
 
 import type { DatastructureDiagram } from '../types/diagram'
 import type { DatastructureElement, Relationship, RelationshipType } from '../types/elements'
-import { hasAttributes } from '../types/elements'
 
 /** Structural part-of containments in scope. Its container sits at the edge target (diamond end). */
 export const STRUCTURAL_RELATIONS: ReadonlySet<RelationshipType> = new Set<RelationshipType>(['composition'])
@@ -196,56 +195,6 @@ const elementsOf = (diagram: DatastructureDiagram): DatastructureElement[] =>
   (diagram.nodes ?? []).map(node => node.data?.element).filter((e): e is DatastructureElement => !!e)
 
 const namesOf = (elements: DatastructureElement[]): string[] => elements.map(e => e.name || e.type)
-
-/**
- * Every element id reachable from the root, following the directions in which the schema embeds:
- * structural edges container → part, inheritance/realization subclass → parent (the parent is
- * merged into the subclass), and attribute type references (an element used as an attribute's type
- * is embedded without any edge). A subclass of a reached class is deliberately NOT reached — its
- * own properties never appear in the record.
- *
- * Currently unused: root resolution refuses only a root that is itself embedded, not elements it
- * cannot reach. Kept for the planned editor warning that marks what will not carry data — do not
- * drop it as dead code.
- */
-export const collectReachableIds = (diagram: DatastructureDiagram, rootId: string): Set<string> => {
-  const partsByContainer = new Map<string, string[]>()
-  for (const edge of diagram.edges ?? []) {
-    const rel = edge.data?.relationship
-    if (!rel) continue
-    if (INHERITANCE_RELATIONS.has(rel.type)) {
-      partsByContainer.set(rel.source, [...(partsByContainer.get(rel.source) ?? []), rel.target])
-      continue
-    }
-    const containment = classifyStructuralEdge(rel)
-    if (containment) {
-      partsByContainer.set(containment.containerId, [
-        ...(partsByContainer.get(containment.containerId) ?? []),
-        containment.partId,
-      ])
-    }
-  }
-
-  const elementById = new Map(elementsOf(diagram).map(e => [e.id, e]))
-  const reachable = new Set<string>([rootId])
-  const queue = [rootId]
-  while (queue.length > 0) {
-    const currentId = queue.shift() as string
-    const next = [...(partsByContainer.get(currentId) ?? [])]
-    const element = elementById.get(currentId)
-    if (element && hasAttributes(element)) {
-      for (const attr of element.attributes) {
-        if (typeof attr.type !== 'string' && attr.type.id) next.push(attr.type.id)
-      }
-    }
-    for (const id of next) {
-      if (reachable.has(id)) continue
-      reachable.add(id)
-      queue.push(id)
-    }
-  }
-  return reachable
-}
 
 /** Names both ends of the first relation that embeds the root: composition part or inheritance parent. */
 const findRelationEmbeddingRoot = (

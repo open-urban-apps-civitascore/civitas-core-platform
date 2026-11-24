@@ -9,8 +9,8 @@
  * - **A name that is taken is not overwritten.** The loaded class is added beside the one that is
  *   there, under a suffixed name. Two classes that merely normalize to the same name collide too,
  *   because that is the form a member's Element URN is derived from.
- * - **The existing root stays the root.** The loaded structure is hung under it, because the
- *   export refuses a diagram in which an element is not reachable from the root.
+ * - **The existing root stays the root.** The loaded structure is hung under it, so its classes
+ *   are part of the record the root describes.
  * - **An empty diagram takes the loaded root as its own.**
  */
 

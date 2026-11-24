@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { idOfUrn, latestUrnOf, logicalUrnOf, versionOfUrn } from './coreUrn'
+import { idOfUrn, latestUrnOf, logicalUrnOf } from './coreUrn'
 
 const LOGICAL_URN = 'urn:core:platform:civitas:datastructure:common:3f2504e0-4f89-11d3-9a0c-0305e82c3301'
 const PINNED_URN = `${LOGICAL_URN}:1.2.0`
@@ -21,16 +21,6 @@ describe('idOfUrn', () => {
     'urn:core:platform:civitas:mapping',
   ])('rejects a URN whose id segment is not a UUID: %s', urn => {
     expect(() => idOfUrn(urn)).toThrow()
-  })
-})
-
-describe('versionOfUrn', () => {
-  it('returns the version segment of a pinned URN', () => {
-    expect(versionOfUrn(PINNED_URN)).toBe('1.2.0')
-  })
-
-  it('returns an empty string for a URN without a version segment', () => {
-    expect(versionOfUrn(LOGICAL_URN)).toBe('')
   })
 })
 
