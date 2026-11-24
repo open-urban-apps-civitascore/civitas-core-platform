@@ -8,6 +8,7 @@ import de.civitascore.modelforge.contract.CopyVersionCommand;
 import de.civitascore.modelforge.contract.CreateArtifactCommand;
 import de.civitascore.modelforge.contract.DependencyClosureView;
 import de.civitascore.modelforge.contract.DependencyQuery;
+import de.civitascore.modelforge.contract.Diagnostic;
 import de.civitascore.modelforge.contract.ForeignReference;
 import de.civitascore.modelforge.contract.ForeignReferencesQuery;
 import de.civitascore.modelforge.contract.ImportResult;
@@ -32,6 +33,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.owasp.encoder.Encode;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -410,6 +412,20 @@ public class ModelRegistryGateway {
     return toModelReferences(
         modelForge.foreignReferences(
             new ForeignReferencesQuery(dataStructureId, null, requireExisting(modelUrn))));
+  }
+
+  /**
+   * Whether a source node of the Pipeline reads a Data source with API calls but names none of
+   * them, as {@link ModelForge#unnamedParts} defines it.
+   *
+   * @param modelUrn CORE URN of a stored Pipeline model
+   * @throws ModelMissingException when the registry holds no such model
+   */
+  public boolean hasSourceNodeWithoutApiCall(String modelUrn) {
+    List<Diagnostic> unnamed = modelForge.unnamedParts(requireExisting(modelUrn));
+    unnamed.forEach(problem ->
+        log.info("Pipeline {}: {}", Encode.forJava(modelUrn), Encode.forJava(problem.message())));
+    return !unnamed.isEmpty();
   }
 
   private ArtifactId requireExisting(String modelUrn) {

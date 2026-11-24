@@ -165,12 +165,21 @@ class CoreSchemaValidatorTest {
     }
 
     @Test
-    @DisplayName("A Pipeline whose source node names an API call is accepted")
-    void pipelineWithApiCallNameOnSourceNodeIsAccepted() {
+    @DisplayName("A Pipeline whose source node names an API call by its id is accepted")
+    void pipelineWithApiCallIdOnSourceNodeIsAccepted() {
         JsonNode pipeline = Fixtures.json(mapper, "api/pipeline-air-quality.json");
-        ((ObjectNode) pipeline.path("nodes").path(1)).put("apiCallName", "Get all weather stations");
+        ((ObjectNode) pipeline.path("nodes").path(1)).put("apiCallId", "5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa");
 
         assertThat(validator.validate(ArtifactKind.PIPELINE, pipeline)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A Pipeline whose source node names an API call by anything but an id is refused")
+    void pipelineWithApiCallIdThatIsNoIdIsRefused() {
+        JsonNode pipeline = Fixtures.json(mapper, "api/pipeline-air-quality.json");
+        ((ObjectNode) pipeline.path("nodes").path(1)).put("apiCallId", "Get all weather stations");
+
+        assertThat(validator.validate(ArtifactKind.PIPELINE, pipeline)).isNotEmpty();
     }
 
     // ── DataSource ──────────────────────────────────────────────────────────────
@@ -194,6 +203,26 @@ class CoreSchemaValidatorTest {
     void conformingHttpDataSourceIsAccepted() {
         assertThat(validator.validate(ArtifactKind.DATA_SOURCE, Fixtures.json(mapper, "api/datasource-http.json")))
             .isEmpty();
+    }
+
+    @Test
+    @DisplayName("An HTTP/REST DataSource whose API call has an id and a Data structure of its own is accepted")
+    void httpDataSourceWithApiCallIdAndElementIsAccepted() {
+        JsonNode document = Fixtures.json(mapper, "api/datasource-http.json");
+        ((ObjectNode) document.path("apiCalls").path(0))
+            .put("id", "5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa")
+            .put("element", document.path("element").asText());
+
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("An HTTP/REST DataSource whose API call id is no UUID is rejected")
+    void httpDataSourceWithApiCallIdThatIsNoUuidIsRejected() {
+        JsonNode document = Fixtures.json(mapper, "api/datasource-http.json");
+        ((ObjectNode) document.path("apiCalls").path(0)).put("id", "first");
+
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isNotEmpty();
     }
 
     @Test

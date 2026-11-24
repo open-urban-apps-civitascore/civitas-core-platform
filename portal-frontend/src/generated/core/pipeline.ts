@@ -45,8 +45,14 @@ export const SourceNodeSchema = PipelineNodeBaseSchema.extend({
    * @coreRef { type: "urn:core:type:DataSource" }
    */
   sourceRef: z.string().optional(),
-  /** Name of the API call that the node reads, for an HTTP/REST Data source. Absent for other connector types. */
-  apiCallName: z.string().optional(),
+  /** Identifier of the API call that the node reads, for an HTTP/REST Data source. Absent for other connector types. */
+  apiCallId: z
+    .string()
+    .regex(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      'Must match ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    )
+    .optional(),
 })
 
 /** Filters events with a boolean expression. */

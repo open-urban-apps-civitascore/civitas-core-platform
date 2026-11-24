@@ -90,6 +90,7 @@ class ConnectorValidatorTest {
             new Basic("a:b", null),
             List.of(
                 new ApiCall(
+                    null,
                     "a",
                     null,
                     "stations",
@@ -97,7 +98,8 @@ class ConnectorValidatorTest {
                     parameters,
                     null,
                     null,
-                    new PageNumber("page", null, 0, -1, -1))));
+                    new PageNumber("page", null, 0, -1, -1),
+                    null)));
 
     assertThat(validator.validate(connector, ConnectorValidator.Stage.DRAFT))
         .extracting(ConnectorViolation::path)
@@ -123,11 +125,13 @@ class ConnectorValidatorTest {
                     null,
                     null,
                     null,
+                    null,
                     parameters,
                     parameters,
                     null,
                     null,
-                    new PageNumber(null, null, null, null, null))));
+                    new PageNumber(null, null, null, null, null),
+                    null)));
 
     assertThat(validator.validate(connector, ConnectorValidator.Stage.RELEASE))
         .extracting(ConnectorViolation::path)
@@ -268,7 +272,7 @@ class ConnectorValidatorTest {
   }
 
   private static ApiCall paged(Pagination pagination) {
-    return new ApiCall("a", null, "/x", null, null, null, null, pagination);
+    return new ApiCall(null, "a", null, "/x", null, null, null, null, pagination, null);
   }
 
   @ParameterizedTest(name = "{0} accepted: {1}")
@@ -282,7 +286,7 @@ class ConnectorValidatorTest {
             List.of(
                 paged(new Cursor(jsonPath, "c", ParameterLocation.QUERY, "l", 1)),
                 paged(new LimitOffset(null, null, null, null, jsonPath)),
-                new ApiCall("e", null, "/x", null, null, null, jsonPath, null)));
+                new ApiCall(null, "e", null, "/x", null, null, null, jsonPath, null, null)));
 
     assertThat(validator.validate(connector, ConnectorValidator.Stage.DRAFT))
         .extracting(ConnectorViolation::path)
@@ -303,7 +307,17 @@ class ConnectorValidatorTest {
             "https://api.example.org",
             null,
             List.of(
-                new ApiCall("a", Method.POST, "/x", null, null, "x".repeat(length), null, null)));
+                new ApiCall(
+                    null,
+                    "a",
+                    Method.POST,
+                    "/x",
+                    null,
+                    null,
+                    "x".repeat(length),
+                    null,
+                    null,
+                    null)));
 
     assertThat(validator.validate(connector, ConnectorValidator.Stage.DRAFT))
         .extracting(ConnectorViolation::path)
@@ -316,7 +330,7 @@ class ConnectorValidatorTest {
         new HttpConnectorConfiguration(
             "https://api.example.org",
             null,
-            List.of(new ApiCall("a", null, "/x", null, null, null, "$..data", null)));
+            List.of(new ApiCall(null, "a", null, "/x", null, null, null, "$..data", null, null)));
 
     assertThat(validator.validate(connector, ConnectorValidator.Stage.RELEASE))
         .extracting(ConnectorViolation::path)
@@ -420,6 +434,7 @@ class ConnectorValidatorTest {
         null,
         List.of(
             new ApiCall(
+                null,
                 "a",
                 null,
                 path,
@@ -427,7 +442,8 @@ class ConnectorValidatorTest {
                 List.of(new Parameter(headerName, headerValue)),
                 null,
                 null,
-                new PageNumber("page", "size", 1, 0, null))));
+                new PageNumber("page", "size", 1, 0, null),
+                null)));
   }
 
   @Test

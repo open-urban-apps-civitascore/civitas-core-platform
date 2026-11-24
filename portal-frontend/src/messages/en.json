@@ -1147,7 +1147,7 @@
       },
       "delete": {
         "title": "Delete API call?",
-        "description": "Pipelines that use \"{name}\" stop working."
+        "description": "Pipelines that use \"{name}\" lose this API call. Select another API call there."
       },
       "pagination": {
         "title": "Pagination",
@@ -1612,6 +1612,8 @@
       "apiCallPlaceholder": "Select an API call...",
       "noApiCalls": "No API calls",
       "apiCallNotFound": "This API call does not exist in the Data source. Select another API call.",
+      "apiCallMissing": "This node has no API call. Select an API call.",
+      "dataSourceHasNoApiCalls": "The Data source has no API calls. Add an API call in the Data source.",
       "selectDialog": {
         "title": "Select Data source",
         "description": "Select the Data source this Pipeline reads from.",
@@ -1731,7 +1733,7 @@
         "cronSourceConnectorUnknown": "Could not verify the source connector; a CRON trigger only works with a pull source (SQL or HTTP), not MQTT.",
         "sourceRequiresCron": "{label} needs a CRON trigger. Connect a CRON node to this Data source.",
         "apiCallMissing": "{label} has no API call. Select an API call.",
-        "apiCallNotFound": "The API call \"{apiCallName}\" of {label} does not exist in the Data source. Select an API call.",
+        "apiCallNotFound": "The API call of {label} no longer exists in the Data source. Select an API call.",
         "sqlSourceNoScheduleDefaultPoll": "This SQL source has no CRON node and will poll on the default schedule (every 5 minutes). Add a CRON node to set an explicit schedule.",
         "frostMappingUnknownStaTarget": "{label} maps {path} — not a valid SensorThings target path; allowed are the catalog paths of the Thing-shaped target model (e.g. $.name, $.Datastreams[].name, $.Datastreams[].Observations[].result) plus its match keys",
         "frostMappingMissingMatchKeys": "{label} must map the {entity} match keys: {fields} — they identify the entity during find-or-create",

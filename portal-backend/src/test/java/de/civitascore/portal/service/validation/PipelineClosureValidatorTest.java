@@ -368,6 +368,30 @@ class PipelineClosureValidatorTest {
     }
 
     @Test
+    @DisplayName(
+        "a data structure an API call of a data source names passes for a caller who may not read"
+            + " it, once released")
+    void aReleasedStructureOfAnApiCallPassesWithoutReadPermission() {
+      DataSource dataSource = dataSource(DataSourceStatus.AVAILABLE);
+      dataSource.setConfigurationUrn(
+          "urn:core:platform:civitas:datasource:common:00000000-0000-4000-8000-000000000041:1.0.0");
+      Pipeline pipeline = pipeline(pipelineId, PIPELINE_URN);
+      pipeline.setDataSources(Set.of(dataSource));
+      DataStructureVersion version = released(STRUCTURE_URN);
+      closureOf(PIPELINE_URN, Set.of(STRUCTURE_URN), Set.of());
+      when(modelRegistryGateway.dependencyUrns(dataSource.getConfigurationUrn()))
+          .thenReturn(List.of(STRUCTURE_URN));
+      when(governingVersions.governingAll(any())).thenReturn(governedBy(List.of(version)));
+      lenient()
+          .doThrow(new AccessDeniedException("denied"))
+          .when(scopeAccessAuthorizer)
+          .authorizeReferences(any(), any());
+
+      assertThatCode(() -> validator().validate(List.of(pipeline), List.of()))
+          .doesNotThrowAnyException();
+    }
+
+    @Test
     @DisplayName("a data structure a data source names still blocks the flow while in draft")
     void aDraftStructureOfADataSourceBlocks() {
       DataStructureVersion version = version(STRUCTURE_URN, DataStructureVersionStatus.DRAFT);

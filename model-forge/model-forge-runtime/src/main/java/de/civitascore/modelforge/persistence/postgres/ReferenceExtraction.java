@@ -77,10 +77,17 @@ final class ReferenceExtraction {
         return rows;
     }
 
-    /** A DataSource's {@code element} field → the Element describing its payload format. */
+    /**
+     * A DataSource's {@code element} field and the {@code element} of each of its API calls → the Elements describing their payload formats.
+     * The edge of an API call carries the id of the call as its name.
+     */
     static List<ReferenceRow> dataSourceRefs(JsonNode s) {
         List<ReferenceRow> rows = new ArrayList<>();
         addRef(rows, s.path("element").asText(null), DATASOURCE_ELEMENT, null, 0);
+        int i = 1;
+        for (JsonNode call : s.path("apiCalls")) {
+            addRef(rows, call.path("element").asText(null), DATASOURCE_ELEMENT, call.path("id").asText(null), i++);
+        }
         return rows;
     }
 

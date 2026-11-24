@@ -115,19 +115,22 @@ export const datasourceToSelectable = (ds: Datasource): SelectableEntity => ({
 })
 
 export interface ApiCallSummary {
+  id: string
   name: string
   method: HttpMethod
 }
 
+// Only a saved API call has an id that a pipeline can name; one without a name cannot be released, so it is left out.
 export const apiCallsOf = (datasource: Datasource): ApiCallSummary[] => {
   if (datasource.connector?.connectorType !== CONNECTOR_TYPES.HTTP) return []
   const parsed = HttpApiResponseSchema.safeParse(datasource.connector)
   if (!parsed.success) return []
-  const apiCalls = (parsed.data.apiCalls ?? []).map(({ name, method }) => ({ name, method }))
-  return apiCalls.filter(apiCall => apiCall.name !== '')
+  return (parsed.data.apiCalls ?? []).flatMap(({ id, name, method }) =>
+    id && name.trim() ? [{ id, name, method }] : [],
+  )
 }
 
-export const apiCallNamesOf = (datasource: Datasource): string[] => apiCallsOf(datasource).map(apiCall => apiCall.name)
+export const apiCallIdsOf = (datasource: Datasource): string[] => apiCallsOf(datasource).map(apiCall => apiCall.id)
 
 export const withCurrentConnectorTypes = (
   pipeline: Pipeline,

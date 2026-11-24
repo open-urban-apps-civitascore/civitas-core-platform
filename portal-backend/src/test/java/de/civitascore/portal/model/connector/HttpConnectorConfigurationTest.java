@@ -29,7 +29,7 @@ class HttpConnectorConfigurationTest {
   }
 
   private static ApiCall apiCall(List<Parameter> queryParameters, List<Parameter> headers) {
-    return new ApiCall("calls", null, "/x", queryParameters, headers, null, null, null);
+    return new ApiCall(null, "calls", null, "/x", queryParameters, headers, null, null, null, null);
   }
 
   @ParameterizedTest
@@ -96,7 +96,7 @@ class HttpConnectorConfigurationTest {
   @Test
   void constructor_withNullOrBlankValues_appliesDefaults() {
     HttpConnectorConfiguration connector = new HttpConnectorConfiguration(" ", null, null);
-    ApiCall apiCall = new ApiCall(" ", null, "", null, null, null, " ", null);
+    ApiCall apiCall = new ApiCall(null, " ", null, "", null, null, null, " ", null, null);
     PageNumber page = new PageNumber(" ", "", null, null, null);
 
     assertThat(connector.baseUrl()).isNull();
@@ -158,8 +158,10 @@ class HttpConnectorConfigurationTest {
   void constructor_withBody_keepsItAsGivenAndStoresABlankOneAsNull() {
     String body = " {\"a\": 1}\n";
 
-    assertThat(new ApiCall("a", Method.POST, "/x", null, null, body, null, null).body())
+    assertThat(new ApiCall(null, "a", Method.POST, "/x", null, null, body, null, null, null).body())
         .isEqualTo(body);
-    assertThat(new ApiCall("a", Method.POST, "/x", null, null, " \n", null, null).body()).isNull();
+    assertThat(
+            new ApiCall(null, "a", Method.POST, "/x", null, null, " \n", null, null, null).body())
+        .isNull();
   }
 }

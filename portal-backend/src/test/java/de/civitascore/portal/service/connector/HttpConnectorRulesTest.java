@@ -33,19 +33,20 @@ class HttpConnectorRulesTest {
   private final HttpConnectorRules rules = new HttpConnectorRules();
 
   private static ApiCall named(String name) {
-    return new ApiCall(name, null, "/x", null, null, null, null, null);
+    return new ApiCall(null, name, null, "/x", null, null, null, null, null, null);
   }
 
   private static ApiCall withHeaders(Parameter... headers) {
-    return new ApiCall("a", null, "/x", null, List.of(headers), null, null, null);
+    return new ApiCall(null, "a", null, "/x", null, List.of(headers), null, null, null, null);
   }
 
   private static ApiCall withBody(Method method, String body) {
-    return new ApiCall("a", method, "/x", null, null, body, null, null);
+    return new ApiCall(null, "a", method, "/x", null, null, body, null, null, null);
   }
 
   private static ApiCall withPages(Integer startPage, Integer endPage) {
     return new ApiCall(
+        null,
         null,
         null,
         "/x",
@@ -53,7 +54,8 @@ class HttpConnectorRulesTest {
         null,
         null,
         null,
-        new PageNumber("page", "size", 10, startPage, endPage));
+        new PageNumber("page", "size", 10, startPage, endPage),
+        null);
   }
 
   private static ApiCall paged(
@@ -63,12 +65,14 @@ class HttpConnectorRulesTest {
     return new ApiCall(
         null,
         null,
+        null,
         "/x",
         queryParameters,
         null,
         null,
         null,
-        new PageNumber(pageParameter, pageSizeParameter, 10, null, null));
+        new PageNumber(pageParameter, pageSizeParameter, 10, null, null),
+        null);
   }
 
   private List<ConnectorViolation> validate(ApiCall... apiCalls) {
@@ -132,12 +136,14 @@ class HttpConnectorRulesTest {
   void validate_withBodyAndContentTypeInAnyCaseAtRelease_reportsNothing() {
     ApiCall apiCall =
         new ApiCall(
+            null,
             "a",
             Method.PUT,
             "/x",
             null,
             List.of(new Parameter("content-TYPE", "text/plain")),
             "x",
+            null,
             null,
             null);
 
@@ -159,12 +165,14 @@ class HttpConnectorRulesTest {
   void validate_withBodyAndBlankContentTypeAtRelease_reportsTheHeaders(String value) {
     ApiCall apiCall =
         new ApiCall(
+            null,
             "a",
             Method.POST,
             "/x",
             null,
             List.of(new Parameter("Content-Type", value)),
             "x",
+            null,
             null,
             null);
 
@@ -181,6 +189,7 @@ class HttpConnectorRulesTest {
   void validate_withBodyAndTwoContentTypesAtRelease_reportsTheHeaders() {
     ApiCall apiCall =
         new ApiCall(
+            null,
             "a",
             Method.POST,
             "/x",
@@ -189,6 +198,7 @@ class HttpConnectorRulesTest {
                 new Parameter("Content-Type", "application/json"),
                 new Parameter("content-type", "text/plain")),
             "x",
+            null,
             null,
             null);
 
@@ -263,7 +273,8 @@ class HttpConnectorRulesTest {
 
   private static ApiCall sending(
       List<Parameter> queryParameters, List<Parameter> headers, Pagination pagination) {
-    return new ApiCall(null, null, "/x", queryParameters, headers, null, null, pagination);
+    return new ApiCall(
+        null, null, null, "/x", queryParameters, headers, null, null, pagination, null);
   }
 
   @ParameterizedTest
@@ -480,7 +491,16 @@ class HttpConnectorRulesTest {
   void validate_withPaginationParameterNamesMissingInADraft_reportsNothing() {
     ApiCall withoutQueryParameters =
         new ApiCall(
-            null, null, "/x", null, null, null, null, new PageNumber(null, null, 10, null, null));
+            null,
+            null,
+            null,
+            "/x",
+            null,
+            null,
+            null,
+            null,
+            new PageNumber(null, null, 10, null, null),
+            null);
 
     assertThat(validate(withoutQueryParameters, paged(null, null, (String) null))).isEmpty();
   }

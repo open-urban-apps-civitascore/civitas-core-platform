@@ -237,8 +237,31 @@ export const HttpNextLinkPaginationSchema = z
 
 export const HttpApiCallSchema = z
   .object({
+    /** Identifier of the API call, unique within the DataSource and kept across renames. Model Forge assigns it to a call that has none. */
+    id: z
+      .string()
+      .regex(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        'Must match ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+      )
+      .optional(),
     /** Name of the API call, unique within the DataSource. */
     name: z.union([z.string(), z.null()]).optional(),
+    /**
+     * Versioned CORE URN of the DataStructure that describes the payload of this API call. Null or absent uses the DataSource's 'element'.
+     * @coreRef { type: "urn:core:type:DataStructure" }
+     */
+    element: z
+      .union([
+        z
+          .string()
+          .regex(
+            /^urn:core:[^:]+:[^:]+:(datastructure|element):[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$/,
+            'Must be a versioned CORE DataStructure URN',
+          ),
+        z.null(),
+      ])
+      .optional(),
     /** HTTP method; absent is GET. Only POST, PATCH and PUT send a 'body'. */
     method: z.enum(['GET', 'POST', 'PATCH', 'PUT', 'DELETE']).optional(),
     /** Path relative to 'baseUrl', starting with '/'. */
@@ -308,7 +331,7 @@ export const HttpDataSourceSchema = z
         z.null(),
       ])
       .optional(),
-    /** The API calls. A source node names the one it reads by 'apiCallName'. */
+    /** The API calls. A source node names the one it reads by 'apiCallId'. */
     apiCalls: z.union([z.array(HttpApiCallSchema), z.null()]).optional(),
   })
   .strict()

@@ -49,6 +49,22 @@ class ReferenceExtractionTest {
     }
 
     @Test
+    void dataSourceRefs_extractsTheElementOfEachApiCallUnderItsId() {
+        var rows = ReferenceExtraction.dataSourceRefs(json("""
+            {"connectionType":"http",
+             "element":"urn:core:p:o:element:c:06c8e6a6-80c1-8baa-bba8-f7b474f34b8b:1.0.0",
+             "apiCalls":[
+               {"id":"5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa","name":"Forecast"},
+               {"id":"9c3e7f10-2b8d-4e5a-8f6c-0a1b2c3d4e5f","name":"Archive",
+                "element":"urn:core:p:o:element:c:8d239491-afe4-8354-9d6d-a47677860094:1.0.0"}]}"""));
+        assertThat(rows).containsExactly(
+            new ReferenceRow("urn:core:p:o:element:c:06c8e6a6-80c1-8baa-bba8-f7b474f34b8b:1.0.0",
+                "datasource-element", null, 0),
+            new ReferenceRow("urn:core:p:o:element:c:8d239491-afe4-8354-9d6d-a47677860094:1.0.0",
+                "datasource-element", "9c3e7f10-2b8d-4e5a-8f6c-0a1b2c3d4e5f", 2));
+    }
+
+    @Test
     void dataSinkRefs_extractsElement() {
         var rows = ReferenceExtraction.dataSinkRefs(json("""
             {"connectionType":"sql","element":"urn:core:p:o:element:c:06c8e6a6-80c1-8baa-bba8-f7b474f34b8b:1.0.0"}"""));
