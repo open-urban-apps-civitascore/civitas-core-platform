@@ -64,7 +64,7 @@
 		<commons.io.version>2.22.0</commons.io.version>
 		<commons.lang.version>3.22.0</commons.lang.version>
 		<commons.compress.version>1.28.0</commons.compress.version>
-		<at.yawk.lz4.version>1.14.0</at.yawk.lz4.version>
+		<at.yawk.lz4.version>1.14.1</at.yawk.lz4.version>
 		<owasp.encoder.version>1.6.0</owasp.encoder.version>
 		<flowable.version>8.0.0</flowable.version>
 		<spring.version>7.0.10</spring.version>
