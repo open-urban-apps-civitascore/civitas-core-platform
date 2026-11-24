@@ -320,64 +320,66 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
           <ReactFlowProvider>
             <StandardStructureImportProvider>
               <NodeHighlightProvider>
-                <div className={`h-full flex bg-gray-100 ${className}`}>
-                  {versionInfoSectionProps && (
-                    <InfoPanel
-                      versionInfoSectionProps={versionInfoSectionProps}
-                      isActiveSessionLoaded={isActiveSessionLoaded}
-                      className="flex-shrink-0"
+                <div className={`h-full flex flex-col bg-gray-100 ${className}`}>
+                  {/* Without versions the state in the middle offers "New version". */}
+                  {activeSessionState !== 'noVersions' && (
+                    <TabBar
+                      sessions={sessionManager.sessions}
+                      activeSessionId={sessionManager.activeSessionId}
+                      onSelectSession={handleSelectSession}
+                      isMultiSessionMode={isMultiSessionMode}
+                      isNewVersionDisabled={isReadOnly}
+                      onStartEmptyVersion={onStartEmptyVersion}
+                      onExportSession={shouldAllowExport ? handleExportSession : undefined}
+                      getRemoveAction={getRemoveAction}
+                      isRemoveDisabled={isReadOnly}
                     />
                   )}
 
-                  <div className="flex-1 flex flex-col min-w-0">
-                    {/* Without versions the state in the middle offers "New version". */}
-                    {activeSessionState !== 'noVersions' && (
-                      <TabBar
-                        sessions={sessionManager.sessions}
-                        activeSessionId={sessionManager.activeSessionId}
-                        onSelectSession={handleSelectSession}
-                        isMultiSessionMode={isMultiSessionMode}
-                        isNewVersionDisabled={isReadOnly}
-                        onStartEmptyVersion={onStartEmptyVersion}
-                        onExportSession={shouldAllowExport ? handleExportSession : undefined}
-                        getRemoveAction={getRemoveAction}
-                        isRemoveDisabled={isReadOnly}
+                  <div className="flex flex-1 min-h-0">
+                    {versionInfoSectionProps && (
+                      <InfoPanel
+                        versionInfoSectionProps={versionInfoSectionProps}
+                        isActiveSessionLoaded={isActiveSessionLoaded}
+                        className="flex-shrink-0"
                       />
                     )}
 
-                    {onImportFromDatastructure && <Toolbar onImportFromDatastructure={onImportFromDatastructure} />}
+                    <div className="flex-1 flex flex-col min-w-0">
+                      {onImportFromDatastructure && <Toolbar onImportFromDatastructure={onImportFromDatastructure} />}
 
-                    {readOnlyNotice && (
-                      <p className="border-b border-gray-200 bg-white px-4 py-2 text-sm text-muted-foreground">
-                        {readOnlyNotice}
-                      </p>
-                    )}
-
-                    <div className="flex-1 relative overflow-hidden">
-                      {activeSessionState ? (
-                        renderActiveSessionState()
-                      ) : (
-                        // Every version opens with all nodes expanded.
-                        <NodeExpansionProvider key={sessionManager.activeSessionId}>
-                          {shouldShowCanvas &&
-                            sessionManager.sessions.map(session => (
-                              <TabContent
-                                key={session.id}
-                                session={session}
-                                isActive={session.id === sessionManager.activeSessionId}
-                                placeHolder={placeHolder}
-                                hasBottomBar={hasBottomBar}
-                                hasEmptyState={hasEmptyState}
-                              />
-                            ))}
-                        </NodeExpansionProvider>
+                      {readOnlyNotice && (
+                        <p className="border-b border-gray-200 bg-white px-4 py-2 text-sm text-muted-foreground">
+                          {readOnlyNotice}
+                        </p>
                       )}
-                    </div>
-                  </div>
 
-                  {shouldShowCanvas && !activeSessionState && !isEmptyStateShown && (
-                    <PropertyInspector className="flex-shrink-0" readOnlyReason={readOnlyReason} />
-                  )}
+                      <div className="flex-1 relative overflow-hidden">
+                        {activeSessionState ? (
+                          renderActiveSessionState()
+                        ) : (
+                          // Every version opens with all nodes expanded.
+                          <NodeExpansionProvider key={sessionManager.activeSessionId}>
+                            {shouldShowCanvas &&
+                              sessionManager.sessions.map(session => (
+                                <TabContent
+                                  key={session.id}
+                                  session={session}
+                                  isActive={session.id === sessionManager.activeSessionId}
+                                  placeHolder={placeHolder}
+                                  hasBottomBar={hasBottomBar}
+                                  hasEmptyState={hasEmptyState}
+                                />
+                              ))}
+                          </NodeExpansionProvider>
+                        )}
+                      </div>
+                    </div>
+
+                    {shouldShowCanvas && !activeSessionState && !isEmptyStateShown && (
+                      <PropertyInspector className="flex-shrink-0" readOnlyReason={readOnlyReason} />
+                    )}
+                  </div>
                 </div>
               </NodeHighlightProvider>
             </StandardStructureImportProvider>

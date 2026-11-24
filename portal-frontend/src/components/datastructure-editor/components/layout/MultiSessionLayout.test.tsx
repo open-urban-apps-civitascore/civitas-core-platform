@@ -807,6 +807,20 @@ describe('MultiSessionLayout version information', () => {
     expect(screen.queryByTestId('versionInfoSection')).not.toBeInTheDocument()
   })
 
+  it('shows the tab bar across the whole width above the panels and the canvas', () => {
+    renderLayout({ versionInfoSectionProps: versionInfoSectionPropsOf(), onStartEmptyVersion: vi.fn() })
+    const newVersionButton = screen.getByTestId('newVersionButton')
+    const versionInfo = screen.getByTestId('versionInfoSection')
+
+    let commonAncestor = versionInfo.parentElement!
+    while (!commonAncestor.contains(newVersionButton)) commonAncestor = commonAncestor.parentElement!
+    const row = [...commonAncestor.children].find(child => child.contains(versionInfo))!
+
+    expect(row).toContainElement(screen.getByTestId('datastructureCanvas'))
+    expect(row).toContainElement(screen.getByTestId('property-inspector'))
+    expect(row).not.toContainElement(newVersionButton)
+  })
+
   it('shows the elements of the loaded version below the version information', () => {
     renderLayout({ versionInfoSectionProps: versionInfoSectionPropsOf() })
 
