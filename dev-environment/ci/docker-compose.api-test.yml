@@ -162,7 +162,7 @@ services:
   # ── Messaging ──────────────────────────────────────────────
 
   kafka:
-    image: confluentinc/cp-kafka:8.4.1@sha256:ea3cd1f6493a3d393c84052a436073e307b5fdb9696e407478b06fa0068385a1
+    image: confluentinc/cp-kafka:8.4.1@sha256:aacc720b6b59b90ca1e27676dc4524e45e1cf60ae23fe6a149c7958eac2af3f5
     environment:
       # KRaft: one node is broker and controller, as the Strimzi KafkaNodePool of the deployment
       # (no Zookeeper). The cluster id is fixed, so that the storage formats the same on each start.
@@ -402,7 +402,7 @@ services:
   # ── Email (SMTP sink for Keycloak verification emails) ──
 
   mailpit:
-    image: axllent/mailpit:v1.33@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
+    image: axllent/mailpit:v1.34@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
     healthcheck:
       test: ["CMD", "wget", "--spider", "http://localhost:8025/api/v1/messages"]
       interval: 5s
