@@ -3,7 +3,8 @@
 # portal-backend does not write to the registry yet, so on a fresh stack that registry is empty
 # and shows only what you create through these pages. Started by dev-environment/start-portal-dev.sh
 # as the "model-forge-admin-ui" service in dev-environment/apps/docker-compose.yml.
-FROM eclipse-temurin:25-jre-alpine
+# Temurin 25.0.5.1 or later fixes CVE-2026-114938; change tag and digest together.
+FROM eclipse-temurin:25.0.5.1_2-jre-alpine-3.24@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
 
 LABEL maintainer="CIVITAS/CORE Team"
 LABEL description="CIVITAS/CORE Model Forge Admin UI - registry console"
