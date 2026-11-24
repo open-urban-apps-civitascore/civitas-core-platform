@@ -9,7 +9,7 @@
 import type { DatastructureStyles } from '@/types/datastructures'
 
 import type { DatastructureDiagram } from '../types/diagram'
-import { assignDefKeys, exportToJsonSchema } from './jsonSchemaExportService'
+import { assignDefKeys, elementsOf, exportToJsonSchema } from './jsonSchemaExportService'
 
 export interface DatastructureModelPayload {
   name: string
@@ -19,12 +19,10 @@ export interface DatastructureModelPayload {
 }
 
 const nodePositionsByKey = (diagram: DatastructureDiagram): DatastructureStyles['nodePositions'] => {
-  const placedNodes = diagram.nodes.filter(node => node.data?.element)
-  const elements = placedNodes.map(node => node.data.element)
-  const keyById = assignDefKeys(elements)
+  const keyById = assignDefKeys(elementsOf(diagram))
   const positions: DatastructureStyles['nodePositions'] = {}
-  for (const node of placedNodes) {
-    const key = keyById.get(node.data.element.id)
+  for (const node of diagram.nodes) {
+    const key = node.data?.element ? keyById.get(node.data.element.id) : undefined
     if (key !== undefined) positions[key] = node.position
   }
   return positions

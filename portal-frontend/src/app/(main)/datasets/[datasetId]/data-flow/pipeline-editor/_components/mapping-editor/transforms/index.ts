@@ -6,9 +6,8 @@ import { readStoredType } from '@/components/datastructure-editor/services/legac
 import type { ConfigField, PortDef, TransformDef } from '@/components/node-editor/types'
 import { buildRegistry } from '@/components/node-editor/types'
 
-import { PRIMITIVE } from '../../../_constants/fieldTypes'
 import type { ConversionOp, OpNode, TransformOp, ValueNode } from '../_types'
-import { GEOMETRY, NUMERIC_SUBTYPES } from '../_types'
+import { GEOMETRY, NUMERIC_SUBTYPES, PRIMITIVE } from '../_types'
 
 /** A registry entry: the single source of truth for a node's ports, config and compiled op. */
 export interface MappingTransformDef extends TransformDef {
@@ -96,7 +95,6 @@ export const literalTypeOf = (valueType?: string): string => readStoredType(valu
 
 /**
  * Given an attribute type name, returns the output PortDef for a literal node.
- * Reuses adapter.ts's GEOMETRY set and PRIMITIVE map — single source of truth.
  * Geometries are first-class typed ports: their `dataType` is the concrete
  * geometry name (e.g. 'Point') so Point vs Polygon is matched by exact type;
  * other primitives → scalar port with the matching subtype.

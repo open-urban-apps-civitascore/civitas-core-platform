@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { PRIMITIVE_TYPES } from '@/components/datastructure-editor/constants/attributeTypes'
 
-import { PRIMITIVE } from './fieldTypes'
+import { PRIMITIVE } from './_types'
 
 describe('PRIMITIVE', () => {
   // A primitive added to PRIMITIVE_TYPES without a PRIMITIVE entry would be silently mistyped as a

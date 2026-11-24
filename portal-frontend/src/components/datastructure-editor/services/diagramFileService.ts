@@ -1,7 +1,6 @@
 import { DataStructureDraftSchema, DataStructureSchema } from '@/generated/core'
 
 import type { DatastructureDiagram } from '../types/diagram'
-import { exportToJsonSchema } from './jsonSchemaExportService'
 import { diagramFromJsonSchema, SchemaImportError } from './jsonSchemaImportService'
 
 export const MAX_IMPORT_FILE_SIZE_BYTES = 5 * 1024 * 1024 // 5 MB
@@ -40,14 +39,6 @@ export const buildDiagramFileName = (dataStructureName?: string, versionName?: s
   const cleanVersion = sanitizePart(versionName, 'draft')
   return `${cleanName}-${cleanVersion}.json`
 }
-
-/**
- * Builds the serialized CORE DataStructure document: the JSON Schema of the diagram, without layout.
- *
- * @throws SchemaExportError if root resolution fails (e.g. cycles or ambiguous roots).
- */
-export const buildDiagramExport = (diagram: DatastructureDiagram): Record<string, unknown> =>
-  exportToJsonSchema(diagram)
 
 /**
  * Initiates a browser file download of the serialized document.

@@ -9,33 +9,27 @@ export const RELATIONSHIP_STYLES = {
   association: {
     stroke: '#333333',
     strokeWidth: 1,
-    markerEnd: 'none',
   },
   aggregation: {
     stroke: '#333333',
     strokeWidth: 1,
-    markerEnd: 'aggregation',
   },
   composition: {
     stroke: '#333333',
     strokeWidth: 1,
-    markerEnd: 'composition',
   },
   inheritance: {
     stroke: '#333333',
     strokeWidth: 1,
-    markerEnd: 'inheritance',
   },
   realization: {
     stroke: '#333333',
     strokeWidth: 1,
     strokeDasharray: '5,5',
-    markerEnd: 'realization',
   },
   dependency: {
     stroke: '#666666',
     strokeWidth: 1,
     strokeDasharray: '3,3',
-    markerEnd: 'dependency',
   },
 }

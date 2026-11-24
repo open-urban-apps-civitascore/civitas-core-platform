@@ -16,7 +16,6 @@ import { NodeHighlightProvider } from '../../hooks/use-node-highlight'
 import { ReadOnlyProvider, useReadOnly } from '../../hooks/use-read-only'
 import { StandardStructureImportProvider } from '../../hooks/use-standard-structure-import'
 import {
-  buildDiagramExport,
   buildDiagramFileName,
   DiagramImportError,
   type DiagramImportFile,
@@ -24,7 +23,7 @@ import {
   readImportFile,
 } from '../../services/diagramFileService'
 import { DEFAULT_DIAGRAM_NAME, withSideHandles } from '../../services/diagramService'
-import { SchemaExportError } from '../../services/jsonSchemaExportService'
+import { exportToJsonSchema, SchemaExportError } from '../../services/jsonSchemaExportService'
 import { SchemaImportError } from '../../services/jsonSchemaImportService'
 import { rootFailureMessage } from '../../services/rootFailureMessage'
 import { isLoadedSession } from '../../services/sessionService'
@@ -273,7 +272,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
       try {
         const sessionVersionName = getVersionName ? getVersionName(sessionId) : versionName
         const fileName = buildDiagramFileName(dataStructureName || session.name, sessionVersionName)
-        const exportDoc = buildDiagramExport(session.diagram)
+        const exportDoc = exportToJsonSchema(session.diagram)
         downloadDiagramFile(exportDoc, fileName)
         toast.success(t('export.success'))
       } catch (error) {

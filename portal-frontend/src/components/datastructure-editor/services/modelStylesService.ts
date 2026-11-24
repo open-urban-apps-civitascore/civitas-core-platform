@@ -1,17 +1,17 @@
 import { z } from 'zod'
 
-import { DatastructureStylesSchema } from '@/types/datastructures'
+import { type DatastructureStyles, DatastructureStylesSchema } from '@/types/datastructures'
 
 import { assignDefKeys } from './jsonSchemaExportService'
 
-type Position = { x: number; y: number }
+type Position = DatastructureStyles['nodePositions'][string]
 
 export interface ModelStyles {
-  viewport?: { x: number; y: number; zoom: number }
+  viewport?: DatastructureStyles['viewport']
   positionByKey: Map<string, Position>
 }
 
-const PositionSchema = z.object({ x: z.number(), y: z.number() })
+const PositionSchema = DatastructureStylesSchema.shape.nodePositions.valueType
 
 const OldStylesSchema = z.object({
   viewport: DatastructureStylesSchema.shape.viewport,

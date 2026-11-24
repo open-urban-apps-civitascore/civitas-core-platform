@@ -295,6 +295,9 @@ export class SchemaExportError extends Error {
   }
 }
 
+export const elementsOf = (diagram: DatastructureDiagram): DatastructureElement[] =>
+  (diagram.nodes ?? []).map(node => node.data?.element).filter((e): e is DatastructureElement => !!e)
+
 /**
  * Main export function - converts a DatastructureDiagram into a JSON Schema document.
  *
@@ -303,7 +306,7 @@ export class SchemaExportError extends Error {
  *   the same name — callers surface this as a validation message instead of persisting a guessed schema
  */
 export const exportToJsonSchema = (diagram: DatastructureDiagram): JsonSchemaObject => {
-  const elements = (diagram.nodes ?? []).map(node => node.data?.element).filter((e): e is DatastructureElement => !!e)
+  const elements = elementsOf(diagram)
 
   const classDefKeyById = assignDefKeys(elements)
 

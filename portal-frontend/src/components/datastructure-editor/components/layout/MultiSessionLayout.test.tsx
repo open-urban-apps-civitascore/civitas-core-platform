@@ -10,6 +10,7 @@ import { ReadOnlyProvider } from '../../hooks/use-read-only'
 import * as diagramFileService from '../../services/diagramFileService'
 import { DiagramImportError } from '../../services/diagramFileService'
 import { diagramReducer } from '../../services/diagramService'
+import * as jsonSchemaExportService from '../../services/jsonSchemaExportService'
 import { SchemaExportError } from '../../services/jsonSchemaExportService'
 import type { DatastructureDiagram, DatastructureNode, DiagramAction } from '../../types/diagram'
 import type { ActiveSessionState, DiagramSession, RemoveTabAction, UseMultiSessionReturn } from '../../types/session'
@@ -487,10 +488,12 @@ describe('MultiSessionLayout Import', () => {
       $ref: '#/$defs/Station',
       $defs: { Station: { type: 'object', title: 'Station', properties: { name: { type: 'string' } } } },
     }
-    const imported = { ...createMockDiagram([], 'Stations'), importedStructures: pins }
+    const imported = createMockDiagram([], 'Stations')
     vi.spyOn(diagramFileService, 'readImportFile').mockResolvedValueOnce({ diagram: imported, document })
 
-    const { mockSessionManager } = renderLayout({ diagram: createMockDiagram([existingNode], 'Untitled Diagram') })
+    const { mockSessionManager } = renderLayout({
+      diagram: { ...createMockDiagram([existingNode], 'Untitled Diagram'), importedStructures: pins },
+    })
 
     await openFileDialog()
     fireEvent.change(screen.getByTestId('diagram-file-input'), {
@@ -590,7 +593,7 @@ describe('MultiSessionLayout export from the tab menu', () => {
   })
 
   it('exports the diagram of an inactive tab named after its version', async () => {
-    const buildExportSpy = vi.spyOn(diagramFileService, 'buildDiagramExport').mockReturnValueOnce({ test: true })
+    const buildExportSpy = vi.spyOn(jsonSchemaExportService, 'exportToJsonSchema').mockReturnValueOnce({ test: true })
     const downloadSpy = vi.spyOn(diagramFileService, 'downloadDiagramFile').mockImplementation(() => {})
     renderTabs({ getVersionName: id => (id === 'v2' ? '2.0.0' : null) })
 
@@ -602,7 +605,7 @@ describe('MultiSessionLayout export from the tab menu', () => {
   })
 
   it('uses the version name of the editor without a version name per tab', async () => {
-    vi.spyOn(diagramFileService, 'buildDiagramExport').mockReturnValueOnce({ test: true })
+    vi.spyOn(jsonSchemaExportService, 'exportToJsonSchema').mockReturnValueOnce({ test: true })
     const downloadSpy = vi.spyOn(diagramFileService, 'downloadDiagramFile').mockImplementation(() => {})
     renderTabs()
 
@@ -625,7 +628,7 @@ describe('MultiSessionLayout export from the tab menu', () => {
   })
 
   it('shows an error toast when the diagram has no single root', async () => {
-    vi.spyOn(diagramFileService, 'buildDiagramExport').mockImplementationOnce(() => {
+    vi.spyOn(jsonSchemaExportService, 'exportToJsonSchema').mockImplementationOnce(() => {
       throw new SchemaExportError({ code: 'noRoot' })
     })
     renderTabs()

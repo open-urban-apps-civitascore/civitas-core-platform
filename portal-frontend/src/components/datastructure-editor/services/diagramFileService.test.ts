@@ -4,14 +4,13 @@ import { DataStructureDraftSchema } from '@/generated/core'
 
 import type { DatastructureDiagram } from '../types/diagram'
 import {
-  buildDiagramExport,
   buildDiagramFileName,
   DiagramImportError,
   downloadDiagramFile,
   MAX_IMPORT_FILE_SIZE_BYTES,
   readImportFile,
 } from './diagramFileService'
-import { SchemaExportError } from './jsonSchemaExportService'
+import { exportToJsonSchema, SchemaExportError } from './jsonSchemaExportService'
 
 describe('diagramFileService', () => {
   const sampleDiagram: DatastructureDiagram = {
@@ -68,9 +67,9 @@ describe('diagramFileService', () => {
     })
   })
 
-  describe('buildDiagramExport', () => {
+  describe('exportToJsonSchema', () => {
     it('builds a CORE DataStructure draft that holds only the JSON Schema', () => {
-      const exported = buildDiagramExport(sampleDiagram)
+      const exported = exportToJsonSchema(sampleDiagram)
 
       expect(exported.$schema).toBe('https://json-schema.org/draft/2020-12/schema')
       expect(exported['x-ui-styles']).toBeUndefined()
@@ -136,7 +135,7 @@ describe('diagramFileService', () => {
         isDirty: false,
       }
 
-      expect(() => buildDiagramExport(cycleDiagram)).toThrow(SchemaExportError)
+      expect(() => exportToJsonSchema(cycleDiagram)).toThrow(SchemaExportError)
     })
   })
 
@@ -222,7 +221,7 @@ describe('diagramFileService', () => {
     })
 
     it('builds the diagram from the JSON Schema and places the elements automatically', async () => {
-      const exportedDoc = buildDiagramExport(sampleDiagram)
+      const exportedDoc = exportToJsonSchema(sampleDiagram)
       const file = new File([JSON.stringify(exportedDoc)], 'no-styles.json', { type: 'application/json' })
 
       const { diagram, document } = await readImportFile(file)
@@ -233,7 +232,7 @@ describe('diagramFileService', () => {
     })
 
     it('ignores x-ui-styles of an old file, also with invalid content', async () => {
-      const exportedDoc = buildDiagramExport(sampleDiagram)
+      const exportedDoc = exportToJsonSchema(sampleDiagram)
       const oldStyles = [
         { id: 'x', name: 'Other', nodes: [{ id: 'orphan', position: { x: 1, y: 2 } }], edges: [{ id: 'e' }] },
         'not an object',
@@ -254,7 +253,7 @@ describe('diagramFileService', () => {
     })
 
     it('builds the model from the JSON Schema when old x-ui-styles disagree with it', async () => {
-      const exportedDoc = buildDiagramExport(sampleDiagram)
+      const exportedDoc = exportToJsonSchema(sampleDiagram)
       const oldStyles = {
         id: 'old',
         name: 'Old Name',
@@ -274,16 +273,18 @@ describe('diagramFileService', () => {
         type: 'application/json',
       })
 
+      const withoutStyles = new File([JSON.stringify(exportedDoc)], 'plain.json', { type: 'application/json' })
+
       const diagram = (await readImportFile(file)).diagram
 
       expect(diagram.nodes.map(node => node.data.element.name)).toEqual(['RootClass'])
-      expect(diagram.nodes[0].position).not.toEqual({ x: 999, y: 999 })
+      expect(diagram.nodes[0].position).toEqual((await readImportFile(withoutStyles)).diagram.nodes[0].position)
       expect(diagram.viewport).toBeUndefined()
       expect(diagram.importedStructures).toBeUndefined()
     })
 
     it('gives the imported diagram a new id and marks it dirty', async () => {
-      const file = new File([JSON.stringify(buildDiagramExport(sampleDiagram))], 'valid-structure.json', {
+      const file = new File([JSON.stringify(exportToJsonSchema(sampleDiagram))], 'valid-structure.json', {
         type: 'application/json',
       })
 
@@ -296,7 +297,7 @@ describe('diagramFileService', () => {
     })
 
     it('names the diagram after the document title, else after the file name', async () => {
-      const exportedDoc = buildDiagramExport(sampleDiagram)
+      const exportedDoc = exportToJsonSchema(sampleDiagram)
 
       const withTitle = new File([JSON.stringify({ ...exportedDoc, title: 'Title From Doc' })], 'ignored.json', {
         type: 'application/json',
@@ -373,14 +374,14 @@ describe('diagramFileService', () => {
         lastModified: new Date('2026-09-01T08:00:00Z'),
         isDirty: false,
       }
-      const exported = buildDiagramExport(complexDiagram)
+      const exported = exportToJsonSchema(complexDiagram)
       const file = new File([JSON.stringify(exported, null, 2)], 'SchoolStructure-1.0.0.json', {
         type: 'application/json',
       })
 
       const reimported = (await readImportFile(file)).diagram
 
-      expect(buildDiagramExport(reimported)).toEqual(exported)
+      expect(exportToJsonSchema(reimported)).toEqual(exported)
       expect(reimported.nodes.map(node => node.data.element.name).sort()).toEqual(['Classroom', 'School'])
       expect(reimported.edges).toHaveLength(1)
       expect(reimported.edges[0].data.relationship.type).toBe('composition')
