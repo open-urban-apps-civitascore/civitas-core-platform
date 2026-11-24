@@ -35,6 +35,33 @@ vi.mock('../tabs/Toolbar', () => ({
   Toolbar: () => <div data-testid="toolbar" />,
 }))
 
+const publishedStructure = vi.hoisted(() => ({ document: undefined as Record<string, unknown> | undefined }))
+
+vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
+  useGetPublishedStructures: () => ({
+    isLoading: false,
+    data: {
+      data: [
+        {
+          sink: 'FROST',
+          structures: [
+            {
+              key: 'thing-tree',
+              name: 'ThingTree',
+              urn: 'urn:core:platform:civitas:datastructure:frost:9cc6ed95-0f8b-8ace-ab6e-83cdee87b3dd:1.0.0',
+            },
+          ],
+        },
+      ],
+    },
+  }),
+  useGetPublishedStructure: () => ({
+    data: publishedStructure.document ? { data: publishedStructure.document } : undefined,
+    isPlaceholderData: false,
+    isError: false,
+  }),
+}))
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: { retry: false },
@@ -157,7 +184,8 @@ const renderLayout = (options: RenderLayoutOptions = {}) => {
 
 const openFileDialog = async () => {
   const user = userEvent.setup()
-  await user.click(screen.getByRole('button', { name: 'importFile' }))
+  await user.click(screen.getByRole('button', { name: 'import' }))
+  await user.click(await screen.findByText('import.fromFile'))
 }
 
 describe('MultiSessionLayout Import', () => {
@@ -172,7 +200,8 @@ describe('MultiSessionLayout Import', () => {
     const fileInput = screen.getByTestId('diagram-file-input') as HTMLInputElement
     const clickSpy = vi.spyOn(fileInput, 'click')
 
-    await user.click(screen.getByRole('button', { name: 'importFile' }))
+    await user.click(screen.getByRole('button', { name: 'import' }))
+    await user.click(await screen.findByText('import.fromFile'))
     expect(clickSpy).toHaveBeenCalledTimes(1)
   })
 
@@ -648,7 +677,7 @@ describe('MultiSessionLayout canvas and property inspector', () => {
     expect(screen.getByText('Version 1.0.0')).toBeInTheDocument()
     expect(screen.queryByTestId('datastructureCanvas')).not.toBeInTheDocument()
     expect(screen.queryByTestId('property-inspector')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'importFile' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'import' })).not.toBeInTheDocument()
   })
 
   it('keeps "New version" enabled when only the active session is read-only', () => {
@@ -665,7 +694,7 @@ describe('MultiSessionLayout canvas and property inspector', () => {
 
     expect(screen.getByTestId('property-inspector')).toBeInTheDocument()
     expect(screen.getByTestId('bottomBar')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'import' })).toBeDisabled()
   })
 
   it('disables "New version" when the page is read-only', () => {
@@ -897,6 +926,16 @@ describe('MultiSessionLayout import after a tab switch', () => {
     name: `Tab ${id}`,
   })
 
+  const createUnloadedSession = (id: string): DiagramSession => ({
+    id,
+    name: `Tab ${id}`,
+    isLoaded: false,
+    isDirty: false,
+    dirtyFields: new Set(),
+    lastModified: new Date(),
+    created: new Date(),
+  })
+
   const createSwitchableSessionManager = (sessions: DiagramSession[], activeSessionId: string) => {
     const findActive = () => manager.sessions.find(session => session.id === manager.activeSessionId) ?? null
     const manager = {
@@ -946,6 +985,54 @@ describe('MultiSessionLayout import after a tab switch', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    publishedStructure.document = undefined
+  })
+
+  const selectThingTree = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'import' }))
+    await user.click(await screen.findByText('import.standard'))
+    ;(await screen.findByText('FROST')).focus()
+    await user.keyboard('{ArrowRight}')
+    ;(await screen.findByText('ThingTree')).focus()
+    await user.keyboard('{Enter}')
+  }
+
+  it('writes a standard structure into the session it was selected in', async () => {
+    const user = userEvent.setup()
+    const manager = createSwitchableSessionManager([createLoadedSession('s1'), createLoadedSession('s2')], 's1')
+    const { rerenderLayout } = renderWithManager(manager)
+
+    await selectThingTree(user)
+    manager.activeSessionId = 's2'
+    publishedStructure.document = STATION_DOCUMENT
+    rerenderLayout()
+
+    expect(manager.updateSessionDiagram).toHaveBeenCalledTimes(1)
+    const [sessionId, diagram] = manager.updateSessionDiagram.mock.calls[0]
+    expect(sessionId).toBe('s1')
+    expect(diagram.nodes.map((node: DatastructureNode) => node.data.element.name)).toEqual(['Station'])
+    expect(manager.markSessionDirty).toHaveBeenCalledWith('s1', 'model')
+    expect(toast.success).toHaveBeenCalledWith('loaded')
+  })
+
+  it.each([
+    ['removed', [createLoadedSession('s2')]],
+    ['no longer loaded', [createUnloadedSession('s1'), createLoadedSession('s2')]],
+  ])('writes no standard structure and warns when the start session is %s', async (_case, laterSessions) => {
+    const user = userEvent.setup()
+    const manager = createSwitchableSessionManager([createLoadedSession('s1'), createLoadedSession('s2')], 's1')
+    const { rerenderLayout } = renderWithManager(manager)
+
+    await selectThingTree(user)
+    manager.sessions = laterSessions
+    manager.activeSessionId = 's2'
+    publishedStructure.document = STATION_DOCUMENT
+    rerenderLayout()
+
+    expect(manager.updateSessionDiagram).not.toHaveBeenCalled()
+    expect(manager.markSessionDirty).not.toHaveBeenCalled()
+    expect(toast.warning).toHaveBeenCalledWith('targetGone')
+    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it('writes a file into the session the file dialog was opened in', async () => {
@@ -955,7 +1042,8 @@ describe('MultiSessionLayout import after a tab switch', () => {
     const manager = createSwitchableSessionManager([createLoadedSession('s1'), createLoadedSession('s2')], 's1')
     const { rerenderLayout } = renderWithManager(manager)
 
-    await user.click(screen.getByRole('button', { name: 'importFile' }))
+    await user.click(screen.getByRole('button', { name: 'import' }))
+    await user.click(await screen.findByText('import.fromFile'))
     manager.activeSessionId = 's2'
     rerenderLayout()
     fireEvent.change(screen.getByTestId('diagram-file-input'), {
@@ -976,7 +1064,8 @@ describe('MultiSessionLayout import after a tab switch', () => {
     const manager = createSwitchableSessionManager([createLoadedSession('s1')], 's1')
     const { rerenderLayout } = renderWithManager(manager)
 
-    await user.click(screen.getByRole('button', { name: 'importFile' }))
+    await user.click(screen.getByRole('button', { name: 'import' }))
+    await user.click(await screen.findByText('import.fromFile'))
     fireEvent.change(screen.getByTestId('diagram-file-input'), {
       target: { files: [new File(['{}'], 'model.json', { type: 'application/json' })] },
     })
@@ -995,7 +1084,8 @@ describe('MultiSessionLayout import after a tab switch', () => {
     const manager = createSwitchableSessionManager([createLoadedSession('s1'), createLoadedSession('s2')], 's1')
     const { rerenderLayout } = renderWithManager(manager)
 
-    await user.click(screen.getByRole('button', { name: 'importFile' }))
+    await user.click(screen.getByRole('button', { name: 'import' }))
+    await user.click(await screen.findByText('import.fromFile'))
     fireEvent.change(screen.getByTestId('diagram-file-input'), {
       target: { files: [new File(['{}'], 'model.json', { type: 'application/json' })] },
     })
@@ -1028,7 +1118,8 @@ describe('MultiSessionLayout import after a tab switch', () => {
       const manager = createSwitchableSessionManager([startSession, createLoadedSession('s2')], 's1')
       const { rerenderLayout } = renderWithManager(manager)
 
-      await user.click(screen.getByRole('button', { name: 'importFile' }))
+      await user.click(screen.getByRole('button', { name: 'import' }))
+      await user.click(await screen.findByText('import.fromFile'))
       fireEvent.change(screen.getByTestId('diagram-file-input'), {
         target: { files: [new File(['{}'], 'model.json', { type: 'application/json' })] },
       })
@@ -1046,6 +1137,21 @@ describe('MultiSessionLayout import after a tab switch', () => {
     },
   )
 
+  it('writes no standard structure and shows no warning when it arrives after the editor became read-only', async () => {
+    const user = userEvent.setup()
+    const manager = createSwitchableSessionManager([createLoadedSession('s1')], 's1')
+    const { rerenderLayout } = renderWithManager(manager)
+
+    await selectThingTree(user)
+    publishedStructure.document = STATION_DOCUMENT
+    rerenderLayout(true)
+
+    expect(manager.updateSessionDiagram).not.toHaveBeenCalled()
+    expect(manager.markSessionDirty).not.toHaveBeenCalled()
+    expect(toast.warning).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
   it('adds no file when the import question is answered after the editor became read-only', async () => {
     const user = userEvent.setup()
     const imported = createMockDiagram([createSampleNode('node-1', 'ImportedClass')], 'ImportedModel')
@@ -1060,7 +1166,8 @@ describe('MultiSessionLayout import after a tab switch', () => {
     const manager = createSwitchableSessionManager([startSession], 's1')
     const { rerenderLayout } = renderWithManager(manager)
 
-    await user.click(screen.getByRole('button', { name: 'importFile' }))
+    await user.click(screen.getByRole('button', { name: 'import' }))
+    await user.click(await screen.findByText('import.fromFile'))
     fireEvent.change(screen.getByTestId('diagram-file-input'), {
       target: { files: [new File(['{}'], 'model.json', { type: 'application/json' })] },
     })

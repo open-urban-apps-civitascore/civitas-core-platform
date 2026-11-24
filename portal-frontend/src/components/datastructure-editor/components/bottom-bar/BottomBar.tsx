@@ -1,9 +1,9 @@
 'use client'
 
 import { Panel } from '@xyflow/react'
-import { Import, ListChevronsDownUp, ListTree } from 'lucide-react'
+import { Import, ListChevronsDownUp, ListTree, Loader2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { ReactNode } from 'react'
+import { ReactNode, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -15,6 +15,7 @@ import { useReadOnly } from '../../hooks/use-read-only'
 import { collectPartsByContainer } from '../../services/containment'
 import type { ElementType } from '../../types/elements'
 import { AddElementIcon } from './AddElementIcon'
+import { ImportMenu } from './ImportMenu'
 
 interface BottomBarProps {
   onAddElement: (elementType: ElementType) => void
@@ -23,14 +24,16 @@ interface BottomBarProps {
 interface BarEntryProps {
   label: string
   hint: string
+  // Hides the tooltip, e.g. while a menu of the entry is open.
+  isTooltipHidden?: boolean
   children: ReactNode
 }
 
 // The span keeps the tooltip working on a disabled button.
 const BarEntry = (props: BarEntryProps) => {
-  const { label, hint, children } = props
+  const { label, hint, isTooltipHidden = false, children } = props
   return (
-    <Tooltip>
+    <Tooltip open={isTooltipHidden ? false : undefined}>
       <TooltipTrigger asChild>
         <span className="flex">{children}</span>
       </TooltipTrigger>
@@ -72,8 +75,8 @@ const AddElementButton = (props: AddElementButtonProps) => {
 export const BottomBar = (props: BottomBarProps) => {
   const { onAddElement } = props
   const t = useTranslations('datastructureEditor.bottomBar')
-  const { isReadOnly } = useReadOnly()
   const { onImportFileClick } = useCanvasActions()
+  const [isImportMenuOpen, setIsImportMenuOpen] = useState(false)
   const { diagram } = useActiveDiagram()
   const { isAllCollapsed, setAllCollapsed, areAllBranchesCollapsed, setAllBranchesCollapsed } = useNodeExpansion()
   const nodeIds = diagram.nodes.map(node => node.id)
@@ -90,18 +93,27 @@ export const BottomBar = (props: BottomBarProps) => {
         <BarEntry label={t('addEnumeration')} hint={t('addEnumerationHint')}>
           <AddElementButton elementType="enumeration" label={t('addEnumeration')} onAddElement={onAddElement} />
         </BarEntry>
-        <BarEntry label={t('importFile')} hint={t('importHint')}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={isReadOnly}
-            onClick={onImportFileClick}
-            className="h-7 px-2 text-xs font-normal"
-          >
-            <Import className="size-5 text-gray-600" />
-            <BarLabel>{t('importFile')}</BarLabel>
-          </Button>
+        <BarEntry label={t('import')} hint={t('importHint')} isTooltipHidden={isImportMenuOpen}>
+          <ImportMenu
+            onImportFile={onImportFileClick}
+            onOpenChange={setIsImportMenuOpen}
+            renderTrigger={({ isLoading, isDisabled }) => (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={isDisabled}
+                className="h-7 px-2 text-xs font-normal"
+              >
+                {isLoading ? (
+                  <Loader2 className="size-5 animate-spin text-gray-600" />
+                ) : (
+                  <Import className="size-5 text-gray-600" />
+                )}
+                <BarLabel>{t('import')}</BarLabel>
+              </Button>
+            )}
+          />
         </BarEntry>
         <div className="mx-1 h-5 w-px bg-gray-200" aria-hidden="true" />
         {/* Enabled in a read-only version too. */}

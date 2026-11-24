@@ -61,12 +61,25 @@ describe('BottomBar', () => {
     expect(onAddElement.mock.calls).toEqual([['class'], ['enumeration']])
   })
 
-  it('opens the file dialog from the import button', async () => {
+  it('offers the file and the standard structures in the import menu', async () => {
     const { onImportFileClick } = renderBar()
 
-    await userEvent.click(screen.getByRole('button', { name: 'importFile' }))
+    await userEvent.click(screen.getByRole('button', { name: 'import' }))
+    expect(await screen.findByText('import.standard')).toBeInTheDocument()
+    await userEvent.click(screen.getByText('import.fromFile'))
 
     expect(onImportFileClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows no tooltip over the open import menu', async () => {
+    renderBar()
+
+    await userEvent.click(screen.getByRole('button', { name: 'import' }))
+    const fromFile = await screen.findByRole('menuitem', { name: 'import.fromFile' })
+    fireEvent.pointerMove(fromFile)
+    fireEvent.focus(fromFile)
+
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
 
   it('disables every entry in read-only mode without hiding it', () => {
@@ -74,7 +87,7 @@ describe('BottomBar', () => {
 
     expect(screen.getByRole('button', { name: 'addClass' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'addEnumeration' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'import' })).toBeDisabled()
   })
 
   it.each([false, true])('collapses and expands all nodes, also with read-only %s', async isReadOnly => {
@@ -109,7 +122,7 @@ describe('BottomBar', () => {
   it('shows only the icons on a narrow canvas and keeps the labels as button names', () => {
     renderBar()
 
-    for (const label of ['addClass', 'addEnumeration', 'importFile', 'collapse', 'collapseBranches']) {
+    for (const label of ['addClass', 'addEnumeration', 'import', 'collapse', 'collapseBranches']) {
       const button = screen.getByRole('button', { name: label })
       expect(within(button).getByText(label)).toHaveClass('@max-3xl:sr-only')
     }

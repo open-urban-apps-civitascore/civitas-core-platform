@@ -1953,6 +1953,8 @@
       "title": "Importieren",
       "file": "Diagramm importieren",
       "fromPlatform": "aus der Plattform",
+      "fromFile": "Aus Datei …",
+      "standard": "Standardstruktur",
       "success": "Diagramm erfolgreich importiert",
       "added": "Die Datei wurde zum Diagramm hinzugefügt.",
       "fileError": "Fehler beim Importieren der Datei.",
@@ -1992,6 +1994,9 @@
       "requiredSelfComposition": "{name} enthält sich selbst als Pflichtteil. Wählen Sie für diese Komposition die Kardinalität 0..1 oder *."
     },
     "loadStandard": {
+      "loaded": "Die Struktur wurde in das Diagramm geladen.",
+      "error": "Die Struktur konnte nicht geladen werden.",
+      "empty": "Keine Senke veröffentlicht eine Struktur",
       "renamed": "Der Name „{from}\" war vergeben, die geladene Klasse heißt daher „{to}\".",
       "unreadable": "Die Struktur ist nicht lesbar: sie enthält „{construct}\", das der Editor nicht kennt.",
       "emptyStructure": "Die Struktur enthält keine Klassen, es wurde nichts geladen.",
@@ -2045,8 +2050,8 @@
     },
     "emptyCanvas": {
       "title": "Noch keine Struktur",
-      "description": "Eine Class oder Enumeration anlegen oder eine Datei importieren.",
-      "importFile": "Datei importieren",
+      "description": "Eine Class oder Enumeration anlegen, eine Datei importieren oder eine Standardstruktur laden.",
+      "import": "Importieren",
       "addClass": "Neue Class",
       "addEnumeration": "Neue Enumeration"
     },
@@ -2055,8 +2060,8 @@
       "addClassHint": "Neue Klasse hinzufügen.",
       "addEnumeration": "Enumeration",
       "addEnumerationHint": "Neue Enumeration hinzufügen.",
-      "importFile": "Datei importieren",
-      "importHint": "Elemente aus einer Datei in die Datenstruktur importieren.",
+      "import": "Importieren",
+      "importHint": "Elemente aus einer Datei oder einer Standardstruktur der Plattform importieren.",
       "collapse": "Einklappen",
       "collapseHint": "Blendet die Attribute aller Elemente aus.",
       "collapseBranches": "Zweige einklappen",

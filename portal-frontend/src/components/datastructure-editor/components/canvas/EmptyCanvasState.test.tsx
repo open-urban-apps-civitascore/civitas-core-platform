@@ -14,6 +14,14 @@ import type { DatastructureNode } from '../../types/diagram'
 import type { LoadedDiagramSession } from '../../types/session'
 import { MultiSessionLayout } from '../layout/MultiSessionLayout'
 
+vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
+  useGetPublishedStructures: () => ({
+    isLoading: false,
+    data: { data: [{ sink: 'FROST', structures: [{ key: 'thing-tree', name: 'ThingTree' }] }] },
+  }),
+  useGetPublishedStructure: () => ({ data: undefined, isPlaceholderData: false, isError: false }),
+}))
+
 const sessionWith = (nodes: DatastructureNode[]): LoadedDiagramSession => ({
   id: 'version-1',
   name: 'Version 1.0.0',
@@ -67,8 +75,10 @@ describe('EmptyCanvasState', () => {
     renderEditor()
 
     expect(emptyState()).toBeInTheDocument()
-    expect(screen.getByText('Create a class or enumeration, or import a file.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Import file' })).toBeEnabled()
+    expect(
+      screen.getByText('Create a class or enumeration, import a file or load a standard structure.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Import' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'New class' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'New enumeration' })).toBeEnabled()
   })
@@ -95,12 +105,14 @@ describe('EmptyCanvasState', () => {
     expect(document.querySelectorAll(`.react-flow__node-${kind}`)).toHaveLength(1)
   })
 
-  it('opens the file picker from "Import file"', async () => {
+  it('offers the file and the standard structures under "Import" and opens the file picker', async () => {
     const user = userEvent.setup()
     renderEditor()
     const click = vi.spyOn(screen.getByTestId('diagram-file-input') as HTMLInputElement, 'click')
 
-    await user.click(screen.getByRole('button', { name: 'Import file' }))
+    await user.click(screen.getByRole('button', { name: 'Import' }))
+    expect(await screen.findByText('Standard structure')).toBeInTheDocument()
+    await user.click(screen.getByText('From file …'))
 
     expect(click).toHaveBeenCalledTimes(1)
   })
@@ -124,7 +136,7 @@ describe('EmptyCanvasState', () => {
   it('disables the actions in a read-only version', () => {
     renderEditor({ isReadOnly: true })
 
-    expect(screen.getByRole('button', { name: 'Import file' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'New class' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'New enumeration' })).toBeDisabled()
   })

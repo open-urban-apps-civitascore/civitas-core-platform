@@ -37,6 +37,12 @@ vi.mock('@/utils/datastructures', async importOriginal => {
   }
 })
 
+// No sink publishes a structure: the import menu only offers the file.
+vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
+  useGetPublishedStructures: () => ({ isLoading: false, data: { data: [] } }),
+  useGetPublishedStructure: () => ({ data: undefined, isPlaceholderData: false, isError: false }),
+}))
+
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }))
@@ -260,12 +266,12 @@ describe('StructureDefinition', () => {
     await screen.findByText('Class_v2')
 
     expect(screen.getByTestId('newVersionButton')).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'import' })).toBeDisabled()
 
     await userEvent.click(screen.getByText('Version 1.0.0'))
     await respond('v1')
     await screen.findByText('Class_v1')
-    expect(screen.getByRole('button', { name: 'importFile' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'import' })).toBeEnabled()
   })
 
   it('offers no new version and only a disabled import for a standard data structure', async () => {
@@ -276,7 +282,7 @@ describe('StructureDefinition', () => {
     await screen.findByText('Class_v2')
 
     expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'import' })).toBeDisabled()
 
     fireEvent.click(screen.getByText('Class_v2'))
     expect(await screen.findByText('readOnlyNoticeStandard')).toBeInTheDocument()
@@ -288,7 +294,7 @@ describe('StructureDefinition', () => {
     await screen.findByText('Class_v2')
 
     expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'import' })).toBeDisabled()
   })
 
   it('exports a version from its tab menu with its own version number in the file name', async () => {
@@ -472,7 +478,7 @@ describe('StructureDefinition', () => {
     })
 
     await waitFor(() => expect(screen.getByTestId('newVersionButton')).toBeDisabled())
-    expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'import' })).toBeDisabled()
     await openTabMenu('Version 2.0.0')
     expect(await screen.findByRole('menuitem', { name: /tabMenu.deleteTitle/ })).toHaveAttribute(
       'aria-disabled',
@@ -489,7 +495,7 @@ describe('StructureDefinition', () => {
     await showLoadedVersion()
 
     expect(screen.getByTestId('newVersionButton')).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'importFile' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'import' })).toBeDisabled()
     expect(screen.getByTestId('versionInfoSection')).toBeInTheDocument()
     // The properties panel shows its read-only badge.
     expect(screen.getByText('readOnly')).toBeInTheDocument()
