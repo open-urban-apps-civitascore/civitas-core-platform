@@ -1,24 +1,34 @@
 /*
  * ESLint configuration for Civitas Core Platform V2
- * Next.js + TypeScript + Prettier
+ * Next.js + TypeScript + Prettier (native flat config)
  *
  * This config is not immutable.
  * If some rules don't make sense or can be improved,
  * we can change them in consultation with the team.
+ *
+ * Note: eslint-config-next v16 ships a native flat config, so the previous
+ * `@eslint/eslintrc` FlatCompat bridge is no longer needed. The config below
+ * spreads the Next.js config directly and layers our own rules on top.
  */
 
-import { FlatCompat } from '@eslint/eslintrc'
+import tsPlugin from '@typescript-eslint/eslint-plugin'
+import nextVitals from 'eslint-config-next/core-web-vitals'
 import prettierConfig from 'eslint-config-prettier'
+import jestPlugin from 'eslint-plugin-jest'
 import prettierPlugin from 'eslint-plugin-prettier'
-import { dirname } from 'path'
-import { fileURLToPath } from 'url'
+import reactHooks from 'eslint-plugin-react-hooks'
+import simpleImportSort from 'eslint-plugin-simple-import-sort'
+import unusedImports from 'eslint-plugin-unused-imports'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = dirname(__filename)
-
-const compat = new FlatCompat({
-  baseDirectory: __dirname,
-})
+// @typescript-eslint "recommended" rule set (eslint-recommended off-switches +
+// the recommended TS rules). The plugin itself is registered in the config
+// object below, since flat config resolves a rule's plugin within the same
+// object. The base entry [0] (plugin + parser registration) is dropped because
+// those are already provided by eslint-config-next.
+const tsRecommendedRules = {
+  ...tsPlugin.configs['flat/recommended'][1].rules,
+  ...tsPlugin.configs['flat/recommended'][2].rules,
+}
 
 const eslintConfig = [
   {
@@ -36,21 +46,58 @@ const eslintConfig = [
       'playwright-report',
     ],
   },
-  ...compat.config({
-    env: {
-      node: true,
-      browser: true,
-      es2022: true,
+
+  // Next.js recommended (core-web-vitals). Registers the react, react-hooks,
+  // import, jsx-a11y, @next/next and @typescript-eslint plugins + the TS parser.
+  ...nextVitals,
+
+  // eslint-plugin-react-hooks v7 turns on the new React Compiler lint rules in
+  // its "recommended" set. These were not enforced with react-hooks v5 (the
+  // previous version), so we keep the prior scope — rules-of-hooks (error) and
+  // exhaustive-deps (warn) — and disable the newly introduced rules. Adopting
+  // the React Compiler rules should be handled as a separate effort.
+  {
+    files: ['**/*.{ts,tsx}'],
+    plugins: { 'react-hooks': reactHooks },
+    rules: {
+      'react-hooks/static-components': 'off',
+      'react-hooks/use-memo': 'off',
+      'react-hooks/void-use-memo': 'off',
+      'react-hooks/preserve-manual-memoization': 'off',
+      'react-hooks/incompatible-library': 'off',
+      'react-hooks/immutability': 'off',
+      'react-hooks/globals': 'off',
+      'react-hooks/refs': 'off',
+      'react-hooks/set-state-in-effect': 'off',
+      'react-hooks/error-boundaries': 'off',
+      'react-hooks/purity': 'off',
+      'react-hooks/set-state-in-render': 'off',
+      'react-hooks/unsupported-syntax': 'off',
+      'react-hooks/config': 'off',
+      'react-hooks/gating': 'off',
     },
-    extends: ['next/core-web-vitals', 'plugin:@typescript-eslint/recommended'],
-    parser: '@typescript-eslint/parser',
-    parserOptions: {
+  },
+
+  // Project-wide custom rules (TypeScript sources), plus the @typescript-eslint
+  // recommended rules (registered together with the plugin in this object).
+  {
+    files: ['**/*.{ts,tsx}'],
+    languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
-      project: './tsconfig.eslint.json',
+      parserOptions: {
+        project: './tsconfig.eslint.json',
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
-    plugins: ['react', '@typescript-eslint', 'import', 'unused-imports', 'simple-import-sort'],
+    plugins: {
+      '@typescript-eslint': tsPlugin,
+      'unused-imports': unusedImports,
+      'simple-import-sort': simpleImportSort,
+    },
     rules: {
+      ...tsRecommendedRules,
+
       // ===================================================
       // NAMING CONVENTIONS
       // ===================================================
@@ -260,7 +307,9 @@ const eslintConfig = [
         },
       ],
     },
-  }), // config for use with prettier
+  },
+
+  // Prettier (turns off colliding rules + runs prettier as a lint rule).
   {
     files: ['**/*.{js,jsx,ts,tsx}'],
     plugins: { prettier: prettierPlugin },
@@ -274,10 +323,16 @@ const eslintConfig = [
         },
       ],
     },
-  }, // config for tests
+  },
+
+  // Tests: register the jest plugin and relax a few rules. Type-aware linting is
+  // disabled here (project: null). The jest "recommended" rule set is not applied,
+  // matching the previous config (whose rules override dropped those rules); the
+  // project uses vitest, so jest version detection (no-deprecated-functions) must
+  // not run.
   {
     files: ['**/*.{spec,test,setup}.{ts,tsx}'],
-    ...compat.extends('plugin:jest/recommended')[0],
+    plugins: { jest: jestPlugin },
     languageOptions: {
       parserOptions: {
         project: null,
