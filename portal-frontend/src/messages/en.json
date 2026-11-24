@@ -2051,7 +2051,17 @@
     },
     "activeSession": {
       "retry": "Retry",
-      "noVersions": "This Data structure has no versions yet."
+      "noVersions": {
+        "title": "No version yet",
+        "description": "Create a first version to define the structure."
+      }
+    },
+    "emptyCanvas": {
+      "title": "No structure yet",
+      "description": "Create a class or enumeration, or import a file.",
+      "importFile": "Import file",
+      "addClass": "New class",
+      "addEnumeration": "New enumeration"
     },
     "bottomBar": {
       "addClass": "Class",

@@ -45,6 +45,7 @@ import { TabBar } from '../tabs/TabBar'
 import { TabContent } from '../tabs/TabContent'
 import { Toolbar } from '../tabs/Toolbar'
 import { ImportChoiceModal } from './ImportChoiceModal'
+import { NoVersionsState } from './NoVersionsState'
 
 interface MultiSessionLayoutProps {
   className?: string
@@ -64,6 +65,8 @@ interface MultiSessionLayoutProps {
   activeSessionState?: ActiveSessionState
   onRetry?: () => void
   hasBottomBar?: boolean
+  // An empty version shows first actions instead of the bottom bar and the properties panel.
+  hasEmptyState?: boolean
   isActiveSessionReadOnly?: boolean
   readOnlyReason?: ReadOnlyReason
   onStartEmptyVersion?: () => void
@@ -94,6 +97,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     activeSessionState,
     onRetry,
     hasBottomBar = true,
+    hasEmptyState = false,
     isActiveSessionReadOnly = false,
     readOnlyReason,
     onStartEmptyVersion,
@@ -121,6 +125,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
   const loadedActiveSession = sessionManager.getLoadedActiveSession()
   const isActiveSessionLoaded = loadedActiveSession !== null
   const shouldShowCanvas = !activeSession || isActiveSessionLoaded
+  const isEmptyStateShown = hasEmptyState && loadedActiveSession?.diagram.nodes.length === 0
 
   // An import writes after an await or a dialog, when the list of the render that started it can be outdated.
   const currentSessions = useRef(sessionManager.sessions)
@@ -293,7 +298,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
         </div>
       )
     }
-    return <p className="p-6 text-sm text-muted-foreground">{t('activeSession.noVersions')}</p>
+    return <NoVersionsState onStartEmptyVersion={onStartEmptyVersion} isDisabled={isReadOnly} />
   }
 
   return (
@@ -312,17 +317,20 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
                 )}
 
                 <div className="flex-1 flex flex-col min-w-0">
-                  <TabBar
-                    sessions={sessionManager.sessions}
-                    activeSessionId={sessionManager.activeSessionId}
-                    onSelectSession={handleSelectSession}
-                    isMultiSessionMode={isMultiSessionMode}
-                    isNewVersionDisabled={isReadOnly}
-                    onStartEmptyVersion={onStartEmptyVersion}
-                    onExportSession={shouldAllowExport ? handleExportSession : undefined}
-                    getRemoveAction={getRemoveAction}
-                    isRemoveDisabled={isReadOnly}
-                  />
+                  {/* Without versions the state in the middle offers "New version". */}
+                  {activeSessionState !== 'noVersions' && (
+                    <TabBar
+                      sessions={sessionManager.sessions}
+                      activeSessionId={sessionManager.activeSessionId}
+                      onSelectSession={handleSelectSession}
+                      isMultiSessionMode={isMultiSessionMode}
+                      isNewVersionDisabled={isReadOnly}
+                      onStartEmptyVersion={onStartEmptyVersion}
+                      onExportSession={shouldAllowExport ? handleExportSession : undefined}
+                      getRemoveAction={getRemoveAction}
+                      isRemoveDisabled={isReadOnly}
+                    />
+                  )}
 
                   {onImportFromDatastructure && <Toolbar onImportFromDatastructure={onImportFromDatastructure} />}
 
@@ -346,6 +354,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
                               isActive={session.id === sessionManager.activeSessionId}
                               placeHolder={placeHolder}
                               hasBottomBar={hasBottomBar}
+                              hasEmptyState={hasEmptyState}
                             />
                           ))}
                       </NodeExpansionProvider>
@@ -353,7 +362,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
                   </div>
                 </div>
 
-                {shouldShowCanvas && !activeSessionState && (
+                {shouldShowCanvas && !activeSessionState && !isEmptyStateShown && (
                   <PropertyInspector className="flex-shrink-0" readOnlyReason={readOnlyReason} />
                 )}
               </div>

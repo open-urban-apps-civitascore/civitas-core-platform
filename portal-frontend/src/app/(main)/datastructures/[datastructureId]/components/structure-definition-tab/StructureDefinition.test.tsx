@@ -236,10 +236,17 @@ describe('StructureDefinition', () => {
     expect(await screen.findByText('Class_v2')).toBeInTheDocument()
   })
 
-  it('shows a hint when the data structure has no versions', () => {
+  it('starts the first version from the hint when the data structure has no versions', async () => {
     renderStructureDefinition(datastructureOf([]))
 
-    expect(screen.getByText('activeSession.noVersions')).toBeInTheDocument()
+    const newVersionButton = screen.getByTestId('newVersionButton')
+
+    await userEvent.click(newVersionButton)
+    await userEvent.click(await screen.findByText('startEmpty'))
+
+    expect(await screen.findByText('editor.newVersionTab')).toBeInTheDocument()
+    expect(newVersionButton).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'addClass' })).toBeEnabled()
   })
 
   it('protects only the tab of a released version and still offers a new tab', async () => {
@@ -413,6 +420,19 @@ describe('StructureDefinition', () => {
     expect(latestEditor.sessionManager.activeSessionId).toBe(newSession.id)
     expect(latestEditor.isNewVersion(newSession.id)).toBe(true)
     expect(newSession.isDirty).toBe(true)
+  })
+
+  it('shows the first actions instead of the bottom bar in an empty version', async () => {
+    renderStructureDefinition()
+    await respond('v2')
+    await screen.findByText('Class_v2')
+    expect(screen.getByTestId('bottomBar')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByTestId('newVersionButton'))
+    await userEvent.click(await screen.findByText('startEmpty'))
+
+    await waitFor(() => expect(screen.queryByTestId('bottomBar')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'addEnumeration' })).toBeEnabled()
   })
 
   it('names a second new tab "New version 2"', async () => {

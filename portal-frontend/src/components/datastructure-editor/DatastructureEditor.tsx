@@ -28,6 +28,7 @@ interface DatastructureEditorProps {
   activeSessionState?: ActiveSessionState
   onRetry?: () => void
   hasBottomBar?: boolean
+  hasEmptyState?: boolean
   isActiveSessionReadOnly?: boolean
   // Why the active version is read-only, for the notice in the properties panel.
   readOnlyReason?: ReadOnlyReason
@@ -53,6 +54,7 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
     activeSessionState,
     onRetry,
     hasBottomBar,
+    hasEmptyState,
     isActiveSessionReadOnly,
     readOnlyReason,
     onStartEmptyVersion,
@@ -78,6 +80,7 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
             activeSessionState={activeSessionState}
             onRetry={onRetry}
             hasBottomBar={hasBottomBar}
+            hasEmptyState={hasEmptyState}
             isActiveSessionReadOnly={isActiveSessionReadOnly}
             readOnlyReason={readOnlyReason}
             onStartEmptyVersion={onStartEmptyVersion}

@@ -25,19 +25,24 @@ import { BottomBar } from '../bottom-bar/BottomBar'
 import { edgeTypes as datastructureEdgeTypes } from '../edges/edgeTypes'
 import { RelationshipMarkers } from '../edges/RelationshipMarkers'
 import { nodeTypes as datastructureNodeTypes } from '../nodes/nodeTypes'
+import { EmptyCanvasState } from './EmptyCanvasState'
 
 interface DatastructureCanvasProps {
   className?: string
   placeHolder?: JSX.Element
   hasBottomBar?: boolean
+  // An empty version shows first actions instead of the bottom bar.
+  hasEmptyState?: boolean
 }
 
+const FIRST_ELEMENTS_FIT_VIEW_OPTIONS = { padding: 0.1, maxZoom: 1 }
+
 export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => {
-  const { className, placeHolder, hasBottomBar = true } = props
+  const { className, placeHolder, hasBottomBar = true, hasEmptyState = false } = props
   const wrapper = useRef<HTMLDivElement>(null)
   const { isReadOnly } = useReadOnly()
   const { diagram, dispatch, addEdge, validateConnection, addNode, isDirty, selectOnlyEdge } = useActiveDiagram()
-  const { screenToFlowPosition } = useReactFlow()
+  const { screenToFlowPosition, fitView } = useReactFlow()
   const storeApi = useStoreApi()
   const isConnecting = useConnection(connection => connection.inProgress)
   const isConnectionCanceled = useRef(false)
@@ -61,6 +66,22 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
     document.addEventListener('keydown', cancelOnEscape)
     return () => document.removeEventListener('keydown', cancelOnEscape)
   }, [isConnecting, storeApi])
+
+  const isEmptyStateShown = hasEmptyState && diagram?.nodes.length === 0
+  const isBottomBarShown = hasBottomBar && !isEmptyStateShown
+  const wasEmptyStateShown = useRef(isEmptyStateShown)
+
+  // The properties panel appears with the first element and narrows the canvas.
+  useEffect(() => {
+    const hasLeftEmptyState = wasEmptyStateShown.current && !isEmptyStateShown
+    wasEmptyStateShown.current = isEmptyStateShown
+    if (!hasLeftEmptyState) return
+    // The second frame runs after React Flow has measured the narrower canvas and the new node.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => void fitView(FIRST_ELEMENTS_FIT_VIEW_OPTIONS))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [isEmptyStateShown, fitView])
 
   const { collapsedBranchIds } = useNodeExpansion()
   const partsByContainer = useMemo(() => (diagram ? collectPartsByContainer(diagram) : new Map()), [diagram])
@@ -175,7 +196,7 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
   }
 
   return (
-    <div ref={wrapper} className={`@container h-full w-full ${className}`} data-testid="datastructureCanvas">
+    <div ref={wrapper} className={`@container relative h-full w-full ${className}`} data-testid="datastructureCanvas">
       <RelationshipMarkers />
       {diagram.nodes.length === 0 && !isDirty && placeHolder && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">{placeHolder}</div>
@@ -195,7 +216,7 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
         connectionMode={ConnectionMode.Loose}
         fitView
         fitViewOptions={{ padding: 0.1 }}
-        className="bg-[#fcfcfd]"
+        className="bg-[#fafafa]"
         deleteKeyCode={['Delete', 'Backspace']}
         multiSelectionKeyCode={['Meta', 'Ctrl']}
       >
@@ -203,13 +224,18 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
         {/* On a narrow canvas the controls move up above the bottom bar. */}
         <Controls
           position="bottom-left"
-          className={hasBottomBar ? '@max-3xl:!mb-16' : undefined}
+          className={isBottomBarShown ? '@max-3xl:!mb-16' : undefined}
           showZoom
           showFitView
           showInteractive={!isReadOnly}
         />
-        {hasBottomBar && <BottomBar onAddElement={addElementAtCenter} />}
+        {isBottomBarShown && <BottomBar onAddElement={addElementAtCenter} />}
       </ReactFlow>
+      {isEmptyStateShown && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+          <EmptyCanvasState onAddElement={addElementAtCenter} />
+        </div>
+      )}
     </div>
   )
 }

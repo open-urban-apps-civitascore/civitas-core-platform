@@ -49,7 +49,7 @@ const connectionInProgress = {
   pointer: { x: 100, y: 0 },
 } as unknown as ReactFlowState['connection']
 
-const setup = (hasBottomBar = false) => {
+const setup = (hasBottomBar = false, initialSession = session, hasEmptyState = false) => {
   const view: { store?: ReturnType<typeof useStoreApi>; diagram?: DatastructureDiagram } = {}
 
   const Probe = () => {
@@ -59,11 +59,11 @@ const setup = (hasBottomBar = false) => {
   }
 
   const Editor = () => {
-    const sessionManager = useMultiSessionManager({ initialSession: session })
+    const sessionManager = useMultiSessionManager({ initialSession })
     return (
       <ActiveDiagramProviderComponent sessionManager={sessionManager}>
         <CanvasActionsProvider onImportFileClick={() => {}}>
-          <DatastructureCanvas hasBottomBar={hasBottomBar} />
+          <DatastructureCanvas hasBottomBar={hasBottomBar} hasEmptyState={hasEmptyState} />
         </CanvasActionsProvider>
         <Probe />
       </ActiveDiagramProviderComponent>
@@ -103,6 +103,19 @@ describe('DatastructureCanvas controls', () => {
     const { container } = setup(hasBottomBar)
 
     expect(container.querySelector('.react-flow__controls')?.classList.contains('@max-3xl:!mb-16')).toBe(isMoved)
+  })
+})
+
+describe('DatastructureCanvas with an empty version', () => {
+  const emptySession: LoadedDiagramSession = { ...session, diagram: createEmptyDiagram() }
+
+  it('fits the view once the first element ends the empty state', async () => {
+    const { state } = setup(false, emptySession, true)
+    expect(state().fitViewOptions).not.toMatchObject({ maxZoom: 1 })
+
+    fireEvent.click(screen.getByRole('button', { name: 'New class' }))
+
+    await waitFor(() => expect(state().fitViewOptions).toMatchObject({ maxZoom: 1 }))
   })
 })
 

@@ -2038,7 +2038,17 @@
     },
     "activeSession": {
       "retry": "Erneut versuchen",
-      "noVersions": "Diese Datenstruktur hat noch keine Versionen."
+      "noVersions": {
+        "title": "Noch keine Version",
+        "description": "Legen Sie eine erste Version an, um die Struktur zu definieren."
+      }
+    },
+    "emptyCanvas": {
+      "title": "Noch keine Struktur",
+      "description": "Eine Class oder Enumeration anlegen oder eine Datei importieren.",
+      "importFile": "Datei importieren",
+      "addClass": "Neue Class",
+      "addEnumeration": "Neue Enumeration"
     },
     "bottomBar": {
       "addClass": "Klasse",

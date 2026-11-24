@@ -1,20 +1,20 @@
 'use client'
 
 import { Panel } from '@xyflow/react'
-import { Import, ListChevronsDownUp, ListTree, SquarePlus } from 'lucide-react'
+import { Import, ListChevronsDownUp, ListTree } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
-import { ELEMENT_COLORS } from '../../constants/attributeTypes'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useCanvasActions } from '../../hooks/use-canvas-actions'
 import { useNodeExpansion } from '../../hooks/use-node-expansion'
 import { useReadOnly } from '../../hooks/use-read-only'
 import { collectPartsByContainer } from '../../services/containment'
 import type { ElementType } from '../../types/elements'
+import { AddElementIcon } from './AddElementIcon'
 
 interface BottomBarProps {
   onAddElement: (elementType: ElementType) => void
@@ -54,7 +54,6 @@ interface AddElementButtonProps {
 const AddElementButton = (props: AddElementButtonProps) => {
   const { elementType, label, onAddElement } = props
   const { isReadOnly } = useReadOnly()
-  const colors = ELEMENT_COLORS[elementType]
   return (
     <Button
       type="button"
@@ -64,7 +63,7 @@ const AddElementButton = (props: AddElementButtonProps) => {
       onClick={() => onAddElement(elementType)}
       className="h-7 px-2 text-xs font-normal"
     >
-      <SquarePlus className="size-5" style={{ color: colors.border, fill: colors.background }} />
+      <AddElementIcon elementType={elementType} />
       <BarLabel>{label}</BarLabel>
     </Button>
   )

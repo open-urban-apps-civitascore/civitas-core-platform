@@ -103,6 +103,7 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
         isActiveSessionReadOnly={!!activeSessionId && isModelReadOnly(activeSessionId)}
         readOnlyReason={activeSessionId && editor.isStandardVersion(activeSessionId) ? 'standard' : undefined}
         isMultiSessionMode
+        hasEmptyState
         dataStructureName={datastructure.name}
         getVersionName={versionNumberOf}
         canExportDiagram

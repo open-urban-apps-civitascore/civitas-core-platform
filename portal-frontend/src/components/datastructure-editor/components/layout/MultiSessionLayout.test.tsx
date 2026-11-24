@@ -696,13 +696,37 @@ describe('MultiSessionLayout canvas and property inspector', () => {
 
   it.each([
     ['loading', 'loading'],
-    ['noVersions', 'activeSession.noVersions'],
+    ['noVersions', 'title'],
   ] as const)('shows the %s state instead of canvas and property panel', (activeSessionState, text) => {
     renderLayout({ activeSessionState })
 
     expect(screen.getByText(text)).toBeInTheDocument()
     expect(screen.queryByTestId('datastructureCanvas')).not.toBeInTheDocument()
     expect(screen.queryByTestId('property-inspector')).not.toBeInTheDocument()
+  })
+
+  it('starts an empty version from the "New version" menu of the state without versions', async () => {
+    const onStartEmptyVersion = vi.fn()
+    renderLayout({ activeSessionState: 'noVersions', onStartEmptyVersion })
+
+    expect(screen.getByText('description')).toBeInTheDocument()
+    expect(screen.getAllByTestId('newVersionButton')).toHaveLength(1)
+    expect(screen.queryByText('TestDiagram')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('newVersionButton'))
+    await userEvent.click(await screen.findByText('startEmpty'))
+    expect(onStartEmptyVersion).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers no "New version" menu without versions when none may be created', () => {
+    renderLayout({ activeSessionState: 'noVersions' })
+
+    expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
+  })
+
+  it('disables the "New version" menu without versions while the editor is read-only', () => {
+    renderLayout({ activeSessionState: 'noVersions', onStartEmptyVersion: vi.fn(), isReadOnly: true })
+
+    expect(screen.getByTestId('newVersionButton')).toBeDisabled()
   })
 
   it('shows the error state with a retry', () => {
