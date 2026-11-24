@@ -33,7 +33,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.skyscreamer.jsonassert.Customization;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
@@ -1172,9 +1171,12 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"not-a-uuid", "00000000-0000-4000-8000-000000000000"})
+    @CsvSource({
+      "not-a-uuid, urn:civitas:error:VALIDATION_FAILED",
+      "00000000-0000-4000-8000-000000000000, urn:civitas:error:INVALID_INPUT"
+    })
     @DisplayName("refuses an API call id that is no UUID or that the Data source does not have")
-    void aBadApiCallIdIsRefused(String badId) {
+    void aBadApiCallIdIsRefused(String badId, String errorType) {
       String id =
           JsonPath.read(
               create(versionWithModel(DataStructureVersionStatus.AVAILABLE).getId()), "$.id");
@@ -1190,6 +1192,7 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
                   .formatted(badId));
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat((String) JsonPath.read(response.getBody(), "$.type")).isEqualTo(errorType);
     }
 
     @Test
