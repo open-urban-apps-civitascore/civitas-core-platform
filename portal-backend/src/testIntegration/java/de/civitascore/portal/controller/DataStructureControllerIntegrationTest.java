@@ -36,6 +36,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 
 @Slf4j
@@ -127,6 +128,21 @@ class DataStructureControllerIntegrationTest
       assertThat(response.getHeaders().getLocation())
           .as("Location header should be present")
           .isNotNull();
+    }
+
+    @Test
+    void create_withType_createsACustomDataStructure() {
+      ResponseEntity<DataStructureOutputDTO> response =
+          exchange(
+              getEndpointPath(),
+              HttpMethod.POST,
+              createAuthHeaders(),
+              Map.of(
+                  "name", "Created with a type", "description", "Has a type", "type", "STANDARD"),
+              getOutputTypeReference());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      assertThat(response.getBody().getType()).isEqualTo(DataStructureType.CUSTOM);
     }
 
     @Test
@@ -339,6 +355,23 @@ class DataStructureControllerIntegrationTest
     }
 
     @Test
+    void update_withType_keepsTheTypeOfTheDataStructure() {
+      UUID dataStructureId = createTestEntity();
+
+      ResponseEntity<DataStructureOutputDTO> response =
+          exchange(
+              getEndpointPath() + "/" + dataStructureId,
+              HttpMethod.PUT,
+              createAuthHeaders(),
+              Map.of(
+                  "name", "Updated with a type", "description", "Has a type", "type", "STANDARD"),
+              getOutputTypeReference());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody().getType()).isEqualTo(DataStructureType.CUSTOM);
+    }
+
+    @Test
     @DisplayName("Should return 404 when updating non-existent data structure")
     void shouldReturn404WhenUpdatingNonExistent() {
       DataStructureInputDTO input = new DataStructureInputDTO();
@@ -414,14 +447,18 @@ class DataStructureControllerIntegrationTest
     }
 
     @Test
-    void patch_withType_keepsTheTypeOfTheDataStructure() {
+    void patch_withType_isRejected() {
       UUID dataStructureId = createTestEntity();
 
-      performPatch(dataStructureId, Map.of("name", "Patched", "type", "STANDARD"));
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + dataStructureId,
+              HttpMethod.PATCH,
+              createAuthHeaders(),
+              Map.of("type", "STANDARD"));
 
-      assertThat(dataStructureRepository.findById(dataStructureId))
-          .hasValueSatisfying(dataStructure ->
-              assertThat(dataStructure.getType()).isEqualTo(DataStructureType.CUSTOM));
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail()).isEqualTo("Unknown field: /type");
     }
   }
 
