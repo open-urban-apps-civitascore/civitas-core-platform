@@ -84,7 +84,7 @@ class GlobalExceptionHandlerTest {
         new SagaInFlightException(
             id, PendingSagaType.CREATE, "Cannot write while a saga is in-flight: CREATE"),
         new DataSourceScopeViolationException(List.of(id)),
-        new PipelineClosureValidationException(List.of(id)),
+        new PipelineClosureValidationException(List.of(id), List.of()),
         new ForbiddenException("Role", id, "Cannot delete system role"),
         new ConnectionTestBusyException("A connection test of this user is still running"));
   }
@@ -285,18 +285,22 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("Should return 422 naming the blocked pipelines for PipelineClosureValidation")
-    void shouldReturn422NamingTheBlockedPipelines() {
+    @DisplayName(
+        "Should return 422 naming the blocked pipelines and data sinks for PipelineClosureValidation")
+    void shouldReturn422NamingTheBlockedPipelinesAndDataSinks() {
       UUID first = UUID.randomUUID();
       UUID second = UUID.randomUUID();
+      UUID sink = UUID.randomUUID();
 
       ProblemDetail problemDetail =
-          handler.handleProblem(new PipelineClosureValidationException(List.of(first, second)));
+          handler.handleProblem(
+              new PipelineClosureValidationException(List.of(first, second), List.of(sink)));
 
       assertThat(problemDetail.getStatus()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY.value());
       assertThat(problemDetail.getType()).hasToString("urn:civitas:error:PIPELINE_CLOSURE_INVALID");
       assertThat(problemDetail.getProperties())
-          .containsEntry("offendingPipelineIds", List.of(first, second));
+          .containsEntry("offendingPipelineIds", List.of(first, second))
+          .containsEntry("offendingDataSinkIds", List.of(sink));
       assertThat(problemDetail.getDetail())
           .as("the reply names no artifact, so the message has to state every condition")
           .contains("exist", "readable", "released")

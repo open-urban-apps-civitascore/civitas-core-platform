@@ -197,7 +197,8 @@ public class ModelForgeAutoConfiguration {
         DependencyGraphService graph,
         ReferenceExistenceValidator refExistence,
         RemoteSchemaRepository remoteFetcher,
-        CoreSchemaValidator coreSchemaValidator
+        CoreSchemaValidator coreSchemaValidator,
+        ElementCommandService artifacts
     ) {
         return new SchemaImportService(
             validator,
@@ -208,7 +209,8 @@ public class ModelForgeAutoConfiguration {
             graph,
             refExistence,
             remoteFetcher,
-            coreSchemaValidator
+            coreSchemaValidator,
+            artifacts
         );
     }
 
