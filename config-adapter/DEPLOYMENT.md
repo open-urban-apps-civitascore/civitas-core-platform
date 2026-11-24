@@ -268,7 +268,7 @@ Secrets to inject rather than bake in: `CIVITAS_MASTER_KEY`, `APISIX_ADMIN_KEY`,
 
 | Property | Value |
 |---|---|
-| Base image | `eclipse-temurin:25-jre-alpine` |
+| Base image | `eclipse-temurin:25.0.5.1_2-jre-alpine-3.24`, pinned by digest (25.0.5.1 or later fixes CVE-2026-114938, "Java4Shell") |
 | User | non-root, uid/gid `1001` |
 | Timezone | `Europe/Berlin` |
 | Exposed port | `8089` |
