@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useForm, UseFormReturn } from 'react-hook-form'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -52,7 +53,15 @@ const HTTP_CONFIGURATION = {
   baseUrl: 'https://api.example.org',
   authentication: { type: 'NONE', username: '', password: '' },
   apiCalls: [
-    { name: 'Get all stations', path: '/stations', queryParameters: [], headers: [], pagination: EMPTY_PAGINATION },
+    {
+      name: 'Get all stations',
+      method: 'GET',
+      path: '/stations',
+      queryParameters: [],
+      headers: [],
+      body: '',
+      pagination: EMPTY_PAGINATION,
+    },
   ],
 }
 
@@ -179,6 +188,27 @@ describe('ConnectionTest', () => {
     expect(screen.queryByText('invalidHint')).not.toBeInTheDocument()
   })
 
+  it('names the missing Content-Type header when it is the only gap', () => {
+    const apiCalls = [{ ...HTTP_CONFIGURATION.apiCalls[0], method: 'POST', body: '{}' }]
+    renderConnectionTest({ connectorType: 'HTTP', configuration: { ...HTTP_CONFIGURATION, apiCalls } })
+
+    expect(screen.getByRole('button', { name: 'button' })).toBeDisabled()
+    expect(screen.getByText('contentTypeMissingHint')).toBeInTheDocument()
+    expect(screen.queryByText('httpIncompleteHint')).not.toBeInTheDocument()
+  })
+
+  it('shows the HTTP hint when the connector also has a gap besides the missing Content-Type header', () => {
+    const apiCalls = [{ ...HTTP_CONFIGURATION.apiCalls[0], method: 'POST', body: '{}' }]
+    renderConnectionTest({
+      connectorType: 'HTTP',
+      configuration: { ...HTTP_CONFIGURATION, apiCalls },
+      isConnectorComplete: false,
+    })
+
+    expect(screen.getByText('httpIncompleteHint')).toBeInTheDocument()
+    expect(screen.queryByText('contentTypeMissingHint')).not.toBeInTheDocument()
+  })
+
   it('shows the HTTP hint for an incomplete HTTP connector', () => {
     renderConnectionTest({ connectorType: 'HTTP', isConnectorComplete: false })
 
@@ -289,6 +319,13 @@ describe('ConnectionTest', () => {
       expect(screen.queryByText('httpStatus:500')).not.toBeInTheDocument()
       expect(container.querySelector('pre')).not.toBeInTheDocument()
       expect(screen.queryByText('previewTruncated')).not.toBeInTheDocument()
+    })
+
+    it.each(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])('allows the test for an API call with %s', method => {
+      const configuration = { ...HTTP_CONFIGURATION, apiCalls: [{ ...HTTP_CONFIGURATION.apiCalls[0], method }] }
+      renderConnectionTest({ connectorType: 'HTTP', configuration })
+
+      expect(screen.getByRole('button', { name: 'button' })).toBeEnabled()
     })
 
     it('shows the unknown cause for a reason without text', async () => {
@@ -670,6 +707,52 @@ describe('ConnectionTest', () => {
         },
       }),
     )
+  })
+
+  describe('API call menu', () => {
+    const withMethod = (method: string) => ({
+      ...HTTP_CONFIGURATION,
+      apiCalls: [{ ...HTTP_CONFIGURATION.apiCalls[0], method }],
+    })
+
+    it('tests the API call chosen in the menu', async () => {
+      mockApiRequest.mockResolvedValue({ data: testResult() })
+      const user = userEvent.setup()
+      renderConnectionTest({ connectorType: 'HTTP' })
+
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+      expect(screen.getByText('singleApiCall')).toBeInTheDocument()
+      await user.click(screen.getByRole('menuitem', { name: /Get all stations/ }))
+
+      await waitFor(() => expect(mockApiRequest).toHaveBeenCalledTimes(1))
+      expect(mockApiRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ apiCall: 'Get all stations' }) }),
+      )
+    })
+
+    it.each(['PUT', 'PATCH', 'DELETE'])('marks a %s call as changing data', async method => {
+      const user = userEvent.setup()
+      renderConnectionTest({ connectorType: 'HTTP', configuration: withMethod(method) })
+
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+
+      expect(screen.getByRole('menuitem', { name: new RegExp(method) })).toHaveTextContent('changesData')
+    })
+
+    it.each(['GET', 'POST'])('does not mark a %s call as changing data', async method => {
+      const user = userEvent.setup()
+      renderConnectionTest({ connectorType: 'HTTP', configuration: withMethod(method) })
+
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+
+      expect(screen.getByRole('menuitem', { name: new RegExp(method) })).not.toHaveTextContent('changesData')
+    })
+
+    it('offers no menu for a connector without API calls', () => {
+      renderConnectionTest()
+
+      expect(screen.queryByRole('button', { name: 'apiCallMenu' })).not.toBeInTheDocument()
+    })
   })
 
   it('keeps the form clean after a test', async () => {

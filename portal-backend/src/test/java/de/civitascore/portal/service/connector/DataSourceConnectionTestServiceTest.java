@@ -315,6 +315,28 @@ class DataSourceConnectionTestServiceTest {
     }
 
     @Test
+    @DisplayName(
+        "HTTP API call with a body and no Content-Type is rejected before anything is sent")
+    void httpBodyWithoutContentType_isRejected() {
+      ConnectionTestInputDTO input =
+          input(
+              "{'connectorType':'HTTP','baseUrl':'https://api.example.org/v1',"
+                  + "'apiCalls':[{'name':'search','method':'POST','path':'/search','body':'x'}]}",
+              "search");
+
+      assertThatThrownBy(() -> service.test(input))
+          .isInstanceOfSatisfying(
+              ConnectorValidationException.class,
+              e ->
+                  assertThat(e.getViolations())
+                      .containsExactly(
+                          ConnectorViolation.at(
+                              "apiCalls[0].headers",
+                              "'headers' must hold a Content-Type with a 'body'")));
+      verify(client, never()).test(any());
+    }
+
+    @Test
     @DisplayName("HTTP connector with an apiCall it does not have is rejected with a field error")
     void httpWithUnknownApiCall_isRejected() {
       assertThatThrownBy(() -> service.test(http("unknown")))
@@ -884,14 +906,22 @@ class DataSourceConnectionTestServiceTest {
     }
 
     @Test
-    @DisplayName("target of an HTTP connector is the base path and the path of the call")
-    void target_ofHttp_isTheBasePathAndThePathOfTheCall() {
+    @DisplayName(
+        "target of an HTTP connector is the method, the base path and the path of the call")
+    void target_ofHttp_isTheMethodTheBasePathAndThePathOfTheCall() {
       answer(DataSourceConnectionTestServiceTest::success);
 
       service.test(http("stations"));
+      service.test(
+          input(
+              "{'connectorType':'HTTP','baseUrl':'https://api.example.org/v1',"
+                  + "'apiCalls':[{'name':'search','method':'POST','path':'/search',"
+                  + "'headers':[{'name':'Content-Type','value':'application/json'}],'body':'x'}]}",
+              "search"));
 
-      assertThat(singleAuditLine())
-          .contains("destination=\"api.example.org\" target=\"/v1/stations\" data=");
+      assertThat(auditLines())
+          .anySatisfy(line -> assertThat(line).contains("target=\"GET /v1/stations\" data="))
+          .anySatisfy(line -> assertThat(line).contains("target=\"POST /v1/search\" data="));
     }
 
     @Test

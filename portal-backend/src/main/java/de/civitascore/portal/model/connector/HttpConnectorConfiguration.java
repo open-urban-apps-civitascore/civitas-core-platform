@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.groups.ConvertGroup;
 import jakarta.validation.groups.Default;
 import java.util.List;
@@ -280,8 +281,8 @@ public record HttpConnectorConfiguration(
     }
   }
 
-  /** A named GET request against the API host. */
-  @Schema(name = "HttpConnectorApiCall", description = "A GET request against the API host.")
+  /** A named request against the API host. */
+  @Schema(name = "HttpConnectorApiCall", description = "A request against the API host.")
   public record ApiCall(
       @Schema(
               description =
@@ -290,10 +291,9 @@ public record HttpConnectorConfiguration(
                       + " reference.",
               example = "Get all weather stations")
           @NotNull(groups = OnRelease.class, message = "'name' is required") String name,
-      @JsonProperty(access = JsonProperty.Access.READ_ONLY)
-          @Schema(
-              description = "HTTP method. Always GET; ignored in a request.",
-              accessMode = Schema.AccessMode.READ_ONLY,
+      @Schema(
+              description =
+                  "HTTP method. Only POST, PATCH and PUT send a body. Absent or null is GET.",
               example = "GET")
           Method method,
       @Schema(
@@ -317,7 +317,8 @@ public record HttpConnectorConfiguration(
               description =
                   "Request headers, sent as given. A name is a header token and not"
                       + " Authorization, Proxy-Authorization, Cookie, Connection, Content-Length,"
-                      + " Expect, Host or Upgrade. A value holds only printable ISO-8859-1"
+                      + " Expect, Host, Keep-Alive, Proxy-Connection, TE, Trailer,"
+                      + " Transfer-Encoding or Upgrade. A value holds only printable ISO-8859-1"
                       + " characters, spaces and tabs. Values are stored and returned in clear"
                       + " text, so they must not hold secrets; use authentication for"
                       + " credentials.")
@@ -325,6 +326,14 @@ public record HttpConnectorConfiguration(
                   @Valid @ConvertGroup(from = Default.class, to = Parameter.HeaderRules.class)
                   Parameter>
               headers,
+      @Schema(
+              description =
+                  "Request body, sent as given in UTF-8. Only with POST, PATCH or PUT, and at most"
+                      + " 65536 characters. A release and a connection test need a Content-Type header with a body."
+                      + " Stored and returned in clear text, so it must not hold secrets. Absent,"
+                      + " null or blank is no body.",
+              example = "{\"status\":\"active\"}")
+          @Size(max = 65536, message = "'body' must have at most 65536 characters") String body,
       @Schema(
               description =
                   "JSON path in the response to the entries. Only member names and array"
@@ -342,17 +351,32 @@ public record HttpConnectorConfiguration(
 
     public ApiCall {
       name = ConnectorValues.blankToNull(name);
-      method = Method.GET;
+      method = method == null ? Method.GET : method;
       path = ConnectorValues.blankToNull(path);
       queryParameters = ConnectorValues.listOf(queryParameters, "queryParameters");
       headers = ConnectorValues.listOf(headers, "headers");
+      body = ConnectorValues.blankToNull(body);
       entriesPath = ConnectorValues.blankToNull(entriesPath);
     }
   }
 
-  /** The HTTP method of an API call. */
+  /** The HTTP method of an API call, and whether its request may carry a body. */
   public enum Method {
-    GET
+    GET(false),
+    POST(true),
+    PATCH(true),
+    PUT(true),
+    DELETE(false);
+
+    private final boolean allowsBody;
+
+    Method(boolean allowsBody) {
+      this.allowsBody = allowsBody;
+    }
+
+    public boolean allowsBody() {
+      return allowsBody;
+    }
   }
 
   /** Where a request sends a named value. */

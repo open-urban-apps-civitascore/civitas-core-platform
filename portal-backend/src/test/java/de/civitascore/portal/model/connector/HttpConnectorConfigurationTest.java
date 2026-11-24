@@ -29,7 +29,7 @@ class HttpConnectorConfigurationTest {
   }
 
   private static ApiCall apiCall(List<Parameter> queryParameters, List<Parameter> headers) {
-    return new ApiCall("calls", null, "/x", queryParameters, headers, null, null);
+    return new ApiCall("calls", null, "/x", queryParameters, headers, null, null, null);
   }
 
   @ParameterizedTest
@@ -96,13 +96,14 @@ class HttpConnectorConfigurationTest {
   @Test
   void constructor_withNullOrBlankValues_appliesDefaults() {
     HttpConnectorConfiguration connector = new HttpConnectorConfiguration(" ", null, null);
-    ApiCall apiCall = new ApiCall(" ", null, "", null, null, " ", null);
+    ApiCall apiCall = new ApiCall(" ", null, "", null, null, null, " ", null);
     PageNumber page = new PageNumber(" ", "", null, null, null);
 
     assertThat(connector.baseUrl()).isNull();
     assertThat(connector.authentication()).isEqualTo(new None());
     assertThat(connector.apiCalls()).isNull();
     assertThat(apiCall.name()).isNull();
+    assertThat(apiCall.method()).isEqualTo(Method.GET);
     assertThat(apiCall.path()).isNull();
     assertThat(apiCall.queryParameters()).isNull();
     assertThat(apiCall.entriesPath()).isNull();
@@ -137,17 +138,28 @@ class HttpConnectorConfigurationTest {
         .hasMessage("headers[1]");
   }
 
-  @Test
-  void read_withMethodPost_storesGet() {
+  @ParameterizedTest
+  @CsvSource({"'\"method\": \"POST\",', POST", "'\"method\": null,', GET", "'', GET"})
+  void read_withMethod_keepsItAndDefaultsToGet(String method, Method stored) {
     HttpConnectorConfiguration connector =
         (HttpConnectorConfiguration)
             ConnectorJson.read(
                 new JsonMapper()
                     .readTree(
                         """
-                        {"connectorType": "HTTP", "apiCalls": [{"name": "a", "method": "POST"}]}
-                        """));
+                        {"connectorType": "HTTP", "apiCalls": [{%s "name": "a"}]}
+                        """
+                            .formatted(method)));
 
-    assertThat(connector.apiCalls().getFirst().method()).isEqualTo(Method.GET);
+    assertThat(connector.apiCalls().getFirst().method()).isEqualTo(stored);
+  }
+
+  @Test
+  void constructor_withBody_keepsItAsGivenAndStoresABlankOneAsNull() {
+    String body = " {\"a\": 1}\n";
+
+    assertThat(new ApiCall("a", Method.POST, "/x", null, null, body, null, null).body())
+        .isEqualTo(body);
+    assertThat(new ApiCall("a", Method.POST, "/x", null, null, " \n", null, null).body()).isNull();
   }
 }

@@ -116,7 +116,7 @@ export const datasourceToSelectable = (ds: Datasource): SelectableEntity => ({
 
 export interface ApiCallSummary {
   name: string
-  method?: HttpMethod
+  method: HttpMethod
 }
 
 export const apiCallsOf = (datasource: Datasource): ApiCallSummary[] => {

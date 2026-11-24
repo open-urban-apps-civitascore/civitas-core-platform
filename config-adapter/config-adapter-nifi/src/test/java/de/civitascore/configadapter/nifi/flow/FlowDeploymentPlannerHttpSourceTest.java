@@ -133,6 +133,41 @@ class FlowDeploymentPlannerHttpSourceTest {
   }
 
   @Test
+  void flowCallsAnApiCallWithItsMethodAndBodyUnchanged() throws Exception {
+    Map<String, Object> search =
+        Map.of(
+            "name", "stations",
+            "method", "POST",
+            "path", "/stations/search",
+            "headers", List.of(Map.of("name", "Content-Type", "value", "application/json")),
+            "body", "{\"status\": \"active\"}");
+    Datasource source = httpSource(null);
+    source.handleUnknownProperty("apiCalls", List.of(search));
+
+    JsonNode properties = httpProcessor(plan("stations", source, MAPPINGS)).path("properties");
+
+    assertEquals(mapper.valueToTree(search), mapper.readTree(properties.path("API Call").asText()));
+  }
+
+  @Test
+  void expressionInTheBodyIsRefusedByTheLiteralCheck() throws Exception {
+    Datasource source = httpSource(null);
+    source.handleUnknownProperty(
+        "apiCalls",
+        List.of(
+            Map.of(
+                "name", "stations",
+                "method", "POST",
+                "path", "/stations",
+                "body", "{\"since\": \"${now()}\"}")));
+
+    FatalAdapterException refusal = refusal(source, MAPPINGS);
+
+    assertEquals(AdapterErrorCode.NIFI_TEMPLATE_ERROR, refusal.getErrorCode());
+    assertTrue(refusal.getInternalMessage().contains("API Call"), refusal.getInternalMessage());
+  }
+
+  @Test
   void recordSchemaIsTheDataStructureThatTheDataSourceNames() throws Exception {
     JsonNode properties = httpProcessor(plan("stations", null)).path("properties");
 

@@ -1,4 +1,4 @@
-import type { ConnectorType, ConnectorTypeKey } from '@/types/connectors'
+import type { ConnectorType, ConnectorTypeKey, HttpMethod } from '@/types/connectors'
 import type {
   HttpCursorPaginationForm,
   HttpLimitOffsetPaginationForm,
@@ -29,7 +29,29 @@ export const HTTP_AUTHENTICATION_TYPES = {
 
 export const HTTP_METHODS = {
   GET: 'GET',
+  POST: 'POST',
+  PATCH: 'PATCH',
+  PUT: 'PUT',
+  DELETE: 'DELETE',
 } as const
+
+// Methods whose test run changes data at the source. POST is left out because many APIs use it for queries.
+export const DATA_CHANGING_HTTP_METHODS: readonly HttpMethod[] = [
+  HTTP_METHODS.PUT,
+  HTTP_METHODS.PATCH,
+  HTTP_METHODS.DELETE,
+]
+
+export const HTTP_BODY_METHODS: readonly HttpMethod[] = [HTTP_METHODS.POST, HTTP_METHODS.PATCH, HTTP_METHODS.PUT]
+
+export const MAX_HTTP_BODY_LENGTH = 65536
+
+// Suggested header names with their suggested values; credentials belong to the authentication.
+export const HTTP_HEADER_SUGGESTIONS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['Content-Type', ['application/json', 'application/x-www-form-urlencoded', 'text/plain', 'application/xml']],
+  ['Accept', ['application/json', 'application/geo+json']],
+  ['Accept-Language', ['de', 'en']],
+])
 
 export const HTTP_PAGINATION_TYPES = {
   PAGE_NUMBER: 'PAGE_NUMBER',

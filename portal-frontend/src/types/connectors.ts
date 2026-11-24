@@ -11,6 +11,7 @@ import {
 import {
   getApiTokenCollisionPaths,
   getHeaderNameError,
+  hasSentBody,
   HttpApiCallApiResponseSchema,
   HttpApiCallsLooseSchema,
   HttpApiCallsStrictSchema,
@@ -493,6 +494,7 @@ const HttpFormToApiSchema = HttpLooseSchema.transform(({ authentication, apiCall
   ...rest,
   apiCalls: apiCalls?.map(apiCall => ({
     ...removeEmptyParameters(apiCall),
+    body: hasSentBody(apiCall) ? apiCall.body : '',
     pagination: toPaginationApi(apiCall.pagination),
   })),
   authentication: toAuthenticationApi(authentication),

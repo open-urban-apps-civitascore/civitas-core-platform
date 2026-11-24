@@ -9,20 +9,37 @@
  */
 package de.civitascore.nifi.http;
 
+import java.util.Arrays;
+import java.util.Optional;
 import org.apache.nifi.web.client.api.HttpRequestMethod;
 import org.apache.nifi.web.client.api.StandardHttpRequestMethod;
 
-/** The HTTP methods an API call may use. */
+/** The HTTP methods an API call may use, and whether their request may carry a body. */
 enum HttpMethod {
-  GET(StandardHttpRequestMethod.GET);
+  GET(StandardHttpRequestMethod.GET, false),
+  POST(StandardHttpRequestMethod.POST, true),
+  PATCH(StandardHttpRequestMethod.PATCH, true),
+  PUT(StandardHttpRequestMethod.PUT, true),
+  DELETE(StandardHttpRequestMethod.DELETE, false);
 
   private final HttpRequestMethod requestMethod;
+  private final boolean allowsBody;
 
-  HttpMethod(HttpRequestMethod requestMethod) {
+  HttpMethod(HttpRequestMethod requestMethod, boolean allowsBody) {
     this.requestMethod = requestMethod;
+    this.allowsBody = allowsBody;
+  }
+
+  /** The method with exactly this name, or empty. */
+  static Optional<HttpMethod> named(String name) {
+    return Arrays.stream(values()).filter(method -> method.name().equals(name)).findFirst();
   }
 
   HttpRequestMethod requestMethod() {
     return requestMethod;
+  }
+
+  boolean allowsBody() {
+    return allowsBody;
   }
 }

@@ -6,6 +6,8 @@ import de.civitascore.modelforge.testsupport.Fixtures;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -253,6 +255,75 @@ class CoreSchemaValidatorTest {
         ((ObjectNode) document.path("apiCalls").path(0)).set("entriesPath", mapper.readTree(entriesPath));
 
         assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GET", "POST", "PATCH", "PUT", "DELETE"})
+    @DisplayName("An HTTP/REST API call with each method and no body is accepted")
+    void httpApiCallWithEachMethodIsAccepted(String method) {
+        ObjectNode document = (ObjectNode) Fixtures.json(mapper, "api/datasource-http.json");
+        ObjectNode apiCall = (ObjectNode) document.path("apiCalls").path(0);
+        apiCall.put("method", method);
+        apiCall.putNull("body");
+
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"POST", "PATCH", "PUT"})
+    @DisplayName("An HTTP/REST API call with a body is accepted with POST, PATCH and PUT")
+    void httpApiCallWithBodyIsAcceptedForMethodsThatSendOne(String method) {
+        ObjectNode document = (ObjectNode) Fixtures.json(mapper, "api/datasource-http.json");
+        ObjectNode apiCall = (ObjectNode) document.path("apiCalls").path(0);
+        apiCall.put("method", method);
+        apiCall.put("body", "{\"status\":\"active\"}");
+
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"GET", "DELETE"})
+    @DisplayName("An HTTP/REST API call with a body is rejected with GET, DELETE or no method")
+    void httpApiCallWithBodyIsRejectedForMethodsThatSendNone(String method) {
+        ObjectNode document = (ObjectNode) Fixtures.json(mapper, "api/datasource-http.json");
+        ObjectNode apiCall = (ObjectNode) document.path("apiCalls").path(0);
+        apiCall.remove("method");
+        if (method != null) {
+            apiCall.put("method", method);
+        }
+        apiCall.put("body", "{\"status\":\"active\"}");
+
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document))
+            .extracting(Diagnostic::path)
+            .anyMatch(path -> path != null && path.endsWith("body"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"65536, true", "65537, false"})
+    @DisplayName("An HTTP/REST API call with a body of at most 65536 characters is accepted")
+    void httpApiCallBodyIsLimitedTo65536Characters(int length, boolean accepted) {
+        ObjectNode document = (ObjectNode) Fixtures.json(mapper, "api/datasource-http.json");
+        ObjectNode apiCall = (ObjectNode) document.path("apiCalls").path(0);
+        apiCall.put("method", "POST");
+        apiCall.put("body", "x".repeat(length));
+
+        List<Diagnostic> diagnostics = validator.validate(ArtifactKind.DATA_SOURCE, document);
+
+        if (accepted) {
+            assertThat(diagnostics).isEmpty();
+        } else {
+            assertThat(diagnostics).extracting(Diagnostic::path).anyMatch(path -> path != null && path.endsWith("body"));
+        }
+    }
+
+    @Test
+    @DisplayName("An HTTP/REST API call with an unsupported method is rejected")
+    void httpApiCallWithUnsupportedMethodIsRejected() {
+        ObjectNode document = (ObjectNode) Fixtures.json(mapper, "api/datasource-http.json");
+        ((ObjectNode) document.path("apiCalls").path(0)).put("method", "HEAD");
+
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isNotEmpty();
     }
 
     // ── DataSet ─────────────────────────────────────────────────────────────────

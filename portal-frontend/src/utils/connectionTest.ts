@@ -4,39 +4,43 @@ import { CONNECTOR_TYPES, SECRET_PLACEHOLDER } from '@/const/connectors'
 import { ConnectionTestInput, ConnectionTestResult, PREVIEW_TRUNCATED_MARKER } from '@/types/connectionTest'
 import { ConnectorFormToApiSchema, ConnectorType } from '@/types/connectors'
 import { DatasourceFormDraft } from '@/types/datasources'
-import { HttpApiCallsStrictSchema } from '@/types/httpApiCalls'
+import { CONTENT_TYPE_REQUIRED_MESSAGE, HttpApiCallsStrictSchema } from '@/types/httpApiCalls'
 import { getSecretPaths } from '@/utils/connectors'
 
 type ConnectorValues = Pick<DatasourceFormDraft, 'connectorType' | 'configuration'>
 
 const JSON_INDENT = 2
 
-const toFirstApiCallName = (configuration: ConnectorValues['configuration']) => {
-  const name: unknown = get(configuration, 'apiCalls.0.name')
+const toApiCallName = (configuration: ConnectorValues['configuration'], apiCallIndex: number) => {
+  const name: unknown = get(configuration, `apiCalls.${apiCallIndex}.name`)
   return typeof name === 'string' ? name.trim() : ''
 }
 
 const REQUIRED_MESSAGE = 'common.errors.required'
 
-// The backend requires an API call for HTTP. Invalid values of the API calls are left to the invalid hint.
-export const isApiCallIncomplete = (values: ConnectorValues) => {
-  if (values.connectorType !== CONNECTOR_TYPES.HTTP) return false
+// The backend requires an API call for HTTP, and a Content-Type with a body. Invalid values of the API calls
+// are left to the invalid hint.
+export const findApiCallGap = (values: ConnectorValues): 'requiredField' | 'contentType' | null => {
+  if (values.connectorType !== CONNECTOR_TYPES.HTTP) return null
   try {
     const parsed = HttpApiCallsStrictSchema.safeParse(get(values.configuration, 'apiCalls') ?? [])
-    return !parsed.success && parsed.error.issues.some(issue => issue.message === REQUIRED_MESSAGE)
+    const messages = new Set(parsed.success ? [] : parsed.error.issues.map(issue => issue.message))
+    if (messages.has(REQUIRED_MESSAGE)) return 'requiredField'
+    return messages.has(CONTENT_TYPE_REQUIRED_MESSAGE) ? 'contentType' : null
   } catch {
     // Zod v4: safeParse throws on stale keys
-    return true
+    return 'requiredField'
   }
 }
 
-export const toConnectionTestInput = (values: ConnectorValues): ConnectionTestInput | null => {
-  if (isApiCallIncomplete(values)) return null
+// The backend validates the whole connector, so any incomplete API call blocks the test of every API call.
+export const toConnectionTestInput = (values: ConnectorValues, apiCallIndex = 0): ConnectionTestInput | null => {
+  if (findApiCallGap(values)) return null
   try {
     const parsed = ConnectorFormToApiSchema.safeParse(values)
     if (!parsed.success) return null
     if (values.connectorType !== CONNECTOR_TYPES.HTTP) return { connector: parsed.data }
-    return { connector: parsed.data, apiCall: toFirstApiCallName(values.configuration) }
+    return { connector: parsed.data, apiCall: toApiCallName(values.configuration, apiCallIndex) }
   } catch {
     // Zod v4: safeParse throws on stale keys
     return null

@@ -252,7 +252,10 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
                 "queryParameters": [{ "name": "status", "value": "active" }],
                 "headers": [{ "name": "Accept", "value": "application/json" }],
                 "pagination": { "type": "PAGE_NUMBER", "pageParameter": "page",
-                                "pageSizeParameter": "size", "pageSize": 100 } } ] }
+                                "pageSizeParameter": "size", "pageSize": 100 } },
+              { "name": "Search weather stations", "method": "POST", "path": "/stations/search",
+                "headers": [{ "name": "Content-Type", "value": "application/json" }],
+                "body": "{\\"status\\": \\"active\\"}" } ] }
           """;
       String id =
           JsonPath.read(
@@ -276,7 +279,10 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
                 "headers": [{ "name": "Accept", "value": "application/json" }],
                 "pagination": { "type": "PAGE_NUMBER", "pageParameter": "page",
                                 "pageSizeParameter": "size", "pageSize": 100,
-                                "startPage": 0, "endPage": null } }
+                                "startPage": 0, "endPage": null } },
+              { "name": "Search weather stations", "method": "POST", "path": "/stations/search",
+                "headers": [{ "name": "Content-Type", "value": "application/json" }],
+                "body": "{\\"status\\": \\"active\\"}" }
             ]
           }
           """;
@@ -902,7 +908,9 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
               + "'pagination':{'type':'PAGE_NUMBER','pageParameter':'page'}}]"
               + " | connector.apiCalls[0].pagination.pageParameter",
           "null | [{'pagination':{'type':'PAGE_NUMBER','pageParameter':'p','pageSizeParameter':'p'}}]"
-              + " | connector.apiCalls[0].pagination.pageSizeParameter"
+              + " | connector.apiCalls[0].pagination.pageSizeParameter",
+          "null | [{'body':'x'}] | connector.apiCalls[0].body",
+          "null | [{'method':'DELETE','body':'x'}] | connector.apiCalls[0].body"
         })
     @DisplayName("rejects a save that breaks a rule, with the key path of the field")
     void saveWithInvalidConfigurationNamesTheField(
@@ -959,7 +967,9 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
           "'apiCalls':[{'name':'a','path':'/x','pagination':{'type':'LIMIT_OFFSET'}}]"
               + " | connector.apiCalls[0].pagination.offsetParameter",
           "'apiCalls':[{'name':'a','path':'/x','pagination':{'type':'LIMIT_OFFSET',"
-              + "'offsetParameter':'o','limit':20}}] | connector.apiCalls[0].pagination.limitParameter"
+              + "'offsetParameter':'o','limit':20}}] | connector.apiCalls[0].pagination.limitParameter",
+          "'apiCalls':[{'name':'a','path':'/x','method':'POST','body':'x'}]"
+              + " | connector.apiCalls[0].headers"
         })
     @DisplayName("rejects a release of an incomplete configuration, with the key path of the field")
     void releaseWithIncompleteConfigurationNamesTheField(String member, String field)

@@ -31,6 +31,7 @@
     "loadingItems": "Lädt {item} ...",
     "form": "Formular",
     "actions": {
+      "discard": "Verwerfen",
       "submit": "Speichern",
       "apply": "Übernehmen",
       "cancel": "Abbrechen",
@@ -1030,11 +1031,14 @@
       "invalidHeaderName": "Erlaubte Zeichen im Header-Namen: a–z, A–Z, 0–9 und ! # $ % & ' * + - . ^ _ ` | ~. Keine Leerzeichen.",
       "credentialHeader": "Zugangsdaten gehören in die Authentifizierung.",
       "headerValueLineBreak": "Der Header-Wert darf keinen Zeilenumbruch enthalten.",
+      "bodyMax": "Der Body darf höchstens 65.536 Zeichen haben.",
+      "contentTypeRequired": "Der Header Content-Type fehlt oder hat keinen Wert.",
+      "contentTypeDuplicate": "Der Header Content-Type darf nur einmal vorkommen.",
       "pageNumberInteger": "Geben Sie eine ganze Zahl ab 0 ein.",
       "pageNumberMax": "Geben Sie eine Zahl bis 2147483647 ein.",
       "pageSizeMin": "Die Seitengröße muss mindestens 1 sein.",
       "endPageBeforeStartPage": "Die Endseite darf nicht kleiner als die Startseite sein.",
-      "clientHeader": "Connection, Content-Length, Expect, Host und Upgrade sind nicht erlaubt.",
+      "clientHeader": "Connection, Content-Length, Expect, Host, Keep-Alive, Proxy-Connection, TE, Trailer, Transfer-Encoding und Upgrade sind nicht erlaubt.",
       "invalidCursorPath": "Beginnen Sie mit $ und verwenden Sie nur Namen und Array-Positionen, z. B. $.next_cursor, $.data[0].id oder $['next cursor'].",
       "invalidCountPath": "Beginnen Sie mit $ und verwenden Sie nur Namen und Array-Positionen, z. B. $.meta.count, $.data oder $['total count'].",
       "paginationQueryDuplicate": "Ein Query-Parameter hat bereits diesen Namen.",
@@ -1098,6 +1102,7 @@
       "unnamed": "Unbenannter API-Aufruf",
       "collapseAll": "Alle zuklappen",
       "expandAll": "Alle aufklappen",
+      "moreActions": "Weitere Aktionen für {name}",
       "request": {
         "title": "Request",
         "question": "Welcher Endpunkt soll aufgerufen werden?"
@@ -1121,6 +1126,11 @@
         "name": "Name",
         "value": "Wert",
         "remove": "Entfernen"
+      },
+      "body": {
+        "label": "Body",
+        "hint": "Benötigt den Header Content-Type. Wird unverschlüsselt gespeichert. Zugangsdaten gehören in die Authentifizierung.",
+        "contentTypeMissing": "Der Header Content-Type fehlt."
       },
       "delete": {
         "title": "API-Aufruf löschen?",
@@ -1309,9 +1319,13 @@
         "incompleteHint": "Alle Pflichtfelder ausfüllen, um die Verbindung zu testen.",
         "httpIncompleteHint": "Alle Pflichtfelder in den Tabs „Konnektor“ und „API-Aufrufe“ ausfüllen, um die Verbindung zu testen.",
         "invalidHint": "Die Konfiguration enthält ungültige Werte. Prüfen Sie auch die API-Aufrufe.",
+        "contentTypeMissingHint": "Ein API-Aufruf mit Body braucht den Header Content-Type. Ergänzen Sie ihn im Tab „API-Aufrufe“, um die Verbindung zu testen.",
         "connecting": "Verbindung wird aufgebaut …",
         "outdatedPending": "Die Konfiguration wurde geändert. Der laufende Verbindungstest wird verworfen. Danach können Sie erneut testen.",
         "testAgain": "Erneut testen",
+        "apiCallMenu": "API-Aufruf zum Testen wählen",
+        "singleApiCall": "Einzelnen API-Aufruf testen",
+        "changesData": "ändert Daten",
         "success": "Verbindung erfolgreich hergestellt",
         "failure": "Verbindung fehlgeschlagen",
         "cause": "Ursache:",
@@ -1679,7 +1693,9 @@
       "outputStatus": "Status Ausgangs-Datenstruktur"
     },
     "entitySelector": {
-      "errorLoading": "Fehler beim Laden der Entitäten"
+      "clearSelection": "Auswahl aufheben",
+      "errorLoading": "Fehler beim Laden der Entitäten",
+      "selectEntity": "Auswählen"
     },
     "validation": {
       "results": "Validierungsergebnisse",

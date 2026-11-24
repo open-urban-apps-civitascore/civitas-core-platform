@@ -298,28 +298,34 @@ public class DataSourceConnectionTestService {
         result.httpStatus());
   }
 
-  /** What the test reads: the table, the first topic, or the path an HTTP call requests. */
+  /**
+   * What the test reads: the table, the first topic, or the method and path an HTTP call requests.
+   */
   static String target(ConnectorConfiguration connector, String apiCall) {
     String target =
         switch (connector) {
           case SqlConnectorConfiguration sql -> sql.table();
           case MqttConnectorConfiguration mqtt ->
               mqtt.topics() == null || mqtt.topics().isEmpty() ? null : mqtt.topics().getFirst();
-          case HttpConnectorConfiguration http -> requestedPath(http, apiCall);
+          case HttpConnectorConfiguration http -> requestedTarget(http, apiCall);
           default -> null;
         };
     return target == null || target.isBlank() ? UNKNOWN : target;
   }
 
-  /** The base URL's path and the path of the named call, without the query. */
-  private static String requestedPath(HttpConnectorConfiguration http, String apiCall) {
+  /** The method, then the base URL's path and the path of the named call, without the query. */
+  private static String requestedTarget(HttpConnectorConfiguration http, String apiCall) {
     if (http.apiCalls() == null || http.baseUrl() == null) {
       return null;
     }
     return http.apiCalls().stream()
         .filter(call -> call.name() != null && call.name().equals(apiCall))
         .findFirst()
-        .map(call -> basePath(http.baseUrl()) + (call.path() == null ? "" : call.path()))
+        .map(call ->
+            call.method()
+                + " "
+                + basePath(http.baseUrl())
+                + (call.path() == null ? "" : call.path()))
         .orElse(null);
   }
 

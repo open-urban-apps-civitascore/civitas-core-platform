@@ -155,7 +155,7 @@ describe('DataSourcePanel', () => {
     expect(screen.getByRole('option', { name: 'GET Test Call 2' })).toBeInTheDocument()
   })
 
-  it('shows no method when the API call has none', async () => {
+  it('shows GET when the API call has no method', async () => {
     const httpNoMethod = datasource('http-4', 'Test HTTP Source 4', {
       connectorType: 'HTTP',
       apiCalls: [apiCall('Test Call 1', null)],
@@ -165,7 +165,7 @@ describe('DataSourcePanel', () => {
 
     await userEvent.click(screen.getByRole('combobox'))
 
-    expect(screen.getByRole('option', { name: 'Test Call 1' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'GET Test Call 1' })).toBeInTheDocument()
   })
 
   it('shows no API call select for a SQL data source', () => {

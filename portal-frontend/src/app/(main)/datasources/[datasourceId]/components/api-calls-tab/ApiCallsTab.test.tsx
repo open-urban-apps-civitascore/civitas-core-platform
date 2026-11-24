@@ -11,7 +11,12 @@ import {
   DISABLED_INPUT_CLASS_NAME,
 } from '@/components/form/fields/disabledFieldClassNames'
 import { Form } from '@/components/ui/form'
-import { EMPTY_CURSOR_PAGINATION, EMPTY_LIMIT_OFFSET_PAGINATION, EMPTY_PAGINATION } from '@/const/connectors'
+import {
+  EMPTY_CURSOR_PAGINATION,
+  EMPTY_LIMIT_OFFSET_PAGINATION,
+  EMPTY_PAGINATION,
+  MAX_HTTP_BODY_LENGTH,
+} from '@/const/connectors'
 import {
   CURSOR_PAGINATION_FORM,
   LIMIT_OFFSET_PAGINATION_FORM,
@@ -33,9 +38,11 @@ vi.mock('sonner', () => ({
 
 const API_CALL: HttpApiCallForm = {
   name: 'stations',
+  method: 'GET',
   path: '/stations',
   queryParameters: [{ name: 'status', value: 'active' }],
   headers: [{ name: 'Accept', value: 'application/json' }],
+  body: '',
   pagination: EMPTY_PAGINATION,
 }
 
@@ -128,7 +135,7 @@ const DISABLED_CHECKBOX_CLASSES = DISABLED_CHECKBOX_CLASS_NAME.split(' ')
 const DISABLED_INPUT_CLASSES_WITHOUT_HEIGHT = DISABLED_INPUT_CLASSES.filter(className => className !== 'disabled:h-9')
 
 const openApiCall = async (user: ReturnType<typeof userEvent.setup>) => {
-  await user.click(screen.getByRole('button', { name: /stations/ }))
+  await user.click(screen.getByRole('button', { name: /^[A-Z]+ stations/ }))
 }
 
 const selectOption = async (user: ReturnType<typeof userEvent.setup>, combobox: string | RegExp, option: string) => {
@@ -156,7 +163,15 @@ describe('ApiCallsTab', () => {
     await user.click(screen.getByRole('button', { name: 'add' }))
 
     expect(getApiCalls()).toEqual([
-      { name: '', path: '', queryParameters: [], headers: [], pagination: EMPTY_PAGINATION },
+      {
+        name: '',
+        method: 'GET',
+        path: '',
+        queryParameters: [],
+        headers: [],
+        body: '',
+        pagination: EMPTY_PAGINATION,
+      },
     ])
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'path.label' })).toHaveFocus())
   })
@@ -172,14 +187,19 @@ describe('ApiCallsTab', () => {
 
     expect(screen.getByText('GET')).toBeInTheDocument()
     expect(screen.getByText('stations')).toBeInTheDocument()
-    expect(screen.getByText('/stations?status=active → ChargingStation')).toBeInTheDocument()
+    expect(screen.getByText('/stations?status=active')).toBeInTheDocument()
+    expect(screen.getByText('ChargingStation')).toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'path.label' })).not.toBeInTheDocument()
   })
 
-  it('shows no arrow without a data structure', () => {
-    renderApiCallsTab({ apiCalls: [API_CALL] })
+  it('shows the header with the data structure also in the edit view', async () => {
+    const { user } = renderApiCallsTab({ apiCalls: [API_CALL], dataStructureName: 'ChargingStation' })
+
+    await openApiCall(user)
 
     expect(screen.getByText('/stations?status=active')).toBeInTheDocument()
+    expect(screen.getByText('ChargingStation')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'moreActions:stations' })).toBeInTheDocument()
   })
 
   it('opens the edit view on a click on the row', async () => {
@@ -188,15 +208,18 @@ describe('ApiCallsTab', () => {
     await openApiCall(user)
 
     expect(screen.getByRole('textbox', { name: 'path.label' })).toHaveValue('/stations')
-    expect(screen.queryByRole('button', { name: 'Open menu' })).not.toBeInTheDocument()
   })
 
-  it('shows the name in the edit view as text, not as a button', async () => {
-    const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
+  it('closes the edit view with a click on the header and keeps the changes', async () => {
+    const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [API_CALL] })
+    await openApiCall(user)
+    await user.type(screen.getByRole('textbox', { name: 'path.label' }), '/active')
+
     await openApiCall(user)
 
-    expect(screen.getByText('stations')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'stations' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'path.label' })).not.toBeInTheDocument()
+    expect(getApiCalls()?.[0]).toMatchObject({ path: '/stations/active' })
+    expect(screen.getByRole('button', { name: /^[A-Z]+ stations/ })).toHaveAttribute('aria-expanded', 'false')
   })
 
   it.each([
@@ -216,9 +239,9 @@ describe('ApiCallsTab', () => {
   it('keeps the edit view of the following API call after a deletion', async () => {
     const otherApiCall = { ...API_CALL, name: 'sensors', path: '/sensors', queryParameters: [] }
     const { user } = renderApiCallsTab({ apiCalls: [API_CALL, otherApiCall] })
-    await user.click(screen.getByRole('button', { name: /sensors/ }))
+    await user.click(screen.getByRole('button', { name: /^[A-Z]+ sensors/ }))
 
-    await user.click(screen.getByRole('button', { name: 'Open menu' }))
+    await user.click(screen.getByRole('button', { name: 'moreActions:stations' }))
     await user.click(await screen.findByText('delete'))
     await user.click(screen.getByTestId('confirmButton'))
 
@@ -275,7 +298,7 @@ describe('ApiCallsTab', () => {
     await user.clear(screen.getByRole('textbox', { name: /^name\.label/ }))
     await user.click(screen.getByRole('button', { name: 'parameters.addQuery' }))
     await user.click(screen.getByRole('button', { name: 'parameters.header remove' }))
-    await user.click(screen.getByRole('button', { name: 'cancel' }))
+    await user.click(screen.getByRole('button', { name: 'discard' }))
 
     expect(screen.queryByRole('textbox', { name: 'path.label' })).not.toBeInTheDocument()
     expect(getApiCalls()).toEqual([API_CALL])
@@ -285,15 +308,15 @@ describe('ApiCallsTab', () => {
   it('clears the errors of the discarded values after cancel', async () => {
     const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
     await openApiCall(user)
-    await user.type(screen.getByDisplayValue('Accept'), ' x')
+    await user.type(screen.getByRole('combobox', { name: 'parameters.header name' }), ' x')
     expect(await screen.findByText('datasources.errors.invalidHeaderName')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'cancel' }))
+    await user.click(screen.getByRole('button', { name: 'discard' }))
 
-    const apiCallRow = screen.getByRole('button', { name: /stations/ }).parentElement
+    const apiCallRow = screen.getByRole('button', { name: /^[A-Z]+ stations/ }).parentElement
     await waitFor(() => expect(apiCallRow).not.toHaveClass('border-destructive'))
     await openApiCall(user)
-    expect(screen.getByDisplayValue('Accept')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'parameters.header name' })).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText('datasources.errors.invalidHeaderName')).not.toBeInTheDocument())
   })
 
@@ -301,7 +324,7 @@ describe('ApiCallsTab', () => {
     const { user, getApiCalls } = renderApiCallsTab()
     await user.click(screen.getByRole('button', { name: 'add' }))
 
-    await user.click(screen.getByRole('button', { name: 'cancel' }))
+    await user.click(screen.getByRole('button', { name: 'discard' }))
 
     expect(getApiCalls()).toEqual([])
     expect(screen.getByText('empty.title')).toBeInTheDocument()
@@ -315,7 +338,7 @@ describe('ApiCallsTab', () => {
 
     await openApiCall(user)
     await user.type(screen.getByRole('textbox', { name: 'path.label' }), '/v3')
-    await user.click(screen.getByRole('button', { name: 'cancel' }))
+    await user.click(screen.getByRole('button', { name: 'discard' }))
 
     expect(getApiCalls()?.[0].path).toBe('/stations/v2')
   })
@@ -327,19 +350,19 @@ describe('ApiCallsTab', () => {
     await user.click(screen.getByRole('button', { name: /^request\.title/ }))
 
     expect(screen.getByRole('button', { name: 'apply' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'cancel' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'discard' })).toBeInTheDocument()
   })
 
   it.each([
     ['read-only', { isReadOnly: true }],
     ['released', { isDatasourceReleased: true }],
-  ])('shows only close when %s', async (_name, options) => {
+  ])('closes the view with a click on the header when %s', async (_name, options) => {
     const { user } = renderApiCallsTab({ apiCalls: [API_CALL], ...options })
     await openApiCall(user)
 
     expect(screen.queryByRole('button', { name: 'apply' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'cancel' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'close' }))
+    expect(screen.queryByRole('button', { name: 'discard' })).not.toBeInTheDocument()
+    await openApiCall(user)
 
     expect(screen.queryByRole('textbox', { name: 'path.label' })).not.toBeInTheDocument()
   })
@@ -374,30 +397,253 @@ describe('ApiCallsTab', () => {
     })
   })
 
-  it('collapses the request step on a click on the free space of the row', async () => {
-    const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
-    await openApiCall(user)
+  describe('method and body', () => {
+    const POST_CALL: HttpApiCallForm = {
+      ...API_CALL,
+      method: 'POST',
+      headers: [{ name: 'Content-Type', value: 'application/json' }],
+      body: '{"status":"active"}',
+    }
 
-    await user.click(screen.getByText('request.title').closest('div')!.lastElementChild!)
+    const getBody = () => screen.queryByRole('textbox', { name: 'body.label' })
 
-    expect(screen.queryByText('request.question')).not.toBeInTheDocument()
+    it('shows the method in the closed row, in the edit header and in the method select', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+
+      expect(screen.getByText('POST')).toBeInTheDocument()
+      await openApiCall(user)
+      expect(screen.getAllByText('POST')).toHaveLength(2)
+      expect(screen.getByRole('combobox', { name: 'method.label' })).toHaveTextContent('POST')
+      expect(getBody()).toHaveValue('{"status":"active"}')
+    })
+
+    it('offers all methods', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      await openApiCall(user)
+
+      await user.click(screen.getByRole('combobox', { name: 'method.label' }))
+
+      const options = screen.getAllByRole('option').map(option => option.textContent)
+      expect(options).toEqual(['GET', 'POST', 'PATCH', 'PUT', 'DELETE'])
+    })
+
+    it('shows no body for GET', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      await openApiCall(user)
+
+      expect(getBody()).not.toBeInTheDocument()
+    })
+
+    it.each(['POST', 'PATCH', 'PUT'])('shows the body and writes it into the form for %s', async method => {
+      const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      await openApiCall(user)
+
+      await selectOption(user, 'method.label', method)
+      await user.type(getBody()!, 'status=active')
+
+      expect(screen.getByText('body.hint')).toBeInTheDocument()
+      expect(getApiCalls()?.[0]).toMatchObject({ method, body: 'status=active' })
+    })
+
+    it.each(['GET', 'DELETE'])(
+      'hides the body after a switch to %s and shows it again after a switch back',
+      async method => {
+        const { user, getApiCalls, isDirty } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+        await openApiCall(user)
+
+        await selectOption(user, 'method.label', method)
+
+        expect(getBody()).not.toBeInTheDocument()
+        expect(getApiCalls()?.[0]).toMatchObject({ method })
+        expect(isDirty()).toBe(true)
+
+        await selectOption(user, 'method.label', 'POST')
+
+        expect(getBody()).toHaveValue(POST_CALL.body)
+      },
+    )
+
+    it('keeps the body after a switch to another method with a body', async () => {
+      const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+      await openApiCall(user)
+
+      await selectOption(user, 'method.label', 'PUT')
+
+      expect(getApiCalls()?.[0]).toMatchObject({ method: 'PUT', body: POST_CALL.body })
+    })
+
+    it('clears the error of the body after a switch to a method without a body', async () => {
+      const { user, getError, setServerError } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+      await openApiCall(user)
+      setServerError('configuration.apiCalls.0.body')
+
+      await selectOption(user, 'method.label', 'GET')
+
+      expect(getError('configuration.apiCalls.0.body')).toBeUndefined()
+    })
+
+    it('checks a kept body that is too long again after a switch to a method with a body', async () => {
+      const { user, getError } = renderApiCallsTab({
+        apiCalls: [{ ...POST_CALL, method: 'GET', body: 'x'.repeat(MAX_HTTP_BODY_LENGTH + 1) }],
+      })
+      await openApiCall(user)
+
+      await selectOption(user, 'method.label', 'POST')
+
+      await waitFor(() => expect(getError('configuration.apiCalls.0.body')).toBe('datasources.errors.bodyMax'))
+    })
+
+    it('clears the Content-Type error of the body when the user edits a header', async () => {
+      const { user, getError, setServerError } = renderApiCallsTab({
+        apiCalls: [{ ...POST_CALL, headers: [{ name: 'Content-Type', value: '' }] }],
+      })
+      await openApiCall(user)
+      setServerError('configuration.apiCalls.0.body')
+
+      await user.type(screen.getByRole('combobox', { name: 'parameters.header value' }), 'application/json')
+
+      expect(getError('configuration.apiCalls.0.body')).toBeUndefined()
+    })
+
+    it('clears the Content-Type error of the body when the user removes a header', async () => {
+      const contentType = { name: 'Content-Type', value: 'application/json' }
+      const { user, getError, setServerError } = renderApiCallsTab({
+        apiCalls: [{ ...POST_CALL, headers: [contentType, contentType] }],
+      })
+      await openApiCall(user)
+      setServerError('configuration.apiCalls.0.body')
+
+      await user.click(screen.getAllByRole('button', { name: /remove$/ })[1])
+
+      await waitFor(() => expect(getError('configuration.apiCalls.0.body')).toBeUndefined())
+    })
+
+    it('keeps the body without an error when the user edits a header', async () => {
+      const { user, getError } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+      await openApiCall(user)
+
+      await user.type(screen.getByRole('combobox', { name: 'parameters.header name' }), 'x')
+
+      expect(getError('configuration.apiCalls.0.body')).toBeUndefined()
+    })
+
+    it('shows a hint for a body without a Content-Type header', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [{ ...POST_CALL, headers: [] }] })
+      await openApiCall(user)
+
+      expect(screen.getByText('body.contentTypeMissing')).toBeInTheDocument()
+    })
+
+    it('shows no Content-Type hint while the body has an error', async () => {
+      const { user, setServerError } = renderApiCallsTab({ apiCalls: [{ ...POST_CALL, headers: [] }] })
+      await openApiCall(user)
+
+      setServerError('configuration.apiCalls.0.body')
+
+      await waitFor(() => expect(screen.queryByText('body.contentTypeMissing')).not.toBeInTheDocument())
+    })
+
+    it('shows no Content-Type hint when the header is set or there is no body', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+      await openApiCall(user)
+      expect(screen.queryByText('body.contentTypeMissing')).not.toBeInTheDocument()
+
+      await user.clear(getBody()!)
+      expect(screen.queryByText('body.contentTypeMissing')).not.toBeInTheDocument()
+    })
+
+    it('restores method and body after cancel', async () => {
+      const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [POST_CALL] })
+      await openApiCall(user)
+      await selectOption(user, 'method.label', 'GET')
+
+      await user.click(screen.getByRole('button', { name: 'discard' }))
+
+      expect(getApiCalls()?.[0]).toMatchObject({ method: 'POST', body: POST_CALL.body })
+    })
+
+    it('disables method and body when read-only', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [POST_CALL], isReadOnly: true })
+      await openApiCall(user)
+
+      const method = screen.getByRole('combobox', { name: 'method.label' })
+      expect(method).toBeDisabled()
+      expect(method).toHaveTextContent('POST')
+      expect(getBody()).toBeDisabled()
+    })
   })
 
-  it('shows GET as the only, disabled method', async () => {
-    const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
-    await openApiCall(user)
+  describe('header suggestions', () => {
+    const headerName = () => screen.getByRole('combobox', { name: 'parameters.header name' })
+    const headerValue = () => screen.getByRole('combobox', { name: 'parameters.header value' })
+    const optionNames = () => screen.getAllByRole('option').map(option => option.textContent)
 
-    const method = screen.getByRole('combobox', { name: 'method.label' })
-    expect(method).toBeDisabled()
-    expect(method).toHaveTextContent('GET')
-    expect(method.querySelector('svg')).toBeInTheDocument()
+    it('suggests common header names', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, headers: [{ name: '', value: '' }] }] })
+      await openApiCall(user)
+
+      await user.click(headerName())
+
+      expect(optionNames()).toEqual(['Content-Type', 'Accept', 'Accept-Language'])
+    })
+
+    it('writes a chosen suggestion into the form', async () => {
+      const { user, getApiCalls } = renderApiCallsTab({
+        apiCalls: [{ ...API_CALL, headers: [{ name: '', value: '' }] }],
+      })
+      await openApiCall(user)
+
+      await user.click(headerName())
+      await user.click(screen.getByRole('option', { name: 'Accept-Language' }))
+
+      expect(getApiCalls()?.[0].headers).toEqual([{ name: 'Accept-Language', value: '' }])
+    })
+
+    it('keeps a header name that is not suggested', async () => {
+      const { user, getApiCalls } = renderApiCallsTab({
+        apiCalls: [{ ...API_CALL, headers: [{ name: '', value: '' }] }],
+      })
+      await openApiCall(user)
+
+      await user.type(headerName(), 'X-Api-Version')
+
+      expect(getApiCalls()?.[0].headers).toEqual([{ name: 'X-Api-Version', value: '' }])
+    })
+
+    it('suggests media types as the value of Content-Type', async () => {
+      const { user } = renderApiCallsTab({
+        apiCalls: [{ ...API_CALL, headers: [{ name: 'Content-Type', value: '' }] }],
+      })
+      await openApiCall(user)
+
+      await user.click(headerValue())
+
+      expect(optionNames()).toEqual([
+        'application/json',
+        'application/x-www-form-urlencoded',
+        'text/plain',
+        'application/xml',
+      ])
+    })
+
+    it.each(['X-Test', 'constructor', '__proto__'])('suggests no value for the header name %s', async name => {
+      const { user } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, headers: [{ name, value: '' }] }] })
+      await openApiCall(user)
+
+      await user.click(headerValue())
+
+      expect(screen.queryAllByRole('option')).toHaveLength(0)
+    })
   })
 
   it('shows query parameters before headers', async () => {
     const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
     await openApiCall(user)
 
-    const names = screen.getAllByRole('textbox', { name: /name$/ })
+    const names = [
+      ...screen.getAllByRole('textbox', { name: /name$/ }),
+      ...screen.getAllByRole('combobox', { name: /name$/ }),
+    ]
     expect(names.map(input => input.getAttribute('aria-label'))).toEqual([
       'parameters.query name',
       'parameters.header name',
@@ -447,7 +693,7 @@ describe('ApiCallsTab', () => {
       await openApiCall(user)
       setServerError('configuration.apiCalls.0.headers.1.value')
 
-      await user.type(screen.getAllByRole('textbox', { name: 'parameters.header name' })[0], '-2')
+      await user.type(screen.getAllByRole('combobox', { name: 'parameters.header name' })[0], '-2')
       await act(async () => {})
 
       expect(getApiCalls()?.[0].headers[0].name).toBe('Accept-2')
@@ -459,7 +705,21 @@ describe('ApiCallsTab', () => {
       await openApiCall(user)
       setServerError('configuration.apiCalls.0.headers.1.name')
 
-      await user.type(screen.getAllByRole('textbox', { name: 'parameters.header name' })[1], '-2')
+      await user.type(screen.getAllByRole('combobox', { name: 'parameters.header name' })[1], '-2')
+      await act(async () => {})
+
+      expect(getError('configuration.apiCalls.0.headers.1.name')).toBeUndefined()
+    })
+
+    it('removes the error of the edited header name while the body has an error', async () => {
+      const { user, getError, setServerError } = renderApiCallsTab({
+        apiCalls: [{ ...API_CALL_WITH_HEADERS, method: 'POST', body: '{"status":"active"}' }],
+      })
+      await openApiCall(user)
+      setServerError('configuration.apiCalls.0.headers.1.name')
+      setServerError('configuration.apiCalls.0.body')
+
+      await user.type(screen.getAllByRole('combobox', { name: 'parameters.header name' })[1], '-2')
       await act(async () => {})
 
       expect(getError('configuration.apiCalls.0.headers.1.name')).toBeUndefined()
@@ -470,7 +730,7 @@ describe('ApiCallsTab', () => {
       await openApiCall(user)
       setServerError('configuration.apiCalls.0.headers.1.value')
 
-      await user.clear(screen.getAllByRole('textbox', { name: 'parameters.header value' })[1])
+      await user.clear(screen.getAllByRole('combobox', { name: 'parameters.header value' })[1])
 
       await waitFor(() => expect(getError('configuration.apiCalls.0.headers.1.value')).toBeUndefined())
     })
@@ -483,7 +743,7 @@ describe('ApiCallsTab', () => {
     it('shows and clears the error when a header gets and loses the API token name', async () => {
       const { user, getApiTokenNameError } = renderApiCallsTab({ apiCalls: [API_CALL], authentication: API_TOKEN })
       await openApiCall(user)
-      const headerName = screen.getByRole('textbox', { name: 'parameters.header name' })
+      const headerName = screen.getByRole('combobox', { name: 'parameters.header name' })
 
       await user.clear(headerName)
       await user.type(headerName, 'x-api-key')
@@ -498,13 +758,13 @@ describe('ApiCallsTab', () => {
     it('clears the error when the API call with the API token name is deleted', async () => {
       const { user, getApiTokenNameError } = renderApiCallsTab({ apiCalls: [API_CALL], authentication: API_TOKEN })
       await openApiCall(user)
-      const headerName = screen.getByRole('textbox', { name: 'parameters.header name' })
+      const headerName = screen.getByRole('combobox', { name: 'parameters.header name' })
       await user.clear(headerName)
       await user.type(headerName, 'X-API-Key')
       await user.click(screen.getByRole('button', { name: 'apply' }))
       await waitFor(() => expect(getApiTokenNameError()).toBe(COLLISION))
 
-      await user.click(screen.getByRole('button', { name: 'Open menu' }))
+      await user.click(screen.getByRole('button', { name: 'moreActions:stations' }))
       await user.click(await screen.findByText('delete'))
       await user.click(screen.getByTestId('confirmButton'))
 
@@ -514,12 +774,12 @@ describe('ApiCallsTab', () => {
     it('clears the error when the change of the header is cancelled', async () => {
       const { user, getApiTokenNameError } = renderApiCallsTab({ apiCalls: [API_CALL], authentication: API_TOKEN })
       await openApiCall(user)
-      const headerName = screen.getByRole('textbox', { name: 'parameters.header name' })
+      const headerName = screen.getByRole('combobox', { name: 'parameters.header name' })
       await user.clear(headerName)
       await user.type(headerName, 'X-API-Key')
       await waitFor(() => expect(getApiTokenNameError()).toBe(COLLISION))
 
-      await user.click(screen.getByRole('button', { name: 'cancel' }))
+      await user.click(screen.getByRole('button', { name: 'discard' }))
 
       await waitFor(() => expect(getApiTokenNameError()).toBeUndefined())
     })
@@ -528,7 +788,7 @@ describe('ApiCallsTab', () => {
   it('deletes the API call after confirmation', async () => {
     const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [API_CALL] })
 
-    await user.click(screen.getByRole('button', { name: 'Open menu' }))
+    await user.click(screen.getByRole('button', { name: 'moreActions:stations' }))
     await user.click(await screen.findByText('delete'))
     expect(screen.getByText('delete.description:stations')).toBeInTheDocument()
     await user.click(screen.getByTestId('confirmButton'))
@@ -540,7 +800,7 @@ describe('ApiCallsTab', () => {
   it('keeps the API call when the deletion is cancelled', async () => {
     const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [API_CALL] })
 
-    await user.click(screen.getByRole('button', { name: 'Open menu' }))
+    await user.click(screen.getByRole('button', { name: 'moreActions:stations' }))
     await user.click(await screen.findByText('delete'))
     await user.click(screen.getByTestId('discardButton'))
 
@@ -564,7 +824,7 @@ describe('ApiCallsTab', () => {
   ])('allows no changes when %s', async (_name, options) => {
     const { user } = renderApiCallsTab({ apiCalls: [API_CALL], ...options })
 
-    expect(screen.queryByRole('button', { name: 'Open menu' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'moreActions:stations' })).not.toBeInTheDocument()
     await openApiCall(user)
 
     const inputs = screen.getAllByRole('textbox')
@@ -574,7 +834,7 @@ describe('ApiCallsTab', () => {
     const parameterInputs = inputs.filter(input => input !== pathInput && input !== nameInput)
     parameterInputs.forEach(input => expect(input).toHaveClass(...DISABLED_INPUT_CLASSES))
     expect(pathInput).toHaveClass('disabled:opacity-100')
-    expect(screen.getByRole('group')).toHaveClass('h-12', 'border-transparent', 'shadow-none')
+    expect(pathInput.closest('[data-slot="input-group"]')).toHaveClass('h-12', 'border-transparent', 'shadow-none')
     expect(nameInput).toHaveClass(...DISABLED_INPUT_CLASSES_WITHOUT_HEIGHT, 'h-12', 'disabled:h-12')
     expect(nameInput).not.toHaveClass('disabled:h-9')
     expect(screen.queryByRole('button', { name: 'parameters.addQuery' })).not.toBeInTheDocument()
@@ -680,7 +940,7 @@ describe('ApiCallsTab', () => {
 
       await user.type(screen.getByRole('textbox', { name: /^pageSize\.label/ }), '0')
       await user.click(screen.getByRole('checkbox', { name: 'enable' }))
-      await user.click(screen.getByRole('button', { name: 'cancel' }))
+      await user.click(screen.getByRole('button', { name: 'discard' }))
 
       expect(getApiCalls()).toEqual([apiCall])
     })
@@ -905,7 +1165,7 @@ describe('ApiCallsTab', () => {
         await openPagination(user, 'type.cursor')
         await selectOption(user, /^cursorIn\.label/, 'cursorIn.header')
         await user.type(screen.getByRole('textbox', { name: /^cursorParameter\.label/ }), 'cursor')
-        const headerName = screen.getByRole('textbox', { name: 'parameters.header name' })
+        const headerName = screen.getByRole('combobox', { name: 'parameters.header name' })
 
         await user.clear(headerName)
         await user.type(headerName, 'Cursor')

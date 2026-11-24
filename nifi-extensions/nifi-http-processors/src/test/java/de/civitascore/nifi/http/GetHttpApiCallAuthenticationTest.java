@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Base64;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -488,6 +489,29 @@ class GetHttpApiCallAuthenticationTest {
       assertEquals(2, token.requests().size());
       assertEquals(List.of("Bearer at-1", "Bearer at-1", "Bearer at-2"), authorizations(api));
       assertTrue(runner.getLogger().getErrorMessages().isEmpty());
+    }
+  }
+
+  @Test
+  void a401WithAKeptTokenSendsTheBodyAgainInTheNextAttempt() throws InitializationException {
+    try (ApiEndpoint token = tokenEndpoint(token("at-1", EXPIRES_IN), token("at-2", EXPIRES_IN));
+        ApiEndpoint api =
+            ApiEndpoint.answeringInTurnOverTls(
+                tls.server(), Response.json(EMPTY), Response.status(401), Response.json(EMPTY))) {
+      TestRunner runner = oauth2Runner(api, token);
+      runner.setProperty(
+          GetHttpApiCall.API_CALL,
+          "{\"name\":\"Stations\",\"method\":\"POST\",\"path\":\"/stations\","
+              + "\"body\":\"{\\\"status\\\":\\\"active\\\"}\"}");
+
+      runner.run(1, false, true);
+      runner.run(1, true, false);
+
+      runner.assertAllFlowFilesTransferred(GetHttpApiCall.SUCCESS, 2);
+      assertEquals(List.of("Bearer at-1", "Bearer at-1", "Bearer at-2"), authorizations(api));
+      assertEquals(
+          Collections.nCopies(3, "{\"status\":\"active\"}"),
+          api.requests().stream().map(ApiEndpoint.Request::body).toList());
     }
   }
 

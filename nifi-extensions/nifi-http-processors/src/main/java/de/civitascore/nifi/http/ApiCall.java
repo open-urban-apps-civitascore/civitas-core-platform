@@ -17,6 +17,7 @@ import java.util.Optional;
  *
  * @param queryParameters in the order the request sends them, repeated names included
  * @param headers in the order the request sends them
+ * @param body sent as UTF-8 with every request of a run; empty for none
  * @param entriesPath where each response holds its records; empty when the response holds them as
  *     {@link Pagination#shape()} says
  */
@@ -26,6 +27,7 @@ record ApiCall(
     String path,
     List<Parameter> queryParameters,
     List<Parameter> headers,
+    Optional<String> body,
     Optional<JsonPath> entriesPath,
     Pagination pagination) {
 

@@ -31,6 +31,7 @@
     "loadingItems": "Loading {item} ...",
     "form": "Form",
     "actions": {
+      "discard": "Discard",
       "submit": "Save",
       "apply": "Apply",
       "close": "Close",
@@ -1038,11 +1039,14 @@
       "invalidHeaderName": "Allowed in the header name: a–z A–Z 0–9 and ! # $ % & ' * + - . ^ _ ` | ~. No spaces.",
       "credentialHeader": "Use the authentication for credentials.",
       "headerValueLineBreak": "The header value must not contain a line break.",
+      "bodyMax": "The body must have at most 65,536 characters.",
+      "contentTypeRequired": "The Content-Type header is missing or has no value.",
+      "contentTypeDuplicate": "The Content-Type header must occur only once.",
       "pageNumberInteger": "Enter a whole number of 0 or more.",
       "pageNumberMax": "Enter a number up to 2147483647.",
       "pageSizeMin": "The page size must be at least 1.",
       "endPageBeforeStartPage": "The end page must not be lower than the start page.",
-      "clientHeader": "Connection, Content-Length, Expect, Host and Upgrade are not allowed.",
+      "clientHeader": "Connection, Content-Length, Expect, Host, Keep-Alive, Proxy-Connection, TE, Trailer, Transfer-Encoding and Upgrade are not allowed.",
       "invalidCursorPath": "Start with $ and use only names and array positions, e.g. $.next_cursor, $.data[0].id or $['next cursor'].",
       "invalidCountPath": "Start with $ and use only names and array positions, e.g. $.meta.count, $.data or $['total count'].",
       "paginationQueryDuplicate": "A query parameter already has this name.",
@@ -1111,6 +1115,7 @@
       "unnamed": "Unnamed API call",
       "collapseAll": "Collapse all",
       "expandAll": "Expand all",
+      "moreActions": "More actions for {name}",
       "request": {
         "title": "Request",
         "question": "Which endpoint should be called?"
@@ -1134,6 +1139,11 @@
         "name": "Name",
         "value": "Value",
         "remove": "Remove"
+      },
+      "body": {
+        "label": "Body",
+        "hint": "Needs a Content-Type header. Stored unencrypted. Use the authentication for credentials.",
+        "contentTypeMissing": "The Content-Type header is missing."
       },
       "delete": {
         "title": "Delete API call?",
@@ -1322,9 +1332,13 @@
         "incompleteHint": "Fill in all required fields to test the connection.",
         "httpIncompleteHint": "Fill in all required fields in the \"Connector\" and \"API calls\" tabs to test the connection.",
         "invalidHint": "The configuration contains invalid values. Also check the API calls.",
+        "contentTypeMissingHint": "An API call with a body needs a Content-Type header. Add it in the \"API calls\" tab to test the connection.",
         "connecting": "Connecting…",
         "outdatedPending": "The configuration was changed. The running connection test will be discarded. You can test again afterwards.",
         "testAgain": "Test again",
+        "apiCallMenu": "Choose the API call to test",
+        "singleApiCall": "Test a single API call",
+        "changesData": "changes data",
         "success": "Connection established successfully",
         "failure": "Connection failed",
         "cause": "Cause:",
@@ -1692,7 +1706,9 @@
       "outputStatus": "Output Data structure status"
     },
     "entitySelector": {
-      "errorLoading": "Error loading entities"
+      "clearSelection": "Clear selection",
+      "errorLoading": "Error loading entities",
+      "selectEntity": "Select"
     },
     "validation": {
       "results": "Validation Results",

@@ -10,7 +10,7 @@ import { NoDataCard } from '@/components/no-data/no-data-card/NoDataCard'
 import { SubHeader } from '@/components/page-header/sub-header/SubHeader'
 import { InfoBox } from '@/components/text-box/TextBox'
 import { Button } from '@/components/ui/button'
-import { EMPTY_PAGINATION, MAX_HTTP_API_CALLS } from '@/const/connectors'
+import { EMPTY_PAGINATION, HTTP_METHODS, MAX_HTTP_API_CALLS } from '@/const/connectors'
 import { DatasourceFormDraft } from '@/types/datasources'
 import {
   ApiCallSection,
@@ -25,9 +25,11 @@ import { ApiCallItem } from './ApiCallItem'
 
 const EMPTY_API_CALL: HttpApiCallForm = {
   name: '',
+  method: HTTP_METHODS.GET,
   path: '',
   queryParameters: [],
   headers: [],
+  body: '',
   pagination: EMPTY_PAGINATION,
 }
 

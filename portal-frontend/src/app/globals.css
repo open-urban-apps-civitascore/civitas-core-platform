@@ -43,6 +43,21 @@
   --color-warn: var(--warn);
   --color-error: var(--error);
   --color-status-label: var(--status-label);
+  --color-method-get: var(--method-get);
+  --color-method-get-border: var(--method-get-border);
+  --color-method-get-foreground: var(--method-get-foreground);
+  --color-method-post: var(--method-post);
+  --color-method-post-border: var(--method-post-border);
+  --color-method-post-foreground: var(--method-post-foreground);
+  --color-method-put: var(--method-put);
+  --color-method-put-border: var(--method-put-border);
+  --color-method-put-foreground: var(--method-put-foreground);
+  --color-method-patch: var(--method-patch);
+  --color-method-patch-border: var(--method-patch-border);
+  --color-method-patch-foreground: var(--method-patch-foreground);
+  --color-method-delete: var(--method-delete);
+  --color-method-delete-border: var(--method-delete-border);
+  --color-method-delete-foreground: var(--method-delete-foreground);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -92,6 +107,22 @@
   --search-height: calc(--spacing(16));
   --segmented-control-bar-height: calc(--spacing(14));
   --status-label: oklch(90.196% 0.02539 233.145);
+  /* HTTP method badges: pastel fill, stronger border, dark text of the same hue. Not redefined for dark mode: the badge brings its own fill, so its text stays readable. */
+  --method-get: #c0e7ff;
+  --method-get-border: #8ec5f0;
+  --method-get-foreground: #004c7f;
+  --method-post: #b3efeb;
+  --method-post-border: #78cfcc;
+  --method-post-foreground: #005654;
+  --method-put: #ffd6ab;
+  --method-put-border: #f2ad70;
+  --method-put-foreground: #7d2a00;
+  --method-patch: #e8d7ff;
+  --method-patch-border: #c7b0f4;
+  --method-patch-foreground: #543183;
+  --method-delete: #ffd0ca;
+  --method-delete-border: #f7a59e;
+  --method-delete-foreground: #801e1f;
 }
 
 .dark {

@@ -276,18 +276,67 @@ describe('useDatasourceForm with an HTTP connector', () => {
     const connector = await submitAfter(form =>
       form.setValue(
         'configuration.apiCalls',
-        [{ name: '', path: '/stations', queryParameters: [], headers: [], pagination: EMPTY_PAGINATION }],
+        [
+          {
+            name: '',
+            method: 'GET',
+            path: '/stations',
+            queryParameters: [],
+            headers: [],
+            body: '',
+            pagination: EMPTY_PAGINATION,
+          },
+        ],
         { shouldDirty: true },
       ),
     )
 
     expect(connector.apiCalls).toEqual([
-      { name: '', path: '/stations', queryParameters: [], headers: [], pagination: null },
+      { name: '', method: 'GET', path: '/stations', queryParameters: [], headers: [], body: '', pagination: null },
+    ])
+  })
+
+  it('saves a draft with a POST call and its body, without a Content-Type', async () => {
+    const connector = await submitAfter(form =>
+      form.setValue(
+        'configuration.apiCalls',
+        [
+          {
+            name: 'Search stations',
+            method: 'POST',
+            path: '/stations/search',
+            queryParameters: [],
+            headers: [],
+            body: 'status=active',
+            pagination: EMPTY_PAGINATION,
+          },
+        ],
+        { shouldDirty: true },
+      ),
+    )
+
+    expect(connector.apiCalls).toEqual([
+      {
+        name: 'Search stations',
+        method: 'POST',
+        path: '/stations/search',
+        queryParameters: [],
+        headers: [],
+        body: 'status=active',
+        pagination: null,
+      },
     ])
   })
 
   describe('isFormDirty', () => {
-    const API_CALL = { name: 'Get all stations', path: '/stations', queryParameters: [], headers: [] }
+    const API_CALL = {
+      name: 'Get all stations',
+      method: 'GET' as const,
+      path: '/stations',
+      queryParameters: [],
+      headers: [],
+      body: '',
+    }
 
     it('is false without changes', () => {
       const { result } = renderDatasourceForm(createHttpDatasource())
@@ -395,7 +444,17 @@ describe('useDatasourceForm with an HTTP connector', () => {
       connectorType: 'HTTP',
       baseUrl: 'https://api.example.org/v2',
       authentication: { type: 'BASIC', username: 'reader', password: '********' },
-      apiCalls: [{ name: 'Get all stations', path: '/stations', queryParameters: [], headers: [], pagination: null }],
+      apiCalls: [
+        {
+          name: 'Get all stations',
+          method: 'GET',
+          path: '/stations',
+          queryParameters: [],
+          headers: [],
+          body: '',
+          pagination: null,
+        },
+      ],
     })
   })
 

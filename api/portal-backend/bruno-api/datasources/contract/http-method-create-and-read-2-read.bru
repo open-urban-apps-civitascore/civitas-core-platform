@@ -1,0 +1,27 @@
+meta {
+  name: Contract HTTP — method create + read (2/3 read)
+  type: http
+  seq: 144
+}
+
+get {
+  url: {{baseUrl}}/datasources/{{contractHttpMethodId}}
+  body: none
+  auth: inherit
+}
+
+
+tests {
+  test("Status is 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("Method and body read back as sent", function() {
+    expect(res.body.connector.apiCalls[0].method).to.equal("POST");
+    expect(res.body.connector.apiCalls[0].body).to.equal("{\"status\": \"active\"}");
+    expect(res.body.connector.apiCalls[1].method).to.equal("DELETE");
+  });
+  test("An unset method reads GET, and a blank body reads null", function() {
+    expect(res.body.connector.apiCalls[2].method).to.equal("GET");
+    expect(res.body.connector.apiCalls[2].body).to.equal(null);
+  });
+}

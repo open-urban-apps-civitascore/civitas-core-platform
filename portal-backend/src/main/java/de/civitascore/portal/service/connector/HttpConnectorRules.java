@@ -28,9 +28,23 @@ public class HttpConnectorRules implements ConnectorRules {
   private static final Set<String> CREDENTIAL_HEADERS =
       Set.of("authorization", "proxy-authorization", "cookie");
 
-  /** The headers the JDK HTTP client of the NiFi processor sets itself and refuses to take. */
+  /**
+   * The headers that control the connection and the message framing. The HTTP client sets them, and
+   * a user-set Transfer-Encoding next to the client's Content-Length would let a body hold a second
+   * request.
+   */
   private static final Set<String> CLIENT_HEADERS =
-      Set.of("connection", "content-length", "expect", "host", "upgrade");
+      Set.of(
+          "connection",
+          "content-length",
+          "expect",
+          "host",
+          "keep-alive",
+          "proxy-connection",
+          "te",
+          "trailer",
+          "transfer-encoding",
+          "upgrade");
 
   @Override
   public ConnectorType connectorType() {
@@ -60,6 +74,14 @@ public class HttpConnectorRules implements ConnectorRules {
                 apiCallPath + ".name", "'name' must be unique among the API calls"));
       }
       addHeaderNameViolations(apiCall.headers(), apiCallPath, violations);
+      if (apiCall.body() != null && !apiCall.method().allowsBody()) {
+        violations.add(
+            ConnectorViolation.at(
+                apiCallPath + ".body", "'body' is allowed only with POST, PATCH or PUT"));
+      }
+      if (stage == ConnectorValidator.Stage.RELEASE && apiCall.body() != null) {
+        addContentTypeViolation(apiCall.headers(), apiCallPath, violations);
+      }
       if (apiCall.pagination() != null) {
         addPaginationViolations(apiCall, apiCallPath + ".pagination", stage, violations);
       }
@@ -245,6 +267,31 @@ public class HttpConnectorRules implements ConnectorRules {
     }
   }
 
+  /**
+   * Without a Content-Type the processor sends none, and many APIs answer 415; two make the request
+   * ambiguous (RFC 9110, section 5.3).
+   */
+  private static void addContentTypeViolation(
+      List<Parameter> headers, String apiCallPath, List<ConnectorViolation> violations) {
+    List<Parameter> contentTypes =
+        headers == null
+            ? List.of()
+            : headers.stream()
+                .filter(header -> "content-type".equalsIgnoreCase(header.name()))
+                .toList();
+    if (contentTypes.size() > 1) {
+      violations.add(
+          ConnectorViolation.at(
+              apiCallPath + ".headers", "'headers' must hold one Content-Type with a 'body'"));
+    } else if (contentTypes.isEmpty()
+        || contentTypes.getFirst().value() == null
+        || contentTypes.getFirst().value().isBlank()) {
+      violations.add(
+          ConnectorViolation.at(
+              apiCallPath + ".headers", "'headers' must hold a Content-Type with a 'body'"));
+    }
+  }
+
   private static void addHeaderNameViolations(
       List<Parameter> headers, String apiCallPath, List<ConnectorViolation> violations) {
     if (headers == null) {
@@ -280,8 +327,9 @@ public class HttpConnectorRules implements ConnectorRules {
               path,
               "'"
                   + field
-                  + "' must not be Connection, Content-Length, Expect, Host or Upgrade; the"
-                  + " HTTP client sets it"));
+                  + "' must not be Connection, Content-Length, Expect, Host, Keep-Alive,"
+                  + " Proxy-Connection, TE, Trailer, Transfer-Encoding or Upgrade; the HTTP client"
+                  + " controls the connection"));
     }
   }
 }

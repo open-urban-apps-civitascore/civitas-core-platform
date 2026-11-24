@@ -45,10 +45,11 @@ import org.apache.nifi.web.client.provider.api.WebClientServiceProvider;
  * <p>It runs on the primary node alone, because each node of a cluster would call the API
  * otherwise, and one run at a time, so that two requests of one API call never overlap.
  */
-@Tags({"HTTP", "REST", "API", "GET", "source", "civitas"})
+@Tags({"HTTP", "REST", "API", "GET", "POST", "PATCH", "PUT", "DELETE", "source", "civitas"})
 @CapabilityDescription(
-    "Sends the HTTP GET request of one API call of an HTTP/REST Data source, one request for each"
-        + " page when the API call has a pagination. A 2xx response with records becomes a"
+    "Sends the HTTP request of one API call of an HTTP/REST Data source, one request for each"
+        + " page when the API call has a pagination. Each request uses the method and the body of"
+        + " the API call. A 2xx response with records becomes a"
         + " FlowFile on success. An error on any page discards the pages of the run before it: an"
         + " error that the next run cannot repair becomes a FlowFile on stop, any other error a"
         + " FlowFile on failure.")
@@ -127,8 +128,8 @@ public class GetHttpApiCall extends AbstractProcessor {
           .name("API Call")
           .displayName("API Call")
           .description(
-              "The API call as JSON: name, method, path, queryParameters, headers, entriesPath and"
-                  + " pagination.")
+              "The API call as JSON: name, method, path, queryParameters, headers, body,"
+                  + " entriesPath and pagination.")
           .required(true)
           .addValidator(StandardValidators.NON_BLANK_VALIDATOR)
           .build();
