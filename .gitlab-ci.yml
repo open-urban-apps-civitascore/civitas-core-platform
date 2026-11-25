@@ -44,6 +44,9 @@ include:
         - api/portal-backend/bruno-api/**/*
         - dev-environment/ci/**/*
         - dev-environment/apisix/**/*
+        - dev-environment/ngsi-ld/**/*
+        - scorpio/**/*
+        - apisix-plugins/**/*
         - .gitlab-ci.yml
         - .gitlab/ci/docker.yml
         - .gitlab/ci/maven.yml

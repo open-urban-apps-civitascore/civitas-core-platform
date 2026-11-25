@@ -1,0 +1,131 @@
+# ============================================================
+# CIVITAS CORE Platform — CI: NGSI-LD part of the Bruno API test stack
+# ============================================================
+# Added to docker-compose.api-test.yml by .gitlab/ci/scripts/api-test-stack.sh when
+# API_TEST_NGSILD=true (job api-test-backend). The services and settings follow
+# dev-environment/ngsi-ld/docker-compose.yml and dev-environment/apps/docker-compose.yml; the files
+# are baked into the images, because the CI daemon (Docker-in-Docker) has no host bind mounts.
+# Scorpio is the image of scorpio/ of this commit: api-test-stack.sh sets SCORPIO_IMAGE.
+# ============================================================
+
+services:
+  ngsild-db:
+    build:
+      context: ../ngsi-ld/initdb
+      dockerfile_inline: |
+        FROM imresamu/postgis:17-3.5@sha256:35fe7dceda62bfe7d2965b0ba78d915ff9f901b5e0466d633ecc58421b5b5210
+        COPY 01-scorpio.sql /docker-entrypoint-initdb.d/
+    environment:
+      POSTGRES_DB: ngb
+      POSTGRES_USER: ngb
+      POSTGRES_PASSWORD: ngb
+    healthcheck:
+      # Over TCP: the socket answers already while the init scripts run.
+      test: ["CMD-SHELL", "pg_isready -h localhost -d ngb -U ngb"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks:
+      default:
+        aliases:
+          - civitas-ngsild-db
+
+  scorpio:
+    # Set by api_test_scorpio_image in .gitlab/ci/scripts/api-test-stack.sh.
+    image: ${SCORPIO_IMAGE:-scorpio-api-test}
+    environment:
+      DBHOST: civitas-ngsild-db
+      DBUSER: scorpio
+      DBPASS: scorpio
+      DBNAME: ngb
+      SCORPIO_TENANT_ISOLATION: schema
+      BUSHOST: kafka
+      BUSPORT: "29092"
+      # Must match history_enabled of the ngsi-ld-guard metadata (apisix/seed-routes.sh) and
+      # NGSILD_HISTORY_ENABLED of the config adapter.
+      SCORPIO_HISTORY_AUTORECORDING: "true"
+      SCORPIO_TOPICS_ENTITY: civitas.scorpio.ENTITY
+      SCORPIO_TOPICS_REGISTRY: civitas.scorpio.REGISTRY
+      SCORPIO_TOPICS_TEMPORAL: civitas.scorpio.TEMPORAL
+      SCORPIO_TOPICS_SUBALIVE: civitas.scorpio.SUB_ALIVE
+      SCORPIO_TOPICS_SUBSYNC: civitas.scorpio.SUB_SYNC
+      SCORPIO_TOPICS_HISTSYNC: civitas.scorpio.HIST_SUB_SYNC
+    depends_on:
+      ngsild-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    # No healthcheck: the image is distroless. The Bruno folder dataset-saga-ngsild waits for
+    # /q/health/ready before its first request.
+    networks:
+      default:
+        aliases:
+          - civitas-scorpio
+
+  ngsild-contexts:
+    build:
+      context: ../ngsi-ld/context-backend
+      dockerfile_inline: |
+        FROM nginxinc/nginx-unprivileged:1.30.6@sha256:ec0f7ecb1fbd84959ac114e65fb36074ffc97d4d51db0f18ee925162d889dcef
+        COPY nginx.conf /etc/nginx/nginx.conf
+        # DEV ONLY credentials, the same as in the dev environment.
+        COPY htpasswd /etc/nginx/auth/htpasswd
+        USER root
+        RUN mkdir -p /data && chown 101:101 /data
+        USER 101
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    volumes:
+      # Docker fills the new volume from /data of the image, with its owner.
+      - ngsild_contexts_data:/data
+    healthcheck:
+      # The root of the read listener is 404 by design; curl without -f only checks that nginx answers.
+      test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://localhost:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      default:
+        aliases:
+          - civitas-ngsild-contexts
+
+  config-adapter:
+    environment:
+      NGSILD_SCORPIO_URL: http://civitas-scorpio:9090
+      NGSILD_HISTORY_ENABLED: "true"
+      NGSILD_CONTEXT_STORE_URL: http://civitas-ngsild-contexts:8081
+      NGSILD_CONTEXT_STORE_USERNAME: config-adapter-ngsild
+      NGSILD_CONTEXT_STORE_PASSWORD: dev-only-context-store-password
+      NGSILD_CONTEXT_RECONCILE_GRACE: PT5M
+      APISIX_NGSILD_BROKER_URL: http://civitas-scorpio:9090
+      APISIX_NGSILD_CONTEXT_INTERNAL_BASE: http://civitas-ngsild-contexts:8080
+      NIFI_NGSILD_BROKER_URL: http://civitas-scorpio:9090
+      NIFI_NGSILD_CONTEXT_INTERNAL_BASE: http://civitas-ngsild-contexts:8080
+    depends_on:
+      ngsild-contexts:
+        condition: service_healthy
+
+  portal-backend:
+    environment:
+      CIVITAS_NGSILD_ENABLED: "true"
+
+  # The NGSI-LD config adapter reads the Dataset state and the user context under this name.
+  authz-repository:
+    networks:
+      default:
+        aliases:
+          - civitas-authz-repository
+
+  # Target of NGSI-LD notifications: the portal rejects single-label hosts in the allowlist.
+  wiremock:
+    networks:
+      default:
+        aliases:
+          - hook.example.test
+
+volumes:
+  ngsild_contexts_data:

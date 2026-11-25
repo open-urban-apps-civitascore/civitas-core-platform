@@ -1271,9 +1271,9 @@ of Datasets, patches of a third-party component).
 | AC | Level | Note |
 |---|---|---|
 | AC-1, AC-2 | Helm template tests, manual UAT; Scorpio: two tenants in one database, user without `CREATEDB` | Default values; database only from values |
-| AC-3, AC-4 | Integration (portal-backend), smoke | |
+| AC-3, AC-4 | Integration (portal-backend), Bruno `dataset-saga-ngsild` (AC-3) | |
 | AC-5, AC-6 | Unit (processor: tenant header, ID rule C1), integration (NiFi in dev environment) | |
-| AC-7 to AC-13, AC-39 to AC-41 | Unit (Rego: `frost_server` mapping; Lua: tenant header set and overwritten, parser, OPA call and fail closed), integration (APISIX + Scorpio in dev environment, two Datasets), E2E | Isolation of two Datasets in the smoke test |
+| AC-7 to AC-13, AC-39 to AC-41 | Unit (Rego: `frost_server` mapping; Lua: tenant header set and overwritten, parser, OPA call and fail closed), integration (APISIX + Scorpio in the CI API test stack, two Datasets), E2E | Isolation of two Datasets in the Bruno folder `dataset-saga-ngsild` |
 | AC-14 to AC-20, AC-43, AC-50, AC-51 | Unit (Rego: validation rules, switch labels; Lua: parser, values against C4, checks against the types of the request context for `/attrs`; schema generator in Java), integration, E2E | Allowed and blocked for each Payload Permission and each switch |
 | AC-21 to AC-23 | Integration, E2E | History on and off |
 | AC-24 to AC-32, AC-44, AC-55, AC-56 | Unit (Rego: owner, manager, allowlist, lifetime, switch label; Lua: subscription ID), integration, E2E | Manager allowed and blocked; anonymous allowed and blocked |
@@ -1383,14 +1383,14 @@ TR-03187 level 1: W-1, W-3, W-12, W-16, AR-16.
 
 | AC / rule | Level | Note |
 |---|---|---|
-| AC-3 | Unit (plugin: own ID, foreign ID, unknown ID), Rego (allowed and blocked: READ, no READ, anonymous on open and not open data), smoke (context through the named API) | |
-| AC-4 | Unit (portal-backend: no document for a DRAFT version), smoke | |
-| Deny route (D7) | Smoke test, Helm template test | `/v1/contexts/*` 404 with and without login |
+| AC-3 | Unit (plugin: own ID, foreign ID, unknown ID), Rego (allowed and blocked: READ, no READ, anonymous on open and not open data), Bruno `dataset-saga-ngsild` (context through the named API) | |
+| AC-4 | Unit (portal-backend: no document for a DRAFT version) | |
+| Deny route (D7) | Bruno `dataset-saga-ngsild`, Helm template test | `/v1/contexts/*` 404 with and without login |
 | D2 IRIs | Unit (`NgsiLdContextService`), integration | Same IRIs for 1.0 and 1.1 of one Data structure; no API base URL in the document |
 | Context rewrite | Unit (plugin) | A notification URL with the public base is not rewritten |
 | D6 | Unit and integration (portal-backend), frontend unit | Same type and same version: allowed; same type and other version: 409; two Pipelines with own nodes of one type: allowed |
-| AC-47 | Unit (`EntityMapper`, `NgsiLdSinkStage`), smoke | `dateObserved` stays; `observedAt` on every attribute; `+02:00` → UTC |
-| AC-48 | Unit, smoke | No `dateObserved` value, no `dateObserved` attribute, `dateObserved` without format `date-time`: no `observedAt`, record stored |
+| AC-47 | Unit (`EntityMapper`, `NgsiLdSinkStage`), Bruno `dataset-saga-ngsild` | `dateObserved` stays; `observedAt` on every attribute; `+02:00` → UTC |
+| AC-48 | Unit, Bruno `dataset-saga-ngsild` (no `dateObserved` value) | No `dateObserved` value, no `dateObserved` attribute, `dateObserved` without format `date-time`: no `observedAt`, record stored |
 | Invalid `dateObserved` | Unit | Record to failure with the reason; the other records of the batch are written |
 | D4 | Unit (`EntityMapper` for ready entities, plugin) | Own `observedAt` kept, not added, not converted |
 
@@ -1415,7 +1415,7 @@ Input: D11 to D17 (Decision log).
 | config-adapter | `config-adapter-flowable` (`dataset-create.bpmn`) | The NGSI-LD steps `PROVISION` and `PRUNE` come before `CREATE_ROUTE` (D13). Compensation of `PROVISION`: delete the folder |
 | config-adapter | `config-adapter-apisix` (C3), `config-adapter-nifi` (sink stage) | The internal context URL contains the Dataset folder: `<read base>/<datasetId>/<URN>:<type>` |
 | apisix | `ngsi-ld-guard` | `serve_context` reads the document from the read listener (internal URL of C3). A 404 for an ID that C3 names is a fault of the backend: answer 502 and log an error (D14) |
-| dev-environment | `ngsi-ld/docker-compose.yml`, `apps/docker-compose.yml`, `smoke-test.sh` | NGINX context backend with the same configuration; context base values; smoke test checks the folder after release and unrelease |
+| dev-environment | `ngsi-ld/docker-compose.yml`, `apps/docker-compose.yml`, `ci/docker-compose.api-test.ngsild.yml` | NGINX context backend with the same configuration; context base values; the Bruno folder `dataset-saga-ngsild` checks the folder after release and unrelease |
 
 #### Contracts
 
@@ -1491,12 +1491,12 @@ sequenceDiagram
 
 | What | Level |
 |---|---|
-| AC-3, AC-12 | Smoke test against the context backend |
+| AC-3, AC-12 | Bruno `dataset-saga-ngsild` against the context backend (AC-3), unit (AC-12) |
 | AC-4 | Unit (portal-backend: no document for a DRAFT version in the payload); plugin: ID not in C3 → 404 |
-| C12 read listener | Smoke and Helm policy test: GET allowed; PUT, DELETE and listing blocked |
+| C12 read listener | Bruno `dataset-saga-ngsild` and Helm policy test: GET allowed; PUT, DELETE and listing blocked |
 | C12 write listener | Integration (adapter context client against NGINX in Testcontainers): with credentials allowed, without or with wrong credentials 401; NetworkPolicy test: another pod blocked |
 | D13 release order | Unit (BPMN): failed write → release fails, compensation deletes the folder, no route |
-| Unrelease, delete | Unit and smoke: folder gone after unrelease and after delete |
+| Unrelease, delete | Unit and Bruno `dataset-saga-ngsild`: folder gone after unrelease and after delete |
 | D14, D21 RECONCILE | Unit: folder of a Dataset that is not released or unknown → deleted; released → kept, and its tenant visited |
 | D17 grace period | Unit: folder of a Dataset that is not released, younger than the grace period → kept; older → deleted; no modification time → kept; setting missing → `PT5M` |
 | D14 plugin | Unit: backend 404 for an ID in C3 → 502 and error log |
@@ -1510,8 +1510,9 @@ sequenceDiagram
 ## 12. Implementation notes
 
 Branch `feat/ngsi-ld-schema-per-tenant` of civitas-core-platform. All work
-items #2542 to #2548 are built together in this branch. Integration test:
-`dev-environment/ngsi-ld/smoke-test.sh` (two Datasets).
+items #2542 to #2548 are built together in this branch. Integration test: the
+Bruno folder `api/portal-backend/bruno-api/dataset-saga-ngsild` in the CI job
+`api-test-backend` (two Datasets).
 
 ### Scorpio image (all work items)
 
@@ -1638,8 +1639,10 @@ Not verified in this design yet. `/verify` must cover:
 - Subscriptions over unrelease and release (AC-33, AC-34), deletion on loss of
   rights, end of open data and switch off (AC-35, AC-36, AC-56), `timeInterval`
   rejected (D22).
-- The smoke test `dev-environment/ngsi-ld/smoke-test.sh` against the dev
-  environment, and the Rego, Lua and Java tests.
+- The Bruno folder `dataset-saga-ngsild` in the CI job `api-test-backend`, and
+  the Rego, Lua and Java tests. The switches at a new release (AC-50, AC-55,
+  AC-56), the allowlist pruning and a slug change have unit tests against a
+  fake broker only.
 
 ## 14. Delivery
 

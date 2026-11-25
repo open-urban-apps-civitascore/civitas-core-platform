@@ -1,0 +1,17 @@
+meta {
+  name: 9c. Context backend: the read listener has no listing
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{ngsildContextsReadUrl}}/
+  body: none
+  auth: none
+}
+
+tests {
+  test("Answered 404 (C12)", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+}

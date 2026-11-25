@@ -1,0 +1,30 @@
+meta {
+  name: 10g. API: anonymous write on open data
+  type: http
+  seq: 28
+}
+
+post {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildP}}/ngsi-ld/ngsi-ld/v1/entities
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/ld+json
+}
+
+body:json {
+  {
+    "id": "urn:ngsi-ld:WeatherObserved:anonymous",
+    "type": "WeatherObserved",
+    "temperature": { "type": "Property", "value": 1 },
+    "@context": "{{ngsildCtxWeather}}"
+  }
+}
+
+tests {
+  test("Anonymous write denied: open data is read only", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

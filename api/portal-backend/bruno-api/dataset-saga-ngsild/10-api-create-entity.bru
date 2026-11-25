@@ -1,0 +1,44 @@
+meta {
+  name: 10. API: create an entity in P
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildP}}/ngsi-ld/ngsi-ld/v1/entities
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/ld+json
+}
+
+body:json {
+  {
+    "id": "urn:ngsi-ld:WeatherObserved:api-1",
+    "type": "WeatherObserved",
+    "temperature": {
+      "type": "Property",
+      "value": 19.5,
+      "observedAt": "2026-10-13T11:00:00Z"
+    },
+    "location": {
+      "type": "GeoProperty",
+      "value": {
+        "type": "Point",
+        "coordinates": [
+          7.6,
+          51.9
+        ]
+      }
+    },
+    "@context": "{{ngsildCtxWeather}}"
+  }
+}
+
+tests {
+  test("Valid entity created", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

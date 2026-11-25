@@ -1,0 +1,35 @@
+meta {
+  name: 6. Create the Mapping to ParkingSpot
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/datasets/{{ngsildP}}/mappings
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "title": "Parking source to ParkingSpot",
+    "source": "{{ngsildParkingSourceUrn}}",
+    "target": "{{ngsildParkingUrn}}",
+    "fields": {
+      "$.id": "$.spot_no",
+      "$.name": "$.label",
+      "$.occupancy": "$.state"
+    },
+    "positions": {}
+  }
+}
+
+script:post-response {
+  if (res.body && res.body.versionedUrn) bru.setVar('ngsildMappingUrn', res.body.versionedUrn);
+}
+
+tests {
+  test("Mapping created", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

@@ -1,0 +1,34 @@
+meta {
+  name: 10e. API: the same ID in W
+  type: http
+  seq: 26
+}
+
+post {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildW}}/ngsi-ld/ngsi-ld/v1/entities
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/ld+json
+}
+
+body:json {
+  {
+    "id": "urn:ngsi-ld:WeatherObserved:api-1",
+    "type": "WeatherObserved",
+    "temperature": {
+      "type": "Property",
+      "value": 5,
+      "observedAt": "2026-10-13T11:00:00Z"
+    },
+    "@context": "{{ngsildCtxWeatherW}}"
+  }
+}
+
+tests {
+  test("Entity with the same ID created in W", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

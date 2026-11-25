@@ -1,0 +1,44 @@
+meta {
+  name: 11i. Temporal API: values by the time of observation
+  type: http
+  seq: 39
+}
+
+get {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildP}}/ngsi-ld/ngsi-ld/v1/temporal/entities?type=WeatherObserved&timerel=between&timeAt=2026-10-13T10:15:00Z&endTimeAt=2026-10-13T10:45:00Z
+  body: none
+  auth: none
+}
+
+headers {
+  Link: <{{ngsildCtxWeather}}>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+}
+
+script:pre-request {
+  const axios = require('axios');
+  // Scorpio writes the history in a flush about every 10 s: poll until it has station-3, at most 2 minutes.
+  const url = `${bru.getEnvVar('apisixApiUrl')}/v1/datasets/${bru.getVar('ngsildP')}/ngsi-ld/ngsi-ld/v1/temporal/entities`
+    + '?type=WeatherObserved&timerel=between&timeAt=2026-10-13T10:15:00Z&endTimeAt=2026-10-13T10:45:00Z';
+  const headers = { Link: `<${bru.getVar('ngsildCtxWeather')}>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"` };
+  for (let i = 0; i < 60; i++) {
+    try {
+      const r = await axios.get(url, { headers });
+      if (Array.isArray(r.data) && r.data.some(e => e.id === 'urn:ngsi-ld:WeatherObserved:station-3')) break;
+    } catch (e) { /* not ready yet */ }
+    await new Promise(r => setTimeout(r, 2000));
+  }
+}
+
+tests {
+  const stations = body => (Array.isArray(body) ? body : []).map(e => e.id)
+    .filter(id => id.startsWith('urn:ngsi-ld:WeatherObserved:station-')).sort();
+  test("timerel=between finds the value by its observedAt", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(stations(res.body)).to.deep.equal(['urn:ngsi-ld:WeatherObserved:station-3']);
+  });
+}
+
+docs {
+  Without `timeproperty` a temporal query uses `observedAt` (ETSI GS CIM 009, temporal query
+  language). station-3 was observed at 10:30Z (12:30+02:00); the other stations at 10:00Z or never.
+}

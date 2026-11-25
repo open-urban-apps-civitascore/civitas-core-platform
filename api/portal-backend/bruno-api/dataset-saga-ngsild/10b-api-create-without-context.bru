@@ -1,0 +1,32 @@
+meta {
+  name: 10b. API: create an entity without @context
+  type: http
+  seq: 23
+}
+
+post {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildP}}/ngsi-ld/ngsi-ld/v1/entities
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/ld+json
+}
+
+body:json {
+  {
+    "id": "urn:ngsi-ld:WeatherObserved:noctx",
+    "type": "WeatherObserved",
+    "temperature": {
+      "type": "Property",
+      "value": 3
+    }
+  }
+}
+
+tests {
+  test("Write without @context accepted (AC-43)", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

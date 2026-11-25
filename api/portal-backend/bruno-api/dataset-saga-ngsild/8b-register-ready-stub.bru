@@ -1,0 +1,62 @@
+meta {
+  name: 8b. Register the ready entities with the @context of P
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{wiremockUrl}}/__admin/mappings/import
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "mappings": [
+      {
+        "id": "5a9a3c1e-2564-4000-8000-000000000005",
+        "metadata": {
+          "suite": "dataset-saga-ngsild"
+        },
+        "request": {
+          "method": "GET",
+          "urlPath": "/dataset-saga-ngsild/ready"
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "jsonBody": [
+            {
+              "id": "urn:ngsi-ld:ParkingSpot:42",
+              "type": "ParkingSpot",
+              "totalSpotNumber": {
+                "type": "Property",
+                "value": 12
+              },
+              "@context": "{{ngsildCtxParkingP}}"
+            },
+            {
+              "id": "ready-1",
+              "type": "ParkingSpot",
+              "name": "Ost"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
+
+tests {
+  test("Ready stub registered with the public @context of ParkingSpot in P", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(bru.getVar('ngsildCtxParkingP')).to.include('ParkingSpot');
+  });
+}
+
+docs {
+  The public `@context` URL of ParkingSpot is read after the release. Until then the record of spot
+  42 names no `@context`; from the next run of the ready Pipeline on, it names the own one.
+}

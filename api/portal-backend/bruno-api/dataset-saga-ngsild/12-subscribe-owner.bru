@@ -1,0 +1,56 @@
+meta {
+  name: 12. Subscriptions: own subscription
+  type: http
+  seq: 41
+}
+
+post {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildP}}/ngsi-ld/ngsi-ld/v1/subscriptions
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/ld+json
+}
+
+body:json {
+  {
+    "type": "Subscription",
+    "entities": [
+      {
+        "type": "WeatherObserved",
+        "id": "urn:ngsi-ld:WeatherObserved:api-1"
+      }
+    ],
+    "notification": {
+      "format": "keyValues",
+      "endpoint": {
+        "uri": "http://hook.example.test:8080/dataset-saga-ngsild/hook/notify",
+        "accept": "application/json"
+      }
+    },
+    "@context": "{{ngsildCtxWeather}}"
+  }
+}
+
+script:post-response {
+  const location = res.getHeader('location') || '';
+  bru.setVar('ngsildSubscriptionId', location.split('/subscriptions/')[1] || '');
+}
+
+tests {
+  test("Own subscription created", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+
+  test("The subscription ID holds the owner", function() {
+    expect(bru.getVar('ngsildSubscriptionId')).to.match(/^urn:ngsi-ld:Subscription:[^:]+:.+/);
+  });
+}
+
+docs {
+  The subscriptions name one entity of P that only the API writes, so that the Pipelines, which
+  write every 10 s, send no notification. The target is WireMock (alias `hook.example.test`); its
+  request journal shows the notifications.
+}
