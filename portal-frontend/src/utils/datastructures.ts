@@ -21,7 +21,6 @@ import {
   Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
   DATASTRUCTURE_VERSION_ORIGINS,
-  DATASTRUCTURE_VERSION_TYPES,
   DatastructureFormData,
   DatastructuresListData,
   DatastructureStatusType,
@@ -33,7 +32,6 @@ import {
   type DatastructureVersionOriginInfo,
   DatastructureVersionPutData,
   DatastructureVersionSummary,
-  type DatastructureVersionType,
 } from '@/types/datastructures'
 import { logicalUrnOf } from '@/utils/coreUrn'
 import { isModelRootMissingError, isResourceInUseError, unreachableModelMembers } from '@/utils/errors'
@@ -82,7 +80,7 @@ export const mapDatastructuresApiToListData = (datastructures: Datastructure[]):
       description: datastructure.description || '-',
       status: null,
       versionNumber: highestVersion?.version ?? null,
-      type: highestVersion ? getDatastructureVersionType(highestVersion) : null,
+      type: datastructure.type,
       origin: highestVersion ? getDatastructureVersionOrigin(highestVersion) : null,
       inUse: datastructure.inUse,
       inUseByReleased: datastructure.inUseByReleased,
@@ -96,7 +94,7 @@ export const mapDatastructuresApiToListData = (datastructures: Datastructure[]):
         name: version.version ? `Version ${version.version}` : '-',
         description: version.description || '-',
         status: version.dataStructureVersionStatus,
-        type: getDatastructureVersionType(version),
+        type: datastructure.type,
         origin: getDatastructureVersionOrigin(version),
         inUse: version.inUse,
         inUseByReleased: version.inUseByReleased,
@@ -225,11 +223,6 @@ export const getDatastructureVersionHref = (datastructureId: string, versionId: 
   return `/datastructures/${datastructureId}?${params.toString()}`
 }
 
-// Until the backend delivers the type, every version is custom.
-export const getDatastructureVersionType = (
-  _version: DatastructureVersionSummary | DatastructureVersion,
-): DatastructureVersionType => DATASTRUCTURE_VERSION_TYPES.CUSTOM
-
 // Until the backend delivers the origin, every version is individual.
 export const getDatastructureVersionOrigin = (
   _version: DatastructureVersionSummary | DatastructureVersion,
@@ -248,9 +241,3 @@ export const versionInfoOriginLabel = (
   origin.kind === DATASTRUCTURE_VERSION_ORIGINS.INDIVIDUAL
     ? undefined
     : datastructureVersionOriginLabel(origin, tVersions)
-
-// The type of a data structure is that of its highest numbered version.
-export const getDatastructureType = (datastructure: Datastructure): DatastructureVersionType => {
-  const version = highestNumberedVersion(datastructure.dataStructureVersions)
-  return version ? getDatastructureVersionType(version) : DATASTRUCTURE_VERSION_TYPES.CUSTOM
-}

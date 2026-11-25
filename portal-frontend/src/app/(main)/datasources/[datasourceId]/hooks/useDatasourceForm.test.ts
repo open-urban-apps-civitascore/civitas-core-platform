@@ -52,7 +52,6 @@ const createDatasource = (dataSourceStatus: DatasourceStatusType): Datasource =>
     version: '1.0.0',
     description: null,
     dataStructureVersionStatus: 'AVAILABLE',
-    dataStructureVersionSource: 'OWN',
     createdAt: '2024-01-01',
     modifiedAt: '2024-01-01',
     dataStructureId: 'structure-1',

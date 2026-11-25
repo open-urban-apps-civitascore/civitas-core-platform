@@ -12,11 +12,11 @@ import { cls, diagram } from '@/test-support/datastructureFixtures'
 import {
   type Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
-  DATASTRUCTURE_VERSION_SOURCE,
+  DATASTRUCTURE_TYPES,
+  type DatastructureType,
   type DatastructureVersion,
   type DatastructureVersionSummary,
 } from '@/types/datastructures'
-import { getDatastructureType, getDatastructureVersionType } from '@/utils/datastructures'
 
 import { useDatastructureEditor } from './useDatastructureEditor'
 
@@ -34,16 +34,6 @@ vi.mock('@/app/services/api/request/apiRequest', () => ({
   apiRequest: vi.fn(),
 }))
 
-// Every version is custom until the backend delivers the type.
-vi.mock('@/utils/datastructures', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/datastructures')>()
-  return {
-    ...actual,
-    getDatastructureType: vi.fn(actual.getDatastructureType),
-    getDatastructureVersionType: vi.fn(actual.getDatastructureVersionType),
-  }
-})
-
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }))
@@ -59,7 +49,6 @@ const summaryOf = (
   version,
   description: null,
   dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.DRAFT,
-  dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
   createdAt,
   modifiedAt: createdAt,
   dataStructureId: DATASTRUCTURE_ID,
@@ -70,19 +59,22 @@ const versionOf = (id: string, modelName: string): DatastructureVersion => ({
   version: null,
   description: null,
   dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.DRAFT,
-  dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
   modelName,
   model: exportToJsonSchema(diagram(modelName, [cls(`${id}-class`, `Class_${id}`, [])], [])),
   styles: null,
-  dataStructure: { id: DATASTRUCTURE_ID, name: 'School' },
+  dataStructure: { id: DATASTRUCTURE_ID, name: 'School', type: DATASTRUCTURE_TYPES.CUSTOM },
   createdAt: '2026-01-01T00:00:00Z',
   modifiedAt: '2026-01-01T00:00:00Z',
 })
 
-const datastructureOf = (versions: DatastructureVersionSummary[]): Datastructure => ({
+const datastructureOf = (
+  versions: DatastructureVersionSummary[],
+  type: DatastructureType = DATASTRUCTURE_TYPES.CUSTOM,
+): Datastructure => ({
   id: DATASTRUCTURE_ID,
   name: 'School',
   description: null,
+  type,
   createdAt: '2026-01-01T00:00:00Z',
   modifiedAt: '2026-01-01T00:00:00Z',
   dataStructureVersions: versions,
@@ -164,8 +156,6 @@ describe('useDatastructureEditor', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(getDatastructureVersionType).mockReturnValue('CUSTOM')
-    vi.mocked(getDatastructureType).mockReturnValue('CUSTOM')
     for (const versionId of Object.keys(pendingResponses)) delete pendingResponses[versionId]
     saveRequest.mockImplementation(request => Promise.resolve({ data: savedVersionOf(request) }))
     vi.mocked(apiRequest).mockImplementation(request => {
@@ -714,7 +704,6 @@ describe('useDatastructureEditor', () => {
         version: '2.0.0',
         description: 'Changed',
         dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.AVAILABLE,
-        dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
         modelName: 'Model v2',
         nodes: session.diagram.nodes,
         edges: session.diagram.edges,
@@ -742,10 +731,11 @@ describe('useDatastructureEditor', () => {
   })
 
   describe('read-only flags', () => {
-    const draftAndAvailable = datastructureOf([
+    const draftAndAvailableVersions = [
       summaryOf('draft', null),
       { ...summaryOf('v1', '1.0.0'), dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.AVAILABLE },
-    ])
+    ]
+    const draftAndAvailable = datastructureOf(draftAndAvailableVersions)
 
     const flagsOf = (result: { current: ReturnType<typeof useDatastructureEditor> }, versionId: string) => ({
       isModelReadOnly: result.current.isModelReadOnly(versionId),
@@ -753,9 +743,9 @@ describe('useDatastructureEditor', () => {
     })
 
     it('protects model and status of a standard version and offers no empty start', () => {
-      vi.mocked(getDatastructureVersionType).mockReturnValue('STANDARD')
-      vi.mocked(getDatastructureType).mockReturnValue('STANDARD')
-      const { result } = renderEditorHook(draftAndAvailable, { isEnabled: false })
+      const { result } = renderEditorHook(datastructureOf(draftAndAvailableVersions, DATASTRUCTURE_TYPES.STANDARD), {
+        isEnabled: false,
+      })
 
       expect(flagsOf(result, 'draft')).toEqual({ isModelReadOnly: true, isStatusReadOnly: true })
       expect(result.current.isStandardVersion('draft')).toBe(true)

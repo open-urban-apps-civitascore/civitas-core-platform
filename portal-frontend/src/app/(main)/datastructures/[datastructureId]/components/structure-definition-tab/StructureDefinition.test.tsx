@@ -11,11 +11,11 @@ import { cls, diagram } from '@/test-support/datastructureFixtures'
 import {
   type Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
-  DATASTRUCTURE_VERSION_SOURCE,
+  DATASTRUCTURE_TYPES,
+  type DatastructureType,
   type DatastructureVersion,
   type DatastructureVersionSummary,
 } from '@/types/datastructures'
-import { getDatastructureType, getDatastructureVersionType } from '@/utils/datastructures'
 
 import type { DatastructureVersionActions } from '../../../hooks/useDatastructureVersionActions'
 import { useDatastructureEditor } from '../../hooks/useDatastructureEditor'
@@ -29,15 +29,6 @@ vi.mock('next-intl', () => ({
 vi.mock('@/app/services/api/request/apiRequest', () => ({
   apiRequest: vi.fn(),
 }))
-
-vi.mock('@/utils/datastructures', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/datastructures')>()
-  return {
-    ...actual,
-    getDatastructureType: vi.fn(actual.getDatastructureType),
-    getDatastructureVersionType: vi.fn(actual.getDatastructureVersionType),
-  }
-})
 
 // No sink publishes a structure.
 vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
@@ -56,7 +47,6 @@ const summaryOf = (id: string, version: string): DatastructureVersionSummary => 
   version,
   description: null,
   dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.DRAFT,
-  dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
   createdAt: '2026-01-01T00:00:00Z',
   modifiedAt: '2026-01-01T00:00:00Z',
   dataStructureId: DATASTRUCTURE_ID,
@@ -68,13 +58,17 @@ const versionOf = (id: string): DatastructureVersion => ({
   modelName: `Model ${id}`,
   model: exportToJsonSchema(diagram(`Model ${id}`, [cls(`${id}-class`, `Class_${id}`, [])], [])),
   styles: null,
-  dataStructure: { id: DATASTRUCTURE_ID, name: 'School' },
+  dataStructure: { id: DATASTRUCTURE_ID, name: 'School', type: DATASTRUCTURE_TYPES.CUSTOM },
 })
 
-const datastructureOf = (versions: DatastructureVersionSummary[]): Datastructure => ({
+const datastructureOf = (
+  versions: DatastructureVersionSummary[],
+  type: DatastructureType = DATASTRUCTURE_TYPES.CUSTOM,
+): Datastructure => ({
   id: DATASTRUCTURE_ID,
   name: 'School',
   description: null,
+  type,
   createdAt: '2026-01-01T00:00:00Z',
   modifiedAt: '2026-01-01T00:00:00Z',
   dataStructureVersions: versions,
@@ -173,8 +167,6 @@ const tabLabels = () => screen.getAllByText(/^Version /).map(element => element.
 
 describe('StructureDefinition', () => {
   beforeEach(() => {
-    vi.mocked(getDatastructureVersionType).mockReturnValue('CUSTOM')
-    vi.mocked(getDatastructureType).mockReturnValue('CUSTOM')
     vi.clearAllMocks()
     for (const versionId of Object.keys(pendingResponses)) delete pendingResponses[versionId]
     writeRequest.mockResolvedValue({ data: undefined })
@@ -285,9 +277,9 @@ describe('StructureDefinition', () => {
   })
 
   it('offers no new version and only a disabled import for a standard data structure', async () => {
-    vi.mocked(getDatastructureVersionType).mockReturnValue('STANDARD')
-    vi.mocked(getDatastructureType).mockReturnValue('STANDARD')
-    renderStructureDefinition(twoVersions)
+    renderStructureDefinition(
+      datastructureOf([summaryOf('v1', '1.0.0'), summaryOf('v2', '2.0.0')], DATASTRUCTURE_TYPES.STANDARD),
+    )
     await respond('v2')
     await screen.findByText('Class_v2')
 

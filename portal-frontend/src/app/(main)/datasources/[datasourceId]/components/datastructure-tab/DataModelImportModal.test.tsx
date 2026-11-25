@@ -45,6 +45,7 @@ const mixedDatastructures = [
     id: 'ds-1',
     name: 'Available DS',
     description: 'First datastructure',
+    type: 'CUSTOM' as const,
     dataStructureVersions: [
       {
         id: 'v-1',
@@ -52,14 +53,12 @@ const mixedDatastructures = [
         modelUrn: 'urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000001:1.0',
         description: 'Available version',
         dataStructureVersionStatus: 'AVAILABLE' as const,
-        dataStructureVersionSource: null,
       },
       {
         id: 'v-2',
         version: '2.0',
         description: 'Draft version',
         dataStructureVersionStatus: 'DRAFT' as const,
-        dataStructureVersionSource: null,
       },
     ],
     createdAt: '2024-01-01',
@@ -69,13 +68,13 @@ const mixedDatastructures = [
     id: 'ds-2',
     name: 'Draft DS',
     description: 'Draft datastructure',
+    type: 'CUSTOM' as const,
     dataStructureVersions: [
       {
         id: 'v-3',
         version: '1.0',
         description: 'A version',
         dataStructureVersionStatus: 'AVAILABLE' as const,
-        dataStructureVersionSource: null,
       },
     ],
     createdAt: '2024-01-01',
@@ -262,7 +261,6 @@ describe('DataModelImportModal', () => {
           version: null,
           description: 'Draft without a stored model',
           dataStructureVersionStatus: 'DRAFT' as const,
-          dataStructureVersionSource: null,
         },
       ],
     }
@@ -297,7 +295,6 @@ describe('DataModelImportModal', () => {
           version: null,
           description: 'Draft without a stored model',
           dataStructureVersionStatus: 'DRAFT' as const,
-          dataStructureVersionSource: null,
         },
       ],
     }

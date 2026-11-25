@@ -47,7 +47,7 @@ const mockDatastructures: DatastructuresListData[] = [
     name: 'Order Schema',
     description: 'Schema for order data',
     status: null,
-    type: null,
+    type: 'STANDARD',
     origin: null,
     versionNumber: null,
     versions: [],
@@ -99,13 +99,14 @@ describe('DatastructuresTable', () => {
     expect(screen.getByRole('table')).toBeDefined()
   })
 
-  it('shows the type and the origin of a data structure and leaves them empty without versions', () => {
+  it('shows the type of a data structure, and its origin only when it has versions', () => {
     renderTable()
 
     expect(screen.getByRole('columnheader', { name: /^Typ/ })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: /^Herkunft/ })).toBeInTheDocument()
     const [first, second] = screen.getAllByRole('row').slice(1)
     expect(within(first).getAllByText('Individuell')).toHaveLength(2)
+    expect(within(second).getByText('Standard')).toBeInTheDocument()
     expect(within(second).queryByText('Individuell')).not.toBeInTheDocument()
   })
 

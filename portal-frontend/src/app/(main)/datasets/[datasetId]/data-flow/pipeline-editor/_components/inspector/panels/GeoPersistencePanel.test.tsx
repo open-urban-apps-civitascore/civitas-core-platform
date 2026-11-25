@@ -168,7 +168,6 @@ describe('GeoPersistencePanel data structure selection', () => {
         modelUrn: `${DATASTRUCTURE_URN}:1.0.0`,
         description: 'First version',
         dataStructureVersionStatus: 'AVAILABLE' as const,
-        dataStructureVersionSource: null,
       },
       {
         id: SECOND_VERSION_ID,
@@ -176,7 +175,6 @@ describe('GeoPersistencePanel data structure selection', () => {
         modelUrn: `${DATASTRUCTURE_URN}:2.0.0`,
         description: 'Second version',
         dataStructureVersionStatus: 'AVAILABLE' as const,
-        dataStructureVersionSource: null,
       },
     ],
     createdAt: '2024-01-01',

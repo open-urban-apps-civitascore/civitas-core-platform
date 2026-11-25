@@ -8,7 +8,7 @@ import { CQL_FILTER_MAX_LENGTH } from '@/const/layers'
 import { inlinedRootModel } from '@/test-support/datastructureFixtures'
 import { STATUS_TYPES } from '@/types/common'
 import { DataSink, DATASINK_TYPES } from '@/types/datasinks'
-import { DATASTRUCTURE_VERSION_SOURCE, DatastructureVersion } from '@/types/datastructures'
+import { DatastructureVersion } from '@/types/datastructures'
 import { LayerFormData } from '@/types/layers'
 import { API_TYPE_QUERY, OwsApiFormData, OwsApiFormSchema } from '@/types/namedApis'
 import { Style } from '@/types/styles'
@@ -39,7 +39,6 @@ const mockDataSink: DataSink = {
       version: '1.0.0',
       description: null,
       dataStructureVersionStatus: STATUS_TYPES.AVAILABLE,
-      dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
       dataStructureId: '00000000-0000-0000-0000-000000000011',
       createdAt: '2026-01-01T00:00:00',
       modifiedAt: '2026-01-01T00:00:00',
@@ -54,12 +53,11 @@ const mockDatastructureVersion: DatastructureVersion = {
   version: '1.0.0',
   description: null,
   dataStructureVersionStatus: STATUS_TYPES.AVAILABLE,
-  dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
   modelName: null,
   model: null,
   styles: null,
   inUse: true,
-  dataStructure: { id: '00000000-0000-0000-0000-000000000011', name: 'Structure 1' },
+  dataStructure: { id: '00000000-0000-0000-0000-000000000011', name: 'Structure 1', type: 'CUSTOM' },
   createdAt: '2026-01-01T00:00:00',
   modifiedAt: '2026-01-01T00:00:00',
 }

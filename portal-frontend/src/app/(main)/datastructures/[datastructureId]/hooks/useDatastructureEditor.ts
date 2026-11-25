@@ -21,8 +21,7 @@ import { QUERY_PARAMS } from '@/const/searchParams'
 import {
   type Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
-  DATASTRUCTURE_VERSION_SOURCE,
-  DATASTRUCTURE_VERSION_TYPES,
+  DATASTRUCTURE_TYPES,
   type DatastructureStatusType,
   type DatastructureVersion,
   DatastructureVersionApiResponseSchema,
@@ -33,8 +32,6 @@ import {
 import {
   buildSessionFromVersion,
   buildValidatedVersionModel,
-  getDatastructureType,
-  getDatastructureVersionType,
   mapDatastructureVersionFormToApiData,
   parseDatastructureVersionFormData,
   sortVersionsDesc,
@@ -335,7 +332,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   }, [isNewVersion, sessions, tVersions])
 
   // A standard data structure gets new versions only through an adaptation.
-  const canStartEmpty = getDatastructureType(datastructure) !== DATASTRUCTURE_VERSION_TYPES.STANDARD
+  const canStartEmpty = datastructure.type !== DATASTRUCTURE_TYPES.STANDARD
 
   const startEmptyVersion = useCallback(() => {
     if (isSaveInProgress || !canStartEmpty) return
@@ -368,11 +365,8 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   )
 
   const isStandardVersion = useCallback(
-    (versionId: string) => {
-      const summary = summaryById[versionId]
-      return !!summary && getDatastructureVersionType(summary) === DATASTRUCTURE_VERSION_TYPES.STANDARD
-    },
-    [summaryById],
+    (versionId: string) => !!summaryById[versionId] && datastructure.type === DATASTRUCTURE_TYPES.STANDARD,
+    [datastructure.type, summaryById],
   )
 
   const isModelReadOnly = useCallback(
@@ -402,7 +396,6 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
         version: summaryById[versionId]?.version ?? loadedVersions[versionId]?.version ?? '',
         description,
         dataStructureVersionStatus: status,
-        dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
         modelName: session.diagram.name || null,
         nodes: session.diagram.nodes,
         edges: session.diagram.edges,

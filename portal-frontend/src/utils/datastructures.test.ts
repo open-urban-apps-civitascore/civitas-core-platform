@@ -21,7 +21,7 @@ import type {
   DatastructureVersionFormData,
   DatastructureVersionSummary,
 } from '@/types/datastructures'
-import { DATASTRUCTURE_STATUS_TYPES, DATASTRUCTURE_VERSION_SOURCE } from '@/types/datastructures'
+import { DATASTRUCTURE_STATUS_TYPES } from '@/types/datastructures'
 import { logicalUrnOf } from '@/utils/coreUrn'
 
 import {
@@ -29,10 +29,8 @@ import {
   buildValidatedVersionModel,
   datastructureVersionOriginLabel,
   getDatastructureFieldOptions,
-  getDatastructureType,
   getDatastructureVersionHref,
   getDatastructureVersionOrigin,
-  getDatastructureVersionType,
   highestNumberedVersion,
   mapDatastructuresApiToListData,
   mapDatastructureVersionFormToApiData,
@@ -50,7 +48,6 @@ const createVersion = (versionNumber: string, dataStructureId = 'ds1'): Version 
   version: versionNumber,
   description: `Test Description ${versionNumber}`,
   dataStructureVersionStatus: 'DRAFT',
-  dataStructureVersionSource: 'OWN',
   dataStructureId,
   createdAt: new Date().toISOString(),
   modifiedAt: new Date().toISOString(),
@@ -60,6 +57,7 @@ const createDatastructure = (versions: string[], datastructureId = 'ds1'): Datas
   id: datastructureId,
   name: `Datastructure ${datastructureId}`,
   description: 'Datastructure Description',
+  type: 'CUSTOM',
   inUse: false,
   dataStructureVersions: versions.map(version => createVersion(version, datastructureId)),
   assignments: [],
@@ -72,7 +70,6 @@ const createVersionSummary = (overrides?: Partial<DatastructureVersionSummary>):
   version: '1.0',
   description: 'Version Description',
   dataStructureVersionStatus: 'DRAFT',
-  dataStructureVersionSource: 'OWN',
   dataStructureId: 'ds1',
   createdAt: new Date().toISOString(),
   modifiedAt: new Date().toISOString(),
@@ -84,13 +81,13 @@ const createVersionDetail = (overrides?: Partial<DatastructureVersion>): Datastr
   version: '1.0',
   description: 'Version Description',
   dataStructureVersionStatus: 'DRAFT',
-  dataStructureVersionSource: 'OWN',
   modelName: 'Test Model',
   model: { $id: 'http://civitas.org/model/test', type: 'object', properties: {} },
   styles: null,
   dataStructure: {
     id: 'ds-id',
     name: 'Datastructure',
+    type: 'CUSTOM',
   },
   createdAt: new Date().toISOString(),
   modifiedAt: new Date().toISOString(),
@@ -120,7 +117,6 @@ const createVersionFormData = (overrides?: Partial<DatastructureVersionFormData>
   version: '1.0.0',
   description: 'Version Description',
   dataStructureVersionStatus: 'DRAFT',
-  dataStructureVersionSource: 'OWN',
   modelName: 'Test Model',
   nodes: [],
   edges: [],
@@ -701,7 +697,6 @@ describe('root designation round-trip through the saved model', () => {
         id: 'v1',
         version: '1.0.0',
         description: '',
-        dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
         dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.DRAFT,
         modelName: 'Struct',
         nodes: diagram.nodes,
@@ -807,7 +802,6 @@ describe('the exported model survives a save/rehydrate round-trip', () => {
       id: 'v1',
       version: '1.0.0',
       description: '',
-      dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
       dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.DRAFT,
       modelName: 'Struct',
     }) as DatastructureVersionFormData
@@ -1039,12 +1033,9 @@ describe('getDatastructureVersionHref', () => {
   })
 })
 
-describe('type and origin of a version', () => {
-  it('is custom and individual until the backend delivers them', () => {
-    const version = createVersionSummary({ id: 'v1' })
-
-    expect(getDatastructureVersionType(version)).toBe('CUSTOM')
-    expect(getDatastructureVersionOrigin(version)).toEqual({ kind: 'INDIVIDUAL' })
+describe('origin of a version', () => {
+  it('is individual until the backend delivers it', () => {
+    expect(getDatastructureVersionOrigin(createVersionSummary({ id: 'v1' }))).toEqual({ kind: 'INDIVIDUAL' })
   })
 
   const translate = ((key: string) => `translated ${key}`) as unknown as Parameters<
@@ -1062,21 +1053,30 @@ describe('type and origin of a version', () => {
   })
 })
 
-describe('type of a data structure', () => {
-  it('comes from the highest numbered version, which skips a version without a number', () => {
+describe('type in the list of data structures', () => {
+  it('is the type of the data structure, also in the rows of its versions', () => {
+    const structure: Datastructure = { ...createDatastructure(['1.0.0', '2.0.0']), type: 'STANDARD' }
+
+    const [row] = mapDatastructuresApiToListData([structure])
+
+    expect(row.type).toBe('STANDARD')
+    expect(row.versions.map(version => version.type)).toEqual(['STANDARD', 'STANDARD'])
+  })
+})
+
+describe('highestNumberedVersion', () => {
+  it('skips a version without a number', () => {
     const structure = createDatastructure(['1.0.0', '2.0.0'])
     structure.dataStructureVersions.push(createVersionSummary({ id: 'draft', version: null }))
 
     expect(highestNumberedVersion(structure.dataStructureVersions)?.version).toBe('2.0.0')
-    expect(getDatastructureType(structure)).toBe('CUSTOM')
   })
 
-  it('is custom without a numbered version, and the list row stays empty', () => {
+  it('is null without a numbered version, and the list row has no origin', () => {
     const structure = createDatastructure([])
     structure.dataStructureVersions.push(createVersionSummary({ id: 'draft', version: null }))
 
     expect(highestNumberedVersion(structure.dataStructureVersions)).toBeNull()
-    expect(getDatastructureType(structure)).toBe('CUSTOM')
-    expect(mapDatastructuresApiToListData([structure])[0]).toMatchObject({ type: null, origin: null })
+    expect(mapDatastructuresApiToListData([structure])[0]).toMatchObject({ type: 'CUSTOM', origin: null })
   })
 })

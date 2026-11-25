@@ -101,10 +101,7 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
     }),
     columnHelper.accessor('type', {
       header: t('tableHeaders.type'),
-      cell: info => {
-        const type = info.getValue()
-        return type ? tVersion(`type.${type}`) : '-'
-      },
+      cell: info => t(`type.${info.getValue()}`),
       meta: {
         style: {
           width: '10%',

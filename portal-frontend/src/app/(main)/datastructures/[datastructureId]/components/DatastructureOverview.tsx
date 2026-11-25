@@ -18,7 +18,6 @@ import { Form } from '@/components/ui/form'
 import { useDatastructurePermissions } from '@/hooks/use-datastructure-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { Datastructure, DatastructureTab } from '@/types/datastructures'
-import { getDatastructureType } from '@/utils/datastructures'
 
 import { useDatastructureVersionActions } from '../../hooks/useDatastructureVersionActions'
 import { useDatastructure } from '../hooks/useDatastructure'
@@ -107,7 +106,7 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     isSaveLocked: isSavingAll || isRefreshing || versionActions.isDeleting,
   })
 
-  const typeLabel = tVersions(`type.${getDatastructureType(datastructure)}`)
+  const typeLabel = t(`type.${datastructure.type}`)
 
   const hasDatastructureChanges = datastructureForm.formState.isDirty || areAssignmentsDirty
   const hasUnsavedChanges = hasDatastructureChanges || editor.hasUnsavedVersions

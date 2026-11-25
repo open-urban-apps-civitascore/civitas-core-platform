@@ -146,11 +146,10 @@ const mockVersion: DatastructureVersion = {
   version: '2',
   description: null,
   dataStructureVersionStatus: 'AVAILABLE',
-  dataStructureVersionSource: 'OWN',
   modelName: null,
   model: null,
   styles: null,
-  dataStructure: { id: 'datastructure-1', name: 'Test Datastructure' },
+  dataStructure: { id: 'datastructure-1', name: 'Test Datastructure', type: 'CUSTOM' },
   createdAt: '2026-01-01T00:00:00Z',
   modifiedAt: '2026-01-01T00:00:00Z',
 }

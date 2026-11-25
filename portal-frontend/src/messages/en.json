@@ -1509,6 +1509,11 @@
       "versionNumber": "Version",
       "status": "Status"
     },
+    "type": {
+      "STANDARD": "Standard",
+      "ADAPTED": "Adapted",
+      "CUSTOM": "Custom"
+    },
     "create": {
       "title": "New Data structure",
       "subtitle": "New Data structures are only visible internally.",
@@ -1587,11 +1592,6 @@
     "editor": {
       "newVersionTab": "New version",
       "newVersionTabNumbered": "New version {number}"
-    },
-    "type": {
-      "STANDARD": "Standard",
-      "ADAPTED": "Adapted",
-      "CUSTOM": "Custom"
     },
     "origin": {
       "INDIVIDUAL": "Individual"
