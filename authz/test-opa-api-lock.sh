@@ -7,7 +7,7 @@
 #   ./test-opa-api-lock.sh <image>       # tests an existing image, e.g. the CI scan tag
 #
 # Environment:
-#   OPA_ARGS   space-separated args that replace the CMD, e.g. the opa.args of the Helm chart
+#   OPA_ARGS   space-separated args that replace the CMD
 #   OPA_HOST   host that reaches the published port (default localhost; "docker" in CI dind)
 #   OPA_PORT   published host port (default 18181)
 
@@ -23,21 +23,34 @@ IMAGE="${1:-}"
 if [ -z "${IMAGE}" ]; then
     "${SCRIPT_DIR}/rego/build-bundle.sh" > /dev/null
     IMAGE="opa-api-lock-test:local"
-    # Only the fetcher and opa stages: the legacy builder ignores --target.
-    # The authz-repository stage would need a pre-built JAR.
+    # From the fetcher stage on: the legacy builder also builds every stage before the target.
+    # The authz-repository stage needs a pre-built JAR.
     sed -n '/ AS fetcher$/,$p' "${SCRIPT_DIR}/Dockerfile" \
-        | docker build -q -t "${IMAGE}" -f - "${SCRIPT_DIR}/.." > /dev/null
+        | docker build -q --target opa -t "${IMAGE}" -f - "${SCRIPT_DIR}/.." > /dev/null
 fi
 
-trap 'docker rm -f "${NAME}" > /dev/null 2>&1 || true' EXIT
+cleanup() {
+    local status=$?
+    if [ "${status}" -ne 0 ]; then
+        echo "OPA container log:"
+        docker logs "${NAME}" 2>&1 || true
+    fi
+    docker rm -f "${NAME}" > /dev/null 2>&1 || true
+}
+trap cleanup EXIT
 
 # shellcheck disable=SC2086 # OPA_ARGS is a word list by design
 docker run -d --name "${NAME}" -e API_HOST=api.localhost -p "${OPA_PORT}:8181" "${IMAGE}" ${OPA_ARGS:-} > /dev/null
 
+HEALTHY=0
 for _ in $(seq 1 30); do
-    curl -sf "${BASE}/health" > /dev/null 2>&1 && break
+    curl -sf "${BASE}/health" > /dev/null 2>&1 && HEALTHY=1 && break
     sleep 1
 done
+if [ "${HEALTHY}" -ne 1 ]; then
+    echo "OPA did not become healthy within 30 s"
+    exit 1
+fi
 
 FAILED=0
 
@@ -95,7 +108,9 @@ expect 401 GET "/metrics"
 
 echo "Decision unchanged after refused writes:"
 AFTER=$(decision)
-if [ -n "${BEFORE}" ] && [ "${BEFORE}" = "${AFTER}" ]; then
+# OPA answers 200 without a result when the decision is undefined, so check for a usable decision first.
+USABLE='"result":\{[^}]*"allow":(true|false)'
+if echo "${BEFORE}" | grep -Eq "${USABLE}" && [ "${BEFORE}" = "${AFTER}" ]; then
     echo "  ok    ${AFTER}"
 else
     printf '  FAIL  before: %s\n        after:  %s\n' "${BEFORE}" "${AFTER}"

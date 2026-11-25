@@ -1,6 +1,4 @@
 # Tests for the OPA API authorization policy
-#
-# Only the decision query and the health check pass; every write to policies or data is refused.
 
 package system.authz_test
 

@@ -220,8 +220,6 @@ container-scan-opa:
     IMAGE_NAME: opa
     SBOM_PATH: authz/repository/target/opa-image.cdx.json
 
-# Runs this pipeline's OPA image with its own CMD.
-# Its REST API must refuse writes to policies and data and still serve the decision query and health probes.
 test-opa-api-lock:
   extends:
     - .only-authz-changes
