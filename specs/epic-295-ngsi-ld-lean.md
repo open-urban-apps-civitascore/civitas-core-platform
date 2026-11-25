@@ -1062,7 +1062,7 @@ The Architecture board approved this exception on 2026-10-22 (Q9). Content:
 
 | Area | Component | Change |
 |---|---|---|
-| scorpio | **new** image build `scorpio/` (civitas-core-platform) | Scorpio 6.0.1 from the pinned source with the patches 0001 (Q23), 0002 (one schema for each tenant, D18), 0003 (contexts of tenant subscriptions), 0004 (subscription sync off the event loop), 0005 and 0006 (history in order, deleted with its entity) and 0007 (delete of a `datasetId` instance); a test of the built image (`scorpio/test/`); distroless, non-root; tests of the patches run in the build (Q22, S1) |
+| scorpio | **new** image build `scorpio/` (civitas-core-platform) | Scorpio 6.0.1 from the pinned source with the patches 0001 (Q23), 0002 (one schema for each tenant, D18), 0003 (contexts of tenant subscriptions), 0004 (subscription sync off the event loop), 0005 and 0006 (history in order, deleted with its entity) , 0007 (delete of a `datasetId` instance) and 0008 (Netty with security fixes); a test of the built image (`scorpio/test/`); distroless, non-root; tests of the patches run in the build (Q22, S1) |
 | helm | new component `scorpio` (civitas-core-deployment) | Helm chart: the platform image, all-in-one with Kafka, one replica, `SCORPIO_TENANT_ISOLATION=schema`, one database from the platform or the Operator with a user that owns it, Kafka (SASL/SCRAM postponed, Q10) with an installation prefix for topics, history switch, NetworkPolicy (ingress only from APISIX, NiFi, config adapter; egress to the database, Kafka, the context backend and the internet for notifications, no private or cluster ranges) |
 | helm | `apisix` | Install the guard plugin from the plugin image of the platform (init container, emptyDir, Lua path; Q22), add it to the plugin list |
 | helm | `config-adapters` | Values: broker URL, history switch, reconcile interval, maximum lifetime of anonymous subscriptions, context backend |
@@ -1518,7 +1518,7 @@ Bruno folder `api/portal-backend/bruno-api/dataset-saga-ngsild` in the CI job
 
 | Path | Content |
 |---|---|
-| `scorpio/Dockerfile` | Build from the pinned source of 6.0.1 (SHA-256 checked), `git apply` of `scorpio/patches/*.patch`, Maven build with the tests `Civitas*Test`; runtime `gcr.io/distroless/java21-debian12:nonroot` pinned by digest |
+| `scorpio/Dockerfile` | Build from the pinned source of 6.0.1 (SHA-256 checked), `git apply` of `scorpio/patches/*.patch`, Maven build with the tests `Civitas*Test`; runtime `gcr.io/distroless/java21-debian13:nonroot` pinned by digest |
 | `scorpio/patches/0001-keep-jsonldContext-of-subscriptions.patch` | Q23 (`SubscriptionController`, `SubscriptionService`, `SubscriptionTools`, `CivitasJsonldContextTest`) |
 | `scorpio/patches/0002-tenant-schema-isolation.patch` | D18, C15 (`ConnectionManager`: one pool for all named tenants without a statement cache, `search_path` set on each use together with a check of the schema and its last migration, statements in autocommit as upstream, except a history batch (patch 0005); schema created and migrated once on the first access, Flyway on a worker thread and only when the schema is behind the default tenant; new `CivitasTenantSchema` with the schema name, the rewrite of `public.` in the migrations for Flyway and the completeness check; `CivitasTenantSchemaTest`) |
 | `scorpio/patches/0003-load-subscription-context-of-tenants.patch` | `SubscriptionInfoDAO.loadSubscriptions` reads the context of a tenant subscription from the default tenant |
@@ -1526,9 +1526,10 @@ Bruno folder `api/portal-backend/bruno-api/dataset-saga-ngsild` in the CI job
 | `scorpio/patches/0005-history-in-order.patch` | The history of a tenant is written in the order of its changes, one write run at a time, each batch in one transaction; a failed batch is written again entity by entity |
 | `scorpio/patches/0006-delete-removes-history.patch` | Deleting an entity or an attribute deletes its history |
 | `scorpio/patches/0007-delete-attribute-with-datasetid.patch` | Deleting the instance of an attribute with a `datasetId` finds the instance |
+| `scorpio/patches/0008-netty-with-security-fixes.patch` | The build takes Netty 4.1.141.Final instead of the Netty of Quarkus 3.28.4, which has a fixable CRITICAL vulnerability |
 | `scorpio/test/` | Test of the built image (Datasets apart, subscriptions over a restart, paging, history, a tenant schema that disappears while Scorpio runs); the CI job gates the release tags |
 | `scorpio/README.md`, `scorpio/patches/README.md` | Image, configuration, rights of the database user, operator notes |
-| `dev-environment/ngsi-ld/` | Builds the image as `civitas/scorpio:6.0.1-patch10`, `SCORPIO_TENANT_ISOLATION=schema`, user `scorpio` (owner of the database `ngb`, `initdb/01-scorpio.sql`), no health check (distroless) |
+| `dev-environment/ngsi-ld/` | Builds the image as `civitas/scorpio:6.0.1-patch11`, `SCORPIO_TENANT_ISOLATION=schema`, user `scorpio` (owner of the database `ngb`, `initdb/01-scorpio.sql`), no health check (distroless) |
 
 ### civitas-core-deployment#397
 

@@ -31,7 +31,7 @@ docker buildx build --platform linux/amd64 -t scorpio:local scorpio
 The build applies the patches in `patches/` and runs their tests (see `patches/README.md`).
 
 The dev environment builds the same image (`dev-environment/ngsi-ld/docker-compose.yml`, image
-`civitas/scorpio:6.0.1-patch10`). After a change of this directory, give the image a new name there,
+`civitas/scorpio:6.0.1-patch11`). After a change of this directory, give the image a new name there,
 so that `docker compose` builds it again. Behind a proxy:
 `docker compose build --build-arg MAVEN_OPTS="-Dhttps.proxyHost=... -Dhttps.proxyPort=..."`.
 
