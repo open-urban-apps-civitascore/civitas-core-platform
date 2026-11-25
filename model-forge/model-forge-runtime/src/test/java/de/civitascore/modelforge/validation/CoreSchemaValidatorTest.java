@@ -6,6 +6,8 @@ import de.civitascore.modelforge.testsupport.Fixtures;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -163,12 +165,21 @@ class CoreSchemaValidatorTest {
     }
 
     @Test
-    @DisplayName("A Pipeline whose source node names an API call is accepted")
-    void pipelineWithApiCallNameOnSourceNodeIsAccepted() {
+    @DisplayName("A Pipeline whose source node names an API call by its id is accepted")
+    void pipelineWithApiCallIdOnSourceNodeIsAccepted() {
         JsonNode pipeline = Fixtures.json(mapper, "api/pipeline-air-quality.json");
-        ((ObjectNode) pipeline.path("nodes").path(1)).put("apiCallName", "Get all weather stations");
+        ((ObjectNode) pipeline.path("nodes").path(1)).put("apiCallId", "5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa");
 
         assertThat(validator.validate(ArtifactKind.PIPELINE, pipeline)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A Pipeline whose source node names an API call by anything but an id is refused")
+    void pipelineWithApiCallIdThatIsNoIdIsRefused() {
+        JsonNode pipeline = Fixtures.json(mapper, "api/pipeline-air-quality.json");
+        ((ObjectNode) pipeline.path("nodes").path(1)).put("apiCallId", "Get all weather stations");
+
+        assertThat(validator.validate(ArtifactKind.PIPELINE, pipeline)).isNotEmpty();
     }
 
     // ── DataSource ──────────────────────────────────────────────────────────────
@@ -192,6 +203,26 @@ class CoreSchemaValidatorTest {
     void conformingHttpDataSourceIsAccepted() {
         assertThat(validator.validate(ArtifactKind.DATA_SOURCE, Fixtures.json(mapper, "api/datasource-http.json")))
             .isEmpty();
+    }
+
+    @Test
+    @DisplayName("An HTTP/REST DataSource whose API call has an id and a Data structure of its own is accepted")
+    void httpDataSourceWithApiCallIdAndElementIsAccepted() {
+        JsonNode document = Fixtures.json(mapper, "api/datasource-http.json");
+        ((ObjectNode) document.path("apiCalls").path(0))
+            .put("id", "5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa")
+            .put("element", document.path("element").asText());
+
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("An HTTP/REST DataSource whose API call id is no UUID is rejected")
+    void httpDataSourceWithApiCallIdThatIsNoUuidIsRejected() {
+        JsonNode document = Fixtures.json(mapper, "api/datasource-http.json");
+        ((ObjectNode) document.path("apiCalls").path(0)).put("id", "first");
+
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isNotEmpty();
     }
 
     @Test
@@ -253,6 +284,75 @@ class CoreSchemaValidatorTest {
         ((ObjectNode) document.path("apiCalls").path(0)).set("entriesPath", mapper.readTree(entriesPath));
 
         assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GET", "POST", "PATCH", "PUT", "DELETE"})
+    @DisplayName("An HTTP/REST API call with each method and no body is accepted")
+    void httpApiCallWithEachMethodIsAccepted(String method) {
+        ObjectNode document = (ObjectNode) Fixtures.json(mapper, "api/datasource-http.json");
+        ObjectNode apiCall = (ObjectNode) document.path("apiCalls").path(0);
+        apiCall.put("method", method);
+        apiCall.putNull("body");
+
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"POST", "PATCH", "PUT"})
+    @DisplayName("An HTTP/REST API call with a body is accepted with POST, PATCH and PUT")
+    void httpApiCallWithBodyIsAcceptedForMethodsThatSendOne(String method) {
+        ObjectNode document = (ObjectNode) Fixtures.json(mapper, "api/datasource-http.json");
+        ObjectNode apiCall = (ObjectNode) document.path("apiCalls").path(0);
+        apiCall.put("method", method);
+        apiCall.put("body", "{\"status\":\"active\"}");
+
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"GET", "DELETE"})
+    @DisplayName("An HTTP/REST API call with a body is rejected with GET, DELETE or no method")
+    void httpApiCallWithBodyIsRejectedForMethodsThatSendNone(String method) {
+        ObjectNode document = (ObjectNode) Fixtures.json(mapper, "api/datasource-http.json");
+        ObjectNode apiCall = (ObjectNode) document.path("apiCalls").path(0);
+        apiCall.remove("method");
+        if (method != null) {
+            apiCall.put("method", method);
+        }
+        apiCall.put("body", "{\"status\":\"active\"}");
+
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document))
+            .extracting(Diagnostic::path)
+            .anyMatch(path -> path != null && path.endsWith("body"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"65536, true", "65537, false"})
+    @DisplayName("An HTTP/REST API call with a body of at most 65536 characters is accepted")
+    void httpApiCallBodyIsLimitedTo65536Characters(int length, boolean accepted) {
+        ObjectNode document = (ObjectNode) Fixtures.json(mapper, "api/datasource-http.json");
+        ObjectNode apiCall = (ObjectNode) document.path("apiCalls").path(0);
+        apiCall.put("method", "POST");
+        apiCall.put("body", "x".repeat(length));
+
+        List<Diagnostic> diagnostics = validator.validate(ArtifactKind.DATA_SOURCE, document);
+
+        if (accepted) {
+            assertThat(diagnostics).isEmpty();
+        } else {
+            assertThat(diagnostics).extracting(Diagnostic::path).anyMatch(path -> path != null && path.endsWith("body"));
+        }
+    }
+
+    @Test
+    @DisplayName("An HTTP/REST API call with an unsupported method is rejected")
+    void httpApiCallWithUnsupportedMethodIsRejected() {
+        ObjectNode document = (ObjectNode) Fixtures.json(mapper, "api/datasource-http.json");
+        ((ObjectNode) document.path("apiCalls").path(0)).put("method", "HEAD");
+
+        assertThat(validator.validate(ArtifactKind.DATA_SOURCE, document)).isNotEmpty();
     }
 
     // ── DataSet ─────────────────────────────────────────────────────────────────

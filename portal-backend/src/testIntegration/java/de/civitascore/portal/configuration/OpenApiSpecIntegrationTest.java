@@ -134,14 +134,14 @@ class OpenApiSpecIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should describe the method of an HTTP/REST API call as read-only")
-  void shouldDescribeHttpMethodAsReadOnly() {
-    assertThat(
-            propertiesOf(component("HttpConnectorApiCall"))
-                .path("method")
-                .path("readOnly")
-                .asBoolean())
-        .isTrue();
+  @DisplayName("Should describe the method of an HTTP/REST API call as writable, with five methods")
+  void shouldDescribeHttpMethodAsWritableWithFiveMethods() {
+    JsonNode method = propertiesOf(component("HttpConnectorApiCall")).path("method");
+
+    assertThat(method.path("readOnly").asBoolean()).isFalse();
+    assertThat(method.path("enum"))
+        .extracting(JsonNode::asString)
+        .containsExactly("GET", "POST", "PATCH", "PUT", "DELETE");
   }
 
   @ParameterizedTest

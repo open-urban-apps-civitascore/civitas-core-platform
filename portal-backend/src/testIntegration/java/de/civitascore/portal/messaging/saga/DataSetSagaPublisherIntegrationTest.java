@@ -119,7 +119,7 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
       allowedScopes.setWildcard();
       transactionTemplate.executeWithoutResult(status ->
           pipelineClosureValidator.validate(
-              dataSetRepository.findById(dataSetId).orElseThrow().getPipelines()));
+              dataSetRepository.findById(dataSetId).orElseThrow().getPipelines(), List.of()));
     } finally {
       SecurityContextHolder.clearContext();
       RequestContextHolder.resetRequestAttributes();
@@ -236,7 +236,9 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
 
     JsonNode artifacts = trigger.get("artifacts");
     JsonNode entry = trigger.get("dataPipelines").get(0);
-    assertThat(currentSource).isNotEqualTo(pinnedSource);
+    assertThat(currentSource)
+        .as("a later configuration overwrites the one version")
+        .isEqualTo(pinnedSource);
     assertThat(nodeRefs(entry)).hasSize(3).allMatch(artifacts::has);
     assertThat(entry.get("dataSourceIds").get(0).asString()).isEqualTo(currentSource);
     assertThat(artifacts.has(currentSource)).isTrue();
@@ -298,7 +300,7 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
     assertThatCode(() -> validateRelease(dataSet.getId())).doesNotThrowAnyException();
     JsonNode artifacts = publishCreate(dataSet.getId()).get("artifacts");
 
-    assertThat(currentSource).isNotEqualTo(firstSource);
+    assertThat(currentSource).isEqualTo(firstSource);
     assertThat(List.copyOf(artifacts.propertyNames()))
         .containsExactlyInAnyOrder(currentSource, released.getModelUrn());
   }

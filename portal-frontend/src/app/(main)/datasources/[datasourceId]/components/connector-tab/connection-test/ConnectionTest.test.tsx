@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useForm, UseFormReturn } from 'react-hook-form'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -52,7 +53,15 @@ const HTTP_CONFIGURATION = {
   baseUrl: 'https://api.example.org',
   authentication: { type: 'NONE', username: '', password: '' },
   apiCalls: [
-    { name: 'Get all stations', path: '/stations', queryParameters: [], headers: [], pagination: EMPTY_PAGINATION },
+    {
+      name: 'Get all stations',
+      method: 'GET',
+      path: '/stations',
+      queryParameters: [],
+      headers: [],
+      body: '',
+      pagination: EMPTY_PAGINATION,
+    },
   ],
 }
 
@@ -179,6 +188,27 @@ describe('ConnectionTest', () => {
     expect(screen.queryByText('invalidHint')).not.toBeInTheDocument()
   })
 
+  it('names the missing Content-Type header when it is the only gap', () => {
+    const apiCalls = [{ ...HTTP_CONFIGURATION.apiCalls[0], method: 'POST', body: '{}' }]
+    renderConnectionTest({ connectorType: 'HTTP', configuration: { ...HTTP_CONFIGURATION, apiCalls } })
+
+    expect(screen.getByRole('button', { name: 'button' })).toBeDisabled()
+    expect(screen.getByText('contentTypeMissingHint')).toBeInTheDocument()
+    expect(screen.queryByText('httpIncompleteHint')).not.toBeInTheDocument()
+  })
+
+  it('shows the HTTP hint when the connector also has a gap besides the missing Content-Type header', () => {
+    const apiCalls = [{ ...HTTP_CONFIGURATION.apiCalls[0], method: 'POST', body: '{}' }]
+    renderConnectionTest({
+      connectorType: 'HTTP',
+      configuration: { ...HTTP_CONFIGURATION, apiCalls },
+      isConnectorComplete: false,
+    })
+
+    expect(screen.getByText('httpIncompleteHint')).toBeInTheDocument()
+    expect(screen.queryByText('contentTypeMissingHint')).not.toBeInTheDocument()
+  })
+
   it('shows the HTTP hint for an incomplete HTTP connector', () => {
     renderConnectionTest({ connectorType: 'HTTP', isConnectorComplete: false })
 
@@ -211,7 +241,7 @@ describe('ConnectionTest', () => {
       expect(screen.getByRole('button', { name: 'testAgain' })).toBeEnabled()
     })
 
-    it('shows the pretty-printed body without the HTTP status 200', async () => {
+    it('shows the pretty-printed body', async () => {
       mockApiRequest.mockResolvedValue({ data: testResult({ preview: '{"id":1}', httpStatus: 200 }) })
       const { container } = renderConnectionTest({ connectorType: 'HTTP' })
 
@@ -219,16 +249,18 @@ describe('ConnectionTest', () => {
 
       expect(await screen.findByText('success')).toBeInTheDocument()
       expect(container.querySelector('pre')?.textContent).toBe('{\n  "id": 1\n}')
-      expect(screen.queryByText(/httpStatus/)).not.toBeInTheDocument()
     })
 
-    it('shows an HTTP status other than 200', async () => {
+    it('names the tested API call with its method and HTTP status', async () => {
       mockApiRequest.mockResolvedValue({ data: testResult({ httpStatus: 204 }) })
       renderConnectionTest({ connectorType: 'HTTP' })
 
       clickTest()
 
-      expect(await screen.findByText('httpStatus:204')).toBeInTheDocument()
+      const outcome = (await screen.findByText('success')).closest('p')
+      expect(outcome).toHaveTextContent('GET')
+      expect(outcome).toHaveTextContent('Get all stations')
+      expect(outcome).toHaveTextContent('204')
     })
 
     it('shows no preview for MQTT', async () => {
@@ -286,9 +318,16 @@ describe('ConnectionTest', () => {
       expect(await screen.findByText('failure')).toBeInTheDocument()
       expect(screen.getByText('cause causes.SOURCE_ERROR')).toBeInTheDocument()
       expect(screen.getByText('details HTTP 500')).toBeInTheDocument()
-      expect(screen.queryByText('httpStatus:500')).not.toBeInTheDocument()
+      expect(screen.getByText('failure').closest('p')).toHaveTextContent('500')
       expect(container.querySelector('pre')).not.toBeInTheDocument()
       expect(screen.queryByText('previewTruncated')).not.toBeInTheDocument()
+    })
+
+    it.each(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])('allows the test for an API call with %s', method => {
+      const configuration = { ...HTTP_CONFIGURATION, apiCalls: [{ ...HTTP_CONFIGURATION.apiCalls[0], method }] }
+      renderConnectionTest({ connectorType: 'HTTP', configuration })
+
+      expect(screen.getByRole('button', { name: 'button' })).toBeEnabled()
     })
 
     it('shows the unknown cause for a reason without text', async () => {
@@ -670,6 +709,238 @@ describe('ConnectionTest', () => {
         },
       }),
     )
+  })
+
+  describe('API call menu', () => {
+    const withMethod = (method: string) => ({
+      ...HTTP_CONFIGURATION,
+      apiCalls: [{ ...HTTP_CONFIGURATION.apiCalls[0], method }],
+    })
+
+    it('tests the API call chosen in the menu', async () => {
+      mockApiRequest.mockResolvedValue({ data: testResult() })
+      const user = userEvent.setup()
+      renderConnectionTest({ connectorType: 'HTTP' })
+
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+      expect(screen.getByText('singleApiCall')).toBeInTheDocument()
+      await user.click(screen.getByRole('menuitem', { name: /Get all stations/ }))
+
+      await waitFor(() => expect(mockApiRequest).toHaveBeenCalledTimes(1))
+      expect(mockApiRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ apiCall: 'Get all stations' }) }),
+      )
+    })
+
+    it('tests the second API call when it is chosen in the menu', async () => {
+      mockApiRequest.mockResolvedValue({ data: testResult() })
+      const user = userEvent.setup()
+      const configuration = {
+        ...HTTP_CONFIGURATION,
+        apiCalls: [
+          HTTP_CONFIGURATION.apiCalls[0],
+          { ...HTTP_CONFIGURATION.apiCalls[0], name: 'Get readings', path: '/readings' },
+        ],
+      }
+      renderConnectionTest({ connectorType: 'HTTP', configuration })
+
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+      await user.click(screen.getByRole('menuitem', { name: /Get readings/ }))
+
+      await waitFor(() => expect(mockApiRequest).toHaveBeenCalledTimes(1))
+      expect(mockApiRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ apiCall: 'Get readings' }) }),
+      )
+    })
+
+    it.each(['PUT', 'PATCH', 'DELETE'])('marks a %s call as changing data', async method => {
+      const user = userEvent.setup()
+      renderConnectionTest({ connectorType: 'HTTP', configuration: withMethod(method) })
+
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+
+      expect(screen.getByRole('menuitem', { name: new RegExp(method) })).toHaveTextContent('changesData')
+    })
+
+    it.each(['GET', 'POST'])('does not mark a %s call as changing data', async method => {
+      const user = userEvent.setup()
+      renderConnectionTest({ connectorType: 'HTTP', configuration: withMethod(method) })
+
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+
+      expect(screen.getByRole('menuitem', { name: new RegExp(method) })).not.toHaveTextContent('changesData')
+    })
+
+    it('offers no menu for a connector without API calls', () => {
+      renderConnectionTest()
+
+      expect(screen.queryByRole('button', { name: 'apiCallMenu' })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('API call that can change data', () => {
+    const putConfiguration = {
+      ...HTTP_CONFIGURATION,
+      apiCalls: [{ ...HTTP_CONFIGURATION.apiCalls[0], name: 'Update station', method: 'PUT' }],
+    }
+
+    it('asks for a confirmation and sends no request before it', async () => {
+      const user = userEvent.setup()
+      renderConnectionTest({ connectorType: 'HTTP', configuration: putConfiguration })
+
+      await user.click(screen.getByRole('button', { name: 'button' }))
+
+      expect(screen.getByText('dataChanging.title')).toBeInTheDocument()
+      expect(screen.getByText('dataChanging.description:PUT')).toBeInTheDocument()
+      expect(mockApiRequest).not.toHaveBeenCalled()
+    })
+
+    it('sends the request after the confirmation', async () => {
+      mockApiRequest.mockResolvedValue({ data: testResult() })
+      const user = userEvent.setup()
+      renderConnectionTest({ connectorType: 'HTTP', configuration: putConfiguration })
+
+      await user.click(screen.getByRole('button', { name: 'button' }))
+      await user.click(screen.getByRole('button', { name: 'dataChanging.confirm' }))
+
+      await waitFor(() => expect(mockApiRequest).toHaveBeenCalledTimes(1))
+      expect(mockApiRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ apiCall: 'Update station' }) }),
+      )
+    })
+
+    it('keeps the API call of the main button when the confirmation is cancelled', async () => {
+      mockApiRequest.mockResolvedValue({ data: testResult() })
+      const user = userEvent.setup()
+      const configuration = {
+        ...HTTP_CONFIGURATION,
+        apiCalls: [HTTP_CONFIGURATION.apiCalls[0], putConfiguration.apiCalls[0]],
+      }
+      renderConnectionTest({ connectorType: 'HTTP', configuration })
+
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+      await user.click(screen.getByRole('menuitem', { name: /Update station/ }))
+      await user.click(screen.getByRole('button', { name: 'cancel' }))
+      await user.click(screen.getByRole('button', { name: 'button' }))
+
+      await waitFor(() => expect(mockApiRequest).toHaveBeenCalledTimes(1))
+      expect(mockApiRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ apiCall: 'Get all stations' }) }),
+      )
+    })
+
+    it('sends no request when the confirmation is cancelled', async () => {
+      const user = userEvent.setup()
+      renderConnectionTest({ connectorType: 'HTTP', configuration: putConfiguration })
+
+      await user.click(screen.getByRole('button', { name: 'button' }))
+      await user.click(screen.getByRole('button', { name: 'cancel' }))
+
+      expect(screen.queryByText('dataChanging.title')).not.toBeInTheDocument()
+      expect(mockApiRequest).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('several API calls', () => {
+    const twoCalls = {
+      ...HTTP_CONFIGURATION,
+      apiCalls: [
+        HTTP_CONFIGURATION.apiCalls[0],
+        { ...HTTP_CONFIGURATION.apiCalls[0], name: 'Get readings', path: '/readings' },
+      ],
+    }
+
+    it('shows the result of the API call chosen in the menu and tests it again with the main button', async () => {
+      mockApiRequest.mockResolvedValue({ data: testResult({ httpStatus: 200 }) })
+      const user = userEvent.setup()
+      renderConnectionTest({ connectorType: 'HTTP', configuration: twoCalls })
+
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+      await user.click(screen.getByRole('menuitem', { name: /Get readings/ }))
+
+      expect((await screen.findByText('success')).closest('p')).toHaveTextContent('Get readings')
+      await user.click(screen.getByRole('button', { name: 'testAgain' }))
+      await waitFor(() => expect(mockApiRequest).toHaveBeenCalledTimes(2))
+      expect(mockApiRequest).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ apiCall: 'Get readings' }) }),
+      )
+    })
+
+    describe('saved API calls', () => {
+      const [stations, readings] = twoCalls.apiCalls
+      const alerts = { ...stations, id: 'call-3', name: 'Get alerts', path: '/alerts' }
+      const savedCalls = [
+        { ...stations, id: 'call-1' },
+        { ...readings, id: 'call-2' },
+      ]
+
+      const chooseReadingsAndChangeList = async (apiCalls: Record<string, unknown>[]) => {
+        mockApiRequest.mockResolvedValue({ data: testResult() })
+        const user = userEvent.setup()
+        const { form } = renderConnectionTest({
+          connectorType: 'HTTP',
+          configuration: { ...HTTP_CONFIGURATION, apiCalls: [...savedCalls, alerts] },
+        })
+        await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+        await user.click(screen.getByRole('menuitem', { name: /Get readings/ }))
+        await waitFor(() => expect(mockApiRequest).toHaveBeenCalledTimes(1))
+        act(() => form.setValue('configuration.apiCalls', apiCalls))
+        await user.click(screen.getByRole('button', { name: /^(button|testAgain)$/ }))
+        await waitFor(() => expect(mockApiRequest).toHaveBeenCalledTimes(2))
+      }
+
+      it('keeps the chosen API call when an API call is added before it', async () => {
+        await chooseReadingsAndChangeList([{ ...alerts, id: 'call-4', name: 'Get forecast' }, ...savedCalls])
+
+        expect(mockApiRequest).toHaveBeenLastCalledWith(
+          expect.objectContaining({ data: expect.objectContaining({ apiCall: 'Get readings' }) }),
+        )
+      })
+
+      it('tests the first API call when the chosen one is deleted', async () => {
+        await chooseReadingsAndChangeList([savedCalls[0], alerts])
+
+        expect(mockApiRequest).toHaveBeenLastCalledWith(
+          expect.objectContaining({ data: expect.objectContaining({ apiCall: 'Get all stations' }) }),
+        )
+      })
+    })
+
+    it('blocks the test of an API call whose name another API call has', () => {
+      const configuration = { ...HTTP_CONFIGURATION, apiCalls: [twoCalls.apiCalls[0], twoCalls.apiCalls[0]] }
+      renderConnectionTest({ connectorType: 'HTTP', configuration })
+
+      expect(screen.getByRole('button', { name: 'button' })).toBeDisabled()
+    })
+
+    it('keeps the result of one API call when another one is tested', async () => {
+      const queryClient = new QueryClient()
+      mockApiRequest.mockResolvedValueOnce({ data: testResult({ preview: '{"first":1}' }) })
+      mockApiRequest.mockResolvedValueOnce({ data: testResult({ preview: '{"second":2}' }) })
+      const user = userEvent.setup()
+      const { unmount } = renderConnectionTest({ connectorType: 'HTTP', configuration: twoCalls, queryClient })
+
+      await user.click(screen.getByRole('button', { name: 'button' }))
+      await screen.findByText('success')
+      await user.click(screen.getByRole('button', { name: 'apiCallMenu' }))
+      await user.click(screen.getByRole('menuitem', { name: /Get readings/ }))
+      await waitFor(() => expect(mockApiRequest).toHaveBeenCalledTimes(2))
+      unmount()
+
+      const { container } = renderConnectionTest({ connectorType: 'HTTP', configuration: twoCalls, queryClient })
+
+      expect((await screen.findByText('success')).closest('p')).toHaveTextContent('Get all stations')
+      expect(container.querySelector('pre')?.textContent).toContain('"first": 1')
+    })
+  })
+
+  it('shows no API call in the result of a connector without API calls', async () => {
+    mockApiRequest.mockResolvedValue({ data: testResult() })
+    renderConnectionTest({ connectorType: 'MQTT' })
+
+    clickTest()
+
+    expect((await screen.findByText('success')).closest('p')).toHaveTextContent(/^success$/)
   })
 
   it('keeps the form clean after a test', async () => {

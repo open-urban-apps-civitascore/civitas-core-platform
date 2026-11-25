@@ -50,7 +50,7 @@ export const DataSinkDraftSchema = z.discriminatedUnion('connectionType', [
 ])
 
 /**
- * DataStructure document as produced by the UML editor: its `$id` is a placeholder the backend
+ * DataStructure document as produced by the datastructure editor: its `$id` is a placeholder the backend
  * replaces with the Data structure's URN, and the root `$ref` is a local `#/$defs/<key>` pointer to
  * the root member. Validate the outbound model against this.
  */

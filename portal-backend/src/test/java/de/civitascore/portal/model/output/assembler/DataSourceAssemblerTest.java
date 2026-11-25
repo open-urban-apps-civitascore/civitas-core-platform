@@ -1,18 +1,26 @@
 package de.civitascore.portal.model.output.assembler;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.mapper.DataSourceMapper;
+import de.civitascore.portal.mapper.DataStructureVersionMapper;
 import de.civitascore.portal.model.embedded.DatapoolScopeType;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSource;
+import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.input.DataSourceInputDTO;
+import de.civitascore.portal.model.output.ApiCallDataStructureVersionDTO;
 import de.civitascore.portal.model.output.DataSourceOutputDTO;
+import de.civitascore.portal.model.output.summary.DataStructureVersionSummaryDTO;
 import de.civitascore.portal.service.ArtifactUsageLookup;
 import de.civitascore.portal.service.connector.DataSourceConnectorStore;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -27,9 +35,36 @@ class DataSourceAssemblerTest {
   @Mock private DataSourceMapper dataSourceMapper;
   @Mock private ArtifactUsageLookup artifactUsageLookup;
   @Mock private DataSourceConnectorStore connectorStore;
+  @Mock private DataStructureVersionMapper dataStructureVersionMapper;
+
+  @BeforeEach
+  void stubStoredConnector() {
+    lenient()
+        .when(connectorStore.readWithStructures(any()))
+        .thenReturn(new DataSourceConnectorStore.StoredConnector(null, Map.of()));
+  }
+
+  @Test
+  @DisplayName("enrichDto lists the Data structure version of each API call that names one")
+  void enrichDto_listsTheDataStructureVersionOfEachApiCall() {
+    DataSource entity = new DataSource();
+    DataStructureVersion version = new DataStructureVersion();
+    DataStructureVersionSummaryDTO summary = new DataStructureVersionSummaryDTO();
+    when(connectorStore.readWithStructures(entity))
+        .thenReturn(new DataSourceConnectorStore.StoredConnector(null, Map.of("archive", version)));
+    when(dataStructureVersionMapper.toSummary(version)).thenReturn(summary);
+    when(artifactUsageLookup.of(entity))
+        .thenReturn(new ArtifactUsageLookup.ArtifactUsage(false, List.of(), List.of()));
+
+    DataSourceOutputDTO result = assembler().enrichDto(new DataSourceOutputDTO(), entity);
+
+    assertThat(result.getApiCallDataStructureVersions())
+        .containsExactly(new ApiCallDataStructureVersionDTO("archive", summary));
+  }
 
   private DataSourceAssembler assembler() {
-    return new DataSourceAssembler(dataSourceMapper, artifactUsageLookup, connectorStore);
+    return new DataSourceAssembler(
+        dataSourceMapper, artifactUsageLookup, connectorStore, dataStructureVersionMapper);
   }
 
   @Nested

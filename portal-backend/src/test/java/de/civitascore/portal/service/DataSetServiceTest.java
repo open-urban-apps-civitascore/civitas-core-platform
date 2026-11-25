@@ -235,6 +235,26 @@ class DataSetServiceTest {
     }
 
     @Test
+    @DisplayName("rejects a pipeline with a source node without an API call")
+    void rejectsPipelineWithSourceNodeWithoutApiCall() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = draftDataSet(id);
+      Pipeline p = new Pipeline();
+      p.setName("Weather");
+      p.setModelUrn(
+          "urn:core:platform:civitas:pipeline:common:0f06f650-1a5b-8a24-82f4-c0437cf5f796:1.0.0");
+      p.setDataSources(new HashSet<>(List.of(new DataSource())));
+      ds.getPipelines().add(p);
+      when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      when(modelRegistryGateway.hasSourceNodeWithoutApiCall(p.getModelUrn())).thenReturn(true);
+
+      assertThatThrownBy(() -> createService().stage(id))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("Pipeline 'Weather' has a source node without an API call");
+      verify(dataSetRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("rejects pipeline without datasources")
     void rejectsEmptyPipeline() {
       UUID id = UUID.randomUUID();
@@ -522,6 +542,25 @@ class DataSetServiceTest {
           .isInstanceOf(InvalidInputException.class)
           .hasMessageContaining("no active FROST data sink");
 
+      verify(sagaPublisher, never()).publishCreateRequested(any());
+    }
+
+    @Test
+    @DisplayName("rejects a release while a pipeline has a source node without an API call")
+    void releaseRejectsPipelineWithSourceNodeWithoutApiCall() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyDataSet(id);
+      Pipeline p = new Pipeline();
+      p.setName("Weather");
+      p.setModelUrn(
+          "urn:core:platform:civitas:pipeline:common:0f06f650-1a5b-8a24-82f4-c0437cf5f796:1.0.0");
+      ds.getPipelines().add(p);
+      when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      when(modelRegistryGateway.hasSourceNodeWithoutApiCall(p.getModelUrn())).thenReturn(true);
+
+      assertThatThrownBy(() -> createService().release(id))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("Pipeline 'Weather' has a source node without an API call");
       verify(sagaPublisher, never()).publishCreateRequested(any());
     }
 
@@ -3694,9 +3733,9 @@ class DataSetServiceTest {
       UUID id = UUID.randomUUID();
       DataSet ds = releasable(id);
       when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
-      doThrow(new PipelineClosureValidationException(List.of(UUID.randomUUID())))
+      doThrow(new PipelineClosureValidationException(List.of(UUID.randomUUID()), List.of()))
           .when(pipelineClosureValidator)
-          .validate(any());
+          .validate(any(), any());
 
       assertThatThrownBy(() -> createService().release(id))
           .isInstanceOf(PipelineClosureValidationException.class);

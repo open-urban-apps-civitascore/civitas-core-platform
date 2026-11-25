@@ -228,7 +228,7 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
   }
 
   private DataSink linkFrostSinkToNewPipeline(DataSet dataSet) {
-    Pipeline pipeline = data.createGeneratePipeline(dataSet, data.createSqlDataSource(), "frost");
+    Pipeline pipeline = data.createMappingPipeline(dataSet, data.createSqlDataSource(), "frost");
     return transactionTemplate.execute(_ -> {
       DataSink frost =
           dataSinkRepository.findByDataSetId(dataSet.getId()).stream()

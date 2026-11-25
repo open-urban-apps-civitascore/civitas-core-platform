@@ -124,8 +124,8 @@ export const buildPipelineModel = (pipeline: Pipeline): CorePipelineModel => {
 
     if (isDataSourceNodeData(node.data)) {
       if (node.data.configurationUrn) coreNode.sourceRef = latestUrnOf(node.data.configurationUrn)
-      if (node.data.entityMetadata?.connector === CONNECTOR_TYPES.HTTP && node.data.apiCallName) {
-        coreNode.apiCallName = node.data.apiCallName
+      if (node.data.entityMetadata?.connector === CONNECTOR_TYPES.HTTP && node.data.apiCallId) {
+        coreNode.apiCallId = node.data.apiCallId
       }
     } else if (isDataSinkNodeData(node.data)) {
       if (node.data.configurationUrn) coreNode.sinkRef = node.data.configurationUrn

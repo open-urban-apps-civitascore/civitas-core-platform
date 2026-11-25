@@ -1,7 +1,7 @@
 # Apache NiFi — Data integration and pipeline engine
 #
 # Provides a web-based UI for designing, controlling, and monitoring data flows.
-# Used for dataset pipeline deployment (replaces Redpanda Connect).
+# Used for dataset pipeline deployment.
 #
 # UI: https://localhost:8443/nifi (self-signed cert, accept browser warning). Login is delegated to
 # Keycloak (OpenID Connect); there is no single-user login. The config-adapter authenticates as the

@@ -98,6 +98,10 @@ export const DatasourceApiResponseSchema = z.object({
   dataSourceStatus: DatasourceStatusSchema,
   connector: ConnectorApiResponseSchema.nullable(),
   dataStructureVersion: DatastructureVersionSummaryApiResponseSchema.nullable(),
+  // The API calls that name a Data structure of their own; every other API call uses dataStructureVersion.
+  apiCallDataStructureVersions: z
+    .array(z.object({ apiCallId: z.string(), dataStructureVersion: DatastructureVersionSummaryApiResponseSchema }))
+    .optional(),
   inUse: z.boolean(),
   inUseByReleased: z.boolean(),
   datapoolScope: DatapoolScopeSchema,

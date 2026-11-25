@@ -20,7 +20,7 @@
 
 # install-frontend is the only job that pushes this cache; the others pull it
 .frontend-pnpm:
-  image: node:22.23.5@sha256:e13726ca604184d7a91fcacab1fc09eefd642dc28e79ac34e85540dd93b78cfb
+  image: node:26.13.1@sha256:f8e5d4bb28fa55c74f1345166a082a10b7c68f22304350c1ce0d18358ae94996
   variables:
     PNPM_STORE_DIR: $CI_PROJECT_DIR/portal-frontend/.pnpm-store
   cache:
@@ -45,7 +45,8 @@ install-frontend:
   script:
     - cd portal-frontend
     - set -euo pipefail
-    - corepack enable >/dev/null 2>&1 || true
+    - npm install -g corepack@$COREPACK_VERSION
+    - corepack enable
     - pnpm config set store-dir $PNPM_STORE_DIR
     - pnpm install --frozen-lockfile
 
@@ -65,7 +66,8 @@ lint-frontend:
     - set -euo pipefail
     - echo "[]" > eslint-report.json
 
-    - corepack enable >/dev/null 2>&1 || true
+    - npm install -g corepack@$COREPACK_VERSION
+    - corepack enable
     - pnpm config set store-dir $PNPM_STORE_DIR
     - pnpm install --frozen-lockfile --prefer-offline
 
@@ -101,7 +103,8 @@ test-frontend:
   script:
     - cd portal-frontend
     - set -euo pipefail
-    - corepack enable >/dev/null 2>&1 || true
+    - npm install -g corepack@$COREPACK_VERSION
+    - corepack enable
     - pnpm config set store-dir $PNPM_STORE_DIR
     - pnpm install --frozen-lockfile --prefer-offline
     - pnpm run test:coverage
@@ -130,7 +133,8 @@ build-frontend:
   script:
     - cd portal-frontend
     - set -euo pipefail
-    - corepack enable >/dev/null 2>&1 || true
+    - npm install -g corepack@$COREPACK_VERSION
+    - corepack enable
     - pnpm config set store-dir $PNPM_STORE_DIR
     - pnpm install --frozen-lockfile --prefer-offline
     - pnpm build

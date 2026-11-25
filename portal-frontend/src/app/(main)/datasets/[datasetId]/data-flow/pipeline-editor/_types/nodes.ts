@@ -87,8 +87,8 @@ export interface DataSourceNodeData extends BasePipelineNodeData {
    * is the CORE pipeline node's `sourceRef`. Round-trips via `styles`; absent until a source is selected.
    */
   configurationUrn?: string
-  /** Name of the selected API call. HTTP sources only. */
-  apiCallName?: string
+  /** Id of the selected API call. HTTP sources only. */
+  apiCallId?: string
   entityMetadata?: {
     connector?: string
     connection?: string

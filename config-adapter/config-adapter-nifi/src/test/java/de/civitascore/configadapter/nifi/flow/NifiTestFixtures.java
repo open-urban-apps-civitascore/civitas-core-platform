@@ -81,6 +81,13 @@ public final class NifiTestFixtures {
   static final String HTTP_ELEMENT =
       "urn:core:dataset:acme:element:stations:4c3b2a19-8d7e-8f6a-b5c4-d3e2f1a0b9c8:1.0.0";
 
+  /**
+   * Ids of the API calls of {@link #httpSource}; a real id is a UUID that differs from the name.
+   */
+  public static final String STATIONS_API_CALL_ID = "3f6b2c1e-8d4a-4c7b-9e21-5a0f7d3c9b14";
+
+  public static final String READINGS_API_CALL_ID = "b8e14d27-6c3f-4a95-8d02-1e7f4b6a2c58";
+
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
   private static final PlatformSinkConfig DEFAULT_PLATFORM_SINK =
@@ -410,16 +417,16 @@ public final class NifiTestFixtures {
   }
 
   /**
-   * A graph from the source through ConvertRecord to the sink. A null {@code apiCallName} leaves
-   * the key out of the source node; a null {@code cronExpression} leaves out the cron node.
+   * A graph from the source through ConvertRecord to the sink. A null {@code apiCallId} leaves the
+   * key out of the source node; a null {@code cronExpression} leaves out the cron node.
    */
   @SuppressWarnings("unchecked")
-  static Map<String, Object> graphWithHttpSource(String apiCallName, String cronExpression)
+  static Map<String, Object> graphWithHttpSource(String apiCallId, String cronExpression)
       throws Exception {
     Map<String, Object> graph = graphWithoutMapping();
     List<Map<String, Object>> nodes = (List<Map<String, Object>>) graph.get("nodes");
-    if (apiCallName != null) {
-      nodes.get(1).put("apiCallName", apiCallName);
+    if (apiCallId != null) {
+      nodes.get(1).put("apiCallId", apiCallId);
     }
     if (cronExpression != null) {
       List<Map<String, Object>> edges = (List<Map<String, Object>>) graph.get("edges");
@@ -452,16 +459,17 @@ public final class NifiTestFixtures {
         "apiCalls",
         MAPPER.readValue(
             """
-            [ { "name": "stations", "method": "GET", "path": "/stations",
+            [ { "id": "%s", "name": "stations", "method": "GET", "path": "/stations",
                 "queryParameters": [ { "name": "limit", "value": "100" } ],
                 "headers": [ { "name": "Accept", "value": "application/json" } ],
                 "pagination": null },
-              { "name": "readings", "method": "GET", "path": "/readings",
+              { "id": "%s", "name": "readings", "method": "GET", "path": "/readings",
                 "queryParameters": [], "headers": [],
                 "pagination": { "type": "PAGE_NUMBER", "pageParameter": "page",
                                 "pageSizeParameter": "size", "pageSize": 50,
                                 "startPage": 1, "endPage": 9 } } ]
-            """,
+            """
+                .formatted(STATIONS_API_CALL_ID, READINGS_API_CALL_ID),
             List.class));
     return source;
   }

@@ -5,6 +5,7 @@ import de.civitascore.modelforge.contract.DiagnosticSeverity;
 import de.civitascore.modelforge.contract.ValidationFailedException;
 import de.civitascore.modelforge.contract.VersionBump;
 import de.civitascore.modelforge.core.port.ArtifactRegistry;
+import de.civitascore.modelforge.core.port.VersionAssignment;
 import de.civitascore.modelforge.graph.DependencyGraphService;
 import de.civitascore.modelforge.graph.SchemaRefExtractor;
 import de.civitascore.modelforge.validation.ModelValidator;
@@ -66,12 +67,12 @@ class ElementCommandServiceGuardTest {
         assertThatThrownBy(() -> elements.storeJsonSchema("StationJson",
             schema("""
                 {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}"""),
-            VersionBump.PATCH, null))
+            new VersionAssignment.Bump(VersionBump.PATCH, null)))
             .isInstanceOf(ValidationFailedException.class)
             .hasMessageContaining("StationJson");
 
         verify(registry, never()).storeElement(any(), anySet(), anySet(),
-            nullable(String.class), any(VersionBump.class), nullable(String.class));
+            nullable(String.class), any(VersionAssignment.class));
     }
 
     /** A rejected identity that surfaced as a fault would reach the caller as a 500, not a 400. */
@@ -92,25 +93,25 @@ class ElementCommandServiceGuardTest {
         assertThatThrownBy(() -> elements.storeJsonSchema(URN,
             schema("""
                 {"$schema":"https://json-schema.org/draft/2020-12/schema","type":42}"""),
-            VersionBump.PATCH, null))
+            new VersionAssignment.Bump(VersionBump.PATCH, null)))
             .isInstanceOf(ValidationFailedException.class)
             .satisfies(e -> assertThat(((ValidationFailedException) e).diagnostics())
                 .extracting(d -> d.path()).contains("/type"));
 
         verify(registry, never()).storeElement(any(), anySet(), anySet(),
-            nullable(String.class), any(VersionBump.class), nullable(String.class));
+            nullable(String.class), any(VersionAssignment.class));
     }
 
     @Test
     void storeJsonSchemaAcceptsAConformingSchema() {
         when(registry.storeElement(any(), anySet(), anySet(), nullable(String.class),
-            any(VersionBump.class), nullable(String.class))).thenReturn(URN + ":1.0.0");
+            any(VersionAssignment.class))).thenReturn(URN + ":1.0.0");
 
         String pin = elements.storeJsonSchema(URN,
             schema("""
                 {"$schema":"https://json-schema.org/draft/2020-12/schema",
                  "type":"object","properties":{"a":{"type":"string"}}}"""),
-            VersionBump.PATCH, null);
+            new VersionAssignment.Bump(VersionBump.PATCH, null));
 
         assertThat(pin).isEqualTo(URN + ":1.0.0");
     }

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { UML_PRIMITIVE_TYPES } from '@/components/uml-modeler/constants/umlTypes'
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import { PRIMITIVE_TYPES } from '@/components/datastructure-editor/constants/attributeTypes'
+import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 
-import { PRIMITIVE, umlDiagramToSchemaTree } from './adapter'
+import { datastructureDiagramToSchemaTree, PRIMITIVE } from './adapter'
 import { requiredFieldPaths } from './fieldTree'
 
-const treeOf = (diagram: UMLDiagram | null, fallbackName: string) => umlDiagramToSchemaTree(diagram, fallbackName).tree
+const treeOf = (diagram: DatastructureDiagram | null, fallbackName: string) =>
+  datastructureDiagramToSchemaTree(diagram, fallbackName).tree
 
 /** Minimal class node for the diagram fixtures below. */
 const classNode = (
@@ -37,7 +38,7 @@ const inhEdge = (source: string, target: string, type: 'inheritance' | 'realizat
   data: { relationship: { type, source, target } },
 })
 
-describe('umlDiagramToSchemaTree — required derivation', () => {
+describe('datastructureDiagramToSchemaTree — required derivation', () => {
   const diagram = {
     nodes: [
       classNode('t', 'Thing', [
@@ -49,7 +50,7 @@ describe('umlDiagramToSchemaTree — required derivation', () => {
       ]),
     ],
     edges: [],
-  } as unknown as UMLDiagram
+  } as unknown as DatastructureDiagram
 
   it('marks fields required from {id} and multiplicity lower bound', () => {
     const tree = treeOf(diagram, 'thing')
@@ -66,7 +67,7 @@ describe('umlDiagramToSchemaTree — required derivation', () => {
   })
 })
 
-describe('umlDiagramToSchemaTree', () => {
+describe('datastructureDiagramToSchemaTree', () => {
   it('roots at the composition container (diamond/target) and nests the part', () => {
     const diagram = {
       nodes: [
@@ -74,7 +75,7 @@ describe('umlDiagramToSchemaTree', () => {
         classNode('props-id', 'properties', [{ name: 'reference' }, { name: 'source' }]),
       ],
       edges: [edge('composition', 'props-id', 'thing-id', { sourceRole: 'properties' })],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const tree = treeOf(diagram, 'thing')
 
@@ -95,7 +96,7 @@ describe('umlDiagramToSchemaTree', () => {
         edge('composition', 'part-id', 'whole-id', { sourceRole: 'owned' }),
         edge('aggregation', 'part-id', 'whole-id', { sourceRole: 'parts' }),
       ],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const tree = treeOf(diagram, 'whole')
 
@@ -116,7 +117,7 @@ describe('umlDiagramToSchemaTree', () => {
         edge('composition', 'cust-id', 'order-id', { sourceRole: 'owned' }),
         edge('association', 'order-id', 'cust-id', { targetRole: 'customer' }),
       ],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const tree = treeOf(diagram, 'order')
 
@@ -129,7 +130,7 @@ describe('umlDiagramToSchemaTree', () => {
     const diagram = {
       nodes: [classNode('thing-id', 'Thing', [{ name: 'id' }]), classNode('r-id', 'Reading', [{ name: 'value' }])],
       edges: [edge('composition', 'r-id', 'thing-id', { sourceRole: 'readings', sourceMultiplicity: '*' })],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const nested = treeOf(diagram, 'thing').fields.find(f => f.name === 'readings')
     expect(nested?.type).toBe('array')
@@ -144,7 +145,7 @@ describe('umlDiagramToSchemaTree', () => {
         edge('composition', 'item-id', 'order-id', { sourceRole: 'owned' }),
         edge('association', 'order-id', 'item-id', { targetRole: 'items', targetMultiplicity: '*' }),
       ],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     expect(treeOf(diagram, 'order').fields.find(f => f.name === 'items')).toBeUndefined()
   })
@@ -156,7 +157,7 @@ describe('umlDiagramToSchemaTree', () => {
         classNode('props-id', 'properties', [{ name: 'reference' }]),
       ],
       edges: [edge('composition', 'props-id', 'thing-id', { sourceRole: 'properties' })],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     expect(treeOf(diagram, 'properties').name).toBe('Thing')
   })
@@ -167,7 +168,7 @@ describe('umlDiagramToSchemaTree', () => {
     const diagram = {
       nodes: [classNode('a', 'Alpha', [{ name: 'a1' }]), classNode('b', 'Beta', [{ name: 'b1' }])],
       edges: [],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     expect(treeOf(diagram, 'MyStructure')).toEqual({ name: 'MyStructure', fields: [] })
   })
@@ -180,7 +181,7 @@ describe('umlDiagramToSchemaTree', () => {
     const diagram = {
       nodes: [classNode('animal', 'Animal', [{ name: 'name' }]), classNode('dog', 'Dog', [{ name: 'breed' }])],
       edges: [inhEdge('dog', 'animal')],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const tree = treeOf(diagram, 'animal')
     expect(tree.name).toBe('Dog')
@@ -195,7 +196,7 @@ describe('umlDiagramToSchemaTree', () => {
     const diagram = {
       nodes: [classNode('iface', 'IFace', [{ name: 'y' }]), classNode('impl', 'Impl', [{ name: 'x' }])],
       edges: [edge('composition', 'impl', 'iface', { sourceRole: 'impl' }), inhEdge('impl', 'iface', 'realization')],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const tree = treeOf(diagram, 'iface')
     expect(tree.name).toBe('IFace')
@@ -213,7 +214,7 @@ describe('umlDiagramToSchemaTree', () => {
         classNode('leaf', 'Leaf', [{ name: 'c' }]),
       ],
       edges: [inhEdge('mid', 'base'), inhEdge('leaf', 'mid')],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const tree = treeOf(diagram, 'leaf')
     expect(tree.name).toBe('Leaf')
@@ -228,7 +229,7 @@ describe('umlDiagramToSchemaTree', () => {
         classNode('leaf', 'Leaf', [{ name: 'own' }]),
       ],
       edges: [inhEdge('leaf', 'p1'), inhEdge('leaf', 'p2')],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const tree = treeOf(diagram, 'leaf')
     expect(tree.name).toBe('Leaf')
@@ -242,7 +243,7 @@ describe('umlDiagramToSchemaTree', () => {
         classNode('child', 'Child', [{ name: 'value', type: 'Integer' }]),
       ],
       edges: [inhEdge('child', 'parent')],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const tree = treeOf(diagram, 'child')
     expect(tree.fields.map(f => f.name)).toEqual(['value'])
@@ -257,7 +258,7 @@ describe('umlDiagramToSchemaTree', () => {
         classNode('leaf', 'Leaf', [{ name: 'own' }]),
       ],
       edges: [inhEdge('leaf', 'p1'), inhEdge('leaf', 'p2')],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const tree = treeOf(diagram, 'leaf')
     expect(tree.fields.map(f => f.name)).toEqual(['code', 'own'])
@@ -272,7 +273,7 @@ describe('umlDiagramToSchemaTree', () => {
         classNode('engine', 'Engine', [{ name: 'power' }]),
       ],
       edges: [inhEdge('car', 'vehicle'), edge('composition', 'engine', 'car', { sourceRole: 'engine' })],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const tree = treeOf(diagram, 'car')
     expect(tree.name).toBe('Car')
@@ -288,7 +289,7 @@ describe('umlDiagramToSchemaTree', () => {
         classNode('engine', 'Engine', [{ name: 'power' }]),
       ],
       edges: [inhEdge('car', 'vehicle'), edge('composition', 'engine', 'vehicle', { sourceRole: 'engine' })],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const tree = treeOf(diagram, 'car')
     expect(tree.name).toBe('Car')
@@ -300,7 +301,7 @@ describe('umlDiagramToSchemaTree', () => {
     const diagram = {
       nodes: [classNode('a', 'A', [{ name: 'a1' }]), classNode('b', 'B', [{ name: 'b1' }])],
       edges: [inhEdge('a', 'b'), inhEdge('b', 'a')],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     expect(treeOf(diagram, 'a')).toEqual({ name: 'a', fields: [] })
   })
@@ -309,7 +310,7 @@ describe('umlDiagramToSchemaTree', () => {
     const diagram = {
       nodes: [classNode('animal', 'Animal', [{ name: 'name' }]), classNode('dog', 'Dog', [{ name: 'breed' }])],
       edges: [inhEdge('dog', 'animal')],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     expect(treeOf(diagram, 'animal').name).toBe('Dog')
   })
@@ -319,7 +320,7 @@ describe('umlDiagramToSchemaTree', () => {
       name: 'Beta',
       nodes: [classNode('a', 'Alpha', [{ name: 'a1' }]), classNode('b', 'Beta', [{ name: 'b1' }])],
       edges: [],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     // The name match must not silently pick a root; the invalid diagram yields no mappable tree.
     expect(treeOf(diagram, 'alpha')).toEqual({ name: 'alpha', fields: [] })
@@ -339,7 +340,7 @@ describe('umlDiagramToSchemaTree', () => {
         },
       ],
       edges: [],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     // An enumeration is a scalar value at runtime — there is no record to map fields against.
     expect(treeOf(enumOnly, 'MyStructure')).toEqual({ name: 'Status', fields: [] })
@@ -354,18 +355,18 @@ describe('umlDiagramToSchemaTree', () => {
         ]),
       ],
       edges: [],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     expect(treeOf(diagram, 'Thing').fields.map(f => f.type)).toEqual(['date', 'datetime'])
   })
 })
 
 describe('PRIMITIVE', () => {
-  // A primitive added to UML_PRIMITIVE_TYPES without a PRIMITIVE entry would fall through
+  // A primitive added to PRIMITIVE_TYPES without a PRIMITIVE entry would fall through
   // scalarType()'s `PRIMITIVE[type] ?? 'str'` and be silently mistyped as a plain string everywhere
   // PRIMITIVE is consulted (schema trees, the Literal node's output port).
-  it('has an explicit engine subtype for every UML primitive type', () => {
-    for (const type of UML_PRIMITIVE_TYPES) {
+  it('has an explicit engine subtype for every primitive type', () => {
+    for (const type of PRIMITIVE_TYPES) {
       expect(Object.hasOwn(PRIMITIVE, type), `PRIMITIVE is missing an entry for '${type}'`).toBe(true)
     }
   })
@@ -374,7 +375,7 @@ describe('PRIMITIVE', () => {
     const diagram = {
       nodes: [classNode('thing', 'Thing', [{ name: 'payload', type: 'Json' }])],
       edges: [],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     expect(treeOf(diagram, 'Thing').fields.map(f => f.type)).toEqual(['str'])
   })

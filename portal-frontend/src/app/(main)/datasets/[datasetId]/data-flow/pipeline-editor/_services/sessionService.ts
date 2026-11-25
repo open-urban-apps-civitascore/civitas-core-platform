@@ -5,7 +5,14 @@
  *
  */
 
-import type { Pipeline, PipelineOutputDTO, PipelineStylesPayload } from '../_types/pipeline'
+import { isDataSourceNodeData } from '../_types/nodes'
+import type {
+  CorePipelineNode,
+  Pipeline,
+  PipelineNode,
+  PipelineOutputDTO,
+  PipelineStylesPayload,
+} from '../_types/pipeline'
 import type { PipelineSession, PipelineSessionAction, PipelineSessionState } from '../_types/session'
 import { createEmptyPipeline, omitSelectedKey } from './pipelineService'
 
@@ -42,6 +49,20 @@ export const createInitialSessionState = (initialSession?: PipelineSession): Pip
 }
 
 /**
+ * Takes the API call of each source node from the model, not from the layout.
+ * Model Forge removes a deleted API call from the model only.
+ */
+const withApiCallsOfModel = (nodes: PipelineNode[], model: object | null | undefined): PipelineNode[] => {
+  const modelNodes = (model as { nodes?: CorePipelineNode[] } | null | undefined)?.nodes ?? []
+  const apiCallIdByNodeId = new Map(modelNodes.map(node => [node.id, node.apiCallId]))
+  return nodes.map(node => {
+    if (!isDataSourceNodeData(node.data)) return node
+    const { apiCallName: _legacyName, ...data } = node.data as typeof node.data & { apiCallName?: string }
+    return { ...node, data: { ...data, apiCallId: apiCallIdByNodeId.get(node.id) } } as PipelineNode
+  })
+}
+
+/**
  * Creates a PipelineSession from a backend PipelineOutputDTO.
  * Parses the `styles` JSON string to restore nodes, edges, and viewport.
  */
@@ -61,7 +82,10 @@ export const createSessionFromBackendDTO = (dto: PipelineOutputDTO): PipelineSes
     id: dto.id,
     name: dto.name,
     description: dto.description || '',
-    ...omitSelectedKey({ nodes: parsedStyles?.nodes ?? [], edges: parsedStyles?.edges ?? [] }),
+    ...omitSelectedKey({
+      nodes: withApiCallsOfModel(parsedStyles?.nodes ?? [], dto.model),
+      edges: parsedStyles?.edges ?? [],
+    }),
     viewport: parsedStyles?.viewport ?? { x: 0, y: 0, zoom: 1 },
     createdAt: dto.createdAt ? new Date(dto.createdAt) : now,
     updatedAt: dto.modifiedAt ? new Date(dto.modifiedAt) : now,

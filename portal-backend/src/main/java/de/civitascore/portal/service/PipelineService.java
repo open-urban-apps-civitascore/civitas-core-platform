@@ -194,21 +194,14 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
     if (entity.getModelUrn() != null
         && modelRegistryGateway.isUnchanged(
             entity.getModelUrn(), input.getModel(), input.getStyles())) {
-      // Unchanged content keeps the existing pin — a metadata-only update or PATCH round-trip must
-      // not mint a new registry version.
+      // Unchanged content writes nothing — a metadata-only update or PATCH round-trip must not
+      // overwrite the registry version.
       return;
     }
-    // Pass-through: the FRONTEND delivers a clean, schema-valid CORE Pipeline document (nodes keyed
-    // by
-    // `kind` with sourceRef/sinkRef/mappingRef CORE URNs). The backend is a thin shell — it stores
-    // the
-    // model verbatim (Model Forge validates it against pipeline.schema.json and stamps $schema +
-    // id) and
-    // never parses the pipeline's contents. The ReactFlow editor layout rides along as x-ui-styles.
-    // Link the pipeline into its DataSet's manifest (Model Forge adds it and its whole reference
-    // closure — sources/sinks/mappings/structures — as dataset-ref members). The pipeline belongs
-    // to
-    // exactly one DataSet; its manifest is created when the dataset is created.
+    // The FRONTEND delivers a schema-valid CORE Pipeline document, which is stored verbatim: Model
+    // Forge validates it against pipeline.schema.json, stamps $schema + id, and links the pipeline
+    // with its whole reference closure into the DataSet's manifest; it refuses a Mapping that
+    // another DataSet holds.
     String dataSetUrn =
         entity.getDataSet() != null ? entity.getDataSet().getManifestLogicalUrn() : null;
     ModelRegistryGateway.ModelPin pin =

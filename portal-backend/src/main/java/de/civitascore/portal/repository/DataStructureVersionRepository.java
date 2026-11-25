@@ -39,11 +39,6 @@ public interface DataStructureVersionRepository extends BaseRepository<DataStruc
   /**
    * Every version record of these structures.
    *
-   * <p>A flow pins one version, but a draft version's pin advances inside its own major whenever
-   * its model changes, so the pinned string stops naming any record. Resolving by structure and
-   * major finds the record that owns the pin, while a later major stays out of reach because it is
-   * a different record with a lifecycle of its own.
-   *
    * @param dataStructureIds the ids of the owning structures
    * @return every version record of those structures, parents eagerly fetched
    */

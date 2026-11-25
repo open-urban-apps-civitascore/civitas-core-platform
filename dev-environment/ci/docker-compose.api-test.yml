@@ -74,7 +74,7 @@ services:
       retries: 10
 
   postgres-keycloak:
-    image: postgres:16-alpine@sha256:81e77a4833487b8132fe4b00bedd39dc3f74b8641e387f19312a48f7de218c2e
+    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
     environment:
       POSTGRES_DB: keycloak
       POSTGRES_USER: keycloak
@@ -162,7 +162,7 @@ services:
   # ── Messaging ──────────────────────────────────────────────
 
   kafka:
-    image: confluentinc/cp-kafka:7.9.10@sha256:07c3d60362e67c296f7f34b690b1240e5ecdcde4a84f5e73cab320fb4041f58c
+    image: confluentinc/cp-kafka:8.4.1@sha256:aacc720b6b59b90ca1e27676dc4524e45e1cf60ae23fe6a149c7958eac2af3f5
     environment:
       # KRaft: one node is broker and controller, as the Strimzi KafkaNodePool of the deployment
       # (no Zookeeper). The cluster id is fixed, so that the storage formats the same on each start.
@@ -406,7 +406,7 @@ services:
   # ── Email (SMTP sink for Keycloak verification emails) ──
 
   mailpit:
-    image: axllent/mailpit:v1.33@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
+    image: axllent/mailpit:v1.34@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
     healthcheck:
       test: ["CMD", "wget", "--spider", "http://localhost:8025/api/v1/messages"]
       interval: 5s
@@ -628,7 +628,7 @@ services:
   # request traverses APISIX → OIDC → OPA → OWS upstream. Not a real GeoServer (none is provisioned by
   # an OWS named API; workspace provisioning is tied to GeoSinks, not named-API routing).
   geoserver-mock:
-    image: mendhak/http-https-echo:34@sha256:b9b45336763a8ee7f34b78fc77f3b1ecbaae41bb9ab72949d06e7c3cf6928532
+    image: mendhak/http-https-echo:43@sha256:c4a81744e620ad3cfbffa97374c9c0e545bb3d132b07ebc7745cce6ddee745a1
     environment:
       HTTP_PORT: "8080"
     healthcheck:

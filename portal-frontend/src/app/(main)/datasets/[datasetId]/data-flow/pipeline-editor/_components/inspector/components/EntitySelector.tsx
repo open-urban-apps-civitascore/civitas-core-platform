@@ -27,7 +27,6 @@ interface EntitySelectorProps {
   isError: boolean
   onChange: (entity: SelectableEntity | undefined) => void
   isDisabled?: boolean
-  fallbackName?: string
   renderEntityName?: (entity: SelectableEntity) => React.ReactNode
   errorMessage?: string
 }
@@ -45,7 +44,6 @@ export const EntitySelector: React.FC<EntitySelectorProps> = ({
   isError,
   onChange,
   isDisabled = false,
-  fallbackName,
   renderEntityName = entity => entity.name,
   errorMessage,
 }) => {
@@ -66,12 +64,6 @@ export const EntitySelector: React.FC<EntitySelectorProps> = ({
 
   const selectedValue = selectedId !== undefined ? String(selectedId) : undefined
   const hasError = Boolean(errorMessage)
-
-  const hasSelectedEntity = entities.some(e => String(e.id) === selectedValue)
-  const displayEntities =
-    selectedValue && !hasSelectedEntity && fallbackName
-      ? [...entities, { id: selectedValue, name: fallbackName }]
-      : entities
 
   return (
     <div className="space-y-2">
@@ -100,7 +92,7 @@ export const EntitySelector: React.FC<EntitySelectorProps> = ({
                   </div>
                 </SelectItem>
               )}
-              {displayEntities.map(entity => (
+              {entities.map(entity => (
                 <SelectItem key={String(entity.id)} value={String(entity.id)}>
                   {renderEntityName(entity)}
                 </SelectItem>

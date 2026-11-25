@@ -277,24 +277,31 @@ describe('buildPipelinePayload — clean CORE Pipeline document', () => {
     expect(model.nodes.find(n => n.id === 'sink-1')).not.toHaveProperty('sinkRef')
   })
 
-  it('emits the API call name of an HTTP source', () => {
+  it('emits the API call id of an HTTP source', () => {
     const source = sourceNode(DS_URN)
     const httpSource: FixtureNode = {
       ...source,
-      data: { ...source.data, apiCallName: 'Weather', entityMetadata: { connector: 'HTTP' } },
+      data: {
+        ...source.data,
+        apiCallId: '5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa',
+        entityMetadata: { connector: 'HTTP' },
+      },
     }
     const { model } = buildPipelinePayload(pipeline([httpSource], []))
-    expect(model.nodes.find(n => n.id === 'src-1')).toMatchObject({ kind: 'source', apiCallName: 'Weather' })
+    expect(model.nodes.find(n => n.id === 'src-1')).toMatchObject({
+      kind: 'source',
+      apiCallId: '5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa',
+    })
   })
 
-  it('omits a stale API call name on a non-HTTP source', () => {
+  it('omits a stale API call id on a non-HTTP source', () => {
     const source = sourceNode(DS_URN)
     const sqlSource: FixtureNode = {
       ...source,
-      data: { ...source.data, apiCallName: 'Weather', entityMetadata: { connector: 'SQL' } },
+      data: { ...source.data, apiCallId: '5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa', entityMetadata: { connector: 'SQL' } },
     }
     const { model } = buildPipelinePayload(pipeline([sqlSource], []))
-    expect(model.nodes.find(n => n.id === 'src-1')).not.toHaveProperty('apiCallName')
+    expect(model.nodes.find(n => n.id === 'src-1')).not.toHaveProperty('apiCallId')
   })
 
   it('keeps styles as the full React-Flow graph and preserves FK id lists', () => {

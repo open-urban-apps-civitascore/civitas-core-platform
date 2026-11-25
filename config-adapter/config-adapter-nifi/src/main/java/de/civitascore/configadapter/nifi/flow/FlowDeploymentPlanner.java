@@ -110,8 +110,8 @@ public class FlowDeploymentPlanner {
               + sourceType
               + " runs only on the schedule of one");
     }
-    String apiCallName = path.source().apiCallName();
-    if (apiCallName != null && !apiCallName.isBlank() && !sourceStage.selectsApiCall()) {
+    String apiCallId = path.source().apiCallId();
+    if (apiCallId != null && !apiCallId.isBlank() && !sourceStage.selectsApiCall()) {
       throw new FatalAdapterException(
           AdapterErrorCode.NIFI_TEMPLATE_ERROR,
           "source node '"

@@ -154,8 +154,8 @@ export interface PipelineValidationContext {
   tableNameOwners?: TableNameOwners
   /** NGSI-LD entity types used outside this pipeline, mapped to their uses (see ngsiLdService). */
   ngsiLdEntityTypeUsages?: NgsiLdEntityTypeUsages
-  /** API call names of each HTTP data source, by data source id. A missing entry is not checked. */
-  apiCallNamesByDatasourceId?: ReadonlyMap<string, readonly string[]>
+  /** API call ids of each HTTP data source, by data source id. A missing entry is not checked. */
+  apiCallIdsByDatasourceId?: ReadonlyMap<string, readonly string[]>
   /** Name of a node as the UI shows it, in the UI language. */
   nodeName?: (node: PipelineNode) => string
 }
@@ -509,16 +509,16 @@ const validateHttpSourceApiCall: ValidationRule = {
 
     pipeline.nodes.forEach(node => {
       if (!isDataSourceNodeData(node.data)) return
-      const { entityId, apiCallName, entityMetadata } = node.data
+      const { entityId, apiCallId, entityMetadata } = node.data
       if (entityMetadata?.connector !== CONNECTOR_TYPES.HTTP || !entityId) return
       const label = nodeLabel(node, context)
-      if (!apiCallName) {
+      if (!apiCallId) {
         errors.push(errorAt(node, 'validation.messages.apiCallMissing', { label }))
         return
       }
-      const knownNames = context.apiCallNamesByDatasourceId?.get(entityId)
-      if (knownNames && !knownNames.includes(apiCallName)) {
-        errors.push(errorAt(node, 'validation.messages.apiCallNotFound', { label, apiCallName }))
+      const knownIds = context.apiCallIdsByDatasourceId?.get(entityId)
+      if (knownIds && !knownIds.includes(apiCallId)) {
+        errors.push(errorAt(node, 'validation.messages.apiCallNotFound', { label }))
       }
     })
 

@@ -1,8 +1,10 @@
-import { assert, describe, expect, it } from 'vitest'
+import { afterEach, assert, describe, expect, it, vi } from 'vitest'
 
-import { buildUMLModelPayload } from '@/components/uml-modeler/services/modelUploadService'
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
-import { datastructureFixtures } from '@/test-support/datastructureFixtures'
+import { mockApiError } from '@/__mocks__/errors/apiError.mock'
+import { buildDatastructureModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
+import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
+import { DataStructureDraftSchema } from '@/generated/core'
+import { cls, datastructureFixtures, diagram, enm } from '@/test-support/datastructureFixtures'
 import type {
   Datastructure,
   DatastructuresListData,
@@ -14,12 +16,21 @@ import { DATASTRUCTURE_STATUS_TYPES, DATASTRUCTURE_VERSION_SOURCE } from '@/type
 
 import {
   buildSessionFromVersion,
+  buildValidatedVersionModel,
+  datastructureVersionOriginLabel,
   getDatastructureFieldOptions,
+  getDatastructureType,
+  getDatastructureVersionHref,
+  getDatastructureVersionOrigin,
+  getDatastructureVersionType,
+  highestNumberedVersion,
   mapDatastructuresApiToListData,
-  mapDatastructureVersionApiToFormData,
   mapDatastructureVersionFormToApiData,
-  mapDatastructureVersionsApiToListData,
   parseDatastructureVersionFormData,
+  sortVersionsDesc,
+  versionInfoOriginLabel,
+  versionLabel,
+  versionStatusChangeErrorMessage,
 } from './datastructures'
 
 type Version = Datastructure['dataStructureVersions'][number]
@@ -108,7 +119,8 @@ describe('mapDatastructuresApiToListData', () => {
       name: datastructure.name,
       description: datastructure.description,
       status: null,
-      source: datastructure.dataStructureVersions[0].dataStructureVersionSource,
+      type: 'CUSTOM',
+      origin: { kind: 'INDIVIDUAL' },
       versionNumber: '1.0',
       inUse: datastructure.inUse,
     })
@@ -123,7 +135,8 @@ describe('mapDatastructuresApiToListData', () => {
       id: datastructure.id,
       name: datastructure.name,
       description: datastructure.description as string,
-      source: expectedVersions[0].dataStructureVersionSource,
+      type: 'CUSTOM',
+      origin: { kind: 'INDIVIDUAL' },
       status: null,
       versionNumber: expectedVersions[0].version,
       versionCountByStatus: { AVAILABLE: 0, DRAFT: 1 },
@@ -133,7 +146,8 @@ describe('mapDatastructuresApiToListData', () => {
           id: expectedVersions[0].id,
           name: `Version ${expectedVersions[0].version}`,
           description: expectedVersions[0].description as string,
-          source: expectedVersions[0].dataStructureVersionSource,
+          type: 'CUSTOM',
+          origin: { kind: 'INDIVIDUAL' },
           status: expectedVersions[0].dataStructureVersionStatus,
           versionNumber: expectedVersions[0].version,
           versions: [],
@@ -275,15 +289,6 @@ describe('mapDatastructuresApiToListData', () => {
 })
 
 describe('a version with no stored model', () => {
-  it('has no number to list, and is labelled rather than named after one', () => {
-    const noModel = createVersionSummary({ version: null })
-
-    const [row] = mapDatastructureVersionsApiToListData([noModel])
-
-    expect(row.versionNumber).toBeNull()
-    expect(row.name).toBe('-')
-  })
-
   it('is skipped when picking the number a datastructure shows', () => {
     const structure = createDatastructure(['1.0.0'])
     structure.dataStructureVersions.push(createVersionSummary({ id: 'no-model', version: null }))
@@ -292,57 +297,15 @@ describe('a version with no stored model', () => {
 
     expect(row.versionNumber).toBe('1.0.0')
   })
-
-  it('maps to an empty version on the form, so the placeholder shows', () => {
-    const form = mapDatastructureVersionApiToFormData(createVersionDetail({ version: null }))
-
-    expect(form.version).toBe('')
-  })
 })
 
-describe('mapDatastructureVersionsApiToListData', () => {
-  it('maps version summaries to list rows', () => {
-    const versions = [createVersionSummary()]
-
-    const result = mapDatastructureVersionsApiToListData(versions)
-
-    expect(result).toEqual([
-      {
-        id: versions[0].id,
-        versionNumber: versions[0].version,
-        name: `Version ${versions[0].version}`,
-        description: versions[0].description,
-        status: versions[0].dataStructureVersionStatus,
-        source: versions[0].dataStructureVersionSource,
-      },
-    ])
-  })
-
-  it('carries the in-use flag of each version', () => {
-    const result = mapDatastructureVersionsApiToListData([
-      createVersionSummary({ id: 'v1', version: '1.0', inUse: true }),
-      createVersionSummary({ id: 'v2', version: '2.0', inUse: false }),
-    ])
-    const byId = Object.fromEntries(result.map(version => [version.id, version]))
-
-    expect(byId.v1.inUse).toBe(true)
-    expect(byId.v2.inUse).toBe(false)
-  })
-
-  it('falls back to "-" when description is null', () => {
-    const versions = [createVersionSummary({ description: null })]
-
-    const result = mapDatastructureVersionsApiToListData(versions)
-
-    expect(result[0].description).toBe('-')
-  })
-
+describe('sortVersionsDesc', () => {
   it('sorts by version number, highest first, regardless of input order', () => {
     const low = createVersionSummary({ id: 'v1', version: '1.0' })
     const high = createVersionSummary({ id: 'v3', version: '2.0' })
     const mid = createVersionSummary({ id: 'v2', version: '1.1' })
 
-    const result = mapDatastructureVersionsApiToListData([low, high, mid])
+    const result = sortVersionsDesc([low, high, mid])
 
     expect(result.map(version => version.id)).toEqual(['v3', 'v2', 'v1'])
   })
@@ -351,7 +314,7 @@ describe('mapDatastructureVersionsApiToListData', () => {
     const v2 = createVersionSummary({ id: 'v2', version: '1.2.0' })
     const v10 = createVersionSummary({ id: 'v10', version: '1.10.0' })
 
-    const result = mapDatastructureVersionsApiToListData([v2, v10])
+    const result = sortVersionsDesc([v2, v10])
 
     expect(result.map(version => version.id)).toEqual(['v10', 'v2'])
   })
@@ -360,7 +323,7 @@ describe('mapDatastructureVersionsApiToListData', () => {
     const draft = createVersionSummary({ id: 'draft', version: null, createdAt: '2024-01-01T00:00:00.000Z' })
     const numbered = createVersionSummary({ id: 'v1', version: '2.0', createdAt: '2025-01-01T00:00:00.000Z' })
 
-    const result = mapDatastructureVersionsApiToListData([numbered, draft])
+    const result = sortVersionsDesc([numbered, draft])
 
     expect(result.map(version => version.id)).toEqual(['draft', 'v1'])
   })
@@ -369,38 +332,9 @@ describe('mapDatastructureVersionsApiToListData', () => {
     const olderDraft = createVersionSummary({ id: 'draft1', version: null, createdAt: '2024-01-01T00:00:00.000Z' })
     const newerDraft = createVersionSummary({ id: 'draft2', version: null, createdAt: '2024-02-01T00:00:00.000Z' })
 
-    const result = mapDatastructureVersionsApiToListData([olderDraft, newerDraft])
+    const result = sortVersionsDesc([olderDraft, newerDraft])
 
     expect(result.map(version => version.id)).toEqual(['draft2', 'draft1'])
-  })
-})
-
-describe('mapDatastructureVersionApiToFormData', () => {
-  it('maps api version details to form data', () => {
-    const version = createVersionDetail()
-
-    const result = mapDatastructureVersionApiToFormData(version)
-
-    expect(result).toEqual({
-      id: version.id,
-      version: version.version,
-      description: version.description,
-      dataStructureVersionStatus: version.dataStructureVersionStatus,
-      dataStructureVersionSource: version.dataStructureVersionSource,
-      modelName: version.modelName,
-      nodes: version.styles?.nodes ?? [],
-      edges: version.styles?.edges ?? [],
-    })
-  })
-
-  it('maps null description and styles to safe defaults', () => {
-    const version = createVersionDetail({ description: null, styles: null })
-
-    const result = mapDatastructureVersionApiToFormData(version)
-
-    expect(result.description).toBe('')
-    expect(result.nodes).toEqual([])
-    expect(result.edges).toEqual([])
   })
 })
 
@@ -443,6 +377,53 @@ describe('mapDatastructureVersionFormToApiData', () => {
     // Derived from the diagram, like the model document — the pin carries the version, because a
     // later version of a structure must leave this one untouched.
     expect(result.importedStructureUrns).toEqual(imported.map(structure => structure.urn))
+  })
+
+  it('saves the attributes in the order they were moved to', () => {
+    const moved = diagram(
+      'Sensors',
+      [
+        cls('c1', 'Sensor', [
+          { id: 'a2', name: 'model' },
+          { id: 'a0', name: 'id' },
+          { id: 'a1', name: 'name' },
+        ]),
+      ],
+      [],
+    )
+
+    const persisted = JSON.parse(
+      JSON.stringify(mapDatastructureVersionFormToApiData(createVersionFormData(), moved, null)),
+    )
+
+    const names = persisted.styles.nodes[0].data.element.attributes.map((attribute: { name: string }) => attribute.name)
+    expect(names).toEqual(['model', 'id', 'name'])
+  })
+
+  it('keeps cardinality and role of the part of a composition through save and load', () => {
+    const relationship = {
+      id: 'r1',
+      type: 'composition',
+      source: 'node-s',
+      target: 'node-t',
+      sourceMultiplicity: '1..*',
+      sourceRole: 'sensors',
+    }
+    const drawn = diagram(
+      'Stations',
+      [cls('t', 'Station', []), cls('s', 'Sensor', [])],
+      [{ id: 'r1', type: 'composition', source: 'node-s', target: 'node-t', data: { relationship } }],
+    )
+
+    const persisted = JSON.parse(
+      JSON.stringify(mapDatastructureVersionFormToApiData(createVersionFormData(), drawn, null)),
+    )
+    const loaded = buildSessionFromVersion(createVersionDetail({ modelName: 'Stations', styles: persisted.styles }))
+
+    expect(loaded.diagram.edges[0].data.relationship).toMatchObject({
+      sourceMultiplicity: '1..*',
+      sourceRole: 'sensors',
+    })
   })
 
   it('keeps the stored pins when the save carries no diagram', () => {
@@ -569,7 +550,37 @@ describe('buildSessionFromVersion', () => {
     expect(buildSessionFromVersion(version).diagram.nodes).toHaveLength(1)
   })
 
-  it('reads the retired Json type of a stored drawing as String, in the session and in the form', () => {
+  it('runs a stored edge without handle ids from the right of its target to the left of its source', () => {
+    const element = (id: string) => ({ id, name: id, type: 'class', attributes: [], operations: [] })
+    const drawn = {
+      id: 'diagram-id',
+      name: 'Drawn',
+      nodes: ['n1', 'n2'].map(id => ({
+        id,
+        type: 'class',
+        position: { x: 0, y: 0 },
+        data: { element: element(id), label: id },
+      })),
+      edges: [
+        {
+          id: 'e1',
+          type: 'composition',
+          source: 'n2',
+          target: 'n1',
+          data: { relationship: { id: 'r1', type: 'composition', source: 'n2', target: 'n1' } },
+        },
+      ],
+      isDirty: false,
+    }
+    const version = createVersionDetail({ modelName: 'Drawn', styles: drawn as never })
+
+    expect(buildSessionFromVersion(version).diagram.edges[0]).toMatchObject({
+      sourceHandle: 'left',
+      targetHandle: 'right',
+    })
+  })
+
+  it('reads the retired Json type of a stored drawing as String in the session', () => {
     const element = {
       id: 'n1',
       name: 'Observation',
@@ -587,15 +598,10 @@ describe('buildSessionFromVersion', () => {
     }
     const version = createVersionDetail({ styles: drawn as never })
 
-    for (const node of [
-      buildSessionFromVersion(version).diagram.nodes[0],
-      mapDatastructureVersionApiToFormData(version).nodes[0],
-    ]) {
-      expect(node.data.element).toMatchObject({
-        attributes: [{ name: 'resultQuality', type: 'String' }],
-        operations: [{ returnType: 'String', parameters: [{ type: 'String' }] }],
-      })
-    }
+    expect(buildSessionFromVersion(version).diagram.nodes[0].data.element).toMatchObject({
+      attributes: [{ name: 'resultQuality', type: 'String' }],
+      operations: [{ returnType: 'String', parameters: [{ type: 'String' }] }],
+    })
     // The stored data changes on the next save, not on reading it.
     expect(element.attributes[0].type).toBe('Json')
   })
@@ -700,7 +706,7 @@ describe('root designation round-trip through persisted styles', () => {
       edges: [],
       lastModified: new Date(0),
       isDirty: false,
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const payload = mapDatastructureVersionFormToApiData(
       {
@@ -718,7 +724,7 @@ describe('root designation round-trip through persisted styles', () => {
     )
     // Serialize/deserialize like the persistence boundary does — a designation dropped by a
     // structured clone or JSON round-trip would silently degrade the diagram to ambiguous.
-    const persisted = JSON.parse(JSON.stringify(payload)) as { styles: UMLDiagram }
+    const persisted = JSON.parse(JSON.stringify(payload)) as { styles: DatastructureDiagram }
     const session = buildSessionFromVersion({ styles: persisted.styles, modelName: 'Struct' } as DatastructureVersion)
 
     const rebuilt = session.diagram.nodes.map(node => node.data.element)
@@ -755,7 +761,7 @@ describe('getDatastructureFieldOptions', () => {
   })
 
   const diagramOf = (nodes: unknown[], edges: unknown[] = []) =>
-    ({ id: 'diagram-1', name: 'Struct', nodes, edges }) as unknown as UMLDiagram
+    ({ id: 'diagram-1', name: 'Struct', nodes, edges }) as unknown as DatastructureDiagram
 
   const versionOf = (over: Partial<Pick<DatastructureVersion, 'model' | 'styles' | 'modelName'>>) =>
     ({ model: null, styles: null, modelName: 'Struct', ...over }) as DatastructureVersion
@@ -821,13 +827,16 @@ describe('the exported model survives a save/rehydrate round-trip', () => {
       modelName: 'Struct',
     }) as DatastructureVersionFormData
 
-  const noEdit = (diagram: UMLDiagram) => diagram
+  const noEdit = (diagram: DatastructureDiagram) => diagram
 
-  const roundTrip = (diagram: UMLDiagram, edit: (diagram: UMLDiagram) => UMLDiagram = noEdit) => {
-    const before = buildUMLModelPayload(diagram).model
+  const roundTrip = (
+    diagram: DatastructureDiagram,
+    edit: (diagram: DatastructureDiagram) => DatastructureDiagram = noEdit,
+  ) => {
+    const before = buildDatastructureModelPayload(diagram).model
     const persisted = JSON.parse(JSON.stringify(mapDatastructureVersionFormToApiData(formOf(), diagram, before)))
     const rehydrated = buildSessionFromVersion(persisted as DatastructureVersion).diagram
-    return { before, after: buildUMLModelPayload(edit(rehydrated)).model }
+    return { before, after: buildDatastructureModelPayload(edit(rehydrated)).model }
   }
 
   it.each(datastructureFixtures)('$label exports an equivalent model after rehydration', ({ diagram }) => {
@@ -887,7 +896,7 @@ describe('the exported model survives a save/rehydrate round-trip', () => {
   }
 
   it('moving a node changes no part of the exported model', () => {
-    const moveFirstNode = (diagram: UMLDiagram): UMLDiagram => ({
+    const moveFirstNode = (diagram: DatastructureDiagram): DatastructureDiagram => ({
       ...diagram,
       nodes: diagram.nodes.map((node, index) => (index === 0 ? { ...node, position: { x: 512, y: 64 } } : node)),
       viewport: { x: 10, y: 20, zoom: 2 },
@@ -895,5 +904,153 @@ describe('the exported model survives a save/rehydrate round-trip', () => {
 
     const { before, after } = roundTrip(fixtureNamed('composition'), moveFirstNode)
     expect(after).toEqual(before)
+  })
+})
+
+describe('buildValidatedVersionModel', () => {
+  it('saves the descriptions of a class and an enumeration into the model', () => {
+    const station = cls('s', 'Station', [], { isRoot: true })
+    const unit = enm('u', 'Unit', ['CELSIUS'])
+    const described = diagram(
+      'Stations',
+      [
+        { ...station, data: { ...station.data, element: { ...station.data.element, documentation: 'A station' } } },
+        { ...unit, data: { ...unit.data, element: { ...unit.data.element, documentation: 'A unit' } } },
+      ],
+      [
+        {
+          id: 'e1',
+          type: 'composition',
+          source: 'node-u',
+          target: 'node-s',
+          data: { relationship: { id: 'e1', type: 'composition', source: 'u', target: 's' } },
+        },
+      ],
+    )
+
+    const result = buildValidatedVersionModel(described)
+
+    assert(result.success)
+    const defs = (result.model as { $defs: Record<string, { description?: string }> }).$defs
+    expect(defs.Station.description).toBe('A station')
+    expect(defs.Unit.description).toBe('A unit')
+  })
+
+  const validDiagram = datastructureFixtures[0].diagram
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('returns the exported model of a valid diagram', () => {
+    expect(buildValidatedVersionModel(validDiagram)).toEqual({
+      success: true,
+      model: buildDatastructureModelPayload(validDiagram).model,
+    })
+  })
+
+  it('returns no model without a diagram or without nodes', () => {
+    expect(buildValidatedVersionModel(null)).toEqual({ success: true, model: null })
+    expect(buildValidatedVersionModel(diagram('Empty', [], []))).toEqual({ success: true, model: null })
+  })
+
+  it('fails with the root failure when the diagram has no single root', () => {
+    const withoutRoot = diagram('Two', [cls('a', 'First', []), cls('b', 'Second', [])], [])
+
+    const result = buildValidatedVersionModel(withoutRoot)
+
+    assert(!result.success && result.reason === 'export')
+    expect(result.failure.code).toBe('ambiguousRoot')
+  })
+
+  it('fails when the model does not match the CORE schema', () => {
+    const issues = [{ code: 'custom', message: 'invalid', path: [] }]
+    vi.spyOn(DataStructureDraftSchema, 'safeParse').mockReturnValueOnce({
+      success: false,
+      error: { issues },
+    } as unknown as ReturnType<typeof DataStructureDraftSchema.safeParse>)
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    expect(buildValidatedVersionModel(validDiagram)).toEqual({ success: false, reason: 'schema' })
+    expect(consoleError).toHaveBeenCalled()
+  })
+})
+
+describe('versionLabel', () => {
+  it('names a numbered version by its number and an unnumbered one by the draft label', () => {
+    expect(versionLabel('1.0.0', 'Draft')).toBe('Version 1.0.0')
+    expect(versionLabel(null, 'Draft')).toBe('Draft')
+  })
+})
+
+describe('versionStatusChangeErrorMessage', () => {
+  const translate = (key: string, values?: Record<string, string>) =>
+    values ? `${key} ${JSON.stringify(values)}` : key
+
+  it.each([
+    ['in use', mockApiError(409, 'still referenced', 'urn:civitas:error:RESOURCE_IN_USE'), 'errors.inUseError'],
+    [
+      'without a root class',
+      mockApiError(400, 'The model has no single root', 'urn:civitas:error:MODEL_ROOT_MISSING'),
+      'errors.modelRootMissingError',
+    ],
+    [
+      'with classes not connected to the root class',
+      mockApiError(400, 'Unreachable', 'urn:civitas:error:MODEL_MEMBER_UNREACHABLE', {
+        memberNames: ['Orphan', 'Lost'],
+      }),
+      'errors.modelMemberUnreachableError {"names":"Orphan, Lost"}',
+    ],
+    ['for any other reason', new Error('request failed'), 'errors.statusChangeError'],
+  ])('explains a status change that failed %s', (_case, error, message) => {
+    expect(versionStatusChangeErrorMessage(error, translate, translate)).toBe(message)
+  })
+})
+
+describe('getDatastructureVersionHref', () => {
+  it('opens the structure definition tab of the data structure with the version', () => {
+    expect(getDatastructureVersionHref('ds-1', 'v-1')).toBe('/datastructures/ds-1?tab=structureDefinition&version=v-1')
+  })
+})
+
+describe('type and origin of a version', () => {
+  it('is custom and individual until the backend delivers them', () => {
+    const version = createVersionSummary({ id: 'v1' })
+
+    expect(getDatastructureVersionType(version)).toBe('CUSTOM')
+    expect(getDatastructureVersionOrigin(version)).toEqual({ kind: 'INDIVIDUAL' })
+  })
+
+  it('names the origin by its name, else by its kind', () => {
+    const translate = (key: string) => `translated ${key}`
+
+    expect(datastructureVersionOriginLabel({ kind: 'INDIVIDUAL' }, translate)).toBe('translated origin.INDIVIDUAL')
+    expect(datastructureVersionOriginLabel({ kind: 'INDIVIDUAL', name: 'XPlanung' }, translate)).toBe('XPlanung')
+  })
+
+  it('gives the info panel no origin for an individual version', () => {
+    const translate = (key: string) => `translated ${key}`
+
+    expect(versionInfoOriginLabel({ kind: 'INDIVIDUAL' }, translate)).toBeUndefined()
+    expect(versionInfoOriginLabel({ kind: 'INDIVIDUAL', name: 'XPlanung' }, translate)).toBeUndefined()
+  })
+})
+
+describe('type of a data structure', () => {
+  it('comes from the highest numbered version, which skips a version without a number', () => {
+    const structure = createDatastructure(['1.0.0', '2.0.0'])
+    structure.dataStructureVersions.push(createVersionSummary({ id: 'draft', version: null }))
+
+    expect(highestNumberedVersion(structure.dataStructureVersions)?.version).toBe('2.0.0')
+    expect(getDatastructureType(structure)).toBe('CUSTOM')
+  })
+
+  it('is custom without a numbered version, and the list row stays empty', () => {
+    const structure = createDatastructure([])
+    structure.dataStructureVersions.push(createVersionSummary({ id: 'draft', version: null }))
+
+    expect(highestNumberedVersion(structure.dataStructureVersions)).toBeNull()
+    expect(getDatastructureType(structure)).toBe('CUSTOM')
+    expect(mapDatastructuresApiToListData([structure])[0]).toMatchObject({ type: null, origin: null })
   })
 })

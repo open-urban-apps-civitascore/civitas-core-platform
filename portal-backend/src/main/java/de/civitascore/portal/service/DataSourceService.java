@@ -2,6 +2,7 @@ package de.civitascore.portal.service;
 
 import de.civitascore.portal.mapper.DataSourceMapper;
 import de.civitascore.portal.model.connector.ConnectorConfiguration;
+import de.civitascore.portal.model.connector.HttpConnectorConfiguration;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.embedded.DatapoolScopeType;
@@ -25,7 +26,9 @@ import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.ResourceNotFoundException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -148,7 +151,7 @@ public class DataSourceService
     }
 
     if (entity.getId() != null) {
-      connectorStore.write(entity, input.getConnector());
+      connectorStore.write(entity, input.getConnector(), resolveApiCallVersions(entity, input));
     }
 
     return super.postConvertToEntity(entity, input);
@@ -156,7 +159,7 @@ public class DataSourceService
 
   @Override
   protected DataSource postCreate(DataSource saved, DataSourceInputDTO input) {
-    connectorStore.write(saved, input.getConnector());
+    connectorStore.write(saved, input.getConnector(), resolveApiCallVersions(saved, input));
     return super.postCreate(saved, input);
   }
 
@@ -210,7 +213,7 @@ public class DataSourceService
   @Transactional
   public DataSource release(UUID id) {
     DataSource released = super.release(id);
-    // A DRAFT Data structure version mints a new modelUrn on each model edit, possibly after the
+    // A DRAFT Data structure version gets its modelUrn with its first model, possibly after the
     // connector was stored; after release neither of the two can change any more.
     connectorStore.refreshElement(released);
     return released;
@@ -391,7 +394,9 @@ public class DataSourceService
           getEntityName(), entity.getId(), "Configuration is required for releasing");
     }
 
-    connectorValidator.requireValid(connectorStore.read(entity), ConnectorValidator.Stage.RELEASE);
+    DataSourceConnectorStore.StoredConnector stored = connectorStore.readWithStructures(entity);
+    stored.apiCallStructures().values().forEach(this::validateDataStructureVersionAvailable);
+    connectorValidator.requireValid(stored.connector(), ConnectorValidator.Stage.RELEASE);
   }
 
   /**
@@ -413,6 +418,31 @@ public class DataSourceService
       throw new ResourceNotFoundException(getEntityName(), versionId);
     }
     return dsv;
+  }
+
+  /** The authorized Data structure versions that the API calls name, keyed by version id. */
+  private Map<UUID, DataStructureVersion> resolveApiCallVersions(
+      DataSource entity, DataSourceInputDTO input) {
+    if (!(input.getConnector() instanceof HttpConnectorConfiguration http)
+        || http.apiCalls() == null) {
+      return Map.of();
+    }
+    Map<UUID, DataStructureVersion> versions = new LinkedHashMap<>();
+    for (HttpConnectorConfiguration.ApiCall call : http.apiCalls()) {
+      UUID versionId = call.dataStructureVersionId();
+      if (versionId == null || versions.containsKey(versionId)) {
+        continue;
+      }
+      DataStructureVersion version = resolveAuthorizedVersion(versionId);
+      if (version.getModelUrn() == null) {
+        throw new InvalidInputException(
+            getEntityName(),
+            entity.getId(),
+            "The Data structure version of an API call must have a model");
+      }
+      versions.put(versionId, version);
+    }
+    return versions;
   }
 
   private void validateDataStructureVersionAvailable(DataStructureVersion dsv) {

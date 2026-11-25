@@ -27,6 +27,7 @@ class PageLoopTest {
             List.of(),
             List.of(),
             Optional.empty(),
+            Optional.empty(),
             new SinglePage());
 
     assertThrows(

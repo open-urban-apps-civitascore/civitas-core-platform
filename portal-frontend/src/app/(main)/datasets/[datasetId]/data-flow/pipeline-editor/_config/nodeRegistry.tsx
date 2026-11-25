@@ -12,8 +12,8 @@
  *
  * Everything else (React Flow nodeTypes map, palette grouping, inspector routing,
  * default-data factory) is DERIVED from this array. Pipeline-wide concerns that are
- * not per-node (RedPandaConnect model building, structural validation) live in their
- * dedicated services (`modelBuilderService`, `validationService`).
+ * not per-node (CORE model building, structural validation) live in their dedicated
+ * services (`payloadBuilderService`, `validationService`).
  *
  * A node type's DATA-FLOW declaration (role, emitted/accepted payload forms, schedule
  * port) lives in the React-free sibling `nodeFlow.ts` — the validation service consumes

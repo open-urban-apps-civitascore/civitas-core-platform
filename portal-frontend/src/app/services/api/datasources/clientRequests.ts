@@ -92,25 +92,30 @@ export const useTestDatasourceConnection = (id: string) =>
       }),
   })
 
-export const useLastConnectionTestRun = (id: string): ConnectionTestRun | undefined => {
+// Each API call of an HTTP connector keeps its own last run; a connector without API calls keeps one last run.
+export const useLastConnectionTestRun = (id: string, apiCall?: string): ConnectionTestRun | undefined => {
   const runs = useMutationState({
     filters: { mutationKey: connectionTestKey(id), exact: true },
     select: mutation => mutation.state as ConnectionTestRun,
   })
-  return runs.at(-1)
+  return runs.filter(run => run.variables?.input.apiCall === apiCall).at(-1)
 }
 
 export const useDiscardConnectionTestRuns = (id: string) => {
   const queryClient = useQueryClient()
-  return useCallback(() => {
-    const cache = queryClient.getMutationCache()
-    const runs = cache.findAll({ mutationKey: connectionTestKey(id), exact: true })
-    for (const run of runs) {
-      const variables = run.state.variables as ConnectionTestRunVariables | undefined
-      if (run.state.status !== 'pending') cache.remove(run)
-      else if (variables) variables.marker.isOutdated = true
-    }
-  }, [queryClient, id])
+  return useCallback(
+    (apiCall?: string) => {
+      const cache = queryClient.getMutationCache()
+      const runs = cache.findAll({ mutationKey: connectionTestKey(id), exact: true })
+      for (const run of runs) {
+        const variables = run.state.variables as ConnectionTestRunVariables | undefined
+        if (!variables || variables.input.apiCall !== apiCall) continue
+        if (run.state.status !== 'pending') cache.remove(run)
+        else variables.marker.isOutdated = true
+      }
+    },
+    [queryClient, id],
+  )
 }
 
 export const useDeleteDatasource = () =>

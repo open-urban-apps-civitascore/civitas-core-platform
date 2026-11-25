@@ -68,7 +68,7 @@ import { NodeValidationContext } from '../../_hooks/use-node-validation-severity
 import { usePipelineDatasources } from '../../_hooks/use-pipeline-datasources'
 import { useReadOnly } from '../../_hooks/use-pipeline-read-only'
 import { tableNameOwnerOutsideNode, tableNameOwnersOutsideSession } from '../../_services/dataSinkNameService'
-import { apiCallNamesOf, withCurrentConnectorTypes } from '../../_services/entityService'
+import { apiCallIdsOf, withCurrentConnectorTypes } from '../../_services/entityService'
 import {
   isNgsiLdStorageChange,
   type NgsiLdDataStructureVersion,
@@ -598,9 +598,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       return {
         tableNameOwners: tableNameOwnersOutsideSession(sessionManager.sessions, sessionId),
         ngsiLdEntityTypeUsages: ngsiLdEntityTypeUsagesOutsideSession(sessionManager.sessions, sessionId),
-        apiCallNamesByDatasourceId: new Map(
-          httpDatasources.map(datasource => [datasource.id, apiCallNamesOf(datasource)]),
-        ),
+        apiCallIdsByDatasourceId: new Map(httpDatasources.map(datasource => [datasource.id, apiCallIdsOf(datasource)])),
         nodeName,
       }
     },

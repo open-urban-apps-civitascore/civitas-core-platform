@@ -8,7 +8,7 @@ import type { Datasource } from '@/types/datasources'
 import { DATAPOOL_SCOPE_TYPES, DATASOURCE_STATUS_TYPES } from '@/types/datasources'
 
 import {
-  apiCallNamesOf,
+  apiCallIdsOf,
   apiCallsOf,
   datasourceToSelectable,
   useDataSourceEntities,
@@ -205,25 +205,34 @@ describe('apiCallsOf', () => {
   const httpDatasource = (apiCalls: unknown) =>
     mockDatasource({ connector: { connectorType: 'HTTP', apiCalls } as Datasource['connector'] })
 
-  it('returns name and method of each API call', () => {
-    const datasource = httpDatasource([{ name: 'Test Call 1', method: 'GET', path: '/items' }])
+  it('returns id, name and method of each API call', () => {
+    const datasource = httpDatasource([{ id: 'call-1', name: 'Test Call 1', method: 'GET', path: '/items' }])
 
-    expect(apiCallsOf(datasource)).toEqual([{ name: 'Test Call 1', method: 'GET' }])
+    expect(apiCallsOf(datasource)).toEqual([{ id: 'call-1', name: 'Test Call 1', method: 'GET' }])
   })
 
-  it('leaves out API calls without a name', () => {
+  it('leaves out API calls without an id, which a pipeline cannot name', () => {
     const datasource = httpDatasource([
-      { name: '', path: '/a' },
-      { name: 'Test Call 1', path: '/b' },
+      { name: 'Unsaved', path: '/a' },
+      { id: 'call-1', name: 'Test Call 1', path: '/b' },
     ])
 
-    expect(apiCallsOf(datasource)).toEqual([{ name: 'Test Call 1', method: undefined }])
+    expect(apiCallsOf(datasource)).toEqual([{ id: 'call-1', name: 'Test Call 1', method: 'GET' }])
   })
 
-  it('returns only the names for apiCallNamesOf', () => {
-    const datasource = httpDatasource([{ name: 'Test Call 1', method: 'GET', path: '/items' }])
+  it('leaves out API calls without a name, which a Data source cannot release', () => {
+    const datasource = httpDatasource([
+      { id: 'call-0', name: '  ', path: '/a' },
+      { id: 'call-1', name: 'Test Call 1', path: '/b' },
+    ])
 
-    expect(apiCallNamesOf(datasource)).toEqual(['Test Call 1'])
+    expect(apiCallsOf(datasource)).toEqual([{ id: 'call-1', name: 'Test Call 1', method: 'GET' }])
+  })
+
+  it('returns only the ids for apiCallIdsOf', () => {
+    const datasource = httpDatasource([{ id: 'call-1', name: 'Test Call 1', method: 'GET', path: '/items' }])
+
+    expect(apiCallIdsOf(datasource)).toEqual(['call-1'])
   })
 
   it('returns no API calls for a non-HTTP data source', () => {

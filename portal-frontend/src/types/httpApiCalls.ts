@@ -5,10 +5,11 @@ import {
   DEFAULT_OFFSET,
   DEFAULT_START_PAGE,
   EMPTY_PAGINATION,
+  HTTP_BODY_METHODS,
   HTTP_METHODS,
   HTTP_PAGINATION_TYPES,
   HTTP_PARAMETER_LOCATIONS,
-  MAX_HTTP_API_CALLS,
+  MAX_HTTP_BODY_LENGTH,
   MAX_PAGE_NUMBER,
 } from '@/const/connectors'
 import type { HttpAuthenticationForm } from '@/types/connectors'
@@ -100,20 +101,26 @@ const HttpParameterApiResponseSchema = z
 
 export const HttpApiCallApiResponseSchema = z
   .object({
+    id: z.string().nullable().optional(),
     name: z.string().nullable().optional(),
-    method: z.enum(HTTP_METHODS).nullable().optional().catch(undefined),
+    method: z.enum(HTTP_METHODS).nullable().optional(),
     path: z.string().nullable().optional(),
     queryParameters: z.array(HttpParameterApiResponseSchema).nullable().optional(),
     headers: z.array(HttpParameterApiResponseSchema).nullable().optional(),
+    body: z.string().nullable().optional(),
     pagination: HttpPaginationApiResponseSchema.nullable().optional(),
+    dataStructureVersionId: z.string().nullable().optional(),
   })
-  .transform(({ name, method, path, queryParameters, headers, pagination }) => ({
+  .transform(({ id, name, method, path, queryParameters, headers, body, pagination, dataStructureVersionId }) => ({
+    ...(id ? { id } : {}),
     name: name ?? '',
-    method: method ?? undefined,
+    method: method ?? HTTP_METHODS.GET,
     path: path ?? '',
     queryParameters: queryParameters ?? [],
     headers: headers ?? [],
+    body: body ?? '',
     pagination: pagination ?? EMPTY_PAGINATION,
+    dataStructureVersionId: dataStructureVersionId ?? null,
   }))
 const HttpPathSchema = z
   .string()
@@ -131,7 +138,18 @@ const requireParameterName = (parameter: HttpParameterForm, ctx: z.RefinementCtx
 }
 
 const CREDENTIAL_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie'])
-const CLIENT_HEADERS = new Set(['connection', 'content-length', 'expect', 'host', 'upgrade'])
+const CLIENT_HEADERS = new Set([
+  'connection',
+  'content-length',
+  'expect',
+  'host',
+  'keep-alive',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+])
 
 export const getHeaderNameError = (name: string, isCredentialHeaderAllowed = false) => {
   if (!HTTP_HEADER_NAME.test(name)) return 'datasources.errors.invalidHeaderName'
@@ -406,16 +424,46 @@ const validatePaginationNames = (apiCall: HttpApiCallBaseFormOutput, ctx: z.Refi
 }
 
 const HttpApiCallBaseFormSchema = z.object({
+  // Given by the server on save; a new API call has none.
+  id: z.string().optional(),
   name: z.string().trim(),
+  method: z.enum(HTTP_METHODS),
   path: HttpPathSchema,
   queryParameters: z.array(HttpParameterFormSchema),
   headers: z.array(HttpParameterFormSchema.superRefine(validateHeader)),
+  body: z.string(),
   pagination: HttpPaginationFormSchema.superRefine(validatePagination),
+  // Null or absent uses the Data structure of the Data source.
+  dataStructureVersionId: z.string().nullable().optional(),
 })
 
 type HttpApiCallBaseFormOutput = z.output<typeof HttpApiCallBaseFormSchema>
 
-const HttpApiCallFormSchema = HttpApiCallBaseFormSchema.superRefine(validatePaginationNames)
+// The form keeps the body of a method without a body, but leaves it out of the request.
+export const hasSentBody = (apiCall: HttpApiCallBaseFormOutput) =>
+  HTTP_BODY_METHODS.includes(apiCall.method) && !!apiCall.body.trim()
+
+const validateBodyLength = (apiCall: HttpApiCallBaseFormOutput, ctx: z.RefinementCtx) => {
+  if (hasSentBody(apiCall) && apiCall.body.length > MAX_HTTP_BODY_LENGTH) {
+    ctx.addIssue({ code: 'custom', path: ['body'], message: 'datasources.errors.bodyMax' })
+  }
+}
+
+const HttpApiCallFormSchema =
+  HttpApiCallBaseFormSchema.superRefine(validatePaginationNames).superRefine(validateBodyLength)
+
+export const CONTENT_TYPE_REQUIRED_MESSAGE = 'datasources.errors.contentTypeRequired'
+
+// With a body, a release and the connection test need exactly one Content-Type with a value; a draft does not.
+const requireContentType = (apiCall: HttpApiCallBaseFormOutput, ctx: z.RefinementCtx) => {
+  if (!hasSentBody(apiCall)) return
+  const contentTypes = apiCall.headers.filter(header => header.name.toLowerCase() === 'content-type')
+  if (contentTypes.length > 1) {
+    ctx.addIssue({ code: 'custom', path: ['body'], message: 'datasources.errors.contentTypeDuplicate' })
+  } else if (!contentTypes[0]?.value.trim()) {
+    ctx.addIssue({ code: 'custom', path: ['body'], message: CONTENT_TYPE_REQUIRED_MESSAGE })
+  }
+}
 
 export type HttpApiCallForm = z.input<typeof HttpApiCallFormSchema>
 
@@ -448,16 +496,27 @@ const HttpApiCallStrictFormSchema = HttpApiCallBaseFormSchema.extend({
   queryParameters: z.array(HttpParameterFormSchema.superRefine(requireParameterName)),
   headers: z.array(HttpParameterFormSchema.superRefine(validateHeader).superRefine(requireParameterName)),
   pagination: HttpPaginationFormSchema.superRefine(validatePagination).superRefine(requirePagination),
-}).superRefine(validatePaginationNames)
+})
+  .superRefine(validatePaginationNames)
+  .superRefine(validateBodyLength)
+  .superRefine(requireContentType)
 
-export const HttpApiCallsLooseSchema = z
-  .array(HttpApiCallFormSchema)
-  .max(MAX_HTTP_API_CALLS, 'datasources.errors.apiCallsMax')
+// Pipelines show an API call by its name, so two API calls must not share one.
+const requireUniqueNames = (apiCalls: { name: string }[], ctx: z.RefinementCtx) => {
+  apiCalls.forEach((apiCall, index) => {
+    const name = apiCall.name.trim()
+    if (name && apiCalls.slice(0, index).some(earlier => earlier.name.trim() === name)) {
+      ctx.addIssue({ code: 'custom', path: [index, 'name'], message: 'datasources.errors.apiCallNameDuplicate' })
+    }
+  })
+}
+
+export const HttpApiCallsLooseSchema = z.array(HttpApiCallFormSchema).superRefine(requireUniqueNames)
 
 export const HttpApiCallsStrictSchema = z
   .array(HttpApiCallStrictFormSchema)
   .min(1, 'common.errors.required')
-  .max(MAX_HTTP_API_CALLS, 'datasources.errors.apiCallsMax')
+  .superRefine(requireUniqueNames)
 export const getApiTokenCollisionPaths = (token: RequestParameter, apiCall: z.output<typeof HttpApiCallFormSchema>) => {
   const parameterPaths = PARAMETER_LISTS.flatMap(({ list, location }) =>
     getParameterIndexes(apiCall[list], location, token).map(index => [list, index, 'name']),

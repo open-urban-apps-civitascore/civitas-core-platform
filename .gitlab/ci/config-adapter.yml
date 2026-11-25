@@ -60,7 +60,10 @@ test-config-adapter:
       artifacts: true
   script:
     - cd config-adapter
-    - mvn $MAVEN_CLI_OPTS test -Drevision=$CONFIG_ADAPTER_VERSION -T 2
+    # A failing test is re-run up to twice before it fails the job. ConnectionTestDispatcherTest
+    # .permitIsReleasedAfterTimedOutTestEnds is timing-dependent and has failed Renovate MRs and
+    # develop pipelines at random (it is reported as flaky in the JUnit report when a re-run passes).
+    - mvn $MAVEN_CLI_OPTS test -Drevision=$CONFIG_ADAPTER_VERSION -T 2 -Dsurefire.rerunFailingTestsCount=2
     # Coverage is unit-only: failsafe runs as a bare CLI goal, which does not trigger jacoco's
     # prepare-agent-integration, so there is no integration execution data to merge.
     - |

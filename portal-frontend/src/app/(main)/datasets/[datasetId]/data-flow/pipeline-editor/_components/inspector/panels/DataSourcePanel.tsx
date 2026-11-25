@@ -11,6 +11,7 @@ import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 
+import { HttpMethodBadge } from '@/components/http-method-badge/HttpMethodBadge'
 import { StatusBadge } from '@/components/status/status-badge/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -18,10 +19,11 @@ import { CONNECTOR_TYPES } from '@/const/connectors'
 import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
 import { cn } from '@/lib/utils'
 import { type Datasource, isConnectorReadable } from '@/types/datasources'
+import { getDatastructureVersionHref } from '@/utils/datastructures'
 
 import { useDatastructureVersionInfo } from '../../../_hooks/use-datastructure-version-info'
 import { usePipelineDatasources } from '../../../_hooks/use-pipeline-datasources'
-import { apiCallNamesOf, apiCallsOf, type SelectableEntity } from '../../../_services/entityService'
+import { apiCallIdsOf, apiCallsOf, type SelectableEntity } from '../../../_services/entityService'
 import type { DataSourceNodeData } from '../../../_types/nodes'
 import { DataSourceSelectModal } from '../components/DataSourceSelectModal'
 import { EntityMetadata } from '../components/EntityMetadata'
@@ -43,7 +45,11 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({ data, onUpdate
   const { canReadDatastructures } = useDatasetPermissionsById(datasetId)
 
   const selectedEntity = data.entityId !== undefined ? getEntityById(data.entityId) : undefined
-  const dataStructureVersion = selectedEntity?.dataStructureVersion ?? undefined
+  const dataStructureVersion =
+    selectedEntity?.apiCallDataStructureVersions?.find(({ apiCallId }) => apiCallId === data.apiCallId)
+      ?.dataStructureVersion ??
+    selectedEntity?.dataStructureVersion ??
+    undefined
   const { name: dataStructureName } = useDatastructureVersionInfo(
     dataStructureVersion ? `${dataStructureVersion.dataStructureId}/${dataStructureVersion.id}` : undefined,
   )
@@ -51,13 +57,13 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({ data, onUpdate
   const handleSelect = (entity: Datasource | undefined) => {
     setIsSelectModalOpen(false)
     if (entity) {
-      const apiCallNames = apiCallNamesOf(entity)
+      const apiCallIds = apiCallIdsOf(entity)
       onUpdate({
         entityId: entity.id,
         entityName: entity.name,
         // The CORE configurationUrn is emitted as the CORE pipeline node's `sourceRef`; round-trips via `styles`.
         configurationUrn: entity.configurationUrn ?? undefined,
-        apiCallName: apiCallNames.length === 1 ? apiCallNames[0] : undefined,
+        apiCallId: apiCallIds.length === 1 ? apiCallIds[0] : undefined,
         configured: true,
         entityMetadata: entity.connector ? { connector: entity.connector.connectorType } : undefined,
       })
@@ -66,7 +72,7 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({ data, onUpdate
         entityId: undefined,
         entityName: undefined,
         configurationUrn: undefined,
-        apiCallName: undefined,
+        apiCallId: undefined,
         entityMetadata: undefined,
         configured: false,
       })
@@ -82,18 +88,23 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({ data, onUpdate
 
   const isHttpSource = selectedEntity?.connector?.connectorType === CONNECTOR_TYPES.HTTP
   const apiCalls = selectedEntity ? apiCallsOf(selectedEntity) : []
-  const selectableApiCalls = apiCalls.map(apiCall => ({ id: apiCall.name, name: apiCall.name }))
-  const methodByApiCallName = new Map(apiCalls.map(apiCall => [apiCall.name, apiCall.method]))
-  const isApiCallNotFound = data.apiCallName !== undefined && !methodByApiCallName.has(data.apiCallName)
+  const selectableApiCalls = apiCalls.map(apiCall => ({ id: apiCall.id, name: apiCall.name }))
+  const methodByApiCallId = new Map(apiCalls.map(apiCall => [apiCall.id, apiCall.method]))
+
+  const apiCallErrorMessage = () => {
+    if (data.apiCallId !== undefined) {
+      return methodByApiCallId.has(data.apiCallId) ? undefined : t('dataSourcePanel.apiCallNotFound')
+    }
+    if (apiCalls.length === 0) return t('dataSourcePanel.dataSourceHasNoApiCalls')
+    return t('dataSourcePanel.apiCallMissing')
+  }
 
   const renderApiCallName = (apiCall: SelectableEntity) => {
-    if (!methodByApiCallName.has(apiCall.name)) {
-      return <span className="text-muted-foreground">{apiCall.name}</span>
-    }
-    const method = methodByApiCallName.get(apiCall.name)
+    const method = methodByApiCallId.get(apiCall.id)
+    if (!method) return <span className="text-muted-foreground">{apiCall.name}</span>
     return (
       <>
-        {method && <span className="text-sm font-semibold text-primary">{method}</span>} {apiCall.name}
+        <HttpMethodBadge method={method} /> {apiCall.name}
       </>
     )
   }
@@ -121,13 +132,12 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({ data, onUpdate
             selectableApiCalls.length > 0 ? t('dataSourcePanel.apiCallPlaceholder') : t('dataSourcePanel.noApiCalls')
           }
           entities={selectableApiCalls}
-          selectedId={data.apiCallName}
+          selectedId={data.apiCallId}
           isLoading={isLoading}
           isError={isError || !isConnectorReadable(selectedEntity.connector)}
-          onChange={apiCall => onUpdate({ apiCallName: apiCall?.name })}
-          fallbackName={data.apiCallName}
+          onChange={apiCall => onUpdate({ apiCallId: apiCall?.id })}
           renderEntityName={renderApiCallName}
-          errorMessage={isApiCallNotFound ? t('dataSourcePanel.apiCallNotFound') : undefined}
+          errorMessage={apiCallErrorMessage()}
         />
       )}
 
@@ -163,7 +173,7 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({ data, onUpdate
                 size="sm"
                 onClick={() =>
                   window.open(
-                    `/datastructures/${dataStructureVersion.dataStructureId}/${dataStructureVersion.id}`,
+                    getDatastructureVersionHref(dataStructureVersion.dataStructureId, dataStructureVersion.id),
                     '_blank',
                   )
                 }

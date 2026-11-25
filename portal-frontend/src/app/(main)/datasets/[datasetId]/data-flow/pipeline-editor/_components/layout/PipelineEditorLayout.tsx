@@ -9,7 +9,7 @@
  * - Center panel: React Flow canvas with tabs and toolbar
  * - Right panel: Node inspector/property editor
  *
- * IMPORTANT: Session management follows the same pattern as UML modeler:
+ * IMPORTANT: Session management follows the same pattern as datastructure editor:
  * - usePipelineSession() is called ONCE in the main component
  * - sessionManager is passed as PROP to both provider and inner layout
  * - This ensures single source of truth for session state
@@ -180,7 +180,7 @@ const PipelineEditorLayoutInner: React.FC<PipelineEditorLayoutInnerProps> = ({ c
  * Pipeline editor layout with provider wrapper.
  * This is the main export used by the page.
  *
- * PATTERN: Following UML modeler's MultiSessionLayout:
+ * PATTERN: Following datastructure editor's MultiSessionLayout:
  * 1. Call usePipelineSession() ONCE here
  * 2. Pass sessionManager to PipelineEditorProviderComponent (for canvas/inspector)
  * 3. Pass sessionManager to PipelineEditorLayoutInner (for tabs)

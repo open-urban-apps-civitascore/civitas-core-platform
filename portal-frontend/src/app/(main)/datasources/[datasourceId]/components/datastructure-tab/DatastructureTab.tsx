@@ -2,22 +2,19 @@ import { RowSelectionState } from '@tanstack/react-table'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
 
-import {
-  defaultDatastructureVersionFormData,
-  useDatastructureVersion,
-} from '@/app/(main)/datastructures/[datastructureId]/(versions)/hooks/useDatastructureVersion'
 import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
+import type { VersionInfoSectionProps } from '@/components/datastructure-editor/components/info-panel/VersionInfoSection'
+import { DatastructureEditor } from '@/components/datastructure-editor/DatastructureEditor'
+import { useMultiSessionManager } from '@/components/datastructure-editor/hooks/use-multi-session-manager'
 import { GuardedLink } from '@/components/guarded-link/GuardedLink'
 import { InfoBox } from '@/components/text-box/TextBox'
-import { UmlModeler } from '@/components/uml-modeler/UmlModeler'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructureVersion } from '@/types/datastructures'
-import { mapDatastructureVersionApiToFormData } from '@/utils/datastructures'
+import { buildSessionFromVersion, getDatastructureVersionOrigin, versionInfoOriginLabel } from '@/utils/datastructures'
 
 import { DataModelImportModal } from './DataModelImportModal'
-import { DatastructureVersionInfo } from './DatastructureVersionInfo'
 
 interface DatastructureTabProps {
   datasourceTitle: string
@@ -39,6 +36,7 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
   const t = useTranslations('datasources.dataModel.placeholder')
   const tRestricted = useTranslations('datasources.dataModel.restricted')
   const tDataModel = useTranslations('datasources.dataModel')
+  const tVersions = useTranslations('datastructureVersions')
   const canImport = !isDatasourceInUseByReleased && !isDatasourceReleased && !isReadOnly
   const [isImportDatastructureModalOpen, setIsImportDatastructureModalOpen] = useState(false)
 
@@ -55,8 +53,8 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
     )
   const isSelectedDatastructureRestricted = !!selectedDatastructureVersionId && !canReadSelectedDatastructure
 
-  // Fetch the full version data (needed for UML model/styles)
-  const { data: datastructureVersionData, isLoading: isDatastructureVersionLoading } = useGetDatastructureVersion({
+  // Fetch the full version data (needed for model/styles)
+  const { data: datastructureVersionData } = useGetDatastructureVersion({
     datastructureId: selectedDatastructureId || '',
     versionId: selectedDatastructureVersionId || '',
     isEnabled: !!selectedDatastructureVersionId && canReadSelectedDatastructure,
@@ -72,15 +70,13 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
     }
   }, [selectedDatastructureVersionId, canReadSelectedDatastructure, datastructureVersionData?.data])
 
-  const { modelSessionManager, resetFormAndSession } = useDatastructureVersion({
-    datastructureId: selectedDatastructureId || '',
-    version: datastructureVersion,
-    isCreateMode: false,
-  })
+  const [initialSession] = useState(() => buildSessionFromVersion(null))
+  const modelSessionManager = useMultiSessionManager({ initialSession })
+  const { activeSessionId, activeSession, setSession } = modelSessionManager
 
   useEffect(() => {
-    if (!datastructureVersion) resetFormAndSession(defaultDatastructureVersionFormData, null)
-    else resetFormAndSession(mapDatastructureVersionApiToFormData(datastructureVersion), datastructureVersion)
+    if (!activeSessionId) return
+    setSession(activeSessionId, buildSessionFromVersion(datastructureVersion, activeSessionId, activeSession?.created))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datastructureVersion])
 
@@ -93,14 +89,19 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
     setIsImportDatastructureModalOpen(false)
   }
 
-  // The empty placeholder keeps the toolbar visible while the version loads.
-  const versionInfo = datastructureVersion ? (
-    <DatastructureVersionInfo version={datastructureVersion} />
-  ) : (
-    isDatastructureVersionLoading && <div data-testid="datastructureVersionInfoPlaceholder" />
-  )
+  const versionInfoSectionProps: VersionInfoSectionProps | undefined = datastructureVersion
+    ? {
+        datastructureName: datastructureVersion.dataStructure.name,
+        version: datastructureVersion.version,
+        description: datastructureVersion.description ?? '',
+        status: datastructureVersion.dataStructureVersionStatus,
+        origin: versionInfoOriginLabel(getDatastructureVersionOrigin(datastructureVersion), tVersions),
+        isInUse: datastructureVersion.inUse ?? false,
+        isInUseByReleased: datastructureVersion.inUseByReleased ?? false,
+      }
+    : undefined
 
-  const UmlCanvasPlaceholder = (
+  const DatastructureCanvasPlaceholder = (
     <div className="text-center">
       <p className="text-xl text-foreground font-semibold mb-2">{t('title')}</p>
       <p className="text-muted-foreground text-sm mb-6">{t('description1')}</p>
@@ -131,13 +132,15 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
   return (
     <div className="flex h-full flex-col gap-4">
       {isDatasourceReleased && !isReadOnly && <InfoBox text={tDataModel('availableInfo')} />}
-      <UmlModeler
+      <DatastructureEditor
         className="min-h-0"
         isReadOnly={true}
         modelSessionManager={modelSessionManager}
         isMultiSessionMode={false}
-        placeHolder={isSelectedDatastructureRestricted ? RestrictedPlaceholder : UmlCanvasPlaceholder}
-        toolbarContent={versionInfo}
+        placeHolder={isSelectedDatastructureRestricted ? RestrictedPlaceholder : DatastructureCanvasPlaceholder}
+        versionInfoSectionProps={versionInfoSectionProps}
+        savedStatus={datastructureVersion?.dataStructureVersionStatus}
+        hasBottomBar={false}
         onImportFromDatastructure={canImport ? handleImportFromDatastructure : undefined}
       />
       <DataModelImportModal

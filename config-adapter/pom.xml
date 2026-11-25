@@ -49,8 +49,8 @@
 		<argLine />
 
 		<kafka.version>4.4.0</kafka.version>
-		<keycloak.version>26.0.12</keycloak.version>
-		<cloudevents.version>3.0.0</cloudevents.version>
+		<keycloak.version>26.0.13</keycloak.version>
+		<cloudevents.version>5.1.0</cloudevents.version>
 		<slf4j.version>2.0.20</slf4j.version>
 		<jackson.version>2.23.0</jackson.version>
 		<okhttp.version>5.5.1</okhttp.version>
@@ -65,11 +65,11 @@
 		<commons.io.version>2.22.0</commons.io.version>
 		<commons.lang.version>3.22.0</commons.lang.version>
 		<commons.compress.version>1.28.0</commons.compress.version>
-		<at.yawk.lz4.version>1.14.0</at.yawk.lz4.version>
+		<at.yawk.lz4.version>1.14.1</at.yawk.lz4.version>
 		<owasp.encoder.version>1.6.0</owasp.encoder.version>
-		<flowable.version>7.2.0</flowable.version>
-		<spring.version>6.2.19</spring.version>
-		<hikaricp.version>6.3.3</hikaricp.version>
+		<flowable.version>8.0.0</flowable.version>
+		<spring.version>7.0.10</spring.version>
+		<hikaricp.version>7.1.0</hikaricp.version>
 		<postgresql.version>42.7.14</postgresql.version>
 		<h2.version>2.5.252</h2.version>
 		<!-- MQTT client of the connection test -->

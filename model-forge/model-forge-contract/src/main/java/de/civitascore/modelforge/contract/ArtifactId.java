@@ -20,8 +20,8 @@ import java.util.Objects;
  * <p>Read operations on {@link de.civitascore.modelforge.facade.ModelForge} accept both: a logical
  * (or {@code :latest}) URN reads the current version, a versioned URN reads exactly that version.
  * Write operations return a <em>versioned</em> id (see {@link ImportResult}); Model Forge is the
- * sole version authority, so callers never choose the version segment. Use {@link #logicalUrn()}
- * and {@link #version()} to take the id apart.
+ * sole version authority, so callers never choose the number of a new version. Use
+ * {@link #logicalUrn()} and {@link #version()} to take the id apart.
  */
 public record ArtifactId(String value) implements Serializable {
 

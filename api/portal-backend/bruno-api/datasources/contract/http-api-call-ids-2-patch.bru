@@ -1,0 +1,47 @@
+meta {
+  name: Contract HTTP — API call ids (2/3 patch without ids)
+  type: http
+  seq: 148
+}
+
+patch {
+  url: {{baseUrl}}/datasources/{{contractHttpApiCallIdsId}}
+  body: json
+  auth: inherit
+}
+
+
+body:json {
+  {
+    "connector": {
+      "apiCalls": [
+        { "name": "archive", "path": "/archive/daily" },
+        { "name": "forecast", "path": "/forecast" },
+        { "name": "stations", "path": "/stations" }
+      ]
+    }
+  }
+}
+
+tests {
+  test("Status is 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("An API call without an id keeps the id of the stored API call with its name", function() {
+    const calls = res.body.connector.apiCalls;
+    expect(calls[0].id).to.equal(bru.getVar('contractHttpApiCallIdsArchive'));
+    expect(calls[1].id).to.equal(bru.getVar('contractHttpApiCallIdsForecast'));
+  });
+  test("A new API call gets a new id", function() {
+    const calls = res.body.connector.apiCalls;
+    expect(calls[2].id).to.match(/^[0-9a-f-]{36}$/);
+    expect(calls[2].id).to.not.equal(calls[0].id);
+    expect(calls[2].id).to.not.equal(calls[1].id);
+  });
+}
+
+docs {
+  Patches the API calls without their ids. A merge patch replaces the list
+  as a whole, so the server matches each API call to the stored one with
+  the same name and keeps its id.
+}

@@ -1110,7 +1110,7 @@ GS CIM 009 V1.9.1 with the deviations D-a to D-h.
   creates the schemas.
 - **Platform data:** NGSI-LD sink configuration (Data structure, entity type)
   in the existing sink storage of portal-backend; the switches and the
-  allowlist on the named API (migrations `V1_2_31` to `V1_2_33`). An NGSI-LD
+  allowlist on the named API (migrations `V1_2_32` to `V1_2_34`). An NGSI-LD
   Data storage can be the target of several Pipelines (E10). The guard plugin
   configuration lives in the APISIX route (etcd) and is rebuilt from the saga
   on every update.
@@ -1589,7 +1589,7 @@ each Dataset, empty schema after a delete).
 Validation of the written entities in the plugin (`rules.lua`, input
 validation, 400), the write switch as route label (D20) in
 `providers/frost_server.rego`; portal-backend
-and frontend: switch "Enable data writes" (migration `V1_2_32`).
+and frontend: switch "Enable data writes" (migration `V1_2_33`).
 
 ### civitas-core-platform#2546
 
@@ -1603,7 +1603,7 @@ same value.
   list pages, form of the target and match against the allowlist;
   `policy/ngsild.rego`: owner, manager, anonymous, lifetime.
 - `portal-backend`: `NotificationAllowlistPattern` (E5), named API fields
-  "Enable subscriptions" and allowlist (migrations `V1_2_31`, `V1_2_33`).
+  "Enable subscriptions" and allowlist (migrations `V1_2_32`, `V1_2_34`).
 - `portal-frontend`: `NotificationAllowlistField.tsx`.
 - Shared test vectors: `apisix-plugins/ngsi-ld-guard/t/target-cases.json`.
 

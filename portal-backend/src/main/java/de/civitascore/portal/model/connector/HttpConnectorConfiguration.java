@@ -11,9 +11,11 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.groups.ConvertGroup;
 import jakarta.validation.groups.Default;
 import java.util.List;
+import java.util.UUID;
 
 /** Connector configuration of an HTTP/REST Data source. */
 @Schema(name = "HttpConnector", description = "Connector of an HTTP/REST Data source.")
@@ -54,6 +56,10 @@ public record HttpConnectorConfiguration(
   static final String JSON_PATH =
       "^\\$(\\.[A-Za-z_][A-Za-z0-9_-]*|\\['[^'\\\\]+'\\]|\\[[0-9]+\\])+$";
 
+  /** The identifier the registry gives an API call: a lowercase UUID. */
+  static final String API_CALL_ID =
+      "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+
   private static final String JSON_PATH_MESSAGE =
       " must start with '$' and hold only member names and array indexes, as in $.data[0].id or"
           + " $['next cursor']";
@@ -62,6 +68,11 @@ public record HttpConnectorConfiguration(
     baseUrl = ConnectorUris.httpBaseUrl(baseUrl, "baseUrl");
     authentication = authentication == null ? new None() : authentication;
     apiCalls = ConnectorValues.listOf(apiCalls, "apiCalls");
+  }
+
+  /** This connector with other API calls. */
+  public HttpConnectorConfiguration withApiCalls(List<ApiCall> calls) {
+    return new HttpConnectorConfiguration(baseUrl, authentication, calls);
   }
 
   @Override
@@ -280,20 +291,24 @@ public record HttpConnectorConfiguration(
     }
   }
 
-  /** A named GET request against the API host. */
-  @Schema(name = "HttpConnectorApiCall", description = "A GET request against the API host.")
+  /** A named request against the API host. */
+  @Schema(name = "HttpConnectorApiCall", description = "A request against the API host.")
   public record ApiCall(
       @Schema(
               description =
-                  "Name of the API call, unique within the connector. A source node of a"
-                      + " pipeline refers to the API call by this name, so a rename breaks that"
-                      + " reference.",
+                  "Identifier of the API call, which a source node of a pipeline refers to. The"
+                      + " server assigns it on save and keeps it across renames. A new API call"
+                      + " comes without one. Only when a save sends no identifier at all, each"
+                      + " API call takes the identifier of the stored API call with the same name.",
+              example = "5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa")
+          @Pattern(regexp = API_CALL_ID, message = "'id' must be a UUID") String id,
+      @Schema(
+              description = "Name of the API call, unique within the connector.",
               example = "Get all weather stations")
           @NotNull(groups = OnRelease.class, message = "'name' is required") String name,
-      @JsonProperty(access = JsonProperty.Access.READ_ONLY)
-          @Schema(
-              description = "HTTP method. Always GET; ignored in a request.",
-              accessMode = Schema.AccessMode.READ_ONLY,
+      @Schema(
+              description =
+                  "HTTP method. Only POST, PATCH and PUT send a body. Absent or null is GET.",
               example = "GET")
           Method method,
       @Schema(
@@ -317,7 +332,8 @@ public record HttpConnectorConfiguration(
               description =
                   "Request headers, sent as given. A name is a header token and not"
                       + " Authorization, Proxy-Authorization, Cookie, Connection, Content-Length,"
-                      + " Expect, Host or Upgrade. A value holds only printable ISO-8859-1"
+                      + " Expect, Host, Keep-Alive, Proxy-Connection, TE, Trailer,"
+                      + " Transfer-Encoding or Upgrade. A value holds only printable ISO-8859-1"
                       + " characters, spaces and tabs. Values are stored and returned in clear"
                       + " text, so they must not hold secrets; use authentication for"
                       + " credentials.")
@@ -325,6 +341,14 @@ public record HttpConnectorConfiguration(
                   @Valid @ConvertGroup(from = Default.class, to = Parameter.HeaderRules.class)
                   Parameter>
               headers,
+      @Schema(
+              description =
+                  "Request body, sent as given in UTF-8. Only with POST, PATCH or PUT, and at most"
+                      + " 65536 characters. A release and a connection test need a Content-Type header with a body."
+                      + " Stored and returned in clear text, so it must not hold secrets. Absent,"
+                      + " null or blank is no body.",
+              example = "{\"status\":\"active\"}")
+          @Size(max = 65536, message = "'body' must have at most 65536 characters") String body,
       @Schema(
               description =
                   "JSON path in the response to the entries. Only member names and array"
@@ -338,21 +362,58 @@ public record HttpConnectorConfiguration(
       @Schema(
               description = "Pagination of the API call. Absent or null is no pagination.",
               oneOf = {PageNumber.class, LimitOffset.class, Cursor.class, NextLink.class})
-          @Valid Pagination pagination) {
+          @Valid Pagination pagination,
+      @Schema(
+              description =
+                  "Data structure version that describes the payload of this API call. Absent or"
+                      + " null uses the Data structure version of the Data source.",
+              example = "3fa85f64-5717-4562-b3fc-2c963f66afa6")
+          UUID dataStructureVersionId) {
 
     public ApiCall {
+      id = ConnectorValues.blankToNull(id);
       name = ConnectorValues.blankToNull(name);
-      method = Method.GET;
+      method = method == null ? Method.GET : method;
       path = ConnectorValues.blankToNull(path);
       queryParameters = ConnectorValues.listOf(queryParameters, "queryParameters");
       headers = ConnectorValues.listOf(headers, "headers");
+      body = ConnectorValues.blankToNull(body);
       entriesPath = ConnectorValues.blankToNull(entriesPath);
+    }
+
+    /** This API call with another Data structure version. */
+    public ApiCall withDataStructureVersionId(UUID versionId) {
+      return new ApiCall(
+          id,
+          name,
+          method,
+          path,
+          queryParameters,
+          headers,
+          body,
+          entriesPath,
+          pagination,
+          versionId);
     }
   }
 
-  /** The HTTP method of an API call. */
+  /** The HTTP method of an API call, and whether its request may carry a body. */
   public enum Method {
-    GET
+    GET(false),
+    POST(true),
+    PATCH(true),
+    PUT(true),
+    DELETE(false);
+
+    private final boolean allowsBody;
+
+    Method(boolean allowsBody) {
+      this.allowsBody = allowsBody;
+    }
+
+    public boolean allowsBody() {
+      return allowsBody;
+    }
   }
 
   /** Where a request sends a named value. */

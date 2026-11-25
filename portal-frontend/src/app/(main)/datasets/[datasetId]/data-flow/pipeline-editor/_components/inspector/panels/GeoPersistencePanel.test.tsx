@@ -277,7 +277,10 @@ describe('GeoPersistencePanel data structure selection', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'dataSourcePanel.showDataStructure' }))
 
-    expect(open).toHaveBeenCalledWith(`/datastructures/${DATASTRUCTURE_ID}/${FIRST_VERSION_ID}`, '_blank')
+    expect(open).toHaveBeenCalledWith(
+      `/datastructures/${DATASTRUCTURE_ID}?tab=structureDefinition&version=${FIRST_VERSION_ID}`,
+      '_blank',
+    )
     open.mockRestore()
   })
 

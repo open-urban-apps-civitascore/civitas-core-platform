@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
+import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import type { DatastructureVersion } from '@/types/datastructures'
 
 import { versionToSchemaTree } from './versionTree'
@@ -40,7 +40,7 @@ const styles = {
     },
   ],
   edges: [],
-} as unknown as UMLDiagram
+} as unknown as DatastructureDiagram
 
 const version = (over: Partial<Pick<DatastructureVersion, 'model' | 'styles' | 'version'>>) =>
   ({ model: null, styles: null, version: null, ...over }) as Pick<DatastructureVersion, 'model' | 'styles' | 'version'>
@@ -104,7 +104,7 @@ describe('versionToSchemaTree', () => {
           },
         },
       ],
-    } as unknown as UMLDiagram
+    } as unknown as DatastructureDiagram
 
     const { tree, diagramFailure } = versionToSchemaTree(version({ styles: ambiguous }), 'fallback')
     expect(tree.fields).toEqual([])

@@ -20,10 +20,10 @@ import java.util.Objects;
  * of(...)} factories; the canonical constructors enforce that the supplied {@code sagaType} matches
  * the variant and that {@code datasetId} is non-null.
  *
- * <p>The orchestrator provisions FROST project → APISIX routes (one per named API) → Redpanda
- * pipelines on CREATE, runs targeted updates on UPDATE, tears down in reverse order on DELETE, and
- * tears down only the ingest/consumer-access layer (pipeline + route) on UNRELEASE while leaving
- * the data-holding sink intact.
+ * <p>The orchestrator provisions FROST project → APISIX routes (one per named API) → NiFi pipelines
+ * on CREATE, runs targeted updates on UPDATE, tears down in reverse order on DELETE, and tears down
+ * only the ingest/consumer-access layer (pipeline + route) on UNRELEASE while leaving the
+ * data-holding sink intact.
  *
  * <p>{@code datasinks} holds the active Data sinks. CREATE also removes the storage of the {@code
  * pendingUnprovisionDatasinks}; DELETE removes the storage of every Data sink in {@code datasinks},

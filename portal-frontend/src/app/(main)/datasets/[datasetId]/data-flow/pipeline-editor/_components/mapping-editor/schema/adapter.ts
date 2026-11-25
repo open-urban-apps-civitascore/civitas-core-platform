@@ -1,14 +1,14 @@
-import { isAttributeRequired } from '@/components/uml-modeler/services/jsonSchemaExportService'
-import type { RootResolutionFailure } from '@/components/uml-modeler/services/umlContainment'
+import type { RootResolutionFailure } from '@/components/datastructure-editor/services/containment'
 import {
   classifyStructuralEdge,
   INHERITANCE_RELATIONS,
   isManyMultiplicity,
   resolveRootElement,
-} from '@/components/uml-modeler/services/umlContainment'
-import type { UMLDiagram } from '@/components/uml-modeler/types/diagram'
-import type { UMLAttribute, UMLElement, UMLType } from '@/components/uml-modeler/types/uml'
-import { hasAttributes } from '@/components/uml-modeler/types/uml'
+} from '@/components/datastructure-editor/services/containment'
+import { isAttributeRequired } from '@/components/datastructure-editor/services/jsonSchemaExportService'
+import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
+import type { Attribute, AttributeType, DatastructureElement } from '@/components/datastructure-editor/types/elements'
+import { hasAttributes } from '@/components/datastructure-editor/types/elements'
 
 import type { FieldNode, FieldType, SchemaTree } from '../_types'
 import { field, GEOMETRY, isGeometryType } from '../_types'
@@ -29,22 +29,22 @@ const lowerFirst = (value: string): string => value.charAt(0).toLowerCase() + va
 
 // Geometries map to their concrete type name (Point, Polygon, …) so Point vs Polygon
 // mismatches are caught by exact-type matching; other primitives map via PRIMITIVE.
-const scalarType = (type: UMLType): FieldType => {
+const scalarType = (type: AttributeType): FieldType => {
   if (typeof type === 'string') return isGeometryType(type) ? type : (PRIMITIVE[type] ?? 'str')
   return 'str'
 }
 
 interface DiagramIndex {
-  byKey: Map<string, UMLElement>
-  byName: Map<string, UMLElement>
-  outgoing: Map<string, { target: UMLElement; name: string; many: boolean }[]>
+  byKey: Map<string, DatastructureElement>
+  byName: Map<string, DatastructureElement>
+  outgoing: Map<string, { target: DatastructureElement; name: string; many: boolean }[]>
   /** elementId → inheritance/realization parent elements, in edge declaration order. */
-  parents: Map<string, UMLElement[]>
+  parents: Map<string, DatastructureElement[]>
 }
 
-const indexDiagram = (diagram: UMLDiagram): DiagramIndex => {
-  const byKey = new Map<string, UMLElement>()
-  const byName = new Map<string, UMLElement>()
+const indexDiagram = (diagram: DatastructureDiagram): DiagramIndex => {
+  const byKey = new Map<string, DatastructureElement>()
+  const byName = new Map<string, DatastructureElement>()
   for (const node of diagram.nodes ?? []) {
     const el = node.data?.element
     if (!el) continue
@@ -53,8 +53,8 @@ const indexDiagram = (diagram: UMLDiagram): DiagramIndex => {
     byName.set(el.name, el)
   }
 
-  const outgoing = new Map<string, { target: UMLElement; name: string; many: boolean }[]>()
-  const parents = new Map<string, UMLElement[]>()
+  const outgoing = new Map<string, { target: DatastructureElement; name: string; many: boolean }[]>()
+  const parents = new Map<string, DatastructureElement[]>()
   for (const edge of diagram.edges ?? []) {
     const rel = edge.data?.relationship
     if (!rel) continue
@@ -89,12 +89,12 @@ const indexDiagram = (diagram: UMLDiagram): DiagramIndex => {
   return { byKey, byName, outgoing, parents }
 }
 
-const resolveRef = (type: UMLType, index: DiagramIndex): UMLElement | null => {
+const resolveRef = (type: AttributeType, index: DiagramIndex): DatastructureElement | null => {
   if (typeof type === 'string') return null
   return index.byKey.get(type.id) ?? index.byName.get(type.name) ?? null
 }
 
-type StructuralChild = { target: UMLElement; name: string; many: boolean }
+type StructuralChild = { target: DatastructureElement; name: string; many: boolean }
 
 /**
  * Merges values inherited transitively from an element's inheritance/realization parents with the
@@ -106,10 +106,10 @@ type StructuralChild = { target: UMLElement; name: string; many: boolean }
  * Parent members are flattened directly into the subclass's field tree.
  */
 const mergeInherited = <T>(
-  el: UMLElement,
+  el: DatastructureElement,
   index: DiagramIndex,
   visited: Set<string>,
-  ownEntries: (el: UMLElement) => [string, T][],
+  ownEntries: (el: DatastructureElement) => [string, T][],
 ): Map<string, T> => {
   const byName = new Map<string, T>()
   for (const parent of index.parents.get(el.id) ?? []) {
@@ -123,12 +123,17 @@ const mergeInherited = <T>(
   return byName
 }
 
-const attributeEntries = (el: UMLElement): [string, UMLAttribute][] =>
+const attributeEntries = (el: DatastructureElement): [string, Attribute][] =>
   hasAttributes(el) ? el.attributes.map(attr => [attr.name, attr]) : []
 
-const buildFields = (el: UMLElement, base: string, index: DiagramIndex, visited: Set<string>): FieldNode[] => {
+const buildFields = (
+  el: DatastructureElement,
+  base: string,
+  index: DiagramIndex,
+  visited: Set<string>,
+): FieldNode[] => {
   const fields: FieldNode[] = []
-  const childEntries = (e: UMLElement): [string, StructuralChild][] =>
+  const childEntries = (e: DatastructureElement): [string, StructuralChild][] =>
     (index.outgoing.get(e.id) ?? []).map(child => [child.name, child])
 
   for (const attr of mergeInherited(el, index, visited, attributeEntries).values()) {
@@ -169,14 +174,14 @@ export interface DiagramSchemaTree {
 }
 
 /**
- * Converts a datastructure version's `styles` (UML diagram) into the editor's field tree: the
+ * Converts a datastructure version's `styles` (diagram) into the editor's field tree: the
  * single root class anchors its fields directly at `$` (the runtime record is the class itself).
  * A diagram without a unique root yields an empty tree rather than a guessed one, carrying the
  * typed failure; an empty diagram or an enumeration root (a scalar value at runtime) also has no
  * mappable record fields but is not a failure.
  */
-export const umlDiagramToSchemaTree = (
-  diagram: UMLDiagram | null | undefined,
+export const datastructureDiagramToSchemaTree = (
+  diagram: DatastructureDiagram | null | undefined,
   fallbackName: string,
 ): DiagramSchemaTree => {
   if (!diagram) return { tree: { name: fallbackName, fields: [] }, failure: null }

@@ -65,11 +65,12 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
         var validator = new ModelValidator();
         var coreSchemaValidator = new CoreSchemaValidator(mapper);
         var references = new ReferenceExistenceValidator(registry, refExtractor);
+        var artifacts = new ElementCommandService(registry, graph, refExtractor, validator);
         modelForge = new EmbeddedModelForgeOperations(
             new SchemaImportService(validator, mapper, registry, urns, refExtractor, graph, references,
-                mock(RemoteSchemaRepository.class), coreSchemaValidator),
+                mock(RemoteSchemaRepository.class), coreSchemaValidator, artifacts),
             new ElementQueryService(registry),
-            new ElementCommandService(registry, graph, refExtractor, validator),
+            artifacts,
             mock(ViewService.class),
             validator,
             coreSchemaValidator,
@@ -296,8 +297,8 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
-    @DisplayName("After deleting the highest line the next line takes a number never given out")
-    void theNextLineTakesANumberNeverGivenOut() {
+    @DisplayName("After deleting the highest line the next line takes its number")
+    void theNextLineTakesTheNumberOfTheDeletedHighestLine() {
         library(VersionBump.MAJOR, null, "Station", STATION_V1);
         library(VersionBump.MAJOR, null, "Station", STATION_V2);
         String third = library(VersionBump.MAJOR, null, "Station", LEGACY);
@@ -305,7 +306,7 @@ class VersionLineDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
         modelForge.deleteVersionLine(new ArtifactId(third));
         String next = library(VersionBump.MAJOR, null, "Station", STATION_V1);
 
-        assertThat(UrnParser.versionFromUrn(next)).isEqualTo("4.0.0");
+        assertThat(UrnParser.versionFromUrn(next)).isEqualTo("3.0.0");
     }
 
     @Test

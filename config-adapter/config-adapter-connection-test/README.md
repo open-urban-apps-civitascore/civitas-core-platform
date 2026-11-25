@@ -47,6 +47,9 @@ Delivery:
   - The test drops the DSN's own `connectTimeout`, `socketTimeout` and `loginTimeout`, because the driver prefers them to the test's limits.
   - Each value is read as text and cut by the database to one character more than the preview holds. The rows come one per fetch. Thus a table of wide rows (PostGIS polygons) costs no more than its preview.
 - **MQTT checks the SUBACK code.** A refused subscription is a failure. The test waits for no message. MQTT 5 asks for no retained messages, and messages that arrive before the disconnect are dropped. A broker with a Mosquitto `acl_file` grants a subscription and then delivers nothing to it, so such a test succeeds. The dynamic security plugin refuses the subscription in the SUBACK.
+- **HTTP sends the method and the body of the API call**, as the pipeline sends them.
+  The request is sent for real, so a `POST`, `PUT`, `PATCH` or `DELETE` can change data at the API,
+  even when the test then reports a timeout or a failure; test only endpoints that may be called again.
 - **HTTP follows no redirect.** It reads the body up to the preview limit.
   - A `gzip` or `deflate` body is decompressed for the preview. Another content encoding is described, not shown.
   - Every authentication other than `NONE` needs an https base URL: Basic, a bearer token (`Authorization: Bearer`), an API token in the named header or query parameter, OAuth 2.0 and a client certificate.

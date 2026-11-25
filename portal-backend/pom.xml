@@ -64,7 +64,7 @@
         <cyclonedx-maven-plugin.version>2.9.1</cyclonedx-maven-plugin.version>
         <config-adapter.version>1.0.2-SNAPSHOT</config-adapter.version>
         <portal-model.version>1.0.0</portal-model.version>
-        <at.yawk.lz4.version>1.14.0</at.yawk.lz4.version>
+        <at.yawk.lz4.version>1.14.1</at.yawk.lz4.version>
         <!-- develop's snapshot, so a flagless build (generate-graph-backend, a fresh clone)
              resolves something the registry actually holds. CI overrides it with
              -Dmodel-forge.version so the backend builds against its own branch's Model Forge. -->
@@ -236,7 +236,7 @@
         <dependency>
             <groupId>org.keycloak</groupId>
             <artifactId>keycloak-admin-client</artifactId>
-            <version>26.0.12</version>
+            <version>26.0.13</version>
             <scope>test</scope>
         </dependency>
         <!-- Runtime requirement of commons-compress, which Testcontainers uses to tar files

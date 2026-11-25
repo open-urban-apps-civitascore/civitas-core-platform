@@ -23,13 +23,10 @@ components do not need backward compatibility. Change component versions only
 at release.
 
 ## Sprint Priorities (23.10.–12.11.2026)
-Sprint goal: **Finish the REST connector implementation and allow for persisting
-and serving NGSI-LD data.**
-
-- Deliver the second half of the HTTP/REST connector: more options for
-  authentication and pagination.
-- Integrate the NGSI prototype until a Pipeline can ingest data with an NGSI
-  Data storage node and serve it through an NGSI API.
+Sprint goal:
+- Deliver second half of the NGSI Integration including reading and writing with the API, serving context and managing subscriptions
+- allow referencing Data structures and importing Smart Data Models as Data structures
+- Enable other HTTP methods and multiple API call for the HTTP/REST connector
 
 **Everything else can generally wait.** Don't start work outside the sprint
 goal, don't refactor beyond the task, don't tidy up on the side. When in doubt,
@@ -78,7 +75,7 @@ propose rather than start.
 | Container images | [Secure Container Image Guidelines](./shared-context/guidelines/container-image-guidelines.md) |
 | Deployment, Helm, cluster | [Deployment Requirements](./shared-context/guidelines/deployment-requirements.md) |
 | Authorization, permissions, roles | [Authorization Data Model](./shared-context/guidelines/authorization-data-model.md) |
-| Architecture | [Architecture Principles](./shared-context/guidelines/architecture-principles.md) · [Security Architecture Principles](./shared-context/guidelines/security-architecture-principles.md) · [tr-03187-level1.md](./shared-context/tr-03187-level1.md) · [valid ADRs](https://docs.core.civitasconnect.digital/docs_v2/next/Architecture/architecture-decisions/valid-adr/) |
+| Architecture | [Architecture Principles](./shared-context/guidelines/architecture-principles.md) · [Security Architecture Principles](./shared-context/guidelines/security-architecture-principles.md) · [Security Properties](./shared-context/guidelines/security-properties.md) · [tr-03187-level1.md](./shared-context/tr-03187-level1.md) · [valid ADRs](https://docs.core.civitasconnect.digital/docs_v2/next/Architecture/architecture-decisions/valid-adr/) |
 
 Follow the ADRs on this page in design and implementation; all of them are Accepted. Proposed ADRs are GitLab issues with the label `type::adr`: use them only as context for architecture suggestions, where asked for such. Do not follow Deprecated or Superseded ADRs.
 

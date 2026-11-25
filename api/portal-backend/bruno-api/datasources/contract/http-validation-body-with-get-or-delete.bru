@@ -1,0 +1,45 @@
+meta {
+  name: Contract HTTP — validation: body with GET or DELETE
+  type: http
+  seq: 146
+}
+
+post {
+  url: {{baseUrl}}/datasources
+  body: json
+  auth: inherit
+}
+
+
+body:json {
+  {
+    "name": "contract_http_body_without_method",
+    "description": "contract — HTTP",
+    "connector": {
+      "connectorType": "HTTP",
+      "apiCalls": [
+        { "name": "stations", "path": "/stations", "body": "x" },
+        { "name": "remove", "method": "DELETE", "path": "/cache", "body": "x" }
+      ]
+    },
+    "dataStructureVersionId": null
+  }
+}
+
+tests {
+  test("Status is 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+  test("Error body matches the VALIDATION_FAILED contract", function() {
+    expect(res.body.type).to.equal("urn:civitas:error:VALIDATION_FAILED");
+    expect(res.body.fieldErrors).to.deep.equal([
+      { field: "connector.apiCalls[0].body", message: "'body' is allowed only with POST, PATCH or PUT" },
+      { field: "connector.apiCalls[1].body", message: "'body' is allowed only with POST, PATCH or PUT" }
+    ]);
+  });
+}
+
+docs {
+  Only POST, PATCH and PUT send a body. A call without a method is a GET.
+  The rule runs on every write, not only at release.
+}

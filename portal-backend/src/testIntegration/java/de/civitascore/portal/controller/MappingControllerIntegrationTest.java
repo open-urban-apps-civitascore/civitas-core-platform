@@ -61,7 +61,7 @@ class MappingControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
-  void updateMapping_storesANewVersionThatGetMappingReturns() {
+  void updateMapping_overwritesItsOneVersionThatGetMappingReturns() {
     DataSet dataSet = portalData.dataSetWithManifest();
     MappingOutputDTO created = create(dataSet, "Sensors").getBody();
     Map<String, Object> fields = Map.of("$.id", Map.of("op", "copy", "sourcePath", "$.id"));
@@ -78,7 +78,7 @@ class MappingControllerIntegrationTest extends BaseKeycloakIntegrationTest {
     MappingOutputDTO version = updated.getBody();
     assertThat(version.mappingId()).isEqualTo(created.mappingId());
     assertThat(version.logicalUrn()).isEqualTo(created.logicalUrn());
-    assertThat(version.version()).isNotEqualTo(created.version());
+    assertThat(version.versionedUrn()).isEqualTo(created.versionedUrn()).endsWith(":1.0.0");
 
     MappingOutputDTO read = get(dataSet.getId(), created.mappingId()).getBody();
     assertThat(read.version()).isEqualTo(version.version());
@@ -100,9 +100,8 @@ class MappingControllerIntegrationTest extends BaseKeycloakIntegrationTest {
                 MappingOutputDTO.class)
             .getBody();
 
-    assertThat(saved.version()).isEqualTo(created.version());
-    assertThat(get(dataSet.getId(), created.mappingId()).getBody().version())
-        .isEqualTo(created.version());
+    assertThat(saved).isEqualTo(created);
+    assertThat(get(dataSet.getId(), created.mappingId()).getBody()).isEqualTo(created);
   }
 
   @Test
@@ -155,7 +154,7 @@ class MappingControllerIntegrationTest extends BaseKeycloakIntegrationTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     assertThat(response.getBody().getType()).hasToString(NOT_FOUND);
     MappingOutputDTO unchanged = get(owner.getId(), created.mappingId()).getBody();
-    assertThat(unchanged.version()).isEqualTo(created.version());
+    assertThat(unchanged).isEqualTo(created);
   }
 
   @ParameterizedTest
@@ -176,7 +175,7 @@ class MappingControllerIntegrationTest extends BaseKeycloakIntegrationTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     assertThat(response.getBody().getType()).hasToString(NOT_EDITABLE);
     MappingOutputDTO unchanged = get(dataSet.getId(), created.mappingId()).getBody();
-    assertThat(unchanged.version()).isEqualTo(created.version());
+    assertThat(unchanged).isEqualTo(created);
   }
 
   @ParameterizedTest
@@ -199,7 +198,7 @@ class MappingControllerIntegrationTest extends BaseKeycloakIntegrationTest {
         .containsExactly(
             new MappingSummaryDTO(created.mappingId(), created.logicalUrn(), "Sensors"));
     MappingOutputDTO unchanged = get(dataSet.getId(), created.mappingId()).getBody();
-    assertThat(unchanged.version()).isEqualTo(created.version());
+    assertThat(unchanged).isEqualTo(created);
   }
 
   static Stream<Arguments> invalidBodies() {

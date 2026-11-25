@@ -9,6 +9,7 @@ import de.civitascore.modelforge.contract.ArtifactView;
 import de.civitascore.modelforge.contract.DependencyClosureView;
 import de.civitascore.modelforge.contract.DependencyGraphView;
 import de.civitascore.modelforge.contract.DependencyQuery;
+import de.civitascore.modelforge.contract.Diagnostic;
 import de.civitascore.modelforge.contract.ForeignReference;
 import de.civitascore.modelforge.contract.ForeignReferencesQuery;
 import de.civitascore.modelforge.contract.ImportResult;
@@ -92,6 +93,11 @@ class EmbeddedModelForgeTest {
                 }
 
                 @Override
+                public List<Diagnostic> unnamedParts(ArtifactId pipeline) {
+                    return List.of();
+                }
+
+                @Override
                 public List<ForeignReference> foreignReferences(ForeignReferencesQuery query) {
                     return List.of();
                 }
@@ -115,6 +121,13 @@ class EmbeddedModelForgeTest {
 
                 @Override
                 public de.civitascore.modelforge.contract.ArtifactWriteResult saveArtifact(SaveArtifactCommand command) {
+                    return new de.civitascore.modelforge.contract.ArtifactWriteResult(
+                        command.artifactId(), java.util.Map.of());
+                }
+
+                @Override
+                public de.civitascore.modelforge.contract.ArtifactWriteResult overwriteVersion(
+                        de.civitascore.modelforge.contract.OverwriteVersionCommand command) {
                     return new de.civitascore.modelforge.contract.ArtifactWriteResult(
                         command.artifactId(), java.util.Map.of());
                 }

@@ -1285,9 +1285,9 @@ describe('validateSourceHasRequiredSchedule', () => {
 describe('validateHttpSourceApiCall', () => {
   const DATASOURCE_ID = 'datasource-1'
 
-  const sourceWithApiCall = (connector: string, apiCallName?: string): TestNode => {
+  const sourceWithApiCall = (connector: string, apiCallId?: string): TestNode => {
     const source = sourceAt('src-1', connector)
-    return { ...source, data: { ...source.data, entityId: DATASOURCE_ID, apiCallName } }
+    return { ...source, data: { ...source.data, entityId: DATASOURCE_ID, apiCallId } }
   }
 
   const apiCallErrors = (node: TestNode, key: string, context?: PipelineValidationContext) =>
@@ -1295,8 +1295,8 @@ describe('validateHttpSourceApiCall', () => {
       error => error.messageKey === `validation.messages.${key}`,
     )
 
-  const contextWith = (names: string[]): PipelineValidationContext => ({
-    apiCallNamesByDatasourceId: new Map([[DATASOURCE_ID, names]]),
+  const contextWith = (ids: string[]): PipelineValidationContext => ({
+    apiCallIdsByDatasourceId: new Map([[DATASOURCE_ID, ids]]),
   })
 
   it('flags an HTTP source without an API call', () => {
@@ -1305,20 +1305,20 @@ describe('validateHttpSourceApiCall', () => {
     expect(errors[0].elementId).toBe('src-1')
   })
 
-  it('flags an API call name that the data source does not have', () => {
-    const errors = apiCallErrors(sourceWithApiCall('HTTP', 'Old call'), 'apiCallNotFound', contextWith(['New call']))
+  it('flags an API call that the data source does not have', () => {
+    const errors = apiCallErrors(sourceWithApiCall('HTTP', 'old-call'), 'apiCallNotFound', contextWith(['new-call']))
     expect(errors).toHaveLength(1)
-    expect(errors[0].messageParams).toEqual({ label: 'src-1', apiCallName: 'Old call' })
+    expect(errors[0].messageParams).toEqual({ label: 'src-1' })
   })
 
-  it('accepts an API call name that the data source has', () => {
-    const node = sourceWithApiCall('HTTP', 'Weather')
-    expect(apiCallErrors(node, 'apiCallNotFound', contextWith(['Weather']))).toEqual([])
-    expect(apiCallErrors(node, 'apiCallMissing', contextWith(['Weather']))).toEqual([])
+  it('accepts an API call that the data source has', () => {
+    const node = sourceWithApiCall('HTTP', 'weather')
+    expect(apiCallErrors(node, 'apiCallNotFound', contextWith(['weather']))).toEqual([])
+    expect(apiCallErrors(node, 'apiCallMissing', contextWith(['weather']))).toEqual([])
   })
 
-  it('does not check the name when the context has no entry for the data source', () => {
-    expect(apiCallErrors(sourceWithApiCall('HTTP', 'Weather'), 'apiCallNotFound')).toEqual([])
+  it('does not check the API call when the context has no entry for the data source', () => {
+    expect(apiCallErrors(sourceWithApiCall('HTTP', 'weather'), 'apiCallNotFound')).toEqual([])
   })
 
   it('does not flag a SQL source without an API call', () => {

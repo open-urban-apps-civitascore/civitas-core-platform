@@ -16,6 +16,7 @@ import de.civitascore.portal.model.connector.HttpConnectorConfiguration.BearerTo
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.ClientCertificate;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.Cursor;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.LimitOffset;
+import de.civitascore.portal.model.connector.HttpConnectorConfiguration.Method;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.NextLink;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.OAuth2;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.PageNumber;
@@ -44,6 +45,7 @@ import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -88,13 +90,16 @@ class ConnectorValidatorTest {
             new Basic("a:b", null),
             List.of(
                 new ApiCall(
+                    null,
                     "a",
                     null,
                     "stations",
                     parameters,
                     parameters,
                     null,
-                    new PageNumber("page", null, 0, -1, -1))));
+                    null,
+                    new PageNumber("page", null, 0, -1, -1),
+                    null)));
 
     assertThat(validator.validate(connector, ConnectorValidator.Stage.DRAFT))
         .extracting(ConnectorViolation::path)
@@ -120,10 +125,13 @@ class ConnectorValidatorTest {
                     null,
                     null,
                     null,
+                    null,
                     parameters,
                     parameters,
                     null,
-                    new PageNumber(null, null, null, null, null))));
+                    null,
+                    new PageNumber(null, null, null, null, null),
+                    null)));
 
     assertThat(validator.validate(connector, ConnectorValidator.Stage.RELEASE))
         .extracting(ConnectorViolation::path)
@@ -264,7 +272,7 @@ class ConnectorValidatorTest {
   }
 
   private static ApiCall paged(Pagination pagination) {
-    return new ApiCall("a", null, "/x", null, null, null, pagination);
+    return new ApiCall(null, "a", null, "/x", null, null, null, null, pagination, null);
   }
 
   @ParameterizedTest(name = "{0} accepted: {1}")
@@ -278,7 +286,7 @@ class ConnectorValidatorTest {
             List.of(
                 paged(new Cursor(jsonPath, "c", ParameterLocation.QUERY, "l", 1)),
                 paged(new LimitOffset(null, null, null, null, jsonPath)),
-                new ApiCall("e", null, "/x", null, null, jsonPath, null)));
+                new ApiCall(null, "e", null, "/x", null, null, null, jsonPath, null, null)));
 
     assertThat(validator.validate(connector, ConnectorValidator.Stage.DRAFT))
         .extracting(ConnectorViolation::path)
@@ -291,13 +299,38 @@ class ConnectorValidatorTest {
                     "connector.apiCalls[2].entriesPath"));
   }
 
+  @ParameterizedTest(name = "{0} characters accepted: {1}")
+  @CsvSource({"65536, true", "65537, false"})
+  void validate_httpBodyAtDraft_acceptsAtMost65536Characters(int length, boolean accepted) {
+    HttpConnectorConfiguration connector =
+        new HttpConnectorConfiguration(
+            "https://api.example.org",
+            null,
+            List.of(
+                new ApiCall(
+                    null,
+                    "a",
+                    Method.POST,
+                    "/x",
+                    null,
+                    null,
+                    "x".repeat(length),
+                    null,
+                    null,
+                    null)));
+
+    assertThat(validator.validate(connector, ConnectorValidator.Stage.DRAFT))
+        .extracting(ConnectorViolation::path)
+        .isEqualTo(accepted ? List.of() : List.of("connector.apiCalls[0].body"));
+  }
+
   @Test
   void validate_invalidEntriesPathAtRelease_namesTheField() {
     HttpConnectorConfiguration connector =
         new HttpConnectorConfiguration(
             "https://api.example.org",
             null,
-            List.of(new ApiCall("a", null, "/x", null, null, "$..data", null)));
+            List.of(new ApiCall(null, "a", null, "/x", null, null, null, "$..data", null, null)));
 
     assertThat(validator.validate(connector, ConnectorValidator.Stage.RELEASE))
         .extracting(ConnectorViolation::path)
@@ -401,13 +434,16 @@ class ConnectorValidatorTest {
         null,
         List.of(
             new ApiCall(
+                null,
                 "a",
                 null,
                 path,
                 List.of(),
                 List.of(new Parameter(headerName, headerValue)),
                 null,
-                new PageNumber("page", "size", 1, 0, null))));
+                null,
+                new PageNumber("page", "size", 1, 0, null),
+                null)));
   }
 
   @Test

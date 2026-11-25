@@ -20,22 +20,22 @@ public final class TestContainerImages {
   private TestContainerImages() {}
 
   // renovate: datasource=docker
-  public static final String KAFKA = "confluentinc/cp-kafka:7.9.11";
+  public static final String KAFKA = "confluentinc/cp-kafka:8.4.1";
 
   // renovate: datasource=docker
   public static final String KEYCLOAK = "quay.io/keycloak/keycloak:26.8.2";
 
   // renovate: datasource=docker
-  public static final String MAILPIT = "axllent/mailpit:v1.33";
+  public static final String MAILPIT = "axllent/mailpit:v1.34";
 
   // renovate: datasource=docker
   public static final String ETCD = "quay.io/coreos/etcd:v3.7.3";
 
   // renovate: datasource=docker
-  public static final String APISIX = "apache/apisix:3.19.0-debian";
+  public static final String APISIX = "apache/apisix:3.20.0-debian";
 
   // renovate: datasource=docker
-  public static final String HTTP_ECHO = "mendhak/http-https-echo:34";
+  public static final String HTTP_ECHO = "mendhak/http-https-echo:43";
 
   // renovate: datasource=docker
   public static final String POSTGIS = "postgis/postgis:16-3.5-alpine";
@@ -60,7 +60,7 @@ public final class TestContainerImages {
   public static final String MOSQUITTO = "eclipse-mosquitto:2.0";
 
   // renovate: datasource=docker
-  public static final String POSTGRES = "postgres:16-alpine";
+  public static final String POSTGRES = "postgres:18-alpine";
 
   // renovate: datasource=docker
   public static final String WIREMOCK = "wiremock/wiremock:3.13.2";

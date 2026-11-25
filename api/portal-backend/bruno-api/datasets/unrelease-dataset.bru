@@ -17,7 +17,7 @@ params:path {
 tests {
   test("Unreleased or precondition not met", function() {
     const status = res.getStatus();
-    // 202=delete saga triggered, 400=not in AVAILABLE state, 409=saga in-flight
+    // 202=unrelease saga triggered, 400=not in AVAILABLE state, 409=saga in-flight
     expect(status === 202 || status === 400 || status === 409).to.be.true;
   });
 }
@@ -25,30 +25,28 @@ tests {
 docs {
   **Precondition:** `dataSetId` is set; dataset is in `AVAILABLE` state; no saga is in-flight.
 
-  Triggers the **DATASET_DELETE** saga to tear down infrastructure in reverse order:
+  Sets the dataset to `READY` and triggers the **DATASET_UNRELEASE** saga. The saga tears down only the ingest and consumer-access layer:
 
-  1. **Redpanda Connect** — deletes data pipelines (best-effort)
-  2. **APISIX Gateway** — deletes all named-API routes + the dataset's upstream (best-effort)
-  3. **FROST Server** — deletes project (best-effort)
+  1. **NiFi** — deletes data pipelines (if any)
+  2. **APISIX Gateway** — deletes all named-API routes + the dataset's upstream
 
-  The DELETE saga is best-effort (no compensation) — it continues even if individual steps fail.
-  On completion, infrastructure fields are cleared and the dataset reverts to READY.
+  The FROST project and the PostGIS tables stay, so a later release reuses them.
+  On success, the route and pipeline fields are cleared. On failure, the dataset reverts to `AVAILABLE`.
 
   **Expected Response**
-  - Status: `200 OK`
-  - Body reflects dataset transitioning back to `READY`
+  - Status: `202 Accepted`
+  - Body reflects dataset with status `READY`
 
   **Kafka Events**
-  - Produces: `de.civitascore.dataset.saga.trigger` (sagaType: `DATASET_DELETE`)
+  - Produces: `de.civitascore.dataset.saga.trigger` (sagaType: `DATASET_UNRELEASE`)
   - Consumes: `de.civitascore.saga.result`
 
   **System Impact**
 
   | System | Expected Change |
   |---|---|
-  | Backend | DataSet status → `READY`; infrastructure fields cleared; `pendingSagaType` set to `DELETE` until saga completes |
-  | Config Adapter (Orchestrator) | Receives saga trigger; orchestrates Redpanda → APISIX → FROST deletion |
-  | FROST Server | Project deleted; verify project no longer exists at FROST API |
+  | Backend | DataSet status → `READY`; route and pipeline fields cleared; `pendingSagaType` set to `UNRELEASE` until saga completes |
+  | Config Adapter (Orchestrator) | Receives saga trigger; orchestrates NiFi → APISIX teardown |
   | APISIX Gateway | Route + upstream removed; verify at `http://localhost:9180` |
-  | Redpanda Connect | Data pipelines removed |
+  | NiFi | Data pipelines removed |
 }

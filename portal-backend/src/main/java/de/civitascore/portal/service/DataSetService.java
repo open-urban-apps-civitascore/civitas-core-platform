@@ -610,6 +610,7 @@ public class DataSetService
     }
 
     revalidatePipelineDataSourcesAgainstPool(dataSet);
+    requireApiCallOnEverySourceNode(dataSet);
 
     dataSet.setDataSetStatus(DataSetStatus.READY);
     return dataSetRepository.save(dataSet);
@@ -649,7 +650,7 @@ public class DataSetService
 
   /**
    * Releases a dataset, transitioning it from READY to AVAILABLE. Triggers a DATASET_CREATE saga to
-   * provision infrastructure (FROST, APISIX, Redpanda). The Kafka publish is synchronous — if the
+   * provision infrastructure (FROST, APISIX, NiFi). The Kafka publish is synchronous — if the
    * broker is unreachable the exception propagates before the transaction commits, rolling back the
    * status change and preventing the dual-write problem.
    *
@@ -681,8 +682,11 @@ public class DataSetService
 
     rejectNgsiLdWhenDisabled(dataSet, "staged or released");
     revalidatePipelineDataSourcesAgainstPool(dataSet);
+    requireApiCallOnEverySourceNode(dataSet);
     verifyPublishedSurfacesAreServable(dataSet);
-    pipelineClosureValidator.validate(dataSet.getPipelines());
+    pipelineClosureValidator.validate(
+        dataSet.getPipelines(),
+        dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE));
     ngsiLdSinkReleaseValidator.validate(dataSet);
 
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
@@ -692,6 +696,23 @@ public class DataSetService
     sagaPublisher.publishCreateRequested(saved);
 
     return saved;
+  }
+
+  /**
+   * Rejects a Pipeline with a source node that names no API call of its HTTP/REST Data source, such
+   * as one whose API call was removed. NiFi refuses it only at deploy, after every other system is
+   * provisioned.
+   */
+  private void requireApiCallOnEverySourceNode(DataSet dataSet) {
+    for (Pipeline pipeline : dataSet.getPipelines()) {
+      if (!StringUtils.isBlank(pipeline.getModelUrn())
+          && modelRegistryGateway.hasSourceNodeWithoutApiCall(pipeline.getModelUrn())) {
+        throw new InvalidInputException(
+            "pipelines",
+            dataSet.getId(),
+            "Pipeline '" + pipeline.getName() + "' has a source node without an API call");
+      }
+    }
   }
 
   /**
