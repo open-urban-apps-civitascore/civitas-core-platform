@@ -103,6 +103,21 @@ describe('exportToJsonSchema', () => {
     expect(schema.$id).toBe('http://civitas.org/model/trafficsensor')
   })
 
+  it('writes the properties in the order of the attributes', () => {
+    const diagram = baseDiagram({
+      nodes: [
+        rootNodeWithAttributes([
+          { id: 'z', name: 'zone', type: 'String' },
+          { id: 'b', name: 'brand', type: 'String' },
+        ]),
+      ],
+    })
+    const properties = classDef(exportToJsonSchema(diagram), 'TrafficSensor').properties as Record<string, unknown>
+    const ownNames = Object.keys(properties)
+
+    expect(ownNames.slice(-2)).toEqual(['zone', 'brand'])
+  })
+
   it('maps attributes to properties with correct types', () => {
     const def = classDef(exportToJsonSchema(baseDiagram()), 'TrafficSensor')
     const properties = def.properties as Record<string, Record<string, unknown>>
@@ -379,6 +394,29 @@ describe('exportToJsonSchema', () => {
     const schema = exportToJsonSchema(diagram)
     const defs = schema.$defs as Record<string, Record<string, unknown>>
     expect(defs.Status.enum).toEqual(['ACTIVE', 'INACTIVE'])
+  })
+
+  it.each([
+    ['Measured quantity', { description: 'Measured quantity' }],
+    [undefined, {}],
+  ])('carries the description of an enumeration only when it has one (%s)', (documentation, expected) => {
+    const diagram = baseDiagram({
+      nodes: [
+        rootNodeWithAttributes([{ id: 'a4', name: 'status', type: { id: 'elem-2' }, visibility: 'public' }]),
+        {
+          id: 'node-2',
+          type: 'enumeration',
+          position: { x: 200, y: 0 },
+          data: {
+            element: { id: 'elem-2', name: 'Status', type: 'enumeration', documentation, literals: [] },
+            label: 'Status',
+          },
+        },
+      ],
+    })
+
+    const defs = exportToJsonSchema(diagram).$defs as Record<string, Record<string, unknown>>
+    expect(defs.Status).toEqual({ title: 'Status', ...expected, enum: [] })
   })
 
   it('emits $ref with crs sibling for a geometry attribute that has meta.gisInfo.crs', () => {
@@ -1213,6 +1251,53 @@ describe('exportToJsonSchema', () => {
       code: 'ambiguousRoot',
       candidateNames: ['Alpha', 'Beta'],
     })
+  })
+})
+
+describe('exportToJsonSchema property names', () => {
+  const failureOf = (diagramToExport: DatastructureDiagram) => {
+    try {
+      exportToJsonSchema(diagramToExport)
+    } catch (error) {
+      return error instanceof SchemaExportError ? error.failure : error
+    }
+    return undefined
+  }
+
+  it('fails when a part gets the name of an attribute', () => {
+    const station = sharedCls('station', 'Station', [{ id: 'a1', name: 'sensor' }], { isRoot: true })
+    const sensor = sharedCls('sensor', 'Sensor', [])
+
+    expect(failureOf(diagram('Model', [station, sensor], [rel('1', 'composition', 'sensor', 'station')]))).toEqual({
+      code: 'duplicateProperty',
+      className: 'Station',
+      propertyName: 'sensor',
+    })
+  })
+
+  it('fails when two parts get the same role', () => {
+    const station = sharedCls('station', 'Station', [], { isRoot: true })
+    const sensor = sharedCls('sensor', 'Sensor', [])
+    const camera = sharedCls('camera', 'Camera', [])
+    const edges = [
+      rel('1', 'composition', 'sensor', 'station', { sourceRole: 'device' }),
+      rel('2', 'composition', 'camera', 'station', { sourceRole: 'device' }),
+    ]
+
+    expect(failureOf(diagram('Model', [station, sensor, camera], edges))).toEqual({
+      code: 'duplicateProperty',
+      className: 'Station',
+      propertyName: 'device',
+    })
+  })
+
+  it('exports parts with different names', () => {
+    const station = sharedCls('station', 'Station', [{ id: 'a1', name: 'name' }], { isRoot: true })
+    const sensor = sharedCls('sensor', 'Sensor', [])
+
+    expect(
+      failureOf(diagram('Model', [station, sensor], [rel('1', 'composition', 'sensor', 'station')])),
+    ).toBeUndefined()
   })
 })
 

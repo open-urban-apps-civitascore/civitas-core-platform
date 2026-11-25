@@ -31,6 +31,9 @@ export const AbstractClassNode: React.FC<NodeProps> = ({ data, selected: isSelec
       stereotype={element.stereotype}
       name={element.name}
       isRoot={element.isRoot}
+      hasBranch={nodeData.hasBranch}
+      hiddenBranchCount={nodeData.hiddenBranchCount}
+      hidingBranchIds={nodeData.hidingBranchIds}
     >
       {/* Attributes Section */}
       <NodeSection isEmpty={!element.attributes || element.attributes.length === 0}>

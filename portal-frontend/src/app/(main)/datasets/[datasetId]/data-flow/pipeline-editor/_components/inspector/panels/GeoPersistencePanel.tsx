@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
+import { getDatastructureVersionHref } from '@/utils/datastructures'
 
 import { useActivePipeline } from '../../../_hooks/use-active-pipeline'
 import { parseCompositeKey, useDatastructureVersionInfo } from '../../../_hooks/use-datastructure-version-info'
@@ -140,7 +141,10 @@ export const GeoPersistencePanel: React.FC<GeoPersistencePanelProps> = ({ data, 
               size="sm"
               onClick={() =>
                 window.open(
-                  `/datastructures/${dataStructureVersionKey.datastructureId}/${dataStructureVersionKey.versionId}`,
+                  getDatastructureVersionHref(
+                    dataStructureVersionKey.datastructureId,
+                    dataStructureVersionKey.versionId,
+                  ),
                   '_blank',
                 )
               }

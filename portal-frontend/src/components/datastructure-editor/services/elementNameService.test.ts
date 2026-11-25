@@ -9,7 +9,6 @@ import {
   getNameSignature,
   getNextAttributeName,
   getNextElementName,
-  getNextEnumValueName,
   hasInvalidNamesInDiagram,
 } from './elementNameService'
 
@@ -105,6 +104,10 @@ describe('hasInvalidNamesInDiagram', () => {
     expect(hasInvalidNamesInDiagram([enumNode('a', 'Status', ['ACTIVE', 'ACTIVE'])])).toBe(true)
   })
 
+  it('is true for an enumeration with an empty value', () => {
+    expect(hasInvalidNamesInDiagram([enumNode('a', 'Status', ['ACTIVE', ' '])])).toBe(true)
+  })
+
   it('is false for the same value name in two enumerations', () => {
     expect(hasInvalidNamesInDiagram([enumNode('a', 'Status', ['ACTIVE']), enumNode('b', 'Mode', ['ACTIVE'])])).toBe(
       false,
@@ -148,15 +151,9 @@ describe('getEnumValueNameError', () => {
   it('accepts a unique name', () => {
     expect(getEnumValueNameError('ACTIVE', ['INACTIVE'])).toBeUndefined()
   })
-})
 
-describe('getNextEnumValueName', () => {
-  it('takes the lowest free number', () => {
-    expect(getNextEnumValueName(['WERT2', 'WERT3'])).toBe('WERT1')
-  })
-
-  it('does not repeat the name of the last value after a delete', () => {
-    expect(getNextEnumValueName(['WERT1', 'WERT3'])).toBe('WERT2')
+  it.each(['', '  '])('rejects an empty name (%j)', name => {
+    expect(getEnumValueNameError(name, [])).toBe('emptyEnumValue')
   })
 })
 

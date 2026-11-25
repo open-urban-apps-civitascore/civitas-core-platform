@@ -74,6 +74,8 @@ export const cleanDiagramForExport = (diagram: DatastructureDiagram): Record<str
       type: edge.type,
       source: edge.source,
       target: edge.target,
+      ...(edge.sourceHandle ? { sourceHandle: edge.sourceHandle } : {}),
+      ...(edge.targetHandle ? { targetHandle: edge.targetHandle } : {}),
       data: cleanData,
     }
   })
@@ -143,14 +145,6 @@ export interface DiagramImportFile {
   diagram: DatastructureDiagram
   document: Record<string, unknown>
 }
-
-/**
- * Reads, parses, and validates an uploaded CORE DataStructure file.
- *
- * @see readImportFile
- * @throws DiagramImportError with specific error codes for each failure category.
- */
-export const readDiagramFile = async (file: File): Promise<DatastructureDiagram> => (await readImportFile(file)).diagram
 
 /**
  * Reads, parses, and validates an uploaded CORE DataStructure file.
@@ -256,6 +250,8 @@ export const readImportFile = async (file: File): Promise<DiagramImportFile> => 
     type: edge.type,
     source: edge.source,
     target: edge.target,
+    ...(edge.sourceHandle ? { sourceHandle: edge.sourceHandle } : {}),
+    ...(edge.targetHandle ? { targetHandle: edge.targetHandle } : {}),
     data: {
       ...edge.data,
       relationship: edge.data?.relationship || {

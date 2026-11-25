@@ -239,7 +239,6 @@
     "permissions": "Berechtigungen",
     "roles": "Rollen",
     "create": "erstellen",
-    "createVersion": "Neue Version",
     "edit": "bearbeiten",
     "users": "User",
     "groups": "Gruppen",
@@ -1388,10 +1387,6 @@
         "title": "Datenmodell importieren",
         "to": "in {name}"
       },
-      "versionInfo": {
-        "version": "Version {version}",
-        "noVersion": "Keine Versionsnummer"
-      },
       "availableInfo": "Diese Datenquelle hat den Status \"Verfügbar\". Um die Datenstruktur zu ändern, setzen Sie den Status zuerst auf \"Entwurf\"."
     },
     "accessManagementTab": {
@@ -1437,11 +1432,11 @@
     "title": "Übersicht: Datenstrukturen",
     "subtitle": "Alle Datenstrukturen, die in unserem Mandanten verfügbar sind.",
     "newDatasource": "Datenstruktur erstellen",
-    "newVersion": "Version anlegen",
     "tableHeaders": {
       "name": "Name",
       "description": "Beschreibung",
-      "source": "Quelle",
+      "type": "Typ",
+      "origin": "Herkunft",
       "versionNumber": "Version",
       "status": "Status"
     },
@@ -1460,7 +1455,7 @@
     "tabs": {
       "basicInfo": "Basisinformationen",
       "accessManagement": "Zugriff",
-      "versions": "Versionen"
+      "structureDefinition": "Strukturdefinition"
     },
     "edit": {
       "basicInfo": {
@@ -1493,33 +1488,16 @@
     }
   },
   "datastructureVersions": {
-    "newVersion": "Neue Version",
-    "tabs": {
-      "structure": "Strukturdefinition",
-      "versionInfo": "Versionsinformationen"
-    },
-    "versionInfo": {
-      "title": "Versionsinformationen",
-      "versionNumber": "Versionsnummer",
-      "versionNumberPlaceholder": "Wird beim Speichern des Modells zugewiesen",
-      "description": "Versionsbeschreibung",
-      "source": "Quelle",
-      "builtFrom": "Aufgebaut aus"
-    },
-    "source": {
-      "OWN": "Eigene"
-    },
     "messages": {
-      "createSuccess": "Die Version der Datenstruktur wurde erfolgreich angelegt.",
-      "updateSuccess": "Die Version der Datenstruktur wurde erfolgreich aktualisiert.",
       "duplicateSuccess": "Die Version wurde erfolgreich dupliziert.",
+      "versionsSaved": "Die geänderten Versionen wurden gespeichert.",
       "isAvailableModelHint": "Die Versionsinformationen und die Strukturdefinition können nicht bearbeitet werden, da diese Version bereits den Status 'Verfügbar' hat."
     },
     "errors": {
       "creationError": "Beim Anlegen der Version der Datenstruktur ist ein Fehler aufgetreten.",
       "duplicationError": "Beim Duplizieren der Version der Datenstruktur ist ein Fehler aufgetreten.",
       "deletionError": "Beim Löschen der Version der Datenstruktur ist ein Fehler aufgetreten.",
-      "saveInvalidModel": "Die Version kann nicht gespeichert werden: {reason}",
+      "versionNotSaved": "{version} kann nicht gespeichert werden: {reason}",
       "modelRootMissingError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil ihr gespeichertes Modell keine Wurzelklasse hat. Markieren Sie die Wurzelklasse im Diagramm, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
       "modelMemberUnreachableError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil diese Klassen nicht mit der Wurzelklasse verbunden sind: {names}. Verbinden Sie sie mit der Wurzelklasse oder entfernen Sie sie, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
       "inUseError": "Diese Version wird noch von einer Datenquelle oder einem Datenspeicher verwendet."
@@ -1531,6 +1509,23 @@
     "deleteConfirm": {
       "title": "Version löschen?",
       "description": "Soll diese Version wirklich gelöscht werden? Diese Aktion löscht die Version dauerhaft und kann nicht rückgängig gemacht werden."
+    },
+    "discardConfirm": {
+      "title": "Neue Version verwerfen?",
+      "description": "Die ungespeicherte Version wird entfernt. Das kann nicht rückgängig gemacht werden.",
+      "confirm": "Verwerfen"
+    },
+    "editor": {
+      "newVersionTab": "Neue Version",
+      "newVersionTabNumbered": "Neue Version {number}"
+    },
+    "type": {
+      "STANDARD": "Standard",
+      "ADAPTED": "Adaptiert",
+      "CUSTOM": "Individuell"
+    },
+    "origin": {
+      "INDIVIDUAL": "Individuell"
     }
   },
   "pipelineEditor": {
@@ -1952,11 +1947,6 @@
     }
   },
   "datastructureEditor": {
-    "modelNamePlaceholder": "Modellname",
-    "closeTabModal": {
-      "title": "Modell wirklich verwerfen?",
-      "description": "Diese Aktion löscht das Modell. Sie kann nicht rückgängig gemacht werden."
-    },
     "import": {
       "title": "Importieren",
       "file": "Diagramm importieren",
@@ -1981,10 +1971,10 @@
       }
     },
     "export": {
-      "title": "Exportieren",
-      "file": "Diagramm exportieren",
       "success": "Diagramm erfolgreich exportiert",
-      "error": "Diagramm konnte nicht exportiert werden. Bitte versuchen Sie es erneut."
+      "error": "Diagramm konnte nicht exportiert werden. Bitte versuchen Sie es erneut.",
+      "menuTitle": "Exportieren",
+      "menuSubtitle": "Version als Datei exportieren"
     },
     "nameValidation": {
       "required": "Geben Sie einen Namen ein.",
@@ -1992,21 +1982,181 @@
       "duplicateElement": "Ein anderes Element im Diagramm hat bereits diesen Namen.",
       "duplicateAttribute": "Ein anderes Attribut dieser Klasse hat bereits diesen Namen.",
       "duplicateEnumValue": "Mehrere Werte haben denselben Namen.",
+      "emptyEnumValue": "Der Wert darf nicht leer sein.",
       "invalidNames": "Mindestens ein Name eines Elements, Attributs oder Enum-Werts ist ungültig oder wird mehrfach verwendet."
     },
     "rootValidation": {
       "noRoot": "Im Diagramm lässt sich keine Wurzelklasse bestimmen — jede Klasse ist in eine andere eingebettet (zyklische Struktur).",
       "ambiguousRoot": "Das Diagramm hat mehrere mögliche Wurzelklassen ({names}). Markieren Sie die Wurzelklasse in den Klasseneigenschaften oder verbinden Sie die Klassen zu einer Hierarchie.",
-      "misdirected": "Die Beziehung zwischen {name1} und {name2} ist falsch herum gezeichnet."
+      "misdirected": "Die Beziehung zwischen {name1} und {name2} ist falsch herum gezeichnet.",
+      "requiredSelfComposition": "{name} enthält sich selbst als Pflichtteil. Für diese Komposition die Kardinalität 0..1 oder * auswählen.",
+      "duplicateProperty": "{className} hat zwei Eigenschaften mit dem Namen {name}. Für eine ihrer Kompositionen eine andere Rolle eintragen."
     },
     "loadStandard": {
       "loaded": "Die Struktur wurde in das Diagramm geladen.",
-      "renamed": "Der Name „{from}\" war vergeben, die geladene Klasse heißt daher „{to}\".",
-      "unreadable": "Die Struktur ist nicht lesbar: sie enthält „{construct}\", das der Editor nicht kennt.",
       "error": "Die Struktur konnte nicht geladen werden.",
       "empty": "Keine Senke veröffentlicht eine Struktur",
-      "pinned": "Aufgebaut aus:",
-      "emptyStructure": "Die Struktur enthält keine Klassen, es wurde nichts geladen."
+      "renamed": "Der Name „{from}\" war vergeben, die geladene Klasse heißt daher „{to}\".",
+      "unreadable": "Die Struktur ist nicht lesbar: sie enthält „{construct}\", das der Editor nicht kennt.",
+      "emptyStructure": "Die Struktur enthält keine Klassen, es wurde nichts geladen.",
+      "targetGone": "Die Struktur konnte nicht geladen werden, weil die Version nicht mehr geöffnet ist.",
+      "targetReadOnly": "Die Struktur konnte nicht geladen werden, weil die Version gerade nicht geändert werden kann."
+    },
+    "newVersion": {
+      "title": "Neue Version",
+      "startEmpty": "Leer beginnen",
+      "startEmptySubtitle": "Beginnt mit einem leeren Canvas"
+    },
+    "tabActions": "Aktionen für {name}",
+    "tabMenu": {
+      "deleteTitle": "Löschen",
+      "deleteSubtitle": "Version dauerhaft löschen",
+      "discardTitle": "Verwerfen",
+      "discardSubtitle": "Ungespeicherte Version entfernen"
+    },
+    "unsavedTab": "ungespeichert",
+    "versionTabs": "Versionen",
+    "scrollTabsLeft": "Tabs nach links scrollen",
+    "scrollTabsRight": "Tabs nach rechts scrollen",
+    "sidePanel": {
+      "collapseInfo": "Info-Panel einklappen",
+      "expandInfo": "Info-Panel ausklappen",
+      "collapseProperties": "Eigenschaften einklappen",
+      "expandProperties": "Eigenschaften ausklappen"
+    },
+    "versionInfo": {
+      "title": "Versionsinformationen",
+      "datastructure": "Datenstruktur",
+      "version": "Version",
+      "draft": "Entwurf",
+      "description": "Beschreibung",
+      "descriptionPlaceholder": "Wozu dient diese Version?",
+      "status": "Status",
+      "inUse": "In Verwendung",
+      "inUseByReleased": "In Verwendung durch eine freigegebene Version",
+      "notInUse": "Nicht in Verwendung",
+      "origin": "Herkunft"
+    },
+    "readOnlyNotice": {
+      "inUse": "Diese Version ist in Verwendung und daher schreibgeschützt.",
+      "available": "Diese Version ist verfügbar und daher schreibgeschützt."
+    },
+    "activeSession": {
+      "retry": "Erneut versuchen",
+      "noVersions": {
+        "title": "Noch keine Version",
+        "description": "Eine erste Version erstellen, um die Struktur zu definieren.",
+        "readOnlyDescription": "Diese Datenstruktur hat noch keine Version."
+      }
+    },
+    "emptyCanvas": {
+      "title": "Noch keine Struktur",
+      "description": "Eine Klasse oder Enumeration erstellen, eine Datei importieren oder eine Standardstruktur laden.",
+      "import": "Importieren",
+      "addClass": "Neue Klasse",
+      "addEnumeration": "Neue Enumeration",
+      "readOnlyDescription": "Diese Version enthält noch keine Elemente."
+    },
+    "bottomBar": {
+      "addClass": "Klasse",
+      "addClassHint": "Neue Klasse hinzufügen.",
+      "addEnumeration": "Enumeration",
+      "addEnumerationHint": "Neue Enumeration hinzufügen.",
+      "import": "Importieren",
+      "importHint": "Elemente aus einer Datei oder einer Standardstruktur der Plattform importieren.",
+      "collapse": "Einklappen",
+      "collapseHint": "Blendet die Attribute aller Elemente aus.",
+      "collapseBranches": "Zweige einklappen",
+      "collapseBranchesHint": "Klappt untergeordnete Klassen ein und zeigt ihre Anzahl als +N an."
+    },
+    "node": {
+      "kind": {
+        "class": "Klasse",
+        "rootClass": "Wurzelklasse",
+        "abstractClass": "abstrakte Klasse",
+        "interface": "Interface",
+        "enumeration": "Enumeration"
+      },
+      "collapse": "{name} einklappen",
+      "expand": "{name} ausklappen",
+      "collapseBranch": "Zweig von {name} einklappen",
+      "expandBranch": "Zweig von {name} ausklappen ({count, plural, one {# Element} other {# Elemente}})"
+    },
+    "inspector": {
+      "title": "Eigenschaften",
+      "readOnly": "Schreibgeschützt",
+      "noSelection": "Kein Element ausgewählt",
+      "noSelectionHint": "Element im Canvas auswählen, um es zu bearbeiten.",
+      "readOnlyNotice": "Schreibgeschützt: Diese Version kann nicht geändert werden.",
+      "readOnlyNoticeStandard": "Schreibgeschützt: Standard-Datenstruktur. Änderungen sind über eine Adaption möglich.",
+      "element": {
+        "class": "Klasse",
+        "enumeration": "Enumeration",
+        "name": "Name",
+        "description": "Beschreibung",
+        "rootClass": "Wurzelklasse",
+        "rootClassHint": "Der Einstiegspunkt des Schemas.",
+        "stereotype": "Stereotyp",
+        "noStereotype": "Keiner"
+      },
+      "attributes": {
+        "title": "Attribute · {count}",
+        "name": "Name",
+        "type": "Typ",
+        "multiplicity": "Mult.",
+        "nameOf": "Name von Attribut {number}",
+        "delete": "Attribut löschen",
+        "add": "Attribut hinzufügen",
+        "crs": "CRS",
+        "defaultValue": "Standardwert",
+        "static": "Statisch (unterstrichen)",
+        "move": "Verschieben",
+        "moveOf": "Attribut {number} verschieben",
+        "primaryKeyShort": "PS",
+        "primaryKeyOf": "Attribut {number} ist Primärschlüssel",
+        "legendMultiplicity": "Mult. = Multiplizität",
+        "legendPrimaryKey": "PS = Primärschlüssel (im Knoten als '{id}')"
+      },
+      "values": {
+        "title": "Werte · {count}",
+        "value": "Wert {number}",
+        "delete": "Wert löschen",
+        "add": "Wert hinzufügen"
+      },
+      "relationships": {
+        "title": "Beziehungen · {count}",
+        "none": "Keine Beziehungen."
+      },
+      "relation": {
+        "title": "Beziehung",
+        "type": "Beziehungstyp",
+        "types": {
+          "inheritance": "Vererbung",
+          "composition": "Komposition"
+        },
+        "direction": "Richtung",
+        "specialization": "Spezialisierung",
+        "base": "Basis",
+        "whole": "Ganzes",
+        "part": "Teil",
+        "inheritsFrom": "{source} erbt von {target}.",
+        "contains": "{source} enthält {target}.",
+        "swap": "Richtung tauschen",
+        "swapNotAllowed": "In der anderen Richtung ist diese Beziehung nicht erlaubt.",
+        "inheritanceHint": "Vererbungen haben keine Kardinalitäten oder Rollen. Dafür den Typ Komposition wählen.",
+        "partSection": "Teil · Ziel",
+        "cardinality": "Kardinalität",
+        "role": "Rolle",
+        "optional": "optional",
+        "cardinalityHint": "Ein Teil gehört zu höchstens einem Ganzen.",
+        "roleHint": "Die Rolle ist der Eigenschaftsname im JSON Schema; ohne Rolle gilt der Name des Ziels.",
+        "delete": "Beziehung löschen",
+        "deleted": "Beziehung gelöscht"
+      }
+    },
+    "elementsAndReferences": {
+      "title": "Elemente und Referenzen",
+      "localElements": "Lokale Elemente"
     }
   },
   "datapools": {

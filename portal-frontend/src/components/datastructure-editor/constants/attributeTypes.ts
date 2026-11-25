@@ -1,6 +1,6 @@
 import type { GroupedOption } from '@/components/select/grouped-select/GroupedSelect'
 
-import type { GeometryType, PrimitiveType, TypeReference } from '../types/elements'
+import type { GeometryType, PrimitiveType } from '../types/elements'
 
 // Selectable primitive and geometry types. The `PrimitiveType` /
 // `GeometryType` unions are the source of truth; these lists drive the
@@ -30,38 +30,6 @@ export const GEOMETRY_TYPES: readonly GeometryType[] = [
 export const ATTRIBUTE_TYPE_GROUPED_OPTIONS: GroupedOption[] = [
   { label: 'Primitive Types', options: PRIMITIVE_TYPES.map(type => ({ label: type, value: type })) },
   { label: 'Geometry Types', options: GEOMETRY_TYPES.map(type => ({ label: type, value: type })) },
-]
-
-// Categorized primitive types for UI dropdowns
-export const PRIMITIVE_TYPE_CATEGORIES = {
-  Text: ['String', 'Uuid'] as PrimitiveType[],
-  Numbers: ['Integer', 'Number'] as PrimitiveType[],
-  Other: ['Boolean', 'Date', 'DateTime'] as PrimitiveType[],
-}
-
-// Common external type references (Java, C#, etc.)
-export const COMMON_EXTERNAL_TYPES: TypeReference[] = [
-  // Java types
-  { id: 'java.lang.String', name: 'String', isExternal: true },
-  { id: 'java.lang.Integer', name: 'Integer', isExternal: true },
-  { id: 'java.lang.Boolean', name: 'Boolean', isExternal: true },
-  { id: 'java.lang.Double', name: 'Double', isExternal: true },
-  { id: 'java.lang.Float', name: 'Float', isExternal: true },
-  { id: 'java.lang.Long', name: 'Long', isExternal: true },
-  { id: 'java.util.Date', name: 'Date', isExternal: true },
-  { id: 'java.util.List', name: 'List', isExternal: true },
-  { id: 'java.util.Map', name: 'Map', isExternal: true },
-  { id: 'java.util.Set', name: 'Set', isExternal: true },
-
-  // C# types
-  { id: 'System.String', name: 'string', isExternal: true },
-  { id: 'System.Int32', name: 'int', isExternal: true },
-  { id: 'System.Boolean', name: 'bool', isExternal: true },
-  { id: 'System.Double', name: 'double', isExternal: true },
-  { id: 'System.Single', name: 'float', isExternal: true },
-  { id: 'System.DateTime', name: 'DateTime', isExternal: true },
-  { id: 'System.Collections.Generic.List', name: 'List<T>', isExternal: true },
-  { id: 'System.Collections.Generic.Dictionary', name: 'Dictionary<K,V>', isExternal: true },
 ]
 
 // Default multiplicity values
@@ -115,7 +83,6 @@ export const DEFAULT_NAMES = {
   attribute: 'neuesAttribut',
   operation: 'neueOperation',
   parameter: 'parameter',
-  enumLiteral: 'WERT',
 }
 
 // Node dimensions and styling constants
@@ -132,66 +99,40 @@ export const NODE_DIMENSIONS = {
 export const ELEMENT_COLORS = {
   class: {
     background: '#fff2cc',
-    border: '#d6b656',
+    border: '#a88b3b',
     text: '#333333',
+    // The kind in the node header, darker than the border so it stays readable.
+    kind: '#7d6620',
   },
   interface: {
     background: '#e1d5e7',
     border: '#9673a6',
     text: '#333333',
+    kind: '#9673a6',
   },
   abstractClass: {
     background: '#dae8fc',
     border: '#6c8ebf',
     text: '#333333',
+    kind: '#6c8ebf',
   },
   enumeration: {
-    background: '#d5e8d4',
-    border: '#82b366',
+    background: '#efebfb',
+    border: '#8c7bd1',
     text: '#333333',
+    kind: '#8c7bd1',
   },
+  // A node that cannot be edited keeps the border of its type.
+  readOnly: {
+    background: '#f4f4f5',
+  },
+  // A selected node gets a thicker border and a light halo around it.
   selected: {
-    border: '#0066cc',
-    shadow: '0 0 0 2px rgba(0, 102, 204, 0.3)',
+    border: '#2d68a8',
+    shadow: '0 0 0 5px rgba(45, 104, 168, 0.25)',
   },
   invalid: {
     border: 'var(--destructive)',
-    selectedShadow: '0 0 0 3px rgba(0, 102, 204, 0.8)',
-  },
-}
-
-// Edge/Relationship styling
-export const RELATIONSHIP_STYLES = {
-  association: {
-    stroke: '#333333',
-    strokeWidth: 1,
-    markerEnd: 'none',
-  },
-  aggregation: {
-    stroke: '#333333',
-    strokeWidth: 1,
-    markerEnd: 'aggregation',
-  },
-  composition: {
-    stroke: '#333333',
-    strokeWidth: 1,
-    markerEnd: 'composition',
-  },
-  inheritance: {
-    stroke: '#333333',
-    strokeWidth: 1,
-    markerEnd: 'inheritance',
-  },
-  realization: {
-    stroke: '#333333',
-    strokeWidth: 1,
-    strokeDasharray: '5,5',
-    markerEnd: 'realization',
-  },
-  dependency: {
-    stroke: '#666666',
-    strokeWidth: 1,
-    strokeDasharray: '3,3',
-    markerEnd: 'dependency',
+    selectedShadow: '0 0 0 5px rgba(45, 104, 168, 0.5)',
   },
 }

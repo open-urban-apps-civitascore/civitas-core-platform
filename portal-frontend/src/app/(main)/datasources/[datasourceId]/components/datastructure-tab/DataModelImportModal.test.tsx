@@ -92,6 +92,20 @@ describe('DataModelImportModal', () => {
     })
   })
 
+  it('shows type and origin of each data structure', () => {
+    mockUseGetDatastructures.mockReturnValue({
+      data: { data: [mixedDatastructures[0]], totalElements: 1 },
+      isFetching: false,
+    })
+    render(<DataModelImportModal {...defaultProps} />)
+
+    expect(screen.getByRole('columnheader', { name: /tableHeaders.type/ })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /tableHeaders.origin/ })).toBeInTheDocument()
+    const [firstRow] = screen.getAllByRole('row').slice(1)
+    expect(within(firstRow).getByText('type.CUSTOM')).toBeInTheDocument()
+    expect(within(firstRow).getByText('origin.INDIVIDUAL')).toBeInTheDocument()
+  })
+
   it('does not render when open is false', () => {
     render(<DataModelImportModal {...defaultProps} open={false} />)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

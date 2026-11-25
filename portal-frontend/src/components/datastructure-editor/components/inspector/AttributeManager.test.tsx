@@ -1,8 +1,12 @@
+import type { DragEndEvent } from '@dnd-kit/react'
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import { NextIntlClientProvider } from 'next-intl'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import messages from '@/messages/en.json'
+
 import type { Attribute, ClassElement } from '../../types/elements'
-import { AttributeManager } from './AttributeManager'
+import { AttributeManager, reorderAttributes } from './AttributeManager'
 
 const updateNode = vi.fn()
 const readOnly = { isReadOnly: false }
@@ -15,8 +19,14 @@ vi.mock('../../hooks/use-read-only', () => ({
   useReadOnly: () => readOnly,
 }))
 
-vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+// jsdom cannot drag: the provider hands its drag end to the test, the rows work without it.
+const dragDrop = vi.hoisted(() => ({ onDragEnd: undefined as ((event: unknown) => void) | undefined }))
+vi.mock('@dnd-kit/react', async importOriginal => ({
+  ...(await importOriginal<typeof import('@dnd-kit/react')>()),
+  DragDropProvider: ({ onDragEnd, children }: { onDragEnd: (event: unknown) => void; children: React.ReactNode }) => {
+    dragDrop.onDragEnd = onDragEnd
+    return children
+  },
 }))
 
 const NODE_ID = 'node-1'
@@ -29,30 +39,122 @@ const elementWith = (attribute: Partial<Attribute>): ClassElement => ({
   operations: [],
 })
 
-// The Cardinality field is the only BasicSelect labelled "Cardinality"; scope all
-// queries to its surrounding container to avoid the Type select.
-const cardinalityField = () => screen.getByText('Cardinality').closest('div') as HTMLElement
+const elementWithNames = (names: string[]): ClassElement => ({
+  id: 'elem-1',
+  name: 'TrafficSensor',
+  type: 'class',
+  attributes: names.map((name, index) => ({ id: `a${index}`, name, type: 'String' })),
+  operations: [],
+})
 
-const openCardinality = () => {
-  const combobox = within(cardinalityField()).getByRole('combobox')
-  fireEvent.click(combobox)
+const renderManager = (element: ClassElement) =>
+  render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <AttributeManager nodeId={NODE_ID} element={element} />
+    </NextIntlClientProvider>,
+  )
+
+// The row of the first attribute: name, type, multiplicity, primary key and delete.
+const firstRow = () => screen.getByRole('textbox', { name: 'Name of attribute 1' }).closest('tr') as HTMLElement
+const multiplicitySelect = () => within(firstRow()).getAllByRole('combobox')[1]
+const primaryKey = () => screen.getByRole('checkbox', { name: 'Attribute 1 is the primary key' })
+
+const chooseMultiplicity = (value: string) => {
+  fireEvent.click(multiplicitySelect())
+  fireEvent.click(screen.getByRole('option', { name: value }))
 }
 
-describe('AttributeManager cardinality dropdown', () => {
-  beforeEach(() => updateNode.mockClear())
+describe('AttributeManager table', () => {
+  beforeEach(() => {
+    updateNode.mockClear()
+    readOnly.isReadOnly = false
+  })
+
+  it('names the number of attributes in the title and shows the columns', () => {
+    renderManager(elementWithNames(['value', 'unit']))
+
+    expect(screen.getByRole('heading', { name: 'Attributes · 2' })).toBeInTheDocument()
+    expect(screen.getAllByRole('columnheader').map(header => header.textContent)).toEqual([
+      'Move',
+      'Name',
+      'Type',
+      'Mult.',
+      'PK',
+      'Delete attribute',
+    ])
+  })
+
+  it('renames an attribute', () => {
+    renderManager(elementWith({}))
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name of attribute 1' }), { target: { value: 'unit' } })
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', name: 'unit' })],
+    })
+  })
+
+  it('deletes an attribute with the X at the end of its row', () => {
+    renderManager(elementWithNames(['value', 'unit']))
+
+    fireEvent.click(within(firstRow()).getByRole('button', { name: 'Delete attribute' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, { attributes: [expect.objectContaining({ name: 'unit' })] })
+  })
+
+  it('gives a new attribute the first free default name', () => {
+    renderManager(elementWithNames(['neuesAttribut']))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add attribute' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [
+        expect.objectContaining({ name: 'neuesAttribut' }),
+        expect.objectContaining({ name: 'neuesAttribut2' }),
+      ],
+    })
+  })
+
+  it('shows the duplicate error once and marks both names', () => {
+    renderManager(elementWithNames(['value', 'value']))
+
+    expect(screen.getAllByText(messages.datastructureEditor.nameValidation.duplicateAttribute)).toHaveLength(1)
+    expect(screen.getByRole('textbox', { name: 'Name of attribute 1' })).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('textbox', { name: 'Name of attribute 2' })).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('shows no error for unique attribute names', () => {
+    renderManager(elementWithNames(['value', 'unit']))
+
+    expect(screen.queryByText(messages.datastructureEditor.nameValidation.duplicateAttribute)).not.toBeInTheDocument()
+  })
+
+  it('disables every field and button in read-only mode', () => {
+    readOnly.isReadOnly = true
+    renderManager(elementWith({ type: 'Point', meta: { gisInfo: { crs: 'EPSG:4326' } } }))
+
+    expect(screen.getByRole('textbox', { name: 'Name of attribute 1' })).toBeDisabled()
+    screen.getAllByRole('combobox').forEach(select => expect(select).toBeDisabled())
+    expect(primaryKey()).toBeDisabled()
+    expect(within(firstRow()).getByRole('button', { name: 'Delete attribute' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Add attribute' })).toBeDisabled()
+  })
+})
+
+describe('AttributeManager multiplicity', () => {
+  beforeEach(() => {
+    updateNode.mockClear()
+    readOnly.isReadOnly = false
+  })
 
   it('displays an unset multiplicity as "1"', () => {
-    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ multiplicity: undefined })} />)
-    expect(within(cardinalityField()).getByText('1')).toBeInTheDocument()
+    renderManager(elementWith({ multiplicity: undefined }))
+    expect(within(multiplicitySelect()).getByText('1')).toBeInTheDocument()
   })
 
   it('clears the field (writes undefined) when "1" is selected, keeping unset models intact', () => {
-    // Start from a non-default value so selecting "1" is a real change Radix reports.
-    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ multiplicity: '0..*' })} />)
-    openCardinality()
-    // Two "1" nodes can exist (the live trigger value vs. the listbox option); pick the option.
-    const option = screen.getByRole('option', { name: '1' })
-    fireEvent.click(option)
+    renderManager(elementWith({ multiplicity: '0..*' }))
+    chooseMultiplicity('1')
 
     expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
       attributes: [expect.objectContaining({ id: 'a1', multiplicity: undefined })],
@@ -60,9 +162,8 @@ describe('AttributeManager cardinality dropdown', () => {
   })
 
   it('persists "0..*" verbatim when selected', () => {
-    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ multiplicity: undefined })} />)
-    openCardinality()
-    fireEvent.click(screen.getByRole('option', { name: '0..*' }))
+    renderManager(elementWith({ multiplicity: undefined }))
+    chooseMultiplicity('0..*')
 
     expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
       attributes: [expect.objectContaining({ id: 'a1', multiplicity: '0..*' })],
@@ -70,102 +171,66 @@ describe('AttributeManager cardinality dropdown', () => {
   })
 
   it('surfaces a non-dropdown multiplicity ("*") as an extra option so it is not silently lost', () => {
-    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ multiplicity: '*' })} />)
-    // The out-of-dropdown value is shown on the trigger rather than rendering blank.
-    expect(within(cardinalityField()).getByText('*')).toBeInTheDocument()
-    // ...and it remains selectable as its own option alongside the four standard values.
-    openCardinality()
+    renderManager(elementWith({ multiplicity: '*' }))
+    expect(within(multiplicitySelect()).getByText('*')).toBeInTheDocument()
+
+    fireEvent.click(multiplicitySelect())
     expect(screen.getByRole('option', { name: '*' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: '1..*' })).toBeInTheDocument()
   })
 })
 
 describe('AttributeManager primary key', () => {
-  beforeEach(() => updateNode.mockClear())
-
-  it('shows the Primary Key checkbox for an exactly-one attribute', () => {
-    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ multiplicity: '1' })} />)
-    expect(screen.getByText(/Primary Key/)).toBeInTheDocument()
+  beforeEach(() => {
+    updateNode.mockClear()
+    readOnly.isReadOnly = false
   })
 
-  it('hides the Primary Key checkbox for an optional (0..1) attribute', () => {
-    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ multiplicity: '0..1' })} />)
-    expect(screen.queryByText(/Primary Key/)).not.toBeInTheDocument()
+  it('explains the abbreviations below the table', () => {
+    renderManager(elementWith({}))
+    const multiplicity = screen.getByText('Mult. = Multiplicity')
+    const primaryKey = screen.getByText('PK = Primary key (on the node as {id})')
+    // One line each, multiplicity first.
+    expect(multiplicity.nextElementSibling).toBe(primaryKey)
   })
 
-  it('hides the Primary Key checkbox for a multivalued attribute', () => {
-    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ multiplicity: '1..*' })} />)
-    expect(screen.queryByText(/Primary Key/)).not.toBeInTheDocument()
+  it('enables the checkbox for an exactly-one attribute', () => {
+    renderManager(elementWith({ multiplicity: '1' }))
+    expect(primaryKey()).toBeEnabled()
   })
 
-  it('reflects isId in the checkbox checked state', () => {
-    const { rerender } = render(<AttributeManager nodeId={NODE_ID} element={elementWith({ isId: true })} />)
-    expect(screen.getByRole('checkbox', { name: /Primary Key/ })).toBeChecked()
-
-    rerender(<AttributeManager nodeId={NODE_ID} element={elementWith({ isId: undefined })} />)
-    expect(screen.getByRole('checkbox', { name: /Primary Key/ })).not.toBeChecked()
+  it.each(['0..1', '1..*'])('disables the checkbox for a %s attribute', multiplicity => {
+    renderManager(elementWith({ multiplicity }))
+    expect(primaryKey()).toBeDisabled()
   })
 
-  it('sets isId when the checkbox is checked', () => {
-    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ isId: false })} />)
-    fireEvent.click(screen.getByRole('checkbox', { name: /Primary Key/ }))
+  it.each([
+    [true, true],
+    [undefined, false],
+  ])('shows isId %s as checked %s', (isId, isChecked) => {
+    renderManager(elementWith({ isId }))
+    if (isChecked) expect(primaryKey()).toBeChecked()
+    else expect(primaryKey()).not.toBeChecked()
+  })
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])('toggles isId from %s to %s', (isId, expected) => {
+    renderManager(elementWith({ isId }))
+    fireEvent.click(primaryKey())
 
     expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
-      attributes: [expect.objectContaining({ id: 'a1', isId: true })],
+      attributes: [expect.objectContaining({ id: 'a1', isId: expected })],
     })
   })
 
-  it('clears isId when the checkbox is unchecked', () => {
-    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ isId: true })} />)
-    fireEvent.click(screen.getByRole('checkbox', { name: /Primary Key/ }))
+  it.each(['0..1', '1..*'])('clears isId when the multiplicity changes to %s', multiplicity => {
+    renderManager(elementWith({ isId: true }))
+    chooseMultiplicity(multiplicity)
 
     expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
-      attributes: [expect.objectContaining({ id: 'a1', isId: false })],
-    })
-  })
-
-  it.each(['0..1', '1..*'])('clears isId when the cardinality changes to %s', cardinality => {
-    render(<AttributeManager nodeId={NODE_ID} element={elementWith({ isId: true })} />)
-    const combobox = within(cardinalityField()).getByRole('combobox')
-    fireEvent.click(combobox)
-    fireEvent.click(screen.getByRole('option', { name: cardinality }))
-
-    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
-      attributes: [expect.objectContaining({ id: 'a1', multiplicity: cardinality, isId: false })],
-    })
-  })
-})
-
-describe('AttributeManager attribute names', () => {
-  beforeEach(() => updateNode.mockClear())
-
-  const elementWithNames = (names: string[]): ClassElement => ({
-    id: 'elem-1',
-    name: 'TrafficSensor',
-    type: 'class',
-    attributes: names.map((name, index) => ({ id: `a${index}`, name, type: 'String' })),
-    operations: [],
-  })
-
-  it('shows the duplicate error when two attributes have the same name', () => {
-    render(<AttributeManager nodeId={NODE_ID} element={elementWithNames(['value', 'value'])} />)
-    expect(screen.getAllByText('duplicateAttribute')).toHaveLength(2)
-  })
-
-  it('shows no error for unique attribute names', () => {
-    render(<AttributeManager nodeId={NODE_ID} element={elementWithNames(['value', 'unit'])} />)
-    expect(screen.queryByText('duplicateAttribute')).not.toBeInTheDocument()
-  })
-
-  it('gives a new attribute the first free default name', () => {
-    render(<AttributeManager nodeId={NODE_ID} element={elementWithNames(['neuesAttribut'])} />)
-    fireEvent.click(screen.getByText('Add Attribute'))
-
-    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
-      attributes: [
-        expect.objectContaining({ name: 'neuesAttribut' }),
-        expect.objectContaining({ name: 'neuesAttribut2' }),
-      ],
+      attributes: [expect.objectContaining({ id: 'a1', multiplicity, isId: false })],
     })
   })
 })
@@ -176,28 +241,94 @@ describe('AttributeManager CRS', () => {
     readOnly.isReadOnly = false
   })
 
-  const crsCombobox = () => within(screen.getByText('CRS').closest('div') as HTMLElement).getByRole('combobox')
+  const crsSelect = () => within(screen.getByText('CRS').closest('div') as HTMLElement).getByRole('combobox')
 
   const geometryElement = elementWith({ type: 'Point', meta: { gisInfo: { crs: 'EPSG:4326' } } })
 
+  it('shows the CRS in its own row below a geometry attribute only', () => {
+    const { unmount } = renderManager(elementWith({}))
+    expect(screen.queryByText('CRS')).not.toBeInTheDocument()
+    unmount()
+
+    renderManager(geometryElement)
+    expect(screen.getByText('CRS').closest('tr')).not.toBe(firstRow())
+  })
+
   it('disables the CRS select in read-only mode', () => {
     readOnly.isReadOnly = true
-    render(<AttributeManager nodeId={NODE_ID} element={geometryElement} />)
+    renderManager(geometryElement)
 
-    expect(crsCombobox()).toBeDisabled()
-    fireEvent.click(crsCombobox())
-    fireEvent.keyDown(crsCombobox(), { key: 'Enter' })
+    expect(crsSelect()).toBeDisabled()
+    fireEvent.click(crsSelect())
     expect(screen.queryByRole('option', { name: /EPSG:3857/ })).not.toBeInTheDocument()
-    expect(within(crsCombobox()).getByText(/EPSG:4326/)).toBeInTheDocument()
+    expect(within(crsSelect()).getByText(/EPSG:4326/)).toBeInTheDocument()
   })
 
   it('changes the CRS in edit mode', () => {
-    render(<AttributeManager nodeId={NODE_ID} element={geometryElement} />)
-    fireEvent.click(crsCombobox())
+    renderManager(geometryElement)
+    fireEvent.click(crsSelect())
     fireEvent.click(screen.getByRole('option', { name: /EPSG:3857/ }))
 
     expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
       attributes: [expect.objectContaining({ id: 'a1', meta: { gisInfo: { crs: 'EPSG:3857' } } })],
     })
+  })
+})
+
+describe('AttributeManager reordering', () => {
+  const attributes = elementWithNames(['id', 'name', 'model']).attributes
+
+  // The end of a drag of the first attribute onto the third.
+  const dragEnd = (isCanceled: boolean) =>
+    ({
+      canceled: isCanceled,
+      operation: { source: { id: 'a0', index: 2 }, target: { id: 'a2' }, canceled: isCanceled },
+    }) as unknown as DragEndEvent
+
+  it('moves the dragged attribute to where it was dropped', () => {
+    expect(reorderAttributes(attributes, dragEnd(false))?.map(attribute => attribute.name)).toEqual([
+      'name',
+      'model',
+      'id',
+    ])
+  })
+
+  it('saves the new order of the attributes at the end of a drag', () => {
+    updateNode.mockClear()
+    renderManager(elementWithNames(['id', 'name', 'model']))
+
+    dragDrop.onDragEnd?.(dragEnd(false))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [
+        expect.objectContaining({ name: 'name' }),
+        expect.objectContaining({ name: 'model' }),
+        expect.objectContaining({ name: 'id' }),
+      ],
+    })
+  })
+
+  it('reports no new order when the drag is canceled', () => {
+    expect(reorderAttributes(attributes, dragEnd(true))).toBeUndefined()
+  })
+
+  it('reports no new order when the attribute is dropped where it was', () => {
+    const backInPlace = {
+      canceled: false,
+      operation: { source: { id: 'a0', index: 0 }, target: { id: 'a0' }, canceled: false },
+    } as unknown as DragEndEvent
+
+    expect(reorderAttributes(attributes, backInPlace)).toBeUndefined()
+  })
+
+  it.each([
+    [false, 2],
+    [true, 0],
+  ])('has a handle to drag each row only when not read-only (read-only %s)', (isReadOnly, count) => {
+    readOnly.isReadOnly = isReadOnly
+    renderManager(elementWithNames(['value', 'unit']))
+
+    expect(screen.queryAllByRole('button', { name: /^Move attribute \d$/ })).toHaveLength(count)
+    readOnly.isReadOnly = false
   })
 })

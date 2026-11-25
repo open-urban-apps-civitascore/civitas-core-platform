@@ -27,13 +27,32 @@ export const DatastructureStatusEnum = enumFromConst(DATASTRUCTURE_STATUS_TYPES)
 
 export type DatastructureStatusType = (typeof DATASTRUCTURE_STATUS_TYPES)[keyof typeof DATASTRUCTURE_STATUS_TYPES]
 
-export type DatastructureTab = 'basicInfo' | 'versions' | 'accessManagement'
-
-export type DatastructureVersionTab = 'structure' | 'versionInfo'
+export type DatastructureTab = 'basicInfo' | 'structureDefinition' | 'accessManagement'
 
 export const DATASTRUCTURE_VERSION_SOURCE = {
   OWN: 'OWN',
 } as const
+
+export const DATASTRUCTURE_VERSION_TYPES = {
+  STANDARD: 'STANDARD',
+  ADAPTED: 'ADAPTED',
+  CUSTOM: 'CUSTOM',
+} as const
+
+export type DatastructureVersionType = (typeof DATASTRUCTURE_VERSION_TYPES)[keyof typeof DATASTRUCTURE_VERSION_TYPES]
+
+export const DATASTRUCTURE_VERSION_ORIGINS = {
+  INDIVIDUAL: 'INDIVIDUAL',
+} as const
+
+export type DatastructureVersionOrigin =
+  (typeof DATASTRUCTURE_VERSION_ORIGINS)[keyof typeof DATASTRUCTURE_VERSION_ORIGINS]
+
+// A later origin, such as a repository, brings its own name.
+export interface DatastructureVersionOriginInfo {
+  kind: DatastructureVersionOrigin
+  name?: string
+}
 
 export const DatastructureModelStylesPayloadSchema = z.object({
   viewport: z.object({ x: z.number(), y: z.number(), zoom: z.number() }).optional(),
@@ -125,17 +144,6 @@ export type DatastructureVersionCreateData = z.infer<typeof DatastructureVersion
 export type DatastructureVersionPutData = DatastructureVersionCreateData & WithId
 export type DatastructureVersionPatchData = Partial<DatastructureVersionCreateData>
 
-export type DatastructureVersionsListData = {
-  id: string
-  name: string
-  description: string
-  status: DatastructureStatusType
-  source: DatastructureVersionSource
-  versionNumber: string | null
-  inUse?: boolean
-  inUseByReleased?: boolean
-}
-
 // DATASTRUCTURE TYPES
 
 export const DatastructureApiResponseSchema = z.object({
@@ -213,7 +221,8 @@ export type DatastructuresListData = {
   name: string
   description: string
   status: DatastructureStatusType | null
-  source: DatastructureVersionSource | null
+  type: DatastructureVersionType | null
+  origin: DatastructureVersionOriginInfo | null
   versionNumber: string | null
   modelUrn?: string | null
   versions: DatastructuresListData[]

@@ -283,7 +283,10 @@ describe('DataSourcePanel', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'dataSourcePanel.showDataStructure' }))
 
-    expect(open).toHaveBeenCalledWith(`/datastructures/${DATASTRUCTURE_ID}/${VERSION_ID}`, '_blank')
+    expect(open).toHaveBeenCalledWith(
+      `/datastructures/${DATASTRUCTURE_ID}?tab=structureDefinition&version=${VERSION_ID}`,
+      '_blank',
+    )
     open.mockRestore()
   })
 

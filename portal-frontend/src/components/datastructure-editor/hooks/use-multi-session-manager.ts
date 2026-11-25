@@ -6,39 +6,50 @@ import {
   createInitialSessionState,
   getActiveSession as getActiveSessionFromState,
   getAllSessions as getAllSessionsFromState,
+  getLoadedActiveSession as getLoadedActiveSessionFromState,
   sessionReducer,
 } from '../services/sessionService'
-import type { DatastructureDiagram } from '../types/diagram'
-import type { DiagramSession, DirtyField, UseMultiSessionReturn } from '../types/session'
+import type { DatastructureDiagram, DiagramAction } from '../types/diagram'
+import type {
+  CreateSessionOptions,
+  DiagramSession,
+  DirtyField,
+  LoadedDiagramSession,
+  UseMultiSessionReturn,
+} from '../types/session'
 
 interface MultiSessionManagerInput {
   initialSession?: DiagramSession
   sessionManager?: UseMultiSessionReturn
+  shouldStartWithoutSession?: boolean
 }
 
 export const useMultiSessionManager = ({
   initialSession,
   sessionManager: externalSessionManager,
+  shouldStartWithoutSession = false,
 }: MultiSessionManagerInput): UseMultiSessionReturn => {
-  const [state, dispatch] = useReducer(sessionReducer, undefined, () => createInitialSessionState(initialSession))
+  const [state, dispatch] = useReducer(sessionReducer, undefined, () =>
+    createInitialSessionState(initialSession, shouldStartWithoutSession),
+  )
 
   const createSession = useCallback(
-    (name?: string): string => {
-      const newSessionId = crypto.randomUUID()
+    (options: CreateSessionOptions = {}): string => {
+      const id = options.id ?? crypto.randomUUID()
       dispatch({
         type: 'CREATE_SESSION',
-        payload: { name },
+        payload: { ...options, id },
       })
-      return newSessionId
+      return id
     },
     [dispatch],
   )
 
   const closeSession = useCallback(
-    (sessionId: string, sessionName?: string): void => {
+    (sessionId: string): void => {
       dispatch({
         type: 'CLOSE_SESSION',
-        payload: { sessionId, sessionName },
+        payload: { sessionId },
       })
     },
     [dispatch],
@@ -84,6 +95,16 @@ export const useMultiSessionManager = ({
     [dispatch],
   )
 
+  const applyDiagramAction = useCallback(
+    (sessionId: string, action: DiagramAction): void => {
+      dispatch({
+        type: 'APPLY_DIAGRAM_ACTION',
+        payload: { sessionId, action },
+      })
+    },
+    [dispatch],
+  )
+
   const markSessionDirty = useCallback(
     (sessionId: string, dirtyField: DirtyField): void => {
       dispatch({
@@ -114,8 +135,32 @@ export const useMultiSessionManager = ({
     [dispatch],
   )
 
+  const loadSession = useCallback(
+    (session: LoadedDiagramSession): void => {
+      dispatch({
+        type: 'LOAD_SESSION',
+        payload: { session },
+      })
+    },
+    [dispatch],
+  )
+
+  const replaceSession = useCallback(
+    (sessionId: string, session: DiagramSession): void => {
+      dispatch({
+        type: 'REPLACE_SESSION',
+        payload: { sessionId, session },
+      })
+    },
+    [dispatch],
+  )
+
   const getActiveSession = useCallback((): DiagramSession | null => {
     return getActiveSessionFromState(state)
+  }, [state])
+
+  const getLoadedActiveSession = useCallback((): LoadedDiagramSession | null => {
+    return getLoadedActiveSessionFromState(state)
   }, [state])
 
   const getAllSessions = useCallback((): DiagramSession[] => {
@@ -135,10 +180,14 @@ export const useMultiSessionManager = ({
       switchToSession,
       updateSessionName,
       updateSessionDiagram,
+      applyDiagramAction,
       markSessionDirty,
       markSessionClean,
       markFieldClean,
+      loadSession,
+      replaceSession,
       getActiveSession,
+      getLoadedActiveSession,
       getAllSessions,
     }
   )

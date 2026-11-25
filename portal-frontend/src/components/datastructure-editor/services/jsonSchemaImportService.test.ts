@@ -209,6 +209,24 @@ describe('importFromJsonSchema — round trip against the export', () => {
     )
   })
 
+  it('keeps the description of an enumeration', () => {
+    expectRoundTrip(
+      diagram(
+        [
+          { id: 'e1', name: 'Station', type: 'class', attributes: [], operations: [], isRoot: true },
+          {
+            id: 'e2',
+            name: 'Quality',
+            type: 'enumeration',
+            documentation: 'How good a reading is',
+            literals: [{ id: 'l1', name: 'good' }],
+          },
+        ],
+        [composition('e2', 'e1', '0..1')],
+      ),
+    )
+  })
+
   it('keeps the root designation', () => {
     const { first, second } = roundTrip(
       diagram(
@@ -243,6 +261,41 @@ describe('importFromJsonSchema — round trip against the export', () => {
         },
       ]),
     )
+  })
+})
+
+describe('a class that contains itself', () => {
+  const folder = diagram(
+    [{ id: 'e1', name: 'Folder', type: 'class', attributes: [], operations: [], isRoot: true }],
+    [composition('e1', 'e1', '*', 'subfolders')],
+  )
+
+  it('is exported as a property that references its own definition', () => {
+    const document = exportToJsonSchema(folder)
+    const definitions = document.$defs as Record<string, JsonSchemaObject>
+    const ownDefinition = Object.values(definitions).find(definition => definition.title === 'Folder')
+
+    expect(JSON.stringify(ownDefinition?.properties)).toContain(`"$ref":"#/$defs/Folder"`)
+  })
+
+  it('is refused when it is a required part', () => {
+    const required = diagram(
+      folder.nodes.map(node => node.data.element),
+      [composition('e1', 'e1', '1')],
+    )
+
+    expect(() => exportToJsonSchema(required)).toThrow(
+      expect.objectContaining({ failure: { code: 'requiredSelfComposition', name: 'Folder' } }),
+    )
+  })
+
+  it('is read back as a composition to itself', () => {
+    const read = diagramFromJsonSchema(exportToJsonSchema(folder), 'Structure')
+
+    expect(read.edges).toHaveLength(1)
+    expect(read.edges[0].source).toBe(read.edges[0].target)
+    expect(read.edges[0].data.relationship).toMatchObject({ type: 'composition', sourceRole: 'subfolders' })
+    expectRoundTrip(folder)
   })
 })
 

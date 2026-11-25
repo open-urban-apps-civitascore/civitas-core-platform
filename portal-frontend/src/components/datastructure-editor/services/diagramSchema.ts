@@ -169,6 +169,8 @@ export const DatastructureEdgeSchema = z.object({
   type: RelationshipTypeSchema,
   source: z.string(),
   target: z.string(),
+  sourceHandle: z.string().nullish(),
+  targetHandle: z.string().nullish(),
   data: DatastructureEdgeDataSchema.optional(),
 })
 
@@ -262,5 +264,3 @@ export const DatastructureDiagramSchema = RawDatastructureDiagramSchema.superRef
     }
   }
 })
-
-export type ValidatedDatastructureDiagram = z.infer<typeof DatastructureDiagramSchema>

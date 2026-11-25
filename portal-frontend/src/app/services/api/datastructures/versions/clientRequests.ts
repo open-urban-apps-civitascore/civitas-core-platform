@@ -1,7 +1,6 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { Method } from 'axios'
 
-import { BREADCRUMB_QUERY_KEY } from '@/app/services/api/breadcrumbs/clientRequests'
 import { useCreateMutation } from '@/hooks/use-create-mutation'
 import { useDataQuery } from '@/hooks/use-data-query'
 import { WithId } from '@/types/common'
@@ -27,8 +26,6 @@ export const useDatastructureVersionMutation = <TResponse, TData>({
   method,
   errorMessage,
 }: UseDatastructureVersionMutationInput) => {
-  const queryClient = useQueryClient()
-
   return useMutation<ApiServiceResponse<TResponse>, unknown, MutationFunctionInput<TData>>({
     mutationFn: ({ data, ...options }: MutationFunctionInput<TData>) => {
       return apiRequest<TResponse>({
@@ -39,10 +36,6 @@ export const useDatastructureVersionMutation = <TResponse, TData>({
         errorMessage,
       })
     },
-    onSuccess: () => {
-      // A version write can change the number the breadcrumb names it by.
-      void queryClient.invalidateQueries({ queryKey: [BREADCRUMB_QUERY_KEY] })
-    },
   })
 }
 
@@ -51,6 +44,13 @@ type UseGetDatastructureVersionOptions = {
   versionId: string
   isEnabled?: boolean
 }
+const datastructureVersionsKey = (datastructureId: string) => `datastructures/${datastructureId}/versions`
+
+export const datastructureVersionQueryKey = (datastructureId: string, versionId: string) => [
+  datastructureVersionsKey(datastructureId),
+  versionId,
+]
+
 export const useGetDatastructureVersion = ({
   datastructureId,
   versionId,
@@ -58,7 +58,7 @@ export const useGetDatastructureVersion = ({
 }: UseGetDatastructureVersionOptions) =>
   useDataQuery<DatastructureVersion>({
     id: versionId,
-    key: `datastructures/${datastructureId}/versions`,
+    key: datastructureVersionsKey(datastructureId),
     isEnabled,
     headers: { 'x-api-request': 'true' },
     errorMessage: 'An error occurred while fetching datastructure versions.',

@@ -11,7 +11,6 @@ import {
   DiagramImportError,
   downloadDiagramFile,
   MAX_IMPORT_FILE_SIZE_BYTES,
-  readDiagramFile,
   readImportFile,
 } from './diagramFileService'
 import { SchemaExportError } from './jsonSchemaExportService'
@@ -246,13 +245,13 @@ describe('diagramFileService', () => {
     })
   })
 
-  describe('readDiagramFile', () => {
+  describe('readImportFile', () => {
     it('rejects with FILE_TOO_LARGE when file exceeds MAX_IMPORT_FILE_SIZE_BYTES', async () => {
       const oversizedFile = new File(['{}'], 'oversized.json', { type: 'application/json' })
       Object.defineProperty(oversizedFile, 'size', { value: MAX_IMPORT_FILE_SIZE_BYTES + 1 })
 
-      await expect(readDiagramFile(oversizedFile)).rejects.toThrow(DiagramImportError)
-      await expect(readDiagramFile(oversizedFile)).rejects.toMatchObject({
+      await expect(readImportFile(oversizedFile)).rejects.toThrow(DiagramImportError)
+      await expect(readImportFile(oversizedFile)).rejects.toMatchObject({
         name: 'DiagramImportError',
         code: 'FILE_TOO_LARGE',
       })
@@ -261,8 +260,8 @@ describe('diagramFileService', () => {
     it('rejects with INVALID_JSON when file contains malformed JSON', async () => {
       const malformedFile = new File(['{ invalid json content'], 'broken.json', { type: 'application/json' })
 
-      await expect(readDiagramFile(malformedFile)).rejects.toThrow(DiagramImportError)
-      await expect(readDiagramFile(malformedFile)).rejects.toMatchObject({
+      await expect(readImportFile(malformedFile)).rejects.toThrow(DiagramImportError)
+      await expect(readImportFile(malformedFile)).rejects.toMatchObject({
         name: 'DiagramImportError',
         code: 'INVALID_JSON',
       })
@@ -270,13 +269,13 @@ describe('diagramFileService', () => {
 
     it('rejects with INVALID_DATASTRUCTURE_DOCUMENT when JSON root is not an object', async () => {
       const arrayFile = new File(['[1, 2, 3]'], 'array.json', { type: 'application/json' })
-      await expect(readDiagramFile(arrayFile)).rejects.toMatchObject({
+      await expect(readImportFile(arrayFile)).rejects.toMatchObject({
         name: 'DiagramImportError',
         code: 'INVALID_DATASTRUCTURE_DOCUMENT',
       })
 
       const primitiveFile = new File(['"not an object"'], 'primitive.json', { type: 'application/json' })
-      await expect(readDiagramFile(primitiveFile)).rejects.toMatchObject({
+      await expect(readImportFile(primitiveFile)).rejects.toMatchObject({
         name: 'DiagramImportError',
         code: 'INVALID_DATASTRUCTURE_DOCUMENT',
       })
@@ -287,7 +286,7 @@ describe('diagramFileService', () => {
         type: 'application/json',
       })
 
-      await expect(readDiagramFile(invalidCoreFile)).rejects.toMatchObject({
+      await expect(readImportFile(invalidCoreFile)).rejects.toMatchObject({
         name: 'DiagramImportError',
         code: 'INVALID_DATASTRUCTURE_DOCUMENT',
       })
@@ -307,6 +306,39 @@ describe('diagramFileService', () => {
       expect(document).toEqual(docWithoutStyles)
     })
 
+    it('keeps the handles of an edge through export and import', async () => {
+      const part = {
+        ...sampleDiagram.nodes[0],
+        id: 'node-2',
+        data: {
+          element: { id: 'node-2', name: 'Part', type: 'class', attributes: [], operations: [] },
+          label: 'Part',
+        },
+      } as DatastructureDiagram['nodes'][number]
+      const withEdge: DatastructureDiagram = {
+        ...sampleDiagram,
+        nodes: [...sampleDiagram.nodes, part],
+        edges: [
+          {
+            id: 'edge-1',
+            type: 'composition',
+            source: 'node-2',
+            target: 'node-1',
+            sourceHandle: 'left',
+            targetHandle: 'right',
+            data: { relationship: { id: 'rel-1', type: 'composition', source: 'node-2', target: 'node-1' } },
+          },
+        ],
+      }
+      const file = new File([JSON.stringify(buildDiagramExport(withEdge))], 'handles.json', {
+        type: 'application/json',
+      })
+
+      const { diagram } = await readImportFile(file)
+
+      expect(diagram.edges[0]).toMatchObject({ sourceHandle: 'left', targetHandle: 'right' })
+    })
+
     it('keeps the pins of the published structures through export and import', async () => {
       const pins = [
         {
@@ -317,7 +349,7 @@ describe('diagramFileService', () => {
       const exportedDoc = buildDiagramExport({ ...sampleDiagram, importedStructures: pins })
       const file = new File([JSON.stringify(exportedDoc)], 'pinned.json', { type: 'application/json' })
 
-      const diagram = await readDiagramFile(file)
+      const { diagram } = await readImportFile(file)
 
       expect(diagram.importedStructures).toEqual(pins)
     })
@@ -341,7 +373,7 @@ describe('diagramFileService', () => {
 
       const file = new File([JSON.stringify(corruptedDoc)], 'corrupted.json', { type: 'application/json' })
 
-      await expect(readDiagramFile(file)).rejects.toMatchObject({
+      await expect(readImportFile(file)).rejects.toMatchObject({
         name: 'DiagramImportError',
         code: 'INVALID_DIAGRAM_SCHEMA',
       })
@@ -375,7 +407,7 @@ describe('diagramFileService', () => {
 
       const file = new File([JSON.stringify(multiRootDoc)], 'multi-root.json', { type: 'application/json' })
 
-      await expect(readDiagramFile(file)).rejects.toMatchObject({
+      await expect(readImportFile(file)).rejects.toMatchObject({
         name: 'DiagramImportError',
         code: 'INVALID_DIAGRAM_SCHEMA',
       })
@@ -385,7 +417,7 @@ describe('diagramFileService', () => {
       const exportedDoc = buildDiagramExport(sampleDiagram)
       const file = new File([JSON.stringify(exportedDoc)], 'valid-structure.json', { type: 'application/json' })
 
-      const imported = await readDiagramFile(file)
+      const imported = (await readImportFile(file)).diagram
 
       expect(imported.id).toBeDefined()
       expect(imported.id).not.toBe(sampleDiagram.id)
@@ -414,7 +446,7 @@ describe('diagramFileService', () => {
       const file1 = new File([JSON.stringify(docWithTitleFallback)], 'ignored-filename.json', {
         type: 'application/json',
       })
-      const imported1 = await readDiagramFile(file1)
+      const imported1 = (await readImportFile(file1)).diagram
       expect(imported1.name).toBe('Title From Doc')
 
       const docWithFilenameFallback = {
@@ -429,11 +461,11 @@ describe('diagramFileService', () => {
       const file2 = new File([JSON.stringify(docWithFilenameFallback)], 'Emergency_Contact_Model.json', {
         type: 'application/json',
       })
-      const imported2 = await readDiagramFile(file2)
+      const imported2 = (await readImportFile(file2)).diagram
       expect(imported2.name).toBe('Emergency_Contact_Model')
     })
 
-    it('performs a complete roundtrip (buildDiagramExport -> readDiagramFile)', async () => {
+    it('performs a complete roundtrip (buildDiagramExport -> readImportFile)', async () => {
       const complexDiagram: DatastructureDiagram = {
         id: 'diagram-roundtrip',
         name: 'School Model',
@@ -501,7 +533,7 @@ describe('diagramFileService', () => {
         type: 'application/json',
       })
 
-      const reimported = await readDiagramFile(file)
+      const reimported = (await readImportFile(file)).diagram
 
       expect(reimported.id).toBeDefined()
       expect(reimported.id).not.toBe(complexDiagram.id)

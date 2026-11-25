@@ -240,7 +240,6 @@
     "permissions": "Permissions",
     "roles": "Roles",
     "create": "Create",
-    "createVersion": "New version",
     "edit": "Edit",
     "users": "User",
     "groups": "Groups",
@@ -1401,10 +1400,6 @@
         "title": "Import Data Model",
         "to": "into {name}"
       },
-      "versionInfo": {
-        "version": "Version {version}",
-        "noVersion": "No version number"
-      },
       "availableInfo": "This Data source has the status \"Available\". To change the Data structure, set it to \"Draft\" first."
     },
     "accessManagementTab": {
@@ -1450,11 +1445,11 @@
     "title": "Overview: Data structures",
     "subtitle": "All Data sources available in our tenant.",
     "newDatasource": "Create Data structure",
-    "newVersion": "Create version",
     "tableHeaders": {
       "name": "Name",
       "description": "Description",
-      "source": "Source",
+      "type": "Type",
+      "origin": "Origin",
       "versionNumber": "Version",
       "status": "Status"
     },
@@ -1473,7 +1468,7 @@
     "tabs": {
       "basicInfo": "Base Information",
       "accessManagement": "Access",
-      "versions": "Versions"
+      "structureDefinition": "Structure definition"
     },
     "edit": {
       "basicInfo": {
@@ -1506,26 +1501,9 @@
     }
   },
   "datastructureVersions": {
-    "newVersion": "New Version",
-    "tabs": {
-      "structure": "Structure Definition",
-      "versionInfo": "Version Information"
-    },
-    "versionInfo": {
-      "title": "Version Information",
-      "versionNumber": "Version Number",
-      "versionNumberPlaceholder": "Assigned when the model is saved",
-      "description": "Version Description",
-      "source": "Source",
-      "builtFrom": "Built from"
-    },
-    "source": {
-      "OWN": "Own"
-    },
     "messages": {
-      "createSuccess": "The version of the Data structure has been successfully created.",
-      "updateSuccess": "The version of the data has been successfully updated.",
       "duplicateSuccess": "The version has been successfully duplicated.",
+      "versionsSaved": "The changed versions have been saved.",
       "isAvailableModelHint": "The version information and the structure definition can not be edited since this version already has the status 'Available'."
     },
     "errors": {
@@ -1533,7 +1511,7 @@
       "duplicationError": "An error occurred while duplicating the Data structure version.",
       "deletionError": "An error occurred while deleting the Data structure version.",
       "inUseError": "This version is still used by a Data source or data storage.",
-      "saveInvalidModel": "The version cannot be saved: {reason}",
+      "versionNotSaved": "{version} cannot be saved: {reason}",
       "modelRootMissingError": "The version cannot be set to \"Available\" because its saved model has no root class. Mark the root class in the diagram, save the version, then set it to \"Available\".",
       "modelMemberUnreachableError": "The version cannot be set to \"Available\" because these classes are not connected to the root class: {names}. Connect them to the root class or remove them, save the version, then set it to \"Available\"."
     },
@@ -1544,6 +1522,23 @@
     "deleteConfirm": {
       "title": "Delete version?",
       "description": "Do you really want to delete this version? This action will permanently delete the version and cannot be undone."
+    },
+    "discardConfirm": {
+      "title": "Discard new version?",
+      "description": "The unsaved version will be removed. This cannot be undone.",
+      "confirm": "Discard"
+    },
+    "editor": {
+      "newVersionTab": "New version",
+      "newVersionTabNumbered": "New version {number}"
+    },
+    "type": {
+      "STANDARD": "Standard",
+      "ADAPTED": "Adapted",
+      "CUSTOM": "Custom"
+    },
+    "origin": {
+      "INDIVIDUAL": "Individual"
     }
   },
   "pipelineEditor": {
@@ -1965,11 +1960,6 @@
     }
   },
   "datastructureEditor": {
-    "modelNamePlaceholder": "Model name",
-    "closeTabModal": {
-      "title": "Discard model?",
-      "description": "This action deletes the model. It can not be undone."
-    },
     "import": {
       "title": "Import",
       "file": "Import diagram",
@@ -1994,10 +1984,10 @@
       }
     },
     "export": {
-      "title": "Export",
-      "file": "Export diagram",
       "success": "Diagram exported successfully",
-      "error": "Failed to export diagram. Please try again."
+      "error": "Failed to export diagram. Please try again.",
+      "menuTitle": "Export",
+      "menuSubtitle": "Export version as file"
     },
     "nameValidation": {
       "required": "Enter a name.",
@@ -2005,21 +1995,181 @@
       "duplicateElement": "Another element in the diagram already has this name.",
       "duplicateAttribute": "Another attribute of this class already has this name.",
       "duplicateEnumValue": "Several values have the same name.",
+      "emptyEnumValue": "The value must not be empty.",
       "invalidNames": "At least one name of an element, attribute or enumeration value is not valid or is used more than once."
     },
     "rootValidation": {
       "noRoot": "No root class can be determined in the diagram — every class is embedded in another one (cyclic structure).",
       "ambiguousRoot": "The diagram has several possible root classes ({names}). Mark the root class in the class properties or connect the classes into a hierarchy.",
-      "misdirected": "The relationship between {name1} and {name2} is drawn the wrong way round."
+      "misdirected": "The relationship between {name1} and {name2} is drawn the wrong way round.",
+      "requiredSelfComposition": "{name} contains itself as a required part. Choose the cardinality 0..1 or * for this composition.",
+      "duplicateProperty": "{className} has two properties named {name}. Enter a different role for one of its compositions."
     },
     "loadStandard": {
       "loaded": "The structure was loaded into the diagram.",
-      "renamed": "The name “{from}” was taken, so the loaded class is called “{to}”.",
-      "unreadable": "The structure cannot be read: it holds “{construct}”, which the editor does not know.",
       "error": "The structure could not be loaded.",
       "empty": "No sink publishes a structure",
-      "pinned": "Built from:",
-      "emptyStructure": "The structure carries no classes, so nothing was loaded."
+      "renamed": "The name “{from}” was taken, so the loaded class is called “{to}”.",
+      "unreadable": "The structure cannot be read: it holds “{construct}”, which the editor does not know.",
+      "emptyStructure": "The structure carries no classes, so nothing was loaded.",
+      "targetGone": "The structure could not be loaded because the version is no longer open.",
+      "targetReadOnly": "The structure could not be loaded because the version cannot be changed right now."
+    },
+    "newVersion": {
+      "title": "New version",
+      "startEmpty": "Start empty",
+      "startEmptySubtitle": "Starts with an empty canvas"
+    },
+    "tabActions": "Actions for {name}",
+    "tabMenu": {
+      "deleteTitle": "Delete",
+      "deleteSubtitle": "Delete version permanently",
+      "discardTitle": "Discard",
+      "discardSubtitle": "Remove the unsaved version"
+    },
+    "unsavedTab": "unsaved",
+    "versionTabs": "Versions",
+    "scrollTabsLeft": "Scroll tabs left",
+    "scrollTabsRight": "Scroll tabs right",
+    "sidePanel": {
+      "collapseInfo": "Collapse info panel",
+      "expandInfo": "Expand info panel",
+      "collapseProperties": "Collapse properties",
+      "expandProperties": "Expand properties"
+    },
+    "versionInfo": {
+      "title": "Version information",
+      "datastructure": "Data structure",
+      "version": "Version",
+      "draft": "Draft",
+      "description": "Description",
+      "descriptionPlaceholder": "What is this version for?",
+      "status": "Status",
+      "inUse": "In use",
+      "inUseByReleased": "In use by a released version",
+      "notInUse": "Not in use",
+      "origin": "Origin"
+    },
+    "readOnlyNotice": {
+      "inUse": "This version is in use and therefore read-only.",
+      "available": "This version is available and therefore read-only."
+    },
+    "activeSession": {
+      "retry": "Retry",
+      "noVersions": {
+        "title": "No version yet",
+        "description": "Create a first version to define the structure.",
+        "readOnlyDescription": "This Data structure has no version yet."
+      }
+    },
+    "emptyCanvas": {
+      "title": "No structure yet",
+      "description": "Create a Class or Enumeration, import a file or load a standard structure.",
+      "import": "Import",
+      "addClass": "New Class",
+      "addEnumeration": "New Enumeration",
+      "readOnlyDescription": "This version has no elements yet."
+    },
+    "bottomBar": {
+      "addClass": "Class",
+      "addClassHint": "Add a new class.",
+      "addEnumeration": "Enumeration",
+      "addEnumerationHint": "Add a new enumeration.",
+      "import": "Import",
+      "importHint": "Import elements from a file or a standard structure of the platform.",
+      "collapse": "Collapse",
+      "collapseHint": "Hides the attributes of all elements.",
+      "collapseBranches": "Collapse branches",
+      "collapseBranchesHint": "Collapses nested classes and displays their count as +N."
+    },
+    "node": {
+      "kind": {
+        "class": "class",
+        "rootClass": "root class",
+        "abstractClass": "abstract class",
+        "interface": "interface",
+        "enumeration": "enumeration"
+      },
+      "collapse": "Collapse {name}",
+      "expand": "Expand {name}",
+      "collapseBranch": "Collapse the branch of {name}",
+      "expandBranch": "Expand the branch of {name} ({count, plural, one {# element} other {# elements}})"
+    },
+    "inspector": {
+      "title": "Properties",
+      "readOnly": "Read-only",
+      "noSelection": "No element selected",
+      "noSelectionHint": "Select an element on the canvas to edit it.",
+      "readOnlyNotice": "Read-only: This version cannot be changed.",
+      "readOnlyNoticeStandard": "Read-only: Standard Data structure. Changes are possible through an adaptation.",
+      "element": {
+        "class": "Class",
+        "enumeration": "Enumeration",
+        "name": "Name",
+        "description": "Description",
+        "rootClass": "Root class",
+        "rootClassHint": "The entry point of the schema.",
+        "stereotype": "Stereotype",
+        "noStereotype": "None"
+      },
+      "attributes": {
+        "title": "Attributes · {count}",
+        "name": "Name",
+        "type": "Type",
+        "multiplicity": "Mult.",
+        "nameOf": "Name of attribute {number}",
+        "delete": "Delete attribute",
+        "add": "Add attribute",
+        "crs": "CRS",
+        "defaultValue": "Default value",
+        "static": "Static (underlined)",
+        "move": "Move",
+        "moveOf": "Move attribute {number}",
+        "primaryKeyShort": "PK",
+        "primaryKeyOf": "Attribute {number} is the primary key",
+        "legendMultiplicity": "Mult. = Multiplicity",
+        "legendPrimaryKey": "PK = Primary key (on the node as '{id}')"
+      },
+      "values": {
+        "title": "Values · {count}",
+        "value": "Value {number}",
+        "delete": "Delete value",
+        "add": "Add value"
+      },
+      "relationships": {
+        "title": "Relationships · {count}",
+        "none": "No relationships."
+      },
+      "relation": {
+        "title": "Relation",
+        "type": "Relation type",
+        "types": {
+          "inheritance": "Inheritance",
+          "composition": "Composition"
+        },
+        "direction": "Direction",
+        "specialization": "Specialization",
+        "base": "Base",
+        "whole": "Whole",
+        "part": "Part",
+        "inheritsFrom": "{source} inherits from {target}.",
+        "contains": "{source} contains {target}.",
+        "swap": "Swap direction",
+        "swapNotAllowed": "This relation is not allowed in the other direction.",
+        "inheritanceHint": "Inheritance has no cardinalities or roles. Choose Composition instead.",
+        "partSection": "Part · Target",
+        "cardinality": "Cardinality",
+        "role": "Role",
+        "optional": "optional",
+        "cardinalityHint": "A part belongs to at most one whole.",
+        "roleHint": "The role is the property name in the JSON Schema; without a role, the name of the target is used.",
+        "delete": "Delete relation",
+        "deleted": "Relation deleted"
+      }
+    },
+    "elementsAndReferences": {
+      "title": "Elements and References",
+      "localElements": "Local Elements"
     }
   },
   "datapools": {
