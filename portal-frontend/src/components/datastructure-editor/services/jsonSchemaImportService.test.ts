@@ -450,3 +450,63 @@ describe('a free value', () => {
     expect(properties.history).toMatchObject({ type: 'array', items: { type: 'string' } })
   })
 })
+
+describe('importFromJsonSchema — member keys', () => {
+  const document = {
+    title: 'Struct',
+    $ref: '#/$defs/Alpha',
+    $defs: {
+      Alpha: { type: 'object', title: 'Alpha', properties: { part: { $ref: '#/$defs/Beta' } } },
+      Beta: { type: 'object', title: 'Beta', properties: { name: { type: 'string' } } },
+    },
+  }
+
+  it('names the member key of every element', () => {
+    const { nodes, keyByElementId } = importFromJsonSchema(document)
+
+    const keys = nodes.map(imported => keyByElementId.get(imported.data.element.id))
+
+    expect(keys).toEqual(['Alpha', 'Beta'])
+  })
+})
+
+describe('diagramFromJsonSchema — styles', () => {
+  const document = {
+    title: 'Struct',
+    $ref: '#/$defs/Alpha',
+    $defs: {
+      Alpha: { type: 'object', title: 'Alpha', properties: { part: { $ref: '#/$defs/Beta' } } },
+      Beta: { type: 'object', title: 'Beta', properties: { name: { type: 'string' } } },
+    },
+  }
+
+  const positionOf = (result: DatastructureDiagram, name: string) =>
+    result.nodes.find(imported => imported.data.element.name === name)?.position
+
+  it('replaces the automatic position with the saved one', () => {
+    const styles = { nodePositions: { Beta: { x: 700, y: 800 } } }
+
+    const result = diagramFromJsonSchema(document, undefined, styles)
+
+    expect(positionOf(result, 'Beta')).toEqual({ x: 700, y: 800 })
+  })
+
+  it('keeps the automatic position of an element without a saved position', () => {
+    const automatic = diagramFromJsonSchema(document)
+    const styles = { nodePositions: { Beta: { x: 700, y: 800 } } }
+
+    const result = diagramFromJsonSchema(document, undefined, styles)
+
+    expect(positionOf(result, 'Alpha')).toEqual(positionOf(automatic, 'Alpha'))
+  })
+
+  it('sets the saved viewport', () => {
+    const styles = { viewport: { x: 1, y: 2, zoom: 0.5 }, nodePositions: {} }
+
+    expect(diagramFromJsonSchema(document, undefined, styles).viewport).toEqual({ x: 1, y: 2, zoom: 0.5 })
+  })
+
+  it('sets no viewport without styles', () => {
+    expect(diagramFromJsonSchema(document).viewport).toBeUndefined()
+  })
+})

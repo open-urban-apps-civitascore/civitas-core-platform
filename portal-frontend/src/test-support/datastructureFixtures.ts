@@ -5,6 +5,7 @@
  * builders below are enough to drive exportToJsonSchema and the schema adapters.
  */
 
+import { exportToJsonSchema } from '@/components/datastructure-editor/services/jsonSchemaExportService'
 import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 
 export interface FixtureAttribute {
@@ -301,3 +302,11 @@ export const datastructureFixtures: DatastructureFixture[] = [
     ),
   },
 ]
+
+/** The model the backend serves: the root class is inlined into the document. */
+export const inlinedRootModel = (diagram: DatastructureDiagram): Record<string, unknown> => {
+  const { $ref, $defs, ...document } = exportToJsonSchema(diagram)
+  const rootName = typeof $ref === 'string' ? $ref.split('/').pop() : undefined
+  const root = rootName ? ($defs as Record<string, Record<string, unknown>>)[rootName] : {}
+  return { ...document, ...root, $defs }
+}

@@ -4,6 +4,7 @@ import { ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
+import { exportToJsonSchema } from '@/components/datastructure-editor/services/jsonSchemaExportService'
 import { cls, diagram } from '@/test-support/datastructureFixtures'
 import { AssignmentScope } from '@/types/assignments'
 import { MeAssignment, PERMISSION_NAMES } from '@/types/currentUser'
@@ -154,7 +155,7 @@ describe('DatastructureTab', () => {
     const versionWith = (id: string, className: string): DatastructureVersion => ({
       ...mockVersion,
       id,
-      styles: diagram('Model', [cls(`${id}-class`, className, [])], []),
+      model: exportToJsonSchema(diagram('Model', [cls(`${id}-class`, className, [])], [])),
     })
     mockUseGetDatastructureVersion.mockReturnValue({ data: { data: versionWith('version-1', 'Sensor') } })
     const { rerender } = renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })

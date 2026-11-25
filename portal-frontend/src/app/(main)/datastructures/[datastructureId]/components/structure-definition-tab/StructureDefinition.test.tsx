@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { apiRequest } from '@/app/services/api/request/apiRequest'
 import * as diagramFileService from '@/components/datastructure-editor/services/diagramFileService'
+import { exportToJsonSchema } from '@/components/datastructure-editor/services/jsonSchemaExportService'
 import { cls, diagram } from '@/test-support/datastructureFixtures'
 import {
   type Datastructure,
@@ -65,8 +66,8 @@ const versionOf = (id: string): DatastructureVersion => ({
   ...summaryOf(id, ''),
   version: null,
   modelName: `Model ${id}`,
-  model: null,
-  styles: diagram(`Model ${id}`, [cls(`${id}-class`, `Class_${id}`, [])], []),
+  model: exportToJsonSchema(diagram(`Model ${id}`, [cls(`${id}-class`, `Class_${id}`, [])], [])),
+  styles: null,
   dataStructure: { id: DATASTRUCTURE_ID, name: 'School' },
 })
 

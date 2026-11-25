@@ -78,7 +78,7 @@ export const DatastructureVersionApiResponseSchema = z.object({
   // Versioned CORE URN of this version's model (DataStructure) artifact in Model Forge.
   modelUrn: z.string().nullable().optional(),
   model: z.record(z.string(), z.unknown()).nullable(),
-  styles: z.custom<DatastructureDiagram>().nullable(),
+  styles: z.record(z.string(), z.unknown()).nullable(),
   // Versioned CORE URNs of the published structures this version was built from. The import pins
   // the version, so a later version of a structure leaves this one untouched.
   importedStructureUrns: z.array(z.string()).nullable().optional(),

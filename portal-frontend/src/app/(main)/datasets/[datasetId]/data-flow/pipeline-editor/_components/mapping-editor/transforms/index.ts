@@ -6,9 +6,9 @@ import { readStoredType } from '@/components/datastructure-editor/services/legac
 import type { ConfigField, PortDef, TransformDef } from '@/components/node-editor/types'
 import { buildRegistry } from '@/components/node-editor/types'
 
+import { PRIMITIVE } from '../../../_constants/fieldTypes'
 import type { ConversionOp, OpNode, TransformOp, ValueNode } from '../_types'
-import { NUMERIC_SUBTYPES } from '../_types'
-import { GEOMETRY, PRIMITIVE } from '../schema/adapter'
+import { GEOMETRY, NUMERIC_SUBTYPES } from '../_types'
 
 /** A registry entry: the single source of truth for a node's ports, config and compiled op. */
 export interface MappingTransformDef extends TransformDef {

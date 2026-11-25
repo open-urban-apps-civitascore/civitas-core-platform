@@ -37,6 +37,7 @@ import type {
   Relationship,
 } from '../types/elements'
 import { GEOJSON_REF_BASE } from './jsonSchemaExportService'
+import { readModelStyles } from './modelStylesService'
 
 type JsonSchemaObject = Record<string, unknown>
 
@@ -86,6 +87,8 @@ export interface ImportedSchema {
   edges: DatastructureEdge[]
   /** The class the document designates as its root, or null when it designates none. */
   rootElementId: string | null
+  /** The `$defs` member key of each element, by element ID. */
+  keyByElementId: Map<string, string>
 }
 
 /**
@@ -122,19 +125,32 @@ export const importFromJsonSchema = (document: JsonSchemaObject, options: Import
   const positions = layout(order, rootKey, edges, elementByKey, options.origin ?? { x: 0, y: 0 })
   const nodes = order.map(key => datastructureNodeFor(elementByKey.get(key)!, positions.get(key)!))
 
-  return { nodes, edges, rootElementId: rootElement?.id ?? null }
+  const keyByElementId = new Map([...elementByKey].map(([key, element]) => [element.id, key]))
+
+  return { nodes, edges, rootElementId: rootElement?.id ?? null, keyByElementId }
 }
 
 /**
- * Reads a document into a whole diagram. Used where there is nothing to merge into — a structure
- * that carries a model but no diagram, and the round-trip check.
+ * Reads a document into a whole diagram. Saved positions and viewport from `styles` replace the
+ * automatic layout.
  */
-export const diagramFromJsonSchema = (document: JsonSchemaObject, name?: string): DatastructureDiagram => {
-  const { nodes, edges } = importFromJsonSchema(document)
+export const diagramFromJsonSchema = (
+  document: JsonSchemaObject,
+  name?: string,
+  styles?: unknown,
+): DatastructureDiagram => {
+  const { nodes, edges, keyByElementId } = importFromJsonSchema(document)
+  const { viewport, positionByKey } = readModelStyles(styles)
+  const placedNodes = nodes.map(node => {
+    const key = keyByElementId.get(node.id)
+    const position = key === undefined ? undefined : positionByKey.get(key)
+    return position ? { ...node, position } : node
+  })
   return {
     id: crypto.randomUUID(),
     name: name ?? asString(document.title) ?? 'Imported',
-    nodes,
+    nodes: placedNodes,
+    viewport,
     edges,
     lastModified: new Date(),
     isDirty: false,

@@ -5,6 +5,7 @@ import { FormProvider, useForm, UseFormReturn } from 'react-hook-form'
 
 import { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import { CQL_FILTER_MAX_LENGTH } from '@/const/layers'
+import { inlinedRootModel } from '@/test-support/datastructureFixtures'
 import { STATUS_TYPES } from '@/types/common'
 import { DataSink, DATASINK_TYPES } from '@/types/datasinks'
 import { DATASTRUCTURE_VERSION_SOURCE, DatastructureVersion } from '@/types/datastructures'
@@ -528,10 +529,11 @@ describe('LayerConfig', () => {
     const versionWithNodes = (nodes: unknown[]): DatastructureVersion => ({
       ...mockDatastructureVersion,
       modelName: 'Struct',
-      styles: { id: 'diagram-1', name: 'Struct', nodes, edges: [] } as unknown as DatastructureDiagram,
+      styles: null,
+      model: inlinedRootModel({ id: 'diagram-1', name: 'Struct', nodes, edges: [] } as unknown as DatastructureDiagram),
     })
 
-    it('offers the attributes of the root class when an enumeration comes first in the diagram', () => {
+    it('offers the attributes of the root class when an enumeration comes first in the model', () => {
       const version = versionWithNodes([enumNode, classNode('c1', 'Building', ['name', 'geom'])])
 
       render(<Wrapper layers={[makeLayer()]} selectedLayerIndex={0} datastructures={[version]} />)
@@ -554,7 +556,7 @@ describe('LayerConfig', () => {
       expect(screen.queryByTestId('layers.0.geometryColumnRefSelectItem1')).not.toBeInTheDocument()
     })
 
-    it('renders the layer fields without options for a diagram with no nodes', () => {
+    it('renders the layer fields without options for a model with no elements', () => {
       render(<Wrapper layers={[makeLayer()]} selectedLayerIndex={0} datastructures={[versionWithNodes([])]} />)
 
       fireEvent.click(screen.getByTestId('layers.0.geometryColumnRefSelectTrigger'))
