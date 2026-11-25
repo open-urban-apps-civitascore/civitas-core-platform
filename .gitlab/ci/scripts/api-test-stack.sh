@@ -90,9 +90,12 @@ api_test_collect_logs() {
   if [ "${API_TEST_NGSILD:-false}" = "true" ]; then
     services="$services scorpio ngsild-contexts"
   fi
+  # The artifact holds the full log: the cause of a failed saga can lie far before the end of the
+  # run. The job log shows the last 300 lines.
   for svc in $services; do
+    api_test_compose logs --no-color "$svc" > "${svc}-logs.txt" 2>&1 || true
     echo "=== $svc logs (last 300 lines) ==="
-    api_test_compose logs --tail=300 --no-color "$svc" 2>&1 | tee "${svc}-logs.txt" || true
+    tail -n 300 "${svc}-logs.txt"
   done
 }
 
