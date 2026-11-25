@@ -28,6 +28,7 @@ import {
   mapDatastructureVersionFormToApiData,
   parseDatastructureVersionFormData,
   sortVersionsDesc,
+  versionInfoOriginLabel,
   versionLabel,
   versionStatusChangeErrorMessage,
 } from './datastructures'
@@ -1025,6 +1026,13 @@ describe('type and origin of a version', () => {
 
     expect(datastructureVersionOriginLabel({ kind: 'INDIVIDUAL' }, translate)).toBe('translated origin.INDIVIDUAL')
     expect(datastructureVersionOriginLabel({ kind: 'INDIVIDUAL', name: 'XPlanung' }, translate)).toBe('XPlanung')
+  })
+
+  it('gives the info panel no origin for an individual version', () => {
+    const translate = (key: string) => `translated ${key}`
+
+    expect(versionInfoOriginLabel({ kind: 'INDIVIDUAL' }, translate)).toBeUndefined()
+    expect(versionInfoOriginLabel({ kind: 'INDIVIDUAL', name: 'XPlanung' }, translate)).toBeUndefined()
   })
 })
 

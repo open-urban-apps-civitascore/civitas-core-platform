@@ -1061,6 +1061,63 @@ describe('useDatastructureEditor', () => {
       expect(result.current.sessionManager.activeSessionId).toBe('v1')
     })
 
+    it('marks the missing description of a version that cannot be saved until it is changed', async () => {
+      const { result } = await renderBothLoaded()
+      act(() => {
+        result.current.setDescription('v1', '')
+        result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+      })
+      expect(result.current.getDescriptionError('v1')).toBeUndefined()
+
+      expect(await save(result)).toBe(false)
+      expect(result.current.getDescriptionError('v1')).toBe('errors.descriptionRequired')
+      expect(result.current.getDescriptionError('v2')).toBeUndefined()
+
+      act(() => result.current.setDescription('v1', 'First'))
+      expect(result.current.getDescriptionError('v1')).toBeUndefined()
+    })
+
+    it('removes the mark of the missing description on a status change', async () => {
+      const { result } = await renderBothLoaded()
+      act(() => {
+        result.current.setDescription('v1', '')
+        result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+      })
+      await save(result)
+      expect(result.current.getDescriptionError('v1')).toBe('errors.descriptionRequired')
+
+      act(() => result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.DRAFT))
+      expect(result.current.getDescriptionError('v1')).toBeUndefined()
+    })
+
+    it('checks the versions without a request', async () => {
+      const { result } = await renderBothLoaded()
+      act(() => {
+        result.current.setDescription('v1', '')
+        result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+        result.current.selectVersion('v2')
+      })
+
+      let isValid = true
+      act(() => {
+        isValid = result.current.validateVersions()
+      })
+
+      expect(isValid).toBe(false)
+      expect(saveRequests()).toEqual([])
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage('Version 1.0.0', 'errors.formInvalid'))
+      expect(result.current.sessionManager.activeSessionId).toBe('v1')
+      expect(result.current.getDescriptionError('v1')).toBe('errors.descriptionRequired')
+    })
+
+    it('accepts versions that can be saved', async () => {
+      const { result } = await renderBothLoaded()
+      act(() => result.current.setDescription('v1', 'Changed'))
+
+      expect(result.current.validateVersions()).toBe(true)
+      expect(toast.error).not.toHaveBeenCalled()
+    })
+
     it('never patches a saved available version', async () => {
       const { result } = await renderBothLoaded()
       act(() => result.current.setDescription('v2', 'Changed'))

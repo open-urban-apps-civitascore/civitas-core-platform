@@ -9,10 +9,9 @@ import { InfoModal } from '@/components/modals/info-modal/InfoModal'
 import {
   type Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
-  DATASTRUCTURE_VERSION_ORIGINS,
   DatastructureVersionFormAvailableSchema,
 } from '@/types/datastructures'
-import { datastructureVersionOriginLabel, getDatastructureVersionOrigin } from '@/utils/datastructures'
+import { getDatastructureVersionOrigin, versionInfoOriginLabel } from '@/utils/datastructures'
 
 import type { DatastructureVersionActions } from '../../../hooks/useDatastructureVersionActions'
 import type { useDatastructureEditor } from '../../hooks/useDatastructureEditor'
@@ -79,12 +78,10 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
       version: versionNumberOf(versionId),
       description,
       status,
-      origin: datastructureVersionOriginLabel(
-        summary ? getDatastructureVersionOrigin(summary) : { kind: DATASTRUCTURE_VERSION_ORIGINS.INDIVIDUAL },
-        tVersions,
-      ),
+      origin: summary ? versionInfoOriginLabel(getDatastructureVersionOrigin(summary), tVersions) : undefined,
       isInUse: summary?.inUse ?? false,
       isInUseByReleased: summary?.inUseByReleased ?? false,
+      descriptionError: editor.getDescriptionError(versionId),
       onDescriptionChange: value => editor.setDescription(versionId, value),
       onStatusChange: newStatus => editor.setStatus(versionId, newStatus),
       isDescriptionReadOnly: isModelReadOnly(versionId) || !editor.isActiveSessionReady,

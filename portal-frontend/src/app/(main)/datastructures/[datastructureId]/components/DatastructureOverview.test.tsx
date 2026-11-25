@@ -70,6 +70,7 @@ const mockEditor = {
   hasUnsavedVersions: false,
   isSavingVersions: false,
   isSaveInProgress: false,
+  validateVersions: vi.fn(),
   saveAllVersions: vi.fn(),
   resetAllVersions: vi.fn(),
 }
@@ -143,6 +144,7 @@ vi.mock('@/components/page-header/PageHeader', async importOriginal => {
       segmentedControlBarProps?: {
         tabs: { value: string; label: string }[]
         onTabChange: (tab: string) => void
+        disabledTabs?: string[]
       }
     }) => (
       <div>
@@ -154,6 +156,7 @@ vi.mock('@/components/page-header/PageHeader', async importOriginal => {
               <button
                 key={tab.value}
                 data-testid={`tab-${tab.value}`}
+                disabled={segmentedControlBarProps.disabledTabs?.includes(tab.value)}
                 onClick={() => segmentedControlBarProps.onTabChange(tab.value)}
               >
                 {tab.label}
@@ -239,6 +242,7 @@ describe('DatastructureOverview', () => {
     mockSelectedTab = 'basicInfo'
     mockEditor.hasUnsavedVersions = false
     mockEditor.isSavingVersions = false
+    mockEditor.validateVersions.mockReturnValue(true)
     mockEditor.saveAllVersions.mockResolvedValue({ isSaved: true, hasSentRequest: true })
     mockVersionActions.isDeleting = false
     mockSaveDatastructure.mockResolvedValue(true)
@@ -375,6 +379,20 @@ describe('DatastructureOverview', () => {
       await waitFor(() => expect(mockEditor.saveAllVersions).toHaveBeenCalledTimes(1))
       expect(mockSaveDatastructure).not.toHaveBeenCalled()
       expect(mockRefresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('sends no request when a version cannot be saved', async () => {
+      mockForm.formState.isDirty = true
+      mockEditor.hasUnsavedVersions = true
+      mockEditor.validateVersions.mockReturnValue(false)
+      renderInEditMode()
+
+      fireEvent.click(screen.getByTestId('confirmButton'))
+
+      await waitFor(() => expect(mockEditor.validateVersions).toHaveBeenCalledTimes(1))
+      expect(mockSaveDatastructure).not.toHaveBeenCalled()
+      expect(mockEditor.saveAllVersions).not.toHaveBeenCalled()
+      expect(mockRefresh).not.toHaveBeenCalled()
     })
 
     it('saves the data structure without a refresh first and then the versions', async () => {
@@ -536,6 +554,23 @@ describe('DatastructureOverview', () => {
       expect(lastEditorInput().isSaveLocked).toBe(false)
     })
 
+    it('locks the other page tabs until the refresh has finished', async () => {
+      mockSelectedTab = 'structureDefinition'
+      mockEditor.hasUnsavedVersions = true
+      renderWithRouter()
+
+      fireEvent.click(screen.getByTestId('confirmButton'))
+      await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1))
+
+      expect(screen.getByTestId('tab-basicInfo')).toBeDisabled()
+      expect(screen.getByTestId('tab-accessManagement')).toBeDisabled()
+      expect(screen.getByTestId('tab-structureDefinition')).toBeEnabled()
+
+      await act(async () => finishRefresh())
+
+      expect(screen.getByTestId('tab-basicInfo')).toBeEnabled()
+    })
+
     it('saves only once when a second save starts before the first has finished', async () => {
       mockEditor.hasUnsavedVersions = true
       mockEditor.saveAllVersions.mockReturnValue(new Promise(() => {}))
@@ -585,6 +620,17 @@ describe('DatastructureOverview', () => {
 
       await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/datastructures/test-id', { scroll: false }))
       expect(mockRefresh).not.toHaveBeenCalled()
+    })
+
+    it('keeps the editor locked after the exit while the navigation is pending', async () => {
+      mockReplace.mockImplementationOnce(() => setRefreshPromise(new Promise<void>(() => {})))
+      renderWithRouter()
+
+      fireEvent.click(screen.getByTestId('cancelButton'))
+
+      await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/datastructures/test-id', { scroll: false }))
+      expect(screen.getByTestId('tab-accessManagement')).toBeDisabled()
+      expect(mockUseDatastructureEditor.mock.calls.some(([input]) => input.isSaveLocked)).toBe(true)
     })
 
     it('locks Save, Exit and the editor while a version is deleted and until its refresh has finished', async () => {

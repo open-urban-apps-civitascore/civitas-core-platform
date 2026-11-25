@@ -119,7 +119,8 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     resetToInitialState()
     editor.resetAllVersions()
     setAssignedGroups(initialAssignments)
-    updateMode(false)
+    // The save stays locked until the navigation has finished.
+    startRefreshTransition(() => updateMode(false))
   }
 
   const handleDiscardAndExit = () => {
@@ -129,7 +130,7 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
 
   // afterSave runs while the save is still locked.
   const saveAll = async (afterSave: (isSaved: boolean, hasSentRequest: boolean) => void): Promise<boolean> => {
-    if (isSavingAllRef.current) return false
+    if (isSavingAllRef.current || !editor.validateVersions()) return false
     isSavingAllRef.current = true
     setIsSavingAll(true)
     try {
@@ -207,6 +208,7 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
           tabs,
           selectedTab: selectedTab,
           onTabChange: setSelectedTab,
+          disabledTabs: isLoading ? tabs.map(tab => tab.value).filter(tab => tab !== selectedTab) : [],
           completedTabs,
           tabsWithNoCompletionStatus: ['accessManagement'],
           hasCompletionStatus: true,

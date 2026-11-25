@@ -46,6 +46,20 @@ describe('VersionInfoSection', () => {
     expect(screen.getByLabelText('description')).toBe(screen.getByRole('textbox'))
   })
 
+  it('shows the error of the description below the field', () => {
+    render(<VersionInfoSection {...propsOf({ description: '', descriptionError: 'Description is required' })} />)
+
+    expect(screen.getByRole('textbox')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription('Description is required')
+  })
+
+  it('shows no error of the description without one', () => {
+    render(<VersionInfoSection {...propsOf()} />)
+
+    expect(screen.getByRole('textbox')).toHaveAttribute('aria-invalid', 'false')
+    expect(screen.getByRole('textbox')).not.toHaveAccessibleDescription()
+  })
+
   it('shows the origin only when it is given', () => {
     const { rerender } = render(<VersionInfoSection {...propsOf()} />)
     expect(screen.queryByTestId('versionOrigin')).not.toBeInTheDocument()

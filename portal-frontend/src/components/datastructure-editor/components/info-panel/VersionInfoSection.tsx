@@ -17,14 +17,18 @@ const usageKeyOf = (isInUse: boolean, isInUseByReleased: boolean) => {
   return 'notInUse'
 }
 
+const DESCRIPTION_ERROR_ID = 'version-info-description-error'
+
 // Without a callback the field is read-only.
 export interface VersionInfoSectionProps {
   // Shown only where the page does not name the data structure, like the data source tab.
   datastructureName?: string
   version: string | null
   description: string
+  // Shown below the description, e.g. after a failed save.
+  descriptionError?: string
   status: DatastructureStatusType
-  // The text of the origin, e.g. "Individual".
+  // The text of the origin, e.g. a repository name.
   origin?: string
   isInUse: boolean
   isInUseByReleased: boolean
@@ -43,6 +47,7 @@ export const VersionInfoSection = (props: VersionInfoSectionProps) => {
     datastructureName,
     version,
     description,
+    descriptionError,
     status,
     origin,
     isInUse,
@@ -96,8 +101,15 @@ export const VersionInfoSection = (props: VersionInfoSectionProps) => {
           maxLength={MAX_DESCRIPTION_LENGTH}
           placeholder={t('descriptionPlaceholder')}
           disabled={isDescriptionDisabled}
+          aria-invalid={!!descriptionError}
+          aria-describedby={descriptionError ? DESCRIPTION_ERROR_ID : undefined}
           onChange={event => onDescriptionChange?.(event.target.value)}
         />
+        {descriptionError && (
+          <p id={DESCRIPTION_ERROR_ID} className="text-sm text-destructive">
+            {descriptionError}
+          </p>
+        )}
         <span className="self-end text-xs text-muted-foreground">
           {description.length}/{MAX_DESCRIPTION_LENGTH}
         </span>

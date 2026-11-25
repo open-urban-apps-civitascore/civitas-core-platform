@@ -171,11 +171,12 @@ describe('DatastructureTab', () => {
     expect(screen.queryByText('Sensor')).not.toBeInTheDocument()
   })
 
-  it('shows the origin of the assigned version in the version information', () => {
+  it('shows no origin for an individual version in the version information', () => {
     mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
     renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
 
-    expect(screen.getByTestId('versionOrigin')).toHaveTextContent('origin.INDIVIDUAL')
+    expect(screen.getByTestId('versionInfoSection')).toBeInTheDocument()
+    expect(screen.queryByTestId('versionOrigin')).not.toBeInTheDocument()
   })
 
   it('shows the name of the data structure in the version information', () => {

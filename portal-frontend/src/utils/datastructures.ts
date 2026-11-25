@@ -241,6 +241,15 @@ export const getDatastructureVersionOrigin = (
 export const datastructureVersionOriginLabel = (origin: DatastructureVersionOriginInfo, tVersions: Translate): string =>
   origin.name ?? tVersions(`origin.${origin.kind}`)
 
+// The info panel shows no origin for an individual version.
+export const versionInfoOriginLabel = (
+  origin: DatastructureVersionOriginInfo,
+  tVersions: Translate,
+): string | undefined =>
+  origin.kind === DATASTRUCTURE_VERSION_ORIGINS.INDIVIDUAL
+    ? undefined
+    : datastructureVersionOriginLabel(origin, tVersions)
+
 // The type of a data structure is that of its highest numbered version.
 export const getDatastructureType = (datastructure: Datastructure): DatastructureVersionType => {
   const version = highestNumberedVersion(datastructure.dataStructureVersions)

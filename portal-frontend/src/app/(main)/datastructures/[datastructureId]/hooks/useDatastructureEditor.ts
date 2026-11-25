@@ -74,8 +74,14 @@ interface PreparedVersionSave {
   statusEndpoint: 'release' | 'unrelease' | null
 }
 
+interface InvalidVersionSave {
+  reason: string
+  isDescriptionMissing?: boolean
+}
+
 type VersionSavePreparation =
-  { isValid: true; saves: PreparedVersionSave[] } | { isValid: false; versionId: string; label: string; reason: string }
+  | { isValid: true; saves: PreparedVersionSave[] }
+  | ({ isValid: false; versionId: string; label: string } & InvalidVersionSave)
 
 const CONTENT_FIELDS: DirtyField[] = ['model', 'modelName', 'description']
 
@@ -151,6 +157,8 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   const [isDraftBlockedNoticeOpen, setIsDraftBlockedNoticeOpen] = useState(false)
   const [isSavingVersions, setIsSavingVersions] = useState(false)
   const [pendingServerIds, setPendingServerIds] = useState<Set<string>>(new Set())
+  // Versions whose last save failed on the missing description.
+  const [missingDescriptionIds, setMissingDescriptionIds] = useState<Set<string>>(new Set())
   const isSaving = useRef(false)
   const isSaveInProgress = isSavingVersions || isSaveLocked
 
@@ -283,12 +291,22 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     [savedMetadata, markFieldClean, markSessionDirty],
   )
 
+  const clearMissingDescription = useCallback((versionId: string) => {
+    setMissingDescriptionIds(previous => {
+      if (!previous.has(versionId)) return previous
+      const next = new Set(previous)
+      next.delete(versionId)
+      return next
+    })
+  }, [])
+
   const setDescription = useCallback(
     (versionId: string, description: string) => {
       if (isSaveInProgress || !findLoadedSession(versionId)) return
       updateMetadata(versionId, 'description', description)
+      clearMissingDescription(versionId)
     },
-    [findLoadedSession, isSaveInProgress, updateMetadata],
+    [clearMissingDescription, findLoadedSession, isSaveInProgress, updateMetadata],
   )
 
   const setStatus = useCallback(
@@ -299,8 +317,9 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
         return
       }
       updateMetadata(versionId, 'status', status)
+      clearMissingDescription(versionId)
     },
-    [findLoadedSession, isSaveInProgress, summaryById, updateMetadata],
+    [clearMissingDescription, findLoadedSession, isSaveInProgress, summaryById, updateMetadata],
   )
 
   // The first label no unsaved new tab carries.
@@ -392,13 +411,16 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     [findLoadedSession, getVersionMetadata, isNewVersion, loadedVersions, summaryById],
   )
 
-  const prepareSave = (session: LoadedDiagramSession): PreparedVersionSave | { reason: string } => {
+  const prepareSave = (session: LoadedDiagramSession): PreparedVersionSave | InvalidVersionSave => {
     const values = getVersionFormData(session.id)
     if (!values) return { reason: tCommon('errors.unexpectedError') }
     const { status } = getVersionMetadata(session.id)
     const isDraft = status === DATASTRUCTURE_STATUS_TYPES.DRAFT
     const parsed = parseDatastructureVersionFormData(values, isDraft)
-    if (!parsed.success) return { reason: tCommon('errors.formInvalid') }
+    if (!parsed.success) {
+      const isDescriptionMissing = parsed.error.issues.some(issue => issue.path[0] === 'description')
+      return { reason: tCommon('errors.formInvalid'), isDescriptionMissing }
+    }
     const shouldPatch = CONTENT_FIELDS.some(field => session.dirtyFields.has(field))
     if (shouldPatch && isVersionAvailable(session.id)) return { reason: tVersions('messages.isAvailableModelHint') }
     const isUnreleasing = isVersionAvailable(session.id) && isDraft
@@ -437,9 +459,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     for (const session of sessions) {
       if (!isLoadedSession(session) || !session.isDirty) continue
       const prepared = prepareSave(session)
-      if ('reason' in prepared) {
-        return { isValid: false, versionId: session.id, label: session.name, reason: prepared.reason }
-      }
+      if ('reason' in prepared) return { isValid: false, versionId: session.id, label: session.name, ...prepared }
       saves.push(prepared)
     }
     return { isValid: true, saves }
@@ -531,12 +551,26 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     }
   }
 
+  const reportInvalidVersion = (preparation: Extract<VersionSavePreparation, { isValid: false }>) => {
+    toast.error(tVersions('errors.versionNotSaved', { version: preparation.label, reason: preparation.reason }))
+    if (preparation.isDescriptionMissing) {
+      setMissingDescriptionIds(previous => new Set(previous).add(preparation.versionId))
+    }
+    switchToSession(preparation.versionId)
+  }
+
+  // Shows the reason of the first invalid version. Sends no request.
+  const validateVersions = (): boolean => {
+    const preparation = prepareVersionSaves()
+    if (!preparation.isValid) reportInvalidVersion(preparation)
+    return preparation.isValid
+  }
+
   const saveAllVersions = async (): Promise<SaveAllVersionsResult> => {
     if (isSaving.current) return { isSaved: false, hasSentRequest: false }
     const preparation = prepareVersionSaves()
     if (!preparation.isValid) {
-      toast.error(tVersions('errors.versionNotSaved', { version: preparation.label, reason: preparation.reason }))
-      switchToSession(preparation.versionId)
+      reportInvalidVersion(preparation)
       return { isSaved: false, hasSentRequest: false }
     }
     if (preparation.saves.length === 0) return { isSaved: true, hasSentRequest: false }
@@ -568,7 +602,11 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
       }
     }
     setMetadata(savedMetadata)
+    setMissingDescriptionIds(new Set())
   }
+
+  const getDescriptionError = (versionId: string): string | undefined =>
+    missingDescriptionIds.has(versionId) ? tCommon('errors.descriptionRequired') : undefined
 
   return {
     sessionManager,
@@ -594,8 +632,10 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     isVersionAvailable,
     isModelReadOnly,
     isStatusReadOnly,
+    validateVersions,
     saveAllVersions,
     resetAllVersions,
+    getDescriptionError,
     isSavingVersions,
     isSaveInProgress,
   }

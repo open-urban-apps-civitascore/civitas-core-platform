@@ -49,10 +49,14 @@ export const useDatastructure = ({ datastructure, assignedGroups, initialAssignm
   const searchParams = useSearchParams()
   const [selectedTab, setSelectedTabState] = useState(() => initialTab(searchParams))
 
-  const setSelectedTab = useCallback((tab: DatastructureTab) => {
-    setSelectedTabState(tab)
-    replaceSearchParam(QUERY_PARAMS.tabValue, tab)
-  }, [])
+  const setSelectedTab = useCallback(
+    (tab: DatastructureTab) => {
+      if (tab === selectedTab) return
+      setSelectedTabState(tab)
+      replaceSearchParam(QUERY_PARAMS.tabValue, tab)
+    },
+    [selectedTab],
+  )
 
   const defaultValues = useMemo<DatastructureFormData>(
     () => mapDatastructureApiToFormData(datastructure),

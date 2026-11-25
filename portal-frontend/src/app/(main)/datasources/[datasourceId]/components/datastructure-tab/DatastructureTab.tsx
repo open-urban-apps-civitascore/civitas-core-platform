@@ -12,11 +12,7 @@ import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructureVersion } from '@/types/datastructures'
-import {
-  buildSessionFromVersion,
-  datastructureVersionOriginLabel,
-  getDatastructureVersionOrigin,
-} from '@/utils/datastructures'
+import { buildSessionFromVersion, getDatastructureVersionOrigin, versionInfoOriginLabel } from '@/utils/datastructures'
 
 import { DataModelImportModal } from './DataModelImportModal'
 
@@ -99,7 +95,7 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
         version: datastructureVersion.version,
         description: datastructureVersion.description ?? '',
         status: datastructureVersion.dataStructureVersionStatus,
-        origin: datastructureVersionOriginLabel(getDatastructureVersionOrigin(datastructureVersion), tVersions),
+        origin: versionInfoOriginLabel(getDatastructureVersionOrigin(datastructureVersion), tVersions),
         isInUse: datastructureVersion.inUse ?? false,
         isInUseByReleased: datastructureVersion.inUseByReleased ?? false,
       }

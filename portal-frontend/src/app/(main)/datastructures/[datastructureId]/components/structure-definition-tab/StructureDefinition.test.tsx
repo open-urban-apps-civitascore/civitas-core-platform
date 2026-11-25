@@ -545,6 +545,26 @@ describe('StructureDefinition', () => {
       expect(panel().getByRole('textbox')).toHaveValue('First')
     })
 
+    it('shows no origin for an individual version', async () => {
+      renderStructureDefinition(releasedVersions())
+      await showLoadedVersion()
+
+      expect(panel().getByText('2.0.0')).toBeInTheDocument()
+      expect(panel().queryByTestId('versionOrigin')).not.toBeInTheDocument()
+    })
+
+    it('shows the missing description at the field after a failed save', async () => {
+      renderStructureDefinition()
+      await showLoadedVersion()
+      act(() => latestEditor.setStatus('v2', DATASTRUCTURE_STATUS_TYPES.AVAILABLE))
+
+      await act(async () => void (await latestEditor.saveAllVersions()))
+
+      expect(panel().getByRole('textbox')).toHaveAccessibleDescription('errors.descriptionRequired')
+      fireEvent.change(panel().getByRole('textbox'), { target: { value: 'Changed' } })
+      expect(panel().getByRole('textbox')).not.toHaveAccessibleDescription()
+    })
+
     it('locks the description while the version loads, for a released version and while the save is locked', async () => {
       const { unmount } = renderStructureDefinition(releasedVersions())
       expect(panel().getByRole('textbox')).toBeDisabled()

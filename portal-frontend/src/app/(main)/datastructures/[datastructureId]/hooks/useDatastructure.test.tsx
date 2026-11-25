@@ -83,6 +83,17 @@ describe('useDatastructure', () => {
     expect(result.current.selectedTab).toBe(tab)
   })
 
+  it('writes nothing when the active tab is chosen again', () => {
+    window.history.replaceState(null, '', '/datastructures/structure-1')
+    const { result } = setup()
+    const replaceState = vi.spyOn(window.history, 'replaceState')
+
+    act(() => result.current.setSelectedTab(result.current.selectedTab))
+
+    expect(replaceState).not.toHaveBeenCalled()
+    replaceState.mockRestore()
+  })
+
   it('writes the chosen tab into the URL and keeps the other parameters', () => {
     window.history.replaceState(null, '', '/datastructures/structure-1?mode=edit&version=v1')
     const { result } = setup()
