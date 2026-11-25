@@ -267,7 +267,7 @@ const buildClassSchema = (
  * (which those resolvers would not unescape), pointer-special characters are kept out of the keys
  * themselves, making every emitted ref a valid JSON Pointer for standard tooling too.
  */
-export const assignDefKeys = (elements: DatastructureElement[]): Map<string, string> => {
+export const assignDefKeys = (elements: Pick<DatastructureElement, 'id' | 'name'>[]): Map<string, string> => {
   const defKeyById = new Map<string, string>()
   const usedKeys = new Set<string>()
   for (const element of elements) {
@@ -295,6 +295,9 @@ export class SchemaExportError extends Error {
   }
 }
 
+export const elementsOf = (diagram: DatastructureDiagram): DatastructureElement[] =>
+  (diagram.nodes ?? []).map(node => node.data?.element).filter((e): e is DatastructureElement => !!e)
+
 /**
  * Main export function - converts a DatastructureDiagram into a JSON Schema document.
  *
@@ -303,7 +306,7 @@ export class SchemaExportError extends Error {
  *   the same name — callers surface this as a validation message instead of persisting a guessed schema
  */
 export const exportToJsonSchema = (diagram: DatastructureDiagram): JsonSchemaObject => {
-  const elements = (diagram.nodes ?? []).map(node => node.data?.element).filter((e): e is DatastructureElement => !!e)
+  const elements = elementsOf(diagram)
 
   const classDefKeyById = assignDefKeys(elements)
 

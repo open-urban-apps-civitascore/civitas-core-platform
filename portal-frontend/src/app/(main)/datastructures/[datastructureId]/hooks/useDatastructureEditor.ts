@@ -427,8 +427,8 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     if (!isUnreleasing && hasInvalidNamesInDiagram(session.diagram.nodes)) {
       return { reason: tEditor('nameValidation.invalidNames') }
     }
-    const styles = session.diagram.nodes.length > 0 ? session.diagram : null
-    const builtModel = buildValidatedVersionModel(styles)
+    const diagram = session.diagram.nodes.length > 0 ? session.diagram : null
+    const builtModel = buildValidatedVersionModel(diagram)
     if (!builtModel.success) {
       return {
         reason:
@@ -443,8 +443,9 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
       label: session.name,
       payload: mapDatastructureVersionFormToApiData(
         parsed.data,
-        styles,
+        diagram,
         builtModel.model,
+        builtModel.styles,
         loadedVersions[session.id]?.importedStructureUrns ?? [],
       ),
       isNew: isNewVersion(session.id),

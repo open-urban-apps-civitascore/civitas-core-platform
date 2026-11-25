@@ -3,17 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DataStructureDraftSchema } from '@/generated/core'
 
 import type { DatastructureDiagram } from '../types/diagram'
-import type { ClassElement } from '../types/elements'
 import {
-  buildDiagramExport,
   buildDiagramFileName,
-  cleanDiagramForExport,
   DiagramImportError,
   downloadDiagramFile,
   MAX_IMPORT_FILE_SIZE_BYTES,
   readImportFile,
 } from './diagramFileService'
-import { SchemaExportError } from './jsonSchemaExportService'
+import { exportToJsonSchema, SchemaExportError } from './jsonSchemaExportService'
 
 describe('diagramFileService', () => {
   const sampleDiagram: DatastructureDiagram = {
@@ -70,82 +67,13 @@ describe('diagramFileService', () => {
     })
   })
 
-  describe('cleanDiagramForExport', () => {
-    it('removes transient and editor-only fields from diagram, nodes and edges', () => {
-      const dirtyDiagram: DatastructureDiagram = {
-        ...sampleDiagram,
-        nodes: [
-          {
-            ...sampleDiagram.nodes[0],
-            data: {
-              ...sampleDiagram.nodes[0].data,
-              isSelected: true,
-              isDirty: true,
-            },
-            measured: { width: 120, height: 80 },
-            selected: true,
-            dragging: false,
-            style: { background: '#fff' },
-            dragHandle: '.node-header',
-          } as unknown as (typeof sampleDiagram.nodes)[0],
-        ],
-        edges: [
-          {
-            id: 'edge-1',
-            type: 'composition',
-            source: 'node-1',
-            target: 'node-1',
-            selected: true,
-            data: {
-              relationship: {
-                id: 'rel-1',
-                type: 'composition',
-                source: 'node-1',
-                target: 'node-1',
-              },
-              isSelected: true,
-              isDirty: true,
-            },
-          } as unknown as (typeof sampleDiagram.edges)[0],
-        ],
-      }
-
-      const cleaned = cleanDiagramForExport(dirtyDiagram)
-
-      expect(cleaned.lastModified).toBeUndefined()
-      expect(cleaned.isDirty).toBeUndefined()
-
-      const cleanedNode = (cleaned.nodes as Record<string, unknown>[])[0]
-      expect(cleanedNode.measured).toBeUndefined()
-      expect(cleanedNode.selected).toBeUndefined()
-      expect(cleanedNode.dragging).toBeUndefined()
-      expect(cleanedNode.style).toBeUndefined()
-      expect(cleanedNode.dragHandle).toBeUndefined()
-
-      const cleanedNodeData = cleanedNode.data as Record<string, unknown>
-      expect(cleanedNodeData.isSelected).toBeUndefined()
-      expect(cleanedNodeData.isDirty).toBeUndefined()
-      expect(cleanedNodeData.label).toBe('RootClass')
-
-      const cleanedEdge = (cleaned.edges as Record<string, unknown>[])[0]
-      expect(cleanedEdge.selected).toBeUndefined()
-      const cleanedEdgeData = cleanedEdge.data as Record<string, unknown>
-      expect(cleanedEdgeData.isSelected).toBeUndefined()
-      expect(cleanedEdgeData.isDirty).toBeUndefined()
-    })
-  })
-
-  describe('buildDiagramExport', () => {
-    it('builds a CORE DataStructure draft with x-ui-styles', () => {
-      const exported = buildDiagramExport(sampleDiagram)
+  describe('exportToJsonSchema', () => {
+    it('builds a CORE DataStructure draft that holds only the JSON Schema', () => {
+      const exported = exportToJsonSchema(sampleDiagram)
 
       expect(exported.$schema).toBe('https://json-schema.org/draft/2020-12/schema')
-      expect(exported['x-ui-styles']).toBeDefined()
-
-      const styles = exported['x-ui-styles'] as Record<string, unknown>
-      expect(styles.id).toBe('diagram-1')
-      expect(styles.nodes).toHaveLength(1)
-
+      expect(exported['x-ui-styles']).toBeUndefined()
+      expect(JSON.stringify(exported)).not.toContain('"position"')
       expect(DataStructureDraftSchema.safeParse(exported).success).toBe(true)
     })
 
@@ -207,7 +135,7 @@ describe('diagramFileService', () => {
         isDirty: false,
       }
 
-      expect(() => buildDiagramExport(cycleDiagram)).toThrow(SchemaExportError)
+      expect(() => exportToJsonSchema(cycleDiagram)).toThrow(SchemaExportError)
     })
   })
 
@@ -292,184 +220,104 @@ describe('diagramFileService', () => {
       })
     })
 
-    it('derives the diagram from the model when the document was never drawn', async () => {
-      // A structure from the API, from a Data source or from a sink port carries no layout. Refusing
-      // it would leave the modeller nothing to work with; the model says what the classes are.
-      const exportedDoc = buildDiagramExport(sampleDiagram)
-      const { 'x-ui-styles': _styles, ...docWithoutStyles } = exportedDoc
-
-      const file = new File([JSON.stringify(docWithoutStyles)], 'no-styles.json', { type: 'application/json' })
+    it('builds the diagram from the JSON Schema and places the elements automatically', async () => {
+      const exportedDoc = exportToJsonSchema(sampleDiagram)
+      const file = new File([JSON.stringify(exportedDoc)], 'no-styles.json', { type: 'application/json' })
 
       const { diagram, document } = await readImportFile(file)
+
       expect(diagram.nodes.map(node => node.data.element.name)).toEqual(['RootClass'])
       expect(diagram.isDirty).toBe(true)
-      expect(document).toEqual(docWithoutStyles)
+      expect(document).toEqual(exportedDoc)
     })
 
-    it('keeps the handles of an edge through export and import', async () => {
-      const part = {
-        ...sampleDiagram.nodes[0],
-        id: 'node-2',
-        data: {
-          element: { id: 'node-2', name: 'Part', type: 'class', attributes: [], operations: [] },
-          label: 'Part',
-        },
-      } as DatastructureDiagram['nodes'][number]
-      const withEdge: DatastructureDiagram = {
-        ...sampleDiagram,
-        nodes: [...sampleDiagram.nodes, part],
-        edges: [
+    it('ignores x-ui-styles of an old file, also with invalid content', async () => {
+      const exportedDoc = exportToJsonSchema(sampleDiagram)
+      const oldStyles = [
+        { id: 'x', name: 'Other', nodes: [{ id: 'orphan', position: { x: 1, y: 2 } }], edges: [{ id: 'e' }] },
+        'not an object',
+        { nodes: 'broken' },
+      ]
+
+      for (const styles of oldStyles) {
+        const file = new File([JSON.stringify({ ...exportedDoc, 'x-ui-styles': styles })], 'old.json', {
+          type: 'application/json',
+        })
+
+        const diagram = (await readImportFile(file)).diagram
+
+        expect(diagram.nodes.map(node => node.data.element.name)).toEqual(['RootClass'])
+        expect(diagram.edges).toEqual([])
+        expect(diagram.importedStructures).toBeUndefined()
+      }
+    })
+
+    it('builds the model from the JSON Schema when old x-ui-styles disagree with it', async () => {
+      const exportedDoc = exportToJsonSchema(sampleDiagram)
+      const oldStyles = {
+        id: 'old',
+        name: 'Old Name',
+        nodes: [
           {
-            id: 'edge-1',
-            type: 'composition',
-            source: 'node-2',
-            target: 'node-1',
-            sourceHandle: 'left',
-            targetHandle: 'right',
-            data: { relationship: { id: 'rel-1', type: 'composition', source: 'node-2', target: 'node-1' } },
+            id: 'node-1',
+            type: 'class',
+            position: { x: 999, y: 999 },
+            data: { element: { id: 'node-1', name: 'Renamed', type: 'class', attributes: [], operations: [] } },
           },
         ],
+        edges: [],
+        viewport: { x: 5, y: 5, zoom: 3 },
+        importedStructures: [{ urn: 'urn:core:platform:civitas:datastructure:frost:x:1.0.0', name: 'Pin' }],
       }
-      const file = new File([JSON.stringify(buildDiagramExport(withEdge))], 'handles.json', {
+      const file = new File([JSON.stringify({ ...exportedDoc, 'x-ui-styles': oldStyles })], 'old.json', {
         type: 'application/json',
       })
 
-      const { diagram } = await readImportFile(file)
+      const withoutStyles = new File([JSON.stringify(exportedDoc)], 'plain.json', { type: 'application/json' })
 
-      expect(diagram.edges[0]).toMatchObject({ sourceHandle: 'left', targetHandle: 'right' })
+      const diagram = (await readImportFile(file)).diagram
+
+      expect(diagram.nodes.map(node => node.data.element.name)).toEqual(['RootClass'])
+      expect(diagram.nodes[0].position).toEqual((await readImportFile(withoutStyles)).diagram.nodes[0].position)
+      expect(diagram.viewport).toBeUndefined()
+      expect(diagram.importedStructures).toBeUndefined()
     })
 
-    it('keeps the pins of the published structures through export and import', async () => {
-      const pins = [
-        {
-          urn: 'urn:core:platform:civitas:datastructure:frost:9cc6ed95-0f8b-8ace-ab6e-83cdee87b3dd:1.0.0',
-          name: 'ThingTree',
-        },
-      ]
-      const exportedDoc = buildDiagramExport({ ...sampleDiagram, importedStructures: pins })
-      const file = new File([JSON.stringify(exportedDoc)], 'pinned.json', { type: 'application/json' })
-
-      const { diagram } = await readImportFile(file)
-
-      expect(diagram.importedStructures).toEqual(pins)
-    })
-
-    it('rejects with INVALID_DIAGRAM_SCHEMA when x-ui-styles contains orphan edges', async () => {
-      const exportedDoc = buildDiagramExport(sampleDiagram)
-      const corruptedDoc = {
-        ...exportedDoc,
-        'x-ui-styles': {
-          ...(exportedDoc['x-ui-styles'] as Record<string, unknown>),
-          edges: [
-            {
-              id: 'edge-orphan',
-              type: 'composition',
-              source: 'non-existent-source',
-              target: 'non-existent-target',
-            },
-          ],
-        },
-      }
-
-      const file = new File([JSON.stringify(corruptedDoc)], 'corrupted.json', { type: 'application/json' })
-
-      await expect(readImportFile(file)).rejects.toMatchObject({
-        name: 'DiagramImportError',
-        code: 'INVALID_DIAGRAM_SCHEMA',
+    it('gives the imported diagram a new id and marks it dirty', async () => {
+      const file = new File([JSON.stringify(exportToJsonSchema(sampleDiagram))], 'valid-structure.json', {
+        type: 'application/json',
       })
-    })
-
-    it('rejects with INVALID_DIAGRAM_SCHEMA when x-ui-styles has multiple root elements', async () => {
-      const exportedDoc = buildDiagramExport(sampleDiagram)
-      const styles = exportedDoc['x-ui-styles'] as Record<string, unknown>
-      const multiRootDoc = {
-        ...exportedDoc,
-        'x-ui-styles': {
-          ...styles,
-          nodes: [
-            sampleDiagram.nodes[0],
-            {
-              ...sampleDiagram.nodes[0],
-              id: 'node-2',
-              data: {
-                ...sampleDiagram.nodes[0].data,
-                element: {
-                  ...sampleDiagram.nodes[0].data.element,
-                  id: 'node-2',
-                  name: 'SecondRoot',
-                  isRoot: true,
-                },
-              },
-            },
-          ],
-        },
-      }
-
-      const file = new File([JSON.stringify(multiRootDoc)], 'multi-root.json', { type: 'application/json' })
-
-      await expect(readImportFile(file)).rejects.toMatchObject({
-        name: 'DiagramImportError',
-        code: 'INVALID_DIAGRAM_SCHEMA',
-      })
-    })
-
-    it('successfully imports a valid diagram document and normalizes state', async () => {
-      const exportedDoc = buildDiagramExport(sampleDiagram)
-      const file = new File([JSON.stringify(exportedDoc)], 'valid-structure.json', { type: 'application/json' })
 
       const imported = (await readImportFile(file)).diagram
 
-      expect(imported.id).toBeDefined()
       expect(imported.id).not.toBe(sampleDiagram.id)
-      expect(imported.name).toBe('Sample Diagram')
-      expect(imported.nodes).toHaveLength(1)
-      expect(imported.nodes[0].id).toBe('node-1')
-      expect(imported.nodes[0].position).toEqual({ x: 50, y: 100 })
-      expect(imported.nodes[0].data.element.name).toBe('RootClass')
       expect(imported.nodes[0].data.label).toBe('RootClass')
       expect(imported.isDirty).toBe(true)
       expect(imported.lastModified).toBeInstanceOf(Date)
     })
 
-    it('falls back to doc title or filename when diagram name is empty', async () => {
-      const exportedDoc = buildDiagramExport(sampleDiagram)
-      const styles = exportedDoc['x-ui-styles'] as Record<string, unknown>
-      const docWithTitleFallback = {
-        ...exportedDoc,
-        title: 'Title From Doc',
-        'x-ui-styles': {
-          ...styles,
-          name: '',
-        },
-      }
+    it('names the diagram after the document title, else after the file name', async () => {
+      const exportedDoc = exportToJsonSchema(sampleDiagram)
 
-      const file1 = new File([JSON.stringify(docWithTitleFallback)], 'ignored-filename.json', {
+      const withTitle = new File([JSON.stringify({ ...exportedDoc, title: 'Title From Doc' })], 'ignored.json', {
         type: 'application/json',
       })
-      const imported1 = (await readImportFile(file1)).diagram
-      expect(imported1.name).toBe('Title From Doc')
+      expect((await readImportFile(withTitle)).diagram.name).toBe('Title From Doc')
 
-      const docWithFilenameFallback = {
-        ...exportedDoc,
-        title: undefined,
-        'x-ui-styles': {
-          ...styles,
-          name: '  ',
+      const withoutTitle = new File(
+        [JSON.stringify({ ...exportedDoc, title: undefined })],
+        'Emergency_Contact_Model.json',
+        {
+          type: 'application/json',
         },
-      }
-
-      const file2 = new File([JSON.stringify(docWithFilenameFallback)], 'Emergency_Contact_Model.json', {
-        type: 'application/json',
-      })
-      const imported2 = (await readImportFile(file2)).diagram
-      expect(imported2.name).toBe('Emergency_Contact_Model')
+      )
+      expect((await readImportFile(withoutTitle)).diagram.name).toBe('Emergency_Contact_Model')
     })
 
-    it('performs a complete roundtrip (buildDiagramExport -> readImportFile)', async () => {
+    it('gives the same model after an export, an import and an export again', async () => {
       const complexDiagram: DatastructureDiagram = {
         id: 'diagram-roundtrip',
         name: 'School Model',
-        description: 'Comprehensive school model for roundtrip test',
         nodes: [
           {
             id: 'node-school',
@@ -526,37 +374,16 @@ describe('diagramFileService', () => {
         lastModified: new Date('2026-09-01T08:00:00Z'),
         isDirty: false,
       }
-
-      const exported = buildDiagramExport(complexDiagram)
-
+      const exported = exportToJsonSchema(complexDiagram)
       const file = new File([JSON.stringify(exported, null, 2)], 'SchoolStructure-1.0.0.json', {
         type: 'application/json',
       })
 
       const reimported = (await readImportFile(file)).diagram
 
-      expect(reimported.id).toBeDefined()
-      expect(reimported.id).not.toBe(complexDiagram.id)
-      expect(reimported.name).toBe('School Model')
-      expect(reimported.description).toBe('Comprehensive school model for roundtrip test')
-      expect(reimported.viewport).toEqual({ x: 15, y: 25, zoom: 1.25 })
-      expect(reimported.isDirty).toBe(true)
-
-      expect(reimported.nodes).toHaveLength(2)
-      expect(reimported.nodes[0].id).toBe('node-school')
-      expect(reimported.nodes[0].position).toEqual({ x: 120, y: 80 })
-      expect(reimported.nodes[0].data.element.name).toBe('School')
-      expect(reimported.nodes[0].data.element.isRoot).toBe(true)
-      expect((reimported.nodes[0].data.element as ClassElement).attributes).toHaveLength(2)
-
-      expect(reimported.nodes[1].id).toBe('node-classroom')
-      expect(reimported.nodes[1].position).toEqual({ x: 420, y: 220 })
-      expect(reimported.nodes[1].data.element.name).toBe('Classroom')
-
+      expect(exportToJsonSchema(reimported)).toEqual(exported)
+      expect(reimported.nodes.map(node => node.data.element.name).sort()).toEqual(['Classroom', 'School'])
       expect(reimported.edges).toHaveLength(1)
-      expect(reimported.edges[0].id).toBe('edge-school-classroom')
-      expect(reimported.edges[0].source).toBe('node-classroom')
-      expect(reimported.edges[0].target).toBe('node-school')
       expect(reimported.edges[0].data.relationship.type).toBe('composition')
     })
   })

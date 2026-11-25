@@ -2,44 +2,38 @@
  * Model Upload Service
  *
  * Builds the payload for saving data structure models to the backend.
- *
- * Separates concerns:
- * - styles: React Flow config (viewport + node positions) for frontend reload
- * - model: JSON Schema document (without layout info)
+ * - styles: node positions by `$defs` member key
+ * - model: JSON Schema document
  */
 
-import type { DatastructureDiagram } from '../types/diagram'
-import { exportToJsonSchema } from './jsonSchemaExportService'
+import type { DatastructureStyles } from '@/types/datastructures'
 
-export interface DatastructureModelStylesPayload {
-  viewport?: { x: number; y: number; zoom: number }
-  nodePositions: Record<string, { x: number; y: number }>
-}
+import type { DatastructureDiagram } from '../types/diagram'
+import { assignDefKeys, elementsOf, exportToJsonSchema } from './jsonSchemaExportService'
 
 export interface DatastructureModelPayload {
   name: string
   description: string
-  styles: DatastructureModelStylesPayload
+  styles: DatastructureStyles
   model: Record<string, unknown>
 }
 
-/**
- * Builds the complete DatastructureModelPayload for backend API submission.
- *
- * @param diagram - The diagram with nodes, edges, and viewport
- * @returns The payload ready to be sent to the backend
- */
-export const buildDatastructureModelPayload = (diagram: DatastructureDiagram): DatastructureModelPayload => {
-  // 1. Extract styles (viewport + node positions for reload)
-  const styles: DatastructureModelStylesPayload = {
-    viewport: diagram.viewport,
-    nodePositions: Object.fromEntries(diagram.nodes.map(node => [node.id, node.position])),
+const nodePositionsByKey = (diagram: DatastructureDiagram): DatastructureStyles['nodePositions'] => {
+  const keyById = assignDefKeys(elementsOf(diagram))
+  const positions: DatastructureStyles['nodePositions'] = {}
+  for (const node of diagram.nodes) {
+    const key = node.data?.element ? keyById.get(node.data.element.id) : undefined
+    if (key !== undefined) positions[key] = node.position
   }
+  return positions
+}
 
-  // 2. Build the JSON Schema model (without layout info - styles are stored separately)
+export const buildDatastructureModelPayload = (diagram: DatastructureDiagram): DatastructureModelPayload => {
+  const styles: DatastructureStyles = {
+    nodePositions: nodePositionsByKey(diagram),
+  }
   const model = exportToJsonSchema(diagram)
 
-  // 3. Assemble payload
   return {
     name: diagram.name,
     description: '-',

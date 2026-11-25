@@ -7,8 +7,7 @@ import type { ConfigField, PortDef, TransformDef } from '@/components/node-edito
 import { buildRegistry } from '@/components/node-editor/types'
 
 import type { ConversionOp, OpNode, TransformOp, ValueNode } from '../_types'
-import { NUMERIC_SUBTYPES } from '../_types'
-import { GEOMETRY, PRIMITIVE } from '../schema/adapter'
+import { GEOMETRY, NUMERIC_SUBTYPES, PRIMITIVE } from '../_types'
 
 /** A registry entry: the single source of truth for a node's ports, config and compiled op. */
 export interface MappingTransformDef extends TransformDef {
@@ -90,13 +89,12 @@ export const LITERAL_DEFAULT_TYPE = 'String'
 
 /**
  * The attribute type of a saved Literal node. A mapping saved before a type was retired still names it,
- * and the node reads it as the type that replaced it, as the structure editor does.
+ * and the node reads it as the type that replaced it.
  */
 export const literalTypeOf = (valueType?: string): string => readStoredType(valueType ?? LITERAL_DEFAULT_TYPE)
 
 /**
  * Given an attribute type name, returns the output PortDef for a literal node.
- * Reuses adapter.ts's GEOMETRY set and PRIMITIVE map — single source of truth.
  * Geometries are first-class typed ports: their `dataType` is the concrete
  * geometry name (e.g. 'Point') so Point vs Polygon is matched by exact type;
  * other primitives → scalar port with the matching subtype.
