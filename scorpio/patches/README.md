@@ -51,9 +51,9 @@ default tenant (no header) stays in the schema `public`.
 
 | File | Change |
 |---|---|
-| `ConnectionManager` | In schema mode: `CREATE SCHEMA IF NOT EXISTS` instead of `CREATE DATABASE` (a parallel create by another instance counts as success). All named tenants share one pool of the configured database, without a cache of prepared statements (a cached plan keeps the row types of its schema): each use sets `search_path TO <schema>,public` on the connection, and the statements run as upstream, each in its own transaction. One pool for each tenant would need connections in the number of tenants. The first access of a tenant creates and migrates its schema once (parallel requests share it), with Flyway on a worker thread and a JDBC data source that is closed afterwards. A schema with the last migration of the default tenant needs no Flyway run, so the start stays fast with many tenants. The table `tenant` keeps the schema name in `database_name`. Database mode is unchanged |
+| `ConnectionManager` | In schema mode: `CREATE SCHEMA IF NOT EXISTS` instead of `CREATE DATABASE` (a parallel create by another instance counts as success). All named tenants share one pool of the configured database, without a cache of prepared statements (a cached plan keeps the row types of its schema): each use checks that the schema still has the migration it had when the tenant became ready and sets the `search_path` `<schema>,public` on the connection, in one statement, and the statements run as upstream, each in its own transaction. When the check fails, Scorpio forgets the tenant and uses it once more as on its first access. One pool for each tenant would need connections in the number of tenants. The first access of a tenant creates and migrates its schema once (parallel requests share it), with Flyway on a worker thread and a JDBC data source that is closed afterwards. A schema with the last migration of the default tenant needs no Flyway run, so the start stays fast with many tenants. The table `tenant` keeps the schema name in `database_name`. Database mode is unchanged |
 | `CivitasTenantSchema` (new) | Schema name: `ngb_` and the first 16 bytes of the SHA-256 of the tenant name. Upstream uses `String.hashCode()`, so two tenant names with the same hash code (for example `Aa` and `BB`) would share one database. Resource provider for Flyway that replaces `public.` in the migrations with the tenant schema (the migrations name the Scorpio tables and functions with `public.`) |
-| `CivitasTenantSchemaTest` (new) | Plain unit tests: mode, schema name, `search_path`, JDBC URL, rewrite of the migrations |
+| `CivitasTenantSchemaTest` (new) | Plain unit tests: mode, schema name, `search_path` and the check of the schema, JDBC URL, rewrite of the migrations |
 
 Fail closed: the `search_path` of a tenant ends with `public`, because PostGIS is in `public`. An
 object that is missing in the tenant schema would resolve to the object of the default tenant.
@@ -62,12 +62,23 @@ with those of `public` (objects of extensions do not count). When the migration 
 is missing, Scorpio does not use the tenant: at start, Scorpio does not start (tested); when the
 tenant is created at run time, the request fails with an internal error (not tested). Do not create other tables or functions in `public` of the Scorpio database.
 
+Missing schema: PostgreSQL ignores a schema or table in the `search_path` that does not exist, so
+when a tenant schema disappears while Scorpio runs, the statements of the tenant would use the tables
+of the default tenant. Each use of a tenant checks, in the statement that sets the `search_path`, that
+the schema still has the migration it had when the tenant became ready (no additional round trip).
+When the check fails, Scorpio forgets the tenant and handles it as on its first access: it creates and
+migrates the schema, or waits until that is done, without a restart (tested). When the check fails
+also then, the request fails with an internal error. Limits: when the schema disappears while a
+request of the tenant runs, the remaining statements of this request can use the tables of the
+default tenant; changes of the tenant that still wait in the history buffer create the schema again and
+write their history into it, so the new schema can hold history of entities from before the drop; the subscriptions of the tenant stay in the memory of Scorpio and notify until the next restart; the API does not show or delete them.
+
 Rights of the database user (`DBUSER`):
 
 | Mode | Rights |
 |---|---|
 | `database` | `CREATEDB`. The new databases need PostGIS (`CREATE EXTENSION postgis` in every new database: superuser, or PostGIS in `template1`) |
-| `schema` | Owner of the database `DBNAME`, or `CREATE` on it. No `CREATEDB`, no superuser. PostGIS once in `DBNAME` (as for the default tenant). The owner of a schema may drop it: `DROP SCHEMA <schema> CASCADE` and `DELETE FROM tenant WHERE tenant_id = '<tenant>'`. Scorpio has no API to delete a tenant |
+| `schema` | Owner of the database `DBNAME`, or `CREATE` on it. No `CREATEDB`, no superuser. PostGIS once in `DBNAME` (as for the default tenant). Scorpio has no API to delete a tenant. To remove the empty schema of a deleted Dataset, the owner runs in one transaction `DELETE FROM tenant WHERE tenant_id = '<tenant>'`, then `DROP SCHEMA <schema> CASCADE` (the schema name is in `database_name`). A running Scorpio needs no restart: when a request or a scheduled task still reaches the tenant, Scorpio creates a new, empty schema; drop it the same way |
 
 For example (as the administrator of the database server):
 

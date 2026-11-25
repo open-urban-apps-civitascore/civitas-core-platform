@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Checks of the broker image, run by run.sh in a container on the network of the test stack:
 #   checks.sh before   all checks; leaves a subscription for the restart
+#   checks.sh dropped  drops and damages tenant schemas while Scorpio runs (psql as the database administrator)
 #   checks.sh after    after the restart of Scorpio: the subscription still notifies
-# Each tenant stands for one Dataset (the gateway sets NGSILD-Tenant from the route).
+# Each tenant stands for one Dataset (the gateway sets NGSILD-Tenant from the route). The empty tenant ""
+# is the default tenant (no header), which no client reaches through the gateway.
 set -uo pipefail
 
-PHASE=${1:?before or after}
+PHASE=${1:?before, dropped or after}
 RUN=${RUN_ID:?}
 SCORPIO=http://scorpio:9090
 WIREMOCK=http://wiremock:8080
@@ -18,10 +20,25 @@ TENANT_A="image-test-a-$RUN"
 TENANT_B="image-test-b-$RUN"
 TENANT_PAGES="image-test-pages-$RUN"
 TENANT_HISTORY="image-test-history-$RUN"
+TENANT_DROP="image-test-drop-$RUN"
+TENANT_DROP_WRITE="image-test-drop-write-$RUN"
+TENANT_DROP_HISTORY="image-test-drop-history-$RUN"
+TENANT_HALF="image-test-half-$RUN"
 SUB="urn:ngsi-ld:Subscription:image-test-$RUN"
 WATCHED="urn:ngsi-ld:ParkingSpot:watched-$RUN"
 FAILURES=0
 MARKERS=0
+
+# sql <psql arguments>: the database of Scorpio, as the administrator (PG* variables of docker-compose.yml).
+sql() { psql -qtA -v ON_ERROR_STOP=1 "$@"; }
+schema_of() { # schema_of <tenant>: the schema of the tenant (patch 0002)
+    printf 'ngb_%s' "$(printf '%s' "$1" | sha256sum | cut -c1-32)"
+}
+schema_count() { # schema_count <tenant>...: how many of the schemas of the tenants exist
+    local names=() t
+    for t in "$@"; do names+=("'$(schema_of "$t")'"); done
+    sql -c "SELECT count(*) FROM pg_namespace WHERE nspname IN ($(IFS=,; echo "${names[*]}"))"
+}
 
 pass() { echo "  PASS  $*"; }
 fail() { echo "  FAIL  $*"; FAILURES=$((FAILURES + 1)); }
@@ -31,8 +48,11 @@ check() { # check <description> <expected> <actual>
 
 # ld <tenant> <method> <path> [body]: NGSI-LD request; prints the status, the body is in /tmp/body.
 ld() {
-    local args=(-s -o /tmp/body -w '%{http_code}' -X "$2" -H "NGSILD-Tenant: $1" -H 'Accept: application/json'
+    local args=(-s -o /tmp/body -w '%{http_code}' -X "$2" -H 'Accept: application/json'
         -H "Link: <$CTX_INTERNAL>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"")
+    if [ -n "$1" ]; then
+        args+=(-H "NGSILD-Tenant: $1")
+    fi
     if [ -n "${4-}" ]; then
         args+=(-H 'Content-Type: application/json' --data "$4")
     fi
@@ -395,6 +415,88 @@ history_attribute_delete() {
     check "the Temporal API shows no instance after deleteAll" "" "$(history "$TENANT_HISTORY" "$id" occupancy)"
 }
 
+dropped_setup() {
+    echo "== Dropped tenant schema: data before the drop"
+    local id="urn:ngsi-ld:ParkingSpot:dropped-$RUN"
+    local tenant
+    check "create of the ID in the default tenant" 201 "$(ld "" POST /entities "$(spot "$id" 9 1)")"
+    for tenant in "$TENANT_DROP" "$TENANT_DROP_WRITE" "$TENANT_DROP_HISTORY" "$TENANT_HALF"; do
+        check "create of the same ID in tenant $tenant" 201 "$(ld "$tenant" POST /entities "$(spot "$id" 1 1)")"
+        flushed "$tenant"
+    done
+    flushed ""
+}
+
+dropped() {
+    echo "== Dropped tenant schema: the running broker uses a new, empty schema"
+    local id="urn:ngsi-ld:ParkingSpot:dropped-$RUN" new="urn:ngsi-ld:ParkingSpot:dropped-new-$RUN" schema got
+    # The schemas disappear, the tenants stay in the table "tenant" (an unexpected loss, not the drop procedure).
+    check "drop the schemas of two tenants" "" \
+        "$(sql -c "DROP SCHEMA $(schema_of "$TENANT_DROP") CASCADE; DROP SCHEMA $(schema_of "$TENANT_DROP_WRITE") CASCADE" 2>&1)"
+    check "the tenant no longer has the entity" 404 "$(ld "$TENANT_DROP" GET "/entities/$id")"
+    check "a query of the tenant finds no entity" "200 0" \
+        "$(code=$(ld "$TENANT_DROP" GET "/entities?type=ParkingSpot"); echo "$code $(jq -r length /tmp/body)")"
+    check "the tenant has no history of the entity" 404 "$(ld "$TENANT_DROP" GET "/temporal/entities/$id")"
+    check "create the same ID again in the tenant" 201 "$(ld "$TENANT_DROP" POST /entities "$(spot "$id" 2 2)")"
+    check "create a new entity in the tenant" 201 "$(ld "$TENANT_DROP" POST /entities "$(spot "$new" 3 3)")"
+    check "the tenant reads its new value" "200 2" "$(current "$TENANT_DROP" "$id")"
+    check "the default tenant keeps its value" "200 9" "$(current "" "$id")"
+    check "the default tenant does not have the new entity" 404 "$(ld "" GET "/entities/$new")"
+    flushed "$TENANT_DROP"
+    check "the history of the tenant holds only the new value" "2" "$(history "$TENANT_DROP" "$id" occupancy)"
+    check "the history of the default tenant holds only its value" "9" "$(history "" "$id" occupancy)"
+
+    echo "== Dropped tenant schema: a batch write is the first use after the drop"
+    # In the default tenant the entity exists, so a batch create there would not answer 201.
+    check "batch create of the same ID in the tenant" 201 \
+        "$(ld "$TENANT_DROP_WRITE" POST /entityOperations/create "[$(spot "$id" 4 4)]")"
+    check "the tenant reads its new value" "200 4" "$(current "$TENANT_DROP_WRITE" "$id")"
+    check "the default tenant keeps its value" "200 9" "$(current "" "$id")"
+    flushed "$TENANT_DROP_WRITE"
+    check "the history of the tenant holds only the new value" "4" "$(history "$TENANT_DROP_WRITE" "$id" occupancy)"
+    check "the broker creates both schemas again" 2 "$(schema_count "$TENANT_DROP" "$TENANT_DROP_WRITE")"
+
+    echo "== Dropped tenant schema: the history write is the first use after the drop"
+    # The drop procedure right after an update, while the update waits in the history buffer (at least 1 s): without
+    # the row in "tenant", no scheduled task of the broker uses the tenant, so the history write is the first use.
+    schema=$(schema_of "$TENANT_DROP_HISTORY")
+    check "update in the tenant" 204 "$(ld "$TENANT_DROP_HISTORY" PATCH "/entities/$id/attrs" "$(occupancy 5 5)")"
+    check "drop the schema while the update waits in the history buffer" "" \
+        "$(sql -c "BEGIN; DELETE FROM tenant WHERE tenant_id = '$TENANT_DROP_HISTORY'; DROP SCHEMA $schema CASCADE; COMMIT" 2>&1)"
+    for _ in $(seq 1 20); do
+        got=$(schema_count "$TENANT_DROP_HISTORY")
+        [ "$got" = 1 ] && break
+        sleep 1
+    done
+    check "the history write creates the schema again, without a request in the tenant" 1 "$got"
+    check "the history of the default tenant holds only its value" "9" "$(history "" "$id" occupancy)"
+
+    echo "== Tenant schema without its last migration: the broker does not use it"
+    # As a schema that another use of the tenant creates again and is still migrating: the history of the migrations
+    # without its last entry, no tables.
+    schema=$(schema_of "$TENANT_HALF")
+    check "replace the schema with a schema that is not migrated to the end" "" "$(sql 2>&1 <<SQL
+BEGIN;
+DELETE FROM tenant WHERE tenant_id = '$TENANT_HALF';
+DROP SCHEMA $schema CASCADE;
+CREATE SCHEMA $schema AUTHORIZATION scorpio;
+CREATE TABLE $schema.flyway_schema_history AS SELECT * FROM public.flyway_schema_history
+    WHERE version IS DISTINCT FROM (SELECT max(version) FROM public.flyway_schema_history WHERE success);
+ALTER TABLE $schema.flyway_schema_history OWNER TO scorpio;
+COMMIT;
+SQL
+)"
+    check "the tenant does not read the entity of the default tenant" 500 "$(ld "$TENANT_HALF" GET "/entities/$id")"
+    check "the default tenant keeps its value" "200 9" "$(current "" "$id")"
+    check "remove the schema, so that the restart does not migrate it" "" "$(sql -c "DROP SCHEMA $schema CASCADE" 2>&1)"
+}
+
+dropped_after_restart() {
+    echo "== Dropped tenant schema: after the restart"
+    check "the tenant keeps the value written after the drop" "200 2" \
+        "$(current "$TENANT_DROP" "urn:ngsi-ld:ParkingSpot:dropped-$RUN")"
+}
+
 wait_ready
 case "$PHASE" in
     before)
@@ -410,9 +512,14 @@ case "$PHASE" in
         history_missing_entity
         history_write_kinds
         history_attribute_delete
+        dropped_setup
+        ;;
+    dropped)
+        dropped
         ;;
     after)
         subscription_after_restart
+        dropped_after_restart
         ;;
     *)
         echo "unknown phase $PHASE"

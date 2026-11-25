@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests the broker image SCORPIO_IMAGE: starts the test stack (docker-compose.yml), runs checks.sh,
-# restarts Scorpio, runs the checks after the restart, and removes the stack.
+# runs the checks of dropped tenant schemas, restarts Scorpio, runs the checks after the
+# restart, and removes the stack.
 #   SCORPIO_IMAGE=<image> ./run.sh
 #   KEEP=true      keeps the stack for a look afterwards
 # The log of Scorpio goes to ../target/image-test-scorpio.log.
@@ -39,6 +40,7 @@ else
     echo "  FAIL  the broker writes the failed batch again entity by entity (no failed batch of 2 entities in the log)"
     rc=1
 fi
+compose run --rm checks dropped || rc=1
 compose restart scorpio
 compose run --rm checks after || rc=1
 exit "$rc"

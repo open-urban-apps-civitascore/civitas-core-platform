@@ -49,7 +49,7 @@ services:
       # behaves like a deployment.
       context: ../../scorpio
     # A new name for each change of scorpio/ (Dockerfile, patches): compose builds a missing image.
-    image: civitas/scorpio:6.0.1-patch9
+    image: civitas/scorpio:6.0.1-patch10
     container_name: civitas-scorpio
     environment:
       DBHOST: civitas-ngsild-db

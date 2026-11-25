@@ -74,3 +74,9 @@ services:
       dockerfile: checks.Dockerfile
     environment:
       RUN_ID: ${RUN_ID:?}
+      # psql of the checks of dropped tenant schemas: the administrator of the database container.
+      PGHOST: db
+      PGUSER: ngb
+      PGPASSWORD: ngb
+      PGDATABASE: ngb
+      PGOPTIONS: "-c client_min_messages=warning"
