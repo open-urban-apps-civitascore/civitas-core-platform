@@ -5,7 +5,15 @@ import { exportToJsonSchema } from '@/components/datastructure-editor/services/j
 import { buildDatastructureModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
 import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import { DataStructureDraftSchema } from '@/generated/core'
-import { cls, datastructureFixtures, diagram, enm, inlinedRootModel, rel } from '@/test-support/datastructureFixtures'
+import {
+  cls,
+  datastructureFixtures,
+  diagram,
+  enm,
+  inlinedRootModel,
+  rel,
+  servedModel,
+} from '@/test-support/datastructureFixtures'
 import type {
   Datastructure,
   DatastructuresListData,
@@ -811,6 +819,16 @@ describe('the exported model survives a save/rehydrate round-trip', () => {
   it.each(datastructureFixtures)('$label exports an equivalent model after rehydration', ({ diagram }) => {
     const { before, after } = roundTrip(diagram)
     expect(after).toEqual(before)
+  })
+
+  it.each(datastructureFixtures)('$label opens from the served model with each element once', ({ diagram }) => {
+    const { model: before } = buildDatastructureModelPayload(diagram)
+    const version = { model: servedModel(diagram), styles: null, modelName: diagram.name } as DatastructureVersion
+
+    const opened = buildSessionFromVersion(version).diagram
+
+    expect(opened.nodes).toHaveLength(diagram.nodes.length)
+    expect(buildDatastructureModelPayload(opened).model).toEqual(before)
   })
 
   const idsOf = (model: Record<string, unknown>) =>

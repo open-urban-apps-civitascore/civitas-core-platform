@@ -310,3 +310,76 @@ export const inlinedRootModel = (diagram: DatastructureDiagram): Record<string, 
   const root = rootName ? ($defs as Record<string, Record<string, unknown>>)[rootName] : {}
   return { ...document, ...root, $defs }
 }
+
+type SchemaObject = Record<string, unknown>
+
+const DEFS_PREFIX = '#/$defs/'
+
+const inlineMembers = (value: unknown, members: Record<string, SchemaObject>, visiting: string[]): unknown => {
+  if (Array.isArray(value)) return value.map(item => inlineMembers(item, members, visiting))
+  if (typeof value !== 'object' || value === null) return value
+  const entry = value as SchemaObject
+  const ref = entry.$ref
+  if (typeof ref === 'string' && ref.startsWith(DEFS_PREFIX) && Object.keys(entry).length === 1) {
+    const key = ref.slice(DEFS_PREFIX.length)
+    return visiting.includes(key) ? entry : inlineMembers(members[key], members, [...visiting, key])
+  }
+  return Object.fromEntries(Object.entries(entry).map(([name, item]) => [name, inlineMembers(item, members, visiting)]))
+}
+
+/** The model the backend serves for a saved version: members carry an `$id` and are inlined everywhere. */
+export const servedModel = (diagram: DatastructureDiagram): Record<string, unknown> => {
+  const { $ref, $defs, ...document } = exportToJsonSchema(diagram)
+  const members = Object.fromEntries(
+    Object.entries(($defs ?? {}) as Record<string, SchemaObject>).map(([key, member]) => [
+      key,
+      { $id: `urn:test:element:${key}`, ...member },
+    ]),
+  )
+  const servedDefs = Object.fromEntries(
+    Object.entries(members).map(([key, member]) => [key, inlineMembers(member, members, [key])]),
+  )
+  const rootKey = typeof $ref === 'string' ? $ref.slice(DEFS_PREFIX.length) : undefined
+  const root = rootKey ? (servedDefs[rootKey] as SchemaObject) : {}
+  return { ...root, ...document, $defs: servedDefs }
+}
+
+/** A served version with a root class and one part. The document copies the root under the data structure title. */
+export const servedRootWithPart: Record<string, unknown> = {
+  $id: 'urn:test:datastructure:struct',
+  title: 'Untitled Diagram',
+  type: 'object',
+  properties: {
+    name: { type: 'string' },
+    neueKlasse2: {
+      $id: 'urn:test:element:NeueKlasse2',
+      type: 'object',
+      title: 'NeueKlasse2',
+      properties: { label: { type: 'string' } },
+    },
+  },
+  required: ['name'],
+  $defs: {
+    NeueKlasse: {
+      $id: 'urn:test:element:NeueKlasse',
+      type: 'object',
+      title: 'NeueKlasse',
+      properties: {
+        name: { type: 'string' },
+        neueKlasse2: {
+          $id: 'urn:test:element:NeueKlasse2',
+          type: 'object',
+          title: 'NeueKlasse2',
+          properties: { label: { type: 'string' } },
+        },
+      },
+      required: ['name'],
+    },
+    NeueKlasse2: {
+      $id: 'urn:test:element:NeueKlasse2',
+      type: 'object',
+      title: 'NeueKlasse2',
+      properties: { label: { type: 'string' } },
+    },
+  },
+}

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { servedModel, servedRootWithPart } from '@/test-support/datastructureFixtures'
+
 import type { DatastructureDiagram, DatastructureNode } from '../types/diagram'
 import type { DatastructureElement } from '../types/elements'
 import { exportToJsonSchema } from './jsonSchemaExportService'
@@ -508,5 +510,259 @@ describe('diagramFromJsonSchema — styles', () => {
 
   it('sets no viewport without styles', () => {
     expect(diagramFromJsonSchema(document).viewport).toBeUndefined()
+  })
+})
+
+describe('importFromJsonSchema — the served model', () => {
+  const attribute = (id: string, name: string) => ({
+    id,
+    name,
+    type: 'String' as const,
+    multiplicity: '1..1',
+  })
+
+  const importServed = (source: DatastructureDiagram) => {
+    const served = servedModel(source)
+    return { served, imported: importFromJsonSchema(served), diagram: diagramFromJsonSchema(served, source.name) }
+  }
+
+  const expectSameModel = (source: DatastructureDiagram) => {
+    const { diagram: imported } = importServed(source)
+    expect(imported.nodes).toHaveLength(source.nodes.length)
+    expect(exportToJsonSchema(imported)).toEqual(exportToJsonSchema(source))
+  }
+
+  it('reads a root with one part once each', () => {
+    expectSameModel(
+      diagram(
+        [
+          { id: 'e1', name: 'NeueKlasse', type: 'class', attributes: [attribute('a1', 'name')], operations: [] },
+          { id: 'e2', name: 'NeueKlasse2', type: 'class', attributes: [attribute('a2', 'label')], operations: [] },
+        ],
+        [composition('e2', 'e1', '1..1')],
+      ),
+    )
+  })
+
+  it('reads an array of parts', () => {
+    expectSameModel(
+      diagram(
+        [
+          { id: 'e1', name: 'Thing', type: 'class', attributes: [], operations: [] },
+          { id: 'e2', name: 'Datastream', type: 'class', attributes: [attribute('a1', 'name')], operations: [] },
+        ],
+        [composition('e2', 'e1', '1..*', 'datastreams')],
+      ),
+    )
+  })
+
+  it('reads an enumeration as the type of a part', () => {
+    expectSameModel(
+      diagram(
+        [
+          { id: 'e1', name: 'Station', type: 'class', attributes: [], operations: [] },
+          {
+            id: 'e2',
+            name: 'Quality',
+            type: 'enumeration',
+            literals: [
+              { id: 'l1', name: 'good' },
+              { id: 'l2', name: 'bad' },
+            ],
+          },
+        ],
+        [composition('e2', 'e1', '1..1')],
+      ),
+    )
+  })
+
+  it('reads inheritance of a root that inherits', () => {
+    expectSameModel(
+      diagram(
+        [
+          { id: 'e1', name: 'Reading', type: 'class', attributes: [attribute('a1', 'unit')], operations: [] },
+          { id: 'e2', name: 'Measurement', type: 'class', attributes: [attribute('a2', 'result')], operations: [] },
+        ],
+        [inheritance('e1', 'e2')],
+      ),
+    )
+  })
+
+  it('reads inheritance of a part', () => {
+    expectSameModel(
+      diagram(
+        [
+          { id: 'e1', name: 'Station', type: 'class', attributes: [], operations: [] },
+          { id: 'e2', name: 'Reading', type: 'class', attributes: [attribute('a1', 'unit')], operations: [] },
+          { id: 'e3', name: 'Measurement', type: 'class', attributes: [attribute('a2', 'result')], operations: [] },
+        ],
+        [composition('e2', 'e1', '1..*', 'readings'), inheritance('e2', 'e3')],
+      ),
+    )
+  })
+
+  it('marks the member that the document copies as the root', () => {
+    const { imported } = importServed(
+      diagram(
+        [
+          { id: 'e1', name: 'Station', type: 'class', attributes: [attribute('a1', 'code')], operations: [] },
+          { id: 'e2', name: 'Reading', type: 'class', attributes: [attribute('a2', 'value')], operations: [] },
+        ],
+        [composition('e2', 'e1', '1..1')],
+      ),
+    )
+
+    const root = imported.nodes.find(candidate => candidate.data.element.id === imported.rootElementId)
+
+    expect(root?.data.element.name).toBe('Station')
+  })
+
+  it('keeps the member key of the root', () => {
+    const { imported } = importServed(
+      diagram([{ id: 'e1', name: 'Station', type: 'class', attributes: [attribute('a1', 'code')], operations: [] }]),
+    )
+
+    expect(imported.keyByElementId.get(imported.rootElementId as string)).toBe('Station')
+  })
+
+  it('reads a served root with one part as two classes', () => {
+    const { nodes, rootElementId, keyByElementId } = importFromJsonSchema(servedRootWithPart)
+
+    expect(nodes.map(candidate => candidate.data.element.name)).toEqual(['NeueKlasse', 'NeueKlasse2'])
+    expect(keyByElementId.get(rootElementId as string)).toBe('NeueKlasse')
+  })
+
+  it('matches the root when the document inlines a parent that the member references', () => {
+    const base = { $id: 'urn:base', type: 'object', title: 'Base', properties: { id: { type: 'string' } } }
+    const own = { type: 'object', properties: { unit: { type: 'string' } } }
+    const document = {
+      title: 'Struct',
+      allOf: [base, own],
+      $defs: { Reading: { $id: 'urn:reading', title: 'Reading', allOf: [{ $ref: 'urn:base' }, own] }, Base: base },
+    }
+
+    const { nodes, edges, rootElementId, keyByElementId } = importFromJsonSchema(document)
+
+    expect(nodes).toHaveLength(2)
+    expect(edges.map(edge => edge.type)).toEqual(['inheritance'])
+    expect(keyByElementId.get(rootElementId as string)).toBe('Reading')
+  })
+
+  it('reads the form that references classes by their URN', () => {
+    const document = {
+      title: 'Struct',
+      $ref: 'urn:test:element:Station',
+      $defs: {
+        Station: {
+          $id: 'urn:test:element:Station',
+          title: 'Station',
+          type: 'object',
+          properties: { reading: { $ref: 'urn:test:element:Reading' } },
+        },
+        Reading: {
+          $id: 'urn:test:element:Reading',
+          title: 'Reading',
+          allOf: [
+            { $ref: 'urn:test:element:Measurement' },
+            { type: 'object', properties: { unit: { type: 'string' } } },
+          ],
+        },
+        Measurement: {
+          $id: 'urn:test:element:Measurement',
+          title: 'Measurement',
+          type: 'object',
+          properties: { result: { type: 'number' } },
+        },
+      },
+    }
+
+    const { nodes, edges, rootElementId, keyByElementId } = importFromJsonSchema(document)
+
+    expect(nodes).toHaveLength(3)
+    expect(edges.map(edge => edge.type).sort()).toEqual(['composition', 'inheritance'])
+    expect(keyByElementId.get(rootElementId as string)).toBe('Station')
+  })
+
+  describe('classes of equal content', () => {
+    const member = (id: string) => ({ $id: id, type: 'object', properties: { name: { type: 'string' } } })
+    const rootKeyOfDocument = (document: JsonSchemaObject): string | undefined => {
+      const { rootElementId, keyByElementId } = importFromJsonSchema(document)
+      return rootElementId ? keyByElementId.get(rootElementId) : undefined
+    }
+
+    it('takes the first one as the root', () => {
+      const document = {
+        title: 'Struct',
+        properties: { name: { type: 'string' } },
+        $defs: { A: member('urn:a'), B: member('urn:b') },
+      }
+
+      expect(rootKeyOfDocument(document)).toBe('A')
+      expect(importFromJsonSchema(document).nodes).toHaveLength(2)
+    })
+
+    it('does not take one that another class references', () => {
+      const document = {
+        title: 'Struct',
+        properties: { name: { type: 'string' } },
+        $defs: {
+          A: member('urn:a'),
+          B: member('urn:b'),
+          C: { $id: 'urn:c', type: 'object', properties: { owner: member('urn:a'), other: { type: 'string' } } },
+        },
+      }
+
+      expect(rootKeyOfDocument(document)).toBe('B')
+      expect(importFromJsonSchema(document).nodes).toHaveLength(3)
+    })
+
+    it('takes a class that references itself as the root', () => {
+      const node = {
+        $id: 'urn:node',
+        type: 'object',
+        properties: { children: { type: 'array', items: { $id: 'urn:node', type: 'object' } } },
+      }
+      const document = { title: 'Struct', properties: node.properties, $defs: { Node: node } }
+
+      const { nodes, rootElementId, keyByElementId } = importFromJsonSchema(document)
+
+      expect(nodes).toHaveLength(1)
+      expect(keyByElementId.get(rootElementId as string)).toBe('Node')
+    })
+
+    it('does not take an enumeration', () => {
+      const document = {
+        title: 'Struct',
+        properties: {},
+        $defs: { Quality: { $id: 'urn:q', enum: ['good'] }, Empty: { $id: 'urn:e', type: 'object', properties: {} } },
+      }
+
+      expect(rootKeyOfDocument(document)).toBe('Empty')
+    })
+  })
+
+  it('still lifts an inline object whose id is no member', () => {
+    const document = {
+      title: 'Struct',
+      $ref: '#/$defs/Station',
+      $defs: {
+        Station: {
+          type: 'object',
+          properties: { site: { $id: 'urn:other', type: 'object', properties: { name: { type: 'string' } } } },
+        },
+      },
+    }
+
+    expect(importFromJsonSchema(document).nodes).toHaveLength(2)
+  })
+
+  it('still builds a class from a document that no member copies', () => {
+    const document = {
+      title: 'Record',
+      properties: { name: { type: 'string' } },
+      $defs: { Other: { $id: 'urn:o', type: 'object', properties: { size: { type: 'number' } } } },
+    }
+
+    expect(importFromJsonSchema(document).nodes).toHaveLength(2)
   })
 })
