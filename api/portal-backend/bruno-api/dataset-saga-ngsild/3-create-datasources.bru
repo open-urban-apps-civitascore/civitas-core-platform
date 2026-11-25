@@ -61,6 +61,8 @@ script:pre-request {
     }), [201], `source ${name}`);
     const released = must(await api('post', `/datasources/${s.id}/release`), [200], `release of ${name}`);
     bru.setVar(`ngsild${key}DataSourceId`, s.id);
+    // Pipelines name an API call by the id the server gave it.
+    (s.connector.apiCalls || []).forEach(c => bru.setVar(`ngsildApiCall_${key}_${c.name.replace(/[^A-Za-z0-9]/g, "_")}`, c.id));
     bru.setVar(`ngsild${key}DataSourceUrn`, released.configurationUrn.split(':').slice(0, 7).join(':') + ':latest');
   };
   await source('Raw', 'NGSI-LD saga records', bru.getVar('ngsildRawVersionId'),

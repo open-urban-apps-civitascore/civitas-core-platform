@@ -54,7 +54,7 @@ script:pre-request {
     const nodes = [
       { id: 'start', kind: 'start', label: 'Start' },
       { id: 'cron', kind: 'cron', label: 'CRON', cronExpression: '0/10 * * * * ?' },
-      { id: 'source', kind: 'source', label: 'Source', sourceRef: bru.getVar(`ngsild${sourceKey}DataSourceUrn`), apiCallName: apiCall },
+      { id: 'source', kind: 'source', label: 'Source', sourceRef: bru.getVar(`ngsild${sourceKey}DataSourceUrn`), apiCallId: bru.getVar(`ngsildApiCall_${sourceKey}_${apiCall.replace(/[^A-Za-z0-9]/g, "_")}`) },
     ];
     if (mapping) nodes.push({ id: 'mapping', kind: 'mapping', label: 'Mapping', mappingRef: mapping });
     nodes.push({ id: 'sink', kind: 'sink', label: 'Sink', sinkRef: bru.getVar(`ngsild${sinkKey}SinkUrn`) });
