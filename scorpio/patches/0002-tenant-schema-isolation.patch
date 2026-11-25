@@ -244,7 +244,7 @@ index 0000000..66910e3
 +	}
 +}
 diff --git a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
-index 64cf838..8232bdc 100644
+index 64cf838..9ec75a7 100644
 --- a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
 +++ b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
 @@ -6,7 +6,9 @@ import java.time.Duration;
@@ -358,7 +358,7 @@ index 64cf838..8232bdc 100644
  		PgPool client;
  		if (tenant == null) {
  			client = pgClient;
-@@ -213,6 +263,95 @@ public class ConnectionManager {
+@@ -213,6 +263,102 @@ public class ConnectionManager {
  		}
  	}
  
@@ -399,9 +399,16 @@ index 64cf838..8232bdc 100644
 +						: Uni.createFrom().failure(new MissingTenantSchema(schema)));
 +	}
 +
-+	// invalid_schema_name or undefined_table: the schema or its migration history does not exist.
++	// CIVITAS/CORE: SQLSTATE codes of PostgreSQL.
++	private static final String UNIQUE_VIOLATION = "23505";
++	private static final String DUPLICATE_SCHEMA = "42P06";
++	private static final String INVALID_SCHEMA_NAME = "3F000";
++	private static final String UNDEFINED_TABLE = "42P01";
++
++	// The schema or its migration history does not exist.
 +	private static boolean isMissing(Throwable e) {
-+		return e instanceof PgException pg && ("3F000".equals(pg.getSqlState()) || "42P01".equals(pg.getSqlState()));
++		return e instanceof PgException pg
++				&& (INVALID_SCHEMA_NAME.equals(pg.getSqlState()) || UNDEFINED_TABLE.equals(pg.getSqlState()));
 +	}
 +
 +	// CIVITAS/CORE, schema mode: a tenant schema that is ready, with its last migration.
@@ -437,8 +444,8 @@ index 64cf838..8232bdc 100644
 +	// The last migration of a ready tenant schema: each use checks that the schema still has it.
 +	private Uni<TenantSchema> lastMigration(String schema) {
 +		return pgClient.preparedQuery("SELECT max(version) FROM " + CivitasTenantSchema.requireSafe(schema)
-+				+ ".flyway_schema_history WHERE success").execute().onItem().transform(rows -> new TenantSchema(schema,
-+						CivitasTenantSchema.requireVersion(rows.iterator().next().getString(0))));
++				+ ".flyway_schema_history WHERE success").execute().onItem()
++				.transform(rows -> new TenantSchema(schema, rows.iterator().next().getString(0)));
 +	}
 +
 +	// True when the tenant schema has the last successful migration of the default tenant.
@@ -454,7 +461,7 @@ index 64cf838..8232bdc 100644
  	private Uni<PgPool> getTenant(String tenant, boolean createDB) {
  		return determineTargetDataSource(tenant, createDB).onItem().transform(Unchecked.function(finalDataBase -> {
  			PoolOptions options = new PoolOptions();
-@@ -239,9 +378,15 @@ public class ConnectionManager {
+@@ -239,9 +385,15 @@ public class ConnectionManager {
  	}
  
  	private Uni<String> createDataSourceForTenantId(String tenantidvalue, boolean createDB) {
@@ -472,7 +479,7 @@ index 64cf838..8232bdc 100644
  					AgroalDataSourceConfigurationSupplier configuration = new AgroalDataSourceConfigurationSupplier()
  							.dataSourceImplementation(DataSourceImplementation.AGROAL).metricsEnabled(false)
  							.connectionPoolConfiguration(
-@@ -251,6 +396,21 @@ public class ConnectionManager {
+@@ -251,6 +403,21 @@ public class ConnectionManager {
  													.principal(new NamePrincipal(username))
  													.credential(new SimplePassword(password))));
  					AgroalDataSource agroaldataSource = AgroalDataSource.from(configuration);
@@ -494,7 +501,7 @@ index 64cf838..8232bdc 100644
  					flywayMigrate(agroaldataSource);
  
  					// Uni.createFrom().item(() -> {
-@@ -274,6 +434,9 @@ public class ConnectionManager {
+@@ -274,6 +441,9 @@ public class ConnectionManager {
  	}
  
  	public Uni<String> findDataBaseNameByTenantId(String tenant, boolean create) {
@@ -504,7 +511,7 @@ index 64cf838..8232bdc 100644
  		String databasename = "ngb" + tenant.hashCode();
  		String databasenameWithoutHash = "ngb" + tenant;
  		return pgClient.preparedQuery("SELECT datname FROM pg_database where datname = $1 OR datname = $2")
-@@ -301,6 +464,30 @@ public class ConnectionManager {
+@@ -301,6 +471,30 @@ public class ConnectionManager {
  				});
  	}
  
@@ -526,16 +533,16 @@ index 64cf838..8232bdc 100644
 +				});
 +	}
 +
-+	// unique_violation (pg_namespace) or duplicate_schema: the schema exists.
++	// The schema exists (a parallel create can fail on the unique index of pg_namespace).
 +	private static boolean isDuplicateSchema(Throwable e) {
 +		return e instanceof PgException pg
-+				&& ("23505".equals(pg.getSqlState()) || "42P06".equals(pg.getSqlState()));
++				&& (UNIQUE_VIOLATION.equals(pg.getSqlState()) || DUPLICATE_SCHEMA.equals(pg.getSqlState()));
 +	}
 +
  	private Uni<Void> storeTenantdata(String tenantidvalue, String databasename) {
  		return pgClient.preparedQuery(
  				"INSERT INTO tenant (tenant_id, database_name) VALUES ($1, $2) ON CONFLICT(tenant_id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id")
-@@ -329,4 +516,29 @@ public class ConnectionManager {
+@@ -329,4 +523,29 @@ public class ConnectionManager {
  		return true;
  	}
  

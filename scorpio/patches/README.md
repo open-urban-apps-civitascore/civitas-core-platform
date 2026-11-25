@@ -70,14 +70,15 @@ When the check fails, Scorpio forgets the tenant and handles it as on its first 
 migrates the schema, or waits until that is done, without a restart (tested). When the check fails
 also then, the request fails with an internal error. Limits: when the schema disappears while a
 request of the tenant runs, the remaining statements of this request can use the tables of the
-default tenant; the subscriptions of the tenant stay in the memory of Scorpio until the next restart.
+default tenant; changes of the tenant that still wait in the history buffer create the schema again and
+write their history into it, so the new schema can hold history of entities from before the drop; the subscriptions of the tenant stay in the memory of Scorpio and notify until the next restart; the API does not show or delete them.
 
 Rights of the database user (`DBUSER`):
 
 | Mode | Rights |
 |---|---|
 | `database` | `CREATEDB`. The new databases need PostGIS (`CREATE EXTENSION postgis` in every new database: superuser, or PostGIS in `template1`) |
-| `schema` | Owner of the database `DBNAME`, or `CREATE` on it. No `CREATEDB`, no superuser. PostGIS once in `DBNAME` (as for the default tenant). Scorpio has no API to delete a tenant: the empty schema of a deleted Dataset stays |
+| `schema` | Owner of the database `DBNAME`, or `CREATE` on it. No `CREATEDB`, no superuser. PostGIS once in `DBNAME` (as for the default tenant). Scorpio has no API to delete a tenant. To remove the empty schema of a deleted Dataset, the owner runs in one transaction `DELETE FROM tenant WHERE tenant_id = '<tenant>'`, then `DROP SCHEMA <schema> CASCADE` (the schema name is in `database_name`). A running Scorpio needs no restart: when a request or a scheduled task still reaches the tenant, Scorpio creates a new, empty schema; drop it the same way |
 
 For example (as the administrator of the database server):
 

@@ -11,10 +11,10 @@ lost is logged at WARN. A flush that runs longer than 60 s is logged at WARN.
 Applies to the source of Scorpio (BSD-3-Clause), commit 59675831, after patches 0001 to 0004.
 ---
 diff --git a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
-index 8232bdc..ce92596 100644
+index 9ec75a7..3fc5794 100644
 --- a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
 +++ b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
-@@ -319,6 +319,17 @@ public class ConnectionManager {
+@@ -326,6 +326,17 @@ public class ConnectionManager {
  		}
  	}
  

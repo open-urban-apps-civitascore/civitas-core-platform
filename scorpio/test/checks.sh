@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks of the broker image, run by run.sh in a container on the network of the test stack:
 #   checks.sh before   all checks; leaves a subscription for the restart
-#   checks.sh dropped  after run.sh dropped the schemas of TENANT_DROP and TENANT_DROP_WRITE while Scorpio runs
+#   checks.sh dropped  drops and damages tenant schemas while Scorpio runs (psql as the database administrator)
 #   checks.sh after    after the restart of Scorpio: the subscription still notifies
 # Each tenant stands for one Dataset (the gateway sets NGSILD-Tenant from the route). The empty tenant ""
 # is the default tenant (no header), which no client reaches through the gateway.
@@ -22,10 +22,23 @@ TENANT_PAGES="image-test-pages-$RUN"
 TENANT_HISTORY="image-test-history-$RUN"
 TENANT_DROP="image-test-drop-$RUN"
 TENANT_DROP_WRITE="image-test-drop-write-$RUN"
+TENANT_DROP_HISTORY="image-test-drop-history-$RUN"
+TENANT_HALF="image-test-half-$RUN"
 SUB="urn:ngsi-ld:Subscription:image-test-$RUN"
 WATCHED="urn:ngsi-ld:ParkingSpot:watched-$RUN"
 FAILURES=0
 MARKERS=0
+
+# sql <psql arguments>: the database of Scorpio, as the administrator (PG* variables of docker-compose.yml).
+sql() { psql -qtA -v ON_ERROR_STOP=1 "$@"; }
+schema_of() { # schema_of <tenant>: the schema of the tenant (patch 0002)
+    printf 'ngb_%s' "$(printf '%s' "$1" | sha256sum | cut -c1-32)"
+}
+schema_count() { # schema_count <tenant>...: how many of the schemas of the tenants exist
+    local names=() t
+    for t in "$@"; do names+=("'$(schema_of "$t")'"); done
+    sql -c "SELECT count(*) FROM pg_namespace WHERE nspname IN ($(IFS=,; echo "${names[*]}"))"
+}
 
 pass() { echo "  PASS  $*"; }
 fail() { echo "  FAIL  $*"; FAILURES=$((FAILURES + 1)); }
@@ -405,18 +418,21 @@ history_attribute_delete() {
 dropped_setup() {
     echo "== Dropped tenant schema: data before the drop"
     local id="urn:ngsi-ld:ParkingSpot:dropped-$RUN"
-    check "create in the tenant whose schema run.sh drops" 201 "$(ld "$TENANT_DROP" POST /entities "$(spot "$id" 1 1)")"
-    check "create of the same ID in the default tenant" 201 "$(ld "" POST /entities "$(spot "$id" 9 1)")"
-    check "create in the second tenant whose schema run.sh drops" 201 \
-        "$(ld "$TENANT_DROP_WRITE" POST /entities "$(spot "$id" 1 1)")"
-    flushed "$TENANT_DROP"
-    flushed "$TENANT_DROP_WRITE"
+    local tenant
+    check "create of the ID in the default tenant" 201 "$(ld "" POST /entities "$(spot "$id" 9 1)")"
+    for tenant in "$TENANT_DROP" "$TENANT_DROP_WRITE" "$TENANT_DROP_HISTORY" "$TENANT_HALF"; do
+        check "create of the same ID in tenant $tenant" 201 "$(ld "$tenant" POST /entities "$(spot "$id" 1 1)")"
+        flushed "$tenant"
+    done
     flushed ""
 }
 
 dropped() {
     echo "== Dropped tenant schema: the running broker uses a new, empty schema"
-    local id="urn:ngsi-ld:ParkingSpot:dropped-$RUN" new="urn:ngsi-ld:ParkingSpot:dropped-new-$RUN"
+    local id="urn:ngsi-ld:ParkingSpot:dropped-$RUN" new="urn:ngsi-ld:ParkingSpot:dropped-new-$RUN" schema got
+    # The schemas disappear, the tenants stay in the table "tenant" (an unexpected loss, not the drop procedure).
+    check "drop the schemas of two tenants" "" \
+        "$(sql -c "DROP SCHEMA $(schema_of "$TENANT_DROP") CASCADE; DROP SCHEMA $(schema_of "$TENANT_DROP_WRITE") CASCADE" 2>&1)"
     check "the tenant no longer has the entity" 404 "$(ld "$TENANT_DROP" GET "/entities/$id")"
     check "a query of the tenant finds no entity" "200 0" \
         "$(code=$(ld "$TENANT_DROP" GET "/entities?type=ParkingSpot"); echo "$code $(jq -r length /tmp/body)")"
@@ -438,6 +454,41 @@ dropped() {
     check "the default tenant keeps its value" "200 9" "$(current "" "$id")"
     flushed "$TENANT_DROP_WRITE"
     check "the history of the tenant holds only the new value" "4" "$(history "$TENANT_DROP_WRITE" "$id" occupancy)"
+    check "the broker creates both schemas again" 2 "$(schema_count "$TENANT_DROP" "$TENANT_DROP_WRITE")"
+
+    echo "== Dropped tenant schema: the history write is the first use after the drop"
+    # The drop procedure right after an update, while the update waits in the history buffer (at least 1 s): without
+    # the row in "tenant", no scheduled task of the broker uses the tenant, so the history write is the first use.
+    schema=$(schema_of "$TENANT_DROP_HISTORY")
+    check "update in the tenant" 204 "$(ld "$TENANT_DROP_HISTORY" PATCH "/entities/$id/attrs" "$(occupancy 5 5)")"
+    check "drop the schema while the update waits in the history buffer" "" \
+        "$(sql -c "BEGIN; DELETE FROM tenant WHERE tenant_id = '$TENANT_DROP_HISTORY'; DROP SCHEMA $schema CASCADE; COMMIT" 2>&1)"
+    for _ in $(seq 1 20); do
+        got=$(schema_count "$TENANT_DROP_HISTORY")
+        [ "$got" = 1 ] && break
+        sleep 1
+    done
+    check "the history write creates the schema again, without a request in the tenant" 1 "$got"
+    check "the history of the default tenant holds only its value" "9" "$(history "" "$id" occupancy)"
+
+    echo "== Tenant schema without its last migration: the broker does not use it"
+    # As a schema that another use of the tenant creates again and is still migrating: the history of the migrations
+    # without its last entry, no tables.
+    schema=$(schema_of "$TENANT_HALF")
+    check "replace the schema with a schema that is not migrated to the end" "" "$(sql 2>&1 <<SQL
+BEGIN;
+DELETE FROM tenant WHERE tenant_id = '$TENANT_HALF';
+DROP SCHEMA $schema CASCADE;
+CREATE SCHEMA $schema AUTHORIZATION scorpio;
+CREATE TABLE $schema.flyway_schema_history AS SELECT * FROM public.flyway_schema_history
+    WHERE version IS DISTINCT FROM (SELECT max(version) FROM public.flyway_schema_history WHERE success);
+ALTER TABLE $schema.flyway_schema_history OWNER TO scorpio;
+COMMIT;
+SQL
+)"
+    check "the tenant does not read the entity of the default tenant" 500 "$(ld "$TENANT_HALF" GET "/entities/$id")"
+    check "the default tenant keeps its value" "200 9" "$(current "" "$id")"
+    check "remove the schema, so that the restart does not migrate it" "" "$(sql -c "DROP SCHEMA $schema CASCADE" 2>&1)"
 }
 
 dropped_after_restart() {

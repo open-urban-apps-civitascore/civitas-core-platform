@@ -166,7 +166,7 @@ and its children 300–305.
   need a login; there are no anonymous writes (Decision log).
 - A generic write gateway for all APIs.
 - Deleting the empty schema of a deleted Dataset. Scorpio has no API to delete a
-  tenant (section 8).
+  tenant; the Operator can drop it (section 8).
 
 ### Work items
 
@@ -855,7 +855,9 @@ Feature: NGSI-LD API for Datasets, lean variant
   installed once in the schema `public`. Do not create other tables or
   functions in `public` of this database: a tenant schema must have the same
   objects as `public` (patch 0002).
-- A deleted Dataset leaves an empty schema `ngb_<hash>` in the database.
+- A deleted Dataset leaves an empty schema `ngb_<hash>`. To remove it, the
+  Operator deletes its row from the table `tenant` and drops the schema, in one
+  transaction (`scorpio/patches/README.md`).
 - Switching NGSI-LD off does not delete NGSI-LD data. To remove it, delete the
   NGSI-LD Datasets before switching off, or drop the broker database after
   switching off. Datasets can still be unreleased and deleted when NGSI-LD is
