@@ -23,7 +23,7 @@ import {
   downloadDiagramFile,
   readImportFile,
 } from '../../services/diagramFileService'
-import { DEFAULT_DIAGRAM_NAME, diagramReducer, withSideHandles } from '../../services/diagramService'
+import { DEFAULT_DIAGRAM_NAME, withSideHandles } from '../../services/diagramService'
 import { SchemaExportError } from '../../services/jsonSchemaExportService'
 import { SchemaImportError } from '../../services/jsonSchemaImportService'
 import { rootFailureMessage } from '../../services/rootFailureMessage'
@@ -151,8 +151,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     (sessionId: string, payload: MergeStructurePayload) => {
       const session = getLoadedSession(sessionId)
       if (!session || isCurrentlyReadOnly.current) return false
-      const mergedDiagram = diagramReducer(session.diagram, { type: 'MERGE_STRUCTURE', payload })
-      sessionManager.updateSessionDiagram(sessionId, mergedDiagram)
+      sessionManager.applyDiagramAction(sessionId, { type: 'MERGE_STRUCTURE', payload })
       sessionManager.markSessionDirty(sessionId, 'model')
       return true
     },

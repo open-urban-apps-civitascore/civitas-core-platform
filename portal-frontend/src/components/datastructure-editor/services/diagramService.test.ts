@@ -5,6 +5,7 @@ import type { DatastructureDiagram, DatastructureNode } from '../types/diagram'
 import type { DatastructureElement, ElementType } from '../types/elements'
 import { classifyStructuralEdge } from './containment'
 import {
+  canRetypeEdge,
   canReverseEdge,
   diagramReducer,
   getOutgoingRelationships,
@@ -158,6 +159,44 @@ describe('a relation of an element to itself', () => {
 
   it('cannot be reversed', () => {
     expect(canReverseEdge(state, selfEdge('composition'))).toBe(false)
+  })
+})
+
+describe('a relation that would duplicate another one', () => {
+  const edgeBetween = (id: string, source: string, target: string, type = 'composition') =>
+    ({
+      id,
+      source,
+      target,
+      data: { relationship: { id: `r-${id}`, type, source, target } },
+    }) as unknown as DatastructureDiagram['edges'][number]
+  // Station contains Sensor, and Sensor contains Station.
+  const state = {
+    ...diagram([typedNode('Station', 'class'), typedNode('Sensor', 'class')]),
+    edges: [edgeBetween('e1', 'Sensor', 'Station'), edgeBetween('e2', 'Station', 'Sensor')],
+  }
+
+  it('cannot be swapped onto the other one', () => {
+    expect(canReverseEdge(state, state.edges[1])).toBe(false)
+  })
+
+  it('can be swapped when no other relation runs that way', () => {
+    const single = { ...state, edges: [state.edges[1]] }
+
+    expect(canReverseEdge(single, state.edges[1])).toBe(true)
+  })
+
+  it('cannot get a type that reverses it onto the other one', () => {
+    const inheritance = edgeBetween('e3', 'Station', 'Sensor', 'inheritance')
+    const withInheritance = { ...state, edges: [state.edges[0], inheritance] }
+
+    expect(canRetypeEdge(withInheritance, inheritance, 'composition')).toBe(false)
+  })
+
+  it('can get a type that reverses it when no other relation runs that way', () => {
+    const inheritance = edgeBetween('e3', 'Station', 'Sensor', 'inheritance')
+
+    expect(canRetypeEdge({ ...state, edges: [inheritance] }, inheritance, 'composition')).toBe(true)
   })
 })
 

@@ -71,7 +71,7 @@ const useStandardStructureLoader = (): StandardStructureImport => {
         importedStructures: result.importedStructures,
       })
       if (!isMerged) {
-        if (!isReadOnly) toast.warning(t('targetGone'))
+        toast.warning(t('targetReadOnly'))
         return
       }
       // The view moves to the loaded classes in the next frame.
@@ -87,7 +87,7 @@ const useStandardStructureLoader = (): StandardStructureImport => {
       }
       toast.success(t('loaded'))
     },
-    [activeSessionId, getSessionDiagram, isReadOnly, mergeStructureIntoSession, fitView, t],
+    [activeSessionId, getSessionDiagram, mergeStructureIntoSession, fitView, t],
   )
 
   useEffect(() => {

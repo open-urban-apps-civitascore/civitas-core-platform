@@ -11,6 +11,7 @@ interface NodeExpansionContextType {
   isBranchCollapsed: (containerId: string) => boolean
   areAllBranchesCollapsed: (containerIds: string[]) => boolean
   toggleBranch: (containerId: string) => void
+  expandBranches: (containerIds: string[]) => void
   setAllBranchesCollapsed: (isCollapsed: boolean, containerIds: string[]) => void
   collapsedBranchIds: ReadonlySet<string>
 }
@@ -24,6 +25,7 @@ const NodeExpansionContext = createContext<NodeExpansionContextType>({
   isBranchCollapsed: () => false,
   areAllBranchesCollapsed: () => false,
   toggleBranch: () => {},
+  expandBranches: () => {},
   setAllBranchesCollapsed: () => {},
   collapsedBranchIds: new Set(),
 })
@@ -53,14 +55,24 @@ const useCollapsedIds = ([collapsedIds, setCollapsedIds]: IdSetState) => {
     [setCollapsedIds],
   )
 
+  const expand = useCallback(
+    (ids: string[]) =>
+      setCollapsedIds(previous => {
+        const next = new Set(previous)
+        ids.forEach(id => next.delete(id))
+        return next
+      }),
+    [setCollapsedIds],
+  )
+
   const setAll = useCallback(
     (shouldCollapse: boolean, ids: string[]) => setCollapsedIds(shouldCollapse ? new Set(ids) : new Set()),
     [setCollapsedIds],
   )
 
   return useMemo(
-    () => ({ isCollapsed, areAllCollapsed, toggle, setAll }),
-    [isCollapsed, areAllCollapsed, toggle, setAll],
+    () => ({ isCollapsed, areAllCollapsed, toggle, expand, setAll }),
+    [isCollapsed, areAllCollapsed, toggle, expand, setAll],
   )
 }
 
@@ -84,6 +96,7 @@ export const NodeExpansionProvider = (props: NodeExpansionProviderProps) => {
       isBranchCollapsed: collapsedBranches.isCollapsed,
       areAllBranchesCollapsed: collapsedBranches.areAllCollapsed,
       toggleBranch: collapsedBranches.toggle,
+      expandBranches: collapsedBranches.expand,
       setAllBranchesCollapsed: collapsedBranches.setAll,
       collapsedBranchIds,
     }),

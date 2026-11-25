@@ -22,6 +22,8 @@ interface BaseDatastructureNodeProps {
   // The node contains parts, which its branch button hides and shows.
   hasBranch?: boolean
   hiddenBranchCount?: number
+  // Collapsed containers that hide parts of this node although it is expanded.
+  hidingBranchIds?: string[]
   children: ReactNode
   className?: string
 }
@@ -80,6 +82,7 @@ export const BaseDatastructureNode: React.FC<BaseDatastructureNodeProps> = ({
   isRoot = false,
   hasBranch = false,
   hiddenBranchCount = 0,
+  hidingBranchIds = [],
   children,
   className = '',
 }) => {
@@ -87,10 +90,10 @@ export const BaseDatastructureNode: React.FC<BaseDatastructureNodeProps> = ({
   const nodeId = useNodeId()
   const invalidNodeIds = useInvalidNodeIds()
   const { isReadOnly } = useReadOnly()
-  const { isNodeCollapsed, toggleNode, isBranchCollapsed, toggleBranch } = useNodeExpansion()
+  const { isNodeCollapsed, toggleNode, isBranchCollapsed, toggleBranch, expandBranches } = useNodeExpansion()
   const isInvalid = nodeId !== null && invalidNodeIds.has(nodeId)
   const isCollapsed = nodeId !== null && isNodeCollapsed(nodeId)
-  const isBranchShown = nodeId === null || !isBranchCollapsed(nodeId)
+  const isBranchShown = (nodeId === null || !isBranchCollapsed(nodeId)) && hidingBranchIds.length === 0
   const { highlightedNodeIds } = useNodeHighlight()
   const isHighlighted = nodeId !== null && highlightedNodeIds.has(nodeId)
   // While a group is highlighted, no node shows that it is selected.
@@ -107,7 +110,12 @@ export const BaseDatastructureNode: React.FC<BaseDatastructureNodeProps> = ({
 
   const handleBranchToggle = (event: MouseEvent) => {
     event.stopPropagation()
-    if (nodeId !== null) toggleBranch(nodeId)
+    if (nodeId === null) return
+    if (hidingBranchIds.length > 0) {
+      expandBranches(hidingBranchIds)
+    } else {
+      toggleBranch(nodeId)
+    }
   }
 
   return (

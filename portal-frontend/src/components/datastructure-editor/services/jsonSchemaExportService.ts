@@ -223,6 +223,9 @@ const buildClassSchema = (
     const propName =
       containment.role || (partElement ? lowerFirst(partElement.name) : '') || sanitizeName(partDefKey) || partDefKey
     const { lower, upper } = parseMultiplicity(containment.multiplicity)
+    if (Object.hasOwn(properties, propName)) {
+      throw new SchemaExportError({ code: 'duplicateProperty', className: element.name, propertyName: propName })
+    }
     const ref: JsonSchemaObject = { $ref: `#/$defs/${partDefKey}` }
 
     if (upper > 1) {
@@ -296,8 +299,8 @@ export class SchemaExportError extends Error {
  * Main export function - converts a DatastructureDiagram into a JSON Schema document.
  *
  * @throws SchemaExportError when the diagram has no unique root class, a relation points away
- *   from it, or a class contains itself as a required part — callers surface this as a validation
- *   message instead of persisting a guessed schema
+ *   from it, a class contains itself as a required part, or a class would get two properties with
+ *   the same name — callers surface this as a validation message instead of persisting a guessed schema
  */
 export const exportToJsonSchema = (diagram: DatastructureDiagram): JsonSchemaObject => {
   const elements = (diagram.nodes ?? []).map(node => node.data?.element).filter((e): e is DatastructureElement => !!e)

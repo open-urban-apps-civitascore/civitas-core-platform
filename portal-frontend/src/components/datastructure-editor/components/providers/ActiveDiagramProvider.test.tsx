@@ -8,7 +8,7 @@ import { cls } from '@/test-support/datastructureFixtures'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useMultiSessionManager } from '../../hooks/use-multi-session-manager'
 import { classifyStructuralEdge } from '../../services/containment'
-import { createEmptyDiagram } from '../../services/diagramService'
+import { createEmptyDiagram, diagramReducer } from '../../services/diagramService'
 import type { DatastructureDiagram, DatastructureNode } from '../../types/diagram'
 import type { Relationship, RelationshipType } from '../../types/elements'
 import type { LoadedDiagramSession, UnloadedDiagramSession, UseMultiSessionReturn } from '../../types/session'
@@ -31,10 +31,16 @@ const createSessionManager = () =>
     activeSession: unloadedSession,
     getActiveSession: vi.fn(() => unloadedSession),
     getLoadedActiveSession: vi.fn(() => null),
-    updateSessionDiagram: vi.fn(),
+    applyDiagramAction: vi.fn(),
     markSessionDirty: vi.fn(),
     markFieldClean: vi.fn(),
   }) as unknown as UseMultiSessionReturn
+
+// The diagram after the first action the provider applied to the session.
+const appliedDiagram = (sessionManager: UseMultiSessionReturn, diagram: DatastructureDiagram) => {
+  const call = vi.mocked(sessionManager.applyDiagramAction).mock.calls[0]
+  return call ? diagramReducer(diagram, call[1]) : undefined
+}
 
 const renderWithSessionManager = (sessionManager: UseMultiSessionReturn) =>
   renderHook(() => useActiveDiagram(), {
@@ -70,7 +76,7 @@ describe('ActiveDiagramProviderComponent with an unloaded active session', () =>
       result.current.clearSelection()
     })
 
-    expect(sessionManager.updateSessionDiagram).not.toHaveBeenCalled()
+    expect(sessionManager.applyDiagramAction).not.toHaveBeenCalled()
     expect(sessionManager.markSessionDirty).not.toHaveBeenCalled()
     expect(sessionManager.markFieldClean).not.toHaveBeenCalled()
   })
@@ -104,7 +110,7 @@ describe('ActiveDiagramProviderComponent when a relationship is drawn', () => {
     const isValid = result.current.validateConnection(connection)
     act(() => result.current.addEdge(connection))
 
-    const diagram = vi.mocked(sessionManager.updateSessionDiagram).mock.calls[0][1] as DatastructureDiagram
+    const diagram = appliedDiagram(sessionManager, loadedSession.diagram)!
     return { isValid, edge: diagram.edges[0] }
   }
 
@@ -197,7 +203,7 @@ describe('ActiveDiagramProviderComponent when the direction or type of a relatio
 
     act(() => change(result.current))
 
-    return vi.mocked(sessionManager.updateSessionDiagram).mock.calls[0]?.[1] as DatastructureDiagram | undefined
+    return appliedDiagram(sessionManager, session.diagram)
   }
 
   const reverse = (edgeId: string) => apply(current => current.reverseEdge(edgeId))
@@ -295,6 +301,19 @@ describe('ActiveDiagramProviderComponent after a relation is drawn', () => {
 
     expect(result.current.diagram.edges[0]).toMatchObject({ id: newEdgeId, type: 'composition' })
     expect(result.current.newEdgeId).toBe(newEdgeId)
+  })
+
+  it('keeps both changes when React Flow selects an edge and deselects a node in one tick', () => {
+    const { result } = renderWithSessions()
+    const newEdgeId = draw(result)
+
+    act(() => {
+      result.current.dispatch({ type: 'EDGE_CHANGES', payload: [{ type: 'select', id: newEdgeId, selected: true }] })
+      result.current.dispatch({ type: 'NODE_CHANGES', payload: [{ type: 'select', id: 'node-a', selected: false }] })
+    })
+
+    expect(result.current.selectedEdge?.id).toBe(newEdgeId)
+    expect(result.current.selectedNode).toBeUndefined()
   })
 
   it('selects only the new edge', () => {

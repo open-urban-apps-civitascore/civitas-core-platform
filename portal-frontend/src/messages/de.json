@@ -1989,7 +1989,8 @@
       "noRoot": "Im Diagramm lässt sich keine Wurzelklasse bestimmen — jede Klasse ist in eine andere eingebettet (zyklische Struktur).",
       "ambiguousRoot": "Das Diagramm hat mehrere mögliche Wurzelklassen ({names}). Markieren Sie die Wurzelklasse in den Klasseneigenschaften oder verbinden Sie die Klassen zu einer Hierarchie.",
       "misdirected": "Die Beziehung zwischen {name1} und {name2} ist falsch herum gezeichnet.",
-      "requiredSelfComposition": "{name} enthält sich selbst als Pflichtteil. Für diese Komposition die Kardinalität 0..1 oder * auswählen."
+      "requiredSelfComposition": "{name} enthält sich selbst als Pflichtteil. Für diese Komposition die Kardinalität 0..1 oder * auswählen.",
+      "duplicateProperty": "{className} hat zwei Eigenschaften mit dem Namen {name}. Für eine ihrer Kompositionen eine andere Rolle eintragen."
     },
     "loadStandard": {
       "loaded": "Die Struktur wurde in das Diagramm geladen.",
@@ -1998,7 +1999,8 @@
       "renamed": "Der Name „{from}\" war vergeben, die geladene Klasse heißt daher „{to}\".",
       "unreadable": "Die Struktur ist nicht lesbar: sie enthält „{construct}\", das der Editor nicht kennt.",
       "emptyStructure": "Die Struktur enthält keine Klassen, es wurde nichts geladen.",
-      "targetGone": "Die Struktur konnte nicht geladen werden, weil die Version nicht mehr geöffnet ist."
+      "targetGone": "Die Struktur konnte nicht geladen werden, weil die Version nicht mehr geöffnet ist.",
+      "targetReadOnly": "Die Struktur konnte nicht geladen werden, weil die Version gerade nicht geändert werden kann."
     },
     "newVersion": {
       "title": "Neue Version",
@@ -2036,8 +2038,8 @@
       "origin": "Herkunft"
     },
     "readOnlyNotice": {
-      "inUse": "Diese Version wird aktiv genutzt und ist daher read-only.",
-      "available": "Diese Version ist verfügbar und daher read-only."
+      "inUse": "Diese Version ist in Verwendung und daher schreibgeschützt.",
+      "available": "Diese Version ist verfügbar und daher schreibgeschützt."
     },
     "activeSession": {
       "retry": "Erneut versuchen",
@@ -2069,11 +2071,11 @@
     },
     "node": {
       "kind": {
-        "class": "class",
-        "rootClass": "root class",
-        "abstractClass": "abstract class",
-        "interface": "interface",
-        "enumeration": "enumeration"
+        "class": "Klasse",
+        "rootClass": "Wurzelklasse",
+        "abstractClass": "abstrakte Klasse",
+        "interface": "Interface",
+        "enumeration": "Enumeration"
       },
       "collapse": "{name} einklappen",
       "expand": "{name} ausklappen",
@@ -2082,11 +2084,11 @@
     },
     "inspector": {
       "title": "Eigenschaften",
-      "readOnly": "Read-only",
+      "readOnly": "Schreibgeschützt",
       "noSelection": "Kein Element ausgewählt",
       "noSelectionHint": "Element im Canvas auswählen, um es zu bearbeiten.",
-      "readOnlyNotice": "Read-only: Diese Version kann nicht geändert werden.",
-      "readOnlyNoticeStandard": "Read-only: Standard-Datenstruktur. Änderungen sind über eine Adaption möglich.",
+      "readOnlyNotice": "Schreibgeschützt: Diese Version kann nicht geändert werden.",
+      "readOnlyNoticeStandard": "Schreibgeschützt: Standard-Datenstruktur. Änderungen sind über eine Adaption möglich.",
       "element": {
         "class": "Klasse",
         "enumeration": "Enumeration",
@@ -2144,7 +2146,6 @@
         "inheritanceHint": "Vererbungen haben keine Kardinalitäten oder Rollen. Dafür den Typ Komposition wählen.",
         "partSection": "Teil · Ziel",
         "cardinality": "Kardinalität",
-        "noCardinality": "–",
         "role": "Rolle",
         "optional": "optional",
         "cardinalityHint": "Ein Teil gehört zu höchstens einem Ganzen.",

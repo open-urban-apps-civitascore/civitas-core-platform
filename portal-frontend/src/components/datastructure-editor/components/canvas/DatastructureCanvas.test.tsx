@@ -225,7 +225,7 @@ describe('DatastructureCanvas with collapsed branches', () => {
     },
   }
 
-  const renderWithBranches = () => {
+  const renderWithBranches = (initialSession: LoadedDiagramSession = branchSession) => {
     const view: { store?: ReturnType<typeof useStoreApi>; diagram?: DatastructureDiagram } = {}
     const Probe = () => {
       view.store = useStoreApi()
@@ -233,7 +233,7 @@ describe('DatastructureCanvas with collapsed branches', () => {
       return null
     }
     const Editor = () => {
-      const sessionManager = useMultiSessionManager({ initialSession: branchSession })
+      const sessionManager = useMultiSessionManager({ initialSession })
       return (
         <ActiveDiagramProviderComponent sessionManager={sessionManager}>
           <CanvasActionsProvider
@@ -305,6 +305,34 @@ describe('DatastructureCanvas with collapsed branches', () => {
     const { nodes, edges } = view.store!.getState()
     expect(nodes.filter(node => node.hidden).map(node => node.deletable)).toEqual([false, false])
     expect(edges.map(edge => edge.deletable)).toEqual([false, false])
+  })
+
+  it('counts a part that another collapsed container hides and shows it again on a click', () => {
+    // The station and the depot both contain the sensor.
+    const sharedSession: LoadedDiagramSession = {
+      ...session,
+      diagram: {
+        ...createEmptyDiagram(),
+        nodes: [
+          cls('a', 'Station', []),
+          cls('b', 'Sensor', []),
+          cls('d', 'Depot', []),
+        ] as unknown as DatastructureNode[],
+        edges: [composition('node-b', 'node-a'), { ...composition('node-b', 'node-d'), id: 'edge-b-d' }],
+      },
+    }
+    const { shownNames } = renderWithBranches(sharedSession)
+
+    fireEvent.click(branchButton('Collapse the branch of Station'))
+
+    expect(shownNames()).toHaveLength(2)
+    expect(branchButton('Expand the branch of Depot (1 element)')).toHaveTextContent('+1')
+
+    fireEvent.click(branchButton('Expand the branch of Depot (1 element)'))
+
+    expect(shownNames()).toHaveLength(3)
+    expect(branchButton('Collapse the branch of Station')).toBeInTheDocument()
+    expect(branchButton('Collapse the branch of Depot')).toBeInTheDocument()
   })
 
   it('shows the branch again and leaves the diagram unchanged', () => {

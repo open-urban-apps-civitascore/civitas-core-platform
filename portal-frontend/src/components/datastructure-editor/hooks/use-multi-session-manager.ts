@@ -9,7 +9,7 @@ import {
   getLoadedActiveSession as getLoadedActiveSessionFromState,
   sessionReducer,
 } from '../services/sessionService'
-import type { DatastructureDiagram } from '../types/diagram'
+import type { DatastructureDiagram, DiagramAction } from '../types/diagram'
 import type {
   CreateSessionOptions,
   DiagramSession,
@@ -95,6 +95,16 @@ export const useMultiSessionManager = ({
     [dispatch],
   )
 
+  const applyDiagramAction = useCallback(
+    (sessionId: string, action: DiagramAction): void => {
+      dispatch({
+        type: 'APPLY_DIAGRAM_ACTION',
+        payload: { sessionId, action },
+      })
+    },
+    [dispatch],
+  )
+
   const markSessionDirty = useCallback(
     (sessionId: string, dirtyField: DirtyField): void => {
       dispatch({
@@ -170,6 +180,7 @@ export const useMultiSessionManager = ({
       switchToSession,
       updateSessionName,
       updateSessionDiagram,
+      applyDiagramAction,
       markSessionDirty,
       markSessionClean,
       markFieldClean,

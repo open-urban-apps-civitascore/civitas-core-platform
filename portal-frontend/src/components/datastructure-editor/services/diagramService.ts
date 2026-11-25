@@ -318,6 +318,10 @@ export const retypedEdge = (edge: DatastructureEdge, type: RelationshipType): Da
   return readingStartOf(retyped.data.relationship) === readingStartOf(relationship) ? retyped : reversedEdge(retyped)
 }
 
+// Whether an edge other than the given one already runs from source to target.
+const hasOtherEdgeBetween = (diagram: DatastructureDiagram, source: string, target: string, edgeId?: string) =>
+  diagram.edges.some(edge => edge.id !== edgeId && edge.source === source && edge.target === target)
+
 // Whether the edge would be a valid relationship of the given type.
 export const canRetypeEdge = (
   diagram: DatastructureDiagram,
@@ -326,6 +330,7 @@ export const canRetypeEdge = (
 ): boolean => {
   const retyped = retypedEdge(edge, type)
   if (retyped.source === retyped.target && type !== 'composition') return false
+  if (hasOtherEdgeBetween(diagram, retyped.source, retyped.target, edge.id)) return false
   const sourceType = findNodeById(diagram, retyped.source)?.data.element.type
   const targetType = findNodeById(diagram, retyped.target)?.data.element.type
   return !!sourceType && !!targetType && isRelationshipAllowedBetween(sourceType, targetType, type)
@@ -334,6 +339,7 @@ export const canRetypeEdge = (
 // Whether the edge would still be a valid relationship the other way round.
 export const canReverseEdge = (diagram: DatastructureDiagram, edge: DatastructureEdge): boolean => {
   if (edge.source === edge.target) return false
+  if (hasOtherEdgeBetween(diagram, edge.target, edge.source, edge.id)) return false
   const sourceType = findNodeById(diagram, edge.source)?.data.element.type
   const targetType = findNodeById(diagram, edge.target)?.data.element.type
   if (!sourceType || !targetType) return false
@@ -380,14 +386,7 @@ export const validateConnection = (diagram: DatastructureDiagram, connection: Co
     return false
   }
 
-  // Check for duplicate connections
-  const existingConnection = diagram.edges.find(edge => edge.source === source && edge.target === target)
-
-  if (existingConnection) {
-    return false
-  }
-
-  return true
+  return !hasOtherEdgeBetween(diagram, source!, target!)
 }
 
 /**

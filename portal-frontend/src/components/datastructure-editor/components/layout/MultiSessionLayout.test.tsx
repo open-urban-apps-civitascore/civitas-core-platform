@@ -9,8 +9,9 @@ import type { DatastructureStatusType } from '@/types/datastructures'
 import { ReadOnlyProvider } from '../../hooks/use-read-only'
 import * as diagramFileService from '../../services/diagramFileService'
 import { DiagramImportError } from '../../services/diagramFileService'
+import { diagramReducer } from '../../services/diagramService'
 import { SchemaExportError } from '../../services/jsonSchemaExportService'
-import type { DatastructureDiagram, DatastructureNode } from '../../types/diagram'
+import type { DatastructureDiagram, DatastructureNode, DiagramAction } from '../../types/diagram'
 import type { ActiveSessionState, DiagramSession, RemoveTabAction, UseMultiSessionReturn } from '../../types/session'
 import type { VersionInfoSectionProps } from '../info-panel/VersionInfoSection'
 import { MultiSessionLayout } from './MultiSessionLayout'
@@ -68,6 +69,16 @@ const queryClient = new QueryClient({
     mutations: { retry: false },
   },
 })
+
+// Like the session manager: the action is applied to the current diagram of the session.
+const applyToSession = (
+  manager: { sessions: DiagramSession[]; updateSessionDiagram: (id: string, diagram: DatastructureDiagram) => void },
+  sessionId: string,
+  action: DiagramAction,
+) => {
+  const session = manager.sessions.find(candidate => candidate.id === sessionId)
+  if (session?.isLoaded) manager.updateSessionDiagram(sessionId, diagramReducer(session.diagram, action))
+}
 
 const createSampleNode = (id: string, name: string): DatastructureNode => ({
   id,
@@ -149,6 +160,7 @@ const renderLayout = (options: RenderLayoutOptions = {}) => {
     switchToSession: vi.fn(),
     updateSessionName: vi.fn(),
     updateSessionDiagram: vi.fn(),
+    applyDiagramAction: vi.fn((id: string, action: DiagramAction) => applyToSession(mockSessionManager, id, action)),
     markSessionDirty: vi.fn(),
     markSessionClean: vi.fn(),
     markFieldClean: vi.fn(),
@@ -289,6 +301,7 @@ describe('MultiSessionLayout Import', () => {
         manager.activeSessionId = id
       }),
       updateSessionDiagram: vi.fn(),
+      applyDiagramAction: vi.fn((id: string, action: DiagramAction) => applyToSession(manager, id, action)),
       markSessionDirty: vi.fn(),
       markFieldClean: vi.fn(),
     }
@@ -531,6 +544,7 @@ describe('MultiSessionLayout export from the tab menu', () => {
       getActiveSession: vi.fn(() => sessions[0]),
       getLoadedActiveSession: vi.fn(() => sessions[0]),
       updateSessionDiagram: vi.fn(),
+      applyDiagramAction: vi.fn((id: string, action: DiagramAction) => applyToSession(sessionManager, id, action)),
       markSessionDirty: vi.fn(),
       markFieldClean: vi.fn(),
     } as unknown as UseMultiSessionReturn
@@ -658,6 +672,7 @@ describe('MultiSessionLayout canvas and property inspector', () => {
       getActiveSession: vi.fn(() => unloadedSession),
       getLoadedActiveSession: vi.fn(() => null),
       updateSessionDiagram: vi.fn(),
+      applyDiagramAction: vi.fn((id: string, action: DiagramAction) => applyToSession(sessionManager, id, action)),
       markSessionDirty: vi.fn(),
       markFieldClean: vi.fn(),
     } as unknown as UseMultiSessionReturn
@@ -843,6 +858,7 @@ describe('MultiSessionLayout version information', () => {
       getActiveSession: vi.fn(() => unloadedSession),
       getLoadedActiveSession: vi.fn(() => null),
       updateSessionDiagram: vi.fn(),
+      applyDiagramAction: vi.fn((id: string, action: DiagramAction) => applyToSession(sessionManager, id, action)),
       markSessionDirty: vi.fn(),
       markFieldClean: vi.fn(),
     } as unknown as UseMultiSessionReturn
@@ -878,6 +894,7 @@ describe('MultiSessionLayout version information', () => {
         manager.activeSessionId = id
       }),
       updateSessionDiagram: vi.fn(),
+      applyDiagramAction: vi.fn((id: string, action: DiagramAction) => applyToSession(manager, id, action)),
       markSessionDirty: vi.fn(),
       markFieldClean: vi.fn(),
     }
@@ -966,6 +983,7 @@ describe('MultiSessionLayout import after a tab switch', () => {
       switchToSession: vi.fn(),
       updateSessionName: vi.fn(),
       updateSessionDiagram: vi.fn(),
+      applyDiagramAction: vi.fn((id: string, action: DiagramAction) => applyToSession(manager, id, action)),
       markSessionDirty: vi.fn(),
       markSessionClean: vi.fn(),
       markFieldClean: vi.fn(),
@@ -1150,7 +1168,7 @@ describe('MultiSessionLayout import after a tab switch', () => {
     },
   )
 
-  it('writes no standard structure and shows no warning when it arrives after the editor became read-only', async () => {
+  it('writes no standard structure and warns when it arrives after the editor became read-only', async () => {
     const user = userEvent.setup()
     const manager = createSwitchableSessionManager([createLoadedSession('s1')], 's1')
     const { rerenderLayout } = renderWithManager(manager)
@@ -1161,7 +1179,7 @@ describe('MultiSessionLayout import after a tab switch', () => {
 
     expect(manager.updateSessionDiagram).not.toHaveBeenCalled()
     expect(manager.markSessionDirty).not.toHaveBeenCalled()
-    expect(toast.warning).not.toHaveBeenCalled()
+    expect(toast.warning).toHaveBeenCalledWith('targetReadOnly')
     expect(toast.success).not.toHaveBeenCalled()
   })
 

@@ -11,7 +11,6 @@ import {
   canRetypeEdge,
   canReverseEdge,
   createEmptyDiagram,
-  diagramReducer,
   getDiagramStats,
   getSelectedEdges,
   getSelectedNodes,
@@ -88,9 +87,7 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
     (action: DiagramAction) => {
       if (!activeSession) return
 
-      // Use the reducer to get the updated diagram
-      const updatedDiagram = diagramReducer(activeSession.diagram, action)
-      sessionManager.updateSessionDiagram(activeSession.id, updatedDiagram)
+      sessionManager.applyDiagramAction(activeSession.id, action)
 
       if (isSemanticDiagramChange(action)) {
         sessionManager.markSessionDirty(activeSession.id, 'model')

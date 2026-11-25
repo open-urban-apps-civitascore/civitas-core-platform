@@ -1,3 +1,4 @@
+import type { DatastructureDiagram } from '../types/diagram'
 import {
   type CreateSessionOptions,
   type DiagramSession,
@@ -6,7 +7,7 @@ import {
   type MultiSessionState,
   type SessionAction,
 } from '../types/session'
-import { createEmptyDiagram, DEFAULT_DIAGRAM_NAME } from './diagramService'
+import { createEmptyDiagram, DEFAULT_DIAGRAM_NAME, diagramReducer } from './diagramService'
 
 // Initial session state factory
 export const createEmptySession = (
@@ -42,6 +43,20 @@ export const createInitialSessionState = (
 export const isLoadedSession = (session: DiagramSession): session is LoadedDiagramSession => session.isLoaded
 
 // Session reducer following the pattern from diagramService.ts
+// Replaces the diagram of a loaded session and marks the session as changed.
+const withSessionDiagram = (
+  state: MultiSessionState,
+  sessionId: string,
+  update: (diagram: DatastructureDiagram) => DatastructureDiagram,
+): MultiSessionState => ({
+  ...state,
+  sessions: state.sessions.map(session =>
+    session.id === sessionId && isLoadedSession(session)
+      ? { ...session, diagram: update(session.diagram), isDirty: true, lastModified: new Date() }
+      : session,
+  ),
+})
+
 export const sessionReducer = (state: MultiSessionState, action: SessionAction): MultiSessionState => {
   switch (action.type) {
     case 'CREATE_SESSION': {
@@ -129,20 +144,12 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
 
     case 'UPDATE_SESSION_DIAGRAM': {
       const { sessionId, diagram } = action.payload
+      return withSessionDiagram(state, sessionId, () => diagram)
+    }
 
-      return {
-        ...state,
-        sessions: state.sessions.map(session =>
-          session.id === sessionId && isLoadedSession(session)
-            ? {
-                ...session,
-                diagram,
-                isDirty: true,
-                lastModified: new Date(),
-              }
-            : session,
-        ),
-      }
+    case 'APPLY_DIAGRAM_ACTION': {
+      const { sessionId, action: diagramAction } = action.payload
+      return withSessionDiagram(state, sessionId, diagram => diagramReducer(diagram, diagramAction))
     }
 
     case 'MARK_SESSION_DIRTY': {

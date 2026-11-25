@@ -217,7 +217,7 @@ describe('ImportMenu', () => {
     rerenderMenu()
 
     expect(mergeStructureIntoSession).toHaveBeenCalledTimes(1)
-    expect(toast.warning).toHaveBeenCalledWith('targetGone')
+    expect(toast.warning).toHaveBeenCalledWith('targetReadOnly')
     expect(toast.success).not.toHaveBeenCalled()
   })
 

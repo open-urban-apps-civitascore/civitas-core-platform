@@ -47,6 +47,10 @@ describe('sessionReducer with an unloaded session', () => {
       type: 'UPDATE_SESSION_DIAGRAM',
       payload: { sessionId: unloadedSession.id, diagram: createEmptySession().diagram },
     },
+    {
+      type: 'APPLY_DIAGRAM_ACTION',
+      payload: { sessionId: unloadedSession.id, action: { type: 'SET_NODES', payload: [] } },
+    },
     { type: 'MARK_SESSION_DIRTY', payload: { sessionId: unloadedSession.id, dirtyField: 'model' } },
     { type: 'MARK_FIELD_CLEAN', payload: { sessionId: unloadedSession.id, dirtyField: 'model' } },
   ]
@@ -65,6 +69,28 @@ describe('sessionReducer with an unloaded session', () => {
 
     expect(next.sessions[0]).toMatchObject({ name: 'Version 2.0.0', isLoaded: false, isDirty: false })
     expect(next.sessions[0]).not.toHaveProperty('diagram')
+  })
+})
+
+describe('sessionReducer APPLY_DIAGRAM_ACTION', () => {
+  it('applies two actions in a row to the diagram of the session and marks it as changed', () => {
+    const session = createEmptySession({ id: 's1' })
+    const node = (id: string) =>
+      ({ id, type: 'class', position: { x: 0, y: 0 }, data: { element: { id, name: id, type: 'class' } } }) as never
+    const state: MultiSessionState = { sessions: [session], activeSessionId: 's1' }
+
+    const afterFirst = sessionReducer(state, {
+      type: 'APPLY_DIAGRAM_ACTION',
+      payload: { sessionId: 's1', action: { type: 'ADD_NODE', payload: node('a') } },
+    })
+    const afterSecond = sessionReducer(afterFirst, {
+      type: 'APPLY_DIAGRAM_ACTION',
+      payload: { sessionId: 's1', action: { type: 'ADD_NODE', payload: node('b') } },
+    })
+
+    const changed = getLoadedActiveSession(afterSecond)
+    expect(changed?.diagram.nodes.map(each => each.id)).toEqual(['a', 'b'])
+    expect(changed?.isDirty).toBe(true)
   })
 })
 

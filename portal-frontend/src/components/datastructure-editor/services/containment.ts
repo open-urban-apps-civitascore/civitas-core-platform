@@ -120,6 +120,8 @@ export const findRequiredSelfComposition = (diagram: DatastructureDiagram): stri
 export interface CollapsedBranches {
   hiddenIds: Set<string>
   countByContainerId: Map<string, number>
+  // For an expanded container whose parts another collapsed container hides: those containers.
+  hidingIdsByContainerId: Map<string, string[]>
 }
 
 // The parts of each container, without an element that contains itself.
@@ -137,7 +139,46 @@ export const collectPartsByContainer = (diagram: DatastructureDiagram): Map<stri
   return partsByContainer
 }
 
+// All elements a container contains directly or through its parts, without itself.
+const collectDescendants = (partsByContainer: Map<string, string[]>, containerId: string): Set<string> => {
+  const visited = new Set<string>([containerId])
+  const queue = [containerId]
+  while (queue.length > 0) {
+    for (const partId of partsByContainer.get(queue.shift() as string) ?? []) {
+      if (visited.has(partId)) continue
+      visited.add(partId)
+      queue.push(partId)
+    }
+  }
+  visited.delete(containerId)
+  return visited
+}
+
+// The hidden elements below an expanded container, without those below a shown collapsed part, which counts them itself.
+const collectHiddenBelow = (
+  partsByContainer: Map<string, string[]>,
+  containerId: string,
+  hiddenIds: ReadonlySet<string>,
+  collapsedContainerIds: ReadonlySet<string>,
+): Set<string> => {
+  const hidden = new Set<string>()
+  const visited = new Set<string>([containerId])
+  const queue = [containerId]
+  while (queue.length > 0) {
+    for (const partId of partsByContainer.get(queue.shift() as string) ?? []) {
+      if (visited.has(partId)) continue
+      visited.add(partId)
+      const isHidden = hiddenIds.has(partId)
+      if (!isHidden && collapsedContainerIds.has(partId)) continue
+      if (isHidden) hidden.add(partId)
+      queue.push(partId)
+    }
+  }
+  return hidden
+}
+
 // Hides all parts below each collapsed container that is still shown and counts them there, each once.
+// An expanded container counts its parts that a collapsed container hides.
 export const collectCollapsedBranches = (
   diagram: DatastructureDiagram,
   collapsedContainerIds: ReadonlySet<string>,
@@ -145,25 +186,29 @@ export const collectCollapsedBranches = (
   const partsByContainer = collectPartsByContainer(diagram)
   const hiddenIds = new Set<string>()
   const countByContainerId = new Map<string, number>()
+  const hiddenByCollapsedId = new Map<string, Set<string>>()
   for (const containerId of partsByContainer.keys()) {
     if (!collapsedContainerIds.has(containerId) || hiddenIds.has(containerId)) continue
-    const visited = new Set<string>([containerId])
-    const queue = [containerId]
-    while (queue.length > 0) {
-      for (const partId of partsByContainer.get(queue.shift() as string) ?? []) {
-        if (visited.has(partId)) continue
-        visited.add(partId)
-        queue.push(partId)
-      }
-    }
-    visited.delete(containerId)
-    visited.forEach(partId => hiddenIds.add(partId))
-    countByContainerId.set(containerId, visited.size)
+    const descendants = collectDescendants(partsByContainer, containerId)
+    descendants.forEach(partId => hiddenIds.add(partId))
+    countByContainerId.set(containerId, descendants.size)
+    hiddenByCollapsedId.set(containerId, descendants)
   }
   for (const containerId of countByContainerId.keys()) {
     if (hiddenIds.has(containerId)) countByContainerId.delete(containerId)
   }
-  return { hiddenIds, countByContainerId }
+  const hidingIdsByContainerId = new Map<string, string[]>()
+  for (const containerId of partsByContainer.keys()) {
+    if (collapsedContainerIds.has(containerId) || hiddenIds.has(containerId)) continue
+    const hiddenParts = collectHiddenBelow(partsByContainer, containerId, hiddenIds, collapsedContainerIds)
+    const hidingIds = [...hiddenByCollapsedId.entries()]
+      .filter(([collapsedId, hidden]) => !hiddenIds.has(collapsedId) && [...hiddenParts].some(id => hidden.has(id)))
+      .map(([collapsedId]) => collapsedId)
+    if (hidingIds.length === 0) continue
+    countByContainerId.set(containerId, hiddenParts.size)
+    hidingIdsByContainerId.set(containerId, hidingIds)
+  }
+  return { hiddenIds, countByContainerId, hidingIdsByContainerId }
 }
 
 /** Inheritance parents of one element, in edge declaration order. */
@@ -184,6 +229,7 @@ export type RootResolutionFailure =
   | { code: 'ambiguousRoot'; candidateNames: string[] }
   | { code: 'misdirected'; name1: string; name2: string }
   | { code: 'requiredSelfComposition'; name: string }
+  | { code: 'duplicateProperty'; className: string; propertyName: string }
 
 export type RootResolution =
   | { kind: 'empty' }

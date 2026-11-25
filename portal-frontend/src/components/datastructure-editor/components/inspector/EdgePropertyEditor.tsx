@@ -21,8 +21,8 @@ import { canRetypeEdge, canReverseEdge, findNodeById } from '../../services/diag
 import type { DatastructureEdge } from '../../types/diagram'
 import type { RelationshipType } from '../../types/elements'
 
-// Radix Select has no empty value.
-const NO_CARDINALITY = 'none'
+// A part without cardinality is exported as exactly one.
+const DEFAULT_CARDINALITY = '1'
 const CARDINALITIES = MULTIPLICITY_VALUES.filter(value => value !== '')
 // A class that contains itself may only do so optionally.
 const SELF_COMPOSITION_CARDINALITIES = ['0..1', '*']
@@ -80,7 +80,7 @@ export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge }) 
   )
 
   const handleSourceMultiplicityChange = useCallback(
-    (value: string) => updateEdge(edge.id, { sourceMultiplicity: value === NO_CARDINALITY ? undefined : value }),
+    (value: string) => updateEdge(edge.id, { sourceMultiplicity: value }),
     [edge.id, updateEdge],
   )
 
@@ -193,7 +193,7 @@ export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge }) 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={cardinalityId}>{t('cardinality')}</Label>
               <Select
-                value={relationship.sourceMultiplicity || NO_CARDINALITY}
+                value={relationship.sourceMultiplicity || DEFAULT_CARDINALITY}
                 onValueChange={handleSourceMultiplicityChange}
                 disabled={isReadOnly}
               >
@@ -201,7 +201,6 @@ export const EdgePropertyEditor: React.FC<EdgePropertyEditorProps> = ({ edge }) 
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {!isSelfRelation && <SelectItem value={NO_CARDINALITY}>{t('noCardinality')}</SelectItem>}
                   {cardinalities.map(value => (
                     <SelectItem key={value} value={value}>
                       {value}

@@ -1254,6 +1254,53 @@ describe('exportToJsonSchema', () => {
   })
 })
 
+describe('exportToJsonSchema property names', () => {
+  const failureOf = (diagramToExport: DatastructureDiagram) => {
+    try {
+      exportToJsonSchema(diagramToExport)
+    } catch (error) {
+      return error instanceof SchemaExportError ? error.failure : error
+    }
+    return undefined
+  }
+
+  it('fails when a part gets the name of an attribute', () => {
+    const station = sharedCls('station', 'Station', [{ id: 'a1', name: 'sensor' }], { isRoot: true })
+    const sensor = sharedCls('sensor', 'Sensor', [])
+
+    expect(failureOf(diagram('Model', [station, sensor], [rel('1', 'composition', 'sensor', 'station')]))).toEqual({
+      code: 'duplicateProperty',
+      className: 'Station',
+      propertyName: 'sensor',
+    })
+  })
+
+  it('fails when two parts get the same role', () => {
+    const station = sharedCls('station', 'Station', [], { isRoot: true })
+    const sensor = sharedCls('sensor', 'Sensor', [])
+    const camera = sharedCls('camera', 'Camera', [])
+    const edges = [
+      rel('1', 'composition', 'sensor', 'station', { sourceRole: 'device' }),
+      rel('2', 'composition', 'camera', 'station', { sourceRole: 'device' }),
+    ]
+
+    expect(failureOf(diagram('Model', [station, sensor, camera], edges))).toEqual({
+      code: 'duplicateProperty',
+      className: 'Station',
+      propertyName: 'device',
+    })
+  })
+
+  it('exports parts with different names', () => {
+    const station = sharedCls('station', 'Station', [{ id: 'a1', name: 'name' }], { isRoot: true })
+    const sensor = sharedCls('sensor', 'Sensor', [])
+
+    expect(
+      failureOf(diagram('Model', [station, sensor], [rel('1', 'composition', 'sensor', 'station')])),
+    ).toBeUndefined()
+  })
+})
+
 describe('canMultiplicityBePrimaryKey', () => {
   it('is true only for exactly-one (1 or unset)', () => {
     expect(canMultiplicityBePrimaryKey('1')).toBe(true)

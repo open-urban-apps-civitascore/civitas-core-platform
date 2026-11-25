@@ -240,7 +240,7 @@ describe('EdgePropertyEditor composition', () => {
 
     expect(screen.getByRole('heading', { name: 'Part · Target' })).toBeInTheDocument()
     expect(screen.queryByText(/Whole · Source/)).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Cardinality' })).toHaveTextContent('–')
+    expect(screen.getByRole('combobox', { name: 'Cardinality' })).toHaveTextContent('1')
     expect(screen.getByLabelText('Role')).toHaveAttribute('placeholder', 'optional')
     expect(screen.getByText(relation.cardinalityHint)).toBeInTheDocument()
     expect(screen.getByText(relation.roleHint)).toBeInTheDocument()
@@ -270,13 +270,12 @@ describe('EdgePropertyEditor composition', () => {
     expect(screen.getByRole('combobox', { name: 'Cardinality' })).toHaveTextContent('2..*')
   })
 
-  it('clears the cardinality with "–"', () => {
-    renderEditor(sensorsOfStation({ sourceMultiplicity: '0..1' }))
+  it('offers no option without a cardinality', () => {
+    renderEditor(sensorsOfStation())
 
     fireEvent.click(screen.getByRole('combobox', { name: 'Cardinality' }))
-    fireEvent.click(screen.getByRole('option', { name: '–' }))
 
-    expect(updateEdge).toHaveBeenCalledWith('edge-1', { sourceMultiplicity: undefined })
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['1', '0..1', '1..*', '0..*', '*'])
   })
 })
 

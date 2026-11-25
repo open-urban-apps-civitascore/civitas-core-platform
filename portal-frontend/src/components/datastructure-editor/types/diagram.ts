@@ -21,6 +21,8 @@ export interface DatastructureNodeData extends Record<string, unknown> {
   // Only on the canvas: whether the element contains parts, and how many of them are hidden.
   hasBranch?: boolean
   hiddenBranchCount?: number
+  // The collapsed containers that hide parts of this expanded node.
+  hidingBranchIds?: string[]
 }
 
 // Edge data

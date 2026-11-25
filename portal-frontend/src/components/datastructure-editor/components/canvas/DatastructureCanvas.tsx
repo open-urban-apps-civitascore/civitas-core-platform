@@ -98,7 +98,8 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
         if (collapsedBranches?.hiddenIds.has(node.id)) return { ...node, hidden: true, deletable: false }
         if (!partsByContainer.has(node.id)) return node
         const hiddenBranchCount = collapsedBranches?.countByContainerId.get(node.id)
-        return { ...node, data: { ...node.data, hasBranch: true, hiddenBranchCount } }
+        const hidingBranchIds = collapsedBranches?.hidingIdsByContainerId.get(node.id)
+        return { ...node, data: { ...node.data, hasBranch: true, hiddenBranchCount, hidingBranchIds } }
       }),
     [diagram?.nodes, partsByContainer, collapsedBranches],
   )

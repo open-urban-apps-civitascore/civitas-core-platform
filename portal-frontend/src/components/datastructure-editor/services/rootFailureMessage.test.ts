@@ -19,4 +19,10 @@ describe('rootFailureMessage', () => {
       'Folder contains itself as a required part. Choose the cardinality 0..1 or * for this composition.',
     )
   })
+
+  it('names the class and the property that occurs twice', () => {
+    expect(rootFailureMessage(t, { code: 'duplicateProperty', className: 'Station', propertyName: 'sensor' })).toBe(
+      'Station has two properties named sensor. Enter a different role for one of its compositions.',
+    )
+  })
 })

@@ -181,6 +181,52 @@ describe('collectCollapsedBranches', () => {
     )
   })
 
+  it('counts a part that another collapsed container hides at the expanded one and names that container', () => {
+    const branches = collectCollapsedBranches(
+      diagram([composition('address', 'person'), composition('address', 'shop'), composition('street', 'address')]),
+      collapsed('person'),
+    )
+
+    expect([...branches.hiddenIds].sort()).toEqual(['address', 'street'])
+    expect(branches.countByContainerId).toEqual(
+      new Map([
+        ['person', 2],
+        ['shop', 2],
+      ]),
+    )
+    expect([...branches.hidingIdsByContainerId]).toEqual([['shop', ['person']]])
+  })
+
+  it('counts a direct part at the expanded container when a collapsed part of it also contains that part', () => {
+    // The observation contains the sensor and the station, the station also contains the sensor.
+    const branches = collectCollapsedBranches(
+      diagram([
+        composition('sensor', 'observation'),
+        composition('station', 'observation'),
+        composition('sensor', 'station'),
+      ]),
+      collapsed('station'),
+    )
+
+    expect([...branches.hiddenIds]).toEqual(['sensor'])
+    expect(branches.countByContainerId).toEqual(
+      new Map([
+        ['station', 1],
+        ['observation', 1],
+      ]),
+    )
+    expect([...branches.hidingIdsByContainerId]).toEqual([['observation', ['station']]])
+  })
+
+  it('names no hiding container for an expanded container whose parts are all shown', () => {
+    const branches = collectCollapsedBranches(
+      diagram([composition('room', 'house'), composition('door', 'room')]),
+      collapsed('room'),
+    )
+
+    expect(branches.hidingIdsByContainerId.size).toBe(0)
+  })
+
   it('counts a part reached on two ways once', () => {
     const branches = collectCollapsedBranches(
       diagram([composition('a', 'root'), composition('b', 'root'), composition('leaf', 'a'), composition('leaf', 'b')]),

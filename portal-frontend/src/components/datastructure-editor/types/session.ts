@@ -1,4 +1,4 @@
-import type { DatastructureDiagram } from './diagram'
+import type { DatastructureDiagram, DiagramAction } from './diagram'
 
 export type DirtyField = 'modelName' | 'model' | 'description' | 'status'
 
@@ -55,6 +55,7 @@ export type SessionAction =
   | { type: 'SWITCH_SESSION'; payload: { sessionId: string } }
   | { type: 'UPDATE_SESSION_NAME'; payload: { sessionId: string; name: string } }
   | { type: 'UPDATE_SESSION_DIAGRAM'; payload: { sessionId: string; diagram: DatastructureDiagram } }
+  | { type: 'APPLY_DIAGRAM_ACTION'; payload: { sessionId: string; action: DiagramAction } }
   | { type: 'MARK_SESSION_DIRTY'; payload: { sessionId: string; dirtyField: DirtyField } }
   | { type: 'MARK_SESSION_CLEAN'; payload: { sessionId: string } }
   | { type: 'MARK_FIELD_CLEAN'; payload: { sessionId: string; dirtyField: DirtyField } }
@@ -70,6 +71,8 @@ export interface MultiSessionActions {
   switchToSession: (sessionId: string) => void
   updateSessionName: (sessionId: string, name: string) => void
   updateSessionDiagram: (sessionId: string, diagram: DatastructureDiagram) => void
+  // Applies the action to the current diagram of the session, also for several actions in one tick.
+  applyDiagramAction: (sessionId: string, action: DiagramAction) => void
   markSessionDirty: (sessionId: string, dirtyField: DirtyField) => void
   markSessionClean: (sessionId: string) => void
   markFieldClean: (sessionId: string, dirtyField: DirtyField) => void
