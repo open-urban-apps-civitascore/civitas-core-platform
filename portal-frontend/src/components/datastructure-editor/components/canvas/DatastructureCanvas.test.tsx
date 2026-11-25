@@ -49,7 +49,7 @@ const connectionInProgress = {
   pointer: { x: 100, y: 0 },
 } as unknown as ReactFlowState['connection']
 
-const setup = (hasBottomBar = false, initialSession = session, hasEmptyState = false) => {
+const setup = (hasBottomBar = false, initialSession = session, hasEmptyState = false, isReadOnly = false) => {
   const view: { store?: ReturnType<typeof useStoreApi>; diagram?: DatastructureDiagram } = {}
 
   const Probe = () => {
@@ -77,7 +77,7 @@ const setup = (hasBottomBar = false, initialSession = session, hasEmptyState = f
   const { container } = render(
     <NextIntlClientProvider locale="en" messages={messages}>
       <ReactFlowProvider initialWidth={800} initialHeight={600}>
-        <ReadOnlyProvider isReadOnly={false}>
+        <ReadOnlyProvider isReadOnly={isReadOnly}>
           <Editor />
         </ReadOnlyProvider>
       </ReactFlowProvider>
@@ -132,6 +132,23 @@ describe('DatastructureCanvas with an empty version', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New Class' }))
 
     await waitFor(() => expect(state().fitViewOptions).toMatchObject({ maxZoom: 1 }))
+  })
+})
+
+describe('DatastructureCanvas in read-only mode', () => {
+  it('takes the measured size of a node but not a move', () => {
+    const { view, state } = setup(false, session, false, true)
+
+    act(() =>
+      state().onNodesChange?.([
+        { type: 'dimensions', id: 'node-b', dimensions: { width: 120, height: 80 }, setAttributes: true },
+        { type: 'position', id: 'node-b', position: { x: 500, y: 500 } },
+      ]),
+    )
+
+    const sensor = view.diagram!.nodes.find(node => node.id === 'node-b')
+    expect(sensor?.measured).toEqual({ width: 120, height: 80 })
+    expect(sensor?.position).toEqual({ x: 0, y: 0 })
   })
 })
 
