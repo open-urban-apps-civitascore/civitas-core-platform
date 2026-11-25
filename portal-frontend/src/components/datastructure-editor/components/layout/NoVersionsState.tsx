@@ -16,7 +16,7 @@ export const NoVersionsState = (props: NoVersionsStateProps) => {
   const canStartVersion = !!onStartEmptyVersion && !isReadOnly
 
   return (
-    <div className="flex h-full items-center justify-center bg-[#fafafa]">
+    <div className="flex h-full items-center justify-center bg-[#fafafa]" data-testid="noVersionsState">
       <div className="flex w-full max-w-md flex-col items-center gap-2 px-4 text-center">
         <h3 className="text-lg font-semibold text-gray-700">{t('title')}</h3>
         <p className="mb-2 text-sm text-muted-foreground">

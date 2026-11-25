@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { apiRequest } from '@/app/services/api/request/apiRequest'
@@ -463,6 +464,19 @@ describe('StructureDefinition', () => {
     expect(
       secondTab.compareDocumentPosition(screen.getByText('editor.newVersionTab')) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+  })
+
+  it('shows the loading state before the version tabs exist', () => {
+    const queryClient = new QueryClient()
+    // The first render, before the effects create the tabs.
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <EditorWithHook datastructure={twoVersions} isPageReadOnly={false} canDelete canRelease isSaveLocked={false} />
+      </QueryClientProvider>,
+    )
+
+    expect(markup).not.toContain('noVersionsState')
+    expect(markup).toContain('loading')
   })
 
   it('offers "New version" also without versions', () => {

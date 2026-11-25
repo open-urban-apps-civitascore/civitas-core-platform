@@ -64,7 +64,8 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
   }
 
   const activeSessionState = (() => {
-    if (sessions.length === 0) return 'noVersions'
+    // The tabs of the versions are created after the first render.
+    if (sessions.length === 0) return datastructure.dataStructureVersions.length > 0 ? 'loading' : 'noVersions'
     if (editor.hasActiveVersionError) return 'error'
     if (editor.isActiveVersionLoading) return 'loading'
     return undefined
