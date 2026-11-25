@@ -673,7 +673,8 @@ Feature: NGSI-LD API for Datasets, lean variant
   defined clearly before the first release. A later change of the name of the
   same type is not possible. The attributes can change: a new Data structure
   version applies after unrelease, change and release (Epic 301 #14); existing
-  entities keep their attributes (Q16).
+  entities keep their attributes (Q16). The release deletes the subscriptions
+  of the type, because their `@context` is gone (D25).
 - **Several Pipelines write into one NGSI-LD Data storage** (AC-46): each write
   is an upsert that changes only the attributes of the record. Two Pipelines
   that write the same attribute: the last write wins. A Pipeline that is
@@ -983,6 +984,7 @@ Answered questions are in the Decision log.
 | 2026-11-09 | D24: a Dataset has at most one NGSI-LD API, like OWS and STA; the portal offers no second one, and the backend rejects it (400). The subscriptions belong to that API: PROVISION and RECONCILE also delete the subscriptions whose target its allowlist no longer allows, and those made through an API with another slug (the slug in `jsonldContext`). The release also deletes every subscription of the platform when the slug differs from the slug of the last release, which the portal stores. Switches and allowlist still change only in DRAFT. RECONCILE keeps the context folder of a Dataset while a saga of it runs. RECONCILE keeps its own copy of the scope rules, which the tests check against the same cases as the policy, and its list of Datasets from the folders | One API keeps the rules for a subscription unambiguous | User |
 | 2026-11-11 | Scorpio runs with one replica. With two, the replicas share the entity changes through one Kafka consumer group, and the history of Scorpio keeps only the changes that a hash assigns to the replica; most changes get no history. The subscription sync runs through the same consumer group. Several replicas: work item #2661. Rejected: a patch that drops the hash split (the order of the changes of one entity across replicas stays open) | The history is complete only with one writer | User |
 | 2026-11-11 | A client that pages through entities with `limit` and `offset` sorts with `orderBy=id`. Without `orderBy`, Scorpio sorts by the creation time only, which the entities of one batch write share, so pages repeat some entities and miss others. Rejected: a broker patch that adds the ID to the default order (every query without `orderBy` gets slower; a client can sort itself) | No broker patch where a client can reach the same result | User |
+| 2026-11-17 | D25: a new Data structure version or another entity type of a released NGSI-LD Data storage needs `confirmDataLoss`, like a changed Data structure of a FROST Data storage (409 without it). The next release deletes the subscriptions of the platform whose `jsonldContext` names a context that the release does not write. Only `PROVISION` does this; `RECONCILE` stays as it is. Rejected: delete in `RECONCILE` (notifications with a context that answers 404 until the next run; a new listing of the documents of each folder); only a confirmation (the subscriptions stay broken); block the change while subscriptions exist (the portal knows no subscriptions; the owner may not delete foreign ones) | The broker cannot change the context of a subscription, and the old context answers 404 after the release | User |
 
 ---
 <!-- The sections below are written by later phases. Leave the headings. -->

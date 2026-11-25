@@ -30,11 +30,11 @@ import {
   buildMappingArtifacts,
   buildPipelinePayload,
   createMappingSnapshot,
+  dataSinkChangeKind,
   getRemovedMappingUrns,
   hasDataSinkChanged,
   hasMappingChanged,
   isDataSinkSavedInSnapshots,
-  isDestructiveDataSinkChange,
   MissingDataStructureUrnError,
   updateNodeData,
   updateNodeEntityId,
@@ -53,7 +53,9 @@ vi.mock('next/navigation', () => ({
 }))
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  // The data-loss dialog names the changed Data storages; the other texts stay plain keys.
+  useTranslations: () => (key: string, values?: { storages?: string }) =>
+    values?.storages === undefined ? key : `${key}[${values.storages}]`,
 }))
 
 vi.mock('sonner', () => ({
@@ -162,12 +164,19 @@ vi.mock('@/app/services/api/mappings/clientRequests', () => ({
 }))
 
 // Capture the latest WarningModal props so tests can drive the data-loss dialog (confirm/discard).
+type WarningModalProps = {
+  open?: boolean
+  title?: string
+  description?: string
+  onConfirm?: () => void
+  onDiscard?: () => void
+}
 const warningModalRef = vi.hoisted(() => ({
-  current: null as { open?: boolean; title?: string; onConfirm?: () => void; onDiscard?: () => void } | null,
+  current: null as WarningModalProps | null,
 }))
 
 vi.mock('@/components/modals/warning-modal/WarningModal', () => ({
-  WarningModal: (props: { open?: boolean; title?: string; onConfirm?: () => void; onDiscard?: () => void }) => {
+  WarningModal: (props: WarningModalProps) => {
     warningModalRef.current = props
     return null
   },
@@ -199,7 +208,7 @@ vi.mock('../../_services/payloadBuilderService', async importOriginal => {
     getRemovedMappingUrns: vi.fn().mockReturnValue([]),
     hasDataSinkChanged: vi.fn().mockReturnValue(false),
     hasMappingChanged: vi.fn().mockReturnValue(true),
-    isDestructiveDataSinkChange: vi.fn().mockReturnValue(false),
+    dataSinkChangeKind: vi.fn().mockReturnValue('none'),
     updateNodeData: vi.fn().mockImplementation((pipeline: unknown) => pipeline),
     updateNodeEntityId: vi.fn().mockImplementation((pipeline: unknown) => pipeline),
   }
@@ -2597,7 +2606,7 @@ describe('PipelineEditorProviderComponent', () => {
           { nodeId: 'persist-existing', entityId: 'existing-sink-id', payload: { name: 'sink' } as never },
         ])
         vi.mocked(hasDataSinkChanged).mockReturnValue(true)
-        vi.mocked(isDestructiveDataSinkChange).mockReturnValue(true)
+        vi.mocked(dataSinkChangeKind).mockReturnValue('table')
       }
 
       it('confirms the dialog and sends confirmDataLoss on a destructive change', async () => {
@@ -2683,11 +2692,12 @@ describe('PipelineEditorProviderComponent', () => {
         })
       })
 
-      it('shows the NGSI-LD text when only NGSI_LD sinks change destructively', async () => {
+      it('shows the NGSI-LD entity type text when an NGSI_LD sink changes its entity type', async () => {
         armDestructiveUpdate(vi.fn().mockResolvedValue({}))
         vi.mocked(buildDataSinkPayloads).mockReturnValue([
           { nodeId: 'persist-existing', entityId: 'existing-sink-id', payload: { dataSinkType: 'NGSI_LD' } as never },
         ])
+        vi.mocked(dataSinkChangeKind).mockReturnValue('ngsiLdEntityType')
 
         renderProvider(destructiveUpdateSession())
 
@@ -2697,6 +2707,80 @@ describe('PipelineEditorProviderComponent', () => {
 
         expect(warningModalRef.current?.open).toBe(true)
         expect(warningModalRef.current?.title).toBe('dataLoss.ngsiLdTitle')
+      })
+
+      it('shows the NGSI-LD version text and sends confirmDataLoss when an NGSI_LD sink changes only its version', async () => {
+        const mockUpdateDataSinkAsync = vi.fn().mockResolvedValue({})
+        armDestructiveUpdate(mockUpdateDataSinkAsync)
+        vi.mocked(buildDataSinkPayloads).mockReturnValue([
+          { nodeId: 'persist-existing', entityId: 'existing-sink-id', payload: { dataSinkType: 'NGSI_LD' } as never },
+        ])
+        vi.mocked(dataSinkChangeKind).mockReturnValue('ngsiLdVersion')
+
+        renderProvider(destructiveUpdateSession())
+
+        let savePromise: Promise<boolean | undefined> | undefined
+        await act(async () => {
+          savePromise = contextRef.current?.saveAllPipelines()
+        })
+
+        expect(warningModalRef.current?.open).toBe(true)
+        expect(warningModalRef.current?.title).toBe('dataLoss.ngsiLdVersionTitle')
+
+        await act(async () => {
+          warningModalRef.current?.onConfirm?.()
+          await savePromise
+        })
+
+        expect(mockUpdateDataSinkAsync).toHaveBeenCalledWith({
+          datasetId: 'dataset-1',
+          dataSinkId: 'existing-sink-id',
+          data: { dataSinkType: 'NGSI_LD', confirmDataLoss: true },
+        })
+      })
+
+      it('shows the entity type title when one NGSI_LD sink changes its entity type and another its version', async () => {
+        armDestructiveUpdate(vi.fn().mockResolvedValue({}))
+        vi.mocked(buildDataSinkPayloads).mockReturnValue([
+          { nodeId: 'persist-a', entityId: 'sink-a', payload: { dataSinkType: 'NGSI_LD' } as never },
+          { nodeId: 'persist-b', entityId: 'sink-b', payload: { dataSinkType: 'NGSI_LD' } as never },
+        ])
+        vi.mocked(dataSinkChangeKind).mockReturnValueOnce('ngsiLdVersion').mockReturnValueOnce('ngsiLdEntityType')
+
+        renderProvider(destructiveUpdateSession())
+
+        await act(async () => {
+          void contextRef.current?.saveAllPipelines()
+        })
+
+        expect(warningModalRef.current?.title).toBe('dataLoss.ngsiLdTitle')
+        expect(warningModalRef.current?.description).toBe(
+          'dataLoss.ngsiLdDescription[persist-b] dataLoss.ngsiLdVersionDescription[persist-a]',
+        )
+      })
+
+      it('names every kind of change under the title of the most severe one when several sinks change', async () => {
+        armDestructiveUpdate(vi.fn().mockResolvedValue({}))
+        vi.mocked(buildDataSinkPayloads).mockReturnValue([
+          { nodeId: 'persist-a', entityId: 'sink-a', payload: { dataSinkType: 'NGSI_LD' } as never },
+          { nodeId: 'persist-b', entityId: 'sink-b', payload: { dataSinkType: 'FROST' } as never },
+          { nodeId: 'persist-c', entityId: 'sink-c', payload: { dataSinkType: 'NGSI_LD' } as never },
+        ])
+        vi.mocked(dataSinkChangeKind)
+          .mockReturnValueOnce('ngsiLdVersion')
+          .mockReturnValueOnce('table')
+          .mockReturnValueOnce('ngsiLdVersion')
+
+        renderProvider(destructiveUpdateSession())
+
+        await act(async () => {
+          void contextRef.current?.saveAllPipelines()
+        })
+
+        expect(warningModalRef.current?.title).toBe('dataLoss.title')
+        expect(warningModalRef.current?.description).toBe(
+          'dataLoss.description[persist-b] dataLoss.ngsiLdVersionDescription[persist-a, persist-c]',
+        )
       })
 
       it('shows the table text when a non-NGSI_LD sink changes destructively', async () => {
@@ -2713,6 +2797,9 @@ describe('PipelineEditorProviderComponent', () => {
 
         expect(warningModalRef.current?.open).toBe(true)
         expect(warningModalRef.current?.title).toBe('dataLoss.title')
+        expect(warningModalRef.current?.description).toBe(
+          'dataLoss.description[nodeTypes.geoPersistence (table_persist-existing)]',
+        )
       })
 
       it('does not open the dialog when the dataset is not provisioned', async () => {

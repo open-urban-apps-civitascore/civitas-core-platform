@@ -1396,7 +1396,9 @@ class DataSinkServiceTest {
     }
 
     @Test
-    @DisplayName("Should say that the entities of the old type are deleted at the next release")
+    @DisplayName(
+        "Should say that the entities and subscriptions of the old type are deleted at the next"
+            + " release")
     void shouldNameDeletedEntitiesForEntityTypeChange() {
       UUID dataSetId = UUID.randomUUID();
       DataSink existing = storedSink(dataSetId, DataSinkType.NGSI_LD, "WeatherObserved");
@@ -1410,18 +1412,70 @@ class DataSinkServiceTest {
       DataSinkInputDTO input = ngsiLdInput(dataSetId, "TrafficFlowObserved");
 
       assertThatThrownBy(() -> dataSinkService.update(existing.getId(), input))
-          .isInstanceOf(RemovalNotConfirmedException.class)
-          .hasMessageContaining("entities of the old type are deleted at the next release")
+          .isInstanceOfSatisfying(
+              RemovalNotConfirmedException.class,
+              e ->
+                  assertThat(e.getRemoval().dataSinks())
+                      .singleElement()
+                      .satisfies(removed -> assertThat(removed.id()).isEqualTo(existing.getId())))
+          .hasMessageContaining(
+              "entities and subscriptions of the old type are deleted at the next release")
           .hasMessageNotContaining("table");
     }
 
     @Test
     @DisplayName(
-        "Should not require confirmDataLoss when only the element of an NGSI_LD sink changes")
-    void shouldAllowElementChangeWithoutConfirmation() {
+        "Should require confirmDataLoss when the element of a provisioned NGSI_LD sink changes")
+    void shouldRequireConfirmationForElementChange() {
       UUID dataSetId = UUID.randomUUID();
       DataSink existing = storedSink(dataSetId, DataSinkType.NGSI_LD, "WeatherObserved");
       existing.setProvisioned(true);
+      storedDocuments.put(
+          existing.getConfigurationUrn(),
+          Map.of("element", ELEMENT_URN + "-old", "entityType", "WeatherObserved"));
+      when(dataSinkRepository.findByIdWithRelations(existing.getId()))
+          .thenReturn(Optional.of(existing));
+
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, "WeatherObserved");
+
+      assertThatThrownBy(() -> dataSinkService.update(existing.getId(), input))
+          .isInstanceOfSatisfying(
+              RemovalNotConfirmedException.class,
+              e -> assertThat(e.getRemoval().dataSinks()).isEmpty())
+          .hasMessageContaining("subscriptions of the entity type are deleted at the next release")
+          .hasMessageNotContaining("entities of the old type");
+    }
+
+    @Test
+    @DisplayName(
+        "Should accept an element change on a provisioned NGSI_LD sink with confirmDataLoss")
+    void shouldAcceptElementChangeWithConfirmation() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSink existing = storedSink(dataSetId, DataSinkType.NGSI_LD, "WeatherObserved");
+      existing.setProvisioned(true);
+      storedDocuments.put(
+          existing.getConfigurationUrn(),
+          Map.of("element", ELEMENT_URN + "-old", "entityType", "WeatherObserved"));
+      when(dataSinkRepository.findByIdWithRelations(existing.getId()))
+          .thenReturn(Optional.of(existing));
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet(dataSetId)));
+      when(dataSinkRepository.findByDataSetIdAndState(dataSetId, DataSinkState.ACTIVE))
+          .thenReturn(List.of(existing));
+      when(dataSinkRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      DataSinkInputDTO input = ngsiLdInput(dataSetId, "WeatherObserved");
+      input.setConfirmDataLoss(true);
+      storedDocuments.put(STORED_VERSIONED_URN, input.getConfiguration());
+
+      assertThat(dataSinkService.update(existing.getId(), input)).isNotNull();
+    }
+
+    @Test
+    @DisplayName(
+        "Should not require confirmDataLoss for an element change before the first release")
+    void shouldAllowElementChangeOfUnprovisionedSink() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSink existing = storedSink(dataSetId, DataSinkType.NGSI_LD, "WeatherObserved");
       storedDocuments.put(
           existing.getConfigurationUrn(),
           Map.of("element", ELEMENT_URN + "-old", "entityType", "WeatherObserved"));

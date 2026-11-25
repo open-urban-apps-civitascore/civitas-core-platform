@@ -122,11 +122,11 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
         "NGSI-LD broker reachable for dataset {}, saga={}",
         Encode.forJava(datasetId),
         Encode.forJava(command.sagaId()));
-    int written = writeContexts(command, datasetId);
+    Set<String> contexts = writeContexts(command, datasetId);
     log.info(
         "NGSI-LD dataset {}: {} @context document(s) written, saga={}",
         Encode.forJava(datasetId),
-        written,
+        contexts.size(),
         Encode.forJava(command.sagaId()));
     SubscriptionSettings subscriptions = SubscriptionSettings.fromPayload(command.payload());
     boolean slugChanged =
@@ -134,7 +134,9 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
             && !released.equals(subscriptions.slug());
     int deleted =
         deleteSubscriptions(
-            scorpio, subscription -> deletion(subscription, datasetId, subscriptions, slugChanged));
+            scorpio,
+            subscription ->
+                deletion(subscription, datasetId, subscriptions, slugChanged, contexts));
     log.info(
         "NGSI-LD dataset {}: {} subscription(s) deleted, saga={}",
         Encode.forJava(datasetId),
@@ -149,22 +151,33 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
    * The rule that deletes a subscription at the release, or empty. With subscriptions off, every
    * subscription goes. Otherwise only subscriptions that clients made through the platform: all of
    * them when the API has another slug than at the last release, else those that the settings no
-   * longer allow.
+   * longer allow, and those whose {@code @context} this release does not write (a new Data
+   * structure version or another entity type). Such a context answers 404, and the broker cannot
+   * change the context of a subscription.
+   *
+   * @param contexts the context IDs that this release writes
    */
   private static Optional<String> deletion(
       Map<String, Object> subscription,
       String datasetId,
       SubscriptionSettings settings,
-      boolean slugChanged) {
+      boolean slugChanged,
+      Set<String> contexts) {
     if (settings.off()) {
       return settings.deletion(subscription, datasetId);
     }
     if (NgsiLdIds.parseSubscriptionId(Subscriptions.idOf(subscription)).isEmpty()) {
       return Optional.empty();
     }
-    return slugChanged
-        ? Optional.of("API path changed")
-        : settings.deletion(subscription, datasetId);
+    if (slugChanged) {
+      return Optional.of("API path changed");
+    }
+    return settings
+        .deletion(subscription, datasetId)
+        .or(() ->
+            SubscriptionSettings.contextIdOf(subscription, datasetId)
+                .filter(id -> !contexts.contains(id))
+                .map(id -> "@context no longer of the dataset"));
   }
 
   /**
@@ -173,16 +186,19 @@ public class NgsiLdSagaHandler extends AbstractSagaCommandHandler {
    * sink. The payload is parsed completely, so a sink without a document fails the step before any
    * write.
    *
-   * @return the number of written documents
+   * @return the IDs of the written documents
    */
-  private int writeContexts(SagaCommandMessage command, String datasetId) {
+  private Set<String> writeContexts(SagaCommandMessage command, String datasetId) {
     List<NgsiLdSinks.Sink> sinks = NgsiLdSinks.from(command.payload(), true).sinks();
     ContextStoreClient store = store();
     store.deleteFolder(datasetId);
+    List<String> written = new ArrayList<>();
     for (NgsiLdSinks.Sink sink : sinks) {
-      store.put(datasetId, new NgsiLdContextId(sink.element(), sink.entityType()), sink.context());
+      written.add(
+          store.put(
+              datasetId, new NgsiLdContextId(sink.element(), sink.entityType()), sink.context()));
     }
-    return sinks.size();
+    return Set.copyOf(written);
   }
 
   /**

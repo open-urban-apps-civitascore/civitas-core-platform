@@ -30,6 +30,7 @@ import java.util.Optional;
 record SubscriptionSettings(Boolean subscriptionsEnabled, List<String> allowlist, String slug) {
 
   private static final String DATASETS_PATH = "/v1/datasets/";
+  private static final String CONTEXTS_PATH = "/ngsi-ld/v1/jsonldContexts/";
 
   /**
    * The settings of the {@code NGSI_LD} named API in a release payload. Without such an API, or
@@ -94,16 +95,36 @@ record SubscriptionSettings(Boolean subscriptionsEnabled, List<String> allowlist
    * form, for example the core context.
    */
   static Optional<String> slugOf(Map<String, Object> subscription, String datasetId) {
+    return datasetPath(subscription, datasetId)
+        .flatMap(rest -> {
+          int end = rest.indexOf('/');
+          return end > 0 ? Optional.of(rest.substring(0, end)) : Optional.empty();
+        });
+  }
+
+  /**
+   * The context ID in {@code jsonldContext}, the last path segment of the form that {@link #slugOf}
+   * reads. Empty for another form, for example the core context.
+   */
+  static Optional<String> contextIdOf(Map<String, Object> subscription, String datasetId) {
+    return datasetPath(subscription, datasetId)
+        .flatMap(rest -> {
+          int start = rest.indexOf(CONTEXTS_PATH);
+          if (start <= 0) {
+            return Optional.empty();
+          }
+          String id = rest.substring(start + CONTEXTS_PATH.length());
+          return id.isEmpty() || id.contains("/") ? Optional.empty() : Optional.of(id);
+        });
+  }
+
+  /** The part of {@code jsonldContext} after {@code /v1/datasets/<datasetId>/}, or empty. */
+  private static Optional<String> datasetPath(Map<String, Object> subscription, String datasetId) {
     if (!(subscription.get("jsonldContext") instanceof String context)) {
       return Optional.empty();
     }
     String prefix = DATASETS_PATH + datasetId + "/";
     int start = context.indexOf(prefix);
-    if (start < 0) {
-      return Optional.empty();
-    }
-    String rest = context.substring(start + prefix.length());
-    int end = rest.indexOf('/');
-    return end > 0 ? Optional.of(rest.substring(0, end)) : Optional.empty();
+    return start < 0 ? Optional.empty() : Optional.of(context.substring(start + prefix.length()));
   }
 }

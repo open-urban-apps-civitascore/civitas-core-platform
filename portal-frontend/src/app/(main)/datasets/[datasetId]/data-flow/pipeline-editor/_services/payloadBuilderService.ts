@@ -447,27 +447,35 @@ export const hasDataSinkChanged = (nodeId: string, payload: DataSinkPayload, sna
 }
 
 /**
- * Whether saving this sink would rebuild its backing storage, discarding stored data. For a POSTGIS
- * sink any change to `tableName` or the referenced `element` is destructive (PostGIS has no ALTER
- * TABLE — a column change is drop+recreate); for a FROST sink only `element` applies (there is no
- * `tableName`). For an NGSI_LD sink only a change of `entityType` is destructive. Only an UPDATE of
- * an existing sink (present in the snapshot) can lose data.
+ * What saving this sink does to its stored data. For a POSTGIS sink a change of `tableName` or the
+ * referenced `element` rebuilds the table (PostGIS has no ALTER TABLE — a column change is
+ * drop+recreate); for a FROST sink only `element` applies (there is no `tableName`). For an NGSI_LD
+ * sink the next release deletes the subscriptions whose `@context` names the old type or version, and
+ * for a new `entityType` also the entities of the old type. Only an UPDATE of an existing sink (present
+ * in the snapshot) can lose data.
  */
-export const isDestructiveDataSinkChange = (
+export type DataSinkChangeKind = 'none' | 'table' | 'ngsiLdEntityType' | 'ngsiLdVersion'
+
+export const dataSinkChangeKind = (
   nodeId: string,
   payload: DataSinkPayload,
   snapshot: DataSinkSnapshot,
-): boolean => {
+): DataSinkChangeKind => {
   const entry = snapshot[nodeId]
-  if (!entry || entry.entityId == null) return false // new sink, no table to lose
+  if (!entry || entry.entityId == null) return 'none' // new sink, no stored data to lose
 
   const previous = JSON.parse(entry.configJson) as DataSinkPayload
+  const isElementChanged = elementOf(payload) !== elementOf(previous)
   if (payload.dataSinkType === DATASINK_TYPES.NGSI_LD) {
-    return previous.dataSinkType === DATASINK_TYPES.NGSI_LD
-      ? payload.configuration.entityType !== previous.configuration.entityType
-      : true
+    if (
+      previous.dataSinkType !== DATASINK_TYPES.NGSI_LD ||
+      payload.configuration.entityType !== previous.configuration.entityType
+    ) {
+      return 'ngsiLdEntityType'
+    }
+    return isElementChanged ? 'ngsiLdVersion' : 'none'
   }
-  return elementOf(payload) !== elementOf(previous) || tableNameOf(payload) !== tableNameOf(previous)
+  return isElementChanged || tableNameOf(payload) !== tableNameOf(previous) ? 'table' : 'none'
 }
 
 const tableNameOf = (payload: Pick<DataSinkPayload, 'configuration'>): string | undefined =>

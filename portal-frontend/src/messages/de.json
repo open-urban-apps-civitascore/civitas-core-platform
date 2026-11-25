@@ -1806,11 +1806,14 @@
     },
     "dataLoss": {
       "title": "Gespeicherte Daten verwerfen und neu erzeugen?",
-      "description": "Diese Änderung verwirft alle gespeicherten Daten dieses Datensatzes. Die Daten werden beim nächsten Ausführen der Pipeline neu erzeugt. Alle bisher gespeicherten Daten gehen dauerhaft verloren.",
+      "description": "Die Änderung {count, plural, one {des Datenspeichers} other {der Datenspeicher}} {storages} verwirft alle gespeicherten Daten dieses Datensatzes. Die Daten werden beim nächsten Ausführen der Pipeline neu erzeugt. Alle bisher gespeicherten Daten gehen dauerhaft verloren.",
       "confirm": "Gespeicherte Daten verwerfen",
-      "ngsiLdTitle": "Entitäten des alten Typs löschen?",
-      "ngsiLdDescription": "Diese Änderung setzt einen neuen Entitätstyp für einen NGSI-LD-Speicher. Die Entitäten des alten Typs werden bei der nächsten Freigabe gelöscht. Die Pipeline schreibt danach Entitäten des neuen Typs.",
-      "ngsiLdConfirm": "Entitäten bei Freigabe löschen"
+      "ngsiLdTitle": "Entitäten und Subscriptions des alten Typs löschen?",
+      "ngsiLdDescription": "Diese Änderung setzt einen neuen Entitätstyp für {count, plural, one {den NGSI-LD-Datenspeicher} other {die NGSI-LD-Datenspeicher}} {storages}. Die Entitäten und die Subscriptions des alten Typs werden bei der nächsten Freigabe gelöscht. Die Pipeline schreibt danach Entitäten des neuen Typs. Clients müssen neue Subscriptions anlegen.",
+      "ngsiLdConfirm": "Entitäten bei Freigabe löschen",
+      "ngsiLdVersionTitle": "Subscriptions des Entitätstyps löschen?",
+      "ngsiLdVersionDescription": "Diese Änderung setzt eine neue Version der Datenstruktur für {count, plural, one {den NGSI-LD-Datenspeicher} other {die NGSI-LD-Datenspeicher}} {storages}. Der Entitätstyp erhält damit einen neuen @context. Die Subscriptions des Entitätstyps werden bei der nächsten Freigabe gelöscht, weil ihr @context nicht mehr besteht. Clients müssen neue Subscriptions anlegen. Ihre Entitäten bleiben erhalten.",
+      "ngsiLdVersionConfirm": "Subscriptions bei Freigabe löschen"
     },
     "dataSinkNodeRemoval": {
       "title": "Datenspeicher entfernen?",

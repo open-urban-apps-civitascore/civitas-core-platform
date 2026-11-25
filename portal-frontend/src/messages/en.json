@@ -1819,11 +1819,14 @@
     },
     "dataLoss": {
       "title": "Discard stored data and rebuild it?",
-      "description": "This change discards all stored data for this Dataset. The data will be recreated the next time the pipeline runs. All previously stored data will be permanently lost.",
+      "description": "The change of {count, plural, one {the Data storage} other {the Data storages}} {storages} discards all stored data for this Dataset. The data will be recreated the next time the pipeline runs. All previously stored data will be permanently lost.",
       "confirm": "Discard stored data",
-      "ngsiLdTitle": "Delete the entities of the old type?",
-      "ngsiLdDescription": "This change sets a new entity type for an NGSI-LD Data storage. The entities of the old type are deleted at the next release. The Pipeline then writes entities of the new type.",
-      "ngsiLdConfirm": "Delete entities at release"
+      "ngsiLdTitle": "Delete the entities and subscriptions of the old type?",
+      "ngsiLdDescription": "This change sets a new entity type for {count, plural, one {the NGSI-LD Data storage} other {the NGSI-LD Data storages}} {storages}. The entities and the subscriptions of the old type are deleted at the next release. The Pipeline then writes entities of the new type. Clients must create new subscriptions.",
+      "ngsiLdConfirm": "Delete entities at release",
+      "ngsiLdVersionTitle": "Delete the subscriptions of the entity type?",
+      "ngsiLdVersionDescription": "This change sets a new Data structure version for {count, plural, one {the NGSI-LD Data storage} other {the NGSI-LD Data storages}} {storages}. The entity type gets a new @context. The subscriptions of the entity type are deleted at the next release, because their @context no longer exists. Clients must create new subscriptions. Their entities stay.",
+      "ngsiLdVersionConfirm": "Delete subscriptions at release"
     },
     "dataSinkNodeRemoval": {
       "title": "Remove Data storage?",
