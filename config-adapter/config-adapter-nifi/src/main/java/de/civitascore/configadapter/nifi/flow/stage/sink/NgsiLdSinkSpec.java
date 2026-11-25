@@ -34,6 +34,7 @@ import java.util.regex.Pattern;
  * @param requiredAttributes the attribute names a record must have a value for
  * @param linkedElements the element per other entity type with an NGSI-LD storage in the dataset,
  *     sorted by type; a link to one of these types gets its objectType
+ * @param observedAtField the record field that gives observedAt, or null for none
  */
 public record NgsiLdSinkSpec(
     String datasetId,
@@ -43,7 +44,8 @@ public record NgsiLdSinkSpec(
     Map<String, String> attributeTypes,
     Map<String, Map<String, Object>> valueSchemas,
     List<String> requiredAttributes,
-    Map<String, String> linkedElements)
+    Map<String, String> linkedElements,
+    String observedAtField)
     implements SinkSpec {
 
   /** The entity type rule of the data storage configuration. */

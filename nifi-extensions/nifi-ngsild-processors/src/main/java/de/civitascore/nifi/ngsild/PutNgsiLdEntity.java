@@ -191,8 +191,11 @@ public class PutNgsiLdEntity extends AbstractProcessor {
           .name("Observed At Field")
           .displayName("Observed At Field")
           .description(
-              "A record field whose value becomes observedAt of every attribute. The field itself"
-                  + " is not sent.")
+              "A record field whose date-time value, in UTC, becomes observedAt of every flat"
+                  + " attribute of the record. The field stays an attribute; when it is a ready"
+                  + " attribute, its value counts. A record without a"
+                  + " value gets no observedAt; a value that is no date-time sends the record to"
+                  + " failure. Ready attributes keep their own observedAt.")
           .required(false)
           .addValidator(StandardValidators.NON_BLANK_VALIDATOR)
           .build();

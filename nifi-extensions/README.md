@@ -9,7 +9,7 @@ that use them; the components themselves know nothing about the adapter.
 | `nifi-frost-nar` | The NiFi archive that carries the FROST code into an installation |
 | `nifi-http-processors` | The code: `GetHttpApiCall`, the request of one API call of an HTTP/REST Data source |
 | `nifi-http-nar` | The NiFi archive that carries the HTTP code into an installation |
-| `nifi-ngsild-processors` | `PutNgsiLdEntity` (writes entities into the NGSI-LD broker) |
+| `nifi-ngsild-processors` | `PutNgsiLdEntity` (writes entities into the NGSI-LD broker; `Observed At Field` gives `observedAt` in UTC on every flat attribute, and the field stays an attribute) |
 | `nifi-ngsild-nar` | The NiFi archive of the NGSI-LD processors |
 | `nifi-jdbc-drivers` | The PostgreSQL JDBC driver for the Pipelines' database connection pools, at `target/drivers/postgresql.jar` |
 

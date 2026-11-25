@@ -99,7 +99,8 @@ class PutNgsiLdEntityTest {
       TestRunner runner = runner(broker.baseUrl());
       runner.setProperty(PutNgsiLdEntity.OBSERVED_AT_FIELD, "time");
       runner.setProperty(
-          PutNgsiLdEntity.ATTRIBUTE_TYPES, TYPES.replace("}", ",\"note\":\"Property\"}"));
+          PutNgsiLdEntity.ATTRIBUTE_TYPES,
+          TYPES.replace("}", ",\"note\":\"Property\",\"time\":\"Property\"}"));
       runner.enqueue(SENSOR_A.getBytes(StandardCharsets.UTF_8));
 
       runner.run();
@@ -120,9 +121,9 @@ class PutNgsiLdEntityTest {
       assertEquals(PREFIX + "Station:1", entity.at("/refStation/object").asText());
       assertEquals("Point", entity.at("/location/value/type").asText());
       assertEquals("Fühler", entity.at("/name/languageMap/de").asText());
-      // The id and the time field are not attributes; a null field is skipped.
+      // The id is no attribute; the time field stays one; a null field is skipped.
       assertFalse(entity.has("sensorId"));
-      assertFalse(entity.has("time"));
+      assertEquals("2026-10-13T10:00:00Z", entity.at("/time/value").asText());
       assertFalse(entity.has("note"));
     }
   }
@@ -264,7 +265,8 @@ class PutNgsiLdEntityTest {
       runner.enqueue(SENSOR_A.getBytes(StandardCharsets.UTF_8));
       runner.enqueue(SENSOR_B.getBytes(StandardCharsets.UTF_8));
       runner.setProperty(
-          PutNgsiLdEntity.ATTRIBUTE_TYPES, TYPES.replace("}", ",\"note\":\"Property\"}"));
+          PutNgsiLdEntity.ATTRIBUTE_TYPES,
+          TYPES.replace("}", ",\"note\":\"Property\",\"time\":\"Property\"}"));
 
       runner.run();
 
@@ -311,7 +313,8 @@ class PutNgsiLdEntityTest {
       TestRunner runner = runner(broker.baseUrl());
       runner.setProperty(PutNgsiLdEntity.RECORDS_PER_REQUEST, "2");
       runner.setProperty(
-          PutNgsiLdEntity.ATTRIBUTE_TYPES, TYPES.replace("}", ",\"note\":\"Property\"}"));
+          PutNgsiLdEntity.ATTRIBUTE_TYPES,
+          TYPES.replace("}", ",\"note\":\"Property\",\"time\":\"Property\"}"));
       runner.setProperty(PutNgsiLdEntity.OBSERVED_AT_FIELD, "time");
       runner.enqueue(SENSOR_A.getBytes(StandardCharsets.UTF_8));
       runner.enqueue(SENSOR_B.getBytes(StandardCharsets.UTF_8));

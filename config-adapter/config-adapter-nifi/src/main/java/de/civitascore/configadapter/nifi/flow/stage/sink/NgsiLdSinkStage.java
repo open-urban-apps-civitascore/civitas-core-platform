@@ -57,6 +57,10 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
   static final String VALUE_SCHEMAS = "Value Schemas";
   static final String REQUIRED_ATTRIBUTES = "Required Attributes";
   static final String RECORDS_PER_REQUEST = "Records per Request";
+  static final String OBSERVED_AT_FIELD = "Observed At Field";
+
+  /** The attribute that gives the time of observation (Smart Data Models convention). */
+  static final String DATE_OBSERVED = "dateObserved";
 
   /** The processor properties the bind half fills, all required by the processor. */
   private static final List<String> REQUIRED_PROPERTIES =
@@ -143,7 +147,8 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
           // (options=update) merges them, so no pipeline can require all of them. A single
           // pipeline must deliver the required attributes itself.
           ctx.sharedSink() ? List.of() : schemas.required(),
-          ctx.ngsiLdElements());
+          ctx.ngsiLdElements(),
+          observedAtField(schemas.valueSchemas()));
     } catch (UnresolvableDataStructureException e) {
       throw new FatalAdapterException(
           AdapterErrorCode.UNRESOLVABLE_DATA_STRUCTURE, e, e.getMessage());
@@ -190,7 +195,22 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
     if (!spec.requiredAttributes().isEmpty()) {
       out.putSinkProperty(REQUIRED_ATTRIBUTES, toJson(MAPPER.writer(), spec.requiredAttributes()));
     }
+    if (spec.observedAtField() != null) {
+      out.putSinkProperty(OBSERVED_AT_FIELD, spec.observedAtField());
+    }
     out.putSinkProperty(RECORDS_PER_REQUEST, DEFAULT_RECORDS_PER_REQUEST);
+  }
+
+  /**
+   * {@value #DATE_OBSERVED} when the value check reads it as a string with format date-time, else
+   * null: any other date-time attribute would make the time of observation ambiguous.
+   */
+  private static String observedAtField(Map<String, Map<String, Object>> valueSchemas) {
+    Map<String, Object> spec = valueSchemas.getOrDefault(DATE_OBSERVED, Map.of());
+    Object type = spec.get("type");
+    boolean string =
+        "string".equals(type) || type instanceof List<?> types && types.contains("string");
+    return string && "date-time".equals(spec.get("format")) ? DATE_OBSERVED : null;
   }
 
   /**

@@ -67,7 +67,7 @@ class PutNgsiLdEntityInputFormTest {
         stored(
             "{\"id\":\"urn:ngsi-ld:ParkingSpot:42\",\"type\":\"ParkingSpot\","
                 + "\"status\":{\"type\":\"Property\",\"value\":\"free\","
-                + "\"observedAt\":\"2026-10-15T23:50:47+02:00\"},"
+                + "\"observedAt\":\"2026-10-15T23:50:47.120Z\"},"
                 + "\"occupancy\":{\"type\":\"Property\",\"value\":0.5,\"unitCode\":\"P1\"},"
                 + "\"refParkingSite\":{\"type\":\"Relationship\","
                 + "\"object\":\"urn:ngsi-ld:ParkingSite:1\"},"
@@ -83,7 +83,7 @@ class PutNgsiLdEntityInputFormTest {
     assertEquals(CONTEXT, entity.get("@context").asText());
     assertEquals("free", entity.at("/status/value").asText());
     // D4: the own observedAt stays as it is; nothing is converted.
-    assertEquals("2026-10-15T23:50:47+02:00", entity.at("/status/observedAt").asText());
+    assertEquals("2026-10-15T23:50:47.120Z", entity.at("/status/observedAt").asText());
     assertEquals("P1", entity.at("/occupancy/unitCode").asText());
     assertEquals(PREFIX + "ParkingSite:1", entity.at("/refParkingSite/object").asText());
     assertEquals("Point", entity.at("/location/value/type").asText());
@@ -253,7 +253,8 @@ class PutNgsiLdEntityInputFormTest {
     assertRejected(
         "{\"id\":\"1\",\"type\":\"ParkingSpot\",\"status\":{\"type\":\"Property\","
             + "\"value\":\"free\",\"observedAt\":\"yesterday\"}}",
-        "the observedAt of the attribute 'status' is not a date-time");
+        "the observedAt of the attribute 'status' is not a UTC date-time"
+            + " (YYYY-MM-DDThh:mm:ss[.ssssss]Z)");
   }
 
   /** The same key rule as the API: only compact terms, no JSON-LD keywords in values. */
