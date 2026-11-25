@@ -20,7 +20,7 @@
 
 # install-frontend is the only job that pushes this cache; the others pull it
 .frontend-pnpm:
-  image: node:26.13.1@sha256:d604e162935102ed79547f0465846f4938df702a19f0eaef3fe28903e41ec0db
+  image: node:26.13.1@sha256:f8e5d4bb28fa55c74f1345166a082a10b7c68f22304350c1ce0d18358ae94996
   variables:
     PNPM_STORE_DIR: $CI_PROJECT_DIR/portal-frontend/.pnpm-store
   cache:
