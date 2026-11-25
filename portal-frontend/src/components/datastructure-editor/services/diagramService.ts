@@ -144,7 +144,7 @@ export const diagramReducer = (state: DatastructureDiagram, action: DiagramActio
             ...node,
             data: {
               ...node.data,
-              // `undefined` instead of `false` keeps the flag out of the persisted styles JSON.
+              // `undefined` instead of `false` keeps the flag out of the element.
               element: { ...node.data.element, isRoot: shouldFlag || undefined },
               isDirty: true,
             },

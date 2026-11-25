@@ -552,6 +552,15 @@ describe('buildSessionFromVersion', () => {
     expect(result.isDirty).toBe(false)
   })
 
+  it('runs an opened edge from the right of its target to the left of its source', () => {
+    const version = createVersionDetail({ model: modelOfTwoClasses })
+
+    const { diagram } = buildSessionFromVersion(version)
+
+    expect(diagram.edges).toHaveLength(1)
+    expect(diagram.edges[0]).toMatchObject({ sourceHandle: 'left', targetHandle: 'right' })
+  })
+
   it('places the elements at the positions of the saved styles', () => {
     const version = createVersionDetail({
       model: modelOfTwoClasses,

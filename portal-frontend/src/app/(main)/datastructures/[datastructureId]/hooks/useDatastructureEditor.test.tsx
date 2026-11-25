@@ -901,7 +901,7 @@ describe('useDatastructureEditor', () => {
       expect(toast.success).toHaveBeenCalledWith('messages.versionsSaved')
     })
 
-    it('saves the positions by member key and no diagram in the styles', async () => {
+    it('saves the positions by member key, no diagram in the styles, and keeps them after the save', async () => {
       const { result } = await renderBothLoaded()
       const positioned = diagram('Model', [cls('Alpha', 'Alpha', [])], [])
       positioned.nodes[0].position = { x: 11, y: 12 }
@@ -913,6 +913,11 @@ describe('useDatastructureEditor', () => {
       expect(await save(result)).toBe(true)
 
       expect(saveRequest.mock.calls[0][0].data).toHaveProperty('styles', { nodePositions: { Alpha: { x: 11, y: 12 } } })
+
+      const savedSession = sessionOf(result, 'v1')
+      expect(savedSession?.isLoaded && savedSession.diagram.nodes.map(node => node.position)).toEqual([
+        { x: 11, y: 12 },
+      ])
     })
 
     it('releases a version whose status changed to available without patching it', async () => {

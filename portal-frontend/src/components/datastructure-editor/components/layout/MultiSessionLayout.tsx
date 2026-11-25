@@ -202,11 +202,8 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
 
       let result
       try {
-        result = mergeStructureIntoDiagram(
-          targetSession.diagram,
-          imported.document,
-          imported.diagram.importedStructures ?? [],
-        )
+        // A file pins no published structure.
+        result = mergeStructureIntoDiagram(targetSession.diagram, imported.document, [])
       } catch (error) {
         if (!(error instanceof SchemaImportError)) throw error
         toast.error(tLoad('unreadable', { construct: error.construct }))
