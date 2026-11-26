@@ -233,6 +233,36 @@ class DataSinkRemovalServiceTest {
   }
 
   @Test
+  void prepare_linkPipeline_ngsiLdSinkOfAnotherPipeline_isLinked() {
+    Pipeline otherPipeline = new Pipeline();
+    otherPipeline.setId(UUID.randomUUID());
+    DataSink shared = unlinkedSink(dataSet);
+    shared.setDataSinkType(DataSinkType.NGSI_LD);
+    shared.getPipelines().add(otherPipeline);
+    when(dataSinkRepository.findAllById(Set.of(shared.getId()))).thenReturn(List.of(shared));
+
+    PreparedDataSinkChange prepared =
+        service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(shared.getId())), false);
+
+    assertThat(prepared.linksToAdd()).containsExactly(shared);
+    assertThat(prepared.plan().isEmpty()).isTrue();
+  }
+
+  @Test
+  void prepare_deletePipeline_ngsiLdSinkOfAnotherPipeline_staysActive() {
+    Pipeline otherPipeline = new Pipeline();
+    otherPipeline.setId(UUID.randomUUID());
+    DataSink shared = activeSink(DataSinkType.NGSI_LD, true);
+    shared.getPipelines().add(otherPipeline);
+
+    PreparedDataSinkChange prepared =
+        service.prepare(DataSinkChange.deletePipeline(pipeline), false);
+
+    assertThat(prepared.linksToRemove()).containsExactly(shared);
+    assertThat(prepared.plan().deactivatedDataSinks()).isEmpty();
+  }
+
+  @Test
   void apply_linkChanges_addAndRemoveThePipeline() {
     DataSink dropped = unlinkedSink(dataSet);
     dropped.getPipelines().add(pipeline);

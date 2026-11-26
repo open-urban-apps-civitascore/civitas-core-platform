@@ -8,7 +8,7 @@
  *
  */
 
-import { Clock, Database, Play, Radio, Square, Workflow } from 'lucide-react'
+import { Clock, Database, Network, Play, Radio, Square, Workflow } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import type { ReactNode } from 'react'
 
@@ -35,6 +35,7 @@ const NODE_TYPE_ICONS: Record<PipelineNodeType, ReactNode> = {
   cron: <Clock className="h-4 w-4" />,
   frost: <Database className="h-4 w-4" />,
   geoPersistence: <Database className="h-4 w-4" />,
+  ngsiLd: <Network className="h-4 w-4" />,
   mapping: <Workflow className="h-4 w-4" />,
 }
 
@@ -46,6 +47,7 @@ const NODE_TYPE_TO_TRANSLATION_KEY: Record<PipelineNodeType, string> = {
   cron: 'cronTrigger',
   frost: 'frostStorage',
   geoPersistence: 'geoPersistence',
+  ngsiLd: 'ngsiLd',
   mapping: 'mapping',
 }
 

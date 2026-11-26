@@ -1,0 +1,96 @@
+# GitLab CI jobs for the APISIX plugins of the platform (today: ngsi-ld-guard, spec epic-295).
+#
+# The plugin travels into an installation inside an image of its own, like the NiFi extensions: an
+# APISIX image of our own would put the whole APISIX distribution into our registry and into our
+# container scanning for a few Lua files. The deployment copies them out of an init container (Q22).
+# The image carries the version of the repository, like the other platform images.
+
+.only-apisix-plugins-changes:
+  rules:
+    # Always run on the nightly scheduled pipeline so the full build/scan runs
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $IS_NIGHTLY == "true"
+    # Always run on tags
+    - if: $CI_COMMIT_TAG
+    # Always run on main, staging and develop branch
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "staging"
+    - if: $CI_COMMIT_BRANCH == "develop"
+    # Run on MR only when the plugins change
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - apisix-plugins/**/*
+        - .gitlab-ci.yml
+        - .gitlab/ci/apisix-plugins.yml
+        - .gitlab/ci/docker.yml
+
+# Unit tests of the plugin, with resty in the APISIX image of the dev environment (no nginx server,
+# no extra library). The same command as in apisix-plugins/ngsi-ld-guard/README.md.
+test-ngsi-ld-guard:
+  extends: .only-apisix-plugins-changes
+  image:
+    name: apache/apisix:3.17.0-debian@sha256:0e5377839f4ff5e322a5686ab6ce6797ba768008aca1bfc9b71149c3b326c4df
+    entrypoint: ['']
+  stage: test
+  needs: []
+  script:
+    - cd apisix-plugins/ngsi-ld-guard
+    - /usr/local/openresty/bin/resty -I "$PWD" -I /usr/local/apisix/deps/share/lua/5.1 t/run.lua
+
+build-ngsi-ld-guard-image:
+  extends:
+    - .only-apisix-plugins-changes
+  image: docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce
+  stage: publish
+  needs:
+    - job: test-ngsi-ld-guard
+  services:
+    - docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce
+  variables:
+    DOCKER_DRIVER: overlay2
+    DOCKER_TLS_CERTDIR: '/certs'
+    DOCKER_BUILDKIT: 1
+  before_script:
+    - docker info
+    - |
+      cat > /tmp/buildkitd.toml <<'TOML'
+      [registry."docker.io"]
+        mirrors = ["docker-mirror01.extern.frachtwerk.de"]
+      TOML
+    - docker context create buildx-context
+    - docker buildx create --use --driver docker-container --name multiarch --config /tmp/buildkitd.toml buildx-context
+    - docker buildx inspect --bootstrap
+    - echo $CI_REGISTRY_PASSWORD | docker login -u $CI_REGISTRY_USER --password-stdin $CI_REGISTRY
+  script:
+    - cd apisix-plugins/ngsi-ld-guard
+    - |
+      export SCAN_IMAGE_TAG=$CI_REGISTRY_IMAGE/ngsi-ld-guard:${CI_COMMIT_REF_SLUG}-${CI_PIPELINE_ID}-scan
+      docker buildx build \
+        --platform linux/amd64,linux/arm64 \
+        --tag $SCAN_IMAGE_TAG \
+        --provenance=false \
+        --push \
+        .
+  after_script:
+    - docker buildx rm multiarch || true
+
+container-scan-ngsi-ld-guard:
+  extends:
+    - .only-apisix-plugins-changes
+    - .container-scan
+  needs:
+    - job: build-ngsi-ld-guard-image
+  variables:
+    IMAGE_NAME: ngsi-ld-guard
+    SBOM_PATH: apisix-plugins/ngsi-ld-guard/target/ngsi-ld-guard-image.cdx.json
+
+deploy-ngsi-ld-guard-image:
+  extends:
+    - .only-apisix-plugins-changes
+    - .deploy-image
+  resource_group: deploy-ngsi-ld-guard-$CI_COMMIT_REF_SLUG
+  needs:
+    - job: setup-version
+      artifacts: true
+    - job: container-scan-ngsi-ld-guard
+  variables:
+    IMAGE_NAME: ngsi-ld-guard

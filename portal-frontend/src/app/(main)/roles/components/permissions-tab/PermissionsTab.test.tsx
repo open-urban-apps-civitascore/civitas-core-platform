@@ -24,6 +24,9 @@ vi.mock('@/app/services/api/permissions/clientRequests', () => ({
 vi.mock('@/app/services/api/roles/clientRequests', () => ({
   useGetRoles: vi.fn(),
 }))
+vi.mock('@/hooks/use-platform-features', () => ({
+  usePlatformFeatures: () => ({ isNgsiLdEnabled: true }),
+}))
 vi.mock('./RoleTemplateSelect', () => ({
   RoleTemplateSelect: ({ setRoleTemplate }: { setRoleTemplate: (id: string) => void }) => (
     <button data-testid="role-template-select" onClick={() => setRoleTemplate('template-1')}>

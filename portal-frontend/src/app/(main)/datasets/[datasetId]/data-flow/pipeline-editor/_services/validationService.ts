@@ -27,9 +27,17 @@ import {
   isFrostNodeData,
   isGeoPersistenceNodeData,
   isMappingNodeData,
+  isNgsiLdNodeData,
 } from '../_types/nodes'
 import { type Pipeline, PIPELINE_NODE_TYPES, type PipelineNode } from '../_types/pipeline'
 import { normalizeTableName, type TableNameOwners } from './dataSinkNameService'
+import {
+  conflictingNgsiLdUsage,
+  isNgsiLdCoreTerm,
+  isValidNgsiLdEntityType,
+  type NgsiLdEntityTypeUsage,
+  type NgsiLdEntityTypeUsages,
+} from './ngsiLdService'
 
 // ============================================================================
 // NiFi Cron Validation
@@ -144,6 +152,8 @@ interface ValidationRule {
 export interface PipelineValidationContext {
   /** Table names used outside this pipeline, mapped to the pipeline using them (see dataSinkNameService). */
   tableNameOwners?: TableNameOwners
+  /** NGSI-LD entity types used outside this pipeline, mapped to their uses (see ngsiLdService). */
+  ngsiLdEntityTypeUsages?: NgsiLdEntityTypeUsages
   /** API call ids of each HTTP data source, by data source id. A missing entry is not checked. */
   apiCallIdsByDatasourceId?: ReadonlyMap<string, readonly string[]>
   /** Name of a node as the UI shows it, in the UI language. */
@@ -240,7 +250,7 @@ const validateNodeConfiguration: ValidationRule = {
   validate: (pipeline: Pipeline, context: PipelineValidationContext) => {
     const errors: PipelineValidationError[] = []
 
-    const entityNodeTypes = ['dataSource', 'frost', 'cron', 'mapping', 'geoPersistence']
+    const entityNodeTypes = ['dataSource', 'frost', 'cron', 'mapping', 'geoPersistence', 'ngsiLd']
 
     pipeline.nodes.forEach(node => {
       if (entityNodeTypes.includes(node.type) && !node.data.configured) {
@@ -381,6 +391,53 @@ const validateUniqueGeoPersistenceTableNames: ValidationRule = {
         )
       }
       seen.add(tableName)
+    })
+
+    return { errors, warnings: [] }
+  },
+}
+
+const validateNgsiLdSinks: ValidationRule = {
+  id: 'ngsi-ld-sinks',
+  name: 'NGSI-LD Sinks',
+  description: 'NGSI-LD entity types must be valid and use one data structure version per dataset',
+  validate: (pipeline: Pipeline, context: PipelineValidationContext) => {
+    const errors: PipelineValidationError[] = []
+    const usagesElsewhere = context.ngsiLdEntityTypeUsages ?? {}
+    // Entity type → the uses of the nodes already checked in this pipeline
+    const seen: Record<string, NgsiLdEntityTypeUsage[]> = {}
+
+    pipeline.nodes.forEach(node => {
+      if (isNgsiLdNodeData(node.data)) {
+        const { ngsiLdEntityType: entityType } = node.data
+        if (entityType !== '' && !isValidNgsiLdEntityType(entityType)) {
+          errors.push(
+            errorAt(
+              node,
+              isNgsiLdCoreTerm(entityType)
+                ? 'validation.messages.ngsiLdEntityTypeCoreTerm'
+                : 'validation.messages.ngsiLdEntityTypeInvalid',
+              { label: nodeLabel(node, context) },
+            ),
+          )
+        } else if (entityType !== '') {
+          const usages = [...(seen[entityType] ?? []), ...(usagesElsewhere[entityType] ?? [])]
+          const conflict = conflictingNgsiLdUsage(usages, node.data)
+          if (conflict) {
+            errors.push(
+              errorAt(node, 'validation.messages.ngsiLdEntityTypeVersionConflict', {
+                entityType,
+                pipeline: conflict.pipelineName,
+              }),
+            )
+          }
+          const { dataStructureVersionId, dataStructureUrn } = node.data
+          seen[entityType] = [
+            ...(seen[entityType] ?? []),
+            { pipelineName: pipeline.name, dataStructureVersionId, dataStructureUrn },
+          ]
+        }
+      }
     })
 
     return { errors, warnings: [] }
@@ -1192,6 +1249,7 @@ export const VALIDATION_RULES: ValidationRule[] = [
   validateCronExpression,
   validateOrphanNodes,
   validateUniqueGeoPersistenceTableNames,
+  validateNgsiLdSinks,
   validateFlowShape,
   validateEdgeCompatibility,
   validateMappingChainStructure,

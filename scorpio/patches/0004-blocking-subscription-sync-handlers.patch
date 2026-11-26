@@ -1,0 +1,72 @@
+CIVITAS/CORE patch of Scorpio 6.0.1. See README.md.
+
+Run the Kafka handlers of the subscription sync (sync and alive messages) on a worker thread. The
+first message can create the subscription service, whose start blocks until the subscriptions of
+all tenants are loaded; on the event loop the start fails, and the readiness stays DOWN.
+
+Applies to the source of Scorpio (BSD-3-Clause), commit 59675831.
+---
+diff --git a/RegistrySubscriptionManager/src/main/java/eu/neclab/ngsildbroker/registry/subscriptionmanager/messaging/RegistrySubscriptionSyncServiceString.java b/RegistrySubscriptionManager/src/main/java/eu/neclab/ngsildbroker/registry/subscriptionmanager/messaging/RegistrySubscriptionSyncServiceString.java
+index 63eaa3b..67898cf 100644
+--- a/RegistrySubscriptionManager/src/main/java/eu/neclab/ngsildbroker/registry/subscriptionmanager/messaging/RegistrySubscriptionSyncServiceString.java
++++ b/RegistrySubscriptionManager/src/main/java/eu/neclab/ngsildbroker/registry/subscriptionmanager/messaging/RegistrySubscriptionSyncServiceString.java
+@@ -17,6 +17,7 @@ import org.eclipse.microprofile.reactive.messaging.Acknowledgment;
+ import org.eclipse.microprofile.reactive.messaging.Acknowledgment.Strategy;
+ import org.eclipse.microprofile.reactive.messaging.Channel;
+ import org.eclipse.microprofile.reactive.messaging.Incoming;
++import io.smallrye.reactive.messaging.annotations.Blocking;
+ import org.slf4j.Logger;
+ import org.slf4j.LoggerFactory;
+ 
+@@ -106,6 +107,9 @@ public class RegistrySubscriptionSyncServiceString extends RegistrySubscriptionS
+ 		return Uni.createFrom().voidItem();
+ 	}
+ 
++	// CIVITAS/CORE: on a worker thread. The first message can create the subscription service, whose start
++	// blocks until the subscriptions of all tenants are loaded; that is not allowed on the event loop.
++	@Blocking
+ 	@Incoming(AppConstants.SUB_SYNC_RETRIEVE_CHANNEL)
+ 	@Acknowledgment(Strategy.PRE_PROCESSING)
+ 	Uni<Void> listenForSubs(String byteMessage) {
+@@ -120,6 +124,9 @@ public class RegistrySubscriptionSyncServiceString extends RegistrySubscriptionS
+ 		return baseHandleSync(message, SYNC_ID, subService, executor);
+ 	}
+ 
++	// CIVITAS/CORE: on a worker thread. The first message can create the subscription service, whose start
++	// blocks until the subscriptions of all tenants are loaded; that is not allowed on the event loop.
++	@Blocking
+ 	@Incoming(AppConstants.SUB_ALIVE_RETRIEVE_CHANNEL)
+ 	@Acknowledgment(Strategy.PRE_PROCESSING)
+ 	Uni<Void> listenForAlive(String byteMessage) {
+diff --git a/SubscriptionManager/src/main/java/eu/neclab/ngsildbroker/subscriptionmanager/messaging/SubscriptionSyncServiceString.java b/SubscriptionManager/src/main/java/eu/neclab/ngsildbroker/subscriptionmanager/messaging/SubscriptionSyncServiceString.java
+index e688b80..bd4f0c7 100644
+--- a/SubscriptionManager/src/main/java/eu/neclab/ngsildbroker/subscriptionmanager/messaging/SubscriptionSyncServiceString.java
++++ b/SubscriptionManager/src/main/java/eu/neclab/ngsildbroker/subscriptionmanager/messaging/SubscriptionSyncServiceString.java
+@@ -17,6 +17,7 @@ import org.eclipse.microprofile.reactive.messaging.Acknowledgment;
+ import org.eclipse.microprofile.reactive.messaging.Acknowledgment.Strategy;
+ import org.eclipse.microprofile.reactive.messaging.Channel;
+ import org.eclipse.microprofile.reactive.messaging.Incoming;
++import io.smallrye.reactive.messaging.annotations.Blocking;
+ import org.slf4j.Logger;
+ import org.slf4j.LoggerFactory;
+ 
+@@ -118,6 +119,9 @@ public class SubscriptionSyncServiceString extends SubscriptionSyncServiceBase {
+ 		return Uni.createFrom().voidItem();
+ 	}
+ 
++	// CIVITAS/CORE: on a worker thread. The first message can create the subscription service, whose start
++	// blocks until the subscriptions of all tenants are loaded; that is not allowed on the event loop.
++	@Blocking
+ 	@Incoming(AppConstants.SUB_SYNC_RETRIEVE_CHANNEL)
+ 	@Acknowledgment(Strategy.PRE_PROCESSING)
+ 	Uni<Void> listenForSubs(String byteMessage) {
+@@ -132,6 +136,9 @@ public class SubscriptionSyncServiceString extends SubscriptionSyncServiceBase {
+ 		return baseHandleSync(message, SYNC_ID, subService, executor);
+ 	}
+ 
++	// CIVITAS/CORE: on a worker thread. The first message can create the subscription service, whose start
++	// blocks until the subscriptions of all tenants are loaded; that is not allowed on the event loop.
++	@Blocking
+ 	@Incoming(AppConstants.SUB_ALIVE_RETRIEVE_CHANNEL)
+ 	@Acknowledgment(Strategy.PRE_PROCESSING)
+ 	Uni<Void> listenForAlive(String byteMessage) {

@@ -1418,6 +1418,80 @@ class PipelineControllerIntegrationTest
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
       assertThat(dataSinkRepository.findById(saved.getId())).isEmpty();
     }
+
+    @Test
+    @DisplayName("Should reject update when a POSTGIS DataSink is attached to another pipeline")
+    void shouldRejectPostgisDataSinkAttachedElsewhere() {
+      UUID pipelineId = createTestEntity();
+      DataSet dataSet = dataSetRepository.findById(testDataSetId).orElseThrow();
+      Pipeline otherPipeline = saveOtherPipeline(dataSet);
+      DataSink sink = saveFreeSink(dataSet);
+      sink.setDataSinkType(DataSinkType.POSTGIS);
+      sink.getPipelines().add(otherPipeline);
+      dataSinkRepository.save(sink);
+
+      PipelineInputDTO updateInput = createUpdateInput();
+      updateInput.setDataSinkIds(Set.of(sink.getId()));
+
+      ResponseEntity<PipelineOutputDTO> response = performUpdate(pipelineId, updateInput);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(dataSinkRepository.findByPipelinesId(pipelineId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Two pipelines can write into the same NGSI_LD DataSink (E10)")
+    void shouldAttachNgsiLdDataSinkToSecondPipeline() {
+      UUID pipelineId = createTestEntity();
+      DataSet dataSet = dataSetRepository.findById(testDataSetId).orElseThrow();
+      Pipeline otherPipeline = saveOtherPipeline(dataSet);
+      DataSink sink = saveFreeSink(dataSet);
+      sink.setDataSinkType(DataSinkType.NGSI_LD);
+      sink.getPipelines().add(otherPipeline);
+      dataSinkRepository.save(sink);
+
+      PipelineInputDTO updateInput = createUpdateInput();
+      updateInput.setDataSinkIds(Set.of(sink.getId()));
+
+      ResponseEntity<PipelineOutputDTO> response = performUpdate(pipelineId, updateInput);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody()).isNotNull();
+      assertThat(response.getBody().getDataSinkIds()).containsExactly(sink.getId());
+      assertThat(dataSinkRepository.findByPipelinesId(pipelineId))
+          .extracting(DataSink::getId)
+          .containsExactly(sink.getId());
+      assertThat(dataSinkRepository.findByPipelinesId(otherPipeline.getId()))
+          .extracting(DataSink::getId)
+          .containsExactly(sink.getId());
+    }
+
+    @Test
+    @DisplayName("Deleting one of two pipelines keeps the shared NGSI_LD DataSink for the other")
+    void deletingOnePipelineKeepsSharedNgsiLdDataSink() {
+      UUID pipelineId = createTestEntity();
+      DataSet dataSet = dataSetRepository.findById(testDataSetId).orElseThrow();
+      Pipeline pipeline = pipelineRepository.findById(pipelineId).orElseThrow();
+      Pipeline otherPipeline = saveOtherPipeline(dataSet);
+      DataSink sink = saveFreeSink(dataSet);
+      sink.setDataSinkType(DataSinkType.NGSI_LD);
+      sink.getPipelines().add(pipeline);
+      sink.getPipelines().add(otherPipeline);
+      DataSink saved = dataSinkRepository.save(sink);
+
+      ResponseEntity<Void> response = performDelete(pipelineId);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+      assertThat(dataSinkRepository.findById(saved.getId())).isPresent();
+      assertThat(dataSinkRepository.findByPipelinesId(otherPipeline.getId()))
+          .extracting(DataSink::getId)
+          .containsExactly(saved.getId());
+    }
+
+    private Pipeline saveOtherPipeline(DataSet dataSet) {
+      return pipelineRepository.save(
+          Pipeline.builder().name("other-pipeline-" + UUID.randomUUID()).dataSet(dataSet).build());
+    }
   }
 
   @Nested

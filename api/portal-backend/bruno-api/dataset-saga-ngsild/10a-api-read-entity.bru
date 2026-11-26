@@ -1,0 +1,22 @@
+meta {
+  name: 10a. API: read the entity anonymously (open data)
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildP}}/ngsi-ld/ngsi-ld/v1/entities/urn:ngsi-ld:WeatherObserved:api-1
+  body: none
+  auth: none
+}
+
+headers {
+  Link: <{{ngsildCtxWeather}}>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+}
+
+tests {
+  test("Anonymous read returns the stored value", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.body.temperature.value).to.equal(19.5);
+  });
+}

@@ -1,24 +1,36 @@
 'use client'
 
-import { Copy, Globe, Layers, MoreVertical, Timer } from 'lucide-react'
+import { Globe, Layers, MoreVertical, Network, Timer } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { ComponentType, MouseEvent, useState } from 'react'
 import { toast } from 'sonner'
 
 import { usePatchDataset } from '@/app/services/api/datasets/clientRequests'
+import { CopyButton } from '@/components/copy-button/CopyButton'
 import { GuardedLink } from '@/components/guarded-link/GuardedLink'
 import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { cn } from '@/lib/utils'
-import { ApiStandard, NamedApi, namedApiPathPrefix, NamedApiPayload } from '@/types/namedApis'
+import {
+  API_STANDARDS,
+  ApiStandard,
+  NamedApi,
+  namedApiPathPrefix,
+  NamedApiPayload,
+  toNamedApiPayload,
+} from '@/types/namedApis'
+import { getContextLinks } from '@/utils/namedApis'
 
 const STANDARD_ICONS: Record<ApiStandard, ComponentType<{ className?: string }>> = {
   STA: Timer,
   OWS: Layers,
+  NGSI_LD: Network,
   CUSTOM: Globe,
 }
 
@@ -35,14 +47,23 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
   const t = useTranslations('datasets.overview.completion.dataFlow.apis.card')
   const tStandard = useTranslations('datasets.overview.completion.dataFlow.apis.standardLabels')
   const tProtected = useTranslations('datasets.overview.completion.apis.config')
+  const { isNgsiLdEnabled } = usePlatformFeatures()
 
   const router = useRouter()
   const patchDataset = usePatchDataset()
+  const copyToClipboard = useCopyToClipboard()
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
 
   const Icon = STANDARD_ICONS[api.standard]
   const typeLabel = tStandard(api.standard)
   const pathPrefix = namedApiPathPrefix(datasetId)
+  const contextLinks = getContextLinks(api)
+  const hasNgsiLdSettings = isNgsiLdEnabled && api.standard === API_STANDARDS.NGSI_LD
+  const hasNgsiLdLines = contextLinks.length > 0 || hasNgsiLdSettings
+  const allowedTargetCount = api.notificationAllowlist?.length ?? 0
+  const subscriptionsText = api.subscriptionsEnabled
+    ? t('subscriptionsOn', { count: allowedTargetCount })
+    : t('subscriptionsOff')
 
   const viewUrl = `/datasets/${datasetId}/apis/${api.slug}`
   const editUrl = `/datasets/${datasetId}/apis/${api.slug}?mode=edit`
@@ -52,25 +73,12 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
     e.stopPropagation()
   }
 
-  const handleCopyPath = async () => {
-    try {
-      await navigator.clipboard.writeText(api.previewUrl || `${window.location.origin}${pathPrefix}${api.slug}`)
-      toast.success(t('messages.copySuccess'))
-    } catch {
-      // Clipboard access can fail in insecure contexts; stay silent rather than misleading the user.
-    }
-  }
+  const getPathToCopy = () => api.previewUrl || `${window.location.origin}${pathPrefix}${api.slug}`
+
+  const handleCopyPath = () => copyToClipboard(getPathToCopy(), t('messages.copySuccess'))
 
   const handleConfirmDelete = async () => {
-    const remainingInputs: NamedApiPayload[] = existingApis
-      .filter(a => a.slug !== api.slug)
-      .map(a => ({
-        name: a.name,
-        slug: a.slug,
-        standard: a.standard,
-        version: a.version,
-        description: a.description,
-      }))
+    const remainingInputs: NamedApiPayload[] = existingApis.filter(a => a.slug !== api.slug).map(toNamedApiPayload)
 
     try {
       await patchDataset.mutateAsync({ id: datasetId, namedApis: remainingInputs })
@@ -172,21 +180,28 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
             <span className="text-muted-foreground font-normal">{pathPrefix}</span>
             <strong>{api.slug}</strong>
           </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={e => {
-              suppressCardNavigation(e)
-              handleCopyPath()
-            }}
-            className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+          <CopyButton
+            text={getPathToCopy}
+            successMessage={t('messages.copySuccess')}
+            ariaLabel={t('actions.copyPath')}
+            onClick={suppressCardNavigation}
             data-testid={`apiCardCopy-${api.slug}`}
-            aria-label={t('actions.copyPath')}
-          >
-            <Copy className="h-4 w-4" />
-          </Button>
+          />
         </div>
+
+        {hasNgsiLdLines && (
+          <div className="border-t pl-17 pr-4 py-4 text-sm text-muted-foreground space-y-1">
+            {contextLinks.length > 0 && (
+              <p data-testid={`apiCardContexts-${api.slug}`}>{t('contexts', { count: contextLinks.length })}</p>
+            )}
+            {hasNgsiLdSettings && (
+              <>
+                <p data-testid={`apiCardSubscriptions-${api.slug}`}>{subscriptionsText}</p>
+                <p data-testid={`apiCardWrites-${api.slug}`}>{api.writesEnabled ? t('writesOn') : t('writesOff')}</p>
+              </>
+            )}
+          </div>
+        )}
       </GuardedLink>
 
       <WarningModal

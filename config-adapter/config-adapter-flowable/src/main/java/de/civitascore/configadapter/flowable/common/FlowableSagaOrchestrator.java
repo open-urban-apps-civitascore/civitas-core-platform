@@ -15,6 +15,8 @@ import de.civitascore.configadapter.configuration.AdapterConfig;
 import de.civitascore.configadapter.flowable.bpmn.BpmnProcessDeployer;
 import de.civitascore.configadapter.flowable.common.kafka.FlowableResultPublisher;
 import de.civitascore.configadapter.flowable.common.kafka.FlowableTriggerConsumer;
+import java.time.Duration;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.Set;
@@ -40,8 +42,11 @@ public class FlowableSagaOrchestrator implements AutoCloseable {
   // is unconditional, so every delete saga needs the handler.
   private static final Set<String> REQUIRED_HANDLERS = Set.of("frost", "apisix");
 
+  private static final String NGSILD_ADAPTER = "ngsild";
+
   private final AdapterConfig config;
   private final Map<String, SagaCommandHandler> handlers;
+  private final Set<String> disabledAdapters;
 
   private ProcessEngine processEngine;
   private FlowableTriggerConsumer triggerConsumer;
@@ -49,8 +54,21 @@ public class FlowableSagaOrchestrator implements AutoCloseable {
   private HikariDataSource dataSource;
 
   public FlowableSagaOrchestrator(AdapterConfig config, Map<String, SagaCommandHandler> handlers) {
+    this(config, handlers, Set.of());
+  }
+
+  /**
+   * @param disabledAdapters adapters whose handler the configuration switched off on purpose
+   *     ({@code AdapterDisabledException} at start). Saga steps with {@code skipWithoutHandler}
+   *     skip only for these adapters (H-8).
+   */
+  public FlowableSagaOrchestrator(
+      AdapterConfig config,
+      Map<String, SagaCommandHandler> handlers,
+      Set<String> disabledAdapters) {
     this.config = config;
     this.handlers = Map.copyOf(handlers);
+    this.disabledAdapters = Set.copyOf(disabledAdapters);
   }
 
   /** Initialize the Flowable engine and deploy processes. Cleans up on failure. */
@@ -65,6 +83,7 @@ public class FlowableSagaOrchestrator implements AutoCloseable {
 
       SagaHandlerRegistry registry = new SagaHandlerRegistry();
       handlers.values().forEach(registry::register);
+      disabledAdapters.forEach(registry::markDisabled);
 
       resultPublisher =
           new FlowableResultPublisher(
@@ -170,7 +189,29 @@ public class FlowableSagaOrchestrator implements AutoCloseable {
     }
   }
 
+  /** The NGSI-LD reconcile timer is deployed only when the ngsild adapter is registered. */
   private void deployProcesses() {
-    BpmnProcessDeployer.deploy(processEngine.getRepositoryService());
+    BpmnProcessDeployer.deploy(
+        processEngine.getRepositoryService(),
+        handlers.containsKey(NGSILD_ADAPTER) ? reconcileInterval() : null);
+  }
+
+  /**
+   * The NGSI-LD reconcile interval ({@code ngsild.reconcile.interval}, ISO-8601, default {@code
+   * PT5M}).
+   *
+   * @throws IllegalArgumentException if the value is not an ISO-8601 duration
+   */
+  private Duration reconcileInterval() {
+    String value = config.getProperty("ngsild.reconcile.interval");
+    if (value == null || value.isBlank()) {
+      return BpmnProcessDeployer.RECONCILE_INTERVAL_DEFAULT;
+    }
+    try {
+      return Duration.parse(value.trim());
+    } catch (DateTimeParseException e) {
+      throw new IllegalArgumentException(
+          "ngsild.reconcile.interval must be an ISO-8601 duration, e.g. PT5M", e);
+    }
   }
 }

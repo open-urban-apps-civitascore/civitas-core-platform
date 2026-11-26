@@ -1,0 +1,46 @@
+meta {
+  name: 0. Check the NGSI-LD stack
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{apisixAdminUrl}}/apisix/admin/plugin_metadata/ngsi-ld-guard
+  body: none
+  auth: none
+}
+
+headers {
+  X-API-KEY: {{apisixAdminKey}}
+}
+
+script:pre-request {
+  const axios = require('axios');
+  // Scorpio has no healthcheck (distroless image): wait for its readiness here, at most 3 minutes.
+  let ready = false;
+  for (let i = 0; i < 90 && !ready; i++) {
+    try {
+      const r = await axios.get(`${bru.getEnvVar('scorpioUrl')}/q/health/ready`);
+      ready = r.status === 200;
+    } catch (e) { /* not up yet */ }
+    if (!ready) await new Promise(r => setTimeout(r, 2000));
+  }
+  bru.setVar('ngsildScorpioReady', ready);
+}
+
+tests {
+  test("Scorpio is ready", function() {
+    expect(bru.getVar('ngsildScorpioReady')).to.equal(true);
+  });
+
+  test("APISIX loaded the ngsi-ld-guard plugin and has its metadata", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.body.value.broker_url).to.equal('http://civitas-scorpio:9090');
+  });
+}
+
+docs {
+  The folder needs the NGSI-LD services of the CI stack (dev-environment/ci/docker-compose.api-test.ngsild.yml):
+  Scorpio, built from scorpio/, the context backend and the ngsi-ld-guard plugin in APISIX. The seed
+  writes the plugin metadata; without the plugin, APISIX has no metadata for it.
+}

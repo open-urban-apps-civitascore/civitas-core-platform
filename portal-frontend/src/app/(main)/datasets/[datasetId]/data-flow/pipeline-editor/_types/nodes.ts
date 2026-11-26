@@ -15,6 +15,7 @@ export const ENTITY_TYPES = {
   Datasource: 'datasource',
   Frost: 'frost',
   Persistence: 'persistence',
+  NgsiLd: 'ngsiLd',
 } as const
 
 export type EntityType = (typeof ENTITY_TYPES)[keyof typeof ENTITY_TYPES]
@@ -142,6 +143,19 @@ export interface GeoPersistenceNodeData extends BasePipelineNodeData {
   dataStructureUrn?: string
 }
 
+export interface NgsiLdNodeData extends BasePipelineNodeData {
+  entityType: typeof ENTITY_TYPES.NgsiLd
+  entityId?: string
+  /** Versioned CORE URN of the created DataSink's configuration artifact (emitted as `sinkRef`). */
+  configurationUrn?: string
+  /** "datastructureId/versionId" composite key of the selected data structure version */
+  dataStructureVersionId?: string
+  /** Versioned CORE URN of the selected data structure version (the sink's `element`) */
+  dataStructureUrn?: string
+  /** The `entityType` of the sink configuration. `entityType` is already the node discriminator. */
+  ngsiLdEntityType: string
+}
+
 // ============================================================================
 // Trigger Node Data (CRON)
 // ============================================================================
@@ -208,7 +222,13 @@ export interface MappingNodeData extends BasePipelineNodeData {
  *
  */
 export type PipelineNodeData =
-  ControlNodeData | DataSourceNodeData | FrostNodeData | GeoPersistenceNodeData | CronNodeData | MappingNodeData
+  | ControlNodeData
+  | DataSourceNodeData
+  | FrostNodeData
+  | GeoPersistenceNodeData
+  | NgsiLdNodeData
+  | CronNodeData
+  | MappingNodeData
 
 // ============================================================================
 // Node Data Type Guards
@@ -247,6 +267,10 @@ export const isFrostNodeData = (data: PipelineNodeData): data is FrostNodeData =
  */
 export const isGeoPersistenceNodeData = (data: PipelineNodeData): data is GeoPersistenceNodeData => {
   return 'entityType' in data && (data as EntityNodeData).entityType === ENTITY_TYPES.Persistence
+}
+
+export const isNgsiLdNodeData = (data: PipelineNodeData): data is NgsiLdNodeData => {
+  return 'entityType' in data && (data as EntityNodeData).entityType === ENTITY_TYPES.NgsiLd
 }
 
 /**

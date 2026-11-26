@@ -40,7 +40,8 @@ public enum Fragment {
   WEB_CLIENT_SERVICE("web_client_service"),
   HTTP_SOURCE_WEB_CLIENT("http_source_web_client"),
   HTTP_SOURCE_SSL_CONTEXT("http_source_ssl_context"),
-  DBCP_CONNECTION_POOL("dbcp_connection_pool");
+  DBCP_CONNECTION_POOL("dbcp_connection_pool"),
+  PUT_NGSI_LD_ENTITY("put_ngsi_ld_entity");
 
   private final String resource;
 

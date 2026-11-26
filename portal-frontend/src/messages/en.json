@@ -366,7 +366,8 @@
             "standardLabels": {
               "STA": "SensorThings API",
               "OWS": "WFS/WMS",
-              "CUSTOM": "Custom API"
+              "CUSTOM": "Custom API",
+              "NGSI_LD": "NGSI-LD"
             },
             "card": {
               "menuLabel": "Actions for {name}",
@@ -385,15 +386,23 @@
                 "copySuccess": "Path copied to clipboard.",
                 "deleteSuccess": "API has been successfully deleted.",
                 "deleteError": "An error occurred while deleting the API. Please try again."
-              }
-            }
+              },
+              "contexts": "{count, plural, one {@context: # entity type} other {@context: # entity types}}",
+              "subscriptionsOn": "Subscriptions: On ({count, plural, one {# allowed URL} other {# allowed URLs}})",
+              "subscriptionsOff": "Subscriptions: Off",
+              "writesOn": "Data writes: On",
+              "writesOff": "Data writes: Off"
+            },
+            "ngsiLd": "NGSI-LD API",
+            "ngsiLdSubtitle": "Context Data"
           }
         },
         "apis": {
           "config": {
             "title": {
               "sensorthings": "SensorThings API",
-              "ows": "OWS API"
+              "ows": "OWS API",
+              "ngsi-ld": "NGSI-LD API"
             },
             "protectedBadge": "Protected",
             "openDataBadge": "Open Data",
@@ -559,6 +568,37 @@
                 "tooLong": "The filter must be at most 500 characters.",
                 "apiInvalid": "The filter is not valid: {message}"
               }
+            },
+            "ngsiLd": {
+              "contextsTitle": "JSON-LD Contexts",
+              "contextsHint": "Use these @context URLs to read and write the entities of each entity type.",
+              "copyContext": "Copy @context URL of {title}",
+              "copyContextSuccess": "URL copied to clipboard.",
+              "subscriptionsEnabled": "Enable subscriptions",
+              "subscriptionsEnabledHint": "Clients can subscribe to changes of the entities through this API. Off: creating subscriptions is rejected. Existing subscriptions are deleted at the next release if no API of this Dataset has subscriptions on. They cannot be restored.",
+              "writesEnabled": "Enable data writes",
+              "writesEnabledHint": "Logged-in clients with the write permission can create, change and delete entities through this API. Off: write requests are rejected. Reading stays possible. The change applies after the release.",
+              "allowlist": "Notification Allowlist",
+              "allowlistHint": "Target URLs that subscriptions through this API may send notifications to. Without an entry, new subscriptions are rejected, also when subscriptions are enabled. Use https, or http only when the receiver has no TLS. Use \"*\" only as a whole host label, e.g. https://*.example.org/. Local, private, reserved and cluster-internal hosts are not allowed. The change applies after the release.",
+              "addPattern": "Add",
+              "removePattern": "Remove {pattern}",
+              "allowlistFull": "The allowlist has the maximum of {max} URL patterns.",
+              "allowlistDuplicate": "The allowlist already contains this URL pattern.",
+              "allowlistProblems": {
+                "tooLong": "The URL pattern must be at most 2048 characters.",
+                "notAscii": "The URL pattern must contain only ASCII characters and no whitespace.",
+                "ipv6": "The URL pattern must not name an IPv6 address. Use a host name.",
+                "shape": "The URL pattern must be an http or https URL without user info, query or fragment. \"*\" is allowed in the host only.",
+                "port": "The URL pattern must have a port from 1 to 65535.",
+                "pathTraversal": "The path must not contain \"..\", \".\" segments, \"%2e\", \"%2f\", \"%5c\" or \"\\\".",
+                "invalidHost": "The URL pattern must have a valid host.",
+                "wildcardLabel": "Use \"*\" only as a whole host label, e.g. https://*.example.org/.",
+                "internalHost": "The URL pattern must not name localhost or a local or cluster-internal host.",
+                "singleLabel": "The URL pattern must not name a single-label host. Such a name resolves in the local network or the cluster.",
+                "wildcardDomain": "The URL pattern must name a domain. \"*\" is not allowed in the last two host labels.",
+                "internalAddress": "The URL pattern must not name a loopback, private or other internal address."
+              },
+              "allowlistEmpty": "No target URLs. New subscriptions through this API are rejected."
             }
           }
         }
@@ -825,7 +865,8 @@
       "create": "Create",
       "update": "Update",
       "delete": "Delete",
-      "release": "Release"
+      "release": "Release",
+      "manage": "Manage"
     },
     "tableHeaders": {
       "name": "Object"
@@ -845,7 +886,8 @@
       "GROUP": "Group",
       "PERMISSION": "Permission",
       "ROLE": "Role",
-      "USER": "User"
+      "USER": "User",
+      "DATASET_SUBSCRIPTION": "Dataset Subscription"
     }
   },
   "roles": {
@@ -935,7 +977,9 @@
         "create": "Create",
         "update": "Update",
         "delete": "Delete",
-        "release": "Release"
+        "release": "Release",
+        "datasetSubscription": "Dataset Subscription",
+        "manage": "Manage"
       }
     },
     "groupAssignmentTab": {
@@ -1563,7 +1607,8 @@
       "cronTrigger": "Scheduled Trigger",
       "frostStorage": "Sensor Data storage",
       "geoPersistence": "Geospatial Data storage",
-      "mapping": "Mapping"
+      "mapping": "Mapping",
+      "ngsiLd": "NGSI-LD Storage"
     },
     "palette": {
       "title": "Nodes"
@@ -1589,7 +1634,9 @@
       "geoPersistence": "Geospatial Data storage",
       "geoPersistenceDesc": "For WFS/WMS API",
       "mapping": "Mapping",
-      "mappingDesc": "Map Data structures"
+      "mappingDesc": "Map Data structures",
+      "ngsiLd": "NGSI-LD Storage",
+      "ngsiLdDesc": "For NGSI-LD API"
     },
     "controlPanel": {
       "entryPoint": "Pipeline Entry Point",
@@ -1780,7 +1827,10 @@
         "mappingNotOnPath": "{label} is not on the data path between the Data source and the data storage",
         "cronTriggerCapacity": "{label} is an additional schedule trigger on the Data source; its trigger port holds at most one",
         "edgeFormIncompatible": "{label} cannot consume {form} from {upstreamLabel}; it accepts: {accepted}",
-        "mappingChainStructureMismatch": "The output data structure in mapping node {upstreamLabel} and the input data structure in mapping node {label} are incompatible"
+        "mappingChainStructureMismatch": "The output data structure in mapping node {upstreamLabel} and the input data structure in mapping node {label} are incompatible",
+        "ngsiLdEntityTypeInvalid": "The entity type of {label} is not valid",
+        "ngsiLdEntityTypeCoreTerm": "The entity type of {label} is a term of the NGSI-LD core context. Choose another name",
+        "ngsiLdEntityTypeVersionConflict": "The entity type \"{entityType}\" uses another data structure version in pipeline \"{pipeline}\". All Data storages of one entity type must use the same data structure version"
       }
     },
     "toolbar": {
@@ -1802,8 +1852,14 @@
     },
     "dataLoss": {
       "title": "Discard stored data and rebuild it?",
-      "description": "This change discards all stored data for this Dataset. The data will be recreated the next time the pipeline runs. All previously stored data will be permanently lost.",
-      "confirm": "Discard stored data"
+      "description": "The change of {count, plural, one {the Data storage} other {the Data storages}} {storages} discards all stored data for this Dataset. The data will be recreated the next time the pipeline runs. All previously stored data will be permanently lost.",
+      "confirm": "Discard stored data",
+      "ngsiLdTitle": "Delete the entities and subscriptions of the old type?",
+      "ngsiLdDescription": "This change sets a new entity type for {count, plural, one {the NGSI-LD Data storage} other {the NGSI-LD Data storages}} {storages}. The entities and the subscriptions of the old type are deleted at the next release. The Pipeline then writes entities of the new type. Clients must create new subscriptions.",
+      "ngsiLdConfirm": "Delete entities at release",
+      "ngsiLdVersionTitle": "Delete the subscriptions of the entity type?",
+      "ngsiLdVersionDescription": "This change sets a new Data structure version for {count, plural, one {the NGSI-LD Data storage} other {the NGSI-LD Data storages}} {storages}. The entity type gets a new @context. The subscriptions of the entity type are deleted at the next release, because their @context no longer exists. Clients must create new subscriptions. Their entities stay.",
+      "ngsiLdVersionConfirm": "Delete subscriptions at release"
     },
     "dataSinkNodeRemoval": {
       "title": "Remove Data storage?",
@@ -1826,6 +1882,8 @@
       "saveSuccess": "Pipeline \"{name}\" saved successfully",
       "datasourceScopeViolation": "Cannot save \"{name}\": one or more Data sources are not permitted for this Data pool.",
       "tableNameConflict": "Cannot save {names}: a geo persistence table name is already used by another data storage of this Dataset.",
+      "ngsiLdEntityTypeVersionConflict": "Cannot save {names}: another NGSI-LD Data storage of this Dataset uses the entity type {entityTypes} with another data structure version. All Data storages of one entity type must use the same data structure version.",
+      "ngsiLdEntityTypeCoreTerm": "Cannot save {names}: the entity type {entityTypes} is a reserved NGSI-LD term. Choose another entity type.",
       "dataSinkInUseError": "Cannot save {names}: a data storage is still used by at least one layer.",
       "unconfirmedDataLossError": "Cannot save {names}: the change would discard stored data.",
       "missingDataStructureUrn": "Cannot save {names}: the geo persistence node is not valid. Assign its data structure again, or delete it and add it again.",
@@ -1956,6 +2014,17 @@
           "description": "longitude + latitude → Point"
         }
       }
+    },
+    "ngsiLdPanel": {
+      "title": "NGSI-LD Storage",
+      "dataStructureVersion": "Data Structure Version",
+      "entityType": "Entity Type",
+      "entityTypePlaceholder": "e.g. WeatherObserved",
+      "entityTypeInvalid": "Use 1 to 63 letters (a–z, A–Z), digits and underscores. The first character must be a letter.",
+      "entityTypeCoreTerm": "This name is a term of the NGSI-LD core context. Choose another name.",
+      "shareStorageHint": "Pipeline \"{pipeline}\" writes this entity type into an NGSI-LD storage. This pipeline can write into the same storage. The entities then get the attributes of both pipelines.",
+      "shareStorage": "Write into this storage",
+      "sharedStorageHint": "Pipeline {pipelines} also writes into this storage. A change here applies to all of these pipelines."
     }
   },
   "datastructureEditor": {
@@ -1995,6 +2064,12 @@
       "duplicateEnumValue": "Several values have the same name.",
       "emptyEnumValue": "The value must not be empty.",
       "invalidNames": "At least one name of an element, attribute or enumeration value is not valid or is used more than once."
+    },
+    "attributeFormat": {
+      "label": "Format",
+      "none": "None",
+      "uri": "URI (reference to an entity)",
+      "time": "Time"
     },
     "rootValidation": {
       "noRoot": "No root class can be determined in the diagram — every class is embedded in another one (cyclic structure).",

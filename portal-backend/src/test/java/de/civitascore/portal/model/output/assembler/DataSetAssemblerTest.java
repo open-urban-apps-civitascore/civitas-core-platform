@@ -14,6 +14,8 @@ package de.civitascore.portal.model.output.assembler;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -27,6 +29,7 @@ import de.civitascore.portal.model.output.DataSetOutputDTO;
 import de.civitascore.portal.model.output.NamedApiOutputDTO;
 import de.civitascore.portal.model.output.summary.UserSummaryDTO;
 import de.civitascore.portal.repository.UserRepository;
+import de.civitascore.portal.service.NgsiLdContextService;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -40,15 +43,20 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class DataSetAssemblerTest {
 
+  private static final String ELEMENT =
+      "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0";
+
   @Mock private DataSetMapper dataSetMapper;
   @Mock private UserRepository userRepository;
   @Mock private UserMapper userMapper;
+  @Mock private NgsiLdContextService ngsiLdContextService;
 
   private final CivitasProperties civitasProperties =
       new CivitasProperties("test-key", new CivitasProperties.Api("https://api.example.com"));
 
   private DataSetAssembler assembler() {
-    return new DataSetAssembler(dataSetMapper, userRepository, userMapper, civitasProperties);
+    return new DataSetAssembler(
+        dataSetMapper, userRepository, userMapper, civitasProperties, ngsiLdContextService);
   }
 
   private NamedApiOutputDTO namedApiDto(String slug) {
@@ -193,7 +201,8 @@ class DataSetAssemblerTest {
     // shape would produce malformed URLs in production.
     CivitasProperties props = new CivitasProperties("test-key", new CivitasProperties.Api(baseUrl));
     DataSetAssembler customAssembler =
-        new DataSetAssembler(dataSetMapper, userRepository, userMapper, props);
+        new DataSetAssembler(
+            dataSetMapper, userRepository, userMapper, props, ngsiLdContextService);
 
     UUID dataSetId = UUID.randomUUID();
     DataSet dataSet = new DataSet();
@@ -219,5 +228,77 @@ class DataSetAssemblerTest {
     DataSetOutputDTO enriched = assembler().enrichDto(dto, dataSet);
 
     assertThat(enriched.getNamedApis()).isEmpty();
+  }
+
+  @Test
+  void setsContextLinksOnNgsiLdApisOnly() {
+    DataSet dataSet = new DataSet();
+    dataSet.setId(UUID.randomUUID());
+    NamedApiOutputDTO ngsiLd = namedApiDto("ngsi");
+    ngsiLd.setStandard(ApiStandard.NGSI_LD);
+    NamedApiOutputDTO sta = namedApiDto("sta");
+    DataSetOutputDTO dto = new DataSetOutputDTO();
+    dto.setNamedApis(List.of(ngsiLd, sta));
+    when(ngsiLdContextService.contextTypes(dataSet))
+        .thenReturn(List.of(new NgsiLdContextService.ContextType(ELEMENT, "WeatherObserved")));
+
+    assembler().enrichDto(dto, dataSet);
+
+    assertThat(ngsiLd.getLinks())
+        .containsExactly(
+            new NamedApiOutputDTO.Link(
+                "ngsi-ld-context",
+                "https://api.example.com/v1/datasets/"
+                    + dataSet.getId()
+                    + "/ngsi/ngsi-ld/v1/jsonldContexts/"
+                    + ELEMENT
+                    + ":WeatherObserved",
+                "WeatherObserved"));
+    assertThat(sta.getLinks()).isEmpty();
+  }
+
+  @Test
+  void linksEachNgsiLdApiBelowItsOwnPath() {
+    DataSet dataSet = new DataSet();
+    dataSet.setId(UUID.randomUUID());
+    dataSet.setPublicUrl("https://gateway.example.org/v1/datasets/" + dataSet.getId());
+    NamedApiOutputDTO first = namedApiDto("first");
+    first.setStandard(ApiStandard.NGSI_LD);
+    NamedApiOutputDTO second = namedApiDto("second");
+    second.setStandard(ApiStandard.NGSI_LD);
+    DataSetOutputDTO dto = new DataSetOutputDTO();
+    dto.setNamedApis(List.of(first, second));
+    when(ngsiLdContextService.contextTypes(dataSet))
+        .thenReturn(List.of(new NgsiLdContextService.ContextType(ELEMENT, "WeatherObserved")));
+
+    assembler().enrichDto(dto, dataSet);
+
+    assertThat(first.getLinks())
+        .extracting(NamedApiOutputDTO.Link::href)
+        .containsExactly(
+            dataSet.getPublicUrl()
+                + "/first/ngsi-ld/v1/jsonldContexts/"
+                + ELEMENT
+                + ":WeatherObserved");
+    assertThat(second.getLinks())
+        .extracting(NamedApiOutputDTO.Link::href)
+        .containsExactly(
+            dataSet.getPublicUrl()
+                + "/second/ngsi-ld/v1/jsonldContexts/"
+                + ELEMENT
+                + ":WeatherObserved");
+    verify(ngsiLdContextService, times(1)).contextTypes(dataSet);
+  }
+
+  @Test
+  void readsNoSinksWithoutAnNgsiLdApi() {
+    DataSet dataSet = new DataSet();
+    dataSet.setId(UUID.randomUUID());
+    DataSetOutputDTO dto = new DataSetOutputDTO();
+    dto.setNamedApis(List.of(namedApiDto("sta")));
+
+    assembler().enrichDto(dto, dataSet);
+
+    verifyNoInteractions(ngsiLdContextService);
   }
 }

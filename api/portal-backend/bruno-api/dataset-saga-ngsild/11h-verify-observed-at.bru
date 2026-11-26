@@ -1,0 +1,75 @@
+meta {
+  name: 11h. Pipelines: observedAt from dateObserved
+  type: http
+  seq: 38
+}
+
+get {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildP}}/ngsi-ld/ngsi-ld/v1/entities/urn:ngsi-ld:WeatherObserved:station-2
+  body: none
+  auth: none
+}
+
+headers {
+  Link: <{{ngsildCtxWeather}}>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+}
+
+script:pre-request {
+  const axios = require('axios');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const call = async (method, url, data, headers) => {
+    try {
+      const r = await axios({ method, url, data, headers: headers || {} });
+      return { status: r.status, data: r.data, headers: r.headers };
+    } catch (e) {
+      if (e.response) return { status: e.response.status, data: e.response.data, headers: e.response.headers };
+      return { status: 0, data: null, headers: {} };
+    }
+  };
+  // Polls the API of P until the predicate holds, at most 3 minutes (the Pipelines run every 10 s).
+  const waitEntity = async (id, link, predicate) => {
+    const url = `${bru.getEnvVar('apisixApiUrl')}/v1/datasets/${bru.getVar('ngsildP')}/ngsi-ld/ngsi-ld/v1/entities/${encodeURIComponent(id)}`;
+    const headers = { Link: `<${link}>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"` };
+    for (let i = 0; i < 90; i++) {
+      const r = await call('get', url, null, headers);
+      if (r.status === 200 && predicate(r.data)) return true;
+      await sleep(2000);
+    }
+    return false;
+  };
+  // The observedAt values of all attributes, sorted and unique.
+  const observedAt = d => [...new Set(Object.values(d || {})
+    .filter(v => v && typeof v === 'object' && v.type).map(v => String(v.observedAt)))].sort();
+  const read = async id => {
+    await waitEntity(id, bru.getVar('ngsildCtxWeather'), d => d.temperature);
+    const r = await call('get', `${bru.getEnvVar('apisixApiUrl')}/v1/datasets/${bru.getVar('ngsildP')}/ngsi-ld/ngsi-ld/v1/entities/${id}`,
+      null, { Link: `<${bru.getVar('ngsildCtxWeather')}>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"` });
+    return r.data;
+  };
+  const offset = await read('urn:ngsi-ld:WeatherObserved:station-3');
+  bru.setVar('ngsildObservedOffset', JSON.stringify(observedAt(offset)));
+  bru.setVar('ngsildDateObservedKept', Boolean(offset && offset.dateObserved));
+  bru.setVar('ngsildObservedNone', JSON.stringify(observedAt(await read('urn:ngsi-ld:WeatherObserved:station-4'))));
+}
+
+tests {
+  // The observedAt values of all attributes, sorted and unique.
+  const observedAt = d => [...new Set(Object.values(d || {})
+    .filter(v => v && typeof v === 'object' && v.type).map(v => String(v.observedAt)))].sort();
+  test("Record with dateObserved in UTC: observedAt on every attribute", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(observedAt(res.body)).to.deep.equal(['2026-10-13T10:00:00Z']);
+  });
+
+  test("Record with an offset: observedAt in UTC on every attribute", function() {
+    expect(JSON.parse(bru.getVar('ngsildObservedOffset'))).to.deep.equal(['2026-10-13T10:30:00Z']);
+  });
+
+  test("dateObserved stays an attribute", function() {
+    expect(bru.getVar('ngsildDateObservedKept')).to.equal(true);
+  });
+
+  test("Record without dateObserved: stored without observedAt", function() {
+    expect(JSON.parse(bru.getVar('ngsildObservedNone'))).to.deep.equal(['undefined']);
+  });
+}

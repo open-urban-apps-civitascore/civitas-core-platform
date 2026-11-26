@@ -1,5 +1,6 @@
 package de.civitascore.portal.controller;
 
+import de.civitascore.portal.configuration.NgsiLdProperties;
 import de.civitascore.portal.model.entity.User;
 import de.civitascore.portal.model.input.UserInputDTO;
 import de.civitascore.portal.model.output.MeAssignmentOutputDTO;
@@ -54,6 +55,7 @@ public class UserController {
   private final AssignmentService assignmentService;
   private final AssignmentAssembler assignmentAssembler;
   private final JsonMergePatch jsonMergePatch;
+  private final NgsiLdProperties ngsiLdProperties;
 
   @GetMapping
   @Operation(summary = "List all users")
@@ -132,7 +134,8 @@ public class UserController {
   @Operation(
       summary = "Get current user",
       description =
-          "Returns the profile information of the authenticated user including assignments")
+          "Returns the profile information of the authenticated user including assignments and"
+              + " the platform features of the installation")
   public PrincipalUserOutput getCurrentUser(
       @AuthenticationPrincipal PrincipalUserDetails userPrincipal) {
     log.debug(
@@ -146,7 +149,9 @@ public class UserController {
               assignmentService.findAllByUserExternalId(userPrincipal.getUserId().toString()));
     }
 
-    return PrincipalUserOutput.fromPrincipal(userPrincipal, assignments);
+    PrincipalUserOutput.Features features =
+        new PrincipalUserOutput.Features(ngsiLdProperties.enabled());
+    return PrincipalUserOutput.fromPrincipal(userPrincipal, assignments, features);
   }
 
   @PutMapping("/{userId}/groups")

@@ -21,10 +21,13 @@ public final class ApiStandards {
 
   public static final String OWS = "OWS";
   public static final String STA = "STA";
+  public static final String NGSI_LD = "NGSI_LD";
   public static final String CUSTOM = "CUSTOM";
 
-  /** {@code @Pattern} regex for {@link #OWS}, {@link #STA}, or {@link #CUSTOM}. */
-  public static final String PATTERN = "^(OWS|STA|CUSTOM)$";
+  /**
+   * {@code @Pattern} regex for {@link #OWS}, {@link #STA}, {@link #NGSI_LD}, or {@link #CUSTOM}.
+   */
+  public static final String PATTERN = "^(OWS|STA|NGSI_LD|CUSTOM)$";
 
   private ApiStandards() {}
 }

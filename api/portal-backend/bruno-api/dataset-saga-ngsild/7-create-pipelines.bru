@@ -1,0 +1,90 @@
+meta {
+  name: 7. Create the Pipelines
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{baseUrl}}/datasets/{{ngsildP}}
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  const axios = require('axios');
+  const baseUrl = bru.getEnvVar('baseUrl');
+  let token = null;
+  let tokenAt = 0;
+  const auth = async () => {
+    if (!token || Date.now() - tokenAt > 60000) {
+      // Bruno's QuickJS sandbox has no URLSearchParams: build the form body by hand.
+      const form = [
+        ['grant_type', 'password'],
+        ['client_id', bru.getEnvVar('clientId')],
+        ['client_secret', bru.getEnvVar('clientSecret')],
+        ['username', bru.getEnvVar('username')],
+        ['password', bru.getEnvVar('password')],
+      ].map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+      const r = await axios.post(
+        `${bru.getEnvVar('keycloakUrl')}/realms/${bru.getEnvVar('realm')}/protocol/openid-connect/token`,
+        form, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      token = r.data.access_token;
+      tokenAt = Date.now();
+    }
+    return { Authorization: `Bearer ${token}` };
+  };
+  const call = async (method, url, data, headers) => {
+    try {
+      const r = await axios({ method, url, data, headers: headers || {} });
+      return { status: r.status, data: r.data, headers: r.headers };
+    } catch (e) {
+      if (e.response) return { status: e.response.status, data: e.response.data, headers: e.response.headers };
+      return { status: 0, data: null, headers: {} };
+    }
+  };
+  const api = async (method, path, data) =>
+    call(method, `${baseUrl}${path}`, data, Object.assign({ 'Content-Type': 'application/json' }, await auth()));
+  const must = (r, codes, what) => {
+    if (!codes.includes(r.status)) throw new Error(`${what}: HTTP ${r.status} ${JSON.stringify(r.data)}`);
+    return r.data;
+  };
+
+  const P = bru.getVar('ngsildP');
+  const pipeline = async (key, apiCall, sourceKey, sinkKey, mapping) => {
+    const nodes = [
+      { id: 'start', kind: 'start', label: 'Start' },
+      { id: 'cron', kind: 'cron', label: 'CRON', cronExpression: '0/10 * * * * ?' },
+      { id: 'source', kind: 'source', label: 'Source', sourceRef: bru.getVar(`ngsild${sourceKey}DataSourceUrn`), apiCallId: bru.getVar(`ngsildApiCall_${sourceKey}_${apiCall.replace(/[^A-Za-z0-9]/g, "_")}`) },
+    ];
+    if (mapping) nodes.push({ id: 'mapping', kind: 'mapping', label: 'Mapping', mappingRef: mapping });
+    nodes.push({ id: 'sink', kind: 'sink', label: 'Sink', sinkRef: bru.getVar(`ngsild${sinkKey}SinkUrn`) });
+    nodes.push({ id: 'end', kind: 'end', label: 'End' });
+    const edges = nodes.slice(1).map((n, i) => ({ id: `e${i + 1}`, source: nodes[i].id, target: n.id }));
+    const p = must(await api('post', `/datasets/${P}/pipelines`, {
+      name: `NGSI-LD saga ${apiCall}`, description: 'NGSI-LD saga',
+      dataSourceIds: [bru.getVar(`ngsild${sourceKey}DataSourceId`)],
+      dataSinkIds: [bru.getVar(`ngsild${sinkKey}SinkId`)],
+      model: { nodes, edges },
+    }), [201], `pipeline ${apiCall}`);
+    bru.setVar(`ngsild${key}PipelineId`, p.id);
+  };
+  await pipeline('Weather', 'weather', 'Raw', 'Weather');
+  // A second Pipeline into the same Data storage (AC-46).
+  await pipeline('Locations', 'locations', 'Raw', 'Weather');
+  await pipeline('Parking', 'parking', 'Parking', 'Parking', bru.getVar('ngsildMappingUrn'));
+  await pipeline('Ready', 'ready', 'Raw', 'ParkingReady');
+  await pipeline('ReadyInvalid', 'ready-invalid', 'Raw', 'ParkingReady');
+  await pipeline('Ev', 'ev', 'Raw', 'Ev');
+}
+
+tests {
+  test("P has six Pipelines, one with a Mapping (AC-5, AC-49, AC-58)", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.body.pipelines.length).to.equal(6);
+  });
+}
+
+docs {
+  Each Pipeline reads one API call every 10 s. The parking Pipeline maps the source fields onto
+  ParkingSpot; the other ones send the records as they are, so the NGSI-LD Data storage decides.
+}

@@ -1,0 +1,27 @@
+meta {
+  name: 10f. API: the route overwrites the NGSILD-Tenant of the client
+  type: http
+  seq: 27
+}
+
+get {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildP}}/ngsi-ld/ngsi-ld/v1/entities/urn:ngsi-ld:WeatherObserved:api-1
+  body: none
+  auth: inherit
+}
+
+headers {
+  Link: <{{ngsildCtxWeather}}>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+  NGSILD-Tenant: {{ngsildW}}
+}
+
+tests {
+  test("A client NGSILD-Tenant of W reads the entity of P", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.body.temperature.value).to.equal(19.5);
+  });
+}
+
+docs {
+  W holds an entity with the same ID and the value 5 (10e).
+}

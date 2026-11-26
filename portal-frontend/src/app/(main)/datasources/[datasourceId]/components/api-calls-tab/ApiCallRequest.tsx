@@ -1,7 +1,6 @@
 import { ChevronDown, Copy } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useFieldArray, UseFormReturn, useFormState, useWatch } from 'react-hook-form'
-import { toast } from 'sonner'
 
 import { FormTextArea } from '@/components/form/fields/FormTextArea'
 import { TextField } from '@/components/form/fields/TextField'
@@ -13,6 +12,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { HTTP_BODY_METHODS, HTTP_METHODS } from '@/const/connectors'
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { cn } from '@/lib/utils'
 import { HttpMethod } from '@/types/connectors'
 import { getParameterNameCollisionPaths, HttpApiCallsForm } from '@/types/httpApiCalls'
@@ -34,6 +34,7 @@ interface ApiCallRequestProps {
 export const ApiCallRequest = (props: ApiCallRequestProps) => {
   const { form, index, isOpen, isDisabled, onOpenChange } = props
   const t = useTranslations('datasources.apiCallsTab')
+  const copyToClipboard = useCopyToClipboard()
 
   const apiCallPath = `configuration.apiCalls.${index}` as const
   const apiCall = useWatch({ control: form.control, name: apiCallPath })
@@ -85,16 +86,11 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
     else form.clearErrors(bodyPath)
   }
 
-  const handleCopyUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(
-        buildApiCallUrl(baseUrl ?? '', apiCall?.path ?? '', apiCall?.queryParameters ?? []),
-      )
-      toast.success(t('copySuccess'))
-    } catch {
-      // Clipboard access can fail in insecure contexts.
-    }
-  }
+  const handleCopyUrl = () =>
+    copyToClipboard(
+      buildApiCallUrl(baseUrl ?? '', apiCall?.path ?? '', apiCall?.queryParameters ?? []),
+      t('copySuccess'),
+    )
 
   return (
     <Collapsible open={isOpen} onOpenChange={onOpenChange} className="group/request rounded-md border px-4 py-3">

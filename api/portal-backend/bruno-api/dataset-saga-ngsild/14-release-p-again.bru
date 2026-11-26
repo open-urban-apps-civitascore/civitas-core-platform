@@ -1,0 +1,17 @@
+meta {
+  name: 14. Release P again
+  type: http
+  seq: 49
+}
+
+post {
+  url: {{baseUrl}}/datasets/{{ngsildP}}/release
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Release saga triggered", function() {
+    expect(res.getStatus()).to.equal(202);
+  });
+}

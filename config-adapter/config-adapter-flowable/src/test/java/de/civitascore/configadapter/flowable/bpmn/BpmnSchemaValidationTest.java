@@ -39,7 +39,8 @@ class BpmnSchemaValidationTest {
         "/processes/dataset-create.bpmn",
         "/processes/dataset-update.bpmn",
         "/processes/dataset-delete.bpmn",
-        "/processes/dataset-unrelease.bpmn"
+        "/processes/dataset-unrelease.bpmn",
+        "/processes/ngsild-reconcile.bpmn"
       })
   void validatesAgainstOmgBpmn20Schema(String resource) throws Exception {
     URL xsdUrl = getClass().getResource(BPMN20_XSD);

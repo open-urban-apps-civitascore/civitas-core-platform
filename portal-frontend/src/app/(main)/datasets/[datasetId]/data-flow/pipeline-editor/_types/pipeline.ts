@@ -24,6 +24,7 @@ export const PIPELINE_NODE_TYPES = {
   // Storage nodes
   Frost: 'frost',
   GeoPersistence: 'geoPersistence',
+  NgsiLd: 'ngsiLd',
   // Transform nodes
   Mapping: 'mapping',
 } as const

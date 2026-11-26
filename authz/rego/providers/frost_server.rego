@@ -143,6 +143,147 @@ default path_pattern := ""
 # the dataset ID at position 2 (not at the generic REST position).
 path_pattern := "/v1/datasets/{id}" if {
 	v1_dataset_parts
+	not is_ngsi_ld_route
+}
+
+# =============================================================================
+# NGSI-LD NAMED APIS
+# =============================================================================
+# An NGSI_LD named API route (APISIX route label `civitas-named-api-standard: NGSI_LD`)
+# carries the NGSI-LD API below `/v1/datasets/{id}/{slug}/ngsi-ld/v1/<rest>`. Reads, writes,
+# subscriptions and the temporal API need different permissions, so `<rest>` selects one
+# of the `/v1/datasets/{id}/ngsi-ld/...` patterns of the data file. A `<rest>` that no rule
+# below names gets no pattern and is denied (fail-closed). Other routes keep the single
+# `/v1/datasets/{id}` pattern above.
+
+is_ngsi_ld_route if {
+	input.route.labels["civitas-named-api-standard"] == "NGSI_LD"
+}
+
+# The segments after `/v1/datasets/{id}/{slug}/ngsi-ld/v1/`. Undefined when the request
+# does not have that shape or has an empty segment.
+ngsi_ld_parts := parts if {
+	is_ngsi_ld_route
+	count(v1_dataset_parts) >= 7
+	v1_dataset_parts[3] != ""
+	v1_dataset_parts[4] == "ngsi-ld"
+	v1_dataset_parts[5] == "v1"
+	parts := array.slice(v1_dataset_parts, 6, count(v1_dataset_parts))
+	every segment in parts {
+		segment != ""
+	}
+}
+
+path_pattern := concat("/", ["/v1/datasets/{id}/ngsi-ld", ngsi_ld_endpoint]) if {
+	ngsi_ld_endpoint
+	not ngsi_ld_switched_off
+}
+
+# The switches "Enable data writes" and "Enable subscriptions" of the named API, as route labels
+# with the value "true" or "false". A missing label is off. A request that a switch turns off gets
+# no pattern and is denied. Reads stay; so do reading and deleting a subscription.
+ngsi_ld_switch_on(label) if input.route.labels[label] == "true"
+
+# Writes of entities and attributes: everything but GET on the entity endpoints, and the batch
+# operations except query.
+ngsi_ld_write_endpoints := {"entities", "entity", "attrs", "attr", "create", "upsert", "update", "delete"}
+
+ngsi_ld_switched_off if {
+	ngsi_ld_endpoint in ngsi_ld_write_endpoints
+	input.request.method != "GET"
+	not ngsi_ld_switch_on("civitas-ngsild-writes-enabled")
+}
+
+# Create and change a subscription.
+ngsi_ld_switched_off if {
+	ngsi_ld_endpoint == "subscriptions"
+	input.request.method == "POST"
+	not ngsi_ld_switch_on("civitas-ngsild-subscriptions-enabled")
+}
+
+ngsi_ld_switched_off if {
+	ngsi_ld_endpoint == "subscription"
+	input.request.method == "PATCH"
+	not ngsi_ld_switch_on("civitas-ngsild-subscriptions-enabled")
+}
+
+# The collection and the item of a resource get separate patterns, so that each one allows only
+# the methods the standard defines for it (G-11: defence in depth next to the plugin).
+
+# entities (collection)
+ngsi_ld_endpoint := "entities" if {
+	ngsi_ld_parts == ["entities"]
+}
+
+# entities/{id}
+ngsi_ld_endpoint := "entity" if {
+	ngsi_ld_parts[0] == "entities"
+	count(ngsi_ld_parts) == 2
+}
+
+# types, types/{type}, attributes, attributes/{attr}
+ngsi_ld_endpoint := "types" if {
+	ngsi_ld_parts[0] in {"types", "attributes"}
+	count(ngsi_ld_parts) <= 2
+}
+
+# entities/{id}/attrs
+ngsi_ld_endpoint := "attrs" if {
+	ngsi_ld_parts[0] == "entities"
+	ngsi_ld_parts[2] == "attrs"
+	count(ngsi_ld_parts) == 3
+}
+
+# entities/{id}/attrs/{attr}
+ngsi_ld_endpoint := "attr" if {
+	ngsi_ld_parts[0] == "entities"
+	ngsi_ld_parts[2] == "attrs"
+	count(ngsi_ld_parts) == 4
+}
+
+# entityOperations/{operation}
+ngsi_ld_endpoint := ngsi_ld_batch_operations[ngsi_ld_parts[1]] if {
+	ngsi_ld_parts[0] == "entityOperations"
+	count(ngsi_ld_parts) == 2
+}
+
+ngsi_ld_batch_operations := {
+	"query": "query",
+	"create": "create",
+	"upsert": "upsert",
+	"update": "update",
+	"merge": "update",
+	"delete": "delete",
+}
+
+# subscriptions (collection)
+ngsi_ld_endpoint := "subscriptions" if {
+	ngsi_ld_parts == ["subscriptions"]
+}
+
+# subscriptions/{id}
+ngsi_ld_endpoint := "subscription" if {
+	ngsi_ld_parts[0] == "subscriptions"
+	count(ngsi_ld_parts) == 2
+}
+
+# temporal/entities, temporal/entities/{id}
+ngsi_ld_endpoint := "temporal" if {
+	ngsi_ld_parts[0] == "temporal"
+	ngsi_ld_parts[1] == "entities"
+	count(ngsi_ld_parts) <= 3
+}
+
+# jsonldContexts/{id}: the @context of an entity type of the Dataset, ID <URN>:<type> (D1, D8). The
+# collection and every other jsonldContexts path stay without a pattern and are denied.
+ngsi_ld_endpoint := "jsonld-context" if {
+	ngsi_ld_parts[0] == "jsonldContexts"
+	count(ngsi_ld_parts) == 2
+}
+
+# temporal/entityOperations/query: a read through POST, like entityOperations/query.
+ngsi_ld_endpoint := "temporal-query" if {
+	ngsi_ld_parts == ["temporal", "entityOperations", "query"]
 }
 
 # =============================================================================

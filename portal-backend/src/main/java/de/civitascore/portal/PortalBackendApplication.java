@@ -3,6 +3,7 @@ package de.civitascore.portal;
 import de.civitascore.portal.configuration.ConnectionTestProperties;
 import de.civitascore.portal.configuration.EventProperties;
 import de.civitascore.portal.configuration.KeycloakProperties;
+import de.civitascore.portal.configuration.NgsiLdProperties;
 import de.civitascore.portal.configuration.OpenApiProperties;
 import de.civitascore.portal.configuration.PipelineClosureValidationProperties;
 import de.civitascore.portal.configuration.SagaProperties;
@@ -19,6 +20,7 @@ import org.springframework.boot.persistence.autoconfigure.EntityScan;
   EventProperties.class,
   SagaProperties.class,
   PipelineClosureValidationProperties.class,
+  NgsiLdProperties.class,
   ConnectionTestProperties.class
 })
 public class PortalBackendApplication {

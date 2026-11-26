@@ -51,4 +51,20 @@ class PermissionNameTest {
           .isEqualTo("DATASET_DASHBOARD_WRITE");
     }
   }
+
+  @Nested
+  @DisplayName("Subscription permission")
+  class SubscriptionPermission {
+
+    @Test
+    @DisplayName("Should classify DATASET_SUBSCRIPTION_MANAGE as an internal data permission")
+    void shouldClassifySubscriptionManageAsData() {
+      PermissionName permission = PermissionName.DATASET_SUBSCRIPTION_MANAGE;
+
+      assertThat(permission.getPermissionType()).isEqualTo(PermissionType.DATA);
+      assertThat(permission.getCategory()).isEqualTo(PermissionCategory.DATA);
+      assertThat(permission.getSource()).isEqualTo(PermissionSource.INTERNAL);
+      assertThat(permission.getAuthority()).isEqualTo("DATASET_SUBSCRIPTION_MANAGE");
+    }
+  }
 }

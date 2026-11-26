@@ -1,0 +1,24 @@
+meta {
+  name: 11j. Temporal API: no value outside the time of observation
+  type: http
+  seq: 40
+}
+
+get {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildP}}/ngsi-ld/ngsi-ld/v1/temporal/entities?type=WeatherObserved&timerel=between&timeAt=2026-10-14T00:00:00Z&endTimeAt=2026-10-15T00:00:00Z
+  body: none
+  auth: none
+}
+
+headers {
+  Link: <{{ngsildCtxWeather}}>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+}
+
+tests {
+  const stations = body => (Array.isArray(body) ? body : []).map(e => e.id)
+    .filter(id => id.startsWith('urn:ngsi-ld:WeatherObserved:station-')).sort();
+  test("timerel=between outside the observation finds no station", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(stations(res.body)).to.deep.equal([]);
+  });
+}

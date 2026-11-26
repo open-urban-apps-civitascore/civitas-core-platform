@@ -1,0 +1,134 @@
+# ============================================================
+# CIVITAS CORE - NGSI-LD stack, lean variant (Dev Mode)
+# ============================================================
+# - civitas-ngsild-db:  PostgreSQL + PostGIS, one database "ngb" (in production provided by the
+#                       Operator). Each Dataset is one Scorpio tenant: one schema in "ngb".
+# - civitas-scorpio:    Scorpio NGSI-LD broker, the image of the platform (../../scorpio: All-in-One
+#                       with Kafka and the patches of the platform). One schema for each tenant
+#                       (SCORPIO_TENANT_ISOLATION=schema). History (Temporal API) through Scorpio,
+#                       switched with NGSILD_HISTORY_ENABLED.
+#
+# - civitas-ngsild-contexts: context backend (NGINX, contract C12, design 11.11). Holds the @context
+#                       document of each entity type of each released Dataset:
+#                       /data/<datasetId>/<URN>:<entityType>. Read listener 8080 (GET, HEAD) for APISIX,
+#                       Scorpio and NiFi; write listener 8081 (Basic Auth, WebDAV PUT and DELETE, JSON
+#                       listing of /) for the config adapter. Configuration: context-backend/.
+#
+# Scorpio checks no permissions. Clients reach it only through APISIX and the ngsi-ld-guard plugin
+# (apisix-plugins/ngsi-ld-guard), which sets the tenant (the Dataset) from the route.
+#
+# Data of an older NGSI-LD stack (no tenant schemas) does not fit: remove it once with
+# `docker compose down -v` in this directory.
+# ============================================================
+
+services:
+  ngsild-db:
+    image: imresamu/postgis:17-3.5@sha256:35fe7dceda62bfe7d2965b0ba78d915ff9f901b5e0466d633ecc58421b5b5210
+    container_name: civitas-ngsild-db
+    environment:
+      POSTGRES_DB: ngb
+      POSTGRES_USER: ngb
+      POSTGRES_PASSWORD: ngb
+    volumes:
+      - ngsild_db_volume:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d ngb -U ngb"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    # Host access for inspection only (5432-5439 are taken by the other databases).
+    ports:
+      - "127.0.0.1:5440:5432"
+    networks:
+      - civitas-network
+
+  scorpio:
+    build:
+      # The image of the platform, with the patches (scorpio/patches), so that the dev environment
+      # behaves like a deployment.
+      context: ../../scorpio
+    # A new name for each change of scorpio/ (Dockerfile, patches): compose builds a missing image.
+    image: civitas/scorpio:6.0.1-patch11
+    container_name: civitas-scorpio
+    environment:
+      DBHOST: civitas-ngsild-db
+      # Owner of the database "ngb", no superuser (initdb/01-scorpio.sql).
+      DBUSER: scorpio
+      DBPASS: scorpio
+      DBNAME: ngb
+      SCORPIO_TENANT_ISOLATION: schema
+      BUSHOST: kafka
+      BUSPORT: "29092"
+      # Must match history_enabled of the ngsi-ld-guard metadata (apisix/seed-routes.sh) and
+      # NGSILD_HISTORY_ENABLED of the config adapter (dev default: on, to test the
+      # Temporal API; the Helm default is on too).
+      SCORPIO_HISTORY_AUTORECORDING: "${NGSILD_HISTORY_ENABLED:-true}"
+      # Scorpio shares the platform Kafka: prefix its topics.
+      SCORPIO_TOPICS_ENTITY: civitas.scorpio.ENTITY
+      SCORPIO_TOPICS_REGISTRY: civitas.scorpio.REGISTRY
+      SCORPIO_TOPICS_TEMPORAL: civitas.scorpio.TEMPORAL
+      SCORPIO_TOPICS_SUBALIVE: civitas.scorpio.SUB_ALIVE
+      SCORPIO_TOPICS_SUBSYNC: civitas.scorpio.SUB_SYNC
+      SCORPIO_TOPICS_HISTSYNC: civitas.scorpio.HIST_SUB_SYNC
+    # Reachable from the host for debugging only, on the loopback.
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      ngsild-db:
+        condition: service_healthy
+    # No healthcheck: the image is distroless (no shell, no curl). Readiness from the host:
+    # curl http://localhost:9090/q/health/ready
+    networks:
+      - civitas-network
+
+  # The named volume is created owned by root; nginx runs as uid 101. This one-shot step of the same
+  # image gives /data to nginx (in Kubernetes the fsGroup of the pod does this).
+  ngsild-contexts-init:
+    image: nginxinc/nginx-unprivileged:1.30.6@sha256:ec0f7ecb1fbd84959ac114e65fb36074ffc97d4d51db0f18ee925162d889dcef
+    container_name: civitas-ngsild-contexts-init
+    user: "0"
+    entrypoint: ["chown", "101:101", "/data"]
+    volumes:
+      - ngsild_contexts_volume:/data
+    network_mode: none
+
+  ngsild-contexts:
+    image: nginxinc/nginx-unprivileged:1.30.6@sha256:ec0f7ecb1fbd84959ac114e65fb36074ffc97d4d51db0f18ee925162d889dcef
+    container_name: civitas-ngsild-contexts
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./context-backend/nginx.conf:/etc/nginx/nginx.conf:ro
+      # DEV ONLY credentials (see context-backend/htpasswd and README.md). In Helm the file comes
+      # from a generated Secret.
+      - ./context-backend/htpasswd:/etc/nginx/auth/htpasswd:ro
+      - ngsild_contexts_volume:/data
+    # Host access on the loopback for debugging only: 9095 read, 9096 write.
+    ports:
+      - "127.0.0.1:9095:8080"
+      - "127.0.0.1:9096:8081"
+    depends_on:
+      ngsild-contexts-init:
+        condition: service_completed_successfully
+    healthcheck:
+      # The root of the read listener is 404 by design; curl without -f only checks that nginx answers.
+      test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://localhost:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - civitas-network
+
+volumes:
+  ngsild_db_volume:
+  ngsild_contexts_volume:
+
+networks:
+  civitas-network:
+    name: civitas-network
+    external: true

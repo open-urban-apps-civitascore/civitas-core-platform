@@ -55,6 +55,8 @@ import {
   isSagaInFlightError,
   isTableNameConflictError,
   isUnconfirmedDataLossError,
+  ngsiLdCoreTermEntityType,
+  ngsiLdEntityTypeOfVersionConflict,
   unconfirmedRemoval,
 } from '@/utils/errors'
 
@@ -68,16 +70,28 @@ import { useReadOnly } from '../../_hooks/use-pipeline-read-only'
 import { tableNameOwnerOutsideNode, tableNameOwnersOutsideSession } from '../../_services/dataSinkNameService'
 import { apiCallIdsOf, withCurrentConnectorTypes } from '../../_services/entityService'
 import {
+  isNgsiLdStorageChange,
+  type NgsiLdDataStructureVersion,
+  ngsiLdEntityTypeUsagesOutsideSession,
+  ngsiLdEntityTypeVersionConflictOutsideNode,
+  ngsiLdStorageConfigurationUrn,
+  ngsiLdStorageFields,
+  pipelinesSharingNgsiLdStorage,
+  sharableNgsiLdStorage,
+  withSharedNgsiLdStorage,
+} from '../../_services/ngsiLdService'
+import {
   buildDataSinkPayloads,
   buildMappingArtifacts,
   buildPipelinePayload,
   createDataSinkSnapshot,
   createMappingSnapshot,
+  dataSinkChangeKind,
   type DataSinkSnapshot,
   getRemovedMappingUrns,
   hasDataSinkChanged,
   hasMappingChanged,
-  isDestructiveDataSinkChange,
+  isDataSinkSavedInSnapshots,
   type MappingSnapshot,
   MissingDataStructureUrnError,
   updateNodeData,
@@ -101,7 +115,7 @@ import {
   type ValidationResultWithNodeStatus,
 } from '../../_services/validationService'
 import type { ActivePipelineContextValue, PipelineStats } from '../../_types/context'
-import type { PipelineNodeData } from '../../_types/nodes'
+import { isNgsiLdNodeData, type NgsiLdNodeData, type PipelineNodeData } from '../../_types/nodes'
 import type { NodeCreationContext, Pipeline, PipelineEdge, PipelineNode, PipelineNodeType } from '../../_types/pipeline'
 import type { PipelineSession, UsePipelineSessionReturn } from '../../_types/session'
 import type { ValidationSeverity } from '../nodes/base/BasePipelineNode'
@@ -117,6 +131,24 @@ type PreparedSession = {
 
 const NEW_DATA_SINK_ID_PREFIX = 'new:'
 const UNSAVED_PIPELINE_ID_PREFIX = 'unsaved:'
+
+const DATA_LOSS_TEXTS = {
+  table: { title: 'dataLoss.title', description: 'dataLoss.description', confirm: 'dataLoss.confirm' },
+  ngsiLdEntityType: {
+    title: 'dataLoss.ngsiLdTitle',
+    description: 'dataLoss.ngsiLdDescription',
+    confirm: 'dataLoss.ngsiLdConfirm',
+  },
+  ngsiLdVersion: {
+    title: 'dataLoss.ngsiLdVersionTitle',
+    description: 'dataLoss.ngsiLdVersionDescription',
+    confirm: 'dataLoss.ngsiLdVersionConfirm',
+  },
+} as const
+type DataLossKind = keyof typeof DATA_LOSS_TEXTS
+type DataLossChange = { kind: DataLossKind; storageNames: string[] }
+
+const DATA_LOSS_RANK: Record<DataLossKind, number> = { ngsiLdVersion: 1, ngsiLdEntityType: 2, table: 3 }
 
 /**
  * What saving the session pipelines in this order removes, by session id. A session whose storage nodes cannot be read
@@ -188,6 +220,14 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
   const requestedPipelineId = searchParams.get('pipeline')
   const t = useTranslations('pipelineEditor')
   const nodeName = useNodeName()
+  // A Data storage has no own label; its sublabel (table name, entity type) tells it apart on the canvas.
+  const storageName = useCallback(
+    (node: PipelineNode) => {
+      const sublabel = getNodeDef(node.type)?.getSublabel?.(node.data)
+      return sublabel ? `${nodeName(node)} (${sublabel})` : nodeName(node)
+    },
+    [nodeName],
+  )
   const datasetId = params.datasetId
   const activeSession = sessionManager.getActiveSession()
   const activeSessionId = activeSession?.id
@@ -236,6 +276,11 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
 
   const { canDeletePipeline: canDelete } = useDatasetPermissions(datasetQuery.data?.data)
 
+  const otherSessions = useMemo(
+    () => sessionManager.sessions.filter(session => session.id !== activeSession?.id),
+    [sessionManager.sessions, activeSession?.id],
+  )
+
   const { getSinkLocks, getSinkLockReason, isLoading: isLoadingSinkLocks } = useDataSinkLocks()
 
   const {
@@ -253,11 +298,10 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
   const mappingSnapshotsRef = useRef<Record<string, MappingSnapshot>>({})
 
   // ===== Data-loss confirmation dialog =====
-  // A destructive sink change (tableName / referenced element) on an already-provisioned
-  // dataset discards its stored data (the sink's storage is rebuilt on the next release).
-  // Save-All pauses on such a change and awaits an explicit confirmation via this promise before
-  // sending confirmDataLoss to the backend.
+  // Destructive sink change on a provisioned dataset: tableName or element, for NGSI_LD also entityType.
+  // Save All waits for this confirmation before it sends confirmDataLoss.
   const { confirm: confirmDataLoss, dialog: dataLossDialog } = useConfirmation()
+  const [dataLossChanges, setDataLossChanges] = useState<DataLossChange[]>([{ kind: 'table', storageNames: [] }])
 
   // ===== Load pipelines from backend on mount =====
   useEffect(() => {
@@ -412,11 +456,29 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     [dispatch],
   )
 
+  // A change of a shared Data storage goes to the nodes of the other pipelines too.
+  const shareNgsiLdStorageChange = useCallback(
+    (nodeId: string, updates: Partial<PipelineNodeData>) => {
+      const node = pipeline.nodes.find(candidate => candidate.id === nodeId)
+      if (!node || !isNgsiLdNodeData(node.data) || !isNgsiLdStorageChange(updates)) return
+      const data = { ...node.data, ...updates } as NgsiLdNodeData
+      if (!data.entityId) return
+      const fields = ngsiLdStorageFields(data)
+      for (const session of otherSessions) {
+        if (withSharedNgsiLdStorage(session.pipeline, fields) === session.pipeline) continue
+        sessionManager.updateSessionPipeline(session.id, previous => withSharedNgsiLdStorage(previous, fields))
+        sessionManager.markSessionDirty(session.id)
+      }
+    },
+    [pipeline.nodes, otherSessions, sessionManager],
+  )
+
   const updateNode = useCallback(
     (nodeId: string, updates: Partial<PipelineNodeData>) => {
       dispatch({ type: 'UPDATE_NODE', payload: { id: nodeId, updates } })
+      shareNgsiLdStorageChange(nodeId, updates)
     },
-    [dispatch],
+    [dispatch, shareNgsiLdStorageChange],
   )
 
   const deleteNodes = useCallback(
@@ -535,11 +597,34 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       )
       return {
         tableNameOwners: tableNameOwnersOutsideSession(sessionManager.sessions, sessionId),
+        ngsiLdEntityTypeUsages: ngsiLdEntityTypeUsagesOutsideSession(sessionManager.sessions, sessionId),
         apiCallIdsByDatasourceId: new Map(httpDatasources.map(datasource => [datasource.id, apiCallIdsOf(datasource)])),
         nodeName,
       }
     },
     [sessionManager.sessions, datasources, nodeName],
+  )
+
+  // ===== NGSI-LD entity types =====
+  const pipelineWithOtherNgsiLdVersion = useCallback(
+    (nodeId: string, entityType: string, version: NgsiLdDataStructureVersion) =>
+      ngsiLdEntityTypeVersionConflictOutsideNode(sessionManager.sessions, nodeId, entityType, version),
+    [sessionManager.sessions],
+  )
+
+  const ngsiLdStorageToShare = useCallback(
+    (nodeId: string) => {
+      const node = pipeline.nodes.find(candidate => candidate.id === nodeId)
+      if (!node || !isNgsiLdNodeData(node.data)) return null
+      return sharableNgsiLdStorage(sessionManager.sessions, activeSession?.id ?? null, { id: node.id, data: node.data })
+    },
+    [pipeline.nodes, sessionManager.sessions, activeSession?.id],
+  )
+
+  const pipelinesSharingNgsiLdStorageOf = useCallback(
+    (dataSinkId: string | undefined) =>
+      pipelinesSharingNgsiLdStorage(sessionManager.sessions, activeSession?.id ?? null, dataSinkId),
+    [sessionManager.sessions, activeSession?.id],
   )
 
   const pipelineUsingTableName = useCallback(
@@ -724,22 +809,31 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
 
     // A destructive sink change only risks data once the dataset's table physically exists.
     const isProvisioned = datasetQuery.data?.data?.provisioned ?? false
-    const hasDestructiveChange =
-      isProvisioned &&
-      dirtySessions.some(session => {
+    const storageNamesByKind = new Map<DataLossKind, Set<string>>()
+    if (isProvisioned) {
+      for (const session of dirtySessions) {
         const snapshot = dataSinkSnapshotsRef.current[session.id] ?? {}
         try {
-          return buildDataSinkPayloads(session.pipeline).some(({ nodeId, payload }) =>
-            isDestructiveDataSinkChange(nodeId, payload, snapshot),
-          )
+          for (const { nodeId, payload } of buildDataSinkPayloads(session.pipeline)) {
+            const kind = dataSinkChangeKind(nodeId, payload, snapshot)
+            if (kind === 'none') continue
+            const node = session.pipeline.nodes.find(candidate => candidate.id === nodeId)
+            const names = storageNamesByKind.get(kind) ?? new Set<string>()
+            names.add(node ? storageName(node) : nodeId)
+            storageNamesByKind.set(kind, names)
+          }
         } catch (error) {
           // A schema-invalid sink document is reported properly by the per-session save loop below
           // (step 2), which validates again and surfaces it via the normal saveFailedNames path —
           // this pre-scan only needs a best-effort answer, not to abort the whole save here.
           console.error('Failed to evaluate destructive sink changes for session:', session.name, error)
-          return false
         }
-      })
+      }
+    }
+    const dataLossChangesOfSave = [...storageNamesByKind]
+      .map(([kind, names]) => ({ kind, storageNames: [...names] }))
+      .sort((a, b) => DATA_LOSS_RANK[b.kind] - DATA_LOSS_RANK[a.kind])
+    const hasDestructiveChange = dataLossChangesOfSave.length > 0
 
     // Claim the guard before awaiting the dialog: the confirmation is async, so without this a
     // second trigger (double-click, shortcut) would slip past the isSavingAll check above, reopen
@@ -748,6 +842,10 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     const saveFailedNames: string[] = []
     const scopeViolationNames: string[] = []
     const tableNameConflictNames: string[] = []
+    const ngsiLdVersionConflictNames: string[] = []
+    const ngsiLdVersionConflictTypes = new Set<string>()
+    const ngsiLdCoreTermNames: string[] = []
+    const ngsiLdCoreTermTypes = new Set<string>()
     const sinkInUsePipelineNames: string[] = []
     const dataLossPipelineNames: string[] = []
     const missingDataStructureUrnNames: string[] = []
@@ -755,9 +853,13 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     const sagaInFlightNames: string[] = []
     const mappingInUseNames: string[] = []
     const mappingCleanupFailedNames: string[] = []
+    // A shared NGSI-LD Data storage is saved once per Save All.
+    const savedDataSinks = new Map<string, { configJson: string; configurationUrn?: string }>()
     let isAborted = false
 
     const classifySaveError = (name: string, error: unknown) => {
+      const versionConflictEntityType = ngsiLdEntityTypeOfVersionConflict(error)
+      const coreTermEntityType = ngsiLdCoreTermEntityType(error)
       if (isNotDraftError(error)) {
         notDraftNames.push(name)
       } else if (isSagaInFlightError(error)) {
@@ -766,6 +868,12 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
         scopeViolationNames.push(name)
       } else if (isTableNameConflictError(error)) {
         tableNameConflictNames.push(name)
+      } else if (versionConflictEntityType !== null) {
+        ngsiLdVersionConflictNames.push(name)
+        ngsiLdVersionConflictTypes.add(versionConflictEntityType)
+      } else if (coreTermEntityType !== null) {
+        ngsiLdCoreTermNames.push(name)
+        ngsiLdCoreTermTypes.add(coreTermEntityType)
       } else if (isResourceInUseError(error)) {
         sinkInUsePipelineNames.push(name)
       } else if (isUnconfirmedDataLossError(error)) {
@@ -868,6 +976,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
 
     try {
       if (hasDestructiveChange) {
+        setDataLossChanges(dataLossChangesOfSave)
         const isConfirmed = await confirmDataLoss()
         if (!isConfirmed) return false
       }
@@ -916,11 +1025,31 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
                 configurationUrn: response.data?.configurationUrn,
               })
             } else if (hasDataSinkChanged(nodeId, payload, snapshot)) {
+              const configJson = JSON.stringify(payload)
+              const savedInThisRun = savedDataSinks.get(entityId)
+              if (savedInThisRun?.configJson === configJson) {
+                currentPipeline = updateNodeData(currentPipeline, nodeId, {
+                  configurationUrn: savedInThisRun.configurationUrn,
+                })
+                continue
+              }
+              const otherSnapshots = Object.entries(dataSinkSnapshotsRef.current)
+                .filter(([sessionId]) => sessionId !== session.id)
+                .map(([, otherSnapshot]) => otherSnapshot)
+              if (isDataSinkSavedInSnapshots(entityId, payload, otherSnapshots)) {
+                // The node takes the configurationUrn of the save by the other pipeline.
+                const savedPipelines = sessionManager.sessions.flatMap(other =>
+                  other.id === session.id || other.isDirty ? [] : [other.pipeline],
+                )
+                const configurationUrn = ngsiLdStorageConfigurationUrn(savedPipelines, entityId)
+                if (configurationUrn) currentPipeline = updateNodeData(currentPipeline, nodeId, { configurationUrn })
+                continue
+              }
               // The destructive-change confirmation was obtained up front; flag the payload so the
               // backend permits the table rebuild. Only the sinks that are actually destructive
               // carry the flag — a harmless change in the same save batch does not.
               const data =
-                hasDestructiveChange && isDestructiveDataSinkChange(nodeId, payload, snapshot)
+                hasDestructiveChange && dataSinkChangeKind(nodeId, payload, snapshot) !== 'none'
                   ? { ...payload, confirmDataLoss: true }
                   : payload
               const response = await updateDataSinkMutation.mutateAsync({
@@ -931,6 +1060,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
               currentPipeline = updateNodeData(currentPipeline, nodeId, {
                 configurationUrn: response?.data?.configurationUrn,
               })
+              savedDataSinks.set(entityId, { configJson, configurationUrn: response?.data?.configurationUrn })
             }
           }
 
@@ -1014,6 +1144,22 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       if (tableNameConflictNames.length > 0) {
         toast.error(t('header.tableNameConflict', { names: tableNameConflictNames.join(', ') }))
       }
+      if (ngsiLdVersionConflictNames.length > 0) {
+        toast.error(
+          t('header.ngsiLdEntityTypeVersionConflict', {
+            names: ngsiLdVersionConflictNames.join(', '),
+            entityTypes: [...ngsiLdVersionConflictTypes].join(', '),
+          }),
+        )
+      }
+      if (ngsiLdCoreTermNames.length > 0) {
+        toast.error(
+          t('header.ngsiLdEntityTypeCoreTerm', {
+            names: ngsiLdCoreTermNames.join(', '),
+            entityTypes: [...ngsiLdCoreTermTypes].join(', '),
+          }),
+        )
+      }
       if (sinkInUsePipelineNames.length > 0) {
         toast.error(t('header.dataSinkInUseError', { names: sinkInUsePipelineNames.join(', ') }))
       }
@@ -1039,6 +1185,8 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
         sagaInFlightNames.length > 0 ||
         scopeViolationNames.length > 0 ||
         tableNameConflictNames.length > 0 ||
+        ngsiLdVersionConflictNames.length > 0 ||
+        ngsiLdCoreTermNames.length > 0 ||
         sinkInUsePipelineNames.length > 0 ||
         dataLossPipelineNames.length > 0 ||
         missingDataStructureUrnNames.length > 0 ||
@@ -1065,6 +1213,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     datasetId,
     datasetQuery.data,
     confirmDataLoss,
+    storageName,
     confirmSaveRemoval,
     removalState,
     validationContextFor,
@@ -1115,6 +1264,9 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       runValidation,
       clearValidation,
       pipelineUsingTableName,
+      pipelineWithOtherNgsiLdVersion,
+      ngsiLdStorageToShare,
+      pipelinesSharingNgsiLdStorage: pipelinesSharingNgsiLdStorageOf,
       shouldShowValidationPanel,
       hideValidationPanel,
       sessionIdsWithErrors,
@@ -1161,6 +1313,9 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       runValidation,
       clearValidation,
       pipelineUsingTableName,
+      pipelineWithOtherNgsiLdVersion,
+      ngsiLdStorageToShare,
+      pipelinesSharingNgsiLdStorageOf,
       shouldShowValidationPanel,
       hideValidationPanel,
       sessionIdsWithErrors,
@@ -1185,9 +1340,16 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
         onOpenChange={isOpen => {
           if (!isOpen) dataLossDialog.onCancel()
         }}
-        title={t('dataLoss.title')}
-        description={t('dataLoss.description')}
-        confirmButtonTitle={t('dataLoss.confirm')}
+        title={t(DATA_LOSS_TEXTS[dataLossChanges[0].kind].title)}
+        description={dataLossChanges
+          .map(({ kind, storageNames }) =>
+            t(DATA_LOSS_TEXTS[kind].description, {
+              count: storageNames.length,
+              storages: storageNames.join(', '),
+            }),
+          )
+          .join(' ')}
+        confirmButtonTitle={t(DATA_LOSS_TEXTS[dataLossChanges[0].kind].confirm)}
         onConfirm={dataLossDialog.onConfirm}
         onDiscard={dataLossDialog.onCancel}
       />

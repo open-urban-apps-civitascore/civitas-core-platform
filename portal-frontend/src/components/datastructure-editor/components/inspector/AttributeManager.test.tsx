@@ -235,6 +235,66 @@ describe('AttributeManager primary key', () => {
   })
 })
 
+describe('AttributeManager format', () => {
+  beforeEach(() => {
+    updateNode.mockClear()
+    readOnly.isReadOnly = false
+  })
+
+  const formatSelect = () => screen.getByRole('combobox', { name: 'Format' })
+
+  const openFormat = () => fireEvent.click(formatSelect())
+
+  it('offers no format, uri and time for a String attribute, in a row of its own', () => {
+    renderManager(elementWith({}))
+    expect(formatSelect().closest('tr')).not.toBe(firstRow())
+    expect(within(formatSelect()).getByText('None')).toBeInTheDocument()
+    openFormat()
+    expect(screen.getByRole('option', { name: 'URI (reference to an entity)' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Time' })).toBeInTheDocument()
+  })
+
+  it('hides the format for a type that is not String', () => {
+    renderManager(elementWith({ type: 'Integer' }))
+    expect(screen.queryByText('Format')).not.toBeInTheDocument()
+  })
+
+  it('writes format uri when it is selected, so a ref attribute becomes a Relationship', () => {
+    renderManager(elementWith({ name: 'refDevice' }))
+    openFormat()
+    fireEvent.click(screen.getByRole('option', { name: 'URI (reference to an entity)' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', name: 'refDevice', format: 'uri' })],
+    })
+  })
+
+  it('clears the format when no format is selected', () => {
+    renderManager(elementWith({ format: 'uri' }))
+    openFormat()
+    fireEvent.click(screen.getByRole('option', { name: 'None' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', format: undefined })],
+    })
+  })
+
+  it('clears the format when the type changes away from String', () => {
+    renderManager(elementWith({ format: 'uri' }))
+    fireEvent.click(within(firstRow()).getAllByRole('combobox')[0])
+    fireEvent.click(screen.getByRole('option', { name: 'Integer' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', type: 'Integer', format: undefined })],
+    })
+  })
+
+  it('shows a stored format outside the list as an extra option', () => {
+    renderManager(elementWith({ format: 'email' }))
+    expect(within(formatSelect()).getByText('email')).toBeInTheDocument()
+  })
+})
+
 describe('AttributeManager CRS', () => {
   beforeEach(() => {
     updateNode.mockClear()

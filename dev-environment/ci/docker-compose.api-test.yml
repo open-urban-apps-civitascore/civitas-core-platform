@@ -203,9 +203,13 @@ services:
   apisix:
     build:
       context: ../apisix/apisix_conf
+      # The plugins of the platform: config.yaml lists ngsi-ld-guard and its extra_lua_path.
+      additional_contexts:
+        ngsi-ld-guard: ../../apisix-plugins/ngsi-ld-guard
       dockerfile_inline: |
         FROM apache/apisix:3.17.0-debian
         COPY config.yaml /usr/local/apisix/conf/config.yaml
+        COPY --from=ngsi-ld-guard apisix /opt/civitas-plugins/apisix
         USER root
         # The APISIX apt repo (repos.apiseven.com) does not answer from the CI runners. apt-get update
         # waits about 130 s for it on every run. curl comes from the Debian repos, so drop that source.

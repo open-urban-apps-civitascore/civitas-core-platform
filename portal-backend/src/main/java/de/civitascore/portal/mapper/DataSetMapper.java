@@ -105,7 +105,8 @@ public interface DataSetMapper extends DtoMapper<DataSetInputDTO, DataSetOutputD
   @Mapping(target = "routeId", ignore = true)
   NamedApi toNamedApiEntity(NamedApiInputDTO dto);
 
-  // previewUrl is built by DataSetAssembler since it depends on configuration.
+  // previewUrl and links are built by DataSetAssembler since they depend on configuration.
   @Mapping(target = "previewUrl", ignore = true)
+  @Mapping(target = "links", ignore = true)
   NamedApiOutputDTO toNamedApiOutputDto(NamedApi entity);
 }

@@ -22,6 +22,7 @@ public final class NamedApiRules {
     return switch (standard) {
       case OWS -> Set.of(DataSinkType.POSTGIS);
       case STA -> Set.of(DataSinkType.FROST);
+      case NGSI_LD -> Set.of(DataSinkType.NGSI_LD);
       case CUSTOM -> Set.of();
     };
   }
@@ -39,8 +40,10 @@ public final class NamedApiRules {
   public static OptionalInt maxPerDataSet(ApiStandard standard) {
     return switch (standard) {
       // The GeoServer workspace and route both derive from the Dataset id: a second OWS API would
-      // serve the same Layers. All FROST Data sinks of a Dataset share one project.
-      case OWS, STA -> OptionalInt.of(1);
+      // serve the same Layers. All FROST Data sinks of a Dataset share one project. All NGSI_LD
+      // Data sinks of a Dataset share one broker tenant, and its subscriptions follow the settings
+      // of one API.
+      case OWS, STA, NGSI_LD -> OptionalInt.of(1);
       case CUSTOM -> OptionalInt.empty();
     };
   }

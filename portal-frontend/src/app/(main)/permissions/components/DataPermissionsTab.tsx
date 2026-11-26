@@ -4,6 +4,7 @@ import { RowSelectionState } from '@tanstack/react-table'
 import { useTranslations } from 'next-intl'
 import { useMemo, useState } from 'react'
 
+import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { useQueryParams } from '@/hooks/use-query-params'
 import { Permission, RoleWithPermissions } from '@/types/permissions'
 
@@ -17,6 +18,7 @@ interface DataPermissionsTabProps {
 
 export const DataPermissionsTab = ({ permissions, isLoading, rowCount }: DataPermissionsTabProps) => {
   const t = useTranslations('permissions')
+  const { isNgsiLdEnabled } = usePlatformFeatures()
 
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
 
@@ -28,6 +30,10 @@ export const DataPermissionsTab = ({ permissions, isLoading, rowCount }: DataPer
     for (const permission of permissions) {
       const lastUnderscoreIndex = permission.name.lastIndexOf('_')
       const entityName = permission.name.substring(0, lastUnderscoreIndex)
+      // Dataset subscriptions belong to the NGSI-LD API.
+      if (entityName === 'DATASET_SUBSCRIPTION' && !isNgsiLdEnabled) {
+        continue
+      }
       const action = permission.name.substring(lastUnderscoreIndex + 1).toLowerCase()
 
       if (!groupedByEntity.has(entityName)) {
@@ -43,8 +49,9 @@ export const DataPermissionsTab = ({ permissions, isLoading, rowCount }: DataPer
       update: actions.has('update'),
       delete: actions.has('delete'),
       release: actions.has('release'),
+      manage: actions.has('manage'),
     }))
-  }, [permissions, t])
+  }, [permissions, t, isNgsiLdEnabled])
 
   return (
     <PermissionsTable

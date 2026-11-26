@@ -311,6 +311,62 @@
         "apis": [],
         "deletesStoredData": false
       }
+    },
+    {
+      "name": "the last NGSI-LD Data sink takes every NGSI-LD API, never a CUSTOM API",
+      "dataSinks": [
+        {
+          "id": "ngsi",
+          "type": "NGSI_LD",
+          "provisioned": true,
+          "pipelineIds": ["pipeline"]
+        }
+      ],
+      "layers": [],
+      "apis": [
+        { "id": "public", "standard": "NGSI_LD" },
+        { "id": "sensors", "standard": "NGSI_LD" },
+        { "id": "custom", "standard": "CUSTOM" }
+      ],
+      "request": {
+        "removedLinks": [{ "pipelineId": "pipeline", "dataSinkId": "ngsi" }],
+        "deletedDataSinkIds": []
+      },
+      "expected": {
+        "dataSinks": ["ngsi"],
+        "layers": [],
+        "apis": ["public", "sensors"],
+        "deletesStoredData": true
+      }
+    },
+    {
+      "name": "a remaining NGSI-LD Data sink keeps the NGSI-LD API",
+      "dataSinks": [
+        {
+          "id": "gone",
+          "type": "NGSI_LD",
+          "provisioned": true,
+          "pipelineIds": ["weather"]
+        },
+        {
+          "id": "kept",
+          "type": "NGSI_LD",
+          "provisioned": true,
+          "pipelineIds": ["parking"]
+        }
+      ],
+      "layers": [],
+      "apis": [{ "id": "ngsi", "standard": "NGSI_LD" }],
+      "request": {
+        "removedLinks": [{ "pipelineId": "weather", "dataSinkId": "gone" }],
+        "deletedDataSinkIds": []
+      },
+      "expected": {
+        "dataSinks": ["gone"],
+        "layers": [],
+        "apis": [],
+        "deletesStoredData": true
+      }
     }
   ]
 }

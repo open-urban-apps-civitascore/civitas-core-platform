@@ -10,6 +10,9 @@
 package de.civitascore.configadapter.model.dataset;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 /**
  * A named API endpoint exposed by a dataset (per concept #1379, #1383, and #1384, ADR #1362).
@@ -38,7 +41,78 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * @param version optional standard version (e.g. "1.1" for STA); nullable
  * @param name display name of the API; nullable, absent from an older producer
  * @param description optional description of the API; nullable
+ * @param subscriptionsEnabled the switch "Enable subscriptions" of an {@code NGSI_LD} API (AC-55,
+ *     AC-56): true lets clients create and change subscriptions through the API. Absent in an older
+ *     payload → false, the secure default. Other standards ignore it
+ * @param writesEnabled the switch "Enable data writes" of an {@code NGSI_LD} API (AC-50, AC-51):
+ *     true lets clients create, change and delete entities through the API. Absent in an older
+ *     payload → false, the secure default. Other standards ignore it
+ * @param notificationAllowlist the allowlist of notification targets of an {@code NGSI_LD} API
+ *     (AC-49, R-49): the URL patterns that client subscriptions through the API can notify. The
+ *     portal-backend validates the entries. Absent or null → empty, the secure default: no
+ *     subscription is possible. Other standards ignore it
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record NamedApi(
-    String slug, String standard, String version, String name, String description) {}
+    String slug,
+    String standard,
+    String version,
+    String name,
+    String description,
+    boolean subscriptionsEnabled,
+    boolean writesEnabled,
+    List<String> notificationAllowlist) {
+
+  /** An absent or null allowlist is empty; null and blank entries are not entries. */
+  public NamedApi {
+    notificationAllowlist =
+        notificationAllowlist == null
+            ? List.of()
+            : notificationAllowlist.stream()
+                .filter(entry -> entry != null && !entry.isBlank())
+                .toList();
+  }
+
+  /** The JSON name of {@link #subscriptionsEnabled()} in a {@code namedApis} entry. */
+  public static final String SUBSCRIPTIONS_ENABLED = "subscriptionsEnabled";
+
+  /**
+   * Reads {@link #subscriptionsEnabled()} from a raw {@code namedApis} entry of a saga payload.
+   * Only the JSON value {@code true} turns the switch on; an absent, null or other value is false.
+   */
+  public static boolean subscriptionsEnabled(Map<?, ?> namedApi) {
+    return Boolean.TRUE.equals(namedApi.get(SUBSCRIPTIONS_ENABLED));
+  }
+
+  /** The JSON name of {@link #writesEnabled()} in a {@code namedApis} entry. */
+  public static final String WRITES_ENABLED = "writesEnabled";
+
+  /**
+   * Reads {@link #writesEnabled()} from a raw {@code namedApis} entry of a saga payload. Only the
+   * JSON value {@code true} turns the switch on; an absent, null or other value is false.
+   */
+  public static boolean writesEnabled(Map<?, ?> namedApi) {
+    return Boolean.TRUE.equals(namedApi.get(WRITES_ENABLED));
+  }
+
+  /** The JSON name of {@link #notificationAllowlist()} in a {@code namedApis} entry. */
+  public static final String NOTIFICATION_ALLOWLIST = "notificationAllowlist";
+
+  /**
+   * Reads {@link #notificationAllowlist()} from a raw {@code namedApis} entry of a saga payload.
+   * Only the non-blank strings of a JSON array are entries; an absent, null or other value is an
+   * empty allowlist.
+   */
+  public static List<String> notificationAllowlist(Map<?, ?> namedApi) {
+    if (!(namedApi.get(NOTIFICATION_ALLOWLIST) instanceof List<?> raw)) {
+      return List.of();
+    }
+    List<String> entries = new ArrayList<>(raw.size());
+    for (Object item : raw) {
+      if (item instanceof String entry && !entry.isBlank()) {
+        entries.add(entry);
+      }
+    }
+    return List.copyOf(entries);
+  }
+}

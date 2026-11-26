@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl'
 
 import { DataTable } from '@/components/table/DataTable'
 import { SortableTableHeader } from '@/components/table/sortable-table-header/SortableTableHeader'
+import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { RoleWithPermissions } from '@/types/permissions'
 import { TableProps } from '@/types/table'
 import { resolveUpdater } from '@/utils/table'
@@ -29,6 +30,7 @@ export const PermissionsTable = (props: PermissionsTableProps) => {
   } = props
 
   const t = useTranslations('permissions')
+  const { isNgsiLdEnabled } = usePlatformFeatures()
 
   const columnHelper = createColumnHelper<RoleWithPermissions>()
 
@@ -79,6 +81,15 @@ export const PermissionsTable = (props: PermissionsTableProps) => {
       header: t('actions.release'),
       cell: permissionCellFunction,
     }),
+    // Only DATASET_SUBSCRIPTION_MANAGE uses Manage; it belongs to the NGSI-LD API.
+    ...(isNgsiLdEnabled
+      ? [
+          columnHelper.accessor('manage', {
+            header: t('actions.manage'),
+            cell: permissionCellFunction,
+          }),
+        ]
+      : []),
   ]
 
   const getColumns = () => {

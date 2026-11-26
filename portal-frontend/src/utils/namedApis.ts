@@ -7,10 +7,14 @@ import { DatastructureVersion } from '@/types/datastructures'
 import { BoundingBox, Layer, LayerApiPayload, LayerFormData } from '@/types/layers'
 import {
   API_STANDARDS,
+  API_TYPE_QUERY,
   ApiStandard,
   DEFAULTS_BY_TYPE,
   NamedApi,
+  NamedApiLink,
   NamedApiPayload,
+  NGSI_LD_CONTEXT_LINK_REL,
+  NgsiLdApiFormData,
   OwsApiFormData,
   StaApiFormData,
 } from '@/types/namedApis'
@@ -25,6 +29,15 @@ export const canCreateStaApi = (apis: NamedApi[], dataSinks: DataSink[]): boolea
 
 export const canCreateOwsApi = (apis: NamedApi[], dataSinks: DataSink[]): boolean =>
   !hasApiType(apis, API_STANDARDS.OWS) && dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.POSTGIS)
+
+// No NGSI-LD API yet and at least one NGSI_LD sink that a pipeline writes into
+export const canCreateNgsiLdApi = (apis: NamedApi[], dataSinks: DataSink[]): boolean =>
+  !hasApiType(apis, API_STANDARDS.NGSI_LD) &&
+  dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.NGSI_LD && dataSink.pipelineIds.length > 0)
+
+/** The JSON-LD @context links of a named API (one per NGSI-LD entity type). */
+export const getContextLinks = (api: NamedApi): NamedApiLink[] =>
+  (api.links ?? []).filter(link => link.rel === NGSI_LD_CONTEXT_LINK_REL)
 
 type BoundingBoxPayload = { minX: number; minY: number; maxX: number; maxY: number; crs: string }
 
@@ -96,6 +109,17 @@ export const buildStaPayloadData = ({
 }: StaApiFormData): NamedApiPayload => ({
   ...baseInfo,
   standard: DEFAULTS_BY_TYPE.sensorthings.standard,
+})
+
+export const buildNgsiLdPayloadData = ({
+  baseInfo: { persistence: _persistence, ...baseInfo },
+  ...data
+}: NgsiLdApiFormData): NamedApiPayload => ({
+  ...baseInfo,
+  standard: DEFAULTS_BY_TYPE[API_TYPE_QUERY.NGSI_LD].standard,
+  subscriptionsEnabled: data.subscriptionsEnabled,
+  writesEnabled: data.writesEnabled,
+  notificationAllowlist: data.notificationAllowlist,
 })
 
 export const buildOwsPayload = ({

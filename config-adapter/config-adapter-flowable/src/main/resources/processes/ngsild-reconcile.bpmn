@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn" xmlns:xs="http://www.w3.org/2001/XMLSchema" id="Definitions_ngsild_reconcile" targetNamespace="http://civitas.de/saga">
+  <error id="stepFailedError" errorCode="STEP_FAILED" name="Step Failed"/>
+  <!-- NGSI-LD subscriptions: RECONCILE deletes the client subscriptions that may no longer exist
+       (switch off, owner without read right, end of open data, expiry) and the orphan @context
+       folders (D14, D22). No dataset, no saga result. The
+       timer cycle is set by BpmnProcessDeployer from ngsild.reconcile.interval. An installation
+       without the ngsild adapter skips the step. A failed run is logged; the next run repeats it. -->
+  <process id="ngsild-reconcile" name="NGSI-LD Subscription Reconcile" isExecutable="true">
+    <startEvent id="start" name="Every reconcile interval">
+      <timerEventDefinition>
+        <timeCycle>@NGSILD_RECONCILE_CYCLE@</timeCycle>
+      </timerEventDefinition>
+    </startEvent>
+    <exclusiveGateway id="ngsild-gateway" name="NGSI-LD adapter registered?" default="flow-skip"/>
+    <serviceTask id="reconcile-ngsild" flowable:class="de.civitascore.configadapter.flowable.common.delegate.SagaStepDelegate" name="Reconcile NGSI-LD Subscriptions">
+      <extensionElements>
+        <flowable:field name="adapterName" stringValue="ngsild"/>
+        <flowable:field name="operation" stringValue="RECONCILE"/>
+        <flowable:field name="stepId" stringValue="reconcile-ngsild"/>
+      </extensionElements>
+    </serviceTask>
+    <boundaryEvent id="reconcile-ngsild-error" name="Step Failed" attachedToRef="reconcile-ngsild">
+      <errorEventDefinition errorRef="stepFailedError"/>
+    </boundaryEvent>
+    <endEvent id="end" name="Done"/>
+    <endEvent id="error-end" name="Failed"/>
+    <sequenceFlow id="flow-start" sourceRef="start" targetRef="ngsild-gateway"/>
+    <sequenceFlow id="flow-reconcile" name="yes" sourceRef="ngsild-gateway" targetRef="reconcile-ngsild">
+      <conditionExpression xsi:type="tFormalExpression">${sagaHandlerRegistry.findHandler('ngsild') != null}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="flow-skip" name="no" sourceRef="ngsild-gateway" targetRef="end"/>
+    <sequenceFlow id="flow-done" sourceRef="reconcile-ngsild" targetRef="end"/>
+    <sequenceFlow id="flow-error" sourceRef="reconcile-ngsild-error" targetRef="error-end"/>
+  </process>
+</definitions>

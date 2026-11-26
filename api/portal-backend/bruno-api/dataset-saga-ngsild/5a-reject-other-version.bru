@@ -1,0 +1,28 @@
+meta {
+  name: 5a. Reject a Data storage of another ParkingSpot version
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/datasets/{{ngsildP}}/datasinks
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "dataSinkType": "NGSI_LD",
+    "configuration": {
+      "element": "{{ngsildParking11Urn}}",
+      "entityType": "ParkingSpot"
+    }
+  }
+}
+
+tests {
+  test("Another version of an entity type of P is rejected (AC-49)", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(JSON.stringify(res.body)).to.include('same data structure version');
+  });
+}
