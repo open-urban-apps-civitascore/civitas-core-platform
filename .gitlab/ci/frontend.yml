@@ -107,7 +107,8 @@ test-frontend:
     - corepack enable
     - pnpm config set store-dir $PNPM_STORE_DIR
     - pnpm install --frozen-lockfile --prefer-offline
-    - pnpm run test:coverage
+    # Higher per-test timeout: on the shared project runner several pipelines run in parallel.
+    - pnpm run test:coverage --testTimeout=15000
   coverage: '/All files(?:[^|]*\|){4}\s*(\S+)/'
   artifacts:
     when: always
@@ -213,8 +214,7 @@ e2e-test-frontend:
     - .rules-nightly
     - .docker-cli
     - .dind
-  tags:
-    - saas-linux-medium-amd64 # 4 cores, 16 GB memory
+  tags: [] # runs on the project runner
   stage: test
   timeout: 30m
   needs:
