@@ -1,13 +1,15 @@
 'use client'
 
 import type { NodeProps } from '@xyflow/react'
+import { useTranslations } from 'next-intl'
 
-import { formatAttributeType } from '../../constants/attributeTypes'
+import { anyOfTypesOf, formatAttributeType } from '../../constants/attributeTypes'
 import type { DatastructureNodeData } from '../../types/diagram'
 import type { ClassElement } from '../../types/elements'
 import { BaseDatastructureNode, NodeLine, NodeSection } from './BaseDatastructureNode'
 
 export const ClassNode: React.FC<NodeProps> = ({ data, selected: isSelected = false }) => {
+  const tTypes = useTranslations('datastructureEditor.attributeTypes')
   const nodeData = data as DatastructureNodeData
   const element = nodeData.element as ClassElement
 
@@ -26,7 +28,7 @@ export const ClassNode: React.FC<NodeProps> = ({ data, selected: isSelected = fa
       <NodeSection isEmpty={!element.attributes || element.attributes.length === 0}>
         {element.attributes?.map(attribute => (
           <NodeLine key={attribute.id}>
-            {attribute.name}: {formatAttributeType(attribute)}
+            {attribute.name}: {anyOfTypesOf(attribute) ? tTypes('multipleTypes') : formatAttributeType(attribute)}
             {attribute.isId && ' {id}'}
             {attribute.multiplicity && ` [${attribute.multiplicity}]`}
             {attribute.isStatic && ' {static}'}

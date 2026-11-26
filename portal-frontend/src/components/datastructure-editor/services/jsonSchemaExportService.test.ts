@@ -191,6 +191,23 @@ describe('exportToJsonSchema', () => {
     expect(def.required).toEqual(['result'])
   })
 
+  it('maps a geometry type of an attribute with more than one type to a GeoJSON branch with the crs', () => {
+    const diagram = withAttributes([
+      {
+        id: 'a1',
+        name: 'where',
+        type: 'String',
+        additionalTypes: ['Point'],
+        meta: { gisInfo: { crs: 'EPSG:25832' } },
+      },
+    ])
+
+    const def = classDef(exportToJsonSchema(diagram), 'TrafficSensor')
+    expect((def.properties as Record<string, unknown>).where).toEqual({
+      anyOf: [{ type: 'string' }, { $ref: 'https://geojson.org/schema/Point.json', crs: 'EPSG:25832' }],
+    })
+  })
+
   it('puts the anyOf into the items of a many-valued attribute', () => {
     const diagram = withAttributes([
       { id: 'a1', name: 'samples', type: 'Integer', additionalTypes: ['Number'], multiplicity: '*' },

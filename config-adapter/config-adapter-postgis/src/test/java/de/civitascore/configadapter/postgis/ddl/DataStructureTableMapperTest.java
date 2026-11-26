@@ -18,6 +18,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import de.civitascore.configadapter.model.postgis.ColumnConfig;
 import de.civitascore.configadapter.model.postgis.ColumnType;
+import de.civitascore.configadapter.model.postgis.GeometryColumnConfig;
 import de.civitascore.configadapter.model.postgis.GeometryType;
 import de.civitascore.configadapter.postgis.ddl.DataStructureTableMapper.TableColumns;
 import java.util.List;
@@ -161,8 +162,7 @@ class DataStructureTableMapperTest {
 
     assertEquals(ColumnType.TEXT, named.get("mixed").type());
     assertEquals(Boolean.FALSE, named.get("mixed").nullable());
-    // NUMERIC holds every integer exactly; a double would merge large integers into one value
-    assertEquals(ColumnType.NUMERIC, named.get("numeric").type());
+    assertEquals(ColumnType.TEXT, named.get("numeric").type());
     assertEquals(ColumnType.BIGINT, named.get("same").type());
     assertEquals(ColumnType.TEXT, named.get("dates").type());
     assertEquals(ColumnType.TIMESTAMPTZ, named.get("times").type());
@@ -180,7 +180,8 @@ class DataStructureTableMapperTest {
                 "flag":    { "anyOf": [ { "type": "string" }, { "type": "boolean" } ] },
                 "numeric": { "anyOf": [ { "type": "integer" }, { "type": "number" } ] },
                 "dates":   { "anyOf": [ { "type": "string", "format": "date" },
-                                        { "type": "string", "format": "date-time" } ] },
+                                        { "type": "string", "format": "date-time" },
+                                        { "type": "string", "format": "uuid" } ] },
                 "name":    { "type": "string" } } }
             """);
 
@@ -193,17 +194,51 @@ class DataStructureTableMapperTest {
             "numeric",
             "dates",
             "name",
+            "result_integer",
             "result_number",
             "result_boolean",
-            "flag_boolean"),
+            "flag_boolean",
+            "numeric_integer",
+            "numeric_number",
+            "dates_date",
+            "dates_datetime",
+            "dates_uuid"),
         columns.stream().map(ColumnConfig::name).toList());
     Map<String, ColumnConfig> named =
         columns.stream().collect(Collectors.toMap(ColumnConfig::name, Function.identity()));
+    // Each typed column has the column type that the branch type has on its own.
+    assertEquals(ColumnType.BIGINT, named.get("result_integer").type());
     assertEquals(ColumnType.DOUBLE_PRECISION, named.get("result_number").type());
     assertEquals("result", named.get("result_number").generatedFrom());
     assertEquals(ColumnType.BOOLEAN, named.get("result_boolean").type());
     assertEquals("flag", named.get("flag_boolean").generatedFrom());
+    assertEquals(ColumnType.DATE, named.get("dates_date").type());
+    assertEquals(ColumnType.TIMESTAMPTZ, named.get("dates_datetime").type());
+    assertEquals(ColumnType.UUID, named.get("dates_uuid").type());
     assertNull(named.get("result").generatedFrom());
+  }
+
+  @Test
+  void geometryBranchOfAnAnyOfGetsAGeneratedGeometryColumnWithItsCrs() {
+    Map<String, Object> schema =
+        json(
+            """
+            { "properties": {
+                "where": { "anyOf": [ { "type": "string" },
+                                      { "$ref": "https://geojson.org/schema/Point.json",
+                                        "crs": "EPSG:25832" },
+                                      { "$ref": "https://geojson.org/schema/Polygon.json" } ] } } }
+            """);
+
+    TableColumns derived = DataStructureTableMapper.deriveColumns(schema, Set.of());
+
+    assertEquals(List.of("where"), derived.columns().stream().map(ColumnConfig::name).toList());
+    assertEquals(ColumnType.TEXT, derived.columns().get(0).type());
+    assertEquals(
+        List.of(
+            GeometryColumnConfig.generated("where_point", GeometryType.POINT, 25832, "where"),
+            GeometryColumnConfig.generated("where_polygon", GeometryType.POLYGON, 4326, "where")),
+        derived.geometryColumns());
   }
 
   @Test

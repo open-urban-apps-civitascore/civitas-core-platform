@@ -401,36 +401,52 @@ class DataStructureSchemaTest {
   }
 
   @Test
-  void typedColumnsOfAMixedAnyOfNameANumberAndABooleanColumn() {
+  void typedColumnsOfAMixedAnyOfNameOneColumnForEachTypeThatIsNotText() {
     Map<String, Object> spec =
         json(
             """
-            { "anyOf": [ { "type": "boolean" }, { "type": "string" }, { "type": "integer" } ] }
+            { "anyOf": [ { "type": "boolean" }, { "type": "string" }, { "type": "integer" },
+                         { "type": "number" }, { "type": "string", "format": "date" },
+                         { "type": "string", "format": "date-time" },
+                         { "type": "string", "format": "uuid" },
+                         { "$ref": "https://geojson.org/schema/Point.json", "crs": "EPSG:25832" },
+                         { "$ref": "https://geojson.org/schema/MultiPolygon.json" } ] }
             """);
 
+    Map<String, Map<String, Object>> typed = DataStructureSchema.typedColumns("reading", spec);
+
     assertEquals(
-        Map.of(
-            "reading_number", DataStructureSchema.TypedValue.NUMBER,
-            "reading_boolean", DataStructureSchema.TypedValue.BOOLEAN),
-        DataStructureSchema.typedColumns("reading", spec));
-    assertEquals(
-        List.of("reading_number", "reading_boolean"),
-        List.copyOf(DataStructureSchema.typedColumns("reading", spec).keySet()));
+        List.of(
+            "reading_boolean",
+            "reading_integer",
+            "reading_number",
+            "reading_date",
+            "reading_datetime",
+            "reading_uuid",
+            "reading_point",
+            "reading_multipolygon"),
+        List.copyOf(typed.keySet()));
+    assertEquals("EPSG:25832", typed.get("reading_point").get("crs"));
+    assertEquals("date-time", typed.get("reading_datetime").get("format"));
   }
 
   @Test
-  void typedColumnsAreEmptyWhenTheBranchesAreOfOneKind() {
+  void typedColumnsOfAnIntegerAndANumberAreTwoColumns() {
+    assertEquals(
+        List.of("v_integer", "v_number"),
+        List.copyOf(
+            DataStructureSchema.typedColumns(
+                    "v",
+                    json("{ \"anyOf\": [ { \"type\": \"integer\" }, { \"type\": \"number\" } ] }"))
+                .keySet()));
+  }
+
+  @Test
+  void typedColumnsAreEmptyWhenTheBranchesAreOfOneType() {
     assertEquals(
         Map.of(),
         DataStructureSchema.typedColumns(
-            "v", json("{ \"anyOf\": [ { \"type\": \"integer\" }, { \"type\": \"number\" } ] }")));
-    assertEquals(
-        Map.of(),
-        DataStructureSchema.typedColumns(
-            "v",
-            json(
-                "{ \"anyOf\": [ { \"type\": \"string\", \"format\": \"date\" },"
-                    + " { \"type\": \"string\" } ] }")));
+            "v", json("{ \"anyOf\": [ { \"type\": \"integer\" }, { \"type\": \"integer\" } ] }")));
     assertEquals(Map.of(), DataStructureSchema.typedColumns("v", json("{ \"type\": \"string\" }")));
     assertEquals(Map.of(), DataStructureSchema.typedColumns("v", json("{ \"anyOf\": [] }")));
   }

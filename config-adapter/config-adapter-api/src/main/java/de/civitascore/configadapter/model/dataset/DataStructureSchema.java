@@ -15,6 +15,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.owasp.encoder.Encode;
@@ -269,67 +270,66 @@ public final class DataStructureSchema {
     return ref != null && ref.contains(GEOJSON_SCHEMA_MARKER);
   }
 
-  /** The value type of a typed column that the database derives from an {@code anyOf} value. */
-  public enum TypedValue {
-    /** An {@code integer} or {@code number} branch; the column suffix is {@code _number}. */
-    NUMBER("_number"),
-    /** A {@code boolean} branch; the column suffix is {@code _boolean}. */
-    BOOLEAN("_boolean");
-
-    private final String suffix;
-
-    TypedValue(String suffix) {
-      this.suffix = suffix;
-    }
-
-    /** The name of the typed column of the attribute {@code attributeName}. */
-    public String columnName(String attributeName) {
-      return attributeName + suffix;
-    }
-  }
-
   /**
    * The typed columns of an attribute whose value has more than one type (JSON Schema {@code
-   * anyOf}), as typed column name to value type, in the order of {@link TypedValue}.
+   * anyOf}), as typed column name to the {@code anyOf} branch that gives the column its type, in
+   * branch order.
    *
-   * <p>An attribute gets typed columns only when its branches are of more than one kind (text,
-   * number, boolean, other), because only then is its own column text. Each number or boolean kind
-   * gives one typed column. Empty for any other property.
+   * <p>Each branch of a type that is not plain text gives one typed column: {@code <name>_integer},
+   * {@code _number}, {@code _boolean}, {@code _date}, {@code _datetime}, {@code _uuid}, and for a
+   * GeoJSON geometry the geometry type in lower case, for example {@code <name>_point}. A {@code
+   * string} branch gives no typed column, because the column of the attribute itself is text. The
+   * attribute gets typed columns only when its branches are of more than one of these kinds,
+   * because only then is its own column text. Empty for any other property.
    */
-  public static Map<String, TypedValue> typedColumns(
+  public static Map<String, Map<String, Object>> typedColumns(
       String attributeName, Map<String, Object> spec) {
     if (!(spec.get("anyOf") instanceof List<?> anyOf) || anyOf.isEmpty()) {
       return Map.of();
     }
     Set<String> kinds = new HashSet<>();
-    for (Object branch : anyOf) {
-      kinds.add(branchKind(mapValue(branch)));
-    }
-    if (kinds.size() < 2) {
-      return Map.of();
-    }
-    Map<String, TypedValue> typed = new LinkedHashMap<>();
-    for (TypedValue value : TypedValue.values()) {
-      if (kinds.contains(value.name())) {
-        typed.put(value.columnName(attributeName), value);
+    Map<String, Map<String, Object>> typed = new LinkedHashMap<>();
+    for (Object item : anyOf) {
+      Map<String, Object> branch = mapValue(item);
+      String suffix = typedColumnSuffix(branch);
+      kinds.add(suffix);
+      if (!suffix.isEmpty()) {
+        typed.putIfAbsent(attributeName + suffix, branch);
       }
     }
-    return typed;
+    return kinds.size() < 2 ? Map.of() : Collections.unmodifiableMap(typed);
   }
 
-  /** The kind of an {@code anyOf} branch: NUMBER, BOOLEAN, TEXT or OTHER. */
-  private static String branchKind(Map<String, Object> branch) {
+  /**
+   * The suffix of the typed column of an {@code anyOf} branch, or an empty string for a branch that
+   * has no typed column (plain text, or a value that is not scalar).
+   */
+  private static String typedColumnSuffix(Map<String, Object> branch) {
+    if (isGeometry(branch)) {
+      String ref = stringValue(branch.get("$ref"));
+      String file =
+          ref.substring(ref.indexOf(GEOJSON_SCHEMA_MARKER) + GEOJSON_SCHEMA_MARKER.length());
+      return "_" + file.replace(".json", "").toLowerCase(Locale.ROOT);
+    }
     if (branch.containsKey("$ref")) {
-      return "OTHER";
+      return "";
     }
     String type = stringValue(branch.get("type"));
-    if ("integer".equals(type) || "number".equals(type)) {
-      return TypedValue.NUMBER.name();
+    if ("string".equals(type)) {
+      String format = stringValue(branch.get("format"));
+      return switch (format == null ? "" : format) {
+        case "date" -> "_date";
+        case "date-time" -> "_datetime";
+        case "uuid" -> "_uuid";
+        default -> "";
+      };
     }
-    if ("boolean".equals(type)) {
-      return TypedValue.BOOLEAN.name();
-    }
-    return "string".equals(type) ? "TEXT" : "OTHER";
+    return switch (type == null ? "" : type) {
+      case "integer" -> "_integer";
+      case "number" -> "_number";
+      case "boolean" -> "_boolean";
+      default -> "";
+    };
   }
 
   /**

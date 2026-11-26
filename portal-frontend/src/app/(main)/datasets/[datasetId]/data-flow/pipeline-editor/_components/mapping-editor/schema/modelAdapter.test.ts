@@ -89,6 +89,23 @@ describe('modelToSchemaTree', () => {
     expect(single.anyOf).toBeUndefined()
   })
 
+  it('reads a geometry branch of an anyOf as one of the types of the field', () => {
+    const tree = modelToSchemaTree(
+      wrapperModel({
+        Thing: {
+          type: 'object',
+          properties: {
+            where: { anyOf: [{ type: 'string' }, { $ref: 'https://geojson.org/schema/Point.json', crs: 'EPSG:4326' }] },
+          },
+        },
+      }),
+      'fallback',
+    )
+    const [where] = tree.fields[0].children ?? []
+
+    expect(where).toMatchObject({ type: 'str', anyOf: ['str', 'Point'], portType: 'scalar' })
+  })
+
   it('reads an anyOf with a non-primitive branch as str, like any other unknown construct', () => {
     const tree = modelToSchemaTree(
       wrapperModel({

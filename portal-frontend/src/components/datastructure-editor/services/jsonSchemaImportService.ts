@@ -11,8 +11,8 @@
  * JSON Schema -> diagram mapping:
  * - Each `$defs` member becomes a class; a member carrying `enum` becomes an enumeration.
  * - A scalar, geometry or external-`$ref` property becomes an attribute. An `anyOf` whose every
- *   branch is a primitive type gives an attribute with more than one type; any other `anyOf` is
- *   rejected.
+ *   branch is a primitive or a GeoJSON geometry type gives an attribute with more than one type; any
+ *   other `anyOf` is rejected.
  * - A local `$ref` property becomes a composition, drawn from the part to the container (the
  *   container sits at the diamond end, which is the edge target).
  * - `array` gives the many multiplicity, `minItems`/`maxItems` its bounds, and membership in
@@ -31,6 +31,7 @@
  * to keep the new classes clear of what is already there.
  */
 
+import { isGeometryType } from '../constants/attributeTypes'
 import { datastructureNodeFor } from '../constants/elementTemplates'
 import type { DatastructureDiagram, DatastructureEdge, DatastructureNode } from '../types/diagram'
 import type {
@@ -42,6 +43,7 @@ import type {
   EnumLiteral,
   PrimitiveType,
   Relationship,
+  ValueType,
 } from '../types/elements'
 import { editedKeywordsFor, GEOJSON_REF_BASE, keptKeywords } from './jsonSchemaExportService'
 import { readModelStyles } from './modelStylesService'
@@ -282,7 +284,7 @@ const attribute = (
   }
   const format = asString(items.format)
   if (format && attr.type === 'String') attr.format = format
-  const crs = asString(items.crs)
+  const crs = asString(items.crs) ?? anyOfCrsOf(items)
   const schemaKeywords = keptKeywords(property, editedKeywordsFor(attr.type, false))
   const itemSchemaKeywords = isMany ? keptKeywords(items, editedKeywordsFor(attr.type, true)) : undefined
   if (crs || schemaKeywords || itemSchemaKeywords) {
@@ -299,30 +301,46 @@ const attribute = (
   return attr
 }
 
+/** The CRS of the first geometry branch of an `anyOf`; the export gives every such branch the same one. */
+const anyOfCrsOf = (schema: JsonSchemaObject): string | null => {
+  const branches = Array.isArray(schema.anyOf) ? schema.anyOf.map(asObject) : []
+  for (const branch of branches) {
+    const crs = branch ? asString(branch.crs) : null
+    if (crs) return crs
+  }
+  return null
+}
+
 /**
  * The type of an attribute, and its additional types when its schema is an `anyOf` of primitive
- * types — the export's anyOf read backwards.
+ * and geometry types — the export's anyOf read backwards.
  */
 const typesOf = (schema: JsonSchemaObject, propertyName: string): Pick<Attribute, 'type' | 'additionalTypes'> => {
   if (schema.anyOf === undefined) return { type: typeOf(schema, propertyName) }
-  const types = primitiveBranchesOf(schema.anyOf, propertyName)
+  const types = valueBranchesOf(schema.anyOf, propertyName)
   const [type, ...additionalTypes] = [...new Set(types)]
   return additionalTypes.length > 0 ? { type, additionalTypes } : { type }
 }
 
-const primitiveBranchesOf = (anyOf: unknown, propertyName: string): PrimitiveType[] => {
+const valueBranchesOf = (anyOf: unknown, propertyName: string): ValueType[] => {
   const branches = Array.isArray(anyOf) ? anyOf.map(asObject) : []
-  const types = branches.map(branch => {
-    const type = branch && !branch.$ref ? asString(branch.type) : null
-    return type ? primitiveFor(type, asString(branch?.format)) : null
+  const types = branches.map((branch): ValueType | null => {
+    if (!branch) return null
+    const ref = asString(branch.$ref)
+    if (ref) {
+      const geometry = GEOJSON_REF.exec(ref)?.[1]
+      return geometry && isGeometryType(geometry) ? geometry : null
+    }
+    const type = asString(branch.type)
+    return type ? primitiveFor(type, asString(branch.format)) : null
   })
   if (types.length === 0 || types.some(type => type === null)) {
     throw new SchemaImportError(
-      `the property '${propertyName}' has an 'anyOf' that is not a list of primitive types`,
+      `the property '${propertyName}' has an 'anyOf' that is not a list of primitive and geometry types`,
       'anyOf',
     )
   }
-  return types as PrimitiveType[]
+  return types as ValueType[]
 }
 
 const typeOf = (schema: JsonSchemaObject, propertyName: string): AttributeType => {

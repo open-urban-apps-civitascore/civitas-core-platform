@@ -52,7 +52,8 @@ export type EndpointInfo = (nodeId: string, handleId: string) => PortInfo | null
 
 /**
  * Two ports are compatible when:
- * Both must share the port category (scalar / geometry / array / object)
+ * Both must share the port category (scalar / geometry / array / object), except that a target with
+ * `accepts` (a field with JSON Schema `anyOf`) takes a scalar and a geometry port
  * For scalar and geometry the subtype decides, first matching rule wins. The subtypes of `from` are
  * its `anyOf`, else its `sub`:
  *  1. `to.accepts` is set → `from` must have subtypes, and each must be one of them (numeric inputs
@@ -62,7 +63,10 @@ export type EndpointInfo = (nodeId: string, handleId: string) => PortInfo | null
  */
 export const portsCompatible = (from: PortInfo | null, to: PortInfo | null): boolean => {
   if (!from || !to) return false
-  if (from.type !== to.type) return false
+  // A target with `anyOf` can take a scalar and a geometry; its accepted types decide below.
+  const isValuePort = (type: PortType) => type === 'scalar' || type === 'geometry'
+  const canCrossValuePorts = !!to.accepts && isValuePort(from.type) && isValuePort(to.type)
+  if (from.type !== to.type && !canCrossValuePorts) return false
   if (from.type === 'scalar' || from.type === 'geometry') {
     const fromSubs = from.anyOf ?? (from.sub ? [from.sub] : [])
     const accepts = to.accepts

@@ -184,7 +184,39 @@ class PostgisDialectTest {
       table.setColumns(
           List.of(
               new ColumnConfig("reading", ColumnType.TEXT, null, null, null, true),
-              ColumnConfig.generated("reading_date", ColumnType.DATE, "reading")));
+              ColumnConfig.generated("reading_json", ColumnType.JSONB, "reading")));
+
+      assertThrows(IllegalArgumentException.class, () -> dialect.createTable(table));
+    }
+
+    @Test
+    void generatedGeometryColumnReadsTheWktOfItsTypeFromTheTextColumn() {
+      TableConfig table = new TableConfig();
+      table.setName("readings");
+      table.setColumns(List.of(new ColumnConfig("where", ColumnType.TEXT, null, null, null, true)));
+      table.setGeometryColumns(
+          List.of(
+              GeometryColumnConfig.generated("where_point", GeometryType.POINT, 25832, "where")));
+
+      assertTrue(
+          dialect
+              .createTable(table)
+              .get(0)
+              .contains(
+                  "\"where_point\" GEOMETRY(POINT, 25832) GENERATED ALWAYS AS (CASE WHEN \"where\""
+                      + " ~* '^\\s*POINT\\s*\\([-+0-9.eE,\\s()]*\\)\\s*$' THEN"
+                      + " ST_GeomFromText(\"where\", 25832) END) STORED"));
+    }
+
+    @Test
+    void generatedGeometryColumnRejectsASourceThatIsNotATextColumnOfTheTable() {
+      TableConfig table = new TableConfig();
+      table.setName("readings");
+      table.setColumns(
+          List.of(new ColumnConfig("where", ColumnType.JSONB, null, null, null, true)));
+      table.setGeometryColumns(
+          List.of(
+              GeometryColumnConfig.generated("where_point", GeometryType.POINT, 4326, "where")));
 
       assertThrows(IllegalArgumentException.class, () -> dialect.createTable(table));
     }

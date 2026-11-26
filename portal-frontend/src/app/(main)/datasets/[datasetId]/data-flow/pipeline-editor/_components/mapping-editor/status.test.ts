@@ -76,6 +76,15 @@ describe('portsCompatible', () => {
     expect(portsCompatible(anyOfSource, { type: 'scalar' })).toBe(true)
   })
 
+  it('lets a target with more than one type take a geometry that is one of its types', () => {
+    const anyOfTarget: PortInfo = { type: 'scalar', sub: 'str', accepts: ['str', 'Point'] }
+
+    expect(portsCompatible({ type: 'geometry', sub: 'Point' }, anyOfTarget)).toBe(true)
+    expect(portsCompatible({ type: 'geometry', sub: 'Polygon' }, anyOfTarget)).toBe(false)
+    // A numeric conversion input accepts no geometry.
+    expect(portsCompatible({ type: 'geometry', sub: 'Point' }, { type: 'scalar', accepts: ['str', 'int'] })).toBe(false)
+  })
+
   it('rejects a differing category and unresolved endpoints', () => {
     expect(portsCompatible({ type: 'scalar', sub: 'str' }, { type: 'geometry', sub: 'Point' })).toBe(false)
     expect(portsCompatible({ type: 'object' }, { type: 'array' })).toBe(false)

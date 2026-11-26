@@ -85,7 +85,7 @@ publication and pruning; `datasinks` only resolves native table names and the na
 - **Layer fields are always sent**, empty when cleared, because a feature-type `PUT` keeps omitted fields: `title`
   (blank → `layerName`), `abstract` (from `description`), `cqlFilter`, and `attributes` = the geometry column, then
   the `attribute` selection. A selected attribute with more than one type brings its typed PostGIS columns
-  (`<name>_number`, `<name>_boolean`, see the PostGIS adapter README) along. GeoServer draws the first geometry attribute; no selection publishes every column and
+  (for example `<name>_number` or `<name>_point`, see the PostGIS adapter README) along. GeoServer draws the first geometry attribute; no selection publishes every column and
   draws the table's first geometry. An unknown geometry column with a selection, or
   an attribute the table lacks, fails the step. GeoServer validates `cqlFilter` only when it computes the native
   bounding box: with a supplied `nativeBoundingBox` an invalid filter is stored, and WFS `GetFeature` on the layer

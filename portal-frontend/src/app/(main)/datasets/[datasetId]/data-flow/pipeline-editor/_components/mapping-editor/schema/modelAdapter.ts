@@ -246,17 +246,22 @@ const scalarTypeOf = (node: SchemaNode): FieldType => {
 
 const PRIMITIVE_JSON_TYPES: ReadonlySet<string> = new Set(['string', 'integer', 'number', 'boolean'])
 
+/** The type of an `anyOf` branch: a primitive type or a GeoJSON geometry. Null for any other branch. */
+const branchTypeOf = (branch: SchemaNode | null): FieldType | null => {
+  if (!branch) return null
+  const ref = asString(branch.$ref)
+  if (ref) return geometryTypeOf(ref)
+  return PRIMITIVE_JSON_TYPES.has(asString(branch.type) ?? '') ? scalarTypeOf(branch) : null
+}
+
 /**
- * The scalar types of an `anyOf` whose every branch is a primitive type, as the structure editor
- * writes it for an attribute that allows more than one type. Null for any other node.
+ * The types of an `anyOf` whose every branch is a primitive or a geometry type, as the structure
+ * editor writes it for an attribute that allows more than one type. Null for any other node.
  */
 const anyOfTypesOf = (node: SchemaNode): FieldType[] | null => {
   if (!Array.isArray(node.anyOf) || node.anyOf.length === 0) return null
-  const branches = node.anyOf.map(asNode)
-  const isPrimitiveUnion = branches.every(
-    branch => !!branch && !branch.$ref && PRIMITIVE_JSON_TYPES.has(asString(branch.type) ?? ''),
-  )
-  return isPrimitiveUnion ? branches.map(branch => scalarTypeOf(branch as SchemaNode)) : null
+  const types = node.anyOf.map(branch => branchTypeOf(asNode(branch)))
+  return types.every(type => type !== null) ? (types as FieldType[]) : null
 }
 
 const geometryTypeOf = (ref: string): GeometryType | null => {

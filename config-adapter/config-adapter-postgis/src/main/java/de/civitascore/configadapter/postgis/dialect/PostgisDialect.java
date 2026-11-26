@@ -50,6 +50,26 @@ public final class PostgisDialect implements SqlDialect {
   private static final String JSON_NUMBER_PATTERN =
       "^-?[0-9]{1,20}(\\.[0-9]{1,20})?([eE][-+]?[0-9]{1,2})?$";
 
+  /** A JSON integer as text, with at most 18 digits, so a cast to {@code bigint} never fails. */
+  private static final String JSON_INTEGER_PATTERN = "^-?[0-9]{1,18}$";
+
+  /** An RFC 3339 full-date ({@code 2026-11-26}), the JSON Schema format {@code date}. */
+  private static final String DATE_PATTERN = "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$";
+
+  /**
+   * An RFC 3339 date-time with a time zone offset ({@code 2026-11-26T10:00:00.25+02:00}), the JSON
+   * Schema format {@code date-time}. A text without an offset is no date-time of that format.
+   */
+  private static final String DATE_TIME_PATTERN =
+      "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])[Tt ]([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"
+          + "(\\.[0-9]{1,6})?([Zz]|[-+]([01][0-9]|2[0-3]):[0-5][0-9])$";
+
+  private static final String UUID_PATTERN =
+      "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
+
+  /** The characters of the coordinate list of a 2D WKT geometry, after its type keyword. */
+  private static final String WKT_BODY_PATTERN = "\\s*\\([-+0-9.eE,\\s()]*\\)\\s*$";
+
   private static final String SQLSTATE_DUPLICATE_TABLE = "42P07";
   private static final String SQLSTATE_DUPLICATE_SCHEMA = "42P06";
   private static final String SQLSTATE_DUPLICATE_OBJECT = "42710";
@@ -87,6 +107,12 @@ public final class PostgisDialect implements SqlDialect {
   public String renderGeometryColumn(GeometryColumnConfig column) {
     StringBuilder sb = new StringBuilder();
     sb.append(quoteIdent(column.name())).append(' ').append(renderGeometryType(column));
+    if (column.isGenerated()) {
+      return sb.append(" GENERATED ALWAYS AS (")
+          .append(geometryGenerationExpression(column))
+          .append(") STORED")
+          .toString();
+    }
     if (!column.isNullable()) {
       sb.append(" NOT NULL");
     }
@@ -274,24 +300,156 @@ public final class PostgisDialect implements SqlDialect {
   private String generationExpression(ColumnConfig column) {
     String source = quoteIdent(column.generatedFrom());
     return switch (column.type()) {
-      case DOUBLE_PRECISION ->
-          "CASE WHEN "
-              + source
-              + " ~ '"
-              + JSON_NUMBER_PATTERN
-              + "' THEN "
-              + source
-              + "::double precision END";
+      case BIGINT -> matchCast(source, JSON_INTEGER_PATTERN, "bigint");
+      case DOUBLE_PRECISION -> matchCast(source, JSON_NUMBER_PATTERN, "double precision");
       case BOOLEAN ->
           "CASE WHEN " + source + " IN ('true', 'false') THEN " + source + "::boolean END";
+      case UUID -> matchCast(source, UUID_PATTERN, "uuid");
+      case DATE -> dateExpression(source);
+      case TIMESTAMPTZ -> dateTimeExpression(source);
       default ->
           throw new IllegalArgumentException(
               "column '"
                   + column.name()
                   + "' cannot be generated as "
                   + column.type()
-                  + "; only DOUBLE_PRECISION and BOOLEAN can");
+                  + "; only BIGINT, DOUBLE_PRECISION, BOOLEAN, UUID, DATE and TIMESTAMPTZ can");
     };
+  }
+
+  /** The value of {@code source} cast to {@code type} when the text matches {@code pattern}. */
+  private static String matchCast(String source, String pattern, String type) {
+    return "CASE WHEN " + source + " ~ '" + pattern + "' THEN " + source + "::" + type + " END";
+  }
+
+  /*
+   * PostgreSQL allows only immutable expressions in a generated column. A cast from text to date or
+   * timestamptz is not immutable (it reads DateStyle and TimeZone), so the date and the date-time
+   * are built from their parts with make_date and make_timestamp, which are. CASE evaluates its
+   * branches in order, so no part is converted before the text matched its pattern, and a date that
+   * does not exist (2026-02-30, year 0) gives NULL instead of an error that would reject the row.
+   */
+
+  private static String dateExpression(String source) {
+    return "CASE WHEN "
+        + source
+        + " !~ '"
+        + DATE_PATTERN
+        + "' THEN NULL WHEN "
+        + yearOf(source)
+        + " = 0 THEN NULL WHEN "
+        + dayOf(source)
+        + " <= "
+        + daysInMonth(source)
+        + " THEN make_date("
+        + yearOf(source)
+        + ", "
+        + monthOf(source)
+        + ", "
+        + dayOf(source)
+        + ") END";
+  }
+
+  /**
+   * The local time of the text minus its offset gives the time in UTC; {@code timezone('UTC',
+   * timestamp)} makes that a {@code timestamptz} and is immutable, unlike the other time zones.
+   */
+  private static String dateTimeExpression(String source) {
+    String seconds =
+        "substr("
+            + source
+            + ", 18, 2)::double precision + coalesce(('0' || substring("
+            + source
+            + " from '^.{19}(\\.[0-9]{1,6})'))::double precision, 0)";
+    String offset =
+        "CASE WHEN "
+            + source
+            + " ~ '[Zz]$' THEN interval '0' ELSE make_interval(hours => substr("
+            + source
+            + ", length("
+            + source
+            + ") - 4, 2)::int, mins => substr("
+            + source
+            + ", length("
+            + source
+            + ") - 1, 2)::int) * CASE WHEN substr("
+            + source
+            + ", length("
+            + source
+            + ") - 5, 1) = '-' THEN -1 ELSE 1 END END";
+    return "CASE WHEN "
+        + source
+        + " !~ '"
+        + DATE_TIME_PATTERN
+        + "' THEN NULL WHEN "
+        + yearOf(source)
+        + " = 0 THEN NULL WHEN "
+        + dayOf(source)
+        + " <= "
+        + daysInMonth(source)
+        + " THEN timezone('UTC', make_timestamp("
+        + yearOf(source)
+        + ", "
+        + monthOf(source)
+        + ", "
+        + dayOf(source)
+        + ", substr("
+        + source
+        + ", 12, 2)::int, substr("
+        + source
+        + ", 15, 2)::int, "
+        + seconds
+        + ") - ("
+        + offset
+        + ")) END";
+  }
+
+  private static String yearOf(String source) {
+    return "substr(" + source + ", 1, 4)::int";
+  }
+
+  private static String monthOf(String source) {
+    return "substr(" + source + ", 6, 2)::int";
+  }
+
+  private static String dayOf(String source) {
+    return "substr(" + source + ", 9, 2)::int";
+  }
+
+  private static String daysInMonth(String source) {
+    return "extract(day from make_date("
+        + yearOf(source)
+        + ", "
+        + monthOf(source)
+        + ", 1) + interval '1 month' - interval '1 day')";
+  }
+
+  /**
+   * The geometry of a generated geometry column: the WKT text of its source column (as NiFi writes
+   * a geometry for PostGIS) when it starts with the geometry type of the column and has only the
+   * characters of a 2D coordinate list, else NULL. A text that passes this check but is still no
+   * valid WKT, for example with unbalanced parentheses, makes PostgreSQL reject the row.
+   */
+  private String geometryGenerationExpression(GeometryColumnConfig column) {
+    String source = quoteIdent(column.generatedFrom());
+    GeometryType type =
+        column.geometryType() == null ? GeometryType.GEOMETRY : column.geometryType();
+    if (type == GeometryType.GEOMETRY || column.srid() == null) {
+      throw new IllegalArgumentException(
+          "geometry column '"
+              + column.name()
+              + "' can be generated only with a geometry type and an SRID");
+    }
+    return "CASE WHEN "
+        + source
+        + " ~* '^\\s*"
+        + type.name()
+        + WKT_BODY_PATTERN
+        + "' THEN ST_GeomFromText("
+        + source
+        + ", "
+        + column.srid()
+        + ") END";
   }
 
   /** Rejects a generated column whose source is not a text column of the same table. */
@@ -301,14 +459,26 @@ public final class PostgisDialect implements SqlDialect {
       types.put(column.name(), column.type());
     }
     for (ColumnConfig column : table.getColumns()) {
-      if (column.isGenerated() && types.get(column.generatedFrom()) != ColumnType.TEXT) {
-        throw new IllegalArgumentException(
-            "generated column '"
-                + column.name()
-                + "' needs the TEXT column '"
-                + column.generatedFrom()
-                + "' of the same table");
+      if (column.isGenerated()) {
+        requireTextSource(types, column.name(), column.generatedFrom());
       }
+    }
+    for (GeometryColumnConfig column : table.getGeometryColumns()) {
+      if (column.isGenerated()) {
+        requireTextSource(types, column.name(), column.generatedFrom());
+      }
+    }
+  }
+
+  private static void requireTextSource(
+      Map<String, ColumnType> types, String column, String source) {
+    if (types.get(source) != ColumnType.TEXT) {
+      throw new IllegalArgumentException(
+          "generated column '"
+              + column
+              + "' needs the TEXT column '"
+              + source
+              + "' of the same table");
     }
   }
 

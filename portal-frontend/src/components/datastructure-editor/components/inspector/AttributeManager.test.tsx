@@ -400,12 +400,15 @@ describe('AttributeManager multiple types', () => {
   })
 
   const typeCombobox = () => within(firstRow()).getAllByRole('combobox')[0]
-  const allowedTypes = () => screen.queryByRole('group', { name: 'Allowed types' })
+  const allowedTypes = () => screen.queryByLabelText('Allowed types')
   const chooseType = (name: string) => {
     fireEvent.click(typeCombobox())
     fireEvent.click(screen.getByRole('option', { name }))
   }
-
+  const openAllowedTypes = () => {
+    fireEvent.click(allowedTypes() as HTMLElement)
+    fireEvent.keyDown(allowedTypes() as HTMLElement, { key: 'ArrowDown' })
+  }
   it('shows no allowed types for an attribute with one type', () => {
     renderManager(elementWith({ type: 'String' }))
 
@@ -413,74 +416,84 @@ describe('AttributeManager multiple types', () => {
     expect(allowedTypes()).not.toBeInTheDocument()
   })
 
-  it('shows "Multiple types" with the JSON native types for an attribute with more than one type', () => {
+  it('shows "Multiple data types" with the selected types for an attribute with more than one type', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number', 'Point'] }))
+
+    expect(typeCombobox()).toHaveTextContent('Multiple data types')
+    expect(screen.getByTestId('allowed-types-a1')).toHaveTextContent(/String.*Number.*Point/)
+  })
+
+  it('offers every primitive and geometry type', () => {
     renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
-    const group = allowedTypes() as HTMLElement
+    openAllowedTypes()
 
-    expect(typeCombobox()).toHaveTextContent('Multiple types')
-    expect(within(group).getByLabelText('String')).toBeChecked()
-    expect(within(group).getByLabelText('Number')).toBeChecked()
-    expect(within(group).getByLabelText('Boolean')).not.toBeChecked()
-    expect(within(group).getByLabelText('Integer')).not.toBeChecked()
-    expect(within(group).queryByLabelText('Date')).not.toBeInTheDocument()
-    expect(within(group).queryByLabelText('DateTime')).not.toBeInTheDocument()
-    expect(within(group).queryByLabelText('Uuid')).not.toBeInTheDocument()
-    expect(within(group).queryByLabelText('Point')).not.toBeInTheDocument()
+    for (const type of ['Integer', 'Boolean', 'Date', 'DateTime', 'Uuid', 'Point', 'GeometryCollection']) {
+      expect(screen.getByRole('option', { name: type })).toBeInTheDocument()
+    }
   })
 
-  it('shows a checked type that is not JSON native, so the user can uncheck it', () => {
-    renderManager(elementWith({ type: 'String', additionalTypes: ['Number', 'Date'] }))
-    const group = allowedTypes() as HTMLElement
-
-    expect(within(group).getByLabelText('Date')).toBeChecked()
-    expect(within(group).queryByLabelText('Uuid')).not.toBeInTheDocument()
-    fireEvent.click(within(group).getByLabelText('Date'))
-
-    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
-      attributes: [expect.objectContaining({ id: 'a1', type: 'String', additionalTypes: ['Number'] })],
-    })
-  })
-
-  it('starts "Multiple types" with String, Boolean and Number', () => {
+  it('starts "Multiple data types" with String, Boolean and Number', () => {
     renderManager(elementWith({ type: 'Integer' }))
-    chooseType('Multiple types')
+    chooseType('Multiple data types')
 
     expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
       attributes: [expect.objectContaining({ id: 'a1', type: 'String', additionalTypes: ['Boolean', 'Number'] })],
     })
   })
 
-  it('keeps the types when "Multiple types" is chosen again', () => {
+  it('keeps the types when "Multiple data types" is chosen again', () => {
     renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
-    chooseType('Multiple types')
+    chooseType('Multiple data types')
 
     expect(updateNode).not.toHaveBeenCalled()
   })
 
-  it('stores the checked types in the order of the type list, the first one as the type', () => {
+  it('stores the selected types in the order of the type list, the first one as the type', () => {
     renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
-    fireEvent.click(screen.getByLabelText('Integer'))
+    openAllowedTypes()
+    fireEvent.click(screen.getByRole('option', { name: 'Integer' }))
 
     expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
       attributes: [expect.objectContaining({ id: 'a1', type: 'String', additionalTypes: ['Integer', 'Number'] })],
     })
   })
 
-  it('makes the next checked type the type when the first one is unchecked', () => {
+  it('gives the attribute the crs of the first geometry attribute when a geometry is selected', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+    openAllowedTypes()
+    fireEvent.click(screen.getByRole('option', { name: 'Point' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [
+        expect.objectContaining({
+          id: 'a1',
+          additionalTypes: ['Number', 'Point'],
+          meta: { gisInfo: { crs: 'EPSG:4326' } },
+        }),
+      ],
+    })
+  })
+
+  it('shows the crs for an attribute whose value can be a geometry', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Point'], meta: { gisInfo: { crs: 'EPSG:25832' } } }))
+
+    expect(screen.getByLabelText('CRS')).toBeInTheDocument()
+  })
+
+  it('makes the next selected type the type when the first one is removed', () => {
     renderManager(elementWith({ type: 'String', additionalTypes: ['Boolean', 'Number'] }))
-    fireEvent.click(screen.getByLabelText('String'))
+    fireEvent.click(within(screen.getByTestId('allowed-types-a1')).getAllByRole('button')[0])
 
     expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
       attributes: [expect.objectContaining({ id: 'a1', type: 'Boolean', additionalTypes: ['Number'] })],
     })
   })
 
-  it('does not let the user uncheck one of the last two types', () => {
+  it('keeps the last two types', () => {
     renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+    fireEvent.click(within(screen.getByTestId('allowed-types-a1')).getAllByRole('button')[0])
 
-    expect(screen.getByLabelText('String')).toBeDisabled()
-    expect(screen.getByLabelText('Number')).toBeDisabled()
-    expect(screen.getByLabelText('Boolean')).toBeEnabled()
+    expect(updateNode).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -499,8 +512,7 @@ describe('AttributeManager multiple types', () => {
     readOnly.isReadOnly = true
     renderManager(elementWith({ type: 'String', additionalTypes: ['Number', 'Boolean'] }))
 
-    expect(screen.getByLabelText('Boolean')).toBeDisabled()
-    expect(screen.getByLabelText('Integer')).toBeDisabled()
+    expect(allowedTypes()).toBeDisabled()
   })
 
   it('marks a name that is the typed column of another attribute and explains it once', () => {

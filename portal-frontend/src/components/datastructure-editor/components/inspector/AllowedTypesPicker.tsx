@@ -2,76 +2,52 @@
 
 import { useTranslations } from 'next-intl'
 
-import { Checkbox } from '@/components/ui/checkbox'
+import { ComboboxMultiSelect } from '@/components/combobox-multi-select/ComboboxMultiSelect'
 
-import { JSON_NATIVE_TYPES, MIN_ALLOWED_TYPES, PRIMITIVE_TYPES } from '../../constants/attributeTypes'
-import type { PrimitiveType } from '../../types/elements'
+import { MIN_ALLOWED_TYPES, VALUE_TYPES } from '../../constants/attributeTypes'
+import type { ValueType } from '../../types/elements'
 
 interface AllowedTypesPickerProps {
   attributeId: string
-  /** The checked types, at least {@link MIN_ALLOWED_TYPES}. */
-  types: readonly PrimitiveType[]
-  onChange: (types: PrimitiveType[]) => void
+  /** The selected types, at least {@link MIN_ALLOWED_TYPES}. */
+  types: readonly ValueType[]
+  onChange: (types: ValueType[]) => void
   isDisabled?: boolean
 }
 
+const TYPE_OPTIONS = VALUE_TYPES.map(type => ({ label: type, value: type }))
+
 /**
- * The primitive types a value of an attribute with the type "Multiple types" can have (JSON Schema
- * `anyOf`), for example a measurement that is a number or a text. It offers the JSON native types
- * ({@link JSON_NATIVE_TYPES}). A type of an imported schema that is not one of them (for example
- * Date) shows while it is checked, so the user can uncheck it. A checked type cannot be
- * unchecked when only {@link MIN_ALLOWED_TYPES} are left, so the attribute never falls back to a
- * single type while the user edits it.
+ * The types a value of an attribute with the type "Multiple data types" can have (JSON Schema
+ * `anyOf`), for example a measurement that is a number or a text: every primitive and geometry
+ * type. A change that leaves fewer than {@link MIN_ALLOWED_TYPES} types is ignored, so the attribute
+ * never falls back to a single type while the user edits it.
  */
 export const AllowedTypesPicker = (props: AllowedTypesPickerProps) => {
   const { attributeId, types, onChange, isDisabled = false } = props
   const t = useTranslations('datastructureEditor.attributeTypes')
+  const inputId = `allowed-types-${attributeId}`
 
-  const isAtMinimum = types.length <= MIN_ALLOWED_TYPES
-  const shownTypes = PRIMITIVE_TYPES.filter(
-    candidate => JSON_NATIVE_TYPES.includes(candidate) || types.includes(candidate),
-  )
-
-  const toggle = (primitive: PrimitiveType, isChecked: boolean) => {
-    const others = types.filter(selected => selected !== primitive)
-    const selected = isChecked ? [...others, primitive] : others
+  const change = (values: string[]) => {
+    if (values.length < MIN_ALLOWED_TYPES) return
     // Keep the order of the type list, so the exported anyOf does not depend on the click order.
-    onChange(PRIMITIVE_TYPES.filter(candidate => selected.includes(candidate)))
+    onChange(VALUE_TYPES.filter(type => values.includes(type)))
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span className="text-muted-foreground" id={`allowed-types-${attributeId}`} title={t('allowedTypesHint')}>
+    <div className="flex flex-col gap-1" data-testid={`allowed-types-${attributeId}`}>
+      <label htmlFor={inputId} className="text-muted-foreground" title={t('allowedTypesHint')}>
         {t('allowedTypes')}
-      </span>
-      <div
-        className="flex flex-wrap gap-x-3 gap-y-1"
-        role="group"
-        aria-labelledby={`allowed-types-${attributeId}`}
-        aria-describedby={`allowed-types-hint-${attributeId}`}
-      >
-        {shownTypes.map(primitive => {
-          const checkboxId = `allowed-type-${attributeId}-${primitive}`
-          const isChecked = types.includes(primitive)
-          return (
-            <div key={primitive} className="flex items-center gap-1">
-              <Checkbox
-                id={checkboxId}
-                checked={isChecked}
-                onCheckedChange={checked => toggle(primitive, checked === true)}
-                disabled={isDisabled || (isChecked && isAtMinimum)}
-                className="size-3.5"
-              />
-              <label htmlFor={checkboxId} className="text-muted-foreground">
-                {primitive}
-              </label>
-            </div>
-          )
-        })}
-      </div>
-      <span className="sr-only" id={`allowed-types-hint-${attributeId}`}>
-        {t('allowedTypesHint')}
-      </span>
+      </label>
+      <ComboboxMultiSelect
+        id={inputId}
+        items={TYPE_OPTIONS}
+        value={[...types]}
+        onValueChange={change}
+        disabled={isDisabled}
+        className="min-h-8 text-xs"
+      />
+      <span className="sr-only">{t('allowedTypesHint')}</span>
     </div>
   )
 }

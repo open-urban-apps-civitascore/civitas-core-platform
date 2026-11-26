@@ -70,8 +70,11 @@ describe('anyOfTypesOf', () => {
     expect(anyOfTypesOf({ type: 'String', additionalTypes: ['String'] })).toBeNull()
   })
 
-  it('ignores additional types on a geometry or a class reference', () => {
-    expect(anyOfTypesOf({ type: 'Point', additionalTypes: ['Number'] })).toBeNull()
+  it('takes a geometry as one of the types', () => {
+    expect(anyOfTypesOf({ type: 'Point', additionalTypes: ['Number'] })).toEqual(['Point', 'Number'])
+  })
+
+  it('ignores additional types on a class reference', () => {
     expect(anyOfTypesOf({ type: { id: 'c1', name: 'Address' }, additionalTypes: ['Number'] })).toBeNull()
   })
 })
@@ -88,20 +91,23 @@ describe('formatAttributeType', () => {
 })
 
 describe('typedColumnNamesOf', () => {
-  it('names a number and a boolean column when the types are of more than one kind', () => {
+  it('names one column for each type except String, in the order of the types', () => {
     expect(typedColumnNamesOf({ name: 'result', type: 'String', additionalTypes: ['Integer', 'Boolean'] })).toEqual([
-      'result_number',
+      'result_integer',
       'result_boolean',
     ])
-    expect(typedColumnNamesOf({ name: 'flag', type: 'Boolean', additionalTypes: ['DateTime'] })).toEqual([
-      'flag_boolean',
-    ])
+    expect(
+      typedColumnNamesOf({
+        name: 'v',
+        type: 'Number',
+        additionalTypes: ['Integer', 'Date', 'DateTime', 'Uuid', 'Point', 'MultiPolygon'],
+      }),
+    ).toEqual(['v_number', 'v_integer', 'v_date', 'v_datetime', 'v_uuid', 'v_point', 'v_multipolygon'])
   })
 
-  it('names no column for a single kind or a single type', () => {
-    expect(typedColumnNamesOf({ name: 'count', type: 'Integer', additionalTypes: ['Number'] })).toEqual([])
-    expect(typedColumnNamesOf({ name: 'when', type: 'Date', additionalTypes: ['DateTime'] })).toEqual([])
+  it('names no column for a single type', () => {
     expect(typedColumnNamesOf({ name: 'name', type: 'String' })).toEqual([])
+    expect(typedColumnNamesOf({ name: 'count', type: 'Integer', additionalTypes: ['Integer'] })).toEqual([])
   })
 
   it('gives no typed columns for a list of values, which PostGIS keeps as one JSONB column', () => {

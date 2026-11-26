@@ -937,6 +937,16 @@ describe('an attribute with more than one type', () => {
     expect(reading?.additionalTypes).toEqual(['DateTime', 'Boolean'])
   })
 
+  it('reads a geometry branch as a type and its crs as the crs of the attribute', () => {
+    const reading = readingOf(
+      station([{ type: 'string' }, { $ref: 'https://geojson.org/schema/Point.json', crs: 'EPSG:25832' }]),
+    )
+
+    expect(reading?.type).toBe('String')
+    expect(reading?.additionalTypes).toEqual(['Point'])
+    expect(reading?.meta).toEqual({ gisInfo: { crs: 'EPSG:25832' } })
+  })
+
   it('reads an anyOf with only one distinct type as a plain attribute', () => {
     const reading = readingOf(station([{ type: 'integer' }, { type: 'integer' }]))
 
@@ -947,7 +957,7 @@ describe('an attribute with more than one type', () => {
   it.each([
     ['an object branch', [{ type: 'string' }, { type: 'object' }]],
     ['an array branch', [{ type: 'string' }, { type: 'array', items: { type: 'string' } }]],
-    ['a geometry branch', [{ type: 'string' }, { $ref: 'https://geojson.org/schema/Point.json' }]],
+    ['a GeoJSON branch that is no geometry', [{ type: 'string' }, { $ref: 'https://geojson.org/schema/Feature.json' }]],
     ['a branch without a type', [{ type: 'string' }, {}]],
     ['an empty anyOf', []],
     ['an anyOf that is not a list', { type: 'string' }],

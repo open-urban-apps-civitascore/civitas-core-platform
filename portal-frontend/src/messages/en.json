@@ -2055,9 +2055,9 @@
       "menuSubtitle": "Export version as file"
     },
     "attributeTypes": {
-      "multipleTypes": "Multiple types",
+      "multipleTypes": "Multiple data types",
       "allowedTypes": "Allowed types",
-      "allowedTypesHint": "A value has one of the selected types. It is one value, not a list. Select at least two types. Date, DateTime and Uuid are text in JSON: select String for them."
+      "allowedTypesHint": "A value has one of the selected types. It is one value, not a list. Select at least two types. The PostGIS Data storage adds a column of its own for each type except String."
     },
     "nameValidation": {
       "required": "Enter a name.",

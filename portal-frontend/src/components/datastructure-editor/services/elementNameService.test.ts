@@ -210,9 +210,8 @@ describe('typed column names', () => {
       { id: 'a2', name: 'count', type: 'Integer', additionalTypes: ['Number'] },
     ] as Attribute[]
 
-    expect(getOtherTypedColumnNames(attributes, 'a2')).toEqual(['result_number', 'result_boolean'])
-    // Integer and Number are one kind, so `count` stays a number column without typed columns.
-    expect(getOtherTypedColumnNames(attributes, 'a1')).toEqual([])
+    expect(getOtherTypedColumnNames(attributes, 'a2')).toEqual(['result_integer', 'result_boolean'])
+    expect(getOtherTypedColumnNames(attributes, 'a1')).toEqual(['count_integer', 'count_number'])
   })
 
   it('changes the name signature when the types change', () => {

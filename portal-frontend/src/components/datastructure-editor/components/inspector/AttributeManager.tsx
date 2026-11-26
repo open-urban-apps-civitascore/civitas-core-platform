@@ -16,12 +16,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { SelectOption } from '@/types/common'
 
 import {
+  allowsGeometry,
   anyOfTypesOf,
   ATTRIBUTE_TYPE_GROUPED_OPTIONS,
   cardinalityForDisplay,
   cardinalityForStorage,
   DEFAULT_MULTIPLE_TYPES,
-  GEOMETRY_TYPES,
+  isGeometryType,
   MULTIPLE_TYPES,
   multipleTypesFields,
   PROPERTY_CARDINALITY_VALUES,
@@ -38,7 +39,7 @@ import {
   getOtherTypedColumnNames,
 } from '../../services/elementNameService'
 import { canMultiplicityBePrimaryKey } from '../../services/jsonSchemaExportService'
-import { type Attribute, type DatastructureElement, type GeometryType, type PrimitiveType } from '../../types/elements'
+import { type Attribute, type DatastructureElement, type ValueType } from '../../types/elements'
 import { AllowedTypesPicker } from './AllowedTypesPicker'
 import { SortableAttributeBody } from './SortableAttributeBody'
 
@@ -144,16 +145,15 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
     },
   ]
 
-  const isGeometryType = (type: string) => GEOMETRY_TYPES.includes(type as GeometryType)
-
-  const allGeomAttributes = element.attributes.filter(attr => isGeometryType(attr.type as string))
+  const allGeomAttributes = element.attributes.filter(allowsGeometry)
 
   const firstGeomAttr = allGeomAttributes[0]
 
   const isFirstGeomAttr = (attributeId: string) => firstGeomAttr?.id === attributeId
 
-  const getMetaForTypeChange = (attribute: Attribute, newType: string): Attribute['meta'] => {
-    if (!isGeometryType(newType)) {
+  // An attribute whose value can be a geometry has a CRS, the one of the first geometry attribute.
+  const getMetaForTypeChange = (attribute: Attribute, canBeGeometry: boolean): Attribute['meta'] => {
+    if (!canBeGeometry) {
       if (!attribute.meta?.gisInfo) return attribute.meta
       const { gisInfo: _, ...metaWithoutGisinfo } = attribute.meta
       return metaWithoutGisinfo
@@ -169,15 +169,15 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
       if (anyOfTypesOf(attribute)) return
       updateAttribute(attribute.id, {
         ...multipleTypesFields(DEFAULT_MULTIPLE_TYPES),
-        meta: getMetaForTypeChange(attribute, e),
+        meta: getMetaForTypeChange(attribute, DEFAULT_MULTIPLE_TYPES.some(isGeometryType)),
         format: undefined,
       })
       return
     }
     updateAttribute(attribute.id, {
-      type: e as PrimitiveType | GeometryType,
+      type: e as ValueType,
       additionalTypes: undefined,
-      meta: getMetaForTypeChange(attribute, e),
+      meta: getMetaForTypeChange(attribute, isGeometryType(e as ValueType)),
       ...(e === 'String' ? {} : { format: undefined }),
     })
   }
@@ -207,9 +207,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
   const handleCrsChange = (e: string, attributeId: string) => {
     if (!isFirstGeomAttr(attributeId)) return
     const updatedAttributes = element.attributes.map(attr =>
-      isGeometryType(attr.type as string)
-        ? { ...attr, meta: { ...attr.meta, gisInfo: { ...attr.meta?.gisInfo, crs: e } } }
-        : attr,
+      allowsGeometry(attr) ? { ...attr, meta: { ...attr.meta, gisInfo: { ...attr.meta?.gisInfo, crs: e } } } : attr,
     )
     updateNode(nodeId, { attributes: updatedAttributes })
   }
@@ -334,14 +332,19 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
                       <AllowedTypesPicker
                         attributeId={attribute.id}
                         types={allowedTypes}
-                        onChange={types => updateAttribute(attribute.id, multipleTypesFields(types))}
+                        onChange={types =>
+                          updateAttribute(attribute.id, {
+                            ...multipleTypesFields(types),
+                            meta: getMetaForTypeChange(attribute, types.some(isGeometryType)),
+                          })
+                        }
                         isDisabled={isReadOnly}
                       />
                     </TableCell>
                   </TableRow>
                 )}
 
-                {isGeometryType(attribute.type as string) && (
+                {allowsGeometry(attribute) && (
                   <TableRow className="border-0 hover:bg-transparent">
                     <TableCell colSpan={ATTRIBUTE_COLUMN_COUNT} className="px-1 pt-0 pb-1">
                       <div className="flex items-center gap-2" aria-label={t('crs')}>
