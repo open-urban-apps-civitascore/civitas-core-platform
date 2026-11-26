@@ -79,6 +79,24 @@ export const formatAttributeType = (attribute: AttributeTypes): string => {
 
 // Shared grouped options for any attribute type dropdown (attribute editor, literal node, ...),
 // so every picker groups and orders types the same way.
+/**
+ * The value of the type option "Multiple types". It is no stored type: an attribute with this
+ * option has a primitive `type` and `additionalTypes`, see {@link anyOfTypesOf}.
+ */
+export const MULTIPLE_TYPES = 'MultipleTypes'
+
+/** The fewest types that "Multiple types" allows; one type is a plain attribute. */
+export const MIN_ALLOWED_TYPES = 2
+
+/** The types an attribute gets when the user selects "Multiple types", the usual STA result. */
+export const DEFAULT_MULTIPLE_TYPES: readonly PrimitiveType[] = ['String', 'Boolean', 'Number']
+
+/** Stores the checked types of "Multiple types": the first is `type`, the others `additionalTypes`. */
+export const multipleTypesFields = (types: readonly PrimitiveType[]): Pick<Attribute, 'type' | 'additionalTypes'> => {
+  const [type, ...additionalTypes] = types
+  return { type, additionalTypes }
+}
+
 export const ATTRIBUTE_TYPE_GROUPED_OPTIONS: GroupedOption[] = [
   { label: 'Primitive Types', options: PRIMITIVE_TYPES.map(type => ({ label: type, value: type })) },
   { label: 'Geometry Types', options: GEOMETRY_TYPES.map(type => ({ label: type, value: type })) },

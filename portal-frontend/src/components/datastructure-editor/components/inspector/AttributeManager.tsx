@@ -16,11 +16,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { SelectOption } from '@/types/common'
 
 import {
+  anyOfTypesOf,
   ATTRIBUTE_TYPE_GROUPED_OPTIONS,
   cardinalityForDisplay,
   cardinalityForStorage,
+  DEFAULT_MULTIPLE_TYPES,
   GEOMETRY_TYPES,
-  isPrimitiveType,
+  MULTIPLE_TYPES,
+  multipleTypesFields,
   PROPERTY_CARDINALITY_VALUES,
   STRING_FORMATS,
   type StringFormat,
@@ -36,7 +39,7 @@ import {
 } from '../../services/elementNameService'
 import { canMultiplicityBePrimaryKey } from '../../services/jsonSchemaExportService'
 import { type Attribute, type DatastructureElement, type GeometryType, type PrimitiveType } from '../../types/elements'
-import { AdditionalTypesPicker } from './AdditionalTypesPicker'
+import { AllowedTypesPicker } from './AllowedTypesPicker'
 import { SortableAttributeBody } from './SortableAttributeBody'
 
 const ATTRIBUTE_COLUMN_COUNT = 6
@@ -60,6 +63,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
   const t = useTranslations('datastructureEditor.inspector.attributes')
   const tValidation = useTranslations('datastructureEditor.nameValidation')
   const tFormat = useTranslations('datastructureEditor.attributeFormat')
+  const tTypes = useTranslations('datastructureEditor.attributeTypes')
 
   const { updateNode } = useActiveDiagram()
 
@@ -158,20 +162,21 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
     return { ...attribute.meta, gisInfo: { ...attribute.meta?.gisInfo, crs } }
   }
 
-  // More types are only for a primitive type. The new type is always allowed, so it leaves the list.
-  const getAdditionalTypesForTypeChange = (attribute: Attribute, newType: PrimitiveType | GeometryType) => {
-    const remaining = isPrimitiveType(newType)
-      ? (attribute.additionalTypes ?? []).filter(additional => additional !== newType)
-      : []
-    return remaining.length > 0 ? remaining : undefined
-  }
-
-  // Only a String value carries a format the editor sets, so another type clears it.
+  // "Multiple types" keeps the checked types; a single type drops them. Only a String value carries
+  // a format the editor sets, so another type clears it.
   const handleTypeChange = (e: string, attribute: Attribute) => {
-    const newType = e as PrimitiveType | GeometryType
+    if (e === MULTIPLE_TYPES) {
+      if (anyOfTypesOf(attribute)) return
+      updateAttribute(attribute.id, {
+        ...multipleTypesFields(DEFAULT_MULTIPLE_TYPES),
+        meta: getMetaForTypeChange(attribute, e),
+        format: undefined,
+      })
+      return
+    }
     updateAttribute(attribute.id, {
-      type: newType,
-      additionalTypes: getAdditionalTypesForTypeChange(attribute, newType),
+      type: e as PrimitiveType | GeometryType,
+      additionalTypes: undefined,
       meta: getMetaForTypeChange(attribute, e),
       ...(e === 'String' ? {} : { format: undefined }),
     })
@@ -192,6 +197,12 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
 
   const handleFormatChange = (e: string, attributeId: string) =>
     updateAttribute(attributeId, { format: e === NO_FORMAT ? undefined : e })
+  // The primitive group ends with "Multiple types"; the shared list stays without it.
+  const typeOptions = ATTRIBUTE_TYPE_GROUPED_OPTIONS.map((group, index) =>
+    index === 0
+      ? { ...group, options: [...group.options, { label: tTypes('multipleTypes'), value: MULTIPLE_TYPES }] }
+      : group,
+  )
 
   const handleCrsChange = (e: string, attributeId: string) => {
     if (!isFirstGeomAttr(attributeId)) return
@@ -246,6 +257,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
           {element.attributes.map((attribute, index) => {
             const number = index + 1
             const hasNameError = nameErrorById.get(attribute.id) !== undefined
+            const allowedTypes = anyOfTypesOf(attribute)
             const canBePrimaryKey = canMultiplicityBePrimaryKey(attribute.multiplicity)
             const rows = (handle?: ReactNode) => (
               <>
@@ -263,10 +275,16 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
                   </TableCell>
                   <TableCell className="px-1 py-1">
                     <GroupedSelect
-                      groupedOptions={ATTRIBUTE_TYPE_GROUPED_OPTIONS}
+                      groupedOptions={typeOptions}
                       onValueChange={value => handleTypeChange(value, attribute)}
                       disabled={isReadOnly}
-                      value={typeof attribute.type === 'string' ? attribute.type : attribute.type.name}
+                      value={
+                        allowedTypes
+                          ? MULTIPLE_TYPES
+                          : typeof attribute.type === 'string'
+                            ? attribute.type
+                            : attribute.type.name
+                      }
                       size="sm"
                       triggerClassName="w-full px-2 text-xs"
                     />
@@ -310,18 +328,13 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
                   </TableCell>
                 </TableRow>
 
-                {isPrimitiveType(attribute.type) && (
+                {allowedTypes && (
                   <TableRow className="border-0 hover:bg-transparent">
                     <TableCell colSpan={ATTRIBUTE_COLUMN_COUNT} className="px-1 pt-0 pb-1">
-                      <AdditionalTypesPicker
+                      <AllowedTypesPicker
                         attributeId={attribute.id}
-                        type={attribute.type}
-                        additionalTypes={attribute.additionalTypes ?? []}
-                        onChange={additionalTypes =>
-                          updateAttribute(attribute.id, {
-                            additionalTypes: additionalTypes.length > 0 ? additionalTypes : undefined,
-                          })
-                        }
+                        types={allowedTypes}
+                        onChange={types => updateAttribute(attribute.id, multipleTypesFields(types))}
                         isDisabled={isReadOnly}
                       />
                     </TableCell>

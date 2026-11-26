@@ -2055,8 +2055,9 @@
       "menuSubtitle": "Version als Datei exportieren"
     },
     "attributeTypes": {
-      "additionalTypes": "Weitere erlaubte Typen",
-      "additionalTypesHint": "Ein Wert kann einen der ausgewählten Typen haben. Es ist ein Wert, keine Liste."
+      "multipleTypes": "Mehrere Typen",
+      "allowedTypes": "Erlaubte Typen",
+      "allowedTypesHint": "Ein Wert hat einen der ausgewählten Typen. Es ist ein Wert, keine Liste. Wählen Sie mindestens zwei Typen."
     },
     "nameValidation": {
       "required": "Geben Sie einen Namen ein.",

@@ -2055,8 +2055,9 @@
       "menuSubtitle": "Export version as file"
     },
     "attributeTypes": {
-      "additionalTypes": "Also allowed types",
-      "additionalTypesHint": "A value can have one of the selected types. It is one value, not a list."
+      "multipleTypes": "Multiple types",
+      "allowedTypes": "Allowed types",
+      "allowedTypesHint": "A value has one of the selected types. It is one value, not a list. Select at least two types."
     },
     "nameValidation": {
       "required": "Enter a name.",
