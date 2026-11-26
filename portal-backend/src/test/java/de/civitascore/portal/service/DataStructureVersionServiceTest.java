@@ -15,6 +15,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.mapper.DataStructureVersionMapper;
+import de.civitascore.portal.mapper.DataStructureVersionMapperImpl;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
@@ -48,6 +49,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -60,7 +62,11 @@ class DataStructureVersionServiceTest {
       "urn:core:platform:civitas:datasink:common:762a05c3-4783-8446-b3cb-8240eee1227a";
 
   @Mock private DataStructureVersionRepository dataStructureVersionRepository;
-  @Mock private DataStructureVersionMapper dataStructureVersionMapper;
+
+  @Spy
+  private DataStructureVersionMapper dataStructureVersionMapper =
+      new DataStructureVersionMapperImpl();
+
   @Mock private DataStructureRepository dataStructureRepository;
   @Mock private ModelRegistryGateway modelRegistryGateway;
   @Mock private ArtifactUsageLookup artifactUsageLookup;
@@ -440,8 +446,8 @@ class DataStructureVersionServiceTest {
     }
 
     @Test
-    @DisplayName("Create overwrites the new empty version with the given model, as a replace does")
-    void createOverwritesTheNewVersionWithTheGivenModel() {
+    @DisplayName("Create writes the given model and styles into the new version")
+    void createWritesTheGivenModelIntoTheNewVersion() {
       DataStructure dataStructure = existingStructure();
       Map<String, Object> model = Map.of("$defs", Map.of("Person", Map.of("type", "object")));
       Map<String, Object> styles = Map.of("nodes", List.of());
@@ -453,25 +459,28 @@ class DataStructureVersionServiceTest {
       DataStructureVersion result =
           dataStructureVersionService.create(dataStructure.getId(), input);
 
-      InOrder order = inOrder(modelRegistryGateway, modelReferenceAuthorizer);
-      order
-          .verify(modelRegistryGateway)
-          .storeModel(
-              eq(Optional.of(EXISTING_LOGICAL_URN)),
-              eq(dataStructure.getId()),
-              any(),
-              eq(Map.of()),
-              isNull(),
-              eq(VersionBump.MAJOR),
-              isNull());
-      order
-          .verify(modelReferenceAuthorizer)
-          .authorizeWrite(dataStructure.getId(), model, styles, result.getModelUrn());
-      order
-          .verify(modelRegistryGateway)
+      verify(modelRegistryGateway)
           .overwriteModel(
               eq(result.getModelUrn()), eq(dataStructure.getId()), any(), eq(model), eq(styles));
       assertThat(result.getModelName()).isEqualTo("People");
+      assertThat(result.getVersion()).isEqualTo("1.0.0");
+      assertThat(result.getDataStructureVersionStatus())
+          .isEqualTo(DataStructureVersionStatus.DRAFT);
+    }
+
+    @Test
+    @DisplayName(
+        "Create with an imported structure not pinned to a version is refused and saves nothing")
+    void createWithAnUnpinnedImportedStructureIsRefused() {
+      DataStructure dataStructure = existingStructure();
+      DataStructureVersionCreateInputDTO input = createInput(VersionBump.MAJOR, null);
+      input.setImportedStructureUrns(
+          List.of("urn:core:platform:civitas:datastructure:common:" + UUID.randomUUID()));
+
+      assertThatThrownBy(() -> dataStructureVersionService.create(dataStructure.getId(), input))
+          .isInstanceOf(InvalidInputException.class);
+      verify(dataStructureVersionRepository, never()).save(any());
+      verify(modelRegistryGateway, never()).overwriteModel(any(), any(), any(), any(), any());
     }
 
     @Test

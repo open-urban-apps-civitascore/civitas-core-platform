@@ -6,10 +6,7 @@ import java.util.Map;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
-/**
- * The content of a data structure version. A {@code model} that is absent leaves the stored model
- * as it is, and gives a new version an empty model; an empty one stores a model without members.
- */
+/** The content of a data structure version, for a create or a replace. */
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class DataStructureVersionInputDTO extends DataStructureVersionMetaInputDTO {

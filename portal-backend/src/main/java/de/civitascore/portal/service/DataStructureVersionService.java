@@ -202,28 +202,21 @@ public class DataStructureVersionService
   }
 
   /**
-   * Adds a DRAFT version with an empty model, then overwrites that model with the content's, as a
-   * replace does, so a create accepts exactly the models a replace accepts.
+   * Adds a DRAFT version with an empty model, then applies the content as a replace does, so a
+   * create accepts exactly what a replace accepts.
    */
   private DataStructureVersion addVersion(
       DataStructure parent,
       VersionBump bump,
       String bumpFromVersion,
       DataStructureVersionInputDTO content) {
-    requirePinnedStructureUrns(content.getImportedStructureUrns());
     ModelRegistryGateway.ModelPin pin = storeEmptyModel(parent, bump, bumpFromVersion);
-    DataStructureVersion version =
-        DataStructureVersion.builder()
-            .dataStructure(parent)
-            .dataStructureVersionStatus(DataStructureVersionStatus.DRAFT)
-            .description(content.getDescription())
-            .modelName(content.getModelName())
-            .importedStructureUrns(content.getImportedStructureUrns())
-            .modelUrn(pin.versionedUrn())
-            .version(pin.version())
-            .build();
-    overwriteModel(version, content);
-    version = save(version);
+    DataStructureVersion version = dataStructureVersionMapper.toEntity(content);
+    version.setDataStructure(parent);
+    version.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
+    version.setModelUrn(pin.versionedUrn());
+    version.setVersion(pin.version());
+    version = save(postConvertToEntity(version, content));
     parent.getDataStructureVersions().add(version);
     return version;
   }

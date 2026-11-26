@@ -7,7 +7,7 @@ import java.util.UUID;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
-/** A new data structure version. Without a model it starts with an empty model. */
+/** A new data structure version, numbered as {@code versionIncrement} says. */
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class DataStructureVersionCreateInputDTO extends DataStructureVersionInputDTO {
