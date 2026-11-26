@@ -195,7 +195,7 @@ saga-e2e-test-backend:
 # Maven-based unit and integration tests. The stack comes from .gitlab/ci/scripts/api-test-stack.sh,
 # which e2e-test-frontend uses as well.
 api-test-backend:
-  tags: [] # runs on the project runner
+  tags: [$HEAVY_JOB_RUNNER_TAG] # 4 cores, 16 GB memory; see .gitlab-ci.yml
   extends:
     - .api-test-stack-changes
     - .docker-cli

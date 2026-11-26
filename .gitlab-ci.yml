@@ -162,6 +162,10 @@ variables:
   MAVEN_ARGS: "-gs $CI_PROJECT_DIR/.gitlab/ci/maven-global-settings.xml"
   # The same mirror for Maven builds inside Dockerfiles (build-scorpio-image), where MAVEN_ARGS
   # does not reach. Keep in sync with maven-global-settings.xml.
+  # Runner of the heavy jobs (gitlab-advanced-sast, api-test-backend, e2e-test-frontend), which
+  # need about 4 cores and 16 GB. The default fits forks: GitLab's medium SaaS runner. This project
+  # overrides it with a CI/CD variable (Settings > CI/CD > Variables) to run them on its own runner.
+  HEAVY_JOB_RUNNER_TAG: saas-linux-medium-amd64
   MAVEN_CENTRAL_MIRROR: "https://maven-central.storage-download.googleapis.com/maven2/"
   BRUNO_CLI_VERSION: '4.3.0' # api-test-backend; was installed unpinned on every run
   CHECK_JSONSCHEMA_VERSION: '0.38.2' # validate-schemas-model-forge
@@ -189,10 +193,10 @@ secret_detection:
   variables:
     SECRET_DETECTION_EXCLUDED_PATHS: "**/src/test/**,**/src/**/__tests__/**,**/*.test.*"
 
-# The analyzer uses all cores it finds (multi-core since analyzer 1.1.10). It runs on the
-# project runner like all other jobs; tags: [] drops the SaaS runner tag of the template.
+# The analyzer uses all cores it finds (multi-core since analyzer 1.1.10), so it runs on the
+# runner for heavy jobs (HEAVY_JOB_RUNNER_TAG).
 gitlab-advanced-sast:
   stage: qa
   needs: []
   timeout: 1h
-  tags: []
+  tags: [$HEAVY_JOB_RUNNER_TAG]

@@ -214,7 +214,7 @@ e2e-test-frontend:
     - .rules-nightly
     - .docker-cli
     - .dind
-  tags: [] # runs on the project runner
+  tags: [$HEAVY_JOB_RUNNER_TAG] # 4 cores, 16 GB memory; see .gitlab-ci.yml
   stage: test
   timeout: 30m
   needs:
