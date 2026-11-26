@@ -1890,8 +1890,7 @@
     },
     "lines": "{count, plural, one {# Zeile} other {# Zeilen}}",
     "mappingEditor": {
-      "modelUnresolvable": "Das gespeicherte Schema von „{name}“ konnte nicht gelesen werden. Angezeigt wird die Diagrammstruktur — sie kann von der Struktur abweichen, die beim Deployment verwendet wird.",
-      "diagramUnresolvable": "„{name}“ liefert keine abbildbaren Felder: {reason}",
+      "modelUnresolvable": "Das gespeicherte Schema von „{name}“ konnte nicht gelesen werden. Es werden keine Felder angezeigt.",
       "toolbar": {
         "title": "Mapping",
         "status": "{mapped} zugeordnet · {unmapped} nicht zugeordnet",
@@ -2035,7 +2034,6 @@
         "FILE_TOO_LARGE": "Die Datei ist zu groß (maximal 5 MB erlaubt).",
         "INVALID_JSON": "Die Datei enthält kein gültiges JSON.",
         "INVALID_DATASTRUCTURE_DOCUMENT": "Die Datei enthält keine gültige Datenstruktur.",
-        "INVALID_DIAGRAM_SCHEMA": "Die Diagrammdaten in der Datei sind ungültig.",
         "UNREADABLE_MODEL": "Das Modell in der Datei ist nicht lesbar."
       }
     },

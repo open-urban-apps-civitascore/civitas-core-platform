@@ -6,8 +6,10 @@ import {
   diagramFromJsonSchema,
   SchemaImportError,
 } from '@/components/datastructure-editor/services/jsonSchemaImportService'
-import { withCurrentTypes } from '@/components/datastructure-editor/services/legacyTypes'
-import { buildDatastructureModelPayload } from '@/components/datastructure-editor/services/modelUploadService'
+import {
+  buildDatastructureModelPayload,
+  type DatastructureModelPayload,
+} from '@/components/datastructure-editor/services/modelUploadService'
 import type { Translate } from '@/components/datastructure-editor/services/rootFailureMessage'
 import { createEmptySession } from '@/components/datastructure-editor/services/sessionService'
 import { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
@@ -23,6 +25,7 @@ import {
   DatastructureFormData,
   DatastructuresListData,
   DatastructureStatusType,
+  DatastructureStyles,
   DatastructureVersion,
   DatastructureVersionFormAvailableSchema,
   DatastructureVersionFormData,
@@ -32,6 +35,7 @@ import {
   DatastructureVersionSummary,
   type DatastructureVersionType,
 } from '@/types/datastructures'
+import { logicalUrnOf } from '@/utils/coreUrn'
 import { isModelRootMissingError, isResourceInUseError, unreachableModelMembers } from '@/utils/errors'
 
 export const mapDatastructureApiToFormData = (datastructure: Datastructure): DatastructureFormData => ({
@@ -106,6 +110,7 @@ export const mapDatastructureVersionFormToApiData = (
   version: DatastructureVersionFormData,
   sessionDiagram: DatastructureDiagram | null,
   model: Record<string, unknown> | null,
+  styles: DatastructureStyles | null,
   existingImportedStructureUrns: string[] = [],
 ): DatastructureVersionPutData => {
   return {
@@ -114,7 +119,7 @@ export const mapDatastructureVersionFormToApiData = (
     dataStructureVersionStatus: version.dataStructureVersionStatus,
     modelName: version.modelName,
     model,
-    styles: sessionDiagram,
+    styles,
     // Derived from the diagram, like the model document: the import happens there, and this makes
     // the provenance readable without opening the editor.
     // A save without a diagram changes no content, so it keeps the pins the version has.
@@ -130,27 +135,15 @@ export const parseDatastructureVersionFormData = (values: DatastructureVersionFo
     : DatastructureVersionFormAvailableSchema.safeParse(values)
 }
 
-/**
- * The diagram of a version, drawn or derived.
- *
- * A version has a drawing only where someone drew one. A structure that came in as a document —
- * over the API, or generated from a Data source — carries a model and no diagram, and would open
- * on an empty canvas although its content is right there. The model is read into a diagram for
- * that case, with the layout the standard import uses.
- *
- * A model the reader does not understand leaves the canvas empty, as before: showing a guess of a
- * structure would be worse than showing none.
- */
 const diagramOfVersion = (versionData: DatastructureVersion | null): DatastructureDiagram | null => {
-  // A saved diagram carries a node array, even an empty one: a modeller may save a blank canvas,
-  // and that is a drawing too. What a document-born version carries instead is no array at all.
-  const drawn = versionData?.styles
-  if (drawn && Array.isArray(drawn.nodes)) return withSideHandles(withCurrentTypes(drawn))
-
-  const model = versionData?.model
-  if (!model) return null
+  if (!versionData?.model) return null
   try {
-    return withSideHandles(diagramFromJsonSchema(model, versionData?.modelName ?? undefined))
+    const diagram = diagramFromJsonSchema(versionData.model, versionData.modelName ?? undefined, versionData.styles)
+    const importedStructures = (versionData.importedStructureUrns ?? []).map(urn => ({
+      urn,
+      name: logicalUrnOf(urn),
+    }))
+    return withSideHandles({ ...diagram, importedStructures })
   } catch (error) {
     if (!(error instanceof SchemaImportError)) throw error
     console.warn('data structure: the stored model cannot be read into a diagram', error)
@@ -180,34 +173,34 @@ export const buildSessionFromVersion = (
 }
 
 export const getDatastructureFieldOptions = (
-  version: Pick<DatastructureVersion, 'model' | 'styles' | 'modelName'> | undefined,
+  version: Pick<DatastructureVersion, 'model' | 'modelName'> | undefined,
 ): SelectOption[] => {
   const { tree } = versionToSchemaTree(version, version?.modelName ?? '')
   return tree.fields.map(field => ({ value: field.name, label: field.name }))
 }
 
 type ValidatedVersionModel =
-  | { success: true; model: Record<string, unknown> | null }
+  | { success: true; model: Record<string, unknown> | null; styles: DatastructureStyles | null }
   | { success: false; reason: 'export'; failure: RootResolutionFailure }
   | { success: false; reason: 'schema' }
 
 export const buildValidatedVersionModel = (diagram: DatastructureDiagram | null): ValidatedVersionModel => {
-  if (!diagram || diagram.nodes.length === 0) return { success: true, model: null }
+  if (!diagram || diagram.nodes.length === 0) return { success: true, model: null, styles: null }
 
-  let model: Record<string, unknown>
+  let payload: DatastructureModelPayload
   try {
-    model = buildDatastructureModelPayload(diagram).model
+    payload = buildDatastructureModelPayload(diagram)
   } catch (error) {
     if (!(error instanceof SchemaExportError)) throw error
     return { success: false, reason: 'export', failure: error.failure }
   }
   // The frontend guarantees a schema-valid payload to the schema-agnostic backend.
-  const validated = DataStructureDraftSchema.safeParse(model)
+  const validated = DataStructureDraftSchema.safeParse(payload.model)
   if (!validated.success) {
-    console.error('DataStructure model failed CORE schema validation:', validated.error.issues, model)
+    console.error('DataStructure model failed CORE schema validation:', validated.error.issues, payload.model)
     return { success: false, reason: 'schema' }
   }
-  return { success: true, model }
+  return { success: true, model: payload.model, styles: payload.styles }
 }
 
 export const versionStatusChangeErrorMessage = (error: unknown, tVersions: Translate, tCommon: Translate): string => {

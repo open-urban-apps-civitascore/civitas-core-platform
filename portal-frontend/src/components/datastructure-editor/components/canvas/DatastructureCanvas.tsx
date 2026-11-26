@@ -141,7 +141,8 @@ export const DatastructureCanvas: React.FC<DatastructureCanvasProps> = props => 
 
   const onNodeSelect = useCallback(
     (changes: NodeChange[]) => {
-      const filtered = isReadOnly ? changes.filter(c => c.type === 'select') : changes
+      // The measured sizes go through too, so React Flow can draw nodes built while the editor is read-only.
+      const filtered = isReadOnly ? changes.filter(c => c.type === 'select' || c.type === 'dimensions') : changes
 
       dispatch({ type: 'NODE_CHANGES', payload: filtered })
     },

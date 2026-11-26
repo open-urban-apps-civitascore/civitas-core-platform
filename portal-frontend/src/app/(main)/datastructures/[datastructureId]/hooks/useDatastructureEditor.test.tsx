@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import { datastructureVersionQueryKey } from '@/app/services/api/datastructures/versions/clientRequests'
 import { apiRequest } from '@/app/services/api/request/apiRequest'
+import { exportToJsonSchema } from '@/components/datastructure-editor/services/jsonSchemaExportService'
 import { cls, diagram } from '@/test-support/datastructureFixtures'
 import {
   type Datastructure,
@@ -71,8 +72,8 @@ const versionOf = (id: string, modelName: string): DatastructureVersion => ({
   dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.DRAFT,
   dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
   modelName,
-  model: null,
-  styles: diagram(modelName, [cls(`${id}-class`, `Class_${id}`, [])], []),
+  model: exportToJsonSchema(diagram(modelName, [cls(`${id}-class`, `Class_${id}`, [])], [])),
+  styles: null,
   dataStructure: { id: DATASTRUCTURE_ID, name: 'School' },
   createdAt: '2026-01-01T00:00:00Z',
   modifiedAt: '2026-01-01T00:00:00Z',
@@ -900,6 +901,25 @@ describe('useDatastructureEditor', () => {
       expect(toast.success).toHaveBeenCalledWith('messages.versionsSaved')
     })
 
+    it('saves the positions by member key, no diagram in the styles, and keeps them after the save', async () => {
+      const { result } = await renderBothLoaded()
+      const positioned = diagram('Model', [cls('Alpha', 'Alpha', [])], [])
+      positioned.nodes[0].position = { x: 11, y: 12 }
+      act(() => {
+        result.current.sessionManager.updateSessionDiagram('v1', positioned)
+        result.current.sessionManager.markSessionDirty('v1', 'model')
+      })
+
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequest.mock.calls[0][0].data).toHaveProperty('styles', { nodePositions: { Alpha: { x: 11, y: 12 } } })
+
+      const savedSession = sessionOf(result, 'v1')
+      expect(savedSession?.isLoaded && savedSession.diagram.nodes.map(node => node.position)).toEqual([
+        { x: 11, y: 12 },
+      ])
+    })
+
     it('releases a version whose status changed to available without patching it', async () => {
       const { result } = await renderBothLoaded()
       act(() => result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.AVAILABLE))
@@ -1328,7 +1348,9 @@ describe('useDatastructureEditor', () => {
       expect(result.current.sessionManager.activeSessionId).toBe(SERVER_ID)
       const savedSession = sessionOf(result, SERVER_ID)
       expect(savedSession).toMatchObject({ isLoaded: true, isDirty: false })
-      expect(savedSession?.isLoaded && savedSession.diagram.nodes.map(node => node.id)).toEqual(['node-First'])
+      expect(savedSession?.isLoaded && savedSession.diagram.nodes.map(node => node.data.element.name)).toEqual([
+        'First',
+      ])
       expect(result.current.getVersionMetadata(SERVER_ID).description).toBe('New')
     })
 

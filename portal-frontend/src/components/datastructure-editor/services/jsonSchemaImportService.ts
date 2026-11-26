@@ -41,6 +41,7 @@ import type {
   Relationship,
 } from '../types/elements'
 import { editedKeywordsFor, GEOJSON_REF_BASE, keptKeywords } from './jsonSchemaExportService'
+import { readModelStyles } from './modelStylesService'
 
 type JsonSchemaObject = Record<string, unknown>
 
@@ -90,6 +91,8 @@ export interface ImportedSchema {
   edges: DatastructureEdge[]
   /** The class the document designates as its root, or null when it designates none. */
   rootElementId: string | null
+  /** The `$defs` member key of each element, by element ID. */
+  keyByElementId: Map<string, string>
 }
 
 /**
@@ -126,19 +129,30 @@ export const importFromJsonSchema = (document: JsonSchemaObject, options: Import
   const positions = layout(order, rootKey, edges, elementByKey, options.origin ?? { x: 0, y: 0 })
   const nodes = order.map(key => datastructureNodeFor(elementByKey.get(key)!, positions.get(key)!))
 
-  return { nodes, edges, rootElementId: rootElement?.id ?? null }
+  const keyByElementId = new Map([...elementByKey].map(([key, element]) => [element.id, key]))
+
+  return { nodes, edges, rootElementId: rootElement?.id ?? null, keyByElementId }
 }
 
 /**
- * Reads a document into a whole diagram. Used where there is nothing to merge into — a structure
- * that carries a model but no diagram, and the round-trip check.
+ * Reads a document into a whole diagram. Saved positions from `styles` replace the automatic layout.
  */
-export const diagramFromJsonSchema = (document: JsonSchemaObject, name?: string): DatastructureDiagram => {
-  const { nodes, edges } = importFromJsonSchema(document)
+export const diagramFromJsonSchema = (
+  document: JsonSchemaObject,
+  name?: string,
+  styles?: unknown,
+): DatastructureDiagram => {
+  const { nodes, edges, keyByElementId } = importFromJsonSchema(document)
+  const { positionByKey } = readModelStyles(styles)
+  const placedNodes = nodes.map(node => {
+    const key = keyByElementId.get(node.id)
+    const position = key === undefined ? undefined : positionByKey.get(key)
+    return position ? { ...node, position } : node
+  })
   return {
     id: crypto.randomUUID(),
     name: name ?? asString(document.title) ?? 'Imported',
-    nodes,
+    nodes: placedNodes,
     edges,
     lastModified: new Date(),
     isDirty: false,
@@ -413,10 +427,11 @@ const normalize = (document: JsonSchemaObject): { defs: JsonSchemaObject; rootKe
   // A document that designates its record — by a top-level `$ref` or a wrapper — already has its
   // classes in the library.
   // The wrapper may name its member by the member's URN, so the URNs must be known first.
-  const designated = rootKeyOf(document, memberUrns(defs))
-  let rootKey = designated
+  const byUrn = memberUrns(defs)
+  const designated = rootKeyOf(document, byUrn)
+  let rootKey = designated ?? servedRootKey(document, defs, byUrn)
 
-  if (!designated && asObject(document.properties)) {
+  if (!rootKey && asObject(document.properties)) {
     rootKey = uniqueKey(defs, asString(document.title) ?? 'Record')
     defs[rootKey] = {
       type: 'object',
@@ -429,7 +444,7 @@ const normalize = (document: JsonSchemaObject): { defs: JsonSchemaObject; rootKe
 
   for (const key of Object.keys(defs)) {
     const member = asObject(defs[key])
-    if (member) defs[key] = liftInlineObjects(member, key, defs)
+    if (member) defs[key] = liftInlineObjects(member, key, defs, byUrn)
   }
   return { defs, rootKey }
 }
@@ -444,8 +459,13 @@ const memberUrns = (defs: JsonSchemaObject): Map<string, string> => {
   return byUrn
 }
 
-/** Replaces every inline object property of a class by a reference to a lifted class. */
-const liftInlineObjects = (member: JsonSchemaObject, owner: string, defs: JsonSchemaObject): JsonSchemaObject => {
+/** Replaces inline objects by references: to the member with the same `$id`, else to a lifted class. */
+const liftInlineObjects = (
+  member: JsonSchemaObject,
+  owner: string,
+  defs: JsonSchemaObject,
+  byUrn: Map<string, string>,
+): JsonSchemaObject => {
   if (Array.isArray(member.allOf)) {
     // A class that inherits keeps its own shape in a branch, and that branch is what the reader
     // reads. The parent references stay as they are.
@@ -453,7 +473,9 @@ const liftInlineObjects = (member: JsonSchemaObject, owner: string, defs: JsonSc
       ...member,
       allOf: member.allOf.map(raw => {
         const branch = asObject(raw)
-        return branch && !branch.$ref ? liftInlineObjects(branch, owner, defs) : raw
+        if (!branch || branch.$ref) return raw
+        const memberKey = memberKeyOf(branch, byUrn)
+        return memberKey ? { $ref: DEFS_REF_PREFIX + memberKey } : liftInlineObjects(branch, owner, defs, byUrn)
       }),
     }
   }
@@ -469,16 +491,88 @@ const liftInlineObjects = (member: JsonSchemaObject, owner: string, defs: JsonSc
     }
     const items = asString(property.type) === 'array' ? asObject(property.items) : null
     const shape = items ?? property
+    const memberKey = memberKeyOf(shape, byUrn)
+    if (memberKey) {
+      const reference = { $ref: DEFS_REF_PREFIX + memberKey }
+      lifted[name] = items ? { ...property, items: reference } : reference
+      continue
+    }
     if (!asObject(shape.properties)) {
       lifted[name] = raw
       continue
     }
 
     const key = uniqueKey(defs, owner + pascal(name))
-    defs[key] = liftInlineObjects({ title: key, ...shape }, key, defs)
+    defs[key] = liftInlineObjects({ title: key, ...shape }, key, defs, byUrn)
     lifted[name] = items ? { ...property, items: { $ref: DEFS_REF_PREFIX + key } } : { $ref: DEFS_REF_PREFIX + key }
   }
   return { ...member, properties: lifted }
+}
+
+// The served model holds the root as a copy at the document level.
+const servedRootKey = (
+  document: JsonSchemaObject,
+  defs: JsonSchemaObject,
+  byUrn: Map<string, string>,
+): string | null => {
+  if (!asObject(document.properties) && !Array.isArray(document.allOf)) return null
+  const referenced = referencedKeys(defs, byUrn)
+  const copy = contentOf(document, byUrn)
+  const equal = Object.keys(defs).filter(key => {
+    const member = asObject(defs[key])
+    return member && !Array.isArray(member.enum) && !referenced.has(key) && isDeepEqual(contentOf(member, byUrn), copy)
+  })
+  return equal[0] ?? null
+}
+
+const referencedKeys = (defs: JsonSchemaObject, byUrn: Map<string, string>): Set<string> => {
+  const keys = new Set<string>()
+  const visit = (value: unknown, owner: string): void => {
+    if (Array.isArray(value)) return value.forEach(item => visit(item, owner))
+    const schema = asObject(value)
+    if (!schema) return
+    const key = memberKeyOf(schema, byUrn) ?? refKey(asString(schema.$ref), byUrn)
+    if (key && key !== owner) keys.add(key)
+    Object.values(schema).forEach(child => visit(child, owner))
+  }
+  for (const [owner, member] of Object.entries(defs)) {
+    Object.values(asObject(member) ?? {}).forEach(child => visit(child, owner))
+  }
+  return keys
+}
+
+const contentOf = (schema: JsonSchemaObject, byUrn: Map<string, string>): unknown =>
+  asReferences(
+    { properties: schema.properties ?? {}, required: schema.required ?? [], allOf: schema.allOf ?? [] },
+    byUrn,
+  )
+
+const asReferences = (value: unknown, byUrn: Map<string, string>): unknown => {
+  if (Array.isArray(value)) return value.map(item => asReferences(item, byUrn))
+  const schema = asObject(value)
+  if (!schema) return value
+  const key = memberKeyOf(schema, byUrn) ?? refKey(asString(schema.$ref), byUrn)
+  if (key) return { $ref: DEFS_REF_PREFIX + key }
+  return Object.fromEntries(Object.entries(schema).map(([name, child]) => [name, asReferences(child, byUrn)]))
+}
+
+const isDeepEqual = (left: unknown, right: unknown): boolean => {
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((item, index) => isDeepEqual(item, right[index]))
+    )
+  }
+  const leftObject = asObject(left)
+  const rightObject = asObject(right)
+  if (!leftObject || !rightObject) return left === right
+  const keys = Object.keys(leftObject)
+  return (
+    keys.length === Object.keys(rightObject).length &&
+    keys.every(key => key in rightObject && isDeepEqual(leftObject[key], rightObject[key]))
+  )
 }
 
 /** A key the library does not hold yet; the suffix follows the one the export uses. */
@@ -524,6 +618,11 @@ const refKey = (ref: string | null, byUrn: Map<string, string>): string | null =
   if (!ref) return null
   if (ref.startsWith(DEFS_REF_PREFIX)) return ref.slice(DEFS_REF_PREFIX.length)
   return byUrn.get(ref) ?? null
+}
+
+const memberKeyOf = (schema: JsonSchemaObject, byUrn: Map<string, string>): string | null => {
+  const id = asString(schema.$id)
+  return id ? (byUrn.get(id) ?? null) : null
 }
 
 const lastSegment = (ref: string): string => ref.split(/[/:]/).pop() || ref

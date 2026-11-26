@@ -1,10 +1,6 @@
 import z from 'zod'
 
-import {
-  DatastructureDiagram,
-  DatastructureEdge,
-  DatastructureNode,
-} from '@/components/datastructure-editor/types/diagram'
+import { DatastructureEdge, DatastructureNode } from '@/components/datastructure-editor/types/diagram'
 import { enumFromConst } from '@/utils/common'
 
 import { AssignmentSchema } from './assignments'
@@ -54,10 +50,11 @@ export interface DatastructureVersionOriginInfo {
   name?: string
 }
 
-export const DatastructureModelStylesPayloadSchema = z.object({
-  viewport: z.object({ x: z.number(), y: z.number(), zoom: z.number() }).optional(),
+export const DatastructureStylesSchema = z.object({
   nodePositions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
 })
+
+export type DatastructureStyles = z.infer<typeof DatastructureStylesSchema>
 
 export const DatastructureVersionSourceEnum = enumFromConst(DATASTRUCTURE_VERSION_SOURCE)
 
@@ -78,7 +75,7 @@ export const DatastructureVersionApiResponseSchema = z.object({
   // Versioned CORE URN of this version's model (DataStructure) artifact in Model Forge.
   modelUrn: z.string().nullable().optional(),
   model: z.record(z.string(), z.unknown()).nullable(),
-  styles: z.custom<DatastructureDiagram>().nullable(),
+  styles: z.record(z.string(), z.unknown()).nullable(),
   // Versioned CORE URNs of the published structures this version was built from. The import pins
   // the version, so a later version of a structure leaves this one untouched.
   importedStructureUrns: z.array(z.string()).nullable().optional(),
@@ -132,7 +129,7 @@ export const DatastructureVersionCreateSchema = z.object({
   dataStructureVersionStatus: DatastructureStatusEnum.optional(),
   modelName: z.string().trim().nullable().optional(),
   model: z.record(z.string(), z.unknown()).nullable().optional(),
-  styles: z.custom<DatastructureDiagram>().nullable().optional(),
+  styles: DatastructureStylesSchema.nullable().optional(),
   importedStructureUrns: z.array(z.string()).nullable().optional(),
 })
 
