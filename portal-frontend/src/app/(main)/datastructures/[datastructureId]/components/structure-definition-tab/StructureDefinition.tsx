@@ -10,6 +10,7 @@ import {
   type Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
   DatastructureVersionFormAvailableSchema,
+  VERSION_INCREMENTS,
 } from '@/types/datastructures'
 
 import type { DatastructureVersionActions } from '../../../hooks/useDatastructureVersionActions'
@@ -34,6 +35,11 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
 
   const versionNumberOf = (versionId: string) =>
     summaryOf(versionId)?.version ?? loadedVersions[versionId]?.version ?? null
+
+  const handleStartEmptyVersion = () => {
+    const hasSavedVersions = datastructure.dataStructureVersions.length > 0
+    editor.startEmptyVersion(hasSavedVersions ? VERSION_INCREMENTS.MINOR : VERSION_INCREMENTS.MAJOR)
+  }
 
   const getRemoveAction = (versionId: string): RemoveTabAction | null => {
     if (isPageReadOnly) return null
@@ -110,7 +116,7 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
         }
         activeSessionState={activeSessionState}
         onRetry={() => void editor.retryActiveVersion()}
-        onStartEmptyVersion={isPageReadOnly || !editor.canStartEmpty ? undefined : editor.startEmptyVersion}
+        onStartEmptyVersion={isPageReadOnly || !editor.canStartEmpty ? undefined : handleStartEmptyVersion}
         getRemoveAction={getRemoveAction}
       />
       <InfoModal

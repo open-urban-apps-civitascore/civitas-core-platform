@@ -1573,7 +1573,9 @@
       "versionNotSaved": "{version} kann nicht gespeichert werden: {reason}",
       "modelRootMissingError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil ihr gespeichertes Modell keine Wurzelklasse hat. Markieren Sie die Wurzelklasse im Diagramm, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
       "modelMemberUnreachableError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil diese Klassen nicht mit der Wurzelklasse verbunden sind: {names}. Verbinden Sie sie mit der Wurzelklasse oder entfernen Sie sie, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
-      "inUseError": "Diese Version wird noch von einer Datenquelle oder einem Datenspeicher verwendet."
+      "inUseError": "Diese Version wird noch von einer Datenquelle oder einem Datenspeicher verwendet.",
+      "versionNumberTaken": "Die Versionsnummer wurde gerade vergeben. Bitte erneut speichern.",
+      "registryUnavailable": "Die Modellverwaltung ist nicht erreichbar. Bitte später erneut speichern."
     },
     "infoModal": {
       "title": "Version kann nicht gelöscht werden",

@@ -34,6 +34,7 @@ import {
   mapDatastructureVersionFormToApiData,
   parseDatastructureVersionFormData,
   sortVersionsDesc,
+  versionCreationErrorMessage,
   versionLabel,
   versionStatusChangeErrorMessage,
 } from './datastructures'
@@ -1020,6 +1021,26 @@ describe('versionStatusChangeErrorMessage', () => {
     ['for any other reason', new Error('request failed'), 'errors.statusChangeError'],
   ])('explains a status change that failed %s', (_case, error, message) => {
     expect(versionStatusChangeErrorMessage(error, tVersions, tCommon)).toBe(message)
+  })
+})
+
+describe('versionCreationErrorMessage', () => {
+  const translate = (key: string) => key
+
+  it.each([
+    [
+      'its number was just taken',
+      mockApiError(409, 'Version 2.1.0 already exists', 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION'),
+      'errors.versionNumberTaken',
+    ],
+    [
+      'the model registry cannot be reached',
+      mockApiError(503, 'The model registry is currently unavailable', 'urn:civitas:error:REGISTRY_UNAVAILABLE'),
+      'errors.registryUnavailable',
+    ],
+    ['of any other reason', new Error('request failed'), 'errors.creationError'],
+  ])('explains a creation that failed because %s', (_case, error, message) => {
+    expect(versionCreationErrorMessage(error, translate)).toBe(message)
   })
 })
 

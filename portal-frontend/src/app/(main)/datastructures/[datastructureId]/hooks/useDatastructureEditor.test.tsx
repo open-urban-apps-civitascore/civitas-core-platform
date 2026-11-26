@@ -16,6 +16,7 @@ import {
   type DatastructureType,
   type DatastructureVersion,
   type DatastructureVersionSummary,
+  type VersionIncrement,
 } from '@/types/datastructures'
 
 import { useDatastructureEditor } from './useDatastructureEditor'
@@ -353,7 +354,7 @@ describe('useDatastructureEditor', () => {
       const { result } = renderEditorHook(twoVersions)
       await waitFor(() => expect(versionInUrl()).toBe('v2'))
 
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion('MINOR'))
 
       await waitFor(() =>
         expect(result.current.isNewVersion(result.current.sessionManager.activeSessionId!)).toBe(true),
@@ -414,7 +415,7 @@ describe('useDatastructureEditor', () => {
 
     it('adds new versions as unloaded sessions by version number behind the new tabs', async () => {
       const { result, rerender } = await renderActiveLoaded()
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion('MINOR'))
       const newId = result.current.sessionManager.activeSessionId
 
       refresh(rerender, [
@@ -471,7 +472,7 @@ describe('useDatastructureEditor', () => {
 
     it('keeps a just created version until the version list contains it and removes it once it is deleted', async () => {
       const { result, rerender } = await renderActiveLoaded()
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion('MINOR'))
       await act(async () => {
         await result.current.saveAllVersions()
       })
@@ -645,7 +646,7 @@ describe('useDatastructureEditor', () => {
     it('starts an empty version as an unsaved new draft on the left and activates it', async () => {
       const { result } = await renderLoaded()
 
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion('MINOR'))
 
       const [newSession] = result.current.sessionManager.sessions
       expect(result.current.sessionManager.sessions).toHaveLength(3)
@@ -662,7 +663,7 @@ describe('useDatastructureEditor', () => {
 
     it('removes only unsaved new tabs with their metadata and activates the neighbour', async () => {
       const { result } = await renderLoaded()
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion('MINOR'))
       const newId = result.current.sessionManager.activeSessionId!
       act(() => result.current.setDescription(newId, 'New'))
 
@@ -682,14 +683,14 @@ describe('useDatastructureEditor', () => {
       const { result } = await renderLoaded()
       const labels = () => result.current.sessionManager.sessions.map(({ name }) => name)
 
-      act(() => result.current.startEmptyVersion())
-      act(() => result.current.startEmptyVersion())
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion('MINOR'))
+      act(() => result.current.startEmptyVersion('MINOR'))
+      act(() => result.current.startEmptyVersion('MINOR'))
       expect(labels().slice(0, 3)).toEqual([numberedNewVersionLabel(3), numberedNewVersionLabel(2), NEW_VERSION_LABEL])
 
       const firstNewId = result.current.sessionManager.sessions[2].id
       act(() => result.current.sessionManager.closeSession(firstNewId))
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion('MINOR'))
 
       expect(labels().slice(0, 3)).toEqual([NEW_VERSION_LABEL, numberedNewVersionLabel(3), numberedNewVersionLabel(2)])
     })
@@ -714,7 +715,7 @@ describe('useDatastructureEditor', () => {
     it('builds the form data of a new version without id and version number', async () => {
       const { result } = await renderLoaded()
 
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion('MINOR'))
 
       const newId = result.current.sessionManager.activeSessionId!
       expect(result.current.getVersionFormData(newId)).toMatchObject({ id: '', version: '' })
@@ -723,7 +724,7 @@ describe('useDatastructureEditor', () => {
     it('names the model of a new version after the data structure', async () => {
       const { result } = await renderLoaded()
 
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion('MINOR'))
 
       const newId = result.current.sessionManager.activeSessionId!
       expect(result.current.getVersionFormData(newId)?.modelName).toBe('School')
@@ -750,7 +751,7 @@ describe('useDatastructureEditor', () => {
       expect(flagsOf(result, 'draft')).toEqual({ isModelReadOnly: true, isStatusReadOnly: true })
       expect(result.current.isStandardVersion('draft')).toBe(true)
       expect(result.current.canStartEmpty).toBe(false)
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion('MINOR'))
       expect(result.current.sessionManager.sessions).toHaveLength(2)
     })
 
@@ -957,8 +958,9 @@ describe('useDatastructureEditor', () => {
     const startNewVersion = (
       result: HookResult,
       status: DatastructureVersion['dataStructureVersionStatus'] = DATASTRUCTURE_STATUS_TYPES.DRAFT,
+      versionIncrement: VersionIncrement = 'MINOR',
     ) => {
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion(versionIncrement))
       const newId = result.current.sessionManager.activeSessionId!
       replaceDiagram(result, newId, ['First'])
       act(() => {
@@ -975,7 +977,11 @@ describe('useDatastructureEditor', () => {
       expect(await save(result)).toBe(true)
 
       expect(saveRequests()).toEqual([`POST /datastructures/${DATASTRUCTURE_ID}/versions`])
-      expect(saveRequest.mock.calls[0][0].data).toMatchObject({ description: 'New' })
+      expect(saveRequest.mock.calls[0][0].data).toMatchObject({
+        description: 'New',
+        versionIncrement: 'MINOR',
+        model: expect.objectContaining({ $ref: '#/$defs/First' }),
+      })
       expect(saveRequest.mock.calls[0][0].data).not.toHaveProperty('id')
       const [savedSession] = result.current.sessionManager.sessions
       expect(savedSession).toMatchObject({ id: SERVER_ID, name: 'Version 9.0.0', isLoaded: true, isDirty: false })
@@ -1054,6 +1060,53 @@ describe('useDatastructureEditor', () => {
       saveRequest.mock.calls.forEach(([request]) =>
         expect(request.data).not.toHaveProperty('dataStructureVersionStatus'),
       )
+    })
+
+    it('sends the increment a new tab was started with', async () => {
+      const { result } = await renderBothLoaded()
+      startNewVersion(result, DATASTRUCTURE_STATUS_TYPES.DRAFT, 'MAJOR')
+
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequest.mock.calls[0][0].data).toMatchObject({ versionIncrement: 'MAJOR' })
+    })
+
+    it.each([
+      [
+        'its number was just taken',
+        mockApiError(409, 'Version 2.1.0 already exists', 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION'),
+        'errors.versionNumberTaken',
+      ],
+      [
+        'the model registry cannot be reached',
+        mockApiError(503, 'The model registry is currently unavailable', 'urn:civitas:error:REGISTRY_UNAVAILABLE'),
+        'errors.registryUnavailable',
+      ],
+    ])('names the reason when a new version cannot be created because %s', async (_case, error, reason) => {
+      const { result } = await renderBothLoaded()
+      saveRequest.mockRejectedValueOnce(error)
+      const newId = startNewVersion(result)
+
+      expect(await save(result)).toBe(false)
+
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage(NEW_VERSION_LABEL, reason))
+      expect(result.current.isNewVersion(newId)).toBe(true)
+      expect(sessionOf(result, newId)?.isDirty).toBe(true)
+    })
+
+    it.each([
+      ['removed', (result: HookResult, versionId: string) => result.current.removeNewVersion(versionId)],
+      ['discarded', (result: HookResult) => result.current.resetAllVersions()],
+    ])('sends the increment of the next new tab after a new tab was %s', async (_case, discard) => {
+      const { result } = await renderBothLoaded()
+      const discardedId = startNewVersion(result, DATASTRUCTURE_STATUS_TYPES.DRAFT, 'MAJOR')
+      act(() => discard(result, discardedId))
+      startNewVersion(result, DATASTRUCTURE_STATUS_TYPES.DRAFT, 'MINOR')
+
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequests()).toEqual([`POST /datastructures/${DATASTRUCTURE_ID}/versions`])
+      expect(saveRequest.mock.calls[0][0].data).toMatchObject({ versionIncrement: 'MINOR' })
     })
 
     it('names a new version that cannot be created and keeps it unsaved', async () => {
@@ -1301,7 +1354,7 @@ describe('useDatastructureEditor', () => {
           datastructure: datastructureOf([summaryOf('v1', '1.1.0'), summaryOf('v2', '2.0.0')]),
         }),
       )
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion('MINOR'))
       queryClient.clear()
 
       act(() => result.current.resetAllVersions())
@@ -1330,7 +1383,7 @@ describe('useDatastructureEditor', () => {
 
     it('keeps a version created by the last save and discards its later changes', async () => {
       const { result } = await renderBothLoaded()
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion('MINOR'))
       const newId = result.current.sessionManager.activeSessionId!
       act(() => {
         result.current.sessionManager.updateSessionDiagram(newId, diagram('Model', [cls('First', 'First', [])], []))
@@ -1398,7 +1451,7 @@ describe('useDatastructureEditor', () => {
       act(() => {
         result.current.setDescription('v2', 'Changed')
         result.current.setStatus('v2', DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
-        result.current.startEmptyVersion()
+        result.current.startEmptyVersion('MINOR')
       })
 
       expect(result.current.getVersionMetadata('v2')).toEqual({
@@ -1413,7 +1466,7 @@ describe('useDatastructureEditor', () => {
       const { result, rerender } = renderEditorHook(twoVersions)
       await respond('v2')
       await waitFor(() => expect(result.current.isActiveSessionReady).toBe(true))
-      act(() => result.current.startEmptyVersion())
+      act(() => result.current.startEmptyVersion('MINOR'))
       const newId = result.current.sessionManager.activeSessionId!
       rerender({ isEnabled: true, datastructure: twoVersions, isSaveLocked: true })
 

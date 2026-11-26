@@ -170,8 +170,8 @@ describe('StructureDefinition', () => {
     vi.clearAllMocks()
     for (const versionId of Object.keys(pendingResponses)) delete pendingResponses[versionId]
     writeRequest.mockResolvedValue({ data: undefined })
-    vi.mocked(apiRequest).mockImplementation(({ endpoint, method }) => {
-      if (method !== 'GET') return writeRequest() as ReturnType<typeof apiRequest>
+    vi.mocked(apiRequest).mockImplementation(({ endpoint, method, data }) => {
+      if (method !== 'GET') return writeRequest({ method, endpoint, data }) as ReturnType<typeof apiRequest>
       const versionId = endpoint.split('/').at(-1)!
       return new Promise((resolve, reject) => {
         pendingResponses[versionId] = [
@@ -249,6 +249,28 @@ describe('StructureDefinition', () => {
     expect(screen.getByRole('button', { name: 'addClass' })).toBeEnabled()
   })
 
+  it.each([
+    ['with saved versions', twoVersions, 'MINOR'],
+    ['without saved versions', datastructureOf([]), 'MAJOR'],
+  ])('saves a version started empty %s as the next %s', async (_case, datastructure, versionIncrement) => {
+    renderStructureDefinition(datastructure)
+    await userEvent.click(await screen.findByTestId('newVersionButton'))
+    await userEvent.click(await screen.findByText('startEmpty'))
+    const newId = latestEditor.sessionManager.activeSessionId!
+    act(() =>
+      latestEditor.sessionManager.updateSessionDiagram(newId, diagram('Model', [cls('First', 'First', [])], [])),
+    )
+    writeRequest.mockResolvedValue({ data: { ...versionOf('server-1'), version: '1.0.0' } })
+
+    await act(async () => {
+      await latestEditor.saveAllVersions()
+    })
+
+    expect(writeRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'POST', data: expect.objectContaining({ versionIncrement }) }),
+    )
+  })
+
   // The bottom bar of a version that cannot be changed.
   const expectOnlyCollapsingEnabled = () => {
     for (const name of ['addClass', 'addEnumeration', 'import']) {
@@ -303,7 +325,7 @@ describe('StructureDefinition', () => {
     const download = vi.spyOn(diagramFileService, 'downloadDiagramFile').mockImplementation(() => {})
     renderStructureDefinition()
     await showLoadedVersion()
-    act(() => latestEditor.startEmptyVersion())
+    act(() => latestEditor.startEmptyVersion('MINOR'))
 
     await openTabMenu('Version 2.0.0')
     await userEvent.click(await screen.findByText('export.menuTitle'))
@@ -336,7 +358,7 @@ describe('StructureDefinition', () => {
   it('discards a new tab locally without a request and activates its neighbour', async () => {
     renderStructureDefinition()
     await showLoadedVersion()
-    act(() => latestEditor.startEmptyVersion())
+    act(() => latestEditor.startEmptyVersion('MINOR'))
 
     await openTabMenu('editor.newVersionTab')
     await userEvent.click(await screen.findByText('tabMenu.discardTitle'))
@@ -351,15 +373,15 @@ describe('StructureDefinition', () => {
   it('names the next new tab "New version" again after "New version" was discarded', async () => {
     renderStructureDefinition()
     await showLoadedVersion()
-    act(() => latestEditor.startEmptyVersion())
-    act(() => latestEditor.startEmptyVersion())
+    act(() => latestEditor.startEmptyVersion('MINOR'))
+    act(() => latestEditor.startEmptyVersion('MINOR'))
 
     await openTabMenu('editor.newVersionTab')
     await userEvent.click(await screen.findByText('tabMenu.discardTitle'))
     expect(lastDeletionRequest()).toMatchObject({ inUse: false, deleteLocally: expect.any(Function) })
     act(() => lastDeletionRequest().deleteLocally())
     await waitFor(() => expect(screen.queryByText('editor.newVersionTab')).not.toBeInTheDocument())
-    act(() => latestEditor.startEmptyVersion())
+    act(() => latestEditor.startEmptyVersion('MINOR'))
 
     expect(await screen.findByText('editor.newVersionTab')).toBeInTheDocument()
   })
@@ -367,7 +389,7 @@ describe('StructureDefinition', () => {
   it('offers discard for a new tab also without the delete permission', async () => {
     renderStructureDefinition(twoVersions, { canDelete: false })
     await showLoadedVersion()
-    act(() => latestEditor.startEmptyVersion())
+    act(() => latestEditor.startEmptyVersion('MINOR'))
 
     await openTabMenu('editor.newVersionTab')
 
@@ -391,7 +413,7 @@ describe('StructureDefinition', () => {
   it('offers no delete for a version created by the last save that the list does not contain yet', async () => {
     renderStructureDefinition()
     await showLoadedVersion()
-    act(() => latestEditor.startEmptyVersion())
+    act(() => latestEditor.startEmptyVersion('MINOR'))
     const newId = latestEditor.sessionManager.activeSessionId!
     act(() =>
       latestEditor.sessionManager.updateSessionDiagram(newId, diagram('Model', [cls('First', 'First', [])], [])),

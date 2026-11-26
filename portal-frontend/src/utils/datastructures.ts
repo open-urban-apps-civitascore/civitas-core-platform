@@ -32,7 +32,13 @@ import {
   DatastructureVersionSummary,
 } from '@/types/datastructures'
 import { logicalUrnOf } from '@/utils/coreUrn'
-import { isModelRootMissingError, isResourceInUseError, unreachableModelMembers } from '@/utils/errors'
+import {
+  isModelRootMissingError,
+  isRegistryUnavailableError,
+  isResourceInUseError,
+  isUniqueConstraintViolationError,
+  unreachableModelMembers,
+} from '@/utils/errors'
 
 export const mapDatastructureApiToFormData = (datastructure: Datastructure): DatastructureFormData => ({
   id: datastructure.id,
@@ -210,6 +216,12 @@ export const versionStatusChangeErrorMessage = (
     return tVersions('errors.modelMemberUnreachableError', { names: unreachableMembers.join(', ') })
   }
   return tCommon('errors.statusChangeError')
+}
+
+export const versionCreationErrorMessage = (error: unknown, tVersions: Translate): string => {
+  if (isUniqueConstraintViolationError(error)) return tVersions('errors.versionNumberTaken')
+  if (isRegistryUnavailableError(error)) return tVersions('errors.registryUnavailable')
+  return tVersions('errors.creationError')
 }
 
 export const getDatastructureVersionHref = (datastructureId: string, versionId: string): string => {

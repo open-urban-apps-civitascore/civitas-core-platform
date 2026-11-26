@@ -15,11 +15,13 @@ import {
   isNotFoundError,
   isPermissionsError,
   isPipelineClosureInvalidError,
+  isRegistryUnavailableError,
   isResourceInUseError,
   isSagaInFlightError,
   isStoredSecretRefusedError,
   isTableNameConflictError,
   isUnconfirmedDataLossError,
+  isUniqueConstraintViolationError,
   ngsiLdCoreTermEntityType,
   ngsiLdEntityTypeOfVersionConflict,
   toConnectionTestProblem,
@@ -490,6 +492,39 @@ describe('unconfirmedRemoval', () => {
     })
     expect(unconfirmedRemoval(error)).toBeNull()
     expect(unconfirmedRemoval(new Error('plain error'))).toBeNull()
+  })
+})
+
+const UNIQUE_CONSTRAINT_VIOLATION = 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION'
+const REGISTRY_UNAVAILABLE = 'urn:civitas:error:REGISTRY_UNAVAILABLE'
+
+describe('isUniqueConstraintViolationError', () => {
+  it('returns true for a 409 unique constraint violation', () => {
+    const error = mockApiError(409, 'Version 2.1.0 already exists', UNIQUE_CONSTRAINT_VIOLATION)
+    expect(isUniqueConstraintViolationError(error)).toBe(true)
+  })
+
+  it.each([
+    ['a 409 error with a different type', mockApiError(409, 'still referenced', RESOURCE_IN_USE)],
+    ['another status', mockApiError(400, 'Version 2.1.0 already exists', UNIQUE_CONSTRAINT_VIOLATION)],
+    ['an error without a response', new Error('request failed')],
+  ])('returns false for %s', (_case, error) => {
+    expect(isUniqueConstraintViolationError(error)).toBe(false)
+  })
+})
+
+describe('isRegistryUnavailableError', () => {
+  it('returns true for a 503 registry unavailable error', () => {
+    const error = mockApiError(503, 'The model registry is currently unavailable', REGISTRY_UNAVAILABLE)
+    expect(isRegistryUnavailableError(error)).toBe(true)
+  })
+
+  it.each([
+    ['a 503 error with a different type', mockApiError(503, 'Unavailable', 'urn:civitas:error:SOME_OTHER_ERROR')],
+    ['another status', mockApiError(500, 'The model registry is currently unavailable', REGISTRY_UNAVAILABLE)],
+    ['an error without a response', new Error('request failed')],
+  ])('returns false for %s', (_case, error) => {
+    expect(isRegistryUnavailableError(error)).toBe(false)
   })
 })
 

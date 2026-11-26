@@ -36,6 +36,16 @@ export const DatastructureTypeEnum = enumFromConst(DATASTRUCTURE_TYPES)
 
 export type DatastructureType = (typeof DATASTRUCTURE_TYPES)[keyof typeof DATASTRUCTURE_TYPES]
 
+export const VERSION_INCREMENTS = {
+  MAJOR: 'MAJOR',
+  MINOR: 'MINOR',
+} as const
+
+export type VersionIncrement = (typeof VERSION_INCREMENTS)[keyof typeof VERSION_INCREMENTS]
+
+export const isVersionIncrement = (value: string): value is VersionIncrement =>
+  Object.values<string>(VERSION_INCREMENTS).includes(value)
+
 export const DatastructureStylesSchema = z.object({
   nodePositions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
 })
@@ -108,7 +118,7 @@ export const DatastructureVersionFormAvailableSchema = DatastructureVersionFormD
   edges: z.array(z.custom<DatastructureEdge>()),
 })
 
-export const DatastructureVersionCreateSchema = z.object({
+export const DatastructureVersionUpdateSchema = z.object({
   description: z
     .string()
     .trim()
@@ -120,13 +130,18 @@ export const DatastructureVersionCreateSchema = z.object({
   importedStructureUrns: z.array(z.string()).nullable().optional(),
 })
 
+export const DatastructureVersionCreateSchema = DatastructureVersionUpdateSchema.extend({
+  versionIncrement: z.enum([VERSION_INCREMENTS.MAJOR, VERSION_INCREMENTS.MINOR]),
+})
+
 export type DatastructureVersion = z.infer<typeof DatastructureVersionApiResponseSchema>
 export type DatastructureVersionSummary = z.infer<typeof DatastructureVersionSummaryApiResponseSchema>
 
 export type DatastructureVersionFormData = z.infer<typeof DatastructureVersionFormDraftSchema>
+export type DatastructureVersionUpdateData = z.infer<typeof DatastructureVersionUpdateSchema>
 export type DatastructureVersionCreateData = z.infer<typeof DatastructureVersionCreateSchema>
-export type DatastructureVersionPutData = DatastructureVersionCreateData & WithId
-export type DatastructureVersionPatchData = Partial<DatastructureVersionCreateData>
+export type DatastructureVersionPutData = DatastructureVersionUpdateData & WithId
+export type DatastructureVersionPatchData = Partial<DatastructureVersionUpdateData>
 
 // DATASTRUCTURE TYPES
 
