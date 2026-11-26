@@ -59,7 +59,7 @@
 
 | Env Var | Default | Description |
 |---|---|---|
-| `NODE_ENV` | `production` (in Dockerfile) | Standard Node.js environment flag. Controls: Pino log transport (pretty-print in `development`, JSON in `production`); CSP policy strictness in middleware. |
+| `NODE_ENV` | `production` (in Dockerfile) | Standard Node.js environment flag. Controls: Pino log transport (pretty-print in `development`, JSON in `production`); CSP policy strictness in the proxy (`src/proxy.ts`). |
 | `PORT` | `80` (in Dockerfile) | Port Next.js listens on inside the container. |
 
 ---
