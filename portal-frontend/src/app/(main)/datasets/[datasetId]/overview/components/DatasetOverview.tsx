@@ -8,6 +8,7 @@ import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 
 import {
+  useMoveDataset,
   usePatchDataset,
   useReleaseDataset,
   useStageDataset,
@@ -28,11 +29,13 @@ import { PageHeader } from '@/components/page-header/PageHeader'
 import { BasicTooltip } from '@/components/tooltip/Tooltip'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Form, FormControl, FormField, FormItem, FormLabel } from '@/components/ui/form'
-import { useDatasetPermissions } from '@/hooks/use-dataset-permissions'
+import { hasScopedDatasetPermission, useDatasetPermissions } from '@/hooks/use-dataset-permissions'
 import { useError } from '@/hooks/use-error'
+import { usePermissions } from '@/hooks/use-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { cn } from '@/lib/utils'
 import { SelectOption } from '@/types/common'
+import { PERMISSION_NAMES } from '@/types/currentUser'
 import {
   CompletionStepData,
   Dataset,
@@ -45,7 +48,14 @@ import {
   DatasetUpdateApiSchema,
 } from '@/types/datasets'
 import { API_STANDARDS } from '@/types/namedApis'
-import { isDatapoolScopeViolationError, isPipelineClosureInvalidError, isSagaInFlightError } from '@/utils/errors'
+import {
+  isDatapoolScopeViolationError,
+  isDatasetPoolChangedError,
+  isNotFoundError,
+  isPermissionsError,
+  isPipelineClosureInvalidError,
+  isSagaInFlightError,
+} from '@/utils/errors'
 import { pickDirtyValues } from '@/utils/form'
 
 import { mapDatasetToFormData } from '../../../utils/mappers'
@@ -68,6 +78,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
 
   const router = useRouter()
   const { handleFormValidationError } = useError()
+  const { hasScopedPermission } = usePermissions()
 
   const serverStatus = dataset.dataSetStatus ?? DATASET_STATUS_TYPES.DRAFT
   const [dataSetStatus, setDataSetStatus] = useState<DatasetStatusTypes>(serverStatus)
@@ -86,11 +97,13 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   const pipelineList = pipelines ?? []
   const namedApiList = namedApis ?? []
 
-  const [isReadOnly, setIsReadOnly] = useState(mode !== 'edit' || !canEditMetadata)
+  const [isEditing, setIsEditing] = useState(mode === 'edit')
+  const isFormReadOnly = !isEditing || !canEditMetadata
   const [isExitModalOpen, setIsExitModalOpen] = useState(false)
   const [isReleaseBlockedModalOpen, setIsReleaseBlockedModalOpen] = useState(false)
 
   const updateDataset = usePatchDataset()
+  const moveDataset = useMoveDataset()
   const updateReadyMeta = useUpdateReadyDatasetMeta()
   const updateReleasedMeta = useUpdateReleasedDatasetMeta()
   const stageDataset = useStageDataset()
@@ -100,6 +113,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
 
   const isLoading =
     updateDataset.isPending ||
+    moveDataset.isPending ||
     updateReadyMeta.isPending ||
     updateReleasedMeta.isPending ||
     stageDataset.isPending ||
@@ -175,9 +189,41 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
     return transitions[`${oldStatus}->${newStatus}`] ?? []
   }
 
+  const showMoveError = (error: unknown) => {
+    if (isPermissionsError(error)) {
+      toast.error(t('messages.moveForbidden'))
+    } else if (isNotFoundError(error)) {
+      toast.error(t('messages.moveTargetNotFound'))
+    } else if (isDatasetPoolChangedError(error)) {
+      toast.error(t('messages.poolChangedError'))
+    } else if (isSagaInFlightError(error)) {
+      toast.error(t('messages.sagaInFlightError'))
+    } else if (isDatapoolScopeViolationError(error)) {
+      toast.error(t('messages.datasourceScopeViolation'))
+    } else {
+      toast.error(t('messages.moveError'))
+    }
+  }
+
+  // In the new Data pool the user may lack read access.
+  const reloadAfterMove = (movedDataset: Dataset | undefined) => {
+    if (hasScopedDatasetPermission(hasScopedPermission, PERMISSION_NAMES.DATASET_READ, movedDataset)) {
+      router.refresh()
+    } else {
+      router.push('/datasets')
+    }
+  }
+
   const handleSaveAndTransition = async (formData: DatasetFormDraft) => {
+    const oldPoolId = dataset.datapool?.id ?? null
+    const newPoolId = formData.datapoolId ?? null
+    const hasPoolChanged = newPoolId !== oldPoolId
+    let movedDataset: Dataset | undefined
+    let hasMoved = false
+
     try {
-      // Step 1: Save form data if dirty
+      // Step 1: Validate the form data and prepare the save of the changed fields
+      let saveFields: (() => Promise<unknown>) | undefined
       if (form.formState.isDirty) {
         const { dirtyFields } = form.formState
         const valuesForValidation = { ...formData, id: dataset.id }
@@ -190,23 +236,65 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
           return false
         }
 
-        const fieldsToUpdate = pickDirtyValues(parsed.data, dirtyFields)
-        const updateData: DatasetUpdateApiData = {
-          id: dataset.id,
-          name: formData.name,
-          ...fieldsToUpdate,
-        }
+        if (Object.keys(dirtyFields).some(key => key !== 'datapoolId')) {
+          const fieldsToUpdate = pickDirtyValues(parsed.data, dirtyFields)
+          const updateData: DatasetUpdateApiData = {
+            id: dataset.id,
+            name: formData.name,
+            ...fieldsToUpdate,
+          }
 
-        if (isServerDraftState) {
-          await updateDataset.mutateAsync(updateData)
-        } else if (isServerReadyState) {
-          await updateReadyMeta.mutateAsync({ ...parsed.data, id: dataset.id })
-        } else {
-          await updateReleasedMeta.mutateAsync({ ...parsed.data, id: dataset.id })
+          saveFields = () => {
+            if (isServerDraftState) return updateDataset.mutateAsync(updateData)
+            if (isServerReadyState) return updateReadyMeta.mutateAsync({ ...parsed.data, id: dataset.id })
+            return updateReleasedMeta.mutateAsync({ ...parsed.data, id: dataset.id })
+          }
         }
       }
 
-      // Step 2: Execute status transitions
+      // Step 2: Move to the selected Data pool. The move comes first: saving the fields of a published Dataset starts
+      // a saga, and a move is refused while a saga runs.
+      if (hasPoolChanged) {
+        try {
+          const { data } = await moveDataset.mutateAsync({ id: dataset.id, datapoolId: newPoolId })
+          hasMoved = true
+          movedDataset = data
+          toast.success(t('messages.moveSuccess'))
+        } catch (moveError) {
+          showMoveError(moveError)
+          // A running saga blocks the field save too. Nothing was saved, so the changed fields stay in the form.
+          if (isSagaInFlightError(moveError)) {
+            form.resetField('datapoolId')
+            return false
+          }
+          // Nothing changed for the user, so the changed fields are still saved
+          if (saveFields) {
+            await saveFields()
+            toast.success(t('messages.updateSuccess'))
+          }
+          form.reset({ ...formData, datapoolId: oldPoolId })
+          router.refresh()
+          return false
+        }
+      }
+
+      // Step 3: Save the changed fields. After a move this fails when the move took the right to edit away.
+      if (saveFields) {
+        try {
+          await saveFields()
+        } catch (saveError) {
+          if (!hasMoved || isPipelineClosureInvalidError(saveError)) throw saveError
+          reloadAfterMove(movedDataset)
+          toast.error(
+            isPermissionsError(saveError)
+              ? t('messages.changesNotSavedAfterMoveForbidden')
+              : t('messages.changesNotSavedAfterMove'),
+          )
+          return false
+        }
+      }
+
+      // Step 4: Execute status transitions
       const steps = getTransitionSteps(serverStatus, dataSetStatus)
       for (const step of steps) {
         await step(dataset.id)
@@ -223,17 +311,26 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
           'AVAILABLE->DRAFT': t('messages.unstageSuccess'),
         }
         toast.success(messageMap[`${serverStatus}->${dataSetStatus}`] ?? t('messages.updateSuccess'))
-      } else {
+      } else if (saveFields) {
         toast.success(t('messages.updateSuccess'))
       }
 
       form.reset(formData)
-      router.refresh()
+      if (hasMoved) {
+        reloadAfterMove(movedDataset)
+      } else {
+        router.refresh()
+      }
       return true
     } catch (error) {
-      if (isPipelineClosureInvalidError(error)) {
-        setDataSetStatus(serverStatus)
+      const isClosureInvalid = isPipelineClosureInvalidError(error)
+      if (hasMoved) {
+        reloadAfterMove(movedDataset)
+      } else if (isClosureInvalid) {
         router.refresh()
+      }
+      if (isClosureInvalid) {
+        setDataSetStatus(serverStatus)
         setIsReleaseBlockedModalOpen(true)
       } else if (isDatapoolScopeViolationError(error)) {
         toast.error(t('messages.datasourceScopeViolation'))
@@ -273,7 +370,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
     if (hasUnsavedChanges) {
       setIsExitModalOpen(true)
     } else {
-      setIsReadOnly(true)
+      setIsEditing(false)
       setDataSetStatus(serverStatus)
     }
   }
@@ -282,7 +379,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
     setIsExitModalOpen(false)
     form.reset(mapDatasetToFormData(dataset))
     setDataSetStatus(serverStatus)
-    setIsReadOnly(true)
+    setIsEditing(false)
   }
 
   const handleSaveAndExit = () => {
@@ -290,7 +387,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
     if (hasOnlyStatusChanges) {
       void handleSaveAndTransition(form.getValues() as DatasetFormDraft).then(isSaved => {
         setIsExitModalOpen(false)
-        if (isSaved) setIsReadOnly(true)
+        if (isSaved) setIsEditing(false)
       })
       return
     }
@@ -298,7 +395,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
     void form.handleSubmit(data => {
       void handleSaveAndTransition(data as DatasetFormDraft).then(isSaved => {
         setIsExitModalOpen(false)
-        if (isSaved) setIsReadOnly(true)
+        if (isSaved) setIsEditing(false)
       })
     })()
   }
@@ -347,7 +444,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
       title: t('overview.completion.accessManagement.title'),
       buttons: [
         {
-          text: isReadOnly
+          text: isFormReadOnly
             ? t('overview.completion.accessManagement.button.readOnly')
             : t('overview.completion.accessManagement.button.editable'),
           routeParam: 'access-management',
@@ -377,7 +474,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
                       {t('overview.completion.accessManagement.openDataAccess')}
                     </FormLabel>
                     <FormControl>
-                      <Checkbox checked={field.value} onCheckedChange={field.onChange} disabled={isReadOnly} />
+                      <Checkbox checked={field.value} onCheckedChange={field.onChange} disabled={isFormReadOnly} />
                     </FormControl>
                   </FormItem>
                 </BasicTooltip>
@@ -406,8 +503,8 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
         handleExit()
       }}
       hasCard={false}
-      isReadOnly={isReadOnly}
-      onEditClick={() => setIsReadOnly(false)}
+      isReadOnly={isFormReadOnly}
+      onEditClick={() => setIsEditing(true)}
       canEdit={canEditMetadata}
       cancelButtonTitle={tCommon('actions.exit')}
     />
@@ -421,7 +518,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
     <PageContainer testId={testId} headerType="onlyTitle" className="overflow-auto">
       <PageHeader title={dataset.name} customElement={customElementEditMode} />
 
-      <PageBackground className="overflow-y-auto" hasBackground={!isReadOnly}>
+      <PageBackground className="overflow-y-auto" hasBackground={!isFormReadOnly}>
         <Form {...form}>
           <form
             id="dataset-form"
@@ -433,9 +530,10 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
             <ContentCard className={cn('h-auto')} footerElement={<FooterElement areAllFieldsRequired />}>
               <BaseInfoForm
                 form={form}
-                isReadOnly={isReadOnly}
+                isReadOnly={isFormReadOnly}
                 isLoading={isLoading}
                 datapoolOptions={datapoolOptions}
+                dataset={dataset}
               />
             </ContentCard>
 

@@ -46,20 +46,31 @@ vi.mock('@/hooks/use-permissions', () => ({
   usePermissions: vi.fn(),
 }))
 
-const mockCanReadDatapools = (canRead: boolean) => {
+interface CreateRights {
+  createInPools?: string[]
+  canCreateWithoutPool?: boolean
+}
+
+const mockCanReadDatapools = (canRead: boolean, rights: CreateRights = {}) => {
+  const { createInPools = [], canCreateWithoutPool = false } = rights
   vi.mocked(usePermissions).mockReturnValue({
     hasPermission: vi.fn().mockReturnValue(canRead),
-    hasPermissionInScope: vi.fn(),
+    hasPermissionInScope: vi.fn().mockReturnValue(canCreateWithoutPool),
     hasAnyPermission: vi.fn(),
-    hasScopedPermission: vi.fn(),
+    hasScopedPermission: vi.fn((_permission, _scopeType, scopeId) => createInPools.includes(scopeId)),
   })
 }
 
-const setup = () => {
+const POOL_OPTIONS = [
+  { value: 'dp-1', label: 'Datapool 1' },
+  { value: 'dp-2', label: 'Datapool 2' },
+]
+
+const setup = (datapoolOptions?: { value: string; label: string }[]) => {
   const client = new QueryClient()
   return render(
     <QueryClientProvider client={client}>
-      <DatasetCreateForm />
+      <DatasetCreateForm datapoolOptions={datapoolOptions} />
     </QueryClientProvider>,
   )
 }
@@ -69,7 +80,7 @@ describe('DatasetCreateForm', () => {
     vi.clearAllMocks()
     mockSearchParams = new URLSearchParams('page=1')
     mockMutateAsync.mockResolvedValue({ data: { id: 'test-id-123' } })
-    mockCanReadDatapools(true)
+    mockCanReadDatapools(true, { canCreateWithoutPool: true })
   })
 
   test('renders the form with correct elements', () => {
@@ -177,7 +188,56 @@ describe('DatasetCreateForm', () => {
       expect(within(trigger).getByText('info.notAvailable')).toBeInTheDocument()
     })
 
+    test('lists only the pools the user may create datasets in', () => {
+      mockCanReadDatapools(true, { createInPools: ['dp-2'] })
+      setup(POOL_OPTIONS)
+      fireEvent.click(screen.getByRole('combobox'))
+      const list = within(screen.getByTestId('datapoolIdSelectContent'))
+      expect(list.getByText('Datapool 2')).toBeInTheDocument()
+      expect(list.queryByText('Datapool 1')).not.toBeInTheDocument()
+    })
+
+    test('enables the "no pool" item with a tenant-wide DATASET_CREATE', () => {
+      mockCanReadDatapools(true, { createInPools: ['dp-1'], canCreateWithoutPool: true })
+      setup(POOL_OPTIONS)
+      fireEvent.click(screen.getByRole('combobox'))
+      expect(screen.getByTestId('datapoolIdSelectItemPlaceholder')).not.toHaveAttribute('aria-disabled', 'true')
+    })
+
+    test('disables the "no pool" item without a tenant-wide DATASET_CREATE', () => {
+      mockCanReadDatapools(true, { createInPools: ['dp-1'], canCreateWithoutPool: false })
+      setup(POOL_OPTIONS)
+      fireEvent.click(screen.getByRole('combobox'))
+      expect(screen.getByTestId('datapoolIdSelectItemPlaceholder')).toHaveAttribute('aria-disabled', 'true')
+    })
+
+    test('does not submit without a pool when the user may not create a dataset without one', async () => {
+      mockCanReadDatapools(true, { createInPools: ['dp-1'], canCreateWithoutPool: false })
+      setup(POOL_OPTIONS)
+      fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Test Dataset' } })
+      fireEvent.change(screen.getByTestId('descriptionTextArea'), { target: { value: 'A description' } })
+      fireEvent.click(screen.getByRole('button', { name: 'actions.saveAndContinue' }))
+
+      await waitFor(() => {
+        expect(screen.getByText('common.errors.required')).toBeInTheDocument()
+      })
+      expect(mockMutateAsync).not.toHaveBeenCalled()
+    })
+
+    test('submits without a pool when the user may create a dataset without one', async () => {
+      mockCanReadDatapools(true, { createInPools: ['dp-1'], canCreateWithoutPool: true })
+      setup(POOL_OPTIONS)
+      fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Test Dataset' } })
+      fireEvent.change(screen.getByTestId('descriptionTextArea'), { target: { value: 'A description' } })
+      fireEvent.click(screen.getByRole('button', { name: 'actions.saveAndContinue' }))
+
+      await waitFor(() => {
+        expect(mockMutateAsync).toHaveBeenCalledWith({ name: 'Test Dataset', description: 'A description' })
+      })
+    })
+
     test('prefills the datapool select with the datapoolId from URL params', () => {
+      mockCanReadDatapools(true, { createInPools: ['dp-42'] })
       mockSearchParams = new URLSearchParams('datapoolId=dp-42&source=datapools')
       const client = new QueryClient()
       render(

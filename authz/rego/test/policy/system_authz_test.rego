@@ -16,6 +16,10 @@ test_allows_decision_query if {
 	authz.allow with input as req("POST", decision_path, {})
 }
 
+test_allows_ngsild_decision_query if {
+	authz.allow with input as req("POST", ["v1", "data", "civitas", "ngsild", "decision"], {})
+}
+
 test_allows_health if {
 	authz.allow with input as req("GET", ["health"], {})
 }

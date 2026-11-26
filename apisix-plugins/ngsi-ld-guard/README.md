@@ -157,7 +157,7 @@ apisix/plugins/ngsi-ld-guard/rules.lua
 
 ### Docker / dev environment
 
-Mount this folder and add it to the Lua path and to the plugin list in
+Mount the plugin files and add them to the Lua path and to the plugin list in
 `config.yaml` (as `dev-environment/apisix` does):
 
 ```yaml
@@ -170,7 +170,8 @@ plugins:
 
 ```yaml
 volumes:
-  - ../../apisix-plugins/ngsi-ld-guard:/opt/civitas-plugins:ro
+  - ../../apisix-plugins/ngsi-ld-guard/apisix/plugins/ngsi-ld-guard.lua:/opt/civitas-plugins/apisix/plugins/ngsi-ld-guard.lua:ro
+  - ../../apisix-plugins/ngsi-ld-guard/apisix/plugins/ngsi-ld-guard:/opt/civitas-plugins/apisix/plugins/ngsi-ld-guard:ro
 ```
 
 `plugins` replaces the default list: keep all plugins that are already in use.

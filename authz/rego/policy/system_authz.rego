@@ -1,7 +1,7 @@
 # OPA API Authorization
 #
 # OPA runs with --authorization=basic and asks this policy before it serves any request to its own REST API.
-# Only the gateway's decision query and the health check are allowed.
+# Only the decision queries of the gateway and the health check are allowed.
 # Every write to policies or data, and every other read, gets 401 (TR-03187 AR-1, AR-23, DH-3, W-20).
 #
 # Policies and data load only from the files in the image at startup.
@@ -15,9 +15,10 @@ import rego.v1
 default allow := false
 
 # Documents a caller may query with POST /v1/data/<path>.
-decision_paths := {["civitas", "authz", "decision"]}
+# The opa plugin asks civitas/authz/decision, the ngsi-ld-guard plugin civitas/ngsild/decision.
+decision_paths := {["civitas", "authz", "decision"], ["civitas", "ngsild", "decision"]}
 
-# The decision query of the APISIX opa plugin.
+# The decision queries of the APISIX opa and ngsi-ld-guard plugins.
 # Query parameters such as explain, instrument or metrics return evaluation details and are refused.
 allow if {
 	input.method == "POST"

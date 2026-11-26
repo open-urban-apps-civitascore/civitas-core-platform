@@ -24,8 +24,10 @@ package civitas.authz
 
 import rego.v1
 
+import data.civitas.authz.facts_rules
 import data.civitas.authz.open_data
 import data.civitas.authz.permission_eval
+import data.civitas.authz.request_facts
 import data.civitas.authz.resource_mapping
 import data.civitas.authz.user_context_fetcher
 
@@ -161,7 +163,10 @@ evaluate_request := result if {
 # Is a separate case for more specific error message.
 # Guarded against the open-data grant: an unauthorized read of an open dataset
 # must be allowed by rule 0, not denied here.
-evaluate_request := {"allow": false, "reason": "permission_denied", "required_permissions": permission_eval.required_permissions, "status_code": deny_status} if {
+evaluate_request := object.union(
+	{"allow": false, "reason": "permission_denied", "required_permissions": permission_eval.required_permissions, "status_code": deny_status},
+	facts_diagnosis,
+) if {
 	permission_eval.is_known_endpoint
 	not permission_eval.is_null_permission_endpoint
 	has_user_context
@@ -178,6 +183,21 @@ evaluate_request := {"allow": false, "reason": "unknown_backend", "status_code":
 evaluate_request := {"allow": false, "reason": "unknown_endpoint", "status_code": deny_status} if {
 	resource_mapping.backend != "unknown"
 	not permission_eval.is_known_endpoint
+}
+
+# Gateway status of the facts on an endpoint with a facts rule, for the decision log only (the
+# client gets `reason` alone): missing when the header is absent or cannot be decoded, unreadable
+# when it has no status. Empty elsewhere.
+default facts_diagnosis := {}
+
+facts_diagnosis := {"facts_status": object.get(request_facts.document, "status", "unreadable")} if {
+	facts_rules.rule_name
+	request_facts.document
+}
+
+facts_diagnosis := {"facts_status": "missing"} if {
+	facts_rules.rule_name
+	not request_facts.document
 }
 
 # =============================================================================
@@ -229,24 +249,8 @@ deny_status := 401 if {
 has_wildcard_scope if {
 	count(permission_eval.required_permissions) > 0
 	every perm in permission_eval.required_permissions {
-		has_wildcard_scoped_permission(perm)
+		permission_eval.holds_tenant_wide(perm)
 	}
-}
-
-# Helper: a single permission granted tenant-wide via an explicit TENANT scope ...
-has_wildcard_scoped_permission(perm) if {
-	some group in user_context_fetcher.user_context.groups
-	some assignment in group.assignments
-	perm in assignment.permissions
-	permission_eval.is_tenant_scoped(assignment)
-}
-
-# ... or via an unscoped (scopeType=null) assignment, which is likewise tenant-wide.
-has_wildcard_scoped_permission(perm) if {
-	some group in user_context_fetcher.user_context.groups
-	some assignment in group.assignments
-	perm in assignment.permissions
-	permission_eval.is_unscoped(assignment)
 }
 
 # User has permission but NO expressible scope: not wildcard, no specific scope IDs,

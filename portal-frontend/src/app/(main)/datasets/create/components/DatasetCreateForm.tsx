@@ -2,6 +2,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
+import { useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 
@@ -19,13 +20,14 @@ import { PageHeader } from '@/components/page-header/PageHeader'
 import { SubHeader } from '@/components/page-header/sub-header/SubHeader'
 import { Button } from '@/components/ui/button'
 import { Form } from '@/components/ui/form'
+import { useDatasetCreatePermissions } from '@/hooks/use-dataset-permissions'
 import { useError } from '@/hooks/use-error'
 import { usePermissions } from '@/hooks/use-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { cn } from '@/lib/utils'
 import { SelectOption } from '@/types/common'
 import { PERMISSION_NAMES } from '@/types/currentUser'
-import { DatasetCreateFormData, DatasetCreateFormSchema } from '@/types/datasets'
+import { DatasetCreateFormData, getDatasetCreateFormSchema } from '@/types/datasets'
 
 type DatasetCreateFormProps = {
   datapoolOptions?: SelectOption[]
@@ -36,19 +38,23 @@ export const DatasetCreateForm = (props: DatasetCreateFormProps) => {
   const t = useTranslations('datasets')
   const tCommon = useTranslations('common')
   const { hasPermission } = usePermissions()
+  const { canCreateInPool, canCreateWithoutPool } = useDatasetCreatePermissions()
 
   const router = useRouter()
   const searchParams = useSearchParams()
 
   const canReadDatapools = hasPermission(PERMISSION_NAMES.DATAPOOL_READ)
+  const allowedDatapoolOptions = (datapoolOptions ?? []).filter(option => canCreateInPool(option.value))
   const datapoolId = searchParams.get('datapoolId') ?? null
   const sourceParam = searchParams.get('source')
 
   const createDataset = useCreateDataset()
   const isLoading = createDataset.isPending
 
+  const schema = useMemo(() => getDatasetCreateFormSchema(canCreateWithoutPool), [canCreateWithoutPool])
+
   const form = useForm<DatasetCreateFormData>({
-    resolver: zodResolver(DatasetCreateFormSchema),
+    resolver: zodResolver(schema),
     defaultValues: {
       name: '',
       datapoolId: datapoolId,
@@ -156,12 +162,14 @@ export const DatasetCreateForm = (props: DatasetCreateFormProps) => {
                         canReadDatapools ? t('form.datapoolSelectPlaceholder') : tCommon('info.notAvailable')
                       }
                       label={t('form.datapoolSelect')}
-                      options={datapoolOptions ?? []}
+                      options={allowedDatapoolOptions}
                       form={form}
                       name="datapoolId"
                       data-testid="datapoolSelect"
                       disabled={!canReadDatapools}
                       hasPlaceholderWhenDisabled
+                      required={!canCreateWithoutPool}
+                      isPlaceholderDisabled={!canCreateWithoutPool}
                     />
                   </DetailsFieldContainer>
                   <DetailsFieldContainer className="max-w-300" hasBorder={false}>

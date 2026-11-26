@@ -175,6 +175,7 @@ test_create_permission if {
 	result := authz.decision with http.send as mock_send_dataset_creator
 		with data.config as mock_http.mock_config
 		with input as portal_request("POST", "/v1/datasets")
+		with input.request.headers["x-civitas-request-facts"] as mock_http.encode_facts({})
 	result.allow == true
 	result.reason == "permission_granted"
 	result.required_permissions == {"DATASET_CREATE"}
@@ -185,6 +186,7 @@ test_update_permission if {
 	result := authz.decision with http.send as mock_send_datasource_updater
 		with data.config as mock_http.mock_config
 		with input as portal_request("PUT", "/v1/datasources/abc-123")
+		with input.request.headers["x-civitas-request-facts"] as mock_http.encode_facts({})
 	result.allow == true
 	result.reason == "permission_granted"
 }

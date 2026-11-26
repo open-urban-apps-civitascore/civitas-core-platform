@@ -5,6 +5,7 @@ import de.civitascore.portal.model.embedded.ScopeType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.input.DataSetInputDTO;
 import de.civitascore.portal.model.input.DataSetMetaInputDTO;
+import de.civitascore.portal.model.input.DataSetMoveInputDTO;
 import de.civitascore.portal.model.output.AssignmentOutputDTO;
 import de.civitascore.portal.model.output.DataSetOutputDTO;
 import de.civitascore.portal.model.output.NamedApiOutputDTO;
@@ -92,7 +93,6 @@ public class DataSetController {
     ProblemType.NOT_FOUND,
     ProblemType.DATASET_NOT_EDITABLE,
     ProblemType.SAGA_IN_FLIGHT,
-    ProblemType.DATASOURCE_SCOPE_VIOLATION,
     ProblemType.REGISTRY_UNAVAILABLE
   })
   public DataSetOutputDTO updateDataSet(
@@ -108,7 +108,6 @@ public class DataSetController {
     ProblemType.NOT_FOUND,
     ProblemType.DATASET_NOT_EDITABLE,
     ProblemType.SAGA_IN_FLIGHT,
-    ProblemType.DATASOURCE_SCOPE_VIOLATION,
     ProblemType.REGISTRY_UNAVAILABLE
   })
   public DataSetOutputDTO patchDataSet(
@@ -178,6 +177,28 @@ public class DataSetController {
     return dataSetAssembler.toOutput(dataSetService.stage(dataSetId));
   }
 
+  @PostMapping("/{dataSetId}/move")
+  @Operation(
+      summary = "Move a dataset to another data pool",
+      description =
+          "Moves the dataset into the data pool datapoolId, or out of every pool when it is null."
+              + " Needs DATASET_UPDATE on the dataset (plus DATASET_RELEASE if it is AVAILABLE),"
+              + " DATAPOOL_UPDATE on its current pool unless it has none, and DATASET_CREATE on the"
+              + " target pool (tenant-wide when the target is null). datapoolId is required; a"
+              + " missing field or a value that is not an id answers 403. Moving to the current pool"
+              + " changes nothing. 404 means the target data pool does not exist; 409 means another"
+              + " request moved the dataset at the same time, or a saga is in flight.")
+  @Problems({
+    ProblemType.NOT_FOUND,
+    ProblemType.SAGA_IN_FLIGHT,
+    ProblemType.DATASET_POOL_CHANGED,
+    ProblemType.DATASOURCE_SCOPE_VIOLATION
+  })
+  public DataSetOutputDTO moveDataSet(
+      @PathVariable UUID dataSetId, @Valid @RequestBody DataSetMoveInputDTO input) {
+    return dataSetAssembler.toOutput(dataSetService.move(dataSetId, input));
+  }
+
   @PostMapping("/{dataSetId}/unstage")
   @Operation(
       summary = "Unstage a dataset",
@@ -227,12 +248,7 @@ public class DataSetController {
               + " assignments. Only works on datasets that are not in DRAFT status.")
   @io.swagger.v3.oas.annotations.parameters.RequestBody(
       content = @Content(schema = @Schema(implementation = DataSetMetaInputDTO.class)))
-  @Problems({
-    ProblemType.NOT_FOUND,
-    ProblemType.SAGA_IN_FLIGHT,
-    ProblemType.DATASOURCE_SCOPE_VIOLATION,
-    ProblemType.REGISTRY_UNAVAILABLE
-  })
+  @Problems({ProblemType.NOT_FOUND, ProblemType.SAGA_IN_FLIGHT, ProblemType.REGISTRY_UNAVAILABLE})
   public DataSetOutputDTO updateReleasedDataSetMeta(
       @PathVariable UUID dataSetId, @RequestBody JsonNode updates) {
     return dataSetAssembler.toOutput(
@@ -250,12 +266,7 @@ public class DataSetController {
               + " — unrelease the dataset and edit it in DRAFT.")
   @io.swagger.v3.oas.annotations.parameters.RequestBody(
       content = @Content(schema = @Schema(implementation = DataSetMetaInputDTO.class)))
-  @Problems({
-    ProblemType.NOT_FOUND,
-    ProblemType.SAGA_IN_FLIGHT,
-    ProblemType.DATASOURCE_SCOPE_VIOLATION,
-    ProblemType.REGISTRY_UNAVAILABLE
-  })
+  @Problems({ProblemType.NOT_FOUND, ProblemType.SAGA_IN_FLIGHT, ProblemType.REGISTRY_UNAVAILABLE})
   public DataSetOutputDTO updateReadyDataSetMeta(
       @PathVariable UUID dataSetId, @RequestBody JsonNode updates) {
     return dataSetAssembler.toOutput(

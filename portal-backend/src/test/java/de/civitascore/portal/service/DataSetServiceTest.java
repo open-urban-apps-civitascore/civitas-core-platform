@@ -6,10 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -39,6 +41,7 @@ import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.input.DataSetInputDTO;
 import de.civitascore.portal.model.input.DataSetMetaInputDTO;
+import de.civitascore.portal.model.input.DataSetMoveInputDTO;
 import de.civitascore.portal.model.input.NamedApiInputDTO;
 import de.civitascore.portal.model.input.assignment.AssignmentScopedInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
@@ -48,15 +51,18 @@ import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.security.AllowedScopes;
 import de.civitascore.portal.security.AssignmentChangeAuthorizer;
+import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
 import de.civitascore.portal.service.validation.NgsiLdSinkReleaseValidator;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
+import de.civitascore.portal.util.DataSetPoolChangedException;
 import de.civitascore.portal.util.DataSourceScopeViolationException;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.PipelineClosureValidationException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.SagaInFlightException;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -79,6 +85,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.domain.AuditorAware;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionSynchronizationUtils;
@@ -97,6 +104,8 @@ class DataSetServiceTest {
   @Mock private DataSetSagaPublisher sagaPublisher;
   @Mock private PipelineRuntimeStatusService pipelineRuntimeStatusService;
   @Mock private ObjectProvider<AllowedScopes> allowedScopesProvider;
+  @Mock private RequestFactsVerifier requestFactsVerifier;
+  @Mock private AuditorAware<UUID> auditorAware;
   @Mock private ModelRegistryGateway modelRegistryGateway;
   @Mock private PipelineClosureValidator pipelineClosureValidator;
   @Mock private NgsiLdSinkReleaseValidator ngsiLdSinkReleaseValidator;
@@ -105,10 +114,6 @@ class DataSetServiceTest {
   private boolean ngsiLdEnabled = true;
 
   private DataSetService createService() {
-    // Default to TENANT wildcard so the F4 target-pool check passes for existing pool-setting
-    // tests;
-    // F4-specific tests override allowedScopesProvider.getObject() after calling createService().
-    lenient().when(allowedScopesProvider.getObject()).thenReturn(wildcardScopes());
     lenient()
         .when(dataSetMapper.toUpdateInput(any()))
         .thenAnswer(inv -> new DataSetMapperImpl().toUpdateInput(inv.getArgument(0)));
@@ -132,6 +137,8 @@ class DataSetServiceTest {
         sagaPublisher,
         pipelineRuntimeStatusService,
         allowedScopesProvider,
+        requestFactsVerifier,
+        auditorAware,
         new DataSourceDatapoolScopeValidator(),
         modelRegistryGateway,
         new DataSetMutationGuard(dataSetRepository),
@@ -143,18 +150,6 @@ class DataSetServiceTest {
             layerRepository,
             modelRegistryGateway,
             new DataSinkTableNames(modelRegistryGateway)));
-  }
-
-  private static AllowedScopes wildcardScopes() {
-    AllowedScopes scopes = new AllowedScopes();
-    scopes.setWildcard();
-    return scopes;
-  }
-
-  private static AllowedScopes poolScopes(UUID... poolIds) {
-    AllowedScopes scopes = new AllowedScopes();
-    scopes.setPoolIds(Set.of(poolIds));
-    return scopes;
   }
 
   private DataSet readyDataSet(UUID id) {
@@ -886,17 +881,12 @@ class DataSetServiceTest {
     @DisplayName("allows update when no saga is pending")
     void allowsUpdateWhenNoSagaPending() {
       UUID id = UUID.randomUUID();
-      UUID poolId = UUID.randomUUID();
       DataSet ds = readyDataSet(id);
-      DataPool pool = new DataPool();
-      pool.setId(poolId);
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-      when(dataPoolRepository.findById(poolId)).thenReturn(Optional.of(pool));
 
       DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setName("updated name");
-      input.setDatapoolId(poolId);
 
       DataSet result = createService().updateReleasedMeta(id, input);
       assertThat(result).isNotNull();
@@ -925,42 +915,6 @@ class DataSetServiceTest {
       assertThat(result.getProjectId()).isNull();
       assertThat(result.getPendingSagaType()).isEqualTo(PendingSagaType.UPDATE);
       verify(sagaPublisher).publishUpdateRequested(eq(result), any());
-    }
-
-    @Test
-    @DisplayName("rejects a released-dataset pool switch to a pool a pipeline datasource is not in")
-    void rejectsReleasedPoolSwitchWithOutOfScopeDataSource() {
-      UUID id = UUID.randomUUID();
-      UUID poolAId = UUID.randomUUID();
-      UUID poolBId = UUID.randomUUID();
-      DataPool poolA = new DataPool();
-      poolA.setId(poolAId);
-      DataPool poolB = new DataPool();
-      poolB.setId(poolBId);
-
-      DataSet ds = readyDataSet(id);
-      ds.setDataPool(poolA);
-      UUID offendingId = UUID.randomUUID();
-      DataSource specificToA = new DataSource();
-      specificToA.setId(offendingId);
-      specificToA.setDatapoolScopeType(DatapoolScopeType.SPECIFIC);
-      specificToA.setScopedDataPools(new HashSet<>(Set.of(poolA)));
-      Pipeline p = new Pipeline();
-      p.setDataSources(new HashSet<>(Set.of(specificToA)));
-      ds.getPipelines().add(p);
-
-      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
-      when(dataPoolRepository.findById(poolBId)).thenReturn(Optional.of(poolB));
-
-      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
-      input.setDatapoolId(poolBId);
-
-      assertThatThrownBy(() -> createService().updateReleasedMeta(id, input))
-          .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(ex ->
-              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                  .containsExactly(offendingId));
-      verify(sagaPublisher, never()).publishUpdateRequested(any(), any());
     }
 
     @Test
@@ -1691,7 +1645,7 @@ class DataSetServiceTest {
       verify(dataSetMapper).updateEntity(eq(ds), applied.capture());
       assertThat(applied.getValue())
           .usingRecursiveComparison()
-          .ignoringFields("namedApis")
+          .ignoringFields("namedApis", "datapoolId", "datapoolIdPresent")
           .isEqualTo(input);
       assertThat(result.getDataSetStatus()).isEqualTo(DataSetStatus.READY);
       assertThat(result.getPendingSagaType()).isNull();
@@ -1761,29 +1715,24 @@ class DataSetServiceTest {
     @DisplayName("accepts the same editable field set")
     void acceptsSameFieldSet(MetaEndpoint endpoint) {
       UUID id = UUID.randomUUID();
-      UUID poolId = UUID.randomUUID();
-      DataPool pool = new DataPool();
-      pool.setId(poolId);
       DataSet ds = readyDataSet(id);
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-      when(dataPoolRepository.findById(poolId)).thenReturn(Optional.of(pool));
 
       DataSetMetaInputDTO input = new DataSetMetaInputDTO();
       input.setName("updated name");
       input.setDescription("updated description");
       input.setOpenDataAccess(true);
-      input.setDatapoolId(poolId);
 
-      DataSet result = endpoint.update(createService(), id, input);
+      endpoint.update(createService(), id, input);
 
       ArgumentCaptor<DataSetInputDTO> applied = ArgumentCaptor.forClass(DataSetInputDTO.class);
       verify(dataSetMapper).updateEntity(eq(ds), applied.capture());
       assertThat(applied.getValue())
           .usingRecursiveComparison()
-          .ignoringFields("namedApis")
+          .ignoringFields("namedApis", "datapoolId", "datapoolIdPresent")
           .isEqualTo(input);
-      assertThat(result.getDataPool()).isEqualTo(pool);
+      assertThat(applied.getValue().isDatapoolIdPresent()).isFalse();
     }
 
     @ParameterizedTest(name = "{0}")
@@ -1799,42 +1748,6 @@ class DataSetServiceTest {
           .isInstanceOf(SagaInFlightException.class)
           .hasMessageContaining("saga is in-flight")
           .hasMessageContaining("CREATE");
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @EnumSource(MetaEndpoint.class)
-    @DisplayName("enforces the datapool scope rule on a pool switch")
-    void rejectsPoolSwitchWithOutOfScopeDataSource(MetaEndpoint endpoint) {
-      UUID id = UUID.randomUUID();
-      UUID poolAId = UUID.randomUUID();
-      UUID poolBId = UUID.randomUUID();
-      DataPool poolA = new DataPool();
-      poolA.setId(poolAId);
-      DataPool poolB = new DataPool();
-      poolB.setId(poolBId);
-
-      DataSet ds = readyDataSet(id);
-      ds.setDataPool(poolA);
-      UUID offendingId = UUID.randomUUID();
-      DataSource specificToA = new DataSource();
-      specificToA.setId(offendingId);
-      specificToA.setDatapoolScopeType(DatapoolScopeType.SPECIFIC);
-      specificToA.setScopedDataPools(new HashSet<>(Set.of(poolA)));
-      Pipeline p = new Pipeline();
-      p.setDataSources(new HashSet<>(Set.of(specificToA)));
-      ds.getPipelines().add(p);
-
-      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
-      when(dataPoolRepository.findById(poolBId)).thenReturn(Optional.of(poolB));
-
-      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
-      input.setDatapoolId(poolBId);
-
-      assertThatThrownBy(() -> endpoint.update(createService(), id, input))
-          .isInstanceOf(DataSourceScopeViolationException.class)
-          .satisfies(ex ->
-              assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                  .containsExactly(offendingId));
     }
   }
 
@@ -2791,28 +2704,11 @@ class DataSetServiceTest {
   }
 
   @Nested
-  @DisplayName("datapool resolution")
-  class DataPoolResolutionTests {
+  @DisplayName("data pool on create")
+  class CreateDataPoolTests {
 
     @Test
-    @DisplayName("create throws ResourceNotFoundException when datapoolId points to unknown pool")
-    void createRejectsUnknownDatapoolId() {
-      UUID poolId = UUID.randomUUID();
-      DataSetInputDTO input = new DataSetInputDTO();
-      input.setName("ds");
-      input.setDatapoolId(poolId);
-
-      DataSet entity = draftDataSet(UUID.randomUUID());
-      when(dataSetMapper.toEntity(any())).thenReturn(entity);
-      when(dataPoolRepository.findById(poolId)).thenReturn(Optional.empty());
-
-      assertThatThrownBy(() -> createService().create(input))
-          .isInstanceOf(ResourceNotFoundException.class);
-      verify(dataSetRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("create resolves datapoolId and assigns the DataPool to the entity")
+    @DisplayName("creates the dataset in the pool OPA authorized")
     void createAssignsResolvedDataPool() {
       UUID poolId = UUID.randomUUID();
       DataSetInputDTO input = new DataSetInputDTO();
@@ -2822,118 +2718,148 @@ class DataSetServiceTest {
       DataSet entity = draftDataSet(UUID.randomUUID());
       DataPool pool = new DataPool();
       pool.setId(poolId);
-
       when(dataSetMapper.toEntity(any())).thenReturn(entity);
       when(dataPoolRepository.findById(poolId)).thenReturn(Optional.of(pool));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       DataSet saved = createService().create(input);
+
       assertThat(saved.getDataPool()).isSameAs(pool);
+      verify(requestFactsVerifier).requireUuid("/datapoolId", poolId);
     }
 
     @Test
-    @DisplayName("create rejects a target datapool the caller is not authorized for (F4)")
-    void createRejectsUnauthorizedTargetPool() {
+    @DisplayName("creates the dataset without a pool when the body names none")
+    void createWithoutDatapoolIdLeavesDataPoolNull() {
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setName("ds");
+
+      DataSet entity = draftDataSet(UUID.randomUUID());
+      when(dataSetMapper.toEntity(any())).thenReturn(entity);
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      DataSet saved = createService().create(input);
+
+      assertThat(saved.getDataPool()).isNull();
+      verify(requestFactsVerifier).requireUuid("/datapoolId", null);
+      verify(dataPoolRepository, never()).findById(any());
+    }
+
+    @Test
+    @DisplayName("creates nothing when the pool differs from the one OPA authorized")
+    void createRejectsUnverifiedPool() {
+      UUID poolId = UUID.randomUUID();
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setName("ds");
+      input.setDatapoolId(poolId);
+      doThrow(new AccessDeniedException("differs"))
+          .when(requestFactsVerifier)
+          .requireUuid("/datapoolId", poolId);
+
+      assertThatThrownBy(() -> createService().create(input))
+          .isInstanceOf(AccessDeniedException.class);
+      verify(dataSetRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("answers 404 for an unknown pool")
+    void createRejectsUnknownDatapoolId() {
       UUID poolId = UUID.randomUUID();
       DataSetInputDTO input = new DataSetInputDTO();
       input.setName("ds");
       input.setDatapoolId(poolId);
 
-      DataSet entity = draftDataSet(UUID.randomUUID());
-      DataPool pool = new DataPool();
-      pool.setId(poolId);
+      when(dataSetMapper.toEntity(any())).thenReturn(draftDataSet(UUID.randomUUID()));
+      when(dataPoolRepository.findById(poolId)).thenReturn(Optional.empty());
 
-      DataSetService service = createService();
-      when(dataSetMapper.toEntity(any())).thenReturn(entity);
-      when(dataPoolRepository.findById(poolId)).thenReturn(Optional.of(pool));
-      // Caller is authorized only for a DIFFERENT pool → the target pool is off-limits.
-      when(allowedScopesProvider.getObject()).thenReturn(poolScopes(UUID.randomUUID()));
-
-      assertThatThrownBy(() -> service.create(input)).isInstanceOf(AccessDeniedException.class);
+      assertThatThrownBy(() -> createService().create(input))
+          .isInstanceOf(ResourceNotFoundException.class);
       verify(dataSetRepository, never()).save(any());
     }
+  }
 
-    @Test
-    @DisplayName("create without datapoolId is rejected for a pool-scoped caller")
-    void createWithoutDatapoolIdRejectsPoolScopedCaller() {
-      DataSetInputDTO input = new DataSetInputDTO();
-      input.setName("ds");
+  @Nested
+  @DisplayName("data pool on update")
+  class UpdateDataPoolTests {
 
-      DataSetService service = createService();
-      when(allowedScopesProvider.getObject()).thenReturn(poolScopes(UUID.randomUUID()));
+    private final UUID id = UUID.randomUUID();
+    private final DataPool pool = pool();
 
-      assertThatThrownBy(() -> service.create(input)).isInstanceOf(AccessDeniedException.class);
-      verify(dataSetRepository, never()).save(any());
+    private DataPool pool() {
+      DataPool dataPool = new DataPool();
+      dataPool.setId(UUID.randomUUID());
+      return dataPool;
     }
 
-    @Test
-    @DisplayName(
-        "create with null datapoolId creates dataset without pool for a tenant-wide caller")
-    void createWithNullDatapoolIdLeavesDataPoolNull() {
-      DataSetInputDTO input = new DataSetInputDTO();
-      input.setName("ds");
-
-      DataSet entity = draftDataSet(UUID.randomUUID());
-      when(dataSetMapper.toEntity(any())).thenReturn(entity);
-      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-      DataSet saved = createService().create(input);
-      assertThat(saved.getDataPool()).isNull();
-      verify(dataPoolRepository, never()).findById(any());
-    }
-
-    @Test
-    @DisplayName("update with an omitted datapoolId leaves the DataPool untouched")
-    void updateWithOmittedDatapoolIdKeepsDataPool() {
-      UUID id = UUID.randomUUID();
-      DataSet ds = draftDataSet(id);
-      DataPool existingPool = new DataPool();
-      existingPool.setId(UUID.randomUUID());
-      ds.setDataPool(existingPool);
-
+    private DataSet storedInPool(DataSet ds) {
+      ds.setDataPool(pool);
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
-      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      return ds;
+    }
 
+    @Test
+    @DisplayName("rejects another pool")
+    void updateRejectsOtherPool() {
+      storedInPool(draftDataSet(id));
       DataSetInputDTO input = new DataSetInputDTO();
       input.setName("updated name");
+      input.setDatapoolId(UUID.randomUUID());
 
-      DataSet result = createService().update(id, input);
-      assertThat(result.getDataPool()).isSameAs(existingPool);
-      verify(dataPoolRepository, never()).findById(any());
+      assertThatThrownBy(() -> createService().update(id, input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("cannot be changed on this route");
+      verify(dataSetRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("update with an explicit null datapoolId unassigns the DataPool")
-    void updateWithExplicitNullDatapoolIdUnassignsDataPool() {
-      UUID id = UUID.randomUUID();
-      DataSet ds = draftDataSet(id);
-      DataPool existingPool = new DataPool();
-      existingPool.setId(UUID.randomUUID());
-      ds.setDataPool(existingPool);
-
-      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
-      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
+    @DisplayName("rejects null for a dataset in a pool")
+    void updateRejectsNullForPooledDataset() {
+      storedInPool(draftDataSet(id));
       DataSetInputDTO input = new DataSetInputDTO();
       input.setName("updated name");
       input.setDatapoolId(null);
 
-      DataSet result = createService().update(id, input);
-      assertThat(result.getDataPool()).isNull();
-      verify(dataPoolRepository, never()).findById(any());
+      assertThatThrownBy(() -> createService().update(id, input))
+          .isInstanceOf(InvalidInputException.class);
+      verify(dataSetRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("a rename-only update does not trip the scope guard on a pooled dataset")
-    void renameOnlyUpdateKeepsPoolAndPassesScopeGuard() {
-      UUID id = UUID.randomUUID();
-      UUID poolId = UUID.randomUUID();
-      DataPool pool = new DataPool();
-      pool.setId(poolId);
+    @DisplayName("accepts the current pool and keeps it")
+    void updateAcceptsCurrentPool() {
+      storedInPool(draftDataSet(id));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setName("renamed");
+      input.setDatapoolId(pool.getId());
 
+      DataSet result = createService().update(id, input);
+
+      assertThat(result.getDataPool()).isSameAs(pool);
+    }
+
+    @Test
+    @DisplayName("rejects another pool on the ready metadata route")
+    void readyMetaRejectsOtherPool() {
+      storedInPool(readyDataSet(id));
+      DataSetMetaInputDTO meta = new DataSetMetaInputDTO();
+      meta.setName("renamed");
+      meta.setDatapoolId(UUID.randomUUID());
+
+      assertThatThrownBy(() -> createService().updateReadyMeta(id, meta))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("cannot be changed on this route");
+      verify(dataSetRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("keeps the pool and its in-scope pipeline data sources on a rename")
+    void renameKeepsPool() {
+      UUID id = UUID.randomUUID();
+      DataPool pool = new DataPool();
+      pool.setId(UUID.randomUUID());
       DataSet entity = draftDataSet(id);
       entity.setDataPool(pool);
-
       DataSource specificToPool = new DataSource();
       specificToPool.setId(UUID.randomUUID());
       specificToPool.setDatapoolScopeType(DatapoolScopeType.SPECIFIC);
@@ -2945,105 +2871,242 @@ class DataSetServiceTest {
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(entity));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-      // No datapoolId in the body: the pool must survive, so the SPECIFIC source stays in scope
-      // instead of being validated against a pool-less dataset.
       DataSetInputDTO input = new DataSetInputDTO();
       input.setName("renamed");
 
       DataSet result = createService().update(id, input);
+
       assertThat(result.getDataPool()).isSameAs(pool);
+      verify(dataPoolRepository, never()).findById(any());
+    }
+  }
+
+  @Nested
+  @DisplayName("move()")
+  class MoveTests {
+
+    private final UUID id = UUID.randomUUID();
+    private final UUID user = UUID.randomUUID();
+    private final DataPool poolA = pool();
+    private final DataPool poolB = pool();
+
+    private DataPool pool() {
+      DataPool pool = new DataPool();
+      pool.setId(UUID.randomUUID());
+      return pool;
+    }
+
+    private DataSetMoveInputDTO move(DataPool to) {
+      DataSetMoveInputDTO input = new DataSetMoveInputDTO();
+      input.setDatapoolId(to == null ? null : to.getId());
+      return input;
+    }
+
+    private DataSet storedIn(DataPool pool) {
+      DataSet ds = readyDataSet(id);
+      ds.setDataPool(pool);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      return ds;
+    }
+
+    private DataSource sourceOnlyFor(DataPool pool) {
+      DataSource source = new DataSource();
+      source.setId(UUID.randomUUID());
+      source.setDatapoolScopeType(DatapoolScopeType.SPECIFIC);
+      source.setScopedDataPools(new HashSet<>(Set.of(pool)));
+      return source;
+    }
+
+    private void withPipelineSource(DataSet ds, DataSource source) {
+      Pipeline pipeline = new Pipeline();
+      pipeline.setDataSources(new HashSet<>(Set.of(source)));
+      ds.getPipelines().add(pipeline);
     }
 
     @Test
-    @DisplayName(
-        "switching a dataset to a pool its pipeline's SPECIFIC datasource is not scoped for is"
-            + " rejected")
-    void poolSwitchRejectsOutOfScopePipelineDataSource() {
-      UUID poolAId = UUID.randomUUID();
-      UUID poolBId = UUID.randomUUID();
-      DataPool poolA = new DataPool();
-      poolA.setId(poolAId);
-      DataPool poolB = new DataPool();
-      poolB.setId(poolBId);
+    @DisplayName("moves A to B only if the dataset is still in A, and reloads it")
+    void movesFromPoolToPool() {
+      storedIn(poolA);
+      when(dataPoolRepository.findById(poolB.getId())).thenReturn(Optional.of(poolB));
+      when(auditorAware.getCurrentAuditor()).thenReturn(Optional.of(user));
+      when(dataSetRepository.moveFromPool(
+              eq(id), eq(poolA.getId()), eq(poolB), any(LocalDateTime.class), eq(user)))
+          .thenReturn(1);
 
-      DataSet entity = draftDataSet(UUID.randomUUID());
-      entity.setDataPool(poolA);
-      UUID offendingId = UUID.randomUUID();
-      DataSource specificToA = new DataSource();
-      specificToA.setId(offendingId);
-      specificToA.setDatapoolScopeType(DatapoolScopeType.SPECIFIC);
-      specificToA.setScopedDataPools(new HashSet<>(Set.of(poolA)));
-      Pipeline p = new Pipeline();
-      p.setDataSources(new HashSet<>(Set.of(specificToA)));
-      entity.getPipelines().add(p);
+      createService().move(id, move(poolB));
 
-      when(dataPoolRepository.findById(poolBId)).thenReturn(Optional.of(poolB));
+      verify(requestFactsVerifier).requirePresentUuid("/datapoolId", poolB.getId());
+      verify(dataSetRepository, times(2)).findById(id);
+      verify(dataSetRepository, never()).save(any());
+    }
 
-      DataSetInputDTO input = new DataSetInputDTO();
-      input.setDatapoolId(poolBId);
+    @Test
+    @DisplayName("assigns a pool-less dataset only if it still has no pool")
+    void assignsPoollessDataset() {
+      storedIn(null);
+      when(dataPoolRepository.findById(poolB.getId())).thenReturn(Optional.of(poolB));
+      when(auditorAware.getCurrentAuditor()).thenReturn(Optional.of(user));
+      when(dataSetRepository.moveFromNoPool(eq(id), eq(poolB), any(LocalDateTime.class), eq(user)))
+          .thenReturn(1);
 
-      assertThatThrownBy(() -> createService().postConvertToEntity(entity, input))
+      createService().move(id, move(poolB));
+
+      verify(dataSetRepository, never()).moveFromPool(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("removes the dataset from its pool")
+    void removesFromPool() {
+      storedIn(poolA);
+      when(auditorAware.getCurrentAuditor()).thenReturn(Optional.of(user));
+      when(dataSetRepository.moveFromPool(
+              eq(id), eq(poolA.getId()), isNull(), any(LocalDateTime.class), eq(user)))
+          .thenReturn(1);
+
+      createService().move(id, move(null));
+
+      verify(dataPoolRepository, never()).findById(any());
+    }
+
+    @Test
+    @DisplayName("answers 409 when a concurrent move won between read and write")
+    void rejectsLostRace() {
+      storedIn(poolA);
+      when(dataPoolRepository.findById(poolB.getId())).thenReturn(Optional.of(poolB));
+      when(auditorAware.getCurrentAuditor()).thenReturn(Optional.of(user));
+      when(dataSetRepository.moveFromPool(any(), any(), any(), any(), any())).thenReturn(0);
+
+      assertThatThrownBy(() -> createService().move(id, move(poolB)))
+          .isInstanceOf(DataSetPoolChangedException.class);
+    }
+
+    @Test
+    @DisplayName("answers 409 for a saga that started between read and write")
+    void rejectsSagaStartedBeforeWrite() {
+      DataSet before = readyDataSet(id);
+      before.setDataPool(poolA);
+      DataSet after = readyDataSet(id);
+      after.setDataPool(poolA);
+      after.setPendingSagaType(PendingSagaType.CREATE);
+      when(dataSetRepository.findById(id))
+          .thenReturn(Optional.of(before))
+          .thenReturn(Optional.of(after));
+      when(dataPoolRepository.findById(poolB.getId())).thenReturn(Optional.of(poolB));
+      when(dataSetRepository.moveFromPool(any(), any(), any(), any(), any())).thenReturn(0);
+
+      assertThatThrownBy(() -> createService().move(id, move(poolB)))
+          .isInstanceOf(SagaInFlightException.class);
+    }
+
+    @Test
+    @DisplayName("answers 404 for a dataset deleted between read and write")
+    void rejectsDatasetDeletedBeforeWrite() {
+      DataSet before = readyDataSet(id);
+      before.setDataPool(poolA);
+      when(dataSetRepository.findById(id))
+          .thenReturn(Optional.of(before))
+          .thenReturn(Optional.empty());
+      when(dataPoolRepository.findById(poolB.getId())).thenReturn(Optional.of(poolB));
+      when(dataSetRepository.moveFromPool(any(), any(), any(), any(), any())).thenReturn(0);
+
+      assertThatThrownBy(() -> createService().move(id, move(poolB)))
+          .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("changes nothing when the target is the current pool")
+    void sameTargetIsNoOp() {
+      DataSet ds = storedIn(poolA);
+
+      DataSet result = createService().move(id, move(poolA));
+
+      assertThat(result).isSameAs(ds);
+      verify(dataPoolRepository, never()).findById(any());
+      verify(dataSetRepository, never()).moveFromPool(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("answers 404 for an unknown target pool")
+    void rejectsUnknownTarget() {
+      storedIn(poolA);
+      when(dataPoolRepository.findById(poolB.getId())).thenReturn(Optional.empty());
+
+      assertThatThrownBy(() -> createService().move(id, move(poolB)))
+          .isInstanceOf(ResourceNotFoundException.class);
+      verify(dataSetRepository, never()).moveFromPool(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("rejects a target pool a pipeline data source may not be used in")
+    void rejectsOutOfScopePipelineDataSource() {
+      DataSet ds = storedIn(poolA);
+      DataSource onlyForA = sourceOnlyFor(poolA);
+      withPipelineSource(ds, onlyForA);
+      when(dataPoolRepository.findById(poolB.getId())).thenReturn(Optional.of(poolB));
+
+      assertThatThrownBy(() -> createService().move(id, move(poolB)))
           .isInstanceOf(DataSourceScopeViolationException.class)
           .satisfies(ex ->
               assertThat(((DataSourceScopeViolationException) ex).getOffendingDataSourceIds())
-                  .containsExactly(offendingId));
+                  .containsExactly(onlyForA.getId()));
+      verify(dataSetRepository, never()).moveFromPool(any(), any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("switching pool leaves an ALL-scoped pipeline datasource accepted")
-    void poolSwitchAcceptsAllScopedPipelineDataSource() {
-      UUID poolAId = UUID.randomUUID();
-      UUID poolBId = UUID.randomUUID();
-      DataPool poolA = new DataPool();
-      poolA.setId(poolAId);
-      DataPool poolB = new DataPool();
-      poolB.setId(poolBId);
+    @DisplayName("rejects removing a dataset whose pipeline data source is pool-specific")
+    void rejectsRemovalWithPoolSpecificDataSource() {
+      DataSet ds = storedIn(poolA);
+      withPipelineSource(ds, sourceOnlyFor(poolA));
 
-      DataSet entity = draftDataSet(UUID.randomUUID());
-      entity.setDataPool(poolA);
+      assertThatThrownBy(() -> createService().move(id, move(null)))
+          .isInstanceOf(DataSourceScopeViolationException.class);
+      verify(dataSetRepository, never()).moveFromPool(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("accepts a target pool for an ALL-scoped pipeline data source")
+    void acceptsAllScopedPipelineDataSource() {
+      DataSet ds = storedIn(poolA);
       DataSource allScoped = new DataSource();
       allScoped.setId(UUID.randomUUID());
       allScoped.setDatapoolScopeType(DatapoolScopeType.ALL);
-      Pipeline p = new Pipeline();
-      p.setDataSources(new HashSet<>(Set.of(allScoped)));
-      entity.getPipelines().add(p);
+      withPipelineSource(ds, allScoped);
+      when(dataPoolRepository.findById(poolB.getId())).thenReturn(Optional.of(poolB));
+      when(dataSetRepository.moveFromPool(any(), any(), any(), any(), any())).thenReturn(1);
 
-      when(dataPoolRepository.findById(poolBId)).thenReturn(Optional.of(poolB));
-
-      DataSetInputDTO input = new DataSetInputDTO();
-      input.setDatapoolId(poolBId);
-
-      DataSet result = createService().postConvertToEntity(entity, input);
-      assertThat(result.getDataPool()).isSameAs(poolB);
+      assertThatCode(() -> createService().move(id, move(poolB))).doesNotThrowAnyException();
     }
 
     @Test
-    @DisplayName("an update that leaves the pool unchanged accepts an in-scope bound datasource")
-    void poolUnchangedAcceptsInScopeBoundDataSource() {
-      UUID poolId = UUID.randomUUID();
-      DataPool pool = new DataPool();
-      pool.setId(poolId);
+    @DisplayName("answers 409 while a saga is in flight")
+    void rejectsInFlightSaga() {
+      DataSet ds = storedIn(poolA);
+      ds.setPendingSagaType(PendingSagaType.UPDATE);
 
-      DataSet entity = draftDataSet(UUID.randomUUID());
-      entity.setDataPool(pool);
-      DataSource specificToPool = new DataSource();
-      specificToPool.setId(UUID.randomUUID());
-      specificToPool.setDatapoolScopeType(DatapoolScopeType.SPECIFIC);
-      specificToPool.setScopedDataPools(new HashSet<>(Set.of(pool)));
-      Pipeline p = new Pipeline();
-      p.setDataSources(new HashSet<>(Set.of(specificToPool)));
-      entity.getPipelines().add(p);
+      assertThatThrownBy(() -> createService().move(id, move(poolB)))
+          .isInstanceOf(SagaInFlightException.class);
+      verify(dataSetRepository, never()).moveFromPool(any(), any(), any(), any(), any());
+    }
 
-      when(dataPoolRepository.findById(poolId)).thenReturn(Optional.of(pool));
+    @Test
+    @DisplayName("touches nothing when the body differs from the facts OPA decided on")
+    void rejectsUnverifiedBody() {
+      doThrow(new AccessDeniedException("differs"))
+          .when(requestFactsVerifier)
+          .requirePresentUuid("/datapoolId", poolB.getId());
 
-      // A PATCH re-sends the existing datapoolId (no pool change); the re-validation must accept
-      // the
-      // still-in-scope bound datasource rather than reject a legitimate metadata edit.
-      DataSetInputDTO input = new DataSetInputDTO();
-      input.setDatapoolId(poolId);
+      assertThatThrownBy(() -> createService().move(id, move(poolB)))
+          .isInstanceOf(AccessDeniedException.class);
+      verify(dataSetRepository, never()).findById(any());
+    }
 
-      DataSet result = createService().postConvertToEntity(entity, input);
-      assertThat(result.getDataPool()).isSameAs(pool);
+    @Test
+    @DisplayName("answers 404 for an unknown dataset")
+    void rejectsUnknownDataset() {
+      when(dataSetRepository.findById(id)).thenReturn(Optional.empty());
+
+      assertThatThrownBy(() -> createService().move(id, move(poolB)))
+          .isInstanceOf(ResourceNotFoundException.class);
     }
   }
 

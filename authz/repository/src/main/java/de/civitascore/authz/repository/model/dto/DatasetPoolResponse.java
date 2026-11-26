@@ -22,8 +22,9 @@ import lombok.NoArgsConstructor;
  *       Open data is payload-only; metadata/discovery stay authenticated. Never {@code null} —
  *       defaults to {@code false} (secure default).
  *   <li>{@link #status} — the lifecycle status of the dataset ({@code DRAFT}, {@code READY}, {@code
- *       AVAILABLE}). Read by the NGSI-LD reconciliation of the config adapter, which resumes
- *       subscriptions only of released datasets. OPA ignores it.
+ *       AVAILABLE}). OPA requires DATASET_RELEASE as well to move an AVAILABLE dataset to another
+ *       pool. The NGSI-LD reconciliation of the config adapter resumes subscriptions only of
+ *       released datasets.
  *   <li>{@link #subscriptionsEnabled} — {@code true} when the NGSI_LD named API of the dataset has
  *       "Enable subscriptions" on (AC-55, AC-56). Read by the NGSI-LD reconciliation of the config
  *       adapter: when it is {@code false}, it deletes the subscriptions of the dataset. Never

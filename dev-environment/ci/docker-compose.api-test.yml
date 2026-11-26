@@ -203,12 +203,14 @@ services:
   apisix:
     build:
       context: ../apisix/apisix_conf
-      # The plugins of the platform: config.yaml lists ngsi-ld-guard and its extra_lua_path.
+      # The plugins of the platform (apisix-plugins/); config.yaml lists them and has their extra_lua_path.
       additional_contexts:
+        civitas-request-facts: ../../apisix-plugins/civitas-request-facts
         ngsi-ld-guard: ../../apisix-plugins/ngsi-ld-guard
       dockerfile_inline: |
         FROM apache/apisix:3.17.0-debian
         COPY config.yaml /usr/local/apisix/conf/config.yaml
+        COPY --from=civitas-request-facts apisix /opt/civitas-plugins/apisix
         COPY --from=ngsi-ld-guard apisix /opt/civitas-plugins/apisix
         USER root
         # The APISIX apt repo (repos.apiseven.com) does not answer from the CI runners. apt-get update
@@ -265,7 +267,7 @@ services:
         COPY providers /staging/providers
         COPY data/backends /staging/data/backends
         RUN mkdir -p /staging/data/config && \
-            printf '{"authz_repository_url":"http://authz-repository:8091/api/v1/user-context","dataset_pool_membership_url":"http://authz-repository:8091/api/v1/dataset-pool","authz_cache_duration_seconds":0}\n'\
+            printf '{"authz_repository_url":"http://authz-repository:8091/api/v1/user-context","dataset_pool_membership_url":"http://authz-repository:8091/api/v1/dataset-pool","datasource_structure_version_url":"http://authz-repository:8091/api/v1/datasource-structure-version","structure_version_url":"http://authz-repository:8091/api/v1/structure-version","authz_cache_duration_seconds":0}\n'\
             > /staging/data/config/config.json
         FROM openpolicyagent/opa:1.21.1-static
         COPY --from=prep /staging/policies /policies

@@ -89,15 +89,17 @@ export const DatasetBaseInputSchema = z.object({
   description: z.string(),
   openDataAccess: z.boolean(),
   assignments: AssignmentScopedInputSchema.array(),
-  datapoolId: z.string().nullable(),
   namedApis: z.array(NamedApiPayloadSchema).optional(),
 })
 
 // ---------- API Create ----------
 
-export const DatasetCreateApiSchema = DatasetBaseInputSchema.partial().required({
-  name: true,
-})
+// Only a create names a Data pool. The save endpoints accept only the current pool; a pool change goes through the move endpoint.
+export const DatasetCreateApiSchema = DatasetBaseInputSchema.extend({ datapoolId: z.string().nullable() })
+  .partial()
+  .required({
+    name: true,
+  })
 
 export type DatasetCreateApiData = z.infer<typeof DatasetCreateApiSchema>
 
@@ -108,6 +110,10 @@ export const DatasetUpdateApiSchema = DatasetBaseInputSchema.partial().required(
 })
 
 export type DatasetUpdateApiData = z.infer<typeof DatasetUpdateApiSchema> & WithId
+
+// ---------- API Move ----------
+
+export type DatasetMoveApiData = { datapoolId: string | null } & WithId
 
 // ---------- API Patch ----------
 
@@ -146,6 +152,13 @@ export const DatasetCreateFormSchema = z.object({
     .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
 })
 
+// Datapool is required unless the user has a tenant-wide DATASET_CREATE.
+export const getDatasetCreateFormSchema = (canCreateWithoutPool: boolean) =>
+  DatasetCreateFormSchema.refine(data => canCreateWithoutPool || !!data.datapoolId, {
+    message: 'common.errors.required',
+    path: ['datapoolId'],
+  })
+
 export type DatasetCreateFormData = z.input<typeof DatasetCreateFormSchema>
 
 // ---------- Draft Mode (minimal validation) ----------
@@ -173,7 +186,6 @@ export const DatasetFormAvailableSchema = z.object({
     .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired')
     .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
   openDataAccess: z.boolean(),
-  datapoolId: z.string().nullable(),
 })
 
 export type BaseDatasetTableData = {

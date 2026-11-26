@@ -22,7 +22,6 @@ import de.civitascore.portal.model.embedded.ConnectorType;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.embedded.DatapoolScopeType;
-import de.civitascore.portal.model.embedded.ScopeType;
 import de.civitascore.portal.model.entity.Assignment;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
@@ -38,7 +37,8 @@ import de.civitascore.portal.repository.DataPoolRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.security.AssignmentChangeAuthorizer;
-import de.civitascore.portal.security.ScopeAccessAuthorizer;
+import de.civitascore.portal.security.RequestFactPointers;
+import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.service.connector.ConnectorValidationException;
 import de.civitascore.portal.service.connector.ConnectorValidator;
 import de.civitascore.portal.service.connector.ConnectorViolation;
@@ -48,7 +48,6 @@ import de.civitascore.portal.util.DataSourceScopeViolationException;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.ResourceNotFoundException;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -81,7 +80,7 @@ class DataSourceServiceTest {
   @Mock private PipelineRepository pipelineRepository;
   @Mock private DataPoolRepository dataPoolRepository;
   @Mock private DataSourceConnectorStore connectorStore;
-  @Mock private ScopeAccessAuthorizer scopeAccessAuthorizer;
+  @Mock private RequestFactsVerifier requestFactsVerifier;
   @Mock private ArtifactUsageLookup artifactUsageLookup;
   @Mock private AssignmentFactory assignmentFactory;
   @Mock private AssignmentChangeAuthorizer assignmentChangeAuthorizer;
@@ -517,8 +516,7 @@ class DataSourceServiceTest {
     }
 
     @Test
-    @DisplayName(
-        "Should deny updateReleasedMeta binding a DataPool the caller is not authorized for")
+    @DisplayName("Should bind no DataPool on updateReleasedMeta that OPA did not decide on")
     void shouldDenyUnauthorizedDatapoolOnUpdateReleasedMeta() {
       UUID id = UUID.randomUUID();
       UUID poolId = UUID.randomUUID();
@@ -535,12 +533,13 @@ class DataSourceServiceTest {
       input.setDatapoolScope(scope);
 
       when(dataSourceRepository.findById(id)).thenReturn(Optional.of(entity));
-      doThrow(new AccessDeniedException("denied"))
-          .when(scopeAccessAuthorizer)
-          .authorizeReferences(eq(ScopeType.DATAPOOL), any());
+      doThrow(new AccessDeniedException("differs"))
+          .when(requestFactsVerifier)
+          .requireUuidsOrUnchanged("/datapoolScope/datapoolIds", List.of(poolId), Set.of());
 
       assertThatThrownBy(() -> dataSourceService.updateReleasedMeta(id, input))
           .isInstanceOf(AccessDeniedException.class);
+      verify(dataPoolRepository, never()).findAllById(any());
     }
 
     @Test
@@ -846,8 +845,8 @@ class DataSourceServiceTest {
     }
 
     @Test
-    @DisplayName("Should authorize the parent structure id, not the version id, when linking")
-    void shouldAuthorizeParentStructureNotVersion() {
+    @DisplayName("Should bind the version OPA decided on")
+    void shouldBindVerifiedVersion() {
       UUID dsvId = UUID.randomUUID();
       DataStructureVersion dsv = createDataStructureVersion();
       dsv.setId(dsvId);
@@ -857,50 +856,56 @@ class DataSourceServiceTest {
       input.setName("test");
       input.setDataStructureVersionId(dsvId);
 
-      DataSource entity = new DataSource();
-      entity.setId(UUID.randomUUID());
-
-      when(dataSourceMapper.toEntity(any())).thenReturn(entity);
+      when(dataSourceMapper.toEntity(any())).thenReturn(new DataSource());
       when(dataStructureVersionService.findByIdOrThrow(dsvId)).thenReturn(dsv);
       when(dataSourceRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-      dataSourceService.create(input);
+      DataSource saved = dataSourceService.create(input);
 
-      // Assignments scope on the parent DataStructure; authorizing the version id would deny every
-      // legitimate caller. This assertion fails if the guard is inverted to the version id.
-      ArgumentCaptor<Collection<UUID>> captor = ArgumentCaptor.forClass(Collection.class);
-      verify(scopeAccessAuthorizer)
-          .authorizeReferences(eq(ScopeType.DATASTRUCTURE), captor.capture());
-      assertThat(captor.getValue())
-          .containsExactly(dsv.getDataStructure().getId())
-          .doesNotContain(dsvId);
+      assertThat(saved.getDataStructureVersion()).isSameAs(dsv);
+      verify(requestFactsVerifier).requireUuidOrUnchanged("/dataStructureVersionId", dsvId, null);
     }
 
     @Test
-    @DisplayName("Should deny an unauthorized structure indistinguishably from a missing version")
-    void shouldDenyWhenNotAuthorizedForDataStructure() {
+    @DisplayName("Should bind no version that OPA did not decide on")
+    void shouldNotBindUnverifiedVersion() {
       UUID dsvId = UUID.randomUUID();
-      DataStructureVersion dsv = createDataStructureVersion();
-      dsv.setId(dsvId);
-      dsv.setDataStructureVersionStatus(DataStructureVersionStatus.AVAILABLE);
-
       DataSourceInputDTO input = new DataSourceInputDTO();
       input.setName("test");
       input.setDataStructureVersionId(dsvId);
 
-      DataSource entity = new DataSource();
-      entity.setId(UUID.randomUUID());
+      when(dataSourceMapper.toEntity(any())).thenReturn(new DataSource());
+      doThrow(new AccessDeniedException("differs"))
+          .when(requestFactsVerifier)
+          .requireUuidOrUnchanged("/dataStructureVersionId", dsvId, null);
 
-      when(dataSourceMapper.toEntity(any())).thenReturn(entity);
-      when(dataStructureVersionService.findByIdOrThrow(dsvId)).thenReturn(dsv);
-      doThrow(new AccessDeniedException("denied"))
-          .when(scopeAccessAuthorizer)
-          .authorizeReferences(eq(ScopeType.DATASTRUCTURE), any());
-
-      // An unauthorized version must surface as the same not-found failure as a missing one, so
-      // the caller cannot distinguish an existing-but-forbidden version from a non-existent one.
       assertThatThrownBy(() -> dataSourceService.create(input))
-          .isInstanceOf(ResourceNotFoundException.class);
+          .isInstanceOf(AccessDeniedException.class);
+      verify(dataSourceRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Should compare a kept version with the stored one")
+    void shouldCompareKeptVersionWithStored() {
+      UUID id = UUID.randomUUID();
+      DataStructureVersion dsv = createDataStructureVersion();
+      DataSource entity = new DataSource();
+      entity.setId(id);
+      entity.setDataSourceStatus(DataSourceStatus.DRAFT);
+      entity.setDataStructureVersion(dsv);
+
+      DataSourceInputDTO input = new DataSourceInputDTO();
+      input.setName("renamed");
+      input.setDataStructureVersionId(dsv.getId());
+
+      when(dataSourceRepository.findById(id)).thenReturn(Optional.of(entity));
+      when(dataStructureVersionService.findByIdOrThrow(dsv.getId())).thenReturn(dsv);
+      when(dataSourceRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      dataSourceService.update(id, input);
+
+      verify(requestFactsVerifier)
+          .requireUuidOrUnchanged("/dataStructureVersionId", dsv.getId(), dsv.getId());
     }
 
     @Test
@@ -971,8 +976,9 @@ class DataSourceServiceTest {
       dataSourceService.create(input);
 
       verify(connectorStore).write(entity, input.getConnector(), Map.of(versionId, version));
-      verify(scopeAccessAuthorizer)
-          .authorizeReferences(ScopeType.DATASTRUCTURE, Set.of(version.getDataStructure().getId()));
+      verify(requestFactsVerifier)
+          .requireUuidsOrUnchanged(
+              RequestFactPointers.API_CALL_DATA_STRUCTURE_VERSION_IDS, Set.of(versionId), Set.of());
     }
 
     @Test
@@ -990,37 +996,41 @@ class DataSourceServiceTest {
     }
 
     @Test
-    void create_withAnUnauthorizedVersionOfAnApiCall_answersAsForAMissingOne() {
+    void create_withAVersionOfAnApiCallThatOpaDidNotSee_isRefused() {
       UUID versionId = UUID.randomUUID();
       when(dataSourceMapper.toEntity(any())).thenReturn(new DataSource());
-      when(dataStructureVersionService.findByIdOrThrow(versionId))
-          .thenReturn(versionWithModel(versionId));
       when(dataSourceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
       doThrow(new AccessDeniedException("denied"))
-          .when(scopeAccessAuthorizer)
-          .authorizeReferences(eq(ScopeType.DATASTRUCTURE), any());
+          .when(requestFactsVerifier)
+          .requireUuidsOrUnchanged(
+              eq(RequestFactPointers.API_CALL_DATA_STRUCTURE_VERSION_IDS), any(), any());
 
       assertThatThrownBy(() -> dataSourceService.create(httpInput(versionId)))
-          .isInstanceOf(ResourceNotFoundException.class);
+          .isInstanceOf(AccessDeniedException.class);
       verify(connectorStore, never()).write(any(), any(), any());
+      verify(dataStructureVersionService, never()).findByIdOrThrow(versionId);
     }
 
     @Test
-    void update_withAnUnauthorizedVersionOfAnApiCall_answersAsForAMissingOne() {
+    void update_comparesTheApiCallVersionsWithTheStoredOnes() {
       UUID id = UUID.randomUUID();
       UUID versionId = UUID.randomUUID();
+      DataStructureVersion version = versionWithModel(versionId);
       DataSource entity = new DataSource();
       entity.setId(id);
       entity.setDataSourceStatus(DataSourceStatus.DRAFT);
       when(dataSourceRepository.findById(id)).thenReturn(Optional.of(entity));
-      when(dataStructureVersionService.findByIdOrThrow(versionId))
-          .thenReturn(versionWithModel(versionId));
+      when(connectorStore.readWithStructures(entity))
+          .thenReturn(new DataSourceConnectorStore.StoredConnector(null, Map.of("call", version)));
       doThrow(new AccessDeniedException("denied"))
-          .when(scopeAccessAuthorizer)
-          .authorizeReferences(eq(ScopeType.DATASTRUCTURE), any());
+          .when(requestFactsVerifier)
+          .requireUuidsOrUnchanged(
+              RequestFactPointers.API_CALL_DATA_STRUCTURE_VERSION_IDS,
+              Set.of(versionId),
+              Set.of(versionId));
 
       assertThatThrownBy(() -> dataSourceService.update(id, httpInput(versionId)))
-          .isInstanceOf(ResourceNotFoundException.class);
+          .isInstanceOf(AccessDeniedException.class);
       verify(connectorStore, never()).write(any(), any(), any());
     }
 
@@ -1241,7 +1251,7 @@ class DataSourceServiceTest {
     }
 
     @Test
-    @DisplayName("Should deny SPECIFIC scope when the caller is not authorized for a DataPool")
+    @DisplayName("Should bind no DataPool on create that OPA did not decide on")
     void shouldDenyWhenNotAuthorizedForDatapool() {
       UUID poolId = UUID.randomUUID();
       DataSource entity = DataSource.builder().build();
@@ -1255,12 +1265,13 @@ class DataSourceServiceTest {
       input.setDatapoolScope(scope);
 
       when(dataSourceMapper.toEntity(any())).thenReturn(entity);
-      doThrow(new AccessDeniedException("denied"))
-          .when(scopeAccessAuthorizer)
-          .authorizeReferences(eq(ScopeType.DATAPOOL), any());
+      doThrow(new AccessDeniedException("differs"))
+          .when(requestFactsVerifier)
+          .requireUuidsOrUnchanged("/datapoolScope/datapoolIds", List.of(poolId), Set.of());
 
       assertThatThrownBy(() -> dataSourceService.create(input))
           .isInstanceOf(AccessDeniedException.class);
+      verify(dataSourceRepository, never()).save(any());
     }
 
     @Test

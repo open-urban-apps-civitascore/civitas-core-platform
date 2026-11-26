@@ -1,13 +1,17 @@
 meta {
   name: Create Dataset without datapoolId
   type: http
-  seq: 15
+  seq: 17
 }
 
 post {
   url: {{baseUrl}}/datasets
   body: json
   auth: inherit
+}
+
+headers {
+  x-civitas-request-facts: eyJ2IjoxLCJzdGF0dXMiOiJub3RfanNvbiIsImZhY3RzIjp7fX0
 }
 
 body:json {
@@ -32,7 +36,9 @@ tests {
 }
 
 docs {
-  **Purpose:** Verifies that `datapoolId` is optional for a tenant-wide caller. A dataset created without it is accepted (201) and has `datapool: null` — there is no implicit assignment to a default datapool. A caller without a tenant-wide grant gets 403 instead.
+  **Purpose:** Verifies that `datapoolId` is optional for a tenant-wide caller. A dataset created without it is accepted (201) and has `datapool: null` — there is no implicit assignment to a default datapool. OPA answers 403 to a caller without tenant-wide `DATASET_CREATE`.
+
+  The request also sends a forged `x-civitas-request-facts` header with status `not_json`. The gateway plugin replaces it with the facts of the real body; without that, OPA would deny the create.
 
   **Expected Response:** 201 Created, `datapool` field is null.
 }

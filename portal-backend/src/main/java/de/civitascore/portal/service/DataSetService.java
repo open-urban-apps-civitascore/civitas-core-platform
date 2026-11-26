@@ -18,6 +18,7 @@ import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.input.DataSetInputDTO;
 import de.civitascore.portal.model.input.DataSetMetaInputDTO;
+import de.civitascore.portal.model.input.DataSetMoveInputDTO;
 import de.civitascore.portal.model.input.NamedApiInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataPoolRepository;
@@ -27,15 +28,19 @@ import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.repository.specification.ScopeFilteringSpecification;
 import de.civitascore.portal.security.AllowedScopes;
 import de.civitascore.portal.security.AssignmentChangeAuthorizer;
+import de.civitascore.portal.security.RequestFactPointers;
+import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
 import de.civitascore.portal.service.validation.NgsiLdSinkReleaseValidator;
 import de.civitascore.portal.service.validation.NotificationAllowlistPattern;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
 import de.civitascore.portal.util.DataSetNotEditableException;
+import de.civitascore.portal.util.DataSetPoolChangedException;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.SagaInFlightException;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -53,8 +58,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.owasp.encoder.Encode;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.domain.AuditorAware;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -91,6 +96,9 @@ public class DataSetService
 
   private final ObjectProvider<AllowedScopes> allowedScopesProvider;
 
+  private final RequestFactsVerifier requestFactsVerifier;
+  private final AuditorAware<UUID> auditorAware;
+
   private final DataSourceDatapoolScopeValidator datapoolScopeValidator;
   private final ModelRegistryGateway modelRegistryGateway;
   private final PipelineClosureValidator pipelineClosureValidator;
@@ -111,6 +119,8 @@ public class DataSetService
       DataSetSagaPublisher sagaPublisher,
       PipelineRuntimeStatusService pipelineRuntimeStatusService,
       ObjectProvider<AllowedScopes> allowedScopesProvider,
+      RequestFactsVerifier requestFactsVerifier,
+      AuditorAware<UUID> auditorAware,
       DataSourceDatapoolScopeValidator datapoolScopeValidator,
       ModelRegistryGateway modelRegistryGateway,
       DataSetMutationGuard dataSetMutationGuard,
@@ -128,6 +138,8 @@ public class DataSetService
     this.sagaPublisher = sagaPublisher;
     this.pipelineRuntimeStatusService = pipelineRuntimeStatusService;
     this.allowedScopesProvider = allowedScopesProvider;
+    this.requestFactsVerifier = requestFactsVerifier;
+    this.auditorAware = auditorAware;
     this.datapoolScopeValidator = datapoolScopeValidator;
     this.modelRegistryGateway = modelRegistryGateway;
     this.dataSetMutationGuard = dataSetMutationGuard;
@@ -137,52 +149,30 @@ public class DataSetService
     this.dataSinkRemovalService = dataSinkRemovalService;
   }
 
+  /** OPA decided on the body's pool; the dataset is created in exactly that pool. */
   @Override
   protected DataSetInputDTO preProcessCreateInput(DataSetInputDTO input) {
-    if (input.getDatapoolId() == null && !allowedScopesProvider.getObject().isWildcard()) {
-      throw new AccessDeniedException("Not authorized to create a dataset outside a datapool");
-    }
+    requestFactsVerifier.requireUuid(RequestFactPointers.DATAPOOL_ID, input.getDatapoolId());
     return super.preProcessCreateInput(input);
   }
 
   /**
-   * Authorizes placing a dataset into the given target datapool (F4). OPA grants the dataset write
-   * but cannot authorize the TARGET pool — it never sees the request body — so the backend enforces
-   * it here using the per-request {@link AllowedScopes}: a TENANT (wildcard) caller may use any
-   * pool, otherwise the target pool must be among the caller's authorized pools
-   * (X-Allowed-Pool-Ids).
-   *
-   * @param datapoolId the target datapool the dataset is being placed into (non-null)
-   * @throws AccessDeniedException if the caller is not authorized for the target pool
-   */
-  private void authorizeTargetPool(UUID datapoolId) {
-    AllowedScopes scopes = allowedScopesProvider.getObject();
-    if (scopes.isWildcard() || scopes.getPoolIds().contains(datapoolId)) {
-      return;
-    }
-    throw new AccessDeniedException(
-        "Not authorized to place a dataset into datapool " + datapoolId);
-  }
-
-  /**
    * Re-asserts the DataSource→DataPool scope rule for every DataSource across the dataset's
-   * existing pipelines against the dataset's current datapool. The rule is enforced at
-   * pipeline-write time against the pool the dataset had then; moving the dataset into a different
-   * pool afterwards would otherwise leave a pipeline holding a DataSource that is out of scope for
-   * the new pool. Rejecting here (and as a backstop before staging/release) keeps a dataset from
-   * ever being released while carrying an out-of-scope DataSource.
+   * existing pipelines against {@code dataPool}. The rule is enforced at pipeline-write time
+   * against the pool the dataset had then. A move checks the target pool, and staging and release
+   * check the current one, so a dataset is never released with an out-of-scope DataSource.
    *
-   * @param dataSet the dataset whose pipelines' DataSources are checked against {@code
-   *     dataSet.getDataPool()}
+   * @param dataSet the dataset whose pipelines' DataSources are checked
+   * @param dataPool the pool to check them against, {@code null} for none
    * @throws de.civitascore.portal.util.DataSourceScopeViolationException if any is out of scope
    */
-  private void revalidatePipelineDataSourcesAgainstPool(DataSet dataSet) {
+  private void revalidatePipelineDataSourcesAgainstPool(DataSet dataSet, DataPool dataPool) {
     Set<DataSource> dataSources =
         dataSet.getPipelines().stream()
             .flatMap(p -> p.getDataSources() == null ? Stream.empty() : p.getDataSources().stream())
             .collect(Collectors.toSet());
     if (!dataSources.isEmpty()) {
-      datapoolScopeValidator.validate(dataSources, dataSet.getDataPool());
+      datapoolScopeValidator.validate(dataSources, dataPool);
     }
   }
 
@@ -256,31 +246,10 @@ public class DataSetService
    */
   @Override
   protected DataSet postConvertToEntity(DataSet entity, DataSetInputDTO input) {
-    UUID currentPoolId = entity.getDataPool() != null ? entity.getDataPool().getId() : null;
-    if (input.getDatapoolId() != null) {
-      DataPool dataPool =
-          dataPoolRepository
-              .findById(input.getDatapoolId())
-              .orElseThrow(() -> new ResourceNotFoundException("DataPool", input.getDatapoolId()));
-      // Authorize only when the dataset is actually being placed into a DIFFERENT pool. A PATCH
-      // re-sends the dataset's existing datapoolId (JsonMergePatch merges the patch into the
-      // current state), so an update that leaves the pool unchanged must NOT require pool
-      // authorization — otherwise a caller holding a direct dataset grant (scope id) but no pool
-      // scope could no longer edit a dataset that happens to sit in a pool.
-      if (!input.getDatapoolId().equals(currentPoolId)) {
-        authorizeTargetPool(input.getDatapoolId());
-      }
-      entity.setDataPool(dataPool);
-    } else if (input.isDatapoolIdPresent()) {
-      // Only an explicit null clears the pool. An omitted field leaves it untouched, so a partial
-      // write (a rename via PUT) cannot drop the dataset out of its pool as a side effect.
-      entity.setDataPool(null);
+    // Sets the pool on create.
+    if (input.getDatapoolId() != null && !input.getDatapoolId().equals(poolIdOf(entity))) {
+      entity.setDataPool(findDataPool(input.getDatapoolId()));
     }
-
-    // Re-assert scope against the resolved pool unconditionally: decoupling it from the pool-change
-    // decision keeps the guard from silently lapsing if any future mutation path is added here. The
-    // pool-change condition gates only authorization above.
-    revalidatePipelineDataSourcesAgainstPool(entity);
 
     List<NamedApiInputDTO> incoming = input.getNamedApis();
     if (incoming != null) {
@@ -467,14 +436,103 @@ public class DataSetService
    * released-metadata endpoints reach {@code super.update} through {@code updateMetaOf}, and they
    * must keep working on a non-DRAFT dataset.
    *
+   * @throws InvalidInputException if {@code datapoolId} is not the dataset's current pool
    * @throws DataSetNotEditableException if the dataset is not in DRAFT
    * @throws SagaInFlightException if a saga is in flight, which a DRAFT dataset still carries while
    *     an unrelease teardown runs
    */
   @Override
   public DataSet update(UUID id, DataSetInputDTO input) {
-    dataSetMutationGuard.requireMutable(findByIdOrThrow(id));
+    DataSet existing = findByIdOrThrow(id);
+    requireCurrentPool(existing, input);
+    dataSetMutationGuard.requireMutable(existing);
     return super.update(id, input);
+  }
+
+  /**
+   * An update may repeat the dataset's current pool, so a form can send every field; only a move
+   * changes the pool.
+   */
+  private static void requireCurrentPool(DataSet existing, DataSetMetaInputDTO input) {
+    if (input.isDatapoolIdPresent() && !Objects.equals(input.getDatapoolId(), poolIdOf(existing))) {
+      throw new InvalidInputException(
+          "datapoolId", existing.getId(), "The data pool cannot be changed on this route");
+    }
+  }
+
+  /**
+   * Moves a dataset into another data pool, or out of every pool. OPA authorized leaving the stored
+   * pool and entering the target pool in the body; the dataset moves only if it is still in the
+   * pool read here. Not detected, as datasets have no optimistic locking: a move between OPA's
+   * lookup and this read, and a concurrent edit that read the dataset before the move and writes
+   * the old pool back.
+   *
+   * <p>Allowed in every status: the pool is a governance attribute and provisions nothing, so no
+   * saga runs. Rejected while a saga is in flight, like every other metadata change.
+   *
+   * @throws ResourceNotFoundException if the dataset or the target pool does not exist
+   * @throws DataSetPoolChangedException if the dataset's pool changed between read and write
+   * @throws SagaInFlightException if a saga is in flight
+   * @throws de.civitascore.portal.util.DataSourceScopeViolationException if a pipeline data source
+   *     may not be used in the target pool
+   */
+  @Transactional
+  public DataSet move(UUID id, DataSetMoveInputDTO input) {
+    UUID targetPoolId = input.getDatapoolId();
+    requestFactsVerifier.requirePresentUuid(RequestFactPointers.DATAPOOL_ID, targetPoolId);
+
+    DataSet dataSet = findByIdOrThrow(id);
+    UUID expectedPoolId = poolIdOf(dataSet);
+    if (Objects.equals(expectedPoolId, targetPoolId)) {
+      return dataSet;
+    }
+    requireNoSagaInFlight(dataSet);
+    DataPool target = targetPoolId == null ? null : findDataPool(targetPoolId);
+    revalidatePipelineDataSourcesAgainstPool(dataSet, target);
+
+    // The UPDATE clears the persistence context, so the dataset is read again below.
+    LocalDateTime now = LocalDateTime.now();
+    UUID by = auditorAware.getCurrentAuditor().orElse(null);
+    int moved =
+        expectedPoolId == null
+            ? dataSetRepository.moveFromNoPool(id, target, now, by)
+            : dataSetRepository.moveFromPool(id, expectedPoolId, target, now, by);
+    DataSet current = findByIdOrThrow(id);
+    if (moved == 0) {
+      requireNoSagaInFlight(current);
+      throw poolChanged(id);
+    }
+    log.info(
+        "DataSet {} moved from data pool {} to {} by user {}",
+        id,
+        expectedPoolId,
+        targetPoolId,
+        by);
+    return current;
+  }
+
+  private static void requireNoSagaInFlight(DataSet dataSet) {
+    if (dataSet.getPendingSagaType() != null) {
+      throw new SagaInFlightException(
+          dataSet.getId(),
+          dataSet.getPendingSagaType(),
+          "Cannot move while a saga is in-flight: " + dataSet.getPendingSagaType());
+    }
+  }
+
+  private static DataSetPoolChangedException poolChanged(UUID id) {
+    return new DataSetPoolChangedException(
+        "The data pool of DataSet " + id + " changed during the move");
+  }
+
+  private static UUID poolIdOf(DataSet dataSet) {
+    return dataSet.getDataPool() == null ? null : dataSet.getDataPool().getId();
+  }
+
+  private DataPool findDataPool(UUID id) {
+    return dataPoolRepository
+        .findById(id)
+        .orElseThrow(() -> new ResourceNotFoundException("DataPool", id));
   }
 
   /**
@@ -524,6 +582,7 @@ public class DataSetService
 
   private DataSet updateMetaOf(DataSet existingEntity, DataSetMetaInputDTO meta) {
     UUID id = existingEntity.getId();
+    requireCurrentPool(existingEntity, meta);
     if (existingEntity.getPendingSagaType() != null) {
       throw new SagaInFlightException(
           id,
@@ -609,7 +668,7 @@ public class DataSetService
           "Pipeline '" + withoutDefinition.getName() + "' has no stored definition");
     }
 
-    revalidatePipelineDataSourcesAgainstPool(dataSet);
+    revalidatePipelineDataSourcesAgainstPool(dataSet, dataSet.getDataPool());
     requireApiCallOnEverySourceNode(dataSet);
 
     dataSet.setDataSetStatus(DataSetStatus.READY);
@@ -681,7 +740,7 @@ public class DataSetService
     }
 
     rejectNgsiLdWhenDisabled(dataSet, "staged or released");
-    revalidatePipelineDataSourcesAgainstPool(dataSet);
+    revalidatePipelineDataSourcesAgainstPool(dataSet, dataSet.getDataPool());
     requireApiCallOnEverySourceNode(dataSet);
     verifyPublishedSurfacesAreServable(dataSet);
     pipelineClosureValidator.validate(

@@ -23,6 +23,12 @@ request(method, path) := {
 	"service": {"name": "portal-backend"},
 }
 
+# Every case also carries the facts header; `facts` defaults to an empty body.
+request_with_facts(case) := object.union(request(case.method, case.path), {"request": {"headers": {
+	"x-userinfo": mock_http.encode_userinfo("u"),
+	"x-civitas-request-facts": mock_http.encode_facts(object.get(case, "facts", {})),
+}}})
+
 # --- ALLOW cases: {name, ctx, method, path, scope} — scope = expected X-Allowed-Scope-Ids ---
 allow_cases := [
 	# Resource endpoint reached by the matching specific scope → header carries that id.
@@ -77,8 +83,9 @@ allow_cases := [
 	},
 	{
 		"name": "dataset collection create, DATAPOOL scope",
-		"ctx": mock_http.user_with_scoped_permissions(["DATASET_CREATE"], "DATAPOOL", "pool-1"),
-		"method": "POST", "path": "/v1/datasets", "scope": "", "pool": "pool-1",
+		"ctx": mock_http.user_with_scoped_permissions(["DATASET_CREATE"], "DATAPOOL", "7f3c9a1e-0000-4000-8000-000000000001"),
+		"method": "POST", "path": "/v1/datasets", "scope": "", "pool": "7f3c9a1e-0000-4000-8000-000000000001",
+		"facts": {"/datapoolId": "7f3c9a1e-0000-4000-8000-000000000001"},
 	},
 	# Connection test: a reader may test. Unsaved values need a tenant-wide grant, a saved Data
 	# source a grant on it.
@@ -99,7 +106,7 @@ test_matrix_allow if {
 		result := authz.decision with http.send as mock_ctx
 			with data.fixture.ctx as case.ctx
 			with data.config as mock_http.mock_config
-			with input as request(case.method, case.path)
+			with input as request_with_facts(case)
 		result.allow == true
 		result.reason == "permission_granted"
 		result.headers["X-Allowed-Scope-Ids"] == case.scope
@@ -187,7 +194,7 @@ test_matrix_deny if {
 		result := authz.decision with http.send as mock_ctx
 			with data.fixture.ctx as case.ctx
 			with data.config as mock_http.mock_config
-			with input as request(case.method, case.path)
+			with input as request_with_facts(case)
 		result.allow == false
 		result.reason == "permission_denied"
 		not result.headers

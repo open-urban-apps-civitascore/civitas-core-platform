@@ -87,6 +87,12 @@ sets at the APISIX gateway and that decide which datasets a request may see:
 | `X-Allowed-Scope-Ids` | dataset ids the caller may see (`*` = tenant-wide / unscoped) |
 | `X-Allowed-Pool-Ids`  | datapool ids whose datasets the caller may see (datapool-union) |
 
+The gateway plugin `civitas-request-facts` also sets `x-civitas-request-facts`: the body ids OPA
+decided on. Dataset create and move and data source writes execute only these ids, so on a route
+with the plugin a forged copy can only cause a 403. On a route without it, a copy passes only when it
+equals the body, and then OPA decided on the real values. The deployment still strips client copies
+in the global rule `strip-forged-identity-headers`.
+
 Because these headers grant data visibility, the deployment **MUST** guarantee they can only ever
 originate from OPA — never from a client. That guarantee rests on three infrastructure properties
 that live in the **`civitas-core-deployment`** repo (owned by Team 3), **not** in this backend's

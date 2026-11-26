@@ -60,6 +60,8 @@ plugins:
   - proxy-rewrite
   - openid-connect
   - opa
+  # Copies allow-listed body fields into x-civitas-request-facts for OPA (apisix-plugins/).
+  - civitas-request-facts
   - request-id
   # Rewrites GeoServer's self-referential OWS capabilities URLs (internal
   # /geoserver/{workspace}/{wfs|wms|…}) to the external dataset endpoint on OWS routes, so map

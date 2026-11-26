@@ -37,8 +37,10 @@ services:
     restart: always
     volumes:
       - ./apisix_conf/config.yaml:/usr/local/apisix/conf/config.yaml:ro
-      # Custom plugin ngsi-ld-guard (NGSI-LD lean variant), loaded through extra_lua_path.
-      - ../../apisix-plugins/ngsi-ld-guard:/opt/civitas-plugins:ro
+      # The plugins of the platform (apisix-plugins/), mounted file by file so that they share the extra_lua_path folder.
+      - ../../apisix-plugins/civitas-request-facts/apisix/plugins/civitas-request-facts.lua:/opt/civitas-plugins/apisix/plugins/civitas-request-facts.lua:ro
+      - ../../apisix-plugins/ngsi-ld-guard/apisix/plugins/ngsi-ld-guard.lua:/opt/civitas-plugins/apisix/plugins/ngsi-ld-guard.lua:ro
+      - ../../apisix-plugins/ngsi-ld-guard/apisix/plugins/ngsi-ld-guard:/opt/civitas-plugins/apisix/plugins/ngsi-ld-guard:ro
     ports:
       - "9080:9080"
       - "9180:9180"

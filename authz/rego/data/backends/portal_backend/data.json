@@ -65,7 +65,8 @@
     "/v1/datasets": {
       "_collection": true,
       "GET": "DATASET_READ",
-      "POST": "DATASET_CREATE"
+      "POST": "DATASET_CREATE",
+      "_facts_rules": {"POST": "dataset_create"}
     },
     "/v1/datasets/{id}": {
       "GET": "DATASET_READ",
@@ -90,6 +91,10 @@
     },
     "/v1/datasets/{id}/ready/meta": {
       "PATCH": "DATASET_UPDATE"
+    },
+    "/v1/datasets/{id}/move": {
+      "POST": "DATASET_UPDATE",
+      "_facts_rules": {"POST": "dataset_move"}
     },
     "/v1/datasets/{id}/assignments": {
       "GET": "DATASET_READ"
@@ -138,7 +143,8 @@
     "/v1/datasources": {
       "_collection": true,
       "GET": "DATASOURCE_READ",
-      "POST": "DATASOURCE_CREATE"
+      "POST": "DATASOURCE_CREATE",
+      "_facts_rules": {"POST": "datasource_write"}
     },
     "/v1/datasets/{id}/mappings": {
       "GET": "DATASET_READ",
@@ -153,7 +159,8 @@
       "GET": "DATASOURCE_READ",
       "PUT": "DATASOURCE_UPDATE",
       "PATCH": "DATASOURCE_UPDATE",
-      "DELETE": "DATASOURCE_DELETE"
+      "DELETE": "DATASOURCE_DELETE",
+      "_facts_rules": {"PUT": "datasource_write", "PATCH": "datasource_write"}
     },
     "/v1/datasources/{id}/release": {
       "POST": "DATASOURCE_RELEASE"
@@ -162,7 +169,8 @@
       "POST": "DATASOURCE_RELEASE"
     },
     "/v1/datasources/{id}/released/meta": {
-      "PATCH": ["DATASOURCE_UPDATE", "DATASOURCE_RELEASE"]
+      "PATCH": ["DATASOURCE_UPDATE", "DATASOURCE_RELEASE"],
+      "_facts_rules": {"PATCH": "datasource_write"}
     },
     "/v1/datasources/{id}/assignments": {
       "GET": "DATASOURCE_READ"

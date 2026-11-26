@@ -19,10 +19,13 @@ authz/rego/
 ├── policy/                      # Core policy modules
 │   ├── main.rego                # Entry point: allow/deny decision with reason
 │   ├── permission_eval.rego     # Permission lookup and evaluation
+│   ├── request_facts.rego       # Decodes the request facts header set by the gateway
+│   ├── facts_rules.rego         # Rules that depend on request facts (data pools)
 │   ├── resource_mapping.rego    # Dispatcher: routes to backend providers
 │   └── system_authz.rego        # Locks OPA's own REST API (--authorization=basic)
 │
 ├── lib/                         # Shared libraries
+│   ├── authz_repository.rego    # GET lookups against the AuthZ Repository (timeout, cache)
 │   └── genericrestmapper.rego   # Reusable REST path parsing (/v1/resource/{id})
 │
 ├── providers/                   # Backend-specific implementations
@@ -116,6 +119,40 @@ provider uses as a host guard: only requests arriving on the configured API virt
 the FROST path pattern. If `api_host` is empty or the request's `Host` header does not match it,
 the provider fails closed (`path_pattern == ""`). Deployments should inject the
 environment-specific API host via Helm/Kustomize overlay.
+
+### Decisions on Request Content
+
+The APISIX `opa` plugin never sends the body, but some permissions depend on an object the body names, for example the data pool a dataset moves to. The gateway plugin `civitas-request-facts` (`apisix-plugins/civitas-request-facts/`) copies allow-listed JSON pointers of the body into one header:
+
+```
+x-civitas-request-facts: base64url({"v": 1, "status": "ok", "facts": {"/datapoolId": "<uuid>"}})
+```
+
+| Part | Task |
+|---|---|
+| Gateway plugin | Sets the header on every request, so a client copy never arrives. It copies a fixed list of body fields, so a plugin config is `{}`. Values are ids only: a string, null or a list of strings. `status` names why facts are unusable (`not_json`, `too_large`, …). |
+| `request_facts.rego` | Only reader of the header. Anything but `v: 1` and `status: "ok"` leaves the facts undefined. |
+| `facts_rules.rego` | One rule per case, selected per endpoint and method by `_facts_rules` in `data.json`. A rule adds to the route's own permission, so it can only narrow a decision. |
+| Backend | Executes only the values OPA saw (`RequestFactsVerifier`). Where it executes a body value, a missing header or a different value answers 403. |
+
+Rules (tenant-wide = TENANT or unscoped assignment; it also satisfies every pool check):
+
+| Request | Rule |
+|---|---|
+| `POST /v1/datasets` | `DATASET_CREATE` on the body's `datapoolId`; tenant-wide when it is null or absent |
+| `POST /v1/datasets/{id}/move` `{"datapoolId": B}` | `DATASET_UPDATE` on the dataset (route permission), plus `DATASET_RELEASE` if it is AVAILABLE; `DATAPOOL_UPDATE` on the stored pool A unless the dataset has none; `DATASET_CREATE` on B, tenant-wide when B is null. |
+| `POST`/`PUT`/`PATCH /v1/datasources[/{id}]`, `PATCH …/released/meta` | `DATAPOOL_READ` on every pool in `datapoolScope.datapoolIds`, no condition when the list is absent or null; and `DATASTRUCTURE_READ` on the data structure of `dataStructureVersionId`, unless it is null, absent or the version the data source already has; and `DATASTRUCTURE_READ` on the data structure of every `connector.apiCalls[].dataStructureVersionId`, also an unchanged one, no condition when `apiCalls` is absent |
+
+A dataset's pool is set on create and changed only by a move; the edit routes accept only the current pool. A move counts as "delete here, create there": leaving a pool needs the right to manage it, arriving needs the same right as a create there.
+
+- **Denials:** the client gets `permission_denied` as for any other missing right. On an endpoint with a facts rule, the decision log also shows `facts_status`: the gateway status, `missing` when the header is absent or cannot be decoded, or `unreadable` when it has no status.
+- **Size limit:** the header holds at most 4096 base64 characters (plugin `max_header_size`), about 75 ids. Above that the status is `too_many` and the request is denied.
+
+To add a case:
+
+1. Add the pointer to the plugin's field list and to `RequestFactPointers` (portal-backend; `RequestFactsContractTest` keeps both lists equal).
+2. Add the rule to `facts_rules.rego` and the `_facts_rules` flag to `data.json`.
+3. Compare the executed value in the backend.
 
 ## Usage
 
@@ -224,7 +261,10 @@ curl -X POST http://localhost:8181/v1/data/civitas/authz/decision \
 |------|---------|
 | `policy/main.rego` | Entry point, produces `{allowed: bool, reason: string}` |
 | `policy/permission_eval.rego` | Checks if user has required permission(s) — supports AND-permission sets |
+| `policy/request_facts.rego` | Decodes `x-civitas-request-facts`; fails secure on anything but status ok |
+| `policy/facts_rules.rego` | Rules on request facts: dataset create and move, data source pool scope |
 | `policy/resource_mapping.rego` | Identifies backend, dispatches to provider |
+| `lib/authz_repository.rego` | `lookup(base_url, id)` against the AuthZ Repository, used by the dataset and data structure fetchers |
 | `lib/genericrestmapper.rego` | Path validation, `/version/resource/{id}` matching |
 | `data/backends/*/data.json` | Endpoint → permission mappings per backend |
 

@@ -10,6 +10,11 @@
         - portal-model/**/* # Backend depends on portal-model, so run when model changes too
         - model-forge/**/* # Backend depends on model-forge, so run when it changes too
         - authz/rego/data/backends/portal_backend/data.json # The backend route parity test reads it
+        # The request facts contract test reads these four
+        - apisix-plugins/civitas-request-facts/apisix/plugins/civitas-request-facts.lua
+        - authz/rego/policy/facts_rules.rego
+        - dev-environment/apisix/apisix_conf/apisix.yaml
+        - dev-environment/apisix/seed-routes.sh
         - .gitlab-ci.yml
         - .gitlab/ci/docker.yml
         - .gitlab/ci/maven.yml
