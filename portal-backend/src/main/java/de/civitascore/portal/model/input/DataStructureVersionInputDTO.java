@@ -7,8 +7,8 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 /**
- * Input DTO for updating data structure version resources. A {@code model} that is absent leaves
- * the stored model as it is; an empty one stores a model without members.
+ * The content of a data structure version. A {@code model} that is absent leaves the stored model
+ * as it is, and gives a new version an empty model; an empty one stores a model without members.
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -18,8 +18,8 @@ public class DataStructureVersionInputDTO extends DataStructureVersionMetaInputD
 
   @Schema(
       description =
-          "Data model definition as a JSON Schema document. Absent keeps the stored model; an"
-              + " empty object stores an empty model.")
+          "Data model definition as a JSON Schema document. Absent keeps the stored model, or"
+              + " gives a new version an empty model; an empty object stores an empty model.")
   private Map<String, Object> model;
 
   private Map<String, Object> styles;

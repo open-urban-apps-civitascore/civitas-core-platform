@@ -224,6 +224,26 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
     }
 
     @Test
+    @DisplayName("cannot create a version that names its member, leaving no version")
+    void createWithReferenceIsRefused() {
+      UUID charlie = charlie();
+      Map<String, Object> body = new LinkedHashMap<>();
+      body.put("versionIncrement", "MAJOR");
+      body.put("model", referencing(Map.of("$ref", bravoMemberPin)));
+
+      assertRefused(
+          call(
+              HttpMethod.POST,
+              "/datastructures/" + charlie + "/versions",
+              body,
+              charlie.toString()),
+          mapper);
+      assertThat(dataStructureVersionRepository.findAllByDataStructure_IdIn(List.of(charlie)))
+          .hasSize(1);
+      assertBravoDeletable();
+    }
+
+    @Test
     @DisplayName("cannot list its member as a member of its own")
     void bareMemberIsRefused() {
       assertRefused(

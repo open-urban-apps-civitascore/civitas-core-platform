@@ -43,8 +43,9 @@ docs {
   **Expected Response:** 201 Created. The new version is a DRAFT with an empty model, numbered as
   `versionIncrement` says: MAJOR gives the next major above the highest version, MINOR the next
   minor in the major of `baseVersionId`, by default the highest version's. Without
-  `versionIncrement` the request answers 400. A `model` in the body is ignored; "Update Data
-  Structure Version" stores the model.
+  `versionIncrement` the request answers 400. The body can also hold `model`, `styles`,
+  `modelName` and `importedStructureUrns`, as in "Update Data Structure Version"; the version
+  then holds that model, and a model a replace refuses answers 400 and adds no version.
 
   **System Impact:**
 

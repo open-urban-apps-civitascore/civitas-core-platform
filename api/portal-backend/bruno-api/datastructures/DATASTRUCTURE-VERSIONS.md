@@ -61,7 +61,7 @@ the next minor in the major of the optional `baseVersionId`, by default the high
 - Status: `201 Created`
 - Body is a DRAFT version `2.0.0` with a `modelUrn` and an empty model
 - Without `versionIncrement`: `400 Bad Request` with type `VALIDATION_FAILED`
-- A `model` in the body is ignored; TC-DSTV-04 stores the model
+- The body can also hold `model`, `styles`, `modelName` and `importedStructureUrns`, as in TC-DSTV-04; the version then holds that model, and a model a replace refuses answers `400` and adds no version
 
 **System Impact**
 

@@ -64,6 +64,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 @DisplayName("DataStructureVersion Controller Integration Tests")
 class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrationTest {
 
+  private static final String IMPORTED_STRUCTURE_URN =
+      "urn:core:platform:civitas:datastructure:common:2b0c5a1e-6f3d-4e8a-9b7c-1d2e3f4a5b6c:1.0.0";
+
   @Autowired protected PortalTestDataFactory portalData;
 
   @Autowired private DataStructureRepository dataStructureRepository;
@@ -280,8 +283,8 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     }
 
     @Test
-    @DisplayName("A model in the create body is ignored and the version starts empty")
-    void aModelInTheCreateBodyIsIgnored() {
+    @DisplayName("A model in the create body is stored in the new version")
+    void aModelInTheCreateBodyIsStored() {
       NewDataStructure structure = newDataStructure();
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
@@ -289,11 +292,21 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
               "/datastructures/" + structure.id() + "/versions",
               HttpMethod.POST,
               new HttpEntity<>(
-                  Map.of("versionIncrement", "MAJOR", "model", library(List.of("Person"))),
+                  Map.of(
+                      "versionIncrement",
+                      "MAJOR",
+                      "modelName",
+                      "People",
+                      "importedStructureUrns",
+                      List.of(IMPORTED_STRUCTURE_URN),
+                      "model",
+                      library(List.of("Person"))),
                   createAuthHeaders()),
               getOutputTypeReference());
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      assertThat(response.getStatusCode())
+          .as("%s", response.getBody())
+          .isEqualTo(HttpStatus.CREATED);
       DataStructureVersionOutputDTO stored =
           send(
                   "/datastructures/" + structure.id() + "/versions/" + response.getBody().getId(),
@@ -301,7 +314,46 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
                   new HttpEntity<>(createAuthHeaders()),
                   getOutputTypeReference())
               .getBody();
-      assertThat(membersOf(stored)).isNullOrEmpty();
+      assertThat(stored.getVersion()).isEqualTo("2.0.0");
+      assertThat(stored.getModelName()).isEqualTo("People");
+      assertThat(membersOf(stored)).containsOnlyKeys("Person");
+      assertThat(stored.getImportedStructureUrns()).containsExactly(IMPORTED_STRUCTURE_URN);
+    }
+
+    @Test
+    @DisplayName(
+        "A create with a model that is not a $defs library answers 400 and adds no version")
+    void aCreateWithARootShapedModelIsRefused() {
+      NewDataStructure structure = newDataStructure();
+
+      ResponseEntity<ProblemDetail> response =
+          send(
+              "/datastructures/" + structure.id() + "/versions",
+              HttpMethod.POST,
+              new HttpEntity<>(
+                  Map.of(
+                      "versionIncrement",
+                      "MAJOR",
+                      "model",
+                      Map.of(
+                          "title",
+                          "Reading",
+                          "type",
+                          "object",
+                          "properties",
+                          Map.of("value", Map.of("type", "number")))),
+                  createAuthHeaders()),
+              ProblemDetail.class);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getType()).hasToString("urn:civitas:error:INVALID_INPUT");
+      assertThat(
+              dataStructureVersionRepository.findAllByDataStructure_IdIn(List.of(structure.id())))
+          .hasSize(1);
+      assertThat(
+              modelRegistryGateway.fetchStoredModel(
+                  "urn:core:platform:civitas:datastructure:common:" + structure.id() + ":2.0.0"))
+          .isEmpty();
     }
 
     @Test

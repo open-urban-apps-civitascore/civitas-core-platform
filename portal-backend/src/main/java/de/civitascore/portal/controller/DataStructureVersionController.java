@@ -55,14 +55,14 @@ public class DataStructureVersionController {
   @Operation(
       summary = "Create a new data structure version",
       description =
-          "Creates a DRAFT version with an empty model, numbered as versionIncrement says. A"
-              + " replace of the version stores its model. A new data structure has version 1.0.0"
-              + " already.")
+          "Creates a DRAFT version with the given model, or an empty model, numbered as"
+              + " versionIncrement says. A new data structure has version 1.0.0 already.")
   @Problems({
     ProblemType.VALIDATION_FAILED,
     ProblemType.INVALID_INPUT,
     ProblemType.NOT_FOUND,
     ProblemType.UNIQUE_CONSTRAINT_VIOLATION,
+    ProblemType.MODEL_REFERENCE_NOT_AVAILABLE,
     ProblemType.REGISTRY_UNAVAILABLE
   })
   public ResponseEntity<DataStructureVersionOutputDTO> createDataStructureVersion(

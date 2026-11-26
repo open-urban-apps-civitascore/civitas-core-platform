@@ -440,6 +440,41 @@ class DataStructureVersionServiceTest {
     }
 
     @Test
+    @DisplayName("Create overwrites the new empty version with the given model, as a replace does")
+    void createOverwritesTheNewVersionWithTheGivenModel() {
+      DataStructure dataStructure = existingStructure();
+      Map<String, Object> model = Map.of("$defs", Map.of("Person", Map.of("type", "object")));
+      Map<String, Object> styles = Map.of("nodes", List.of());
+      DataStructureVersionCreateInputDTO input = createInput(VersionBump.MAJOR, null);
+      input.setModel(model);
+      input.setStyles(styles);
+      input.setModelName("People");
+
+      DataStructureVersion result =
+          dataStructureVersionService.create(dataStructure.getId(), input);
+
+      InOrder order = inOrder(modelRegistryGateway, modelReferenceAuthorizer);
+      order
+          .verify(modelRegistryGateway)
+          .storeModel(
+              eq(Optional.of(EXISTING_LOGICAL_URN)),
+              eq(dataStructure.getId()),
+              any(),
+              eq(Map.of()),
+              isNull(),
+              eq(VersionBump.MAJOR),
+              isNull());
+      order
+          .verify(modelReferenceAuthorizer)
+          .authorizeWrite(dataStructure.getId(), model, styles, result.getModelUrn());
+      order
+          .verify(modelRegistryGateway)
+          .overwriteModel(
+              eq(result.getModelUrn()), eq(dataStructure.getId()), any(), eq(model), eq(styles));
+      assertThat(result.getModelName()).isEqualTo("People");
+    }
+
+    @Test
     @DisplayName("A base of another data structure is not found and stores nothing")
     void createWithAForeignBaseIsRefused() {
       DataStructure dataStructure = existingStructure();

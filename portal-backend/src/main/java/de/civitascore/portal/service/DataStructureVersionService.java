@@ -100,8 +100,8 @@ public class DataStructureVersionService
     return addVersion(
         parent,
         input.getVersionIncrement(),
-        baseVersion(dataStructureId, input),
-        input.getDescription());
+        baseVersion(dataStructureId, input.getBaseVersionId()),
+        input);
   }
 
   /**
@@ -116,7 +116,7 @@ public class DataStructureVersionService
   /** Adds version 1.0.0, with an empty model, to a data structure that has no version. */
   @Transactional
   public DataStructureVersion addFirstVersion(DataStructure dataStructure) {
-    return addVersion(dataStructure, VersionBump.MAJOR, null, null);
+    return addVersion(dataStructure, VersionBump.MAJOR, null, new DataStructureVersionInputDTO());
   }
 
   /**
@@ -169,14 +169,15 @@ public class DataStructureVersionService
   public DataStructureVersion duplicate(
       UUID dataStructureId, UUID versionId, DataStructureVersionNumberInputDTO input) {
     DataStructureVersion source = findOwned(dataStructureId, versionId);
-    return duplicate(source, input.getVersionIncrement(), baseVersion(dataStructureId, input));
+    return duplicate(
+        source,
+        input.getVersionIncrement(),
+        baseVersion(dataStructureId, input.getBaseVersionId()));
   }
 
-  /** The version number the input's increment counts from; {@code null} for the default base. */
-  private String baseVersion(UUID dataStructureId, DataStructureVersionNumberInputDTO input) {
-    return input.getBaseVersionId() == null
-        ? null
-        : findOwned(dataStructureId, input.getBaseVersionId()).getVersion();
+  /** The version number an increment counts from; {@code null} for the default base. */
+  private String baseVersion(UUID dataStructureId, UUID baseVersionId) {
+    return baseVersionId == null ? null : findOwned(dataStructureId, baseVersionId).getVersion();
   }
 
   /**
@@ -200,18 +201,29 @@ public class DataStructureVersionService
     return super.postConvertToEntity(entity, input);
   }
 
+  /**
+   * Adds a DRAFT version with an empty model, then overwrites that model with the content's, as a
+   * replace does, so a create accepts exactly the models a replace accepts.
+   */
   private DataStructureVersion addVersion(
-      DataStructure parent, VersionBump bump, String bumpFromVersion, String description) {
+      DataStructure parent,
+      VersionBump bump,
+      String bumpFromVersion,
+      DataStructureVersionInputDTO content) {
+    requirePinnedStructureUrns(content.getImportedStructureUrns());
     ModelRegistryGateway.ModelPin pin = storeEmptyModel(parent, bump, bumpFromVersion);
     DataStructureVersion version =
-        save(
-            DataStructureVersion.builder()
-                .dataStructure(parent)
-                .dataStructureVersionStatus(DataStructureVersionStatus.DRAFT)
-                .description(description)
-                .modelUrn(pin.versionedUrn())
-                .version(pin.version())
-                .build());
+        DataStructureVersion.builder()
+            .dataStructure(parent)
+            .dataStructureVersionStatus(DataStructureVersionStatus.DRAFT)
+            .description(content.getDescription())
+            .modelName(content.getModelName())
+            .importedStructureUrns(content.getImportedStructureUrns())
+            .modelUrn(pin.versionedUrn())
+            .version(pin.version())
+            .build();
+    overwriteModel(version, content);
+    version = save(version);
     parent.getDataStructureVersions().add(version);
     return version;
   }
