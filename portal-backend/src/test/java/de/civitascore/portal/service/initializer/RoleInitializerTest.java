@@ -248,6 +248,26 @@ class RoleInitializerTest {
   }
 
   @Test
+  @DisplayName("Should let Data Architect install and uninstall use cases")
+  void shouldLetDataArchitectInstallAndUninstallUseCases() {
+    // given
+    when(permissionRepository.findAll()).thenReturn(allPermissions);
+    when(roleRepository.findAll()).thenReturn(List.of());
+
+    // when
+    roleInitializer.initialize();
+
+    // then
+    verify(roleRepository).saveAll(rolesCaptor.capture());
+    Role dataArchitect = findRole(rolesCaptor.getValue(), "Data Architect");
+
+    List<String> permissionNames =
+        dataArchitect.getPermissions().stream().map(Permission::getName).toList();
+
+    assertThat(permissionNames).contains("USECASE_CREATE", "USECASE_READ", "USECASE_DELETE");
+  }
+
+  @Test
   @DisplayName("Should give USECASE_CREATE only with all other permissions of the install route")
   void shouldGiveUseCaseCreateOnlyWithAllPermissionsOfTheInstallRoute() {
     // given

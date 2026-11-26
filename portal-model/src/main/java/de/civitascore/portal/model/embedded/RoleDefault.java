@@ -51,7 +51,9 @@ public enum RoleDefault {
       PermissionName.DATAPOOL_CREATE,
       PermissionName.DATAPOOL_UPDATE,
       PermissionName.DATAPOOL_DELETE,
-      PermissionName.USECASE_READ),
+      PermissionName.USECASE_CREATE,
+      PermissionName.USECASE_READ,
+      PermissionName.USECASE_DELETE),
 
   DATA_CONSUMER(
       "Data Consumer",
