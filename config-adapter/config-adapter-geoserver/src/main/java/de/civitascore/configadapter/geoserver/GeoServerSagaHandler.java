@@ -718,23 +718,31 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
 
   /**
    * The typed columns that the PostGIS table has for each attribute whose value has more than one
-   * type ({@link DataStructureSchema#typedColumns}), by attribute name.
+   * type ({@link DataStructureSchema#typedColumns}), by attribute name. Best-effort like the
+   * geometry lookup: a data structure that cannot be resolved has no typed columns, so it does not
+   * stop a publication that worked before.
    */
-  private static Map<String, List<String>> typedColumnsOf(Map<String, Object> dataStructure) {
+  private Map<String, List<String>> typedColumnsOf(Map<String, Object> dataStructure) {
     if (dataStructure == null || dataStructure.isEmpty()) {
       return Map.of();
     }
+    Map<String, Object> properties;
+    try {
+      properties = DataStructureSchema.resolveDefinition(dataStructure).properties();
+    } catch (IllegalArgumentException unresolvable) {
+      log.warn(
+          "Could not resolve data structure schema to read its typed columns: {}",
+          Encode.forJava(unresolvable.getMessage()));
+      return Map.of();
+    }
     Map<String, List<String>> typed = new LinkedHashMap<>();
-    DataStructureSchema.resolveDefinition(dataStructure)
-        .properties()
-        .forEach((name, spec) -> {
-          Map<String, Object> property = spec instanceof Map<?, ?> map ? castMap(map) : Map.of();
-          List<String> columns =
-              List.copyOf(DataStructureSchema.typedColumns(name, property).keySet());
-          if (!columns.isEmpty()) {
-            typed.put(name, columns);
-          }
-        });
+    properties.forEach((name, spec) -> {
+      Map<String, Object> property = spec instanceof Map<?, ?> map ? castMap(map) : Map.of();
+      List<String> columns = List.copyOf(DataStructureSchema.typedColumns(name, property).keySet());
+      if (!columns.isEmpty()) {
+        typed.put(name, columns);
+      }
+    });
     return typed;
   }
 

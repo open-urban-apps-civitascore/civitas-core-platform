@@ -161,7 +161,8 @@ class DataStructureTableMapperTest {
 
     assertEquals(ColumnType.TEXT, named.get("mixed").type());
     assertEquals(Boolean.FALSE, named.get("mixed").nullable());
-    assertEquals(ColumnType.DOUBLE_PRECISION, named.get("numeric").type());
+    // NUMERIC holds every integer exactly; a double would merge large integers into one value
+    assertEquals(ColumnType.NUMERIC, named.get("numeric").type());
     assertEquals(ColumnType.BIGINT, named.get("same").type());
     assertEquals(ColumnType.TEXT, named.get("dates").type());
     assertEquals(ColumnType.TIMESTAMPTZ, named.get("times").type());
@@ -203,6 +204,38 @@ class DataStructureTableMapperTest {
     assertEquals(ColumnType.BOOLEAN, named.get("result_boolean").type());
     assertEquals("flag", named.get("flag_boolean").generatedFrom());
     assertNull(named.get("result").generatedFrom());
+  }
+
+  @Test
+  void anyOfPropertyWhoseTypedColumnNameIsTooLongIsRejected() {
+    // PostgreSQL cuts "<63 bytes>_number" back to the source column name: CREATE TABLE would fail
+    // with a duplicate column. A 56-byte name still fits with "_number" (63 bytes).
+    String tooLong = "r".repeat(57);
+    String fits = "f".repeat(56);
+    Map<String, Object> schema =
+        json(
+            "{ \"properties\": { \""
+                + tooLong
+                + "\": { \"anyOf\": [ { \"type\": \"string\" }, { \"type\": \"number\" } ] } } }");
+
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> DataStructureTableMapper.deriveColumns(schema, Set.of()));
+    assertTrue(error.getMessage().contains("too long"), error.getMessage());
+    assertEquals(
+        List.of(fits, fits + "_number"),
+        DataStructureTableMapper.deriveColumns(
+                json(
+                    "{ \"properties\": { \""
+                        + fits
+                        + "\": { \"anyOf\": [ { \"type\": \"string\" },"
+                        + " { \"type\": \"number\" } ] } } }"),
+                Set.of())
+            .columns()
+            .stream()
+            .map(ColumnConfig::name)
+            .toList());
   }
 
   @Test

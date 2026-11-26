@@ -129,13 +129,16 @@ Column derivation reads the root `properties`, or the property-carrying definiti
 | `object`, `array` | `JSONB` |
 | `$ref` to a GeoJSON schema (`https://geojson.org/schema/<Type>.json`) | geometry column; SRID from the property's `crs` in EPSG form, default `4326` |
 | any other `$ref`, including a local `#/$defs/<Type>` | `JSONB` |
-| `anyOf` | the column of its branches when they all agree; `DOUBLE_PRECISION` when they are all `integer`/`number`; else `TEXT` with typed columns (below) |
+| `anyOf` | the column of its branches when they all agree; `NUMERIC` when they are all `integer`/`number` (exact for every integer); else `TEXT` with typed columns (below) |
 | `string`, unknown | `TEXT` |
 
 An `anyOf` whose branches are of more than one kind (text, number, boolean, other) is stored as `TEXT`, the value
 as NiFi writes it. For a number branch the table also gets `<name>_number DOUBLE PRECISION`, for a boolean branch
 `<name>_boolean BOOLEAN`. Both are stored generated columns: PostgreSQL derives them from the text on each write, and
-a text that is no JSON number or no `true`/`false` gives `NULL`, never a failed write. NiFi ignores them, because
+a text that is no JSON number or no `true`/`false` gives `NULL`, never a failed write. A number with more than 20 digits
+before or after the decimal point, or an exponent with more than 2 digits, also gives `NULL`; this keeps every cast
+inside the range of `DOUBLE PRECISION`. A typed column name longer than 63 bytes is rejected, because PostgreSQL would
+cut it back to the name of its source column. NiFi ignores them, because
 `PutDatabaseRecord` ignores table columns that the record does not carry. `PROVISION_SINK` rejects a data structure
 where another property has the name of a typed column. The rule is `DataStructureSchema.typedColumns` in
 `config-adapter-api`, which the GeoServer adapter shares.

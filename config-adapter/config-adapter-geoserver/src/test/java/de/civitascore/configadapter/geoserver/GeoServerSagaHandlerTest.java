@@ -1794,6 +1794,32 @@ class GeoServerSagaHandlerTest {
     }
 
     @Test
+    void publishesALayerWhoseDataStructureCannotBeResolved() throws InterruptedException {
+      // The typed column lookup is best-effort like the geometry lookup: a data structure without
+      // resolvable properties must not stop a publication that worked before typed columns.
+      try (GeoServerSagaHandler handler = createHandler()) {
+        server.enqueue(created());
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("datasetId", "ds-abc");
+        payload.put(
+            "datasinks",
+            List.of(
+                Map.of(
+                    "type", "POSTGIS",
+                    "configuration", Map.of("tableName", "stations"),
+                    "dataStructure", Map.of("type", "object"))));
+        // No attribute list: a layer that lists its attributes also needs a geometry column.
+        payload.put("layers", List.of(Map.of("layerName", "stations")));
+
+        SagaCommandResult result =
+            handler.handle(createCommand("EXECUTE_STEP", "PROVISION_LAYERS", payload));
+
+        assertEquals("STEP_COMPLETED", result.type());
+        assertEquals("stations", postedFeatureType(server.takeRequest()).get("name"));
+      }
+    }
+
+    @Test
     void leadsWithTheGeometryColumnTheLayerPicksAmongSeveral() throws InterruptedException {
       try (GeoServerSagaHandler handler = createHandler()) {
         server.enqueue(created());

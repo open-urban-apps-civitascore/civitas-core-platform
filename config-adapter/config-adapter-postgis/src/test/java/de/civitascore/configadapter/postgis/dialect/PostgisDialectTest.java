@@ -154,7 +154,7 @@ class PostgisDialectTest {
       assertTrue(
           createStatement.contains(
               "\"reading_number\" DOUBLE PRECISION GENERATED ALWAYS AS (CASE WHEN \"reading\""
-                  + " ~ '^-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?$' THEN \"reading\"::double"
+                  + " ~ '^-?[0-9]{1,20}(\\.[0-9]{1,20})?([eE][-+]?[0-9]{1,2})?$' THEN \"reading\"::double"
                   + " precision END) STORED"),
           createStatement);
       assertTrue(

@@ -1,5 +1,6 @@
 import type { GroupedOption } from '@/components/select/grouped-select/GroupedSelect'
 
+import { parseMultiplicity } from '../services/containment'
 import type { Attribute, AttributeType, GeometryType, PrimitiveType } from '../types/elements'
 
 // Selectable primitive and geometry types. The `PrimitiveType` /
@@ -55,8 +56,10 @@ const VALUE_KINDS: Record<PrimitiveType, 'text' | 'number' | 'boolean'> = {
  * The names of the typed columns that a PostGIS Data storage adds for the attribute: `<name>_number`
  * and `<name>_boolean`, when its types are of more than one kind. Mirrors `DataStructureSchema.typedColumns`
  * of the config adapter, which rejects a Data structure where another attribute has such a name.
+ * A list of values is one JSONB column without typed columns, so it reserves no names.
  */
-export const typedColumnNamesOf = (attribute: AttributeTypes & Pick<Attribute, 'name'>): string[] => {
+export const typedColumnNamesOf = (attribute: AttributeTypes & Pick<Attribute, 'name' | 'multiplicity'>): string[] => {
+  if (parseMultiplicity(attribute.multiplicity).upper > 1) return []
   const types = anyOfTypesOf(attribute)
   if (!types) return []
   const kinds = new Set(types.map(type => VALUE_KINDS[type]))

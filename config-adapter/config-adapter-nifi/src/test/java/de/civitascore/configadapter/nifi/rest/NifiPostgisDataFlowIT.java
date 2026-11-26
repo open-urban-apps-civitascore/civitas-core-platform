@@ -1336,13 +1336,13 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
       st.execute(
           "CREATE TABLE anyof_observation (stationid text, measured_at text, reading text,"
               + " reading_number double precision GENERATED ALWAYS AS (CASE WHEN reading ~"
-              + " '^-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?$' THEN reading::double precision END)"
+              + " '^-?[0-9]{1,20}(\\.[0-9]{1,20})?([eE][-+]?[0-9]{1,2})?$' THEN reading::double precision END)"
               + " STORED, reading_boolean boolean GENERATED ALWAYS AS (CASE WHEN reading IN"
               + " ('true', 'false') THEN reading::boolean END) STORED)");
       st.execute(
           "CREATE TABLE anyof_message_observation (stationid text, reading text,"
               + " reading_number double precision GENERATED ALWAYS AS (CASE WHEN reading ~"
-              + " '^-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?$' THEN reading::double precision END)"
+              + " '^-?[0-9]{1,20}(\\.[0-9]{1,20})?([eE][-+]?[0-9]{1,2})?$' THEN reading::double precision END)"
               + " STORED, reading_boolean boolean GENERATED ALWAYS AS (CASE WHEN reading IN"
               + " ('true', 'false') THEN reading::boolean END) STORED)");
       st.execute("CREATE TABLE geo_observation (stationid text, geom geometry(Point,4326))");

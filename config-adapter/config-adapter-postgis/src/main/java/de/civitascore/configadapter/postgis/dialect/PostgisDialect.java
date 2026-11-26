@@ -42,9 +42,13 @@ public final class PostgisDialect implements SqlDialect {
 
   /**
    * A JSON number as text, as NiFi writes a number into a text column. A text that is no number
-   * gives NULL instead of a failed cast.
+   * gives NULL instead of a failed cast. The digit limits keep every match inside the range of
+   * {@code double precision} (about 1e-119 to 1e119): a cast of a match never fails, and a number
+   * outside the limits, such as {@code 1e999}, also gives NULL. A failed cast would reject the
+   * whole row.
    */
-  private static final String JSON_NUMBER_PATTERN = "^-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?$";
+  private static final String JSON_NUMBER_PATTERN =
+      "^-?[0-9]{1,20}(\\.[0-9]{1,20})?([eE][-+]?[0-9]{1,2})?$";
 
   private static final String SQLSTATE_DUPLICATE_TABLE = "42P07";
   private static final String SQLSTATE_DUPLICATE_SCHEMA = "42P06";

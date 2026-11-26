@@ -103,4 +103,13 @@ describe('typedColumnNamesOf', () => {
     expect(typedColumnNamesOf({ name: 'when', type: 'Date', additionalTypes: ['DateTime'] })).toEqual([])
     expect(typedColumnNamesOf({ name: 'name', type: 'String' })).toEqual([])
   })
+
+  it('gives no typed columns for a list of values, which PostGIS keeps as one JSONB column', () => {
+    expect(
+      typedColumnNamesOf({ name: 'readings', type: 'String', additionalTypes: ['Number'], multiplicity: '*' }),
+    ).toEqual([])
+    expect(
+      typedColumnNamesOf({ name: 'readings', type: 'String', additionalTypes: ['Number'], multiplicity: '0..1' }),
+    ).toEqual(['readings_number'])
+  })
 })

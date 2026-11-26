@@ -14,6 +14,7 @@ import de.civitascore.configadapter.model.postgis.ColumnConfig;
 import de.civitascore.configadapter.model.postgis.ColumnType;
 import de.civitascore.configadapter.model.postgis.GeometryColumnConfig;
 import de.civitascore.configadapter.model.postgis.GeometryType;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -64,7 +65,10 @@ public final class DataStructureTableMapper {
 
   private static final int DEFAULT_SRID = 4326;
 
-  /** The column types of the JSON Schema number types, which a {@code DOUBLE PRECISION} takes. */
+  /** The longest identifier PostgreSQL keeps unchanged, in bytes (NAMEDATALEN - 1). */
+  private static final int MAX_IDENTIFIER_BYTES = 63;
+
+  /** The column types of the JSON Schema number types, which a {@code NUMERIC} takes exactly. */
   private static final Set<ColumnType> NUMERIC_COLUMN_TYPES =
       EnumSet.of(ColumnType.BIGINT, ColumnType.DOUBLE_PRECISION);
 
@@ -150,6 +154,18 @@ public final class DataStructureTableMapper {
                 + name
                 + "'; rename the property");
       }
+      // PostgreSQL cuts a longer name to this length, which can make the typed column name equal
+      // to its source column and the CREATE TABLE fail.
+      if (column.getKey().getBytes(StandardCharsets.UTF_8).length > MAX_IDENTIFIER_BYTES) {
+        throw new IllegalArgumentException(
+            "dataStructure property '"
+                + name
+                + "' is too long for its typed column '"
+                + column.getKey()
+                + "' (at most "
+                + MAX_IDENTIFIER_BYTES
+                + " bytes); shorten the property name");
+      }
       ColumnType type =
           column.getValue() == DataStructureSchema.TypedValue.NUMBER
               ? ColumnType.DOUBLE_PRECISION
@@ -226,8 +242,10 @@ public final class DataStructureTableMapper {
     if (branchTypes.size() == 1) {
       return branchTypes.iterator().next();
     }
+    // NUMERIC, not DOUBLE PRECISION: a double cannot hold every BIGINT, so two large integers
+    // could become one value, and as a primary key one row could overwrite the other.
     if (NUMERIC_COLUMN_TYPES.containsAll(branchTypes)) {
-      return ColumnType.DOUBLE_PRECISION;
+      return ColumnType.NUMERIC;
     }
     return ColumnType.TEXT;
   }
