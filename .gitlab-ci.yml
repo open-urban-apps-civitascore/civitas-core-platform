@@ -160,6 +160,9 @@ variables:
   # and Maven Central answers with 429 Too Many Requests. Maven >= 3.9 appends MAVEN_ARGS to
   # every mvn call; -gs is merged with the -s ci_settings.xml of the jobs (GitLab registry).
   MAVEN_ARGS: "-gs $CI_PROJECT_DIR/.gitlab/ci/maven-global-settings.xml"
+  # The same mirror for Maven builds inside Dockerfiles (build-scorpio-image), where MAVEN_ARGS
+  # does not reach. Keep in sync with maven-global-settings.xml.
+  MAVEN_CENTRAL_MIRROR: "https://maven-central.storage-download.googleapis.com/maven2/"
   BRUNO_CLI_VERSION: '4.3.0' # api-test-backend; was installed unpinned on every run
   CHECK_JSONSCHEMA_VERSION: '0.38.2' # validate-schemas-model-forge
   DEPCHECK_VERSION: '1.4.7' # lint-frontend
