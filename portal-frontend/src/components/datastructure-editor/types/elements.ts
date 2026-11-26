@@ -99,7 +99,7 @@ export interface EnumerationElement extends BaseDatastructureElement {
 export type DatastructureElement = ClassElement | InterfaceElement | AbstractClassElement | EnumerationElement
 
 // Relationship types. The full historical vocabulary; the supported subset a user may actually draw
-// or pick is defined once as RELATIONSHIP_PALETTE_ITEMS in constants/paletteItems.ts. Out-of-scope
+// or pick is defined once as RELATIONSHIP_TYPES in constants/relationshipTypes.ts. Out-of-scope
 // types are not rejected — legacy models keep them — but carry no semantics and are ignored on export.
 export type RelationshipType =
   'association' | 'aggregation' | 'composition' | 'inheritance' | 'realization' | 'dependency'
@@ -118,27 +118,6 @@ export interface Relationship {
   isBidirectional?: boolean
 }
 
-// Helper functions
-export const isClassifierElement = (
-  element: DatastructureElement,
-): element is ClassElement | InterfaceElement | AbstractClassElement => {
-  return ['class', 'interface', 'abstractClass'].includes(element.type)
-}
-
 export const hasAttributes = (element: DatastructureElement): element is ClassElement | AbstractClassElement => {
   return element.type === 'class' || element.type === 'abstractClass'
-}
-
-export const hasOperations = (
-  element: DatastructureElement,
-): element is ClassElement | InterfaceElement | AbstractClassElement => {
-  return ['class', 'interface', 'abstractClass'].includes(element.type)
-}
-
-export const isAbstractElement = (element: DatastructureElement): boolean => {
-  return (
-    element.type === 'abstractClass' ||
-    element.type === 'interface' ||
-    (element.type === 'class' && (element as ClassElement).isAbstract === true)
-  )
 }

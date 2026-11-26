@@ -30,7 +30,7 @@ docs {
 
   1. **FROST Server** — creates a Project
   2. **APISIX Gateway** — creates upstream + one route per named API
-  3. **Redpanda Connect** — deploys data pipelines (if any)
+  3. **NiFi** — deploys data pipelines (if any)
 
   On success, infrastructure references (projectId, per-namedApi routeId, serviceId, publicUrl, pipelineIds) are stored.
   On failure, compensation runs in reverse order and the dataset reverts to READY.
@@ -48,8 +48,8 @@ docs {
   | System | Expected Change |
   |---|---|
   | Backend | DataSet status → `AVAILABLE`; `pendingSagaType` set to `CREATE` until saga completes |
-  | Config Adapter (Orchestrator) | Receives saga trigger; orchestrates FROST → APISIX → Redpanda steps |
+  | Config Adapter (Orchestrator) | Receives saga trigger; orchestrates FROST → APISIX → NiFi steps |
   | FROST Server | New Project created; verify at FROST API `/Projects` |
   | APISIX Gateway | Route + upstream created; verify at `http://localhost:9180` (Admin API) |
-  | Redpanda Connect | Data pipelines deployed (if configured) |
+  | NiFi | Data pipelines deployed (if configured) |
 }

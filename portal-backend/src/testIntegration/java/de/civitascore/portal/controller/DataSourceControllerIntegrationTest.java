@@ -794,8 +794,9 @@ class DataSourceControllerIntegrationTest
     }
 
     @Test
-    void release_afterAModelEditOfTheDataStructureVersion_namesTheCurrentModel() {
+    void release_afterAModelEditOfTheDataStructureVersion_keepsBothPins() {
       DataStructureVersion dsv = dataStructureVersionWithModel(DataStructureVersionStatus.DRAFT);
+      String modelBeforeEdit = dsv.getModelUrn();
       UUID id = createWithConnector(mqttConnector(), dsv.getId()).getBody().getId();
       String configurationBeforeRelease =
           dataSourceRepository.findById(id).orElseThrow().getConfigurationUrn();
@@ -807,10 +808,9 @@ class DataSourceControllerIntegrationTest
       ResponseEntity<DataSourceOutputDTO> response = performRelease(id);
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(response.getBody().getConfigurationUrn())
-          .isNotEqualTo(configurationBeforeRelease)
-          .isEqualTo(dataSourceRepository.findById(id).orElseThrow().getConfigurationUrn());
-      assertThat(storedDocument(id)).containsEntry("element", edited.getModelUrn());
+      assertThat(edited.getModelUrn()).isEqualTo(modelBeforeEdit);
+      assertThat(response.getBody().getConfigurationUrn()).isEqualTo(configurationBeforeRelease);
+      assertThat(storedDocument(id)).containsEntry("element", modelBeforeEdit);
     }
 
     @Test

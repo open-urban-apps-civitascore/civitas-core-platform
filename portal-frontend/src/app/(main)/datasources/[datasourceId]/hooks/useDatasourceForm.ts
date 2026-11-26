@@ -68,6 +68,19 @@ const REJECTED_BY_SERVER_MESSAGE = 'datasources.errors.rejectedByServer'
 
 const AUTHENTICATION_TYPE_PATH = 'configuration.authentication.type'
 
+// The CORE document names the Data structure of an API call by its model, not by the version id.
+const toCoreFields = (connectorFields: Record<string, unknown>) => {
+  const { apiCalls } = connectorFields
+  if (!Array.isArray(apiCalls)) return connectorFields
+  return {
+    ...connectorFields,
+    apiCalls: apiCalls.map(apiCall => {
+      const { dataStructureVersionId: _dataStructureVersionId, ...coreCall } = apiCall as Record<string, unknown>
+      return coreCall
+    }),
+  }
+}
+
 const toConnectorPayloadKey = (values: unknown) => {
   const parsed = ConnectorFormToApiSchema.safeParse(values)
   return parsed.success ? JSON.stringify(parsed.data) : undefined
@@ -391,7 +404,7 @@ export const useDatasourceForm = (
     // connectorType, so validate that projection ({connectionType, ...connectorConfig}) here.
     if (connector) {
       const { connectorType, ...connectorFields } = connector
-      const coreDoc = { connectionType: connectorType.toLowerCase(), ...connectorFields }
+      const coreDoc = { connectionType: connectorType.toLowerCase(), ...toCoreFields(connectorFields) }
       const coreValid = DataSourceDraftSchema.safeParse(coreDoc)
       if (!coreValid.success) {
         console.error('DataSource configuration failed CORE schema validation:', coreValid.error.issues)

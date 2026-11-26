@@ -48,6 +48,7 @@ satisfied if {
 	rule_name == "datasource_write"
 	datasource_datapools
 	datasource_structure
+	datasource_api_call_structures
 }
 
 # =============================================================================
@@ -149,6 +150,30 @@ datasource_structure if {
 	version := request_facts.value("/dataStructureVersionId")
 	request_facts.is_uuid(version)
 	holds_on_structure("DATASTRUCTURE_READ", datastructure_fetcher.structure_of(lower(version)))
+}
+
+# =============================================================================
+# DATA SOURCE API CALL DATA STRUCTURES
+# =============================================================================
+# Each API call of an HTTP data source may name a data structure version of its own. Every version
+# the body names needs DATASTRUCTURE_READ on its data structure, also an unchanged one: the stored
+# API calls live in Model Forge, which OPA does not read. Absent API calls add no condition; the
+# backend then keeps the stored ones.
+
+api_call_versions := "/connector/apiCalls/*/dataStructureVersionId"
+
+datasource_api_call_structures if {
+	request_facts.ok
+	not request_facts.has(api_call_versions)
+}
+
+datasource_api_call_structures if {
+	versions := request_facts.value(api_call_versions)
+	is_array(versions)
+	every version in versions {
+		request_facts.is_uuid(version)
+		holds_on_structure("DATASTRUCTURE_READ", datastructure_fetcher.structure_of(lower(version)))
+	}
 }
 
 # =============================================================================

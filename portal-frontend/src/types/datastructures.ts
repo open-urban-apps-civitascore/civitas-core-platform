@@ -1,10 +1,6 @@
 import z from 'zod'
 
-import {
-  DatastructureDiagram,
-  DatastructureEdge,
-  DatastructureNode,
-} from '@/components/datastructure-editor/types/diagram'
+import { DatastructureEdge, DatastructureNode } from '@/components/datastructure-editor/types/diagram'
 import { enumFromConst } from '@/utils/common'
 
 import { AssignmentSchema } from './assignments'
@@ -27,18 +23,38 @@ export const DatastructureStatusEnum = enumFromConst(DATASTRUCTURE_STATUS_TYPES)
 
 export type DatastructureStatusType = (typeof DATASTRUCTURE_STATUS_TYPES)[keyof typeof DATASTRUCTURE_STATUS_TYPES]
 
-export type DatastructureTab = 'basicInfo' | 'versions' | 'accessManagement'
-
-export type DatastructureVersionTab = 'structure' | 'versionInfo'
+export type DatastructureTab = 'basicInfo' | 'structureDefinition' | 'accessManagement'
 
 export const DATASTRUCTURE_VERSION_SOURCE = {
   OWN: 'OWN',
 } as const
 
-export const DatastructureModelStylesPayloadSchema = z.object({
-  viewport: z.object({ x: z.number(), y: z.number(), zoom: z.number() }).optional(),
+export const DATASTRUCTURE_VERSION_TYPES = {
+  STANDARD: 'STANDARD',
+  ADAPTED: 'ADAPTED',
+  CUSTOM: 'CUSTOM',
+} as const
+
+export type DatastructureVersionType = (typeof DATASTRUCTURE_VERSION_TYPES)[keyof typeof DATASTRUCTURE_VERSION_TYPES]
+
+export const DATASTRUCTURE_VERSION_ORIGINS = {
+  INDIVIDUAL: 'INDIVIDUAL',
+} as const
+
+export type DatastructureVersionOrigin =
+  (typeof DATASTRUCTURE_VERSION_ORIGINS)[keyof typeof DATASTRUCTURE_VERSION_ORIGINS]
+
+// A later origin, such as a repository, brings its own name.
+export interface DatastructureVersionOriginInfo {
+  kind: DatastructureVersionOrigin
+  name?: string
+}
+
+export const DatastructureStylesSchema = z.object({
   nodePositions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
 })
+
+export type DatastructureStyles = z.infer<typeof DatastructureStylesSchema>
 
 export const DatastructureVersionSourceEnum = enumFromConst(DATASTRUCTURE_VERSION_SOURCE)
 
@@ -59,7 +75,7 @@ export const DatastructureVersionApiResponseSchema = z.object({
   // Versioned CORE URN of this version's model (DataStructure) artifact in Model Forge.
   modelUrn: z.string().nullable().optional(),
   model: z.record(z.string(), z.unknown()).nullable(),
-  styles: z.custom<DatastructureDiagram>().nullable(),
+  styles: z.record(z.string(), z.unknown()).nullable(),
   // Versioned CORE URNs of the published structures this version was built from. The import pins
   // the version, so a later version of a structure leaves this one untouched.
   importedStructureUrns: z.array(z.string()).nullable().optional(),
@@ -113,7 +129,7 @@ export const DatastructureVersionCreateSchema = z.object({
   dataStructureVersionStatus: DatastructureStatusEnum.optional(),
   modelName: z.string().trim().nullable().optional(),
   model: z.record(z.string(), z.unknown()).nullable().optional(),
-  styles: z.custom<DatastructureDiagram>().nullable().optional(),
+  styles: DatastructureStylesSchema.nullable().optional(),
   importedStructureUrns: z.array(z.string()).nullable().optional(),
 })
 
@@ -124,17 +140,6 @@ export type DatastructureVersionFormData = z.infer<typeof DatastructureVersionFo
 export type DatastructureVersionCreateData = z.infer<typeof DatastructureVersionCreateSchema>
 export type DatastructureVersionPutData = DatastructureVersionCreateData & WithId
 export type DatastructureVersionPatchData = Partial<DatastructureVersionCreateData>
-
-export type DatastructureVersionsListData = {
-  id: string
-  name: string
-  description: string
-  status: DatastructureStatusType
-  source: DatastructureVersionSource
-  versionNumber: string | null
-  inUse?: boolean
-  inUseByReleased?: boolean
-}
 
 // DATASTRUCTURE TYPES
 
@@ -213,7 +218,8 @@ export type DatastructuresListData = {
   name: string
   description: string
   status: DatastructureStatusType | null
-  source: DatastructureVersionSource | null
+  type: DatastructureVersionType | null
+  origin: DatastructureVersionOriginInfo | null
   versionNumber: string | null
   modelUrn?: string | null
   versions: DatastructuresListData[]

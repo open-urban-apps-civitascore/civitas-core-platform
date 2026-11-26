@@ -8,10 +8,12 @@ import de.civitascore.modelforge.contract.CopyVersionCommand;
 import de.civitascore.modelforge.contract.CreateArtifactCommand;
 import de.civitascore.modelforge.contract.DependencyClosureView;
 import de.civitascore.modelforge.contract.DependencyQuery;
+import de.civitascore.modelforge.contract.Diagnostic;
 import de.civitascore.modelforge.contract.ForeignReference;
 import de.civitascore.modelforge.contract.ForeignReferencesQuery;
 import de.civitascore.modelforge.contract.ImportResult;
 import de.civitascore.modelforge.contract.ImportSchemaCommand;
+import de.civitascore.modelforge.contract.OverwriteVersionCommand;
 import de.civitascore.modelforge.contract.RootCheck;
 import de.civitascore.modelforge.contract.SaveArtifactCommand;
 import de.civitascore.modelforge.contract.SchemaViewQuery;
@@ -31,6 +33,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.owasp.encoder.Encode;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -59,6 +62,9 @@ public class ModelRegistryGateway {
 
   /** Top-level document keyword carrying the host's UI styles inside the stored content. */
   public static final String X_UI_STYLES = "x-ui-styles";
+
+  /** The one version a payload artifact holds; a later store overwrites it. */
+  private static final String PAYLOAD_VERSION = "1.0.0";
 
   private final ModelForge modelForge;
 
@@ -130,11 +136,8 @@ public class ModelRegistryGateway {
    * @param model the JSON Schema document to store (must be non-empty)
    * @param styles the host's UI styles, merged into the document as {@value #X_UI_STYLES}; null or
    *     empty means the stored document carries no styles
-   * @param bump the change class for a follow-up version (ignored on first store)
-   * @param bumpFromVersion the version the caller is revising, which {@code bump} counts from; null
-   *     counts from the newest version. A data structure's versions are independent lines rather
-   *     than one history, so a revision must name its own version or the bump would jump to the
-   *     newest line.
+   * @param bump MAJOR for the first model of a data structure version, MINOR for a revised
+   *     published structure; ignored on first store
    * @return the pin (logical URN, versioned URN, version) the caller persists on the shell
    * @throws InvalidInputException if {@code dataStructureId} is given and the model's {@code $id}
    *     is a {@code :datastructure:} URN of another data structure
@@ -145,8 +148,7 @@ public class ModelRegistryGateway {
       String name,
       Map<String, Object> model,
       Map<String, Object> styles,
-      VersionBump bump,
-      String bumpFromVersion) {
+      VersionBump bump) {
     JsonNode content = mergeStyles(model, styles);
     if (dataStructureId != null) {
       requireNoForeignDataStructureId(content, dataStructureId);
@@ -157,15 +159,66 @@ public class ModelRegistryGateway {
     // under that URN.
     ArtifactId root =
         storedAsElement && !isDataStructureUrn(content.path("$id").asText(null))
-            ? saveVersion(
-                existingLogicalUrn.get(),
-                ArtifactKind.ELEMENT,
-                content,
-                bump,
-                null,
-                bumpFromVersion)
-            : importRoot(withTitle(content, name), bump, bumpFromVersion, dataStructureId);
+            ? saveVersion(existingLogicalUrn.get(), ArtifactKind.ELEMENT, content, bump)
+            : importRoot(
+                new ImportSchemaCommand(
+                    withTitle(content, name),
+                    toModelForgeBump(bump),
+                    null,
+                    false,
+                    null,
+                    dataStructureId));
     return toPin(root);
+  }
+
+  /**
+   * Replaces the stored content of one model version in place, with its styles merged in as {@value
+   * #X_UI_STYLES}. The pin and with it the version name stay.
+   *
+   * <ul>
+   *   <li>A model pinned as an Element is stored as that Element, the whole document in one.
+   *   <li>A model pinned as a DataStructure is imported under {@code dataStructureId}; a changed
+   *       member gets a new Element version, an unchanged one keeps the version it holds.
+   * </ul>
+   *
+   * @param modelUrn the version's pinned model URN
+   * @param dataStructureId the id of the Data structure the model belongs to
+   * @param name the data structure's display name, the model's title when it carries none
+   * @param model the JSON Schema document to store (must be non-empty)
+   * @param styles the host's UI styles; null or empty means the stored document carries none
+   * @throws ModelMissingException when the registry holds no such version
+   * @throws InvalidInputException if the model's {@code $id} is a {@code :datastructure:} URN of
+   *     another data structure, or any {@code :datastructure:} URN while the model is pinned as an
+   *     Element
+   * @throws de.civitascore.modelforge.contract.ValidationFailedException when a DataStructure is
+   *     replaced by a document with a shape of its own instead of a {@code $defs} library
+   */
+  public void overwriteModel(
+      String modelUrn,
+      UUID dataStructureId,
+      String name,
+      Map<String, Object> model,
+      Map<String, Object> styles) {
+    JsonNode content = mergeStyles(model, styles);
+    requireNoForeignDataStructureId(content, dataStructureId);
+    ArtifactId pinned = requireExisting(modelUrn);
+    if ("element".equals(artifactType(modelUrn))) {
+      requireNoDataStructureId(content, dataStructureId);
+      ArtifactWriteResult result =
+          modelForge.overwriteVersion(
+              new OverwriteVersionCommand(pinned, ArtifactKind.ELEMENT, content, null));
+      logDependencies(result.artifactId(), result.dependencies());
+    } else {
+      importRoot(
+          new ImportSchemaCommand(
+              withTitle(content, name),
+              toModelForgeBump(VersionBump.MINOR),
+              null,
+              false,
+              null,
+              dataStructureId,
+              pinned.version()));
+    }
   }
 
   /**
@@ -179,6 +232,16 @@ public class ModelRegistryGateway {
   public ModelPin copyModelVersion(String versionedUrn) {
     ArtifactId source = requireExisting(versionedUrn);
     return toPin(modelForge.copyVersion(new CopyVersionCommand(source)).artifactId());
+  }
+
+  private static void requireNoDataStructureId(JsonNode content, UUID dataStructureId) {
+    if (isDataStructureUrn(content.path("$id").asText(null))) {
+      throw new InvalidInputException(
+          "model",
+          dataStructureId,
+          "This version stores its model as one element, so its $id cannot name a data"
+              + " structure.");
+    }
   }
 
   private static void requireNoForeignDataStructureId(JsonNode content, UUID dataStructureId) {
@@ -252,7 +315,8 @@ public class ModelRegistryGateway {
   /**
    * Deletes the stored model of one Data structure version: its version line, every registry
    * version that shares the major of the pin, as {@link ModelForge#deleteVersionLine} defines it.
-   * One Data structure version is one such line, because each edit of it adds a minor.
+   * One Data structure version is one such line: an edit overwrites the version, and the line also
+   * holds any minor created from it.
    *
    * @param modelUrn the version's pinned model URN; null or blank is a no-op
    * @throws de.civitascore.modelforge.contract.ArtifactInUseException when anything still
@@ -348,6 +412,20 @@ public class ModelRegistryGateway {
     return toModelReferences(
         modelForge.foreignReferences(
             new ForeignReferencesQuery(dataStructureId, null, requireExisting(modelUrn))));
+  }
+
+  /**
+   * Whether a source node of the Pipeline reads a Data source with API calls but names none of
+   * them, as {@link ModelForge#unnamedParts} defines it.
+   *
+   * @param modelUrn CORE URN of a stored Pipeline model
+   * @throws ModelMissingException when the registry holds no such model
+   */
+  public boolean hasSourceNodeWithoutApiCall(String modelUrn) {
+    List<Diagnostic> unnamed = modelForge.unnamedParts(requireExisting(modelUrn));
+    unnamed.forEach(problem ->
+        log.info("Pipeline {}: {}", Encode.forJava(modelUrn), Encode.forJava(problem.message())));
+    return !unnamed.isEmpty();
   }
 
   private ArtifactId requireExisting(String modelUrn) {
@@ -560,8 +638,8 @@ public class ModelRegistryGateway {
    * <ul>
    *   <li>First store ({@code existingLogicalUrn} empty): {@code createArtifact} — Model Forge
    *       builds the URN from {@code id} and stamps it into the document's {@code id}.
-   *   <li>Follow-up version ({@code existingLogicalUrn} present): {@code saveArtifact} with a MINOR
-   *       bump (payload versions are not user-classified).
+   *   <li>Follow-up store ({@code existingLogicalUrn} present): {@code overwriteVersion} of the
+   *       artifact's one version, {@code 1.0.0}, so every pin of it reads the new content.
    * </ul>
    *
    * @param kind the host payload kind, mapped onto the Model Forge artifact kind
@@ -571,6 +649,7 @@ public class ModelRegistryGateway {
    * @param payload the payload document; null is stored as an empty object when styles exist
    * @param styles optional UI styles, merged into the document as {@value #X_UI_STYLES}
    * @return the pin (logical URN, versioned URN, version) the caller persists on the shell
+   * @throws ModelMissingException when a follow-up store finds no version {@code 1.0.0}
    */
   public ModelPin storePayload(
       PayloadKind kind,
@@ -600,8 +679,7 @@ public class ModelRegistryGateway {
     ArtifactKind artifactKind = toArtifactKind(kind);
     ArtifactId root =
         existingLogicalUrn
-            .map(logicalUrn ->
-                saveVersion(logicalUrn, artifactKind, content, VersionBump.MINOR, dataSet, null))
+            .map(logicalUrn -> overwritePayload(logicalUrn, artifactKind, content, dataSet))
             .orElseGet(() -> {
               ArtifactWriteResult result =
                   modelForge.createArtifact(
@@ -610,6 +688,15 @@ public class ModelRegistryGateway {
               return result.artifactId();
             });
     return toPin(root);
+  }
+
+  private ArtifactId overwritePayload(
+      String logicalUrn, ArtifactKind kind, JsonNode content, String dataSet) {
+    ArtifactId pinned = requireExisting(UrnParser.withVersion(logicalUrn, PAYLOAD_VERSION));
+    ArtifactWriteResult result =
+        modelForge.overwriteVersion(new OverwriteVersionCommand(pinned, kind, content, dataSet));
+    logDependencies(result.artifactId(), result.dependencies());
+    return result.artifactId();
   }
 
   /**
@@ -657,7 +744,7 @@ public class ModelRegistryGateway {
    * Whether the given content+styles equal the document already pinned by {@code versionedUrn} (the
    * registry's self-description stamps are ignored). Callers use this to skip the registry write on
    * updates that do not change the stored document — otherwise every host-side metadata update
-   * (description, name, …) would mint a new artifact version and repin the shell.
+   * (description, name, …) would overwrite the artifact version.
    */
   public boolean isUnchanged(
       String versionedUrn, Map<String, Object> content, Map<String, Object> styles) {
@@ -691,37 +778,20 @@ public class ModelRegistryGateway {
   /**
    * Stores a document through the import path, which splits its members and builds the grouping
    * that references them. The root pin is returned, dependency edges are logged.
-   *
-   * @param bump the change class to apply; it reaches the grouping and every member whose content
-   *     changed, and a member that is byte-identical still mints nothing
    */
-  private ArtifactId importRoot(
-      JsonNode content, VersionBump bump, String bumpFromVersion, UUID dataStructureId) {
-    ImportResult result =
-        modelForge.importSchema(
-            new ImportSchemaCommand(
-                content, toModelForgeBump(bump), null, false, bumpFromVersion, dataStructureId));
+  private ArtifactId importRoot(ImportSchemaCommand command) {
+    ImportResult result = modelForge.importSchema(command);
     logDependencies(result.rootArtifactId(), result.dependencies());
     return result.rootArtifactId();
   }
 
   /** Stores a follow-up version of an existing artifact; dependency edges are logged. */
   private ArtifactId saveVersion(
-      String logicalUrn,
-      ArtifactKind kind,
-      JsonNode content,
-      VersionBump bump,
-      String dataSet,
-      String bumpFromVersion) {
+      String logicalUrn, ArtifactKind kind, JsonNode content, VersionBump bump) {
     ArtifactWriteResult result =
         modelForge.saveArtifact(
             new SaveArtifactCommand(
-                new ArtifactId(logicalUrn),
-                kind,
-                content,
-                toModelForgeBump(bump),
-                dataSet,
-                bumpFromVersion));
+                new ArtifactId(logicalUrn), kind, content, toModelForgeBump(bump)));
     logDependencies(result.artifactId(), result.dependencies());
     return result.artifactId();
   }

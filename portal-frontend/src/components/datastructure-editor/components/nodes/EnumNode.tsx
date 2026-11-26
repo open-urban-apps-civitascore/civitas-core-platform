@@ -14,16 +14,13 @@ export const EnumNode: React.FC<NodeProps> = ({ data, selected: isSelected = fal
     <BaseDatastructureNode
       elementType="enumeration"
       isSelected={isSelected}
-      stereotype={element.stereotype || '<<enumeration>>'}
+      stereotype={element.stereotype}
       name={element.name}
     >
       {/* Literals Section - Enumerations have literal values */}
       <NodeSection isEmpty={!element.literals || element.literals.length === 0}>
         {element.literals?.map(literal => (
-          <NodeLine key={literal.id}>
-            {literal.name}
-            {literal.value !== undefined && ` = ${literal.value}`}
-          </NodeLine>
+          <NodeLine key={literal.id}>{literal.name}</NodeLine>
         ))}
       </NodeSection>
     </BaseDatastructureNode>

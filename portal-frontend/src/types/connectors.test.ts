@@ -154,9 +154,11 @@ describe('MQTT connector transformations', () => {
 describe('HTTP connector schemas', () => {
   const API_CALL = {
     name: 'Get all stations',
+    method: 'GET' as const,
     path: '/stations',
     queryParameters: [],
     headers: [],
+    body: '',
     pagination: EMPTY_PAGINATION,
   }
   const BASIC = { type: 'BASIC' as const, username: 'reader', password: 'secret' }
@@ -699,9 +701,11 @@ describe('HTTP connector schemas', () => {
 describe('HTTP API call schemas', () => {
   const API_CALL = {
     name: 'Get all stations',
+    method: 'GET' as const,
     path: '/stations',
     queryParameters: [],
     headers: [],
+    body: '',
     pagination: EMPTY_PAGINATION,
   }
   const HEADER = { name: 'Accept', value: 'application/json' }
@@ -723,10 +727,17 @@ describe('HTTP API call schemas', () => {
   it.each([
     ['loose', HttpLooseSchema],
     ['strict', HttpStrictSchema],
-  ] as const)('rejects a second API call in the %s schema', (_name, schema) => {
-    expect(issues(schema, [API_CALL, { ...API_CALL, name: 'Other' }])).toContainEqual(
-      expect.objectContaining({ path: [], message: 'datasources.errors.apiCallsMax' }),
-    )
+  ] as const)('accepts several API calls with different names in the %s schema', (_name, schema) => {
+    expect(issues(schema, [API_CALL, { ...API_CALL, name: 'Other' }])).toEqual([])
+  })
+
+  it.each([
+    ['loose', HttpLooseSchema],
+    ['strict', HttpStrictSchema],
+  ] as const)('marks the second of two API calls with one name in the %s schema', (_name, schema) => {
+    expect(issues(schema, [API_CALL, { ...API_CALL }])).toEqual([
+      expect.objectContaining({ path: [1, 'name'], message: 'datasources.errors.apiCallNameDuplicate' }),
+    ])
   })
 
   it.each([
@@ -739,6 +750,15 @@ describe('HTTP API call schemas', () => {
       expect.objectContaining({ path: [0, 'headers', 0, 'name'], message }),
     )
   })
+
+  it.each(['Transfer-Encoding', 'te', 'TRAILER', 'Keep-Alive', 'proxy-connection'])(
+    'rejects the header %s that controls the connection or the message framing',
+    name => {
+      expect(issues(HttpLooseSchema, [{ ...API_CALL, headers: [{ name, value: 'x' }] }])).toContainEqual(
+        expect.objectContaining({ path: [0, 'headers', 0, 'name'], message: 'datasources.errors.clientHeader' }),
+      )
+    },
+  )
 
   it.each(['a\nb', 'a\rb'])('rejects the header value %j', value => {
     expect(issues(HttpLooseSchema, [{ ...API_CALL, headers: [{ name: 'Accept', value }] }])).toContainEqual(
@@ -819,13 +839,32 @@ describe('HTTP API call schemas', () => {
     })
   })
 
-  it('keeps an API call with an unknown method and leaves out the method', () => {
+  it('maps method and body from the API to the form, an absent method as GET', () => {
     const result = ConnectorApiToFormSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: {
+        apiCalls: [
+          { name: 'search', method: 'POST', path: '/search', body: '{"status":"active"}' },
+          { name: 'plain', path: '/stations', body: null },
+        ],
+      },
+    })
+
+    expect(result.configuration).toMatchObject({
+      apiCalls: [
+        { method: 'POST', body: '{"status":"active"}' },
+        { method: 'GET', body: '' },
+      ],
+    })
+  })
+
+  it('rejects an API call with an unknown method, so a save cannot change it to GET', () => {
+    const result = ConnectorApiToFormSchema.safeParse({
       connectorType: CONNECTOR_TYPES.HTTP,
       configuration: { apiCalls: [{ name: 'Get all stations', method: 'UNKNOWN', path: '/stations' }] },
     })
 
-    expect(result.configuration).toMatchObject({ apiCalls: [{ name: 'Get all stations', method: undefined }] })
+    expect(result.success).toBe(false)
   })
 
   it('maps empty pagination values from the API to the form', () => {
@@ -856,8 +895,8 @@ describe('HTTP API call schemas', () => {
     })
   })
 
-  it('sends API calls without the method and with the pagination as numbers', () => {
-    const apiCall = { ...API_CALL, method: 'GET', headers: [HEADER], pagination: PAGINATION_FORM }
+  it('sends API calls with the method and with the pagination as numbers', () => {
+    const apiCall = { ...API_CALL, headers: [HEADER], pagination: PAGINATION_FORM }
     const result = ConnectorFormToApiSchema.parse({
       connectorType: CONNECTOR_TYPES.HTTP,
       configuration: { apiCalls: [apiCall] },
@@ -868,6 +907,82 @@ describe('HTTP API call schemas', () => {
       authentication: { type: 'NONE' },
       apiCalls: [{ ...API_CALL, headers: [HEADER], pagination: PAGINATION_API }],
     })
+  })
+
+  it('sends the id of a renamed API call, so its Pipelines keep it', () => {
+    const id = '7f1c2b5e-0d3a-4c6e-9b8f-2a4d6e8f0b1c'
+    const result = ConnectorFormToApiSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: { apiCalls: [{ ...API_CALL, id, name: 'Renamed' }] },
+    })
+
+    expect(result).toMatchObject({ apiCalls: [{ id, name: 'Renamed' }] })
+  })
+
+  it.each(['POST', 'PATCH', 'PUT'] as const)('sends the body as entered with %s', method => {
+    const body = '  {"status": "active"}\n'
+    const result = ConnectorFormToApiSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: { apiCalls: [{ ...API_CALL, method, body }] },
+    })
+
+    expect(result).toMatchObject({ apiCalls: [{ method, body }] })
+  })
+
+  it.each(['GET', 'DELETE'] as const)('leaves a kept body out of the request with %s', method => {
+    const result = ConnectorFormToApiSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: { apiCalls: [{ ...API_CALL, method, body: '{"status": "active"}' }] },
+    })
+
+    expect(result).toMatchObject({ apiCalls: [{ method, body: '' }] })
+  })
+
+  it.each(['GET', 'DELETE'] as const)('checks neither length nor Content-Type of a kept body with %s', method => {
+    const apiCalls = [{ ...API_CALL, method, body: 'x'.repeat(65537) }]
+
+    expect(issues(HttpLooseSchema, apiCalls)).toEqual([])
+    expect(issues(HttpStrictSchema, apiCalls)).toEqual([])
+  })
+
+  it.each([
+    ['draft', HttpLooseSchema],
+    ['release', HttpStrictSchema],
+  ] as const)('rejects a body longer than 65536 characters for a %s', (_, schema) => {
+    const apiCall = { ...API_CALL, method: 'POST' as const, headers: [{ name: 'Content-Type', value: 'text/plain' }] }
+
+    expect(issues(schema, [{ ...apiCall, body: 'x'.repeat(65536) }])).toEqual([])
+    expect(issues(schema, [{ ...apiCall, body: 'x'.repeat(65537) }])).toContainEqual(
+      expect.objectContaining({ path: [0, 'body'], message: 'datasources.errors.bodyMax' }),
+    )
+  })
+
+  it('requires a Content-Type header with a body for release, not for a draft', () => {
+    const apiCall = { ...API_CALL, method: 'POST' as const, body: '{}' }
+
+    expect(issues(HttpLooseSchema, [apiCall])).toEqual([])
+    expect(issues(HttpStrictSchema, [apiCall])).toContainEqual(
+      expect.objectContaining({ path: [0, 'body'], message: 'datasources.errors.contentTypeRequired' }),
+    )
+    const withBlankContentType = { ...apiCall, headers: [{ name: 'Content-Type', value: ' ' }] }
+    expect(issues(HttpStrictSchema, [withBlankContentType])).toContainEqual(
+      expect.objectContaining({ path: [0, 'body'], message: 'datasources.errors.contentTypeRequired' }),
+    )
+    const withContentType = { ...apiCall, headers: [{ name: 'CONTENT-TYPE', value: 'application/json' }] }
+    expect(issues(HttpStrictSchema, [withContentType])).toEqual([])
+  })
+
+  it('refuses two Content-Type headers with a body for release, not for a draft', () => {
+    const headers = [
+      { name: 'Content-Type', value: 'application/json' },
+      { name: 'content-type', value: 'text/plain' },
+    ]
+    const apiCall = { ...API_CALL, method: 'POST' as const, body: '{}', headers }
+
+    expect(issues(HttpLooseSchema, [apiCall])).toEqual([])
+    expect(issues(HttpStrictSchema, [apiCall])).toContainEqual(
+      expect.objectContaining({ path: [0, 'body'], message: 'datasources.errors.contentTypeDuplicate' }),
+    )
   })
 
   it('sends empty pagination values as null', () => {

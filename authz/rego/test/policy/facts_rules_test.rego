@@ -39,7 +39,7 @@ mock_repository(req) := data.fixture.bound if {
 	startswith(req.url, mock_http.mock_config.datasource_structure_version_url)
 }
 
-mock_repository(req) := data.fixture.structure if {
+mock_repository(req) := object.get(data.fixture.structures, last_segment(req.url), data.fixture.structure) if {
 	startswith(req.url, mock_http.mock_config.structure_version_url)
 }
 
@@ -62,6 +62,7 @@ decide(case) := result if {
 		with data.fixture.dataset as object.get(case, "dataset", stored(pool_a, "READY"))
 		with data.fixture.bound as object.get(case, "bound", {"status_code": 404, "body": {}})
 		with data.fixture.structure as object.get(case, "structure", {"status_code": 404, "body": {}})
+		with data.fixture.structures as object.get(case, "structures", {})
 		with data.config as mock_http.mock_config
 		with input as request(case.method, case.path, header)
 }
@@ -529,6 +530,107 @@ test_datasource_structure_allow if {
 
 test_datasource_structure_deny if {
 	every case in structure_deny {
+		result := decide(case)
+		denied(result)
+	}
+}
+
+# =============================================================================
+# DATA SOURCE API CALL DATA STRUCTURES
+# =============================================================================
+
+last_segment(url) := segment if {
+	segments := split(url, "/")
+	segment := segments[count(segments) - 1]
+}
+
+api_calls := "/connector/apiCalls/*/dataStructureVersionId"
+
+structure_y := "33333333-3333-4333-8333-333333333333"
+
+api_call_allow := [
+	{
+		"name": "structure reader binds versions to API calls",
+		"ctx": user([on(array.concat(source_editor, ["DATASTRUCTURE_READ"]), "TENANT", null)]),
+		"method": "POST", "path": "/v1/datasources", "facts": {api_calls: [version_a, version_b]},
+		"structure": structure(structure_x),
+	},
+	{
+		"name": "reader of both structures binds a version of each",
+		"ctx": user([
+			on(source_editor, "TENANT", null),
+			on(["DATASTRUCTURE_READ"], "DATASTRUCTURE", structure_x),
+			on(["DATASTRUCTURE_READ"], "DATASTRUCTURE", structure_y),
+		]),
+		"method": "PUT", "path": ds_path, "facts": {api_calls: [version_a, version_b]},
+		"structures": {version_a: structure(structure_x), version_b: structure(structure_y)},
+	},
+	{
+		"name": "API calls without versions add no condition",
+		"ctx": user([on(source_editor, "TENANT", null)]),
+		"method": "PUT", "path": ds_path, "facts": {api_calls: []},
+	},
+	{
+		"name": "a PATCH without API calls adds no condition",
+		"ctx": user([on(source_editor, "TENANT", null)]),
+		"method": "PATCH", "path": ds_path, "facts": {"/dataStructureVersionId": null},
+	},
+]
+
+api_call_deny := [
+	{
+		"name": "tenant-wide editor without structure read binds a version to an API call",
+		"ctx": user([on(source_editor, "TENANT", null)]),
+		"method": "POST", "path": "/v1/datasources", "facts": {api_calls: [version_b]},
+		"structure": structure(structure_x),
+	},
+	{
+		"name": "editor without structure read saves an API call with its stored version",
+		"ctx": user([on(source_editor, "TENANT", null)]),
+		"method": "PUT", "path": ds_path, "facts": {api_calls: [version_a]},
+		"structure": structure(structure_x),
+	},
+	{
+		"name": "reader of one structure binds a version of another",
+		"ctx": user([on(source_editor, "TENANT", null), on(["DATASTRUCTURE_READ"], "DATASTRUCTURE", structure_x)]),
+		"method": "PATCH", "path": ds_path, "facts": {api_calls: [version_a, version_b]},
+		"structures": {version_a: structure(structure_x), version_b: structure(structure_y)},
+	},
+	{
+		"name": "unknown version of an API call",
+		"ctx": user([on(array.concat(source_editor, ["DATASTRUCTURE_READ"]), "TENANT", null)]),
+		"method": "PUT", "path": ds_path, "facts": {api_calls: [version_b]},
+	},
+	{
+		"name": "version of an API call that is not a UUID",
+		"ctx": user([on(array.concat(source_editor, ["DATASTRUCTURE_READ"]), "TENANT", null)]),
+		"method": "PUT", "path": ds_path, "facts": {api_calls: ["v1"]},
+	},
+	{
+		"name": "API call versions that are not a list",
+		"ctx": user([on(array.concat(source_editor, ["DATASTRUCTURE_READ"]), "TENANT", null)]),
+		"method": "PUT", "path": ds_path, "facts": {api_calls: version_b},
+		"structure": structure(structure_x),
+	},
+	{
+		"name": "a readable API call version does not excuse an unreadable default version",
+		"ctx": user([on(source_editor, "TENANT", null), on(["DATASTRUCTURE_READ"], "DATASTRUCTURE", structure_x)]),
+		"method": "PUT", "path": ds_path,
+		"facts": {"/dataStructureVersionId": version_b, api_calls: [version_a]},
+		"structures": {version_a: structure(structure_x), version_b: structure(structure_y)},
+	},
+]
+
+test_datasource_api_call_structures_allow if {
+	every case in api_call_allow {
+		result := decide(case)
+		result.allow == true
+		result.reason == "permission_granted"
+	}
+}
+
+test_datasource_api_call_structures_deny if {
+	every case in api_call_deny {
 		result := decide(case)
 		denied(result)
 	}

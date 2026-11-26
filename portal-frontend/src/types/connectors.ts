@@ -11,6 +11,7 @@ import {
 import {
   getApiTokenCollisionPaths,
   getHeaderNameError,
+  hasSentBody,
   HttpApiCallApiResponseSchema,
   HttpApiCallsLooseSchema,
   HttpApiCallsStrictSchema,
@@ -491,9 +492,12 @@ export type HttpConnectionForm = { baseUrl?: string; authentication?: HttpAuthen
 
 const HttpFormToApiSchema = HttpLooseSchema.transform(({ authentication, apiCalls, ...rest }) => ({
   ...rest,
-  apiCalls: apiCalls?.map(apiCall => ({
+  // Without a Data structure version of its own, an API call uses the one of the Data source.
+  apiCalls: apiCalls?.map(({ dataStructureVersionId, ...apiCall }) => ({
     ...removeEmptyParameters(apiCall),
+    body: hasSentBody(apiCall) ? apiCall.body : '',
     pagination: toPaginationApi(apiCall.pagination),
+    ...(dataStructureVersionId ? { dataStructureVersionId } : {}),
   })),
   authentication: toAuthenticationApi(authentication),
 }))

@@ -31,6 +31,7 @@
     "loadingItems": "Loading {item} ...",
     "form": "Form",
     "actions": {
+      "discard": "Discard",
       "submit": "Save",
       "apply": "Apply",
       "close": "Close",
@@ -239,7 +240,6 @@
     "permissions": "Permissions",
     "roles": "Roles",
     "create": "Create",
-    "createVersion": "New version",
     "edit": "Edit",
     "users": "User",
     "groups": "Groups",
@@ -1039,15 +1039,18 @@
       "baseUrlHttpsRequired": "The API host must use https with authentication.",
       "apiTokenNameCollision": "A query parameter, header or pagination parameter of the API calls already has this name.",
       "invalidPath": "The path must start with / and contain only allowed characters.",
-      "apiCallsMax": "Only one API call is possible.",
+      "apiCallNameDuplicate": "Another API call already has this name.",
       "invalidHeaderName": "Allowed in the header name: a–z A–Z 0–9 and ! # $ % & ' * + - . ^ _ ` | ~. No spaces.",
       "credentialHeader": "Use the authentication for credentials.",
       "headerValueLineBreak": "The header value must not contain a line break.",
+      "bodyMax": "The body must have at most 65,536 characters.",
+      "contentTypeRequired": "The Content-Type header is missing or has no value.",
+      "contentTypeDuplicate": "The Content-Type header must occur only once.",
       "pageNumberInteger": "Enter a whole number of 0 or more.",
       "pageNumberMax": "Enter a number up to 2147483647.",
       "pageSizeMin": "The page size must be at least 1.",
       "endPageBeforeStartPage": "The end page must not be lower than the start page.",
-      "clientHeader": "Connection, Content-Length, Expect, Host and Upgrade are not allowed.",
+      "clientHeader": "Connection, Content-Length, Expect, Host, Keep-Alive, Proxy-Connection, TE, Trailer, Transfer-Encoding and Upgrade are not allowed.",
       "invalidCursorPath": "Start with $ and use only names and array positions, e.g. $.next_cursor, $.data[0].id or $['next cursor'].",
       "invalidCountPath": "Start with $ and use only names and array positions, e.g. $.meta.count, $.data or $['total count'].",
       "paginationQueryDuplicate": "A query parameter already has this name.",
@@ -1109,13 +1112,21 @@
       "availableInfo": "This Data source has the status \"Available\". To change the API calls, set it to \"Draft\" first.",
       "copyUrl": "Copy URL",
       "copySuccess": "URL copied to clipboard.",
-      "add": "Create API call",
+      "add": "Add API call",
       "empty": {
         "title": "No API call yet"
       },
       "unnamed": "Unnamed API call",
       "collapseAll": "Collapse all",
       "expandAll": "Expand all",
+      "test": "Test",
+      "testApiCall": "Test API call {name}",
+      "showResponse": "Show response of {name}",
+      "response": {
+        "title": "Response",
+        "empty": "Not tested yet. \"Test\" sends the request to the source."
+      },
+      "moreActions": "More actions for {name}",
       "request": {
         "title": "Request",
         "question": "Which endpoint should be called?"
@@ -1140,9 +1151,23 @@
         "value": "Value",
         "remove": "Remove"
       },
+      "body": {
+        "label": "Body",
+        "hint": "Needs a Content-Type header. Stored unencrypted. Use the authentication for credentials.",
+        "contentTypeMissing": "The Content-Type header is missing."
+      },
       "delete": {
         "title": "Delete API call?",
-        "description": "Pipelines that use \"{name}\" stop working."
+        "description": "Pipelines that use \"{name}\" lose this API call. Select another API call there."
+      },
+      "dataStructure": {
+        "title": "Data structure",
+        "restricted": "You have no permission to read this Data structure.",
+        "hint": "Select the Data structure that describes the response of this API call. Without its own, the Data structure of the Data source applies.",
+        "standard": "Data structure of the Data source",
+        "other": "Select another Data structure …",
+        "pickerTitle": "Select Data structure",
+        "unnamedDefault": "No Data structure assigned"
       },
       "pagination": {
         "title": "Pagination",
@@ -1195,7 +1220,8 @@
         "countPath": {
           "label": "Count path"
         }
-      }
+      },
+      "count": "{count, plural, one {# call} other {# calls}}"
     },
     "connectorTab": {
       "title1": "Connector",
@@ -1327,16 +1353,24 @@
         "incompleteHint": "Fill in all required fields to test the connection.",
         "httpIncompleteHint": "Fill in all required fields in the \"Connector\" and \"API calls\" tabs to test the connection.",
         "invalidHint": "The configuration contains invalid values. Also check the API calls.",
+        "contentTypeMissingHint": "An API call with a body needs a Content-Type header. Add it in the \"API calls\" tab to test the connection.",
         "connecting": "Connecting…",
         "outdatedPending": "The configuration was changed. The running connection test will be discarded. You can test again afterwards.",
         "testAgain": "Test again",
+        "apiCallMenu": "Choose the API call to test",
+        "singleApiCall": "Test a single API call",
+        "changesData": "changes data",
         "success": "Connection established successfully",
         "failure": "Connection failed",
         "cause": "Cause:",
         "details": "Details:",
-        "httpStatus": "HTTP status: {status}",
         "previewTruncated": "Preview truncated.",
         "reenterSecrets": "The configuration was changed. Enter the secrets again to test the connection.",
+        "dataChanging": {
+          "title": "Really test the connection?",
+          "description": "This API call uses the method {method}. The test really sends the request to the source. This can change or delete data in the source. You cannot undo this.",
+          "confirm": "Yes, really test the connection"
+        },
         "causes": {
           "INVALID_CONNECTOR": "The configuration is invalid.",
           "SOURCE_ERROR": "The source could not be reached or answered with an error.",
@@ -1370,10 +1404,6 @@
       "importModal": {
         "title": "Import Data Model",
         "to": "into {name}"
-      },
-      "versionInfo": {
-        "version": "Version {version}",
-        "noVersion": "No version number"
       },
       "availableInfo": "This Data source has the status \"Available\". To change the Data structure, set it to \"Draft\" first."
     },
@@ -1420,11 +1450,11 @@
     "title": "Overview: Data structures",
     "subtitle": "All Data sources available in our tenant.",
     "newDatasource": "Create Data structure",
-    "newVersion": "Create version",
     "tableHeaders": {
       "name": "Name",
       "description": "Description",
-      "source": "Source",
+      "type": "Type",
+      "origin": "Origin",
       "versionNumber": "Version",
       "status": "Status"
     },
@@ -1443,7 +1473,7 @@
     "tabs": {
       "basicInfo": "Base Information",
       "accessManagement": "Access",
-      "versions": "Versions"
+      "structureDefinition": "Structure definition"
     },
     "edit": {
       "basicInfo": {
@@ -1476,26 +1506,9 @@
     }
   },
   "datastructureVersions": {
-    "newVersion": "New Version",
-    "tabs": {
-      "structure": "Structure Definition",
-      "versionInfo": "Version Information"
-    },
-    "versionInfo": {
-      "title": "Version Information",
-      "versionNumber": "Version Number",
-      "versionNumberPlaceholder": "Assigned when the model is saved",
-      "description": "Version Description",
-      "source": "Source",
-      "builtFrom": "Built from"
-    },
-    "source": {
-      "OWN": "Own"
-    },
     "messages": {
-      "createSuccess": "The version of the Data structure has been successfully created.",
-      "updateSuccess": "The version of the data has been successfully updated.",
       "duplicateSuccess": "The version has been successfully duplicated.",
+      "versionsSaved": "The changed versions have been saved.",
       "isAvailableModelHint": "The version information and the structure definition can not be edited since this version already has the status 'Available'."
     },
     "errors": {
@@ -1503,7 +1516,7 @@
       "duplicationError": "An error occurred while duplicating the Data structure version.",
       "deletionError": "An error occurred while deleting the Data structure version.",
       "inUseError": "This version is still used by a Data source or data storage.",
-      "saveInvalidModel": "The version cannot be saved: {reason}",
+      "versionNotSaved": "{version} cannot be saved: {reason}",
       "modelRootMissingError": "The version cannot be set to \"Available\" because its saved model has no root class. Mark the root class in the diagram, save the version, then set it to \"Available\".",
       "modelMemberUnreachableError": "The version cannot be set to \"Available\" because these classes are not connected to the root class: {names}. Connect them to the root class or remove them, save the version, then set it to \"Available\"."
     },
@@ -1514,6 +1527,23 @@
     "deleteConfirm": {
       "title": "Delete version?",
       "description": "Do you really want to delete this version? This action will permanently delete the version and cannot be undone."
+    },
+    "discardConfirm": {
+      "title": "Discard new version?",
+      "description": "The unsaved version will be removed. This cannot be undone.",
+      "confirm": "Discard"
+    },
+    "editor": {
+      "newVersionTab": "New version",
+      "newVersionTabNumbered": "New version {number}"
+    },
+    "type": {
+      "STANDARD": "Standard",
+      "ADAPTED": "Adapted",
+      "CUSTOM": "Custom"
+    },
+    "origin": {
+      "INDIVIDUAL": "Individual"
     }
   },
   "pipelineEditor": {
@@ -1603,6 +1633,8 @@
       "apiCallPlaceholder": "Select an API call...",
       "noApiCalls": "No API calls",
       "apiCallNotFound": "This API call does not exist in the Data source. Select another API call.",
+      "apiCallMissing": "This node has no API call. Select an API call.",
+      "dataSourceHasNoApiCalls": "The Data source has no API calls. Add an API call in the Data source.",
       "selectDialog": {
         "title": "Select Data source",
         "description": "Select the Data source this Pipeline reads from.",
@@ -1697,7 +1729,9 @@
       "outputStatus": "Output Data structure status"
     },
     "entitySelector": {
-      "errorLoading": "Error loading entities"
+      "clearSelection": "Clear selection",
+      "errorLoading": "Error loading entities",
+      "selectEntity": "Select"
     },
     "validation": {
       "results": "Validation Results",
@@ -1720,7 +1754,7 @@
         "cronSourceConnectorUnknown": "Could not verify the source connector; a CRON trigger only works with a pull source (SQL or HTTP), not MQTT.",
         "sourceRequiresCron": "{label} needs a CRON trigger. Connect a CRON node to this Data source.",
         "apiCallMissing": "{label} has no API call. Select an API call.",
-        "apiCallNotFound": "The API call \"{apiCallName}\" of {label} does not exist in the Data source. Select an API call.",
+        "apiCallNotFound": "The API call of {label} no longer exists in the Data source. Select an API call.",
         "sqlSourceNoScheduleDefaultPoll": "This SQL source has no CRON node and will poll on the default schedule (every 5 minutes). Add a CRON node to set an explicit schedule.",
         "frostMappingUnknownStaTarget": "{label} maps {path} — not a valid SensorThings target path; allowed are the catalog paths of the Thing-shaped target model (e.g. $.name, $.Datastreams[].name, $.Datastreams[].Observations[].result) plus its match keys",
         "frostMappingMissingMatchKeys": "{label} must map the {entity} match keys: {fields} — they identify the entity during find-or-create",
@@ -1816,8 +1850,7 @@
     },
     "lines": "{count, plural, one {# line} other {# lines}}",
     "mappingEditor": {
-      "modelUnresolvable": "The stored schema of \"{name}\" could not be read. Showing the diagram structure instead — it may differ from the structure used at deploy time.",
-      "diagramUnresolvable": "\"{name}\" provides no mappable fields: {reason}",
+      "modelUnresolvable": "The stored schema of \"{name}\" could not be read. No fields are shown for it.",
       "toolbar": {
         "title": "Mapping",
         "status": "{mapped} mapped · {unmapped} unmapped",
@@ -1931,11 +1964,6 @@
     }
   },
   "datastructureEditor": {
-    "modelNamePlaceholder": "Model name",
-    "closeTabModal": {
-      "title": "Discard model?",
-      "description": "This action deletes the model. It can not be undone."
-    },
     "import": {
       "title": "Import",
       "file": "Import diagram",
@@ -1955,15 +1983,14 @@
         "FILE_TOO_LARGE": "The file is too large (maximum 5 MB allowed).",
         "INVALID_JSON": "The file does not contain valid JSON.",
         "INVALID_DATASTRUCTURE_DOCUMENT": "The file does not contain a valid data structure.",
-        "INVALID_DIAGRAM_SCHEMA": "The diagram data in the file is invalid.",
         "UNREADABLE_MODEL": "The model in the file cannot be read."
       }
     },
     "export": {
-      "title": "Export",
-      "file": "Export diagram",
       "success": "Diagram exported successfully",
-      "error": "Failed to export diagram. Please try again."
+      "error": "Failed to export diagram. Please try again.",
+      "menuTitle": "Export",
+      "menuSubtitle": "Export version as file"
     },
     "nameValidation": {
       "required": "Enter a name.",
@@ -1971,21 +1998,181 @@
       "duplicateElement": "Another element in the diagram already has this name.",
       "duplicateAttribute": "Another attribute of this class already has this name.",
       "duplicateEnumValue": "Several values have the same name.",
+      "emptyEnumValue": "The value must not be empty.",
       "invalidNames": "At least one name of an element, attribute or enumeration value is not valid or is used more than once."
     },
     "rootValidation": {
       "noRoot": "No root class can be determined in the diagram — every class is embedded in another one (cyclic structure).",
       "ambiguousRoot": "The diagram has several possible root classes ({names}). Mark the root class in the class properties or connect the classes into a hierarchy.",
-      "misdirected": "The relationship between {name1} and {name2} is drawn the wrong way round."
+      "misdirected": "The relationship between {name1} and {name2} is drawn the wrong way round.",
+      "requiredSelfComposition": "{name} contains itself as a required part. Choose the cardinality 0..1 or * for this composition.",
+      "duplicateProperty": "{className} has two properties named {name}. Enter a different role for one of its compositions."
     },
     "loadStandard": {
       "loaded": "The structure was loaded into the diagram.",
-      "renamed": "The name “{from}” was taken, so the loaded class is called “{to}”.",
-      "unreadable": "The structure cannot be read: it holds “{construct}”, which the editor does not know.",
       "error": "The structure could not be loaded.",
       "empty": "No sink publishes a structure",
-      "pinned": "Built from:",
-      "emptyStructure": "The structure carries no classes, so nothing was loaded."
+      "renamed": "The name “{from}” was taken, so the loaded class is called “{to}”.",
+      "unreadable": "The structure cannot be read: it holds “{construct}”, which the editor does not know.",
+      "emptyStructure": "The structure carries no classes, so nothing was loaded.",
+      "targetGone": "The structure could not be loaded because the version is no longer open.",
+      "targetReadOnly": "The structure could not be loaded because the version cannot be changed right now."
+    },
+    "newVersion": {
+      "title": "New version",
+      "startEmpty": "Start empty",
+      "startEmptySubtitle": "Starts with an empty canvas"
+    },
+    "tabActions": "Actions for {name}",
+    "tabMenu": {
+      "deleteTitle": "Delete",
+      "deleteSubtitle": "Delete version permanently",
+      "discardTitle": "Discard",
+      "discardSubtitle": "Remove the unsaved version"
+    },
+    "unsavedTab": "unsaved",
+    "versionTabs": "Versions",
+    "scrollTabsLeft": "Scroll tabs left",
+    "scrollTabsRight": "Scroll tabs right",
+    "sidePanel": {
+      "collapseInfo": "Collapse info panel",
+      "expandInfo": "Expand info panel",
+      "collapseProperties": "Collapse properties",
+      "expandProperties": "Expand properties"
+    },
+    "versionInfo": {
+      "title": "Version information",
+      "datastructure": "Data structure",
+      "version": "Version",
+      "draft": "Draft",
+      "description": "Description",
+      "descriptionPlaceholder": "What is this version for?",
+      "status": "Status",
+      "inUse": "In use",
+      "inUseByReleased": "In use by a released version",
+      "notInUse": "Not in use",
+      "origin": "Origin"
+    },
+    "readOnlyNotice": {
+      "inUse": "This version is in use and therefore read-only.",
+      "available": "This version is available and therefore read-only."
+    },
+    "activeSession": {
+      "retry": "Retry",
+      "noVersions": {
+        "title": "No version yet",
+        "description": "Create a first version to define the structure.",
+        "readOnlyDescription": "This Data structure has no version yet."
+      }
+    },
+    "emptyCanvas": {
+      "title": "No structure yet",
+      "description": "Create a Class or Enumeration, import a file or load a standard structure.",
+      "import": "Import",
+      "addClass": "New Class",
+      "addEnumeration": "New Enumeration",
+      "readOnlyDescription": "This version has no elements yet."
+    },
+    "bottomBar": {
+      "addClass": "Class",
+      "addClassHint": "Add a new class.",
+      "addEnumeration": "Enumeration",
+      "addEnumerationHint": "Add a new enumeration.",
+      "import": "Import",
+      "importHint": "Import elements from a file or a standard structure of the platform.",
+      "collapse": "Collapse",
+      "collapseHint": "Hides the attributes of all elements.",
+      "collapseBranches": "Collapse branches",
+      "collapseBranchesHint": "Collapses nested classes and displays their count as +N."
+    },
+    "node": {
+      "kind": {
+        "class": "class",
+        "rootClass": "root class",
+        "abstractClass": "abstract class",
+        "interface": "interface",
+        "enumeration": "enumeration"
+      },
+      "collapse": "Collapse {name}",
+      "expand": "Expand {name}",
+      "collapseBranch": "Collapse the branch of {name}",
+      "expandBranch": "Expand the branch of {name} ({count, plural, one {# element} other {# elements}})"
+    },
+    "inspector": {
+      "title": "Properties",
+      "readOnly": "Read-only",
+      "noSelection": "No element selected",
+      "noSelectionHint": "Select an element on the canvas to edit it.",
+      "readOnlyNotice": "Read-only: This version cannot be changed.",
+      "readOnlyNoticeStandard": "Read-only: Standard Data structure. Changes are possible through an adaptation.",
+      "element": {
+        "class": "Class",
+        "enumeration": "Enumeration",
+        "name": "Name",
+        "description": "Description",
+        "rootClass": "Root class",
+        "rootClassHint": "The entry point of the schema.",
+        "stereotype": "Stereotype",
+        "noStereotype": "None"
+      },
+      "attributes": {
+        "title": "Attributes · {count}",
+        "name": "Name",
+        "type": "Type",
+        "multiplicity": "Mult.",
+        "nameOf": "Name of attribute {number}",
+        "delete": "Delete attribute",
+        "add": "Add attribute",
+        "crs": "CRS",
+        "defaultValue": "Default value",
+        "static": "Static (underlined)",
+        "move": "Move",
+        "moveOf": "Move attribute {number}",
+        "primaryKeyShort": "PK",
+        "primaryKeyOf": "Attribute {number} is the primary key",
+        "legendMultiplicity": "Mult. = Multiplicity",
+        "legendPrimaryKey": "PK = Primary key (on the node as '{id}')"
+      },
+      "values": {
+        "title": "Values · {count}",
+        "value": "Value {number}",
+        "delete": "Delete value",
+        "add": "Add value"
+      },
+      "relationships": {
+        "title": "Relationships · {count}",
+        "none": "No relationships."
+      },
+      "relation": {
+        "title": "Relation",
+        "type": "Relation type",
+        "types": {
+          "inheritance": "Inheritance",
+          "composition": "Composition"
+        },
+        "direction": "Direction",
+        "specialization": "Specialization",
+        "base": "Base",
+        "whole": "Whole",
+        "part": "Part",
+        "inheritsFrom": "{source} inherits from {target}.",
+        "contains": "{source} contains {target}.",
+        "swap": "Swap direction",
+        "swapNotAllowed": "This relation is not allowed in the other direction.",
+        "inheritanceHint": "Inheritance has no cardinalities or roles. Choose Composition instead.",
+        "partSection": "Part · Target",
+        "cardinality": "Cardinality",
+        "role": "Role",
+        "optional": "optional",
+        "cardinalityHint": "A part belongs to at most one whole.",
+        "roleHint": "The role is the property name in the JSON Schema; without a role, the name of the target is used.",
+        "delete": "Delete relation",
+        "deleted": "Relation deleted"
+      }
+    },
+    "elementsAndReferences": {
+      "title": "Elements and References",
+      "localElements": "Local Elements"
     }
   },
   "datapools": {

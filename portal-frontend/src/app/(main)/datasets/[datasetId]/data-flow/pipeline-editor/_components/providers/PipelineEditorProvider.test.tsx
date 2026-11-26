@@ -1141,12 +1141,12 @@ describe('PipelineEditorProviderComponent', () => {
       )
     })
 
-    it('passes the API call names of the HTTP data sources to the validation service', () => {
+    it('passes the API call ids of the HTTP data sources to the validation service', () => {
       const { rerender } = renderProvider(sessionWithGeoNode('session-1', 'persist-1', 'roads'))
       mockDatasources.entities = [
         {
           id: 'http-1',
-          connector: { connectorType: 'HTTP', apiCalls: [{ name: 'Test Call 1', path: '/items' }] },
+          connector: { connectorType: 'HTTP', apiCalls: [{ id: 'call-1', name: 'Test Call 1', path: '/items' }] },
         } as unknown as Datasource,
         { id: 'sql-1', connector: { connectorType: 'SQL' } } as unknown as Datasource,
       ]
@@ -1158,11 +1158,11 @@ describe('PipelineEditorProviderComponent', () => {
 
       expect(vi.mocked(validatePipelineWithNodeStatus)).toHaveBeenLastCalledWith(
         expect.anything(),
-        expect.objectContaining({ apiCallNamesByDatasourceId: new Map([['http-1', ['Test Call 1']]]) }),
+        expect.objectContaining({ apiCallIdsByDatasourceId: new Map([['http-1', ['call-1']]]) }),
       )
     })
 
-    it('passes no API call names for an HTTP data source the frontend cannot read', () => {
+    it('passes no API call ids for an HTTP data source the frontend cannot read', () => {
       const { rerender } = renderProvider(sessionWithGeoNode('session-1', 'persist-1', 'roads'))
       mockDatasources.entities = [
         {
@@ -1181,7 +1181,7 @@ describe('PipelineEditorProviderComponent', () => {
 
       expect(vi.mocked(validatePipelineWithNodeStatus)).toHaveBeenLastCalledWith(
         expect.anything(),
-        expect.objectContaining({ apiCallNamesByDatasourceId: new Map() }),
+        expect.objectContaining({ apiCallIdsByDatasourceId: new Map() }),
       )
     })
 

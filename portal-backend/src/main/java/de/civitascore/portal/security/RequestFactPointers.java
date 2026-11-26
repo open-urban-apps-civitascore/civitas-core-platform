@@ -18,6 +18,14 @@ public interface RequestFactPointers {
   /** Data structure version a data source is bound to. */
   String DATA_STRUCTURE_VERSION_ID = "/dataStructureVersionId";
 
+  /** Data structure versions of the API calls of an HTTP data source; "*" walks the list. */
+  String API_CALL_DATA_STRUCTURE_VERSION_IDS = "/connector/apiCalls/*/dataStructureVersionId";
+
   /** Every pointer, in the order of the gateway plugin's field list. */
-  List<String> ALL = List.of(DATAPOOL_ID, DATAPOOL_SCOPE_IDS, DATA_STRUCTURE_VERSION_ID);
+  List<String> ALL =
+      List.of(
+          DATAPOOL_ID,
+          DATAPOOL_SCOPE_IDS,
+          DATA_STRUCTURE_VERSION_ID,
+          API_CALL_DATA_STRUCTURE_VERSION_IDS);
 }

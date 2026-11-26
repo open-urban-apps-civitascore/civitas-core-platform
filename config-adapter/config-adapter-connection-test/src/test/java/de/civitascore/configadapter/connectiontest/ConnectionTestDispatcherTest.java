@@ -28,6 +28,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -51,6 +52,7 @@ class ConnectionTestDispatcherTest {
   private final AtomicInteger blocked = new AtomicInteger();
   private final AtomicInteger resourcesClosed = new AtomicInteger();
   private final AtomicInteger hangsEnded = new AtomicInteger();
+  private final AtomicReference<Thread> hangWorker = new AtomicReference<>();
   private ConnectionTestDispatcher dispatcher;
 
   @AfterEach
@@ -82,6 +84,7 @@ class ConnectionTestDispatcherTest {
             blocked.incrementAndGet();
             release.await();
           } else if ("hang".equals(apiCall)) {
+            hangWorker.set(Thread.currentThread());
             cancellation.register(() -> {
               resourcesClosed.incrementAndGet();
               cancelledLatch.countDown();
@@ -247,9 +250,10 @@ class ConnectionTestDispatcherTest {
     ConnectionTestDispatcher d = dispatcher(Duration.ofMillis(300), 1);
     d.dispatch(request("r1", EXPIRES, "hang"));
     // The timeout closes the hung test's resource, which ends its worker and frees the permit.
+    // The worker's own thread ends only after that, so the permit is free once it is gone.
     await()
         .atMost(Duration.ofSeconds(5))
-        .until(() -> published.size() == 1 && hangsEnded.get() == 1);
+        .until(() -> published.size() == 1 && hangsEnded.get() == 1 && !hangWorker.get().isAlive());
 
     d.dispatch(request("r2", EXPIRES, null));
 

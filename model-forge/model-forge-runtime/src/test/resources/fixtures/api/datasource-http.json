@@ -21,6 +21,13 @@
         "startPage": 0,
         "endPage": null
       }
+    },
+    {
+      "name": "Search weather stations",
+      "method": "POST",
+      "path": "/stations/search",
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "body": "{\"status\":\"active\"}"
     }
   ],
   "element": "urn:core:platform:civitas:element:common:0062782c-5353-87ad-b8d4-c1b90ed9b00a:1.0.0"

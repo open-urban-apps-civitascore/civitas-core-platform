@@ -140,7 +140,7 @@ Rules (tenant-wide = TENANT or unscoped assignment; it also satisfies every pool
 |---|---|
 | `POST /v1/datasets` | `DATASET_CREATE` on the body's `datapoolId`; tenant-wide when it is null or absent |
 | `POST /v1/datasets/{id}/move` `{"datapoolId": B}` | `DATASET_UPDATE` on the dataset (route permission), plus `DATASET_RELEASE` if it is AVAILABLE; `DATAPOOL_UPDATE` on the stored pool A unless the dataset has none; `DATASET_CREATE` on B, tenant-wide when B is null. |
-| `POST`/`PUT`/`PATCH /v1/datasources[/{id}]`, `PATCH …/released/meta` | `DATAPOOL_READ` on every pool in `datapoolScope.datapoolIds`, no condition when the list is absent or null; and `DATASTRUCTURE_READ` on the data structure of `dataStructureVersionId`, unless it is null, absent or the version the data source already has |
+| `POST`/`PUT`/`PATCH /v1/datasources[/{id}]`, `PATCH …/released/meta` | `DATAPOOL_READ` on every pool in `datapoolScope.datapoolIds`, no condition when the list is absent or null; and `DATASTRUCTURE_READ` on the data structure of `dataStructureVersionId`, unless it is null, absent or the version the data source already has; and `DATASTRUCTURE_READ` on the data structure of every `connector.apiCalls[].dataStructureVersionId`, also an unchanged one, no condition when `apiCalls` is absent |
 
 A dataset's pool is set on create and changed only by a move; the edit routes accept only the current pool. A move counts as "delete here, create there": leaving a pool needs the right to manage it, arriving needs the same right as a create there.
 

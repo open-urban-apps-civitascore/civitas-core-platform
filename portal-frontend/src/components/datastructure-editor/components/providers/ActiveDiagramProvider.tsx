@@ -1,17 +1,21 @@
 'use client'
 
 import type { Connection } from '@xyflow/react'
-import { type ReactNode, useCallback, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { createDatastructureNode } from '../../constants/elementTemplates'
+import { DEFAULT_RELATIONSHIP_TYPE } from '../../constants/relationshipTypes'
 import { ActiveDiagramProvider } from '../../hooks/use-active-diagram'
 import { InvalidNodeIdsProvider } from '../../hooks/use-invalid-node-ids'
 import {
+  canRetypeEdge,
+  canReverseEdge,
   createEmptyDiagram,
-  diagramReducer,
   getDiagramStats,
   getSelectedEdges,
   getSelectedNodes,
+  retypedEdge,
+  reversedEdge,
   validateRelationshipConnection,
 } from '../../services/diagramService'
 import { getNextElementName } from '../../services/elementNameService'
@@ -30,6 +34,16 @@ interface ActiveDiagramProviderComponentProps {
   sessionManager: UseMultiSessionReturn
 }
 
+const EMPTY_DIAGRAM = createEmptyDiagram()
+
+// The node where the drag starts becomes the edge target, the whole of a composition.
+const toEdgeConnection = (connection: Connection): Connection => ({
+  source: connection.target,
+  target: connection.source,
+  sourceHandle: connection.targetHandle,
+  targetHandle: connection.sourceHandle,
+})
+
 const isSemanticDiagramChange = (action: DiagramAction): boolean => {
   if (action.type === 'MARK_CLEAN') return false
   if (action.type === 'NODE_CHANGES') {
@@ -45,10 +59,9 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
   children,
   sessionManager,
 }) => {
-  const activeSession = sessionManager.getActiveSession()
-  const [activeRelationshipType, setActiveRelationshipType] = useState<RelationshipType | null>(null)
+  const activeSession = sessionManager.getLoadedActiveSession()
 
-  const diagram = activeSession?.diagram || createEmptyDiagram()
+  const diagram = activeSession?.diagram ?? EMPTY_DIAGRAM
 
   // Memoized values
   const selectedNode = useMemo(() => diagram.nodes.find(n => n.selected), [diagram.nodes])
@@ -74,9 +87,7 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
     (action: DiagramAction) => {
       if (!activeSession) return
 
-      // Use the reducer to get the updated diagram
-      const updatedDiagram = diagramReducer(activeSession.diagram, action)
-      sessionManager.updateSessionDiagram(activeSession.id, updatedDiagram)
+      sessionManager.applyDiagramAction(activeSession.id, action)
 
       if (isSemanticDiagramChange(action)) {
         sessionManager.markSessionDirty(activeSession.id, 'model')
@@ -134,22 +145,55 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
   )
 
   // Edge operations
+  const [newEdgeId, setNewEdgeId] = useState<string | null>(null)
+  const hasNewEdgeBeenSelected = useRef(false)
+  const clearNewEdgeId = useCallback(() => setNewEdgeId(null), [])
+
+  // The new edge stays new until something else is selected after it.
+  useEffect(() => {
+    if (newEdgeId === null) return
+    if (selectedEdge?.id === newEdgeId && !selectedNode) {
+      hasNewEdgeBeenSelected.current = true
+    } else if (hasNewEdgeBeenSelected.current) {
+      setNewEdgeId(null)
+    }
+  }, [newEdgeId, selectedEdge, selectedNode])
+
+  // Clears the new edge when another version is shown.
+  useEffect(() => {
+    setNewEdgeId(null)
+  }, [sessionManager.activeSessionId])
+
+  const selectOnlyEdge = useCallback(
+    (edgeId: string) => {
+      updateDiagram(diagram => ({
+        ...diagram,
+        edges: diagram.edges.map(edge => ({ ...edge, selected: edge.id === edgeId })),
+        nodes: diagram.nodes.map(node => ({ ...node, selected: false })),
+      }))
+    },
+    [updateDiagram],
+  )
+
   const addEdge = useCallback(
-    (connection: Connection) => {
-      if (!activeRelationshipType) return
-      const edgeType = activeRelationshipType
-      if (!validateRelationshipConnection(diagram, connection, edgeType)) return
+    (drawnConnection: Connection) => {
+      const edgeType = DEFAULT_RELATIONSHIP_TYPE
+      const connection = toEdgeConnection(drawnConnection)
+      if (!validateRelationshipConnection(diagram, connection, edgeType)) return undefined
       const newEdge: DatastructureEdge = {
         id: crypto.randomUUID(),
         type: edgeType,
-        source: connection.source!,
-        target: connection.target!,
+        source: connection.source,
+        target: connection.target,
+        sourceHandle: connection.sourceHandle,
+        targetHandle: connection.targetHandle,
         data: {
           relationship: {
             id: crypto.randomUUID(),
             type: edgeType,
-            source: connection.source!,
-            target: connection.target!,
+            source: connection.source,
+            target: connection.target,
+            ...(connection.source === connection.target ? { sourceMultiplicity: '0..1' } : {}),
           },
           label: '',
           isSelected: false,
@@ -158,8 +202,11 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       }
 
       dispatch({ type: 'SET_EDGES', payload: [...diagram.edges, newEdge] })
+      hasNewEdgeBeenSelected.current = false
+      setNewEdgeId(newEdge.id)
+      return newEdge.id
     },
-    [diagram, activeRelationshipType, dispatch],
+    [diagram, dispatch],
   )
 
   const updateEdge = useCallback(
@@ -167,6 +214,30 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       dispatch({ type: 'UPDATE_EDGE', payload: { id: edgeId, updates } })
     },
     [dispatch],
+  )
+
+  const reverseEdge = useCallback(
+    (edgeId: string) => {
+      const edge = diagram.edges.find(candidate => candidate.id === edgeId)
+      if (!edge || !canReverseEdge(diagram, edge)) return
+      dispatch({
+        type: 'SET_EDGES',
+        payload: diagram.edges.map(candidate => (candidate.id === edgeId ? reversedEdge(candidate) : candidate)),
+      })
+    },
+    [diagram, dispatch],
+  )
+
+  const changeRelationshipType = useCallback(
+    (edgeId: string, type: RelationshipType) => {
+      const edge = diagram.edges.find(candidate => candidate.id === edgeId)
+      if (!edge || !canRetypeEdge(diagram, edge, type)) return
+      dispatch({
+        type: 'SET_EDGES',
+        payload: diagram.edges.map(candidate => (candidate.id === edgeId ? retypedEdge(candidate, type) : candidate)),
+      })
+    },
+    [diagram, dispatch],
   )
 
   const deleteEdges = useCallback(
@@ -223,9 +294,9 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
   }, [diagram, deleteNodes, deleteEdges])
 
   const validateConnectionCallback = useCallback(
-    (connection: Connection) =>
-      activeRelationshipType ? validateRelationshipConnection(diagram, connection, activeRelationshipType) : false,
-    [diagram, activeRelationshipType],
+    (drawnConnection: Connection) =>
+      validateRelationshipConnection(diagram, toEdgeConnection(drawnConnection), DEFAULT_RELATIONSHIP_TYPE),
+    [diagram],
   )
 
   const contextValue = useMemo(
@@ -234,7 +305,6 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       diagram,
       stats,
       isDirty: diagram.isDirty,
-      activeRelationshipType,
 
       // Selected elements
       selectedNode,
@@ -253,11 +323,13 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       // Edge operations
       addEdge,
       updateEdge,
+      reverseEdge,
+      changeRelationshipType,
       deleteEdges,
       selectEdge,
-
-      // Relationship type
-      setActiveRelationshipType,
+      selectOnlyEdge,
+      newEdgeId,
+      clearNewEdgeId,
 
       // Selection operations
       clearSelection,
@@ -275,7 +347,6 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
     [
       diagram,
       stats,
-      activeRelationshipType,
       selectedNode,
       selectedEdge,
       dispatch,
@@ -286,9 +357,13 @@ export const ActiveDiagramProviderComponent: React.FC<ActiveDiagramProviderCompo
       selectNode,
       addEdge,
       updateEdge,
+      reverseEdge,
+      changeRelationshipType,
       deleteEdges,
       selectEdge,
-      setActiveRelationshipType,
+      selectOnlyEdge,
+      newEdgeId,
+      clearNewEdgeId,
       clearSelection,
       selectAll,
       getSelectedNodesCallback,

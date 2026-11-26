@@ -12,6 +12,8 @@ import de.civitascore.portal.messaging.saga.SagaResultPayload;
 import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.ConnectorType;
 import de.civitascore.portal.model.embedded.DataSetStatus;
+import de.civitascore.portal.model.embedded.DataSinkState;
+import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.embedded.DatapoolScopeType;
@@ -2363,7 +2365,7 @@ class DataSetControllerIntegrationTest
       assertThat(response.getBody().getDataSetStatus()).isEqualTo(DataSetStatus.READY);
     }
 
-    private void assertReleaseRefused(DataSet dataSet) {
+    private ProblemDetail assertReleaseRefused(DataSet dataSet) {
       ResponseEntity<ProblemDetail> response =
           exchangeForProblem(
               getEndpointPath() + "/" + dataSet.getId() + "/release",
@@ -2384,6 +2386,7 @@ class DataSetControllerIntegrationTest
           .as("a refused release leaves the dataset where it was")
           .isEqualTo(DataSetStatus.READY);
       assertThat(stored.getPendingSagaType()).as("a refused release provisions nothing").isNull();
+      return response.getBody();
     }
 
     @Test
@@ -2411,6 +2414,25 @@ class DataSetControllerIntegrationTest
     }
 
     @Test
+    @DisplayName("Should refuse release when a data sink without a pipeline pins a draft")
+    void shouldRefuseReleaseWhenASinkWithoutAPipelinePinsADraft() {
+      DataStructureVersion version =
+          portalData.attachModel(
+              portalData.dataStructureVersion(
+                  portalData.dataStructure(),
+                  b -> b.dataStructureVersionStatus(DataStructureVersionStatus.DRAFT)),
+              portalData.dataStructureVersionModel("Sensor"));
+      DataSet dataSet = portalData.dataSet(b -> b.dataSetStatus(DataSetStatus.READY));
+      DataSink sink =
+          portalData.attachSinkConfiguration(
+              portalData.dataSink(dataSet, null, s -> s.setDataSinkType(DataSinkType.POSTGIS)),
+              Map.of("tableName", "readings", "element", version.getModelUrn()));
+
+      assertThat(assertReleaseRefused(dataSet).getProperties())
+          .containsEntry("offendingDataSinkIds", List.of(sink.getId().toString()));
+    }
+
+    @Test
     @DisplayName("Should refuse release when a referenced data source is still a draft")
     void shouldRefuseReleaseWhenReferencedDataSourceIsDraft() {
       assertReleaseRefused(
@@ -2433,7 +2455,8 @@ class DataSetControllerIntegrationTest
         allowedScopes.setPoolIds(Set.of(pool.getId()));
         txTemplate.executeWithoutResult(status ->
             pipelineClosureValidator.validate(
-                dataSetRepository.findById(dataSetId).orElseThrow().getPipelines()));
+                dataSetRepository.findById(dataSetId).orElseThrow().getPipelines(),
+                dataSinkRepository.findByDataSetIdAndState(dataSetId, DataSinkState.ACTIVE)));
       } finally {
         SecurityContextHolder.clearContext();
         RequestContextHolder.resetRequestAttributes();
@@ -2468,8 +2491,11 @@ class DataSetControllerIntegrationTest
       DataSet dataSet =
           portalData.dataSet(b -> b.dataPool(pool).dataSetStatus(DataSetStatus.READY));
       Pipeline pipeline = portalData.pipeline(dataSet, b -> b.dataSources(Set.of(dataSource)));
-      DataSink frostSink =
-          portalData.attachSinkConfiguration(portalData.dataSink(dataSet, pipeline), Map.of());
+      DataSink sink =
+          portalData.attachSinkConfiguration(
+              portalData.dataSink(
+                  dataSet, pipeline, postgis -> postgis.setDataSinkType(DataSinkType.POSTGIS)),
+              Map.of("tableName", "readings", "element", version.getModelUrn()));
       portalData.attachPipelineDefinition(
           pipeline,
           Map.of(
@@ -2492,7 +2518,7 @@ class DataSetControllerIntegrationTest
                       "label",
                       "Sink",
                       "sinkRef",
-                      frostSink.getConfigurationUrn())),
+                      sink.getConfigurationUrn())),
               "edges",
               List.of(Map.of("id", "edge-1", "source", "src-1", "target", "sink-1"))),
           createSampleStyles());

@@ -56,6 +56,13 @@ class ArtifactRepresentationRepository {
             .list();
     }
 
+    /** Deletes every representation of {@code versionId}, the authored and the generated ones. */
+    void deleteForVersion(UUID versionId) {
+        jdbc.sql("delete from model_forge.artifact_representation where version_id = :vid")
+            .param("vid", versionId)
+            .update();
+    }
+
     void insert(ArtifactRepresentationRow r) {
         jdbc.sql("""
                 insert into model_forge.artifact_representation

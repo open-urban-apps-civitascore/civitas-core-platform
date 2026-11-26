@@ -1,13 +1,25 @@
-import { type DiagramSession, DirtyField, type MultiSessionState, type SessionAction } from '../types/session'
-import { createEmptyDiagram, DEFAULT_DIAGRAM_NAME } from './diagramService'
+import type { DatastructureDiagram } from '../types/diagram'
+import {
+  type CreateSessionOptions,
+  type DiagramSession,
+  DirtyField,
+  type LoadedDiagramSession,
+  type MultiSessionState,
+  type SessionAction,
+} from '../types/session'
+import { createEmptyDiagram, DEFAULT_DIAGRAM_NAME, diagramReducer } from './diagramService'
 
 // Initial session state factory
-export const createEmptySession = (name?: string): DiagramSession => {
+export const createEmptySession = (
+  options: Pick<CreateSessionOptions, 'name' | 'id' | 'modelName'> = {},
+): LoadedDiagramSession => {
+  const { name, id = crypto.randomUUID(), modelName } = options
   const now = new Date()
   return {
-    id: crypto.randomUUID(),
+    id,
     name: name || DEFAULT_DIAGRAM_NAME,
-    diagram: createEmptyDiagram(),
+    isLoaded: true,
+    diagram: createEmptyDiagram(modelName),
     isDirty: false,
     dirtyFields: new Set(),
     lastModified: now,
@@ -16,29 +28,70 @@ export const createEmptySession = (name?: string): DiagramSession => {
 }
 
 // Initial multi-session state
-export const createInitialSessionState = (initialSession?: DiagramSession): MultiSessionState => {
-  const firstSession = initialSession || createEmptySession(DEFAULT_DIAGRAM_NAME)
+export const createInitialSessionState = (
+  initialSession?: DiagramSession,
+  shouldStartWithoutSession = false,
+): MultiSessionState => {
+  if (shouldStartWithoutSession) return { sessions: [], activeSessionId: null }
+  const firstSession = initialSession || createEmptySession({ name: DEFAULT_DIAGRAM_NAME })
   return {
     sessions: [firstSession],
     activeSessionId: firstSession.id,
   }
 }
 
+export const isLoadedSession = (session: DiagramSession): session is LoadedDiagramSession => session.isLoaded
+
 // Session reducer following the pattern from diagramService.ts
+// Replaces the diagram of a loaded session and marks the session as changed.
+const withSessionDiagram = (
+  state: MultiSessionState,
+  sessionId: string,
+  update: (diagram: DatastructureDiagram) => DatastructureDiagram,
+): MultiSessionState => ({
+  ...state,
+  sessions: state.sessions.map(session =>
+    session.id === sessionId && isLoadedSession(session)
+      ? { ...session, diagram: update(session.diagram), isDirty: true, lastModified: new Date() }
+      : session,
+  ),
+})
+
 export const sessionReducer = (state: MultiSessionState, action: SessionAction): MultiSessionState => {
   switch (action.type) {
     case 'CREATE_SESSION': {
-      const { name } = action.payload
-      const newSession = createEmptySession(name)
+      const {
+        id,
+        name,
+        modelName,
+        isLoaded = true,
+        index = state.sessions.length,
+        shouldActivate = true,
+      } = action.payload
+      if (state.sessions.some(candidate => candidate.id === id)) return state
 
+      const now = new Date()
+      const newSession: DiagramSession = isLoaded
+        ? createEmptySession({ name, id, modelName })
+        : {
+            id,
+            name: name || DEFAULT_DIAGRAM_NAME,
+            isLoaded: false,
+            isDirty: false,
+            dirtyFields: new Set(),
+            lastModified: now,
+            created: now,
+          }
+      const sessions = [...state.sessions]
+      sessions.splice(index, 0, newSession)
       return {
-        sessions: [...state.sessions, newSession],
-        activeSessionId: newSession.id,
+        sessions,
+        activeSessionId: shouldActivate ? id : state.activeSessionId,
       }
     }
 
     case 'CLOSE_SESSION': {
-      const { sessionId, sessionName } = action.payload
+      const { sessionId } = action.payload
       const sessionIndex = state.sessions.findIndex(s => s.id === sessionId)
 
       if (sessionIndex === -1) return state
@@ -48,18 +101,9 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
       // If closing the active session, switch to another one
       let newActiveId = state.activeSessionId
       if (state.activeSessionId === sessionId) {
-        if (newSessions.length > 0) {
-          // Try to activate session after the closed one, or the previous one
-          const nextIndex = Math.min(sessionIndex, newSessions.length - 1)
-          newActiveId = newSessions[nextIndex].id
-        } else {
-          // No sessions left, create a new one
-          const newSession = createEmptySession(sessionName)
-          return {
-            sessions: [newSession],
-            activeSessionId: newSession.id,
-          }
-        }
+        // Try to activate session after the closed one, or the previous one
+        const nextIndex = Math.min(sessionIndex, newSessions.length - 1)
+        newActiveId = newSessions[nextIndex]?.id ?? null
       }
 
       return {
@@ -93,29 +137,19 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
       return {
         ...state,
         sessions: state.sessions.map(session =>
-          session.id === sessionId
-            ? { ...session, name, lastModified: new Date(), diagram: { ...session.diagram, name } }
-            : session,
+          session.id === sessionId ? { ...session, name, lastModified: new Date() } : session,
         ),
       }
     }
 
     case 'UPDATE_SESSION_DIAGRAM': {
       const { sessionId, diagram } = action.payload
+      return withSessionDiagram(state, sessionId, () => diagram)
+    }
 
-      return {
-        ...state,
-        sessions: state.sessions.map(session =>
-          session.id === sessionId
-            ? {
-                ...session,
-                diagram,
-                isDirty: true,
-                lastModified: new Date(),
-              }
-            : session,
-        ),
-      }
+    case 'APPLY_DIAGRAM_ACTION': {
+      const { sessionId, action: diagramAction } = action.payload
+      return withSessionDiagram(state, sessionId, diagram => diagramReducer(diagram, diagramAction))
     }
 
     case 'MARK_SESSION_DIRTY': {
@@ -124,7 +158,7 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
       return {
         ...state,
         sessions: state.sessions.map(session =>
-          session.id === sessionId
+          session.id === sessionId && isLoadedSession(session)
             ? {
                 ...session,
                 isDirty: true,
@@ -159,7 +193,7 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
         ...state,
         sessions: state.sessions.map(session => {
           const dirtyFields = new Set([...session.dirtyFields].filter(field => field !== dirtyField))
-          return session.id === sessionId
+          return session.id === sessionId && isLoadedSession(session)
             ? {
                 ...session,
                 isDirty: dirtyFields.size > 0,
@@ -179,6 +213,27 @@ export const sessionReducer = (state: MultiSessionState, action: SessionAction):
       }
     }
 
+    case 'LOAD_SESSION': {
+      const { session } = action.payload
+      if (!state.sessions.some(candidate => candidate.id === session.id)) return state
+
+      return {
+        ...state,
+        sessions: state.sessions.map(candidate => (candidate.id === session.id ? session : candidate)),
+      }
+    }
+
+    case 'REPLACE_SESSION': {
+      const { sessionId, session } = action.payload
+      if (!state.sessions.some(candidate => candidate.id === sessionId)) return state
+      if (session.id !== sessionId && state.sessions.some(candidate => candidate.id === session.id)) return state
+
+      return {
+        sessions: state.sessions.map(candidate => (candidate.id === sessionId ? session : candidate)),
+        activeSessionId: state.activeSessionId === sessionId ? session.id : state.activeSessionId,
+      }
+    }
+
     default:
       return state
   }
@@ -193,23 +248,11 @@ export const getActiveSession = (state: MultiSessionState): DiagramSession | nul
   return findSessionById(state, state.activeSessionId!) || null
 }
 
+export const getLoadedActiveSession = (state: MultiSessionState): LoadedDiagramSession | null => {
+  const activeSession = getActiveSession(state)
+  return activeSession && isLoadedSession(activeSession) ? activeSession : null
+}
+
 export const getAllSessions = (state: MultiSessionState): DiagramSession[] => {
   return [...state.sessions]
-}
-
-// Session serialization
-export const serializeSessions = (state: MultiSessionState): string => {
-  return JSON.stringify(state, null, 2)
-}
-
-export const deserializeSessions = (data: string): MultiSessionState => {
-  const parsed = JSON.parse(data) as { sessions: DiagramSession[]; activeSessionId: string | null }
-  return {
-    ...parsed,
-    sessions: parsed.sessions.map(session => ({
-      ...session,
-      lastModified: new Date(session.lastModified),
-      created: new Date(session.created),
-    })),
-  }
 }

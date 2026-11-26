@@ -28,6 +28,7 @@ import de.civitascore.configadapter.nifi.flow.stage.SourceStage;
 import de.civitascore.configadapter.nifi.flow.stage.StageResult;
 import de.civitascore.configadapter.nifi.flow.stage.StopSource;
 import de.civitascore.configadapter.nifi.graph.PipelineGraph.GraphNode;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -102,14 +103,14 @@ public final class HttpSourceStage implements SourceStage {
       PlanContext out)
       throws FatalAdapterException {
     Map<String, Object> original = source.getAdditionalProperties();
-    Map<String, Object> recordSchema = dataStructure(source, artifacts);
     Map<String, Object> apiCall = selectApiCall(original.get("apiCalls"), node);
+    Map<String, Object> recordSchema = dataStructure(source, apiCall, artifacts);
     Map<String, Object> authentication = objectOrEmpty(original.get("authentication"));
     String type = authentication.get("type") instanceof String text ? text : NONE;
     Secrets secrets = new Secrets(original, authentication);
 
     putIfPresent(out::putSourceProperty, "Base URL", original.get("baseUrl"));
-    out.putSourceProperty("API Call", json(apiCall));
+    out.putSourceProperty("API Call", json(withoutRegistryFields(apiCall)));
     out.putSourceProperty("Record Schema", json(recordSchema));
     out.putSourceProperty(AUTHENTICATION_TYPE, type);
     switch (type) {
@@ -239,11 +240,16 @@ public final class HttpSourceStage implements SourceStage {
         List.of(new StopSource(source, "stop", "http.error.message")));
   }
 
-  /** The processor validates each record of a response against this inlined JSON Schema. */
+  /** The record schema: the Data structure of the API call, else the one of the Data source. */
   private static Map<String, Object> dataStructure(
-      Datasource source, Map<String, Map<String, Object>> artifacts) throws FatalAdapterException {
-    if (!(source.getAdditionalProperties().get("element") instanceof String element)
-        || element.isBlank()) {
+      Datasource source, Map<String, Object> apiCall, Map<String, Map<String, Object>> artifacts)
+      throws FatalAdapterException {
+    Object own = apiCall.get("element");
+    Object chosen =
+        own instanceof String text && !text.isBlank()
+            ? own
+            : source.getAdditionalProperties().get("element");
+    if (!(chosen instanceof String element) || element.isBlank()) {
       throw new FatalAdapterException(
           AdapterErrorCode.INVALID_PAYLOAD,
           "HTTP/REST Data source '" + source.getId() + "' names no Data structure");
@@ -263,15 +269,15 @@ public final class HttpSourceStage implements SourceStage {
 
   private static Map<String, Object> selectApiCall(Object apiCalls, GraphNode node)
       throws FatalAdapterException {
-    String name = node.apiCallName();
-    if (name == null || name.isBlank()) {
+    String id = node.apiCallId();
+    if (id == null || id.isBlank()) {
       throw new FatalAdapterException(
           AdapterErrorCode.NIFI_TEMPLATE_ERROR,
           "source node '" + node.id() + "' of an HTTP/REST source names no API call");
     }
     if (apiCalls instanceof List<?> calls) {
       for (Object call : calls) {
-        if (call instanceof Map<?, ?> candidate && name.equals(candidate.get("name"))) {
+        if (call instanceof Map<?, ?> candidate && id.equals(candidate.get("id"))) {
           return objectOrEmpty(candidate);
         }
       }
@@ -281,8 +287,16 @@ public final class HttpSourceStage implements SourceStage {
         "source node '"
             + node.id()
             + "' names the API call '"
-            + name
+            + id
             + "', which its Data source does not have");
+  }
+
+  /** Leaves out the registry fields, because the processor rejects unknown fields. */
+  private static Map<String, Object> withoutRegistryFields(Map<String, Object> apiCall) {
+    Map<String, Object> call = new LinkedHashMap<>(apiCall);
+    call.remove("id");
+    call.remove("element");
+    return call;
   }
 
   private static String json(Map<String, Object> document) throws FatalAdapterException {

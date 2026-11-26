@@ -26,13 +26,13 @@ public final class TestContainerImages {
   public static final String KEYCLOAK = "quay.io/keycloak/keycloak:26.8.2";
 
   // renovate: datasource=docker
-  public static final String MAILPIT = "axllent/mailpit:v1.33";
+  public static final String MAILPIT = "axllent/mailpit:v1.34";
 
   // renovate: datasource=docker
-  public static final String ETCD = "quay.io/coreos/etcd:v3.7.3";
+  public static final String ETCD = "quay.io/coreos/etcd:v3.7.4";
 
   // renovate: datasource=docker
-  public static final String APISIX = "apache/apisix:3.19.0-debian";
+  public static final String APISIX = "apache/apisix:3.20.0-debian";
 
   // renovate: datasource=docker
   public static final String HTTP_ECHO = "mendhak/http-https-echo:43";

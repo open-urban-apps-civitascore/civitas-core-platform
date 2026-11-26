@@ -21,7 +21,7 @@ import { field, isGeometryType } from '../_types'
 
 /**
  * The model is structurally unresolvable (broken wrapper target, dangling or unresolvable `$ref`,
- * no selectable definition). Callers fall back to the diagram-based tree for exactly this class —
+ * no selectable definition). Callers catch this to show an empty tree marked as broken —
  * anything else escaping the walker is a bug and must not be swallowed.
  */
 export class ModelResolutionError extends Error {
@@ -340,8 +340,8 @@ const childrenOf = (
  * representing the whole record — with the class's fields nested beneath it. When the record is
  * the document root itself (legacy flat root), the properties sit directly in the tree: a `$`
  * node would just repeat the tree name without adding a level that exists in the data. Throws
- * {@link ModelResolutionError} on structurally broken models — callers fall back to the
- * diagram-based tree.
+ * {@link ModelResolutionError} on structurally broken models — callers catch this to show an
+ * empty tree marked as broken.
  */
 export const modelToSchemaTree = (model: Record<string, unknown>, fallbackName: string): SchemaTree => {
   const root = model as SchemaNode

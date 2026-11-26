@@ -2,6 +2,7 @@ package de.civitascore.portal.service.connector;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.model.connector.ConnectorConfiguration;
+import de.civitascore.portal.model.connector.HttpConnectorConfiguration;
 import de.civitascore.portal.model.connector.MqttConnectorConfiguration;
 import de.civitascore.portal.model.connector.Secret;
 import de.civitascore.portal.model.connector.SqlConnectorConfiguration;
@@ -20,7 +22,9 @@ import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway.ModelPin;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway.RegistryDocument;
 import de.civitascore.portal.modelregistry.PayloadKind;
+import de.civitascore.portal.service.GoverningVersionLookup;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -50,9 +54,11 @@ class DataSourceConnectorStoreTest {
       "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000021:2.0.0";
 
   @Mock private ModelRegistryGateway modelRegistryGateway;
+  @Mock private GoverningVersionLookup governingVersions;
 
   private DataSourceConnectorStore store() {
-    return new DataSourceConnectorStore(modelRegistryGateway, new PrefixEncryptor());
+    return new DataSourceConnectorStore(
+        modelRegistryGateway, new PrefixEncryptor(), governingVersions);
   }
 
   private static final class PrefixEncryptor implements TextEncryptor {
@@ -164,7 +170,7 @@ class DataSourceConnectorStoreTest {
       DataSource dataSource = dataSource(ConnectorType.SQL);
       stubStore();
 
-      store().write(dataSource, sqlConnector("secret"));
+      store().write(dataSource, sqlConnector("secret"), Map.of());
 
       assertThat(writtenDocument())
           .containsEntry("connectionType", "sql")
@@ -181,7 +187,7 @@ class DataSourceConnectorStoreTest {
       DataSource dataSource = storedSqlSource("ENC(stored)");
       stubStore();
 
-      store().write(dataSource, sqlConnector(Secret.PLACEHOLDER));
+      store().write(dataSource, sqlConnector(Secret.PLACEHOLDER), Map.of());
 
       assertThat(writtenDocument()).containsEntry("password", "ENC(stored)");
       verify(modelRegistryGateway)
@@ -194,7 +200,7 @@ class DataSourceConnectorStoreTest {
       DataSource dataSource = storedSqlSource(null);
       stubStore();
 
-      store().write(dataSource, sqlConnector(Secret.PLACEHOLDER));
+      store().write(dataSource, sqlConnector(Secret.PLACEHOLDER), Map.of());
 
       assertThat(writtenDocument()).containsEntry("password", null);
     }
@@ -204,7 +210,7 @@ class DataSourceConnectorStoreTest {
       DataSource dataSource = storedSqlSource("ENC(old)");
       stubStore();
 
-      store().write(dataSource, sqlConnector("newpass"));
+      store().write(dataSource, sqlConnector("newpass"), Map.of());
 
       assertThat(writtenDocument()).containsEntry("password", "ENC(newpass)");
     }
@@ -215,7 +221,7 @@ class DataSourceConnectorStoreTest {
       when(modelRegistryGateway.isUnchanged(any(RegistryDocument.class), any(), any()))
           .thenReturn(true);
 
-      store().write(dataSource, sqlConnector(Secret.PLACEHOLDER));
+      store().write(dataSource, sqlConnector(Secret.PLACEHOLDER), Map.of());
 
       verify(modelRegistryGateway).fetchPayload(VERSIONED_URN);
       verify(modelRegistryGateway, never()).storePayload(any(), any(), any(), any(), any(), any());
@@ -228,7 +234,7 @@ class DataSourceConnectorStoreTest {
       dataSource.setDataStructureVersion(structureVersion(MODEL_URN));
       stubStore();
 
-      store().write(dataSource, sqlConnector("secret"));
+      store().write(dataSource, sqlConnector("secret"), Map.of());
 
       assertThat(writtenDocument()).containsEntry("element", MODEL_URN);
     }
@@ -238,7 +244,7 @@ class DataSourceConnectorStoreTest {
       DataSource dataSource = dataSource(ConnectorType.SQL);
       stubStore();
 
-      store().write(dataSource, sqlConnector("secret"));
+      store().write(dataSource, sqlConnector("secret"), Map.of());
 
       assertThat(writtenDocument()).doesNotContainKey("element");
     }
@@ -249,7 +255,7 @@ class DataSourceConnectorStoreTest {
       dataSource.setDataStructureVersion(structureVersion(null));
       stubStore();
 
-      store().write(dataSource, sqlConnector("secret"));
+      store().write(dataSource, sqlConnector("secret"), Map.of());
 
       assertThat(writtenDocument()).doesNotContainKey("element");
     }
@@ -259,11 +265,11 @@ class DataSourceConnectorStoreTest {
       DataSource dataSource = dataSource(ConnectorType.SQL);
       dataSource.setDataStructureVersion(structureVersion(MODEL_URN));
       stubStore();
-      store().write(dataSource, sqlConnector("secret"));
+      store().write(dataSource, sqlConnector("secret"), Map.of());
       keepWrittenDocumentAsStored();
       dataSource.setDataStructureVersion(structureVersion(OTHER_MODEL_URN));
 
-      store().write(dataSource, sqlConnector(Secret.PLACEHOLDER));
+      store().write(dataSource, sqlConnector(Secret.PLACEHOLDER), Map.of());
 
       assertThat(writtenDocument()).containsEntry("element", OTHER_MODEL_URN);
     }
@@ -273,10 +279,10 @@ class DataSourceConnectorStoreTest {
       DataSource dataSource = dataSource(ConnectorType.SQL);
       dataSource.setDataStructureVersion(structureVersion(MODEL_URN));
       stubStore();
-      store().write(dataSource, sqlConnector("secret"));
+      store().write(dataSource, sqlConnector("secret"), Map.of());
       keepWrittenDocumentAsStored();
 
-      store().write(dataSource, sqlConnector(Secret.PLACEHOLDER));
+      store().write(dataSource, sqlConnector(Secret.PLACEHOLDER), Map.of());
 
       verify(modelRegistryGateway, never()).storePayload(any(), any(), any(), any(), any(), any());
       assertThat(dataSource.getConfigurationUrn()).isEqualTo(NEXT_VERSIONED_URN);
@@ -288,7 +294,7 @@ class DataSourceConnectorStoreTest {
       dataSource.setConfigurationLogicalUrn(LOGICAL_URN);
       dataSource.setConfigurationUrn(VERSIONED_URN);
 
-      store().write(dataSource, null);
+      store().write(dataSource, null, Map.of());
 
       assertThat(dataSource.getConfigurationUrn()).isNull();
       assertThat(dataSource.getConfigurationLogicalUrn()).isEqualTo(LOGICAL_URN);
@@ -410,7 +416,7 @@ class DataSourceConnectorStoreTest {
             "write",
             (Operation)
                 (store, dataSource) -> {
-                  store.write(dataSource, sqlConnector("secret"));
+                  store.write(dataSource, sqlConnector("secret"), Map.of());
                   return null;
                 }),
         Arguments.of(
@@ -445,5 +451,70 @@ class DataSourceConnectorStoreTest {
   @FunctionalInterface
   interface Operation {
     Object apply(DataSourceConnectorStore store, DataSource dataSource);
+  }
+
+  @Nested
+  class ApiCallStructures {
+
+    private static final String CALL_ID = "5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa";
+    private static final String OTHER_CALL_ID = "9c3e7f10-2b8d-4e5a-8f6c-0a1b2c3d4e5f";
+
+    private static HttpConnectorConfiguration.ApiCall call(String id, String name, UUID version) {
+      return new HttpConnectorConfiguration.ApiCall(
+          id, name, null, "/" + name, null, null, null, null, null, version);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void write_namesTheModelOfEachApiCallStructureAndLeavesOutTheVersionIdAndAMissingId() {
+      UUID versionId = UUID.randomUUID();
+      DataSource dataSource = dataSource(ConnectorType.HTTP);
+      stubStore();
+
+      store()
+          .write(
+              dataSource,
+              new HttpConnectorConfiguration(
+                  "https://api.example.org",
+                  null,
+                  List.of(call(CALL_ID, "archive", versionId), call(null, "forecast", null))),
+              Map.of(versionId, structureVersion(MODEL_URN)));
+
+      List<Map<String, Object>> calls =
+          (List<Map<String, Object>>) writtenDocument().get("apiCalls");
+      assertThat(calls.get(0))
+          .containsEntry("id", CALL_ID)
+          .containsEntry("element", MODEL_URN)
+          .doesNotContainKey("dataStructureVersionId");
+      assertThat(calls.get(1)).doesNotContainKeys("id", "element", "dataStructureVersionId");
+    }
+
+    @Test
+    void read_namesTheVersionThatGovernsTheModelOfEachApiCall() {
+      UUID versionId = UUID.randomUUID();
+      DataStructureVersion version = structureVersion(MODEL_URN);
+      version.setId(versionId);
+      DataSource dataSource = dataSource(ConnectorType.HTTP);
+      dataSource.setConfigurationLogicalUrn(LOGICAL_URN);
+      dataSource.setConfigurationUrn(VERSIONED_URN);
+      Map<String, Object> stored = new HashMap<>();
+      stored.put("connectionType", "http");
+      stored.put(
+          "apiCalls",
+          List.of(
+              Map.of("id", CALL_ID, "name", "archive", "path", "/archive", "element", MODEL_URN),
+              Map.of("id", OTHER_CALL_ID, "name", "forecast", "path", "/forecast")));
+      when(modelRegistryGateway.fetchPayload(VERSIONED_URN))
+          .thenReturn(Optional.of(new RegistryDocument(stored, null)));
+      when(governingVersions.governingAll(any())).thenReturn(Map.of(MODEL_URN, List.of(version)));
+
+      HttpConnectorConfiguration connector = (HttpConnectorConfiguration) store().read(dataSource);
+
+      assertThat(connector.apiCalls())
+          .extracting(
+              HttpConnectorConfiguration.ApiCall::id,
+              HttpConnectorConfiguration.ApiCall::dataStructureVersionId)
+          .containsExactly(tuple(CALL_ID, versionId), tuple(OTHER_CALL_ID, null));
+    }
   }
 }

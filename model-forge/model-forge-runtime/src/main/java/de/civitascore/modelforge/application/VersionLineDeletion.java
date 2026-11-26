@@ -113,19 +113,35 @@ final class VersionLineDeletion {
         versions.forEach(version -> registry.afterCommit(() -> graph.removeVersion(UrnParser.withVersion(logical, version))));
     }
 
+    /**
+     * Deletes member versions a Data Structure version no longer holds and no other version holds.
+     * While anything outside the Data Structure references one of them, they all stay.
+     */
+    void deleteFreedMembers(String dataStructure, Collection<String> memberPins) {
+        if (memberPins.isEmpty()
+                || !registry.versionDeletionBlockers(memberPins, siblingsOf(dataStructure, null)).isEmpty()) {
+            return;
+        }
+        deleteMembers(memberPins);
+    }
+
     /** References from removed versions are harmless; surviving explicit pins must stay valid. */
     private List<String> blockersOf(Line line) {
+        Set<String> removed = new LinkedHashSet<>(line.removedPins());
+        removed.addAll(line.freedMembers());
+        return registry.versionDeletionBlockers(removed, siblingsOf(line.logical(), line.grouping()));
+    }
+
+    private Set<String> siblingsOf(String logical, String grouping) {
         Set<String> siblings = new HashSet<>();
-        siblings.add(line.logical());
-        Stream.of(line.logical(), line.grouping())
+        siblings.add(logical);
+        Stream.of(logical, grouping)
             .filter(urn -> urn != null && DATA_STRUCTURE.equals(UrnParser.artifactTypeFromUrn(urn)))
             .forEach(dataStructure -> {
                 siblings.add(dataStructure);
                 siblings.addAll(registry.dataStructureMembersOfAnyVersion(dataStructure));
             });
-        Set<String> removed = new LinkedHashSet<>(line.removedPins());
-        removed.addAll(line.freedMembers());
-        return registry.versionDeletionBlockers(removed, siblings);
+        return siblings;
     }
 
     private Line lineOf(String pin) {

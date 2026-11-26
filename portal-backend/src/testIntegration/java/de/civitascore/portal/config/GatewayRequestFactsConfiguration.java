@@ -16,6 +16,8 @@ import org.springframework.http.client.ClientHttpRequestInterceptor;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.MissingNode;
 
 /**
  * Sets the request facts header on test requests as the gateway plugin civitas-request-facts does,
@@ -70,7 +72,7 @@ public class GatewayRequestFactsConfiguration {
     }
     Map<String, JsonNode> facts = new LinkedHashMap<>();
     for (String pointer : RequestFactPointers.ALL) {
-      JsonNode value = root.at(pointer);
+      JsonNode value = at(root, pointer);
       if (value.isMissingNode()) {
         continue;
       }
@@ -80,6 +82,26 @@ public class GatewayRequestFactsConfiguration {
       facts.put(pointer, value);
     }
     return document("ok", facts);
+  }
+
+  /** As {@link JsonNode#at}, with "*" collecting the rest over a list into its non-null values. */
+  private static JsonNode at(JsonNode node, String pointer) {
+    int star = pointer.indexOf("/*/");
+    if (star < 0) {
+      return node.at(pointer);
+    }
+    JsonNode list = node.at(pointer.substring(0, star));
+    if (!list.isArray()) {
+      return MissingNode.getInstance();
+    }
+    ArrayNode values = MAPPER.createArrayNode();
+    for (JsonNode item : list) {
+      JsonNode value = at(item, pointer.substring(star + 2));
+      if (!value.isMissingNode() && !value.isNull()) {
+        values.add(value);
+      }
+    }
+    return values;
   }
 
   private static boolean isIdentifier(JsonNode value) {

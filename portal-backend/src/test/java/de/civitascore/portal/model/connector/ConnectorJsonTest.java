@@ -163,7 +163,11 @@ class ConnectorJsonTest {
             + " | Invalid value: connector.apiCalls[1].headers[1]",
         "{'connectorType':'HTTP','baseUrl':'ftp://api.example.org'} | Invalid value: connector.baseUrl",
         "{'connectorType':'HTTP','authentication':{'type':'API_TOKEN','in':1}}"
-            + " | Invalid value: connector.authentication.in"
+            + " | Invalid value: connector.authentication.in",
+        "{'connectorType':'HTTP','apiCalls':[{'method':'HEAD'}]}"
+            + " | Invalid value: connector.apiCalls[0].method",
+        "{'connectorType':'HTTP','apiCalls':[{'method':'post'}]}"
+            + " | Invalid value: connector.apiCalls[0].method"
       })
   void read_withInvalidConnector_namesTheKeyButNoValue(String connector, String message) {
     assertThatThrownBy(() -> ConnectorJson.read(json(connector)))
@@ -646,6 +650,57 @@ class ConnectorJsonTest {
     assertThat(patched.apiCalls())
         .extracting(HttpConnectorConfiguration.ApiCall::name)
         .containsExactly("a");
+  }
+
+  @Test
+  void toDocument_ofApiCallWithMethodAndBody_storesBothInClearText() {
+    ConnectorConfiguration connector =
+        ConnectorJson.read(
+            json(
+                "{'connectorType':'HTTP','apiCalls':[{'name':'a','method':'POST',"
+                    + "'body':'{\\\"status\\\":\\\"active\\\"}'}]}"));
+
+    Map<String, Object> stored = ConnectorJson.toDocument(connector, null, ENCRYPT);
+    HttpConnectorConfiguration readBack =
+        (HttpConnectorConfiguration) ConnectorJson.readStored(ConnectorType.HTTP, stored);
+
+    assertThat(MAPPER.valueToTree(stored).at("/apiCalls/0/body").asString())
+        .isEqualTo("{\"status\":\"active\"}");
+    assertThat(readBack.apiCalls().getFirst().method())
+        .isEqualTo(HttpConnectorConfiguration.Method.POST);
+    assertThat(ConnectorJson.toMaskedTree(readBack).at("/apiCalls/0/body").asString())
+        .isEqualTo("{\"status\":\"active\"}");
+  }
+
+  /**
+   * Without this test, a method added to the enum but not to the registry schema would be rejected
+   * by the registry only at runtime.
+   */
+  @Test
+  void methods_matchTheMethodsOfTheModelForgeSchema() throws IOException {
+    JsonNode apiCall;
+    try (InputStream schema =
+        ConnectorJsonTest.class.getClassLoader().getResourceAsStream("datasource.schema.json")) {
+      assertThat(schema).as("datasource.schema.json on the class path").isNotNull();
+      apiCall = MAPPER.readTree(schema).at("/$defs/HttpApiCall");
+    }
+    assertThat(texts(apiCall.at("/properties/method/enum")))
+        .as("method enum of datasource.schema.json")
+        .hasSameElementsAs(
+            Arrays.stream(HttpConnectorConfiguration.Method.values()).map(Enum::name).toList());
+    assertThat(texts(apiCall.at("/if/properties/method/enum")))
+        .as("methods with a body in datasource.schema.json")
+        .hasSameElementsAs(
+            Arrays.stream(HttpConnectorConfiguration.Method.values())
+                .filter(HttpConnectorConfiguration.Method::allowsBody)
+                .map(Enum::name)
+                .toList());
+  }
+
+  private static List<String> texts(JsonNode array) {
+    List<String> texts = new ArrayList<>();
+    array.forEach(element -> texts.add(element.asString()));
+    return texts;
   }
 
   @Test

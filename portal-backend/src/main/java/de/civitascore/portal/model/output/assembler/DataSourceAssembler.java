@@ -1,11 +1,13 @@
 package de.civitascore.portal.model.output.assembler;
 
 import de.civitascore.portal.mapper.DataSourceMapper;
+import de.civitascore.portal.mapper.DataStructureVersionMapper;
 import de.civitascore.portal.model.embedded.DatapoolScopeType;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.input.DataSourceInputDTO;
 import de.civitascore.portal.model.input.DatapoolScopeInputDTO;
+import de.civitascore.portal.model.output.ApiCallDataStructureVersionDTO;
 import de.civitascore.portal.model.output.DataSourceOutputDTO;
 import de.civitascore.portal.model.output.DatapoolScopeOutputDTO;
 import de.civitascore.portal.service.ArtifactUsageLookup;
@@ -26,6 +28,7 @@ public class DataSourceAssembler implements BaseAssembler<DataSource, DataSource
   private final DataSourceMapper dataSourceMapper;
   private final ArtifactUsageLookup artifactUsageLookup;
   private final DataSourceConnectorStore connectorStore;
+  private final DataStructureVersionMapper dataStructureVersionMapper;
 
   /** {@inheritDoc} Delegates to the {@link DataSourceMapper} for basic field mapping. */
   @Override
@@ -44,7 +47,14 @@ public class DataSourceAssembler implements BaseAssembler<DataSource, DataSource
     dto.setInUse(usage.inUse());
     dto.setInUseByReleased(usage.inUseByReleased());
     dto.setDatapoolScope(buildDatapoolScopeOutput(entity));
-    dto.setConnector(connectorStore.read(entity));
+    DataSourceConnectorStore.StoredConnector stored = connectorStore.readWithStructures(entity);
+    dto.setConnector(stored.connector());
+    dto.setApiCallDataStructureVersions(
+        stored.apiCallStructures().entrySet().stream()
+            .map(call ->
+                new ApiCallDataStructureVersionDTO(
+                    call.getKey(), dataStructureVersionMapper.toSummary(call.getValue())))
+            .toList());
     dto.setConfigurationUrn(entity.getConfigurationUrn());
     return dto;
   }

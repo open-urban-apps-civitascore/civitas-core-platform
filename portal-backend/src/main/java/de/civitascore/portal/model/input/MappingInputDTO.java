@@ -7,7 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import java.util.Map;
 import lombok.Data;
 
-/** Input DTO for creating a Mapping and for storing a new version of it. */
+/** Input DTO for creating a Mapping and for overwriting its one version. */
 @Data
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class MappingInputDTO {

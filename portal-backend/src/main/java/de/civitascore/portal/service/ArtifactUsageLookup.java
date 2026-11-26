@@ -43,7 +43,8 @@ import org.springframework.stereotype.Component;
  * its versions is.
  *
  * <p>A Dataset counts as released until its unrelease saga completes, because a failed saga
- * restores it to AVAILABLE.
+ * restores it to AVAILABLE. A Data sink counts as released while its Dataset does, and also while
+ * its storage is provisioned.
  *
  * <p>A referrer the platform keeps no row for counts as released: the unrelease it guards then
  * fails closed.
@@ -162,7 +163,7 @@ public class ArtifactUsageLookup {
   public enum ReferrerKind {
     DATA_SOURCE("a released Data source"),
     PIPELINE("a Pipeline of a released Dataset"),
-    DATA_SINK("a Data sink of a released Dataset"),
+    DATA_SINK("a Data sink of a released Dataset or with provisioned storage"),
     MAPPING("a Mapping used by a released Dataset"),
     DATA_SET("a released Dataset"),
     DATA_STRUCTURE("a Data structure with a released version"),

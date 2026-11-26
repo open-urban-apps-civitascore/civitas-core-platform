@@ -33,13 +33,18 @@ public interface DataSinkRepository extends BaseRepository<DataSink, UUID> {
 
   List<DataSink> findByDataSetIdAndState(UUID dataSetId, DataSinkState state);
 
-  /** Whether each sink's Dataset is released, keyed by the sink's logical URN. */
+  /**
+   * Whether each sink counts as released, keyed by the sink's logical URN: its Dataset is released,
+   * or its storage is provisioned. A provisioned storage keeps the shape of the Data structure
+   * version it was created from, so that version must not return to Draft and change its content.
+   */
   @Query(
       "SELECT new de.civitascore.portal.repository.ReferrerReleaseState(s.configurationLogicalUrn,"
           + " CASE WHEN s.dataSet.dataSetStatus ="
           + " de.civitascore.portal.model.embedded.DataSetStatus.AVAILABLE"
           + " OR s.dataSet.pendingSagaType ="
           + " de.civitascore.portal.model.embedded.PendingSagaType.UNRELEASE"
+          + " OR s.provisioned = true"
           + " THEN true ELSE false END)"
           + " FROM DataSink s WHERE s.configurationLogicalUrn IN :urns")
   List<ReferrerReleaseState> findReleaseStatesByConfigurationLogicalUrnIn(

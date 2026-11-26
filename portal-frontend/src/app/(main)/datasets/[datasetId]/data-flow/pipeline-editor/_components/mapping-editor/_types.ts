@@ -31,6 +31,16 @@ export const GEOMETRY: ReadonlySet<GeometryType> = new Set<GeometryType>([
   'GeometryCollection',
 ])
 
+export const PRIMITIVE: Record<string, FieldType> = {
+  String: 'str',
+  Uuid: 'uuid',
+  Integer: 'int',
+  Number: 'number',
+  Boolean: 'bool',
+  Date: 'date',
+  DateTime: 'datetime',
+}
+
 /** Type guard: is the given type name one of the concrete geometry types? */
 export const isGeometryType = (value: string): value is GeometryType => (GEOMETRY as ReadonlySet<string>).has(value)
 

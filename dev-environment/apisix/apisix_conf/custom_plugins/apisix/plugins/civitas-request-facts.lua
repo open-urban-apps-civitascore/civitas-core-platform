@@ -10,8 +10,8 @@
 -- Rules:
 --   * Only the JSON pointers in FIELDS are read: every pointer the portal-backend checks
 --     (RequestFactPointers), so a plugin config is just {}. Values must be a string, null or a list
---     of strings (identifiers only, never content or credentials). Pointers do not index into
---     arrays.
+--     of strings (identifiers only, never content or credentials). A "*" token walks a list: the
+--     fact is the list of the non-null values the rest of the pointer finds in its items.
 --   * The header is set on every request, so a client-sent copy never reaches OPA or the upstream.
 --     The name is lower case on purpose: a mixed-case name lets a client copy survive.
 --   * status is "ok" or the reason the facts are unusable; OPA denies every rule that needs facts
@@ -20,7 +20,7 @@
 --     unchanged.
 local core = require("apisix.core")
 local ngx = ngx
-local type, ipairs, pcall, getmetatable = type, ipairs, pcall, getmetatable
+local type, ipairs, pcall, getmetatable, setmetatable = type, ipairs, pcall, getmetatable, setmetatable
 
 local plugin_name = "civitas-request-facts"
 local HEADER = "x-civitas-request-facts"
@@ -29,6 +29,7 @@ local FIELDS = {
     "/datapoolId",
     "/datapoolScope/datapoolIds",
     "/dataStructureVersionId",
+    "/connector/apiCalls/*/dataStructureVersionId",
 }
 
 local schema = {
@@ -53,10 +54,32 @@ local function is_object(v)
     return type(v) == "table" and not is_array(v)
 end
 
--- Returns value, true when the pointer exists (value may be JSON null); nil otherwise.
-local function lookup(doc, pointer)
-    local cur = doc
+local function tokens_of(pointer)
+    local tokens = {}
     for token in pointer:gmatch("/([^/]*)") do
+        tokens[#tokens + 1] = token
+    end
+    return tokens
+end
+
+-- Returns value, true when the pointer exists (value may be JSON null); nil otherwise. A "*"
+-- exists where the list does and yields the list of non-null values found in its items.
+local function lookup(cur, tokens, from)
+    for i = from, #tokens do
+        local token = tokens[i]
+        if token == "*" then
+            if not is_array(cur) then
+                return nil
+            end
+            local values = setmetatable({}, core.json.array_mt)
+            for _, item in ipairs(cur) do
+                local value, found = lookup(item, tokens, i + 1)
+                if found and value ~= core.json.null then
+                    values[#values + 1] = value
+                end
+            end
+            return values, true
+        end
         if not is_object(cur) then
             return nil
         end
@@ -118,7 +141,7 @@ local function read_facts(conf, ctx)
     end
     local facts = {}
     for _, pointer in ipairs(FIELDS) do
-        local value, found = lookup(doc, pointer)
+        local value, found = lookup(doc, tokens_of(pointer), 1)
         if found then
             if not acceptable(value) then
                 return "invalid_value"

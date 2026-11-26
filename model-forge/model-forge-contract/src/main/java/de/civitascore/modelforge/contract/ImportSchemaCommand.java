@@ -1,5 +1,6 @@
 package de.civitascore.modelforge.contract;
 
+import de.civitascore.modelforge.urn.UrnParser;
 import tools.jackson.databind.JsonNode;
 import java.util.Objects;
 import java.util.UUID;
@@ -7,8 +8,8 @@ import java.util.UUID;
 /**
  * Command to import one JSON Schema document into Model Forge. The import stores the Elements
  * (splitting {@code $defs}) plus their automatic DataStructure grouping — composition into a
- * DataSet is the caller's concern: update the DataSet manifest via
- * {@link de.civitascore.modelforge.facade.ModelForge#saveArtifact(SaveArtifactCommand)}.
+ * DataSet is the caller's concern: link the members via
+ * {@link de.civitascore.modelforge.facade.ModelForge#linkToDataSet}.
  *
  * <p>Model Forge owns version assignment. A version segment inside the document's {@code $id}s is
  * advisory; {@link #version} together with {@link #preserveVersion} is the only way to claim one.
@@ -33,16 +34,35 @@ import java.util.UUID;
  *     the root Element with this UUID. Either way its {@code $id} is replaced, and every
  *     {@code $defs} member gets an Element URN derived from the UUID and the member key, whatever
  *     {@code $id} the document carried. {@code null} keeps the document's own identities.
+ * @param overwriteVersion the stored version of the DataStructure grouping that the import
+ *     replaces in place instead of adding a version; {@code latest} is refused, so an overwrite
+ *     always names the version it changes. Only a pure {@code $defs} library is accepted
+ *     then. A changed member Element still gets a new version, and an unchanged one keeps the
+ *     version this grouping version holds. {@code null} adds a version as {@code bump} says.
  */
 public record ImportSchemaCommand(
     JsonNode schema, VersionBump bump, String version, boolean preserveVersion,
-    String bumpFromVersion, UUID dataStructureId) {
+    String bumpFromVersion, UUID dataStructureId, String overwriteVersion) {
 
     public ImportSchemaCommand {
         Objects.requireNonNull(schema, "schema");
         if (bump == null) {
             bump = VersionBump.PATCH;
         }
+        if (overwriteVersion != null && (preserveVersion || bumpFromVersion != null)) {
+            throw new IllegalArgumentException(
+                "An overwrite keeps the version it names; it claims no version and counts from none");
+        }
+        if (overwriteVersion != null && !UrnParser.isVersion(overwriteVersion)) {
+            throw new IllegalArgumentException("An overwrite names the exact version it replaces");
+        }
+    }
+
+    /** Adding a version. */
+    public ImportSchemaCommand(
+        JsonNode schema, VersionBump bump, String version, boolean preserveVersion,
+        String bumpFromVersion, UUID dataStructureId) {
+        this(schema, bump, version, preserveVersion, bumpFromVersion, dataStructureId, null);
     }
 
     public ImportSchemaCommand(JsonNode schema) {
