@@ -22,9 +22,17 @@ RUN curl -fsSL -o /tmp/scorpio.tar.gz \
 # Patches of the platform (patches/README.md). git apply fails when a patch does not fit the source.
 COPY patches/ /patches/
 RUN git apply --verbose /patches/*.patch
+# Mirror of Maven Central, if needed (CI: Maven Central rate-limits the runner with 429).
+# Empty (default): Maven Central directly.
+ARG MAVEN_CENTRAL_MIRROR=""
 # Only the tests of the patches run: the other tests of Scorpio need Quarkus Dev Services (Docker).
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -q clean package -Pkafka -Dkafka -Dquarkus.profile=kafka -pl AllInOneRunner -am \
+    if [ -n "$MAVEN_CENTRAL_MIRROR" ]; then \
+      printf '<settings><mirrors><mirror><id>central-mirror</id><url>%s</url><mirrorOf>central</mirrorOf></mirror></mirrors></settings>\n' \
+        "$MAVEN_CENTRAL_MIRROR" > /tmp/mirror-settings.xml; \
+      set -- -gs /tmp/mirror-settings.xml; \
+    fi; \
+    mvn -B -q "$@" clean package -Pkafka -Dkafka -Dquarkus.profile=kafka -pl AllInOneRunner -am \
       -Dtest='Civitas*Test' -Dsurefire.failIfNoSpecifiedTests=false
 
 # Distroless: no shell, no package manager. The application files belong to root and are

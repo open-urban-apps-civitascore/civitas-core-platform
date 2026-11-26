@@ -55,7 +55,8 @@ api_test_scorpio_image() {
     echo "Scorpio image pulled: $SCORPIO_IMAGE"
   else
     echo "Scorpio image built: $SCORPIO_IMAGE"
-    docker build -t "$SCORPIO_IMAGE" scorpio && docker push "$SCORPIO_IMAGE" || return 1
+    # MAVEN_CENTRAL_MIRROR (.gitlab-ci.yml): Maven Central rate-limits the runner (429).
+    docker build --build-arg MAVEN_CENTRAL_MIRROR -t "$SCORPIO_IMAGE" scorpio && docker push "$SCORPIO_IMAGE" || return 1
   fi
 }
 

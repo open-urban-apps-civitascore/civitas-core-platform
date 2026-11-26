@@ -55,6 +55,7 @@ build-scorpio-image:
         --platform linux/amd64,linux/arm64 \
         --tag $SCAN_IMAGE_TAG \
         --provenance=false \
+        --build-arg MAVEN_CENTRAL_MIRROR \
         --push \
         .
   after_script:
