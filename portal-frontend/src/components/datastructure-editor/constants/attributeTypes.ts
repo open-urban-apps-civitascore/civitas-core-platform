@@ -16,6 +16,13 @@ export const PRIMITIVE_TYPES: readonly PrimitiveType[] = [
   'Uuid',
 ]
 
+/**
+ * The primitive types that JSON tells apart by their value: the types "Multiple types" offers.
+ * Date, DateTime and Uuid are JSON strings with a `format`, so a String branch already accepts
+ * them, and the Data storage keeps them as text.
+ */
+export const JSON_NATIVE_TYPES: readonly PrimitiveType[] = ['String', 'Integer', 'Boolean', 'Number']
+
 export const GEOMETRY_TYPES: readonly GeometryType[] = [
   'Point',
   'LineString',

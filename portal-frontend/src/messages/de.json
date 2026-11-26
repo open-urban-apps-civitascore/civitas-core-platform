@@ -2057,7 +2057,7 @@
     "attributeTypes": {
       "multipleTypes": "Mehrere Typen",
       "allowedTypes": "Erlaubte Typen",
-      "allowedTypesHint": "Ein Wert hat einen der ausgewählten Typen. Es ist ein Wert, keine Liste. Wählen Sie mindestens zwei Typen."
+      "allowedTypesHint": "Ein Wert hat einen der ausgewählten Typen. Es ist ein Wert, keine Liste. Wählen Sie mindestens zwei Typen. Date, DateTime und Uuid sind in JSON Text: wählen Sie für sie String."
     },
     "nameValidation": {
       "required": "Geben Sie einen Namen ein.",

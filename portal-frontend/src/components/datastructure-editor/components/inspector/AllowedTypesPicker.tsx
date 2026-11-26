@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl'
 
 import { Checkbox } from '@/components/ui/checkbox'
 
-import { MIN_ALLOWED_TYPES, PRIMITIVE_TYPES } from '../../constants/attributeTypes'
+import { JSON_NATIVE_TYPES, MIN_ALLOWED_TYPES, PRIMITIVE_TYPES } from '../../constants/attributeTypes'
 import type { PrimitiveType } from '../../types/elements'
 
 interface AllowedTypesPickerProps {
@@ -17,7 +17,9 @@ interface AllowedTypesPickerProps {
 
 /**
  * The primitive types a value of an attribute with the type "Multiple types" can have (JSON Schema
- * `anyOf`), for example a measurement that is a number or a text. A checked type cannot be
+ * `anyOf`), for example a measurement that is a number or a text. It offers the JSON native types
+ * ({@link JSON_NATIVE_TYPES}). A type of an imported schema that is not one of them (for example
+ * Date) shows while it is checked, so the user can uncheck it. A checked type cannot be
  * unchecked when only {@link MIN_ALLOWED_TYPES} are left, so the attribute never falls back to a
  * single type while the user edits it.
  */
@@ -26,6 +28,9 @@ export const AllowedTypesPicker = (props: AllowedTypesPickerProps) => {
   const t = useTranslations('datastructureEditor.attributeTypes')
 
   const isAtMinimum = types.length <= MIN_ALLOWED_TYPES
+  const shownTypes = PRIMITIVE_TYPES.filter(
+    candidate => JSON_NATIVE_TYPES.includes(candidate) || types.includes(candidate),
+  )
 
   const toggle = (primitive: PrimitiveType, isChecked: boolean) => {
     const others = types.filter(selected => selected !== primitive)
@@ -45,7 +50,7 @@ export const AllowedTypesPicker = (props: AllowedTypesPickerProps) => {
         aria-labelledby={`allowed-types-${attributeId}`}
         aria-describedby={`allowed-types-hint-${attributeId}`}
       >
-        {PRIMITIVE_TYPES.map(primitive => {
+        {shownTypes.map(primitive => {
           const checkboxId = `allowed-type-${attributeId}-${primitive}`
           const isChecked = types.includes(primitive)
           return (

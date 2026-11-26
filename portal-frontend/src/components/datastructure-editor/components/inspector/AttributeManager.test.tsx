@@ -413,7 +413,7 @@ describe('AttributeManager multiple types', () => {
     expect(allowedTypes()).not.toBeInTheDocument()
   })
 
-  it('shows "Multiple types" with every primitive type for an attribute with more than one type', () => {
+  it('shows "Multiple types" with the JSON native types for an attribute with more than one type', () => {
     renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
     const group = allowedTypes() as HTMLElement
 
@@ -421,7 +421,24 @@ describe('AttributeManager multiple types', () => {
     expect(within(group).getByLabelText('String')).toBeChecked()
     expect(within(group).getByLabelText('Number')).toBeChecked()
     expect(within(group).getByLabelText('Boolean')).not.toBeChecked()
+    expect(within(group).getByLabelText('Integer')).not.toBeChecked()
+    expect(within(group).queryByLabelText('Date')).not.toBeInTheDocument()
+    expect(within(group).queryByLabelText('DateTime')).not.toBeInTheDocument()
+    expect(within(group).queryByLabelText('Uuid')).not.toBeInTheDocument()
     expect(within(group).queryByLabelText('Point')).not.toBeInTheDocument()
+  })
+
+  it('shows a checked type that is not JSON native, so the user can uncheck it', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number', 'Date'] }))
+    const group = allowedTypes() as HTMLElement
+
+    expect(within(group).getByLabelText('Date')).toBeChecked()
+    expect(within(group).queryByLabelText('Uuid')).not.toBeInTheDocument()
+    fireEvent.click(within(group).getByLabelText('Date'))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', type: 'String', additionalTypes: ['Number'] })],
+    })
   })
 
   it('starts "Multiple types" with String, Boolean and Number', () => {
