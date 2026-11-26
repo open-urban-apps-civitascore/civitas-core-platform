@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 class RequestFactsContractTest {
 
   private static final String PLUGIN =
-      "dev-environment/apisix/apisix_conf/custom_plugins/apisix/plugins/civitas-request-facts.lua";
+      "apisix-plugins/civitas-request-facts/apisix/plugins/civitas-request-facts.lua";
   private static final Pattern FIELDS = Pattern.compile("local FIELDS = \\{([^}]*)}");
   private static final Pattern LUA_STRING = Pattern.compile("\"(/[^\"]+)\"");
 

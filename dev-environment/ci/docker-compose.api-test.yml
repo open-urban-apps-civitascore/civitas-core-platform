@@ -203,10 +203,13 @@ services:
   apisix:
     build:
       context: ../apisix/apisix_conf
+      # The plugins of the platform (apisix-plugins/); config.yaml has their extra_lua_path.
+      additional_contexts:
+        civitas-request-facts: ../../apisix-plugins/civitas-request-facts
       dockerfile_inline: |
         FROM apache/apisix:3.17.0-debian
         COPY config.yaml /usr/local/apisix/conf/config.yaml
-        COPY custom_plugins /usr/local/apisix/custom_plugins
+        COPY --from=civitas-request-facts apisix /usr/local/apisix/custom_plugins/apisix
         USER root
         # The APISIX apt repo (repos.apiseven.com) does not answer from the CI runners. apt-get update
         # waits about 130 s for it on every run. curl comes from the Debian repos, so drop that source.

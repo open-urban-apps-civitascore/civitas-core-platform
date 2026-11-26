@@ -121,7 +121,7 @@ environment-specific API host via Helm/Kustomize overlay.
 
 ### Decisions on Request Content
 
-The APISIX `opa` plugin never sends the body, but some permissions depend on an object the body names, for example the data pool a dataset moves to. The gateway plugin `civitas-request-facts` (`dev-environment/apisix/apisix_conf/custom_plugins/`) copies allow-listed JSON pointers of the body into one header:
+The APISIX `opa` plugin never sends the body, but some permissions depend on an object the body names, for example the data pool a dataset moves to. The gateway plugin `civitas-request-facts` (`apisix-plugins/civitas-request-facts/`) copies allow-listed JSON pointers of the body into one header:
 
 ```
 x-civitas-request-facts: base64url({"v": 1, "status": "ok", "facts": {"/datapoolId": "<uuid>"}})

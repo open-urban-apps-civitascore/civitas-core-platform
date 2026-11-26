@@ -11,11 +11,13 @@
 --   * Only the JSON pointers in FIELDS are read: every pointer the portal-backend checks
 --     (RequestFactPointers), so a plugin config is just {}. Values must be a string, null or a list
 --     of strings (identifiers only, never content or credentials). A "*" token walks a list: the
---     fact is the list of the non-null values the rest of the pointer finds in its items.
+--     fact is the list of the distinct non-null values the rest of the pointer finds in its items.
 --   * The header is set on every request, so a client-sent copy never reaches OPA or the upstream.
 --     The name is lower case on purpose: a mixed-case name lets a client copy survive.
 --   * status is "ok" or the reason the facts are unusable; OPA denies every rule that needs facts
 --     unless status is "ok". Which endpoint needs which field is decided in OPA, not here.
+--   * The backend parses the body itself. Where its reading differs from this one (a duplicate key,
+--     another letter case), the value it executes differs from the fact, and it answers 403.
 --   * Runs in the access phase before opa (priority 2050 > 2001). The body reaches the upstream
 --     unchanged.
 local core = require("apisix.core")
@@ -63,7 +65,7 @@ local function tokens_of(pointer)
 end
 
 -- Returns value, true when the pointer exists (value may be JSON null); nil otherwise. A "*"
--- exists where the list does and yields the list of non-null values found in its items.
+-- exists where the list does and yields the distinct non-null values found in its items.
 local function lookup(cur, tokens, from)
     for i = from, #tokens do
         local token = tokens[i]
@@ -71,10 +73,11 @@ local function lookup(cur, tokens, from)
             if not is_array(cur) then
                 return nil
             end
-            local values = setmetatable({}, core.json.array_mt)
+            local values, seen = setmetatable({}, core.json.array_mt), {}
             for _, item in ipairs(cur) do
                 local value, found = lookup(item, tokens, i + 1)
-                if found and value ~= core.json.null then
+                if found and value ~= core.json.null and not seen[value] then
+                    seen[value] = true
                     values[#values + 1] = value
                 end
             end
@@ -127,7 +130,12 @@ local function read_facts(conf, ctx)
     end
     local body, err = core.request.get_body(conf.max_body_size, ctx)
     if err then
-        return "too_large"
+        -- get_body reports an exceeded limit with this text; any other error is a failed read.
+        if err:find("greater than the maximum size", 1, true) then
+            return "too_large"
+        end
+        core.log.warn("cannot read the request body: ", err)
+        return "read_error"
     end
     if not body or body == "" then
         return "no_body"
@@ -160,6 +168,9 @@ function _M.access(conf, ctx)
     local status, facts = read_facts(conf, ctx)
     local value = base64url(core.json.encode({ v = 1, status = status, facts = facts or {} }))
     if #value > conf.max_header_size then
+        core.log.warn("request facts of ", #value, " characters exceed max_header_size ",
+                conf.max_header_size, " on ", core.request.get_method(), " ", ctx.var.uri,
+                ", status too_many")
         value = base64url(core.json.encode({ v = 1, status = "too_many", facts = {} }))
     end
     core.request.set_header(ctx, HEADER, value)

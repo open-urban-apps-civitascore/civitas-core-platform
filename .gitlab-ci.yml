@@ -17,6 +17,7 @@ include:
   - .gitlab/ci/nifi-extensions.yml
   - .gitlab/ci/portal-model.yml
   - .gitlab/ci/authz.yml
+  - .gitlab/ci/apisix-plugins.yml
   - .gitlab/ci/model-forge.yml
   - .gitlab/ci/openapi.yml
   - template: Jobs/SAST.gitlab-ci.yml
@@ -42,6 +43,7 @@ include:
         - api/portal-backend/bruno-api/**/*
         - dev-environment/ci/**/*
         - dev-environment/apisix/**/*
+        - apisix-plugins/**/*
         - .gitlab-ci.yml
         - .gitlab/ci/docker.yml
         - .gitlab/ci/maven.yml

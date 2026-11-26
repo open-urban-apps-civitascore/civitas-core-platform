@@ -37,7 +37,8 @@ services:
     restart: always
     volumes:
       - ./apisix_conf/config.yaml:/usr/local/apisix/conf/config.yaml:ro
-      - ./apisix_conf/custom_plugins:/usr/local/apisix/custom_plugins:ro
+      # One file per platform plugin (apisix-plugins/), so plugins share the extra_lua_path folder.
+      - ../../apisix-plugins/civitas-request-facts/apisix/plugins/civitas-request-facts.lua:/usr/local/apisix/custom_plugins/apisix/plugins/civitas-request-facts.lua:ro
     ports:
       - "9080:9080"
       - "9180:9180"
