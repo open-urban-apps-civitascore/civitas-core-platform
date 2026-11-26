@@ -29,7 +29,7 @@ public final class TestContainerImages {
   public static final String MAILPIT = "axllent/mailpit:v1.34";
 
   // renovate: datasource=docker
-  public static final String ETCD = "quay.io/coreos/etcd:v3.7.3";
+  public static final String ETCD = "quay.io/coreos/etcd:v3.7.4";
 
   // renovate: datasource=docker
   public static final String APISIX = "apache/apisix:3.20.0-debian";
