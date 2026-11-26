@@ -114,7 +114,6 @@ export const DatastructureVersionCreateSchema = z.object({
     .trim()
     .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey)
     .optional(),
-  dataStructureVersionStatus: DatastructureStatusEnum.optional(),
   modelName: z.string().trim().nullable().optional(),
   model: z.record(z.string(), z.unknown()).nullable().optional(),
   styles: DatastructureStylesSchema.nullable().optional(),

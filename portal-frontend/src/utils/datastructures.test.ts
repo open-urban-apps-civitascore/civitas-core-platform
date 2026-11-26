@@ -366,7 +366,6 @@ describe('mapDatastructureVersionFormToApiData', () => {
     expect(result).toEqual({
       id: formData.id,
       description: formData.description,
-      dataStructureVersionStatus: formData.dataStructureVersionStatus,
       modelName: formData.modelName,
       model,
       styles,

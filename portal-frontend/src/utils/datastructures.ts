@@ -112,7 +112,6 @@ export const mapDatastructureVersionFormToApiData = (
   return {
     id: version.id,
     description: version.description,
-    dataStructureVersionStatus: version.dataStructureVersionStatus,
     modelName: version.modelName,
     model,
     styles,

@@ -98,7 +98,7 @@ const SERVER_ID = 'server-1'
 
 const savedVersionOf = ({ endpoint, data }: SaveRequest): DatastructureVersion => {
   const [versionId, action] = endpoint.endsWith('/versions') ? [SERVER_ID] : endpoint.split('/versions/')[1].split('/')
-  const status = { release: 'AVAILABLE', unrelease: 'DRAFT' }[action] ?? data?.dataStructureVersionStatus ?? 'DRAFT'
+  const status = { release: 'AVAILABLE', unrelease: 'DRAFT' }[action] ?? 'DRAFT'
   return {
     ...versionOf(versionId, data?.modelName ?? `Model ${versionId}`),
     ...data,
@@ -878,7 +878,6 @@ describe('useDatastructureEditor', () => {
       expect(saveRequest.mock.calls[0][0].data).toMatchObject({
         description: 'Changed',
         modelName: 'Model v1',
-        dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.DRAFT,
       })
       expect(saveRequest.mock.calls[0][0].data).not.toHaveProperty('id')
       expect(sessionOf(result, 'v1')).toMatchObject({ isDirty: false, name: 'Version 9.0.0' })
@@ -1042,6 +1041,19 @@ describe('useDatastructureEditor', () => {
         `POST /datastructures/${DATASTRUCTURE_ID}/versions`,
         `PATCH /datastructures/${DATASTRUCTURE_ID}/versions/${SERVER_ID}`,
       ])
+    })
+
+    it('sends no status when it creates or patches a version', async () => {
+      const { result } = await renderBothLoaded()
+      act(() => result.current.setDescription('v1', 'Changed'))
+      startNewVersion(result)
+
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequests()).toEqual([`POST /datastructures/${DATASTRUCTURE_ID}/versions`, `PATCH ${v1Endpoint}`])
+      saveRequest.mock.calls.forEach(([request]) =>
+        expect(request.data).not.toHaveProperty('dataStructureVersionStatus'),
+      )
     })
 
     it('names a new version that cannot be created and keeps it unsaved', async () => {
