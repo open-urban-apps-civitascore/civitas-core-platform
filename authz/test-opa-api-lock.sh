@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks that the OPA image refuses every write to its REST API and still serves the decision query and health probes.
+# Checks that the OPA image refuses every write to its REST API and still serves the decision queries and health probes.
 # Runs the image with its own CMD unless OPA_ARGS is set.
 #
 # Usage:
@@ -79,6 +79,7 @@ expect 200 GET "/health"
 expect 200 GET "/health?plugins"
 expect 200 GET "/health?plugins&bundle=true"
 expect 200 POST "/v1/data/civitas/authz/decision" "${DECISION_INPUT}"
+expect 200 POST "/v1/data/civitas/ngsild/decision" "${DECISION_INPUT}"
 
 BEFORE=$(decision)
 
