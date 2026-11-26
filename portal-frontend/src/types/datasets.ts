@@ -94,7 +94,7 @@ export const DatasetBaseInputSchema = z.object({
 
 // ---------- API Create ----------
 
-// Only a create names a Data pool. The save endpoints reject it, a pool change goes through the move endpoint.
+// Only a create names a Data pool. The save endpoints accept only the current pool; a pool change goes through the move endpoint.
 export const DatasetCreateApiSchema = DatasetBaseInputSchema.extend({ datapoolId: z.string().nullable() })
   .partial()
   .required({

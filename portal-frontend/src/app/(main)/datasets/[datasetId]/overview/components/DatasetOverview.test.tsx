@@ -957,6 +957,7 @@ describe('DatasetOverview', () => {
         expect(toast.error).toHaveBeenCalledWith('messages.moveForbidden')
       })
       expect(toast.success).toHaveBeenCalledWith('messages.updateSuccess')
+      expect(mockPatchDataset).toHaveBeenCalledWith(expect.objectContaining({ name: 'Updated Name' }))
     })
 
     it('reloads once when a status step fails with an invalid pipeline closure after the move', async () => {
