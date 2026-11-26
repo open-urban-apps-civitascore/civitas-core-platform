@@ -31,7 +31,9 @@ export default auth(req => {
     // - 'self': Next.js bundles and same-origin scripts
     // - nonce: Pre-authorized inline scripts (dynamic per request)
     // - unsafe-inline: Fallback for dev tools, hot reload, React DevTools
-    `script-src 'self' 'nonce-${scriptNonce}' 'unsafe-inline'`,
+    // - unsafe-eval: React uses eval() in development only, to rebuild server component
+    //   call stacks in the browser. Never added to the production CSP.
+    `script-src 'self' 'nonce-${scriptNonce}' 'unsafe-inline' 'unsafe-eval'`,
 
     // Styles: Allow same-origin + all inline styles (required for Tailwind CSS v4 + React)
     // - 'self': CSS files from same origin

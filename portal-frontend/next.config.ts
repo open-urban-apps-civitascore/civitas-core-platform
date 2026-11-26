@@ -2,11 +2,7 @@ import { NextConfig } from 'next'
 import createNextIntlPlugin from 'next-intl/plugin'
 
 const nextConfig: NextConfig = {
-  eslint: {
-    // We run ESLint in CI, so we don't need to run it during production builds.
-    ignoreDuringBuilds: true,
-  },
-  // Security headers (CSP etc.) are set in middleware for proper per-request nonce generation.
+  // Security headers (CSP etc.) are set in the proxy (src/proxy.ts) for proper per-request nonce generation.
   // Cache-Control: no-store is emitted automatically by Next.js for dynamic routes in production,
   // so no headers() entry is needed here.
 

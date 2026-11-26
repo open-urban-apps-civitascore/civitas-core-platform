@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Capture the middleware callback passed to auth()
-let middlewareCallback: (req: NextRequest & { auth?: { user: object } | null }) => NextResponse
+// Capture the proxy callback passed to auth()
+let proxyCallback: (req: NextRequest & { auth?: { user: object } | null }) => NextResponse
 
 vi.mock('../auth', () => ({
-  auth: vi.fn((callback: typeof middlewareCallback) => {
-    middlewareCallback = callback
+  auth: vi.fn((callback: typeof proxyCallback) => {
+    proxyCallback = callback
   }),
 }))
 
@@ -30,7 +30,7 @@ vi.mock('next/server', async importOriginal => {
 })
 
 // Import after mocks are set up so auth() is called with our spy
-await import('./middleware')
+await import('./proxy')
 
 const buildRequest = (
   pathname: string,
@@ -43,7 +43,7 @@ const buildRequest = (
   return req
 }
 
-describe('middleware', () => {
+describe('proxy', () => {
   beforeEach(() => {
     vi.unstubAllEnvs()
     vi.mocked(NextResponse.redirect).mockClear()
@@ -52,7 +52,7 @@ describe('middleware', () => {
   describe('authentication redirect', () => {
     it('redirects unauthenticated request to a non-login path to /login', () => {
       const req = buildRequest('/dashboard', null)
-      const result = middlewareCallback(req)
+      const result = proxyCallback(req)
 
       expect(result?.type).toBe('redirect')
       expect(result?.url).toEqual(new URL('/login', 'http://localhost:3000'))
@@ -60,7 +60,7 @@ describe('middleware', () => {
 
     it('does not redirect when already on /login path without auth', () => {
       const req = buildRequest('/login', null)
-      const result = middlewareCallback(req)
+      const result = proxyCallback(req)
 
       expect(NextResponse.redirect).not.toHaveBeenCalled()
       expect(result?.type).toBe('next')
@@ -68,7 +68,7 @@ describe('middleware', () => {
 
     it('passes through authenticated request without redirecting', () => {
       const req = buildRequest('/dashboard', { user: { name: 'Alice' } })
-      const result = middlewareCallback(req)
+      const result = proxyCallback(req)
 
       expect(NextResponse.redirect).not.toHaveBeenCalled()
       expect(result?.type).toBe('next')
@@ -76,11 +76,11 @@ describe('middleware', () => {
   })
 
   describe('security headers on authenticated requests', () => {
-    let result: ReturnType<typeof middlewareCallback>
+    let result: ReturnType<typeof proxyCallback>
 
     beforeEach(() => {
       const req = buildRequest('/dashboard', { user: { name: 'Alice' } })
-      result = middlewareCallback(req)
+      result = proxyCallback(req)
     })
 
     it('sets X-Frame-Options to DENY', () => {
@@ -107,7 +107,7 @@ describe('middleware', () => {
   describe('nonce values', () => {
     it('nonces are non-empty base64 strings', () => {
       const req = buildRequest('/page', { user: { name: 'Alice' } })
-      const result = middlewareCallback(req)
+      const result = proxyCallback(req)
       const scriptNonce = result?.headers.get('x-script-nonce')
       const styleNonce = result?.headers.get('x-style-nonce')
 
@@ -119,8 +119,8 @@ describe('middleware', () => {
       const req1 = buildRequest('/page', { user: { name: 'Alice' } })
       const req2 = buildRequest('/page', { user: { name: 'Alice' } })
 
-      const nonce1 = middlewareCallback(req1)?.headers.get('x-script-nonce')
-      const nonce2 = middlewareCallback(req2)?.headers.get('x-script-nonce')
+      const nonce1 = proxyCallback(req1)?.headers.get('x-script-nonce')
+      const nonce2 = proxyCallback(req2)?.headers.get('x-script-nonce')
 
       expect(nonce1).not.toBe(nonce2)
     })
@@ -128,12 +128,12 @@ describe('middleware', () => {
 
   describe('CSP header in production mode', () => {
     let csp: string
-    let result: ReturnType<typeof middlewareCallback>
+    let result: ReturnType<typeof proxyCallback>
 
     beforeEach(() => {
       vi.stubEnv('NODE_ENV', 'production')
       const req = buildRequest('/dashboard', { user: { name: 'Alice' } })
-      result = middlewareCallback(req)
+      result = proxyCallback(req)
       csp = result?.headers.get('Content-Security-Policy') ?? ''
     })
 
@@ -144,6 +144,11 @@ describe('middleware', () => {
     it('does not include unsafe-inline in script-src', () => {
       const scriptSrc = csp.split(';').find(d => d.trim().startsWith('script-src'))
       expect(scriptSrc).not.toContain("'unsafe-inline'")
+    })
+
+    it('does not include unsafe-eval in script-src', () => {
+      const scriptSrc = csp.split(';').find(d => d.trim().startsWith('script-src'))
+      expect(scriptSrc).not.toContain("'unsafe-eval'")
     })
 
     it('includes upgrade-insecure-requests', () => {
@@ -171,13 +176,18 @@ describe('middleware', () => {
     beforeEach(() => {
       vi.stubEnv('NODE_ENV', 'development')
       const req = buildRequest('/dashboard', { user: { name: 'Alice' } })
-      const result = middlewareCallback(req)
+      const result = proxyCallback(req)
       csp = result?.headers.get('Content-Security-Policy') ?? ''
     })
 
     it('includes unsafe-inline in script-src', () => {
       const scriptSrc = csp.split(';').find(d => d.trim().startsWith('script-src'))
       expect(scriptSrc).toContain("'unsafe-inline'")
+    })
+
+    it('includes unsafe-eval in script-src', () => {
+      const scriptSrc = csp.split(';').find(d => d.trim().startsWith('script-src'))
+      expect(scriptSrc).toContain("'unsafe-eval'")
     })
 
     it('includes localhost in connect-src', () => {
