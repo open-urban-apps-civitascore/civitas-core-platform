@@ -2108,6 +2108,16 @@
       "startEmpty": "Start empty",
       "startEmptySubtitle": "Starts with an empty canvas"
     },
+    "versionSelection": {
+      "versionJump": "Version jump",
+      "major": "Major",
+      "majorDescription": "Existing content changes fundamentally. The first number increases.",
+      "minor": "Minor",
+      "minorDescription": "Only something is added. Everything else stays the same. The second number increases.",
+      "expectedNumberHint": "Expected version number. The final number is assigned on save.",
+      "draftHint": "New version starts as draft",
+      "createVersion": "Create version"
+    },
     "tabActions": "Actions for {name}",
     "tabMenu": {
       "deleteTitle": "Delete",

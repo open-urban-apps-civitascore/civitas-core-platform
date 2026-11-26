@@ -30,6 +30,8 @@ import {
   DatastructureVersionFormDraftSchema,
   DatastructureVersionPutData,
   DatastructureVersionSummary,
+  VERSION_INCREMENTS,
+  type VersionIncrement,
 } from '@/types/datastructures'
 import { logicalUrnOf } from '@/utils/coreUrn'
 import {
@@ -65,6 +67,43 @@ export const highestNumberedVersion = (versions: DatastructureVersionSummary[]):
     if (!highest?.version) return current
     return current.version.localeCompare(highest.version, undefined, { numeric: true }) > 0 ? current : highest
   }, null)
+
+interface VersionNumberParts {
+  major: number
+  minor: number
+  patch: number
+}
+
+const VERSION_NUMBER_PATTERN = /^(\d+)\.(\d+)\.(\d+)$/
+const FIRST_VERSION_NUMBER = '1.0.0'
+
+const versionNumberPartsOf = (version: string): VersionNumberParts | null => {
+  const match = VERSION_NUMBER_PATTERN.exec(version)
+  if (!match) return null
+  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) }
+}
+
+const compareVersionNumberParts = (a: VersionNumberParts, b: VersionNumberParts) =>
+  a.major - b.major || a.minor - b.minor || a.patch - b.patch
+
+// A number that cannot be read is skipped.
+export const nextVersionNumber = (versions: string[], versionIncrement: VersionIncrement): string => {
+  const highest = versions.reduce<VersionNumberParts | null>((current, version) => {
+    const parts = versionNumberPartsOf(version)
+    if (!parts) return current
+    return !current || compareVersionNumberParts(parts, current) > 0 ? parts : current
+  }, null)
+  if (!highest) return FIRST_VERSION_NUMBER
+  if (versionIncrement === VERSION_INCREMENTS.MAJOR) return `${highest.major + 1}.0.0`
+  return `${highest.major}.${highest.minor + 1}.0`
+}
+
+// Each number counts the numbers before it.
+export const expectedVersionNumbers = (versions: string[], versionIncrements: VersionIncrement[]): string[] =>
+  versionIncrements.reduce<string[]>(
+    (expected, versionIncrement) => [...expected, nextVersionNumber([...versions, ...expected], versionIncrement)],
+    [],
+  )
 
 export const mapDatastructuresApiToListData = (datastructures: Datastructure[]): DatastructuresListData[] => {
   return datastructures.map(datastructure => {

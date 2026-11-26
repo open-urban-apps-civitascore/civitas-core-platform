@@ -2105,8 +2105,18 @@
     },
     "newVersion": {
       "title": "Neue Version",
-      "startEmpty": "Leer beginnen",
+      "startEmpty": "Leer starten",
       "startEmptySubtitle": "Beginnt mit einem leeren Canvas"
+    },
+    "versionSelection": {
+      "versionJump": "Versionssprung",
+      "major": "Major",
+      "majorDescription": "Bestehendes ändert sich grundlegend. Die erste Stelle steigt.",
+      "minor": "Minor",
+      "minorDescription": "Es kommt nur etwas hinzu, alles andere bleibt gleich. Die zweite Stelle steigt.",
+      "expectedNumberHint": "Voraussichtliche Versionsnummer. Die endgültige Nummer wird beim Speichern vergeben.",
+      "draftHint": "Neue Version startet als Entwurf",
+      "createVersion": "Version erstellen"
     },
     "tabActions": "Aktionen für {name}",
     "tabMenu": {

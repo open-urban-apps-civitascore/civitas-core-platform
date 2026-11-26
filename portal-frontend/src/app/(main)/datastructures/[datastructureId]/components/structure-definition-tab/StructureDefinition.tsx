@@ -1,6 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
+import { useState } from 'react'
 
 import type { VersionInfoSectionProps } from '@/components/datastructure-editor/components/info-panel/VersionInfoSection'
 import { DatastructureEditor } from '@/components/datastructure-editor/DatastructureEditor'
@@ -11,8 +12,11 @@ import {
   DATASTRUCTURE_STATUS_TYPES,
   DatastructureVersionFormAvailableSchema,
   VERSION_INCREMENTS,
+  type VersionIncrement,
 } from '@/types/datastructures'
+import { nextVersionNumber } from '@/utils/datastructures'
 
+import { VersionSelectionModal } from '../../../components/version-selection-modal/VersionSelectionModal'
 import type { DatastructureVersionActions } from '../../../hooks/useDatastructureVersionActions'
 import type { useDatastructureEditor } from '../../hooks/useDatastructureEditor'
 
@@ -28,6 +32,8 @@ interface StructureDefinitionProps {
 export const StructureDefinition = (props: StructureDefinitionProps) => {
   const { editor, datastructure, isPageReadOnly, canDelete, canRelease, versionActions } = props
   const tCommon = useTranslations('common')
+  const tEditor = useTranslations('datastructureEditor')
+  const [isVersionSelectionOpen, setIsVersionSelectionOpen] = useState(false)
   const { sessionManager, isModelReadOnly, isStatusReadOnly, loadedVersions } = editor
   const { activeSessionId, sessions } = sessionManager
 
@@ -36,9 +42,23 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
   const versionNumberOf = (versionId: string) =>
     summaryOf(versionId)?.version ?? loadedVersions[versionId]?.version ?? null
 
+  const savedVersionNumbers = datastructure.dataStructureVersions.flatMap(version =>
+    version.version ? [version.version] : [],
+  )
+
   const handleStartEmptyVersion = () => {
-    const hasSavedVersions = datastructure.dataStructureVersions.length > 0
-    editor.startEmptyVersion(hasSavedVersions ? VERSION_INCREMENTS.MINOR : VERSION_INCREMENTS.MAJOR)
+    if (datastructure.dataStructureVersions.length === 0) {
+      editor.startEmptyVersion(VERSION_INCREMENTS.MAJOR)
+      return
+    }
+    setIsVersionSelectionOpen(true)
+  }
+
+  const closeVersionSelection = () => setIsVersionSelectionOpen(false)
+
+  const handleConfirmVersionSelection = (versionIncrement: VersionIncrement) => {
+    editor.startEmptyVersion(versionIncrement)
+    closeVersionSelection()
   }
 
   const getRemoveAction = (versionId: string): RemoveTabAction | null => {
@@ -124,6 +144,14 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
         title={tCommon('draftBlockedModal.title')}
         description={tCommon('draftBlockedModal.description')}
         onClose={editor.closeDraftBlockedNotice}
+      />
+      <VersionSelectionModal
+        isOpen={isVersionSelectionOpen}
+        title={tEditor('newVersion.startEmpty')}
+        nextMajorVersion={nextVersionNumber(savedVersionNumbers, VERSION_INCREMENTS.MAJOR)}
+        nextMinorVersion={nextVersionNumber(savedVersionNumbers, VERSION_INCREMENTS.MINOR)}
+        onCancel={closeVersionSelection}
+        onConfirm={handleConfirmVersionSelection}
       />
     </>
   )

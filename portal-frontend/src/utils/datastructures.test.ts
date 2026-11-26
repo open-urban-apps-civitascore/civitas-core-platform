@@ -27,11 +27,13 @@ import { logicalUrnOf } from '@/utils/coreUrn'
 import {
   buildSessionFromVersion,
   buildValidatedVersionModel,
+  expectedVersionNumbers,
   getDatastructureFieldOptions,
   getDatastructureVersionHref,
   highestNumberedVersion,
   mapDatastructuresApiToListData,
   mapDatastructureVersionFormToApiData,
+  nextVersionNumber,
   parseDatastructureVersionFormData,
   sortVersionsDesc,
   versionCreationErrorMessage,
@@ -350,6 +352,35 @@ describe('sortVersionsDesc', () => {
     const result = sortVersionsDesc([olderDraft, newerDraft])
 
     expect(result.map(version => version.id)).toEqual(['draft2', 'draft1'])
+  })
+})
+
+describe('nextVersionNumber', () => {
+  it.each([
+    { case: 'without versions', versions: [], major: '1.0.0', minor: '1.0.0' },
+    { case: 'with several majors', versions: ['1.0.0', '1.1.0', '2.0.0'], major: '3.0.0', minor: '2.1.0' },
+    { case: 'by number, not by text', versions: ['1.0.0', '1.10.0', '1.9.0'], major: '2.0.0', minor: '1.11.0' },
+    { case: 'with a patch', versions: ['2.0.1'], major: '3.0.0', minor: '2.1.0' },
+    {
+      case: 'without unreadable numbers',
+      versions: ['1.0.0', '9.x', '', 'Version 5.0.0'],
+      major: '2.0.0',
+      minor: '1.1.0',
+    },
+  ])('gives the next numbers $case', ({ versions, major, minor }) => {
+    expect(nextVersionNumber(versions, 'MAJOR')).toBe(major)
+    expect(nextVersionNumber(versions, 'MINOR')).toBe(minor)
+  })
+})
+
+describe('expectedVersionNumbers', () => {
+  it('counts the numbers before each increment', () => {
+    expect(expectedVersionNumbers(['1.0.0', '1.1.0', '2.0.0'], ['MINOR', 'MINOR', 'MAJOR', 'MINOR'])).toEqual([
+      '2.1.0',
+      '2.2.0',
+      '3.0.0',
+      '3.1.0',
+    ])
   })
 })
 

@@ -17,7 +17,7 @@ export const NewVersionMenu = (props: NewVersionMenuProps) => {
   const t = useTranslations('datastructureEditor.newVersion')
 
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button
           type="button"

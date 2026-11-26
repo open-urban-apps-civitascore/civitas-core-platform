@@ -165,6 +165,33 @@ const showLoadedVersion = async () => {
 
 const tabLabels = () => screen.getAllByText(/^Version /).map(element => element.textContent)
 
+const clickStartEmpty = async () => {
+  await userEvent.click(await screen.findByTestId('newVersionButton'))
+  await userEvent.click(await screen.findByText('startEmpty'))
+}
+
+const startEmptyVersionInModal = async () => {
+  await clickStartEmpty()
+  await userEvent.click(within(await screen.findByTestId('versionSelectionModal')).getByTestId('confirmButton'))
+}
+
+const newVersionIds = () =>
+  latestEditor.sessionManager.sessions.filter(session => latestEditor.isNewVersion(session.id)).map(({ id }) => id)
+
+const saveActiveVersion = async () => {
+  const newId = latestEditor.sessionManager.activeSessionId!
+  act(() => latestEditor.sessionManager.updateSessionDiagram(newId, diagram('Model', [cls('First', 'First', [])], [])))
+  writeRequest.mockResolvedValue({ data: { ...versionOf('server-1'), version: '1.0.0' } })
+  await act(async () => {
+    await latestEditor.saveAllVersions()
+  })
+}
+
+const expectCreatedWith = (versionIncrement: string) =>
+  expect(writeRequest).toHaveBeenCalledWith(
+    expect.objectContaining({ method: 'POST', data: expect.objectContaining({ versionIncrement }) }),
+  )
+
 describe('StructureDefinition', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -249,26 +276,102 @@ describe('StructureDefinition', () => {
     expect(screen.getByRole('button', { name: 'addClass' })).toBeEnabled()
   })
 
-  it.each([
-    ['with saved versions', twoVersions, 'MINOR'],
-    ['without saved versions', datastructureOf([]), 'MAJOR'],
-  ])('saves a version started empty %s as the next %s', async (_case, datastructure, versionIncrement) => {
-    renderStructureDefinition(datastructure)
-    await userEvent.click(await screen.findByTestId('newVersionButton'))
-    await userEvent.click(await screen.findByText('startEmpty'))
-    const newId = latestEditor.sessionManager.activeSessionId!
-    act(() =>
-      latestEditor.sessionManager.updateSessionDiagram(newId, diagram('Model', [cls('First', 'First', [])], [])),
-    )
-    writeRequest.mockResolvedValue({ data: { ...versionOf('server-1'), version: '1.0.0' } })
+  describe('version selection on "Start empty"', () => {
+    it('opens the modal with the next numbers of the saved versions and starts no tab yet', async () => {
+      renderStructureDefinition()
 
-    await act(async () => {
-      await latestEditor.saveAllVersions()
+      await clickStartEmpty()
+
+      const modal = await screen.findByTestId('versionSelectionModal')
+      expect(within(modal).getByText('newVersion.startEmpty')).toBeInTheDocument()
+      expect(
+        within(modal)
+          .getByRole('radio', { name: /^major/ })
+          .closest('label'),
+      ).toHaveTextContent('3.0.0')
+      expect(
+        within(modal)
+          .getByRole('radio', { name: /^minor/ })
+          .closest('label'),
+      ).toHaveTextContent('2.1.0')
+      expect(newVersionIds()).toEqual([])
     })
 
-    expect(writeRequest).toHaveBeenCalledWith(
-      expect.objectContaining({ method: 'POST', data: expect.objectContaining({ versionIncrement }) }),
-    )
+    it('starts a new tab on "Create version" that is saved as the next minor', async () => {
+      renderStructureDefinition()
+
+      await startEmptyVersionInModal()
+
+      await waitFor(() => expect(screen.queryByTestId('versionSelectionModal')).not.toBeInTheDocument())
+      expect(newVersionIds()).toHaveLength(1)
+      await saveActiveVersion()
+      expectCreatedWith('MINOR')
+    })
+
+    it('saves the new tab as the next major when major is selected', async () => {
+      renderStructureDefinition()
+      await clickStartEmpty()
+      const modal = await screen.findByTestId('versionSelectionModal')
+
+      await userEvent.click(within(modal).getByRole('radio', { name: /^major/ }))
+      await userEvent.click(within(modal).getByTestId('confirmButton'))
+
+      await saveActiveVersion()
+      expectCreatedWith('MAJOR')
+    })
+
+    it.each([
+      { action: 'cancel', close: () => screen.getByTestId('discardButton') },
+      { action: 'the close button', close: () => screen.getByRole('button', { name: 'Close' }) },
+    ])('starts no tab on $action and lets the page react to clicks again', async ({ close }) => {
+      renderStructureDefinition()
+      await showLoadedVersion()
+      await userEvent.click(screen.getByTestId('newVersionButton'))
+      await screen.findByText('startEmpty')
+      // A modal menu blocks the page and can keep it blocked after the dialog it opens.
+      expect(document.body.style.pointerEvents).not.toBe('none')
+      await userEvent.click(screen.getByText('startEmpty'))
+      await screen.findByTestId('versionSelectionModal')
+
+      await userEvent.click(close())
+
+      await waitFor(() => expect(screen.queryByTestId('versionSelectionModal')).not.toBeInTheDocument())
+      expect(newVersionIds()).toEqual([])
+      expect(document.body.style.pointerEvents).not.toBe('none')
+      await userEvent.click(screen.getByText('Version 1.0.0'))
+      expect(latestEditor.sessionManager.activeSessionId).toBe('v1')
+    })
+
+    it('starts a tab without the modal and saves it as the next major when no version is saved', async () => {
+      renderStructureDefinition(datastructureOf([]))
+
+      await clickStartEmpty()
+      await clickStartEmpty()
+
+      expect(screen.queryByTestId('versionSelectionModal')).not.toBeInTheDocument()
+      expect(newVersionIds()).toHaveLength(2)
+      await saveActiveVersion()
+      expectCreatedWith('MAJOR')
+    })
+
+    it.each([
+      { case: 'outside the edit mode', datastructure: twoVersions, isPageReadOnly: true },
+      { case: 'outside the edit mode without versions', datastructure: datastructureOf([]), isPageReadOnly: true },
+      {
+        case: 'for a standard data structure',
+        datastructure: datastructureOf([summaryOf('v1', '1.0.0')], DATASTRUCTURE_TYPES.STANDARD),
+        isPageReadOnly: false,
+      },
+    ])('offers no "Start empty" $case', async ({ datastructure, isPageReadOnly }) => {
+      renderStructureDefinition(datastructure, { isPageReadOnly })
+
+      await waitFor(() =>
+        expect(latestEditor.sessionManager.sessions).toHaveLength(datastructure.dataStructureVersions.length),
+      )
+
+      expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
+      expect(screen.queryByText('startEmpty')).not.toBeInTheDocument()
+    })
   })
 
   // The bottom bar of a version that cannot be changed.
@@ -439,8 +542,7 @@ describe('StructureDefinition', () => {
       newVersionButton.compareDocumentPosition(screen.getByText('Version 2.0.0')) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
 
-    await userEvent.click(newVersionButton)
-    await userEvent.click(await screen.findByText('startEmpty'))
+    await startEmptyVersionInModal()
 
     const newTab = await screen.findByText('editor.newVersionTab')
     expect(
@@ -458,8 +560,7 @@ describe('StructureDefinition', () => {
     await screen.findByText('Class_v2')
     expect(screen.getByTestId('bottomBar')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByTestId('newVersionButton'))
-    await userEvent.click(await screen.findByText('startEmpty'))
+    await startEmptyVersionInModal()
 
     await waitFor(() => expect(screen.queryByTestId('bottomBar')).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'addEnumeration' })).toBeEnabled()
@@ -471,8 +572,7 @@ describe('StructureDefinition', () => {
     await screen.findByText('Class_v2')
 
     for (let count = 0; count < 2; count++) {
-      await userEvent.click(screen.getByTestId('newVersionButton'))
-      await userEvent.click(await screen.findByText('startEmpty'))
+      await startEmptyVersionInModal()
     }
 
     const secondTab = await screen.findByText('editor.newVersionTabNumbered {"number":2}')
