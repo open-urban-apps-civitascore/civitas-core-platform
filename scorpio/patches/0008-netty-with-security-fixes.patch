@@ -1,0 +1,27 @@
+CIVITAS/CORE patch of Scorpio 6.0.1. See README.md.
+
+Quarkus 3.28.4 brings Netty 4.1.127.Final, which has a fixable CRITICAL vulnerability
+(CVE-2026-75595). The parent POM imports the Netty BOM of a later 4.1 release before the Quarkus BOM,
+so every Netty module of the build gets that release.
+
+Applies to the source of Scorpio (BSD-3-Clause), commit 59675831, after patches 0001 to 0007.
+---
+diff --git a/BrokerParent/pom.xml b/BrokerParent/pom.xml
+index 977aee7..0fc0256 100644
+--- a/BrokerParent/pom.xml
++++ b/BrokerParent/pom.xml
+@@ -75,6 +75,14 @@
+ 	</build>
+ 	<dependencyManagement>
+ 		<dependencies>
++			<!-- CIVITAS/CORE: Netty with the fixes of the 4.1 line; imported before the Quarkus BOM, so it wins. -->
++			<dependency>
++				<groupId>io.netty</groupId>
++				<artifactId>netty-bom</artifactId>
++				<version>4.1.141.Final</version>
++				<type>pom</type>
++				<scope>import</scope>
++			</dependency>
+ 			<dependency>
+ 				<groupId>${quarkus.platform.group-id}</groupId>
+ 				<artifactId>${quarkus.platform.artifact-id}</artifactId>

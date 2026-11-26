@@ -230,13 +230,13 @@ api-test-backend:
     # folders that share no state in parallel (see TEST-CONSOLIDATION-PLAN.md, C6).
     - |
       set +e
+      # --bail stops at the first failure: later saga steps would only wait for their timeouts.
+      # tee streams the output into the job log while the run is in progress.
       docker exec bruno-runner sh -c '
         npm install -g @usebruno/cli@'"$BRUNO_CLI_VERSION"' 2>/dev/null
         cd /tests
-        npx @usebruno/cli run --env ci --exclude-tags payload-example > /tests/bruno-output.txt 2>&1
-        RESULT=$?
-        cat /tests/bruno-output.txt
-        exit $RESULT
+        { npx @usebruno/cli run --env ci --exclude-tags payload-example --bail 2>&1; echo $? > /tests/bruno-exit; } | tee /tests/bruno-output.txt
+        exit $(cat /tests/bruno-exit)
       '
       BRUNO_EXIT=$?
       set -e

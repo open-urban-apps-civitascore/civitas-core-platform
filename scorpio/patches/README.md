@@ -13,6 +13,7 @@ that does not fit the source stops the build. Check every patch again when you u
 | `0005-history-in-order.patch` | Upstream fault: the history loses updates. It writes the buffered events of a tenant in batches by kind, all at the same time, and starts the next flush while the last one still writes. An update that reaches the database before the create of its entity fails, takes the other updates of its batch with it, and is logged at DEBUG only. The history now writes the events of a tenant in their order, each batch in one transaction | epic-295, D-d |
 | `0006-delete-removes-history.patch` | Deleting an entity deletes its history; deleting an attribute deletes its values from the history. Upstream keeps the values and adds `deletedAt` marks (NGSI-LD), so personal data cannot be erased | epic-295, decision of 2026-11-05 |
 | `0007-delete-attribute-with-datasetid.patch` | Upstream fault: deleting the instance of an attribute with a `datasetId` always answers 404, so neither its value nor its history can be deleted. The condition of the update writes its parameters into a string literal, where PostgreSQL does not replace them; it now binds them | epic-295, decision of 2026-11-05 |
+| `0008-netty-with-security-fixes.patch` | Netty of Quarkus 3.28.4 (4.1.127.Final) has a fixable CRITICAL vulnerability, which fails the container scan. The parent POM imports the Netty BOM of a later 4.1 release before the Quarkus BOM | Container scan of the image |
 
 The image test (`../test/`) checks the patches in the built image, against PostgreSQL and Kafka.
 

@@ -21,6 +21,7 @@
         - apisix-plugins/**/*
         - .gitlab-ci.yml
         - .gitlab/ci/apisix-plugins.yml
+        - .gitlab/ci/docker.yml
 
 # Unit tests of the plugin, with resty in the APISIX image of the dev environment (no nginx server,
 # no extra library). The same command as in apisix-plugins/ngsi-ld-guard/README.md.
@@ -62,7 +63,7 @@ build-ngsi-ld-guard-image:
   script:
     - cd apisix-plugins/ngsi-ld-guard
     - |
-      export SCAN_IMAGE_TAG=$CI_REGISTRY_IMAGE/ngsi-ld-guard:${CI_COMMIT_REF_SLUG}-scan
+      export SCAN_IMAGE_TAG=$CI_REGISTRY_IMAGE/ngsi-ld-guard:${CI_COMMIT_REF_SLUG}-${CI_PIPELINE_ID}-scan
       docker buildx build \
         --platform linux/amd64,linux/arm64 \
         --tag $SCAN_IMAGE_TAG \
@@ -73,80 +74,23 @@ build-ngsi-ld-guard-image:
     - docker buildx rm multiarch || true
 
 container-scan-ngsi-ld-guard:
-  extends: .only-apisix-plugins-changes
-  image:
-    name: aquasec/trivy:0.55.2@sha256:addfb8fd6b9e520c25b22c61d8aa5d58ecd7879177aa959f952bf4734f4e3f60
-    entrypoint: ['']
-  stage: container-qa
+  extends:
+    - .only-apisix-plugins-changes
+    - .container-scan
   needs:
     - job: build-ngsi-ld-guard-image
   variables:
-    TRIVY_USERNAME: $CI_REGISTRY_USER
-    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
-  script:
-    - apk add --no-cache curl >/dev/null
-    - curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/gitlab.tpl -o gitlab.tpl
-    - export SCAN_IMAGE_TAG=$CI_REGISTRY_IMAGE/ngsi-ld-guard:${CI_COMMIT_REF_SLUG}-scan
-    - trivy image --scanners vuln --format template --template "@gitlab.tpl" --output gl-container-scanning-report.json $SCAN_IMAGE_TAG
-  artifacts:
-    when: always
-    expire_in: 1 month
-    reports:
-      container_scanning: gl-container-scanning-report.json
+    IMAGE_NAME: ngsi-ld-guard
+    SBOM_PATH: apisix-plugins/ngsi-ld-guard/target/ngsi-ld-guard-image.cdx.json
 
 deploy-ngsi-ld-guard-image:
-  extends: .only-apisix-plugins-changes
-  image: docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce
-  stage: deploy
+  extends:
+    - .only-apisix-plugins-changes
+    - .deploy-image
+  resource_group: deploy-ngsi-ld-guard-$CI_COMMIT_REF_SLUG
   needs:
     - job: setup-version
       artifacts: true
     - job: container-scan-ngsi-ld-guard
-  services:
-    - docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce
   variables:
-    DOCKER_DRIVER: overlay2
-    DOCKER_TLS_CERTDIR: '/certs'
-  before_script:
-    - docker info
-    - echo $CI_REGISTRY_PASSWORD | docker login -u $CI_REGISTRY_USER --password-stdin $CI_REGISTRY
-  script:
-    - export SCAN_IMAGE_TAG=$CI_REGISTRY_IMAGE/ngsi-ld-guard:${CI_COMMIT_REF_SLUG}-scan
-    - docker buildx imagetools create $SCAN_IMAGE_TAG --tag $CI_REGISTRY_IMAGE/ngsi-ld-guard:$REVISION
-    - docker buildx imagetools rm $SCAN_IMAGE_TAG || true
-    - |
-      if [ "$CI_COMMIT_BRANCH" = "main" ] || [ "$CI_COMMIT_BRANCH" = "staging" ] || [ "$CI_COMMIT_BRANCH" = "develop" ]; then
-        docker buildx imagetools create $CI_REGISTRY_IMAGE/ngsi-ld-guard:$REVISION --tag $CI_REGISTRY_IMAGE/ngsi-ld-guard:$CI_COMMIT_BRANCH
-      fi
-    # Nightly build: additionally tag with <branch>-nightly-<YYYYMMDD>
-    - |
-      if [ "$IS_NIGHTLY" = "true" ] && [ -n "$NIGHTLY_IMAGE_TAG" ]; then
-        docker buildx imagetools create $CI_REGISTRY_IMAGE/ngsi-ld-guard:$REVISION --tag $CI_REGISTRY_IMAGE/ngsi-ld-guard:$NIGHTLY_IMAGE_TAG
-      fi
-
-sbom-ngsi-ld-guard-image:
-  extends: .only-apisix-plugins-changes
-  image: docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce
-  stage: report
-  needs:
-    - job: setup-version
-      artifacts: true
-    - job: deploy-ngsi-ld-guard-image
-  services:
-    - docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce
-  variables:
-    DOCKER_DRIVER: overlay2
-    DOCKER_TLS_CERTDIR: '/certs'
-  before_script:
-    - apk add --no-cache bash curl >/dev/null
-    - curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin >/dev/null
-    - docker info
-    - echo $CI_REGISTRY_PASSWORD | docker login -u $CI_REGISTRY_USER --password-stdin $CI_REGISTRY
-  script:
-    - mkdir -p apisix-plugins/ngsi-ld-guard/target
-    - syft registry:$CI_REGISTRY_IMAGE/ngsi-ld-guard:$REVISION -o cyclonedx-json > apisix-plugins/ngsi-ld-guard/target/ngsi-ld-guard-image.cdx.json
-  artifacts:
-    when: always
-    expire_in: 1 month
-    paths:
-      - apisix-plugins/ngsi-ld-guard/target/ngsi-ld-guard-image.cdx.json
+    IMAGE_NAME: ngsi-ld-guard
