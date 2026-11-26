@@ -1,0 +1,333 @@
+{
+  "payload_read_cases": [
+    {
+      "name": "an assignment without a scope grants",
+      "datasetId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+      "poolId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "userContext": {
+        "userId": "user-1",
+        "externalId": "user-1",
+        "groups": [
+          {
+            "id": "group-1",
+            "name": "Partners",
+            "assignments": [
+              {
+                "roleId": "role-1",
+                "roleName": "Reader",
+                "roleType": "DATA",
+                "scopeType": null,
+                "scopeId": null,
+                "permissions": [
+                  "DATASET_PAYLOAD_READ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": true
+    },
+    {
+      "name": "platform scope grants",
+      "datasetId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+      "poolId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "userContext": {
+        "userId": "user-1",
+        "externalId": "user-1",
+        "groups": [
+          {
+            "id": "group-1",
+            "name": "Partners",
+            "assignments": [
+              {
+                "roleId": "role-1",
+                "roleName": "Reader",
+                "roleType": "DATA",
+                "scopeType": "TENANT",
+                "scopeId": null,
+                "permissions": [
+                  "DATASET_PAYLOAD_READ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": true
+    },
+    {
+      "name": "the scope of the dataset grants",
+      "datasetId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+      "poolId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "userContext": {
+        "userId": "user-1",
+        "externalId": "user-1",
+        "groups": [
+          {
+            "id": "group-1",
+            "name": "Partners",
+            "assignments": [
+              {
+                "roleId": "role-1",
+                "roleName": "Reader",
+                "roleType": "DATA",
+                "scopeType": "DATASET",
+                "scopeId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+                "permissions": [
+                  "DATASET_PAYLOAD_READ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": true
+    },
+    {
+      "name": "the scope of another dataset does not grant",
+      "datasetId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+      "poolId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "userContext": {
+        "userId": "user-1",
+        "externalId": "user-1",
+        "groups": [
+          {
+            "id": "group-1",
+            "name": "Partners",
+            "assignments": [
+              {
+                "roleId": "role-1",
+                "roleName": "Reader",
+                "roleType": "DATA",
+                "scopeType": "DATASET",
+                "scopeId": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+                "permissions": [
+                  "DATASET_PAYLOAD_READ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": false
+    },
+    {
+      "name": "a scope id in other letter case does not grant",
+      "datasetId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+      "poolId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "userContext": {
+        "userId": "user-1",
+        "externalId": "user-1",
+        "groups": [
+          {
+            "id": "group-1",
+            "name": "Partners",
+            "assignments": [
+              {
+                "roleId": "role-1",
+                "roleName": "Reader",
+                "roleType": "DATA",
+                "scopeType": "DATASET",
+                "scopeId": "0B9D2F1E-3C4A-4E5B-8F6A-7D8C9E0F1A2B",
+                "permissions": [
+                  "DATASET_PAYLOAD_READ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": false
+    },
+    {
+      "name": "the scope of the data pool of the dataset grants",
+      "datasetId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+      "poolId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "userContext": {
+        "userId": "user-1",
+        "externalId": "user-1",
+        "groups": [
+          {
+            "id": "group-1",
+            "name": "Partners",
+            "assignments": [
+              {
+                "roleId": "role-1",
+                "roleName": "Reader",
+                "roleType": "DATA",
+                "scopeType": "DATAPOOL",
+                "scopeId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+                "permissions": [
+                  "DATASET_PAYLOAD_READ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": true
+    },
+    {
+      "name": "the scope of another data pool does not grant",
+      "datasetId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+      "poolId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "userContext": {
+        "userId": "user-1",
+        "externalId": "user-1",
+        "groups": [
+          {
+            "id": "group-1",
+            "name": "Partners",
+            "assignments": [
+              {
+                "roleId": "role-1",
+                "roleName": "Reader",
+                "roleType": "DATA",
+                "scopeType": "DATAPOOL",
+                "scopeId": "9f8e7d6c-5b4a-4c3d-b2a1-0f9e8d7c6b5a",
+                "permissions": [
+                  "DATASET_PAYLOAD_READ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": false
+    },
+    {
+      "name": "a data pool scope does not grant on a dataset without a pool",
+      "datasetId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+      "poolId": null,
+      "userContext": {
+        "userId": "user-1",
+        "externalId": "user-1",
+        "groups": [
+          {
+            "id": "group-1",
+            "name": "Partners",
+            "assignments": [
+              {
+                "roleId": "role-1",
+                "roleName": "Reader",
+                "roleType": "DATA",
+                "scopeType": "DATAPOOL",
+                "scopeId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+                "permissions": [
+                  "DATASET_PAYLOAD_READ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": false
+    },
+    {
+      "name": "another permission does not grant",
+      "datasetId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+      "poolId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "userContext": {
+        "userId": "user-1",
+        "externalId": "user-1",
+        "groups": [
+          {
+            "id": "group-1",
+            "name": "Partners",
+            "assignments": [
+              {
+                "roleId": "role-1",
+                "roleName": "Reader",
+                "roleType": "DATA",
+                "scopeType": "DATASET",
+                "scopeId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+                "permissions": [
+                  "DATASET_READ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": false
+    },
+    {
+      "name": "a dataset scope without an id does not grant",
+      "datasetId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+      "poolId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "userContext": {
+        "userId": "user-1",
+        "externalId": "user-1",
+        "groups": [
+          {
+            "id": "group-1",
+            "name": "Partners",
+            "assignments": [
+              {
+                "roleId": "role-1",
+                "roleName": "Reader",
+                "roleType": "DATA",
+                "scopeType": "DATASET",
+                "scopeId": null,
+                "permissions": [
+                  "DATASET_PAYLOAD_READ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": false
+    },
+    {
+      "name": "one granting assignment of several is enough",
+      "datasetId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+      "poolId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "userContext": {
+        "userId": "user-1",
+        "externalId": "user-1",
+        "groups": [
+          {
+            "id": "group-1",
+            "name": "Partners",
+            "assignments": [
+              {
+                "roleId": "role-1",
+                "roleName": "Reader",
+                "roleType": "DATA",
+                "scopeType": "DATASET",
+                "scopeId": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+                "permissions": [
+                  "DATASET_PAYLOAD_READ"
+                ]
+              },
+              {
+                "roleId": "role-1",
+                "roleName": "Reader",
+                "roleType": "DATA",
+                "scopeType": "DATASET",
+                "scopeId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+                "permissions": [
+                  "DATASET_PAYLOAD_READ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": true
+    },
+    {
+      "name": "no group grants nothing",
+      "datasetId": "0b9d2f1e-3c4a-4e5b-8f6a-7d8c9e0f1a2b",
+      "poolId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "userContext": {
+        "userId": "user-1",
+        "externalId": "user-1",
+        "groups": []
+      },
+      "allowed": false
+    }
+  ]
+}

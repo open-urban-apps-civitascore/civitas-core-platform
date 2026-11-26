@@ -220,6 +220,7 @@ public class DataSetController {
     ProblemType.SAGA_IN_FLIGHT,
     ProblemType.DATASOURCE_SCOPE_VIOLATION,
     ProblemType.PIPELINE_CLOSURE_INVALID,
+    ProblemType.UNIQUE_CONSTRAINT_VIOLATION,
     ProblemType.REGISTRY_UNAVAILABLE
   })
   public DataSetOutputDTO releaseDataSet(@PathVariable UUID dataSetId) {

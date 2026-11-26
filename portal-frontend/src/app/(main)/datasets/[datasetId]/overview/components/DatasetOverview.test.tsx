@@ -110,7 +110,7 @@ vi.mock('@/app/services/api/datasources/clientRequests', () => ({
 }))
 
 vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
-  useGetDataSinks: () => ({ data: { data: [{ id: 'sink-1', dataSinkType: 'POSTGIS' }] } }),
+  useGetDataSinks: () => ({ data: { data: [{ id: 'sink-1', dataSinkType: 'POSTGIS', pipelineIds: [] }] } }),
 }))
 
 vi.mock('@/hooks/use-data-sink-removal-state', () => ({
@@ -337,6 +337,20 @@ describe('DatasetOverview', () => {
         await openStatusDropdown()
         expect(getStatusOption('READY')).not.toHaveAttribute('aria-disabled', 'true')
         expect(getStatusOption('AVAILABLE')).not.toHaveAttribute('aria-disabled', 'true')
+      })
+
+      it('when only an NGSI-LD API is present (clients write through it)', async () => {
+        renderComponent({
+          dataset: makeDraftDataset({
+            pipelines: [],
+            namedApis: [{ id: 'a1', name: 'NGSI-LD', slug: 'ngsi-ld', standard: 'NGSI_LD' }],
+          }),
+          groupCount: 1,
+          roleCount: 1,
+        })
+        clickEditButton()
+        await openStatusDropdown()
+        expect(getStatusOption('READY')).not.toHaveAttribute('aria-disabled', 'true')
       })
 
       it('when distribution present and form valid but no assignments (assignments not required)', async () => {

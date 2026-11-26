@@ -1,0 +1,68 @@
+CIVITAS/CORE patch of Scorpio 6.0.1. See README.md.
+
+Deleting an entity deletes its history. Deleting an attribute, also with a merge patch to
+urn:ngsi-ld:null, deletes the values of the attribute from the history. Upstream keeps the history and
+adds deletedAt marks, so the Temporal API keeps returning the values.
+
+Applies to the source of Scorpio (BSD-3-Clause), commit 59675831, after patches 0001 to 0005.
+---
+diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java
+index 6046caa..09133fa 100644
+--- a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java
++++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/repository/HistoryDAO.java
+@@ -279,18 +279,23 @@ public class HistoryDAO {
+ 		});
+ 	}
+ 
+-	public Uni<Void> setDeletedBatchHistoryEntity(BatchRequest request) {
++	// CIVITAS/CORE patch 0006: deleting an entity deletes its history; the attribute instances go with it
++	// (ON DELETE CASCADE). Upstream keeps the history and sets deletedat.
++	public Uni<Void> deleteBatchHistoryEntity(BatchRequest request) {
+ 		List<Tuple> batch = Lists.newArrayList();
+-		request.getIds().forEach(entityId -> {
+-			batch.add(Tuple.of(
+-					LocalDateTime.ofInstant(Instant.ofEpochMilli(request.getSendTimestamp()), ZoneId.of("Z")),
+-					entityId));
+-		});
+-		return connectionManager
+-				.executeBatchQuery(request.getTenant(), "UPDATE temporalentity SET deletedat=$1 WHERE id=$2", batch,
+-						false)
+-				.onItem().transformToUni(t -> Uni.createFrom().voidItem());
++		request.getIds().forEach(entityId -> batch.add(Tuple.of(entityId)));
++		return connectionManager.executeBatchQuery(request.getTenant(),
++				"DELETE FROM " + DBConstants.DBTABLE_TEMPORALENTITY + " WHERE id=$1", batch, false).onItem()
++				.transformToUni(t -> Uni.createFrom().voidItem());
++	}
+ 
++	// CIVITAS/CORE patch 0006: deleting an attribute deletes its values from the history, with the rules
++	// of DELETE /temporal/entities/{id}/attrs/{attr}. Upstream adds an instance with deletedAt.
++	public Uni<Void> deleteAttributeHistory(BaseRequest request) {
++		DeleteAttrHistoryEntityRequest delete = new DeleteAttrHistoryEntityRequest(request.getTenant(),
++				request.getFirstId(), request.getAttribName(), request.getDatasetId(), request.isDeleteAll(), false);
++		delete.setSendTimestamp(request.getSendTimestamp());
++		return deleteAttrFromHistoryEntity(delete);
+ 	}
+ 
+ 	public Uni<Void> deleteHistoryEntity(DeleteHistoryEntityRequest request) {
+diff --git a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
+index b399338..a0455aa 100644
+--- a/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
++++ b/HistoryEntityManager/src/main/java/eu/neclab/ngsildbroker/historyentitymanager/service/HistoryEntityService.java
+@@ -510,7 +510,7 @@ public class HistoryEntityService implements CSourceHandler {
+ 					return Uni.createFrom().voidItem();
+ 				});
+ 			case AppConstants.DELETE_ATTRIBUTE_REQUEST:
+-				return historyDAO.setAttributeDeleted(request);
++				return historyDAO.deleteAttributeHistory(request);
+ 			case AppConstants.MERGE_PATCH_REQUEST:
+ 				return historyDAO.setMergePatch(request).onFailure().recoverWithUni(e -> {
+ 					logger.debug("Failed to record merge patch", e);
+@@ -533,7 +533,7 @@ public class HistoryEntityService implements CSourceHandler {
+ 				return historyDAO.batchUpsertHistoryEntity(request);
+ 			case AppConstants.DELETE_REQUEST:
+ 			case AppConstants.BATCH_DELETE_REQUEST:
+-				return historyDAO.setDeletedBatchHistoryEntity(request);
++				return historyDAO.deleteBatchHistoryEntity(request);
+ 			default:
+ 				return Uni.createFrom().voidItem();
+ 		}

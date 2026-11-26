@@ -46,6 +46,8 @@ public class FlowableTriggerConsumer {
   private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
   private static final String DATASINK_TYPE_POSTGIS = "POSTGIS";
   private static final String DATASINK_TYPE_FROST = "FROST";
+  private static final String DATASINK_TYPE_NGSI_LD = "NGSI_LD";
+  private static final String API_STANDARD_NGSI_LD = "NGSI_LD";
   private static final String SINKS = "datasinks";
   private static final String PENDING_SINKS = "pendingUnprovisionDatasinks";
 
@@ -227,10 +229,19 @@ public class FlowableTriggerConsumer {
     // project.
     variables.put("hasGeoSink", hasDataSinkOfType(trigger, SINKS, DATASINK_TYPE_POSTGIS));
     variables.put("hasFrostSink", hasDataSinkOfType(trigger, SINKS, DATASINK_TYPE_FROST));
+    // Any NGSI-LD sink gates the NGSI-LD storage steps (broker check, removal of entities and
+    // subscriptions). The unrelease trigger carries no datasinks; there an NGSI-LD named API gates
+    // the wait for running writes and the removal of the @context folder.
+    variables.put(
+        "hasNgsiLdSink",
+        hasDataSinkOfType(trigger, SINKS, DATASINK_TYPE_NGSI_LD)
+            || hasNamedApiOfStandard(trigger, API_STANDARD_NGSI_LD));
     variables.put(
         "hasPendingGeoSink", hasDataSinkOfType(trigger, PENDING_SINKS, DATASINK_TYPE_POSTGIS));
     variables.put(
         "hasPendingFrostSink", hasDataSinkOfType(trigger, PENDING_SINKS, DATASINK_TYPE_FROST));
+    variables.put(
+        "hasPendingNgsiLdSink", hasDataSinkOfType(trigger, PENDING_SINKS, DATASINK_TYPE_NGSI_LD));
     variables.put("hasLayers", deriveHasLayers(trigger));
 
     ProcessInstance instance =
@@ -274,6 +285,13 @@ public class FlowableTriggerConsumer {
     return trigger.get(field) instanceof List<?> datasinks
         && datasinks.stream()
             .anyMatch(sink -> sink instanceof Map<?, ?> map && sinkType.equals(map.get("type")));
+  }
+
+  /** True if the trigger carries a named API of the given standard. */
+  private static boolean hasNamedApiOfStandard(Map<String, Object> trigger, String standard) {
+    return trigger.get("namedApis") instanceof List<?> apis
+        && apis.stream()
+            .anyMatch(api -> api instanceof Map<?, ?> map && standard.equals(map.get("standard")));
   }
 
   /**

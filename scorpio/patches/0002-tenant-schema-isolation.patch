@@ -1,0 +1,727 @@
+CIVITAS/CORE patch of Scorpio 6.0.1. See README.md.
+
+One PostgreSQL schema for each tenant instead of one database, selected with the environment
+variable SCORPIO_TENANT_ISOLATION (database | schema, default database). In schema mode the first
+access to a tenant, read or write, creates its schema. The default tenant stays in the schema
+"public" of the configured database. When a tenant schema disappears while Scorpio runs, the next use
+of the tenant creates and migrates it again instead of using the tables of the default tenant.
+
+Applies to the source of Scorpio (BSD-3-Clause), commit 59675831.
+---
+diff --git a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/CivitasTenantSchema.java b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/CivitasTenantSchema.java
+new file mode 100644
+index 0000000..66910e3
+--- /dev/null
++++ b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/CivitasTenantSchema.java
+@@ -0,0 +1,229 @@
++package eu.neclab.ngsildbroker.commons.storage;
++
++import java.io.IOException;
++import java.io.Reader;
++import java.io.StringReader;
++import java.net.URLEncoder;
++import java.nio.charset.StandardCharsets;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.Collection;
++import java.util.HexFormat;
++import java.util.List;
++import java.util.Locale;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++import javax.sql.DataSource;
++
++import org.flywaydb.core.api.ResourceProvider;
++import org.flywaydb.core.api.resource.LoadableResource;
++import org.slf4j.Logger;
++
++/**
++ * CIVITAS/CORE: one PostgreSQL schema for each tenant, instead of one database (environment variable
++ * SCORPIO_TENANT_ISOLATION=schema). The default tenant stays in the schema "public" of the configured
++ * database.
++ */
++public final class CivitasTenantSchema {
++
++	public static final String MODE_DATABASE = "database";
++	public static final String MODE_SCHEMA = "schema";
++
++	private static final Pattern PUBLIC_QUALIFIER = Pattern.compile("(?i)\\bpublic\\.");
++	private static final Pattern SAFE_SCHEMA = Pattern.compile("ngb_[0-9a-f]{32}");
++	private static final Pattern SAFE_VERSION = Pattern.compile("[0-9]+(\\.[0-9]+)*");
++
++	private CivitasTenantSchema() {
++	}
++
++	/** The isolation mode: "database" (upstream, default) or "schema". Any other value stops the start. */
++	public static boolean isSchemaMode(String mode) {
++		String value = mode == null ? "" : mode.trim().toLowerCase(Locale.ROOT);
++		if (value.isEmpty() || value.equals(MODE_DATABASE)) {
++			return false;
++		}
++		if (value.equals(MODE_SCHEMA)) {
++			return true;
++		}
++		throw new IllegalArgumentException(
++				"scorpio.tenant.isolation (SCORPIO_TENANT_ISOLATION) must be 'database' or 'schema', not '" + mode + "'");
++	}
++
++	/**
++	 * The schema of a tenant: "ngb_" and the first 16 bytes of the SHA-256 of the tenant name, in hex. Only
++	 * lower-case letters, digits and "_", so the name needs no quotes in SQL and in search_path. Upstream uses
++	 * String.hashCode() for database names; two tenant names with the same hash code would share one database.
++	 */
++	public static String schemaName(String tenant) {
++		try {
++			byte[] digest = MessageDigest.getInstance("SHA-256").digest(tenant.getBytes(StandardCharsets.UTF_8));
++			return "ngb_" + HexFormat.of().formatHex(digest, 0, 16);
++		} catch (NoSuchAlgorithmException e) {
++			throw new IllegalStateException(e);
++		}
++	}
++
++	/** The search_path of a tenant connection: its schema first, then "public" for PostGIS. */
++	public static String searchPath(String schema) {
++		return requireSafe(schema) + ",public";
++	}
++
++	/**
++	 * Checks that the schema has the migration of the given version and sets the search_path of the tenant, in one
++	 * statement. The first column is false while the migration runs; a missing schema fails the statement.
++	 */
++	public static String useSchemaSql(String schema, String version) {
++		return "SELECT EXISTS (SELECT 1 FROM " + requireSafe(schema) + ".flyway_schema_history WHERE success"
++				+ " AND version = '" + requireVersion(version) + "'), set_config('search_path', '" + searchPath(schema)
++				+ "', false)";
++	}
++
++	/** A Flyway version of the migrations of Scorpio: digits and dots only, so it needs no quoting in SQL. */
++	public static String requireVersion(String version) {
++		if (version == null || !SAFE_VERSION.matcher(version).matches()) {
++			throw new IllegalArgumentException("not a migration version: " + version);
++		}
++		return version;
++	}
++
++	public static String createSchemaSql(String schema) {
++		return "CREATE SCHEMA IF NOT EXISTS " + requireSafe(schema);
++	}
++
++	/** The JDBC URL of a tenant: the URL of the default database, with the search_path of the tenant. */
++	public static String jdbcUrl(String defaultJdbcUrl, String schema) {
++		String separator = defaultJdbcUrl.contains("?") ? "&" : "?";
++		return defaultJdbcUrl + separator + "currentSchema="
++				+ URLEncoder.encode(searchPath(schema), StandardCharsets.UTF_8);
++	}
++
++	/**
++	 * The migrations name the objects of Scorpio with "public." (tables, functions). In a tenant schema, these
++	 * names must point to the objects of the tenant, not to the default tenant.
++	 */
++	public static String rewriteMigration(String sql, String schema) {
++		return PUBLIC_QUALIFIER.matcher(sql).replaceAll(Matcher.quoteReplacement(requireSafe(schema) + "."));
++	}
++
++	public static String requireSafe(String schema) {
++		if (schema == null || !SAFE_SCHEMA.matcher(schema).matches()) {
++			throw new IllegalArgumentException("not a tenant schema name: " + schema);
++		}
++		return schema;
++	}
++
++	// Tables, views and functions of Scorpio in "public" (the default tenant) that the tenant schema does not
++	// have. Objects of extensions (PostGIS) do not count.
++	static final String MISSING_OBJECTS_SQL = """
++			SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
++			WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm')
++			  AND NOT EXISTS (SELECT 1 FROM pg_depend d
++			                  WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
++			  AND NOT EXISTS (SELECT 1 FROM pg_class c2 JOIN pg_namespace n2 ON n2.oid = c2.relnamespace
++			                  WHERE n2.nspname = ? AND c2.relname = c.relname)
++			UNION
++			SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
++			WHERE n.nspname = 'public'
++			  AND NOT EXISTS (SELECT 1 FROM pg_depend d
++			                  WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
++			  AND NOT EXISTS (SELECT 1 FROM pg_proc p2 JOIN pg_namespace n2 ON n2.oid = p2.pronamespace
++			                  WHERE n2.nspname = ? AND p2.proname = p.proname)
++			""";
++
++	/** True when the tenant schema has every table, view and function of Scorpio that "public" has. */
++	public static boolean isComplete(DataSource dataSource, String schema, Logger logger) {
++		requireSafe(schema);
++		List<String> missing = new ArrayList<>();
++		try (Connection connection = dataSource.getConnection();
++				PreparedStatement statement = connection.prepareStatement(MISSING_OBJECTS_SQL)) {
++			statement.setString(1, schema);
++			statement.setString(2, schema);
++			try (ResultSet rows = statement.executeQuery()) {
++				while (rows.next()) {
++					missing.add(rows.getString(1));
++				}
++			}
++			connection.rollback();
++		} catch (SQLException e) {
++			logger.error("cannot check tenant schema " + schema, e);
++			return false;
++		}
++		if (!missing.isEmpty()) {
++			logger.error("tenant schema " + schema + " lacks objects of the default tenant: " + missing);
++			return false;
++		}
++		return true;
++	}
++
++	/** Gives the migrations of the Quarkus resource provider, with "public." replaced by the tenant schema. */
++	public static ResourceProvider rewritingResourceProvider(ResourceProvider delegate, String schema) {
++		requireSafe(schema);
++		return new ResourceProvider() {
++			@Override
++			public LoadableResource getResource(String name) {
++				LoadableResource resource = delegate.getResource(name);
++				return resource == null ? null : new RewrittenResource(resource, schema);
++			}
++
++			@Override
++			public Collection<LoadableResource> getResources(String prefix, String[] suffixes) {
++				List<LoadableResource> result = new ArrayList<>();
++				for (LoadableResource resource : delegate.getResources(prefix, suffixes)) {
++					result.add(new RewrittenResource(resource, schema));
++				}
++				return result;
++			}
++		};
++	}
++
++	private static final class RewrittenResource extends LoadableResource {
++		private final LoadableResource delegate;
++		private final String schema;
++
++		RewrittenResource(LoadableResource delegate, String schema) {
++			this.delegate = delegate;
++			this.schema = schema;
++		}
++
++		@Override
++		public Reader read() {
++			StringBuilder sql = new StringBuilder();
++			try (Reader reader = delegate.read()) {
++				char[] buffer = new char[8192];
++				int count;
++				while ((count = reader.read(buffer)) != -1) {
++					sql.append(buffer, 0, count);
++				}
++			} catch (IOException e) {
++				throw new IllegalStateException("cannot read migration " + delegate.getFilename(), e);
++			}
++			return new StringReader(rewriteMigration(sql.toString(), schema));
++		}
++
++		@Override
++		public String getAbsolutePath() {
++			return delegate.getAbsolutePath();
++		}
++
++		@Override
++		public String getAbsolutePathOnDisk() {
++			return delegate.getAbsolutePathOnDisk();
++		}
++
++		@Override
++		public String getFilename() {
++			return delegate.getFilename();
++		}
++
++		@Override
++		public String getRelativePath() {
++			return delegate.getRelativePath();
++		}
++	}
++}
+diff --git a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
+index 64cf838..9ec75a7 100644
+--- a/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
++++ b/Commons/src/main/java/eu/neclab/ngsildbroker/commons/storage/ConnectionManager.java
+@@ -6,7 +6,9 @@ import java.time.Duration;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
++import java.util.concurrent.ConcurrentHashMap;
+ import java.util.concurrent.TimeUnit;
++import java.util.function.Function;
+ 
+ import jakarta.annotation.PostConstruct;
+ import jakarta.enterprise.context.ApplicationScoped;
+@@ -17,6 +19,7 @@ import com.google.common.collect.Sets;
+ 
+ import org.eclipse.microprofile.config.inject.ConfigProperty;
+ import org.flywaydb.core.Flyway;
++import org.flywaydb.core.api.configuration.Configuration;
+ import org.slf4j.Logger;
+ import org.slf4j.LoggerFactory;
+ import eu.neclab.ngsildbroker.commons.constants.AppConstants;
+@@ -42,6 +45,8 @@ import io.vertx.mutiny.sqlclient.Row;
+ import io.vertx.mutiny.sqlclient.RowSet;
+ import io.vertx.mutiny.sqlclient.Tuple;
+ import io.vertx.pgclient.PgConnectOptions;
++import io.vertx.pgclient.PgException;
++import io.vertx.mutiny.sqlclient.SqlConnection;
+ import io.vertx.sqlclient.PoolOptions;
+ 
+ @ApplicationScoped
+@@ -91,10 +96,28 @@ public class ConnectionManager {
+ 	@ConfigProperty(name = "scorpio.postgres.disablejit", defaultValue = "true")
+ 	boolean disableJIT;
+ 
++	// CIVITAS/CORE: "database" (upstream: one database for each tenant) or "schema" (one schema for each
++	// tenant in the configured database). Environment variable SCORPIO_TENANT_ISOLATION.
++	@ConfigProperty(name = "scorpio.tenant.isolation", defaultValue = CivitasTenantSchema.MODE_DATABASE)
++	String tenantIsolation;
++
++	boolean schemaMode;
++
++	// CIVITAS/CORE, schema mode: the schema of each tenant that is ready, and the creation that runs for a
++	// tenant (one request of Scorpio runs several queries in parallel; they share one creation).
++	private final Map<String, TenantSchema> tenantSchemas = new ConcurrentHashMap<>();
++	private final Map<String, Uni<TenantSchema>> tenantCreations = new ConcurrentHashMap<>();
++	// CIVITAS/CORE, schema mode: one pool for all named tenants, without a cache of prepared statements (a cached
++	// plan keeps the row types of the schema it was prepared in).
++	private PgPool tenantPool;
++
+ 	Set<String> currentlyRunningMigrations = Sets.newHashSet();
+ 
+ 	@PostConstruct
+ 	void setup() throws URISyntaxException {
++		schemaMode = CivitasTenantSchema.isSchemaMode(tenantIsolation);
++		logger.info("tenant isolation: " + (schemaMode ? CivitasTenantSchema.MODE_SCHEMA
++				: CivitasTenantSchema.MODE_DATABASE));
+ 		if (disableJIT) {
+ 			executeQuery(null, "ALTER USER " + dbUser + " SET jit = off;", null, false).await().indefinitely();
+ 		} else {
+@@ -104,6 +127,17 @@ public class ConnectionManager {
+ 		URI uri = new URI(reactiveDefaultUrl);
+ 		reactiveBaseUrl = uri.getScheme() + "://" + uri.getHost() + ":" + uri.getPort() + "/";
+ 		tenant2Client.put(AppConstants.INTERNAL_NULL_KEY, pgClient);
++		if (schemaMode) {
++			PoolOptions options = new PoolOptions();
++			options.setName("civitas-tenant-schemas");
++			options.setMaxSize(reactiveMaxSize);
++			options.setIdleTimeout((int) idleTime.getSeconds());
++			options.setIdleTimeoutUnit(TimeUnit.SECONDS);
++			options.setConnectionTimeout((int) connectionTime.getSeconds());
++			options.setConnectionTimeoutUnit(TimeUnit.SECONDS);
++			tenantPool = PgPool.pool(vertx, PgConnectOptions.fromUri(reactiveDefaultUrl).setUser(username)
++					.setPassword(password).setCachePreparedStatements(false), options);
++		}
+ 	}
+ 
+ 	private String reactiveBaseUrl;
+@@ -111,6 +145,10 @@ public class ConnectionManager {
+ 	private Map<String, PgPool> tenant2Client = Maps.newHashMap();
+ 
+ 	public Uni<RowSet<Row>> executeQuery(String tenant, String sql, Tuple tuple, boolean createTenant) {
++		if (isSchemaTenant(tenant)) {
++			return inTenantSchema(tenant,
++					conn -> tuple != null ? conn.preparedQuery(sql).execute(tuple) : conn.preparedQuery(sql).execute());
++		}
+ 		PgPool client;
+ 		if (tenant == null) {
+ 			client = pgClient;
+@@ -136,6 +174,9 @@ public class ConnectionManager {
+ 	}
+ 
+ 	public Uni<RowSet<Row>> executeBatchQuery(String tenant, String sql, List<Tuple> tuples, boolean createTenant) {
++		if (isSchemaTenant(tenant)) {
++			return inTenantSchema(tenant, conn -> conn.preparedQuery(sql).executeBatch(tuples));
++		}
+ 		PgPool client;
+ 		if (tenant == null) {
+ 			client = pgClient;
+@@ -157,6 +198,15 @@ public class ConnectionManager {
+ 
+ 	public Uni<Void> executeBatchQueryWithPreStep(String tenant, String sql, List<Tuple> tuples, String preStepSql,
+ 			Tuple preStepTuple, boolean createTenant) {
++		if (isSchemaTenant(tenant)) {
++			return inTenantSchema(tenant, conn -> {
++				Uni<RowSet<Row>> preStep = preStepTuple != null ? conn.preparedQuery(preStepSql).execute(preStepTuple)
++						: conn.preparedQuery(preStepSql).execute();
++				return preStep.onItem().transformToUni(ignored -> tuples == null || tuples.isEmpty()
++						? Uni.createFrom().voidItem()
++						: conn.preparedQuery(sql).executeBatch(tuples).replaceWithVoid());
++			});
++		}
+ 		PgPool client;
+ 		if (tenant == null) {
+ 			client = pgClient;
+@@ -213,6 +263,102 @@ public class ConnectionManager {
+ 		}
+ 	}
+ 
++	// CIVITAS/CORE, schema mode: a named tenant (not the default tenant).
++	private boolean isSchemaTenant(String tenant) {
++		return schemaMode && tenant != null && !AppConstants.INTERNAL_NULL_KEY.equals(tenant);
++	}
++
++	// CIVITAS/CORE, schema mode: all named tenants share one pool (one pool for each tenant would need
++	// connections in the number of tenants). Each use sets the search_path of the tenant on the connection; the
++	// statements then run as upstream, each in its own transaction.
++	private <T> Uni<T> inTenantSchema(String tenant, Function<SqlConnection, Uni<T>> work) {
++		return withTenantSchema(tenant, schema -> tenantPool.withConnection(conn -> inSchema(conn, schema, work)));
++	}
++
++	// CIVITAS/CORE, schema mode: when the schema of a tenant is missing or not migrated while Scorpio runs, forget it
++	// and use the tenant once more as on its first access, which creates and migrates the schema or waits for that.
++	private <T> Uni<T> withTenantSchema(String tenant, Function<TenantSchema, Uni<? extends T>> use) {
++		return tenantSchema(tenant).onItem().transformToUni(use).onFailure(MissingTenantSchema.class)
++				.recoverWithUni(e -> {
++					TenantSchema schema = ((MissingTenantSchema) e).schema;
++					logger.warn("the schema " + schema.name() + " of tenant " + tenant
++							+ " is missing or not migrated; creating it again");
++					tenantSchemas.remove(tenant, schema);
++					return tenantSchema(tenant).onItem().transformToUni(use);
++				}).onFailure(MissingTenantSchema.class).transform(e -> new ResponseException(ErrorType.InternalError,
++						"the schema of tenant " + tenant + " is not ready"));
++	}
++
++	// CIVITAS/CORE, schema mode: the search_path of the tenant, then the work, on one connection. PostgreSQL ignores
++	// a missing schema or table in the search_path, so without the check the work would use the tables of the
++	// default tenant.
++	private static <T> Uni<T> inSchema(SqlConnection conn, TenantSchema schema,
++			Function<SqlConnection, Uni<T>> work) {
++		return conn.query(CivitasTenantSchema.useSchemaSql(schema.name(), schema.version())).execute().onFailure(ConnectionManager::isMissing)
++				.transform(e -> new MissingTenantSchema(schema)).onItem()
++				.transformToUni(rows -> Boolean.TRUE.equals(rows.iterator().next().getBoolean(0)) ? work.apply(conn)
++						: Uni.createFrom().failure(new MissingTenantSchema(schema)));
++	}
++
++	// CIVITAS/CORE: SQLSTATE codes of PostgreSQL.
++	private static final String UNIQUE_VIOLATION = "23505";
++	private static final String DUPLICATE_SCHEMA = "42P06";
++	private static final String INVALID_SCHEMA_NAME = "3F000";
++	private static final String UNDEFINED_TABLE = "42P01";
++
++	// The schema or its migration history does not exist.
++	private static boolean isMissing(Throwable e) {
++		return e instanceof PgException pg
++				&& (INVALID_SCHEMA_NAME.equals(pg.getSqlState()) || UNDEFINED_TABLE.equals(pg.getSqlState()));
++	}
++
++	// CIVITAS/CORE, schema mode: a tenant schema that is ready, with its last migration.
++	private record TenantSchema(String name, String version) {
++	}
++
++	private static final class MissingTenantSchema extends RuntimeException {
++		private static final long serialVersionUID = 1L;
++		final transient TenantSchema schema;
++
++		MissingTenantSchema(TenantSchema schema) {
++			super("tenant schema " + schema.name() + " is missing or not migrated", null, false, false);
++			this.schema = schema;
++		}
++	}
++
++	// CIVITAS/CORE, schema mode: the schema of a tenant, created and migrated on the first access, read or write.
++	// A schema with the migrations of the default tenant needs no Flyway run: the start of Scorpio stays fast
++	// with many tenants.
++	private Uni<TenantSchema> tenantSchema(String tenant) {
++		TenantSchema schema = tenantSchemas.get(tenant);
++		if (schema != null) {
++			return Uni.createFrom().item(schema);
++		}
++		return tenantCreations.computeIfAbsent(tenant,
++				t -> findSchemaNameByTenantId(t)
++						.onItem().transformToUni(found -> isCurrent(found).onItem().transformToUni(
++								current -> current ? Uni.createFrom().item(found) : createDataSourceForTenantId(t, true)))
++						.onItem().transformToUni(this::lastMigration).onItem().invoke(ready -> tenantSchemas.put(t, ready))
++						.onTermination().invoke(() -> tenantCreations.remove(t)).memoize().indefinitely());
++	}
++
++	// The last migration of a ready tenant schema: each use checks that the schema still has it.
++	private Uni<TenantSchema> lastMigration(String schema) {
++		return pgClient.preparedQuery("SELECT max(version) FROM " + CivitasTenantSchema.requireSafe(schema)
++				+ ".flyway_schema_history WHERE success").execute().onItem()
++				.transform(rows -> new TenantSchema(schema, rows.iterator().next().getString(0)));
++	}
++
++	// True when the tenant schema has the last successful migration of the default tenant.
++	private Uni<Boolean> isCurrent(String schema) {
++		String history = CivitasTenantSchema.requireSafe(schema) + ".flyway_schema_history";
++		return pgClient.preparedQuery("SELECT to_regclass($1) IS NOT NULL").execute(Tuple.of(history)).onItem()
++				.transformToUni(rows -> !rows.iterator().next().getBoolean(0) ? Uni.createFrom().item(false)
++						: pgClient.preparedQuery("SELECT (SELECT max(version) FROM public.flyway_schema_history WHERE success)"
++								+ " = (SELECT max(version) FROM " + history + " WHERE success)").execute().onItem()
++								.transform(result -> Boolean.TRUE.equals(result.iterator().next().getBoolean(0))));
++	}
++
+ 	private Uni<PgPool> getTenant(String tenant, boolean createDB) {
+ 		return determineTargetDataSource(tenant, createDB).onItem().transform(Unchecked.function(finalDataBase -> {
+ 			PoolOptions options = new PoolOptions();
+@@ -239,9 +385,15 @@ public class ConnectionManager {
+ 	}
+ 
+ 	private Uni<String> createDataSourceForTenantId(String tenantidvalue, boolean createDB) {
+-		return findDataBaseNameByTenantId(tenantidvalue, createDB).onItem()
++		Uni<String> name = findDataBaseNameByTenantId(tenantidvalue, createDB);
++		if (schemaMode) {
++			// CIVITAS/CORE: Flyway blocks; never on the event loop.
++			name = name.emitOn(Infrastructure.getDefaultWorkerPool());
++		}
++		return name.onItem()
+ 				.transform(Unchecked.function(tenantDatabaseName -> {
+-					String tenantJdbcURL = DBUtil.databaseURLFromPostgresJdbcUrl(jdbcBaseUrl, tenantDatabaseName);
++					String tenantJdbcURL = schemaMode ? CivitasTenantSchema.jdbcUrl(jdbcBaseUrl, tenantDatabaseName)
++							: DBUtil.databaseURLFromPostgresJdbcUrl(jdbcBaseUrl, tenantDatabaseName);
+ 					AgroalDataSourceConfigurationSupplier configuration = new AgroalDataSourceConfigurationSupplier()
+ 							.dataSourceImplementation(DataSourceImplementation.AGROAL).metricsEnabled(false)
+ 							.connectionPoolConfiguration(
+@@ -251,6 +403,21 @@ public class ConnectionManager {
+ 													.principal(new NamePrincipal(username))
+ 													.credential(new SimplePassword(password))));
+ 					AgroalDataSource agroaldataSource = AgroalDataSource.from(configuration);
++					if (schemaMode) {
++						// CIVITAS/CORE: fail closed. The search_path of a tenant ends with "public", so an object
++						// that is missing in the tenant schema would resolve to the default tenant. The data source
++						// serves only the migration.
++						try {
++							if (!flywayMigrate(agroaldataSource, tenantDatabaseName)
++									|| !CivitasTenantSchema.isComplete(agroaldataSource, tenantDatabaseName, logger)) {
++								throw new ResponseException(ErrorType.InternalError,
++										"the schema of tenant " + tenantidvalue + " is not ready");
++							}
++						} finally {
++							agroaldataSource.close();
++						}
++						return tenantDatabaseName;
++					}
+ 					flywayMigrate(agroaldataSource);
+ 
+ 					// Uni.createFrom().item(() -> {
+@@ -274,6 +441,9 @@ public class ConnectionManager {
+ 	}
+ 
+ 	public Uni<String> findDataBaseNameByTenantId(String tenant, boolean create) {
++		if (schemaMode) {
++			return findSchemaNameByTenantId(tenant);
++		}
+ 		String databasename = "ngb" + tenant.hashCode();
+ 		String databasenameWithoutHash = "ngb" + tenant;
+ 		return pgClient.preparedQuery("SELECT datname FROM pg_database where datname = $1 OR datname = $2")
+@@ -301,6 +471,30 @@ public class ConnectionManager {
+ 				});
+ 	}
+ 
++	// CIVITAS/CORE: the schema of a tenant, created on the first access. The gateway sets the tenant, so a client
++	// cannot create schemas at will. The table "tenant" of the default tenant keeps the schema name in the column
++	// database_name.
++	private Uni<String> findSchemaNameByTenantId(String tenant) {
++		String schema = CivitasTenantSchema.schemaName(tenant);
++		return pgClient.preparedQuery("SELECT nspname FROM pg_namespace WHERE nspname = $1").execute(Tuple.of(schema))
++				.onItem().transformToUni(rows -> {
++					if (rows.size() != 0) {
++						return Uni.createFrom().item(schema);
++					}
++					// Another instance of Scorpio can create the same schema at the same time.
++					return pgClient.preparedQuery(CivitasTenantSchema.createSchemaSql(schema)).execute().onItem()
++							.ignore().andContinueWithNull().onFailure(ConnectionManager::isDuplicateSchema)
++							.recoverWithNull().onItem()
++							.transformToUni(t -> storeTenantdata(tenant, schema).onItem().transform(t2 -> schema));
++				});
++	}
++
++	// The schema exists (a parallel create can fail on the unique index of pg_namespace).
++	private static boolean isDuplicateSchema(Throwable e) {
++		return e instanceof PgException pg
++				&& (UNIQUE_VIOLATION.equals(pg.getSqlState()) || DUPLICATE_SCHEMA.equals(pg.getSqlState()));
++	}
++
+ 	private Uni<Void> storeTenantdata(String tenantidvalue, String databasename) {
+ 		return pgClient.preparedQuery(
+ 				"INSERT INTO tenant (tenant_id, database_name) VALUES ($1, $2) ON CONFLICT(tenant_id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id")
+@@ -329,4 +523,29 @@ public class ConnectionManager {
+ 		return true;
+ 	}
+ 
++	// CIVITAS/CORE: the migrations of Scorpio, in the schema of a tenant. Same configuration as the default
++	// tenant; the resource provider replaces "public." with the schema. Each schema has its own history table.
++	public Boolean flywayMigrate(DataSource tenantDataSource, String schema) {
++		FlywayContainerProducer flywayProducer = Arc.container().instance(FlywayContainerProducer.class).get();
++		FlywayContainer flywayContainer = flywayProducer.createFlyway(tenantDataSource, "<default>", true, true);
++		Configuration base = flywayContainer.getFlyway().getConfiguration();
++		Flyway flyway = Flyway.configure(base.getClassLoader()).configuration(base).schemas(schema)
++				.defaultSchema(schema).createSchemas(false)
++				.resourceProvider(CivitasTenantSchema.rewritingResourceProvider(base.getResourceProvider(), schema))
++				.load();
++		try {
++			flyway.migrate();
++		} catch (Exception e) {
++			logger.warn("failed to migrate tenant schema " + schema + ", attempting repair", e);
++			try {
++				flyway.repair();
++				flyway.migrate();
++			} catch (Exception e1) {
++				logger.error("repair failed", e1);
++				return false;
++			}
++		}
++		return true;
++	}
++
+ }
+diff --git a/Commons/src/test/java/eu/neclab/ngsildbroker/commons/storage/CivitasTenantSchemaTest.java b/Commons/src/test/java/eu/neclab/ngsildbroker/commons/storage/CivitasTenantSchemaTest.java
+new file mode 100644
+index 0000000..b4765d9
+--- /dev/null
++++ b/Commons/src/test/java/eu/neclab/ngsildbroker/commons/storage/CivitasTenantSchemaTest.java
+@@ -0,0 +1,147 @@
++package eu.neclab.ngsildbroker.commons.storage;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertNotEquals;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++import java.io.IOException;
++import java.io.Reader;
++import java.io.StringReader;
++import java.util.Collection;
++import java.util.List;
++
++import org.flywaydb.core.api.ResourceProvider;
++import org.flywaydb.core.api.resource.LoadableResource;
++import org.junit.jupiter.api.Test;
++
++/** CIVITAS/CORE: plain unit tests of the schema mode (no database). */
++class CivitasTenantSchemaTest {
++
++	private static final String SCHEMA = CivitasTenantSchema.schemaName("city-a");
++
++	@Test
++	void modeIsDatabaseByDefault() {
++		assertFalse(CivitasTenantSchema.isSchemaMode(null));
++		assertFalse(CivitasTenantSchema.isSchemaMode(""));
++		assertFalse(CivitasTenantSchema.isSchemaMode("database"));
++		assertTrue(CivitasTenantSchema.isSchemaMode("schema"));
++		assertTrue(CivitasTenantSchema.isSchemaMode(" SCHEMA "));
++	}
++
++	@Test
++	void unknownModeStopsTheStart() {
++		assertThrows(IllegalArgumentException.class, () -> CivitasTenantSchema.isSchemaMode("schemas"));
++	}
++
++	@Test
++	void schemaNameIsStableSafeAndShort() {
++		assertEquals(SCHEMA, CivitasTenantSchema.schemaName("city-a"));
++		assertTrue(SCHEMA.matches("ngb_[0-9a-f]{32}"), SCHEMA);
++		assertTrue(SCHEMA.length() <= 63);
++		assertTrue(CivitasTenantSchema.schemaName("x\"; DROP SCHEMA public; --").matches("ngb_[0-9a-f]{32}"));
++	}
++
++	@Test
++	void tenantsWithTheSameHashCodeGetDifferentSchemas() {
++		assertEquals("Aa".hashCode(), "BB".hashCode());
++		assertNotEquals(CivitasTenantSchema.schemaName("Aa"), CivitasTenantSchema.schemaName("BB"));
++	}
++
++	@Test
++	void searchPathPutsTheTenantFirst() {
++		assertEquals(SCHEMA + ",public", CivitasTenantSchema.searchPath(SCHEMA));
++		assertThrows(IllegalArgumentException.class, () -> CivitasTenantSchema.searchPath("public"));
++		assertThrows(IllegalArgumentException.class, () -> CivitasTenantSchema.createSchemaSql("x; DROP"));
++	}
++
++	@Test
++	void useSchemaChecksTheSchemaAndSetsTheSearchPath() {
++		assertEquals("SELECT EXISTS (SELECT 1 FROM " + SCHEMA + ".flyway_schema_history WHERE success AND version ="
++				+ " '20250913.1'), set_config('search_path', '" + SCHEMA + ",public', false)",
++				CivitasTenantSchema.useSchemaSql(SCHEMA, "20250913.1"));
++		assertEquals("20231030", CivitasTenantSchema.requireVersion("20231030"));
++		assertThrows(IllegalArgumentException.class, () -> CivitasTenantSchema.useSchemaSql("x'); DROP", "1"));
++		assertThrows(IllegalArgumentException.class, () -> CivitasTenantSchema.useSchemaSql(SCHEMA, "1'); DROP"));
++		assertThrows(IllegalArgumentException.class, () -> CivitasTenantSchema.requireVersion(null));
++	}
++
++	@Test
++	void jdbcUrlKeepsTheDefaultDatabase() {
++		assertEquals("jdbc:postgresql://db:5432/ngb?ApplicationName=scorpio&currentSchema=" + SCHEMA + "%2Cpublic",
++				CivitasTenantSchema.jdbcUrl("jdbc:postgresql://db:5432/ngb?ApplicationName=scorpio", SCHEMA));
++		assertEquals("jdbc:postgresql://db:5432/ngb?currentSchema=" + SCHEMA + "%2Cpublic",
++				CivitasTenantSchema.jdbcUrl("jdbc:postgresql://db:5432/ngb", SCHEMA));
++	}
++
++	@Test
++	void migrationNamesTheTenantSchemaInsteadOfPublic() {
++		String sql = "CREATE OR REPLACE FUNCTION public.merge_attrib() ...; INSERT INTO PUBLIC.ENTITY "
++				+ "SELECT * FROM Public.contexts; SELECT ST_AsGeoJSON(geom) FROM republic.x; -- public schema";
++		assertEquals("CREATE OR REPLACE FUNCTION " + SCHEMA + ".merge_attrib() ...; INSERT INTO " + SCHEMA
++				+ ".ENTITY SELECT * FROM " + SCHEMA + ".contexts; SELECT ST_AsGeoJSON(geom) FROM republic.x; "
++				+ "-- public schema", CivitasTenantSchema.rewriteMigration(sql, SCHEMA));
++	}
++
++	@Test
++	void resourceProviderRewritesEveryMigration() throws IOException {
++		LoadableResource migration = new LoadableResource() {
++			@Override
++			public Reader read() {
++				return new StringReader("CREATE TABLE public.entity (id text);");
++			}
++
++			@Override
++			public String getAbsolutePath() {
++				return "db/migration/V1__entity.sql";
++			}
++
++			@Override
++			public String getAbsolutePathOnDisk() {
++				return null;
++			}
++
++			@Override
++			public String getFilename() {
++				return "V1__entity.sql";
++			}
++
++			@Override
++			public String getRelativePath() {
++				return "V1__entity.sql";
++			}
++		};
++		ResourceProvider delegate = new ResourceProvider() {
++			@Override
++			public LoadableResource getResource(String name) {
++				return name.equals("V1__entity.sql") ? migration : null;
++			}
++
++			@Override
++			public Collection<LoadableResource> getResources(String prefix, String[] suffixes) {
++				return List.of(migration);
++			}
++		};
++		ResourceProvider provider = CivitasTenantSchema.rewritingResourceProvider(delegate, SCHEMA);
++
++		Collection<LoadableResource> resources = provider.getResources("V", new String[] { ".sql" });
++		assertEquals(1, resources.size());
++		LoadableResource rewritten = resources.iterator().next();
++		assertEquals("V1__entity.sql", rewritten.getFilename());
++		assertEquals("CREATE TABLE " + SCHEMA + ".entity (id text);", readAll(rewritten.read()));
++		assertEquals("CREATE TABLE " + SCHEMA + ".entity (id text);",
++				readAll(provider.getResource("V1__entity.sql").read()));
++		assertEquals(null, provider.getResource("V2__other.sql"));
++	}
++
++	private static String readAll(Reader reader) throws IOException {
++		StringBuilder result = new StringBuilder();
++		char[] buffer = new char[256];
++		int count;
++		while ((count = reader.read(buffer)) != -1) {
++			result.append(buffer, 0, count);
++		}
++		return result.toString();
++	}
++}

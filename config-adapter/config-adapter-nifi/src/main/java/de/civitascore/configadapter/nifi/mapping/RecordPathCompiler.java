@@ -351,7 +351,7 @@ public class RecordPathCompiler {
    * @param text the raw text
    * @return the quoted, escaped RecordPath literal
    */
-  private static String quote(String text) {
+  static String quote(String text) {
     return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'";
   }
 

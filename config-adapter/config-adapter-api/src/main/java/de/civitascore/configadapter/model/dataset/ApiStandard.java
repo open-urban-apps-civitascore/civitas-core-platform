@@ -16,5 +16,6 @@ package de.civitascore.configadapter.model.dataset;
 public enum ApiStandard {
   OWS,
   STA,
+  NGSI_LD,
   CUSTOM
 }

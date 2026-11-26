@@ -123,6 +123,10 @@ export const NODE_FLOW_DECLARATIONS: Readonly<Record<PipelineNodeType, NodeFlowD
     role: 'sink',
     acceptedInputs: () => ['RECORDS'],
   },
+  [PIPELINE_NODE_TYPES.NgsiLd]: {
+    role: 'sink',
+    acceptedInputs: () => ['RECORDS'],
+  },
 }
 
 /** Whether the offered form can feed a consumer with the given accepted forms (incl. coercion). */

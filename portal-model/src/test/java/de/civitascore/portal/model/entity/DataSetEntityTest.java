@@ -40,6 +40,7 @@ class DataSetEntityTest {
       dataSet.setServiceId("service-1");
       dataSet.setPublicUrl("http://public.example.com");
       dataSet.setPipelineIds(List.of("pipeline-1", "pipeline-2"));
+      dataSet.setReleasedNgsiLdSlug("ngsi-ld");
 
       NamedApi traffic = new NamedApi();
       traffic.setName("Traffic Sensor Readings");
@@ -63,6 +64,9 @@ class DataSetEntityTest {
       // Data-holding sink references survive an unrelease.
       assertThat(dataSet.getProjectId()).isEqualTo("project-1");
       assertThat(dataSet.getFrostBaseUrl()).isEqualTo("http://frost.example.com");
+      assertThat(dataSet.getReleasedNgsiLdSlug())
+          .as("the next release compares the slug of the last one")
+          .isEqualTo("ngsi-ld");
       assertThat(dataSet.getNamedApis())
           .as("named-API entries are preserved on unrelease")
           .hasSize(2);

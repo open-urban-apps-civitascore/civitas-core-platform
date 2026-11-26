@@ -21,6 +21,8 @@ import {
   cardinalityForStorage,
   GEOMETRY_TYPES,
   PROPERTY_CARDINALITY_VALUES,
+  STRING_FORMATS,
+  type StringFormat,
 } from '../../constants/attributeTypes'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
@@ -32,6 +34,8 @@ import { SortableAttributeBody } from './SortableAttributeBody'
 const ATTRIBUTE_COLUMN_COUNT = 6
 // A click on the handle does not start a drag.
 const DRAG_ACTIVATION_DISTANCE_PX = 8
+// The value of the format dropdown for "no format"; the select needs a non-empty value.
+const NO_FORMAT = 'none'
 
 interface AttributeManagerProps {
   nodeId: string
@@ -47,6 +51,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
   const { isReadOnly } = useReadOnly()
   const t = useTranslations('datastructureEditor.inspector.attributes')
   const tValidation = useTranslations('datastructureEditor.nameValidation')
+  const tFormat = useTranslations('datastructureEditor.attributeFormat')
 
   const { updateNode } = useActiveDiagram()
 
@@ -145,11 +150,29 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
     return { ...attribute.meta, gisInfo: { ...attribute.meta?.gisInfo, crs } }
   }
 
+  // Only a String value carries a format the editor sets, so another type clears it.
   const handleTypeChange = (e: string, attribute: Attribute) =>
     updateAttribute(attribute.id, {
       type: e as PrimitiveType | GeometryType,
       meta: getMetaForTypeChange(attribute, e),
+      ...(e === 'String' ? {} : { format: undefined }),
     })
+
+  // Options for the format dropdown of a String attribute. A stored format outside the list (e.g.
+  // `email` from an imported model) stays visible as an extra option, like an unusual cardinality.
+  const getFormatOptions = (format?: string): SelectOption<string>[] => {
+    const options: SelectOption<string>[] = [
+      { value: NO_FORMAT, label: tFormat('none') },
+      ...STRING_FORMATS.map(value => ({ value, label: tFormat(value) })),
+    ]
+    if (format && !STRING_FORMATS.includes(format as StringFormat)) {
+      options.push({ value: format, label: format })
+    }
+    return options
+  }
+
+  const handleFormatChange = (e: string, attributeId: string) =>
+    updateAttribute(attributeId, { format: e === NO_FORMAT ? undefined : e })
 
   const handleCrsChange = (e: string, attributeId: string) => {
     if (!isFirstGeomAttr(attributeId)) return
@@ -277,6 +300,27 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
                   </TableRow>
                 )}
 
+                {attribute.type === 'String' && (
+                  <TableRow className="border-0 hover:bg-transparent">
+                    <TableCell colSpan={ATTRIBUTE_COLUMN_COUNT} className="px-1 pt-0 pb-1">
+                      <div className="flex items-center gap-2">
+                        <label htmlFor={`format-${attribute.id}`} className="text-muted-foreground">
+                          {tFormat('label')}
+                        </label>
+                        <BasicSelect
+                          id={`format-${attribute.id}`}
+                          options={getFormatOptions(attribute.format)}
+                          onValueChange={value => handleFormatChange(value, attribute.id)}
+                          value={attribute.format ?? NO_FORMAT}
+                          disabled={isReadOnly}
+                          size="sm"
+                          triggerClassName="w-full px-2 text-xs"
+                        />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )}
+
                 {(isDefaultValueVisible || isStaticVisible) && (
                   <TableRow className="border-0 hover:bg-transparent">
                     <TableCell colSpan={ATTRIBUTE_COLUMN_COUNT} className="space-y-1 px-1 pt-0 pb-1">
@@ -308,7 +352,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
                 )}
               </>
             )
-            // One body per attribute: a geometry attribute moves with its CRS row.
+            // One body per attribute: an attribute moves with its CRS or format row.
             return isReadOnly ? (
               <TableBody key={attribute.id}>{rows()}</TableBody>
             ) : (

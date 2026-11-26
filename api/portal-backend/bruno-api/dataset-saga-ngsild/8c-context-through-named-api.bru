@@ -1,0 +1,26 @@
+meta {
+  name: 8c. The @context of P through its named API
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{ngsildCtxWeather}}
+  body: none
+  auth: none
+}
+
+tests {
+  test("@context through the named API, anonymous on open data (AC-3)", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("@context is JSON-LD and private", function() {
+    expect(res.getHeader('content-type')).to.include('application/ld+json');
+    expect(res.getHeader('cache-control')).to.include('private');
+  });
+}
+
+docs {
+  The gateway serves the @context of the Dataset from the context backend below the named API.
+}

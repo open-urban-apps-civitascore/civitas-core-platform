@@ -97,6 +97,7 @@ bruno-api/
 │   ├── 11-unrelease / 12-unstage # Reverse lifecycle
 │   └── 13..17-cleanup-*.bru     # Delete all created entities
 ├── dataset-saga-http/           # End-to-end test of HTTP/REST Pipelines (CI stack only)
+├── dataset-saga-ngsild/         # End-to-end test of NGSI-LD Data storages (CI stack only)
 ├── zz-teardown/                 # Delete setup entities
 ├── environments/
 │   └── local-direct.bru         # localhost:8089 (direct, no gateway)
@@ -172,11 +173,18 @@ Uses Docker Compose service names to reach containers within the CI network.
 | `username`     | `dev@civitas.local`                |
 | `password`     | `dev123`                           |
 | `wiremockUrl`  | `http://wiremock:8080`            |
+| `scorpioUrl`   | `http://civitas-scorpio:9090`     |
+| `ngsildContextsReadUrl` | `http://civitas-ngsild-contexts:8080` |
 
 `dataset-saga-http` needs `wiremockUrl`, the WireMock of the CI stack, which both the Bruno runner
 and NiFi reach. The folder registers the responses of its API calls through the WireMock admin API
 and removes them at the end, so a new test case changes only Bruno files. The local environments
 have no WireMock.
+
+`dataset-saga-ngsild` needs the NGSI-LD services of the CI stack (`API_TEST_NGSILD=true`): Scorpio,
+read directly at `scorpioUrl` with the header `NGSILD-Tenant`, and the read listener of the context
+backend at `ngsildContextsReadUrl`. Its Pipelines read WireMock like `dataset-saga-http`, and
+WireMock, under the alias `hook.example.test`, receives the NGSI-LD notifications.
 
 Authentication is handled automatically via OAuth2 password grant (configured in `collection.bru`).
 

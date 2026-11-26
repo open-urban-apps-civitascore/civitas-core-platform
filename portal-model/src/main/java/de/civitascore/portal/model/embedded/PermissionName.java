@@ -61,6 +61,10 @@ public enum PermissionName implements GrantedAuthority {
   DATASET_PAYLOAD_UPDATE(PermissionType.DATA, PermissionCategory.DATA, PermissionSource.INTERNAL),
   DATASET_PAYLOAD_DELETE(PermissionType.DATA, PermissionCategory.DATA, PermissionSource.INTERNAL),
 
+  // Sees and deletes every client subscription of a dataset's NGSI-LD API, not only the own ones.
+  DATASET_SUBSCRIPTION_MANAGE(
+      PermissionType.DATA, PermissionCategory.DATA, PermissionSource.INTERNAL),
+
   DATASET_DASHBOARD_READ(
       PermissionType.DATA, PermissionCategory.DATA, PermissionSource.DATASET_DASHBOARD),
   DATASET_DASHBOARD_WRITE(

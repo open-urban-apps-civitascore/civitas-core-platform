@@ -22,6 +22,9 @@ public final class SagaHandlerRegistry {
 
   private final Map<String, SagaCommandHandler> handlers = new ConcurrentHashMap<>();
 
+  /** Adapters whose handler the configuration switched off on purpose (H-8). */
+  private final Set<String> disabledAdapters = ConcurrentHashMap.newKeySet();
+
   /**
    * Registers a handler. Uses {@link SagaCommandHandler#adapter()} as the key.
    *
@@ -56,6 +59,20 @@ public final class SagaHandlerRegistry {
    */
   public SagaCommandHandler findHandler(String adapterName) {
     return handlers.get(adapterName);
+  }
+
+  /**
+   * Records that the configuration switched off the adapter on purpose: its handler threw {@code
+   * AdapterDisabledException} at start. Only such an adapter lets a step with {@code
+   * skipWithoutHandler} skip; a handler that failed to start for another reason is not recorded.
+   */
+  public void markDisabled(String adapterName) {
+    disabledAdapters.add(adapterName);
+  }
+
+  /** Whether the adapter was switched off on purpose (see {@link #markDisabled}). */
+  public boolean isDisabled(String adapterName) {
+    return disabledAdapters.contains(adapterName);
   }
 
   /** Returns the set of registered adapter names. */

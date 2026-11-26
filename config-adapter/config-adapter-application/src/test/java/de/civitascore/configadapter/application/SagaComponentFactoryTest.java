@@ -9,11 +9,18 @@
  */
 package de.civitascore.configadapter.application;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.civitascore.configadapter.adapter.AdapterDisabledException;
 import de.civitascore.configadapter.configuration.AppConfig;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.util.List;
 import java.util.Map;
 import org.apache.commons.configuration2.MapConfiguration;
 import org.junit.jupiter.api.DisplayName;
@@ -97,5 +104,53 @@ class SagaComponentFactoryTest {
           ex.getMessage().contains(ex.getCause().getMessage()),
           "wrapper must surface the real cause, but was: " + ex.getMessage());
     }
+
+    @Test
+    @DisplayName("Should log a switched-off saga handler at INFO, without a stack trace (AC-1)")
+    void disabledHandler_loggedAtInfoWithoutStackTrace() {
+      AppConfig config =
+          configWith(
+              Map.of(
+                  "orchestrator.engine", "flowable",
+                  "kafka.bootstrap.servers", "localhost:9092"));
+      // slf4j-simple writes to the current System.err.
+      PrintStream original = System.err;
+      ByteArrayOutputStream captured = new ByteArrayOutputStream();
+      System.setErr(new PrintStream(captured, true, UTF_8));
+      try {
+        assertThrows(IllegalStateException.class, () -> factory.create(config));
+      } finally {
+        System.setErr(original);
+      }
+
+      String log = captured.toString(UTF_8);
+      List<String> lines =
+          log.lines()
+              .filter(line -> line.contains(TestDisabledSagaHandler.class.getSimpleName()))
+              .toList();
+      assertEquals(1, lines.size(), log);
+      assertTrue(lines.get(0).contains(" INFO "), lines.get(0));
+      assertTrue(lines.get(0).contains("not registered: " + TestDisabledSagaHandler.REASON));
+      assertFalse(log.contains(AdapterDisabledException.class.getName()), "no stack trace");
+    }
+  }
+
+  /** H-8: only a handler switched off on purpose is recorded as disabled. */
+  @Test
+  void discoverySeparatesDisabledFromFailedHandlers() {
+    AppConfig config =
+        configWith(
+            Map.of(
+                "orchestrator.engine", "flowable",
+                "kafka.bootstrap.servers", "localhost:9092"));
+
+    SagaComponentFactory.DiscoveredHandlers discovered = factory.discoverSagaHandlers(config);
+
+    assertTrue(discovered.disabledAdapters().contains("test-disabled"));
+    assertFalse(discovered.handlers().containsKey("test-disabled"));
+    // frost and apisix fail to start without their configuration: not "disabled", so their steps
+    // fail instead of being skipped.
+    assertFalse(discovered.disabledAdapters().contains("frost"));
+    assertFalse(discovered.disabledAdapters().contains("apisix"));
   }
 }

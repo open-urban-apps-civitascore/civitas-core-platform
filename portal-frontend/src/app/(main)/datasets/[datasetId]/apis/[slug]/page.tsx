@@ -12,6 +12,7 @@ interface ApiDetailPageProps {
 const inferApiType = (standard: string): ApiTypeQuery | undefined => {
   if (standard === API_STANDARDS.STA) return API_TYPE_QUERY.SENSORTHINGS
   if (standard === API_STANDARDS.OWS) return API_TYPE_QUERY.OWS
+  if (standard === API_STANDARDS.NGSI_LD) return API_TYPE_QUERY.NGSI_LD
   return undefined
 }
 

@@ -27,6 +27,8 @@ import de.civitascore.configadapter.util.PayloadConverter;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -1068,6 +1070,7 @@ class ApisixSagaHandlerTest {
         server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
+        server.enqueue(new MockResponse.Builder().code(200).build());
 
         Map<String, Object> payload = new HashMap<>();
         payload.put("routeIds", Map.of("traffic", "rid-traffic", "weather", "rid-weather"));
@@ -1079,14 +1082,16 @@ class ApisixSagaHandlerTest {
         SagaCommandResult result = handler.handle(command);
 
         assertEquals("STEP_COMPLETED", result.type());
-        // Two slug routes + both per-dataset upstreams (FROST + map server). The DELETE payload
-        // carries no standard, so both upstreams are torn down (404-tolerant for the absent one).
-        assertEquals(4, server.getRequestCount());
+        // Two slug routes + all three per-dataset upstreams (FROST, map server, NGSI-LD gateway).
+        // The DELETE payload carries no standard, so every upstream is torn down (404-tolerant for
+        // the absent ones).
+        assertEquals(5, server.getRequestCount());
         List<String> paths = recordedPaths();
         assertTrue(paths.contains("/apisix/admin/routes/rid-traffic"));
         assertTrue(paths.contains("/apisix/admin/routes/rid-weather"));
         assertTrue(paths.contains("/apisix/admin/upstreams/ds-001"));
         assertTrue(paths.contains("/apisix/admin/upstreams/ds-001-ows"));
+        assertTrue(paths.contains("/apisix/admin/upstreams/ds-001-ngsild"));
       }
     }
 
@@ -1096,6 +1101,7 @@ class ApisixSagaHandlerTest {
       try (ApisixSagaHandler handler = createHandler()) {
         // First delete is an already-gone route (404), the remaining route + upstreams are present.
         server.enqueue(new MockResponse.Builder().code(404).body("Key not found").build());
+        server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
@@ -1116,8 +1122,8 @@ class ApisixSagaHandlerTest {
 
         // Idempotent: a 404 on one slug route must not abort the per-slug teardown.
         assertEquals("STEP_COMPLETED", result.type());
-        // Two slug routes + both per-dataset upstreams (FROST + map server).
-        assertEquals(4, server.getRequestCount());
+        // Two slug routes + all three per-dataset upstreams (FROST, map server, NGSI-LD gateway).
+        assertEquals(5, server.getRequestCount());
       }
     }
 
@@ -1127,7 +1133,7 @@ class ApisixSagaHandlerTest {
             + " STEP_FAILED); state drift is surfaced via WARN log, not a failure")
     void shouldCompleteWhenNoTargetRoutesExist() {
       try (ApisixSagaHandler handler = createHandler()) {
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
           server.enqueue(new MockResponse.Builder().code(404).body("Key not found").build());
         }
 
@@ -1152,9 +1158,9 @@ class ApisixSagaHandlerTest {
         // (Hardening this to fail on drift is a separate operational-policy decision; see the
         // DELETE-tolerance discussion in the handler.)
         assertEquals("STEP_COMPLETED", result.type());
-        // Two slug routes + both per-dataset upstreams (FROST + map server) — all 404, all
-        // tolerated.
-        assertEquals(4, server.getRequestCount());
+        // Two slug routes + all three per-dataset upstreams (FROST, map server, NGSI-LD gateway) —
+        // all 404, all tolerated.
+        assertEquals(5, server.getRequestCount());
       }
     }
 
@@ -1170,6 +1176,7 @@ class ApisixSagaHandlerTest {
         server.enqueue(staleRouteReferenceResponse()); // ds-001 upstream attempt 1
         server.enqueue(new MockResponse.Builder().code(200).build()); // ds-001 upstream attempt 2
         server.enqueue(new MockResponse.Builder().code(200).build()); // ds-001-ows upstream
+        server.enqueue(new MockResponse.Builder().code(200).build()); // ds-001-ngsild upstream
 
         Map<String, Object> payload = new HashMap<>();
         payload.put("routeIds", Map.of("things", "rid-things"));
@@ -1187,8 +1194,9 @@ class ApisixSagaHandlerTest {
                     payload));
 
         assertEquals("STEP_COMPLETED", result.type());
-        // 1 route + 2 upstream attempts for ds-001 (one rejected, one accepted) + 1 for ds-001-ows.
-        assertEquals(4, server.getRequestCount());
+        // 1 route + 2 upstream attempts for ds-001 (one rejected, one accepted) + 1 for ds-001-ows
+        // + 1 for ds-001-ngsild.
+        assertEquals(5, server.getRequestCount());
       }
     }
 
@@ -1263,6 +1271,7 @@ class ApisixSagaHandlerTest {
         server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
+        server.enqueue(new MockResponse.Builder().code(200).build());
 
         Map<String, String> routeIds = new HashMap<>();
         routeIds.put("traffic", "rid-traffic");
@@ -1283,13 +1292,14 @@ class ApisixSagaHandlerTest {
                     payload));
 
         assertEquals("STEP_COMPLETED", result.type());
-        // Only the valid 'traffic' route + both per-dataset upstreams are deleted; the null-valued
-        // 'weather' entry is dropped rather than NPE-ing or aborting the step.
-        assertEquals(3, server.getRequestCount());
+        // Only the valid 'traffic' route + all three per-dataset upstreams are deleted; the
+        // null-valued 'weather' entry is dropped rather than NPE-ing or aborting the step.
+        assertEquals(4, server.getRequestCount());
         List<String> paths = recordedPaths();
         assertTrue(paths.contains("/apisix/admin/routes/rid-traffic"));
         assertTrue(paths.contains("/apisix/admin/upstreams/ds-001"));
         assertTrue(paths.contains("/apisix/admin/upstreams/ds-001-ows"));
+        assertTrue(paths.contains("/apisix/admin/upstreams/ds-001-ngsild"));
       }
     }
   }
@@ -1552,6 +1562,7 @@ class ApisixSagaHandlerTest {
         server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
+        server.enqueue(new MockResponse.Builder().code(200).build());
 
         Map<String, Object> payload = new HashMap<>();
         payload.put("routeIds", Map.of("traffic", "rid-traffic"));
@@ -1576,8 +1587,8 @@ class ApisixSagaHandlerTest {
                     payload));
 
         assertEquals("STEP_COMPLETED", result.type());
-        // Persisted route + derived route + both per-dataset upstreams (FROST + map server).
-        assertEquals(4, server.getRequestCount());
+        // Persisted route + derived route + all three per-dataset upstreams.
+        assertEquals(5, server.getRequestCount());
         List<String> paths = recordedPaths();
         assertTrue(paths.contains("/apisix/admin/routes/rid-traffic"));
         assertTrue(
@@ -2010,6 +2021,7 @@ class ApisixSagaHandlerTest {
         server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
+        server.enqueue(new MockResponse.Builder().code(200).build());
 
         SagaCommandMessage command =
             createCommand(
@@ -2028,6 +2040,7 @@ class ApisixSagaHandlerTest {
     @DisplayName("returns COMPENSATION_COMPLETED on compensate delete")
     void shouldReturnCompensationSuccessOnCompensateDelete() {
       try (ApisixSagaHandler handler = createHandler()) {
+        server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
         server.enqueue(new MockResponse.Builder().code(200).build());
@@ -2070,6 +2083,7 @@ class ApisixSagaHandlerTest {
         // A re-run delete (or a route the create step never finished provisioning) returns 404.
         // Deleting an already-absent resource has reached the desired end state, so the saga
         // compensation must succeed rather than fail and stall the rollback.
+        server.enqueue(new MockResponse.Builder().code(404).body("Key not found").build());
         server.enqueue(new MockResponse.Builder().code(404).body("Key not found").build());
         server.enqueue(new MockResponse.Builder().code(404).body("Key not found").build());
         server.enqueue(new MockResponse.Builder().code(404).body("Key not found").build());
@@ -2199,6 +2213,635 @@ class ApisixSagaHandlerTest {
   }
 
   @Nested
+  @DisplayName("NGSI_LD named API (NGSI-LD broker upstream with ngsi-ld-guard)")
+  class NgsiLdNamedApi {
+
+    private static final String DS = "3f6c2a1e-0000-4000-8000-000000000001";
+    private static final String BROKER = "http://civitas-scorpio:9090";
+
+    /** The route configuration of {@link #createNgsiLdCommand()}, shared with the plugin tests. */
+    private static final Path ROUTE_CONFIG_CONTRACT =
+        Path.of("..", "..", "apisix-plugins", "ngsi-ld-guard", "t", "route-config.json");
+
+    private static Map<String, Object> ngsiLdSink(String entityType) {
+      Map<String, Object> configuration = new HashMap<>();
+      configuration.put(
+          "element",
+          "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0");
+      configuration.put("entityType", entityType);
+      Map<String, Object> properties = new LinkedHashMap<>();
+      properties.put("id", Map.of("type", "string"));
+      properties.put("temperature", Map.of("type", "number", "description", "in C"));
+      properties.put("refDevice", Map.of("type", "string", "format", "uri"));
+      properties.put("location", Map.of("$ref", "https://geojson.org/schema/Point.json"));
+      return Map.of(
+          "type",
+          "NGSI_LD",
+          "configuration",
+          configuration,
+          "dataStructure",
+          Map.of("type", "object", "properties", properties, "required", List.of("temperature")),
+          "context",
+          Map.of("@context", List.of(Map.of(entityType, "https://example.org/" + entityType))));
+    }
+
+    private SagaCommandMessage createNgsiLdCommand(List<Map<String, Object>> datasinks) {
+      // A dataset with only NGSI-LD storage has no FROST project, so no upstreamUrl is sent.
+      Map<String, Object> payload = new HashMap<>();
+      payload.put("datasetId", DS);
+      payload.put("openDataAccess", false);
+      payload.put(
+          "namedApis",
+          List.of(
+              Map.of(
+                  "slug",
+                  "ctx",
+                  "standard",
+                  "NGSI_LD",
+                  "notificationAllowlist",
+                  List.of("https://*.stadt-x.de/"))));
+      payload.put("datasinks", datasinks);
+      return new SagaCommandMessage(
+          "EXECUTE_STEP", "msg-001", "saga-001", "create-route", "apisix", "CREATE_ROUTE", payload);
+    }
+
+    private SagaCommandMessage createNgsiLdCommand() {
+      return createNgsiLdCommand(List.of(ngsiLdSink("WeatherObserved")));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> headersOf(Map<String, Object> routeBody) {
+      return (Map<String, Object>) proxyRewriteOf(routeBody).get("headers");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> guardOf(Map<String, Object> routeBody) {
+      return (Map<String, Object>) pluginsOf(routeBody).get("ngsi-ld-guard");
+    }
+
+    private Map<String, Object> existingNgsiLdRoute(Map<String, Object> guard) {
+      Map<String, Object> value = new HashMap<>();
+      value.put("uris", List.of("/v1/datasets/" + DS + "/ctx", "/v1/datasets/" + DS + "/ctx/*"));
+      value.put("upstream_id", DS + "-ngsild");
+      value.put("labels", Map.of("civitas-named-api-standard", "NGSI_LD"));
+      Map<String, Object> proxyRewrite = new HashMap<>();
+      proxyRewrite.put(
+          "regex_uri",
+          List.of(
+              "^/v1/datasets/" + DS + "/ctx/ngsi-ld/(.*)$",
+              "/ngsi-ld/$1",
+              "^/v1/datasets/" + DS + "/ctx(/.*)?$",
+              "/not-found"));
+      proxyRewrite.put("headers", Map.of("set", Map.of("X-Foreign", "kept")));
+      Map<String, Object> plugins = new HashMap<>();
+      plugins.put("proxy-rewrite", proxyRewrite);
+      if (guard != null) {
+        plugins.put("ngsi-ld-guard", guard);
+      }
+      value.put("plugins", plugins);
+      return value;
+    }
+
+    private SagaCommandMessage routeCommand(
+        String type, String operation, Map<String, Object> extra) {
+      Map<String, Object> payload = new HashMap<>(extra);
+      payload.put("routeIds", Map.of("ctx", "rid-ctx"));
+      payload.put("serviceId", DS);
+      return new SagaCommandMessage(type, "m", "saga-001", "step", "apisix", operation, payload);
+    }
+
+    @Test
+    @DisplayName("creates the -ngsild upstream on the configured broker node")
+    void shouldCreateNgsiLdUpstream() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER + "/")) {
+        server.enqueue(created()); // ngsild upstream
+        server.enqueue(created()); // route
+
+        SagaCommandResult result = handler.handle(createNgsiLdCommand());
+
+        assertEquals("STEP_COMPLETED", result.type());
+        assertEquals(
+            Map.of("ctx", NamedApiHelper.derive(DS, "ctx")), result.resultData().get("routeIds"));
+        RecordedRequest upstream = takeRequest();
+        assertEquals("/apisix/admin/upstreams/" + DS + "-ngsild", upstream.getUrl().encodedPath());
+        Map<String, Object> upstreamBody = requestBodyAsMap(upstream);
+        assertEquals(Map.of("civitas-scorpio:9090", 1), upstreamBody.get("nodes"));
+        assertEquals("http", upstreamBody.get("scheme"));
+        assertEquals("roundrobin", upstreamBody.get("type"));
+        assertEquals(
+            "/apisix/admin/routes/" + NamedApiHelper.derive(DS, "ctx"),
+            takeRequest().getUrl().encodedPath());
+      }
+    }
+
+    @Test
+    @DisplayName("builds the route with labels, regex_uri and no credential")
+    void shouldBuildNgsiLdRouteBody() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        server.enqueue(created()); // ngsild upstream
+        server.enqueue(created()); // route
+
+        handler.handle(createNgsiLdCommand());
+
+        takeRequest(); // upstream
+        Map<String, Object> route = requestBodyAsMap(takeRequest());
+
+        assertEquals(
+            List.of("/v1/datasets/" + DS + "/ctx", "/v1/datasets/" + DS + "/ctx/*"),
+            route.get("uris"));
+        assertEquals(DS + "-ngsild", route.get("upstream_id"));
+        assertEquals("auth-plugin-default", route.get("plugin_config_id"));
+        assertNull(route.get("methods"), "all methods; OPA decides per request");
+        assertEquals(
+            Map.of(
+                "civitas-named-api-standard",
+                "NGSI_LD",
+                "civitas-ngsild-writes-enabled",
+                "false",
+                "civitas-ngsild-subscriptions-enabled",
+                "false"),
+            route.get("labels"));
+        assertEquals(
+            List.of(
+                "^/v1/datasets/" + DS + "/ctx/ngsi-ld/(.*)$",
+                "/ngsi-ld/$1",
+                "^/v1/datasets/" + DS + "/ctx(/.*)?$",
+                "/not-found"),
+            proxyRewriteOf(route).get("regex_uri"));
+        Map<String, Object> headers = headersOf(route);
+        assertEquals(
+            Map.of("NGSILD-Tenant", DS),
+            headers.get("set"),
+            "the broker tenant of the Dataset, also without the plugin; no FROST credential");
+        assertEquals(List.of("X-Allowed-Scope-Ids", "X-Allowed-Pool-Ids"), headers.get("remove"));
+        assertNull(pluginsOf(route).get("response-rewrite"), "no FROST/OWS response rewrite");
+      }
+    }
+
+    @Test
+    @DisplayName("writes the ngsi-ld-guard configuration of the shared contract file (C3)")
+    void shouldWriteGuardConfig() throws IOException {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        server.enqueue(created());
+        server.enqueue(created());
+
+        handler.handle(createNgsiLdCommand());
+
+        takeRequest();
+        Map<String, Object> guard = guardOf(requestBodyAsMap(takeRequest()));
+        // The plugin tests check the same file against the plugin schema (t/test_config.lua).
+        assertEquals(PayloadConverter.readMap(Files.readAllBytes(ROUTE_CONFIG_CONTRACT)), guard);
+      }
+    }
+
+    @Test
+    @DisplayName("fails (STEP_FAILED) without NGSI_LD data sink — never an unguarded route")
+    void shouldFailWithoutNgsiLdSink() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        SagaCommandResult result =
+            handler.handle(
+                createNgsiLdCommand(
+                    List.of(Map.of("type", "POSTGIS", "configuration", Map.of("t", "x")))));
+
+        assertEquals("STEP_FAILED", result.type());
+        assertTrue(result.error().contains("NGSI_LD data sink"));
+        assertEquals(0, server.getRequestCount());
+      }
+    }
+
+    @Test
+    @DisplayName("fails (STEP_FAILED) when an NGSI_LD sink carries no @context document (C13)")
+    void shouldFailWithoutContextDocument() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        Map<String, Object> sink = new HashMap<>(ngsiLdSink("WeatherObserved"));
+        sink.remove("context");
+
+        SagaCommandResult result = handler.handle(createNgsiLdCommand(List.of(sink)));
+
+        assertEquals("STEP_FAILED", result.type());
+        assertTrue(result.error().contains("@context"), result.error());
+        assertEquals(0, server.getRequestCount());
+      }
+    }
+
+    @Test
+    @DisplayName("fails (STEP_FAILED) when the dataset ID is no UUID: it is a context folder (C12)")
+    void shouldFailWhenDatasetIdIsNoUuid() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        SagaCommandMessage valid = createNgsiLdCommand();
+        Map<String, Object> payload = new HashMap<>(valid.payload());
+        payload.put("datasetId", "..");
+
+        SagaCommandResult result =
+            handler.handle(
+                new SagaCommandMessage(
+                    valid.type(),
+                    valid.messageId(),
+                    valid.sagaId(),
+                    valid.stepId(),
+                    valid.adapter(),
+                    valid.operation(),
+                    payload));
+
+        assertEquals("STEP_FAILED", result.type());
+        assertEquals(0, server.getRequestCount());
+      }
+    }
+
+    @Test
+    @DisplayName("fails (STEP_FAILED) before any gateway write when the broker URL is blank")
+    void shouldFailWhenBrokerUrlBlank() {
+      try (ApisixSagaHandler handler = createHandler()) {
+        SagaCommandResult result = handler.handle(createNgsiLdCommand());
+
+        assertEquals("STEP_FAILED", result.type());
+        assertTrue(
+            result.error().contains("apisix.ngsild.broker.url"),
+            "error should name the missing NGSI-LD broker configuration");
+        assertTrue(result.error().contains("apisix.ngsild.context.internal.base"));
+        assertEquals(0, server.getRequestCount());
+      }
+    }
+
+    @Test
+    @DisplayName("fails (STEP_FAILED) when the broker URL carries a path")
+    void shouldFailWhenBrokerUrlHasPath() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER + "/gw")) {
+        SagaCommandResult result = handler.handle(createNgsiLdCommand());
+
+        assertEquals("STEP_FAILED", result.type());
+        assertTrue(result.error().contains("apisix.ngsild.broker.url"));
+        assertEquals(0, server.getRequestCount());
+      }
+    }
+
+    @Test
+    @DisplayName("UPDATE rebuilds the guard from the payload")
+    void shouldRebuildGuardOnUpdate() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        Map<String, Object> oldGuard = Map.of("dataset_id", DS, "entity_types", List.of());
+        server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(oldGuard))));
+        server.enqueue(new MockResponse.Builder().code(200).build());
+
+        SagaCommandResult result =
+            handler.handle(
+                routeCommand(
+                    "EXECUTE_STEP",
+                    "UPDATE_ROUTE",
+                    Map.of("datasinks", List.of(ngsiLdSink("Device")))));
+
+        assertEquals("STEP_COMPLETED", result.type());
+        assertEquals(Map.of("ctx", oldGuard), result.compensationData().get("ngsiLdGuardBefore"));
+        takeRequest(); // GET
+        Map<String, Object> route = requestBodyAsMap(takeRequest());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> types =
+            (List<Map<String, Object>>) guardOf(route).get("entity_types");
+        assertEquals("Device", types.get(0).get("type"));
+        Map<String, Object> headers = headersOf(route);
+        assertEquals(Map.of("X-Foreign", "kept", "NGSILD-Tenant", DS), headers.get("set"));
+        assertFalse(
+            authSetHeadersOf(route).containsKey("Authorization"), "no FROST credential on NGSI_LD");
+      }
+    }
+
+    @Test
+    @DisplayName("one NGSI_LD sink of several pipelines is listed once in the guard (AC-46)")
+    void shouldListTheEntityTypeOfASharedSinkOnce() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(Map.of()))));
+        server.enqueue(new MockResponse.Builder().code(200).build());
+        Map<String, Object> sink = new HashMap<>(ngsiLdSink("Device"));
+        sink.put("id", "urn:core:dataset:acme:datasink:device:1.0.0");
+        Map<String, Object> drifted = new HashMap<>(sink);
+        drifted.put("id", "urn:core:dataset:acme:datasink:device:1.1.0");
+
+        SagaCommandResult result =
+            handler.handle(
+                routeCommand(
+                    "EXECUTE_STEP",
+                    "UPDATE_ROUTE",
+                    Map.of("datasinks", List.of(sink, sink, drifted))));
+
+        assertEquals("STEP_COMPLETED", result.type());
+        takeRequest(); // GET
+        Map<String, Object> route = requestBodyAsMap(takeRequest());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> types =
+            (List<Map<String, Object>>) guardOf(route).get("entity_types");
+        assertEquals(1, types.size());
+        assertEquals("Device", types.get(0).get("type"));
+      }
+    }
+
+    @Test
+    @DisplayName("UPDATE without NGSI_LD sinks keeps the guard of the route, the switches go off")
+    void shouldKeepGuardOnUpdateWithoutSinks() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        Map<String, Object> oldGuard =
+            Map.of("dataset_id", DS, "notification_allowlist", List.of("https://old.example.org/"));
+        Map<String, Object> existing = existingNgsiLdRoute(oldGuard);
+        existing.put("labels", switchLabels("true", "true"));
+        server.enqueue(jsonResponse(200, Map.of("value", existing)));
+        server.enqueue(new MockResponse.Builder().code(200).build());
+
+        SagaCommandResult result =
+            handler.handle(routeCommand("EXECUTE_STEP", "UPDATE_ROUTE", Map.of()));
+
+        assertEquals("STEP_COMPLETED", result.type());
+        takeRequest();
+        Map<String, Object> route = requestBodyAsMap(takeRequest());
+        assertEquals(
+            Map.of("dataset_id", DS, "notification_allowlist", List.of()),
+            guardOf(route),
+            "a payload without the allowlist empties it (R-49)");
+        assertEquals(
+            switchLabels("false", "false"),
+            route.get("labels"),
+            "a payload without the flags switches subscriptions and data writes off (AC-50,"
+                + " AC-56)");
+      }
+    }
+
+    @Test
+    @DisplayName("CREATE writes the switch labels of each named API into its route (AC-51, AC-55)")
+    void shouldWriteSwitchLabelsPerRoute() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        server.enqueue(created()); // ngsild upstream
+        server.enqueue(created()); // route "open"
+        server.enqueue(created()); // route "closed"
+        server.enqueue(created()); // route "legacy"
+        SagaCommandMessage command = createNgsiLdCommand();
+        command
+            .payload()
+            .put(
+                "namedApis",
+                List.of(
+                    Map.of("slug", "open", "standard", "NGSI_LD", "writesEnabled", true),
+                    Map.of("slug", "closed", "standard", "NGSI_LD", "subscriptionsEnabled", true),
+                    Map.of("slug", "legacy", "standard", "NGSI_LD")));
+
+        SagaCommandResult result = handler.handle(command);
+
+        assertEquals("STEP_COMPLETED", result.type());
+        takeRequest(); // upstream
+        Map<String, Object> labelsBySlug = new HashMap<>();
+        for (int i = 0; i < 3; i++) {
+          RecordedRequest request = takeRequest();
+          Map<String, Object> route = requestBodyAsMap(request);
+          String path = request.getUrl().encodedPath();
+          for (String slug : List.of("open", "closed", "legacy")) {
+            if (path.endsWith(NamedApiHelper.derive(DS, slug))) {
+              labelsBySlug.put(slug, route.get("labels"));
+            }
+          }
+          assertEquals(DS, guardOf(route).get("dataset_id"), "same Dataset configuration");
+        }
+        assertEquals(
+            Map.of(
+                "open", switchLabels("true", "false"),
+                "closed", switchLabels("false", "true"),
+                "legacy", switchLabels("false", "false")),
+            labelsBySlug,
+            "the two switches are independent; missing means off");
+      }
+    }
+
+    @Test
+    @DisplayName("UPDATE writes the switch labels from the payload, RESTORE puts the old back")
+    void shouldWriteSwitchLabelsOnUpdate() {
+      for (boolean enabled : List.of(true, false)) {
+        try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+          String old = Boolean.toString(!enabled);
+          Map<String, Object> existing = existingNgsiLdRoute(Map.of("dataset_id", DS));
+          existing.put("labels", switchLabels(old, old));
+          server.enqueue(jsonResponse(200, Map.of("value", existing)));
+          server.enqueue(new MockResponse.Builder().code(200).build());
+
+          SagaCommandResult result =
+              handler.handle(
+                  routeCommand(
+                      "EXECUTE_STEP",
+                      "UPDATE_ROUTE",
+                      Map.of(
+                          "namedApis",
+                          List.of(
+                              Map.of(
+                                  "slug",
+                                  "ctx",
+                                  "standard",
+                                  "NGSI_LD",
+                                  "writesEnabled",
+                                  enabled,
+                                  "subscriptionsEnabled",
+                                  enabled)),
+                          "datasinks",
+                          List.of(ngsiLdSink("Device")))));
+
+          assertEquals("STEP_COMPLETED", result.type());
+          Map<String, Object> switchesBefore =
+              Map.of(
+                  "civitas-ngsild-writes-enabled", old,
+                  "civitas-ngsild-subscriptions-enabled", old);
+          assertEquals(
+              Map.of("ctx", switchesBefore),
+              result.compensationData().get("ngsiLdSwitchesBefore"),
+              "RESTORE puts the old switches back");
+          takeRequest(); // GET
+          String now = Boolean.toString(enabled);
+          assertEquals(switchLabels(now, now), requestBodyAsMap(takeRequest()).get("labels"));
+
+          Map<String, Object> updated = existingNgsiLdRoute(Map.of("dataset_id", DS));
+          updated.put("labels", switchLabels(now, now));
+          server.enqueue(jsonResponse(200, Map.of("value", updated)));
+          server.enqueue(new MockResponse.Builder().code(200).build());
+          Map<String, Object> compensation = new HashMap<>(result.compensationData());
+          handler.handle(routeCommand("COMPENSATE_STEP", "RESTORE_ROUTE", compensation));
+          takeRequest(); // GET
+          assertEquals(switchLabels(old, old), requestBodyAsMap(takeRequest()).get("labels"));
+        }
+      }
+    }
+
+    private static Map<String, Object> switchLabels(String writes, String subscriptions) {
+      return Map.of(
+          "civitas-named-api-standard",
+          "NGSI_LD",
+          "civitas-ngsild-writes-enabled",
+          writes,
+          "civitas-ngsild-subscriptions-enabled",
+          subscriptions);
+    }
+
+    @Test
+    @DisplayName(
+        "CREATE writes notification_allowlist of each named API into its route, no union (R-49)")
+    void shouldWriteNotificationAllowlistPerRoute() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        server.enqueue(created()); // ngsild upstream
+        server.enqueue(created()); // route "partner"
+        server.enqueue(created()); // route "city"
+        server.enqueue(created()); // route "legacy"
+        Map<String, Object> sinkWithOldAllowlist = new HashMap<>(ngsiLdSink("WeatherObserved"));
+        Map<String, Object> oldConfiguration = new HashMap<>(configurationOf(sinkWithOldAllowlist));
+        oldConfiguration.put("notificationAllowlist", List.of("https://old-sink.example.org/"));
+        sinkWithOldAllowlist.put("configuration", oldConfiguration);
+        SagaCommandMessage command = createNgsiLdCommand(List.of(sinkWithOldAllowlist));
+        command
+            .payload()
+            .put(
+                "namedApis",
+                List.of(
+                    Map.of(
+                        "slug",
+                        "partner",
+                        "standard",
+                        "NGSI_LD",
+                        "notificationAllowlist",
+                        List.of("https://partner.example.org/hook")),
+                    Map.of(
+                        "slug",
+                        "city",
+                        "standard",
+                        "NGSI_LD",
+                        "notificationAllowlist",
+                        List.of("https://*.stadt-x.de/", "https://b.example.org/")),
+                    Map.of("slug", "legacy", "standard", "NGSI_LD")));
+
+        SagaCommandResult result = handler.handle(command);
+
+        assertEquals("STEP_COMPLETED", result.type());
+        takeRequest(); // upstream
+        Map<String, Object> allowlistBySlug = new HashMap<>();
+        for (int i = 0; i < 3; i++) {
+          RecordedRequest request = takeRequest();
+          Map<String, Object> guard = guardOf(requestBodyAsMap(request));
+          String path = request.getUrl().encodedPath();
+          for (String slug : List.of("partner", "city", "legacy")) {
+            if (path.endsWith(NamedApiHelper.derive(DS, slug))) {
+              allowlistBySlug.put(slug, guard.get("notification_allowlist"));
+            }
+          }
+        }
+        assertEquals(
+            Map.of(
+                "partner",
+                List.of("https://partner.example.org/hook"),
+                "city",
+                List.of("https://*.stadt-x.de/", "https://b.example.org/"),
+                "legacy",
+                List.of()),
+            allowlistBySlug,
+            "each route has the allowlist of its own named API; the old sink allowlist is not read");
+      }
+    }
+
+    @Test
+    @DisplayName("UPDATE writes notification_allowlist from the payload, RESTORE keeps the old one")
+    void shouldWriteNotificationAllowlistOnUpdate() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        Map<String, Object> oldGuard =
+            Map.of("dataset_id", DS, "notification_allowlist", List.of("https://a.example.org/"));
+        server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(oldGuard))));
+        server.enqueue(new MockResponse.Builder().code(200).build());
+
+        SagaCommandResult result =
+            handler.handle(
+                routeCommand(
+                    "EXECUTE_STEP",
+                    "UPDATE_ROUTE",
+                    Map.of(
+                        "namedApis",
+                        List.of(
+                            Map.of(
+                                "slug",
+                                "ctx",
+                                "standard",
+                                "NGSI_LD",
+                                "notificationAllowlist",
+                                List.of("https://b.example.org/"))),
+                        "datasinks",
+                        List.of(ngsiLdSink("Device")))));
+
+        assertEquals("STEP_COMPLETED", result.type());
+        assertEquals(
+            Map.of("ctx", oldGuard),
+            result.compensationData().get("ngsiLdGuardBefore"),
+            "RESTORE puts the old allowlist back");
+        takeRequest(); // GET
+        assertEquals(
+            List.of("https://b.example.org/"),
+            guardOf(requestBodyAsMap(takeRequest())).get("notification_allowlist"));
+      }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> configurationOf(Map<String, Object> sink) {
+      return (Map<String, Object>) sink.get("configuration");
+    }
+
+    @Test
+    @DisplayName("UPDATE of an NGSI_LD route without guard and without sinks fails, no PUT")
+    void shouldNotWriteUnguardedRouteOnUpdate() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(null))));
+
+        SagaCommandResult result =
+            handler.handle(routeCommand("EXECUTE_STEP", "UPDATE_ROUTE", Map.of()));
+
+        assertEquals("STEP_FAILED", result.type());
+        assertTrue(result.error().contains("ngsi-ld-guard"));
+        assertEquals(1, server.getRequestCount(), "only the GET, no PUT");
+      }
+    }
+
+    @Test
+    @DisplayName("RESTORE puts the guard of before the update back")
+    void shouldRestoreGuardBefore() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        Map<String, Object> newGuard =
+            Map.of("dataset_id", DS, "notification_allowlist", List.of("https://new.example.org/"));
+        Map<String, Object> oldGuard =
+            Map.of("dataset_id", DS, "notification_allowlist", List.of("https://old.example.org/"));
+        server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(newGuard))));
+        server.enqueue(new MockResponse.Builder().code(200).build());
+
+        SagaCommandResult result =
+            handler.handle(
+                routeCommand(
+                    "COMPENSATE_STEP",
+                    "RESTORE_ROUTE",
+                    Map.of(
+                        "ngsiLdGuardBefore",
+                        Map.of("ctx", oldGuard),
+                        "datasinks",
+                        List.of(ngsiLdSink("Device")))));
+
+        assertEquals("COMPENSATION_COMPLETED", result.type());
+        takeRequest();
+        assertEquals(oldGuard, guardOf(requestBodyAsMap(takeRequest())));
+      }
+    }
+
+    @Test
+    @DisplayName("RESTORE without saved guard keeps the guard of the route")
+    void shouldKeepGuardOnRestoreWithoutSavedGuard() {
+      try (ApisixSagaHandler handler = createHandlerWithNgsiLd(BROKER)) {
+        Map<String, Object> guard = Map.of("dataset_id", DS);
+        server.enqueue(jsonResponse(200, Map.of("value", existingNgsiLdRoute(guard))));
+        server.enqueue(new MockResponse.Builder().code(200).build());
+
+        SagaCommandResult result =
+            handler.handle(routeCommand("COMPENSATE_STEP", "RESTORE_ROUTE", Map.of()));
+
+        assertEquals("COMPENSATION_COMPLETED", result.type());
+        takeRequest();
+        assertEquals(guard, guardOf(requestBodyAsMap(takeRequest())));
+      }
+    }
+  }
+
+  @Nested
   @DisplayName("Proxy-rewrite regex pattern (applies the production rewrite pairs)")
   class ProxyRewriteRegex {
 
@@ -2238,6 +2881,12 @@ class ApisixSagaHandlerTest {
           "keeps an OWS request on the throttled map service | OWS | /v1/datasets/ds-001/map | /geoserver/ds_001/ows | /v1/datasets/ds-001/map | /geoserver/ds_001/ows",
           "drops a lone trailing slash, which GeoServer routes to the unthrottled admin service | OWS | /v1/datasets/ds-001/map | /geoserver/ds_001/ows | /v1/datasets/ds-001/map/ | /geoserver/ds_001/ows",
           "does not rewrite an OWS sub-path, which the route no longer matches | OWS | /v1/datasets/ds-001/map | /geoserver/ds_001/ows | /v1/datasets/ds-001/map/wfs | NULL",
+          "forwards an NGSI-LD API path to the broker root | NGSI_LD | /v1/datasets/ds-001/ctx | '' | /v1/datasets/ds-001/ctx/ngsi-ld/v1/entities | /ngsi-ld/v1/entities",
+          "forwards a nested NGSI-LD path | NGSI_LD | /v1/datasets/ds-001/ctx | '' | /v1/datasets/ds-001/ctx/ngsi-ld/v1/entities/urn:ngsi-ld:X:1/attrs | /ngsi-ld/v1/entities/urn:ngsi-ld:X:1/attrs",
+          "maps the bare NGSI-LD address onto not-found | NGSI_LD | /v1/datasets/ds-001/ctx | '' | /v1/datasets/ds-001/ctx | /not-found",
+          "maps a non-NGSI-LD sub-path onto not-found | NGSI_LD | /v1/datasets/ds-001/ctx | '' | /v1/datasets/ds-001/ctx/admin/datasets/ds-001 | /not-found",
+          "maps the NGSI-LD prefix without trailing slash onto not-found | NGSI_LD | /v1/datasets/ds-001/ctx | '' | /v1/datasets/ds-001/ctx/ngsi-ld | /not-found",
+          "does not match another slug of the same dataset | NGSI_LD | /v1/datasets/ds-001/ctx | '' | /v1/datasets/ds-001/ctxother/ngsi-ld/v1/entities | NULL",
           "does not match different dataset ID | STA | /v1/datasets/ds-001 | /FROST-Server/v1.1/Projects(1) | /v1/datasets/ds-002/Things | NULL",
           "does not match unrelated path | STA | /v1/datasets/ds-001 | /FROST-Server/v1.1/Projects(1) | /api/v1/users | NULL",
           "does not match legacy /datasets path without /v1 prefix | STA | /v1/datasets/ds-001 | /FROST-Server/v1.1/Projects(1) | /datasets/ds-001/Things | NULL",
@@ -2380,6 +3029,33 @@ class ApisixSagaHandlerTest {
     when(mockConfig.getProperty("apisix.geoserver.url", "http://localhost:8080/geoserver"))
         .thenReturn(geoserverUrl);
     handler.initialize(mockConfig);
+    return handler;
+  }
+
+  private AdapterConfig ngsiLdConfig(String brokerUrl) {
+    AdapterConfig mockConfig = mock(AdapterConfig.class);
+    when(mockConfig.getProperty("apisix.admin.key")).thenReturn("test-admin-key");
+    when(mockConfig.getProperty("apisix.admin.url", "http://localhost:9180"))
+        .thenReturn(server.url("/").toString());
+    when(mockConfig.getProperty("apisix.plugin.config.id")).thenReturn("auth-plugin-default");
+    when(mockConfig.getProperty("apisix.service.id")).thenReturn("svc-frost-server");
+    when(mockConfig.getProperty("apisix.api.host")).thenReturn("api.example.test");
+    when(mockConfig.getProperty("apisix.api.public.url")).thenReturn("https://api.example.test");
+    when(mockConfig.getProperty("apisix.frost.basic.auth.username")).thenReturn("frost-user");
+    when(mockConfig.getProperty("apisix.frost.basic.auth.password")).thenReturn("frost-pass");
+    when(mockConfig.getProperty("apisix.frost.api.key.header", "X-API-Key"))
+        .thenReturn("X-API-Key");
+    when(mockConfig.getProperty("apisix.geoserver.url", "http://localhost:8080/geoserver"))
+        .thenReturn("http://civitas-geoserver:8080/geoserver");
+    when(mockConfig.getProperty("apisix.ngsild.broker.url")).thenReturn(brokerUrl);
+    when(mockConfig.getProperty("apisix.ngsild.context.internal.base"))
+        .thenReturn("http://portal-backend:8080/v1/contexts/");
+    return mockConfig;
+  }
+
+  private ApisixSagaHandler createHandlerWithNgsiLd(String brokerUrl) {
+    ApisixSagaHandler handler = new ApisixSagaHandler();
+    handler.initialize(ngsiLdConfig(brokerUrl));
     return handler;
   }
 

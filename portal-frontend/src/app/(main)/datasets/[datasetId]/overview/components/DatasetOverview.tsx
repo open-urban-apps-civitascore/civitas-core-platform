@@ -47,6 +47,7 @@ import {
   DatasetUpdateApiData,
   DatasetUpdateApiSchema,
 } from '@/types/datasets'
+import { API_STANDARDS } from '@/types/namedApis'
 import {
   isDatapoolScopeViolationError,
   isDatasetPoolChangedError,
@@ -140,9 +141,11 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   const formValues = useWatch({ control: form.control })
 
   const canStage = useMemo(() => {
-    const hasDistribution = !!dataset.pipelines?.length
+    // Clients write into an NGSI-LD storage through its API, so an NGSI-LD API needs no pipeline.
+    const hasDistribution =
+      !!dataset.pipelines?.length || !!dataset.namedApis?.some(api => api.standard === API_STANDARDS.NGSI_LD)
     return DatasetFormAvailableSchema.safeParse(formValues).success && hasDistribution
-  }, [formValues, dataset.pipelines])
+  }, [formValues, dataset.pipelines, dataset.namedApis])
 
   // Auto-revert status to draft when required fields become invalid
   const revalidateDraftMode = () => {

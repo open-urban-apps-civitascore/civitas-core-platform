@@ -45,6 +45,7 @@ public interface DataSinkMapper extends DtoMapper<DataSinkInputDTO, DataSinkOutp
   @Override
   void updateEntity(@MappingTarget DataSink entity, DataSinkInputDTO input);
 
+  /** The ids of the Pipelines that write into a DataSink, sorted so the output is stable. */
   default List<UUID> toPipelineIds(Set<Pipeline> pipelines) {
     return pipelines == null
         ? List.of()

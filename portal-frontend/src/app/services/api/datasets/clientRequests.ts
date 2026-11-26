@@ -15,7 +15,7 @@ import {
   DatasetPatchApiData,
   DatasetUpdateApiData,
 } from '@/types/datasets'
-import { NamedApi, NamedApiPayload } from '@/types/namedApis'
+import { NamedApi, NamedApiPayload, toNamedApiPayload } from '@/types/namedApis'
 
 export const DATASETS_QUERY_KEY = 'datasets'
 
@@ -79,13 +79,7 @@ export const useCreateNamedApi = () => {
   const queryClient = useQueryClient()
   return useMutation<ApiServiceResponse<Dataset>, AxiosError, CreateNamedApiInput>({
     mutationFn: ({ datasetId, api, existingApis }) => {
-      const existingInputs: NamedApiPayload[] = existingApis.map(a => ({
-        name: a.name,
-        slug: a.slug,
-        standard: a.standard,
-        version: a.version,
-        description: a.description,
-      }))
+      const existingInputs: NamedApiPayload[] = existingApis.map(toNamedApiPayload)
       return apiRequest<Dataset>({
         method: 'PATCH',
         endpoint: `/datasets/${datasetId}`,

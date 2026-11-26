@@ -17,6 +17,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -29,6 +31,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
@@ -37,6 +40,7 @@ import de.civitascore.configadapter.adapter.SagaCommandResult;
 import de.civitascore.configadapter.configuration.AdapterConfig;
 import de.civitascore.configadapter.nifi.flow.DeploymentPlan;
 import de.civitascore.configadapter.nifi.rest.NifiRestClient;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -1183,6 +1187,273 @@ class NifiSagaHandlerTest {
 
     assertEquals("STEP_FAILED", result.type());
     verify(restClient, times(0)).deployFlow(any());
+  }
+
+  // ─── AC-46: several pipelines into one NGSI_LD sink (spec E10) ──────────────
+
+  private static final String NGSI_SINK_ID =
+      "urn:core:dataset:acme:datasink:weather:0b5e3c1a-6f8e-4c55-9d0e-2b8a6d1f7c11:1.0.0";
+
+  private static final String NGSI_ELEMENT =
+      "urn:core:dataset:acme:element:weather:cf6397e4-7b2e-855b-9b65-162d59762bb2:1.0.0";
+
+  /** The handler with the NGSI-LD endpoints configured. */
+  private NifiSagaHandler ngsiLdHandler() {
+    AdapterConfig config = mock(AdapterConfig.class);
+    when(config.getProperty(any(), any())).thenAnswer(invocation -> invocation.getArgument(1));
+    when(config.getProperty("nifi.master-key", null)).thenReturn(MASTER_KEY_HEX);
+    when(config.getProperty("nifi.ngsild.broker.url", null))
+        .thenReturn("http://civitas-scorpio:9090");
+    when(config.getProperty("nifi.ngsild.context.internal.base", null))
+        .thenReturn("http://portal-backend:8080/v1/contexts");
+    NifiSagaHandler ngsiLd = new NifiSagaHandler();
+    ngsiLd.setTestNifiClient(restClient);
+    ngsiLd.initialize(config);
+    return ngsiLd;
+  }
+
+  private static String ngsiLdPipeline(String id, String action, String source) {
+    return """
+    { "id": "%s", "version": "1", "action": "%s",
+      "dataSourceIds": ["%s"], "dataSinkIds": ["%s"],
+      "data": { "nodes": [
+          { "id": "src", "kind": "source", "sourceRef": "%s" },
+          { "id": "sink", "kind": "sink", "sinkRef": "%s" } ],
+        "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } }
+    """
+        .formatted(id, action, source, NGSI_SINK_ID, source, NGSI_SINK_ID);
+  }
+
+  private static String deletedPipeline(String id) {
+    return """
+    { "id": "%s", "version": "0", "action": "DELETE", "dataSourceIds": [], "dataSinkIds": [] }
+    """
+        .formatted(id);
+  }
+
+  private SagaCommandMessage ngsiLdCommand(String operation, String... pipelines) throws Exception {
+    return SagaCommandMessage.fromMap(ngsiLdCommandMap(operation, pipelines));
+  }
+
+  private Map<String, Object> ngsiLdCommandMap(String operation, String... pipelines)
+      throws Exception {
+    return (map(
+        """
+        { "type": "EXECUTE_STEP", "sagaId": "s", "stepId": "d", "adapter": "nifi",
+          "operation": "%s",
+          "datasetId": "3f2b8c1e-6a4d-4e2f-9b7a-1c5d8e9f0a12",
+          "artifacts": {
+            "ds-a": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["a/+"] },
+            "ds-b": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["b/+"] },
+            "%s": { "connectionType": "ngsi_ld", "entityType": "WeatherObserved",
+              "element": "%s" },
+            "%s": { "type": "object",
+              "properties": {
+                "stationCode": { "type": "string", "x-core-primaryKey": true },
+                "name": { "type": "string" },
+                "temperature": { "type": "number" } },
+              "required": ["stationCode", "name", "temperature"] } },
+          "dataPipelines": [ %s ] }
+        """
+            .formatted(
+                operation, NGSI_SINK_ID, NGSI_ELEMENT, NGSI_ELEMENT, String.join(",", pipelines))));
+  }
+
+  /** The PutNgsiLdEntity processor of every deployed plan, keyed by process-group name. */
+  private Map<String, JsonNode> deployedNgsiLdProcessors(int deployments) throws Exception {
+    ArgumentCaptor<DeploymentPlan> plans = ArgumentCaptor.forClass(DeploymentPlan.class);
+    verify(restClient, times(deployments)).deployFlow(plans.capture());
+    Map<String, JsonNode> byGroup = new LinkedHashMap<>();
+    for (DeploymentPlan plan : plans.getAllValues()) {
+      JsonNode put = null;
+      for (JsonNode p :
+          mapper.readTree(plan.snapshotJson()).get("flowContents").get("processors")) {
+        if (p.path("type").asText().endsWith(".PutNgsiLdEntity")) {
+          put = p;
+        }
+      }
+      assertNotNull(put, "no PutNgsiLdEntity in " + plan.processGroupName());
+      byGroup.put(plan.processGroupName(), put);
+    }
+    return byGroup;
+  }
+
+  @Test
+  void twoPipelinesIntoOneNgsiLdSinkGetOneProcessorEachWithoutRequiredAttributes()
+      throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-a", "pg-b");
+
+    SagaCommandResult result =
+        ngsiLdHandler()
+            .handle(
+                ngsiLdCommand(
+                    "DEPLOY_PIPELINES",
+                    ngsiLdPipeline("p-a", "ADD", "ds-a"),
+                    ngsiLdPipeline("p-b", "ADD", "ds-b")));
+
+    assertEquals("STEP_COMPLETED", result.type());
+    assertEquals(List.of("pg-a", "pg-b"), result.resultData().get("nifiProcessGroupIds"));
+    Map<String, JsonNode> processors = deployedNgsiLdProcessors(2);
+    assertEquals(List.of("pipeline-p-a", "pipeline-p-b"), List.copyOf(processors.keySet()));
+    JsonNode a = processors.get("pipeline-p-a");
+    JsonNode b = processors.get("pipeline-p-b");
+    assertNotEquals(a.get("identifier").asText(), b.get("identifier").asText(), "no id collision");
+    for (JsonNode put : processors.values()) {
+      JsonNode properties = put.get("properties");
+      assertEquals("WeatherObserved", properties.path("Entity Type").asText());
+      assertTrue(
+          properties.path("Required Attributes").isMissingNode()
+              || properties.path("Required Attributes").isNull(),
+          "each pipeline writes only part of the attributes");
+      assertTrue(properties.path("Value Schemas").asText().contains("temperature"));
+    }
+  }
+
+  @Test
+  void oneNgsiLdPipelineKeepsTheRequiredAttributes() throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-a");
+
+    SagaCommandResult result =
+        ngsiLdHandler()
+            .handle(ngsiLdCommand("DEPLOY_PIPELINES", ngsiLdPipeline("p-a", "ADD", "ds-a")));
+
+    assertEquals("STEP_COMPLETED", result.type());
+    JsonNode properties = deployedNgsiLdProcessors(1).get("pipeline-p-a").get("properties");
+    assertEquals(
+        "[\"stationCode\",\"name\",\"temperature\"]",
+        properties.path("Required Attributes").asText());
+    assertTrue(properties.path("Value Schemas").asText().contains("temperature"));
+  }
+
+  @Test
+  void anNgsiLdProcessorGetsTheContextsOfTheOtherEntityTypesOfTheDataset() throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-a");
+    String deviceElement =
+        "urn:core:dataset:acme:element:device:0b6e2d4c-1a3f-4e5d-8c7b-9a0f1e2d3c4b:2.0.0";
+    Map<String, Object> command =
+        ngsiLdCommandMap("DEPLOY_PIPELINES", ngsiLdPipeline("p-a", "ADD", "ds-a"));
+    command.put(
+        "datasinks",
+        List.of(
+            Map.of(
+                "id", "sk-weather",
+                "type", "NGSI_LD",
+                "configuration", Map.of("element", NGSI_ELEMENT, "entityType", "WeatherObserved")),
+            Map.of(
+                "id", "sk-device",
+                "type", "NGSI_LD",
+                "configuration", Map.of("element", deviceElement, "entityType", "Device")),
+            Map.of("id", "sk-table", "type", "POSTGIS", "configuration", Map.of())));
+
+    ngsiLdHandler().handle(SagaCommandMessage.fromMap(command));
+
+    JsonNode properties = deployedNgsiLdProcessors(1).get("pipeline-p-a").get("properties");
+    assertEquals(
+        "{\"Device\":\"http://portal-backend:8080/v1/contexts/3f2b8c1e-6a4d-4e2f-9b7a-1c5d8e9f0a12/"
+            + deviceElement
+            + ":Device\"}",
+        properties.path("Linked Contexts").asText());
+  }
+
+  /**
+   * R-17: only the processor counts the retries (Max Retries). A framework retry of the
+   * relationship retry would multiply the attempts (about 66 instead of 6).
+   */
+  @Test
+  void ngsiLdProcessorHasNoFrameworkRetry() throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-a");
+
+    ngsiLdHandler().handle(ngsiLdCommand("DEPLOY_PIPELINES", ngsiLdPipeline("p-a", "ADD", "ds-a")));
+
+    JsonNode put = deployedNgsiLdProcessors(1).get("pipeline-p-a");
+    assertTrue(put.path("retriedRelationships").isArray());
+    assertEquals(0, put.path("retriedRelationships").size(), "no framework retry");
+  }
+
+  @Test
+  void deletingOnePipelineOfASharedNgsiLdSinkLeavesTheOtherAndRequiresAgain() throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-a");
+
+    SagaCommandResult result =
+        ngsiLdHandler()
+            .handle(
+                ngsiLdCommand(
+                    "UPDATE_PIPELINES",
+                    ngsiLdPipeline("p-a", "UPDATE", "ds-a"),
+                    deletedPipeline("p-b")));
+
+    assertEquals("STEP_COMPLETED", result.type());
+    verify(restClient).deleteFlowByName("pipeline-p-b");
+    verify(restClient, times(0)).deleteFlowByName("pipeline-p-a");
+    JsonNode properties = deployedNgsiLdProcessors(1).get("pipeline-p-a").get("properties");
+    assertFalse(properties.path("Required Attributes").asText().isEmpty());
+  }
+
+  private static final String SECOND_NGSI_SINK_ID =
+      "urn:core:dataset:acme:datasink:weather:7d1c2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f:1.0.0";
+
+  /**
+   * D5, AC-49: two Pipelines with their own NGSI_LD Data storage of the same entity type write into
+   * the same entities, as with one shared Data storage (AC-46). So neither requires all attributes.
+   */
+  @Test
+  void twoNgsiLdSinksOfOneEntityTypeInTwoPipelinesGetNoRequiredAttributes() throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-a", "pg-b");
+    String second = ngsiLdPipeline("p-b", "ADD", "ds-b").replace(NGSI_SINK_ID, SECOND_NGSI_SINK_ID);
+    Map<String, Object> command =
+        new LinkedHashMap<>(
+            ngsiLdCommandMap("DEPLOY_PIPELINES", ngsiLdPipeline("p-a", "ADD", "ds-a"), second));
+    @SuppressWarnings("unchecked")
+    Map<String, Object> artifacts =
+        new LinkedHashMap<>((Map<String, Object>) command.get("artifacts"));
+    artifacts.put(SECOND_NGSI_SINK_ID, artifacts.get(NGSI_SINK_ID));
+    command.put("artifacts", artifacts);
+
+    SagaCommandResult result = ngsiLdHandler().handle(SagaCommandMessage.fromMap(command));
+
+    assertEquals("STEP_COMPLETED", result.type());
+    for (JsonNode put : deployedNgsiLdProcessors(2).values()) {
+      JsonNode properties = put.get("properties");
+      assertTrue(
+          properties.path("Required Attributes").isMissingNode()
+              || properties.path("Required Attributes").isNull(),
+          "each pipeline writes only part of the attributes");
+    }
+  }
+
+  @Test
+  void ngsiLdEntityTypePipelineCountCountsThePipelinesOfAllSinksOfTheType() {
+    Map<String, Map<String, Object>> artifacts =
+        Map.of(
+            "s1", Map.of("connectionType", "ngsi_ld", "entityType", "A"),
+            "s2", Map.of("connectionType", "ngsi_ld", "entityType", "A"),
+            "s3", Map.of("connectionType", "ngsi_ld", "entityType", "B"),
+            "s4", Map.of("connectionType", "postgis", "entityType", "A"));
+    List<Map<String, Object>> pipelines =
+        List.of(
+            Map.of("id", "a", "action", "ADD", "dataSinkIds", List.of("s1")),
+            Map.of("id", "b", "action", "UPDATE", "dataSinkIds", List.of("s2")),
+            Map.of("id", "c", "action", "DELETE", "dataSinkIds", List.of("s2")),
+            Map.of("id", "d", "action", "ADD", "dataSinkIds", List.of("s3")),
+            Map.of("id", "e", "action", "ADD", "dataSinkIds", List.of("s4")),
+            Map.of("id", "f", "action", "ADD", "dataSinkIds", List.of("unknown")));
+
+    assertEquals(2, NifiSagaHandler.ngsiLdEntityTypePipelineCount("A", pipelines, artifacts));
+    assertEquals(1, NifiSagaHandler.ngsiLdEntityTypePipelineCount("B", pipelines, artifacts));
+    assertEquals(0, NifiSagaHandler.ngsiLdEntityTypePipelineCount(null, pipelines, artifacts));
+  }
+
+  @Test
+  void sinkPipelineCountSkipsDeletedPipelinesAndToleratesAVersionDrift() {
+    String logical = NGSI_SINK_ID.substring(0, NGSI_SINK_ID.lastIndexOf(':'));
+    List<Map<String, Object>> pipelines =
+        List.of(
+            Map.of("id", "a", "action", "ADD", "dataSinkIds", List.of(NGSI_SINK_ID)),
+            Map.of("id", "b", "action", "UPDATE", "dataSinkIds", List.of(logical + ":1.1.0")),
+            Map.of("id", "c", "action", "DELETE", "dataSinkIds", List.of(NGSI_SINK_ID)),
+            Map.of("id", "d", "action", "ADD", "dataSinkIds", List.of("other")));
+
+    assertEquals(2, NifiSagaHandler.sinkPipelineCount(NGSI_SINK_ID, pipelines));
   }
 
   @Test

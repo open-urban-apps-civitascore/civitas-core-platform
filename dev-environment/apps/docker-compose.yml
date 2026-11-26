@@ -87,6 +87,25 @@ services:
       POSTGIS_JDBC_URL: jdbc:postgresql://postgis-dev-env:5432/geoserver
       POSTGIS_JDBC_USER: geoserver
       POSTGIS_JDBC_PASSWORD: ${GEOSERVER_DB_PASSWORD:-geoserver}
+      # NGSI-LD lean variant (config-adapter-ngsild, APISIX plugin ngsi-ld-guard; dev-environment/ngsi-ld).
+      # Leave NGSILD_SCORPIO_URL empty to switch the module off.
+      NGSILD_SCORPIO_URL: http://civitas-scorpio:9090
+      NGSILD_RECONCILE_INTERVAL: PT1M
+      # Must match SCORPIO_HISTORY_AUTORECORDING: with history on, a failing history deletion fails the saga.
+      NGSILD_HISTORY_ENABLED: ${NGSILD_HISTORY_ENABLED:-true}
+      # Context backend (ngsi-ld/docker-compose.yml, contract C12, design 11.11). The two *_CONTEXT_INTERNAL_BASE
+      # values are the root of the read listener; the components append /<datasetId>/<contextId>.
+      # Write listener (WebDAV, Basic Auth) for config-adapter-ngsild. DEV ONLY credentials, the same
+      # as in ngsi-ld/context-backend/htpasswd; in Helm they come from a generated Secret.
+      NGSILD_CONTEXT_STORE_URL: http://civitas-ngsild-contexts:8081
+      NGSILD_CONTEXT_STORE_USERNAME: config-adapter-ngsild
+      NGSILD_CONTEXT_STORE_PASSWORD: dev-only-context-store-password
+      # RECONCILE keeps younger folders of Datasets that are not released (spec D17); the default.
+      NGSILD_CONTEXT_RECONCILE_GRACE: PT5M
+      APISIX_NGSILD_BROKER_URL: http://civitas-scorpio:9090
+      APISIX_NGSILD_CONTEXT_INTERNAL_BASE: http://civitas-ngsild-contexts:8080
+      NIFI_NGSILD_BROKER_URL: http://civitas-scorpio:9090
+      NIFI_NGSILD_CONTEXT_INTERNAL_BASE: http://civitas-ngsild-contexts:8080
       # Dev master key for decrypting ENC(...) credentials at deploy time; must match
       # portal-backend's civitas.master-key.
       CIVITAS_MASTER_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
@@ -152,6 +171,9 @@ services:
       KEYCLOAK_ENFORCE_OTP: "false"
       SERVER_PORT: 8089
       SPRING_PROFILES_ACTIVE: local,postgres,init
+      # NGSI-LD Data storage and named API (lean variant; dev-environment/ngsi-ld). On in the dev
+      # environment (NGSILD_ENABLED=false switches it off); off by default in Helm.
+      CIVITAS_NGSILD_ENABLED: ${NGSILD_ENABLED:-true}
     networks:
       - civitas-network
     healthcheck:

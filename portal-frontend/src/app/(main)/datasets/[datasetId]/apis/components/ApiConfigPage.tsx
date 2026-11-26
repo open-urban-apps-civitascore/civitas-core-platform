@@ -9,6 +9,7 @@ import { useDatasetPermissions } from '@/hooks/use-dataset-permissions'
 import { Dataset } from '@/types/datasets'
 import { API_TYPE_QUERY, ApiTypeQuery, NamedApi } from '@/types/namedApis'
 
+import { NgsiLdApiConfigPage } from './ngsi-ld-api/NgsiLdApiConfigPage'
 import { OwsApiConfigPage } from './ows-api/OwsApiConfigPage'
 import { StaApiConfigPage } from './sta-api/StaApiConfigPage'
 
@@ -38,6 +39,8 @@ export const ApiConfigPage = ({ apiType, ...props }: ApiConfigPageProps) => {
       return <OwsApiConfigPage {...props} />
     case API_TYPE_QUERY.SENSORTHINGS:
       return <StaApiConfigPage {...props} />
+    case API_TYPE_QUERY.NGSI_LD:
+      return <NgsiLdApiConfigPage {...props} />
     default:
       return <NoDataPage title="Unknown API Type" />
   }

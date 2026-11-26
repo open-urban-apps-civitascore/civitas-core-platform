@@ -36,3 +36,8 @@ export const isNewItem = <T extends WithId>(item: T) => item.id?.startsWith('new
 
 export const getEmptyLabelIndex = (allLabels: string[], currentIndex: number) =>
   allLabels.slice(0, currentIndex + 1).filter(label => !label).length
+
+export const toAriaDescribedBy = (...ids: (string | false)[]): string | undefined => {
+  const shownIds = ids.filter(id => id !== false)
+  return shownIds.length > 0 ? shownIds.join(' ') : undefined
+}

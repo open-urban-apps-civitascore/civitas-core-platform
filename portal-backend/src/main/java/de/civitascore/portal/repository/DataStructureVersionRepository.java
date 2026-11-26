@@ -1,5 +1,6 @@
 package de.civitascore.portal.repository;
 
+import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import java.util.Collection;
 import java.util.List;
@@ -27,6 +28,13 @@ public interface DataStructureVersionRepository extends BaseRepository<DataStruc
   boolean existsByDataStructure_Id(UUID dataStructureId);
 
   boolean existsByDataStructureIdAndModelUrn(UUID dataStructureId, String modelUrn);
+
+  /**
+   * Whether a version record pins exactly this model and has this status. Unlike the lookup by
+   * structure and major, an old pin of a record does not match.
+   */
+  boolean existsByModelUrnAndDataStructureVersionStatus(
+      String modelUrn, DataStructureVersionStatus status);
 
   /**
    * Every version record of these structures.

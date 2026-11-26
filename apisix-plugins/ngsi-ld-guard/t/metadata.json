@@ -1,0 +1,6 @@
+{
+  "broker_url": "http://civitas-scorpio:9090",
+  "opa_url": "http://civitas-opa:8181",
+  "history_enabled": true,
+  "anonymous_max_lifetime_seconds": 3600
+}

@@ -48,7 +48,7 @@ public class DataSinkRemovalService {
    *
    * @param confirmDataLoss whether the caller accepts that stored data goes
    * @throws InvalidInputException if a requested Data sink id is unknown, not active, of another
-   *     Dataset or linked to another Pipeline
+   *     Dataset, or linked to another Pipeline and of a type that Pipelines do not share
    * @throws ResourceInUseException if a Pipeline still links a Data sink the change deletes
    * @throws RemovalNotConfirmedException if the change removes a provisioned Data sink without
    *     {@code confirmDataLoss}
@@ -147,7 +147,8 @@ public class DataSinkRemovalService {
             "dataSinkIds",
             "DataSink " + sink.getId() + " belongs to a different DataSet");
       }
-      if (sink.getPipelines().stream().anyMatch(other -> !other.getId().equals(pipeline.getId()))) {
+      if (sink.getPipelines().stream().anyMatch(other -> !other.getId().equals(pipeline.getId()))
+          && !sink.getDataSinkType().isSharedByPipelines()) {
         throw new InvalidInputException(
             "Pipeline",
             "dataSinkIds",

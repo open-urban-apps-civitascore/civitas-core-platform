@@ -185,11 +185,9 @@ public final class PostgisSinkStage implements SinkStage<PostgisSinkSpec> {
     ctx.addProcessor(sink);
     ctx.addChainConnection(upstreamTail, sink);
 
-    Processor errorSink = ctx.loadProcessor(Fragment.LOG_MESSAGE, null);
-    ctx.addProcessor(errorSink);
-    for (Processor failureSource : upstreamFailureSources) {
-      ctx.addConnection(failureSource, errorSink, "failure");
-    }
+    // The cause is in the bulletin of the failing processor.
+    Processor errorSink =
+        ctx.addErrorSink("recordCount=${record.count} file=${uuid}", upstreamFailureSources);
     // The sink fragment auto-terminates its failure relationships by default; un-terminate them
     // (NiFi forbids a relationship being both auto-terminated and connected) and route them to the
     // same error sink so a failed write is logged, not lost.

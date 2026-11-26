@@ -23,7 +23,10 @@ import org.slf4j.LoggerFactory;
  * than the bare one: FROST answers those with 404, and GeoServer serves them from its admin
  * service, where the map-rendering limit is switched off. An OWS endpoint takes its parameters in
  * the query string, so its route matches the bare address and the trailing-slash form and nothing
- * below them. An STA endpoint addresses entities by sub-path, so its route keeps them.
+ * below them. An STA endpoint addresses entities by sub-path, so its route keeps them. An NGSI_LD
+ * endpoint matches its sub-paths too, but forwards only those below {@code /ngsi-ld/}; every other
+ * address under the slug is mapped onto {@link #NOT_FOUND_PATH}, so no other gateway path (such as
+ * its admin or internal API) can be reached through the route.
  */
 final class PathRewrite {
 
@@ -34,6 +37,12 @@ final class PathRewrite {
 
   /** Optional version segment an STA client adds after the address, e.g. {@code /v1.0}. */
   private static final String VERSION_SEGMENT = "(?:/v\\d+\\.\\d+)?";
+
+  /** NGSI-LD API prefix, the same on the public route and on the NGSI-LD gateway. */
+  private static final String NGSI_LD_PREFIX = "/ngsi-ld/";
+
+  /** Upstream path for any NGSI_LD route address outside {@link #NGSI_LD_PREFIX}. */
+  static final String NOT_FOUND_PATH = "/not-found";
 
   /** A {@code regex_uri} entry is a pattern followed by its replacement. */
   private static final int PAIR_SIZE = 2;
@@ -51,9 +60,18 @@ final class PathRewrite {
    * Pattern/replacement pairs for {@code proxy-rewrite.regex_uri}. APISIX tries them in order and
    * keeps the first match, so the bare address and the trailing-slash form reach one upstream path,
    * while an STA sub-path keeps its suffix. An STA route also drops a version segment after the
-   * address.
+   * address. An NGSI_LD route ignores {@code upstreamPath}: the NGSI-LD gateway is reached at its
+   * root, so the mapping is fixed.
    */
   static String[] pairs(String routePath, String upstreamPath, RouteUpstreamKind kind) {
+    if (kind == RouteUpstreamKind.NGSI_LD) {
+      return new String[] {
+        "^" + routePath + NGSI_LD_PREFIX + "(.*)$",
+        NGSI_LD_PREFIX + SUB_PATH_GROUP,
+        "^" + routePath + "(/.*)?$",
+        NOT_FOUND_PATH
+      };
+    }
     if (kind == RouteUpstreamKind.OWS) {
       return new String[] {"^" + routePath + "/?$", upstreamPath};
     }

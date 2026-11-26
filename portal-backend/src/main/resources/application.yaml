@@ -169,6 +169,9 @@ civitas:
     # Data-plane base URL used to build public preview URLs for named APIs.
     # Form: https://host[:port] — no path, no trailing slash. No default.
     base-url:
+  ngsild:
+    # NGSI-LD Data storages and named APIs. Off by default; switch on only with an NGSI-LD broker.
+    enabled: ${CIVITAS_NGSILD_ENABLED:false}
 
 # Dataset staging and release
 dataset:

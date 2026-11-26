@@ -22,12 +22,16 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * One mapping node's compiled unit as a chain of {@code UpdateRecord} processors — one per
  * replacement-value strategy, in first-seen order. NiFi allows a single strategy per processor, so
  * a mapping that mixes {@code const} (literal-value) with copies/concats (record-path-value) is
  * split across processors chained in sequence.
+ *
+ * <p>A last {@code UpdateRecord} projects each record onto the fields the mapping writes ({@link
+ * CompiledMapping#projection()}), so the node emits the fields of its target only.
  */
 public final class RecordMappingStage implements TransformStage {
 
@@ -43,6 +47,12 @@ public final class RecordMappingStage implements TransformStage {
   private static final String FORK_DISCRIMINATOR = "FORK";
 
   private static final String PARENT_COPY_DISCRIMINATOR = "FORKPARENTS";
+
+  /**
+   * Its own seed, like the fork's: the projection joins after the strategy processors and leaves
+   * their ids untouched.
+   */
+  private static final String PROJECTION_DISCRIMINATOR = "PROJECTION";
 
   private static final String FORK_GUARD_DISCRIMINATOR = "FORKGUARD";
 
@@ -102,6 +112,15 @@ public final class RecordMappingStage implements TransformStage {
           ctx.loadProcessor(
               Fragment.UPDATE_RECORD, "success", discriminator(group.getKey().name()));
       applyMapping(processor, group.getKey(), group.getValue());
+      result.add(processor);
+      failureSources.add(processor);
+    }
+    Optional<UpdateRecordProperty> projection = mapping.projection();
+    if (projection.isPresent()) {
+      Processor processor =
+          ctx.loadProcessor(
+              Fragment.UPDATE_RECORD, "success", discriminator(PROJECTION_DISCRIMINATOR));
+      applyMapping(processor, projection.get().strategy(), List.of(projection.get()));
       result.add(processor);
       failureSources.add(processor);
     }

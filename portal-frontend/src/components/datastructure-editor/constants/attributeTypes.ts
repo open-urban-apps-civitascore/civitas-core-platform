@@ -32,6 +32,12 @@ export const ATTRIBUTE_TYPE_GROUPED_OPTIONS: GroupedOption[] = [
   { label: 'Geometry Types', options: GEOMETRY_TYPES.map(type => ({ label: type, value: type })) },
 ]
 
+// JSON Schema formats the attribute editor offers for a String value. Date, DateTime and Uuid are
+// types of their own. A `ref…` attribute with format `uri` is an NGSI-LD Relationship.
+export const STRING_FORMATS = ['uri', 'time'] as const
+
+export type StringFormat = (typeof STRING_FORMATS)[number]
+
 // Default multiplicity values
 export const MULTIPLICITY_VALUES = [
   '', // No multiplicity

@@ -17,6 +17,17 @@ describe('BasicSelect', () => {
     expect(screen.getByText('Select an option')).toBeInTheDocument()
   })
 
+  it('gives the id to the trigger, so a label can point to it', () => {
+    render(
+      <>
+        <label htmlFor="choice">Choice</label>
+        <BasicSelect id="choice" onValueChange={vi.fn()} options={mockOptions} />
+      </>,
+    )
+
+    expect(screen.getByLabelText('Choice')).toBe(screen.getByRole('combobox'))
+  })
+
   it('calls onValueChange when option is selected', () => {
     const onValueChange = vi.fn()
     render(<BasicSelect onValueChange={onValueChange} options={mockOptions} />)

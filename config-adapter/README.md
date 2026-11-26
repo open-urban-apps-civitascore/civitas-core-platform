@@ -19,6 +19,7 @@ Multi-module framework that consumes CloudEvents describing desired configuratio
 | `config-adapter-geoserver` | Workspaces, datastores, feature types, layers and styles via the GeoServer REST API | `geoserver` (adapter, saga) | [README](config-adapter-geoserver/README.md) |
 | `config-adapter-nifi` | Translates the engine-neutral pipeline graph into a NiFi flow and deploys it over the NiFi REST API | `nifi` (saga only) | [README](config-adapter-nifi/README.md) |
 | `config-adapter-postgis` | Tables, schemas, database roles and schema grants via DDL over JDBC | `postgis` (adapter, saga) | [README](config-adapter-postgis/README.md) |
+| `config-adapter-ngsild` | NGSI-LD storage per dataset in its own Scorpio tenant: broker check, `@context` documents, removal of entities and subscriptions, deletion of subscriptions that are no longer allowed | `ngsild` (saga only) | [README](config-adapter-ngsild/README.md) |
 | `config-adapter-connection-test` | Tests whether a data source answers to the portal's connector values, with its own SQL, MQTT and HTTP clients. Not an adapter or saga handler: runs as a workload of its own (`ConnectionTestApplication`) | — | [README](config-adapter-connection-test/README.md) |
 | `config-adapter-examples` | `dummylog` adapter, which logs the events it receives; adapter skeleton and test fixture | `dummylog` (adapter) | — |
 

@@ -10,6 +10,7 @@ vi.mock('next-intl', () => ({
     const translations: Record<string, string> = {
       'values.DATASET': 'Dataset',
       'values.USER': 'User',
+      'values.DATASET_SUBSCRIPTION': 'Dataset Subscription',
     }
     const t = (key: string, params?: Record<string, string>) => {
       if (params?.defaultValue && !(key in translations)) return params.defaultValue
@@ -18,6 +19,12 @@ vi.mock('next-intl', () => ({
     t.has = (key: string) => key in translations
     return t
   },
+}))
+
+const platformFeatures = vi.hoisted(() => ({ isNgsiLdEnabled: true }))
+
+vi.mock('@/hooks/use-platform-features', () => ({
+  usePlatformFeatures: () => platformFeatures,
 }))
 
 vi.mock('@/hooks/use-query-params', () => ({
@@ -39,6 +46,10 @@ const createPermission = (name: string): Permission => ({
 })
 
 describe('DataPermissionsTab', () => {
+  beforeEach(() => {
+    platformFeatures.isNgsiLdEnabled = true
+  })
+
   test('groups permissions by entity and shows permission columns', () => {
     const permissions = [
       createPermission('DATASET_READ'),
@@ -87,5 +98,23 @@ describe('DataPermissionsTab', () => {
     const rows = screen.getAllByRole('row')
     // header + no data rows
     expect(rows).toHaveLength(2)
+  })
+
+  test('shows the Dataset Subscription row when NGSI-LD is on', () => {
+    const permissions = [createPermission('DATASET_READ'), createPermission('DATASET_SUBSCRIPTION_MANAGE')]
+
+    render(<DataPermissionsTab permissions={permissions} isLoading={false} rowCount={2} />)
+
+    expect(screen.getByText('Dataset Subscription')).toBeInTheDocument()
+  })
+
+  test('hides the Dataset Subscription row when NGSI-LD is off', () => {
+    platformFeatures.isNgsiLdEnabled = false
+    const permissions = [createPermission('DATASET_READ'), createPermission('DATASET_SUBSCRIPTION_MANAGE')]
+
+    render(<DataPermissionsTab permissions={permissions} isLoading={false} rowCount={2} />)
+
+    expect(screen.getByText('Dataset')).toBeInTheDocument()
+    expect(screen.queryByText('Dataset Subscription')).not.toBeInTheDocument()
   })
 })

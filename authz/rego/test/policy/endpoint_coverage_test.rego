@@ -181,6 +181,180 @@ test_ready_meta_denied_unauthenticated if {
 	result.allow == false
 }
 
+# =============================================================================
+# NGSI-LD NAMED API (frost-server service, route label NGSI_LD)
+# =============================================================================
+# Each NGSI-LD pattern needs the permission of the contract table on the dataset.
+
+ngsi_ld_request(method, rest) := {
+	"request": {
+		"method": method,
+		"path": concat("/", ["/v1/datasets/dataset-abc/weather/ngsi-ld/v1", rest]),
+		"headers": {
+			"x-userinfo": mock_http.encode_userinfo("test-user"),
+			"host": "api.localhost",
+		},
+	},
+	"service": {"name": "frost-server"},
+	"route": {"labels": {
+		"civitas-named-api-standard": "NGSI_LD",
+		"civitas-ngsild-writes-enabled": "true",
+		"civitas-ngsild-subscriptions-enabled": "true",
+	}},
+}
+
+# method, <rest>, required permissions
+ngsi_ld_permission_matrix := [
+	["GET", "entities", {"DATASET_PAYLOAD_READ"}],
+	["GET", "types/WeatherObserved", {"DATASET_PAYLOAD_READ"}],
+	["POST", "entities", {"DATASET_PAYLOAD_CREATE"}],
+	["PATCH", "entities/e1", {"DATASET_PAYLOAD_UPDATE"}],
+	["PUT", "entities/e1", {"DATASET_PAYLOAD_UPDATE"}],
+	["DELETE", "entities/e1", {"DATASET_PAYLOAD_DELETE"}],
+	["POST", "entities/e1/attrs", {"DATASET_PAYLOAD_UPDATE"}],
+	["DELETE", "entities/e1/attrs/temperature", {"DATASET_PAYLOAD_DELETE"}],
+	["POST", "entityOperations/query", {"DATASET_PAYLOAD_READ"}],
+	["POST", "entityOperations/create", {"DATASET_PAYLOAD_CREATE"}],
+	["POST", "entityOperations/upsert", {"DATASET_PAYLOAD_CREATE", "DATASET_PAYLOAD_UPDATE"}],
+	["POST", "entityOperations/merge", {"DATASET_PAYLOAD_UPDATE"}],
+	["POST", "entityOperations/delete", {"DATASET_PAYLOAD_DELETE"}],
+	["POST", "subscriptions", {"DATASET_PAYLOAD_READ"}],
+	["PATCH", "subscriptions/s1", {"DATASET_PAYLOAD_READ"}],
+	["GET", "temporal/entities/e1", {"DATASET_PAYLOAD_READ"}],
+	["POST", "temporal/entityOperations/query", {"DATASET_PAYLOAD_READ"}],
+	["PUT", "entities/e1/attrs/temperature", {"DATASET_PAYLOAD_UPDATE"}],
+	["PATCH", "entities/e1/attrs/temperature", {"DATASET_PAYLOAD_UPDATE"}],
+	["PATCH", "entities/e1/attrs", {"DATASET_PAYLOAD_UPDATE"}],
+	["POST", "entityOperations/update", {"DATASET_PAYLOAD_UPDATE"}],
+	["GET", "subscriptions", {"DATASET_PAYLOAD_READ"}],
+	["GET", "subscriptions/s1", {"DATASET_PAYLOAD_READ"}],
+	["DELETE", "subscriptions/s1", {"DATASET_PAYLOAD_READ"}],
+	["GET", "attributes/temperature", {"DATASET_PAYLOAD_READ"}],
+	["GET", "jsonldContexts/urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0:ParkingSpot", {"DATASET_PAYLOAD_READ"}],
+]
+
+all_ngsi_ld_permissions := [
+	"DATASET_PAYLOAD_READ",
+	"DATASET_PAYLOAD_CREATE",
+	"DATASET_PAYLOAD_UPDATE",
+	"DATASET_PAYLOAD_DELETE",
+	"DATASET_SUBSCRIPTION_MANAGE",
+]
+
+mock_send_ngsi_ld_all(_) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(all_ngsi_ld_permissions, "DATASET", "dataset-abc")}
+
+mock_send_ngsi_ld_payload_reader(_) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_PAYLOAD_READ"], "DATASET", "dataset-abc")}
+
+mock_send_ngsi_ld_create_only(_) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_PAYLOAD_READ", "DATASET_PAYLOAD_CREATE"], "DATASET", "dataset-abc")}
+
+mock_send_ngsi_ld_update_only(_) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_PAYLOAD_READ", "DATASET_PAYLOAD_UPDATE"], "DATASET", "dataset-abc")}
+
+mock_send_ngsi_ld_other_dataset(_) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(all_ngsi_ld_permissions, "DATASET", "other-dataset")}
+
+test_ngsi_ld_endpoints_require_their_permissions if {
+	every entry in ngsi_ld_permission_matrix {
+		result := authz.decision with http.send as mock_send_ngsi_ld_all
+			with data.config as mock_http.mock_config
+			with data.backends.frost_server.api_host as "api.localhost"
+			with input as ngsi_ld_request(entry[0], entry[1])
+		result.allow == true
+		result.reason == "permission_granted"
+		result.required_permissions == entry[2]
+	}
+}
+
+# A reader may read and subscribe, but neither write nor see all subscriptions.
+test_ngsi_ld_reader_cannot_write_or_manage if {
+	every entry in ngsi_ld_permission_matrix {
+		result := authz.decision with http.send as mock_send_ngsi_ld_payload_reader
+			with data.config as mock_http.mock_config
+			with data.backends.frost_server.api_host as "api.localhost"
+			with input as ngsi_ld_request(entry[0], entry[1])
+		expected := entry[2] == {"DATASET_PAYLOAD_READ"}
+		result.allow == expected
+	}
+}
+
+test_ngsi_ld_denied_for_other_dataset if {
+	every entry in ngsi_ld_permission_matrix {
+		result := authz.decision with http.send as mock_send_ngsi_ld_other_dataset
+			with data.config as mock_http.mock_config
+			with data.backends.frost_server.api_host as "api.localhost"
+			with input as ngsi_ld_request(entry[0], entry[1])
+		result.allow == false
+	}
+}
+
+# Upsert needs CREATE and UPDATE: one of them alone is not enough (section 6).
+test_ngsi_ld_upsert_needs_create_and_update if {
+	every request in [["POST", "entityOperations/upsert"]] {
+		create_only := authz.decision with http.send as mock_send_ngsi_ld_create_only
+			with data.config as mock_http.mock_config
+			with data.backends.frost_server.api_host as "api.localhost"
+			with input as ngsi_ld_request(request[0], request[1])
+		create_only.allow == false
+		update_only := authz.decision with http.send as mock_send_ngsi_ld_update_only
+			with data.config as mock_http.mock_config
+			with data.backends.frost_server.api_host as "api.localhost"
+			with input as ngsi_ld_request(request[0], request[1])
+		update_only.allow == false
+	}
+}
+
+# R-37: the replace of an entity (PUT /entities/{id}) needs only UPDATE (section 6, decision of
+# 2026-10-19): UPDATE alone is allowed, CREATE alone is denied.
+test_ngsi_ld_replace_needs_only_update if {
+	update_only := authz.decision with http.send as mock_send_ngsi_ld_update_only
+		with data.config as mock_http.mock_config
+		with data.backends.frost_server.api_host as "api.localhost"
+		with input as ngsi_ld_request("PUT", "entities/e1")
+	update_only.allow == true
+	create_only := authz.decision with http.send as mock_send_ngsi_ld_create_only
+		with data.config as mock_http.mock_config
+		with data.backends.frost_server.api_host as "api.localhost"
+		with input as ngsi_ld_request("PUT", "entities/e1")
+	create_only.allow == false
+}
+
+# A method the contract does not map (e.g. PUT on the query) and an unknown <rest> are denied.
+test_ngsi_ld_unmapped_requests_denied if {
+	every entry in [
+		["PUT", "entityOperations/query"],
+		["GET", "entityOperations/upsert"],
+		["POST", "subscription-management"],
+		["GET", "subscription-management"],
+		["DELETE", "temporal/entities/e1"],
+		["GET", "csourceRegistrations"],
+		["GET", "jsonldContexts"],
+		["POST", "jsonldContexts"],
+		["DELETE", "jsonldContexts/u1"],
+		["PUT", "jsonldContexts/u1"],
+		["GET", "entityMap"],
+		["GET", "csourceSubscriptions"],
+		["POST", "notifications"],
+		["GET", "temporal/entityOperations/query"],
+		# G-11: methods the standard does not define on a collection or an item
+		["POST", "subscriptions/s1"],
+		["PATCH", "subscriptions"],
+		["DELETE", "subscriptions"],
+		["GET", "temporal/other"],
+		["POST", "entities/e1"],
+		["POST", "types"],
+		["DELETE", "types/WeatherObserved"],
+		["PUT", "entities/e1/attrs"],
+		["DELETE", "entities/e1/attrs"],
+		["POST", "entities/e1/attrs/temperature"],
+		["PATCH", "entities"],
+		["DELETE", "entities"],
+	] {
+		result := authz.decision with http.send as mock_send_ngsi_ld_all
+			with data.config as mock_http.mock_config
+			with data.backends.frost_server.api_host as "api.localhost"
+			with input as ngsi_ld_request(entry[0], entry[1])
+		result.allow == false
+	}
+}
+
 mapping_item_write_requests := {
 	"PUT": "/v1/datasets/dataset-abc/mappings/mapping-1",
 	"DELETE": "/v1/datasets/dataset-abc/mappings/mapping-1",

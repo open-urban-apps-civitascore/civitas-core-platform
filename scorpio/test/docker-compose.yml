@@ -1,0 +1,82 @@
+# The test stack of the broker image (run.sh). No published ports: the checks run in a container on
+# the network of the stack. No bind mounts: the stack also runs against the Docker daemon of a CI job
+# (dind), which does not see the files of the job.
+services:
+  db:
+    image: imresamu/postgis:17-3.5@sha256:35fe7dceda62bfe7d2965b0ba78d915ff9f901b5e0466d633ecc58421b5b5210
+    environment:
+      POSTGRES_DB: ngb
+      POSTGRES_USER: ngb
+      POSTGRES_PASSWORD: ngb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -d ngb -U ngb"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.9.10@sha256:1a870111c6e861f1e6015094fac902779981edb5cb1d2ad6b7437d2a6b8ba064
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+
+  kafka:
+    image: confluentinc/cp-kafka:7.9.10@sha256:07c3d60362e67c296f7f34b690b1240e5ecdcde4a84f5e73cab320fb4041f58c
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:29092"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # The image under test, configured as in the deployment: one schema for each tenant, history on,
+  # read-only root file system with /tmp writable.
+  scorpio:
+    image: ${SCORPIO_IMAGE:?SCORPIO_IMAGE is the image under test}
+    environment:
+      DBHOST: db
+      DBUSER: scorpio
+      DBPASS: scorpio
+      DBNAME: ngb
+      SCORPIO_TENANT_ISOLATION: schema
+      SCORPIO_HISTORY_AUTORECORDING: "true"
+      BUSHOST: kafka
+      BUSPORT: "29092"
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  # Serves the context document (internal URL) and receives the notifications. The checks set the
+  # stubs through the admin API and read the received requests from it.
+  wiremock:
+    image: wiremock/wiremock:3.13.2@sha256:0d4ecb3e4dc8213fd7a4d37d6a78f6e6b553a6d2e15bd51b0999781282ac61b3
+
+  checks:
+    profiles: [checks]
+    build:
+      context: .
+      dockerfile: checks.Dockerfile
+    environment:
+      RUN_ID: ${RUN_ID:?}
+      # psql of the checks of dropped tenant schemas: the administrator of the database container.
+      PGHOST: db
+      PGUSER: ngb
+      PGPASSWORD: ngb
+      PGDATABASE: ngb
+      PGOPTIONS: "-c client_min_messages=warning"

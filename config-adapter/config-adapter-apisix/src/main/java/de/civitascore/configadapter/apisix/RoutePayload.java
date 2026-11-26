@@ -10,11 +10,15 @@
 package de.civitascore.configadapter.apisix;
 
 import de.civitascore.configadapter.adapter.SagaCommandMessage;
+import de.civitascore.configadapter.model.dataset.NamedApi;
 import de.civitascore.configadapter.model.dataset.NamedApiHelper;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
 import org.owasp.encoder.Encode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,16 +36,61 @@ import org.slf4j.LoggerFactory;
  *     slug are dropped and logged)
  * @param routeIds slug-keyed APISIX route ids persisted by the portal-backend from the prior
  *     CREATE_ROUTE result (null-keyed/-valued entries are dropped and logged)
- * @param standardBySlug per-slug API standard ({@code STA}/{@code OWS}/{@code CUSTOM}) gating
- *     routability in CREATE_ROUTE and selecting the upstream (see {@link RouteUpstreamKind})
+ * @param standardBySlug per-slug API standard ({@code STA}/{@code OWS}/{@code NGSI_LD}/{@code
+ *     CUSTOM}) gating routability in CREATE_ROUTE and selecting the upstream (see {@link
+ *     RouteUpstreamKind})
+ * @param subscriptionSlugs the slugs whose named API has {@code subscriptionsEnabled} true; the
+ *     {@code ngsi-ld-guard} configuration of each NGSI_LD route carries the switch (AC-55)
+ * @param writeSlugs the slugs whose named API has {@code writesEnabled} true; the {@code
+ *     ngsi-ld-guard} configuration of each NGSI_LD route carries the switch (AC-50, AC-51)
+ * @param allowlistBySlug the allowlist of notification targets of each named API that has entries;
+ *     the {@code ngsi-ld-guard} configuration of each NGSI_LD route carries the allowlist of its
+ *     own named API (AC-49, R-49)
  */
 record RoutePayload(
-    List<String> slugs, Map<String, String> routeIds, Map<String, String> standardBySlug) {
+    List<String> slugs,
+    Map<String, String> routeIds,
+    Map<String, String> standardBySlug,
+    Set<String> subscriptionSlugs,
+    Set<String> writeSlugs,
+    Map<String, List<String>> allowlistBySlug) {
 
   private static final Logger LOG = LoggerFactory.getLogger(RoutePayload.class);
+  private static final String NAMED_APIS = "namedApis";
+  private static final String SLUG = "slug";
 
   static RoutePayload decode(SagaCommandMessage command) {
-    return new RoutePayload(readSlugs(command), readRouteIds(command), readStandardBySlug(command));
+    return new RoutePayload(
+        readSlugs(command),
+        readRouteIds(command),
+        readStandardBySlug(command),
+        readSlugsWhere(command, NamedApi::subscriptionsEnabled),
+        readSlugsWhere(command, NamedApi::writesEnabled),
+        readAllowlistBySlug(command));
+  }
+
+  /**
+   * Whether the named API of {@code slug} has the switch "Enable subscriptions" on (AC-55). A slug
+   * without the flag in the payload has it off.
+   */
+  boolean subscriptionsEnabled(String slug) {
+    return subscriptionSlugs.contains(slug);
+  }
+
+  /**
+   * Whether the named API of {@code slug} has the switch "Enable data writes" on (AC-50, AC-51). A
+   * slug without the flag in the payload has it off.
+   */
+  boolean writesEnabled(String slug) {
+    return writeSlugs.contains(slug);
+  }
+
+  /**
+   * The allowlist of notification targets of the named API of {@code slug} (AC-49, R-49). A slug
+   * without the allowlist in the payload has an empty allowlist: no subscription is possible.
+   */
+  List<String> notificationAllowlist(String slug) {
+    return allowlistBySlug.getOrDefault(slug, List.of());
   }
 
   /**
@@ -62,8 +111,9 @@ record RoutePayload(
                           + slug
                           + "' has standard '"
                           + standard
-                          + "' which is not routable — only STA (FROST/SensorThings) and OWS"
-                          + " (GeoServer WFS/WMS) named APIs are supported"));
+                          + "' which is not routable — only STA (FROST/SensorThings), OWS"
+                          + " (GeoServer WFS/WMS) and NGSI_LD (NGSI-LD broker) named APIs"
+                          + " are supported"));
       kinds.put(slug, kind);
     }
     return kinds;
@@ -103,14 +153,14 @@ record RoutePayload(
   }
 
   private static List<String> readSlugs(SagaCommandMessage command) {
-    Object raw = command.payload().get("namedApis");
+    Object raw = command.payload().get(NAMED_APIS);
     if (!(raw instanceof List<?> list)) {
       return List.of();
     }
     List<String> slugs = new ArrayList<>();
     int dropped = 0;
     for (Object item : list) {
-      Object slug = item instanceof Map<?, ?> map ? map.get("slug") : null;
+      Object slug = item instanceof Map<?, ?> map ? map.get(SLUG) : null;
       if (slug != null && !slug.toString().isBlank()) {
         slugs.add(slug.toString());
       } else {
@@ -158,15 +208,52 @@ record RoutePayload(
   }
 
   /** Per-slug API standard from the {@code namedApis} payload, used to gate CREATE_ROUTE. */
+  /**
+   * The slugs of the named APIs for which {@code switchOn} is true, e.g. {@code
+   * subscriptionsEnabled} or {@code writesEnabled}.
+   */
+  private static Set<String> readSlugsWhere(
+      SagaCommandMessage command, Predicate<Map<?, ?>> switchOn) {
+    Object raw = command.payload().get(NAMED_APIS);
+    if (!(raw instanceof List<?> list)) {
+      return Set.of();
+    }
+    Set<String> slugs = new HashSet<>();
+    for (Object item : list) {
+      if (item instanceof Map<?, ?> map && map.get(SLUG) != null && switchOn.test(map)) {
+        slugs.add(map.get(SLUG).toString());
+      }
+    }
+    return slugs;
+  }
+
+  /** The non-empty allowlists of the named APIs, by slug. */
+  private static Map<String, List<String>> readAllowlistBySlug(SagaCommandMessage command) {
+    Object raw = command.payload().get(NAMED_APIS);
+    if (!(raw instanceof List<?> list)) {
+      return Map.of();
+    }
+    Map<String, List<String>> allowlists = new LinkedHashMap<>();
+    for (Object item : list) {
+      if (item instanceof Map<?, ?> map && map.get(SLUG) != null) {
+        List<String> allowlist = NamedApi.notificationAllowlist(map);
+        if (!allowlist.isEmpty()) {
+          allowlists.put(map.get(SLUG).toString(), allowlist);
+        }
+      }
+    }
+    return allowlists;
+  }
+
   private static Map<String, String> readStandardBySlug(SagaCommandMessage command) {
-    Object raw = command.payload().get("namedApis");
+    Object raw = command.payload().get(NAMED_APIS);
     if (!(raw instanceof List<?> list)) {
       return Map.of();
     }
     Map<String, String> standards = new LinkedHashMap<>();
     for (Object item : list) {
       if (item instanceof Map<?, ?> map) {
-        Object slug = map.get("slug");
+        Object slug = map.get(SLUG);
         if (slug != null && !slug.toString().isBlank()) {
           Object standard = map.get("standard");
           standards.put(slug.toString(), standard == null ? null : standard.toString());

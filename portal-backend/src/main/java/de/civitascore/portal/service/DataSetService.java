@@ -1,5 +1,6 @@
 package de.civitascore.portal.service;
 
+import de.civitascore.portal.configuration.NgsiLdProperties;
 import de.civitascore.portal.mapper.DataSetMapper;
 import de.civitascore.portal.messaging.saga.DataSetSagaPublisher;
 import de.civitascore.portal.messaging.saga.SagaResultPayload;
@@ -31,6 +32,8 @@ import de.civitascore.portal.security.RequestFactPointers;
 import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
+import de.civitascore.portal.service.validation.NgsiLdSinkReleaseValidator;
+import de.civitascore.portal.service.validation.NotificationAllowlistPattern;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
 import de.civitascore.portal.util.DataSetNotEditableException;
 import de.civitascore.portal.util.DataSetPoolChangedException;
@@ -38,12 +41,14 @@ import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.SagaInFlightException;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
@@ -99,6 +104,8 @@ public class DataSetService
   private final PipelineClosureValidator pipelineClosureValidator;
 
   private final DataSetMutationGuard dataSetMutationGuard;
+  private final NgsiLdProperties ngsiLdProperties;
+  private final NgsiLdSinkReleaseValidator ngsiLdSinkReleaseValidator;
   private final DataSinkRemovalService dataSinkRemovalService;
 
   public DataSetService(
@@ -118,6 +125,8 @@ public class DataSetService
       ModelRegistryGateway modelRegistryGateway,
       DataSetMutationGuard dataSetMutationGuard,
       PipelineClosureValidator pipelineClosureValidator,
+      NgsiLdProperties ngsiLdProperties,
+      NgsiLdSinkReleaseValidator ngsiLdSinkReleaseValidator,
       DataSinkRemovalService dataSinkRemovalService) {
     this.dataSetRepository = dataSetRepository;
     this.dataSinkRepository = dataSinkRepository;
@@ -135,6 +144,8 @@ public class DataSetService
     this.modelRegistryGateway = modelRegistryGateway;
     this.dataSetMutationGuard = dataSetMutationGuard;
     this.pipelineClosureValidator = pipelineClosureValidator;
+    this.ngsiLdProperties = ngsiLdProperties;
+    this.ngsiLdSinkReleaseValidator = ngsiLdSinkReleaseValidator;
     this.dataSinkRemovalService = dataSinkRemovalService;
   }
 
@@ -258,10 +269,14 @@ public class DataSetService
         }
       }
       requireApiCardinality(entity, incoming);
+      rejectSubscriptionsOnOtherStandards(entity, incoming);
+      rejectWritesOnOtherStandards(entity, incoming);
+      validateNotificationAllowlists(entity, incoming);
       Map<String, NamedApi> existingBySlug = new HashMap<>();
       for (NamedApi api : entity.getNamedApis()) {
         existingBySlug.put(api.getSlug(), api);
       }
+      rejectNewNgsiLdApiWhenDisabled(entity, incoming, existingBySlug);
       for (NamedApiInputDTO dto : incoming) {
         NamedApi existing = existingBySlug.get(dto.getSlug());
         if (existing == null || existing.getStandard() != dto.getStandard()) {
@@ -272,6 +287,7 @@ public class DataSetService
         NamedApi api = existingBySlug.get(dto.getSlug());
         if (api == null) {
           api = dataSetMapper.toNamedApiEntity(dto);
+          api.setNotificationAllowlist(notificationAllowlistOf(dto));
           api.setDataSet(entity);
           entity.getNamedApis().add(api);
         } else {
@@ -279,6 +295,9 @@ public class DataSetService
           api.setStandard(dto.getStandard());
           api.setVersion(dto.getVersion());
           api.setDescription(dto.getDescription());
+          api.setSubscriptionsEnabled(Boolean.TRUE.equals(dto.getSubscriptionsEnabled()));
+          api.setWritesEnabled(Boolean.TRUE.equals(dto.getWritesEnabled()));
+          api.setNotificationAllowlist(notificationAllowlistOf(dto));
         }
       }
       relinkLayersToPublishingApi(entity, incomingSlugs);
@@ -572,12 +591,15 @@ public class DataSetService
               + existingEntity.getPendingSagaType());
     }
 
+    // The update saga below would call the broker, which is not there with NGSI-LD off.
+    if (startsUpdateSaga(existingEntity)) {
+      rejectNgsiLdWhenDisabled(existingEntity, "updated while released");
+    }
+
     Set<Pipeline> previousPipelines = new HashSet<>(existingEntity.getPipelines());
     DataSet updated = super.update(id, dataSetMapper.toUpdateInput(meta));
 
-    if (updated.getDataSetStatus() == DataSetStatus.AVAILABLE
-        && updated.isProvisioned()
-        && updated.getPendingSagaType() == null) {
+    if (startsUpdateSaga(updated)) {
       updated.setPendingSagaType(PendingSagaType.UPDATE);
       updated = dataSetRepository.save(updated);
       sagaPublisher.publishUpdateRequested(updated, previousPipelines);
@@ -586,9 +608,15 @@ public class DataSetService
     return updated;
   }
 
+  private static boolean startsUpdateSaga(DataSet dataSet) {
+    return dataSet.getDataSetStatus() == DataSetStatus.AVAILABLE
+        && dataSet.isProvisioned()
+        && dataSet.getPendingSagaType() == null;
+  }
+
   /**
    * Stages a dataset by validating it has at least one pipeline with data sources and setting
-   * status to READY.
+   * status to READY. A dataset whose NGSI_LD API writes into an NGSI_LD sink needs no pipeline.
    *
    * @param id the dataset ID
    * @return the staged dataset
@@ -607,7 +635,14 @@ public class DataSetService
     if (StringUtils.isBlank(dataSet.getName())) {
       throw new InvalidInputException("name", id, "DataSet name must not be blank");
     }
-    if (dataSet.getPipelines() == null || dataSet.getPipelines().isEmpty()) {
+    rejectNgsiLdWhenDisabled(dataSet, "staged or released");
+    boolean noPipelines = dataSet.getPipelines() == null || dataSet.getPipelines().isEmpty();
+    // Clients write the entities of an NGSI-LD storage through its API, so it needs no pipeline.
+    if (noPipelines && isFedThroughNgsiLdApi(dataSet)) {
+      dataSet.setDataSetStatus(DataSetStatus.READY);
+      return dataSetRepository.save(dataSet);
+    }
+    if (noPipelines) {
       throw new InvalidInputException(
           "pipelines", id, "DataSet must contain at least one Pipeline before staging");
     }
@@ -704,12 +739,14 @@ public class DataSetService
           "Cannot release while a saga is in-flight: " + dataSet.getPendingSagaType());
     }
 
+    rejectNgsiLdWhenDisabled(dataSet, "staged or released");
     revalidatePipelineDataSourcesAgainstPool(dataSet, dataSet.getDataPool());
     requireApiCallOnEverySourceNode(dataSet);
     verifyPublishedSurfacesAreServable(dataSet);
     pipelineClosureValidator.validate(
         dataSet.getPipelines(),
         dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE));
+    ngsiLdSinkReleaseValidator.validate(dataSet);
 
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setPendingSagaType(PendingSagaType.CREATE);
@@ -768,6 +805,172 @@ public class DataSetService
                 + " resolve to storage that is never provisioned.");
       }
     }
+  }
+
+  /**
+   * Only an NGSI_LD named API has subscriptions (AC-55, AC-56). The other standards have no
+   * subscription endpoint, so "Enable subscriptions" on them is an input error and not ignored.
+   */
+  private static void rejectSubscriptionsOnOtherStandards(
+      DataSet entity, List<NamedApiInputDTO> incoming) {
+    for (NamedApiInputDTO dto : incoming) {
+      if (Boolean.TRUE.equals(dto.getSubscriptionsEnabled())
+          && dto.getStandard() != ApiStandard.NGSI_LD) {
+        throw new InvalidInputException(
+            "namedApis",
+            entity.getId(),
+            "Named API '"
+                + dto.getSlug()
+                + "' has standard "
+                + dto.getStandard()
+                + ": only an NGSI_LD named API can have subscriptionsEnabled=true");
+      }
+    }
+  }
+
+  /**
+   * Only an NGSI_LD named API has the switch "Enable data writes" (AC-50, AC-51). The other
+   * standards do not read it, so the switch on them is an input error and not ignored.
+   */
+  private static void rejectWritesOnOtherStandards(
+      DataSet entity, List<NamedApiInputDTO> incoming) {
+    for (NamedApiInputDTO dto : incoming) {
+      if (Boolean.TRUE.equals(dto.getWritesEnabled()) && dto.getStandard() != ApiStandard.NGSI_LD) {
+        throw new InvalidInputException(
+            "namedApis",
+            entity.getId(),
+            "Named API '"
+                + dto.getSlug()
+                + "' has standard "
+                + dto.getStandard()
+                + ": only an NGSI_LD named API can have writesEnabled=true");
+      }
+    }
+  }
+
+  /**
+   * Checks the allowlist of notification targets of each named API (AC-49, R-49). Only an NGSI_LD
+   * named API has subscriptions, so a non-empty allowlist on another standard is an input error and
+   * not ignored. Each entry must follow the target rules of {@link NotificationAllowlistPattern},
+   * the same rules as in the frontend and in the {@code ngsi-ld-guard} plugin (E5).
+   */
+  private static void validateNotificationAllowlists(
+      DataSet entity, List<NamedApiInputDTO> incoming) {
+    for (int i = 0; i < incoming.size(); i++) {
+      NamedApiInputDTO dto = incoming.get(i);
+      List<String> allowlist = notificationAllowlistOf(dto);
+      if (allowlist.isEmpty()) {
+        continue;
+      }
+      String field = "namedApis[" + i + "].notificationAllowlist";
+      if (dto.getStandard() != ApiStandard.NGSI_LD) {
+        throw new InvalidInputException(
+            "namedApis",
+            entity.getId(),
+            "Named API '"
+                + dto.getSlug()
+                + "' has standard "
+                + dto.getStandard()
+                + ": only an NGSI_LD named API can have a notificationAllowlist");
+      }
+      if (allowlist.size() > NotificationAllowlistPattern.MAX_PATTERNS) {
+        throw new InvalidInputException(
+            "namedApis",
+            entity.getId(),
+            field
+                + " must have at most "
+                + NotificationAllowlistPattern.MAX_PATTERNS
+                + " URL patterns");
+      }
+      for (int j = 0; j < allowlist.size(); j++) {
+        Optional<String> problem = NotificationAllowlistPattern.problemOf(allowlist.get(j));
+        if (problem.isPresent()) {
+          throw new InvalidInputException(
+              "namedApis", entity.getId(), field + "[" + j + "] " + problem.get());
+        }
+      }
+    }
+  }
+
+  /** The allowlist of the input; absent or null is an empty allowlist (secure default). */
+  private static List<String> notificationAllowlistOf(NamedApiInputDTO dto) {
+    List<String> allowlist = dto.getNotificationAllowlist();
+    return allowlist == null ? new ArrayList<>() : new ArrayList<>(allowlist);
+  }
+
+  /**
+   * A new NGSI_LD named API needs the NGSI-LD feature. An existing one stays when the feature is
+   * off, so a dataset that has it can still be read and changed.
+   */
+  private void rejectNewNgsiLdApiWhenDisabled(
+      DataSet entity, List<NamedApiInputDTO> incoming, Map<String, NamedApi> existingBySlug) {
+    if (ngsiLdProperties.enabled()) {
+      return;
+    }
+    boolean addsNgsiLdApi =
+        incoming.stream()
+            .filter(dto -> dto.getStandard() == ApiStandard.NGSI_LD)
+            .map(dto -> existingBySlug.get(dto.getSlug()))
+            .anyMatch(
+                existing -> existing == null || existing.getStandard() != ApiStandard.NGSI_LD);
+    if (addsNgsiLdApi) {
+      throw new InvalidInputException(
+          "namedApis",
+          entity.getId(),
+          "NGSI-LD is not enabled on this platform; an NGSI_LD named API cannot be created");
+    }
+  }
+
+  /**
+   * With the NGSI-LD feature off there is no broker, so a dataset with an NGSI_LD sink, a removed
+   * one that waits for the deletion of its data, or an NGSI_LD named API must not start a saga for
+   * it. Unrelease and delete stay allowed (AC-45): the config adapter skips their NGSI-LD steps, so
+   * the Data Owner can always clean up.
+   *
+   * @param action what the dataset cannot be, for the message
+   */
+  private void rejectNgsiLdWhenDisabled(DataSet dataSet, String action) {
+    if (ngsiLdProperties.enabled()) {
+      return;
+    }
+    if (dataSet.getNamedApis().stream().anyMatch(api -> api.getStandard() == ApiStandard.NGSI_LD)) {
+      throw new InvalidInputException(
+          "namedApis",
+          dataSet.getId(),
+          "NGSI-LD is not enabled on this platform; a DataSet with an NGSI_LD named API cannot be "
+              + action);
+    }
+    if (hasSink(dataSet, DataSinkType.NGSI_LD)) {
+      throw new InvalidInputException(
+          "dataSinks",
+          dataSet.getId(),
+          "NGSI-LD is not enabled on this platform; a DataSet with an NGSI_LD data sink cannot be "
+              + action);
+    }
+    if (hasRemovedNgsiLdSink(dataSet)) {
+      throw new InvalidInputException(
+          "dataSinks",
+          dataSet.getId(),
+          "NGSI-LD is not enabled on this platform; a removed NGSI_LD data sink of this DataSet"
+              + " waits for the release that deletes its data, so the DataSet cannot be "
+              + action);
+    }
+  }
+
+  private boolean hasRemovedNgsiLdSink(DataSet dataSet) {
+    return dataSinkRepository
+        .findByDataSetIdAndState(dataSet.getId(), DataSinkState.PENDING_UNPROVISION)
+        .stream()
+        .anyMatch(sink -> sink.getDataSinkType() == DataSinkType.NGSI_LD);
+  }
+
+  private boolean isFedThroughNgsiLdApi(DataSet dataSet) {
+    return dataSet.getNamedApis().stream().anyMatch(api -> api.getStandard() == ApiStandard.NGSI_LD)
+        && hasSink(dataSet, DataSinkType.NGSI_LD);
+  }
+
+  private boolean hasSink(DataSet dataSet, DataSinkType type) {
+    return activeDataSinkTypesOf(dataSet).contains(type);
   }
 
   /**
@@ -1203,6 +1406,9 @@ public class DataSetService
     }
     if (result.publicUrl() != null) {
       dataSet.setPublicUrl(result.publicUrl());
+    }
+    if (result.ngsiLdSlug() != null) {
+      dataSet.setReleasedNgsiLdSlug(result.ngsiLdSlug());
     }
     if (result.pipelineIds() != null) {
       dataSet.setPipelineIds(result.pipelineIds());

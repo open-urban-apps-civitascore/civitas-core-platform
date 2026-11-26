@@ -22,10 +22,20 @@ export interface Parameter {
   multiplicity?: string // e.g., "0..1", "1..*", "*"
 }
 
+/** JSON Schema keywords of a property that the editor does not edit, keyed by keyword. */
+export type SchemaKeywords = Record<string, unknown>
+
 export type AttributeMeta = {
   gisInfo?: {
     crs: string
   }
+  /**
+   * Keywords of the property that the editor does not edit (for example `x-core-ngsi-type` or
+   * `description`). The import keeps them and the export writes them back unchanged.
+   */
+  schemaKeywords?: SchemaKeywords
+  /** The same for the `items` schema of a many-valued property. */
+  itemSchemaKeywords?: SchemaKeywords
 }
 export interface Attribute {
   id: string
@@ -37,6 +47,11 @@ export interface Attribute {
   isReadonly?: boolean
   multiplicity?: string
   defaultValue?: string
+  /**
+   * The JSON Schema `format` of a `String` value (of each item, when many-valued), e.g. `uri`. A
+   * `ref…` attribute with format `uri` is an NGSI-LD Relationship.
+   */
+  format?: string
   meta?: AttributeMeta
 }
 

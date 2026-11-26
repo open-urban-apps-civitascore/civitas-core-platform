@@ -33,14 +33,14 @@ class PostgisSinkStageTest {
         assertDoesNotThrow(() ->
             stage.parseSpec(
                 Map.of("id", "sk-1", "type", "POSTGIS", "configuration", Map.of("tableName", "t")),
-                new SinkResolutionContext(null, "ds-1")));
+                new SinkResolutionContext(null, "ds-1", 1, Map.of())));
     assertEquals("ds_1", derived.schemaName());
 
     PostgisSinkSpec none =
         assertDoesNotThrow(() ->
             stage.parseSpec(
                 Map.of("id", "sk-2", "type", "POSTGIS", "configuration", Map.of("tableName", "t")),
-                new SinkResolutionContext(null, null)));
+                new SinkResolutionContext(null, null, 1, Map.of())));
     assertNull(none.schemaName());
   }
 
@@ -55,7 +55,7 @@ class PostgisSinkStageTest {
             () ->
                 stage.parseSpec(
                     Map.of("id", "sk-1", "type", "POSTGIS", "configuration", Map.of()),
-                    new SinkResolutionContext(null, null)));
+                    new SinkResolutionContext(null, null, 1, Map.of())));
     assertEquals(AdapterErrorCode.INVALID_PAYLOAD, ex.getErrorCode());
   }
 

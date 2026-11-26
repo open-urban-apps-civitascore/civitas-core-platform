@@ -13,8 +13,7 @@
   },
   "properties": {
     "log-level": "warn",
-    "log-prefix": "civitas-pipeline-dlq",
-    "log-message": "Pipeline record dropped (cause in the failing processor's bulletin): recordCount=${record.count} httpStatus=${invokehttp.status.code} exception=${invokehttp.java.exception.class} file=${uuid}"
+    "log-prefix": "civitas-pipeline-dlq"
   },
   "propertyDescriptors": {
     "log-level": {

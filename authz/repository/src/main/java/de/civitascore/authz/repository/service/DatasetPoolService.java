@@ -2,7 +2,11 @@ package de.civitascore.authz.repository.service;
 
 import de.civitascore.authz.repository.data.DataSetRepository;
 import de.civitascore.authz.repository.model.dto.DatasetPoolResponse;
+import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.entity.DataPool;
+import de.civitascore.portal.model.entity.DataSet;
+import de.civitascore.portal.model.entity.NamedApi;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -28,23 +32,36 @@ public class DatasetPoolService {
 
   /**
    * Returns the authorization attributes of a dataset: its datapool membership (Epic 1 union
-   * inheritance) and its open-data flag (ABAC). Both are resolved from the single {@code DataSet}
-   * row, so the lookup stays one query.
+   * inheritance), its open-data flag (ABAC), its status, whether a saga runs, and the settings of
+   * its NGSI_LD named API. The {@code DataSet} row and its named APIs come from one query (left
+   * join).
    *
    * @param datasetId the dataset id
    * @return present with the pool id (possibly {@code null} when the dataset has no pool) and the
-   *     open-data flag if the dataset exists; empty if the dataset does not exist
+   *     other attributes if the dataset exists; empty if the dataset does not exist
    */
   @Transactional(readOnly = true)
   public Optional<DatasetPoolResponse> getDatasetPool(UUID datasetId) {
     return dataSetRepository
-        .findById(datasetId)
+        .findWithNamedApisById(datasetId)
         .map(dataSet -> {
           DataPool pool = dataSet.getDataPool();
+          Optional<NamedApi> ngsiLdApi = ngsiLdApi(dataSet);
           return new DatasetPoolResponse(
               pool != null ? pool.getId() : null,
               Boolean.TRUE.equals(dataSet.getOpenDataAccess()),
-              dataSet.getDataSetStatus());
+              dataSet.getDataSetStatus() != null ? dataSet.getDataSetStatus().name() : null,
+              ngsiLdApi.isPresent() && ngsiLdApi.get().isSubscriptionsEnabled(),
+              ngsiLdApi.map(NamedApi::getSlug).orElse(null),
+              ngsiLdApi.map(api -> List.copyOf(api.getNotificationAllowlist())).orElse(null),
+              dataSet.getPendingSagaType() != null);
         });
+  }
+
+  /** A dataset has at most one NGSI_LD named API. */
+  private static Optional<NamedApi> ngsiLdApi(DataSet dataSet) {
+    return dataSet.getNamedApis().stream()
+        .filter(api -> api.getStandard() == ApiStandard.NGSI_LD)
+        .findFirst();
   }
 }

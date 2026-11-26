@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.flowable.common.engine.api.delegate.Expression;
 import org.flowable.engine.delegate.BpmnError;
 import org.flowable.engine.delegate.DelegateExecution;
 import org.flowable.engine.delegate.JavaDelegate;
@@ -34,6 +35,10 @@ import org.slf4j.LoggerFactory;
  * result/compensation data back as process variables. On handler failure, throws a {@link
  * BpmnError} to trigger the saga rollback path (compensation steps routed via error boundary
  * events, not BPMN 2.0 compensation).
+ *
+ * <p>A step with the field {@code skipWithoutHandler = true} is skipped with a warning when its
+ * adapter is not registered (NGSI-LD teardown steps after the Operator switched NGSI-LD off,
+ * AC-45).
  */
 public class SagaStepDelegate extends AbstractAdapterCallDelegate {
 
@@ -46,6 +51,8 @@ public class SagaStepDelegate extends AbstractAdapterCallDelegate {
   private static final Set<String> INTERNAL_VARIABLE_NAMES =
       Set.of("compensationErrors", "failedStep", "sagaError", "_resultKeys");
 
+  private Expression skipWithoutHandler;
+
   @Override
   @SuppressWarnings("PMD.CloseResource") // Handler lifecycle managed by ServiceLoader, not callers
   public void execute(DelegateExecution execution) {
@@ -55,12 +62,28 @@ public class SagaStepDelegate extends AbstractAdapterCallDelegate {
 
     SagaHandlerRegistry registry = resolveRegistry(execution);
     SagaCommandHandler handler = registry.findHandler(adapter);
+    boolean skipWithout = "true".equals(resolveString(skipWithoutHandler, execution));
+    if (handler == null && skipWithout && registry.isDisabled(adapter)) {
+      LOG.warn(
+          "Saga step skipped, adapter switched off: datasetId={}, step={}, adapter={}",
+          Encode.forJava(String.valueOf(execution.getVariable("datasetId"))),
+          Encode.forJava(step),
+          Encode.forJava(adapter));
+      return;
+    }
     if (handler == null) {
-      // Conditional adapter (e.g. pipeline step) not deployed in this environment. Fail the step
-      // through the normal saga-failure path (compensation + failure result) instead of letting an
-      // opaque exception escape the delegate.
+      // Conditional adapter (e.g. pipeline step) not deployed in this environment, or a handler
+      // that failed to start (H-8: only a handler switched off on purpose lets a step skip). Fail
+      // the step through the normal saga-failure path (compensation + failure result) instead of
+      // letting an opaque exception escape the delegate.
       recordFailureAndThrow(
-          execution, step, "No SagaCommandHandler registered for adapter: " + adapter);
+          execution,
+          step,
+          skipWithout
+              ? "SagaCommandHandler for adapter "
+                  + adapter
+                  + " is not registered: it failed to start"
+              : "No SagaCommandHandler registered for adapter: " + adapter);
     }
 
     Map<String, Object> allVariables = execution.getVariables();
@@ -159,5 +182,9 @@ public class SagaStepDelegate extends AbstractAdapterCallDelegate {
       }
     }
     return true;
+  }
+
+  public void setSkipWithoutHandler(Expression skipWithoutHandler) {
+    this.skipWithoutHandler = skipWithoutHandler;
   }
 }

@@ -2,9 +2,10 @@ import { redirect } from 'next/navigation'
 
 import { getDataSinks } from '@/app/services/api/datasets/datasinks/serverRequests'
 import { getDataset } from '@/app/services/api/datasets/serverRequests'
+import { getCurrentUser } from '@/app/services/api/users/serverRequests'
 import { DATASET_STATUS_TYPES } from '@/types/datasets'
 import { API_TYPE_QUERY, isApiTypeQuery } from '@/types/namedApis'
-import { canCreateOwsApi, canCreateStaApi } from '@/utils/namedApis'
+import { canCreateNgsiLdApi, canCreateOwsApi, canCreateStaApi } from '@/utils/namedApis'
 
 import { ApiConfigPage } from './components/ApiConfigPage'
 
@@ -36,6 +37,13 @@ const ApisPage = async (props: ApisPageProps) => {
 
   if (type === API_TYPE_QUERY.SENSORTHINGS && !canCreateStaApi(apis, dataSinks)) {
     redirect(`/datasets/${datasetId}`)
+  }
+
+  if (type === API_TYPE_QUERY.NGSI_LD) {
+    const currentUser = await getCurrentUser()
+    if (currentUser.features?.ngsiLd !== true || !canCreateNgsiLdApi(apis, dataSinks)) {
+      redirect(`/datasets/${datasetId}`)
+    }
   }
 
   return <ApiConfigPage testId="apiConfigPage" dataset={dataset} apiType={type} />

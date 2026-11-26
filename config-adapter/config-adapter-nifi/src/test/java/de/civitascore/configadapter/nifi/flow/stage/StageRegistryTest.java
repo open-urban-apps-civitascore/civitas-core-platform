@@ -151,7 +151,7 @@ class StageRegistryTest {
     StageRegistry registry =
         new StageRegistry(
             List.of(mqtt, sourceStage(SourceType.SQL), sourceStage(SourceType.HTTP)),
-            List.of(postgis, sinkStage(SinkType.FROST)),
+            List.of(postgis, sinkStage(SinkType.FROST), sinkStage(SinkType.NGSI_LD)),
             List.of(mapping));
 
     assertSame(mqtt, registry.source(SourceType.MQTT));

@@ -28,7 +28,38 @@ public record SagaResultPayload(
     String failedStep,
     String error,
     Boolean compensated,
-    Map<String, Object> pipelineStatus) {
+    Map<String, Object> pipelineStatus,
+    // SAGA_COMPLETED of a release: the slug of the released NGSI_LD named API
+    String ngsiLdSlug) {
+  public SagaResultPayload(
+      String datasetId,
+      String projectId,
+      String baseUrl,
+      Boolean projectDeleted,
+      Map<String, String> routeIds,
+      String serviceId,
+      String publicUrl,
+      List<String> pipelineIds,
+      String failedStep,
+      String error,
+      Boolean compensated,
+      Map<String, Object> pipelineStatus) {
+    this(
+        datasetId,
+        projectId,
+        baseUrl,
+        projectDeleted,
+        routeIds,
+        serviceId,
+        publicUrl,
+        pipelineIds,
+        failedStep,
+        error,
+        compensated,
+        pipelineStatus,
+        null);
+  }
+
   public SagaResultPayload(
       String datasetId,
       String projectId,
@@ -52,6 +83,7 @@ public record SagaResultPayload(
         failedStep,
         error,
         compensated,
+        null,
         null);
   }
 }

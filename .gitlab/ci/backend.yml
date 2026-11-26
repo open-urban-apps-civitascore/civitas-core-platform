@@ -195,7 +195,7 @@ saga-e2e-test-backend:
       junit: portal-backend/target/failsafe-reports/TEST-*.xml
 
 # Bruno API tests: start a real backend stack (PostgreSQL, Keycloak, Kafka, APISIX, OPA, NiFi, FROST,
-# GeoServer stub, portal-backend, config-adapter, authz) with Docker Compose and run the full Bruno
+# GeoServer stub, NGSI-LD broker, portal-backend, config-adapter, authz) with Docker Compose and run the full Bruno
 # CLI collection against it. Validates the HTTP API contract from the outside, complementing the
 # Maven-based unit and integration tests. The stack comes from .gitlab/ci/scripts/api-test-stack.sh,
 # which e2e-test-frontend uses as well.
@@ -208,6 +208,9 @@ api-test-backend:
     - .dind
   stage: test # runs after build jobs provide JAR artifacts
   timeout: 1h
+  variables:
+    # The NGSI-LD services (Scorpio of scorpio/, context backend) for dataset-saga-ngsild
+    API_TEST_NGSILD: "true"
   needs:
     - job: build-backend
       artifacts: true
@@ -226,19 +229,19 @@ api-test-backend:
     # Run Bruno API tests from a container on the same Compose network
     - docker run -d --name bruno-runner --network $API_TEST_NETWORK node:22.23.3-alpine sleep infinity
     - docker cp api/portal-backend/bruno-api/. bruno-runner:/tests/
-    # The NiFi + GeoServer adapters are wired into the CI stack, so the dataset-saga Bruno
-    # lifecycles run as the end-to-end acceptance gate.
+    # The NiFi, GeoServer and NGSI-LD adapters are wired into the CI stack, so the dataset-saga
+    # Bruno lifecycles run as the end-to-end acceptance gate.
     # TODO: bake the Bruno CLI into an image instead of installing it on every run, and run the
     # folders that share no state in parallel (see TEST-CONSOLIDATION-PLAN.md, C6).
     - |
       set +e
+      # --bail stops at the first failure: later saga steps would only wait for their timeouts.
+      # tee streams the output into the job log while the run is in progress.
       docker exec bruno-runner sh -c '
         npm install -g @usebruno/cli@'"$BRUNO_CLI_VERSION"' 2>/dev/null
         cd /tests
-        npx @usebruno/cli run --env ci --exclude-tags payload-example > /tests/bruno-output.txt 2>&1
-        RESULT=$?
-        cat /tests/bruno-output.txt
-        exit $RESULT
+        { npx @usebruno/cli run --env ci --exclude-tags payload-example --bail 2>&1; echo $? > /tests/bruno-exit; } | tee /tests/bruno-output.txt
+        exit $(cat /tests/bruno-exit)
       '
       BRUNO_EXIT=$?
       set -e
@@ -265,6 +268,8 @@ api-test-backend:
       - frost-logs.txt
       - nifi-logs.txt
       - wiremock-logs.txt
+      - scorpio-logs.txt
+      - ngsild-contexts-logs.txt
     expire_in: 30 days
 
 report-test-backend:

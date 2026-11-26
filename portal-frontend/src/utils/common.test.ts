@@ -1,6 +1,6 @@
 import z from 'zod'
 
-import { enumFromConst, getRequestEndpoint, isFn } from './common'
+import { enumFromConst, getRequestEndpoint, isFn, toAriaDescribedBy } from './common'
 
 describe('isFn', () => {
   it('returns true for a function', () => {
@@ -44,5 +44,16 @@ describe('enumFromConst', () => {
     expect(StatusEnum.parse('inactive')).toBe('inactive')
     expect(() => StatusEnum.parse('pending')).toThrow()
     expect(() => StatusEnum.parse('')).toThrow()
+  })
+})
+
+describe('toAriaDescribedBy', () => {
+  it('joins the ids that are not false', () => {
+    expect(toAriaDescribedBy('a', false, 'b')).toBe('a b')
+  })
+
+  it('gives undefined when no id is left', () => {
+    expect(toAriaDescribedBy(false, false)).toBeUndefined()
+    expect(toAriaDescribedBy()).toBeUndefined()
   })
 })

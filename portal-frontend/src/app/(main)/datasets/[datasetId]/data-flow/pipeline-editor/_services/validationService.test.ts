@@ -1111,6 +1111,113 @@ describe('validateUniqueGeoPersistenceTableNames', () => {
   })
 })
 
+describe('NGSI-LD sinks', () => {
+  const NGSI_URN = 'urn:core:platform:civitas:datastructure:common:40d62719-abbf-8678-b20d-76f1ab99a2eb:1.0.0'
+
+  const ngsiLdAt = (id: string, ngsiLdEntityType: string): TestNode => ({
+    id,
+    type: 'ngsiLd',
+    data: {
+      label: id,
+      configured: true,
+      entityType: 'ngsiLd',
+      dataStructureVersionId: 'ds-1/v-1',
+      dataStructureUrn: NGSI_URN,
+      ngsiLdEntityType,
+    },
+  })
+
+  const messagesOf = (pipeline: Pipeline, context?: PipelineValidationContext) =>
+    validatePipeline(pipeline, context)
+      .errors.filter(error => error.messageKey.includes('NgsiLd') || error.messageKey.includes('ngsiLd'))
+      .map(error => error.messageKey.replace('validation.messages.', ''))
+
+  it('accepts a valid NGSI-LD node', () => {
+    const pipeline = pipelineWith([ngsiLdAt('ngsi-1', 'WeatherObserved')])
+    expect(messagesOf(pipeline)).toEqual([])
+  })
+
+  it('rejects an entity type that does not match the pattern', () => {
+    expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', '1Weather')]))).toEqual(['ngsiLdEntityTypeInvalid'])
+    expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', 'Weather-Observed')]))).toEqual(['ngsiLdEntityTypeInvalid'])
+  })
+
+  it('rejects an entity type that is a term of the NGSI-LD core context', () => {
+    expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', 'Feature')]))).toEqual(['ngsiLdEntityTypeCoreTerm'])
+  })
+
+  const OTHER_URN = NGSI_URN.replace('1.0.0', '2.0.0')
+  const withVersion = (node: TestNode, dataStructureVersionId: string, dataStructureUrn: string): TestNode => ({
+    ...node,
+    data: { ...node.data, dataStructureVersionId, dataStructureUrn },
+  })
+
+  it('accepts an entity type that another pipeline stores with the same data structure version (D5)', () => {
+    const context = {
+      ngsiLdEntityTypeUsages: {
+        WeatherObserved: [{ pipelineName: 'Weather', dataStructureVersionId: 'ds-1/v-1', dataStructureUrn: NGSI_URN }],
+      },
+    }
+    expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', 'WeatherObserved')]), context)).toEqual([])
+  })
+
+  it('accepts two nodes of one pipeline with the same entity type and data structure version (D5)', () => {
+    const pipeline = pipelineWith([ngsiLdAt('ngsi-1', 'WeatherObserved'), ngsiLdAt('ngsi-2', 'WeatherObserved')])
+    expect(messagesOf(pipeline)).toEqual([])
+  })
+
+  it('rejects an entity type that another pipeline stores with another data structure version (D6)', () => {
+    const pipeline = pipelineWith([ngsiLdAt('ngsi-1', 'WeatherObserved')])
+    const errors = validatePipeline(pipeline, {
+      ngsiLdEntityTypeUsages: {
+        WeatherObserved: [{ pipelineName: 'Weather', dataStructureVersionId: 'ds-1/v-2', dataStructureUrn: OTHER_URN }],
+      },
+    }).errors
+    const conflicts = errors.filter(error => error.messageKey === 'validation.messages.ngsiLdEntityTypeVersionConflict')
+    expect(conflicts).toHaveLength(1)
+    expect(conflicts[0].elementId).toBe('ngsi-1')
+    expect(conflicts[0].messageParams).toEqual({ entityType: 'WeatherObserved', pipeline: 'Weather' })
+  })
+
+  it('rejects two nodes of one pipeline with the same entity type and other data structure versions (D6)', () => {
+    const pipeline = pipelineWith([
+      ngsiLdAt('ngsi-1', 'WeatherObserved'),
+      withVersion(ngsiLdAt('ngsi-2', 'WeatherObserved'), 'ds-1/v-2', OTHER_URN),
+    ])
+    const errors = validatePipeline(pipeline).errors.filter(
+      error => error.messageKey === 'validation.messages.ngsiLdEntityTypeVersionConflict',
+    )
+    expect(errors).toHaveLength(1)
+    expect(errors[0].elementId).toBe('ngsi-2')
+    expect(errors[0].messageParams).toEqual({ entityType: 'WeatherObserved', pipeline: pipeline.name })
+  })
+
+  it('accepts an entity type of another pipeline that writes into the same Data storage (E10)', () => {
+    const shared = {
+      ...ngsiLdAt('ngsi-1', 'WeatherObserved'),
+      data: { ...ngsiLdAt('ngsi-1', 'WeatherObserved').data, entityId: 'sink-1' },
+    }
+    const context = {
+      ngsiLdEntityTypeUsages: {
+        WeatherObserved: [
+          {
+            pipelineName: 'Stammdaten',
+            dataSinkId: 'sink-1',
+            dataStructureVersionId: 'ds-1/v-1',
+            dataStructureUrn: NGSI_URN,
+          },
+        ],
+      },
+    }
+    expect(messagesOf(pipelineWith([shared]), context)).toEqual([])
+  })
+
+  it('reports unconfigured NGSI-LD nodes', () => {
+    const unconfigured = { ...ngsiLdAt('ngsi-1', ''), data: { ...ngsiLdAt('ngsi-1', '').data, configured: false } }
+    expect(errorsFor(pipelineWith([unconfigured]), 'nodeNotConfigured')).toHaveLength(1)
+  })
+})
+
 describe('validateSourceHasRequiredSchedule', () => {
   it('flags an HTTP source without a CRON edge', () => {
     const pipeline = graph(
