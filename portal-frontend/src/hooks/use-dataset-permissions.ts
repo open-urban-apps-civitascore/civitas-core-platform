@@ -5,10 +5,20 @@ import { useCallback } from 'react'
 import { useGetDataset } from '@/app/services/api/datasets/clientRequests'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
-import { PERMISSION_NAMES, type PermissionName } from '@/types/currentUser'
+import { PERMISSION_NAMES, type PermissionName, type ScopedPermissionCheck } from '@/types/currentUser'
 import { Dataset, DATASET_STATUS_TYPES } from '@/types/datasets'
 
 export type DatasetPermissionSubject = Pick<Dataset, 'id' | 'dataSetStatus' | 'datapool'>
+
+// The scoped check for one dataset: a direct grant on the dataset or a grant on the pool it is in.
+// A plain function, so a place that holds a different state of the dataset (for example after a move) uses the same rule.
+export const hasScopedDatasetPermission = (
+  hasScopedPermission: ScopedPermissionCheck,
+  permission: PermissionName,
+  dataset: DatasetPermissionSubject | undefined,
+): boolean =>
+  !!dataset &&
+  hasScopedPermission(permission, ASSIGNMENT_SCOPE_TYPES.DATASET, dataset.id, dataset.datapool?.id ?? undefined)
 
 export interface DatasetPermissions {
   isDraft: boolean
@@ -34,9 +44,7 @@ export const useDatasetPermissions = (dataset: DatasetPermissionSubject | undefi
   const isReady = dataset?.dataSetStatus === DATASET_STATUS_TYPES.READY
   const isAvailable = dataset?.dataSetStatus === DATASET_STATUS_TYPES.AVAILABLE
 
-  const scoped = (permission: PermissionName) =>
-    !!dataset &&
-    hasScopedPermission(permission, ASSIGNMENT_SCOPE_TYPES.DATASET, dataset.id, dataset.datapool?.id ?? undefined)
+  const scoped = (permission: PermissionName) => hasScopedDatasetPermission(hasScopedPermission, permission, dataset)
 
   const canRead = scoped(PERMISSION_NAMES.DATASET_READ)
   const canUpdate = scoped(PERMISSION_NAMES.DATASET_UPDATE)

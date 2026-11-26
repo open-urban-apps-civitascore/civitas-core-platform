@@ -89,15 +89,17 @@ export const DatasetBaseInputSchema = z.object({
   description: z.string(),
   openDataAccess: z.boolean(),
   assignments: AssignmentScopedInputSchema.array(),
-  datapoolId: z.string().nullable(),
   namedApis: z.array(NamedApiPayloadSchema).optional(),
 })
 
 // ---------- API Create ----------
 
-export const DatasetCreateApiSchema = DatasetBaseInputSchema.partial().required({
-  name: true,
-})
+// Only a create names a Data pool. The save endpoints reject it, a pool change goes through the move endpoint.
+export const DatasetCreateApiSchema = DatasetBaseInputSchema.extend({ datapoolId: z.string().nullable() })
+  .partial()
+  .required({
+    name: true,
+  })
 
 export type DatasetCreateApiData = z.infer<typeof DatasetCreateApiSchema>
 
@@ -184,7 +186,6 @@ export const DatasetFormAvailableSchema = z.object({
     .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired')
     .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
   openDataAccess: z.boolean(),
-  datapoolId: z.string().nullable(),
 })
 
 export type BaseDatasetTableData = {

@@ -243,6 +243,19 @@ describe('DatasetOverview', () => {
       expect(screen.getByTestId('cancelButton')).toBeInTheDocument()
     })
 
+    it('switches to read-only when the user loses DATASET_UPDATE while editing', () => {
+      mockSearchParams = new URLSearchParams('mode=edit')
+      const { rerender } = renderComponent()
+      expect(screen.getByTestId('nameTextField')).not.toBeDisabled()
+
+      mockCurrentUser([])
+      rerender(<DatasetOverview {...defaultProps} />)
+
+      expect(screen.getByTestId('nameTextField')).toBeDisabled()
+      expect(screen.queryByTestId('cancelButton')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('editButton')).not.toBeInTheDocument()
+    })
+
     it('form is editable after clicking Edit', async () => {
       renderComponent()
       expect(screen.getByTestId('nameTextField')).toBeDisabled()
@@ -727,7 +740,7 @@ describe('DatasetOverview', () => {
       expect(mockMoveDataset).not.toHaveBeenCalled()
     })
 
-    it('saves the fields first, then moves, then runs the status steps', async () => {
+    it('moves first, then saves the fields, then runs the status steps', async () => {
       startEditing({ ...datasetInPool1, pipelines: [{ id: 'p1', name: 'Pipeline 1' }] })
       await act(async () => {
         fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Updated Name' } })
@@ -740,12 +753,67 @@ describe('DatasetOverview', () => {
       await waitFor(() => {
         expect(mockStageDataset).toHaveBeenCalledWith('test-id')
       })
-      const saveOrder = mockPatchDataset.mock.invocationCallOrder[0]
       const moveOrder = mockMoveDataset.mock.invocationCallOrder[0]
+      const saveOrder = mockPatchDataset.mock.invocationCallOrder[0]
       const stageOrder = mockStageDataset.mock.invocationCallOrder[0]
-      expect(saveOrder).toBeLessThan(moveOrder)
-      expect(moveOrder).toBeLessThan(stageOrder)
+      expect(moveOrder).toBeLessThan(saveOrder)
+      expect(saveOrder).toBeLessThan(stageOrder)
     })
+
+    it.each([
+      ['a missing permission', mockApiError(403, 'forbidden'), 'messages.changesNotSavedAfterMoveForbidden'],
+      ['any other error', new Error('boom'), 'messages.changesNotSavedAfterMove'],
+    ])('says the changes were not saved when the save fails after the move with %s', async (_name, error, message) => {
+      mockPatchDataset.mockRejectedValueOnce(error)
+      startEditing({ ...datasetInPool1, pipelines: [{ id: 'p1', name: 'Pipeline 1' }] })
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Updated Name' } })
+      })
+      selectDatapool('Datapool 2')
+      await openStatusDropdown()
+      await userEvent.click(getStatusOption('READY'))
+      submitForm()
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(message)
+      })
+      expect(toast.error).toHaveBeenCalledTimes(1)
+      expect(mockMoveDataset).toHaveBeenCalledTimes(1)
+      expect(mockStageDataset).not.toHaveBeenCalled()
+      expect(mockRefresh).toHaveBeenCalled()
+    })
+
+    it.each([
+      ['DRAFT', () => mockPatchDataset, 'Datapool 2'],
+      ['DRAFT', () => mockPatchDataset, null],
+      ['READY', () => mockUpdateReadyDatasetMeta, 'Datapool 2'],
+      ['READY', () => mockUpdateReadyDatasetMeta, null],
+      ['AVAILABLE', () => mockUpdateReleasedDatasetMeta, 'Datapool 2'],
+      ['AVAILABLE', () => mockUpdateReleasedDatasetMeta, null],
+    ] as const)(
+      'does not send the Data pool with the field save of a %s dataset moved to %s',
+      async (dataSetStatus, getSave, target) => {
+        mockMoveDataset.mockResolvedValue(movedTo(target ? 'datapool-2' : null))
+        startEditing({ ...datasetInPool1, dataSetStatus, pipelines: [{ id: 'p1', name: 'Pipeline 1' }] })
+        await act(async () => {
+          fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Updated Name' } })
+        })
+        if (target) {
+          selectDatapool(target)
+        } else {
+          selectNoDatapool()
+        }
+        submitForm()
+
+        await waitFor(() => {
+          expect(getSave()).toHaveBeenCalledWith(expect.objectContaining({ name: 'Updated Name' }))
+        })
+        // The request body as it is sent: JSON drops keys whose value is undefined
+        const sentBody = JSON.parse(JSON.stringify(getSave().mock.calls[0][0]))
+        expect(sentBody).not.toHaveProperty('datapoolId')
+        expect(mockMoveDataset).toHaveBeenCalledWith({ id: 'test-id', datapoolId: target ? 'datapool-2' : null })
+      },
+    )
 
     it('skips the status steps and keeps the old pool when the move fails', async () => {
       mockMoveDataset.mockRejectedValueOnce(new Error('boom'))
@@ -771,7 +839,6 @@ describe('DatasetOverview', () => {
         mockApiError(409, 'changed', 'urn:civitas:error:DATASET_POOL_CHANGED'),
         'messages.poolChangedError',
       ],
-      ['a running saga', mockApiError(409, 'saga', 'urn:civitas:error:SAGA_IN_FLIGHT'), 'messages.sagaInFlightError'],
       [
         'a Data source scope violation',
         mockApiError(422, 'scope', 'urn:civitas:error:DATASOURCE_SCOPE_VIOLATION'),
@@ -789,6 +856,25 @@ describe('DatasetOverview', () => {
       })
       expect(screen.getByRole('combobox')).toHaveTextContent('Datapool 1')
       expect(mockRefresh).toHaveBeenCalled()
+    })
+
+    it('keeps the changed fields and the old pool and saves nothing when a running saga refuses the move', async () => {
+      mockMoveDataset.mockRejectedValueOnce(mockApiError(409, 'saga', 'urn:civitas:error:SAGA_IN_FLIGHT'))
+      startEditing()
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Updated Name' } })
+      })
+      selectDatapool('Datapool 2')
+      submitForm()
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith('messages.sagaInFlightError')
+      })
+      expect(toast.error).toHaveBeenCalledTimes(1)
+      expect(mockPatchDataset).not.toHaveBeenCalled()
+      expect(mockRefresh).not.toHaveBeenCalled()
+      expect(screen.getByRole('combobox')).toHaveTextContent('Datapool 1')
+      expect(screen.getByTestId('nameTextField')).toHaveValue('Updated Name')
     })
 
     it('reloads when a status step fails after the move', async () => {

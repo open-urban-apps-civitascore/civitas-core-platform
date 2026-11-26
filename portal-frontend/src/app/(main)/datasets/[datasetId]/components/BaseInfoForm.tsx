@@ -49,8 +49,6 @@ export const BaseInfoForm = (props: BaseInfoFormProps) => {
   const isAssignedDatapoolAnonymous =
     !!datapoolId && !hasScopedPermission(PERMISSION_NAMES.DATAPOOL_READ, ASSIGNMENT_SCOPE_TYPES.DATAPOOL, datapoolId)
 
-  // The list shows only the pools the user may move the dataset into (pools they may create datasets in).
-  // The pool the dataset is in now is always shown too, even without that permission.
   const currentDatapoolId = dataset.datapool?.id
   const allowedDatapoolOptions = datapoolOptions.filter(
     option => option.value === currentDatapoolId || canCreateInPool(option.value),
