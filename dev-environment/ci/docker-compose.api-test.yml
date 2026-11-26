@@ -278,6 +278,7 @@ services:
       - "run"
       - "--server"
       - "--addr=0.0.0.0:8181"
+      - "--authorization=basic"
       - "--log-level=info"
       - "--log-format=json"
       - "--set=decision_logs.console=true"

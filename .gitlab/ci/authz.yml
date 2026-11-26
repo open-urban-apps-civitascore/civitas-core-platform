@@ -223,6 +223,22 @@ container-scan-opa:
     IMAGE_NAME: opa
     SBOM_PATH: authz/repository/target/opa-image.cdx.json
 
+test-opa-api-lock:
+  extends:
+    - .only-authz-changes
+    - .docker-cli
+    - .dind
+  stage: container-qa
+  needs:
+    - job: build-opa-image
+  variables:
+    OPA_HOST: docker
+  before_script:
+    - apk add --no-cache bash curl >/dev/null
+    - printf '%s' "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - ./authz/test-opa-api-lock.sh $CI_REGISTRY_IMAGE/opa:${CI_COMMIT_REF_SLUG}-${CI_PIPELINE_ID}-scan
+
 container-scan-authz:
   extends:
     - .only-authz-changes
@@ -244,6 +260,7 @@ deploy-opa:
     - job: setup-version
       artifacts: true
     - job: container-scan-opa
+    - job: test-opa-api-lock
     - job: api-test-backend
       optional: true
       artifacts: false
