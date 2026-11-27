@@ -10,6 +10,7 @@
 package de.civitascore.configadapter.postgis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -58,17 +59,69 @@ class TypedColumnsIT extends AbstractPostgisIT {
           + " value_uuid::text, ST_AsText(value_point) || ';' || ST_SRID(value_point),"
           + " ST_AsText(value_polygon) || ';' || ST_SRID(value_polygon)";
 
+  private static final String COLLECTION_TABLE = "typed_collection_it";
+
+  private static final String COLLECTION_SCHEMA =
+      """
+      { "properties": {
+          "id":    { "type": "integer" },
+          "value": { "anyOf": [
+              { "type": "string" },
+              { "$ref": "https://geojson.org/schema/GeometryCollection.json" } ] } } }
+      """;
+
   @BeforeAll
-  static void createTable() throws Exception {
+  static void createTables() throws Exception {
+    createTable(TABLE, SCHEMA);
+    createTable(COLLECTION_TABLE, COLLECTION_SCHEMA);
+  }
+
+  private static void createTable(String name, String json) throws Exception {
     Map<String, Object> schema =
-        new ObjectMapper().readValue(SCHEMA, new TypeReference<Map<String, Object>>() {});
+        new ObjectMapper().readValue(json, new TypeReference<Map<String, Object>>() {});
     TableColumns derived = DataStructureTableMapper.deriveColumns(schema, Set.of());
     TableConfig table = new TableConfig();
-    table.setName(TABLE);
+    table.setName(name);
     table.setColumns(derived.columns());
     table.setGeometryColumns(derived.geometryColumns());
     for (String statement : new PostgisDialect().createTable(table)) {
       executeSql(statement);
+    }
+  }
+
+  @Test
+  void aGeometryCollectionFillsItsColumnWithTheMembersItLists() throws SQLException {
+    assertEquals(
+        "GEOMETRYCOLLECTION(POINT(7 51))", collectionValue("GEOMETRYCOLLECTION(POINT(7 51))"));
+    assertEquals(
+        "GEOMETRYCOLLECTION(POINT(7 51),LINESTRING(7 51,8 52))",
+        collectionValue("geometrycollection (POINT(7 51), LINESTRING(7 51, 8 52))"));
+    assertEquals(
+        "GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1 2)))",
+        collectionValue("GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1 2)))"));
+    assertEquals("GEOMETRYCOLLECTION EMPTY", collectionValue("GEOMETRYCOLLECTION EMPTY"));
+    assertEquals(
+        "GEOMETRYCOLLECTION(POINT EMPTY)", collectionValue("GEOMETRYCOLLECTION(POINT EMPTY)"));
+    // Only 2D, as for the other geometry types; a curve is no GeoJSON geometry.
+    assertNull(collectionValue("GEOMETRYCOLLECTION(POINT Z (7 51 3))"));
+    assertNull(collectionValue("GEOMETRYCOLLECTION(CIRCULARSTRING(0 0,1 1,2 0))"));
+    assertNull(collectionValue("POINT(7 51)"));
+  }
+
+  /** Writes {@code text} into the collection table and reads its geometry column back as WKT. */
+  private static String collectionValue(String text) throws SQLException {
+    try (Connection connection = DriverManager.getConnection(jdbcUrl(), username(), password());
+        PreparedStatement insert =
+            connection.prepareStatement(
+                "INSERT INTO "
+                    + COLLECTION_TABLE
+                    + " (id, value) VALUES (nextval('typed_columns_it_id'), ?)"
+                    + " RETURNING ST_AsText(value_geometrycollection)")) {
+      insert.setString(1, text);
+      try (ResultSet row = insert.executeQuery()) {
+        row.next();
+        return row.getString(1);
+      }
     }
   }
 

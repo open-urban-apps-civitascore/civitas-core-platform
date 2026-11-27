@@ -209,6 +209,26 @@ class PostgisDialectTest {
     }
 
     @Test
+    void generatedGeometryCollectionColumnAllowsTheTypeKeywordsOfItsMembers() {
+      TableConfig table = new TableConfig();
+      table.setName("readings");
+      table.setColumns(List.of(new ColumnConfig("where", ColumnType.TEXT, null, null, null, true)));
+      table.setGeometryColumns(
+          List.of(
+              GeometryColumnConfig.generated(
+                  "where_geometrycollection", GeometryType.GEOMETRYCOLLECTION, 4326, "where")));
+
+      assertTrue(
+          dialect
+              .createTable(table)
+              .get(0)
+              .contains(
+                  " ~* '^\\s*GEOMETRYCOLLECTION\\s*(EMPTY|\\(((POINT|LINESTRING|POLYGON|MULTIPOINT"
+                      + "|MULTILINESTRING|MULTIPOLYGON|GEOMETRYCOLLECTION|EMPTY)|[-+0-9.eE,\\s()])*\\))"
+                      + "\\s*$' THEN ST_GeomFromText(\"where\", 4326) END) STORED"));
+    }
+
+    @Test
     void generatedGeometryColumnRejectsASourceThatIsNotATextColumnOfTheTable() {
       TableConfig table = new TableConfig();
       table.setName("readings");

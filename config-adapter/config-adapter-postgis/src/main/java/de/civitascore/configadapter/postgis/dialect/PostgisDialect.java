@@ -70,6 +70,15 @@ public final class PostgisDialect implements SqlDialect {
   /** The characters of the coordinate list of a 2D WKT geometry, after its type keyword. */
   private static final String WKT_BODY_PATTERN = "\\s*\\([-+0-9.eE,\\s()]*\\)\\s*$";
 
+  /**
+   * The body of a 2D WKT geometry collection, after its type keyword: {@code EMPTY}, or a list
+   * whose members carry their own type keyword ({@code POINT(7 51)}) or are {@code EMPTY}. Like
+   * {@link #WKT_BODY_PATTERN} it checks the characters only, not the structure.
+   */
+  private static final String WKT_COLLECTION_BODY_PATTERN =
+      "\\s*(EMPTY|\\(((POINT|LINESTRING|POLYGON|MULTIPOINT|MULTILINESTRING|MULTIPOLYGON"
+          + "|GEOMETRYCOLLECTION|EMPTY)|[-+0-9.eE,\\s()])*\\))\\s*$";
+
   private static final String SQLSTATE_DUPLICATE_TABLE = "42P07";
   private static final String SQLSTATE_DUPLICATE_SCHEMA = "42P06";
   private static final String SQLSTATE_DUPLICATE_OBJECT = "42710";
@@ -444,7 +453,7 @@ public final class PostgisDialect implements SqlDialect {
         + source
         + " ~* '^\\s*"
         + type.name()
-        + WKT_BODY_PATTERN
+        + (type == GeometryType.GEOMETRYCOLLECTION ? WKT_COLLECTION_BODY_PATTERN : WKT_BODY_PATTERN)
         + "' THEN ST_GeomFromText("
         + source
         + ", "
