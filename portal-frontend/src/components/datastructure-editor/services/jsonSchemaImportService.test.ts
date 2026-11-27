@@ -947,6 +947,12 @@ describe('an attribute with more than one type', () => {
     expect(reading?.meta).toEqual({ gisInfo: { crs: 'EPSG:25832' } })
   })
 
+  it('does not keep the anyOf as a keyword of its own, so a later change to one type drops it', () => {
+    const reading = readingOf(station([{ type: 'number' }, { type: 'string' }]))
+
+    expect(reading?.meta?.schemaKeywords).toBeUndefined()
+  })
+
   it('reads an anyOf with only one distinct type as a plain attribute', () => {
     const reading = readingOf(station([{ type: 'integer' }, { type: 'integer' }]))
 

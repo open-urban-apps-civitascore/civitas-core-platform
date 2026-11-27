@@ -259,6 +259,11 @@ describe('AttributeManager format', () => {
     expect(screen.queryByText('Format')).not.toBeInTheDocument()
   })
 
+  it('hides the format for "Multiple data types", also when String is the first type', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+    expect(screen.queryByText('Format')).not.toBeInTheDocument()
+  })
+
   it('writes format uri when it is selected, so a ref attribute becomes a Relationship', () => {
     renderManager(elementWith({ name: 'refDevice' }))
     openFormat()

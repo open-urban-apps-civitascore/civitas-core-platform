@@ -362,7 +362,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
                   </TableRow>
                 )}
 
-                {attribute.type === 'String' && (
+                {attribute.type === 'String' && !anyOfTypesOf(attribute) && (
                   <TableRow className="border-0 hover:bg-transparent">
                     <TableCell colSpan={ATTRIBUTE_COLUMN_COUNT} className="px-1 pt-0 pb-1">
                       <div className="flex items-center gap-2">
