@@ -9,8 +9,8 @@ import org.springframework.stereotype.Component;
  * Builds every problem that portal-backend answers. Title and detail of a catalog type come from
  * the message bundle keys {@code problem.<CODE>.title} and {@code problem.<CODE>.detail}.
  *
- * <p>A built problem has no instance: Spring MVC sets it to the request URI when it writes a
- * ProblemDetail that a handler returns.
+ * <p>A built problem has no instance: {@code WebMvcConfig} sets it to the request path when Spring
+ * MVC writes a ProblemDetail that a handler returns.
  */
 @Component
 public class ProblemDetails {
