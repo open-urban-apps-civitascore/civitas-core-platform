@@ -1,7 +1,6 @@
 package de.civitascore.portal.config;
 
 import dasniko.testcontainers.keycloak.KeycloakContainer;
-import de.civitascore.portal.PortalBackendApplication;
 import de.civitascore.portal.util.KeycloakTokenHelper;
 import de.civitascore.portal.util.TestContainerImages;
 import lombok.AccessLevel;
@@ -24,9 +23,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-@SpringBootTest(
-    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    classes = PortalBackendApplication.class)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test-integration")
 @AutoConfigureTestRestTemplate
 @Testcontainers
