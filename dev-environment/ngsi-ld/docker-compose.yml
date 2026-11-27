@@ -85,7 +85,7 @@ services:
   # The named volume is created owned by root; nginx runs as uid 101. This one-shot step of the same
   # image gives /data to nginx (in Kubernetes the fsGroup of the pod does this).
   ngsild-contexts-init:
-    image: nginxinc/nginx-unprivileged:1.30.6@sha256:ec0f7ecb1fbd84959ac114e65fb36074ffc97d4d51db0f18ee925162d889dcef
+    image: nginxinc/nginx-unprivileged:1.31.7@sha256:09b0d3eda2aa592d2487f284519419015cab010d7df16cd0fe224b585fc60eb6
     container_name: civitas-ngsild-contexts-init
     user: "0"
     entrypoint: ["chown", "101:101", "/data"]
@@ -94,7 +94,7 @@ services:
     network_mode: none
 
   ngsild-contexts:
-    image: nginxinc/nginx-unprivileged:1.30.6@sha256:ec0f7ecb1fbd84959ac114e65fb36074ffc97d4d51db0f18ee925162d889dcef
+    image: nginxinc/nginx-unprivileged:1.31.7@sha256:09b0d3eda2aa592d2487f284519419015cab010d7df16cd0fe224b585fc60eb6
     container_name: civitas-ngsild-contexts
     read_only: true
     cap_drop: [ALL]
