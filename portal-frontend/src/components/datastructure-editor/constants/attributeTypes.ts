@@ -86,8 +86,8 @@ export const typedColumnNamesOf = (attribute: AttributeTypes & Pick<Attribute, '
 }
 
 /**
- * The type of the attribute with all its types, `String | Number` for more than one type. The name
- * signature uses it; the diagram shows "Multiple data types" instead.
+ * The type of the attribute with all its types, `String | Number` for more than one type. The diagram
+ * shows "Multiple data types" instead of the list.
  */
 export const formatAttributeType = (attribute: AttributeTypes): string => {
   const anyOfTypes = anyOfTypesOf(attribute)

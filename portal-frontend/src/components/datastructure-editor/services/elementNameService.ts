@@ -1,4 +1,4 @@
-import { DEFAULT_NAMES, formatAttributeType, typedColumnNamesOf } from '../constants/attributeTypes'
+import { DEFAULT_NAMES, typedColumnNamesOf } from '../constants/attributeTypes'
 import type { DatastructureNode } from '../types/diagram'
 import { type Attribute, type ElementType, hasAttributes } from '../types/elements'
 
@@ -84,9 +84,10 @@ export const getInvalidNodeIds = (nodes: DatastructureNode[]): Set<string> =>
 
 const getMemberNames = (node: DatastructureNode): string[] => {
   const element = node.data.element
-  // The types belong to the signature too: they decide the typed column names an attribute takes.
+  // The check compares attribute names and typed column names, so the signature holds both. The
+  // typed column names change with the types and the multiplicity of an attribute.
   if (hasAttributes(element))
-    return element.attributes.map(attribute => `${attribute.name}:${formatAttributeType(attribute)}`)
+    return element.attributes.map(attribute => [attribute.name, ...typedColumnNamesOf(attribute)].join(':'))
   if (element.type === 'enumeration') return element.literals.map(literal => literal.name)
   return []
 }

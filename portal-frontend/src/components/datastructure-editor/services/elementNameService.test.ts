@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { DatastructureNode } from '../types/diagram'
-import type { Attribute } from '../types/elements'
+import type { Attribute, ClassElement } from '../types/elements'
 import {
   getAttributeNameError,
   getElementNameError,
@@ -136,6 +136,20 @@ describe('getNameSignature', () => {
     expect(getNameSignature([node('a', 'Sensor', ['value'])])).not.toBe(
       getNameSignature([node('a', 'Sensor', ['level'])]),
     )
+  })
+
+  it('changes when a change of multiplicity adds or removes typed columns', () => {
+    const withReading = (multiplicity: string) => {
+      const sensor = node('a', 'Sensor', ['reading', 'reading_number'])
+      const element = sensor.data.element as ClassElement
+      element.attributes[0] = { ...element.attributes[0], additionalTypes: ['Number'], multiplicity }
+      return [sensor]
+    }
+
+    // A list has no typed columns, a single value has reading_number, which another attribute has.
+    expect(getNameSignature(withReading('*'))).not.toBe(getNameSignature(withReading('1')))
+    expect(getInvalidNodeIds(withReading('*'))).toEqual(new Set())
+    expect(getInvalidNodeIds(withReading('1'))).toEqual(new Set(['a']))
   })
 
   it('changes when an enumeration value name changes', () => {
