@@ -97,7 +97,12 @@ publication and pruning; `datasinks` only resolves native table names and the na
   the layer is re-read and the step fails when the expected styles are absent.
 - **The native CRS is set explicitly**, from the sink data structure's geometry — the value the PostGIS adapter
   turns into the column SRID. GeoServer does not detect it on REST feature-type creation, leaving the layer invalid
-  under `REPROJECT_TO_DECLARED`. A supplied `nativeBoundingBox` is forwarded with only the lat/lon box
+  under `REPROJECT_TO_DECLARED`. The geometry is the one `geometryColumnRef` names, else the only geometry property,
+  else the only typed geometry column (`<name>_point`) of an attribute with more than one type; the CRS of a typed
+  geometry column is the `crs` of its `anyOf` branch. `geometryColumnRef` can name a geometry property, a typed
+  geometry column, or the attribute itself, because the portal offers the attributes: the attribute stands for its
+  typed geometry column, and an attribute with more than one geometry type fails the step with the names of its
+  columns. A supplied `nativeBoundingBox` is forwarded with only the lat/lon box
   recalculated; without one GeoServer computes both.
 - **Deletes are recursive and idempotent**: workspace and feature-type deletes send `recurse=true` and treat HTTP
   404 as success, so a compensation chain is safe whether or not the geo branch ran. On the config-event path, 409

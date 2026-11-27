@@ -545,8 +545,10 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
       // creation does not read the native CRS from the store, so without this the layer stays
       // invalid under REPROJECT_TO_DECLARED.
       Map<String, Object> dataStructure = sinkDataStructures.get(nativeName);
-      Map<String, String> geometryCrs = geometryCrsOf(dataStructure);
-      String nativeCrs = resolveNativeCrs(layer, layerName, crs, geometryCrs);
+      Map<String, Map<String, Map<String, Object>>> typedBranches = typedBranchesOf(dataStructure);
+      LayerGeometries geometries =
+          new LayerGeometries(geometryCrsOf(dataStructure), typedGeometryCrs(typedBranches));
+      String nativeCrs = resolveNativeCrs(layer, layerName, crs, geometries);
       // Forward the portal's native bounding box (tagged with the native CRS) so the published
       // layer has a usable extent; absent → GeoServer computes it itself.
       Map<String, Object> nativeBBox =
@@ -569,7 +571,7 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
               crs,
               nativeCrs,
               nativeBBox,
-              publishedFields(layer, layerName, geometryCrs, typedColumnsOf(dataStructure)));
+              publishedFields(layer, layerName, geometries, typedColumnNames(typedBranches)));
       upsertFeatureType(
           workspaceName, datastoreName, layerName, payload, recalculateFor(nativeBBox));
       if ((defaultStyle != null && !defaultStyle.isBlank()) || !alternativeStyles.isEmpty()) {
@@ -698,14 +700,11 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
    * neither pins a geometry nor can one be inferred, mirroring {@link #resolveNativeName}.
    */
   private static String resolveNativeCrs(
-      Map<String, Object> layer,
-      String layerName,
-      String declaredCrs,
-      Map<String, String> geometryCrs) {
-    if (geometryCrs.isEmpty()) {
+      Map<String, Object> layer, String layerName, String declaredCrs, LayerGeometries geometries) {
+    if (geometries.isEmpty()) {
       return declaredCrs;
     }
-    String crs = geometryCrs.get(selectGeometryColumn(layer, layerName, geometryCrs));
+    String crs = geometries.crsOf(selectGeometryColumn(layer, layerName, geometries));
     return (crs != null && !crs.isBlank()) ? crs : declaredCrs;
   }
 
@@ -718,11 +717,12 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
 
   /**
    * The typed columns that the PostGIS table has for each attribute whose value has more than one
-   * type ({@link DataStructureSchema#typedColumns}), by attribute name. Best-effort like the
-   * geometry lookup: a data structure that cannot be resolved has no typed columns, so it does not
-   * stop a publication that worked before.
+   * type ({@link DataStructureSchema#typedColumns}), by attribute name, each with the {@code anyOf}
+   * branch that gives it its type. Best-effort like the geometry lookup: a data structure that
+   * cannot be resolved has no typed columns, so it does not stop a publication that worked before.
    */
-  private Map<String, List<String>> typedColumnsOf(Map<String, Object> dataStructure) {
+  private Map<String, Map<String, Map<String, Object>>> typedBranchesOf(
+      Map<String, Object> dataStructure) {
     if (dataStructure == null || dataStructure.isEmpty()) {
       return Map.of();
     }
@@ -735,10 +735,10 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
           Encode.forJava(unresolvable.getMessage()));
       return Map.of();
     }
-    Map<String, List<String>> typed = new LinkedHashMap<>();
+    Map<String, Map<String, Map<String, Object>>> typed = new LinkedHashMap<>();
     properties.forEach((name, spec) -> {
       Map<String, Object> property = spec instanceof Map<?, ?> map ? castMap(map) : Map.of();
-      List<String> columns = List.copyOf(DataStructureSchema.typedColumns(name, property).keySet());
+      Map<String, Map<String, Object>> columns = DataStructureSchema.typedColumns(name, property);
       if (!columns.isEmpty()) {
         typed.put(name, columns);
       }
@@ -746,42 +746,127 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
     return typed;
   }
 
+  /** The typed column names of each attribute. */
+  private static Map<String, List<String>> typedColumnNames(
+      Map<String, Map<String, Map<String, Object>>> typedBranches) {
+    Map<String, List<String>> names = new LinkedHashMap<>();
+    typedBranches.forEach(
+        (attribute, columns) -> names.put(attribute, List.copyOf(columns.keySet())));
+    return names;
+  }
+
+  /**
+   * The typed geometry columns of each attribute with their CRS: the {@code crs} of the geometry
+   * branch, which the PostGIS adapter turns into the SRID of the column. Attributes without a
+   * geometry branch are left out.
+   */
+  private static Map<String, Map<String, String>> typedGeometryCrs(
+      Map<String, Map<String, Map<String, Object>>> typedBranches) {
+    Map<String, Map<String, String>> geometries = new LinkedHashMap<>();
+    typedBranches.forEach((attribute, columns) -> {
+      Map<String, String> crsByColumn = new LinkedHashMap<>();
+      columns.forEach((column, branch) -> {
+        if (DataStructureSchema.isGeometry(branch)) {
+          crsByColumn.put(column, branch.get("crs") instanceof String crs ? crs : null);
+        }
+      });
+      if (!crsByColumn.isEmpty()) {
+        geometries.put(attribute, crsByColumn);
+      }
+    });
+    return geometries;
+  }
+
+  /**
+   * The geometry columns a layer can draw, each with its CRS (null when the data structure names
+   * none): the geometry properties of the data structure, and the typed geometry columns of the
+   * attributes with more than one type, by attribute.
+   */
+  private record LayerGeometries(
+      Map<String, String> nativeCrs, Map<String, Map<String, String>> typedByAttribute) {
+
+    boolean isEmpty() {
+      return nativeCrs.isEmpty() && typedByAttribute.isEmpty();
+    }
+
+    /** Every typed geometry column with its CRS. */
+    Map<String, String> typedCrs() {
+      Map<String, String> typed = new LinkedHashMap<>();
+      typedByAttribute.values().forEach(typed::putAll);
+      return typed;
+    }
+
+    boolean contains(String column) {
+      return nativeCrs.containsKey(column) || typedCrs().containsKey(column);
+    }
+
+    String crsOf(String column) {
+      return nativeCrs.containsKey(column) ? nativeCrs.get(column) : typedCrs().get(column);
+    }
+
+    int size() {
+      return nativeCrs.size() + typedCrs().size();
+    }
+  }
+
   @SuppressWarnings("unchecked")
   private static Map<String, Object> castMap(Map<?, ?> map) {
     return (Map<String, Object>) map;
   }
 
-  /** The layer's {@code geometryColumnRef} if it names a geometry, else the only geometry. */
+  /**
+   * The geometry column of a layer. A {@code geometryColumnRef} names a geometry property, a typed
+   * geometry column, or an attribute with more than one type whose only geometry type then gives
+   * the column (the portal offers the attributes of the data structure, not the typed columns).
+   * Without a reference, the only geometry property is the column; with no geometry property, the
+   * only typed geometry column is.
+   */
   private static String selectGeometryColumn(
-      Map<String, Object> layer, String layerName, Map<String, String> geometryCrs) {
+      Map<String, Object> layer, String layerName, LayerGeometries geometries) {
     String geometryColumnRef = stringValue(layer, GEOMETRY_COLUMN_REF);
     if (geometryColumnRef != null && !geometryColumnRef.isBlank()) {
-      if (!geometryCrs.containsKey(geometryColumnRef)) {
+      if (geometries.contains(geometryColumnRef)) {
+        return geometryColumnRef;
+      }
+      Map<String, String> typed = geometries.typedByAttribute().get(geometryColumnRef);
+      if (typed != null && typed.size() == 1) {
+        return typed.keySet().iterator().next();
+      }
+      if (typed != null) {
         throw new IllegalArgumentException(
             "layer '"
                 + layerName
                 + "' geometryColumnRef '"
                 + geometryColumnRef
-                + "' is not a geometry property of the sink's data structure");
+                + "' has more than one geometry type; name one of its columns "
+                + typed.keySet());
       }
-      return geometryColumnRef;
+      throw new IllegalArgumentException(
+          "layer '"
+              + layerName
+              + "' geometryColumnRef '"
+              + geometryColumnRef
+              + "' is not a geometry property of the sink's data structure");
     }
-    if (geometryCrs.size() == 1) {
-      return geometryCrs.keySet().iterator().next();
+    if (geometries.nativeCrs().size() == 1) {
+      return geometries.nativeCrs().keySet().iterator().next();
+    }
+    if (geometries.nativeCrs().isEmpty() && geometries.typedCrs().size() == 1) {
+      return geometries.typedCrs().keySet().iterator().next();
     }
     throw new IllegalArgumentException(
         "layer '"
             + layerName
             + "' must specify geometryColumnRef: the data structure has "
-            + geometryCrs.size()
+            + geometries.size()
             + " geometry columns");
   }
 
   /** The geometry column of a restricted attribute list; fails rather than publish all columns. */
   private static String resolveGeometryColumn(
-      Map<String, Object> layer, String layerName, Map<String, String> geometryCrs) {
-    if (!geometryCrs.isEmpty()) {
-      return selectGeometryColumn(layer, layerName, geometryCrs);
+      Map<String, Object> layer, String layerName, LayerGeometries geometries) {
+    if (!geometries.isEmpty()) {
+      return selectGeometryColumn(layer, layerName, geometries);
     }
     String geometryColumnRef = stringValue(layer, GEOMETRY_COLUMN_REF);
     if (geometryColumnRef != null && !geometryColumnRef.isBlank()) {
@@ -802,7 +887,7 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
   private static Map<String, Object> publishedFields(
       Map<String, Object> layer,
       String layerName,
-      Map<String, String> geometryCrs,
+      LayerGeometries geometries,
       Map<String, List<String>> typedColumns) {
     String title = stringValue(layer, TITLE);
     List<String> attributes = new ArrayList<>();
@@ -818,7 +903,7 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
     }
     if (!attributes.isEmpty()) {
       // GeoServer draws the first geometry attribute, so the layer's geometry column leads.
-      String geometryColumn = resolveGeometryColumn(layer, layerName, geometryCrs);
+      String geometryColumn = resolveGeometryColumn(layer, layerName, geometries);
       attributes.remove(geometryColumn);
       attributes.add(0, geometryColumn);
     }
