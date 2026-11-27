@@ -162,7 +162,8 @@ check but is still no valid WKT, for example with unbalanced parentheses, makes 
 
 A typed column name longer than 63 bytes is rejected, because PostgreSQL would cut it back to the name of its source
 column. NiFi ignores the typed columns, because `PutDatabaseRecord` ignores table columns that the record does not
-carry. `PROVISION_SINK` rejects a data structure where another property has the name of a typed column. The rule is
+carry. `PROVISION_SINK` rejects a data structure where another property, or a `geometryColumns` entry of the sink
+configuration, has the name of a typed column. The rule is
 `DataStructureSchema.typedColumns` in `config-adapter-api`, which the GeoServer adapter shares.
 
 Geometry is recognized by the GeoJSON-hosted `$ref` alone, so a local `#/$defs/Point` is a nested object, not

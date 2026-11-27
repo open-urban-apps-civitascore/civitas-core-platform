@@ -132,7 +132,8 @@ public final class DataStructureTableMapper {
       ColumnType columnType = columnType(spec);
       columns.add(new ColumnConfig(name, columnType, null, null, null, nullable));
       if (columnType == ColumnType.TEXT) {
-        addTypedColumns(name, spec, properties.keySet(), typedColumns, typedGeometryColumns);
+        addTypedColumns(
+            name, spec, properties.keySet(), excludedNames, typedColumns, typedGeometryColumns);
       }
     }
     columns.addAll(typedColumns);
@@ -142,12 +143,14 @@ public final class DataStructureTableMapper {
 
   /**
    * Adds the generated typed columns of the text column of an {@code anyOf}: a geometry branch to
-   * {@code geometries}, every other branch to {@code columns}.
+   * {@code geometries}, every other branch to {@code columns}. A typed column must not have the
+   * name of a property or of an explicitly configured geometry column ({@code excludedNames}).
    */
   private static void addTypedColumns(
       String name,
       Map<String, Object> spec,
       Set<String> propertyNames,
+      Set<String> excludedNames,
       List<ColumnConfig> columns,
       List<GeometryColumnConfig> geometries) {
     for (Map.Entry<String, Map<String, Object>> column :
@@ -160,6 +163,15 @@ public final class DataStructureTableMapper {
                 + "' has the name of the typed column of '"
                 + name
                 + "'; rename the property");
+      }
+      if (excludedNames.contains(typedName)) {
+        throw new IllegalArgumentException(
+            "geometry column '"
+                + typedName
+                + "' of the sink configuration has the name of the typed column of"
+                + " dataStructure property '"
+                + name
+                + "'; rename the geometry column or the property");
       }
       // PostgreSQL cuts a longer name to this length, which can make the typed column name equal
       // to its source column and the CREATE TABLE fail.

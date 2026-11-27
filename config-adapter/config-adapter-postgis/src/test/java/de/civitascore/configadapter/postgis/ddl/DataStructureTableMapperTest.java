@@ -291,6 +291,25 @@ class DataStructureTableMapperTest {
   }
 
   @Test
+  void typedColumnNameOfAnExplicitGeometryColumnIsRejected() {
+    Map<String, Object> schema =
+        json(
+            """
+            { "properties": {
+                "location": { "anyOf": [
+                    { "type": "string" },
+                    { "$ref": "https://geojson.org/schema/Point.json" } ] } } }
+            """);
+
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> DataStructureTableMapper.deriveColumns(schema, Set.of("location_point")));
+    assertTrue(error.getMessage().contains("'location_point'"), error.getMessage());
+    assertTrue(error.getMessage().contains("sink configuration"), error.getMessage());
+  }
+
+  @Test
   void missingOrUnknownScalarTypeFallsBackToText() {
     // A property with no type, an unknown type, or an empty type falls back to TEXT rather than
     // failing.
