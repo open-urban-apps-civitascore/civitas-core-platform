@@ -32,7 +32,7 @@ public final class TestContainerImages {
   public static final String ETCD = "quay.io/coreos/etcd:v3.7.4";
 
   // renovate: datasource=docker
-  public static final String APISIX = "apache/apisix:3.20.0-debian";
+  public static final String APISIX = "apache/apisix:3.21.0-debian";
 
   // renovate: datasource=docker
   public static final String HTTP_ECHO = "mendhak/http-https-echo:43";
@@ -69,5 +69,5 @@ public final class TestContainerImages {
   // dev environment.
   // renovate: datasource=docker
   public static final String NGINX_UNPRIVILEGED =
-      "nginxinc/nginx-unprivileged:1.30.6@sha256:ec0f7ecb1fbd84959ac114e65fb36074ffc97d4d51db0f18ee925162d889dcef";
+      "nginxinc/nginx-unprivileged:1.31.7@sha256:09b0d3eda2aa592d2487f284519419015cab010d7df16cd0fe224b585fc60eb6";
 }
