@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Parses a mapping document — resolved from the trigger's artifacts by the node's {@code
@@ -34,6 +35,9 @@ import java.util.Optional;
  * this boundary.
  */
 public class MappingConfigParser {
+
+  /** The value types a copy can declare, the JSON types that a sink writes without quotes. */
+  private static final Set<String> COPY_VALUE_TYPES = Set.of("Integer", "Number", "Boolean");
 
   /**
    * Parses a mapping document.
@@ -104,7 +108,11 @@ public class MappingConfigParser {
     if (sourcePath == null || !sourcePath.isTextual()) {
       throw reject("copy requires a textual 'sourcePath'");
     }
-    return copyOf(sourcePath.asText());
+    String valueType = optionalText(node, "valueType");
+    if (valueType != null && !COPY_VALUE_TYPES.contains(valueType)) {
+      throw reject("copy 'valueType' must be one of " + COPY_VALUE_TYPES + ", got: " + valueType);
+    }
+    return new CopyNode(copyOf(sourcePath.asText()).sourcePath(), valueType);
   }
 
   private ValueNode parseConst(JsonNode node) throws FatalAdapterException {

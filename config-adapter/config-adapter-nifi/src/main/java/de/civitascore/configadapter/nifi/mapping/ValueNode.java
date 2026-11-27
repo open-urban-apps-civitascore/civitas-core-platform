@@ -29,10 +29,17 @@ public sealed interface ValueNode
    * the parsed form of the shorthand {@code "$.target": "$.source"}.
    *
    * @param sourcePath the source JSONPath
+   * @param valueType the JSON type of the copied value ({@code Integer}, {@code Number} or {@code
+   *     Boolean}) for a target that allows more than one type, otherwise null
    */
-  record CopyNode(String sourcePath) implements ValueNode {
+  record CopyNode(String sourcePath, String valueType) implements ValueNode {
     public CopyNode {
       Objects.requireNonNull(sourcePath, "sourcePath");
+    }
+
+    /** A copy without a declared value type. */
+    public CopyNode(String sourcePath) {
+      this(sourcePath, null);
     }
   }
 

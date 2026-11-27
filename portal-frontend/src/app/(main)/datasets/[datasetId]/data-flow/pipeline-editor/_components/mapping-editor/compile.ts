@@ -2,7 +2,7 @@ import type { Edge, Node } from '@xyflow/react'
 
 import type { TransformNodeData } from '@/components/node-editor/types'
 
-import type { MappingConfig, SchemaTree, ValueNode } from './_types'
+import type { FieldNode, FieldType, MappingConfig, SchemaTree, ValueNode } from './_types'
 import { ARRAY_EDGE_STYLE, isOpNode } from './_types'
 import type { MegaNodeData } from './nodes/MegaNode'
 import { flattenTree } from './schema/fieldTree'
@@ -17,6 +17,24 @@ const AUTO_X = 380
 
 const makeEdgeId = (source: string, sourceHandle: string, target: string, targetHandle: string): string =>
   `${source}:${sourceHandle}->${target}:${targetHandle}`
+
+/** The JSON value types a copy declares, by source field type; the names are those of a literal. */
+const COPY_VALUE_TYPES: Partial<Record<FieldType, string>> = { int: 'Integer', number: 'Number', bool: 'Boolean' }
+
+const fieldsOf = (node: Node | undefined): Map<string, FieldNode> =>
+  flattenTree({ name: '', fields: (node?.data as MegaNodeData | undefined)?.fields ?? [] })
+
+/**
+ * The value of a direct copy into a target field. A target with more than one type (`anyOf`, e.g.
+ * the FROST `Observation.result`) keeps the JSON type of the value it receives, but the sink reads
+ * every source value as text. So a copy into such a target names the type of a number, integer or
+ * boolean source field; the sink then writes the value without quotes. Every other copy stays a
+ * plain path.
+ */
+const copyInto = (sourcePath: string, source: FieldNode | undefined, target: FieldNode | undefined): ValueNode => {
+  const valueType = source && !source.anyOf ? COPY_VALUE_TYPES[source.type] : undefined
+  return target?.anyOf && valueType ? { op: 'copy', sourcePath, valueType } : sourcePath
+}
 
 // ---------------------------------------------------------------------------
 // Compile: canvas → mapping config fields + positions
@@ -58,12 +76,20 @@ export const compileCanvas = (nodes: Node[], edges: Edge[]): Pick<MappingConfig,
     return def.toValueNode(inputs, data.config ?? {})
   }
 
+  const sourceFields = fieldsOf(byId.get(SOURCE_NODE_ID))
+  const targetFields = fieldsOf(byId.get(TARGET_NODE_ID))
+
   for (const edge of edges) {
     if (edge.target !== TARGET_NODE_ID || !edge.targetHandle) continue
 
     const targetPath = edge.targetHandle
+    if (edge.source === SOURCE_NODE_ID) {
+      const sourcePath = edge.sourceHandle ?? ''
+      fields[targetPath] = copyInto(sourcePath, sourceFields.get(sourcePath), targetFields.get(targetPath))
+      continue
+    }
     const src = byId.get(edge.source)
-    const rootType = edge.source !== SOURCE_NODE_ID && src ? (src.data as TransformNodeData).defType : null
+    const rootType = src ? (src.data as TransformNodeData).defType : null
     const rootDerived = rootType ? `${targetPath}#${rootType}` : targetPath
     fields[targetPath] = resolve(edge.source, edge.sourceHandle ?? '', rootDerived)
   }

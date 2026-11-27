@@ -140,7 +140,8 @@ export interface SchemaTree {
 export type ConversionOp = 'toString' | 'toInt' | 'toFloat' | 'toUuid' | 'toDate' | 'toDateTime' | 'format'
 
 export type OpNode =
-  | { op: 'copy'; sourcePath: string }
+  /** `valueType` (Integer, Number or Boolean) is set only for a copy into a target with more than one type. */
+  | { op: 'copy'; sourcePath: string; valueType?: string }
   | { op: 'const'; value: unknown; valueType?: string }
   | { op: 'concat'; separator?: string; inputs: ValueNode[] }
   | {

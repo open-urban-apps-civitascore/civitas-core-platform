@@ -34,7 +34,11 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.apache.nifi.attribute.expression.language.Query;
+import org.apache.nifi.attribute.expression.language.StandardEvaluationContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * The port body is pinned in two ways. Three golden documents hold the shapes a real Pipeline
@@ -1370,6 +1374,58 @@ class FrostMappingCompilerTest {
     assertEquals(
         "\"${sta_2_result:escapeJson()}\"",
         observationResult(new ConvertNode(ConversionOp.TO_UUID, new CopyNode("$.raw"), null)));
+  }
+
+  @Test
+  void anyResultFromATypedCopyRendersALiteralOfItsTypeUnquoted() throws Exception {
+    // The attribute holds text, so the type is checked again at runtime: a value that breaks its
+    // declared type is quoted, which keeps the body valid JSON.
+    String quoted = "${sta_2_result:escapeJson():prepend('\"'):append('\"')}";
+    assertEquals(
+        "${sta_2_result:isEmpty():ifElse('null', ${sta_2_result:matches("
+            + "'-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][-+]?[0-9]+)?'):ifElse(${sta_2_result}, "
+            + quoted
+            + ")})}",
+        observationResult(new CopyNode("$.temp", "Number")));
+    assertEquals(
+        "${sta_2_result:isEmpty():ifElse('null', ${sta_2_result:matches("
+            + "'-?(0|[1-9][0-9]*)'):ifElse(${sta_2_result}, "
+            + quoted
+            + ")})}",
+        observationResult(new CopyNode("$.count", "Integer")));
+    assertEquals(
+        "${sta_2_result:isEmpty():ifElse('null', ${sta_2_result:matches("
+            + "'true|false'):ifElse(${sta_2_result}, "
+            + quoted
+            + ")})}",
+        observationResult(new CopyNode("$.alarm", "Boolean")));
+  }
+
+  /** Evaluated through NiFi's own EL parser, as the flow evaluates the placeholder. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "Number  | 21.5  | 21.5",
+        "Number  | -1e3  | -1e3",
+        "Number  | abc   | \"abc\"",
+        "Number  | 007   | \"007\"",
+        "Integer | 42    | 42",
+        "Integer | 4.2   | \"4.2\"",
+        "Boolean | true  | true",
+        "Boolean | TRUE  | \"TRUE\"",
+        "Number  | ''    | null"
+      })
+  void anyResultFromATypedCopyGivesValidJsonForEveryValue(
+      String valueType, String value, String json) throws Exception {
+    String placeholder = observationResult(new CopyNode("$.v", valueType));
+
+    String rendered =
+        Query.prepare(placeholder)
+            .evaluateExpressions(
+                new StandardEvaluationContext(Map.of("sta_2_result", value)), null);
+
+    assertEquals(json, rendered);
   }
 
   @Test

@@ -49,7 +49,8 @@
       "properties": {
         "op":         { "type": "string", "const": "copy" },
         "input":      { "type": "string", "description": "JSONPath expression, e.g. '$.sensorId'." },
-        "sourcePath": { "type": "string", "description": "JSONPath expression, e.g. '$.sensorId' (editor field name)." }
+        "sourcePath": { "type": "string", "description": "JSONPath expression, e.g. '$.sensorId' (editor field name)." },
+        "valueType":  { "type": "string", "enum": ["Integer", "Number", "Boolean"], "description": "The JSON type of the copied value, for a target that allows more than one type (e.g. the FROST Observation result). The sink then writes the value as a JSON number or boolean, not as a string. Absent = the sink treats the value as text." }
       },
       "anyOf": [
         { "required": ["input"] },

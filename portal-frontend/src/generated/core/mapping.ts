@@ -63,6 +63,8 @@ export const CopyFieldOperationSchema = z
     input: z.string().optional(),
     /** JSONPath expression, e.g. '$.sensorId' (editor field name). */
     sourcePath: z.string().optional(),
+    /** The JSON type of the copied value, for a target that allows more than one type (e.g. the FROST Observation result). The sink then writes the value as a JSON number or boolean, not as a string. Absent = the sink treats the value as text. */
+    valueType: z.enum(['Integer', 'Number', 'Boolean']).optional(),
   })
   .strict()
 
