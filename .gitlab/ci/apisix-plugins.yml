@@ -22,7 +22,7 @@
 test-ngsi-ld-guard:
   extends: .only-apisix-plugins-changes
   image:
-    name: apache/apisix:3.17.0-debian@sha256:0e5377839f4ff5e322a5686ab6ce6797ba768008aca1bfc9b71149c3b326c4df
+    name: apache/apisix:3.21.0-debian@sha256:1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380
     entrypoint: ['']
   stage: test
   needs: []
@@ -94,7 +94,7 @@ deploy-ngsi-ld-guard-image:
 test-civitas-request-facts:
   extends: .only-apisix-plugins-changes
   image:
-    name: apache/apisix:3.17.0-debian@sha256:0e5377839f4ff5e322a5686ab6ce6797ba768008aca1bfc9b71149c3b326c4df
+    name: apache/apisix:3.21.0-debian@sha256:1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380
     entrypoint: ['']
   stage: test
   needs: []
