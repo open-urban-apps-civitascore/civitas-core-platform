@@ -233,7 +233,7 @@ class MappingControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   private ResponseEntity<List<MappingSummaryDTO>> list(UUID dataSetId) {
-    return restTemplate.exchange(
+    return send(
         collection(dataSetId),
         HttpMethod.GET,
         new HttpEntity<>(headers()),
@@ -255,7 +255,7 @@ class MappingControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   private <T> ResponseEntity<T> exchange(
       HttpMethod method, String path, Object body, Class<T> type) {
     Object sent = HttpMethod.PUT.equals(method) || HttpMethod.POST.equals(method) ? body : null;
-    return restTemplate.exchange(path, method, new HttpEntity<>(sent, headers()), type);
+    return send(path, method, new HttpEntity<>(sent, headers()), type);
   }
 
   private static String collection(UUID dataSetId) {

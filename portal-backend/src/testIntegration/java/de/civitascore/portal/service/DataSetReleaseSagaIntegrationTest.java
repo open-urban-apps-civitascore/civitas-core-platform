@@ -70,6 +70,6 @@ class DataSetReleaseSagaIntegrationTest extends AbstractSagaIntegrationTest {
     HttpHeaders headers = new HttpHeaders();
     headers.setBearerAuth(getValidAccessToken());
     headers.set(AllowedScopesFilter.HEADER_NAME, "*");
-    return restTemplate.exchange(path, HttpMethod.POST, new HttpEntity<>(headers), String.class);
+    return send(path, HttpMethod.POST, new HttpEntity<>(headers), String.class);
   }
 }

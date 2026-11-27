@@ -252,7 +252,7 @@ class DataSetPoolScopeFilteringIntegrationTest
     if (poolHeaderValue != null) {
       headers.set(POOL_HEADER, poolHeaderValue);
     }
-    return restTemplate.exchange(
+    return send(
         DATASETS_ENDPOINT + "/" + id + "/apis",
         HttpMethod.GET,
         new HttpEntity<>(headers),
@@ -290,7 +290,7 @@ class DataSetPoolScopeFilteringIntegrationTest
     HttpEntity<Void> request = new HttpEntity<>(headers);
 
     ResponseEntity<RestPage<DataSetOutputDTO>> response =
-        restTemplate.exchange(DATASETS_ENDPOINT, HttpMethod.GET, request, getPageTypeReference());
+        send(DATASETS_ENDPOINT, HttpMethod.GET, request, getPageTypeReference());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isNotNull();

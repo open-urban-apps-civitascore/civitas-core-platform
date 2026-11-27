@@ -62,13 +62,11 @@ class DeletionPolicyIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   private ResponseEntity<String> delete(String path) {
-    return restTemplate.exchange(
-        path, HttpMethod.DELETE, new HttpEntity<>(authHeaders()), String.class);
+    return send(path, HttpMethod.DELETE, new HttpEntity<>(authHeaders()), String.class);
   }
 
   private ResponseEntity<String> post(String path, Object body) {
-    return restTemplate.exchange(
-        path, HttpMethod.POST, new HttpEntity<>(body, authHeaders()), String.class);
+    return send(path, HttpMethod.POST, new HttpEntity<>(body, authHeaders()), String.class);
   }
 
   /**
@@ -311,7 +309,7 @@ class DeletionPolicyIntegrationTest extends BaseKeycloakIntegrationTest {
   /** The flag the Data structure list shows for the version. */
   private boolean versionInUse(DataStructureVersion version) {
     ResponseEntity<String> structure =
-        restTemplate.exchange(
+        send(
             "/datastructures/" + version.getDataStructure().getId(),
             HttpMethod.GET,
             new HttpEntity<>(authHeaders()),

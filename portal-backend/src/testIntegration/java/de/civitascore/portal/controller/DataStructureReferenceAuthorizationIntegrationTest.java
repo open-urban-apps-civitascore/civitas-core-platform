@@ -105,8 +105,7 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
   }
 
   private ResponseEntity<String> call(HttpMethod method, String path, Object body, String scope) {
-    return restTemplate.exchange(
-        path, method, new HttpEntity<>(body, headers(scope)), String.class);
+    return send(path, method, new HttpEntity<>(body, headers(scope)), String.class);
   }
 
   private JsonNode json(ResponseEntity<String> response) {

@@ -149,7 +149,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       first.setModel(portalData.dataStructureVersionModel("SharedShape"));
 
       ResponseEntity<DataStructureVersionOutputDTO> firstResponse =
-          restTemplate.exchange(
+          send(
               getEndpoint(),
               HttpMethod.POST,
               new HttpEntity<>(first, createAuthHeaders()),
@@ -162,7 +162,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       second.setModel(portalData.dataStructureVersionModel("SharedShape"));
 
       ResponseEntity<ProblemDetail> secondResponse =
-          restTemplate.exchange(
+          send(
               getEndpoint(),
               HttpMethod.POST,
               new HttpEntity<>(second, createAuthHeaders()),
@@ -182,7 +182,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       input.setDescription("version under a malformed parent id");
 
       ResponseEntity<ProblemDetail> response =
-          restTemplate.exchange(
+          send(
               "/datastructures/not-a-uuid/versions",
               HttpMethod.POST,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -211,7 +211,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
               "$ref", "#/$defs/Sensor"));
 
       ResponseEntity<DataStructureVersionOutputDTO> created =
-          restTemplate.exchange(
+          send(
               "/datastructures/" + structure.getId() + "/versions",
               HttpMethod.POST,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -237,7 +237,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       input.setStyles(styles);
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint(),
               HttpMethod.POST,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -286,7 +286,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       input.setModelName("NoModelYet");
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint(),
               HttpMethod.POST,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -309,7 +309,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       input.setModel(Map.of("type", "object", "properties", Map.of("t", Map.of("type", "nubmer"))));
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint(),
               HttpMethod.POST,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -327,8 +327,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
-              getEndpoint(), HttpMethod.POST, new HttpEntity<>(input), String.class);
+          send(getEndpoint(), HttpMethod.POST, new HttpEntity<>(input), String.class);
 
       assertThat(response.getStatusCode())
           .as("Should return UNAUTHORIZED status")
@@ -351,7 +350,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       input.setDataStructureId(otherDataStructureId);
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint(),
               HttpMethod.POST,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -380,7 +379,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @DisplayName("Should retrieve data structure version by ID successfully")
     void shouldRetrieveDataStructureVersionById() {
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1,
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -419,7 +418,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       versionWithoutModel = dataStructureVersionRepository.save(versionWithoutModel);
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionWithoutModel.getId(),
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -436,7 +435,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @DisplayName("Should return 404 for non-existent version")
     void shouldReturn404ForNonExistentVersion() {
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + UUID.randomUUID(),
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -451,7 +450,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @DisplayName("Should return 405 for getAll (endpoint disabled)")
     void shouldRejectGetAll() {
       ResponseEntity<ProblemDetail> response =
-          restTemplate.exchange(
+          send(
               getEndpoint(),
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -479,7 +478,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       input.setStyles(styles);
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1,
               HttpMethod.PUT,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -510,7 +509,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       input.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + UUID.randomUUID(),
               HttpMethod.PUT,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -527,7 +526,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1,
               HttpMethod.PUT,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -552,7 +551,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       input.setDescription("Metadata-only update");
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1,
               HttpMethod.PUT,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -595,8 +594,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
               "$ref", "#/$defs/Sensor"));
       String endpoint = "/datastructures/" + structure.getId() + "/versions";
       DataStructureVersionOutputDTO created =
-          restTemplate
-              .exchange(
+          send(
                   endpoint,
                   HttpMethod.POST,
                   new HttpEntity<>(input, createAuthHeaders()),
@@ -604,7 +602,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
               .getBody();
 
       ResponseEntity<DataStructureVersionOutputDTO> patched =
-          restTemplate.exchange(
+          send(
               endpoint + "/" + created.getId(),
               HttpMethod.PATCH,
               new HttpEntity<>(Map.of("description", "Patched"), createAuthHeaders()),
@@ -622,7 +620,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
           Collections.singletonMap("description", "Patched version description");
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1,
               HttpMethod.PATCH,
               new HttpEntity<>(patchMap, createAuthHeaders()),
@@ -648,7 +646,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
           Collections.singletonMap("model", portalData.dataStructureVersionModel("Model1Patched"));
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1,
               HttpMethod.PATCH,
               new HttpEntity<>(patchMap, createAuthHeaders()),
@@ -667,7 +665,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       Map<String, Object> patchMap = Collections.singletonMap("description", "Patched description");
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + UUID.randomUUID(),
               HttpMethod.PATCH,
               new HttpEntity<>(patchMap, createAuthHeaders()),
@@ -684,7 +682,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       Map<String, Object> patchMap = Map.of("description", "Patched", "noSuchField", "value");
 
       ResponseEntity<ProblemDetail> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1,
               HttpMethod.PATCH,
               new HttpEntity<>(patchMap, createAuthHeaders()),
@@ -693,8 +691,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
       assertThat(response.getBody().getType()).hasToString("urn:civitas:error:INVALID_INPUT");
       assertThat(
-              restTemplate
-                  .exchange(
+              send(
                       getEndpoint() + "/" + versionId1,
                       HttpMethod.GET,
                       new HttpEntity<>(createAuthHeaders()),
@@ -710,7 +707,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
   class DeleteDataStructureVersionTests {
 
     private ResponseEntity<String> delete(UUID id) {
-      return restTemplate.exchange(
+      return send(
           getEndpoint() + "/" + id,
           HttpMethod.DELETE,
           new HttpEntity<>(createAuthHeaders()),
@@ -718,7 +715,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     }
 
     private ResponseEntity<DataStructureVersionOutputDTO> duplicate(UUID id) {
-      return restTemplate.exchange(
+      return send(
           getEndpoint() + "/" + id + "/duplicate",
           HttpMethod.POST,
           new HttpEntity<>(createAuthHeaders()),
@@ -729,7 +726,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
       input.setModelName(title);
       input.setModel(portalData.dataStructureVersionModel(title));
-      return restTemplate.exchange(
+      return send(
           getEndpoint(),
           HttpMethod.POST,
           new HttpEntity<>(input, createAuthHeaders()),
@@ -758,8 +755,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       String model =
           dataStructureVersionRepository.findById(versionId2).orElseThrow().getModelUrn();
       assertThat(
-              restTemplate
-                  .exchange(
+              send(
                       getEndpoint() + "/" + versionId2 + "/release",
                       HttpMethod.POST,
                       new HttpEntity<>(createAuthHeaders()),
@@ -827,8 +823,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     }
 
     private boolean inUse(UUID versionId) {
-      return restTemplate
-          .exchange(
+      return send(
               getEndpoint() + "/" + versionId,
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -859,8 +854,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(inUse(versionId2)).isFalse();
 
       DataStructureOutputDTO structure =
-          restTemplate
-              .exchange(
+          send(
                   "/datastructures/" + dataStructureId,
                   HttpMethod.GET,
                   new HttpEntity<>(createAuthHeaders()),
@@ -881,7 +875,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       versionInTheModelLineOf(versionId1);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               "/datastructures/" + dataStructureId,
               HttpMethod.DELETE,
               new HttpEntity<>(createAuthHeaders()),
@@ -943,7 +937,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(version.getModelUrn()).isNotNull();
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1 + "/release",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -978,7 +972,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       UUID versionWithoutModelId = versionWithoutModel.getId();
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionWithoutModelId + "/release",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -1004,7 +998,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       dataStructureVersionRepository.save(version1);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1 + "/release",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -1019,7 +1013,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @DisplayName("Should return 404 when releasing non-existent version")
     void shouldReturn404WhenReleasingNonExistentVersion() {
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + UUID.randomUUID() + "/release",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -1034,7 +1028,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @DisplayName("Should fail to release without authentication")
     void shouldFailToReleaseWithoutAuth() {
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1 + "/release",
               HttpMethod.POST,
               new HttpEntity<>((HttpHeaders) null),
@@ -1051,7 +1045,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataStructureVersion version = draftWithDataStructureModel(true);
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               releasePath(version),
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -1068,7 +1062,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataStructureVersion version = draftWithDataStructureModel(false);
 
       ResponseEntity<ProblemDetail> response =
-          restTemplate.exchange(
+          send(
               releasePath(version),
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -1092,7 +1086,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
               true, List.of("Person", "Address"), Map.of("Person", "Address"));
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               releasePath(version),
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -1109,7 +1103,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
           draftWithDataStructureModel(true, List.of("Person", "Orphan"), Map.of());
 
       ResponseEntity<ProblemDetail> response =
-          restTemplate.exchange(
+          send(
               releasePath(version),
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -1139,7 +1133,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       dataStructureVersionRepository.save(version);
 
       ResponseEntity<ProblemDetail> response =
-          restTemplate.exchange(
+          send(
               releasePath(version),
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -1209,7 +1203,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       dataStructureVersionRepository.save(version1);
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1 + "/unrelease",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -1239,7 +1233,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
           .isEqualTo(DataStructureVersionStatus.DRAFT);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1 + "/unrelease",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -1254,7 +1248,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @DisplayName("Should return 404 when unreleasing non-existent version")
     void shouldReturn404WhenUnreleasingNonExistentVersion() {
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + UUID.randomUUID() + "/unrelease",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -1269,7 +1263,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @DisplayName("Should fail to unrelease without authentication")
     void shouldFailToUnreleaseWithoutAuth() {
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1 + "/unrelease",
               HttpMethod.POST,
               new HttpEntity<>((HttpHeaders) null),
@@ -1289,7 +1283,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       dataStructureVersionRepository.save(version1);
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1 + "/unrelease",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -1325,7 +1319,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       dataStructureVersionRepository.save(version3);
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1 + "/unrelease",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -1370,7 +1364,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataStructureVersionOutputDTO before = getVersion(path);
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               path + "/released/meta",
               HttpMethod.PATCH,
               new HttpEntity<>(Map.of("description", "Updated description"), createAuthHeaders()),
@@ -1406,7 +1400,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
           });
 
       ResponseEntity<ProblemDetail> response =
-          restTemplate.exchange(
+          send(
               path + "/released/meta",
               HttpMethod.PATCH,
               new HttpEntity<>(patch, createAuthHeaders()),
@@ -1425,8 +1419,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
 
     private DataStructureVersionOutputDTO getVersion(String path) {
       DataStructureVersionOutputDTO version =
-          restTemplate
-              .exchange(
+          send(
                   path,
                   HttpMethod.GET,
                   new HttpEntity<>(createAuthHeaders()),
@@ -1452,7 +1445,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataStructureVersionMetaInputDTO input = new DataStructureVersionMetaInputDTO();
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + draftVersionId + "/released/meta",
               HttpMethod.PATCH,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -1469,7 +1462,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + UUID.randomUUID() + "/released/meta",
               HttpMethod.PATCH,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -1486,7 +1479,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + releasedVersionId + "/released/meta",
               HttpMethod.PATCH,
               new HttpEntity<>(input),
@@ -1513,7 +1506,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1,
               HttpMethod.PUT,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -1576,7 +1569,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       String path = "/datastructures/" + inUseDataStructureId + "/versions/" + draftPinned.getId();
 
       ResponseEntity<DataStructureVersionOutputDTO> read =
-          restTemplate.exchange(
+          send(
               path,
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -1590,7 +1583,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @DisplayName("Should return 409 when unreleasing in-use version")
     void shouldReturn409WhenUnreleasingInUseVersion() {
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               "/datastructures/"
                   + inUseDataStructureId
                   + "/versions"
@@ -1610,7 +1603,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @DisplayName("Should return inUse=true in version output DTO")
     void shouldReturnInUseTrueInVersionOutputDTO() {
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               "/datastructures/" + inUseDataStructureId + "/versions" + "/" + inUseVersionId,
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -1637,7 +1630,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
 
       String path = "/datastructures/" + inUseDataStructureId + "/versions/" + inUseVersionId;
       ResponseEntity<ProblemDetail> response =
-          restTemplate.exchange(
+          send(
               path + "/released/meta",
               HttpMethod.PATCH,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -1647,8 +1640,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(response.getBody()).isNotNull();
       assertThat(response.getBody().getDetail()).contains("model", "styles");
       DataStructureVersionOutputDTO output =
-          restTemplate
-              .exchange(
+          send(
                   path,
                   HttpMethod.GET,
                   new HttpEntity<>(createAuthHeaders()),
@@ -1672,7 +1664,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       notInUseVersion = dataStructureVersionRepository.save(notInUseVersion);
 
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               "/datastructures/"
                   + inUseDataStructureId
                   + "/versions"
@@ -1775,7 +1767,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       input.setModel(modelClaimingTheForeignDataStructure());
 
       ResponseEntity<ProblemDetail> response =
-          restTemplate.exchange(
+          send(
               getEndpoint(),
               HttpMethod.POST,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -1790,7 +1782,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @DisplayName("PATCH refuses a model whose $id names another data structure")
     void patchRefusesAModelNamingAnotherDataStructure() {
       ResponseEntity<ProblemDetail> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1,
               HttpMethod.PATCH,
               new HttpEntity<>(
@@ -1806,7 +1798,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
     @DisplayName("PATCH keeps a member $id off another data structure's Element")
     void patchKeepsAMemberOffAnotherDataStructuresElement() {
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1,
               HttpMethod.PATCH,
               new HttpEntity<>(
@@ -1825,7 +1817,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       model.put("$id", "urn:core:platform:civitas:datastructure:common:" + dataStructureId);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1,
               HttpMethod.PATCH,
               new HttpEntity<>(Map.of("model", model), createAuthHeaders()),
@@ -1840,7 +1832,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
   class DuplicateDataStructureVersionTests {
 
     private ResponseEntity<DataStructureVersionOutputDTO> duplicate(UUID structureId, UUID id) {
-      return restTemplate.exchange(
+      return send(
           "/datastructures/" + structureId + "/versions/" + id + "/duplicate",
           HttpMethod.POST,
           new HttpEntity<>(createAuthHeaders()),
@@ -1855,7 +1847,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
 
     private DataStructureVersionOutputDTO get(UUID structureId, UUID id) {
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               "/datastructures/" + structureId + "/versions/" + id,
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -1942,7 +1934,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataStructureVersionOutputDTO copy = duplicateCreated(dataStructureId, versionId1);
 
       ResponseEntity<DataStructureVersionOutputDTO> edited =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + copy.getId(),
               HttpMethod.PATCH,
               new HttpEntity<>(
@@ -1980,7 +1972,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(membersOf(get(structure.getId(), copy.getId()))).containsOnlyKeys("Person");
 
       ResponseEntity<DataStructureVersionOutputDTO> edited =
-          restTemplate.exchange(
+          send(
               "/datastructures/" + structure.getId() + "/versions/" + copy.getId(),
               HttpMethod.PATCH,
               new HttpEntity<>(
@@ -2024,7 +2016,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       HttpHeaders sinkHeaders = createAuthHeaders();
       sinkHeaders.set(AllowedScopesFilter.HEADER_NAME, "*");
       ResponseEntity<String> created =
-          restTemplate.exchange(
+          send(
               "/datasets/" + dataSet.getId() + "/datasinks",
               HttpMethod.POST,
               new HttpEntity<>(input, sinkHeaders),
@@ -2037,7 +2029,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       assertThat(get(dataStructureId, versionId1).isInUse()).isFalse();
 
       ResponseEntity<String> released =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + copy.getId() + "/release",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -2049,7 +2041,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
 
       assertThat(get(dataStructureId, copy.getId()).isInUseByReleased()).isTrue();
       ResponseEntity<String> refused =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + copy.getId() + "/unrelease",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -2097,7 +2089,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       dataStructureVersionRepository.save(source);
 
       ResponseEntity<ProblemDetail> response =
-          restTemplate.exchange(
+          send(
               "/datastructures/" + dataStructureId + "/versions/" + versionId1 + "/duplicate",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -2130,7 +2122,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
           .update();
 
       ResponseEntity<ProblemDetail> response =
-          restTemplate.exchange(
+          send(
               "/datastructures/" + dataStructureId + "/versions/" + versionId1 + "/duplicate",
               HttpMethod.POST,
               new HttpEntity<>(createAuthHeaders()),
@@ -2161,8 +2153,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
 
     private HttpStatus statusOf(String path, HttpMethod method, Object body) {
       return HttpStatus.valueOf(
-          restTemplate
-              .exchange(path, method, new HttpEntity<>(body, createAuthHeaders()), String.class)
+          send(path, method, new HttpEntity<>(body, createAuthHeaders()), String.class)
               .getStatusCode()
               .value());
     }
@@ -2176,7 +2167,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
 
     private DataStructureVersionOutputDTO getUnderOwnDataStructure() {
       ResponseEntity<DataStructureVersionOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpoint() + "/" + versionId1,
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),

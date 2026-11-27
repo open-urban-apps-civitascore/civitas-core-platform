@@ -22,7 +22,7 @@ class PublishedStructureControllerIntegrationTest extends BaseKeycloakIntegratio
     headers.set(AllowedScopesFilter.HEADER_NAME, "*");
 
     ResponseEntity<ProblemDetail> response =
-        restTemplate.exchange(
+        send(
             "/published-structures/" + unknownKey,
             HttpMethod.GET,
             new HttpEntity<>(headers),

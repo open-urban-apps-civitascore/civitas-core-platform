@@ -65,7 +65,7 @@ class DataSetNamedApiLayerCleanupIntegrationTest extends BaseKeycloakIntegration
 
   private long remainingLayers(UUID datasetId) {
     ResponseEntity<JsonNode> resp =
-        restTemplate.exchange(
+        send(
             "/datasets/" + datasetId + "/layers",
             HttpMethod.GET,
             new HttpEntity<>(authHeaders()),
@@ -75,7 +75,7 @@ class DataSetNamedApiLayerCleanupIntegrationTest extends BaseKeycloakIntegration
   }
 
   private ResponseEntity<JsonNode> patchNamedApis(UUID datasetId, Object namedApis) {
-    return restTemplate.exchange(
+    return send(
         "/datasets/" + datasetId,
         HttpMethod.PATCH,
         new HttpEntity<>(Map.of("namedApis", namedApis), authHeaders()),

@@ -590,8 +590,7 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   private ResponseEntity<String> post(String path, Object body) {
-    return restTemplate.exchange(
-        path, HttpMethod.POST, new HttpEntity<>(body, authHeaders()), String.class);
+    return send(path, HttpMethod.POST, new HttpEntity<>(body, authHeaders()), String.class);
   }
 
   /** Created through its route, so the registry holds the manifest a mapping is stored under. */
