@@ -1591,8 +1591,7 @@
       "confirm": "Verwerfen"
     },
     "editor": {
-      "newVersionTab": "Neue Version",
-      "newVersionTabNumbered": "Neue Version {number}"
+      "newVersionTab": "Entwurf {version}"
     }
   },
   "pipelineEditor": {

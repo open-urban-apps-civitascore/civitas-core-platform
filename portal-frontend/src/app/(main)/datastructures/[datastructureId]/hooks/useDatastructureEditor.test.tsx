@@ -24,8 +24,7 @@ import { useDatastructureEditor } from './useDatastructureEditor'
 const translate = (key: string, values?: Record<string, string | number>) =>
   values ? `${key} ${JSON.stringify(values)}` : key
 
-const NEW_VERSION_LABEL = translate('editor.newVersionTab')
-const numberedNewVersionLabel = (number: number) => translate('editor.newVersionTabNumbered', { number })
+const newVersionLabel = (version: string) => translate('editor.newVersionTab', { version })
 
 vi.mock('next-intl', () => ({
   useTranslations: () => translate,
@@ -650,7 +649,7 @@ describe('useDatastructureEditor', () => {
 
       const [newSession] = result.current.sessionManager.sessions
       expect(result.current.sessionManager.sessions).toHaveLength(3)
-      expect(newSession).toMatchObject({ name: NEW_VERSION_LABEL, isLoaded: true, isDirty: true })
+      expect(newSession).toMatchObject({ name: newVersionLabel('2.1.0'), isLoaded: true, isDirty: true })
       expect(result.current.sessionManager.activeSessionId).toBe(newSession.id)
       expect(result.current.isNewVersion(newSession.id)).toBe(true)
       expect(result.current.isNewVersion('v2')).toBe(false)
@@ -679,20 +678,73 @@ describe('useDatastructureEditor', () => {
       expect(result.current.hasUnsavedVersions).toBe(false)
     })
 
-    it('numbers further new tabs and gives the first free label to the next one', async () => {
-      const { result } = await renderLoaded()
-      const labels = () => result.current.sessionManager.sessions.map(({ name }) => name)
+    describe('expected version numbers', () => {
+      const labels = (result: { current: ReturnType<typeof useDatastructureEditor> }) =>
+        result.current.sessionManager.sessions.map(({ name }) => name)
 
-      act(() => result.current.startEmptyVersion('MINOR'))
-      act(() => result.current.startEmptyVersion('MINOR'))
-      act(() => result.current.startEmptyVersion('MINOR'))
-      expect(labels().slice(0, 3)).toEqual([numberedNewVersionLabel(3), numberedNewVersionLabel(2), NEW_VERSION_LABEL])
+      it('labels new tabs with their expected numbers in the order they were started', async () => {
+        const { result } = await renderLoaded()
 
-      const firstNewId = result.current.sessionManager.sessions[2].id
-      act(() => result.current.sessionManager.closeSession(firstNewId))
-      act(() => result.current.startEmptyVersion('MINOR'))
+        act(() => result.current.startEmptyVersion('MINOR'))
+        act(() => result.current.startEmptyVersion('MINOR'))
+        act(() => result.current.startEmptyVersion('MAJOR'))
 
-      expect(labels().slice(0, 3)).toEqual([NEW_VERSION_LABEL, numberedNewVersionLabel(3), numberedNewVersionLabel(2)])
+        expect(labels(result).slice(0, 3)).toEqual([
+          newVersionLabel('3.0.0'),
+          newVersionLabel('2.2.0'),
+          newVersionLabel('2.1.0'),
+        ])
+      })
+
+      it('labels the other new tabs again when a new tab is removed', async () => {
+        const { result } = await renderLoaded()
+        act(() => result.current.startEmptyVersion('MINOR'))
+        const firstNewId = result.current.sessionManager.activeSessionId!
+        act(() => result.current.startEmptyVersion('MINOR'))
+        act(() => result.current.startEmptyVersion('MAJOR'))
+
+        act(() => result.current.removeNewVersion(firstNewId))
+
+        expect(labels(result).slice(0, 2)).toEqual([newVersionLabel('3.0.0'), newVersionLabel('2.1.0')])
+      })
+
+      it('labels a new tab after a reset as if the discarded tabs never existed', async () => {
+        const { result } = await renderLoaded()
+        act(() => result.current.startEmptyVersion('MINOR'))
+        act(() => result.current.startEmptyVersion('MINOR'))
+
+        act(() => result.current.resetAllVersions())
+        act(() => result.current.startEmptyVersion('MINOR'))
+
+        expect(labels(result)).toEqual([newVersionLabel('2.1.0'), 'Version 2.0.0', 'Version 1.0.0'])
+      })
+
+      it('counts the open new tabs for the next numbers', async () => {
+        const { result } = await renderLoaded()
+        expect(result.current.nextVersionNumbers).toEqual({ major: '3.0.0', minor: '2.1.0' })
+
+        act(() => result.current.startEmptyVersion('MINOR'))
+        act(() => result.current.startEmptyVersion('MAJOR'))
+
+        expect(result.current.nextVersionNumbers).toEqual({ major: '4.0.0', minor: '3.1.0' })
+      })
+
+      it('labels the new tabs again when the version list changes after a refresh', async () => {
+        const { result, rerender } = await renderLoaded()
+        act(() => result.current.startEmptyVersion('MINOR'))
+        act(() => result.current.startEmptyVersion('MAJOR'))
+
+        act(() =>
+          rerender({
+            isEnabled: true,
+            datastructure: datastructureOf([...versionsWithMetadata.dataStructureVersions, summaryOf('v3', '3.0.0')]),
+          }),
+        )
+
+        await waitFor(() =>
+          expect(labels(result).slice(0, 2)).toEqual([newVersionLabel('4.0.0'), newVersionLabel('3.1.0')]),
+        )
+      })
     })
 
     it('builds the form data of a loaded version from its metadata and diagram', async () => {
@@ -1056,7 +1108,7 @@ describe('useDatastructureEditor', () => {
 
       expect(await save(result)).toBe(true)
 
-      expect(saveRequests()).toEqual([`POST /datastructures/${DATASTRUCTURE_ID}/versions`, `PATCH ${v1Endpoint}`])
+      expect(saveRequests()).toEqual([`PATCH ${v1Endpoint}`, `POST /datastructures/${DATASTRUCTURE_ID}/versions`])
       saveRequest.mock.calls.forEach(([request]) =>
         expect(request.data).not.toHaveProperty('dataStructureVersionStatus'),
       )
@@ -1089,7 +1141,7 @@ describe('useDatastructureEditor', () => {
 
       expect(await save(result)).toBe(false)
 
-      expect(toast.error).toHaveBeenCalledWith(notSavedMessage(NEW_VERSION_LABEL, reason))
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage(newVersionLabel('2.1.0'), reason))
       expect(result.current.isNewVersion(newId)).toBe(true)
       expect(sessionOf(result, newId)?.isDirty).toBe(true)
     })
@@ -1116,7 +1168,7 @@ describe('useDatastructureEditor', () => {
 
       expect(await save(result)).toBe(false)
 
-      expect(toast.error).toHaveBeenCalledWith(notSavedMessage(NEW_VERSION_LABEL, 'errors.creationError'))
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage(newVersionLabel('2.1.0'), 'errors.creationError'))
       expect(sessionOf(result, newId)?.isDirty).toBe(true)
     })
 
@@ -1134,6 +1186,49 @@ describe('useDatastructureEditor', () => {
       expect(saveRequests()).toEqual([])
       expect(toast.error).toHaveBeenCalledWith(notSavedMessage('Version 1.0.0', 'errors.formInvalid'))
       expect(result.current.sessionManager.activeSessionId).toBe('v1')
+    })
+
+    it('saves the new tabs oldest first', async () => {
+      const { result } = await renderBothLoaded()
+      startNewVersion(result, DATASTRUCTURE_STATUS_TYPES.DRAFT, 'MAJOR')
+      startNewVersion(result, DATASTRUCTURE_STATUS_TYPES.DRAFT, 'MINOR')
+
+      expect(await save(result)).toBe(true)
+
+      expect(saveRequest.mock.calls.map(([request]) => request.data)).toEqual([
+        expect.objectContaining({ versionIncrement: 'MAJOR' }),
+        expect.objectContaining({ versionIncrement: 'MINOR' }),
+      ])
+    })
+
+    it('names an invalid saved version before an invalid new tab', async () => {
+      const { result } = await renderBothLoaded()
+      const newId = startNewVersion(result)
+      act(() => {
+        result.current.setDescription(newId, '')
+        result.current.setStatus(newId, DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+        result.current.setDescription('v1', '')
+        result.current.setStatus('v1', DATASTRUCTURE_STATUS_TYPES.AVAILABLE)
+      })
+
+      expect(await save(result)).toBe(false)
+
+      expect(saveRequests()).toEqual([])
+      expect(toast.error).toHaveBeenCalledWith(notSavedMessage('Version 1.0.0', 'errors.formInvalid'))
+    })
+
+    it('counts the number of a just created version for the labels of the other new tabs', async () => {
+      const { result } = await renderBothLoaded()
+      saveRequest
+        .mockImplementationOnce(request => Promise.resolve({ data: { ...savedVersionOf(request), version: '2.1.0' } }))
+        .mockRejectedValueOnce(new Error('request failed'))
+      startNewVersion(result)
+      const failingId = startNewVersion(result)
+
+      expect(await save(result)).toBe(false)
+
+      expect(sessionOf(result, failingId)?.name).toBe(newVersionLabel('2.2.0'))
+      expect(result.current.nextVersionNumbers.minor).toBe('2.3.0')
     })
 
     it('marks the missing description of a version that cannot be saved until it is changed', async () => {

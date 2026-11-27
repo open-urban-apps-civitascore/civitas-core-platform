@@ -14,7 +14,6 @@ import {
   VERSION_INCREMENTS,
   type VersionIncrement,
 } from '@/types/datastructures'
-import { nextVersionNumber } from '@/utils/datastructures'
 
 import { VersionSelectionModal } from '../../../components/version-selection-modal/VersionSelectionModal'
 import type { DatastructureVersionActions } from '../../../hooks/useDatastructureVersionActions'
@@ -41,10 +40,6 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
 
   const versionNumberOf = (versionId: string) =>
     summaryOf(versionId)?.version ?? loadedVersions[versionId]?.version ?? null
-
-  const savedVersionNumbers = datastructure.dataStructureVersions.flatMap(version =>
-    version.version ? [version.version] : [],
-  )
 
   const handleStartEmptyVersion = () => {
     if (datastructure.dataStructureVersions.length === 0) {
@@ -148,8 +143,8 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
       <VersionSelectionModal
         isOpen={isVersionSelectionOpen}
         title={tEditor('newVersion.startEmpty')}
-        nextMajorVersion={nextVersionNumber(savedVersionNumbers, VERSION_INCREMENTS.MAJOR)}
-        nextMinorVersion={nextVersionNumber(savedVersionNumbers, VERSION_INCREMENTS.MINOR)}
+        nextMajorVersion={editor.nextVersionNumbers.major}
+        nextMinorVersion={editor.nextVersionNumbers.minor}
         onCancel={closeVersionSelection}
         onConfirm={handleConfirmVersionSelection}
       />

@@ -163,6 +163,8 @@ const showLoadedVersion = async () => {
   await screen.findByText('Class_v2')
 }
 
+const draftLabel = (version: string) => `editor.newVersionTab ${JSON.stringify({ version })}`
+
 const tabLabels = () => screen.getAllByText(/^Version /).map(element => element.textContent)
 
 const clickStartEmpty = async () => {
@@ -271,7 +273,7 @@ describe('StructureDefinition', () => {
     await userEvent.click(newVersionButton)
     await userEvent.click(await screen.findByText('startEmpty'))
 
-    expect(await screen.findByText('editor.newVersionTab')).toBeInTheDocument()
+    expect(await screen.findByText(draftLabel('1.0.0'))).toBeInTheDocument()
     expect(newVersionButton).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'addClass' })).toBeEnabled()
   })
@@ -463,30 +465,31 @@ describe('StructureDefinition', () => {
     await showLoadedVersion()
     act(() => latestEditor.startEmptyVersion('MINOR'))
 
-    await openTabMenu('editor.newVersionTab')
+    await openTabMenu(draftLabel('2.1.0'))
     await userEvent.click(await screen.findByText('tabMenu.discardTitle'))
     expect(lastDeletionRequest()).toMatchObject({ inUse: false, deleteLocally: expect.any(Function) })
     act(() => lastDeletionRequest().deleteLocally())
 
-    await waitFor(() => expect(screen.queryByText('editor.newVersionTab')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText(draftLabel('2.1.0'))).not.toBeInTheDocument())
     expect(deleteRequests()).toEqual([])
     expect(latestEditor.sessionManager.activeSessionId).toBe('v2')
   })
 
-  it('names the next new tab "New version" again after "New version" was discarded', async () => {
+  it('labels the other new tab with the freed number after a new tab was discarded', async () => {
     renderStructureDefinition()
     await showLoadedVersion()
     act(() => latestEditor.startEmptyVersion('MINOR'))
     act(() => latestEditor.startEmptyVersion('MINOR'))
 
-    await openTabMenu('editor.newVersionTab')
+    await openTabMenu(draftLabel('2.1.0'))
     await userEvent.click(await screen.findByText('tabMenu.discardTitle'))
     expect(lastDeletionRequest()).toMatchObject({ inUse: false, deleteLocally: expect.any(Function) })
     act(() => lastDeletionRequest().deleteLocally())
-    await waitFor(() => expect(screen.queryByText('editor.newVersionTab')).not.toBeInTheDocument())
-    act(() => latestEditor.startEmptyVersion('MINOR'))
 
-    expect(await screen.findByText('editor.newVersionTab')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText(draftLabel('2.2.0'))).not.toBeInTheDocument())
+    expect(screen.getByText(draftLabel('2.1.0'))).toBeInTheDocument()
+    act(() => latestEditor.startEmptyVersion('MINOR'))
+    expect(await screen.findByText(draftLabel('2.2.0'))).toBeInTheDocument()
   })
 
   it('offers discard for a new tab also without the delete permission', async () => {
@@ -494,7 +497,7 @@ describe('StructureDefinition', () => {
     await showLoadedVersion()
     act(() => latestEditor.startEmptyVersion('MINOR'))
 
-    await openTabMenu('editor.newVersionTab')
+    await openTabMenu(draftLabel('2.1.0'))
 
     expect(await screen.findByText('tabMenu.discardTitle')).toBeInTheDocument()
     expect(screen.queryByText('tabMenu.deleteTitle')).not.toBeInTheDocument()
@@ -544,7 +547,7 @@ describe('StructureDefinition', () => {
 
     await startEmptyVersionInModal()
 
-    const newTab = await screen.findByText('editor.newVersionTab')
+    const newTab = await screen.findByText(draftLabel('2.1.0'))
     expect(
       newTab.compareDocumentPosition(screen.getByText('Version 2.0.0')) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
@@ -566,7 +569,7 @@ describe('StructureDefinition', () => {
     expect(screen.getByRole('button', { name: 'addEnumeration' })).toBeEnabled()
   })
 
-  it('names a second new tab "New version 2"', async () => {
+  it('labels a second new minor tab with the next minor number on the left', async () => {
     renderStructureDefinition()
     await respond('v2')
     await screen.findByText('Class_v2')
@@ -575,10 +578,33 @@ describe('StructureDefinition', () => {
       await startEmptyVersionInModal()
     }
 
-    const secondTab = await screen.findByText('editor.newVersionTabNumbered {"number":2}')
+    const secondTab = await screen.findByText(draftLabel('2.2.0'))
     expect(
-      secondTab.compareDocumentPosition(screen.getByText('editor.newVersionTab')) & Node.DOCUMENT_POSITION_FOLLOWING,
+      secondTab.compareDocumentPosition(screen.getByText(draftLabel('2.1.0'))) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+  })
+
+  it('labels a new major tab with its number and counts it for the next opening of the modal', async () => {
+    renderStructureDefinition()
+    await clickStartEmpty()
+    const modal = await screen.findByTestId('versionSelectionModal')
+    await userEvent.click(within(modal).getByRole('radio', { name: /^major/ }))
+    await userEvent.click(within(modal).getByTestId('confirmButton'))
+
+    expect(await screen.findByText(draftLabel('3.0.0'))).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByTestId('versionSelectionModal')).not.toBeInTheDocument())
+    await clickStartEmpty()
+    const reopenedModal = await screen.findByTestId('versionSelectionModal')
+    expect(
+      within(reopenedModal)
+        .getByRole('radio', { name: /^major/ })
+        .closest('label'),
+    ).toHaveTextContent('4.0.0')
+    expect(
+      within(reopenedModal)
+        .getByRole('radio', { name: /^minor/ })
+        .closest('label'),
+    ).toHaveTextContent('3.1.0')
   })
 
   it('shows the loading state before the version tabs exist', () => {

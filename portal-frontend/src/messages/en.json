@@ -1591,8 +1591,7 @@
       "confirm": "Discard"
     },
     "editor": {
-      "newVersionTab": "New version",
-      "newVersionTabNumbered": "New version {number}"
+      "newVersionTab": "Draft {version}"
     }
   },
   "pipelineEditor": {
