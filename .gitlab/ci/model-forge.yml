@@ -49,7 +49,7 @@
 # build job is skipped because nothing changed.
 generate-graph-model-forge:
   extends: .maven-model-forge
-  image: maven:3.9.16-eclipse-temurin-25-alpine@sha256:781f1da87cd3d142e66e47cc149c4582a652fb7f574648206d1e956170c0dc90
+  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
   stage: lint
   needs:
     - job: setup-version
@@ -165,7 +165,7 @@ static-analysis-model-forge:
   extends:
     - .only-model-forge-changes
     - .maven-model-forge
-  image: maven:3.9.16-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976
+  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
   stage: build-package
   needs:
     - job: setup-version
@@ -181,7 +181,7 @@ build-model-forge:
   extends:
     - .build-model-forge-changes
     - .maven-model-forge
-  image: maven:3.9.16-eclipse-temurin-25-alpine@sha256:781f1da87cd3d142e66e47cc149c4582a652fb7f574648206d1e956170c0dc90
+  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
   stage: build-package
   needs:
     - job: setup-version
@@ -201,7 +201,7 @@ test-model-forge:
     - .only-model-forge-changes
     - .dind
     - .maven-model-forge
-  image: maven:3.9.16-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976
+  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
   stage: build-package
   timeout: 1h
   needs:
@@ -239,7 +239,7 @@ publish-model-forge:
   extends:
     - .rules-protected
     - .maven-model-forge
-  image: maven:3.9.16-eclipse-temurin-25-alpine@sha256:781f1da87cd3d142e66e47cc149c4582a652fb7f574648206d1e956170c0dc90
+  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
   stage: deploy-package
   interruptible: false
   needs:
