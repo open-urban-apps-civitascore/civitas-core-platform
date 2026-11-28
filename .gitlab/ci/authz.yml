@@ -80,7 +80,7 @@ test-authz-rego:
 # even when the build job is skipped due to no changes
 generate-graph-authz:
   extends: .maven-authz
-  image: maven:3.9.16-eclipse-temurin-25-alpine@sha256:781f1da87cd3d142e66e47cc149c4582a652fb7f574648206d1e956170c0dc90
+  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
   stage: lint
   rules:
     - !reference [.rules-all, rules]
@@ -98,7 +98,7 @@ test-authz:
   extends:
     - .only-authz-changes
     - .maven-authz
-  image: maven:3.9.16-eclipse-temurin-25-alpine@sha256:781f1da87cd3d142e66e47cc149c4582a652fb7f574648206d1e956170c0dc90
+  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
   stage: test
   needs:
     - job: build-authz
@@ -145,7 +145,7 @@ build-authz:
   extends:
     - .build-authz-changes
     - .maven-authz
-  image: maven:3.9.16-eclipse-temurin-25-alpine@sha256:781f1da87cd3d142e66e47cc149c4582a652fb7f574648206d1e956170c0dc90
+  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
   stage: build
   needs:
     - job: setup-version
