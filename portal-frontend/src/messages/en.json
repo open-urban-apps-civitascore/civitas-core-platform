@@ -2213,11 +2213,7 @@
         "type": "Relation type",
         "types": {
           "inheritance": "Inheritance",
-          "composition": "Composition",
-          "association": "Association",
-          "aggregation": "Aggregation",
-          "realization": "Realization",
-          "dependency": "Dependency"
+          "composition": "Composition"
         },
         "direction": "Direction",
         "specialization": "Specialization",
