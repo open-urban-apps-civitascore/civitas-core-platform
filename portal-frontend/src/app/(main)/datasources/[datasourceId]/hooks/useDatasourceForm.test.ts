@@ -292,7 +292,16 @@ describe('useDatasourceForm with an HTTP connector', () => {
     )
 
     expect(connector.apiCalls).toEqual([
-      { name: '', method: 'GET', path: '/stations', queryParameters: [], headers: [], body: '', pagination: null },
+      {
+        name: '',
+        method: 'GET',
+        path: '/stations',
+        queryParameters: [],
+        headers: [],
+        body: '',
+        entriesPath: null,
+        pagination: null,
+      },
     ])
   })
 
@@ -323,6 +332,7 @@ describe('useDatasourceForm with an HTTP connector', () => {
         queryParameters: [],
         headers: [],
         body: 'status=active',
+        entriesPath: null,
         pagination: null,
       },
     ])
@@ -336,6 +346,7 @@ describe('useDatasourceForm with an HTTP connector', () => {
       queryParameters: [],
       headers: [],
       body: '',
+      entriesPath: '',
     }
 
     it('is false without changes', () => {
@@ -452,6 +463,7 @@ describe('useDatasourceForm with an HTTP connector', () => {
           queryParameters: [],
           headers: [],
           body: '',
+          entriesPath: null,
           pagination: null,
         },
       ],
