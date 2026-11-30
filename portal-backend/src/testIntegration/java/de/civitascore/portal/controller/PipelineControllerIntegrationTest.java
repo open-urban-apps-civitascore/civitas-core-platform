@@ -1142,7 +1142,7 @@ class PipelineControllerIntegrationTest
     private ResponseEntity<String> postPipelineWith(Set<UUID> dataSourceIds) {
       PipelineInputDTO input = createValidInput();
       input.setDataSourceIds(dataSourceIds);
-      return restTemplate.exchange(
+      return send(
           getEndpointPath(),
           HttpMethod.POST,
           new HttpEntity<>(input, createAuthHeaders()),
@@ -1266,7 +1266,7 @@ class PipelineControllerIntegrationTest
       updateInput.setDataSourceIds(Set.of(allDs.getId(), noneDs.getId()));
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + pipelineId,
               HttpMethod.PUT,
               new HttpEntity<>(updateInput, createAuthHeaders()),

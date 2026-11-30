@@ -84,8 +84,7 @@ public abstract class BaseControllerIntegrationTest<I extends BaseInputDTO, O ex
 
   protected ResponseEntity<Void> performDelete(UUID id) {
     HttpEntity<Void> request = new HttpEntity<>(createAuthHeaders());
-    return restTemplate.exchange(
-        getEndpointPath() + "/" + id, HttpMethod.DELETE, request, Void.class);
+    return send(getEndpointPath() + "/" + id, HttpMethod.DELETE, request, Void.class);
   }
 
   @Override

@@ -7,7 +7,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
-import org.springframework.boot.restclient.RestTemplateCustomizer;
+import org.springframework.boot.resttestclient.autoconfigure.RestTestClientBuilderCustomizer;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpMethod;
@@ -35,7 +35,7 @@ public class GatewayRequestFactsConfiguration {
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
   @Bean
-  RestTemplateCustomizer gatewayRequestFacts() {
+  RestTestClientBuilderCustomizer gatewayRequestFacts() {
     ClientHttpRequestInterceptor interceptor =
         (request, body, execution) -> {
           String own = request.getHeaders().getFirst(RequestFactsVerifier.HEADER_NAME);
@@ -50,7 +50,7 @@ public class GatewayRequestFactsConfiguration {
           }
           return execution.execute(request, body);
         };
-    return restTemplate -> restTemplate.getInterceptors().add(interceptor);
+    return builder -> builder.requestInterceptor(interceptor);
   }
 
   /** Encodes facts like the plugin: status ok with the allow-listed fields, or the failure. */

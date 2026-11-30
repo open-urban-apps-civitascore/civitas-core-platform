@@ -326,8 +326,7 @@ class AssignmentChangeAuthorizationIntegrationTest extends BaseKeycloakIntegrati
     body.put("name", name);
     body.put("description", "created in test");
     body.put("assignments", assignments);
-    return restTemplate.exchange(
-        route.path, HttpMethod.POST, new HttpEntity<>(body, headers()), String.class);
+    return send(route.path, HttpMethod.POST, new HttpEntity<>(body, headers()), String.class);
   }
 
   private Optional<? extends BaseDataEntity> createdNamed(CreateRoute route, String name) {
@@ -385,7 +384,7 @@ class AssignmentChangeAuthorizationIntegrationTest extends BaseKeycloakIntegrati
     if (assignments != null) {
       body.put("assignments", assignments);
     }
-    return restTemplate.exchange(
+    return send(
         route.pathTemplate.formatted(target.getId()),
         HttpMethod.PATCH,
         new HttpEntity<>(body, headers()),
@@ -401,8 +400,7 @@ class AssignmentChangeAuthorizationIntegrationTest extends BaseKeycloakIntegrati
     if (datapoolId != null) {
       body.put("datapoolId", datapoolId);
     }
-    return restTemplate.exchange(
-        "/datasets", HttpMethod.POST, new HttpEntity<>(body, headers()), String.class);
+    return send("/datasets", HttpMethod.POST, new HttpEntity<>(body, headers()), String.class);
   }
 
   private HttpHeaders headers() {

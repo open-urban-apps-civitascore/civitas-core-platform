@@ -32,7 +32,8 @@ class SecurityPermitPathsIntegrationTest extends BaseKeycloakIntegrationTest {
   @Test
   @DisplayName("protected endpoint returns 401 without authentication")
   void protectedEndpoint_shouldRequireAuthentication() {
-    ResponseEntity<String> response = restTemplate.getForEntity("/datasets", String.class);
+    ResponseEntity<String> response =
+        send("/datasets", HttpMethod.GET, HttpEntity.EMPTY, String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
   }
@@ -40,7 +41,8 @@ class SecurityPermitPathsIntegrationTest extends BaseKeycloakIntegrationTest {
   @Test
   @DisplayName("unknown endpoint returns 401 without authentication, not 404")
   void unknownEndpoint_shouldRequireAuthenticationBeforeReturning404() {
-    ResponseEntity<String> response = restTemplate.getForEntity("/nonexistent", String.class);
+    ResponseEntity<String> response =
+        send("/nonexistent", HttpMethod.GET, HttpEntity.EMPTY, String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
   }
@@ -49,7 +51,7 @@ class SecurityPermitPathsIntegrationTest extends BaseKeycloakIntegrationTest {
   @DisplayName("the removed context endpoint needs authentication like any unknown path (C10)")
   void contextEndpoint_withoutAuthentication_returns401() {
     ResponseEntity<String> response =
-        restTemplate.getForEntity("/contexts/" + CONTEXT_ID, String.class);
+        send("/contexts/" + CONTEXT_ID, HttpMethod.GET, HttpEntity.EMPTY, String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     assertThat(response.getBody()).doesNotContain("@context");
@@ -63,8 +65,7 @@ class SecurityPermitPathsIntegrationTest extends BaseKeycloakIntegrationTest {
     headers.set(AllowedScopesFilter.HEADER_NAME, "*");
 
     ResponseEntity<String> response =
-        restTemplate.exchange(
-            "/contexts/" + CONTEXT_ID, HttpMethod.GET, new HttpEntity<>(headers), String.class);
+        send("/contexts/" + CONTEXT_ID, HttpMethod.GET, new HttpEntity<>(headers), String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     assertThat(response.getBody()).doesNotContain("@context");

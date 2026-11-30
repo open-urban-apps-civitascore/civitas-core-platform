@@ -77,7 +77,7 @@ class MalformedPathVariableIntegrationTest extends BaseKeycloakIntegrationTest {
       HttpMethod method, String pattern, String variable) {
     String path = withMalformed(pattern, variable);
     ResponseEntity<ProblemDetail> response =
-        restTemplate.exchange(
+        send(
             path,
             method,
             new HttpEntity<>(WITH_BODY.contains(method) ? Map.of() : null, adminHeaders()),

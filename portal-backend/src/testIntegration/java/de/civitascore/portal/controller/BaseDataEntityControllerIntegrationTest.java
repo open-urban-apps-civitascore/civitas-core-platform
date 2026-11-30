@@ -73,7 +73,7 @@ public abstract class BaseDataEntityControllerIntegrationTest<
       HttpEntity<Void> request = new HttpEntity<>(headers);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(getEndpointPath(), HttpMethod.GET, request, String.class);
+          send(getEndpointPath(), HttpMethod.GET, request, String.class);
 
       assertThat(response.getStatusCode())
           .as("Missing scope header should return 403 Forbidden")
@@ -143,7 +143,7 @@ public abstract class BaseDataEntityControllerIntegrationTest<
       UUID entityId = createTestEntity();
 
       ResponseEntity<List<AssignmentOutputDTO>> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + entityId + "/assignments",
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -158,7 +158,7 @@ public abstract class BaseDataEntityControllerIntegrationTest<
     @DisplayName("Should return 404 for GET /{id}/assignments on non-existent entity")
     void shouldReturn404ForAssignmentsOnNonExistentEntity() {
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + UUID.randomUUID() + "/assignments",
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),

@@ -449,7 +449,7 @@ class DataStructureControllerIntegrationTest
       UUID dataStructureId = createTestEntity();
 
       ResponseEntity<List<AssignmentOutputDTO>> response =
-          restTemplate.exchange(
+          send(
               ENDPOINT + "/" + dataStructureId + "/assignments",
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -463,7 +463,7 @@ class DataStructureControllerIntegrationTest
     @DisplayName("Should return 404 when data structure does not exist")
     void shouldReturn404ForNonExistentDataStructure() {
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               ENDPOINT + "/" + UUID.randomUUID() + "/assignments",
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -478,7 +478,7 @@ class DataStructureControllerIntegrationTest
       UUID dataStructureId = createTestEntity();
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               ENDPOINT + "/" + dataStructureId + "/assignments",
               HttpMethod.GET,
               new HttpEntity<>(new HttpHeaders()),
@@ -505,7 +505,7 @@ class DataStructureControllerIntegrationTest
       UUID id = createResponse.getBody().getId();
 
       ResponseEntity<List<AssignmentOutputDTO>> assignmentsResponse =
-          restTemplate.exchange(
+          send(
               ENDPOINT + "/" + id + "/assignments",
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -548,7 +548,7 @@ class DataStructureControllerIntegrationTest
       performUpdate(id, updateInput);
 
       ResponseEntity<List<AssignmentOutputDTO>> assignmentsResponse =
-          restTemplate.exchange(
+          send(
               ENDPOINT + "/" + id + "/assignments",
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -588,7 +588,7 @@ class DataStructureControllerIntegrationTest
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
 
       ResponseEntity<List<AssignmentOutputDTO>> assignmentsResponse =
-          restTemplate.exchange(
+          send(
               ENDPOINT + "/" + id + "/assignments",
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
