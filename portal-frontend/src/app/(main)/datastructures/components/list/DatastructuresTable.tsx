@@ -74,7 +74,18 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
           <ExpanderCell row={row} className="font-medium">
             <LinkCell
               href={href}
-              suffix={row.depth === 0 ? <CountBadge count={row.original.versions.length} /> : undefined}
+              suffix={
+                row.depth === 0 ? (
+                  <span className="inline-flex items-center gap-2">
+                    <CountBadge count={row.original.versions.length} />
+                    {row.original.type && (
+                      <Badge data-testid="datastructureTypeBadge" variant="outline">
+                        {t(`type.${row.original.type}`)}
+                      </Badge>
+                    )}
+                  </span>
+                ) : undefined
+              }
             >
               {row.original.name}
             </LinkCell>
@@ -97,23 +108,6 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
         truncate: true,
         style: {
           minWidth: '200px',
-        },
-      },
-    }),
-    columnHelper.accessor('type', {
-      header: t('tableHeaders.type'),
-      cell: info => {
-        const type = info.getValue()
-        return type ? (
-          <Badge data-testid="datastructureTypeBadge" variant="outline">
-            {t(`type.${type}`)}
-          </Badge>
-        ) : null
-      },
-      meta: {
-        style: {
-          width: '10%',
-          minWidth: '100px',
         },
       },
     }),

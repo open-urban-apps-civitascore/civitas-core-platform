@@ -1504,7 +1504,6 @@
     "tableHeaders": {
       "name": "Name",
       "description": "Beschreibung",
-      "type": "Typ",
       "origin": "Herkunft",
       "versionNumber": "Version",
       "status": "Status"

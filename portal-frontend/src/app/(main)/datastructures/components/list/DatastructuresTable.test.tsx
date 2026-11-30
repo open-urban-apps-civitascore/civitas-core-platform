@@ -102,7 +102,6 @@ describe('DatastructuresTable', () => {
   it('shows the type of a data structure, and its origin only when it has versions', () => {
     renderTable()
 
-    expect(screen.getByRole('columnheader', { name: /^Typ/ })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: /^Herkunft/ })).toBeInTheDocument()
     const [first, second] = screen.getAllByRole('row').slice(1)
     expect(within(first).getByTestId('datastructureTypeBadge')).toHaveTextContent(/^Individuell$/)

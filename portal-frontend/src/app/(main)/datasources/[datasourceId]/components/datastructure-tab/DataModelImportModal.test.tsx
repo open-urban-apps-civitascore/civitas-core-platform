@@ -98,7 +98,6 @@ describe('DataModelImportModal', () => {
     })
     render(<DataModelImportModal {...defaultProps} />)
 
-    expect(screen.getByRole('columnheader', { name: /tableHeaders.type/ })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: /tableHeaders.origin/ })).toBeInTheDocument()
     const [firstRow] = screen.getAllByRole('row').slice(1)
     expect(within(firstRow).getByTestId('datastructureTypeBadge')).toHaveTextContent('type.CUSTOM')

@@ -149,7 +149,14 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
           </div>
         ) : (
           <ExpanderCell row={row} className="font-medium">
-            {row.original.name}
+            <span className="flex items-center gap-2">
+              <span className="truncate">{row.original.name}</span>
+              {row.original.type && (
+                <Badge data-testid="datastructureTypeBadge" variant="outline">
+                  {tDatastructures(`type.${row.original.type}`)}
+                </Badge>
+              )}
+            </span>
           </ExpanderCell>
         ),
       meta: {
@@ -166,23 +173,6 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
       meta: {
         style: {
           minWidth: '200px',
-        },
-      },
-    }),
-    columnHelper.accessor('type', {
-      header: tDatastructures('tableHeaders.type'),
-      cell: info => {
-        const type = info.getValue()
-        return type ? (
-          <Badge data-testid="datastructureTypeBadge" variant="outline">
-            {tDatastructures(`type.${type}`)}
-          </Badge>
-        ) : null
-      },
-      meta: {
-        style: {
-          width: '10%',
-          minWidth: '100px',
         },
       },
     }),
