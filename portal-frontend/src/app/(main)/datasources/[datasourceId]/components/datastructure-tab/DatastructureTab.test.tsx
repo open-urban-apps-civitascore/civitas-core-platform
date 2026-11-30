@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { ComponentProps } from 'react'
+import { ComponentProps, useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
@@ -13,8 +13,9 @@ import { DatastructureVersion } from '@/types/datastructures'
 import { DatastructureTab, DatastructureVersionMeta } from './DatastructureTab'
 import { DatastructureTabInfo, DEFAULT_TAB_KEY } from './datastructureTabs'
 
-const { mockUseGetDatastructureVersion } = vi.hoisted(() => ({
+const { mockUseGetDatastructureVersion, mockUseGetDatastructures } = vi.hoisted(() => ({
   mockUseGetDatastructureVersion: vi.fn(),
+  mockUseGetDatastructures: vi.fn(),
 }))
 
 vi.mock('next-intl', () => ({
@@ -37,7 +38,7 @@ vi.mock('@/hooks/use-query-params', () => ({
 }))
 
 vi.mock('@/app/services/api/datastructures/clientRequests', () => ({
-  useGetDatastructures: () => ({ data: undefined, isFetching: false }),
+  useGetDatastructures: mockUseGetDatastructures,
 }))
 
 vi.mock('@/app/services/api/datastructures/versions/clientRequests', () => ({
@@ -47,6 +48,34 @@ vi.mock('@/app/services/api/datastructures/versions/clientRequests', () => ({
 vi.mock('@/app/services/api/users/clientRequests', () => ({
   useGetCurrentUser: vi.fn(),
 }))
+
+const importableDatastructures = {
+  data: [
+    {
+      id: 'ds-x',
+      name: 'Picked DS',
+      description: 'Importable',
+      dataStructureVersions: [
+        {
+          id: 'v-x',
+          version: '1.0',
+          description: 'Importable version',
+          dataStructureVersionStatus: 'AVAILABLE' as const,
+          dataStructureVersionSource: null,
+        },
+      ],
+      createdAt: '2024-01-01',
+      modifiedAt: '2024-01-01',
+    },
+  ],
+  totalElements: 1,
+}
+
+const pickImportableVersion = () => {
+  fireEvent.click(screen.getByTestId('expanderCell').querySelector('button')!)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select datastructure Version 1.0' }))
+  fireEvent.click(screen.getByTestId('confirmButton'))
+}
 
 const mockAssignments = (assignments: Partial<MeAssignment>[]) =>
   vi.mocked(useGetCurrentUser).mockReturnValue({
@@ -77,6 +106,14 @@ const defaultTab: DatastructureTabInfo = {
   apiCallIndexes: [],
 }
 
+const apiCallTab: DatastructureTabInfo = {
+  versionKey: 'ds-2/v-2',
+  datastructureId: 'ds-2',
+  versionId: 'v-2',
+  isDefault: false,
+  apiCallIndexes: [0, 1],
+}
+
 const metaFor = (overrides: Partial<DatastructureVersionMeta> = {}): Map<string, DatastructureVersionMeta> =>
   new Map([[DEFAULT_KEY, { name: 'Test Datastructure', version: '2', status: 'AVAILABLE', ...overrides }]])
 
@@ -87,7 +124,7 @@ const defaultProps: ComponentProps<typeof DatastructureTab> = {
   isReadOnly: false,
   isDatasourceInUseByReleased: false,
   isDatasourceReleased: false,
-  onSelectDatastructureVersion: vi.fn(),
+  onAssignVersion: vi.fn(),
 }
 
 const mockVersion: DatastructureVersion = {
@@ -118,6 +155,7 @@ const renderComponent = (props = defaultProps) => {
 describe('DatastructureTab', () => {
   beforeEach(() => {
     mockUseGetDatastructureVersion.mockReset().mockReturnValue({ data: undefined })
+    mockUseGetDatastructures.mockReset().mockReturnValue({ data: undefined, isFetching: false })
     mockAssignments([readAssignment('TENANT', null)])
   })
 
@@ -139,12 +177,10 @@ describe('DatastructureTab', () => {
     expect(screen.queryByTestId('dataModelImportModal')).not.toBeInTheDocument()
   })
 
-  it('opens import modal when clicking import from platform on the default tab', () => {
+  it('opens the import modal when clicking import on the default tab', () => {
     renderComponent()
 
-    const trigger = screen.getByLabelText('Open menu')
-    fireEvent.pointerDown(trigger, { button: 0, pointerType: 'mouse' })
-    fireEvent.click(screen.getByText('import.fromPlatform'))
+    fireEvent.click(screen.getByRole('button', { name: 'import' }))
 
     expect(screen.getByTestId('dataModelImportModal')).toBeInTheDocument()
   })
@@ -152,8 +188,106 @@ describe('DatastructureTab', () => {
   it('offers no import and shows the released info for a released data source', () => {
     renderComponent({ ...defaultProps, isDatasourceReleased: true })
 
-    expect(screen.queryByLabelText('Open menu')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'import' })).not.toBeInTheDocument()
     expect(screen.getByText('availableInfo')).toBeInTheDocument()
+  })
+
+  it('removes the default tab and an API-call tab via onAssignVersion', () => {
+    const onAssignVersion = vi.fn()
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    const apiTab: DatastructureTabInfo = {
+      versionKey: 'ds-2/v-2',
+      datastructureId: 'ds-2',
+      versionId: 'v-2',
+      isDefault: false,
+      apiCallIndexes: [0, 1],
+    }
+    const versionMeta = new Map<string, DatastructureVersionMeta>([
+      [DEFAULT_KEY, { name: 'Default DS', version: '2', status: 'AVAILABLE' }],
+      ['ds-2/v-2', { name: 'Other DS', version: '1', status: 'DRAFT' }],
+    ])
+    renderComponent({ ...defaultProps, tabs: [defaultTab, apiTab], versionMeta, onAssignVersion })
+
+    fireEvent.click(screen.getByRole('button', { name: 'remove' }))
+    expect(onAssignVersion).toHaveBeenCalledWith(defaultTab, null, null)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Other DS' }))
+    fireEvent.click(screen.getByRole('button', { name: 'remove' }))
+    expect(onAssignVersion).toHaveBeenCalledWith(apiTab, null, null)
+  })
+
+  it('offers no remove on the empty default tab', () => {
+    renderComponent()
+
+    expect(screen.queryByRole('button', { name: 'remove' })).not.toBeInTheDocument()
+  })
+
+  it('offers neither import nor remove for a released data source with a default version', () => {
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor(), isDatasourceReleased: true })
+
+    expect(screen.queryByRole('button', { name: 'remove' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'import' })).not.toBeInTheDocument()
+  })
+
+  it('assigns the version picked in the import modal to the active default tab', () => {
+    const onAssignVersion = vi.fn()
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    mockUseGetDatastructures.mockReturnValue({ data: importableDatastructures, isFetching: false })
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor(), onAssignVersion })
+
+    fireEvent.click(screen.getByRole('button', { name: 'import' }))
+    pickImportableVersion()
+
+    expect(onAssignVersion).toHaveBeenCalledWith(defaultTab, 'v-x', 'ds-x')
+  })
+
+  it('assigns the version picked in the import modal to the active API-call tab', () => {
+    const onAssignVersion = vi.fn()
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    mockUseGetDatastructures.mockReturnValue({ data: importableDatastructures, isFetching: false })
+    const versionMeta = new Map<string, DatastructureVersionMeta>([
+      [DEFAULT_KEY, { name: 'Default DS' }],
+      ['ds-2/v-2', { name: 'Other DS' }],
+    ])
+    renderComponent({ ...defaultProps, tabs: [emptyDefaultTab, apiCallTab], versionMeta, onAssignVersion })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Other DS' }))
+    fireEvent.click(screen.getByRole('button', { name: 'import' }))
+    pickImportableVersion()
+
+    expect(onAssignVersion).toHaveBeenCalledWith(apiCallTab, 'v-x', 'ds-x')
+  })
+
+  it('keeps the tab of the imported version open after an import on an API-call tab', () => {
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    mockUseGetDatastructures.mockReturnValue({ data: importableDatastructures, isFetching: false })
+    const versionMeta = new Map<string, DatastructureVersionMeta>([
+      ['ds-2/v-2', { name: 'Other DS' }],
+      ['ds-x/v-x', { name: 'Picked DS' }],
+    ])
+    const ImportFlow = () => {
+      const [tabs, setTabs] = useState<DatastructureTabInfo[]>([emptyDefaultTab, apiCallTab])
+      const moveApiCallTab = (_tab: DatastructureTabInfo, versionId: string | null, datastructureId: string | null) =>
+        setTabs([
+          emptyDefaultTab,
+          { ...apiCallTab, versionKey: `${datastructureId}/${versionId}`, datastructureId, versionId },
+        ])
+      return (
+        <DatastructureTab {...defaultProps} tabs={tabs} versionMeta={versionMeta} onAssignVersion={moveApiCallTab} />
+      )
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ImportFlow />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Other DS' }))
+    fireEvent.click(screen.getByRole('button', { name: 'import' }))
+    pickImportableVersion()
+
+    expect(screen.getByRole('button', { name: 'Picked DS' })).toHaveAttribute('aria-current', 'true')
   })
 
   it('shows no released info for a draft data source', () => {
@@ -315,6 +449,7 @@ describe('DatastructureTab with an assigned data structure', () => {
 
   beforeEach(() => {
     mockUseGetDatastructureVersion.mockReset().mockReturnValue({ data: undefined })
+    mockUseGetDatastructures.mockReset().mockReturnValue({ data: undefined, isFetching: false })
   })
 
   it('shows the restricted state and does not fetch the version without read access', () => {

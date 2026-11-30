@@ -1,4 +1,5 @@
 import { RowSelectionState } from '@tanstack/react-table'
+import { Trash2, Upload } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { ReactNode, useEffect, useMemo, useState } from 'react'
 
@@ -15,10 +16,12 @@ import type {
 import { GuardedLink } from '@/components/guarded-link/GuardedLink'
 import { STATUS_ICONS } from '@/components/status/status-badge/StatusBadge'
 import { InfoBox } from '@/components/text-box/TextBox'
+import { Button } from '@/components/ui/button'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructureStatusType } from '@/types/datastructures'
+import { getSelectedDatastructureVersion } from '@/utils/datasources'
 import { buildSessionFromVersion, getDatastructureVersionOrigin, versionInfoOriginLabel } from '@/utils/datastructures'
 
 import { DataModelImportModal } from './DataModelImportModal'
@@ -38,14 +41,15 @@ interface DatastructureTabProps {
   isReadOnly: boolean
   isDatasourceInUseByReleased: boolean
   isDatasourceReleased: boolean
-  onSelectDatastructureVersion: (selection: RowSelectionState) => void
+  // Assigns or removes (versionId null) the Data structure of a tab.
+  onAssignVersion: (tab: DatastructureTabInfo, versionId: string | null, datastructureId: string | null) => void
 }
 
 const PLACEHOLDER_DATE = new Date(0)
 
 export const DatastructureTab = (props: DatastructureTabProps) => {
   const { datasourceTitle, tabs, versionMeta, isReadOnly, isDatasourceInUseByReleased, isDatasourceReleased } = props
-  const { onSelectDatastructureVersion } = props
+  const { onAssignVersion } = props
   const t = useTranslations('datasources.dataModel.placeholder')
   const tRestricted = useTranslations('datasources.dataModel.restricted')
   const tDataModel = useTranslations('datasources.dataModel')
@@ -169,9 +173,35 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
   const handleImportFromDatastructure = () => setIsImportModalOpen(true)
 
   const handleSelectVersion = (selection: RowSelectionState) => {
-    onSelectDatastructureVersion(selection)
+    if (activeTab) {
+      const { datastructureId, versionId } = getSelectedDatastructureVersion(selection)
+      onAssignVersion(activeTab, versionId, datastructureId)
+      // The tab of the imported version stays open.
+      if (datastructureId && versionId) setActiveVersionKey(`${datastructureId}/${versionId}`)
+    }
     setIsImportModalOpen(false)
   }
+
+  const handleRemove = () => {
+    if (activeTab) onAssignVersion(activeTab, null, null)
+  }
+
+  const hasRemovableVersion = !!activeTab?.versionId
+
+  const toolbarActions = canImport ? (
+    <>
+      {hasRemovableVersion && (
+        <Button type="button" variant="ghost" size="sm" onClick={handleRemove}>
+          <Trash2 />
+          {tDataModel('remove')}
+        </Button>
+      )}
+      <Button type="button" variant="outline" size="sm" onClick={handleImportFromDatastructure}>
+        <Upload />
+        {tDataModel('import')}
+      </Button>
+    </>
+  ) : undefined
 
   const versionInfoSectionProps: VersionInfoSectionProps | undefined = activeVersionData
     ? {
@@ -228,7 +258,7 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
         versionInfoSectionProps={versionInfoSectionProps}
         savedStatus={activeVersionData?.dataStructureVersionStatus}
         hasBottomBar={false}
-        onImportFromDatastructure={canImport && activeTab?.isDefault ? handleImportFromDatastructure : undefined}
+        toolbarActions={toolbarActions}
       />
       <DataModelImportModal
         datasourceTitle={datasourceTitle}

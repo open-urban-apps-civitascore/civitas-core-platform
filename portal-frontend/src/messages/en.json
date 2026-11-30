@@ -1452,8 +1452,10 @@
         "to": "into {name}"
       },
       "availableInfo": "This Data source has the status \"Available\". To change the Data structure, set it to \"Draft\" first.",
-      "defaultTab": "Default data structure",
-      "unnamed": "Unnamed"
+      "defaultTab": "Data structure of the Data source",
+      "unnamed": "Unnamed",
+      "import": "Import Data structure",
+      "remove": "Remove Data structure"
     },
     "accessManagementTab": {
       "infoBoxes": {
@@ -2040,7 +2042,6 @@
     "import": {
       "title": "Import",
       "file": "Import diagram",
-      "fromPlatform": "from the platform",
       "fromFile": "From file …",
       "standard": "Standard structure",
       "success": "Diagram imported successfully",

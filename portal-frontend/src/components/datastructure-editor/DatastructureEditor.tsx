@@ -1,7 +1,7 @@
 'use client'
 import '@xyflow/react/dist/style.css'
 
-import { JSX } from 'react'
+import { JSX, ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 import type { DatastructureStatusType } from '@/types/datastructures'
@@ -17,7 +17,7 @@ interface DatastructureEditorProps {
   isMultiSessionMode?: boolean
   modelSessionManager?: UseMultiSessionReturn
   placeHolder?: JSX.Element
-  onImportFromDatastructure?: () => void
+  toolbarActions?: ReactNode
   dataStructureName?: string
   versionName?: string | null
   getVersionName?: (sessionId: string) => string | null
@@ -43,7 +43,7 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
     isMultiSessionMode = true,
     modelSessionManager,
     placeHolder,
-    onImportFromDatastructure,
+    toolbarActions,
     dataStructureName,
     versionName,
     getVersionName,
@@ -70,7 +70,7 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
             isMultiSessionMode={isMultiSessionMode}
             canExportDiagram={canExportDiagram}
             placeHolder={placeHolder}
-            onImportFromDatastructure={onImportFromDatastructure}
+            toolbarActions={toolbarActions}
             dataStructureName={dataStructureName}
             versionName={versionName}
             getVersionName={getVersionName}

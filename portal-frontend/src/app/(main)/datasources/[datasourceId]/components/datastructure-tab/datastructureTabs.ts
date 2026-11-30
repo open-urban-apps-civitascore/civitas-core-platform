@@ -23,6 +23,29 @@ interface BuildDatastructureTabsInput {
   apiCallDataStructureIds: ReadonlyMap<string, string>
 }
 
+export interface AssignTabVersionActions {
+  setDefaultVersion: (versionId: string | null, datastructureId: string | null) => void
+  setApiCallVersion: (apiCallIndex: number, versionId: string | null) => void
+  rememberDatastructure: (versionId: string, datastructureId: string) => void
+}
+
+// A null versionId removes the assignment; the API calls of the tab then use the default again.
+export const assignTabVersion = (
+  tab: DatastructureTabInfo,
+  versionId: string | null,
+  datastructureId: string | null,
+  actions: AssignTabVersionActions,
+) => {
+  if (tab.isDefault) {
+    actions.setDefaultVersion(versionId, datastructureId)
+    return
+  }
+  for (const apiCallIndex of tab.apiCallIndexes) {
+    actions.setApiCallVersion(apiCallIndex, versionId)
+  }
+  if (versionId && datastructureId) actions.rememberDatastructure(versionId, datastructureId)
+}
+
 // One tab per distinct Data structure version: the Data source default first, then one for each
 // other version an API call uses. Deduplicated by version id.
 export const buildDatastructureTabs = (input: BuildDatastructureTabsInput): DatastructureTabInfo[] => {

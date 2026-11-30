@@ -1439,8 +1439,10 @@
         "to": "in {name}"
       },
       "availableInfo": "Diese Datenquelle hat den Status \"Verfügbar\". Um die Datenstruktur zu ändern, setzen Sie den Status zuerst auf \"Entwurf\".",
-      "defaultTab": "Standard-Datenstruktur",
-      "unnamed": "Unbenannt"
+      "defaultTab": "Datenstruktur der Datenquelle",
+      "unnamed": "Unbenannt",
+      "import": "Datenstruktur importieren",
+      "remove": "Datenstruktur entfernen"
     },
     "accessManagementTab": {
       "infoBoxes": {
@@ -2027,7 +2029,6 @@
     "import": {
       "title": "Importieren",
       "file": "Diagramm importieren",
-      "fromPlatform": "aus der Plattform",
       "fromFile": "Aus Datei …",
       "standard": "Standardstruktur",
       "success": "Diagramm erfolgreich importiert",

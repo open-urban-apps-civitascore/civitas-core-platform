@@ -1,6 +1,73 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { buildDatastructureTabs, DEFAULT_TAB_KEY } from './datastructureTabs'
+import { assignTabVersion, buildDatastructureTabs, DatastructureTabInfo, DEFAULT_TAB_KEY } from './datastructureTabs'
+
+const createActions = () => ({
+  setDefaultVersion: vi.fn(),
+  setApiCallVersion: vi.fn(),
+  rememberDatastructure: vi.fn(),
+})
+
+const defaultTab: DatastructureTabInfo = {
+  versionKey: 'ds-1/v-1',
+  datastructureId: 'ds-1',
+  versionId: 'v-1',
+  isDefault: true,
+  apiCallIndexes: [2],
+}
+
+const apiCallTab: DatastructureTabInfo = {
+  versionKey: 'ds-2/v-2',
+  datastructureId: 'ds-2',
+  versionId: 'v-2',
+  isDefault: false,
+  apiCallIndexes: [0, 1],
+}
+
+describe('assignTabVersion', () => {
+  it('sets the default version on the default tab and leaves the API calls alone', () => {
+    const actions = createActions()
+
+    assignTabVersion(defaultTab, 'v-9', 'ds-9', actions)
+
+    expect(actions.setDefaultVersion).toHaveBeenCalledWith('v-9', 'ds-9')
+    expect(actions.setApiCallVersion).not.toHaveBeenCalled()
+    expect(actions.rememberDatastructure).not.toHaveBeenCalled()
+  })
+
+  it('clears the default version on remove', () => {
+    const actions = createActions()
+
+    assignTabVersion(defaultTab, null, null, actions)
+
+    expect(actions.setDefaultVersion).toHaveBeenCalledWith(null, null)
+  })
+
+  it('assigns the version to every API call of an API-call tab and remembers its Data structure', () => {
+    const actions = createActions()
+
+    assignTabVersion(apiCallTab, 'v-9', 'ds-9', actions)
+
+    expect(actions.setApiCallVersion.mock.calls).toEqual([
+      [0, 'v-9'],
+      [1, 'v-9'],
+    ])
+    expect(actions.rememberDatastructure).toHaveBeenCalledWith('v-9', 'ds-9')
+    expect(actions.setDefaultVersion).not.toHaveBeenCalled()
+  })
+
+  it('sets every API call of an API-call tab back to the default on remove', () => {
+    const actions = createActions()
+
+    assignTabVersion(apiCallTab, null, null, actions)
+
+    expect(actions.setApiCallVersion.mock.calls).toEqual([
+      [0, null],
+      [1, null],
+    ])
+    expect(actions.rememberDatastructure).not.toHaveBeenCalled()
+  })
+})
 
 const apiCall = (dataStructureVersionId: string | null) => ({ dataStructureVersionId })
 

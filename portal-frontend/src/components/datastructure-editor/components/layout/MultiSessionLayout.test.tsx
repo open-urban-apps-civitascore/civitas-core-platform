@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -31,10 +32,6 @@ vi.mock('sonner', () => ({
 
 vi.mock('../inspector/PropertyInspector', () => ({
   PropertyInspector: () => <div data-testid="property-inspector" />,
-}))
-
-vi.mock('../tabs/Toolbar', () => ({
-  Toolbar: () => <div data-testid="toolbar" />,
 }))
 
 const publishedStructure = vi.hoisted(() => ({ document: undefined as Record<string, unknown> | undefined }))
@@ -129,6 +126,7 @@ interface RenderLayoutOptions {
   activeSessionState?: ActiveSessionState
   onRetry?: () => void
   hasBottomBar?: boolean
+  toolbarActions?: ReactNode
 }
 
 const renderLayout = (options: RenderLayoutOptions = {}) => {
@@ -144,6 +142,7 @@ const renderLayout = (options: RenderLayoutOptions = {}) => {
     activeSessionState,
     onRetry,
     hasBottomBar,
+    toolbarActions,
   } = options
   const session = createMockSession(diagram)
   let currentSession = session
@@ -183,6 +182,7 @@ const renderLayout = (options: RenderLayoutOptions = {}) => {
           activeSessionState={activeSessionState}
           onRetry={onRetry}
           hasBottomBar={hasBottomBar}
+          toolbarActions={toolbarActions}
           canExportDiagram={canExportDiagram}
           dataStructureName="School"
           versionName="v1"
@@ -647,6 +647,11 @@ describe('MultiSessionLayout Toolbar', () => {
   it('hides the toolbar when it has nothing to show', () => {
     renderLayout({ isReadOnly: true })
     expect(screen.queryByTestId('toolbar')).not.toBeInTheDocument()
+  })
+
+  it('shows the given actions in the toolbar', () => {
+    renderLayout({ toolbarActions: <button type="button">My action</button> })
+    expect(within(screen.getByTestId('toolbar')).getByRole('button', { name: 'My action' })).toBeInTheDocument()
   })
 })
 

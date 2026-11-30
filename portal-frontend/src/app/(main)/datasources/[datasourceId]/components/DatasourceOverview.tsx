@@ -1,10 +1,9 @@
 'use client'
 
-import { RowSelectionState } from '@tanstack/react-table'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useWatch } from 'react-hook-form'
+import { type UseFormReturn, useWatch } from 'react-hook-form'
 
 import { useGetDatapools } from '@/app/services/api/datapools/clientRequests'
 import { useGetDatastructures } from '@/app/services/api/datastructures/clientRequests'
@@ -33,8 +32,7 @@ import {
   DatasourceStatusType,
   DatasourceTab,
 } from '@/types/datasources'
-import { ApiCallSnapshots, CollapsedApiCallSections, HttpApiCallForm } from '@/types/httpApiCalls'
-import { getSelectedDatastructureVersion } from '@/utils/datasources'
+import { ApiCallSnapshots, CollapsedApiCallSections, HttpApiCallForm, HttpApiCallsForm } from '@/types/httpApiCalls'
 
 import { useDatasourceForm } from '../hooks/useDatasourceForm'
 import { AccessManagementTab } from './access-management/AccessManagementTab'
@@ -44,7 +42,11 @@ import { ConnectorTab } from './connector-tab/ConnectorTab'
 import { AddDatapoolModal } from './datapools-tab/AddDatapoolModal'
 import { DatapoolsTab } from './datapools-tab/DatapoolsTab'
 import { DatastructureTab, type DatastructureVersionMeta } from './datastructure-tab/DatastructureTab'
-import { buildDatastructureTabs } from './datastructure-tab/datastructureTabs'
+import {
+  assignTabVersion,
+  buildDatastructureTabs,
+  type DatastructureTabInfo,
+} from './datastructure-tab/datastructureTabs'
 
 interface DatasourceOverviewProps {
   datasource: Datasource
@@ -379,17 +381,22 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
     })
   }
 
-  const handleSelectDatastructureVersion = (selection: RowSelectionState) => {
-    const { datastructureId, versionId } = getSelectedDatastructureVersion(selection)
-    const hasSelectionChanged =
-      datastructureId !== selectedDatastructureId || versionId !== selectedDatastructureVersionId
-
-    setSelectedDatastructureId(datastructureId)
-    setSelectedDatastructureVersionId(versionId)
-
-    datasourceForm.setValue('dataStructureVersionId', versionId, {
-      shouldDirty: hasSelectionChanged,
-      shouldValidate: true,
+  const handleAssignVersion = (tab: DatastructureTabInfo, versionId: string | null, datastructureId: string | null) => {
+    const writeOptions = { shouldDirty: true, shouldValidate: true }
+    const apiCallsForm = datasourceForm as unknown as UseFormReturn<HttpApiCallsForm>
+    assignTabVersion(tab, versionId, datastructureId, {
+      setDefaultVersion: (nextVersionId, nextDatastructureId) => {
+        setSelectedDatastructureId(nextDatastructureId)
+        setSelectedDatastructureVersionId(nextVersionId)
+        datasourceForm.setValue('dataStructureVersionId', nextVersionId, writeOptions)
+      },
+      setApiCallVersion: (apiCallIndex, nextVersionId) =>
+        apiCallsForm.setValue(
+          `configuration.apiCalls.${apiCallIndex}.dataStructureVersionId`,
+          nextVersionId,
+          writeOptions,
+        ),
+      rememberDatastructure: handleApiCallDataStructureSelect,
     })
   }
 
@@ -421,7 +428,7 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
             datasourceTitle={datasource.name}
             tabs={datastructureTabs}
             versionMeta={datastructureVersionMeta}
-            onSelectDatastructureVersion={handleSelectDatastructureVersion}
+            onAssignVersion={handleAssignVersion}
             isReadOnly={isReadOnly}
             isDatasourceInUseByReleased={datasource.inUseByReleased}
             isDatasourceReleased={isReleased}
