@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react'
 
 import { useGetDatastructures } from '@/app/services/api/datastructures/clientRequests'
 import { ActionButtons } from '@/components/action-buttons/ActionButtons'
+import { DatastructureTypeBadge } from '@/components/datastructure-type-badge/DatastructureTypeBadge'
 import { LoadingSpinner } from '@/components/loading-spinner/LoadingSpinner'
 import { SearchHeader } from '@/components/search-area/SearchArea'
 import { StatusBadge } from '@/components/status/status-badge/StatusBadge'
@@ -22,7 +23,6 @@ import { VersionStatusCounts } from '@/components/status/version-status-counts/V
 import { DataTable } from '@/components/table/DataTable'
 import { ExpanderCell } from '@/components/table/expander-cell/ExpanderCell'
 import { SortableTableHeader } from '@/components/table/sortable-table-header/SortableTableHeader'
-import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useQueryParams } from '@/hooks/use-query-params'
@@ -150,11 +150,7 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
           <ExpanderCell row={row} className="font-medium">
             <span className="flex items-center gap-2">
               <span className="truncate">{row.original.name}</span>
-              {row.original.type && (
-                <Badge data-testid="datastructureTypeBadge" variant="outline">
-                  {tDatastructures(`type.${row.original.type}`)}
-                </Badge>
-              )}
+              {row.original.type && <DatastructureTypeBadge type={row.original.type} />}
             </span>
           </ExpanderCell>
         ),

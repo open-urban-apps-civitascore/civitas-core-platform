@@ -10,6 +10,7 @@ import {
 import { useTranslations } from 'next-intl'
 
 import { CountBadge } from '@/components/count-badge/CountBadge'
+import { DatastructureTypeBadge } from '@/components/datastructure-type-badge/DatastructureTypeBadge'
 import { TableDropdownMenu } from '@/components/dropdown-menu/TableDropdownMenu'
 import { InUseIndicator } from '@/components/in-use-indicator/InUseIndicator'
 import { StatusBadge } from '@/components/status/status-badge/StatusBadge'
@@ -18,7 +19,6 @@ import { DataTable } from '@/components/table/DataTable'
 import { ExpanderCell } from '@/components/table/expander-cell/ExpanderCell'
 import { LinkCell } from '@/components/table/link-cell/LinkCell'
 import { SortableTableHeader } from '@/components/table/sortable-table-header/SortableTableHeader'
-import { Badge } from '@/components/ui/badge'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
@@ -77,11 +77,7 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
                 row.depth === 0 ? (
                   <span className="inline-flex items-center gap-2">
                     <CountBadge count={row.original.versions.length} />
-                    {row.original.type && (
-                      <Badge data-testid="datastructureTypeBadge" variant="outline">
-                        {t(`type.${row.original.type}`)}
-                      </Badge>
-                    )}
+                    {row.original.type && <DatastructureTypeBadge type={row.original.type} />}
                   </span>
                 ) : undefined
               }
