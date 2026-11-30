@@ -79,7 +79,7 @@ export const mapDatastructuresApiToListData = (datastructures: Datastructure[]):
       status: null,
       versionNumber: highestVersion?.version ?? null,
       type: datastructure.type,
-      origin: highestVersion ? getDatastructureVersionOrigin(highestVersion) : null,
+      origin: null,
       inUse: datastructure.inUse,
       inUseByReleased: datastructure.inUseByReleased,
       versionCountByStatus,
@@ -93,7 +93,7 @@ export const mapDatastructuresApiToListData = (datastructures: Datastructure[]):
         description: version.description || '-',
         status: version.dataStructureVersionStatus,
         type: null,
-        origin: getDatastructureVersionOrigin(version),
+        origin: null,
         inUse: version.inUse,
         inUseByReleased: version.inUseByReleased,
         versions: [],
@@ -220,8 +220,3 @@ export const getDatastructureVersionHref = (datastructureId: string, versionId: 
   })
   return `/datastructures/${datastructureId}?${params.toString()}`
 }
-
-// The name of the source a version comes from, e.g. a repository. Until the backend delivers it, no version has one.
-export const getDatastructureVersionOrigin = (
-  _version: DatastructureVersionSummary | DatastructureVersion,
-): string | null => null

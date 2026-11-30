@@ -11,7 +11,6 @@ import {
   DATASTRUCTURE_STATUS_TYPES,
   DatastructureVersionFormAvailableSchema,
 } from '@/types/datastructures'
-import { getDatastructureVersionOrigin } from '@/utils/datastructures'
 
 import type { DatastructureVersionActions } from '../../../hooks/useDatastructureVersionActions'
 import type { useDatastructureEditor } from '../../hooks/useDatastructureEditor'
@@ -78,7 +77,6 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
       version: versionNumberOf(versionId),
       description,
       status,
-      origin: (summary && getDatastructureVersionOrigin(summary)) ?? undefined,
       isInUse: summary?.inUse ?? false,
       isInUseByReleased: summary?.inUseByReleased ?? false,
       descriptionError: editor.getDescriptionError(versionId),

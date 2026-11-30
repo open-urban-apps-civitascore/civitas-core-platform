@@ -25,11 +25,7 @@ import { PERMISSION_NAMES } from '@/types/currentUser'
 import { HttpApiCallForm } from '@/types/httpApiCalls'
 import { formatPathWithQuery } from '@/utils/connectors'
 import { getSelectedDatastructureVersion } from '@/utils/datasources'
-import {
-  buildSessionFromVersion,
-  getDatastructureVersionHref,
-  getDatastructureVersionOrigin,
-} from '@/utils/datastructures'
+import { buildSessionFromVersion, getDatastructureVersionHref } from '@/utils/datastructures'
 
 import { DataModelImportModal } from './DataModelImportModal'
 import { DatastructureTabInfo, DatastructureVersionMeta } from './datastructureTabs'
@@ -270,7 +266,6 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
         version: activeVersionData.version,
         description: activeVersionData.description ?? '',
         status: activeVersionData.dataStructureVersionStatus,
-        origin: getDatastructureVersionOrigin(activeVersionData) ?? undefined,
         isInUse: activeVersionData.inUse ?? false,
         isInUseByReleased: activeVersionData.inUseByReleased ?? false,
       }
