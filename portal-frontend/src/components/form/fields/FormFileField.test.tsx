@@ -52,7 +52,7 @@ describe('FormFileField', () => {
     expect(screen.getByLabelText('Certificate')).toHaveValue('********')
   })
 
-  it('lets the form move the focus to the field', () => {
+  it('lets the form move the focus to the field', async () => {
     let form: UseFormReturn<FileForm> | undefined
     const Wrapper = () => {
       form = useForm<FileForm>({ defaultValues: { certificate: '' } })
@@ -66,7 +66,7 @@ describe('FormFileField', () => {
 
     act(() => form?.setFocus('certificate'))
 
-    expect(screen.getByLabelText('Certificate')).toHaveFocus()
+    await waitFor(() => expect(screen.getByLabelText('Certificate')).toHaveFocus())
   })
 
   it('opens the file selection with the button', async () => {
