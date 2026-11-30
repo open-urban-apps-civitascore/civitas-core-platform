@@ -67,6 +67,15 @@ script:pre-request {
     return r.data;
   };
 
+  // AC-30: the portal rejects allowlist entries in a private network.
+  const privateEntries = [];
+  for (const entry of ['http://localhost:8080/', 'http://10.0.0.5/']) {
+    privateEntries.push((await api('patch', `/datasets/${bru.getVar('ngsildW')}`, { namedApis: [{
+      name: 'NGSI-LD', slug: 'ngsi-ld', standard: 'NGSI_LD', version: '1.9',
+      subscriptionsEnabled: true, writesEnabled: true, notificationAllowlist: [entry] }] })).status);
+  }
+  bru.setVar('ngsildPrivateAllowlist', JSON.stringify(privateEntries));
+
   // W: subscriptions off, data writes on (the API checks write into W).
   must(await api('patch', `/datasets/${bru.getVar('ngsildW')}`, { namedApis: [{
     name: 'NGSI-LD', slug: 'ngsi-ld', standard: 'NGSI_LD', version: '1.9',
@@ -80,6 +89,10 @@ tests {
     expect(ngsild.subscriptionsEnabled).to.equal(true);
     expect(ngsild.writesEnabled).to.equal(true);
     expect(ngsild.notificationAllowlist).to.deep.equal(['http://hook.example.test:8080/dataset-saga-ngsild/hook/']);
+  });
+
+  test("Allowlist entries in a private network rejected (AC-30)", function() {
+    expect(JSON.parse(bru.getVar('ngsildPrivateAllowlist'))).to.deep.equal([400, 400]);
   });
 }
 

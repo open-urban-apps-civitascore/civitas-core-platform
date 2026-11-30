@@ -92,6 +92,8 @@ script:pre-request {
     username: email, password,
   }), formHeaders)).data.access_token;
   bru.setVar('ngsildNoneToken', userToken);
+  bru.setVar('ngsildNoneEmail', email);
+  bru.setVar('ngsildNonePassword', password);
   const readW = await call('get',
     `${bru.getEnvVar('apisixApiUrl')}/v1/datasets/${bru.getVar('ngsildW')}/ngsi-ld/ngsi-ld/v1/entities/urn:ngsi-ld:WeatherObserved:api-1`,
     null, { Authorization: `Bearer ${userToken}`, Link: `<${bru.getVar('ngsildCtxWeatherW')}>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"` });

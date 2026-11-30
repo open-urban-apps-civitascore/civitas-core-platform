@@ -63,6 +63,11 @@ script:pre-request {
   bru.setVar('ngsildAnonymousCodes', JSON.stringify(codes));
 }
 
+script:post-response {
+  const location = res.getHeader('location') || '';
+  bru.setVar('ngsildAnonymousSubscriptionId', location.split('/subscriptions/')[1] || '');
+}
+
 tests {
   test("Anonymous subscription on open data created", function() {
     expect(res.getStatus()).to.equal(201);
