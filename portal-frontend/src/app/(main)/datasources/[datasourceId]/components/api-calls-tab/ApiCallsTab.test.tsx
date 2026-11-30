@@ -232,6 +232,7 @@ describe('ApiCallsTab', () => {
         queryParameters: [],
         headers: [],
         body: '',
+        entriesPath: '',
         pagination: EMPTY_PAGINATION,
         dataStructureVersionId: null,
       },

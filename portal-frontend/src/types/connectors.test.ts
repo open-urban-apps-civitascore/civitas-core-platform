@@ -724,6 +724,30 @@ describe('HTTP API call schemas', () => {
     )
   })
 
+  it.each(['$.data', '$.result.items', "$['items']", '$.data[0]'])('accepts the entries path %s', entriesPath => {
+    expect(issues(HttpLooseSchema, [{ ...API_CALL, entriesPath }])).toEqual([])
+    expect(issues(HttpStrictSchema, [{ ...API_CALL, entriesPath }])).toEqual([])
+  })
+
+  it.each(['$.data[*].items', 'next_cursor', '$', '$..id'])(
+    'rejects the entries path %s in a draft and a release',
+    entriesPath => {
+      const invalidEntriesPath = expect.objectContaining({
+        path: [0, 'entriesPath'],
+        message: 'datasources.errors.invalidEntriesPath',
+      })
+      expect(issues(HttpLooseSchema, [{ ...API_CALL, entriesPath }])).toContainEqual(invalidEntriesPath)
+      expect(issues(HttpStrictSchema, [{ ...API_CALL, entriesPath }])).toContainEqual(invalidEntriesPath)
+    },
+  )
+
+  it.each([
+    ['loose', HttpLooseSchema],
+    ['strict', HttpStrictSchema],
+  ] as const)('accepts an empty entries path in the %s schema', (_name, schema) => {
+    expect(issues(schema, [{ ...API_CALL, entriesPath: '' }])).toEqual([])
+  })
+
   it.each([
     ['loose', HttpLooseSchema],
     ['strict', HttpStrictSchema],
@@ -905,7 +929,7 @@ describe('HTTP API call schemas', () => {
     expect(result).toEqual({
       connectorType: CONNECTOR_TYPES.HTTP,
       authentication: { type: 'NONE' },
-      apiCalls: [{ ...API_CALL, headers: [HEADER], pagination: PAGINATION_API }],
+      apiCalls: [{ ...API_CALL, headers: [HEADER], entriesPath: null, pagination: PAGINATION_API }],
     })
   })
 
@@ -1016,6 +1040,23 @@ describe('HTTP API call schemas', () => {
     })
 
     expect(result).toMatchObject({ apiCalls: [{ pagination: null }] })
+  })
+
+  it('sends the path to entries and maps an empty or absent one to null', () => {
+    const result = ConnectorFormToApiSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: {
+        apiCalls: [
+          { ...API_CALL, name: 'With path', entriesPath: '$.data' },
+          { ...API_CALL, name: 'Empty path', entriesPath: '' },
+          { ...API_CALL, name: 'No path' },
+        ],
+      },
+    })
+
+    expect(result).toMatchObject({
+      apiCalls: [{ entriesPath: '$.data' }, { entriesPath: null }, { entriesPath: null }],
+    })
   })
 
   describe('pagination', () => {

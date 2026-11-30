@@ -1091,6 +1091,7 @@
       "clientHeader": "Connection, Content-Length, Expect, Host, Keep-Alive, Proxy-Connection, TE, Trailer, Transfer-Encoding und Upgrade sind nicht erlaubt.",
       "invalidCursorPath": "Beginnen Sie mit $ und verwenden Sie nur Namen und Array-Positionen, z. B. $.next_cursor, $.data[0].id oder $['next cursor'].",
       "invalidCountPath": "Beginnen Sie mit $ und verwenden Sie nur Namen und Array-Positionen, z. B. $.meta.count, $.data oder $['total count'].",
+      "invalidEntriesPath": "Beginnen Sie mit $ und verwenden Sie nur Namen und Array-Positionen, z. B. $.data oder $['items'].",
       "paginationQueryDuplicate": "Ein Query-Parameter hat bereits diesen Namen.",
       "paginationHeaderDuplicate": "Ein Header hat bereits diesen Namen.",
       "paginationParameterDuplicate": "Ein anderer Paginierungsparameter hat bereits diesen Namen.",

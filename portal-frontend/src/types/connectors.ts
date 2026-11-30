@@ -496,6 +496,7 @@ const HttpFormToApiSchema = HttpLooseSchema.transform(({ authentication, apiCall
   apiCalls: apiCalls?.map(({ dataStructureVersionId, ...apiCall }) => ({
     ...removeEmptyParameters(apiCall),
     body: hasSentBody(apiCall) ? apiCall.body : '',
+    entriesPath: apiCall.entriesPath || null,
     pagination: toPaginationApi(apiCall.pagination),
     ...(dataStructureVersionId ? { dataStructureVersionId } : {}),
   })),
