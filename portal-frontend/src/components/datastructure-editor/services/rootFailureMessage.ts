@@ -1,4 +1,4 @@
-import type { useTranslations } from 'next-intl'
+import type { Translator } from '@/i18n/messageKeys'
 
 import type { RootResolutionFailure } from './containment'
 
@@ -6,10 +6,7 @@ import type { RootResolutionFailure } from './containment'
  * Renders a {@link RootResolutionFailure} as user-facing text, so every export/save surface phrases
  * the same failure identically.
  */
-export const rootFailureMessage = (
-  t: ReturnType<typeof useTranslations<'datastructureEditor'>>,
-  failure: RootResolutionFailure,
-): string => {
+export const rootFailureMessage = (t: Translator<'datastructureEditor'>, failure: RootResolutionFailure): string => {
   switch (failure.code) {
     case 'noRoot':
       return t('rootValidation.noRoot')

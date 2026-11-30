@@ -1,8 +1,6 @@
-import type { useTranslations } from 'next-intl'
+import { hasMessage, type Translator } from '@/i18n/messageKeys'
 
-import { hasMessage } from '@/i18n/messageKeys'
-
-export const translatePermissionName = (item: string, t: ReturnType<typeof useTranslations<never>>): string => {
+export const translatePermissionName = (item: string, t: Translator): string => {
   const lastUnderscoreIndex = item.lastIndexOf('_')
   if (lastUnderscoreIndex === -1) return item
 

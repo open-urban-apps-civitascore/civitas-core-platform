@@ -9,7 +9,7 @@ import { useGetRoles } from '@/app/services/api/roles/clientRequests'
 import { LoadingSpinner } from '@/components/loading-spinner/LoadingSpinner'
 import { NoDataPage } from '@/components/no-data/no-data-page/NoDataPage'
 import { SearchHeader } from '@/components/search-area/SearchArea'
-import { hasMessage } from '@/i18n/messageKeys'
+import { hasMessage, type Translator } from '@/i18n/messageKeys'
 import { Permission, PermissionItem } from '@/types/permissions'
 import { ROLE_TYPES, RoleType } from '@/types/roles'
 
@@ -25,10 +25,7 @@ interface PermissionsTabProps {
   roleType: RoleType
 }
 
-const mapPermissions = (
-  permissionsInput: Permission[],
-  t: ReturnType<typeof useTranslations<never>>,
-): PermissionItem[] => {
+const mapPermissions = (permissionsInput: Permission[], t: Translator): PermissionItem[] => {
   return permissionsInput.map(permission => {
     const categoryKey = `permissions.systemPermissions.categories.${permission.category}`
     const categoryTitle = hasMessage(t, categoryKey) ? t(categoryKey) : permission.category

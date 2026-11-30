@@ -1,5 +1,3 @@
-import type { useTranslations } from 'next-intl'
-
 import { versionToSchemaTree } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_components/mapping-editor/schema/versionTree'
 import type { RootResolutionFailure } from '@/components/datastructure-editor/services/containment'
 import { withSideHandles } from '@/components/datastructure-editor/services/diagramService'
@@ -17,6 +15,7 @@ import { DatastructureDiagram } from '@/components/datastructure-editor/types/di
 import type { DirtyField, LoadedDiagramSession } from '@/components/datastructure-editor/types/session'
 import { QUERY_PARAMS } from '@/const/searchParams'
 import { DataStructureDraftSchema } from '@/generated/core'
+import type { Translator } from '@/i18n/messageKeys'
 import { SelectOption } from '@/types/common'
 import {
   Datastructure,
@@ -204,12 +203,10 @@ export const buildValidatedVersionModel = (diagram: DatastructureDiagram | null)
   return { success: true, model: payload.model, styles: payload.styles }
 }
 
-type TranslateVersions = ReturnType<typeof useTranslations<'datastructureVersions'>>
-
 export const versionStatusChangeErrorMessage = (
   error: unknown,
-  tVersions: TranslateVersions,
-  tCommon: ReturnType<typeof useTranslations<'common'>>,
+  tVersions: Translator<'datastructureVersions'>,
+  tCommon: Translator<'common'>,
 ): string => {
   if (isResourceInUseError(error)) return tVersions('errors.inUseError')
   if (isModelRootMissingError(error)) return tVersions('errors.modelRootMissingError')
@@ -240,13 +237,13 @@ export const getDatastructureVersionOrigin = (
 
 export const datastructureVersionOriginLabel = (
   origin: DatastructureVersionOriginInfo,
-  tVersions: TranslateVersions,
+  tVersions: Translator<'datastructureVersions'>,
 ): string => origin.name ?? tVersions(`origin.${origin.kind}`)
 
 // The info panel shows no origin for an individual version.
 export const versionInfoOriginLabel = (
   origin: DatastructureVersionOriginInfo,
-  tVersions: TranslateVersions,
+  tVersions: Translator<'datastructureVersions'>,
 ): string | undefined =>
   origin.kind === DATASTRUCTURE_VERSION_ORIGINS.INDIVIDUAL
     ? undefined
