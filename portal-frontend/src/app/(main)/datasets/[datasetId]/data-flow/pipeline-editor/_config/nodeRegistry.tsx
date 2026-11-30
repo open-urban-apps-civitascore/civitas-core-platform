@@ -27,6 +27,8 @@ import { Circle, Clock, Database, Network, Radio, Workflow } from 'lucide-react'
 import type { Messages } from 'next-intl'
 import { type ComponentType, createElement, forwardRef } from 'react'
 
+import type { MessageKeysOf } from '@/i18n/messageKeys'
+
 import { ControlPanel } from '../_components/inspector/panels/ControlPanel'
 import { CronPanel } from '../_components/inspector/panels/CronPanel'
 import { DataSourcePanel } from '../_components/inspector/panels/DataSourcePanel'
@@ -98,7 +100,7 @@ export interface PipelineNodeDef<D extends PipelineNodeData = PipelineNodeData> 
    *  - inspector type label: `nodeTypes.{inspectorKey}`
    */
   paletteKey: PaletteKey
-  inspectorKey: keyof Messages['pipelineEditor']['nodeTypes']
+  inspectorKey: MessageKeysOf<Messages['pipelineEditor']['nodeTypes']>
   /** When true, only one instance per pipeline is allowed. */
   singleUse?: boolean
   /** Platform feature the palette needs to offer this node */

@@ -5,6 +5,7 @@ import { ReactNode } from 'react'
 import { HttpMethodBadge } from '@/components/http-method-badge/HttpMethodBadge'
 import { HttpStatusBadge } from '@/components/http-status-badge/HttpStatusBadge'
 import { Spinner } from '@/components/ui/spinner'
+import type { MessageKeysOf } from '@/i18n/messageKeys'
 import { CONNECTION_TEST_REASONS, ConnectionTestProblem, ConnectionTestResult } from '@/types/connectionTest'
 import { ConnectorType, HttpMethod } from '@/types/connectors'
 import { toPreviewText } from '@/utils/connectionTest'
@@ -95,7 +96,7 @@ const ResultDetails = (props: ResultDetailsProps) => {
 }
 
 interface FailureProps {
-  cause: keyof Messages['datasources']['connectorTab']['connectionTest']['causes']
+  cause: MessageKeysOf<Messages['datasources']['connectorTab']['connectionTest']['causes']>
   details: string[]
   apiCall?: TestedApiCall
   httpStatus?: number | null
