@@ -1,5 +1,52 @@
+import { Datastructure, DatastructureStatusType, DatastructureVersionSummary } from '@/types/datastructures'
+
 // Key of the default tab when the Data source has no Data structure assigned yet.
 export const DEFAULT_TAB_KEY = '__default__'
+
+export interface DatastructureVersionMeta {
+  name?: string
+  version?: string | null
+  status?: DatastructureStatusType
+}
+
+interface BuildDatastructureVersionMetaInput {
+  // The Data structures in use, with all their versions.
+  datastructures: Datastructure[]
+  defaultVersion?: DatastructureVersionMeta & { versionKey: string }
+  savedApiCallVersions: { dataStructureVersion: DatastructureVersionSummary }[]
+}
+
+// Key: tab `versionKey`. Also covers versions that an API call names but the Data source has not saved yet.
+export const buildDatastructureVersionMeta = (input: BuildDatastructureVersionMetaInput) => {
+  const { datastructures, defaultVersion, savedApiCallVersions } = input
+  const meta = new Map<string, DatastructureVersionMeta>()
+  const names = new Map(datastructures.map(datastructure => [datastructure.id, datastructure.name]))
+  for (const datastructure of datastructures) {
+    for (const version of datastructure.dataStructureVersions) {
+      meta.set(`${datastructure.id}/${version.id}`, {
+        name: datastructure.name,
+        version: version.version,
+        status: version.dataStructureVersionStatus,
+      })
+    }
+  }
+  if (defaultVersion) {
+    const listed = meta.get(defaultVersion.versionKey)
+    meta.set(defaultVersion.versionKey, {
+      name: defaultVersion.name ?? listed?.name,
+      version: defaultVersion.version ?? listed?.version,
+      status: defaultVersion.status ?? listed?.status,
+    })
+  }
+  for (const { dataStructureVersion } of savedApiCallVersions) {
+    meta.set(`${dataStructureVersion.dataStructureId}/${dataStructureVersion.id}`, {
+      name: names.get(dataStructureVersion.dataStructureId),
+      version: dataStructureVersion.version,
+      status: dataStructureVersion.dataStructureVersionStatus,
+    })
+  }
+  return meta
+}
 
 export interface DatastructureTabInfo {
   // `${datastructureId}/${versionId}`, or DEFAULT_TAB_KEY for an empty default tab.

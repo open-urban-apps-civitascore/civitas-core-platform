@@ -12,8 +12,8 @@ import { MeAssignment, PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructureVersion } from '@/types/datastructures'
 import { HttpApiCallForm } from '@/types/httpApiCalls'
 
-import { DatastructureTab, DatastructureVersionMeta } from './DatastructureTab'
-import { DatastructureTabInfo, DEFAULT_TAB_KEY } from './datastructureTabs'
+import { DatastructureTab } from './DatastructureTab'
+import { DatastructureTabInfo, DatastructureVersionMeta, DEFAULT_TAB_KEY } from './datastructureTabs'
 
 const { mockUseGetDatastructureVersion, mockUseGetDatastructures } = vi.hoisted(() => ({
   mockUseGetDatastructureVersion: vi.fn(),

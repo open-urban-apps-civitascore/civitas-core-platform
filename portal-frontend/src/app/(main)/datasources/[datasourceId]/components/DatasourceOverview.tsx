@@ -41,10 +41,11 @@ import { BasicInfoTab } from './basic-info/BasicInfoTab'
 import { ConnectorTab } from './connector-tab/ConnectorTab'
 import { AddDatapoolModal } from './datapools-tab/AddDatapoolModal'
 import { DatapoolsTab } from './datapools-tab/DatapoolsTab'
-import { DatastructureTab, type DatastructureVersionMeta } from './datastructure-tab/DatastructureTab'
+import { DatastructureTab } from './datastructure-tab/DatastructureTab'
 import {
   assignTabVersion,
   buildDatastructureTabs,
+  buildDatastructureVersionMeta,
   type DatastructureTabInfo,
 } from './datastructure-tab/datastructureTabs'
 
@@ -276,32 +277,29 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
   )
 
   const datastructureVersionMeta = useMemo(() => {
-    const meta = new Map<string, DatastructureVersionMeta>()
-    if (selectedDatastructureId && selectedDatastructureVersionId) {
-      const defaultStatus =
-        loadedVersion?.id === selectedDatastructureVersionId ? loadedVersion?.dataStructureVersionStatus : undefined
-      meta.set(`${selectedDatastructureId}/${selectedDatastructureVersionId}`, {
-        name: selectedDatastructureName,
-        version: selectedDatastructureVersion,
-        status: defaultStatus,
-      })
-    }
-    for (const { dataStructureVersion } of datasource.apiCallDataStructureVersions ?? []) {
-      meta.set(`${dataStructureVersion.dataStructureId}/${dataStructureVersion.id}`, {
-        name: datastructureNames.get(dataStructureVersion.dataStructureId),
-        version: dataStructureVersion.version,
-        status: dataStructureVersion.dataStructureVersionStatus,
-      })
-    }
-    return meta
+    const defaultStatus =
+      loadedVersion?.id === selectedDatastructureVersionId ? loadedVersion?.dataStructureVersionStatus : undefined
+    return buildDatastructureVersionMeta({
+      datastructures: datastructuresResponse?.data ?? [],
+      defaultVersion:
+        selectedDatastructureId && selectedDatastructureVersionId
+          ? {
+              versionKey: `${selectedDatastructureId}/${selectedDatastructureVersionId}`,
+              name: selectedDatastructureName,
+              version: selectedDatastructureVersion,
+              status: defaultStatus,
+            }
+          : undefined,
+      savedApiCallVersions: datasource.apiCallDataStructureVersions ?? [],
+    })
   }, [
+    datastructuresResponse,
     selectedDatastructureId,
     selectedDatastructureVersionId,
     selectedDatastructureName,
     selectedDatastructureVersion,
     loadedVersion,
     datasource.apiCallDataStructureVersions,
-    datastructureNames,
   ])
 
   const getInitialApiCallIndexes = () => {

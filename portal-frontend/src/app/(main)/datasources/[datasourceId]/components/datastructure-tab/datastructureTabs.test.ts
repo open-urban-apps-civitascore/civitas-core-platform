@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { assignTabVersion, buildDatastructureTabs, DatastructureTabInfo, DEFAULT_TAB_KEY } from './datastructureTabs'
+import { Datastructure, DatastructureVersionSummary } from '@/types/datastructures'
+
+import {
+  assignTabVersion,
+  buildDatastructureTabs,
+  buildDatastructureVersionMeta,
+  DatastructureTabInfo,
+  DEFAULT_TAB_KEY,
+} from './datastructureTabs'
 
 const createActions = () => ({
   setDefaultVersion: vi.fn(),
@@ -145,5 +153,60 @@ describe('buildDatastructureTabs', () => {
 
     expect(tabs).toHaveLength(1)
     expect(tabs[0].apiCallIndexes).toEqual([])
+  })
+})
+
+const versionSummary = (
+  id: string,
+  dataStructureId: string,
+  version: string | null,
+  status: 'AVAILABLE' | 'DRAFT',
+): DatastructureVersionSummary => ({
+  id,
+  dataStructureId,
+  version,
+  description: null,
+  dataStructureVersionStatus: status,
+  dataStructureVersionSource: 'OWN',
+  createdAt: '2026-01-01',
+  modifiedAt: '2026-01-01',
+})
+
+const datastructureWith = (id: string, name: string, versions: DatastructureVersionSummary[]): Datastructure => ({
+  id,
+  name,
+  description: null,
+  createdAt: '2026-01-01',
+  modifiedAt: '2026-01-01',
+  dataStructureVersions: versions,
+})
+
+describe('buildDatastructureVersionMeta', () => {
+  it('names a version that an API call picked but the Data source has not saved yet', () => {
+    const meta = buildDatastructureVersionMeta({
+      datastructures: [datastructureWith('ds-3', 'Picked DS', [versionSummary('v-3', 'ds-3', '1.2.0', 'DRAFT')])],
+      savedApiCallVersions: [],
+    })
+
+    expect(meta.get('ds-3/v-3')).toEqual({ name: 'Picked DS', version: '1.2.0', status: 'DRAFT' })
+  })
+
+  it('completes the default version with the listed values it does not know yet', () => {
+    const meta = buildDatastructureVersionMeta({
+      datastructures: [datastructureWith('ds-1', 'Default DS', [versionSummary('v-1', 'ds-1', '2.0.0', 'AVAILABLE')])],
+      defaultVersion: { versionKey: 'ds-1/v-1', name: undefined, version: undefined, status: undefined },
+      savedApiCallVersions: [],
+    })
+
+    expect(meta.get('ds-1/v-1')).toEqual({ name: 'Default DS', version: '2.0.0', status: 'AVAILABLE' })
+  })
+
+  it('takes version and status of a saved API-call assignment from the Data source', () => {
+    const meta = buildDatastructureVersionMeta({
+      datastructures: [datastructureWith('ds-2', 'Other DS', [versionSummary('v-2', 'ds-2', '1.0.0', 'DRAFT')])],
+      savedApiCallVersions: [{ dataStructureVersion: versionSummary('v-2', 'ds-2', '1.0.0', 'AVAILABLE') }],
+    })
+
+    expect(meta.get('ds-2/v-2')).toEqual({ name: 'Other DS', version: '1.0.0', status: 'AVAILABLE' })
   })
 })

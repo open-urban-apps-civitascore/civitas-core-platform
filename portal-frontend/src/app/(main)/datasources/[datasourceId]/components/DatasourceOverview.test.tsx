@@ -317,8 +317,8 @@ describe('DatasourceOverview', () => {
       vi.mocked(useGetDatastructures).mockReturnValue({
         data: {
           data: [
-            { id: 'ds-1', name: 'Default DS' },
-            { id: 'ds-2', name: 'Other DS' },
+            { id: 'ds-1', name: 'Default DS', dataStructureVersions: [] },
+            { id: 'ds-2', name: 'Other DS', dataStructureVersions: [] },
           ],
         },
       } as unknown as ReturnType<typeof useGetDatastructures>)
@@ -555,7 +555,7 @@ describe('DatasourceOverview', () => {
     ])('passes the data structure name when %s', (_name, loadedId, expectedName) => {
       mockSelectedConnectorType = 'HTTP'
       vi.mocked(useGetDatastructures).mockReturnValue({
-        data: { data: [{ id: loadedId, name: 'Charging Station' }] },
+        data: { data: [{ id: loadedId, name: 'Charging Station', dataStructureVersions: [] }] },
       } as unknown as ReturnType<typeof useGetDatastructures>)
       render(<DatasourceOverview datasource={withDatastructure} initialAssignments={[]} />)
       fireEvent.click(screen.getByTestId('tab-apiCalls'))

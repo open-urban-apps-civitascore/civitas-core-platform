@@ -21,7 +21,6 @@ import { HTTP_METHODS } from '@/const/connectors'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
-import { DatastructureStatusType } from '@/types/datastructures'
 import { HttpApiCallForm } from '@/types/httpApiCalls'
 import { formatPathWithQuery } from '@/utils/connectors'
 import { getSelectedDatastructureVersion } from '@/utils/datasources'
@@ -33,14 +32,8 @@ import {
 } from '@/utils/datastructures'
 
 import { DataModelImportModal } from './DataModelImportModal'
-import { DatastructureTabInfo } from './datastructureTabs'
+import { DatastructureTabInfo, DatastructureVersionMeta } from './datastructureTabs'
 import { DatastructureUsage } from './DatastructureUsage'
-
-export interface DatastructureVersionMeta {
-  name?: string
-  version?: string | null
-  status?: DatastructureStatusType
-}
 
 interface DatastructureTabProps {
   datasourceTitle: string

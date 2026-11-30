@@ -1196,8 +1196,8 @@
       "dataStructure": {
         "title": "Datenstruktur",
         "restricted": "Sie haben keine Leseberechtigung für diese Datenstruktur.",
-        "hint": "Wählen Sie die Datenstruktur, die die Antwort dieses API-Aufrufs beschreibt. Ohne eigene gilt die Datenstruktur der Datenquelle.",
-        "standard": "Datenstruktur der Datenquelle",
+        "hint": "Wählen Sie die Datenstruktur, die die Antwort dieses API-Aufrufs beschreibt. Ohne eigene gilt die Basisstruktur der Datenquelle.",
+        "standard": "Basisstruktur der Datenquelle",
         "other": "Andere Datenstruktur wählen …",
         "pickerTitle": "Datenstruktur wählen",
         "unnamedDefault": "Keine Datenstruktur zugeordnet"
@@ -1439,7 +1439,7 @@
         "to": "in {name}"
       },
       "availableInfo": "Diese Datenquelle hat den Status \"Verfügbar\". Um die Datenstruktur zu ändern, setzen Sie den Status zuerst auf \"Entwurf\".",
-      "defaultTab": "Datenstruktur der Datenquelle",
+      "defaultTab": "Basisstruktur",
       "unnamed": "Unbenannt",
       "usedBy": "{count, plural, =0 {Von keinem API-Aufruf genutzt} one {Genutzt von # API-Aufruf} other {Genutzt von # API-Aufrufen}}",
       "showDataStructure": "Datenstruktur anzeigen",
