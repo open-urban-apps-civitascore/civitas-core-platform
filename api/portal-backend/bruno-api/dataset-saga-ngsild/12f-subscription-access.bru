@@ -65,7 +65,7 @@ script:pre-request {
   });
   const ld = { 'Content-Type': 'application/ld+json' };
 
-  // Client C: the user of 10h with DATASET_PAYLOAD_READ on P only, without the manager Permission.
+  // Client C may read P but not manage its subscriptions.
   const permissions = must(await api('get', '/permissions'), [200], 'permissions');
   const read = permissions.find(p => p.name === 'DATASET_PAYLOAD_READ');
   const role = must(await api('post', '/roles', { name: `NGSI-LD saga reader ${Date.now()}`,
@@ -85,10 +85,9 @@ script:pre-request {
       username: bru.getVar('ngsildNoneEmail'), password: bru.getVar('ngsildNonePassword') }),
     { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })).data.access_token;
   const asC = extra => Object.assign({ Authorization: `Bearer ${cToken}` }, extra || {});
-  // The authorization data reach OPA asynchronously.
+  // OPA learns the new assignment with a delay.
   for (let i = 0; i < 60 && (await call('get', subsOf(P), null, asC())).status !== 200; i++) await sleep(2000);
 
-  // AC-24: C creates its own subscription and changes it.
   const created = await call('post', subsOf(P), subscription(`${hook}/client-c`), asC(ld));
   bru.setVar('ngsildCCreate', created.status);
   const cSub = ((created.headers && created.headers.location) || '').split('/subscriptions/')[1] || '';
@@ -98,7 +97,6 @@ script:pre-request {
   const cRead = await call('get', `${subsOf(P)}/${cSub}`, null, asC());
   bru.setVar('ngsildCDescription', cRead.data && cRead.data.description);
 
-  // AC-25, AC-27: the subscription of another client is invisible to C.
   const cList = await call('get', subsOf(P), null, asC());
   const cIds = Array.isArray(cList.data) ? cList.data.map(s => s.id) : [];
   bru.setVar('ngsildCList', JSON.stringify({ own: cIds.includes(cSub), other: cIds.includes(ownerSub) }));
@@ -108,11 +106,10 @@ script:pre-request {
     (await call('delete', `${subsOf(P)}/${ownerSub}`, null, asC())).status,
   ]));
 
-  // AC-29: a target that no allowlist entry matches.
   bru.setVar('ngsildTargetOutside',
     (await call('post', subsOf(P), subscription('http://other.example.test:8080/dataset-saga-ngsild/hook/x'), asC(ld))).status);
 
-  // AC-32, AC-55: W is private and has "Enable subscriptions" off.
+  // W is private and has "Enable subscriptions" off.
   const onW = subscription(`${hook}/w`, bru.getVar('ngsildCtxWeatherW'));
   bru.setVar('ngsildAnonymousOnW', (await call('post', subsOf(W), onW, ld)).status);
   bru.setVar('ngsildSwitchOffOnW', (await call('post', subsOf(W), onW, Object.assign({}, ld, await auth()))).status);
@@ -164,7 +161,7 @@ tests {
 }
 
 docs {
-  Client C is the user of 10h. Here it gets DATASET_PAYLOAD_READ on P through its own role,
-  group and assignment, without DATASET_SUBSCRIPTION_MANAGE; 17 deletes them. The main request
-  lists the subscriptions of P as the collection user, a Data Owner of the Tenant and so a manager.
+  Client C gets read access to P through its own role, group and assignment, without the
+  Permission to manage subscriptions. The main request lists the subscriptions of P as the
+  collection user, a Data Owner of the Tenant and so a manager.
 }
