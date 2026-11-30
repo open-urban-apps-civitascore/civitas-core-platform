@@ -1606,6 +1606,33 @@ describe('ApiCallsTab', () => {
     })
   })
 
+  describe('pagination notice for the path to entries', () => {
+    it('replaces the cursor hint with the notice when a path to entries is set', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      await openPagination(user, 'type.cursor')
+
+      expect(screen.getByText('cursorHint')).toBeInTheDocument()
+      expect(screen.queryByText('entriesNotice')).not.toBeInTheDocument()
+
+      await user.type(screen.getByRole('textbox', { name: 'entries.pathLabel' }), '$.data')
+
+      expect(screen.getByText('entriesNotice')).toBeInTheDocument()
+      expect(screen.queryByText('cursorHint')).not.toBeInTheDocument()
+    })
+
+    it('shows the notice for page number pagination only when a path to entries is set', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      await openPagination(user, 'type.pageNumber')
+
+      expect(screen.queryByText('entriesNotice')).not.toBeInTheDocument()
+      expect(screen.queryByText('cursorHint')).not.toBeInTheDocument()
+
+      await user.type(screen.getByRole('textbox', { name: 'entries.pathLabel' }), '$.data')
+
+      expect(screen.getByText('entriesNotice')).toBeInTheDocument()
+    })
+  })
+
   describe('collapse all', () => {
     it('collapses and expands request and pagination together', async () => {
       const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })

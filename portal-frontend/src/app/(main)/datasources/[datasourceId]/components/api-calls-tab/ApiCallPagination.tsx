@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Info } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { ReactElement } from 'react'
 import { UseFormReturn, useWatch } from 'react-hook-form'
@@ -86,6 +86,8 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
   const isEnabled = useWatch({ control: form.control, name: `${paginationPath}.isEnabled` })
   const type = useWatch({ control: form.control, name: `${paginationPath}.type` })
   const isCursor = type === HTTP_PAGINATION_TYPES.CURSOR
+  const entriesPath = useWatch({ control: form.control, name: `configuration.apiCalls.${index}.entriesPath` })
+  const hasEntriesPath = !!entriesPath?.trim()
 
   const revalidateParameterNameCollisions = (editedPath: string) =>
     void triggerKeepingServerErrors(form, [...getParameterNameCollisionPaths(index)], [editedPath])
@@ -197,8 +199,19 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
                 formItemProps={{ className: 'contents' }}
                 onChange={value => handleTypeChange(value as HttpPaginationType)}
               />
-              {isCursor && <p className="col-start-2 text-sm text-muted-foreground">{t('cursorHint')}</p>}
+              {!hasEntriesPath && isCursor && (
+                <p className="col-start-2 text-sm text-muted-foreground">{t('cursorHint')}</p>
+              )}
             </div>
+
+            {hasEntriesPath && (
+              <div className={ROW_CLASS_NAME}>
+                <div className="col-start-2 flex items-start gap-2 rounded-md bg-blue-50 p-3 dark:bg-blue-950/30">
+                  <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                  <p className="text-sm text-gray-700 dark:text-gray-300">{t('entriesNotice')}</p>
+                </div>
+              </div>
+            )}
 
             {renderPaginationFields()}
           </CollapsibleContent>
