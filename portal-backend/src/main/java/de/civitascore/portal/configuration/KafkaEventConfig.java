@@ -10,6 +10,7 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.boot.kafka.autoconfigure.KafkaConfigBuilder;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -47,10 +48,11 @@ public class KafkaEventConfig {
   /** Validates the configured Kafka compression type on startup, failing fast if unsupported. */
   @PostConstruct
   void validateCompressionType() {
-    // Mirror buildProducerProperties() precedence: the raw properties map is merged last and wins,
-    // so validate the map value first and fall back to the typed field. Any other order can pass a
-    // valid typed value while the producer runs the invalid map value, deferring the failure to the
-    // first send() instead of failing fast at boot.
+    // Mirror the precedence of KafkaConfigBuilder.producer(): the raw properties map is merged last
+    // and wins, so validate the map value first and fall back to the typed field. Any other order
+    // can
+    // pass a valid typed value while the producer runs the invalid map value, deferring the failure
+    // to the first send() instead of failing fast at boot.
     Object nativeType = kafkaProperties.getProducer().getProperties().get("compression.type");
     String compressionType =
         nativeType != null
@@ -72,7 +74,7 @@ public class KafkaEventConfig {
    */
   @Bean
   public KafkaTemplate<String, String> eventKafkaTemplate() {
-    Map<String, Object> props = kafkaProperties.buildProducerProperties();
+    Map<String, Object> props = KafkaConfigBuilder.of(kafkaProperties).producer().build();
 
     props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
     props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
