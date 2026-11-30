@@ -31,7 +31,7 @@ export const ApiCallEntries = (props: ApiCallEntriesProps) => {
       <CollapsibleTrigger asChild>
         <button type="button" className="flex w-full items-center gap-3 text-left">
           <span className="text-sm font-semibold uppercase tracking-wide text-primary">{t('entries.title')}</span>
-          <span className="text-sm text-muted-foreground">{summary}</span>
+          <span className="min-w-0 truncate text-sm text-muted-foreground">{summary}</span>
           <ChevronDown className="ml-auto size-4 group-data-[state=open]/entries:rotate-180" />
         </button>
       </CollapsibleTrigger>

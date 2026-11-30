@@ -882,6 +882,23 @@ describe('HTTP API call schemas', () => {
     })
   })
 
+  it('maps the path to entries from the API to the form, an absent or null one as empty', () => {
+    const result = ConnectorApiToFormSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: {
+        apiCalls: [
+          { name: 'with path', path: '/stations', entriesPath: '$.data' },
+          { name: 'null path', path: '/stations', entriesPath: null },
+          { name: 'no path', path: '/stations' },
+        ],
+      },
+    })
+
+    expect(result.configuration).toMatchObject({
+      apiCalls: [{ entriesPath: '$.data' }, { entriesPath: '' }, { entriesPath: '' }],
+    })
+  })
+
   it('rejects an API call with an unknown method, so a save cannot change it to GET', () => {
     const result = ConnectorApiToFormSchema.safeParse({
       connectorType: CONNECTOR_TYPES.HTTP,

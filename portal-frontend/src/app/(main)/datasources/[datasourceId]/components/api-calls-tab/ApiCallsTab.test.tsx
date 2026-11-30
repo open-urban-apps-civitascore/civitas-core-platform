@@ -1596,6 +1596,30 @@ describe('ApiCallsTab', () => {
       expect(screen.getByText('datasources.errors.invalidEntriesPath')).toBeInTheDocument()
     })
 
+    it('closes and opens with collapse all and keeps the summary when closed', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      await openApiCall(user)
+
+      await user.click(screen.getByRole('button', { name: 'collapseAll' }))
+
+      expect(screen.queryByText('entries.description')).not.toBeInTheDocument()
+      expect(screen.getByText('entries.summaryEmpty')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'expandAll' }))
+
+      expect(screen.getByText('entries.description')).toBeInTheDocument()
+    })
+
+    it('shows the summary with a saved path when closed', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, entriesPath: '$.data' }] })
+      await openApiCall(user)
+
+      await user.click(screen.getByRole('button', { name: 'collapseAll' }))
+
+      expect(screen.queryByText('entries.description')).not.toBeInTheDocument()
+      expect(screen.getByText('entries.summaryWithPath')).toBeInTheDocument()
+    })
+
     it('shows a saved path disabled in the read-only view', async () => {
       const { user } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, entriesPath: '$.data' }], isReadOnly: true })
       await openApiCall(user)

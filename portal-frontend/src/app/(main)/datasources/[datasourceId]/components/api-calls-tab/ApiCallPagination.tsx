@@ -1,10 +1,11 @@
-import { ChevronDown, Info } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { ReactElement } from 'react'
 import { UseFormReturn, useWatch } from 'react-hook-form'
 
 import { FormSelect } from '@/components/form/fields/FormSelect'
 import { TextField } from '@/components/form/fields/TextField'
+import { InfoBoxBlue } from '@/components/text-box/TextBox'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { FormField } from '@/components/ui/form'
@@ -206,10 +207,7 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
 
             {hasEntriesPath && (
               <div className={ROW_CLASS_NAME}>
-                <div className="col-start-2 flex items-start gap-2 rounded-md bg-blue-50 p-3 dark:bg-blue-950/30">
-                  <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                  <p className="text-sm text-gray-700 dark:text-gray-300">{t('entriesNotice')}</p>
-                </div>
+                <InfoBoxBlue text={t('entriesNotice')} className="col-start-2" />
               </div>
             )}
 
