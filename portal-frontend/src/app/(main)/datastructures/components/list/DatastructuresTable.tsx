@@ -95,6 +95,7 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
       meta: {
         truncate: true,
         style: {
+          width: '30%',
           minWidth: '200px',
           color: 'var(--foreground)',
           fontWeight: '500',
