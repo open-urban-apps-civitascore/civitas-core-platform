@@ -2213,7 +2213,11 @@
         "type": "Beziehungstyp",
         "types": {
           "inheritance": "Vererbung",
-          "composition": "Komposition"
+          "composition": "Komposition",
+          "association": "Assoziation",
+          "aggregation": "Aggregation",
+          "realization": "Realisierung",
+          "dependency": "Abhängigkeit"
         },
         "direction": "Richtung",
         "specialization": "Spezialisierung",

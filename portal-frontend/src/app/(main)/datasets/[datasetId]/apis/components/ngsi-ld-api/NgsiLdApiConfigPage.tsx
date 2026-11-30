@@ -10,6 +10,7 @@ import { CopyButton } from '@/components/copy-button/CopyButton'
 import { DetailsFieldContainer } from '@/components/form/DetailsFieldContainer'
 import { Switch } from '@/components/form/fields/Switch'
 import { SubHeader } from '@/components/page-header/sub-header/SubHeader'
+import type { Tab } from '@/components/segmented-control-bar/SegmentedControlBar'
 import { Form } from '@/components/ui/form'
 import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { Dataset } from '@/types/datasets'
@@ -98,8 +99,8 @@ export const NgsiLdApiConfigPage = ({ dataset, existingApi, testId }: NgsiLdApiC
 
   const notificationAllowlist = form.watch('notificationAllowlist')
   const typeLabel = t(`title.${apiType}`)
-  const tabs = [
-    { value: 'basicInfo' as ApiConfigTab, label: 'datasets.overview.completion.apis.config.tabs.basicInfo' },
+  const tabs: Tab<ApiConfigTab>[] = [
+    { value: 'basicInfo', label: 'datasets.overview.completion.apis.config.tabs.basicInfo' },
   ]
   const completedTabs: ApiConfigTab[] = form.formState.isValid ? ['basicInfo'] : []
 

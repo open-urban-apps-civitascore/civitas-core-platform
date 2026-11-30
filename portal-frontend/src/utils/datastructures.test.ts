@@ -1010,6 +1010,8 @@ describe('versionLabel', () => {
 describe('versionStatusChangeErrorMessage', () => {
   const translate = (key: string, values?: Record<string, string>) =>
     values ? `${key} ${JSON.stringify(values)}` : key
+  const tVersions = translate as unknown as Parameters<typeof versionStatusChangeErrorMessage>[1]
+  const tCommon = translate as unknown as Parameters<typeof versionStatusChangeErrorMessage>[2]
 
   it.each([
     ['in use', mockApiError(409, 'still referenced', 'urn:civitas:error:RESOURCE_IN_USE'), 'errors.inUseError'],
@@ -1027,7 +1029,7 @@ describe('versionStatusChangeErrorMessage', () => {
     ],
     ['for any other reason', new Error('request failed'), 'errors.statusChangeError'],
   ])('explains a status change that failed %s', (_case, error, message) => {
-    expect(versionStatusChangeErrorMessage(error, translate, translate)).toBe(message)
+    expect(versionStatusChangeErrorMessage(error, tVersions, tCommon)).toBe(message)
   })
 })
 
@@ -1045,16 +1047,16 @@ describe('type and origin of a version', () => {
     expect(getDatastructureVersionOrigin(version)).toEqual({ kind: 'INDIVIDUAL' })
   })
 
-  it('names the origin by its name, else by its kind', () => {
-    const translate = (key: string) => `translated ${key}`
+  const translate = ((key: string) => `translated ${key}`) as unknown as Parameters<
+    typeof datastructureVersionOriginLabel
+  >[1]
 
+  it('names the origin by its name, else by its kind', () => {
     expect(datastructureVersionOriginLabel({ kind: 'INDIVIDUAL' }, translate)).toBe('translated origin.INDIVIDUAL')
     expect(datastructureVersionOriginLabel({ kind: 'INDIVIDUAL', name: 'XPlanung' }, translate)).toBe('XPlanung')
   })
 
   it('gives the info panel no origin for an individual version', () => {
-    const translate = (key: string) => `translated ${key}`
-
     expect(versionInfoOriginLabel({ kind: 'INDIVIDUAL' }, translate)).toBeUndefined()
     expect(versionInfoOriginLabel({ kind: 'INDIVIDUAL', name: 'XPlanung' }, translate)).toBeUndefined()
   })

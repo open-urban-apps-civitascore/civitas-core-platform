@@ -2,16 +2,16 @@ import { describe, expect, it } from 'vitest'
 
 import messages from '@/messages/en.json'
 
-import { rootFailureMessage, type Translate } from './rootFailureMessage'
+import { rootFailureMessage } from './rootFailureMessage'
 
-const t: Translate = (key, values = {}) => {
+const t = ((key: string, values: Record<string, string> = {}) => {
   const [group, name] = key.split('.')
   const text = (messages.datastructureEditor as unknown as Record<string, Record<string, string>>)[group][name]
   return Object.entries(values).reduce(
     (result, [placeholder, value]) => result.replace(`{${placeholder}}`, value),
     text,
   )
-}
+}) as unknown as Parameters<typeof rootFailureMessage>[0]
 
 describe('rootFailureMessage', () => {
   it('names the class that contains itself as a required part', () => {
