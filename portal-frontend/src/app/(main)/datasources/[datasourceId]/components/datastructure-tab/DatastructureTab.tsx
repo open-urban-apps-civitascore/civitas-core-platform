@@ -17,15 +17,24 @@ import { GuardedLink } from '@/components/guarded-link/GuardedLink'
 import { STATUS_ICONS } from '@/components/status/status-badge/StatusBadge'
 import { InfoBox } from '@/components/text-box/TextBox'
 import { Button } from '@/components/ui/button'
+import { HTTP_METHODS } from '@/const/connectors'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructureStatusType } from '@/types/datastructures'
+import { HttpApiCallForm } from '@/types/httpApiCalls'
+import { formatPathWithQuery } from '@/utils/connectors'
 import { getSelectedDatastructureVersion } from '@/utils/datasources'
-import { buildSessionFromVersion, getDatastructureVersionOrigin, versionInfoOriginLabel } from '@/utils/datastructures'
+import {
+  buildSessionFromVersion,
+  getDatastructureVersionHref,
+  getDatastructureVersionOrigin,
+  versionInfoOriginLabel,
+} from '@/utils/datastructures'
 
 import { DataModelImportModal } from './DataModelImportModal'
 import { DatastructureTabInfo } from './datastructureTabs'
+import { DatastructureUsage } from './DatastructureUsage'
 
 export interface DatastructureVersionMeta {
   name?: string
@@ -43,13 +52,16 @@ interface DatastructureTabProps {
   isDatasourceReleased: boolean
   // Assigns or removes (versionId null) the Data structure of a tab.
   onAssignVersion: (tab: DatastructureTabInfo, versionId: string | null, datastructureId: string | null) => void
+  // Undefined when the connector has no API calls.
+  apiCalls?: HttpApiCallForm[]
+  onOpenApiCall: (apiCallIndex: number) => void
 }
 
 const PLACEHOLDER_DATE = new Date(0)
 
 export const DatastructureTab = (props: DatastructureTabProps) => {
   const { datasourceTitle, tabs, versionMeta, isReadOnly, isDatasourceInUseByReleased, isDatasourceReleased } = props
-  const { onAssignVersion } = props
+  const { onAssignVersion, apiCalls, onOpenApiCall } = props
   const t = useTranslations('datasources.dataModel.placeholder')
   const tRestricted = useTranslations('datasources.dataModel.restricted')
   const tDataModel = useTranslations('datasources.dataModel')
@@ -203,6 +215,24 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
     </>
   ) : undefined
 
+  const usedByApiCalls =
+    apiCalls && activeTab
+      ? activeTab.apiCallIndexes.map(index => ({
+          index,
+          name: apiCalls[index]?.name ?? '',
+          method: apiCalls[index]?.method ?? HTTP_METHODS.GET,
+          pathWithQuery: formatPathWithQuery(apiCalls[index]?.path ?? '', apiCalls[index]?.queryParameters ?? []),
+        }))
+      : undefined
+  const versionHref =
+    activeTab?.datastructureId && activeTab.versionId && canReadActiveDatastructure
+      ? getDatastructureVersionHref(activeTab.datastructureId, activeTab.versionId)
+      : undefined
+  const infoPanelCustomElement =
+    usedByApiCalls || versionHref ? (
+      <DatastructureUsage apiCalls={usedByApiCalls} versionHref={versionHref} onOpenApiCall={onOpenApiCall} />
+    ) : undefined
+
   const versionInfoSectionProps: VersionInfoSectionProps | undefined = activeVersionData
     ? {
         datastructureName: activeVersionData.dataStructure.name,
@@ -259,6 +289,7 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
         savedStatus={activeVersionData?.dataStructureVersionStatus}
         hasBottomBar={false}
         toolbarActions={toolbarActions}
+        infoPanelCustomElement={infoPanelCustomElement}
       />
       <DataModelImportModal
         datasourceTitle={datasourceTitle}

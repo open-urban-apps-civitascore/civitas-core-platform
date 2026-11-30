@@ -18,6 +18,7 @@ interface DatastructureEditorProps {
   modelSessionManager?: UseMultiSessionReturn
   placeHolder?: JSX.Element
   toolbarActions?: ReactNode
+  infoPanelCustomElement?: ReactNode
   dataStructureName?: string
   versionName?: string | null
   getVersionName?: (sessionId: string) => string | null
@@ -44,6 +45,7 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
     modelSessionManager,
     placeHolder,
     toolbarActions,
+    infoPanelCustomElement,
     dataStructureName,
     versionName,
     getVersionName,
@@ -71,6 +73,7 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
             canExportDiagram={canExportDiagram}
             placeHolder={placeHolder}
             toolbarActions={toolbarActions}
+            infoPanelCustomElement={infoPanelCustomElement}
             dataStructureName={dataStructureName}
             versionName={versionName}
             getVersionName={getVersionName}

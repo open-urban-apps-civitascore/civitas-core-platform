@@ -181,6 +181,8 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
   } = useDatasourceForm(datasource, assignedGroups, initialAssignments, assignedDatapools, initialDatapools)
 
   const [selectedTab, setSelectedTab] = useState<DatasourceTab>('basicInfo')
+  // Index of the API call to open once the API calls tab shows.
+  const [focusedApiCallIndex, setFocusedApiCallIndex] = useState<number | null>(null)
   // Field ids change on every form reset, indexes do not.
   const [editingApiCalls, setEditingApiCalls] = useState<ApiCallSnapshots>(new Map())
   const [collapsedApiCallSections, setCollapsedApiCallSections] = useState<CollapsedApiCallSections>(new Map())
@@ -260,7 +262,7 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
     loadedVersion?.id === selectedDatastructureVersionId ? (loadedVersion?.version ?? undefined) : undefined
 
   const watchedApiCalls = useWatch({ control: datasourceForm.control, name: 'configuration.apiCalls' }) as
-    { dataStructureVersionId?: string | null }[] | undefined
+    HttpApiCallForm[] | undefined
 
   const datastructureTabs = useMemo(
     () =>
@@ -400,6 +402,11 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
     })
   }
 
+  const handleOpenApiCall = (apiCallIndex: number) => {
+    setFocusedApiCallIndex(apiCallIndex)
+    setSelectedTab('apiCalls')
+  }
+
   const isConfirmButtonDisabled =
     !hasUnsavedChanges ||
     !!datasourceForm.formState.errors.name ||
@@ -429,6 +436,8 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
             tabs={datastructureTabs}
             versionMeta={datastructureVersionMeta}
             onAssignVersion={handleAssignVersion}
+            apiCalls={isHttpConnector ? (watchedApiCalls ?? []) : undefined}
+            onOpenApiCall={handleOpenApiCall}
             isReadOnly={isReadOnly}
             isDatasourceInUseByReleased={datasource.inUseByReleased}
             isDatasourceReleased={isReleased}
@@ -454,6 +463,8 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
             onApiCallAdd={handleApiCallAdd}
             onApiCallRemove={handleApiCallRemove}
             onCollapsedSectionsChange={setCollapsedApiCallSections}
+            focusApiCallIndex={focusedApiCallIndex}
+            onApiCallFocused={() => setFocusedApiCallIndex(null)}
           />
         )
       case 'datapools':

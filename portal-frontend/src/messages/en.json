@@ -1455,7 +1455,9 @@
       "defaultTab": "Data structure of the Data source",
       "unnamed": "Unnamed",
       "import": "Import Data structure",
-      "remove": "Remove Data structure"
+      "remove": "Remove Data structure",
+      "usedBy": "{count, plural, =0 {Used by no API call} one {Used by # API call} other {Used by # API calls}}",
+      "showDataStructure": "Show Data structure"
     },
     "accessManagementTab": {
       "infoBoxes": {

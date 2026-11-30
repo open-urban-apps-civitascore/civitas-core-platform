@@ -127,6 +127,7 @@ interface RenderLayoutOptions {
   onRetry?: () => void
   hasBottomBar?: boolean
   toolbarActions?: ReactNode
+  infoPanelCustomElement?: ReactNode
 }
 
 const renderLayout = (options: RenderLayoutOptions = {}) => {
@@ -143,6 +144,7 @@ const renderLayout = (options: RenderLayoutOptions = {}) => {
     onRetry,
     hasBottomBar,
     toolbarActions,
+    infoPanelCustomElement,
   } = options
   const session = createMockSession(diagram)
   let currentSession = session
@@ -183,6 +185,7 @@ const renderLayout = (options: RenderLayoutOptions = {}) => {
           onRetry={onRetry}
           hasBottomBar={hasBottomBar}
           toolbarActions={toolbarActions}
+          infoPanelCustomElement={infoPanelCustomElement}
           canExportDiagram={canExportDiagram}
           dataStructureName="School"
           versionName="v1"
@@ -647,6 +650,13 @@ describe('MultiSessionLayout Toolbar', () => {
   it('hides the toolbar when it has nothing to show', () => {
     renderLayout({ isReadOnly: true })
     expect(screen.queryByTestId('toolbar')).not.toBeInTheDocument()
+  })
+
+  it('shows the extra info panel content even without version information', () => {
+    renderLayout({ infoPanelCustomElement: <p>Extra content</p> })
+
+    expect(screen.getByText('Extra content')).toBeInTheDocument()
+    expect(screen.queryByTestId('versionInfoSection')).not.toBeInTheDocument()
   })
 
   it('shows the given actions in the toolbar', () => {

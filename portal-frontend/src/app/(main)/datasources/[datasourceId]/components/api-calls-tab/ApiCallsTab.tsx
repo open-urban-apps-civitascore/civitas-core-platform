@@ -1,6 +1,6 @@
 import { Globe, Plus } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { get, useFieldArray, UseFormReturn } from 'react-hook-form'
 
 import { ContentCard } from '@/components/content-card/ContentCard'
@@ -41,6 +41,8 @@ const API_TOKEN_NAME_PATH = 'configuration.authentication.name'
 
 const NO_COLLAPSED_SECTIONS: ReadonlySet<ApiCallSection> = new Set()
 
+const apiCallElementId = (fieldId: string) => `api-call-${fieldId}`
+
 const shiftIndex = (index: number, removedIndex: number) => (index > removedIndex ? index - 1 : index)
 
 const removeEntry = <T,>(entries: ReadonlyMap<number, T>, index: number) => {
@@ -74,6 +76,9 @@ interface ApiCallsTabProps {
   onCollapsedSectionsChange: (collapsedSections: CollapsedApiCallSections) => void
   onApiCallAdd: () => void
   onApiCallRemove: (index: number) => void
+  // Index of an API call to open and scroll to once.
+  focusApiCallIndex?: number | null
+  onApiCallFocused?: () => void
 }
 
 export const ApiCallsTab = (props: ApiCallsTabProps) => {
@@ -95,6 +100,8 @@ export const ApiCallsTab = (props: ApiCallsTabProps) => {
     onCollapsedSectionsChange,
     onApiCallAdd,
     onApiCallRemove,
+    focusApiCallIndex,
+    onApiCallFocused,
   } = props
   const isDisabled = isReadOnly || isDatasourceReleased
   const tApiCalls = useTranslations('datasources.apiCallsTab')
@@ -132,6 +139,17 @@ export const ApiCallsTab = (props: ApiCallsTabProps) => {
     openEditView(index, structuredClone(apiCallsForm.getValues(`configuration.apiCalls.${index}`)))
 
   const handleClose = (index: number) => onEditingApiCallsChange(removeEntry(editingApiCalls, index))
+
+  useEffect(() => {
+    if (focusApiCallIndex === null || focusApiCallIndex === undefined) return
+    const field = fields[focusApiCallIndex]
+    if (field) {
+      if (!editingApiCalls.has(focusApiCallIndex)) handleEdit(focusApiCallIndex)
+      document.getElementById(apiCallElementId(field.id))?.scrollIntoView?.({ block: 'start' })
+    }
+    onApiCallFocused?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusApiCallIndex])
 
   const handleCancel = (index: number) => {
     const snapshot = editingApiCalls.get(index)
@@ -200,28 +218,30 @@ export const ApiCallsTab = (props: ApiCallsTabProps) => {
             {fields.map((field, index) => (
               <Fragment key={field.id}>
                 {index > 0 && <Separator className="my-1" />}
-                <ApiCallItem
-                  form={apiCallsForm}
-                  index={index}
-                  datasourceId={datasourceId}
-                  isConnectorComplete={isConnectorComplete}
-                  isConnectorChanged={isConnectorChanged}
-                  isEditing={editingApiCalls.has(index)}
-                  collapsedSections={collapsedSections.get(index) ?? NO_COLLAPSED_SECTIONS}
-                  isDisabled={isDisabled}
-                  datasourceTitle={datasourceTitle}
-                  dataStructureName={dataStructureName}
-                  dataStructureVersion={dataStructureVersion}
-                  dataStructureId={dataStructureIdOf(index)}
-                  onDataStructureSelect={(versionId, dataStructureId) => {
-                    if (versionId && dataStructureId) onDataStructureSelect(versionId, dataStructureId)
-                  }}
-                  onEdit={() => handleEdit(index)}
-                  onCollapsedSectionsChange={sections => handleCollapsedSectionsChange(index, sections)}
-                  onDelete={() => setDeleteIndex(index)}
-                  onClose={() => handleClose(index)}
-                  onCancel={() => handleCancel(index)}
-                />
+                <div id={apiCallElementId(field.id)}>
+                  <ApiCallItem
+                    form={apiCallsForm}
+                    index={index}
+                    datasourceId={datasourceId}
+                    isConnectorComplete={isConnectorComplete}
+                    isConnectorChanged={isConnectorChanged}
+                    isEditing={editingApiCalls.has(index)}
+                    collapsedSections={collapsedSections.get(index) ?? NO_COLLAPSED_SECTIONS}
+                    isDisabled={isDisabled}
+                    datasourceTitle={datasourceTitle}
+                    dataStructureName={dataStructureName}
+                    dataStructureVersion={dataStructureVersion}
+                    dataStructureId={dataStructureIdOf(index)}
+                    onDataStructureSelect={(versionId, dataStructureId) => {
+                      if (versionId && dataStructureId) onDataStructureSelect(versionId, dataStructureId)
+                    }}
+                    onEdit={() => handleEdit(index)}
+                    onCollapsedSectionsChange={sections => handleCollapsedSectionsChange(index, sections)}
+                    onDelete={() => setDeleteIndex(index)}
+                    onClose={() => handleClose(index)}
+                    onCancel={() => handleCancel(index)}
+                  />
+                </div>
               </Fragment>
             ))}
           </div>

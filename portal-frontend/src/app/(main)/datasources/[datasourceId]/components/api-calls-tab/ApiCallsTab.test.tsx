@@ -101,6 +101,8 @@ interface RenderOptions {
   baseUrl?: string
   authentication?: HttpAuthenticationForm
   isConnectorComplete?: boolean
+  focusApiCallIndex?: number
+  onApiCallFocused?: () => void
 }
 
 const renderApiCallsTab = (options: RenderOptions = {}) => {
@@ -114,6 +116,8 @@ const renderApiCallsTab = (options: RenderOptions = {}) => {
     baseUrl = '',
     authentication = { type: 'NONE' },
     isConnectorComplete = true,
+    focusApiCallIndex,
+    onApiCallFocused,
   } = options
   const defaultValues: DatasourceFormDraft = {
     id: '1',
@@ -160,6 +164,8 @@ const renderApiCallsTab = (options: RenderOptions = {}) => {
           onApiCallAdd={vi.fn()}
           onApiCallRemove={vi.fn()}
           onCollapsedSectionsChange={setCollapsedSections}
+          focusApiCallIndex={focusApiCallIndex}
+          onApiCallFocused={onApiCallFocused}
         />
       </Form>
     )
@@ -217,6 +223,23 @@ describe('ApiCallsTab', () => {
 
     expect(screen.getByText('empty.title')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'add' })).toBeInTheDocument()
+  })
+
+  it('opens and scrolls to the API call it is asked to focus, once, also in read mode', () => {
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    const onApiCallFocused = vi.fn()
+    renderApiCallsTab({
+      apiCalls: [API_CALL, { ...API_CALL, name: 'archive', path: '/archive' }],
+      isReadOnly: true,
+      focusApiCallIndex: 1,
+      onApiCallFocused,
+    })
+
+    expect(screen.getByRole('button', { name: /^[A-Z]+ stations/ })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: /^[A-Z]+ archive/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(onApiCallFocused).toHaveBeenCalledTimes(1)
   })
 
   it('creates an open API call and focuses the path', async () => {

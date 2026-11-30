@@ -5,10 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
 import { exportToJsonSchema } from '@/components/datastructure-editor/services/jsonSchemaExportService'
+import { EMPTY_PAGINATION } from '@/const/connectors'
 import { cls, diagram } from '@/test-support/datastructureFixtures'
 import { AssignmentScope } from '@/types/assignments'
 import { MeAssignment, PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructureVersion } from '@/types/datastructures'
+import { HttpApiCallForm } from '@/types/httpApiCalls'
 
 import { DatastructureTab, DatastructureVersionMeta } from './DatastructureTab'
 import { DatastructureTabInfo, DEFAULT_TAB_KEY } from './datastructureTabs'
@@ -106,6 +108,17 @@ const defaultTab: DatastructureTabInfo = {
   apiCallIndexes: [],
 }
 
+const apiCallNamed = (name: string, path: string): HttpApiCallForm => ({
+  name,
+  method: 'GET',
+  path,
+  queryParameters: [],
+  headers: [],
+  body: '',
+  pagination: EMPTY_PAGINATION,
+  dataStructureVersionId: null,
+})
+
 const apiCallTab: DatastructureTabInfo = {
   versionKey: 'ds-2/v-2',
   datastructureId: 'ds-2',
@@ -125,6 +138,7 @@ const defaultProps: ComponentProps<typeof DatastructureTab> = {
   isDatasourceInUseByReleased: false,
   isDatasourceReleased: false,
   onAssignVersion: vi.fn(),
+  onOpenApiCall: vi.fn(),
 }
 
 const mockVersion: DatastructureVersion = {
@@ -288,6 +302,63 @@ describe('DatastructureTab', () => {
     pickImportableVersion()
 
     expect(screen.getByRole('button', { name: 'Picked DS' })).toHaveAttribute('aria-current', 'true')
+  })
+
+  it('lists the API calls of the default tab of an HTTP data source and opens one on click', () => {
+    const onOpenApiCall = vi.fn()
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    renderComponent({
+      ...defaultProps,
+      tabs: [{ ...defaultTab, apiCallIndexes: [1] }],
+      versionMeta: metaFor(),
+      apiCalls: [apiCallNamed('Archive', '/archive'), apiCallNamed('Forecast', '/forecast')],
+      onOpenApiCall,
+    })
+
+    const usage = screen.getByTestId('datastructureUsage')
+    expect(within(usage).queryByText('defaultHint')).not.toBeInTheDocument()
+    expect(within(usage).getByText('usedBy{"count":1}')).toBeInTheDocument()
+    fireEvent.click(within(usage).getByRole('button', { name: /Forecast/ }))
+    expect(onOpenApiCall).toHaveBeenCalledWith(1)
+  })
+
+  it('lists the API calls of an API-call tab without the default hint', () => {
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    const versionMeta = new Map<string, DatastructureVersionMeta>([['ds-2/v-2', { name: 'Other DS' }]])
+    renderComponent({
+      ...defaultProps,
+      tabs: [emptyDefaultTab, apiCallTab],
+      versionMeta,
+      apiCalls: [apiCallNamed('Archive', '/archive'), apiCallNamed('Forecast', '/forecast')],
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Other DS' }))
+
+    const usage = screen.getByTestId('datastructureUsage')
+    expect(within(usage).queryByText('defaultHint')).not.toBeInTheDocument()
+    expect(within(usage).getByText('usedBy{"count":2}')).toBeInTheDocument()
+    expect(within(usage).getByRole('button', { name: /Archive/ })).toBeInTheDocument()
+    expect(within(usage).getByRole('button', { name: /Forecast/ })).toBeInTheDocument()
+  })
+
+  it('shows no API-call usage for a data source without API calls', () => {
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
+
+    expect(screen.queryByText(/usedBy/)).not.toBeInTheDocument()
+    expect(screen.queryByText('defaultHint')).not.toBeInTheDocument()
+  })
+
+  it('opens the shown version of the Data structure in a new browser tab', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
+
+    fireEvent.click(screen.getByRole('button', { name: 'showDataStructure' }))
+
+    expect(open).toHaveBeenCalledWith(expect.stringContaining('/datastructures/datastructure-1'), '_blank')
+    expect(open.mock.calls[0][0]).toContain('version-1')
+    open.mockRestore()
   })
 
   it('shows no released info for a draft data source', () => {
@@ -461,6 +532,20 @@ describe('DatastructureTab with an assigned data structure', () => {
     expect(screen.getByText('description')).toBeInTheDocument()
     expect(screen.queryByText('noDatastructures')).not.toBeInTheDocument()
     expect(mockUseGetDatastructureVersion).toHaveBeenLastCalledWith(expect.objectContaining({ isEnabled: false }))
+  })
+
+  it('offers no link to a Data structure the user cannot read, but still lists its API calls', () => {
+    mockAssignments([])
+    renderComponent({
+      ...assignedProps,
+      apiCalls: [apiCallNamed('Forecast', '/forecast')],
+      tabs: [{ ...assignedTab, apiCallIndexes: [0] }],
+    })
+
+    expect(screen.queryByRole('button', { name: 'showDataStructure' })).not.toBeInTheDocument()
+    expect(
+      within(screen.getByTestId('datastructureUsage')).getByRole('button', { name: /Forecast/ }),
+    ).toBeInTheDocument()
   })
 
   it('shows the restricted state when the user can read only another data structure', () => {

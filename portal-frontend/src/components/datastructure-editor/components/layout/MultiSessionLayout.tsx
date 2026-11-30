@@ -53,6 +53,8 @@ interface MultiSessionLayoutProps {
   placeHolder?: JSX.Element
   // Buttons shown in the toolbar above the canvas, built by the caller.
   toolbarActions?: ReactNode
+  // Shown in the left info panel below the version information.
+  infoPanelCustomElement?: ReactNode
   dataStructureName?: string
   versionName?: string | null
   getVersionName?: (sessionId: string) => string | null
@@ -87,6 +89,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     isMultiSessionMode,
     placeHolder,
     toolbarActions,
+    infoPanelCustomElement,
     dataStructureName,
     versionName,
     getVersionName,
@@ -333,9 +336,10 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
                   )}
 
                   <div className="flex flex-1 min-h-0">
-                    {versionInfoSectionProps && (
+                    {(versionInfoSectionProps || infoPanelCustomElement) && (
                       <InfoPanel
                         versionInfoSectionProps={versionInfoSectionProps}
+                        customElement={infoPanelCustomElement}
                         isActiveSessionLoaded={isActiveSessionLoaded}
                         className="flex-shrink-0"
                       />
