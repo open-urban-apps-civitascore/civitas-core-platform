@@ -108,7 +108,7 @@ export const EMPTY_PAGINATIONS: Record<HttpPaginationType, HttpPaginationForm> =
   [HTTP_PAGINATION_TYPES.CURSOR]: EMPTY_CURSOR_PAGINATION,
 }
 
-export const API_CALL_SECTIONS = ['request', 'dataStructure', 'pagination', 'response'] as const
+export const API_CALL_SECTIONS = ['request', 'entries', 'dataStructure', 'pagination', 'response'] as const
 
 export const CONNECTOR_TYPE_KEYS: Record<ConnectorType, ConnectorTypeKey> = Object.fromEntries(
   Object.entries(CONNECTOR_TYPES).map(([k, v]) => [v, k]),

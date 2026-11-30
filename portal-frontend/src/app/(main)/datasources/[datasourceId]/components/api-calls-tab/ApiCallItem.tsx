@@ -15,6 +15,7 @@ import { formatPathWithQuery } from '@/utils/connectors'
 import { DataChangingTestModal } from '../connector-tab/connection-test/DataChangingTestModal'
 import { useConnectionTest } from '../connector-tab/connection-test/useConnectionTest'
 import { ApiCallDataStructure } from './ApiCallDataStructure'
+import { ApiCallEntries } from './ApiCallEntries'
 import { ApiCallHeader } from './ApiCallHeader'
 import { ApiCallPagination } from './ApiCallPagination'
 import { ApiCallRequest } from './ApiCallRequest'
@@ -88,6 +89,7 @@ export const ApiCallItem = (props: ApiCallItemProps) => {
   })
   const httpStatus = test.status.result?.httpStatus
   const isRequestOpen = !collapsedSections.has('request')
+  const isEntriesOpen = !collapsedSections.has('entries')
   const isDataStructureOpen = !collapsedSections.has('dataStructure')
   const isPaginationOpen = !collapsedSections.has('pagination')
   const isResponseOpen = !collapsedSections.has('response')
@@ -232,6 +234,14 @@ export const ApiCallItem = (props: ApiCallItemProps) => {
           isOpen={isRequestOpen}
           isDisabled={isDisabled}
           onOpenChange={isOpen => handleSectionOpenChange('request', isOpen)}
+        />
+
+        <ApiCallEntries
+          form={form}
+          index={index}
+          isOpen={isEntriesOpen}
+          isDisabled={isDisabled}
+          onOpenChange={isOpen => handleSectionOpenChange('entries', isOpen)}
         />
 
         <ApiCallDataStructure

@@ -88,6 +88,7 @@ const API_CALL: HttpApiCallForm = {
   queryParameters: [{ name: 'status', value: 'active' }],
   headers: [{ name: 'Accept', value: 'application/json' }],
   body: '',
+  entriesPath: '',
   pagination: EMPTY_PAGINATION,
 }
 
@@ -1558,6 +1559,50 @@ describe('ApiCallsTab', () => {
 
       await user.click(paginationSection)
       expect(screen.getByRole('checkbox', { name: 'enable' })).toBeInTheDocument()
+    })
+  })
+
+  describe('response path to entries', () => {
+    it('shows the field, the description and the summary without a path', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      await openApiCall(user)
+
+      expect(screen.getByText('entries.description')).toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: 'entries.pathLabel' })).toBeInTheDocument()
+      expect(screen.getByText('entries.summaryEmpty')).toBeInTheDocument()
+      expect(screen.queryByText('entries.summaryWithPath')).not.toBeInTheDocument()
+    })
+
+    it('shows the summary with a path when one is entered', async () => {
+      const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      await openApiCall(user)
+
+      await user.type(screen.getByRole('textbox', { name: 'entries.pathLabel' }), '$.data')
+
+      expect(screen.getByText('entries.summaryWithPath')).toBeInTheDocument()
+      expect(screen.queryByText('entries.summaryEmpty')).not.toBeInTheDocument()
+      expect(getApiCalls()?.[0].entriesPath).toBe('$.data')
+    })
+
+    it('shows an error at the field for an invalid path', async () => {
+      const { user, getError } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      await openApiCall(user)
+
+      await user.type(screen.getByRole('textbox', { name: 'entries.pathLabel' }), 'next_cursor')
+
+      await waitFor(() =>
+        expect(getError('configuration.apiCalls.0.entriesPath')).toBe('datasources.errors.invalidEntriesPath'),
+      )
+      expect(screen.getByText('datasources.errors.invalidEntriesPath')).toBeInTheDocument()
+    })
+
+    it('shows a saved path disabled in the read-only view', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, entriesPath: '$.data' }], isReadOnly: true })
+      await openApiCall(user)
+
+      const field = screen.getByRole('textbox', { name: 'entries.pathLabel' })
+      expect(field).toHaveValue('$.data')
+      expect(field).toBeDisabled()
     })
   })
 

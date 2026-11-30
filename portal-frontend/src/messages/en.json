@@ -1170,13 +1170,21 @@
       "testApiCall": "Test API call {name}",
       "showResponse": "Show response of {name}",
       "response": {
-        "title": "Response",
+        "title": "Test result",
         "empty": "Not tested yet. \"Test\" sends the request to the source."
       },
       "moreActions": "More actions for {name}",
       "request": {
         "title": "Request",
         "question": "Which endpoint should be called?"
+      },
+      "entries": {
+        "title": "Response",
+        "description": "Specify which part of the API response contains the data to process.",
+        "pathLabel": "Path to entries (optional)",
+        "pathHint": "Enter a JSON path, e.g. $.data or $.result.items. Leave empty if the response is a single entry or a list of entries.",
+        "summaryWithPath": "Entries: {path}",
+        "summaryEmpty": "Entire response"
       },
       "method": {
         "label": "Method"

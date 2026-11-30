@@ -1157,13 +1157,21 @@
       "testApiCall": "API-Aufruf {name} testen",
       "showResponse": "Response von {name} anzeigen",
       "response": {
-        "title": "Response",
+        "title": "Testergebnis",
         "empty": "Noch nicht getestet. „Testen“ sendet die Anfrage an die Quelle."
       },
       "moreActions": "Weitere Aktionen für {name}",
       "request": {
         "title": "Request",
         "question": "Welcher Endpunkt soll aufgerufen werden?"
+      },
+      "entries": {
+        "title": "Response",
+        "description": "Festlegen, welcher Teil der API-Response die zu verarbeitenden Daten enthält.",
+        "pathLabel": "Pfad zu den Einträgen (optional)",
+        "pathHint": "JSON-Pfad angeben, z. B. $.data oder $.result.items. Leer lassen, wenn die Response einen einzelnen Eintrag oder eine Liste von Einträgen enthält.",
+        "summaryWithPath": "Einträge: {path}",
+        "summaryEmpty": "Gesamte Response"
       },
       "method": {
         "label": "Methode"
