@@ -250,8 +250,7 @@ class DataSourceControllerIntegrationTest
 
   private ResponseEntity<String> performUnreleaseExpectingError(UUID id) {
     String url = DATASOURCES_ENDPOINT + "/" + id + "/unrelease";
-    return restTemplate.exchange(
-        url, HttpMethod.POST, new HttpEntity<>(createAuthHeaders()), String.class);
+    return send(url, HttpMethod.POST, new HttpEntity<>(createAuthHeaders()), String.class);
   }
 
   private DataSource createAvailableDataSource() {
@@ -267,14 +266,12 @@ class DataSourceControllerIntegrationTest
 
   private ResponseEntity<String> performReleaseExpectingError(UUID id) {
     String url = DATASOURCES_ENDPOINT + "/" + id + "/release";
-    return restTemplate.exchange(
-        url, HttpMethod.POST, new HttpEntity<>(createAuthHeaders()), String.class);
+    return send(url, HttpMethod.POST, new HttpEntity<>(createAuthHeaders()), String.class);
   }
 
   private ResponseEntity<String> performGetByIdExpectingError(UUID id) {
     String url = DATASOURCES_ENDPOINT + "/" + id;
-    return restTemplate.exchange(
-        url, HttpMethod.GET, new HttpEntity<>(createAuthHeaders()), String.class);
+    return send(url, HttpMethod.GET, new HttpEntity<>(createAuthHeaders()), String.class);
   }
 
   private DataStructureVersion dataStructureVersionWithModel(DataStructureVersionStatus status) {
@@ -324,7 +321,7 @@ class DataSourceControllerIntegrationTest
       DataSourceInputDTO input = createInvalidInput();
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath(),
               HttpMethod.POST,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -340,7 +337,7 @@ class DataSourceControllerIntegrationTest
       input.setDescription("  ");
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath(),
               HttpMethod.POST,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -1135,7 +1132,7 @@ class DataSourceControllerIntegrationTest
       Map<String, Object> patch = Map.of("name", existingName);
 
       ResponseEntity<DataSourceOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + secondId,
               HttpMethod.PATCH,
               new HttpEntity<>(patch, createAuthHeaders()),
@@ -1158,7 +1155,7 @@ class DataSourceControllerIntegrationTest
       Map<String, Object> metaUpdate = Map.of("name", existingName, "description", "a description");
 
       ResponseEntity<DataSourceOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + secondId + "/released/meta",
               HttpMethod.PATCH,
               new HttpEntity<>(metaUpdate, createAuthHeaders()),
@@ -1227,7 +1224,7 @@ class DataSourceControllerIntegrationTest
       update.setDataStructureVersionId(newDsvId);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + id,
               HttpMethod.PUT,
               new HttpEntity<>(update, createAuthHeaders()),
@@ -1246,7 +1243,7 @@ class DataSourceControllerIntegrationTest
       update.setDataStructureVersionId(null);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + id,
               HttpMethod.PUT,
               new HttpEntity<>(update, createAuthHeaders()),
@@ -1427,7 +1424,7 @@ class DataSourceControllerIntegrationTest
           Map.of("name", "updated-name", "description", "a description");
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + id + "/released/meta",
               HttpMethod.PATCH,
               new HttpEntity<>(metaUpdate, createAuthHeaders()),
@@ -1490,7 +1487,7 @@ class DataSourceControllerIntegrationTest
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
 
       ResponseEntity<List<AssignmentOutputDTO>> assignmentsResponse =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + id + "/assignments",
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -1511,7 +1508,7 @@ class DataSourceControllerIntegrationTest
       metaUpdate.put("description", null);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + id + "/released/meta",
               HttpMethod.PATCH,
               new HttpEntity<>(metaUpdate, createAuthHeaders()),

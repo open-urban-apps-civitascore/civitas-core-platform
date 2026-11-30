@@ -17,8 +17,7 @@ class SecurityConfigIntegrationTest extends BaseKeycloakIntegrationTest {
     HttpHeaders authHeaders = new HttpHeaders();
     authHeaders.setBearerAuth(getValidAccessToken());
     authHeaders.set(AllowedScopesFilter.HEADER_NAME, "*");
-    return restTemplate.exchange(
-        "/v1/datasources", HttpMethod.GET, new HttpEntity<>(authHeaders), String.class);
+    return send("/v1/datasources", HttpMethod.GET, new HttpEntity<>(authHeaders), String.class);
   }
 
   @Test

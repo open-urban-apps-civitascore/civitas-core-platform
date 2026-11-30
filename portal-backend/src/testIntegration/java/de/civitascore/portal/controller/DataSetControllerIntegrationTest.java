@@ -1349,7 +1349,7 @@ class DataSetControllerIntegrationTest
           .isEqualTo(HttpStatus.OK);
 
       ResponseEntity<List<AssignmentOutputDTO>> assignmentsResponse =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + dataSetId + "/assignments",
               org.springframework.http.HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -1584,7 +1584,7 @@ class DataSetControllerIntegrationTest
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
 
       ResponseEntity<List<AssignmentOutputDTO>> assignmentsResponse =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + dataSetId + "/assignments",
               org.springframework.http.HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -2759,7 +2759,7 @@ class DataSetControllerIntegrationTest
       HttpHeaders headers = createAuthHeadersWithScope(UUID.randomUUID().toString());
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               DATASETS_ENDPOINT + "/" + id + "/apis",
               HttpMethod.GET,
               new HttpEntity<>(headers),
@@ -2772,7 +2772,7 @@ class DataSetControllerIntegrationTest
     @DisplayName("returns 404 for an unknown dataset id")
     void shouldReturn404ForUnknownDataset() {
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               DATASETS_ENDPOINT + "/" + UUID.randomUUID() + "/apis",
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -2787,7 +2787,7 @@ class DataSetControllerIntegrationTest
       UUID id = createDatasetWithApis();
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               DATASETS_ENDPOINT + "/" + id + "/apis",
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeadersWithoutScope()),

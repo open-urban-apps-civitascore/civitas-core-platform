@@ -209,8 +209,7 @@ class DataSourceConnectionTestIntegrationTest extends BaseKeycloakIntegrationTes
 
   private ResponseEntity<JsonNode> post(String path, Object body, String scopes) {
     ResponseEntity<String> raw =
-        restTemplate.exchange(
-            path, HttpMethod.POST, new HttpEntity<>(body, headers(scopes)), String.class);
+        send(path, HttpMethod.POST, new HttpEntity<>(body, headers(scopes)), String.class);
     JsonNode json = raw.getBody() == null ? null : objectMapper.readTree(raw.getBody());
     return ResponseEntity.status(raw.getStatusCode()).body(json);
   }

@@ -1,7 +1,7 @@
 package de.civitascore.portal.config;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import org.springframework.boot.restclient.RestTemplateCustomizer;
+import org.springframework.boot.resttestclient.autoconfigure.RestTestClientBuilderCustomizer;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
@@ -15,19 +15,19 @@ import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 public class OmitNullRequestFieldsConfiguration {
 
   @Bean
-  RestTemplateCustomizer omitNullRequestFields() {
-    return restTemplate ->
-        restTemplate
-            .getMessageConverters()
-            .replaceAll(converter ->
-                converter instanceof JacksonJsonHttpMessageConverter jackson
-                    ? new JacksonJsonHttpMessageConverter(
-                        jackson
-                            .getMapper()
-                            .rebuild()
-                            .changeDefaultPropertyInclusion(inclusion ->
-                                inclusion.withValueInclusion(JsonInclude.Include.NON_NULL))
-                            .build())
-                    : converter);
+  RestTestClientBuilderCustomizer omitNullRequestFields() {
+    return builder ->
+        builder.configureMessageConverters(converters ->
+            converters.configureMessageConvertersList(list ->
+                list.replaceAll(converter ->
+                    converter instanceof JacksonJsonHttpMessageConverter jackson
+                        ? new JacksonJsonHttpMessageConverter(
+                            jackson
+                                .getMapper()
+                                .rebuild()
+                                .changeDefaultPropertyInclusion(inclusion ->
+                                    inclusion.withValueInclusion(JsonInclude.Include.NON_NULL))
+                                .build())
+                        : converter)));
   }
 }

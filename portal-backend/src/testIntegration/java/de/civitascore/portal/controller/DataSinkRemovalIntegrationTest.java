@@ -115,7 +115,7 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   private ResponseEntity<JsonNode> exchange(HttpMethod method, String path, Object body) {
-    return restTemplate.exchange(path, method, new HttpEntity<>(body, headers()), JsonNode.class);
+    return send(path, method, new HttpEntity<>(body, headers()), JsonNode.class);
   }
 
   private String pipelinePath() {

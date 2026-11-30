@@ -34,8 +34,7 @@ class UndocumentedAnswersIntegrationTest extends BaseKeycloakIntegrationTest {
     HttpHeaders headers = new HttpHeaders();
     headers.setBearerAuth(getValidAccessToken());
     ResponseEntity<JsonNode> spec =
-        restTemplate.exchange(
-            "/api-docs", HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
+        send("/api-docs", HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
     assertThat(spec.getStatusCode()).isEqualTo(HttpStatus.OK);
     Set<RecordedAnswer> answers = AnswerRecorder.answers();
     assertThat(answers)

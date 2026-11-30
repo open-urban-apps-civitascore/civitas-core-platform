@@ -116,8 +116,7 @@ class DataSourceContractIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   private ResponseEntity<String> send(HttpMethod method, String urlPath, String body) {
-    return restTemplate.exchange(
-        urlPath, method, new HttpEntity<>(body, authHeaders()), String.class);
+    return send(urlPath, method, new HttpEntity<>(body, authHeaders()), String.class);
   }
 
   private String exchange(HttpMethod method, String urlPath, String body) {

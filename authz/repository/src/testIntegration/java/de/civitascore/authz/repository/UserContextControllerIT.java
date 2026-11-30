@@ -12,13 +12,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.client.EntityExchangeResult;
+import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.context.ActiveProfiles;
 import org.testcontainers.junit.jupiter.Container;
@@ -33,7 +33,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
 @ActiveProfiles("test")
-@AutoConfigureTestRestTemplate
+@AutoConfigureRestTestClient
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class UserContextControllerIT {
 
@@ -44,7 +44,7 @@ class UserContextControllerIT {
           .withUsername("test")
           .withPassword("test");
 
-  @Autowired private TestRestTemplate restTemplate;
+  @Autowired private RestTestClient client;
 
   @Autowired private DataSource dataSource;
 
@@ -58,13 +58,17 @@ class UserContextControllerIT {
 
   @Test
   void getUserContext_withValidExternalId_returnsUserContext() {
-    ResponseEntity<UserContextResponse> response =
-        restTemplate.getForEntity("/api/v1/user-context/e0000001-0000-0000-0000-000000000001", UserContextResponse.class);
+    EntityExchangeResult<UserContextResponse> response =
+        client
+            .get()
+            .uri("/api/v1/user-context/e0000001-0000-0000-0000-000000000001")
+            .exchange()
+            .returnResult(UserContextResponse.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody()).isNotNull();
+    assertThat(response.getStatus()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getResponseBody()).isNotNull();
 
-    UserContextResponse body = response.getBody();
+    UserContextResponse body = response.getResponseBody();
     assertThat(body.getUserId())
         .isEqualTo(UUID.fromString("d1111111-1111-1111-1111-111111111111"));
     assertThat(body.getExternalId()).isEqualTo("e0000001-0000-0000-0000-000000000001");
@@ -84,13 +88,17 @@ class UserContextControllerIT {
 
   @Test
   void getUserContext_withMultipleGroups_returnsAllGroupsAndAssignments() {
-    ResponseEntity<UserContextResponse> response =
-        restTemplate.getForEntity("/api/v1/user-context/e0000002-0000-0000-0000-000000000002", UserContextResponse.class);
+    EntityExchangeResult<UserContextResponse> response =
+        client
+            .get()
+            .uri("/api/v1/user-context/e0000002-0000-0000-0000-000000000002")
+            .exchange()
+            .returnResult(UserContextResponse.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody()).isNotNull();
+    assertThat(response.getStatus()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getResponseBody()).isNotNull();
 
-    UserContextResponse body = response.getBody();
+    UserContextResponse body = response.getResponseBody();
     assertThat(body.getExternalId()).isEqualTo("e0000002-0000-0000-0000-000000000002");
     assertThat(body.getGroups()).hasSize(2);
 
@@ -111,41 +119,56 @@ class UserContextControllerIT {
 
   @Test
   void getUserContext_withNoGroups_returnsEmptyGroups() {
-    ResponseEntity<UserContextResponse> response =
-        restTemplate.getForEntity("/api/v1/user-context/e0000003-0000-0000-0000-000000000003", UserContextResponse.class);
+    EntityExchangeResult<UserContextResponse> response =
+        client
+            .get()
+            .uri("/api/v1/user-context/e0000003-0000-0000-0000-000000000003")
+            .exchange()
+            .returnResult(UserContextResponse.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody()).isNotNull();
+    assertThat(response.getStatus()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getResponseBody()).isNotNull();
 
-    UserContextResponse body = response.getBody();
+    UserContextResponse body = response.getResponseBody();
     assertThat(body.getExternalId()).isEqualTo("e0000003-0000-0000-0000-000000000003");
     assertThat(body.getGroups()).isEmpty();
   }
 
   @Test
   void getUserContext_withNonExistentExternalId_returns404() {
-    ResponseEntity<UserContextResponse> response =
-        restTemplate.getForEntity(
-            "/api/v1/user-context/00000000-0000-0000-0000-000000000000",
-            UserContextResponse.class);
+    EntityExchangeResult<UserContextResponse> response =
+        client
+            .get()
+            .uri("/api/v1/user-context/00000000-0000-0000-0000-000000000000")
+            .exchange()
+            .returnResult(UserContextResponse.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(response.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
   }
 
   @Test
   void getUserContext_withInvalidExternalIdFormat_returns400() {
-    ResponseEntity<String> response =
-        restTemplate.getForEntity("/api/v1/user-context/not-a-uuid", String.class);
+    EntityExchangeResult<String> response =
+        client
+            .get()
+            .uri("/api/v1/user-context/not-a-uuid")
+            .exchange()
+            .returnResult(String.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(response.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
   }
 
   @Test
   void healthEndpoint_called_returnsUp() {
-    ResponseEntity<String> response = restTemplate.getForEntity("/actuator/health", String.class);
+    EntityExchangeResult<String> response =
+        client
+            .get()
+            .uri("/actuator/health")
+            .exchange()
+            .returnResult(String.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody()).contains("UP");
+    assertThat(response.getStatus()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getResponseBody()).contains("UP");
   }
 
   // ============================================
@@ -154,13 +177,17 @@ class UserContextControllerIT {
 
   @Test
   void getUserContext_withGroupButNoAssignments_returnsEmptyAssignmentsList() {
-    ResponseEntity<UserContextResponse> response =
-        restTemplate.getForEntity("/api/v1/user-context/e0000004-0000-0000-0000-000000000004", UserContextResponse.class);
+    EntityExchangeResult<UserContextResponse> response =
+        client
+            .get()
+            .uri("/api/v1/user-context/e0000004-0000-0000-0000-000000000004")
+            .exchange()
+            .returnResult(UserContextResponse.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody()).isNotNull();
+    assertThat(response.getStatus()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getResponseBody()).isNotNull();
 
-    UserContextResponse body = response.getBody();
+    UserContextResponse body = response.getResponseBody();
     assertThat(body.getExternalId()).isEqualTo("e0000004-0000-0000-0000-000000000004");
     assertThat(body.getGroups()).hasSize(1);
 
@@ -171,13 +198,17 @@ class UserContextControllerIT {
 
   @Test
   void getUserContext_withRoleHavingNoPermissions_returnsEmptyPermissionsList() {
-    ResponseEntity<UserContextResponse> response =
-        restTemplate.getForEntity("/api/v1/user-context/e0000005-0000-0000-0000-000000000005", UserContextResponse.class);
+    EntityExchangeResult<UserContextResponse> response =
+        client
+            .get()
+            .uri("/api/v1/user-context/e0000005-0000-0000-0000-000000000005")
+            .exchange()
+            .returnResult(UserContextResponse.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody()).isNotNull();
+    assertThat(response.getStatus()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getResponseBody()).isNotNull();
 
-    UserContextResponse body = response.getBody();
+    UserContextResponse body = response.getResponseBody();
     assertThat(body.getExternalId()).isEqualTo("e0000005-0000-0000-0000-000000000005");
     assertThat(body.getGroups()).hasSize(1);
 
@@ -191,13 +222,17 @@ class UserContextControllerIT {
 
   @Test
   void getUserContext_withManyPermissions_returnsAllPermissionsSorted() {
-    ResponseEntity<UserContextResponse> response =
-        restTemplate.getForEntity("/api/v1/user-context/e0000006-0000-0000-0000-000000000006", UserContextResponse.class);
+    EntityExchangeResult<UserContextResponse> response =
+        client
+            .get()
+            .uri("/api/v1/user-context/e0000006-0000-0000-0000-000000000006")
+            .exchange()
+            .returnResult(UserContextResponse.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody()).isNotNull();
+    assertThat(response.getStatus()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getResponseBody()).isNotNull();
 
-    UserContextResponse body = response.getBody();
+    UserContextResponse body = response.getResponseBody();
     assertThat(body.getExternalId()).isEqualTo("e0000006-0000-0000-0000-000000000006");
 
     GroupContext group = body.getGroups().get(0);
@@ -223,13 +258,17 @@ class UserContextControllerIT {
 
   @Test
   void getUserContext_withSameRoleAtDifferentScopes_returnsBothAssignments() {
-    ResponseEntity<UserContextResponse> response =
-        restTemplate.getForEntity("/api/v1/user-context/e0000007-0000-0000-0000-000000000007", UserContextResponse.class);
+    EntityExchangeResult<UserContextResponse> response =
+        client
+            .get()
+            .uri("/api/v1/user-context/e0000007-0000-0000-0000-000000000007")
+            .exchange()
+            .returnResult(UserContextResponse.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody()).isNotNull();
+    assertThat(response.getStatus()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getResponseBody()).isNotNull();
 
-    UserContextResponse body = response.getBody();
+    UserContextResponse body = response.getResponseBody();
     assertThat(body.getExternalId()).isEqualTo("e0000007-0000-0000-0000-000000000007");
 
     GroupContext group = body.getGroups().get(0);
