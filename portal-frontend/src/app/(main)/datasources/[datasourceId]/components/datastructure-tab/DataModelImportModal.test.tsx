@@ -45,7 +45,7 @@ const mixedDatastructures = [
     id: 'ds-1',
     name: 'Available DS',
     description: 'First datastructure',
-    type: 'CUSTOM' as const,
+    type: 'STANDARD' as const,
     dataStructureVersions: [
       {
         id: 'v-1',
@@ -100,7 +100,7 @@ describe('DataModelImportModal', () => {
 
     expect(screen.getByRole('columnheader', { name: /tableHeaders.origin/ })).toBeInTheDocument()
     const [firstRow] = screen.getAllByRole('row').slice(1)
-    expect(within(firstRow).getByTestId('datastructureTypeBadge')).toHaveTextContent('type.CUSTOM')
+    expect(within(firstRow).getByTestId('datastructureTypeBadge')).toHaveTextContent('type.STANDARD')
     expect(within(firstRow).getByText('-')).toBeInTheDocument()
 
     fireEvent.click(within(firstRow).getByTestId('expanderCell').querySelector('button')!)

@@ -114,7 +114,7 @@ describe('DatastructuresTable', () => {
     const [datastructure] = mockDatastructures
     renderTable({
       ...defaultProps,
-      datastructures: [{ ...datastructure, versions: [createVersion('11', { type: null })] }],
+      datastructures: [{ ...datastructure, versions: [createVersion('11')] }],
       rowCount: 1,
     })
 

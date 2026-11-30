@@ -253,9 +253,9 @@ describe('DatastructureOverview', () => {
   })
 
   it('shows the type of the data structure as badge next to its name', () => {
-    render(<DatastructureOverview {...defaultProps} />)
+    render(<DatastructureOverview {...defaultProps} datastructure={{ ...datastructure, type: 'STANDARD' }} />)
 
-    expect(screen.getByTestId('pageHeaderBadge')).toHaveTextContent('type.CUSTOM')
+    expect(screen.getByTestId('pageHeaderBadge')).toHaveTextContent('type.STANDARD')
   })
 
   describe('Permission gating', () => {
