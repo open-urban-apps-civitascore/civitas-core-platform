@@ -36,19 +36,6 @@ export const DatastructureTypeEnum = enumFromConst(DATASTRUCTURE_TYPES)
 
 export type DatastructureType = (typeof DATASTRUCTURE_TYPES)[keyof typeof DATASTRUCTURE_TYPES]
 
-export const DATASTRUCTURE_VERSION_ORIGINS = {
-  INDIVIDUAL: 'INDIVIDUAL',
-} as const
-
-export type DatastructureVersionOrigin =
-  (typeof DATASTRUCTURE_VERSION_ORIGINS)[keyof typeof DATASTRUCTURE_VERSION_ORIGINS]
-
-// A later origin, such as a repository, brings its own name.
-export interface DatastructureVersionOriginInfo {
-  kind: DatastructureVersionOrigin
-  name?: string
-}
-
 export const DatastructureStylesSchema = z.object({
   nodePositions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
 })
@@ -221,7 +208,7 @@ export type DatastructuresListData = {
   description: string
   status: DatastructureStatusType | null
   type: DatastructureType | null
-  origin: DatastructureVersionOriginInfo | null
+  origin: string | null
   versionNumber: string | null
   modelUrn?: string | null
   versions: DatastructuresListData[]

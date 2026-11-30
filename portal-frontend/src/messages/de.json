@@ -1591,9 +1591,6 @@
     "editor": {
       "newVersionTab": "Neue Version",
       "newVersionTabNumbered": "Neue Version {number}"
-    },
-    "origin": {
-      "INDIVIDUAL": "Individuell"
     }
   },
   "pipelineEditor": {

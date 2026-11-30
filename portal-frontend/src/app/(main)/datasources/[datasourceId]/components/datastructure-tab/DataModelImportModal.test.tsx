@@ -101,7 +101,7 @@ describe('DataModelImportModal', () => {
     expect(screen.getByRole('columnheader', { name: /tableHeaders.origin/ })).toBeInTheDocument()
     const [firstRow] = screen.getAllByRole('row').slice(1)
     expect(within(firstRow).getByTestId('datastructureTypeBadge')).toHaveTextContent('type.CUSTOM')
-    expect(within(firstRow).getByText('origin.INDIVIDUAL')).toBeInTheDocument()
+    expect(within(firstRow).getByText('-')).toBeInTheDocument()
 
     fireEvent.click(within(firstRow).getByTestId('expanderCell').querySelector('button')!)
 

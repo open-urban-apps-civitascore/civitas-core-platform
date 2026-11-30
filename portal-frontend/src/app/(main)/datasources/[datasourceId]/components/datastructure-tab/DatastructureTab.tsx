@@ -29,7 +29,6 @@ import {
   buildSessionFromVersion,
   getDatastructureVersionHref,
   getDatastructureVersionOrigin,
-  versionInfoOriginLabel,
 } from '@/utils/datastructures'
 
 import { DataModelImportModal } from './DataModelImportModal'
@@ -59,7 +58,6 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
   const t = useTranslations('datasources.dataModel.placeholder')
   const tRestricted = useTranslations('datasources.dataModel.restricted')
   const tDataModel = useTranslations('datasources.dataModel')
-  const tVersions = useTranslations('datastructureVersions')
   const tActions = useTranslations('common.actions')
   const { hasScopedPermission } = usePermissions()
 
@@ -272,7 +270,7 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
         version: activeVersionData.version,
         description: activeVersionData.description ?? '',
         status: activeVersionData.dataStructureVersionStatus,
-        origin: versionInfoOriginLabel(getDatastructureVersionOrigin(activeVersionData), tVersions),
+        origin: getDatastructureVersionOrigin(activeVersionData) ?? undefined,
         isInUse: activeVersionData.inUse ?? false,
         isInUseByReleased: activeVersionData.inUseByReleased ?? false,
       }

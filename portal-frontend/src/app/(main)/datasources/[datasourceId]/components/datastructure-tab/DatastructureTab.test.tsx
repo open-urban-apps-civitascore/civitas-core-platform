@@ -518,7 +518,7 @@ describe('DatastructureTab', () => {
     await waitFor(() => expect(screen.queryByText('noSelection')).not.toBeInTheDocument())
   })
 
-  it('shows no origin for an individual version in the version information', () => {
+  it('shows no origin in the version information for a version without one', () => {
     mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
     renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
 

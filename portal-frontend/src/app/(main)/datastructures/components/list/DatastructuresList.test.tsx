@@ -195,7 +195,7 @@ describe('DatastructuresList version deletion', () => {
     description: '',
     status: 'DRAFT',
     type: 'CUSTOM',
-    origin: { kind: 'INDIVIDUAL' },
+    origin: null,
     versionNumber: null,
     versions: [],
     inUse,

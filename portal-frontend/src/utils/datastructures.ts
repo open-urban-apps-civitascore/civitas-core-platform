@@ -20,7 +20,6 @@ import { SelectOption } from '@/types/common'
 import {
   Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
-  DATASTRUCTURE_VERSION_ORIGINS,
   DatastructureFormData,
   DatastructuresListData,
   DatastructureStatusType,
@@ -29,7 +28,6 @@ import {
   DatastructureVersionFormAvailableSchema,
   DatastructureVersionFormData,
   DatastructureVersionFormDraftSchema,
-  type DatastructureVersionOriginInfo,
   DatastructureVersionPutData,
   DatastructureVersionSummary,
 } from '@/types/datastructures'
@@ -223,21 +221,7 @@ export const getDatastructureVersionHref = (datastructureId: string, versionId: 
   return `/datastructures/${datastructureId}?${params.toString()}`
 }
 
-// Until the backend delivers the origin, every version is individual.
+// The name of the source a version comes from, e.g. a repository. Until the backend delivers it, no version has one.
 export const getDatastructureVersionOrigin = (
   _version: DatastructureVersionSummary | DatastructureVersion,
-): DatastructureVersionOriginInfo => ({ kind: DATASTRUCTURE_VERSION_ORIGINS.INDIVIDUAL })
-
-export const datastructureVersionOriginLabel = (
-  origin: DatastructureVersionOriginInfo,
-  tVersions: Translator<'datastructureVersions'>,
-): string => origin.name ?? tVersions(`origin.${origin.kind}`)
-
-// The info panel shows no origin for an individual version.
-export const versionInfoOriginLabel = (
-  origin: DatastructureVersionOriginInfo,
-  tVersions: Translator<'datastructureVersions'>,
-): string | undefined =>
-  origin.kind === DATASTRUCTURE_VERSION_ORIGINS.INDIVIDUAL
-    ? undefined
-    : datastructureVersionOriginLabel(origin, tVersions)
+): string | null => null

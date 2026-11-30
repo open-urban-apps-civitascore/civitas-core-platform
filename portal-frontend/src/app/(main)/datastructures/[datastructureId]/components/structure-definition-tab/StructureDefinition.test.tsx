@@ -552,7 +552,7 @@ describe('StructureDefinition', () => {
       expect(panel().getByRole('textbox')).toHaveValue('First')
     })
 
-    it('shows no origin for an individual version', async () => {
+    it('shows no origin for a version without one', async () => {
       renderStructureDefinition(releasedVersions())
       await showLoadedVersion()
 

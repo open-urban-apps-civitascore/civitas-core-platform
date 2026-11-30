@@ -11,7 +11,7 @@ import {
   DATASTRUCTURE_STATUS_TYPES,
   DatastructureVersionFormAvailableSchema,
 } from '@/types/datastructures'
-import { getDatastructureVersionOrigin, versionInfoOriginLabel } from '@/utils/datastructures'
+import { getDatastructureVersionOrigin } from '@/utils/datastructures'
 
 import type { DatastructureVersionActions } from '../../../hooks/useDatastructureVersionActions'
 import type { useDatastructureEditor } from '../../hooks/useDatastructureEditor'
@@ -28,7 +28,6 @@ interface StructureDefinitionProps {
 export const StructureDefinition = (props: StructureDefinitionProps) => {
   const { editor, datastructure, isPageReadOnly, canDelete, canRelease, versionActions } = props
   const tCommon = useTranslations('common')
-  const tVersions = useTranslations('datastructureVersions')
   const { sessionManager, isModelReadOnly, isStatusReadOnly, loadedVersions } = editor
   const { activeSessionId, sessions } = sessionManager
 
@@ -79,7 +78,7 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
       version: versionNumberOf(versionId),
       description,
       status,
-      origin: summary ? versionInfoOriginLabel(getDatastructureVersionOrigin(summary), tVersions) : undefined,
+      origin: (summary && getDatastructureVersionOrigin(summary)) ?? undefined,
       isInUse: summary?.inUse ?? false,
       isInUseByReleased: summary?.inUseByReleased ?? false,
       descriptionError: editor.getDescriptionError(versionId),

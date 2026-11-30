@@ -27,16 +27,13 @@ import { logicalUrnOf } from '@/utils/coreUrn'
 import {
   buildSessionFromVersion,
   buildValidatedVersionModel,
-  datastructureVersionOriginLabel,
   getDatastructureFieldOptions,
   getDatastructureVersionHref,
-  getDatastructureVersionOrigin,
   highestNumberedVersion,
   mapDatastructuresApiToListData,
   mapDatastructureVersionFormToApiData,
   parseDatastructureVersionFormData,
   sortVersionsDesc,
-  versionInfoOriginLabel,
   versionLabel,
   versionStatusChangeErrorMessage,
 } from './datastructures'
@@ -137,7 +134,7 @@ describe('mapDatastructuresApiToListData', () => {
       description: datastructure.description,
       status: null,
       type: 'CUSTOM',
-      origin: { kind: 'INDIVIDUAL' },
+      origin: null,
       versionNumber: '1.0',
       inUse: datastructure.inUse,
     })
@@ -153,7 +150,7 @@ describe('mapDatastructuresApiToListData', () => {
       name: datastructure.name,
       description: datastructure.description as string,
       type: 'CUSTOM',
-      origin: { kind: 'INDIVIDUAL' },
+      origin: null,
       status: null,
       versionNumber: expectedVersions[0].version,
       versionCountByStatus: { AVAILABLE: 0, DRAFT: 1 },
@@ -164,7 +161,7 @@ describe('mapDatastructuresApiToListData', () => {
           name: `Version ${expectedVersions[0].version}`,
           description: expectedVersions[0].description as string,
           type: null,
-          origin: { kind: 'INDIVIDUAL' },
+          origin: null,
           status: expectedVersions[0].dataStructureVersionStatus,
           versionNumber: expectedVersions[0].version,
           versions: [],
@@ -1030,26 +1027,6 @@ describe('versionStatusChangeErrorMessage', () => {
 describe('getDatastructureVersionHref', () => {
   it('opens the structure definition tab of the data structure with the version', () => {
     expect(getDatastructureVersionHref('ds-1', 'v-1')).toBe('/datastructures/ds-1?tab=structureDefinition&version=v-1')
-  })
-})
-
-describe('origin of a version', () => {
-  it('is individual until the backend delivers it', () => {
-    expect(getDatastructureVersionOrigin(createVersionSummary({ id: 'v1' }))).toEqual({ kind: 'INDIVIDUAL' })
-  })
-
-  const translate = ((key: string) => `translated ${key}`) as unknown as Parameters<
-    typeof datastructureVersionOriginLabel
-  >[1]
-
-  it('names the origin by its name, else by its kind', () => {
-    expect(datastructureVersionOriginLabel({ kind: 'INDIVIDUAL' }, translate)).toBe('translated origin.INDIVIDUAL')
-    expect(datastructureVersionOriginLabel({ kind: 'INDIVIDUAL', name: 'XPlanung' }, translate)).toBe('XPlanung')
-  })
-
-  it('gives the info panel no origin for an individual version', () => {
-    expect(versionInfoOriginLabel({ kind: 'INDIVIDUAL' }, translate)).toBeUndefined()
-    expect(versionInfoOriginLabel({ kind: 'INDIVIDUAL', name: 'XPlanung' }, translate)).toBeUndefined()
   })
 })
 

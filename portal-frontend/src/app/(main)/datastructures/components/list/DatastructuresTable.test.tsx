@@ -38,7 +38,7 @@ const mockDatastructures: DatastructuresListData[] = [
     description: 'Schema for customer data',
     status: null,
     type: 'CUSTOM',
-    origin: { kind: 'INDIVIDUAL' },
+    origin: null,
     versionNumber: '1.0.0',
     versions: [],
   },
@@ -48,7 +48,7 @@ const mockDatastructures: DatastructuresListData[] = [
     description: 'Schema for order data',
     status: null,
     type: 'STANDARD',
-    origin: null,
+    origin: 'Smart Data Models',
     versionNumber: null,
     versions: [],
   },
@@ -99,14 +99,15 @@ describe('DatastructuresTable', () => {
     expect(screen.getByRole('table')).toBeDefined()
   })
 
-  it('shows the type of a data structure, and its origin only when it has versions', () => {
+  it('shows the type of a data structure, and a dash for a missing origin', () => {
     renderTable()
 
     expect(screen.getByRole('columnheader', { name: /^Herkunft/ })).toBeInTheDocument()
     const [first, second] = screen.getAllByRole('row').slice(1)
     expect(within(first).getByTestId('datastructureTypeBadge')).toHaveTextContent(/^Individuell$/)
+    expect(within(first).getByText('-')).toBeInTheDocument()
     expect(within(second).getByTestId('datastructureTypeBadge')).toHaveTextContent(/^Standard$/)
-    expect(within(second).queryByText('Individuell')).not.toBeInTheDocument()
+    expect(within(second).getByText('Smart Data Models')).toBeInTheDocument()
   })
 
   it('shows the type badge on the data structure row only, not on its version rows', () => {

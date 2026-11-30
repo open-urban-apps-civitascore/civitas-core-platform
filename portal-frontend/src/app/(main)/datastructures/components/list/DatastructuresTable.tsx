@@ -24,7 +24,7 @@ import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructuresListData } from '@/types/datastructures'
 import { TableProps } from '@/types/table'
-import { datastructureVersionOriginLabel, getDatastructureVersionHref } from '@/utils/datastructures'
+import { getDatastructureVersionHref } from '@/utils/datastructures'
 import { resolveUpdater } from '@/utils/table'
 
 interface DatastructuresTableProps extends TableProps<DatastructuresListData> {
@@ -53,7 +53,6 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
   } = props
   const { hasScopedPermission } = usePermissions()
   const t = useTranslations('datastructures')
-  const tVersion = useTranslations('datastructureVersions')
   const tCommon = useTranslations('common')
   const columnHelper = createColumnHelper<DatastructuresListData>()
 
@@ -114,10 +113,7 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
     }),
     columnHelper.accessor('origin', {
       header: t('tableHeaders.origin'),
-      cell: info => {
-        const origin = info.getValue()
-        return origin ? datastructureVersionOriginLabel(origin, tVersion) : '-'
-      },
+      cell: info => info.getValue() ?? '-',
       meta: {
         style: {
           width: '10%',
