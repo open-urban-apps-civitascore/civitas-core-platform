@@ -2041,7 +2041,6 @@
   },
   "datastructureEditor": {
     "import": {
-      "title": "Import",
       "file": "Import diagram",
       "fromFile": "From file …",
       "standard": "Standard structure",

@@ -1,4 +1,6 @@
+import { Datasource } from '@/types/datasources'
 import { Datastructure, DatastructureStatusType, DatastructureVersionSummary } from '@/types/datastructures'
+import { HttpApiCallForm } from '@/types/httpApiCalls'
 
 // Key of the default tab when the Data source has no Data structure assigned yet.
 export const DEFAULT_TAB_KEY = '__default__'
@@ -13,12 +15,13 @@ interface BuildDatastructureVersionMetaInput {
   // The Data structures in use, with all their versions.
   datastructures: Datastructure[]
   defaultVersion?: DatastructureVersionMeta & { versionKey: string }
-  savedApiCallVersions: { dataStructureVersion: DatastructureVersionSummary }[]
+  savedDefaultVersion?: DatastructureVersionSummary | null
+  savedApiCallVersions: NonNullable<Datasource['apiCallDataStructureVersions']>
 }
 
-// Key: tab `versionKey`. Also covers versions that an API call names but the Data source has not saved yet.
+// Key: tab versionKey. Includes unsaved API-call versions.
 export const buildDatastructureVersionMeta = (input: BuildDatastructureVersionMetaInput) => {
-  const { datastructures, defaultVersion, savedApiCallVersions } = input
+  const { datastructures, defaultVersion, savedDefaultVersion, savedApiCallVersions } = input
   const meta = new Map<string, DatastructureVersionMeta>()
   const names = new Map(datastructures.map(datastructure => [datastructure.id, datastructure.name]))
   for (const datastructure of datastructures) {
@@ -30,19 +33,21 @@ export const buildDatastructureVersionMeta = (input: BuildDatastructureVersionMe
       })
     }
   }
-  if (defaultVersion) {
-    const listed = meta.get(defaultVersion.versionKey)
-    meta.set(defaultVersion.versionKey, {
-      name: defaultVersion.name ?? listed?.name,
-      version: defaultVersion.version ?? listed?.version,
-      status: defaultVersion.status ?? listed?.status,
+  const savedVersions = savedApiCallVersions.map(({ dataStructureVersion }) => dataStructureVersion)
+  if (savedDefaultVersion) savedVersions.unshift(savedDefaultVersion)
+  for (const savedVersion of savedVersions) {
+    meta.set(`${savedVersion.dataStructureId}/${savedVersion.id}`, {
+      name: names.get(savedVersion.dataStructureId),
+      version: savedVersion.version,
+      status: savedVersion.dataStructureVersionStatus,
     })
   }
-  for (const { dataStructureVersion } of savedApiCallVersions) {
-    meta.set(`${dataStructureVersion.dataStructureId}/${dataStructureVersion.id}`, {
-      name: names.get(dataStructureVersion.dataStructureId),
-      version: dataStructureVersion.version,
-      status: dataStructureVersion.dataStructureVersionStatus,
+  if (defaultVersion) {
+    const known = meta.get(defaultVersion.versionKey)
+    meta.set(defaultVersion.versionKey, {
+      name: defaultVersion.name ?? known?.name,
+      version: defaultVersion.version ?? known?.version,
+      status: defaultVersion.status ?? known?.status,
     })
   }
   return meta
@@ -58,14 +63,10 @@ export interface DatastructureTabInfo {
   apiCallIndexes: number[]
 }
 
-interface ApiCallVersion {
-  dataStructureVersionId?: string | null
-}
-
 interface BuildDatastructureTabsInput {
   defaultDatastructureId: string | null
   defaultVersionId: string | null
-  apiCalls: ApiCallVersion[]
+  apiCalls: Pick<HttpApiCallForm, 'dataStructureVersionId'>[]
   // Key: id of an API call's Data structure version. Value: id of its Data structure.
   apiCallDataStructureIds: ReadonlyMap<string, string>
 }
@@ -93,8 +94,7 @@ export const assignTabVersion = (
   if (versionId && datastructureId) actions.rememberDatastructure(versionId, datastructureId)
 }
 
-// One tab per distinct Data structure version: the Data source default first, then one for each
-// other version an API call uses. Deduplicated by version id.
+// One tab per distinct version, default first.
 export const buildDatastructureTabs = (input: BuildDatastructureTabsInput): DatastructureTabInfo[] => {
   const { defaultDatastructureId, defaultVersionId, apiCalls, apiCallDataStructureIds } = input
 

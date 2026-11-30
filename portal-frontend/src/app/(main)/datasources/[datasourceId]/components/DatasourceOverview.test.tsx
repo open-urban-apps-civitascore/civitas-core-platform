@@ -169,7 +169,7 @@ vi.mock('./datastructure-tab/DatastructureTab', () => ({
     isReadOnly: boolean
     isDatasourceReleased: boolean
     tabs: { versionKey: string }[]
-    versionMeta: Map<string, { name?: string }>
+    versionMeta: Map<string, { name?: string; version?: string | null; status?: string }>
   }) => (
     <div
       data-testid="datastructureTab"
@@ -177,6 +177,9 @@ vi.mock('./datastructure-tab/DatastructureTab', () => ({
       data-released={isDatasourceReleased}
       data-tab-keys={tabs.map(tab => tab.versionKey).join(',')}
       data-tab-names={tabs.map(tab => versionMeta.get(tab.versionKey)?.name ?? '').join(',')}
+      data-tab-versions={tabs
+        .map(tab => `${versionMeta.get(tab.versionKey)?.version}:${versionMeta.get(tab.versionKey)?.status}`)
+        .join(',')}
     />
   ),
 }))
@@ -337,6 +340,22 @@ describe('DatasourceOverview', () => {
       const tab = screen.getByTestId('datastructureTab')
       expect(tab).toHaveAttribute('data-tab-keys', 'ds-1/v-1,ds-2/v-2')
       expect(tab).toHaveAttribute('data-tab-names', 'Default DS,Other DS')
+    })
+
+    it('labels the default tab of a non-HTTP Data source with name, version and status', () => {
+      mockSelectedConnectorType = 'SQL'
+      vi.mocked(useGetDatastructures).mockReturnValue({
+        data: { data: [{ id: 'ds-1', name: 'Weather', dataStructureVersions: [] }] },
+      } as unknown as ReturnType<typeof useGetDatastructures>)
+
+      const sqlDatasource = { ...datasource, dataStructureVersion: summary('v-1', 'ds-1', '2', 'AVAILABLE') }
+      render(<DatasourceOverview datasource={sqlDatasource} initialAssignments={[]} />)
+      fireEvent.click(screen.getByTestId('tab-dataStructure'))
+
+      expect(useGetDatastructures).toHaveBeenCalledWith(expect.objectContaining({ isEnabled: true }))
+      const tab = screen.getByTestId('datastructureTab')
+      expect(tab).toHaveAttribute('data-tab-names', 'Weather')
+      expect(tab).toHaveAttribute('data-tab-versions', '2:AVAILABLE')
     })
   })
 
@@ -579,10 +598,10 @@ describe('DatasourceOverview', () => {
       expect(passedVersion).toBe(expectedVersion)
     })
 
-    it('does not load the data structure for an MQTT connector', () => {
+    it('loads the data structure for an MQTT connector, whose Data structure tab labels it too', () => {
       render(<DatasourceOverview datasource={withDatastructure} initialAssignments={[]} />)
 
-      expect(lastDatastructureQuery()?.isEnabled).toBe(false)
+      expect(lastDatastructureQuery()?.isEnabled).toBe(true)
     })
   })
 

@@ -25,13 +25,13 @@ export const DatastructureUsage = (props: DatastructureUsageProps) => {
   const tApiCalls = useTranslations('datasources.apiCallsTab')
 
   return (
-    <section className="flex flex-col gap-3 border-t p-4" data-testid="datastructureUsage">
+    <section className="flex flex-col gap-3 border-t p-4 first:border-t-0" data-testid="datastructureUsage">
       {apiCalls && (
         <>
-          <p className="flex items-center gap-2 text-sm font-semibold">
+          <h3 className="flex items-center gap-2 pr-6 text-sm font-semibold">
             <Link aria-hidden className="size-4 shrink-0" />
             {t('usedBy', { count: apiCalls.length })}
-          </p>
+          </h3>
           {apiCalls.length > 0 && (
             <ul className="flex flex-col gap-2">
               {apiCalls.map(apiCall => (

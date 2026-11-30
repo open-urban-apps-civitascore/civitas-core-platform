@@ -238,7 +238,7 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
 
   const { data: datastructuresResponse } = useGetDatastructures({
     params: datastructureIdsParam,
-    isEnabled: isHttpConnector && canReadDatastructures && datastructureIdsKey.length > 0,
+    isEnabled: canReadDatastructures && datastructureIdsKey.length > 0,
   })
 
   const datastructureNames = useMemo(() => {
@@ -255,8 +255,7 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
   const { data: selectedVersionResponse } = useGetDatastructureVersion({
     datastructureId: selectedDatastructureId ?? '',
     versionId: selectedDatastructureVersionId ?? '',
-    isEnabled:
-      isHttpConnector && canReadDatastructures && !!selectedDatastructureId && !!selectedDatastructureVersionId,
+    isEnabled: canReadDatastructures && !!selectedDatastructureId && !!selectedDatastructureVersionId,
   })
   const loadedVersion = selectedVersionResponse?.data
   const selectedDatastructureVersion =
@@ -290,10 +289,12 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
               status: defaultStatus,
             }
           : undefined,
+      savedDefaultVersion: datasource.dataStructureVersion,
       savedApiCallVersions: datasource.apiCallDataStructureVersions ?? [],
     })
   }, [
     datastructuresResponse,
+    datasource.dataStructureVersion,
     selectedDatastructureId,
     selectedDatastructureVersionId,
     selectedDatastructureName,

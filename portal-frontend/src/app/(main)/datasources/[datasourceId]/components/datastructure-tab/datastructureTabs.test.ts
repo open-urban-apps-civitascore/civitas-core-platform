@@ -204,9 +204,33 @@ describe('buildDatastructureVersionMeta', () => {
   it('takes version and status of a saved API-call assignment from the Data source', () => {
     const meta = buildDatastructureVersionMeta({
       datastructures: [datastructureWith('ds-2', 'Other DS', [versionSummary('v-2', 'ds-2', '1.0.0', 'DRAFT')])],
-      savedApiCallVersions: [{ dataStructureVersion: versionSummary('v-2', 'ds-2', '1.0.0', 'AVAILABLE') }],
+      savedApiCallVersions: [
+        { apiCallId: 'a-2', dataStructureVersion: versionSummary('v-2', 'ds-2', '1.0.0', 'AVAILABLE') },
+      ],
     })
 
     expect(meta.get('ds-2/v-2')).toEqual({ name: 'Other DS', version: '1.0.0', status: 'AVAILABLE' })
+  })
+
+  it('takes version and status of the saved default from the Data source when no Data structure is listed', () => {
+    const meta = buildDatastructureVersionMeta({
+      datastructures: [],
+      defaultVersion: { versionKey: 'ds-1/v-1', name: undefined, version: undefined, status: undefined },
+      savedDefaultVersion: versionSummary('v-1', 'ds-1', '2.0.0', 'AVAILABLE'),
+      savedApiCallVersions: [],
+    })
+
+    expect(meta.get('ds-1/v-1')).toEqual({ name: undefined, version: '2.0.0', status: 'AVAILABLE' })
+  })
+
+  it('ignores the saved default once another default version is picked', () => {
+    const meta = buildDatastructureVersionMeta({
+      datastructures: [],
+      defaultVersion: { versionKey: 'ds-9/v-9', name: undefined, version: undefined, status: undefined },
+      savedDefaultVersion: versionSummary('v-1', 'ds-1', '2.0.0', 'AVAILABLE'),
+      savedApiCallVersions: [],
+    })
+
+    expect(meta.get('ds-9/v-9')).toEqual({ name: undefined, version: undefined, status: undefined })
   })
 })

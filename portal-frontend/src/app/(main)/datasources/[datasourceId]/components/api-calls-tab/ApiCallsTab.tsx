@@ -1,6 +1,6 @@
 import { Globe, Plus } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { get, useFieldArray, UseFormReturn } from 'react-hook-form'
 
 import { ContentCard } from '@/components/content-card/ContentCard'
@@ -42,6 +42,18 @@ const API_TOKEN_NAME_PATH = 'configuration.authentication.name'
 const NO_COLLAPSED_SECTIONS: ReadonlySet<ApiCallSection> = new Set()
 
 const apiCallElementId = (fieldId: string) => `api-call-${fieldId}`
+
+// The nearest ancestor that scrolls. A container with overflow auto that grows with its content does not.
+const findScrollContainer = (element: HTMLElement) => {
+  let parent = element.parentElement
+  while (parent) {
+    const { overflowY } = getComputedStyle(parent)
+    const canScroll = overflowY === 'auto' || overflowY === 'scroll'
+    if (canScroll && parent.scrollHeight > parent.clientHeight) return parent
+    parent = parent.parentElement
+  }
+  return null
+}
 
 const shiftIndex = (index: number, removedIndex: number) => (index > removedIndex ? index - 1 : index)
 
@@ -140,16 +152,36 @@ export const ApiCallsTab = (props: ApiCallsTabProps) => {
 
   const handleClose = (index: number) => onEditingApiCallsChange(removeEntry(editingApiCalls, index))
 
+  // scrollIntoView would also shift the page layout, whose containers hide their overflow.
+  const scrollToApiCall = (fieldId: string) => {
+    const element = document.getElementById(apiCallElementId(fieldId))
+    const container = element && findScrollContainer(element)
+    if (!element || !container) return
+    const offset = element.getBoundingClientRect().top - container.getBoundingClientRect().top
+    container.scrollTo?.({ top: container.scrollTop + offset })
+  }
+
+  // A focused API call that scrolls into view once it shows open.
+  const pendingScroll = useRef<{ index: number; fieldId: string } | null>(null)
+
   useEffect(() => {
     if (focusApiCallIndex === null || focusApiCallIndex === undefined) return
     const field = fields[focusApiCallIndex]
-    if (field) {
-      if (!editingApiCalls.has(focusApiCallIndex)) handleEdit(focusApiCallIndex)
-      document.getElementById(apiCallElementId(field.id))?.scrollIntoView?.({ block: 'start' })
+    if (field && editingApiCalls.has(focusApiCallIndex)) {
+      scrollToApiCall(field.id)
+    } else if (field) {
+      pendingScroll.current = { index: focusApiCallIndex, fieldId: field.id }
+      handleEdit(focusApiCallIndex)
     }
     onApiCallFocused?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusApiCallIndex])
+
+  useEffect(() => {
+    if (!pendingScroll.current || !editingApiCalls.has(pendingScroll.current.index)) return
+    scrollToApiCall(pendingScroll.current.fieldId)
+    pendingScroll.current = null
+  }, [editingApiCalls])
 
   const handleCancel = (index: number) => {
     const snapshot = editingApiCalls.get(index)

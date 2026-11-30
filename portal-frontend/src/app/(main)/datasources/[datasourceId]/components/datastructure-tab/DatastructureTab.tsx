@@ -9,6 +9,7 @@ import { DatastructureEditor } from '@/components/datastructure-editor/Datastruc
 import { diagramReducer } from '@/components/datastructure-editor/services/diagramService'
 import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import type {
+  ActiveSessionState,
   DiagramSession,
   LoadedDiagramSession,
   UseMultiSessionReturn,
@@ -33,7 +34,7 @@ import {
 
 import { DataModelImportModal } from './DataModelImportModal'
 import { DatastructureTabInfo, DatastructureVersionMeta } from './datastructureTabs'
-import { DatastructureUsage } from './DatastructureUsage'
+import { ApiCallUsage, DatastructureUsage } from './DatastructureUsage'
 
 interface DatastructureTabProps {
   datasourceTitle: string
@@ -83,15 +84,34 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
     )
   const isActiveRestricted = !!activeTab?.versionId && !canReadActiveDatastructure
 
-  const { data: versionResponse } = useGetDatastructureVersion({
+  const isActiveVersionReadable = !!activeTab?.versionId && canReadActiveDatastructure
+  const {
+    data: versionResponse,
+    isError: hasActiveVersionError,
+    refetch: refetchActiveVersion,
+  } = useGetDatastructureVersion({
     datastructureId: activeTab?.datastructureId ?? '',
     versionId: activeTab?.versionId ?? '',
-    isEnabled: !!activeTab?.versionId && canReadActiveDatastructure,
+    isEnabled: isActiveVersionReadable,
   })
-  const activeVersionData = activeTab?.versionId && canReadActiveDatastructure ? (versionResponse?.data ?? null) : null
+  // The query keeps the previous version as placeholder while the next one loads.
+  const fetchedVersion = versionResponse?.data?.id === activeTab?.versionId ? versionResponse?.data : undefined
+  const activeVersionData = isActiveVersionReadable ? (fetchedVersion ?? null) : null
+
+  const getActiveSessionState = (): ActiveSessionState | undefined => {
+    if (!isActiveVersionReadable) return undefined
+    if (hasActiveVersionError) return 'error'
+    if (!activeVersionData) return 'loading'
+    return undefined
+  }
 
   const nameOf = (tab: DatastructureTabInfo) =>
     versionMeta.get(tab.versionKey)?.name ?? (tab.isDefault ? tDataModel('defaultTab') : tDataModel('unnamed'))
+
+  const accessibleNameOf = (tab: DatastructureTabInfo) => {
+    const version = versionMeta.get(tab.versionKey)?.version
+    return version ? `${nameOf(tab)} ${version}` : nameOf(tab)
+  }
 
   const labelOf = (tab: DatastructureTabInfo): ReactNode => {
     const meta = versionMeta.get(tab.versionKey)
@@ -111,11 +131,15 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeVersionData, activeTab?.versionKey])
 
-  // The active tab keeps its own diagram so read-only selection and inspection work.
-  const [activeDiagram, setActiveDiagram] = useState<DatastructureDiagram | null>(null)
-  useEffect(() => {
-    setActiveDiagram(baseActiveSession?.diagram ?? null)
-  }, [baseActiveSession])
+  // Selection state of the active diagram, bound to the session it was built from.
+  const [editedDiagram, setEditedDiagram] = useState<{
+    base: LoadedDiagramSession
+    diagram: DatastructureDiagram
+  } | null>(null)
+  const activeDiagram =
+    baseActiveSession && editedDiagram?.base === baseActiveSession
+      ? editedDiagram.diagram
+      : (baseActiveSession?.diagram ?? null)
 
   const activeSession = useMemo<LoadedDiagramSession | null>(() => {
     if (!baseActiveSession) return null
@@ -126,11 +150,11 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
     () =>
       tabs.map(tab => {
         if (tab.versionKey === activeTab?.versionKey && activeSession) {
-          return { ...activeSession, name: nameOf(tab), tabLabel: labelOf(tab) }
+          return { ...activeSession, name: accessibleNameOf(tab), tabLabel: labelOf(tab) }
         }
         return {
           id: tab.versionKey,
-          name: nameOf(tab),
+          name: accessibleNameOf(tab),
           tabLabel: labelOf(tab),
           isLoaded: false,
           isDirty: false,
@@ -148,11 +172,15 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
     const loadedActive = active?.isLoaded ? active : null
     const noop = () => undefined
     const updateActiveDiagram = (sessionId: string, diagram: DatastructureDiagram) => {
-      if (sessionId === activeTab?.versionKey) setActiveDiagram(diagram)
+      if (sessionId !== activeTab?.versionKey || !baseActiveSession) return
+      setEditedDiagram({ base: baseActiveSession, diagram })
     }
     const applyToActiveDiagram = (sessionId: string, action: Parameters<typeof diagramReducer>[1]) => {
       if (sessionId !== activeTab?.versionKey || !baseActiveSession) return
-      setActiveDiagram(current => diagramReducer(current ?? baseActiveSession.diagram, action))
+      setEditedDiagram(current => {
+        const diagram = current?.base === baseActiveSession ? current.diagram : baseActiveSession.diagram
+        return { base: baseActiveSession, diagram: diagramReducer(diagram, action) }
+      })
     }
     return {
       sessions,
@@ -217,14 +245,17 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
       </>
     ) : undefined
 
-  const usedByApiCalls =
+  const usedByApiCalls: ApiCallUsage[] | undefined =
     apiCalls && activeTab
-      ? activeTab.apiCallIndexes.map(index => ({
-          index,
-          name: apiCalls[index]?.name ?? '',
-          method: apiCalls[index]?.method ?? HTTP_METHODS.GET,
-          pathWithQuery: formatPathWithQuery(apiCalls[index]?.path ?? '', apiCalls[index]?.queryParameters ?? []),
-        }))
+      ? activeTab.apiCallIndexes.map(index => {
+          const apiCall = apiCalls[index]
+          return {
+            index,
+            name: apiCall?.name ?? '',
+            method: apiCall?.method ?? HTTP_METHODS.GET,
+            pathWithQuery: formatPathWithQuery(apiCall?.path ?? '', apiCall?.queryParameters ?? []),
+          }
+        })
       : undefined
   const versionHref =
     activeTab?.datastructureId && activeTab.versionId && canReadActiveDatastructure
@@ -287,6 +318,8 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
         modelSessionManager={sessionManager}
         isMultiSessionMode={true}
         placeHolder={isActiveRestricted ? RestrictedPlaceholder : DatastructureCanvasPlaceholder}
+        activeSessionState={getActiveSessionState()}
+        onRetry={() => void refetchActiveVersion()}
         versionInfoSectionProps={versionInfoSectionProps}
         hasBottomBar={false}
         toolbarActions={toolbarActions}

@@ -2028,7 +2028,6 @@
   },
   "datastructureEditor": {
     "import": {
-      "title": "Importieren",
       "file": "Diagramm importieren",
       "fromFile": "Aus Datei …",
       "standard": "Standardstruktur",

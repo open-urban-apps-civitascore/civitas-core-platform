@@ -225,7 +225,7 @@ describe('DatastructureTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'remove' }))
     expect(onAssignVersion).toHaveBeenCalledWith(defaultTab, null, null)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Other DS' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Other DS 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'remove' }))
     expect(onAssignVersion).toHaveBeenCalledWith(apiTab, null, null)
   })
@@ -381,9 +381,56 @@ describe('DatastructureTab', () => {
 
     const group = screen.getByRole('group', { name: 'versionTabs' })
     const tabButtons = within(group).getAllByRole('button')
-    expect(tabButtons[0]).toHaveAttribute('aria-label', 'Default DS')
-    expect(tabButtons[1]).toHaveAttribute('aria-label', 'Other DS')
+    expect(tabButtons[0]).toHaveAttribute('aria-label', 'Default DS 2')
+    expect(tabButtons[1]).toHaveAttribute('aria-label', 'Other DS 1')
     expect(tabButtons[0]).toHaveAttribute('aria-current', 'true')
+  })
+
+  it('tells two versions of the same Data structure apart by their accessible name', () => {
+    const tabs: DatastructureTabInfo[] = [
+      defaultTab,
+      {
+        versionKey: 'datastructure-1/version-2',
+        datastructureId: 'datastructure-1',
+        versionId: 'version-2',
+        isDefault: false,
+        apiCallIndexes: [0],
+      },
+    ]
+    const versionMeta = new Map<string, DatastructureVersionMeta>([
+      [DEFAULT_KEY, { name: 'Weather', version: '1' }],
+      ['datastructure-1/version-2', { name: 'Weather', version: '2' }],
+    ])
+    renderComponent({ ...defaultProps, tabs, versionMeta })
+
+    const tabButtons = within(screen.getByRole('group', { name: 'versionTabs' })).getAllByRole('button')
+    expect(tabButtons[0]).toHaveAttribute('aria-label', 'Weather 1')
+    expect(tabButtons[1]).toHaveAttribute('aria-label', 'Weather 2')
+  })
+
+  it('shows a loading state instead of the placeholder while the version loads', () => {
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
+
+    expect(screen.getByText('loading')).toBeInTheDocument()
+    expect(screen.queryByText('noDatastructures')).not.toBeInTheDocument()
+  })
+
+  it('shows a loading state while the previous version is still the placeholder data', () => {
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: { ...mockVersion, id: 'other-version' } } })
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
+
+    expect(screen.getByText('loading')).toBeInTheDocument()
+    expect(screen.queryByTestId('versionInfoSection')).not.toBeInTheDocument()
+  })
+
+  it('offers a retry when the version fails to load', () => {
+    const refetch = vi.fn()
+    mockUseGetDatastructureVersion.mockReturnValue({ data: undefined, isError: true, refetch })
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
+
+    expect(screen.getByText('errors.loadingError')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'activeSession.retry' }))
+    expect(refetch).toHaveBeenCalled()
   })
 
   it('switches the active version when clicking another tab', () => {
@@ -398,7 +445,7 @@ describe('DatastructureTab', () => {
     ])
     renderComponent({ ...defaultProps, tabs, versionMeta })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Other DS' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Other DS 1' }))
 
     expect(mockUseGetDatastructureVersion).toHaveBeenLastCalledWith(
       expect.objectContaining({ datastructureId: 'ds-2', versionId: 'v-2', isEnabled: true }),
