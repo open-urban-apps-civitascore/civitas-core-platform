@@ -47,5 +47,7 @@ export const useExpectedVersionNumbers = (input: UseExpectedVersionNumbersInput)
     }
   }, [expectedNumberById, savedVersionNumbers])
 
-  return { expectedNumberById, nextVersionNumbers }
+  const isFirstVersion = savedVersionNumbers.length === 0 && newVersionIncrements.length === 0
+
+  return { expectedNumberById, nextVersionNumbers, isFirstVersion }
 }

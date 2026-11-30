@@ -36,10 +36,11 @@ const renderNumbers = (
   newVersionIncrements: NewVersionIncrement[],
   loadedVersions: Record<string, DatastructureVersion> = {},
   pendingServerIds = new Set<string>(),
+  sortedVersions = savedVersions,
 ) =>
   renderHook(() =>
     useExpectedVersionNumbers({
-      sortedVersions: savedVersions,
+      sortedVersions,
       loadedVersions,
       pendingServerIds,
       newVersionIncrements,
@@ -77,5 +78,30 @@ describe('useExpectedVersionNumbers', () => {
     )
 
     expect(expectedNumberById.get('new-1')).toBe('2.2.0')
+  })
+
+  describe('isFirstVersion', () => {
+    it('is true without a saved, created or new version', () => {
+      expect(renderNumbers([], {}, new Set(), []).isFirstVersion).toBe(true)
+    })
+
+    it('is false with a saved version', () => {
+      expect(renderNumbers([]).isFirstVersion).toBe(false)
+    })
+
+    it('is false with a new tab', () => {
+      expect(renderNumbers([{ id: 'new-1', versionIncrement: 'MAJOR' }], {}, new Set(), []).isFirstVersion).toBe(false)
+    })
+
+    it('is false with a created version that the version list does not contain yet', () => {
+      const { isFirstVersion } = renderNumbers(
+        [],
+        { 'server-1': createdVersionOf('server-1', '1.0.0') },
+        new Set(['server-1']),
+        [],
+      )
+
+      expect(isFirstVersion).toBe(false)
+    })
   })
 })

@@ -327,7 +327,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     [clearMissingDescription, findLoadedSession, isSaveInProgress, summaryById, updateMetadata],
   )
 
-  const { expectedNumberById, nextVersionNumbers } = useExpectedVersionNumbers({
+  const { expectedNumberById, nextVersionNumbers, isFirstVersion } = useExpectedVersionNumbers({
     sortedVersions,
     loadedVersions,
     pendingServerIds,
@@ -665,6 +665,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     sessionManager,
     canStartEmpty,
     nextVersionNumbers,
+    isFirstVersion,
     isStandardVersion,
     selectVersion: switchToSession,
     isActiveSessionReady,

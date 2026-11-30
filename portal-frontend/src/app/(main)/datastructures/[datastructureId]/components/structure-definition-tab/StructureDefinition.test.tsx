@@ -177,6 +177,20 @@ const startEmptyVersionInModal = async () => {
   await userEvent.click(within(await screen.findByTestId('versionSelectionModal')).getByTestId('confirmButton'))
 }
 
+const expectModalNumbers = async (major: string, minor: string) => {
+  const modal = await screen.findByTestId('versionSelectionModal')
+  expect(
+    within(modal)
+      .getByRole('radio', { name: /^major/ })
+      .closest('label'),
+  ).toHaveTextContent(major)
+  expect(
+    within(modal)
+      .getByRole('radio', { name: /^minor/ })
+      .closest('label'),
+  ).toHaveTextContent(minor)
+}
+
 const newVersionIds = () =>
   latestEditor.sessionManager.sessions.filter(session => latestEditor.isNewVersion(session.id)).map(({ id }) => id)
 
@@ -284,18 +298,8 @@ describe('StructureDefinition', () => {
 
       await clickStartEmpty()
 
-      const modal = await screen.findByTestId('versionSelectionModal')
-      expect(within(modal).getByText('newVersion.startEmpty')).toBeInTheDocument()
-      expect(
-        within(modal)
-          .getByRole('radio', { name: /^major/ })
-          .closest('label'),
-      ).toHaveTextContent('3.0.0')
-      expect(
-        within(modal)
-          .getByRole('radio', { name: /^minor/ })
-          .closest('label'),
-      ).toHaveTextContent('2.1.0')
+      await expectModalNumbers('3.0.0', '2.1.0')
+      expect(within(screen.getByTestId('versionSelectionModal')).getByText('newVersion.startEmpty')).toBeInTheDocument()
       expect(newVersionIds()).toEqual([])
     })
 
@@ -344,16 +348,58 @@ describe('StructureDefinition', () => {
       expect(latestEditor.sessionManager.activeSessionId).toBe('v1')
     })
 
-    it('starts a tab without the modal and saves it as the next major when no version is saved', async () => {
+    it('starts the first tab without the modal and saves it as the next major when no version is saved', async () => {
       renderStructureDefinition(datastructureOf([]))
 
       await clickStartEmpty()
+
+      expect(screen.queryByTestId('versionSelectionModal')).not.toBeInTheDocument()
+      expect(newVersionIds()).toHaveLength(1)
+      await saveActiveVersion()
+      expectCreatedWith('MAJOR')
+    })
+
+    it('opens the modal for a second tab when no version is saved', async () => {
+      renderStructureDefinition(datastructureOf([]))
+      await clickStartEmpty()
+
+      await clickStartEmpty()
+
+      await expectModalNumbers('2.0.0', '1.1.0')
+      expect(newVersionIds()).toHaveLength(1)
+    })
+
+    it('opens the modal after the first save before the version list contains the created version', async () => {
+      renderStructureDefinition(datastructureOf([]))
+      await clickStartEmpty()
+      await saveActiveVersion()
+
+      await clickStartEmpty()
+
+      await expectModalNumbers('2.0.0', '1.1.0')
+    })
+
+    it.each([
+      {
+        action: 'the only new tab is discarded',
+        removeNewTabs: async () => {
+          await openTabMenu(draftLabel('1.0.0'))
+          await userEvent.click(await screen.findByText('tabMenu.discardTitle'))
+          act(() => lastDeletionRequest().deleteLocally())
+        },
+      },
+      { action: 'all versions are reset', removeNewTabs: async () => act(() => latestEditor.resetAllVersions()) },
+    ])('starts a tab without the modal again after $action', async ({ removeNewTabs }) => {
+      renderStructureDefinition(datastructureOf([]))
+      await clickStartEmpty()
+      await removeNewTabs()
+      await waitFor(() => expect(newVersionIds()).toEqual([]))
+
       await clickStartEmpty()
 
       expect(screen.queryByTestId('versionSelectionModal')).not.toBeInTheDocument()
-      expect(newVersionIds()).toHaveLength(2)
-      await saveActiveVersion()
-      expectCreatedWith('MAJOR')
+      expect(await screen.findByText(draftLabel('1.0.0'))).toBeInTheDocument()
+      expect(newVersionIds()).toHaveLength(1)
     })
 
     it.each([

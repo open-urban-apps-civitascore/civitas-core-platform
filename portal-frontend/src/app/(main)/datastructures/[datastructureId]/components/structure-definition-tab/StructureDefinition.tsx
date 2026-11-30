@@ -42,7 +42,7 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
     summaryOf(versionId)?.version ?? loadedVersions[versionId]?.version ?? null
 
   const handleStartEmptyVersion = () => {
-    if (datastructure.dataStructureVersions.length === 0) {
+    if (editor.isFirstVersion) {
       editor.startEmptyVersion(VERSION_INCREMENTS.MAJOR)
       return
     }
