@@ -25,10 +25,14 @@ export const DatastructureUsage = (props: DatastructureUsageProps) => {
   const tApiCalls = useTranslations('datasources.apiCallsTab')
 
   return (
-    <section className="flex flex-col gap-3 border-t p-4 first:border-t-0" data-testid="datastructureUsage">
+    // As first section of the panel, its first item keeps clear of the collapse button.
+    <section
+      className="flex flex-col gap-3 border-t p-4 first:border-t-0 [&:first-child>:first-child]:mr-6"
+      data-testid="datastructureUsage"
+    >
       {apiCalls && (
         <>
-          <h3 className="flex items-center gap-2 pr-6 text-sm font-semibold">
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
             <Link aria-hidden className="size-4 shrink-0" />
             {t('usedBy', { count: apiCalls.length })}
           </h3>

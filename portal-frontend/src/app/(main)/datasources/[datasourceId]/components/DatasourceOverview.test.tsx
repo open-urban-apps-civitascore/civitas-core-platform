@@ -159,30 +159,38 @@ vi.mock('./access-management/AccessManagementTab', () => ({
   ),
 }))
 
-vi.mock('./datastructure-tab/DatastructureTab', () => ({
-  DatastructureTab: ({
-    isReadOnly,
-    isDatasourceReleased,
-    tabs,
-    versionMeta,
-  }: {
-    isReadOnly: boolean
-    isDatasourceReleased: boolean
-    tabs: { versionKey: string }[]
-    versionMeta: Map<string, { name?: string; version?: string | null; status?: string }>
-  }) => (
-    <div
-      data-testid="datastructureTab"
-      data-readonly={isReadOnly}
-      data-released={isDatasourceReleased}
-      data-tab-keys={tabs.map(tab => tab.versionKey).join(',')}
-      data-tab-names={tabs.map(tab => versionMeta.get(tab.versionKey)?.name ?? '').join(',')}
-      data-tab-versions={tabs
-        .map(tab => `${versionMeta.get(tab.versionKey)?.version}:${versionMeta.get(tab.versionKey)?.status}`)
-        .join(',')}
-    />
-  ),
-}))
+vi.mock('./datastructure-tab/DatastructureTab', () => {
+  const joinOverTabs = (tabs: { versionKey: string }[], valueOf: (versionKey: string) => string) => {
+    const values: string[] = []
+    for (const tab of tabs) values.push(valueOf(tab.versionKey))
+    return values.join(',')
+  }
+  return {
+    DatastructureTab: ({
+      isReadOnly,
+      isDatasourceReleased,
+      tabs,
+      versionMeta,
+    }: {
+      isReadOnly: boolean
+      isDatasourceReleased: boolean
+      tabs: { versionKey: string }[]
+      versionMeta: Map<string, { name?: string; version?: string | null; status?: string }>
+    }) => (
+      <div
+        data-testid="datastructureTab"
+        data-readonly={isReadOnly}
+        data-released={isDatasourceReleased}
+        data-tab-keys={joinOverTabs(tabs, versionKey => versionKey)}
+        data-tab-names={joinOverTabs(tabs, versionKey => versionMeta.get(versionKey)?.name ?? '')}
+        data-tab-versions={joinOverTabs(
+          tabs,
+          versionKey => `${versionMeta.get(versionKey)?.version}:${versionMeta.get(versionKey)?.status}`,
+        )}
+      />
+    ),
+  }
+})
 
 vi.mock('./datapools-tab/DatapoolsTab', () => ({
   DatapoolsTab: ({ isReadOnly }: { isReadOnly: boolean }) => (
@@ -598,10 +606,15 @@ describe('DatasourceOverview', () => {
       expect(passedVersion).toBe(expectedVersion)
     })
 
-    it('loads the data structure for an MQTT connector, whose Data structure tab labels it too', () => {
+    it('loads the data structure and its default version for an MQTT connector', () => {
       render(<DatasourceOverview datasource={withDatastructure} initialAssignments={[]} />)
 
       expect(lastDatastructureQuery()?.isEnabled).toBe(true)
+      expect(vi.mocked(useGetDatastructureVersion).mock.lastCall?.[0]).toMatchObject({
+        datastructureId: 'structure-1',
+        versionId: 'version-1',
+        isEnabled: true,
+      })
     })
   })
 
