@@ -136,7 +136,7 @@ public abstract class BaseKeycloakIntegrationTest {
 
   protected <T> ResponseEntity<T> send(
       String uri, HttpMethod method, HttpEntity<?> request, Class<T> type) {
-    return toResponseEntity(prepare(client.method(method).uri(uri), request).returnResult(type));
+    return send(uri, method, request, ParameterizedTypeReference.<T>forType(type));
   }
 
   protected <T> ResponseEntity<T> send(
@@ -146,8 +146,7 @@ public abstract class BaseKeycloakIntegrationTest {
 
   protected <T> ResponseEntity<T> send(
       URI uri, HttpMethod method, HttpEntity<?> request, Class<T> type) {
-    return toResponseEntity(
-        prepare(client.method(method).uri(onServer(uri)), request).returnResult(type));
+    return send(uri, method, request, ParameterizedTypeReference.<T>forType(type));
   }
 
   protected <T> ResponseEntity<T> send(
