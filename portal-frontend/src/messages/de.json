@@ -1441,10 +1441,9 @@
       "availableInfo": "Diese Datenquelle hat den Status \"Verfügbar\". Um die Datenstruktur zu ändern, setzen Sie den Status zuerst auf \"Entwurf\".",
       "defaultTab": "Datenstruktur der Datenquelle",
       "unnamed": "Unbenannt",
-      "import": "Datenstruktur importieren",
-      "remove": "Datenstruktur entfernen",
       "usedBy": "{count, plural, =0 {Von keinem API-Aufruf genutzt} one {Genutzt von # API-Aufruf} other {Genutzt von # API-Aufrufen}}",
-      "showDataStructure": "Datenstruktur anzeigen"
+      "showDataStructure": "Datenstruktur anzeigen",
+      "defaultHint": "Basisstruktur der Datenquelle"
     },
     "accessManagementTab": {
       "infoBoxes": {
@@ -2118,7 +2117,7 @@
       "descriptionPlaceholder": "Wozu dient diese Version?",
       "status": "Status",
       "inUse": "In Verwendung",
-      "inUseByReleased": "In Verwendung durch eine freigegebene Version",
+      "inUseByReleased": "In Verwendung durch ein freigegebenes Element",
       "notInUse": "Nicht in Verwendung",
       "origin": "Herkunft"
     },

@@ -12,15 +12,24 @@ interface SidePanelProps {
   expandLabel: string
   /** Opens a collapsed panel each time it changes to a value, e.g. the id of a selected relation. */
   openRequestKey?: string | null
+  isInitiallyCollapsed?: boolean
   className?: string
   children: ReactNode
 }
 
 // Collapsible frame beside the canvas. A toggle fits the view of the canvas again.
 export const SidePanel = (props: SidePanelProps) => {
-  const { side, collapseLabel, expandLabel, openRequestKey = null, className, children } = props
+  const {
+    side,
+    collapseLabel,
+    expandLabel,
+    openRequestKey = null,
+    isInitiallyCollapsed = false,
+    className,
+    children,
+  } = props
   const { fitView } = useReactFlow()
-  const [isCollapsed, setIsCollapsed] = useState(false)
+  const [isCollapsed, setIsCollapsed] = useState(isInitiallyCollapsed)
   const CollapseIcon = side === 'left' ? ChevronLeft : ChevronRight
   const ExpandIcon = side === 'left' ? ChevronRight : ChevronLeft
   const borderClassName = side === 'left' ? 'border-r' : 'border-l'

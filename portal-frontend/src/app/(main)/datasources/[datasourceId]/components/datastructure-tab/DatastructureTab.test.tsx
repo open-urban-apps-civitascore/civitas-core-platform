@@ -445,6 +445,18 @@ describe('DatastructureTab', () => {
     expect(screen.queryByText('Sensor')).not.toBeInTheDocument()
   })
 
+  it('starts with the properties panel and the elements collapsed', () => {
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
+
+    expect(screen.getByRole('button', { name: 'expandProperties' })).toBeInTheDocument()
+    expect(screen.queryByText('noSelection')).not.toBeInTheDocument()
+    expect(within(screen.getByTestId('elementsAndReferencesSection')).getByRole('button')).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+  })
+
   it('shows the clicked node in the property inspector in read-only mode', async () => {
     const version: DatastructureVersion = {
       ...mockVersion,
@@ -453,6 +465,7 @@ describe('DatastructureTab', () => {
     mockUseGetDatastructureVersion.mockReturnValue({ data: { data: version } })
     renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
 
+    fireEvent.click(screen.getByRole('button', { name: 'expandProperties' }))
     expect(screen.getByText('noSelection')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Sensor'))
 
@@ -478,12 +491,32 @@ describe('DatastructureTab', () => {
     [{ inUse: true, inUseByReleased: false }, 'inUse', 'readOnlyNotice.inUse'],
     [{ inUse: true, inUseByReleased: true }, 'inUseByReleased', 'readOnlyNotice.inUse'],
     [{}, 'notInUse', 'readOnlyNotice.available'],
-  ])('shows the usage of the assigned version %o', (usage, usageLabel, notice) => {
+  ])('shows the usage of the assigned version %o without a read-only notice', (usage, usageLabel, notice) => {
     mockUseGetDatastructureVersion.mockReturnValue({ data: { data: { ...mockVersion, ...usage } } })
     renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
 
     expect(within(screen.getByTestId('versionInfoSection')).getByRole('img', { name: usageLabel })).toBeInTheDocument()
-    expect(screen.getByText(notice)).toBeInTheDocument()
+    expect(screen.queryByText(notice)).not.toBeInTheDocument()
+  })
+
+  it('names the base structure in the toolbar on the default tab of an HTTP data source only', () => {
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    const versionMeta = new Map<string, DatastructureVersionMeta>([
+      [DEFAULT_KEY, { name: 'Default DS' }],
+      ['ds-2/v-2', { name: 'Other DS' }],
+    ])
+    renderComponent({
+      ...defaultProps,
+      tabs: [defaultTab, apiCallTab],
+      versionMeta,
+      apiCalls: [apiCallNamed('Archive', '/archive'), apiCallNamed('Forecast', '/forecast')],
+    })
+
+    expect(within(screen.getByTestId('toolbar')).getByText('defaultHint')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Other DS' }))
+
+    expect(screen.queryByText('defaultHint')).not.toBeInTheDocument()
   })
 
   it('shows "Draft" when the assigned version has no number', () => {

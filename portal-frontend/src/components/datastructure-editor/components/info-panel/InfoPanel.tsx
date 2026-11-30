@@ -11,13 +11,20 @@ interface InfoPanelProps {
   versionInfoSectionProps?: VersionInfoSectionProps
   // Rendered below the version information.
   customElement?: ReactNode
+  isElementsSectionInitiallyCollapsed?: boolean
   // The elements are known only once the content of the active version is loaded.
   isActiveSessionLoaded: boolean
   className?: string
 }
 
 export const InfoPanel = (props: InfoPanelProps) => {
-  const { versionInfoSectionProps, customElement, isActiveSessionLoaded, className } = props
+  const {
+    versionInfoSectionProps,
+    customElement,
+    isElementsSectionInitiallyCollapsed,
+    isActiveSessionLoaded,
+    className,
+  } = props
   const t = useTranslations('datastructureEditor.sidePanel')
 
   return (
@@ -26,7 +33,9 @@ export const InfoPanel = (props: InfoPanelProps) => {
       <div className="flex min-h-full flex-col">
         {versionInfoSectionProps && <VersionInfoSection {...versionInfoSectionProps} />}
         {customElement}
-        {isActiveSessionLoaded && <ElementsAndReferencesSection />}
+        {isActiveSessionLoaded && (
+          <ElementsAndReferencesSection isInitiallyCollapsed={isElementsSectionInitiallyCollapsed} />
+        )}
       </div>
     </SidePanel>
   )

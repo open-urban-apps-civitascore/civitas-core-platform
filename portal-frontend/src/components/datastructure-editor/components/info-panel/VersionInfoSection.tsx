@@ -97,6 +97,7 @@ export const VersionInfoSection = (props: VersionInfoSectionProps) => {
         </Label>
         <Textarea
           id="version-info-description"
+          className="h-16 resize-none field-sizing-fixed"
           value={description}
           maxLength={MAX_DESCRIPTION_LENGTH}
           placeholder={t('descriptionPlaceholder')}

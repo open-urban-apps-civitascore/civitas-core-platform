@@ -55,6 +55,8 @@ interface MultiSessionLayoutProps {
   toolbarActions?: ReactNode
   // Shown in the left info panel below the version information.
   infoPanelCustomElement?: ReactNode
+  isPropertiesPanelInitiallyCollapsed?: boolean
+  isElementsSectionInitiallyCollapsed?: boolean
   dataStructureName?: string
   versionName?: string | null
   getVersionName?: (sessionId: string) => string | null
@@ -90,6 +92,8 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     placeHolder,
     toolbarActions,
     infoPanelCustomElement,
+    isPropertiesPanelInitiallyCollapsed,
+    isElementsSectionInitiallyCollapsed,
     dataStructureName,
     versionName,
     getVersionName,
@@ -340,6 +344,7 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
                       <InfoPanel
                         versionInfoSectionProps={versionInfoSectionProps}
                         customElement={infoPanelCustomElement}
+                        isElementsSectionInitiallyCollapsed={isElementsSectionInitiallyCollapsed}
                         isActiveSessionLoaded={isActiveSessionLoaded}
                         className="flex-shrink-0"
                       />
@@ -377,7 +382,11 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
                     </div>
 
                     {shouldShowCanvas && !activeSessionState && !isEmptyStateShown && (
-                      <PropertyInspector className="flex-shrink-0" readOnlyReason={readOnlyReason} />
+                      <PropertyInspector
+                        className="flex-shrink-0"
+                        readOnlyReason={readOnlyReason}
+                        isInitiallyCollapsed={isPropertiesPanelInitiallyCollapsed}
+                      />
                     )}
                   </div>
                 </div>

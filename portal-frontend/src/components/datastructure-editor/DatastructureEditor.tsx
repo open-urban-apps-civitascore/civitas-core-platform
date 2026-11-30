@@ -19,6 +19,8 @@ interface DatastructureEditorProps {
   placeHolder?: JSX.Element
   toolbarActions?: ReactNode
   infoPanelCustomElement?: ReactNode
+  isPropertiesPanelInitiallyCollapsed?: boolean
+  isElementsSectionInitiallyCollapsed?: boolean
   dataStructureName?: string
   versionName?: string | null
   getVersionName?: (sessionId: string) => string | null
@@ -46,6 +48,8 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
     placeHolder,
     toolbarActions,
     infoPanelCustomElement,
+    isPropertiesPanelInitiallyCollapsed,
+    isElementsSectionInitiallyCollapsed,
     dataStructureName,
     versionName,
     getVersionName,
@@ -74,6 +78,8 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
             placeHolder={placeHolder}
             toolbarActions={toolbarActions}
             infoPanelCustomElement={infoPanelCustomElement}
+            isPropertiesPanelInitiallyCollapsed={isPropertiesPanelInitiallyCollapsed}
+            isElementsSectionInitiallyCollapsed={isElementsSectionInitiallyCollapsed}
             dataStructureName={dataStructureName}
             versionName={versionName}
             getVersionName={getVersionName}

@@ -66,6 +66,7 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
   const tRestricted = useTranslations('datasources.dataModel.restricted')
   const tDataModel = useTranslations('datasources.dataModel')
   const tVersions = useTranslations('datastructureVersions')
+  const tActions = useTranslations('common.actions')
   const { hasScopedPermission } = usePermissions()
 
   const canImport = !isDatasourceInUseByReleased && !isDatasourceReleased && !isReadOnly
@@ -200,20 +201,28 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
 
   const hasRemovableVersion = !!activeTab?.versionId
 
-  const toolbarActions = canImport ? (
-    <>
-      {hasRemovableVersion && (
-        <Button type="button" variant="ghost" size="sm" onClick={handleRemove}>
-          <Trash2 />
-          {tDataModel('remove')}
-        </Button>
-      )}
-      <Button type="button" variant="outline" size="sm" onClick={handleImportFromDatastructure}>
-        <Upload />
-        {tDataModel('import')}
-      </Button>
-    </>
-  ) : undefined
+  const isBaseStructureTab = !!apiCalls && !!activeTab?.isDefault
+
+  const toolbarActions =
+    isBaseStructureTab || canImport ? (
+      <>
+        {isBaseStructureTab && (
+          <span className="mr-auto text-sm font-semibold text-foreground">{tDataModel('defaultHint')}</span>
+        )}
+        {canImport && hasRemovableVersion && (
+          <Button type="button" variant="ghost" size="sm" onClick={handleRemove}>
+            <Trash2 />
+            {tActions('remove')}
+          </Button>
+        )}
+        {canImport && (
+          <Button type="button" variant="outline" size="sm" onClick={handleImportFromDatastructure}>
+            <Upload />
+            {tActions('import')}
+          </Button>
+        )}
+      </>
+    ) : undefined
 
   const usedByApiCalls =
     apiCalls && activeTab
@@ -286,10 +295,11 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
         isMultiSessionMode={true}
         placeHolder={isActiveRestricted ? RestrictedPlaceholder : DatastructureCanvasPlaceholder}
         versionInfoSectionProps={versionInfoSectionProps}
-        savedStatus={activeVersionData?.dataStructureVersionStatus}
         hasBottomBar={false}
         toolbarActions={toolbarActions}
         infoPanelCustomElement={infoPanelCustomElement}
+        isPropertiesPanelInitiallyCollapsed={true}
+        isElementsSectionInitiallyCollapsed={true}
       />
       <DataModelImportModal
         datasourceTitle={datasourceTitle}
