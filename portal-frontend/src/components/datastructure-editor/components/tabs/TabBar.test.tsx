@@ -68,6 +68,15 @@ describe('TabBar', () => {
     expect(screen.getByText('Version 1.0.0')).toBeInTheDocument()
   })
 
+  it('shows the tabLabel instead of the name when it is set and keeps the name as the accessible label', () => {
+    renderTabBar({
+      sessions: [createMockSession({ name: 'Version 1.0.0', tabLabel: <span>Rich label</span> })],
+    })
+
+    expect(screen.getByText('Rich label')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Version 1.0.0' })).toBeInTheDocument()
+  })
+
   it('displays dirty indicator bullet when session is dirty', () => {
     renderTabBar({ sessions: [createMockSession({ name: 'SchoolModel', isDirty: true })] })
 

@@ -1451,7 +1451,9 @@
         "title": "Import Data Model",
         "to": "into {name}"
       },
-      "availableInfo": "This Data source has the status \"Available\". To change the Data structure, set it to \"Draft\" first."
+      "availableInfo": "This Data source has the status \"Available\". To change the Data structure, set it to \"Draft\" first.",
+      "defaultTab": "Default data structure",
+      "unnamed": "Unnamed"
     },
     "accessManagementTab": {
       "infoBoxes": {

@@ -1,0 +1,66 @@
+// Key of the default tab when the Data source has no Data structure assigned yet.
+export const DEFAULT_TAB_KEY = '__default__'
+
+export interface DatastructureTabInfo {
+  // `${datastructureId}/${versionId}`, or DEFAULT_TAB_KEY for an empty default tab.
+  versionKey: string
+  datastructureId: string | null
+  versionId: string | null
+  isDefault: boolean
+  // Indexes of the API calls that use this tab's Data structure.
+  apiCallIndexes: number[]
+}
+
+interface ApiCallVersion {
+  dataStructureVersionId?: string | null
+}
+
+interface BuildDatastructureTabsInput {
+  defaultDatastructureId: string | null
+  defaultVersionId: string | null
+  apiCalls: ApiCallVersion[]
+  // Key: id of an API call's Data structure version. Value: id of its Data structure.
+  apiCallDataStructureIds: ReadonlyMap<string, string>
+}
+
+// One tab per distinct Data structure version: the Data source default first, then one for each
+// other version an API call uses. Deduplicated by version id.
+export const buildDatastructureTabs = (input: BuildDatastructureTabsInput): DatastructureTabInfo[] => {
+  const { defaultDatastructureId, defaultVersionId, apiCalls, apiCallDataStructureIds } = input
+
+  const defaultVersionKey =
+    defaultDatastructureId && defaultVersionId ? `${defaultDatastructureId}/${defaultVersionId}` : DEFAULT_TAB_KEY
+  const defaultTab: DatastructureTabInfo = {
+    versionKey: defaultVersionKey,
+    datastructureId: defaultDatastructureId,
+    versionId: defaultVersionId,
+    isDefault: true,
+    apiCallIndexes: [],
+  }
+  const tabs: DatastructureTabInfo[] = [defaultTab]
+
+  apiCalls.forEach((apiCall, index) => {
+    const versionId = apiCall.dataStructureVersionId
+    if (!versionId || versionId === defaultVersionId) {
+      defaultTab.apiCallIndexes.push(index)
+      return
+    }
+    const datastructureId = apiCallDataStructureIds.get(versionId)
+    if (!datastructureId) return
+
+    const existingTab = tabs.find(tab => tab.versionId === versionId)
+    if (existingTab) {
+      existingTab.apiCallIndexes.push(index)
+      return
+    }
+    tabs.push({
+      versionKey: `${datastructureId}/${versionId}`,
+      datastructureId,
+      versionId,
+      isDefault: false,
+      apiCallIndexes: [index],
+    })
+  })
+
+  return tabs
+}

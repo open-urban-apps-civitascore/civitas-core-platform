@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,7 +10,8 @@ import { AssignmentScope } from '@/types/assignments'
 import { MeAssignment, PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructureVersion } from '@/types/datastructures'
 
-import { DatastructureTab } from './DatastructureTab'
+import { DatastructureTab, DatastructureVersionMeta } from './DatastructureTab'
+import { DatastructureTabInfo, DEFAULT_TAB_KEY } from './datastructureTabs'
 
 const { mockUseGetDatastructureVersion } = vi.hoisted(() => ({
   mockUseGetDatastructureVersion: vi.fn(),
@@ -58,9 +59,31 @@ const readAssignment = (scopeType: AssignmentScope, scopeId: string | null) => (
   permissions: [PERMISSION_NAMES.DATASTRUCTURE_READ],
 })
 
+const DEFAULT_KEY = 'datastructure-1/version-1'
+
+const emptyDefaultTab: DatastructureTabInfo = {
+  versionKey: DEFAULT_TAB_KEY,
+  datastructureId: null,
+  versionId: null,
+  isDefault: true,
+  apiCallIndexes: [],
+}
+
+const defaultTab: DatastructureTabInfo = {
+  versionKey: DEFAULT_KEY,
+  datastructureId: 'datastructure-1',
+  versionId: 'version-1',
+  isDefault: true,
+  apiCallIndexes: [],
+}
+
+const metaFor = (overrides: Partial<DatastructureVersionMeta> = {}): Map<string, DatastructureVersionMeta> =>
+  new Map([[DEFAULT_KEY, { name: 'Test Datastructure', version: '2', status: 'AVAILABLE', ...overrides }]])
+
 const defaultProps: ComponentProps<typeof DatastructureTab> = {
   datasourceTitle: 'Test Datasource',
-  selectedVersionId: null as string | null,
+  tabs: [emptyDefaultTab],
+  versionMeta: new Map(),
   isReadOnly: false,
   isDatasourceInUseByReleased: false,
   isDatasourceReleased: false,
@@ -116,7 +139,7 @@ describe('DatastructureTab', () => {
     expect(screen.queryByTestId('dataModelImportModal')).not.toBeInTheDocument()
   })
 
-  it('opens import modal when clicking import from platform', () => {
+  it('opens import modal when clicking import from platform on the default tab', () => {
     renderComponent()
 
     const trigger = screen.getByLabelText('Open menu')
@@ -139,9 +162,47 @@ describe('DatastructureTab', () => {
     expect(screen.queryByText('availableInfo')).not.toBeInTheDocument()
   })
 
+  it('shows one tab per distinct version, default first', () => {
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    const tabs: DatastructureTabInfo[] = [
+      defaultTab,
+      { versionKey: 'ds-2/v-2', datastructureId: 'ds-2', versionId: 'v-2', isDefault: false, apiCallIndexes: [0] },
+    ]
+    const versionMeta = new Map<string, DatastructureVersionMeta>([
+      [DEFAULT_KEY, { name: 'Default DS', version: '2', status: 'AVAILABLE' }],
+      ['ds-2/v-2', { name: 'Other DS', version: '1', status: 'DRAFT' }],
+    ])
+    renderComponent({ ...defaultProps, tabs, versionMeta })
+
+    const group = screen.getByRole('group', { name: 'versionTabs' })
+    const tabButtons = within(group).getAllByRole('button')
+    expect(tabButtons[0]).toHaveAttribute('aria-label', 'Default DS')
+    expect(tabButtons[1]).toHaveAttribute('aria-label', 'Other DS')
+    expect(tabButtons[0]).toHaveAttribute('aria-current', 'true')
+  })
+
+  it('switches the active version when clicking another tab', () => {
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
+    const tabs: DatastructureTabInfo[] = [
+      defaultTab,
+      { versionKey: 'ds-2/v-2', datastructureId: 'ds-2', versionId: 'v-2', isDefault: false, apiCallIndexes: [0] },
+    ]
+    const versionMeta = new Map<string, DatastructureVersionMeta>([
+      [DEFAULT_KEY, { name: 'Default DS', version: '2', status: 'AVAILABLE' }],
+      ['ds-2/v-2', { name: 'Other DS', version: '1', status: 'DRAFT' }],
+    ])
+    renderComponent({ ...defaultProps, tabs, versionMeta })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Other DS' }))
+
+    expect(mockUseGetDatastructureVersion).toHaveBeenLastCalledWith(
+      expect.objectContaining({ datastructureId: 'ds-2', versionId: 'v-2', isEnabled: true }),
+    )
+  })
+
   it('shows the information of the assigned version read-only in the left panel without a bottom bar', () => {
     mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
-    renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
 
     const panel = screen.getByTestId('versionInfoSection')
     expect(panel).toHaveTextContent('2')
@@ -158,13 +219,20 @@ describe('DatastructureTab', () => {
       model: exportToJsonSchema(diagram('Model', [cls(`${id}-class`, className, [])], [])),
     })
     mockUseGetDatastructureVersion.mockReturnValue({ data: { data: versionWith('version-1', 'Sensor') } })
-    const { rerender } = renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
+    const { rerender } = renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
     expect(screen.getByText('Sensor')).toBeInTheDocument()
 
+    const otherTab: DatastructureTabInfo = {
+      versionKey: 'datastructure-1/version-2',
+      datastructureId: 'datastructure-1',
+      versionId: 'version-2',
+      isDefault: true,
+      apiCallIndexes: [],
+    }
     mockUseGetDatastructureVersion.mockReturnValue({ data: { data: versionWith('version-2', 'Station') } })
     rerender(
       <QueryClientProvider client={new QueryClient()}>
-        <DatastructureTab {...defaultProps} selectedVersionId="datastructure-1/version-2" />
+        <DatastructureTab {...defaultProps} tabs={[otherTab]} versionMeta={metaFor()} />
       </QueryClientProvider>,
     )
 
@@ -172,9 +240,23 @@ describe('DatastructureTab', () => {
     expect(screen.queryByText('Sensor')).not.toBeInTheDocument()
   })
 
+  it('shows the clicked node in the property inspector in read-only mode', async () => {
+    const version: DatastructureVersion = {
+      ...mockVersion,
+      model: exportToJsonSchema(diagram('Model', [cls('class-1', 'Sensor', [])], [])),
+    }
+    mockUseGetDatastructureVersion.mockReturnValue({ data: { data: version } })
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
+
+    expect(screen.getByText('noSelection')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Sensor'))
+
+    await waitFor(() => expect(screen.queryByText('noSelection')).not.toBeInTheDocument())
+  })
+
   it('shows no origin for an individual version in the version information', () => {
     mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
-    renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
 
     expect(screen.getByTestId('versionInfoSection')).toBeInTheDocument()
     expect(screen.queryByTestId('versionOrigin')).not.toBeInTheDocument()
@@ -182,7 +264,7 @@ describe('DatastructureTab', () => {
 
   it('shows the name of the data structure in the version information', () => {
     mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
-    renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
 
     expect(screen.getByTestId('versionInfoSection')).toHaveTextContent('Test Datastructure')
   })
@@ -193,7 +275,7 @@ describe('DatastructureTab', () => {
     [{}, 'notInUse', 'readOnlyNotice.available'],
   ])('shows the usage of the assigned version %o', (usage, usageLabel, notice) => {
     mockUseGetDatastructureVersion.mockReturnValue({ data: { data: { ...mockVersion, ...usage } } })
-    renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
 
     expect(within(screen.getByTestId('versionInfoSection')).getByRole('img', { name: usageLabel })).toBeInTheDocument()
     expect(screen.getByText(notice)).toBeInTheDocument()
@@ -203,7 +285,7 @@ describe('DatastructureTab', () => {
     mockUseGetDatastructureVersion.mockReturnValue({
       data: { data: { ...mockVersion, version: null, dataStructureVersionStatus: 'DRAFT' } },
     })
-    renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
+    renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor({ version: null, status: 'DRAFT' }) })
 
     const panel = screen.getByTestId('versionInfoSection')
     expect(panel).toHaveTextContent('draft')
@@ -212,7 +294,7 @@ describe('DatastructureTab', () => {
 
   it('shows no version information while the assigned version loads or when none is assigned', () => {
     mockUseGetDatastructureVersion.mockReturnValue({ data: undefined, isLoading: true })
-    const { unmount } = renderComponent({ ...defaultProps, selectedVersionId: 'datastructure-1/version-1' })
+    const { unmount } = renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
     expect(screen.queryByTestId('versionInfoSection')).not.toBeInTheDocument()
     unmount()
 
@@ -222,7 +304,14 @@ describe('DatastructureTab', () => {
 })
 
 describe('DatastructureTab with an assigned data structure', () => {
-  const assignedProps = { ...defaultProps, selectedVersionId: 'ds-1/v-1' }
+  const assignedTab: DatastructureTabInfo = {
+    versionKey: 'ds-1/v-1',
+    datastructureId: 'ds-1',
+    versionId: 'v-1',
+    isDefault: true,
+    apiCallIndexes: [],
+  }
+  const assignedProps = { ...defaultProps, tabs: [assignedTab], versionMeta: new Map() }
 
   beforeEach(() => {
     mockUseGetDatastructureVersion.mockReset().mockReturnValue({ data: undefined })

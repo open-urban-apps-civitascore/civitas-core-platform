@@ -4,6 +4,7 @@ import { RowSelectionState } from '@tanstack/react-table'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useWatch } from 'react-hook-form'
 
 import { useGetDatapools } from '@/app/services/api/datapools/clientRequests'
 import { useGetDatastructures } from '@/app/services/api/datastructures/clientRequests'
@@ -42,7 +43,8 @@ import { BasicInfoTab } from './basic-info/BasicInfoTab'
 import { ConnectorTab } from './connector-tab/ConnectorTab'
 import { AddDatapoolModal } from './datapools-tab/AddDatapoolModal'
 import { DatapoolsTab } from './datapools-tab/DatapoolsTab'
-import { DatastructureTab } from './datastructure-tab/DatastructureTab'
+import { DatastructureTab, type DatastructureVersionMeta } from './datastructure-tab/DatastructureTab'
+import { buildDatastructureTabs } from './datastructure-tab/datastructureTabs'
 
 interface DatasourceOverviewProps {
   datasource: Datasource
@@ -218,20 +220,33 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
     setInitialApiCallIndexes(undefined)
   }, [selectedConnectorType])
 
-  const datastructureIdParam = useMemo(
-    () => (selectedDatastructureId ? new URLSearchParams({ id: selectedDatastructureId }) : undefined),
-    [selectedDatastructureId],
+  // All distinct Data structures in use: the default plus the ones the API calls name.
+  const datastructureIdsKey = useMemo(() => {
+    const ids = [selectedDatastructureId, ...apiCallDataStructureIds.values()].filter((id): id is string => !!id)
+    return [...new Set(ids)].join(',')
+  }, [selectedDatastructureId, apiCallDataStructureIds])
+
+  const datastructureIdsParam = useMemo(
+    () => (datastructureIdsKey ? new URLSearchParams({ id: datastructureIdsKey }) : undefined),
+    [datastructureIdsKey],
   )
 
-  const { data: selectedDatastructureResponse } = useGetDatastructures({
-    params: datastructureIdParam,
-    isEnabled: isHttpConnector && canReadDatastructures && !!selectedDatastructureId,
+  const { data: datastructuresResponse } = useGetDatastructures({
+    params: datastructureIdsParam,
+    isEnabled: isHttpConnector && canReadDatastructures && datastructureIdsKey.length > 0,
   })
 
-  // The query keeps the previous data until the response for the new id arrives.
-  const loadedDatastructure = selectedDatastructureResponse?.data?.[0]
-  const selectedDatastructureName =
-    loadedDatastructure?.id === selectedDatastructureId ? loadedDatastructure?.name : undefined
+  const datastructureNames = useMemo(() => {
+    const names = new Map<string, string>()
+    for (const datastructure of datastructuresResponse?.data ?? []) {
+      names.set(datastructure.id, datastructure.name)
+    }
+    return names
+  }, [datastructuresResponse])
+
+  const selectedDatastructureName = selectedDatastructureId
+    ? datastructureNames.get(selectedDatastructureId)
+    : undefined
   const { data: selectedVersionResponse } = useGetDatastructureVersion({
     datastructureId: selectedDatastructureId ?? '',
     versionId: selectedDatastructureVersionId ?? '',
@@ -241,6 +256,49 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
   const loadedVersion = selectedVersionResponse?.data
   const selectedDatastructureVersion =
     loadedVersion?.id === selectedDatastructureVersionId ? (loadedVersion?.version ?? undefined) : undefined
+
+  const watchedApiCalls = useWatch({ control: datasourceForm.control, name: 'configuration.apiCalls' }) as
+    { dataStructureVersionId?: string | null }[] | undefined
+
+  const datastructureTabs = useMemo(
+    () =>
+      buildDatastructureTabs({
+        defaultDatastructureId: selectedDatastructureId,
+        defaultVersionId: selectedDatastructureVersionId,
+        apiCalls: watchedApiCalls ?? [],
+        apiCallDataStructureIds,
+      }),
+    [selectedDatastructureId, selectedDatastructureVersionId, watchedApiCalls, apiCallDataStructureIds],
+  )
+
+  const datastructureVersionMeta = useMemo(() => {
+    const meta = new Map<string, DatastructureVersionMeta>()
+    if (selectedDatastructureId && selectedDatastructureVersionId) {
+      const defaultStatus =
+        loadedVersion?.id === selectedDatastructureVersionId ? loadedVersion?.dataStructureVersionStatus : undefined
+      meta.set(`${selectedDatastructureId}/${selectedDatastructureVersionId}`, {
+        name: selectedDatastructureName,
+        version: selectedDatastructureVersion,
+        status: defaultStatus,
+      })
+    }
+    for (const { dataStructureVersion } of datasource.apiCallDataStructureVersions ?? []) {
+      meta.set(`${dataStructureVersion.dataStructureId}/${dataStructureVersion.id}`, {
+        name: datastructureNames.get(dataStructureVersion.dataStructureId),
+        version: dataStructureVersion.version,
+        status: dataStructureVersion.dataStructureVersionStatus,
+      })
+    }
+    return meta
+  }, [
+    selectedDatastructureId,
+    selectedDatastructureVersionId,
+    selectedDatastructureName,
+    selectedDatastructureVersion,
+    loadedVersion,
+    datasource.apiCallDataStructureVersions,
+    datastructureNames,
+  ])
 
   const getInitialApiCallIndexes = () => {
     const initialApiCalls = (datasourceForm.formState.defaultValues?.configuration?.apiCalls ?? []) as HttpApiCallForm[]
@@ -361,11 +419,8 @@ export const DatasourceOverview = (props: DatasourceOverviewProps) => {
         return (
           <DatastructureTab
             datasourceTitle={datasource.name}
-            selectedVersionId={
-              selectedDatastructureId && selectedDatastructureVersionId
-                ? `${selectedDatastructureId}/${selectedDatastructureVersionId}`
-                : null
-            }
+            tabs={datastructureTabs}
+            versionMeta={datastructureVersionMeta}
             onSelectDatastructureVersion={handleSelectDatastructureVersion}
             isReadOnly={isReadOnly}
             isDatasourceInUseByReleased={datasource.inUseByReleased}

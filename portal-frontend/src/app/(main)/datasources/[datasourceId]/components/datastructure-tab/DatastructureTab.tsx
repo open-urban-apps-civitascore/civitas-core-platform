@@ -1,103 +1,187 @@
 import { RowSelectionState } from '@tanstack/react-table'
 import { useTranslations } from 'next-intl'
-import { useEffect, useState } from 'react'
+import { ReactNode, useEffect, useMemo, useState } from 'react'
 
 import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
 import type { VersionInfoSectionProps } from '@/components/datastructure-editor/components/info-panel/VersionInfoSection'
 import { DatastructureEditor } from '@/components/datastructure-editor/DatastructureEditor'
-import { useMultiSessionManager } from '@/components/datastructure-editor/hooks/use-multi-session-manager'
+import { diagramReducer } from '@/components/datastructure-editor/services/diagramService'
+import type { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
+import type {
+  DiagramSession,
+  LoadedDiagramSession,
+  UseMultiSessionReturn,
+} from '@/components/datastructure-editor/types/session'
 import { GuardedLink } from '@/components/guarded-link/GuardedLink'
+import { STATUS_ICONS } from '@/components/status/status-badge/StatusBadge'
 import { InfoBox } from '@/components/text-box/TextBox'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
-import { DatastructureVersion } from '@/types/datastructures'
+import { DatastructureStatusType } from '@/types/datastructures'
 import { buildSessionFromVersion, getDatastructureVersionOrigin, versionInfoOriginLabel } from '@/utils/datastructures'
 
 import { DataModelImportModal } from './DataModelImportModal'
+import { DatastructureTabInfo } from './datastructureTabs'
+
+export interface DatastructureVersionMeta {
+  name?: string
+  version?: string | null
+  status?: DatastructureStatusType
+}
 
 interface DatastructureTabProps {
   datasourceTitle: string
-  selectedVersionId: string | null
+  tabs: DatastructureTabInfo[]
+  // Key: tab `versionKey`. Name, version and status for the tab label.
+  versionMeta: ReadonlyMap<string, DatastructureVersionMeta>
   isReadOnly: boolean
   isDatasourceInUseByReleased: boolean
   isDatasourceReleased: boolean
   onSelectDatastructureVersion: (selection: RowSelectionState) => void
 }
+
+const PLACEHOLDER_DATE = new Date(0)
+
 export const DatastructureTab = (props: DatastructureTabProps) => {
-  const {
-    datasourceTitle,
-    selectedVersionId,
-    isReadOnly,
-    isDatasourceInUseByReleased,
-    isDatasourceReleased,
-    onSelectDatastructureVersion,
-  } = props
+  const { datasourceTitle, tabs, versionMeta, isReadOnly, isDatasourceInUseByReleased, isDatasourceReleased } = props
+  const { onSelectDatastructureVersion } = props
   const t = useTranslations('datasources.dataModel.placeholder')
   const tRestricted = useTranslations('datasources.dataModel.restricted')
   const tDataModel = useTranslations('datasources.dataModel')
   const tVersions = useTranslations('datastructureVersions')
-  const canImport = !isDatasourceInUseByReleased && !isDatasourceReleased && !isReadOnly
-  const [isImportDatastructureModalOpen, setIsImportDatastructureModalOpen] = useState(false)
-
-  // Parse the composite "datastructureId/versionId" prop
-  const [selectedDatastructureId, selectedDatastructureVersionId] = selectedVersionId?.split('/') ?? [null, null]
-
   const { hasScopedPermission } = usePermissions()
-  const canReadSelectedDatastructure =
-    !!selectedDatastructureId &&
+
+  const canImport = !isDatasourceInUseByReleased && !isDatasourceReleased && !isReadOnly
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false)
+  const [activeVersionKey, setActiveVersionKey] = useState<string>(() => tabs[0]?.versionKey ?? '')
+
+  const activeTab = tabs.find(tab => tab.versionKey === activeVersionKey) ?? tabs[0] ?? null
+
+  useEffect(() => {
+    if (tabs.length > 0 && !tabs.some(tab => tab.versionKey === activeVersionKey)) {
+      setActiveVersionKey(tabs[0].versionKey)
+    }
+  }, [tabs, activeVersionKey])
+
+  const canReadActiveDatastructure =
+    !!activeTab?.datastructureId &&
     hasScopedPermission(
       PERMISSION_NAMES.DATASTRUCTURE_READ,
       ASSIGNMENT_SCOPE_TYPES.DATASTRUCTURE,
-      selectedDatastructureId,
+      activeTab.datastructureId,
     )
-  const isSelectedDatastructureRestricted = !!selectedDatastructureVersionId && !canReadSelectedDatastructure
+  const isActiveRestricted = !!activeTab?.versionId && !canReadActiveDatastructure
 
-  // Fetch the full version data (needed for model/styles)
-  const { data: datastructureVersionData } = useGetDatastructureVersion({
-    datastructureId: selectedDatastructureId || '',
-    versionId: selectedDatastructureVersionId || '',
-    isEnabled: !!selectedDatastructureVersionId && canReadSelectedDatastructure,
+  const { data: versionResponse } = useGetDatastructureVersion({
+    datastructureId: activeTab?.datastructureId ?? '',
+    versionId: activeTab?.versionId ?? '',
+    isEnabled: !!activeTab?.versionId && canReadActiveDatastructure,
   })
+  const activeVersionData = activeTab?.versionId && canReadActiveDatastructure ? (versionResponse?.data ?? null) : null
 
-  const [datastructureVersion, setDatastructureVersion] = useState<DatastructureVersion | null>(null)
+  const nameOf = (tab: DatastructureTabInfo) =>
+    versionMeta.get(tab.versionKey)?.name ?? (tab.isDefault ? tDataModel('defaultTab') : tDataModel('unnamed'))
 
-  useEffect(() => {
-    if (!selectedDatastructureVersionId || !canReadSelectedDatastructure) {
-      setDatastructureVersion(null)
-    } else {
-      setDatastructureVersion(datastructureVersionData?.data || null)
-    }
-  }, [selectedDatastructureVersionId, canReadSelectedDatastructure, datastructureVersionData?.data])
-
-  const [initialSession] = useState(() => buildSessionFromVersion(null))
-  const modelSessionManager = useMultiSessionManager({ initialSession })
-  const { activeSessionId, activeSession, setSession } = modelSessionManager
-
-  useEffect(() => {
-    if (!activeSessionId) return
-    setSession(activeSessionId, buildSessionFromVersion(datastructureVersion, activeSessionId, activeSession?.created))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datastructureVersion])
-
-  const handleImportFromDatastructure = () => {
-    setIsImportDatastructureModalOpen(true)
+  const labelOf = (tab: DatastructureTabInfo): ReactNode => {
+    const meta = versionMeta.get(tab.versionKey)
+    const StatusIcon = meta?.status ? STATUS_ICONS[meta.status] : null
+    return (
+      <span className="flex items-center gap-2">
+        {StatusIcon && <StatusIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
+        <span className="max-w-40 truncate">{nameOf(tab)}</span>
+        {meta?.version && <span className="font-mono text-xs text-muted-foreground">{meta.version}</span>}
+      </span>
+    )
   }
+
+  const baseActiveSession = useMemo<LoadedDiagramSession | null>(() => {
+    if (!activeTab) return null
+    return buildSessionFromVersion(activeVersionData, activeTab.versionKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeVersionData, activeTab?.versionKey])
+
+  // The active tab keeps its own diagram so read-only selection and inspection work.
+  const [activeDiagram, setActiveDiagram] = useState<DatastructureDiagram | null>(null)
+  useEffect(() => {
+    setActiveDiagram(baseActiveSession?.diagram ?? null)
+  }, [baseActiveSession])
+
+  const activeSession = useMemo<LoadedDiagramSession | null>(() => {
+    if (!baseActiveSession) return null
+    return activeDiagram ? { ...baseActiveSession, diagram: activeDiagram } : baseActiveSession
+  }, [baseActiveSession, activeDiagram])
+
+  const sessions = useMemo<DiagramSession[]>(
+    () =>
+      tabs.map(tab => {
+        if (tab.versionKey === activeTab?.versionKey && activeSession) {
+          return { ...activeSession, name: nameOf(tab), tabLabel: labelOf(tab) }
+        }
+        return {
+          id: tab.versionKey,
+          name: nameOf(tab),
+          tabLabel: labelOf(tab),
+          isLoaded: false,
+          isDirty: false,
+          dirtyFields: new Set(),
+          lastModified: PLACEHOLDER_DATE,
+          created: PLACEHOLDER_DATE,
+        }
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tabs, activeTab?.versionKey, activeSession, versionMeta],
+  )
+
+  const sessionManager = useMemo<UseMultiSessionReturn>(() => {
+    const active = sessions.find(session => session.id === activeTab?.versionKey) ?? null
+    const loadedActive = active?.isLoaded ? active : null
+    const noop = () => undefined
+    const updateActiveDiagram = (sessionId: string, diagram: DatastructureDiagram) => {
+      if (sessionId === activeTab?.versionKey) setActiveDiagram(diagram)
+    }
+    const applyToActiveDiagram = (sessionId: string, action: Parameters<typeof diagramReducer>[1]) => {
+      if (sessionId !== activeTab?.versionKey || !baseActiveSession) return
+      setActiveDiagram(current => diagramReducer(current ?? baseActiveSession.diagram, action))
+    }
+    return {
+      sessions,
+      activeSessionId: activeTab?.versionKey ?? null,
+      activeSession: active,
+      createSession: () => '',
+      closeSession: noop,
+      setSession: noop,
+      switchToSession: setActiveVersionKey,
+      updateSessionName: noop,
+      updateSessionDiagram: updateActiveDiagram,
+      applyDiagramAction: applyToActiveDiagram,
+      markSessionDirty: noop,
+      markSessionClean: noop,
+      markFieldClean: noop,
+      loadSession: noop,
+      replaceSession: noop,
+      getActiveSession: () => active,
+      getLoadedActiveSession: () => loadedActive,
+      getAllSessions: () => sessions,
+    }
+  }, [sessions, activeTab?.versionKey, baseActiveSession])
+
+  const handleImportFromDatastructure = () => setIsImportModalOpen(true)
 
   const handleSelectVersion = (selection: RowSelectionState) => {
     onSelectDatastructureVersion(selection)
-    setIsImportDatastructureModalOpen(false)
+    setIsImportModalOpen(false)
   }
 
-  const versionInfoSectionProps: VersionInfoSectionProps | undefined = datastructureVersion
+  const versionInfoSectionProps: VersionInfoSectionProps | undefined = activeVersionData
     ? {
-        datastructureName: datastructureVersion.dataStructure.name,
-        version: datastructureVersion.version,
-        description: datastructureVersion.description ?? '',
-        status: datastructureVersion.dataStructureVersionStatus,
-        origin: versionInfoOriginLabel(getDatastructureVersionOrigin(datastructureVersion), tVersions),
-        isInUse: datastructureVersion.inUse ?? false,
-        isInUseByReleased: datastructureVersion.inUseByReleased ?? false,
+        datastructureName: activeVersionData.dataStructure.name,
+        version: activeVersionData.version,
+        description: activeVersionData.description ?? '',
+        status: activeVersionData.dataStructureVersionStatus,
+        origin: versionInfoOriginLabel(getDatastructureVersionOrigin(activeVersionData), tVersions),
+        isInUse: activeVersionData.inUse ?? false,
+        isInUseByReleased: activeVersionData.inUseByReleased ?? false,
       }
     : undefined
 
@@ -129,26 +213,29 @@ export const DatastructureTab = (props: DatastructureTabProps) => {
     </div>
   )
 
+  const selectedVersionId =
+    activeTab?.datastructureId && activeTab?.versionId ? `${activeTab.datastructureId}/${activeTab.versionId}` : null
+
   return (
     <div className="flex h-full flex-col gap-4">
       {isDatasourceReleased && !isReadOnly && <InfoBox text={tDataModel('availableInfo')} />}
       <DatastructureEditor
         className="min-h-0"
         isReadOnly={true}
-        modelSessionManager={modelSessionManager}
-        isMultiSessionMode={false}
-        placeHolder={isSelectedDatastructureRestricted ? RestrictedPlaceholder : DatastructureCanvasPlaceholder}
+        modelSessionManager={sessionManager}
+        isMultiSessionMode={true}
+        placeHolder={isActiveRestricted ? RestrictedPlaceholder : DatastructureCanvasPlaceholder}
         versionInfoSectionProps={versionInfoSectionProps}
-        savedStatus={datastructureVersion?.dataStructureVersionStatus}
+        savedStatus={activeVersionData?.dataStructureVersionStatus}
         hasBottomBar={false}
-        onImportFromDatastructure={canImport ? handleImportFromDatastructure : undefined}
+        onImportFromDatastructure={canImport && activeTab?.isDefault ? handleImportFromDatastructure : undefined}
       />
       <DataModelImportModal
         datasourceTitle={datasourceTitle}
-        open={isImportDatastructureModalOpen}
+        open={isImportModalOpen}
         selectedVersion={selectedVersionId}
         onSelectVersion={handleSelectVersion}
-        onOpenChange={() => setIsImportDatastructureModalOpen(false)}
+        onOpenChange={() => setIsImportModalOpen(false)}
       />
     </div>
   )

@@ -75,6 +75,13 @@ vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))
 
+const { mockUseWatch } = vi.hoisted(() => ({ mockUseWatch: vi.fn<(...args: unknown[]) => unknown>(() => undefined) }))
+
+vi.mock('react-hook-form', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-hook-form')>()),
+  useWatch: (...args: unknown[]) => mockUseWatch(...args),
+}))
+
 const mockForm = {
   formState: { isDirty: false, errors: {}, dirtyFields: {} },
   reset: vi.fn(),
@@ -153,8 +160,24 @@ vi.mock('./access-management/AccessManagementTab', () => ({
 }))
 
 vi.mock('./datastructure-tab/DatastructureTab', () => ({
-  DatastructureTab: ({ isReadOnly, isDatasourceReleased }: { isReadOnly: boolean; isDatasourceReleased: boolean }) => (
-    <div data-testid="datastructureTab" data-readonly={isReadOnly} data-released={isDatasourceReleased} />
+  DatastructureTab: ({
+    isReadOnly,
+    isDatasourceReleased,
+    tabs,
+    versionMeta,
+  }: {
+    isReadOnly: boolean
+    isDatasourceReleased: boolean
+    tabs: { versionKey: string }[]
+    versionMeta: Map<string, { name?: string }>
+  }) => (
+    <div
+      data-testid="datastructureTab"
+      data-readonly={isReadOnly}
+      data-released={isDatasourceReleased}
+      data-tab-keys={tabs.map(tab => tab.versionKey).join(',')}
+      data-tab-names={tabs.map(tab => versionMeta.get(tab.versionKey)?.name ?? '').join(',')}
+    />
   ),
 }))
 
@@ -260,6 +283,7 @@ const defaultProps = {
 describe('DatasourceOverview', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockUseWatch.mockReturnValue(undefined)
     vi.mocked(useGetDatastructures).mockReturnValue({ data: undefined } as ReturnType<typeof useGetDatastructures>)
     vi.mocked(useGetDatastructureVersion).mockReturnValue({ data: undefined } as ReturnType<
       typeof useGetDatastructureVersion
@@ -273,6 +297,47 @@ describe('DatasourceOverview', () => {
       PERMISSION_NAMES.ASSIGNMENT_READ,
       PERMISSION_NAMES.DATASTRUCTURE_READ,
     ])
+  })
+
+  describe('Data structure tabs', () => {
+    const summary = (id: string, dataStructureId: string, version: string, status: 'AVAILABLE' | 'DRAFT') => ({
+      id,
+      dataStructureId,
+      version,
+      description: null,
+      dataStructureVersionStatus: status,
+      dataStructureVersionSource: 'OWN' as const,
+      createdAt: '2024-01-01',
+      modifiedAt: '2024-01-01',
+    })
+
+    it('builds one tab per distinct version from the default and the API calls', () => {
+      mockSelectedConnectorType = 'HTTP'
+      mockUseWatch.mockReturnValue([{ dataStructureVersionId: 'v-2' }, { dataStructureVersionId: null }])
+      vi.mocked(useGetDatastructures).mockReturnValue({
+        data: {
+          data: [
+            { id: 'ds-1', name: 'Default DS' },
+            { id: 'ds-2', name: 'Other DS' },
+          ],
+        },
+      } as unknown as ReturnType<typeof useGetDatastructures>)
+
+      const httpDatasource = {
+        ...datasource,
+        dataStructureVersion: summary('v-1', 'ds-1', '2', 'AVAILABLE'),
+        apiCallDataStructureVersions: [
+          { apiCallId: 'a-2', dataStructureVersion: summary('v-2', 'ds-2', '1', 'DRAFT') },
+        ],
+      }
+
+      render(<DatasourceOverview datasource={httpDatasource} initialAssignments={[]} />)
+      fireEvent.click(screen.getByTestId('tab-dataStructure'))
+
+      const tab = screen.getByTestId('datastructureTab')
+      expect(tab).toHaveAttribute('data-tab-keys', 'ds-1/v-1,ds-2/v-2')
+      expect(tab).toHaveAttribute('data-tab-names', 'Default DS,Other DS')
+    })
   })
 
   describe('View/Edit mode initialization', () => {
