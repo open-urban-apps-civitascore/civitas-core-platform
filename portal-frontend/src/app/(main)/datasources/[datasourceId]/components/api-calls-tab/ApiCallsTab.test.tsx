@@ -1568,7 +1568,7 @@ describe('ApiCallsTab', () => {
       await openApiCall(user)
 
       expect(screen.getByText('entries.description')).toBeInTheDocument()
-      expect(screen.getByRole('textbox', { name: 'entries.pathLabel' })).toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: /^entries\.pathLabel/ })).toBeInTheDocument()
       expect(screen.getByText('entries.summaryEmpty')).toBeInTheDocument()
       expect(screen.queryByText('entries.summaryWithPath')).not.toBeInTheDocument()
     })
@@ -1577,7 +1577,7 @@ describe('ApiCallsTab', () => {
       const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [API_CALL] })
       await openApiCall(user)
 
-      await user.type(screen.getByRole('textbox', { name: 'entries.pathLabel' }), '$.data')
+      await user.type(screen.getByRole('textbox', { name: /^entries\.pathLabel/ }), '$.data')
 
       expect(screen.getByText('entries.summaryWithPath')).toBeInTheDocument()
       expect(screen.queryByText('entries.summaryEmpty')).not.toBeInTheDocument()
@@ -1588,7 +1588,7 @@ describe('ApiCallsTab', () => {
       const { user, getError } = renderApiCallsTab({ apiCalls: [API_CALL] })
       await openApiCall(user)
 
-      await user.type(screen.getByRole('textbox', { name: 'entries.pathLabel' }), 'next_cursor')
+      await user.type(screen.getByRole('textbox', { name: /^entries\.pathLabel/ }), 'next_cursor')
 
       await waitFor(() =>
         expect(getError('configuration.apiCalls.0.entriesPath')).toBe('datasources.errors.invalidEntriesPath'),
@@ -1600,7 +1600,7 @@ describe('ApiCallsTab', () => {
       const { user } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, entriesPath: '$.data' }], isReadOnly: true })
       await openApiCall(user)
 
-      const field = screen.getByRole('textbox', { name: 'entries.pathLabel' })
+      const field = screen.getByRole('textbox', { name: /^entries\.pathLabel/ })
       expect(field).toHaveValue('$.data')
       expect(field).toBeDisabled()
     })
@@ -1614,7 +1614,7 @@ describe('ApiCallsTab', () => {
       expect(screen.getByText('cursorHint')).toBeInTheDocument()
       expect(screen.queryByText('entriesNotice')).not.toBeInTheDocument()
 
-      await user.type(screen.getByRole('textbox', { name: 'entries.pathLabel' }), '$.data')
+      await user.type(screen.getByRole('textbox', { name: /^entries\.pathLabel/ }), '$.data')
 
       expect(screen.getByText('entriesNotice')).toBeInTheDocument()
       expect(screen.queryByText('cursorHint')).not.toBeInTheDocument()
@@ -1627,7 +1627,7 @@ describe('ApiCallsTab', () => {
       expect(screen.queryByText('entriesNotice')).not.toBeInTheDocument()
       expect(screen.queryByText('cursorHint')).not.toBeInTheDocument()
 
-      await user.type(screen.getByRole('textbox', { name: 'entries.pathLabel' }), '$.data')
+      await user.type(screen.getByRole('textbox', { name: /^entries\.pathLabel/ }), '$.data')
 
       expect(screen.getByText('entriesNotice')).toBeInTheDocument()
     })

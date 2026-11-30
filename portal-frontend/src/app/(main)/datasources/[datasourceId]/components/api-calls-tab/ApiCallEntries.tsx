@@ -44,19 +44,20 @@ export const ApiCallEntries = (props: ApiCallEntriesProps) => {
           name={entriesPathName}
           render={({ field }) => (
             <FormItem className={ROW_CLASS_NAME}>
-              <FormLabel>{t('entries.pathLabel')}</FormLabel>
-              <div>
-                <FormControl>
-                  <Input
-                    {...field}
-                    className={DISABLED_INPUT_CLASS_NAME}
-                    placeholder={isDisabled ? undefined : '$.data'}
-                    disabled={isDisabled}
-                  />
-                </FormControl>
-                {!isDisabled && <FormDescription className="mt-1">{t('entries.pathHint')}</FormDescription>}
-                <FormMessage className="mt-2" />
-              </div>
+              <FormLabel>
+                {t('entries.pathLabel')}{' '}
+                <span className="font-normal text-muted-foreground">{t('entries.optional')}</span>
+              </FormLabel>
+              <FormControl>
+                <Input
+                  {...field}
+                  className={DISABLED_INPUT_CLASS_NAME}
+                  placeholder={isDisabled ? undefined : '$.data'}
+                  disabled={isDisabled}
+                />
+              </FormControl>
+              {!isDisabled && <FormDescription className="col-start-2">{t('entries.pathHint')}</FormDescription>}
+              <FormMessage className="col-start-2" />
             </FormItem>
           )}
         />

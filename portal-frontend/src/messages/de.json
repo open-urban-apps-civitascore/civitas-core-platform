@@ -1168,7 +1168,8 @@
       "entries": {
         "title": "Response",
         "description": "Festlegen, welcher Teil der API-Response die zu verarbeitenden Daten enthält.",
-        "pathLabel": "Pfad zu den Einträgen (optional)",
+        "pathLabel": "Pfad zu den Einträgen",
+        "optional": "(optional)",
         "pathHint": "JSON-Pfad angeben, z. B. $.data oder $.result.items. Leer lassen, wenn die Response einen einzelnen Eintrag oder eine Liste von Einträgen enthält.",
         "summaryWithPath": "Einträge: {path}",
         "summaryEmpty": "Gesamte Response"

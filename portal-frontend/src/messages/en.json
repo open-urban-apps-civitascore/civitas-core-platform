@@ -1181,7 +1181,8 @@
       "entries": {
         "title": "Response",
         "description": "Specify which part of the API response contains the data to process.",
-        "pathLabel": "Path to entries (optional)",
+        "pathLabel": "Path to entries",
+        "optional": "(optional)",
         "pathHint": "Enter a JSON path, e.g. $.data or $.result.items. Leave empty if the response is a single entry or a list of entries.",
         "summaryWithPath": "Entries: {path}",
         "summaryEmpty": "Entire response"
