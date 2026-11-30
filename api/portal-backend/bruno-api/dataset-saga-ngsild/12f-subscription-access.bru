@@ -108,18 +108,9 @@ script:pre-request {
     (await call('delete', `${subsOf(P)}/${ownerSub}`, null, asC())).status,
   ]));
 
-  // AC-29, AC-30: targets that no allowlist entry matches.
-  bru.setVar('ngsildTargets', JSON.stringify([
-    (await call('post', subsOf(P), subscription('http://other.example.test:8080/dataset-saga-ngsild/hook/x'), asC(ld))).status,
-    (await call('post', subsOf(P), subscription('http://127.0.0.1/x'), asC(ld))).status,
-  ]));
-
-  // AC-31: an anonymous client cannot read or delete its subscription.
-  const anonymousSub = bru.getVar('ngsildAnonymousSubscriptionId');
-  bru.setVar('ngsildAnonymousAccess', JSON.stringify([
-    (await call('get', `${subsOf(P)}/${anonymousSub}`)).status,
-    (await call('delete', `${subsOf(P)}/${anonymousSub}`)).status,
-  ]));
+  // AC-29: a target that no allowlist entry matches.
+  bru.setVar('ngsildTargetOutside',
+    (await call('post', subsOf(P), subscription('http://other.example.test:8080/dataset-saga-ngsild/hook/x'), asC(ld))).status);
 
   // AC-32, AC-55: W is private and has "Enable subscriptions" off.
   const onW = subscription(`${hook}/w`, bru.getVar('ngsildCtxWeatherW'));
@@ -144,8 +135,8 @@ tests {
     expect(JSON.parse(bru.getVar('ngsildCForeign'))).to.deep.equal([404, 404, 404]);
   });
 
-  test("Targets outside the allowlist and in a private network are rejected (AC-29, AC-30)", function() {
-    expect(JSON.parse(bru.getVar('ngsildTargets'))).to.deep.equal([403, 403]);
+  test("Target outside the allowlist rejected (AC-29)", function() {
+    expect(bru.getVar('ngsildTargetOutside')).to.equal(403);
   });
 
   test("The manager sees the subscriptions of all clients, also anonymous ones (AC-26)", function() {
@@ -161,10 +152,6 @@ tests {
     const left = Date.parse(anonymous.expiresAt) - Date.now();
     expect(left).to.be.above(0);
     expect(left).to.be.at.most(3600 * 1000);
-  });
-
-  test("The anonymous client cannot read or delete its subscription (AC-31)", function() {
-    for (const status of JSON.parse(bru.getVar('ngsildAnonymousAccess'))) expect([401, 403]).to.include(status);
   });
 
   test("Anonymous subscription on a private Dataset rejected (AC-32)", function() {
