@@ -94,7 +94,7 @@ export const mapDatastructuresApiToListData = (datastructures: Datastructure[]):
         name: version.version ? `Version ${version.version}` : '-',
         description: version.description || '-',
         status: version.dataStructureVersionStatus,
-        type: datastructure.type,
+        type: null,
         origin: getDatastructureVersionOrigin(version),
         inUse: version.inUse,
         inUseByReleased: version.inUseByReleased,

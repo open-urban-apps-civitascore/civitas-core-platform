@@ -101,8 +101,14 @@ describe('DataModelImportModal', () => {
     expect(screen.getByRole('columnheader', { name: /tableHeaders.type/ })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: /tableHeaders.origin/ })).toBeInTheDocument()
     const [firstRow] = screen.getAllByRole('row').slice(1)
-    expect(within(firstRow).getByText('type.CUSTOM')).toBeInTheDocument()
+    expect(within(firstRow).getByTestId('datastructureTypeBadge')).toHaveTextContent('type.CUSTOM')
     expect(within(firstRow).getByText('origin.INDIVIDUAL')).toBeInTheDocument()
+
+    fireEvent.click(within(firstRow).getByTestId('expanderCell').querySelector('button')!)
+
+    const versionRows = screen.getAllByRole('row').slice(2)
+    expect(versionRows).toHaveLength(2)
+    versionRows.forEach(row => expect(within(row).queryByTestId('datastructureTypeBadge')).not.toBeInTheDocument())
   })
 
   it('does not render when open is false', () => {

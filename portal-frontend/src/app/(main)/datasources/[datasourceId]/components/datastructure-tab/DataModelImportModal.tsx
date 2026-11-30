@@ -22,6 +22,7 @@ import { VersionStatusCounts } from '@/components/status/version-status-counts/V
 import { DataTable } from '@/components/table/DataTable'
 import { ExpanderCell } from '@/components/table/expander-cell/ExpanderCell'
 import { SortableTableHeader } from '@/components/table/sortable-table-header/SortableTableHeader'
+import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useQueryParams } from '@/hooks/use-query-params'
@@ -170,7 +171,14 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
     }),
     columnHelper.accessor('type', {
       header: tDatastructures('tableHeaders.type'),
-      cell: info => tDatastructures(`type.${info.getValue()}`),
+      cell: info => {
+        const type = info.getValue()
+        return type ? (
+          <Badge data-testid="datastructureTypeBadge" variant="outline">
+            {tDatastructures(`type.${type}`)}
+          </Badge>
+        ) : null
+      },
       meta: {
         style: {
           width: '10%',

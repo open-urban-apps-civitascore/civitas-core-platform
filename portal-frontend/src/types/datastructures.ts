@@ -220,7 +220,7 @@ export type DatastructuresListData = {
   name: string
   description: string
   status: DatastructureStatusType | null
-  type: DatastructureType
+  type: DatastructureType | null
   origin: DatastructureVersionOriginInfo | null
   versionNumber: string | null
   modelUrn?: string | null

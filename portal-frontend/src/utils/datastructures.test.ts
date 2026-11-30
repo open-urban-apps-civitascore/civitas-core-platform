@@ -163,7 +163,7 @@ describe('mapDatastructuresApiToListData', () => {
           id: expectedVersions[0].id,
           name: `Version ${expectedVersions[0].version}`,
           description: expectedVersions[0].description as string,
-          type: 'CUSTOM',
+          type: null,
           origin: { kind: 'INDIVIDUAL' },
           status: expectedVersions[0].dataStructureVersionStatus,
           versionNumber: expectedVersions[0].version,
@@ -1054,13 +1054,13 @@ describe('origin of a version', () => {
 })
 
 describe('type in the list of data structures', () => {
-  it('is the type of the data structure, also in the rows of its versions', () => {
+  it('is the type of the data structure, and its version rows have none', () => {
     const structure: Datastructure = { ...createDatastructure(['1.0.0', '2.0.0']), type: 'STANDARD' }
 
     const [row] = mapDatastructuresApiToListData([structure])
 
     expect(row.type).toBe('STANDARD')
-    expect(row.versions.map(version => version.type)).toEqual(['STANDARD', 'STANDARD'])
+    expect(row.versions.map(version => version.type)).toEqual([null, null])
   })
 })
 

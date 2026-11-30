@@ -105,9 +105,24 @@ describe('DatastructuresTable', () => {
     expect(screen.getByRole('columnheader', { name: /^Typ/ })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: /^Herkunft/ })).toBeInTheDocument()
     const [first, second] = screen.getAllByRole('row').slice(1)
-    expect(within(first).getAllByText('Individuell')).toHaveLength(2)
-    expect(within(second).getByText('Standard')).toBeInTheDocument()
+    expect(within(first).getByTestId('datastructureTypeBadge')).toHaveTextContent(/^Individuell$/)
+    expect(within(second).getByTestId('datastructureTypeBadge')).toHaveTextContent(/^Standard$/)
     expect(within(second).queryByText('Individuell')).not.toBeInTheDocument()
+  })
+
+  it('shows the type badge on the data structure row only, not on its version rows', () => {
+    const [datastructure] = mockDatastructures
+    renderTable({
+      ...defaultProps,
+      datastructures: [{ ...datastructure, versions: [createVersion('11', { type: null })] }],
+      rowCount: 1,
+    })
+
+    expandRow(screen.getAllByRole('row')[1])
+
+    const [, topLevelRow, subRow] = screen.getAllByRole('row')
+    expect(within(topLevelRow).getByTestId('datastructureTypeBadge')).toBeInTheDocument()
+    expect(within(subRow).queryByTestId('datastructureTypeBadge')).not.toBeInTheDocument()
   })
 
   it('renders rows correctly', () => {

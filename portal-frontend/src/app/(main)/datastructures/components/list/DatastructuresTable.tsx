@@ -18,6 +18,7 @@ import { DataTable } from '@/components/table/DataTable'
 import { ExpanderCell } from '@/components/table/expander-cell/ExpanderCell'
 import { LinkCell } from '@/components/table/link-cell/LinkCell'
 import { SortableTableHeader } from '@/components/table/sortable-table-header/SortableTableHeader'
+import { Badge } from '@/components/ui/badge'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
@@ -101,7 +102,14 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
     }),
     columnHelper.accessor('type', {
       header: t('tableHeaders.type'),
-      cell: info => t(`type.${info.getValue()}`),
+      cell: info => {
+        const type = info.getValue()
+        return type ? (
+          <Badge data-testid="datastructureTypeBadge" variant="outline">
+            {t(`type.${type}`)}
+          </Badge>
+        ) : null
+      },
       meta: {
         style: {
           width: '10%',
