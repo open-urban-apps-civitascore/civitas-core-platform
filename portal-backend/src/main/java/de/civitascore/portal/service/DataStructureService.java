@@ -67,7 +67,7 @@ public class DataStructureService
   /**
    * A data structure starts with version 1.0.0, so that it always has a model to edit. With a
    * {@link DataStructureCreateInputDTO#getSourceVersionId() source version}, version 1.0.0 is a
-   * copy of it, and the data structure takes the type of the source's data structure.
+   * copy of it.
    */
   @Override
   protected DataStructure postCreate(DataStructure entity, DataStructureInputDTO input) {

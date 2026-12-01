@@ -1253,6 +1253,8 @@ class DataStructureControllerIntegrationTest
       ResponseEntity<String> response = createFrom(legacy.getId());
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(json(response).get("type").asString())
+          .isEqualTo("urn:civitas:error:INVALID_INPUT");
       assertThat(response.getBody()).doesNotContain("urn:core:");
       assertThat(rowCounts()).isEqualTo(before);
     }
