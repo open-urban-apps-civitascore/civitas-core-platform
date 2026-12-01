@@ -70,7 +70,7 @@
 		<flowable.version>8.0.0</flowable.version>
 		<spring.version>7.1.0</spring.version>
 		<hikaricp.version>7.1.0</hikaricp.version>
-		<postgresql.version>42.7.14</postgresql.version>
+		<postgresql.version>42.7.15</postgresql.version>
 		<h2.version>2.5.252</h2.version>
 		<!-- MQTT client of the connection test -->
 		<hivemq-mqtt-client.version>1.4.2</hivemq-mqtt-client.version>
