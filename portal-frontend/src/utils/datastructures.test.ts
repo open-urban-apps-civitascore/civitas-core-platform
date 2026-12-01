@@ -1056,7 +1056,7 @@ describe('versionStatusChangeErrorMessage', () => {
 })
 
 describe('versionCreationErrorMessage', () => {
-  const translate = (key: string) => key
+  const translate = ((key: string) => key) as unknown as Parameters<typeof versionCreationErrorMessage>[1]
 
   it.each([
     [

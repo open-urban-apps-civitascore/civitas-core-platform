@@ -257,7 +257,7 @@ export const versionStatusChangeErrorMessage = (
   return tCommon('errors.statusChangeError')
 }
 
-export const versionCreationErrorMessage = (error: unknown, tVersions: Translate): string => {
+export const versionCreationErrorMessage = (error: unknown, tVersions: Translator<'datastructureVersions'>): string => {
   if (isUniqueConstraintViolationError(error)) return tVersions('errors.versionNumberTaken')
   if (isRegistryUnavailableError(error)) return tVersions('errors.registryUnavailable')
   return tVersions('errors.creationError')
