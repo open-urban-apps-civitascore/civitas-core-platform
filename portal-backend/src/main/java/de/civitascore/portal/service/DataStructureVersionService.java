@@ -381,19 +381,24 @@ public class DataStructureVersionService
     modelReferenceAuthorizer.authorizeStored(parent.getId(), source.getModelUrn());
     ModelRegistryGateway.ModelPin pin =
         modelRegistryGateway.copyModelVersion(source.getModelUrn(), bump, bumpFromVersion);
-    return save(
-        DataStructureVersion.builder()
-            .dataStructure(parent)
-            .dataStructureVersionStatus(DataStructureVersionStatus.DRAFT)
-            .description(source.getDescription())
-            .modelName(source.getModelName())
-            .importedStructureUrns(
-                source.getImportedStructureUrns() == null
-                    ? null
-                    : new ArrayList<>(source.getImportedStructureUrns()))
-            .modelUrn(pin.versionedUrn())
-            .version(pin.version())
-            .build());
+    return save(draftCopyOf(source, parent, pin));
+  }
+
+  /** A DRAFT of {@code parent} pinned to {@code pin}, with the metadata of {@code source}. */
+  private static DataStructureVersion draftCopyOf(
+      DataStructureVersion source, DataStructure parent, ModelRegistryGateway.ModelPin pin) {
+    return DataStructureVersion.builder()
+        .dataStructure(parent)
+        .dataStructureVersionStatus(DataStructureVersionStatus.DRAFT)
+        .description(source.getDescription())
+        .modelName(source.getModelName())
+        .importedStructureUrns(
+            source.getImportedStructureUrns() == null
+                ? null
+                : new ArrayList<>(source.getImportedStructureUrns()))
+        .modelUrn(pin.versionedUrn())
+        .version(pin.version())
+        .build();
   }
 
   /**
