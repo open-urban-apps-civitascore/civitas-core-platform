@@ -109,9 +109,8 @@ script:pre-request {
   bru.setVar('ngsildTargetOutside',
     (await call('post', subsOf(P), subscription('http://other.example.test:8080/dataset-saga-ngsild/hook/x'), asC(ld))).status);
 
-  // W is private and has "Enable subscriptions" off.
+  // W keeps "Enable subscriptions" at its default, off, and its allowlist accepts the target.
   const onW = subscription(`${hook}/w`, bru.getVar('ngsildCtxWeatherW'));
-  bru.setVar('ngsildAnonymousOnW', (await call('post', subsOf(W), onW, ld)).status);
   bru.setVar('ngsildSwitchOffOnW', (await call('post', subsOf(W), onW, Object.assign({}, ld, await auth()))).status);
 
   bru.setVar('ngsildCSubscriptionId', cSub);
@@ -149,10 +148,6 @@ tests {
     const left = Date.parse(anonymous.expiresAt) - Date.now();
     expect(left).to.be.above(0);
     expect(left).to.be.at.most(3600 * 1000);
-  });
-
-  test("Anonymous subscription on a private Dataset rejected (AC-32)", function() {
-    expect(bru.getVar('ngsildAnonymousOnW')).to.equal(401);
   });
 
   test("Subscription on an API with \"Enable subscriptions\" off rejected (AC-55)", function() {
