@@ -51,6 +51,11 @@ satisfied if {
 	datasource_api_call_structures
 }
 
+satisfied if {
+	rule_name == "datastructure_create_from_version"
+	datastructure_create_from_version
+}
+
 # =============================================================================
 # DATASET IN A DATA POOL
 # =============================================================================
@@ -175,6 +180,16 @@ datasource_api_call_structures if {
 		holds_on_structure("DATASTRUCTURE_READ", datastructure_fetcher.structure_of(lower(version)))
 	}
 }
+
+# =============================================================================
+# DATA STRUCTURE FROM A VERSION
+# =============================================================================
+# POST /v1/datastructures/{id}/versions/{id}/duplicate-as-datastructure reads the source, which the
+# route's DATASTRUCTURE_READ on {id} covers, and creates a data structure. On this resource route a
+# DATASTRUCTURE_CREATE scoped to the source would count, so the rule requires it tenant-wide, as
+# POST /v1/datastructures does. The rule reads no fact.
+
+datastructure_create_from_version if permission_eval.holds_tenant_wide("DATASTRUCTURE_CREATE")
 
 # =============================================================================
 # HELPERS

@@ -635,3 +635,41 @@ test_datasource_api_call_structures_deny if {
 		denied(result)
 	}
 }
+
+# =============================================================================
+# DATA STRUCTURE FROM A VERSION
+# =============================================================================
+
+from_version_path := sprintf("/v1/datastructures/%s/versions/%s/duplicate-as-datastructure", [structure_x, version_a])
+
+structure_steward := ["DATASTRUCTURE_READ", "DATASTRUCTURE_CREATE", "DATASTRUCTURE_UPDATE"]
+
+from_version_allow := [
+	{"name": "tenant steward", "ctx": user([on(structure_steward, "TENANT", null)])},
+	{"name": "unscoped steward", "ctx": user([on(structure_steward, null, null)])},
+	{
+		"name": "tenant creator reading the source",
+		"ctx": user([on(["DATASTRUCTURE_CREATE"], "TENANT", null), on(["DATASTRUCTURE_READ"], "DATASTRUCTURE", structure_x)]),
+	},
+]
+
+from_version_deny := [
+	{"name": "steward on the source only", "ctx": user([on(structure_steward, "DATASTRUCTURE", structure_x)])},
+	{"name": "tenant creator without read on the source", "ctx": user([on(["DATASTRUCTURE_CREATE"], "TENANT", null), on(["DATASTRUCTURE_READ"], "DATASTRUCTURE", structure_y)])},
+	{"name": "tenant reader without create", "ctx": user([on(["DATASTRUCTURE_READ"], "TENANT", null)])},
+]
+
+test_datastructure_from_version_allow if {
+	every case in from_version_allow {
+		result := decide(object.union(case, {"method": "POST", "path": from_version_path}))
+		result.allow == true
+		result.reason == "permission_granted"
+	}
+}
+
+test_datastructure_from_version_deny if {
+	every case in from_version_deny {
+		result := decide(object.union(case, {"method": "POST", "path": from_version_path}))
+		denied(result)
+	}
+}

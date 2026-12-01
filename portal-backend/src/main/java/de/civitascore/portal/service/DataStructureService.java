@@ -2,7 +2,7 @@ package de.civitascore.portal.service;
 
 import de.civitascore.portal.mapper.DataStructureMapper;
 import de.civitascore.portal.model.entity.DataStructure;
-import de.civitascore.portal.model.input.DataStructureCreateInputDTO;
+import de.civitascore.portal.model.input.DataStructureFromVersionInputDTO;
 import de.civitascore.portal.model.input.DataStructureInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataStructureRepository;
@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Service for managing {@link DataStructure} entities. Validates that no version is in use before
@@ -65,15 +66,32 @@ public class DataStructureService
   }
 
   /**
-   * A data structure starts with version 1.0.0, so that it always has a model to edit. With a
-   * {@link DataStructureCreateInputDTO#getSourceVersionId() source version}, version 1.0.0 is a
-   * copy of it.
+   * Creates a data structure whose version 1.0.0 is a copy of a version of another data structure.
+   *
+   * @param dataStructureId the data structure of the version to copy
+   * @param versionId the version to copy
+   * @param input the new data structure
+   * @return the new data structure
+   * @throws de.civitascore.portal.util.ResourceNotFoundException if the version does not exist or
+   *     belongs to another data structure
+   * @see DataStructureVersionService#addCopiedFirstVersion
+   */
+  @Transactional
+  public DataStructure createFromVersion(
+      UUID dataStructureId, UUID versionId, DataStructureFromVersionInputDTO input) {
+    input.setSourceVersionId(
+        dataStructureVersionService.findOwned(dataStructureId, versionId).getId());
+    return create(input);
+  }
+
+  /**
+   * A data structure starts with version 1.0.0, so that it always has a model to edit. Created from
+   * a version, version 1.0.0 is a copy of it.
    */
   @Override
   protected DataStructure postCreate(DataStructure entity, DataStructureInputDTO input) {
-    if (input instanceof DataStructureCreateInputDTO create
-        && create.getSourceVersionId() != null) {
-      dataStructureVersionService.addCopiedFirstVersion(entity, create.getSourceVersionId());
+    if (input instanceof DataStructureFromVersionInputDTO fromVersion) {
+      dataStructureVersionService.addCopiedFirstVersion(entity, fromVersion.getSourceVersionId());
     } else {
       dataStructureVersionService.addFirstVersion(entity);
     }

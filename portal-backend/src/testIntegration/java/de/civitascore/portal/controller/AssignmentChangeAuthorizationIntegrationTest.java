@@ -340,11 +340,18 @@ class AssignmentChangeAuthorizationIntegrationTest extends BaseKeycloakIntegrati
     Map<String, Object> body = new HashMap<>();
     body.put("name", "escalated copy");
     body.put("description", "created in test");
-    body.put("sourceVersionId", sourceVersionId);
     body.put("assignments", Set.of(new GroupRole(caller, portalData.role(RoleDefault.DATA_OWNER))));
 
     ResponseEntity<String> response =
-        send("/datastructures", HttpMethod.POST, new HttpEntity<>(body, headers()), String.class);
+        send(
+            "/datastructures/"
+                + sourceId
+                + "/versions/"
+                + sourceVersionId
+                + "/duplicate-as-datastructure",
+            HttpMethod.POST,
+            new HttpEntity<>(body, headers()),
+            String.class);
 
     assertThat(source.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);

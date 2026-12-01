@@ -2,7 +2,7 @@ package de.civitascore.portal.controller;
 
 import de.civitascore.portal.model.embedded.ScopeType;
 import de.civitascore.portal.model.entity.DataStructure;
-import de.civitascore.portal.model.input.DataStructureCreateInputDTO;
+import de.civitascore.portal.model.input.DataStructureFromVersionInputDTO;
 import de.civitascore.portal.model.input.DataStructureInputDTO;
 import de.civitascore.portal.model.output.AssignmentOutputDTO;
 import de.civitascore.portal.model.output.DataStructureOutputDTO;
@@ -14,6 +14,7 @@ import de.civitascore.portal.service.DataStructureService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +35,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 
 /** REST controller for managing data structure resources. */
@@ -71,10 +73,25 @@ public class DataStructureController {
       summary = "Create a new data structure",
       description =
           "Creates the data structure with DRAFT version 1.0.0, whose empty model is stored in the"
-              + " model registry. With sourceVersionId, version 1.0.0 is a copy of that version of"
-              + " any data structure the caller may read, the data structure takes the source's"
-              + " type, and the Elements the source minted are copied under the new data"
-              + " structure.")
+              + " model registry.")
+  @Problems({ProblemType.INVALID_INPUT, ProblemType.NOT_FOUND, ProblemType.REGISTRY_UNAVAILABLE})
+  public ResponseEntity<DataStructureOutputDTO> createDataStructure(
+      @Valid @RequestBody DataStructureInputDTO input) {
+    DataStructure created = dataStructureService.create(input);
+    return ResponseEntity.created(Locations.ofCreated(created.getId()))
+        .body(dataStructureAssembler.toOutput(created));
+  }
+
+  @PostMapping("/{dataStructureId}/versions/{versionId}/duplicate-as-datastructure")
+  @ResponseStatus(HttpStatus.CREATED)
+  @Operation(
+      summary = "Duplicate a data structure version into a new data structure",
+      description =
+          "Creates a data structure whose DRAFT version 1.0.0 is a copy of the version. The"
+              + " Elements the source minted are copied under the new data structure, references"
+              + " to other data structures stay, and the new data structure takes the source's"
+              + " type. Needs DATASTRUCTURE_READ on the source and DATASTRUCTURE_CREATE"
+              + " tenant-wide.")
   @Problems({
     ProblemType.INVALID_INPUT,
     ProblemType.NOT_FOUND,
@@ -82,11 +99,18 @@ public class DataStructureController {
     ProblemType.MODEL_MISSING,
     ProblemType.REGISTRY_UNAVAILABLE
   })
-  public ResponseEntity<DataStructureOutputDTO> createDataStructure(
-      @Valid @RequestBody DataStructureCreateInputDTO input) {
-    DataStructure created = dataStructureService.create(input);
-    return ResponseEntity.created(Locations.ofCreated(created.getId()))
-        .body(dataStructureAssembler.toCreatedOutput(created));
+  public ResponseEntity<DataStructureOutputDTO> duplicateAsDataStructure(
+      @PathVariable UUID dataStructureId,
+      @PathVariable UUID versionId,
+      @Valid @RequestBody DataStructureFromVersionInputDTO input) {
+    DataStructure created =
+        dataStructureService.createFromVersion(dataStructureId, versionId, input);
+    URI location =
+        ServletUriComponentsBuilder.fromCurrentContextPath()
+            .path("/datastructures/{id}")
+            .buildAndExpand(created.getId())
+            .toUri();
+    return ResponseEntity.created(location).body(dataStructureAssembler.toCreatedOutput(created));
   }
 
   @PutMapping("/{dataStructureId}")

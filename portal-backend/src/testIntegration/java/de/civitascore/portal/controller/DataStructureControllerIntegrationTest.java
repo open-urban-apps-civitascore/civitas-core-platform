@@ -861,11 +861,29 @@ class DataStructureControllerIntegrationTest
     }
 
     private ResponseEntity<String> createFrom(UUID sourceVersionId, Map<String, Object> more) {
+      UUID source =
+          dataStructureVersionRepository
+              .findById(sourceVersionId)
+              .orElseThrow()
+              .getDataStructure()
+              .getId();
+      return createFrom(source, sourceVersionId, more);
+    }
+
+    private ResponseEntity<String> createFrom(
+        UUID dataStructureId, UUID versionId, Map<String, Object> more) {
       Map<String, Object> body = new LinkedHashMap<>(more);
       body.put("name", "Copy");
       body.put("description", "A copy");
-      body.put("sourceVersionId", sourceVersionId);
-      return call(HttpMethod.POST, ENDPOINT, body);
+      return call(
+          HttpMethod.POST,
+          ENDPOINT
+              + "/"
+              + dataStructureId
+              + "/versions/"
+              + versionId
+              + "/duplicate-as-datastructure",
+          body);
     }
 
     private UUID created(ResponseEntity<String> response) {
@@ -1217,14 +1235,13 @@ class DataStructureControllerIntegrationTest
     }
 
     @Test
-    void createFromVersion_unknownSource_answers400AndWritesNothing() {
+    void createFromVersion_unknownVersion_answers404AndWritesNothing() {
+      UUID source = createStructure("Source");
       List<Long> before = rowCounts();
 
-      ResponseEntity<String> response = createFrom(UUID.randomUUID());
+      ResponseEntity<String> response = createFrom(source, UUID.randomUUID(), Map.of());
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-      assertThat(json(response).get("detail").asString())
-          .contains("The source version is not available");
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
       assertThat(rowCounts()).isEqualTo(before);
     }
 

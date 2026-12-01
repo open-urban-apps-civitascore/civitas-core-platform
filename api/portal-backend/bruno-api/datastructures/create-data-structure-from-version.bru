@@ -5,17 +5,21 @@ meta {
 }
 
 post {
-  url: {{baseUrl}}/datastructures
+  url: {{baseUrl}}/datastructures/:dataStructureId/versions/:versionId/duplicate-as-datastructure
   body: json
   auth: inherit
+}
+
+params:path {
+  dataStructureId: {{dataStructureId}}
+  versionId: {{dataStructureVersionId}}
 }
 
 body:json {
   {
     "name": "Copied Sensor Data Structure",
     "description": "Copy of a sensor data structure version",
-    "assignments": [],
-    "sourceVersionId": "{{dataStructureVersionId}}"
+    "assignments": []
   }
 }
 
@@ -44,12 +48,13 @@ tests {
 }
 
 docs {
-  **Precondition:** `dataStructureVersionId` is set and the caller may read its data structure.
+  **Precondition:** `dataStructureId` and `dataStructureVersionId` are set. The caller has
+  DATASTRUCTURE_READ on the data structure and DATASTRUCTURE_CREATE tenant-wide.
 
   **Expected Response:** 201 Created, body contains `id` and one DRAFT version 1.0.0 whose model is
   a copy of the source version. The Elements the source minted are copied under the new data
-  structure; references to other data structures stay. An unknown or unreadable source answers 400
-  with type `INVALID_INPUT`; a reference the caller may not use answers 400 with type
+  structure; references to other data structures stay. A version that does not belong to the data
+  structure answers 404; a reference the caller may not use answers 400 with type
   `MODEL_REFERENCE_NOT_AVAILABLE`.
 
   **Post-condition:** Save `copiedDataStructureId` from `body.id`.

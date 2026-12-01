@@ -590,11 +590,24 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
   class CreateFromVersion {
 
     private ResponseEntity<String> createFrom(UUID sourceVersionId) {
+      UUID source =
+          dataStructureVersionRepository
+              .findById(sourceVersionId)
+              .orElseThrow()
+              .getDataStructure()
+              .getId();
+      return createFrom(source, sourceVersionId);
+    }
+
+    private ResponseEntity<String> createFrom(UUID dataStructureId, UUID versionId) {
       return call(
           HttpMethod.POST,
-          "/datastructures",
-          Map.of(
-              "name", "Copy", "description", "reference test", "sourceVersionId", sourceVersionId),
+          "/datastructures/"
+              + dataStructureId
+              + "/versions/"
+              + versionId
+              + "/duplicate-as-datastructure",
+          Map.of("name", "Copy", "description", "reference test"),
           "*");
     }
 
@@ -630,17 +643,15 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
       assertThat(rowCounts()).isEqualTo(before);
     }
 
+    // Without this check, a reader of the data structure in the path could copy any version.
     @Test
-    void createFromVersion_ofAnUnreadableSource_answersAsForAnUnknownSource() {
+    void createFromVersion_withAVersionOfAnotherDataStructure_answers404AndWritesNothing() {
+      UUID readable = readableVersion(referencing(Map.of())).getDataStructure().getId();
       List<Long> before = rowCounts();
 
-      ResponseEntity<String> unreadable = createFrom(bravoVersion);
-      ResponseEntity<String> unknown = createFrom(UUID.randomUUID());
+      ResponseEntity<String> response = createFrom(readable, bravoVersion);
 
-      assertThat(unreadable.getStatusCode().value()).isEqualTo(400);
-      assertThat(unknown.getStatusCode().value()).isEqualTo(400);
-      assertThat(json(unreadable).get("type")).isEqualTo(json(unknown).get("type"));
-      assertThat(json(unreadable).get("detail")).isEqualTo(json(unknown).get("detail"));
+      assertThat(response.getStatusCode().value()).isEqualTo(404);
       assertThat(rowCounts()).isEqualTo(before);
     }
 
