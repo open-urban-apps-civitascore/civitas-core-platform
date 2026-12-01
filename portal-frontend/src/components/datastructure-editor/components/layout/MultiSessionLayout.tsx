@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 
 import { LoadingSpinner } from '@/components/loading-spinner/LoadingSpinner'
 import { Button } from '@/components/ui/button'
+import type { Translator } from '@/i18n/messageKeys'
 import { DATASTRUCTURE_STATUS_TYPES, type DatastructureStatusType } from '@/types/datastructures'
 
 import { CanvasActionsProvider } from '../../hooks/use-canvas-actions'
@@ -77,7 +78,7 @@ interface MultiSessionLayoutProps {
   getRemoveAction?: (sessionId: string) => RemoveTabAction | null
 }
 
-const getImportErrorMessage = (error: unknown, t: (key: string) => string): string => {
+const getImportErrorMessage = (error: unknown, t: Translator<'datastructureEditor'>): string => {
   if (error instanceof DiagramImportError) {
     return t(`import.errors.${error.code}`)
   }

@@ -8,7 +8,7 @@ import { API_TYPE_QUERY, ApiTypeQuery, DEFAULTS_BY_TYPE, StaApiFormData, StaApiF
 import { BaseInfoForm } from './BaseInfoForm'
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
 }))
 
 vi.mock('@/hooks/use-mobile', () => ({

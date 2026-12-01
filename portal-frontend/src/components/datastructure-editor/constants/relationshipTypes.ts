@@ -4,4 +4,4 @@ import type { RelationshipType } from '../types/elements'
 export const DEFAULT_RELATIONSHIP_TYPE: RelationshipType = 'composition'
 
 // The relationship types a user may pick. Adding a type also needs its containment category in containment.ts.
-export const RELATIONSHIP_TYPES: RelationshipType[] = ['inheritance', 'composition']
+export const RELATIONSHIP_TYPES = ['inheritance', 'composition'] as const satisfies readonly RelationshipType[]

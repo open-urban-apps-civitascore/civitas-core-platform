@@ -10,12 +10,12 @@ import {
   buildDatastructureModelPayload,
   type DatastructureModelPayload,
 } from '@/components/datastructure-editor/services/modelUploadService'
-import type { Translate } from '@/components/datastructure-editor/services/rootFailureMessage'
 import { createEmptySession } from '@/components/datastructure-editor/services/sessionService'
 import { DatastructureDiagram } from '@/components/datastructure-editor/types/diagram'
 import type { DirtyField, LoadedDiagramSession } from '@/components/datastructure-editor/types/session'
 import { QUERY_PARAMS } from '@/const/searchParams'
 import { DataStructureDraftSchema } from '@/generated/core'
+import type { Translator } from '@/i18n/messageKeys'
 import { SelectOption } from '@/types/common'
 import {
   Datastructure,
@@ -203,7 +203,11 @@ export const buildValidatedVersionModel = (diagram: DatastructureDiagram | null)
   return { success: true, model: payload.model, styles: payload.styles }
 }
 
-export const versionStatusChangeErrorMessage = (error: unknown, tVersions: Translate, tCommon: Translate): string => {
+export const versionStatusChangeErrorMessage = (
+  error: unknown,
+  tVersions: Translator<'datastructureVersions'>,
+  tCommon: Translator<'common'>,
+): string => {
   if (isResourceInUseError(error)) return tVersions('errors.inUseError')
   if (isModelRootMissingError(error)) return tVersions('errors.modelRootMissingError')
   const unreachableMembers = unreachableModelMembers(error)
@@ -231,13 +235,15 @@ export const getDatastructureVersionOrigin = (
   _version: DatastructureVersionSummary | DatastructureVersion,
 ): DatastructureVersionOriginInfo => ({ kind: DATASTRUCTURE_VERSION_ORIGINS.INDIVIDUAL })
 
-export const datastructureVersionOriginLabel = (origin: DatastructureVersionOriginInfo, tVersions: Translate): string =>
-  origin.name ?? tVersions(`origin.${origin.kind}`)
+export const datastructureVersionOriginLabel = (
+  origin: DatastructureVersionOriginInfo,
+  tVersions: Translator<'datastructureVersions'>,
+): string => origin.name ?? tVersions(`origin.${origin.kind}`)
 
 // The info panel shows no origin for an individual version.
 export const versionInfoOriginLabel = (
   origin: DatastructureVersionOriginInfo,
-  tVersions: Translate,
+  tVersions: Translator<'datastructureVersions'>,
 ): string | undefined =>
   origin.kind === DATASTRUCTURE_VERSION_ORIGINS.INDIVIDUAL
     ? undefined

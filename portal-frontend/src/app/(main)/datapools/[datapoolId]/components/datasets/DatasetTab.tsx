@@ -90,7 +90,7 @@ export const DatasetTab = (props: DatasetTabProps) => {
           <SearchHeader
             searchString={search}
             onChangeSearchString={setSearchParam}
-            aria-label={t('searchDatapools')}
+            aria-label={t('search')}
             customElement={addDatasetButton}
           />
           <TableContainer>

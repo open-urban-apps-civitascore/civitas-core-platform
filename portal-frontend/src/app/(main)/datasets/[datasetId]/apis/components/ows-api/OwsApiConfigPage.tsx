@@ -12,6 +12,7 @@ import { useDeleteLayer, useGetLayers } from '@/app/services/api/datasets/layers
 import { useDeleteStyle, useGetStyles } from '@/app/services/api/datasets/styles/clientRequests'
 import { apiRequest } from '@/app/services/api/request/apiRequest'
 import { ContentCard } from '@/components/content-card/ContentCard'
+import type { Tab } from '@/components/segmented-control-bar/SegmentedControlBar'
 import { Form } from '@/components/ui/form'
 import { Dataset } from '@/types/datasets'
 import { DATASINK_TYPES } from '@/types/datasinks'
@@ -35,10 +36,10 @@ import { BaseInfoForm } from '../base-info/BaseInfoForm'
 import { LayerConfig } from './LayerConfig'
 import { StylesConfig } from './StylesConfig'
 
-const tabs = [
-  { value: 'basicInfo' as ApiConfigTab, label: 'datasets.overview.completion.apis.config.tabs.basicInfo' },
-  { value: 'layer' as ApiConfigTab, label: 'datasets.overview.completion.apis.config.tabs.layer' },
-  { value: 'styles' as ApiConfigTab, label: 'datasets.overview.completion.apis.config.tabs.styles' },
+const tabs: Tab<ApiConfigTab>[] = [
+  { value: 'basicInfo', label: 'datasets.overview.completion.apis.config.tabs.basicInfo' },
+  { value: 'layer', label: 'datasets.overview.completion.apis.config.tabs.layer' },
+  { value: 'styles', label: 'datasets.overview.completion.apis.config.tabs.styles' },
 ]
 
 const defaultLayer: LayerFormData = {

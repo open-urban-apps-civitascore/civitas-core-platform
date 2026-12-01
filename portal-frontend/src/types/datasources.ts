@@ -1,7 +1,9 @@
+import type { Messages } from 'next-intl'
 import { HTMLInputAutoCompleteAttribute } from 'react'
 import z from 'zod'
 
 import { CONNECTOR_TYPES } from '@/const/connectors'
+import type { MessageKeysOf } from '@/i18n/messageKeys'
 
 import { AssignmentScopedInput } from './assignments'
 import {
@@ -41,11 +43,11 @@ export type FormFieldType = 'input' | 'textArea' | 'select' | 'checkbox' | 'file
 
 export type FormInputType = 'text' | 'password'
 
-// Keys are relative to the `datasources.connectorTab` namespace, e.g. `mqtt.urls.label`.
-export type ConnectorFieldLabel = { labelKey: string; hintKey?: string }
+type ConnectorTabKey = MessageKeysOf<Messages['datasources']['connectorTab']>
 
-// `labelKey` is relative to the `datasources.connectorTab` namespace.
-export type ConnectorFieldOption = string | { value: string; labelKey: string }
+export type ConnectorFieldLabel = { labelKey: ConnectorTabKey; hintKey?: ConnectorTabKey }
+
+export type ConnectorFieldOption = string | { value: string; labelKey: ConnectorTabKey }
 
 export type ConnectorFieldVisibility = { key: string; value: string }
 
@@ -65,8 +67,7 @@ export type ConnectorField = {
   // Set `placeholderKey` to use a translation string for the placeholder
   // or `placeholder` to set a literal string (for non-translateable technical
   // terms such as URIs, durations, SQL statements).
-  // `placeholderKey` is a translation key relative to `datasources.connectorTab`.
-  placeholderKey?: string
+  placeholderKey?: ConnectorTabKey
   placeholder?: string
   rows?: number
   expert?: boolean
@@ -128,7 +129,7 @@ export const DatasourceBaseFormSchema = z.object({
   dataSourceStatus: DatasourceStatusSchema,
   connectorType: ConnectorTypeSchema.optional(),
   configuration: z.record(z.string(), z.unknown()).optional(),
-  dataStructureVersionId: z.string().trim().min(1, 'datasources.errors.required').nullable(),
+  dataStructureVersionId: z.string().trim().min(1, 'common.errors.required').nullable(),
   datapoolScope: DatapoolScopeSchema.optional(),
 })
 
@@ -150,7 +151,7 @@ export const DatasourceFormAvailableSchema = DatasourceBaseFormSchema.extend({
     .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
   connectorType: ConnectorTypeSchema,
   configuration: z.record(z.string(), z.unknown()),
-  dataStructureVersionId: z.string().trim().min(1, 'datasources.errors.required'),
+  dataStructureVersionId: z.string().trim().min(1, 'common.errors.required'),
 }).superRefine((data, ctx) => {
   const result = ConnectorStrictSchema.safeParse(data)
   if (!result.success) {

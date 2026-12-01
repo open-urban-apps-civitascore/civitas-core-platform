@@ -13,6 +13,7 @@ import {
   type FieldValues,
 } from 'react-hook-form'
 
+import { hasMessage } from '@/i18n/messageKeys'
 import { cn } from '@/lib/utils'
 import { Label } from '@/components/ui/label'
 import { useTranslations } from 'next-intl'
@@ -125,7 +126,8 @@ function FormMessage({ className, ...props }: React.ComponentProps<'p'>) {
   const t = useTranslations()
 
   const { error, formMessageId } = useFormField()
-  const body = error ? t(String(error?.message ?? '')) : props.children
+  const errorMessage = String(error?.message ?? '')
+  const body = error ? (hasMessage(t, errorMessage) ? t(errorMessage) : errorMessage) : props.children
 
   if (!body) {
     return null

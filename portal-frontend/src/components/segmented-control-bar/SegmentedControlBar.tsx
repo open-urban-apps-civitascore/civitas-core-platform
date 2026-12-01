@@ -4,9 +4,10 @@ import { CircleCheckBig, CircleDashed } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { type MessageKey } from '@/i18n/messageKeys'
 import { cn } from '@/lib/utils'
 
-export type Tab<TabValue> = { value: TabValue; label: string }
+export type Tab<TabValue> = { value: TabValue; label: MessageKey }
 
 export interface SegmentedControlBarProps<TabValue extends string> {
   tabs: Tab<TabValue>[]
@@ -36,7 +37,7 @@ export const SegmentedControlBar = <TabValue extends string>(props: SegmentedCon
   } = props
   const t = useTranslations()
 
-  const getTabLabel = (tabLabel: string): string => {
+  const getTabLabel = (tabLabel: MessageKey): string => {
     return t(tabLabel)
   }
 

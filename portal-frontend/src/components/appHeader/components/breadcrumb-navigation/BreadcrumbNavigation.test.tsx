@@ -16,9 +16,15 @@ vi.mock('next/navigation', async () => ({
   useRouter: () => ({ push: mockPush }),
 }))
 
-vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
-}))
+vi.mock('next-intl', () => {
+  const messages: Record<string, string> = { users: 'Users' }
+  return {
+    useTranslations: (namespace: string) =>
+      Object.assign((key: string) => messages[key] ?? `${namespace}.${key}`, {
+        has: (key: string) => key in messages,
+      }),
+  }
+})
 
 vi.mock('@/app/services/api/request/apiRequest', () => ({
   apiRequest: vi.fn(),
@@ -60,16 +66,23 @@ describe('BreadcrumbNavigation', () => {
     expect(screen.getByText('Home')).toBeInTheDocument()
   })
 
-  it('renders static breadcrumbs', async () => {
+  it('translates a static segment', async () => {
     vi.mocked(apiRequest).mockResolvedValueOnce({
       data: {},
     })
     renderWithClient()
 
-    await waitFor(async () => {
-      expect(await screen.findByText('admin')).toBeInTheDocument()
-      expect(await screen.findByText('users')).toBeInTheDocument()
+    expect(await screen.findByText('Users')).toBeInTheDocument()
+  })
+
+  it('shows a static segment without a message as it is', async () => {
+    vi.mocked(apiRequest).mockResolvedValueOnce({
+      data: {},
     })
+    renderWithClient()
+
+    expect(await screen.findByText('admin')).toBeInTheDocument()
+    expect(screen.queryByText('sidebar.admin')).not.toBeInTheDocument()
   })
 
   it("loads dynamic segment's name from api", async () => {

@@ -8,7 +8,7 @@ import { Form } from '@/components/ui/form'
 import { FormFileField } from './FormFileField'
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
 }))
 
 type FileForm = { certificate: string }

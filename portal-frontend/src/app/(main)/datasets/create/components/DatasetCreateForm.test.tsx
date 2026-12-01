@@ -13,7 +13,7 @@ const mockMutateAsync = vi.fn()
 let mockSearchParams = new URLSearchParams('page=1')
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
 }))
 
 vi.mock('next/navigation', () => ({

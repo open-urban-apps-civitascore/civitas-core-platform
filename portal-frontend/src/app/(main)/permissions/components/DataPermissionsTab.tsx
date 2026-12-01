@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react'
 
 import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { useQueryParams } from '@/hooks/use-query-params'
+import { hasMessage } from '@/i18n/messageKeys'
 import { Permission, RoleWithPermissions } from '@/types/permissions'
 
 import { PermissionsTable } from './PermissionsTable'
@@ -42,15 +43,18 @@ export const DataPermissionsTab = ({ permissions, isLoading, rowCount }: DataPer
       groupedByEntity.get(entityName)!.add(action)
     }
 
-    return Array.from(groupedByEntity.entries()).map(([name, actions]) => ({
-      name: t(`values.${name}`, { defaultValue: name }),
-      read: actions.has('read'),
-      create: actions.has('create'),
-      update: actions.has('update'),
-      delete: actions.has('delete'),
-      release: actions.has('release'),
-      manage: actions.has('manage'),
-    }))
+    return Array.from(groupedByEntity.entries()).map(([name, actions]) => {
+      const nameKey = `values.${name}`
+      return {
+        name: hasMessage(t, nameKey) ? t(nameKey) : name,
+        read: actions.has('read'),
+        create: actions.has('create'),
+        update: actions.has('update'),
+        delete: actions.has('delete'),
+        release: actions.has('release'),
+        manage: actions.has('manage'),
+      }
+    })
   }, [permissions, t, isNgsiLdEnabled])
 
   return (

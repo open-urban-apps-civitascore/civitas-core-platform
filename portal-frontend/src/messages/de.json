@@ -50,7 +50,9 @@
       "assignItem": "{item} hinzufügen",
       "assignTo": "zu {item}",
       "back": "Zurück",
-      "import": "Importieren"
+      "import": "Importieren",
+      "selectAll": "Alle auswählen",
+      "select": "Auswählen"
     },
     "errors": {
       "invalidPhone": "Ungültige Telefonnummer",
@@ -911,7 +913,6 @@
     },
     "defaultRole": "Standard",
     "customRole": "Eigene",
-    "searchRoles": "Rollen durchsuchen",
     "tabLabels": {
       "basicInformation": "Basisinformationen",
       "permissions": "Berechtigungen",
@@ -2306,7 +2307,9 @@
           "contact": "Ansprechperson",
           "modifiedAt": "Aktualisiert",
           "status": "Status"
-        }
+        },
+        "search": "Datensätze durchsuchen",
+        "noContact": "Keine"
       }
     },
     "accessManagementTab": {

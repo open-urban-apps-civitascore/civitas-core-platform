@@ -288,7 +288,12 @@ describe('Pipeline editor: validation on load', () => {
   const INVALID_RESULT = {
     isValid: false,
     errors: [
-      { id: 'error-1', type: 'structure' as const, messageKey: 'validation.testError', severity: 'error' as const },
+      {
+        id: 'error-1',
+        type: 'structure' as const,
+        messageKey: 'validation.messages.startNodeRequired' as const,
+        severity: 'error' as const,
+      },
     ],
     warnings: [],
     nodeStatuses: new Map(),
@@ -317,7 +322,7 @@ describe('Pipeline editor: validation on load', () => {
   })
 
   it.each([
-    ['an invalid', INVALID_RESULT, 'validation.testError'],
+    ['an invalid', INVALID_RESULT, 'validation.messages.startNodeRequired'],
     ['a valid', VALID_RESULT, 'validation.pipelineValid'],
   ])('shows Validation Results for %s pipeline that was saved with a selected node', (_label, result, content) => {
     vi.mocked(useGetPipelines).mockReturnValue({

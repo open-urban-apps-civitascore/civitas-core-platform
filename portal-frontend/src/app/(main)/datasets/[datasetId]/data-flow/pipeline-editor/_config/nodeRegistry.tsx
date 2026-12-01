@@ -24,7 +24,10 @@
 
 import type { LucideIcon } from 'lucide-react'
 import { Circle, Clock, Database, Network, Radio, Workflow } from 'lucide-react'
+import type { Messages } from 'next-intl'
 import { type ComponentType, createElement, forwardRef } from 'react'
+
+import type { MessageKeysOf } from '@/i18n/messageKeys'
 
 import { ControlPanel } from '../_components/inspector/panels/ControlPanel'
 import { CronPanel } from '../_components/inspector/panels/CronPanel'
@@ -72,6 +75,11 @@ export interface NodeInspectorPanelProps<D extends PipelineNodeData = PipelineNo
 // Node definition
 // ============================================================================
 
+type PaletteItems = Messages['pipelineEditor']['paletteItems']
+type PaletteKey = {
+  [K in keyof PaletteItems & string]: `${K}Desc` extends keyof PaletteItems ? K : never
+}[keyof PaletteItems & string]
+
 export interface PipelineNodeDef<D extends PipelineNodeData = PipelineNodeData> {
   /** Unique node type id (matches PIPELINE_NODE_TYPES). */
   type: PipelineNodeType
@@ -91,8 +99,8 @@ export interface PipelineNodeDef<D extends PipelineNodeData = PipelineNodeData> 
    *  - palette description:  `paletteItems.{paletteKey}Desc`
    *  - inspector type label: `nodeTypes.{inspectorKey}`
    */
-  paletteKey: string
-  inspectorKey: string
+  paletteKey: PaletteKey
+  inspectorKey: MessageKeysOf<Messages['pipelineEditor']['nodeTypes']>
   /** When true, only one instance per pipeline is allowed. */
   singleUse?: boolean
   /** Platform feature the palette needs to offer this node */

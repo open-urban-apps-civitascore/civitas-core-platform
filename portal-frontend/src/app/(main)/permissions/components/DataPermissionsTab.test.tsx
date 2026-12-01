@@ -12,10 +12,7 @@ vi.mock('next-intl', () => ({
       'values.USER': 'User',
       'values.DATASET_SUBSCRIPTION': 'Dataset Subscription',
     }
-    const t = (key: string, params?: Record<string, string>) => {
-      if (params?.defaultValue && !(key in translations)) return params.defaultValue
-      return translations[key] ?? key
-    }
+    const t = (key: string) => translations[key] ?? key
     t.has = (key: string) => key in translations
     return t
   },

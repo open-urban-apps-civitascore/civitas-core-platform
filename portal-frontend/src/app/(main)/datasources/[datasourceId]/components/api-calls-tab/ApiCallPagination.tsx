@@ -57,16 +57,16 @@ const LIMIT_OFFSET_FIELDS: PaginationFieldConfig<LimitOffsetField>[] = [
   { name: 'countPath', isRequired: false, isNumeric: false },
 ]
 
-const PAGINATION_TYPE_LABELS: Record<HttpPaginationType, string> = {
+const PAGINATION_TYPE_LABELS = {
   [HTTP_PAGINATION_TYPES.PAGE_NUMBER]: 'type.pageNumber',
   [HTTP_PAGINATION_TYPES.LIMIT_OFFSET]: 'type.limitOffset',
   [HTTP_PAGINATION_TYPES.CURSOR]: 'type.cursor',
-}
+} as const satisfies Record<HttpPaginationType, string>
 
-const CURSOR_IN_LABELS: Record<HttpParameterLocation, string> = {
+const CURSOR_IN_LABELS = {
   [HTTP_PARAMETER_LOCATIONS.QUERY]: 'cursorIn.query',
   [HTTP_PARAMETER_LOCATIONS.HEADER]: 'cursorIn.header',
-}
+} as const satisfies Record<HttpParameterLocation, string>
 
 const ROW_CLASS_NAME = 'grid grid-cols-[220px_1fr] xl:grid-cols-[220px_calc(50%_-_220px)] items-center gap-x-4 gap-y-2'
 

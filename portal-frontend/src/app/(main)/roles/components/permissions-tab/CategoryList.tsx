@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { type JSX } from 'react'
 
 import { Checkbox } from '@/components/ui/checkbox'
+import { hasMessage } from '@/i18n/messageKeys'
 import { PermissionItem } from '@/types/permissions'
 
 interface CategoryListProps {
@@ -15,6 +16,8 @@ interface CategoryListProps {
 export const CategoryList = (props: CategoryListProps) => {
   const { permissionList, checkedItems, setCheckedItems, isReadOnly } = props
   const tRoles = useTranslations('roles')
+  const category = permissionList[0]?.category
+  const categoryKey = `permissionsTab.categories.${category?.id}`
 
   const checkedItemsByCategory = useMemo(() => {
     return checkedItems.filter(item => item.category.id === permissionList[0].category.id)
@@ -77,10 +80,7 @@ export const CategoryList = (props: CategoryListProps) => {
                 disabled={isReadOnly}
               />
             </div>
-            <h2 className="text-xl">
-              {tRoles(`permissionsTab.categories.${permissionList[0]?.category.id}`) ||
-                permissionList[0]?.category.title}
-            </h2>
+            <h2 className="text-xl">{hasMessage(tRoles, categoryKey) ? tRoles(categoryKey) : category?.title}</h2>
           </div>
           <span className="font-semibold text-xs text-primary">
             {tRoles('permissionsTab.selectedPersmissions', { count: checkedItemsByCategory.length })}

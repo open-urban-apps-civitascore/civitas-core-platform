@@ -14,9 +14,9 @@ vi.mock('@/components/ui/tooltip', () => ({
 }))
 
 const tabs: Tab<TestTab>[] = [
-  { value: 'tab1', label: 'tabs.tab1' },
-  { value: 'tab2', label: 'tabs.tab2' },
-  { value: 'tab3', label: 'tabs.tab3' },
+  { value: 'tab1', label: 'datapools.overview.tabs.basicInfo' },
+  { value: 'tab2', label: 'datapools.overview.tabs.accessManagement' },
+  { value: 'tab3', label: 'datapools.overview.tabs.datasets' },
 ]
 
 const defaultProps = {
