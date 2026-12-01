@@ -58,14 +58,18 @@ final class LibraryReassembly {
         own.members.values().forEach(member -> member.placeIn(defs));
         own.retargetRoot(library);
         own.retarget(defs);
-        requireRetainedReferencesHeld(library, own.copies());
+        requireRetainedReferencesHeld(library, defs, own.copies());
         library.put("$id", UrnParser.logicalUrn(urns.dataStructure(dataStructureId)));
         library.put("title", title);
         return new Reassembled(library, List.copyOf(own.copies()));
     }
 
-    private void requireRetainedReferencesHeld(JsonNode library, Set<String> copies) {
-        List<String> retained = EXTRACTOR.extractRefs(library).stream()
+    private void requireRetainedReferencesHeld(JsonNode library, JsonNode defs, Set<String> copies) {
+        Set<String> refs = EXTRACTOR.extractRefs(defs);
+        if (UrnParser.isUrn(library.path("$ref").asText(null))) {
+            refs.add(library.get("$ref").asText());
+        }
+        List<String> retained = refs.stream()
             .filter(ref -> !copies.contains(UrnParser.logicalUrn(ref)))
             .toList();
         Set<String> held = registry.heldUrns(retained);

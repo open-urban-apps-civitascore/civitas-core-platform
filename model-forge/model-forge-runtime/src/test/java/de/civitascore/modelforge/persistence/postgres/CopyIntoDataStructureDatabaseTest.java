@@ -278,8 +278,9 @@ class CopyIntoDataStructureDatabaseTest extends AbstractRegistryDatabaseTest {
             """.formatted(foreign));
         ObjectNode library = library(own, "Own", own, "Foreign", foreign);
         library.set("x-ui-styles", mapper.readTree("""
-            {"nodePositions": {"Own": {"x": 1, "y": 2}}, "extension": {"$ref": "%s"}}
-            """.formatted(own)));
+            {"nodePositions": {"Own": {"x": 1, "y": 2}},
+             "extension": {"$ref": "%s"}, "stale": {"$ref": "%s:9.0.0"}}
+            """.formatted(own, UrnParser.logicalUrn(foreign))));
         String source = registry.storeDataStructure(urns.dataStructure(sourceId), library, VersionBump.MAJOR);
 
         JsonNode copied = stored(copy(source).rootArtifactId().value());
