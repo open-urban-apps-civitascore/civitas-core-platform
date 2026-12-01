@@ -27,6 +27,8 @@ import {
 } from '@/types/namedApis'
 import { getContextLinks } from '@/utils/namedApis'
 
+import { useApiAccessBadge } from '../../apis/hooks/useApiAccessBadge'
+
 const STANDARD_ICONS: Record<ApiStandard, ComponentType<{ className?: string }>> = {
   STA: Timer,
   OWS: Layers,
@@ -46,8 +48,8 @@ interface ApiCardProps {
 export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpenDataAccess }: ApiCardProps) => {
   const t = useTranslations('datasets.overview.completion.dataFlow.apis.card')
   const tStandard = useTranslations('datasets.overview.completion.dataFlow.apis.standardLabels')
-  const tProtected = useTranslations('datasets.overview.completion.apis.config')
   const { isNgsiLdEnabled } = usePlatformFeatures()
+  const accessBadge = useApiAccessBadge(isOpenDataAccess)
 
   const router = useRouter()
   const patchDataset = usePatchDataset()
@@ -105,16 +107,12 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <div className="flex items-center gap-2">
               <span className="text-sm font-normal text-muted-foreground">{typeLabel}</span>
-              {isOpenDataAccess ? (
-                <Badge variant="secondary">{tProtected('openDataBadge')}</Badge>
-              ) : (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Badge variant="secondary">{tProtected('protectedBadge')}</Badge>
-                  </TooltipTrigger>
-                  <TooltipContent>{tProtected('protectedBadgeTooltip')}</TooltipContent>
-                </Tooltip>
-              )}
+              <Tooltip open={accessBadge.tooltip ? undefined : false}>
+                <TooltipTrigger asChild>
+                  <Badge variant="secondary">{accessBadge.label}</Badge>
+                </TooltipTrigger>
+                <TooltipContent>{accessBadge.tooltip}</TooltipContent>
+              </Tooltip>
             </div>
             <span className={cn('font-medium truncate ', (canView || canEdit) && 'group-hover:underline')}>
               {api.name}

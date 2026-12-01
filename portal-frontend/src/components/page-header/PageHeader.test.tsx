@@ -208,6 +208,34 @@ describe('PageHeader', () => {
     vi.useRealTimers()
   })
 
+  it('shows the badge tooltip when a badge tooltip is provided', async () => {
+    vi.useFakeTimers()
+    render(
+      <NextIntlClientProvider locale="de" messages={messages}>
+        <PageHeader title="Test Title" badgeTitle="Badge Title" badgeTooltip="Badge Tooltip" />
+      </NextIntlClientProvider>,
+    )
+    expect(screen.getByTestId('pageHeaderBadge')).toHaveAttribute('tabindex', '0')
+    fireEvent.focus(screen.getByTestId('pageHeaderBadge'))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Badge Tooltip')
+    vi.useRealTimers()
+  })
+
+  it('does not show a badge tooltip when no badge tooltip is provided', async () => {
+    vi.useFakeTimers()
+    render(
+      <NextIntlClientProvider locale="de" messages={messages}>
+        <PageHeader title="Test Title" badgeTitle="Badge Title" />
+      </NextIntlClientProvider>,
+    )
+    expect(screen.getByTestId('pageHeaderBadge')).not.toHaveAttribute('tabindex')
+    fireEvent.focus(screen.getByTestId('pageHeaderBadge'))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    vi.useRealTimers()
+  })
+
   it('shows tooltip when title is truncated', async () => {
     vi.useFakeTimers()
     mockUseIsTruncated.mockReturnValue(true)

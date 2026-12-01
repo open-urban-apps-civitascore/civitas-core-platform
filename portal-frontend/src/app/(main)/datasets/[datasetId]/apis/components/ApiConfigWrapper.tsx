@@ -14,6 +14,8 @@ import { Button } from '@/components/ui/button'
 import { useDatasetPermissions } from '@/hooks/use-dataset-permissions'
 import { Dataset } from '@/types/datasets'
 
+import { useApiAccessBadge } from '../hooks/useApiAccessBadge'
+
 export type ApiConfigTab = 'basicInfo' | 'layer' | 'styles'
 
 interface ApiConfigWrapperProps {
@@ -62,8 +64,8 @@ export const ApiConfigWrapper = (props: ApiConfigWrapperProps) => {
   } = props
 
   const tCommon = useTranslations('common')
-  const t = useTranslations('datasets.overview.completion.apis.config')
   const { canEditApis } = useDatasetPermissions(dataset)
+  const accessBadge = useApiAccessBadge(dataset.openDataAccess)
 
   const buttonGroup = isReadOnly ? (
     <div className="flex items-center gap-2 px-[var(--layout-padding)]">
@@ -89,7 +91,8 @@ export const ApiConfigWrapper = (props: ApiConfigWrapperProps) => {
     <PageContainer testId={testId} headerType="withSubTabsOrSubtitle" className="overflow-auto">
       <PageHeader
         title={typeLabel}
-        badgeTitle={t('protectedBadge')}
+        badgeTitle={accessBadge.label}
+        badgeTooltip={accessBadge.tooltip}
         customElement={canEditApis ? buttonGroup : undefined}
         segmentedControlBarProps={{
           tabs,

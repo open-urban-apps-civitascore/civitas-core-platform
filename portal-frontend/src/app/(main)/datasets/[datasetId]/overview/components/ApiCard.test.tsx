@@ -107,6 +107,25 @@ describe('ApiCard', () => {
       renderComponent({ isOpenDataAccess: false })
       expect(screen.getByText('protectedBadge')).toBeInTheDocument()
     })
+
+    const focusBadge = async (badgeText: string) => {
+      vi.useFakeTimers()
+      fireEvent.focus(screen.getByText(badgeText))
+      await vi.advanceTimersByTimeAsync(500)
+      vi.useRealTimers()
+    }
+
+    it('shows the protected tooltip on the protectedBadge', async () => {
+      renderComponent({ isOpenDataAccess: false })
+      await focusBadge('protectedBadge')
+      expect(screen.getByRole('tooltip')).toHaveTextContent('protectedBadgeTooltip')
+    })
+
+    it('shows no tooltip on the openDataBadge', async () => {
+      renderComponent({ isOpenDataAccess: true })
+      await focusBadge('openDataBadge')
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    })
   })
 
   describe('Enable subscriptions (AC-55)', () => {
