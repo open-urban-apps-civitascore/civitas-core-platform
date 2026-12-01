@@ -192,6 +192,36 @@ class CopyIntoDataStructureDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
+    void copy_ofARootRefToAnUnlistedOwnElement_addsItUnderItsMintingKey() {
+        String person = element(sourceId, "Person", "{\"type\": \"object\"}");
+        structure(sourceId, person, "Person", person);
+        String source = structure(sourceId, person);
+
+        JsonNode copied = stored(copy(source).rootArtifactId().value());
+
+        String personCopy = urns.member(targetId, "Person") + ":1.0.0";
+        assertThat(copied.path("$ref").asText()).isEqualTo(personCopy);
+        assertThat(copied.path("$defs").path("Person").path("$ref").asText()).isEqualTo(personCopy);
+    }
+
+    @Test
+    void copy_withAnUnlistedOwnElementAtAnOlderAndTheCurrentVersion_isRefusedAndWritesNothing() {
+        String older = element(sourceId, "Address", "{\"type\": \"object\"}");
+        structure(sourceId, older, "Address", older);
+        element(sourceId, "Address", "{\"type\": \"object\", \"description\": \"current\"}");
+        String person = element(sourceId, "Person", """
+            {"type": "object", "properties": {
+              "home": {"$ref": "%s"},
+              "link": {"type": "string", "x-core-ref": {"type": "%s"}}}}
+            """.formatted(older, UrnParser.logicalUrn(older)));
+        String source = structure(sourceId, person, "Person", person);
+        var before = snapshot();
+
+        assertThatThrownBy(() -> copy(source)).isInstanceOf(ValidationFailedException.class);
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
     void copy_ofAnUnlistedOwnElementWhoseKeyIsTaken_isRefusedAndWritesNothing() {
         String address = element(sourceId, "Address", "{\"type\": \"object\"}");
         structure(sourceId, address, "Address", address);
@@ -247,7 +277,9 @@ class CopyIntoDataStructureDatabaseTest extends AbstractRegistryDatabaseTest {
             {"type": "object", "properties": {"other": {"$ref": "%s"}}}
             """.formatted(foreign));
         ObjectNode library = library(own, "Own", own, "Foreign", foreign);
-        library.set("x-ui-styles", mapper.readTree("{\"nodePositions\": {\"Own\": {\"x\": 1, \"y\": 2}}}"));
+        library.set("x-ui-styles", mapper.readTree("""
+            {"nodePositions": {"Own": {"x": 1, "y": 2}}, "extension": {"$ref": "%s"}}
+            """.formatted(own)));
         String source = registry.storeDataStructure(urns.dataStructure(sourceId), library, VersionBump.MAJOR);
 
         JsonNode copied = stored(copy(source).rootArtifactId().value());
@@ -333,6 +365,9 @@ class CopyIntoDataStructureDatabaseTest extends AbstractRegistryDatabaseTest {
     void copy_concurrentCallsWithOneTarget_createOneVersion() throws Exception {
         String person = element(sourceId, "Person", "{\"type\": \"object\"}");
         String source = structure(sourceId, person, "Person", person);
+        UUID otherId = UUID.randomUUID();
+        String other = element(otherId, "Other", "{\"type\": \"object\"}");
+        String otherSource = structure(otherId, other, "Other", other);
         var firstCopied = new CountDownLatch(1);
         var release = new CountDownLatch(1);
 
@@ -345,7 +380,7 @@ class CopyIntoDataStructureDatabaseTest extends AbstractRegistryDatabaseTest {
                 return result;
             }), copies);
             await(firstCopied);
-            CompletableFuture<ImportResult> secondCopy = CompletableFuture.supplyAsync(() -> copy(source), copies);
+            CompletableFuture<ImportResult> secondCopy = CompletableFuture.supplyAsync(() -> copy(otherSource), copies);
             awaitAdvisoryLockWaiter();
             release.countDown();
             firstCopy.get(30, TimeUnit.SECONDS);

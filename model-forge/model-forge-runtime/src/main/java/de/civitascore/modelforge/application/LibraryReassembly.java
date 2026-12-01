@@ -9,6 +9,7 @@ import de.civitascore.modelforge.urn.UrnParser;
 import de.civitascore.modelforge.urn.UrnService;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -53,9 +54,10 @@ final class LibraryReassembly {
         OwnElements own = new OwnElements(UrnParser.idFromUrn(pin),
             registry.dataStructureMemberKeys(UrnParser.logicalUrn(pin)), dataStructureId);
         ObjectNode defs = library.get("$defs") instanceof ObjectNode existing ? existing : library.putObject("$defs");
-        own.collect(defs);
+        own.collect(library, defs);
         own.members.values().forEach(member -> member.placeIn(defs));
-        own.retarget(library);
+        own.retargetRoot(library);
+        own.retarget(defs);
         requireRetainedReferencesHeld(library, own.copies());
         library.put("$id", UrnParser.logicalUrn(urns.dataStructure(dataStructureId)));
         library.put("title", title);
@@ -100,8 +102,11 @@ final class LibraryReassembly {
                 ? mintingKeys.get(UrnParser.idFromUrn(urn)) : null;
         }
 
-        /** Finds every own Element the entries list, then every one they reach, before anything changes. */
-        void collect(ObjectNode defs) {
+        /**
+         * Finds every own Element the entries list, then every one the root {@code $ref} and they
+         * reach, before anything changes.
+         */
+        void collect(ObjectNode library, ObjectNode defs) {
             Deque<Member> pending = new ArrayDeque<>();
             defs.properties().forEach(entry -> {
                 String ref = SchemaImportService.bareReference(entry.getValue());
@@ -110,7 +115,7 @@ final class LibraryReassembly {
                 }
                 String sourcePin = sourcePinOf(ref);
                 Member listed = members.computeIfAbsent(UrnParser.logicalUrn(ref), logical -> {
-                    Member member = new Member(sourcePin, entry.getKey());
+                    Member member = new Member(sourcePin, entry.getKey(), true);
                     pending.add(member);
                     return member;
                 });
@@ -119,20 +124,34 @@ final class LibraryReassembly {
                 }
                 listed.aliases.add(entry.getKey());
             });
+            if (library.path("$ref").isTextual()) {
+                reach(List.of(library.get("$ref").asText()), defs, pending);
+            }
             while (!pending.isEmpty()) {
                 Member member = pending.poll();
                 Set<String> reached = new LinkedHashSet<>(EXTRACTOR.extractRefs(member.content));
                 reached.addAll(EXTRACTOR.extractCoreRefTargets(member.content));
-                for (String ref : reached) {
-                    String key = mintingKey(ref);
-                    if (key != null && !members.containsKey(UrnParser.logicalUrn(ref))) {
-                        if (defs.has(key)) {
-                            throw uncopyable();
-                        }
-                        Member unlisted = new Member(sourcePinOf(ref), key);
-                        members.put(UrnParser.logicalUrn(ref), unlisted);
-                        pending.add(unlisted);
+                reach(reached, defs, pending);
+            }
+        }
+
+        /** Adds each own Element a reference names that is not a member yet, under its minting key. */
+        private void reach(Collection<String> refs, ObjectNode defs, Deque<Member> pending) {
+            for (String ref : refs) {
+                String key = mintingKey(ref);
+                if (key == null) {
+                    continue;
+                }
+                Member known = members.get(UrnParser.logicalUrn(ref));
+                if (known == null) {
+                    if (defs.has(key)) {
+                        throw uncopyable();
                     }
+                    Member unlisted = new Member(sourcePinOf(ref), key, false);
+                    members.put(UrnParser.logicalUrn(ref), unlisted);
+                    pending.add(unlisted);
+                } else if (!known.listed && !known.sourcePin.equals(sourcePinOf(ref))) {
+                    throw uncopyable();
                 }
             }
         }
@@ -145,6 +164,12 @@ final class LibraryReassembly {
             }
             return version != null ? ref : registry.resolveReference(ref)
                 .orElseThrow(() -> new IllegalArgumentException("No version of " + ref + " in the registry"));
+        }
+
+        void retargetRoot(ObjectNode library) {
+            if (library.path("$ref").isTextual()) {
+                library.put("$ref", copyOf(library.get("$ref").asText()));
+            }
         }
 
         /** Every {@code $ref} and {@code x-core-ref.type} naming an own Element names its copy, in its form. */
@@ -184,13 +209,15 @@ final class LibraryReassembly {
 
             private final String sourcePin;
             private final String key;
+            private final boolean listed;
             private final String copy;
             private final JsonNode content;
             private final List<String> aliases = new ArrayList<>();
 
-            Member(String sourcePin, String key) {
+            Member(String sourcePin, String key, boolean listed) {
                 this.sourcePin = sourcePin;
                 this.key = key;
+                this.listed = listed;
                 this.copy = urns.member(dataStructureId, key);
                 this.content = registry.fetch(sourcePin)
                     .orElseThrow(() -> new IllegalArgumentException("No Element " + sourcePin + " in the registry"));
