@@ -659,8 +659,31 @@ if [ "$FLOWABLE_DB_READY" = false ]; then
     exit 1
 fi
 
+# The migrations include Java classes, so Flyway compiles portal-backend. Install the modules it
+# compiles against from this checkout first; without them Maven takes stale SNAPSHOTs from the cache.
+echo "Building Java artifacts (containerized Maven)..."
+if ! mvn_build "$SCRIPT_DIR/../portal-model" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -q; then
+    echo "ERROR: Portal Model build failed"
+    exit 1
+fi
+echo "  Portal Model built"
+if ! mvn_build "$SCRIPT_DIR/../config-adapter" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -Pdist -q; then
+    echo "ERROR: Config Adapter build failed"
+    exit 1
+fi
+echo "  Config Adapter built"
+# Also the source of the Admin UI fat JAR: the reactor build packages core-model-forge-admin-ui.
+if ! mvn_build "$SCRIPT_DIR/../model-forge" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -Dspotless.check.skip=true -Dspotbugs.skip=true -q; then
+    echo "ERROR: Model Forge build failed"
+    exit 1
+fi
+echo "  Model Forge built"
+
 echo "  Running database migrations..."
 if mvn_in_container "$SCRIPT_DIR/../portal-backend" \
+    -Dconfig-adapter.version=$DEV_VERSION \
+    -Dportal-model.version=$DEV_VERSION \
+    -Dmodel-forge.version=$DEV_VERSION \
     -Dflyway.url=jdbc:postgresql://postgis-dev-env:5432/portal_backend \
     -Dflyway.user=admin \
     -Dflyway.password=admin \
@@ -692,10 +715,6 @@ fi
 # Build AuthZ Repository JAR (required by its Dockerfile)
 # Uses containerized Maven (JDK 25) so the host doesn't need Java 25 installed.
 echo "Building AuthZ Repository..."
-if ! mvn_build "$SCRIPT_DIR/../portal-model" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -q; then
-    echo "ERROR: Portal Model build failed"
-    exit 1
-fi
 if ! mvn_build "$SCRIPT_DIR/../authz/repository" $MVN_CLEAN package -DskipTests -DskipITs -Dportal-model.version=$DEV_VERSION -q; then
     echo "ERROR: AuthZ Repository build failed"
     exit 1
@@ -905,34 +924,6 @@ echo
 # start containers via docker compose. No local Java 25 required.
 if [ "$config_adapter_option" = "1" ] || [ "$backend_option" = "1" ] || [ "$START_ADMIN_UI" = "true" ] || [ "$START_PGADMIN" = "true" ]; then
     echo "Building Java artifacts for Docker images (containerized Maven)..."
-
-    # portal-model is a dependency for both services
-    if ! mvn_build "$SCRIPT_DIR/../portal-model" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -q; then
-        echo "ERROR: Portal Model build failed"
-        exit 1
-    fi
-    echo "  Portal Model built"
-
-    # Config Adapter JAR (needed by config-adapter Dockerfile)
-    if [ "$config_adapter_option" = "1" ]; then
-        if ! mvn_build "$SCRIPT_DIR/../config-adapter" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -Pdist -q; then
-            echo "ERROR: Config Adapter build failed"
-            exit 1
-        fi
-        echo "  Config Adapter JAR built"
-    fi
-
-    # Model Forge is the source of the Admin UI fat JAR (the reactor build packages
-    # core-model-forge-admin-ui too) and of the core-model-forge-* artifacts portal-backend
-    # compiles against, so build it into the container Maven cache before the image build.
-    # Only the Java jars are needed.
-    if [ "$backend_option" = "1" ] || [ "$START_ADMIN_UI" = "true" ]; then
-        if ! mvn_build "$SCRIPT_DIR/../model-forge" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -Dspotless.check.skip=true -Dspotbugs.skip=true -q; then
-            echo "ERROR: Model Forge build failed"
-            exit 1
-        fi
-        echo "  Model Forge built"
-    fi
 
     # The Admin UI image copies the fat JAR straight out of target/, and both ways that can go
     # wrong surface as a confusing COPY error: no JAR at all (--skip-build never runs the build
