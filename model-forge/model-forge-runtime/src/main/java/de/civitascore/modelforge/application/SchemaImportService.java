@@ -720,7 +720,8 @@ public class SchemaImportService {
                 }
             });
         }
-        // The optional root $ref designates one member as the root shape; it pins to the same version.
+        // The optional root $ref designates one member as the root shape; it pins to the same version,
+        // unless the request keeps a logical root $ref logical.
         String rootRef = manifest.path("$ref").asText(null);
         if (keepsRootRefForm && UrnParser.versionFromUrn(rootRef) == null) return;
         String rootPin = assignedPin(pinByLogical, rootRef);

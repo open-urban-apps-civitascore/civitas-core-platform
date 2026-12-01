@@ -3,6 +3,7 @@ package de.civitascore.modelforge.contract;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -62,6 +63,20 @@ class ContractTypesTest {
         assertThatThrownBy(() -> new CopyVersionCommand(id, VersionBump.PATCH, null))
             .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new CopyVersionCommand(id, VersionBump.MINOR, "latest"))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aCopyIntoADataStructureNamesAnExactVersionAndATitle() {
+        String logical = "urn:core:platform:civitas:datastructure:common:6ddf8001-3ba6-83db-8d23-b547419c1ff2";
+        UUID target = UUID.randomUUID();
+        assertThatExceptionOfType(NullPointerException.class)
+            .isThrownBy(() -> new CopyIntoDataStructureCommand(null, target, "Copy"));
+        assertThatThrownBy(() -> new CopyIntoDataStructureCommand(new ArtifactId(logical), target, "Copy"))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new CopyIntoDataStructureCommand(new ArtifactId(logical + ":latest"), target, "Copy"))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new CopyIntoDataStructureCommand(new ArtifactId(logical + ":1.0.0"), target, " "))
             .isInstanceOf(IllegalArgumentException.class);
     }
 

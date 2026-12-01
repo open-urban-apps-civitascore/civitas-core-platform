@@ -317,6 +317,19 @@ class CopyIntoDataStructureDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
+    void copy_ofAnOwnReferenceAtLatest_isRefusedAndWritesNothing() {
+        String address = element(sourceId, "Address", "{\"type\": \"object\"}");
+        String person = element(sourceId, "Person", """
+            {"type": "object", "properties": {"home": {"$ref": "%s:latest"}}}
+            """.formatted(UrnParser.logicalUrn(address)));
+        String source = structure(sourceId, person, "Person", person, "Address", address);
+        var before = snapshot();
+
+        assertThatThrownBy(() -> copy(source)).isInstanceOf(ValidationFailedException.class);
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
     void copy_withTwoPinsOfOneOwnElement_isRefusedAndWritesNothing() {
         String oldAddress = element(sourceId, "Address", "{\"type\": \"object\"}");
         String newAddress = element(sourceId, "Address", "{\"type\": \"object\", \"description\": \"new\"}");
