@@ -27,7 +27,7 @@ import java.util.Set;
 public class ReferenceExistenceValidator {
 
     /** Stable diagnostic code for a foreign key whose target artifact is not in the registry. */
-    public static final String UNRESOLVED_CODE = "unresolved-core-ref";
+    public static final String UNRESOLVED_CODE = Diagnostic.UNRESOLVED_REFERENCE;
 
     /** Stable diagnostic code for an {@code x-core-ref} whose {@code type} is not a CORE URN. */
     public static final String INVALID_CODE = "invalid-core-ref";

@@ -1,0 +1,209 @@
+package de.civitascore.modelforge.application;
+
+import de.civitascore.modelforge.contract.Diagnostic;
+import de.civitascore.modelforge.contract.DiagnosticSeverity;
+import de.civitascore.modelforge.contract.ValidationFailedException;
+import de.civitascore.modelforge.core.port.ArtifactRegistry;
+import de.civitascore.modelforge.graph.SchemaRefExtractor;
+import de.civitascore.modelforge.urn.UrnParser;
+import de.civitascore.modelforge.urn.UrnService;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Builds the {@code $defs} library that imports a stored DataStructure version as the first version
+ * of a new DataStructure, with a copy of every Element the source minted and the version reaches.
+ * See {@link de.civitascore.modelforge.facade.ModelForge#copyIntoDataStructure}.
+ */
+final class LibraryReassembly {
+
+    /** The version a fresh artifact gets; references to a copy are written to it before the import. */
+    static final String FIRST_VERSION = "1.0.0";
+
+    private static final SchemaRefExtractor EXTRACTOR = new SchemaRefExtractor();
+
+    private final ArtifactRegistry registry;
+    private final UrnService urns;
+
+    LibraryReassembly(ArtifactRegistry registry, UrnService urns) {
+        this.registry = registry;
+        this.urns = urns;
+    }
+
+    /** The library to import, and the logical URN of every copied Element. */
+    record Reassembled(ObjectNode library, List<String> copies) {}
+
+    Reassembled of(String pin, UUID dataStructureId, String title) {
+        if (!"datastructure".equals(UrnParser.artifactTypeFromUrn(pin))) {
+            throw new ValidationFailedException(
+                "A version stored as one Element cannot be copied into a new Data Structure", List.of());
+        }
+        ObjectNode library = ((ObjectNode) registry.fetch(pin)
+            .orElseThrow(() -> new IllegalArgumentException("No model " + pin + " in the registry"))).deepCopy();
+        OwnElements own = new OwnElements(UrnParser.idFromUrn(pin),
+            registry.dataStructureMemberKeys(UrnParser.logicalUrn(pin)), dataStructureId);
+        ObjectNode defs = library.get("$defs") instanceof ObjectNode existing ? existing : library.putObject("$defs");
+        own.collect(defs);
+        own.members.values().forEach(member -> member.placeIn(defs));
+        own.retarget(library);
+        requireRetainedReferencesHeld(library, own.copies());
+        library.put("$id", UrnParser.logicalUrn(urns.dataStructure(dataStructureId)));
+        library.put("title", title);
+        return new Reassembled(library, List.copyOf(own.copies()));
+    }
+
+    private void requireRetainedReferencesHeld(JsonNode library, Set<String> copies) {
+        List<String> retained = EXTRACTOR.extractRefs(library).stream()
+            .filter(ref -> !copies.contains(UrnParser.logicalUrn(ref)))
+            .toList();
+        Set<String> held = registry.heldUrns(retained);
+        List<Diagnostic> unresolved = retained.stream()
+            .filter(ref -> !held.contains(ref))
+            .map(ref -> new Diagnostic(DiagnosticSeverity.ERROR,
+                "$ref target does not exist in the registry: " + ref, Diagnostic.UNRESOLVED_REFERENCE, null))
+            .toList();
+        if (!unresolved.isEmpty()) {
+            throw new ValidationFailedException("A reference of the version cannot be resolved", unresolved);
+        }
+    }
+
+    private static ValidationFailedException uncopyable() {
+        return new ValidationFailedException("The version references one of its own Elements at a version "
+            + "or under a key the copy cannot keep; it cannot be copied", List.of());
+    }
+
+    /** The Elements the source minted that the version reaches, each with the one copy it gets. */
+    private final class OwnElements {
+
+        private final Map<UUID, String> mintingKeys = new HashMap<>();
+        private final UUID dataStructureId;
+        private final Map<String, Member> members = new LinkedHashMap<>();
+
+        OwnElements(UUID sourceId, Set<String> sourceKeys, UUID dataStructureId) {
+            sourceKeys.forEach(key -> mintingKeys.put(UrnParser.memberId(sourceId, key), key));
+            this.dataStructureId = dataStructureId;
+        }
+
+        /** The minting key of an own Element, or {@code null} for any other URN. */
+        private String mintingKey(String urn) {
+            return "element".equals(UrnParser.artifactTypeFromUrn(urn))
+                ? mintingKeys.get(UrnParser.idFromUrn(urn)) : null;
+        }
+
+        /** Finds every own Element the entries list, then every one they reach, before anything changes. */
+        void collect(ObjectNode defs) {
+            Deque<Member> pending = new ArrayDeque<>();
+            defs.properties().forEach(entry -> {
+                String ref = SchemaImportService.bareReference(entry.getValue());
+                if (ref == null || mintingKey(ref) == null) {
+                    return;
+                }
+                String sourcePin = sourcePinOf(ref);
+                Member listed = members.computeIfAbsent(UrnParser.logicalUrn(ref), logical -> {
+                    Member member = new Member(sourcePin, entry.getKey());
+                    pending.add(member);
+                    return member;
+                });
+                if (!listed.sourcePin.equals(sourcePin)) {
+                    throw uncopyable();
+                }
+                listed.aliases.add(entry.getKey());
+            });
+            while (!pending.isEmpty()) {
+                Member member = pending.poll();
+                Set<String> reached = new LinkedHashSet<>(EXTRACTOR.extractRefs(member.content));
+                reached.addAll(EXTRACTOR.extractCoreRefTargets(member.content));
+                for (String ref : reached) {
+                    String key = mintingKey(ref);
+                    if (key != null && !members.containsKey(UrnParser.logicalUrn(ref))) {
+                        if (defs.has(key)) {
+                            throw uncopyable();
+                        }
+                        Member unlisted = new Member(sourcePinOf(ref), key);
+                        members.put(UrnParser.logicalUrn(ref), unlisted);
+                        pending.add(unlisted);
+                    }
+                }
+            }
+        }
+
+        /** The version a reference to an own Element names; a logical reference names the current one. */
+        private String sourcePinOf(String ref) {
+            String version = UrnParser.versionFromUrn(ref);
+            if (UrnParser.LATEST.equals(version)) {
+                throw uncopyable();
+            }
+            return version != null ? ref : registry.resolveReference(ref)
+                .orElseThrow(() -> new IllegalArgumentException("No version of " + ref + " in the registry"));
+        }
+
+        /** Every {@code $ref} and {@code x-core-ref.type} naming an own Element names its copy, in its form. */
+        void retarget(JsonNode node) {
+            if (node instanceof ObjectNode object) {
+                if (object.path("$ref").isTextual()) {
+                    object.put("$ref", copyOf(object.get("$ref").asText()));
+                }
+                if (object.get("x-core-ref") instanceof ObjectNode link && link.path("type").isTextual()) {
+                    link.put("type", copyOf(link.get("type").asText()));
+                }
+            }
+            if (node.isContainer()) {
+                node.forEach(this::retarget);
+            }
+        }
+
+        private String copyOf(String ref) {
+            if (!UrnParser.isUrn(ref) || mintingKey(ref) == null) {
+                return ref;
+            }
+            Member member = members.get(UrnParser.logicalUrn(ref));
+            String version = UrnParser.versionFromUrn(ref);
+            if (member == null || version != null && !ref.equals(member.sourcePin)) {
+                throw uncopyable();
+            }
+            return version == null ? member.copy : UrnParser.withVersion(member.copy, FIRST_VERSION);
+        }
+
+        Set<String> copies() {
+            Set<String> copies = new LinkedHashSet<>();
+            members.values().forEach(member -> copies.add(member.copy));
+            return copies;
+        }
+
+        private final class Member {
+
+            private final String sourcePin;
+            private final String key;
+            private final String copy;
+            private final JsonNode content;
+            private final List<String> aliases = new ArrayList<>();
+
+            Member(String sourcePin, String key) {
+                this.sourcePin = sourcePin;
+                this.key = key;
+                this.copy = urns.member(dataStructureId, key);
+                this.content = registry.fetch(sourcePin)
+                    .orElseThrow(() -> new IllegalArgumentException("No Element " + sourcePin + " in the registry"));
+            }
+
+            /** Inlines the content under {@link #key}; every other entry that listed it names the copy. */
+            void placeIn(ObjectNode defs) {
+                ObjectNode inlined = ((ObjectNode) content).deepCopy();
+                inlined.put("$id", copy);
+                defs.set(key, inlined);
+                aliases.stream().filter(alias -> !alias.equals(key))
+                    .forEach(alias -> defs.putObject(alias).put("$ref", copy));
+            }
+        }
+    }
+}

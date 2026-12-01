@@ -165,7 +165,7 @@ public class SchemaImportService {
             pins.addAll(storeElementsInRegistry(
                 elements, explicitVersion, req.bump(), heldMembers, pendingNodes, pinByLogical));
             if (dataStructure == null) return null;
-            repinMemberRefs(dataStructure, pinByLogical);
+            repinMemberRefs(dataStructure, pinByLogical, req.keepsRootRefForm());
             if (req.overwriteVersion() == null) {
                 return storeDataStructureManifest(dataStructure,
                     new VersionAssignment.Bump(req.bump(), req.bumpFromVersion(), req.alwaysAddsVersion()),
@@ -710,7 +710,8 @@ public class SchemaImportService {
      * {@code $ref}. Only the version segment changes, so the document still satisfies the member
      * pattern it was validated against.
      */
-    private static void repinMemberRefs(ObjectNode manifest, Map<String, String> pinByLogical) {
+    private static void repinMemberRefs(
+            ObjectNode manifest, Map<String, String> pinByLogical, boolean keepsRootRefForm) {
         if (manifest.get("$defs") instanceof ObjectNode defs) {
             defs.properties().forEach(e -> {
                 if (e.getValue() instanceof ObjectNode member) {
@@ -720,7 +721,9 @@ public class SchemaImportService {
             });
         }
         // The optional root $ref designates one member as the root shape; it pins to the same version.
-        String rootPin = assignedPin(pinByLogical, manifest.path("$ref").asText(null));
+        String rootRef = manifest.path("$ref").asText(null);
+        if (keepsRootRefForm && UrnParser.versionFromUrn(rootRef) == null) return;
+        String rootPin = assignedPin(pinByLogical, rootRef);
         if (rootPin != null) manifest.put("$ref", rootPin);
     }
 

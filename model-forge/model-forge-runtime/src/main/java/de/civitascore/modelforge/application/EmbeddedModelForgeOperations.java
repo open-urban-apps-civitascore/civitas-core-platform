@@ -9,6 +9,7 @@ import de.civitascore.modelforge.contract.ArtifactSummary;
 import de.civitascore.modelforge.contract.ArtifactKind;
 import de.civitascore.modelforge.contract.ArtifactView;
 import de.civitascore.modelforge.contract.ArtifactWriteResult;
+import de.civitascore.modelforge.contract.CopyIntoDataStructureCommand;
 import de.civitascore.modelforge.contract.CopyVersionCommand;
 import de.civitascore.modelforge.contract.CreateArtifactCommand;
 import de.civitascore.modelforge.contract.DependencyClosureView;
@@ -81,6 +82,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
     private final ForeignReferenceResolver foreignReferenceResolver;
     private final VersionDeletion versionDeletion;
     private final PartReferences partReferences;
+    private final LibraryReassembly libraryReassembly;
 
     public EmbeddedModelForgeOperations(
         SchemaImportService schemaImportService,
@@ -111,6 +113,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
         this.foreignReferenceResolver = new ForeignReferenceResolver(registry, urns);
         this.versionDeletion = new VersionDeletion(registry, dependencyGraph, elementCommandService);
         this.partReferences = new PartReferences(registry, dependencyGraph);
+        this.libraryReassembly = new LibraryReassembly(registry, urns);
     }
 
     @Override
@@ -120,7 +123,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             : underHostId(command.schema(), command.dataStructureId());
         var response = schemaImportService.importSchema(new SchemaImportRequest(
             schema, command.version(), command.preserveVersion(), command.bump(),
-            command.bumpFromVersion(), command.overwriteVersion(), command.dataStructureId() != null));
+            command.bumpFromVersion(), command.overwriteVersion(), command.dataStructureId() != null, false));
         return toImportResult(response, "Schema import validation failed");
     }
 
@@ -834,6 +837,33 @@ public class EmbeddedModelForgeOperations implements ModelForge {
         String groupingCopy = registry.copyVersion(
             UrnParser.withVersion(grouping, sourceVersion), bump, null, current, Map.of(source, copy));
         return List.of(copy, groupingCopy);
+    }
+
+    @Override
+    public ImportResult copyIntoDataStructure(CopyIntoDataStructureCommand command) {
+        String source = command.artifactId().value();
+        UrnParser.requireNoControlChars(source);
+        String target = UrnParser.logicalUrn(urns.dataStructure(command.dataStructureId()));
+        return registry.inTransaction(() -> {
+            registry.lockForWrite(UrnParser.logicalUrn(source));
+            registry.lockForWrite(target);
+            if (!registry.heldUrns(List.of(target)).isEmpty()) {
+                throw new IllegalArgumentException("The registry already holds " + target);
+            }
+            LibraryReassembly.Reassembled reassembled =
+                libraryReassembly.of(source, command.dataStructureId(), command.title());
+            ImportResult result = toImportResult(schemaImportService.importSchema(new SchemaImportRequest(
+                reassembled.library(), null, false, VersionBump.MAJOR, null, null, true, true)),
+                "The copy of the version failed validation");
+            Set<String> imported = result.importedArtifactIds().stream()
+                .map(ArtifactId::value).collect(Collectors.toSet());
+            for (String copy : reassembled.copies()) {
+                if (!imported.contains(UrnParser.withVersion(copy, LibraryReassembly.FIRST_VERSION))) {
+                    throw new IllegalStateException(copy + " was not copied at " + LibraryReassembly.FIRST_VERSION);
+                }
+            }
+            return result;
+        });
     }
 
     @Override

@@ -6,6 +6,7 @@ import de.civitascore.modelforge.contract.ArtifactSearchQuery;
 import de.civitascore.modelforge.contract.ArtifactSummary;
 import de.civitascore.modelforge.contract.ArtifactView;
 import de.civitascore.modelforge.contract.ArtifactWriteResult;
+import de.civitascore.modelforge.contract.CopyIntoDataStructureCommand;
 import de.civitascore.modelforge.contract.CopyVersionCommand;
 import de.civitascore.modelforge.contract.CreateArtifactCommand;
 import de.civitascore.modelforge.contract.DependencyClosureView;
@@ -287,6 +288,40 @@ public interface ModelForge {
      *     needs exists already; nothing is written
      */
     ArtifactWriteResult copyVersion(CopyVersionCommand command);
+
+    /**
+     * Copies one version of a DataStructure as version {@code 1.0.0} of the new DataStructure with
+     * the command's {@code dataStructureId}, whose {@code title} is the command's title. The source
+     * does not change.
+     *
+     * <p>An Element is own when the source minted it: its UUID derives from the source's UUID and a
+     * {@code $defs} key of any source version. The copy holds every own Element the version lists,
+     * and every own Element reached from one of them through {@code $ref} or
+     * {@code x-core-ref.type}, at any depth. Each becomes exactly one new Element at version
+     * {@code 1.0.0}, with the content of its source version, whose UUID derives from the new UUID
+     * and the key the new DataStructure lists it under: the first key in document order that lists
+     * it in the source version, or, when the version does not list it, the key it was minted under,
+     * as an added {@code $defs} entry. Every entry that listed it, aliases included, names the copy.
+     * Every {@code $ref} and {@code x-core-ref.type} naming an own Element, the root {@code $ref}
+     * included, keeps its form: a logical URN names the copy logically, the source version names the
+     * copy at {@code 1.0.0}. Every other member stays a reference to the same versioned URN, and every
+     * other {@code $ref} must resolve in its authored form before anything is written.
+     * {@code x-ui-styles} and the {@code $defs} keys are kept.
+     *
+     * <p>Takes the write lock of the source, then that of the new DataStructure, and holds both
+     * until the surrounding transaction ends. Joins a surrounding transaction; the dependency graph
+     * takes the copy over once it commits.
+     *
+     * @return the Versioned URN of the new DataStructure as root, and every copied Element
+     * @throws IllegalArgumentException when the registry does not hold the source version or an own
+     *     Element version at the moment the copy reads it, or already holds the new DataStructure
+     * @throws ValidationFailedException when the source is an Element, references an own Element at
+     *     another version, at {@code latest}, at two versions, or under a key the copy cannot keep,
+     *     or the copy fails import validation. A reference whose target the registry does not hold
+     *     carries the code {@link Diagnostic#UNRESOLVED_REFERENCE}
+     * @throws IllegalStateException when a copied Element did not get version {@code 1.0.0}
+     */
+    ImportResult copyIntoDataStructure(CopyIntoDataStructureCommand command);
 
     // ── Delete ───────────────────────────────────────────────────────────────
 

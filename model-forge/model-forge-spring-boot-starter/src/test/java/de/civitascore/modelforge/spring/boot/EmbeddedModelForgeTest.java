@@ -140,6 +140,12 @@ class EmbeddedModelForgeTest {
                 }
 
                 @Override
+                public ImportResult copyIntoDataStructure(
+                        de.civitascore.modelforge.contract.CopyIntoDataStructureCommand command) {
+                    return new ImportResult(command.artifactId(), List.of(), Map.of());
+                }
+
+                @Override
                 public void deleteArtifact(ArtifactId artifactId, boolean cascade, boolean force) {
                     // no-op fake
                 }

@@ -7,6 +7,9 @@ import java.util.Objects;
  */
 public record Diagnostic(DiagnosticSeverity severity, String message, String code, String path) {
 
+    /** The code of a diagnostic for a reference whose target the registry does not hold. */
+    public static final String UNRESOLVED_REFERENCE = "unresolved-core-ref";
+
     public Diagnostic {
         Objects.requireNonNull(severity, "severity");
         Objects.requireNonNull(message, "message");
