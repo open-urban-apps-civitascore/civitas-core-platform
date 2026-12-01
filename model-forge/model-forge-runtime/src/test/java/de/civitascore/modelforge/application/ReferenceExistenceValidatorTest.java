@@ -65,7 +65,7 @@ class ReferenceExistenceValidatorTest {
         List<Diagnostic> diags = validator.checkForeignKeys(schemaWithFk(STRASSE), Set.of());
 
         assertThat(diags).hasSize(1);
-        assertThat(diags.get(0).code()).isEqualTo(ReferenceExistenceValidator.UNRESOLVED_CODE);
+        assertThat(diags.get(0).code()).isEqualTo(Diagnostic.UNRESOLVED_REFERENCE);
         assertThat(diags.get(0).severity()).isEqualTo(DiagnosticSeverity.ERROR);
         assertThat(diags.get(0).message()).contains(STRASSE);
     }
@@ -125,6 +125,6 @@ class ReferenceExistenceValidatorTest {
         List<Diagnostic> diags = validator.checkForeignKeys(schemaWithFk(scopeTypeUrn), Set.of());
 
         assertThat(diags).hasSize(1);
-        assertThat(diags.get(0).code()).isEqualTo(ReferenceExistenceValidator.UNRESOLVED_CODE);
+        assertThat(diags.get(0).code()).isEqualTo(Diagnostic.UNRESOLVED_REFERENCE);
     }
 }

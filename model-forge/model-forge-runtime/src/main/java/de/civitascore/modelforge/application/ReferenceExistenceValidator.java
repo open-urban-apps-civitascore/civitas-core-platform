@@ -26,9 +26,6 @@ import java.util.Set;
  */
 public class ReferenceExistenceValidator {
 
-    /** Stable diagnostic code for a foreign key whose target artifact is not in the registry. */
-    public static final String UNRESOLVED_CODE = Diagnostic.UNRESOLVED_REFERENCE;
-
     /** Stable diagnostic code for an {@code x-core-ref} whose {@code type} is not a CORE URN. */
     public static final String INVALID_CODE = "invalid-core-ref";
 
@@ -67,7 +64,7 @@ public class ReferenceExistenceValidator {
             if (registry.resolveReference(type).isEmpty()) {
                 diagnostics.add(new Diagnostic(DiagnosticSeverity.ERROR,
                     "x-core-ref target does not exist in the registry: " + type,
-                    UNRESOLVED_CODE, null));
+                    Diagnostic.UNRESOLVED_REFERENCE, null));
             }
         }
         return diagnostics;
