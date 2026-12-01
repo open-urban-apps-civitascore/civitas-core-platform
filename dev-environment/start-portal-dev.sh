@@ -544,6 +544,7 @@ echo "------------------------------------------------------"
 echo
 
 DEV_VERSION="1.0.0-dev"
+BACKEND_MODULE_VERSIONS=("-Dconfig-adapter.version=$DEV_VERSION" "-Dportal-model.version=$DEV_VERSION" "-Dmodel-forge.version=$DEV_VERSION")
 
 # ---- Phase 3: Infrastructure Startup --------------------------------
 
@@ -681,9 +682,7 @@ echo "  Model Forge built"
 
 echo "  Running database migrations..."
 if mvn_in_container "$SCRIPT_DIR/../portal-backend" \
-    -Dconfig-adapter.version=$DEV_VERSION \
-    -Dportal-model.version=$DEV_VERSION \
-    -Dmodel-forge.version=$DEV_VERSION \
+    "${BACKEND_MODULE_VERSIONS[@]}" \
     -Dflyway.url=jdbc:postgresql://postgis-dev-env:5432/portal_backend \
     -Dflyway.user=admin \
     -Dflyway.password=admin \
@@ -947,7 +946,7 @@ if [ "$config_adapter_option" = "1" ] || [ "$backend_option" = "1" ] || [ "$STAR
 
     # Portal Backend JAR (needed by portal-backend Dockerfile)
     if [ "$backend_option" = "1" ]; then
-        if ! mvn_build "$SCRIPT_DIR/../portal-backend" $MVN_CLEAN package -DskipTests -DskipITs -Dconfig-adapter.version=$DEV_VERSION -Dportal-model.version=$DEV_VERSION -Dmodel-forge.version=$DEV_VERSION -q; then
+        if ! mvn_build "$SCRIPT_DIR/../portal-backend" $MVN_CLEAN package -DskipTests -DskipITs "${BACKEND_MODULE_VERSIONS[@]}" -q; then
             echo "ERROR: Portal Backend build failed"
             exit 1
         fi
