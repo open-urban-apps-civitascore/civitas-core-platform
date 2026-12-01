@@ -97,8 +97,8 @@ class DataStructureAssemblerTest {
     assertThat(dto.isInUse()).isFalse();
   }
 
-  // Without it, a return to a usage read after the create's commit would go unnoticed, and a
-  // registry failure there would answer an error for a data structure that was created.
+  // Without it, toCreatedOutput could read usage again unnoticed, and a registry failure after the
+  // commit would answer an error for a data structure that was created.
   @Test
   @DisplayName("A created data structure is answered without a usage read")
   void toCreatedOutput_readsNoUsage() {
