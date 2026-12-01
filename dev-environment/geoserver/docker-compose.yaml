@@ -62,7 +62,7 @@ services:
   # Named civitas-geoserver so APISIX can reach it via Docker network
   # at civitas-geoserver:8080 (see setup-apisix-route.sh).
   gateway:
-    image: geoservercloud/geoserver-cloud-gateway:3.0.2.1@sha256:eb13f3bf2a43cb4a0a3b21351b1ceacedd45034694e8ac8a5f99df6aa777611f
+    image: geoservercloud/geoserver-cloud-gateway:3.0.2.2@sha256:f2644659bb8b2281cb9e08034f4c71149296e862287b5cbcd65ab026ee8f3971
     mem_limit: 512m
     user: "1000:1000"
     container_name: civitas-geoserver
@@ -80,7 +80,7 @@ services:
 
   # Base template for all GeoServer microservices (replicas: 0 = not started directly)
   geoserver_template:
-    image: geoservercloud/geoserver-cloud-webui:3.0.2.1@sha256:ca00ed6b2a58cbc34dc13a0a05ff1c827a0f1d1fe5f1881fdd36d9a69d17fd4f
+    image: geoservercloud/geoserver-cloud-webui:3.0.2.2@sha256:8583fb8a4dea2860e8091485b2e9916cbb61c4c9367c8124071809902176481b
     mem_limit: 512m
     user: "1000:1000"
     environment:
@@ -95,7 +95,7 @@ services:
       - civitas-network
 
   wfs:
-    image: geoservercloud/geoserver-cloud-wfs:3.0.2.1@sha256:fa5d12a62d005f36d3bb7ab1c69aa4d4b148752ebcd88ac74fe0cece02a20c56
+    image: geoservercloud/geoserver-cloud-wfs:3.0.2.2@sha256:99a76ba41ecaf9ded3f49b61a96bdf15570a59778c0d0b9aeb41b5ae385f649e
     extends:
       service: geoserver_template
     depends_on: *gs-dependencies
@@ -103,7 +103,7 @@ services:
       replicas: 1
 
   wms:
-    image: geoservercloud/geoserver-cloud-wms:3.0.2.1@sha256:d26a39865de3dc433be20cf495aa95e45f9e55840f1c3bfed7df470533fb3ac2
+    image: geoservercloud/geoserver-cloud-wms:3.0.2.2@sha256:96824d2854defd88c8c4d65d7fab5eb59ea488d7c449bb8a93d206366649da72
     extends:
       service: geoserver_template
     depends_on: *gs-dependencies
@@ -111,7 +111,7 @@ services:
       replicas: 1
 
   wcs:
-    image: geoservercloud/geoserver-cloud-wcs:3.0.2.1@sha256:8bd37fa2ab54858c5e84ce6a51c65aa0e62086fc2921be5cee4beb374a65c856
+    image: geoservercloud/geoserver-cloud-wcs:3.0.2.2@sha256:8925d5a687a02d9574eda8a828ea159d78b1f657d8509277729facccbae7902e
     extends:
       service: geoserver_template
     depends_on: *gs-dependencies
@@ -119,7 +119,7 @@ services:
       replicas: 1
 
   wps:
-    image: geoservercloud/geoserver-cloud-wps:3.0.2.1@sha256:d781d8bd1285243e27cb55a39fdda1b780df5888a47cce5bbee0f5c532a1a55d
+    image: geoservercloud/geoserver-cloud-wps:3.0.2.2@sha256:698595b1fd85b600ca0208e5fc246363042914abae87611681b409e07ffcbc35
     extends:
       service: geoserver_template
     depends_on: *gs-dependencies
@@ -127,7 +127,7 @@ services:
       replicas: 1
 
   restconfig:
-    image: geoservercloud/geoserver-cloud-rest:3.0.2.1@sha256:65500566571f16af5f2cc0e7b0bb97fcff64af284cf8f6638496d67c55f47025
+    image: geoservercloud/geoserver-cloud-rest:3.0.2.2@sha256:03b897c717f53e3156db3c8c51b7a5bb101ab9704d5fc529358f17798b0b0adb
     extends:
       service: geoserver_template
     depends_on: *gs-dependencies
@@ -135,7 +135,7 @@ services:
       replicas: 1
 
   webui:
-    image: geoservercloud/geoserver-cloud-webui:3.0.2.1@sha256:ca00ed6b2a58cbc34dc13a0a05ff1c827a0f1d1fe5f1881fdd36d9a69d17fd4f
+    image: geoservercloud/geoserver-cloud-webui:3.0.2.2@sha256:8583fb8a4dea2860e8091485b2e9916cbb61c4c9367c8124071809902176481b
     extends:
       service: geoserver_template
     depends_on: *gs-dependencies
@@ -149,7 +149,7 @@ services:
       replicas: 1
 
   gwc:
-    image: geoservercloud/geoserver-cloud-gwc:3.0.2.1@sha256:f551d1e0dcae9ab57f13eb5aed5dc77d830fe8f8e2ac2696c1f86b6d82cb02db
+    image: geoservercloud/geoserver-cloud-gwc:3.0.2.2@sha256:afd094b12dbc71752982d399b4a1ce9cd559a008ddf4aff2d951f3bb00efe76e
     extends:
       service: geoserver_template
     depends_on: *gs-dependencies

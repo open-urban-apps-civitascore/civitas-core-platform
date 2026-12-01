@@ -452,7 +452,7 @@ services:
       retries: 3
 
   gateway:
-    image: geoservercloud/geoserver-cloud-gateway:3.0.2.1@sha256:eb13f3bf2a43cb4a0a3b21351b1ceacedd45034694e8ac8a5f99df6aa777611f
+    image: geoservercloud/geoserver-cloud-gateway:3.0.2.2@sha256:f2644659bb8b2281cb9e08034f4c71149296e862287b5cbcd65ab026ee8f3971
     environment:
       <<: *gs_common_env
       GEOSERVER_BASE_PATH: /geoserver
@@ -464,7 +464,7 @@ services:
           - civitas-geoserver
 
   restconfig:
-    image: geoservercloud/geoserver-cloud-rest:3.0.2.1@sha256:65500566571f16af5f2cc0e7b0bb97fcff64af284cf8f6638496d67c55f47025
+    image: geoservercloud/geoserver-cloud-rest:3.0.2.2@sha256:03b897c717f53e3156db3c8c51b7a5bb101ab9704d5fc529358f17798b0b0adb
     environment: *gs_common_env
     depends_on: *gs_dependencies
     healthcheck: *gs_healthcheck
