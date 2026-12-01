@@ -1276,7 +1276,7 @@ of Datasets, patches of a third-party component).
 | AC-7 to AC-13, AC-39 to AC-41 | Unit (Rego: `frost_server` mapping; Lua: tenant header set and overwritten, parser, OPA call and fail closed), integration (APISIX + Scorpio in the CI API test stack, two Datasets), E2E | Isolation of two Datasets in the Bruno folder `dataset-saga-ngsild` |
 | AC-14 to AC-20, AC-43, AC-50, AC-51 | Unit (Rego: validation rules, switch labels; Lua: parser, values against C4, checks against the types of the request context for `/attrs`; schema generator in Java), integration, E2E | Allowed and blocked for each Payload Permission and each switch |
 | AC-21 to AC-23 | Integration, E2E | History on and off |
-| AC-24 to AC-32, AC-44, AC-55, AC-56 | Unit (Rego: owner, manager, allowlist, lifetime, switch label; Lua: subscription ID), integration, E2E | Manager allowed and blocked; anonymous allowed and blocked |
+| AC-24 to AC-32, AC-44, AC-55, AC-56 | Unit (Rego: owner, manager, allowlist, lifetime, switch label; Lua: subscription ID), integration, Bruno `dataset-saga-ngsild` | Manager allowed and blocked; anonymous allowed and blocked |
 | AC-33 to AC-38, AC-45, AC-57 | Unit (adapter: tenant header on every call, RECONCILE over the folders), integration (saga), E2E, manual UAT | RECONCILE with a short interval in tests |
 | Patches 0001 to 0004 | Unit tests in the image build (`Civitas*Test`); E2E against PostgreSQL: two tenants, restart with a tenant subscription, first read of a new tenant, fail closed | |
 

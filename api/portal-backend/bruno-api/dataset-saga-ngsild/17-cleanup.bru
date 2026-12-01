@@ -1,7 +1,7 @@
 meta {
   name: 17. Cleanup: W, Data sources, Data structures
   type: http
-  seq: 57
+  seq: 58
 }
 
 delete {
@@ -98,6 +98,9 @@ script:post-response {
     await api('post', `/datasources/${id}/unrelease`);
     await api('delete', `/datasources/${id}`);
   }
+  if (bru.getVar('ngsildReaderAssignmentId')) await api('delete', `/assignments/${bru.getVar('ngsildReaderAssignmentId')}`);
+  if (bru.getVar('ngsildReaderGroupId')) await api('delete', `/groups/${bru.getVar('ngsildReaderGroupId')}`);
+  if (bru.getVar('ngsildReaderRoleId')) await api('delete', `/roles/${bru.getVar('ngsildReaderRoleId')}`);
   if (bru.getVar('ngsildNoneUserId')) await api('delete', `/users/${bru.getVar('ngsildNoneUserId')}`);
   for (const key of ['Weather', 'Parking', 'Ev', 'ParkingSource', 'Raw']) {
     await api('delete', `/datastructures/${bru.getVar(`ngsild${key}StructureId`)}`);
