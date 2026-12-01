@@ -850,19 +850,10 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             if (!registry.heldUrns(List.of(target)).isEmpty()) {
                 throw new IllegalArgumentException("The registry already holds " + target);
             }
-            LibraryReassembly.Reassembled reassembled =
-                libraryReassembly.of(source, command.dataStructureId(), command.title());
-            ImportResult result = toImportResult(schemaImportService.importSchema(new SchemaImportRequest(
-                reassembled.library(), null, false, VersionBump.MAJOR, null, null, true, true)),
+            return toImportResult(schemaImportService.importSchema(new SchemaImportRequest(
+                libraryReassembly.of(source, command.dataStructureId(), command.title()),
+                LibraryReassembly.FIRST_VERSION, true, VersionBump.MAJOR, null, null, true, true)),
                 "The copy of the version failed validation");
-            Set<String> imported = result.importedArtifactIds().stream()
-                .map(ArtifactId::value).collect(Collectors.toSet());
-            for (String copy : reassembled.copies()) {
-                if (!imported.contains(UrnParser.withVersion(copy, LibraryReassembly.FIRST_VERSION))) {
-                    throw new IllegalStateException(copy + " was not copied at " + LibraryReassembly.FIRST_VERSION);
-                }
-            }
-            return result;
         });
     }
 

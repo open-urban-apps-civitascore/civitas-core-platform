@@ -319,7 +319,6 @@ public interface ModelForge {
      *     another version, at {@code latest}, at two versions, or under a key the copy cannot keep,
      *     or the copy fails import validation. A reference whose target the registry does not hold
      *     carries the code {@link Diagnostic#UNRESOLVED_REFERENCE}
-     * @throws IllegalStateException when a copied Element did not get version {@code 1.0.0}
      */
     ImportResult copyIntoDataStructure(CopyIntoDataStructureCommand command);
 

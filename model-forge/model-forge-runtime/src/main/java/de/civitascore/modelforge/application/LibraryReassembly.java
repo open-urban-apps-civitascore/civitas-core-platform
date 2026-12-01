@@ -28,7 +28,7 @@ import tools.jackson.databind.node.ObjectNode;
  */
 final class LibraryReassembly {
 
-    /** The version a fresh artifact gets; references to a copy are written to it before the import. */
+    /** The version every copied Element is imported at, and that references to a copy name. */
     static final String FIRST_VERSION = "1.0.0";
 
     private static final SchemaRefExtractor EXTRACTOR = new SchemaRefExtractor();
@@ -41,10 +41,7 @@ final class LibraryReassembly {
         this.urns = urns;
     }
 
-    /** The library to import, and the logical URN of every copied Element. */
-    record Reassembled(ObjectNode library, List<String> copies) {}
-
-    Reassembled of(String pin, UUID dataStructureId, String title) {
+    ObjectNode of(String pin, UUID dataStructureId, String title) {
         if (!"datastructure".equals(UrnParser.artifactTypeFromUrn(pin))) {
             throw new ValidationFailedException(
                 "A version stored as one Element cannot be copied into a new Data Structure", List.of());
@@ -61,7 +58,7 @@ final class LibraryReassembly {
         requireRetainedReferencesHeld(library, defs, own.copies());
         library.put("$id", UrnParser.logicalUrn(urns.dataStructure(dataStructureId)));
         library.put("title", title);
-        return new Reassembled(library, List.copyOf(own.copies()));
+        return library;
     }
 
     private void requireRetainedReferencesHeld(JsonNode library, JsonNode defs, Set<String> copies) {
