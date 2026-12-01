@@ -97,6 +97,8 @@ export const VersionInfoSection = (props: VersionInfoSectionProps) => {
         </Label>
         <Textarea
           id="version-info-description"
+          // An editable description grows with its text.
+          className={isDescriptionDisabled ? 'h-16 resize-none field-sizing-fixed' : undefined}
           value={description}
           maxLength={MAX_DESCRIPTION_LENGTH}
           placeholder={t('descriptionPlaceholder')}

@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 import type { DatastructureDiagram, DiagramAction } from './diagram'
 
 export type DirtyField = 'modelName' | 'model' | 'description' | 'status'
@@ -8,6 +10,8 @@ export type ActiveSessionState = 'loading' | 'error' | 'noVersions'
 interface DiagramSessionBase {
   id: string
   name: string
+  // Shown as the tab label instead of `name`; `name` stays the accessible text.
+  tabLabel?: ReactNode
   dirtyFields: Set<DirtyField>
   lastModified: Date
   created: Date

@@ -1,7 +1,7 @@
 'use client'
 import '@xyflow/react/dist/style.css'
 
-import { JSX } from 'react'
+import { JSX, ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 import type { DatastructureStatusType } from '@/types/datastructures'
@@ -17,7 +17,10 @@ interface DatastructureEditorProps {
   isMultiSessionMode?: boolean
   modelSessionManager?: UseMultiSessionReturn
   placeHolder?: JSX.Element
-  onImportFromDatastructure?: () => void
+  toolbarActions?: ReactNode
+  infoPanelCustomElement?: ReactNode
+  isPropertiesPanelInitiallyCollapsed?: boolean
+  isElementsSectionInitiallyCollapsed?: boolean
   dataStructureName?: string
   versionName?: string | null
   getVersionName?: (sessionId: string) => string | null
@@ -43,7 +46,10 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
     isMultiSessionMode = true,
     modelSessionManager,
     placeHolder,
-    onImportFromDatastructure,
+    toolbarActions,
+    infoPanelCustomElement,
+    isPropertiesPanelInitiallyCollapsed,
+    isElementsSectionInitiallyCollapsed,
     dataStructureName,
     versionName,
     getVersionName,
@@ -70,7 +76,10 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
             isMultiSessionMode={isMultiSessionMode}
             canExportDiagram={canExportDiagram}
             placeHolder={placeHolder}
-            onImportFromDatastructure={onImportFromDatastructure}
+            toolbarActions={toolbarActions}
+            infoPanelCustomElement={infoPanelCustomElement}
+            isPropertiesPanelInitiallyCollapsed={isPropertiesPanelInitiallyCollapsed}
+            isElementsSectionInitiallyCollapsed={isElementsSectionInitiallyCollapsed}
             dataStructureName={dataStructureName}
             versionName={versionName}
             getVersionName={getVersionName}

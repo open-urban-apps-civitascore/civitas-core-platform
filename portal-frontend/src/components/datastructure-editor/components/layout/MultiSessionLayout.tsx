@@ -2,7 +2,7 @@
 
 import { ReactFlowProvider } from '@xyflow/react'
 import { useTranslations } from 'next-intl'
-import { JSX, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { JSX, ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { LoadingSpinner } from '@/components/loading-spinner/LoadingSpinner'
@@ -51,7 +51,12 @@ interface MultiSessionLayoutProps {
   externalSessionManager?: UseMultiSessionReturn
   isMultiSessionMode: boolean
   placeHolder?: JSX.Element
-  onImportFromDatastructure?: () => void
+  // Buttons shown in the toolbar above the canvas, built by the caller.
+  toolbarActions?: ReactNode
+  // Shown in the left info panel below the version information.
+  infoPanelCustomElement?: ReactNode
+  isPropertiesPanelInitiallyCollapsed?: boolean
+  isElementsSectionInitiallyCollapsed?: boolean
   dataStructureName?: string
   versionName?: string | null
   getVersionName?: (sessionId: string) => string | null
@@ -85,7 +90,10 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     externalSessionManager,
     isMultiSessionMode,
     placeHolder,
-    onImportFromDatastructure,
+    toolbarActions,
+    infoPanelCustomElement,
+    isPropertiesPanelInitiallyCollapsed,
+    isElementsSectionInitiallyCollapsed,
     dataStructureName,
     versionName,
     getVersionName,
@@ -332,16 +340,18 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
                   )}
 
                   <div className="flex flex-1 min-h-0">
-                    {versionInfoSectionProps && (
+                    {(versionInfoSectionProps || infoPanelCustomElement) && (
                       <InfoPanel
                         versionInfoSectionProps={versionInfoSectionProps}
+                        customElement={infoPanelCustomElement}
+                        isElementsSectionInitiallyCollapsed={isElementsSectionInitiallyCollapsed}
                         isActiveSessionLoaded={isActiveSessionLoaded}
                         className="flex-shrink-0"
                       />
                     )}
 
                     <div className="flex-1 flex flex-col min-w-0">
-                      {onImportFromDatastructure && <Toolbar onImportFromDatastructure={onImportFromDatastructure} />}
+                      {toolbarActions && <Toolbar>{toolbarActions}</Toolbar>}
 
                       {readOnlyNotice && (
                         <p className="border-b border-gray-200 bg-white px-4 py-2 text-sm text-muted-foreground">
@@ -372,7 +382,11 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
                     </div>
 
                     {shouldShowCanvas && !activeSessionState && !isEmptyStateShown && (
-                      <PropertyInspector className="flex-shrink-0" readOnlyReason={readOnlyReason} />
+                      <PropertyInspector
+                        className="flex-shrink-0"
+                        readOnlyReason={readOnlyReason}
+                        isInitiallyCollapsed={isPropertiesPanelInitiallyCollapsed}
+                      />
                     )}
                   </div>
                 </div>

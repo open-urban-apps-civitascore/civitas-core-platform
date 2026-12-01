@@ -40,19 +40,22 @@ const Tab: React.FC<TabProps> = props => {
       <button
         type="button"
         aria-current={isActive ? 'true' : undefined}
+        aria-label={session.tabLabel ? session.name : undefined}
         onClick={() => onSelect(session.id)}
         className={cn(
-          'flex items-center px-3 py-2 text-sm',
+          'flex items-center gap-2 px-3 py-2 text-sm',
           isActive ? 'font-semibold text-gray-900' : 'text-gray-600 hover:text-gray-800',
         )}
       >
-        {/* The invisible bold copy keeps the width the same in both states. */}
-        <span
-          data-label={session.name}
-          className="flex max-w-40 flex-col after:invisible after:h-0 after:overflow-hidden after:font-semibold after:content-[attr(data-label)]"
-        >
-          <span className="truncate">{session.name}</span>
-        </span>
+        {session.tabLabel ?? (
+          // The invisible bold copy keeps the width the same in both states.
+          <span
+            data-label={session.name}
+            className="flex max-w-40 flex-col after:invisible after:h-0 after:overflow-hidden after:font-semibold after:content-[attr(data-label)]"
+          >
+            <span className="truncate">{session.name}</span>
+          </span>
+        )}
         {session.isDirty && (
           <>
             <span aria-hidden="true" className="ml-1 text-primary">

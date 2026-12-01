@@ -14,10 +14,12 @@ import { NodePropertyEditor } from './NodePropertyEditor'
 
 interface PropertyInspectorProps {
   readOnlyReason?: ReadOnlyReason
+  isInitiallyCollapsed?: boolean
   className?: string
 }
 
-export const PropertyInspector: React.FC<PropertyInspectorProps> = ({ readOnlyReason, className }) => {
+export const PropertyInspector: React.FC<PropertyInspectorProps> = props => {
+  const { readOnlyReason, isInitiallyCollapsed, className } = props
   const { selectedNode, selectedEdge } = useActiveDiagram()
   const { isReadOnly } = useReadOnly()
   const tSidePanel = useTranslations('datastructureEditor.sidePanel')
@@ -29,6 +31,7 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({ readOnlyRe
       collapseLabel={tSidePanel('collapseProperties')}
       expandLabel={tSidePanel('expandProperties')}
       openRequestKey={selectedEdge?.id ?? null}
+      isInitiallyCollapsed={isInitiallyCollapsed}
       className={className}
     >
       <div className="flex items-center gap-2 border-b p-3 pr-10">

@@ -17,17 +17,36 @@ const HighlightedNodes = () => {
   return <p data-testid="highlightedNodes">{[...highlightedNodeIds].join(',')}</p>
 }
 
-const renderSection = () =>
+const renderSection = (isInitiallyCollapsed?: boolean) =>
   render(
     <NextIntlClientProvider locale="en" messages={messages}>
       <NodeHighlightProvider>
-        <ElementsAndReferencesSection />
+        <ElementsAndReferencesSection isInitiallyCollapsed={isInitiallyCollapsed} />
         <HighlightedNodes />
       </NodeHighlightProvider>
     </NextIntlClientProvider>,
   )
 
 describe('ElementsAndReferencesSection', () => {
+  it('collapses and expands the local elements with a click on the title', () => {
+    renderSection()
+    const toggle = screen.getByRole('button', { name: 'Elements and References' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.click(toggle)
+    expect(screen.queryByText('Local Elements')).not.toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    expect(screen.getByText('Local Elements')).toBeInTheDocument()
+  })
+
+  it('starts collapsed when asked to', () => {
+    renderSection(true)
+
+    expect(screen.getByRole('button', { name: 'Elements and References' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Local Elements')).not.toBeInTheDocument()
+  })
+
   it('shows the number of local elements', () => {
     renderSection()
 

@@ -101,6 +101,15 @@ interface RenderOptions {
   baseUrl?: string
   authentication?: HttpAuthenticationForm
   isConnectorComplete?: boolean
+  focusApiCallIndex?: number
+  onApiCallFocused?: () => void
+}
+
+// Happy DOM has no layout; the container gets content taller than itself.
+const makeScrollable = (element: HTMLDivElement | null) => {
+  if (!element) return
+  Object.defineProperty(element, 'scrollHeight', { value: 1000, configurable: true })
+  Object.defineProperty(element, 'clientHeight', { value: 500, configurable: true })
 }
 
 const renderApiCallsTab = (options: RenderOptions = {}) => {
@@ -114,6 +123,8 @@ const renderApiCallsTab = (options: RenderOptions = {}) => {
     baseUrl = '',
     authentication = { type: 'NONE' },
     isConnectorComplete = true,
+    focusApiCallIndex,
+    onApiCallFocused,
   } = options
   const defaultValues: DatasourceFormDraft = {
     id: '1',
@@ -127,6 +138,7 @@ const renderApiCallsTab = (options: RenderOptions = {}) => {
   let form: UseFormReturn<DatasourceFormDraft> | undefined
   let isFormDirty = false
   let remountTab: (() => void) | undefined
+  let setFocusIndex: ((index: number | null | undefined) => void) | undefined
 
   const Wrapper = () => {
     form = useForm<DatasourceFormDraft>({
@@ -139,6 +151,8 @@ const renderApiCallsTab = (options: RenderOptions = {}) => {
     const [collapsedSections, setCollapsedSections] = useState<CollapsedApiCallSections>(new Map())
     const [tabKey, setTabKey] = useState(0)
     remountTab = () => setTabKey(key => key + 1)
+    const [focusIndex, setFocus] = useState<number | null | undefined>(focusApiCallIndex)
+    setFocusIndex = setFocus
     return (
       <Form {...form}>
         <ApiCallsTab
@@ -160,6 +174,11 @@ const renderApiCallsTab = (options: RenderOptions = {}) => {
           onApiCallAdd={vi.fn()}
           onApiCallRemove={vi.fn()}
           onCollapsedSectionsChange={setCollapsedSections}
+          focusApiCallIndex={focusIndex}
+          onApiCallFocused={() => {
+            onApiCallFocused?.()
+            setFocus(null)
+          }}
         />
       </Form>
     )
@@ -167,13 +186,21 @@ const renderApiCallsTab = (options: RenderOptions = {}) => {
 
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <Wrapper />
+      <div style={{ overflowY: 'hidden' }}>
+        <div data-testid="scrollContainer" style={{ overflowY: 'auto' }} ref={makeScrollable}>
+          {/* Like the content card: overflow auto, but it grows with its content. */}
+          <div style={{ overflowY: 'auto' }}>
+            <Wrapper />
+          </div>
+        </div>
+      </div>
     </QueryClientProvider>,
   )
   const getApiCalls = () => form?.getValues('configuration.apiCalls') as HttpApiCallForm[] | undefined
   const isDirty = () => isFormDirty
   const resetForm = () => act(() => form?.reset(defaultValues))
   const remount = () => act(() => remountTab?.())
+  const focusApiCall = (index: number) => act(() => setFocusIndex?.(index))
   const getApiTokenNameError = () => form?.getFieldState('configuration.authentication.name').error?.message
   const getError = (path: string) => form?.getFieldState(path as Path<DatasourceFormDraft>).error?.message
   const setServerError = (path: string) =>
@@ -184,6 +211,7 @@ const renderApiCallsTab = (options: RenderOptions = {}) => {
     isDirty,
     resetForm,
     remount,
+    focusApiCall,
     getApiTokenNameError,
     getError,
     setServerError,
@@ -217,6 +245,54 @@ describe('ApiCallsTab', () => {
 
     expect(screen.getByText('empty.title')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'add' })).toBeInTheDocument()
+  })
+
+  it('opens the API call it is asked to focus and then scrolls only its scroll container, once, also in read mode', () => {
+    const scrollTo = vi.fn()
+    let isOpenAtScroll: string | null = null
+    scrollTo.mockImplementation(() => {
+      isOpenAtScroll = screen.getByRole('button', { name: /^[A-Z]+ archive/ }).getAttribute('aria-expanded')
+    })
+    Element.prototype.scrollTo = scrollTo
+    const onApiCallFocused = vi.fn()
+    renderApiCallsTab({
+      apiCalls: [API_CALL, { ...API_CALL, name: 'archive', path: '/archive' }],
+      isReadOnly: true,
+      focusApiCallIndex: 1,
+      onApiCallFocused,
+    })
+
+    expect(screen.getByRole('button', { name: /^[A-Z]+ stations/ })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: /^[A-Z]+ archive/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    expect(scrollTo.mock.contexts[0]).toBe(screen.getByTestId('scrollContainer'))
+    expect(isOpenAtScroll).toBe('true')
+    expect(onApiCallFocused).toHaveBeenCalledTimes(1)
+  })
+
+  it('scrolls to an open API call at once and keeps its changes revertible when it is focused', async () => {
+    const scrollTo = vi.fn()
+    Element.prototype.scrollTo = scrollTo
+    const { user, getApiCalls, focusApiCall } = renderApiCallsTab({ apiCalls: [API_CALL] })
+    await openApiCall(user)
+    await user.type(screen.getByRole('textbox', { name: 'path.label' }), '/v2')
+
+    focusApiCall(0)
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByRole('button', { name: 'discard' }))
+
+    expect(getApiCalls()).toEqual([API_CALL])
+  })
+
+  it('opens nothing for an API call that no longer exists', () => {
+    const scrollTo = vi.fn()
+    Element.prototype.scrollTo = scrollTo
+    const onApiCallFocused = vi.fn()
+    renderApiCallsTab({ apiCalls: [API_CALL], focusApiCallIndex: 3, onApiCallFocused })
+
+    expect(screen.getByRole('button', { name: /^[A-Z]+ stations/ })).toHaveAttribute('aria-expanded', 'false')
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(onApiCallFocused).toHaveBeenCalledTimes(1)
   })
 
   it('creates an open API call and focuses the path', async () => {

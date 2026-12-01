@@ -46,6 +46,14 @@ describe('VersionInfoSection', () => {
     expect(screen.getByLabelText('description')).toBe(screen.getByRole('textbox'))
   })
 
+  it('keeps a read-only description at a fixed height and lets an editable one grow', () => {
+    const { rerender } = render(<VersionInfoSection {...propsOf({ isDescriptionReadOnly: true })} />)
+    expect(screen.getByRole('textbox')).toHaveClass('field-sizing-fixed')
+
+    rerender(<VersionInfoSection {...propsOf()} />)
+    expect(screen.getByRole('textbox')).not.toHaveClass('field-sizing-fixed')
+  })
+
   it('shows the error of the description below the field', () => {
     render(<VersionInfoSection {...propsOf({ description: '', descriptionError: 'Description is required' })} />)
 
