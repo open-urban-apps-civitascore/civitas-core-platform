@@ -11,11 +11,17 @@ packages:
 # expansion) affect all three lines; bump each to its latest patch rather
 # than collapsing them to one line, which would break dependents expecting
 # an older major.
+#
+# @typescript-eslint: eslint-config-next brings its own copy through
+# typescript-eslint, and ESLint rejects a second copy of a plugin that
+# eslint.config.mjs registers under the same name.
 overrides:
   next>postcss: '8.5.33'
   brace-expansion@1: '1.1.22'
   brace-expansion@2: '2.1.8'
   brace-expansion@5: '5.1.0'
+  '@typescript-eslint/eslint-plugin': '$@typescript-eslint/eslint-plugin'
+  '@typescript-eslint/parser': '$@typescript-eslint/parser'
 
 allowBuilds:
   '@parcel/watcher': true
