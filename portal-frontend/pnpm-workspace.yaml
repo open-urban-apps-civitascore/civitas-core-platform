@@ -12,10 +12,8 @@ packages:
 # than collapsing them to one line, which would break dependents expecting
 # an older major.
 #
-# @typescript-eslint: eslint-config-next brings its own copy through
-# typescript-eslint, and ESLint rejects a second copy of a plugin that
-# eslint.config.mjs registers under the same name. The parser must stay at
-# the plugin's version, which the plugin declares as its peer.
+# @typescript-eslint: keep the copies inside eslint-config-next on our version,
+# because ESLint rejects two copies of one plugin.
 overrides:
   next>postcss: '8.5.33'
   brace-expansion@1: '1.1.22'
