@@ -948,9 +948,7 @@ class DataStructureControllerIntegrationTest
       ResponseEntity<String> response = createFrom(selected);
 
       UUID copy = created(response);
-      assertThat(response.getHeaders().getLocation())
-          .hasToString(
-              response.getHeaders().getLocation().toString().replace(copy.toString(), "") + copy);
+      assertThat(response.getHeaders().getLocation().getPath()).endsWith(ENDPOINT + "/" + copy);
       JsonNode rows = json(response).get("dataStructureVersions");
       assertThat(rows).hasSize(1);
       assertThat(rows.get(0).get("version").asString()).isEqualTo("1.0.0");
