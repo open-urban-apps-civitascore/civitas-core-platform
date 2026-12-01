@@ -1,6 +1,8 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js'
 import { z } from 'zod'
 
+import type { MessageKey } from '@/i18n/messageKeys'
+
 import { GroupSummarySchema, Item, WithId } from './common'
 
 export type UserTab = 'userData' | 'roles' | 'groups'
@@ -21,7 +23,9 @@ export const PhoneSchema = z
   .string()
   .transform(value => value?.trim())
   .transform(value => (value === '' ? undefined : value))
-  .refine(value => !value || /^[0-9+()\s-]+$/.test(value), { message: 'common.errors.invalidPhone' })
+  .refine(value => !value || /^[0-9+()\s-]+$/.test(value), {
+    message: 'common.errors.invalidPhone' satisfies MessageKey,
+  })
   .superRefine((value, ctx) => {
     if (!value) return
 
@@ -29,7 +33,7 @@ export const PhoneSchema = z
     if (!phoneNumber || !phoneNumber.isValid()) {
       ctx.addIssue({
         code: 'custom',
-        message: 'common.errors.invalidPhone',
+        message: 'common.errors.invalidPhone' satisfies MessageKey,
       })
     }
   })
@@ -37,15 +41,24 @@ export const PhoneSchema = z
 export const UserApiSchema = z.object({
   id: z.string(),
   title: TitleSchema,
-  firstName: z.string().trim().min(2, {
-    message: 'common.errors.atLeast2',
-  }),
-  lastName: z.string().trim().min(2, {
-    message: 'common.errors.atLeast2',
-  }),
-  email: z.string().trim().email({
-    message: 'common.errors.invalidEmail',
-  }),
+  firstName: z
+    .string()
+    .trim()
+    .min(2, {
+      message: 'common.errors.atLeast2' satisfies MessageKey,
+    }),
+  lastName: z
+    .string()
+    .trim()
+    .min(2, {
+      message: 'common.errors.atLeast2' satisfies MessageKey,
+    }),
+  email: z
+    .string()
+    .trim()
+    .email({
+      message: 'common.errors.invalidEmail' satisfies MessageKey,
+    }),
   phone: PhoneSchema.nullable(),
   groups: z.array(GroupSummarySchema).nullable(),
 })

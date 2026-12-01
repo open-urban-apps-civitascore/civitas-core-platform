@@ -1,7 +1,11 @@
 import z from 'zod'
 
-const SLD_DOCTYPE_NOT_ALLOWED = 'datasets.overview.completion.apis.config.styles.validation.sldContentDoctypeNotAllowed'
-const SLD_MALFORMED = 'datasets.overview.completion.apis.config.styles.validation.sldContentMalformed'
+import type { MessageKey } from '@/i18n/messageKeys'
+
+const SLD_DOCTYPE_NOT_ALLOWED =
+  'datasets.overview.completion.apis.config.styles.validation.sldContentDoctypeNotAllowed' satisfies MessageKey
+const SLD_MALFORMED =
+  'datasets.overview.completion.apis.config.styles.validation.sldContentMalformed' satisfies MessageKey
 
 const SLD_PREDEFINED_XML_ENTITIES = new Set(['amp', 'lt', 'gt', 'quot', 'apos'])
 const ENTITY_REFERENCE_REGEX = /&(#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z_][\w.:-]*);/g
@@ -97,13 +101,13 @@ export type Style = z.infer<typeof StyleSchema>
 export const StyleInputSchema = z.object({
   name: z
     .string()
-    .min(1, 'common.errors.required')
-    .regex(/^[A-Za-z0-9_-]+$/, 'common.errors.invalidCharacters'),
+    .min(1, 'common.errors.required' satisfies MessageKey)
+    .regex(/^[A-Za-z0-9_-]+$/, 'common.errors.invalidCharacters' satisfies MessageKey),
   sldContent: z
     .string()
     .superRefine(validateSldContent)
     .transform(value => value.trim())
-    .pipe(z.string().min(1, 'common.errors.required')),
+    .pipe(z.string().min(1, 'common.errors.required' satisfies MessageKey)),
 })
 
 export type StyleInput = z.infer<typeof StyleInputSchema>

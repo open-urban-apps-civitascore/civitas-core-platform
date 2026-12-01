@@ -1,5 +1,6 @@
 import z from 'zod'
 
+import type { MessageKey } from '@/i18n/messageKeys'
 import { getCqlFilterError } from '@/utils/cqlFilter'
 
 export const LAYER_DESCRIPTION_MAX_LENGTH = 150
@@ -49,8 +50,8 @@ export const LayerSchema = LayerBaseSchema.extend({
 const boundingBoxCoord = z
   .string()
   .trim()
-  .refine(v => v !== '', { message: 'common.errors.required' })
-  .refine(v => Number.isFinite(Number(v)), { message: 'common.errors.invalidNumber' })
+  .refine(v => v !== '', { message: 'common.errors.required' satisfies MessageKey })
+  .refine(v => Number.isFinite(Number(v)), { message: 'common.errors.invalidNumber' satisfies MessageKey })
 
 export const BoundingBoxStrictSchema = z.object({
   minX: boundingBoxCoord,
@@ -74,23 +75,32 @@ export const LayerFormSchema = z
     title: z
       .string()
       .trim()
-      .min(1, 'common.errors.required')
-      .max(LAYER_TITLE_MAX_LENGTH, 'datasets.overview.completion.apis.config.errors.title.tooLong'),
+      .min(1, 'common.errors.required' satisfies MessageKey)
+      .max(
+        LAYER_TITLE_MAX_LENGTH,
+        'datasets.overview.completion.apis.config.errors.title.tooLong' satisfies MessageKey,
+      ),
     layerName: z
       .string()
       .trim()
-      .min(1, 'common.errors.required')
-      .max(LAYER_TITLE_MAX_LENGTH, 'datasets.overview.completion.apis.config.errors.layerName.tooLong')
-      .regex(/^[A-Za-z0-9_-]*$/, 'common.errors.invalidCharacters')
-      .regex(/^[^0-9]/, 'common.errors.mustNotStartWithNumber'),
+      .min(1, 'common.errors.required' satisfies MessageKey)
+      .max(
+        LAYER_TITLE_MAX_LENGTH,
+        'datasets.overview.completion.apis.config.errors.layerName.tooLong' satisfies MessageKey,
+      )
+      .regex(/^[A-Za-z0-9_-]*$/, 'common.errors.invalidCharacters' satisfies MessageKey)
+      .regex(/^[^0-9]/, 'common.errors.mustNotStartWithNumber' satisfies MessageKey),
     description: z
       .string()
       .trim()
-      .max(LAYER_DESCRIPTION_MAX_LENGTH, 'datasets.overview.completion.apis.config.errors.description.tooLong')
+      .max(
+        LAYER_DESCRIPTION_MAX_LENGTH,
+        'datasets.overview.completion.apis.config.errors.description.tooLong' satisfies MessageKey,
+      )
       .optional()
       .or(z.literal('')),
-    dataSinkId: z.string().min(1, 'common.errors.required'),
-    attribute: z.array(z.string()).min(1, 'common.errors.required'),
+    dataSinkId: z.string().min(1, 'common.errors.required' satisfies MessageKey),
+    attribute: z.array(z.string()).min(1, 'common.errors.required' satisfies MessageKey),
     cqlFilter: z
       .string()
       .trim()
@@ -99,13 +109,13 @@ export const LayerFormSchema = z
         if (error) {
           ctx.addIssue({
             code: 'custom',
-            message: `datasets.overview.completion.apis.config.errors.cqlFilter.${error}`,
+            message: `datasets.overview.completion.apis.config.errors.cqlFilter.${error}` satisfies MessageKey,
           })
         }
       }),
-    geometryColumnRef: z.string().min(1, 'common.errors.required'),
-    nativeCRS: z.string().min(1, 'common.errors.required'),
-    crs: z.string().min(1, 'common.errors.required'),
+    geometryColumnRef: z.string().min(1, 'common.errors.required' satisfies MessageKey),
+    nativeCRS: z.string().min(1, 'common.errors.required' satisfies MessageKey),
+    crs: z.string().min(1, 'common.errors.required' satisfies MessageKey),
     nativeBoundingBox: BoundingBoxFormFieldsSchema,
     latLonBoundingBox: BoundingBoxFormFieldsSchema,
     defaultStyleId: z.string().nullable(),
@@ -125,7 +135,11 @@ export const LayersFormSchema = z.array(LayerFormSchema).superRefine((layers, ct
   layers.forEach((layer, index) => {
     if (!layer.layerName) return
     if (seenNames.has(layer.layerName))
-      ctx.addIssue({ code: 'custom', message: 'common.errors.nameExists', path: [index, 'layerName'] })
+      ctx.addIssue({
+        code: 'custom',
+        message: 'common.errors.nameExists' satisfies MessageKey,
+        path: [index, 'layerName'],
+      })
     seenNames.add(layer.layerName)
   })
 })

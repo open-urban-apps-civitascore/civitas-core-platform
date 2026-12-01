@@ -12,6 +12,7 @@ import {
   MAX_HTTP_BODY_LENGTH,
   MAX_PAGE_NUMBER,
 } from '@/const/connectors'
+import type { MessageKey } from '@/i18n/messageKeys'
 import type { HttpAuthenticationForm } from '@/types/connectors'
 
 // Same rules as the backend.
@@ -125,7 +126,7 @@ export const HttpApiCallApiResponseSchema = z
 const HttpPathSchema = z
   .string()
   .trim()
-  .refine(v => !v || HTTP_PATH.test(v), 'datasources.errors.invalidPath')
+  .refine(v => !v || HTTP_PATH.test(v), 'datasources.errors.invalidPath' satisfies MessageKey)
 
 const HttpParameterFormSchema = z.object({ name: z.string().trim(), value: z.string() })
 
@@ -133,7 +134,7 @@ export type HttpParameterForm = z.infer<typeof HttpParameterFormSchema>
 
 const requireParameterName = (parameter: HttpParameterForm, ctx: z.RefinementCtx) => {
   if (!parameter.name && parameter.value) {
-    ctx.addIssue({ code: 'custom', path: ['name'], message: 'common.errors.required' })
+    ctx.addIssue({ code: 'custom', path: ['name'], message: 'common.errors.required' satisfies MessageKey })
   }
 }
 
@@ -152,10 +153,11 @@ const CLIENT_HEADERS = new Set([
 ])
 
 export const getHeaderNameError = (name: string, isCredentialHeaderAllowed = false) => {
-  if (!HTTP_HEADER_NAME.test(name)) return 'datasources.errors.invalidHeaderName'
+  if (!HTTP_HEADER_NAME.test(name)) return 'datasources.errors.invalidHeaderName' satisfies MessageKey
   const lowerCaseName = name.toLowerCase()
-  if (!isCredentialHeaderAllowed && CREDENTIAL_HEADERS.has(lowerCaseName)) return 'datasources.errors.credentialHeader'
-  if (CLIENT_HEADERS.has(lowerCaseName)) return 'datasources.errors.clientHeader'
+  if (!isCredentialHeaderAllowed && CREDENTIAL_HEADERS.has(lowerCaseName))
+    return 'datasources.errors.credentialHeader' satisfies MessageKey
+  if (CLIENT_HEADERS.has(lowerCaseName)) return 'datasources.errors.clientHeader' satisfies MessageKey
   return undefined
 }
 
@@ -165,7 +167,11 @@ const validateHeader = (header: HttpParameterForm, ctx: z.RefinementCtx) => {
     ctx.addIssue({ code: 'custom', path: ['name'], message: nameError })
   }
   if (LINE_BREAK.test(header.value)) {
-    ctx.addIssue({ code: 'custom', path: ['value'], message: 'datasources.errors.headerValueLineBreak' })
+    ctx.addIssue({
+      code: 'custom',
+      path: ['value'],
+      message: 'datasources.errors.headerValueLineBreak' satisfies MessageKey,
+    })
   }
 }
 
@@ -220,8 +226,8 @@ export type HttpParameterLocation = (typeof HTTP_PARAMETER_LOCATIONS)[keyof type
 const PAGE_NUMBER_FIELDS = ['pageSize', 'startPage', 'endPage'] as const
 
 const getPageNumberError = (value: string) => {
-  if (!NON_NEGATIVE_INTEGER.test(value)) return 'datasources.errors.pageNumberInteger'
-  if (Number(value) > MAX_PAGE_NUMBER) return 'datasources.errors.pageNumberMax'
+  if (!NON_NEGATIVE_INTEGER.test(value)) return 'datasources.errors.pageNumberInteger' satisfies MessageKey
+  if (Number(value) > MAX_PAGE_NUMBER) return 'datasources.errors.pageNumberMax' satisfies MessageKey
   return undefined
 }
 
@@ -235,18 +241,22 @@ const validateLimit = (pagination: { limit: string }, ctx: z.RefinementCtx) => {
   const { limit } = pagination
   if (!limit) return
   if (!NON_NEGATIVE_INTEGER.test(limit) || Number(limit) === 0) {
-    ctx.addIssue({ code: 'custom', path: ['limit'], message: 'datasources.errors.limitInteger' })
+    ctx.addIssue({ code: 'custom', path: ['limit'], message: 'datasources.errors.limitInteger' satisfies MessageKey })
   } else if (Number(limit) > MAX_PAGE_NUMBER) {
-    ctx.addIssue({ code: 'custom', path: ['limit'], message: 'datasources.errors.pageNumberMax' })
+    ctx.addIssue({ code: 'custom', path: ['limit'], message: 'datasources.errors.pageNumberMax' satisfies MessageKey })
   }
 }
 
 const requireLimitPair = (pagination: { limitParameter: string; limit: string }, ctx: z.RefinementCtx) => {
   if (pagination.limitParameter && !pagination.limit) {
-    ctx.addIssue({ code: 'custom', path: ['limit'], message: 'datasources.errors.limitRequired' })
+    ctx.addIssue({ code: 'custom', path: ['limit'], message: 'datasources.errors.limitRequired' satisfies MessageKey })
   }
   if (pagination.limit && !pagination.limitParameter) {
-    ctx.addIssue({ code: 'custom', path: ['limitParameter'], message: 'datasources.errors.limitParameterRequired' })
+    ctx.addIssue({
+      code: 'custom',
+      path: ['limitParameter'],
+      message: 'datasources.errors.limitParameterRequired' satisfies MessageKey,
+    })
   }
 }
 
@@ -256,11 +266,15 @@ const validatePageNumberPagination = (pagination: HttpPageNumberPaginationForm, 
     ctx.addIssue({ code: 'custom', path: [field], message: getPageNumberError(pagination[field]) })
   }
   if (!invalidFields.includes('pageSize') && pagination.pageSize && Number(pagination.pageSize) === 0) {
-    ctx.addIssue({ code: 'custom', path: ['pageSize'], message: 'datasources.errors.pageSizeMin' })
+    ctx.addIssue({ code: 'custom', path: ['pageSize'], message: 'datasources.errors.pageSizeMin' satisfies MessageKey })
   }
   const canCompare = !invalidFields.includes('startPage') && !invalidFields.includes('endPage')
   if (canCompare && pagination.endPage && Number(pagination.endPage) < Number(pagination.startPage)) {
-    ctx.addIssue({ code: 'custom', path: ['endPage'], message: 'datasources.errors.endPageBeforeStartPage' })
+    ctx.addIssue({
+      code: 'custom',
+      path: ['endPage'],
+      message: 'datasources.errors.endPageBeforeStartPage' satisfies MessageKey,
+    })
   }
 }
 
@@ -270,11 +284,16 @@ const validateLimitOffsetPagination = (pagination: HttpLimitOffsetPaginationForm
     ctx.addIssue({ code: 'custom', path: ['offset'], message: offsetError })
   }
   validateLimit(pagination, ctx)
-  validateJsonPath(pagination.countPath, 'countPath', 'datasources.errors.invalidCountPath', ctx)
+  validateJsonPath(pagination.countPath, 'countPath', 'datasources.errors.invalidCountPath' satisfies MessageKey, ctx)
 }
 
 const validateCursorPagination = (pagination: HttpCursorPaginationForm, ctx: z.RefinementCtx) => {
-  validateJsonPath(pagination.cursorPath, 'cursorPath', 'datasources.errors.invalidCursorPath', ctx)
+  validateJsonPath(
+    pagination.cursorPath,
+    'cursorPath',
+    'datasources.errors.invalidCursorPath' satisfies MessageKey,
+    ctx,
+  )
   validateLimit(pagination, ctx)
 }
 
@@ -304,7 +323,7 @@ export const requireFields = <K extends string>(
 ) => {
   for (const field of fields) {
     if (!values[field]?.trim()) {
-      ctx.addIssue({ code: 'custom', path: [field], message: 'common.errors.required' })
+      ctx.addIssue({ code: 'custom', path: [field], message: 'common.errors.required' satisfies MessageKey })
     }
   }
 }
@@ -375,12 +394,12 @@ const PARAMETER_LISTS = [
   {
     list: 'queryParameters',
     location: HTTP_PARAMETER_LOCATIONS.QUERY,
-    message: 'datasources.errors.paginationQueryDuplicate',
+    message: 'datasources.errors.paginationQueryDuplicate' satisfies MessageKey,
   },
   {
     list: 'headers',
     location: HTTP_PARAMETER_LOCATIONS.HEADER,
-    message: 'datasources.errors.paginationHeaderDuplicate',
+    message: 'datasources.errors.paginationHeaderDuplicate' satisfies MessageKey,
   },
 ] as const
 
@@ -406,18 +425,18 @@ const validatePaginationNames = (apiCall: HttpApiCallBaseFormOutput, ctx: z.Refi
         ctx.addIssue({
           code: 'custom',
           path: [list, parameterIndex, 'name'],
-          message: 'datasources.errors.parameterPaginationDuplicate',
+          message: 'datasources.errors.parameterPaginationDuplicate' satisfies MessageKey,
         })
       }
     }
     const earlierParameters = paginationParameters.slice(0, index)
     const earlierParameter = earlierParameters.find(earlier => isSameName(earlier, paginationParameter))
     if (earlierParameter) {
-      addIssue('datasources.errors.paginationParameterDuplicate')
+      addIssue('datasources.errors.paginationParameterDuplicate' satisfies MessageKey)
       ctx.addIssue({
         code: 'custom',
         path: ['pagination', earlierParameter.field],
-        message: 'datasources.errors.paginationParameterDuplicate',
+        message: 'datasources.errors.paginationParameterDuplicate' satisfies MessageKey,
       })
     }
   }
@@ -445,21 +464,25 @@ export const hasSentBody = (apiCall: HttpApiCallBaseFormOutput) =>
 
 const validateBodyLength = (apiCall: HttpApiCallBaseFormOutput, ctx: z.RefinementCtx) => {
   if (hasSentBody(apiCall) && apiCall.body.length > MAX_HTTP_BODY_LENGTH) {
-    ctx.addIssue({ code: 'custom', path: ['body'], message: 'datasources.errors.bodyMax' })
+    ctx.addIssue({ code: 'custom', path: ['body'], message: 'datasources.errors.bodyMax' satisfies MessageKey })
   }
 }
 
 const HttpApiCallFormSchema =
   HttpApiCallBaseFormSchema.superRefine(validatePaginationNames).superRefine(validateBodyLength)
 
-export const CONTENT_TYPE_REQUIRED_MESSAGE = 'datasources.errors.contentTypeRequired'
+export const CONTENT_TYPE_REQUIRED_MESSAGE = 'datasources.errors.contentTypeRequired' satisfies MessageKey
 
 // With a body, a release and the connection test need exactly one Content-Type with a value; a draft does not.
 const requireContentType = (apiCall: HttpApiCallBaseFormOutput, ctx: z.RefinementCtx) => {
   if (!hasSentBody(apiCall)) return
   const contentTypes = apiCall.headers.filter(header => header.name.toLowerCase() === 'content-type')
   if (contentTypes.length > 1) {
-    ctx.addIssue({ code: 'custom', path: ['body'], message: 'datasources.errors.contentTypeDuplicate' })
+    ctx.addIssue({
+      code: 'custom',
+      path: ['body'],
+      message: 'datasources.errors.contentTypeDuplicate' satisfies MessageKey,
+    })
   } else if (!contentTypes[0]?.value.trim()) {
     ctx.addIssue({ code: 'custom', path: ['body'], message: CONTENT_TYPE_REQUIRED_MESSAGE })
   }
@@ -491,8 +514,15 @@ export const getParameterNameCollisionPaths = (index: number) =>
   ] as const
 
 const HttpApiCallStrictFormSchema = HttpApiCallBaseFormSchema.extend({
-  name: z.string().trim().min(1, 'common.errors.required'),
-  path: z.string().trim().min(1, 'common.errors.required').pipe(HttpPathSchema),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'common.errors.required' satisfies MessageKey),
+  path: z
+    .string()
+    .trim()
+    .min(1, 'common.errors.required' satisfies MessageKey)
+    .pipe(HttpPathSchema),
   queryParameters: z.array(HttpParameterFormSchema.superRefine(requireParameterName)),
   headers: z.array(HttpParameterFormSchema.superRefine(validateHeader).superRefine(requireParameterName)),
   pagination: HttpPaginationFormSchema.superRefine(validatePagination).superRefine(requirePagination),
@@ -506,7 +536,11 @@ const requireUniqueNames = (apiCalls: { name: string }[], ctx: z.RefinementCtx) 
   apiCalls.forEach((apiCall, index) => {
     const name = apiCall.name.trim()
     if (name && apiCalls.slice(0, index).some(earlier => earlier.name.trim() === name)) {
-      ctx.addIssue({ code: 'custom', path: [index, 'name'], message: 'datasources.errors.apiCallNameDuplicate' })
+      ctx.addIssue({
+        code: 'custom',
+        path: [index, 'name'],
+        message: 'datasources.errors.apiCallNameDuplicate' satisfies MessageKey,
+      })
     }
   })
 }
@@ -515,7 +549,7 @@ export const HttpApiCallsLooseSchema = z.array(HttpApiCallFormSchema).superRefin
 
 export const HttpApiCallsStrictSchema = z
   .array(HttpApiCallStrictFormSchema)
-  .min(1, 'common.errors.required')
+  .min(1, 'common.errors.required' satisfies MessageKey)
   .superRefine(requireUniqueNames)
 export const getApiTokenCollisionPaths = (token: RequestParameter, apiCall: z.output<typeof HttpApiCallFormSchema>) => {
   const parameterPaths = PARAMETER_LISTS.flatMap(({ list, location }) =>

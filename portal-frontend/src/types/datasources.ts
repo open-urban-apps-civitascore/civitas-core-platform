@@ -3,7 +3,7 @@ import { HTMLInputAutoCompleteAttribute } from 'react'
 import z from 'zod'
 
 import { CONNECTOR_TYPES } from '@/const/connectors'
-import type { MessageKeysOf } from '@/i18n/messageKeys'
+import type { MessageKey, MessageKeysOf } from '@/i18n/messageKeys'
 
 import { AssignmentScopedInput } from './assignments'
 import {
@@ -119,17 +119,21 @@ export const DatasourceBaseFormSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(MIN_NAME_LENGTH, 'common.errors.nameRequired')
-    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength'),
+    .min(MIN_NAME_LENGTH, 'common.errors.nameRequired' satisfies MessageKey)
+    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength' satisfies MessageKey),
   description: z
     .string()
     .trim()
-    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired')
-    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
+    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired' satisfies MessageKey)
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey),
   dataSourceStatus: DatasourceStatusSchema,
   connectorType: ConnectorTypeSchema.optional(),
   configuration: z.record(z.string(), z.unknown()).optional(),
-  dataStructureVersionId: z.string().trim().min(1, 'common.errors.required').nullable(),
+  dataStructureVersionId: z
+    .string()
+    .trim()
+    .min(1, 'common.errors.required' satisfies MessageKey)
+    .nullable(),
   datapoolScope: DatapoolScopeSchema.optional(),
 })
 
@@ -147,11 +151,14 @@ export const DatasourceFormAvailableSchema = DatasourceBaseFormSchema.extend({
   description: z
     .string()
     .trim()
-    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired')
-    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
+    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired' satisfies MessageKey)
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey),
   connectorType: ConnectorTypeSchema,
   configuration: z.record(z.string(), z.unknown()),
-  dataStructureVersionId: z.string().trim().min(1, 'common.errors.required'),
+  dataStructureVersionId: z
+    .string()
+    .trim()
+    .min(1, 'common.errors.required' satisfies MessageKey),
 }).superRefine((data, ctx) => {
   const result = ConnectorStrictSchema.safeParse(data)
   if (!result.success) {
@@ -188,13 +195,13 @@ export const DatasourceCreateFormSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(MIN_NAME_LENGTH, 'common.errors.nameRequired')
-    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength'),
+    .min(MIN_NAME_LENGTH, 'common.errors.nameRequired' satisfies MessageKey)
+    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength' satisfies MessageKey),
   description: z
     .string()
     .trim()
-    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired')
-    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
+    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired' satisfies MessageKey)
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey),
 })
 
 export type DatasourceCreateData = z.infer<typeof DatasourceCreateFormSchema>

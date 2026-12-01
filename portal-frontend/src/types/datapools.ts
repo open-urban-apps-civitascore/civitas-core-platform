@@ -1,5 +1,7 @@
 import z from 'zod'
 
+import type { MessageKey } from '@/i18n/messageKeys'
+
 import { AssignmentScopedInputSchema } from './assignments'
 import { WithId } from './common'
 
@@ -41,8 +43,14 @@ export type DatapoolSummary = z.infer<typeof DatapoolSummaryApiResponseSchema>
 export type Datapool = z.infer<typeof DatapoolApiResponseSchema>
 
 export const DatapoolInputBaseSchema = z.object({
-  name: z.string().trim().min(1, 'common.errors.required'),
-  description: z.string().trim().min(1, 'common.errors.required'),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'common.errors.required' satisfies MessageKey),
+  description: z
+    .string()
+    .trim()
+    .min(1, 'common.errors.required' satisfies MessageKey),
   contactPersonId: z.string().nullable().optional(),
   assignments: z.array(AssignmentScopedInputSchema).optional(),
 })
@@ -55,8 +63,14 @@ export type DatapoolPatchData = Partial<z.infer<typeof DatapoolInputBaseSchema>>
 
 export const DatapoolFormSchema = z.object({
   id: z.string(),
-  name: z.string().trim().min(1, 'common.errors.required'),
-  description: z.string().trim().min(1, 'common.errors.required'),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'common.errors.required' satisfies MessageKey),
+  description: z
+    .string()
+    .trim()
+    .min(1, 'common.errors.required' satisfies MessageKey),
   contactPersonId: z.string().nullable(),
 })
 

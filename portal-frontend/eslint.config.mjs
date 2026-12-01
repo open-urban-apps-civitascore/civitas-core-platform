@@ -20,6 +20,8 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import simpleImportSort from 'eslint-plugin-simple-import-sort'
 import unusedImports from 'eslint-plugin-unused-imports'
 
+import messages from './src/messages/de.json' with { type: 'json' }
+
 // @typescript-eslint "recommended" rule set (eslint-recommended off-switches +
 // the recommended TS rules). The plugin itself is registered in the config
 // object below, since flat config resolves a rule's plugin within the same
@@ -29,6 +31,10 @@ const tsRecommendedRules = {
   ...tsPlugin.configs['flat/recommended'][1].rules,
   ...tsPlugin.configs['flat/recommended'][2].rules,
 }
+
+const MESSAGE_KEY = `/^(${Object.keys(messages).join('|')})\\./`
+const UNMARKED_KEY = `:matches(Literal[value=${MESSAGE_KEY}], TemplateLiteral[quasis.0.value.raw=${MESSAGE_KEY}]):not(TSSatisfiesExpression[typeAnnotation.typeName.name='MessageKey'] > *)`
+const MARK_MESSAGE_KEY = 'Write a translation key as `key satisfies MessageKey`, so the type check verifies it.'
 
 const eslintConfig = [
   {
@@ -304,6 +310,22 @@ const eslintConfig = [
         'error',
         {
           devDependencies: ['**/*.test.ts', '**/*.test.tsx', '**/*.config.js', '**/*.config.ts', 'e2e/**', 'playwright/**', 'src/test-support/**'],
+        },
+      ],
+    },
+  },
+
+  // Zod and react-hook-form type error messages as plain strings, so only a marked key reaches the type check.
+  {
+    files: ['**/*.{ts,tsx}'],
+    ignores: ['**/*.{spec,test,setup}.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        { selector: `Program:has(ImportDeclaration[source.value='zod']) ${UNMARKED_KEY}`, message: MARK_MESSAGE_KEY },
+        {
+          selector: `CallExpression:matches([callee.name='setError'], [callee.property.name='setError']) Property[key.name='message'] ${UNMARKED_KEY}:not(CallExpression > *)`,
+          message: MARK_MESSAGE_KEY,
         },
       ],
     },

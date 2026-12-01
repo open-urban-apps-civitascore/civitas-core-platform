@@ -2,6 +2,8 @@ import { CheckedState } from '@radix-ui/react-checkbox'
 import { JSX, ReactNode } from 'react'
 import { z } from 'zod'
 
+import type { MessageKey } from '@/i18n/messageKeys'
+
 import { AssignmentScopedInputSchema } from './assignments'
 import {
   ItemType,
@@ -128,12 +130,16 @@ export type DatasetPatchApiData = z.infer<typeof DatasetPatchApiSchema> & WithId
 export const DatasetBaseFormSchema = z.object({
   id: z.string(),
   // Backend currently enforces name to be at least 3 characters
-  name: z.string().trim().min(3, 'common.errors.atLeast3').max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength'),
+  name: z
+    .string()
+    .trim()
+    .min(3, 'common.errors.atLeast3' satisfies MessageKey)
+    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength' satisfies MessageKey),
   description: z
     .string()
     .trim()
-    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired')
-    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
+    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired' satisfies MessageKey)
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey),
   openDataAccess: z.boolean(),
   datapoolId: z.string().nullable(),
 })
@@ -143,19 +149,23 @@ export type DatasetBaseFormData = z.input<typeof DatasetBaseFormSchema>
 // ---------- Create Form ----------
 
 export const DatasetCreateFormSchema = z.object({
-  name: z.string().trim().min(3, 'common.errors.atLeast3').max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength'),
+  name: z
+    .string()
+    .trim()
+    .min(3, 'common.errors.atLeast3' satisfies MessageKey)
+    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength' satisfies MessageKey),
   datapoolId: z.string().nullable(),
   description: z
     .string()
     .trim()
-    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired')
-    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
+    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired' satisfies MessageKey)
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey),
 })
 
 // Datapool is required unless the user has a tenant-wide DATASET_CREATE.
 export const getDatasetCreateFormSchema = (canCreateWithoutPool: boolean) =>
   DatasetCreateFormSchema.refine(data => canCreateWithoutPool || !!data.datapoolId, {
-    message: 'common.errors.required',
+    message: 'common.errors.required' satisfies MessageKey,
     path: ['datapoolId'],
   })
 
@@ -165,12 +175,16 @@ export type DatasetCreateFormData = z.input<typeof DatasetCreateFormSchema>
 
 export const DatasetFormDraftSchema = DatasetBaseFormSchema.partial().extend({
   id: z.string(),
-  name: z.string().trim().min(3, 'common.errors.atLeast3').max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength'),
+  name: z
+    .string()
+    .trim()
+    .min(3, 'common.errors.atLeast3' satisfies MessageKey)
+    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength' satisfies MessageKey),
   description: z
     .string()
     .trim()
-    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired')
-    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
+    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired' satisfies MessageKey)
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey),
 })
 
 export type DatasetFormDraft = z.input<typeof DatasetFormDraftSchema>
@@ -179,12 +193,16 @@ export type DatasetFormDraft = z.input<typeof DatasetFormDraftSchema>
 
 export const DatasetFormAvailableSchema = z.object({
   id: z.string().min(1),
-  name: z.string().trim().min(3, 'common.errors.atLeast3').max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength'),
+  name: z
+    .string()
+    .trim()
+    .min(3, 'common.errors.atLeast3' satisfies MessageKey)
+    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength' satisfies MessageKey),
   description: z
     .string()
     .trim()
-    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired')
-    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
+    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired' satisfies MessageKey)
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey),
   openDataAccess: z.boolean(),
 })
 
