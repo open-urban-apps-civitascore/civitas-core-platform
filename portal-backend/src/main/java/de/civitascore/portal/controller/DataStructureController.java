@@ -2,6 +2,7 @@ package de.civitascore.portal.controller;
 
 import de.civitascore.portal.model.embedded.ScopeType;
 import de.civitascore.portal.model.entity.DataStructure;
+import de.civitascore.portal.model.input.DataStructureCreateInputDTO;
 import de.civitascore.portal.model.input.DataStructureInputDTO;
 import de.civitascore.portal.model.output.AssignmentOutputDTO;
 import de.civitascore.portal.model.output.DataStructureOutputDTO;
@@ -70,13 +71,22 @@ public class DataStructureController {
       summary = "Create a new data structure",
       description =
           "Creates the data structure with DRAFT version 1.0.0, whose empty model is stored in the"
-              + " model registry.")
-  @Problems({ProblemType.INVALID_INPUT, ProblemType.NOT_FOUND, ProblemType.REGISTRY_UNAVAILABLE})
+              + " model registry. With sourceVersionId, version 1.0.0 is a copy of that version of"
+              + " any data structure the caller may read, the data structure takes the source's"
+              + " type, and the Elements the source minted are copied under the new data"
+              + " structure.")
+  @Problems({
+    ProblemType.INVALID_INPUT,
+    ProblemType.NOT_FOUND,
+    ProblemType.MODEL_REFERENCE_NOT_AVAILABLE,
+    ProblemType.MODEL_MISSING,
+    ProblemType.REGISTRY_UNAVAILABLE
+  })
   public ResponseEntity<DataStructureOutputDTO> createDataStructure(
-      @Valid @RequestBody DataStructureInputDTO input) {
+      @Valid @RequestBody DataStructureCreateInputDTO input) {
     DataStructure created = dataStructureService.create(input);
     return ResponseEntity.created(Locations.ofCreated(created.getId()))
-        .body(dataStructureAssembler.toOutput(created));
+        .body(dataStructureAssembler.toCreatedOutput(created));
   }
 
   @PutMapping("/{dataStructureId}")

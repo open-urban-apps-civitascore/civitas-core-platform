@@ -2,6 +2,7 @@ package de.civitascore.portal.service;
 
 import de.civitascore.portal.mapper.DataStructureMapper;
 import de.civitascore.portal.model.entity.DataStructure;
+import de.civitascore.portal.model.input.DataStructureCreateInputDTO;
 import de.civitascore.portal.model.input.DataStructureInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataStructureRepository;
@@ -63,10 +64,19 @@ public class DataStructureService
     return allowedScopesProvider;
   }
 
-  /** A data structure starts with version 1.0.0, so that it always has a model to edit. */
+  /**
+   * A data structure starts with version 1.0.0, so that it always has a model to edit. With a
+   * {@link DataStructureCreateInputDTO#getSourceVersionId() source version}, version 1.0.0 is a
+   * copy of it, and the data structure takes the type of the source's data structure.
+   */
   @Override
   protected DataStructure postCreate(DataStructure entity, DataStructureInputDTO input) {
-    dataStructureVersionService.addFirstVersion(entity);
+    if (input instanceof DataStructureCreateInputDTO create
+        && create.getSourceVersionId() != null) {
+      dataStructureVersionService.addCopiedFirstVersion(entity, create.getSourceVersionId());
+    } else {
+      dataStructureVersionService.addFirstVersion(entity);
+    }
     return super.postCreate(entity, input);
   }
 

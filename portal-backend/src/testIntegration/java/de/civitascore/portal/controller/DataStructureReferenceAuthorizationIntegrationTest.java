@@ -584,4 +584,147 @@ class DataStructureReferenceAuthorizationIntegrationTest extends BaseKeycloakInt
       assertThat(release.getStatusCode().value()).isEqualTo(200);
     }
   }
+
+  @Nested
+  @DisplayName("A copy of a version into a new data structure")
+  class CreateFromVersion {
+
+    private ResponseEntity<String> createFrom(UUID sourceVersionId) {
+      return call(
+          HttpMethod.POST,
+          "/datastructures",
+          Map.of(
+              "name", "Copy", "description", "reference test", "sourceVersionId", sourceVersionId),
+          "*");
+    }
+
+    private List<Long> rowCounts() {
+      JdbcClient jdbc = JdbcClient.create(dataSource);
+      return List.of("data_structures", "data_structure_versions", "model_forge.artifact").stream()
+          .map(table -> jdbc.sql("SELECT count(*) FROM " + table).query(Long.class).single())
+          .toList();
+    }
+
+    /** A version of a data structure the caller may read, stored with the given model. */
+    private DataStructureVersion readableVersion(Map<String, Object> model) {
+      DataStructure structure = portalData.dataStructure();
+      portalData.assignment(group, portalData.role(RoleDefault.DATA_ARCHITECT), structure);
+      return portalData.attachModel(portalData.dataStructureVersion(structure), model);
+    }
+
+    private JsonNode refusalOfAnUnreadableReference() {
+      ResponseEntity<String> refused =
+          createFrom(readableVersion(referencing(Map.of("$ref", bravoMemberPin))).getId());
+      assertRefused(refused, mapper);
+      return json(refused);
+    }
+
+    private void assertRefusedAs(JsonNode expected, UUID sourceVersionId) {
+      List<Long> before = rowCounts();
+
+      ResponseEntity<String> response = createFrom(sourceVersionId);
+
+      assertRefused(response, mapper);
+      assertThat(json(response).get("detail")).isEqualTo(expected.get("detail"));
+      assertThat(response.getBody()).doesNotContain("urn:core:");
+      assertThat(rowCounts()).isEqualTo(before);
+    }
+
+    @Test
+    void createFromVersion_ofAnUnreadableSource_answersAsForAnUnknownSource() {
+      List<Long> before = rowCounts();
+
+      ResponseEntity<String> unreadable = createFrom(bravoVersion);
+      ResponseEntity<String> unknown = createFrom(UUID.randomUUID());
+
+      assertThat(unreadable.getStatusCode().value()).isEqualTo(400);
+      assertThat(unknown.getStatusCode().value()).isEqualTo(400);
+      assertThat(json(unreadable).get("type")).isEqualTo(json(unknown).get("type"));
+      assertThat(json(unreadable).get("detail")).isEqualTo(json(unknown).get("detail"));
+      assertThat(rowCounts()).isEqualTo(before);
+    }
+
+    @Test
+    void createFromVersion_withAnUnreadableReference_isRefusedAndWritesNothing() {
+      DataStructureVersion source = readableVersion(referencing(Map.of("$ref", bravoMemberPin)));
+      List<Long> before = rowCounts();
+
+      assertRefused(createFrom(source.getId()), mapper);
+      assertThat(rowCounts()).isEqualTo(before);
+    }
+
+    @Test
+    void createFromVersion_withAnUnresolvedAssociationTarget_answersAsForAnUnreadableReference() {
+      String target = gateway.logicalUrn(bravoMemberPin);
+      DataStructureVersion source =
+          readableVersion(
+              referencing(Map.of("type", "string", "x-core-ref", Map.of("type", target))));
+      JsonNode expected = refusalOfAnUnreadableReference();
+      JdbcClient.create(dataSource)
+          .sql("DELETE FROM model_forge.artifact WHERE logical_urn = :urn")
+          .param("urn", target)
+          .update();
+
+      assertRefusedAs(expected, source.getId());
+    }
+
+    @Test
+    void createFromVersion_withAnAbsentExactRefPin_answersAsForAnUnreadableReference() {
+      DataStructureVersion source =
+          readableVersion(
+              referencing(Map.of("$ref", gateway.logicalUrn(bravoMemberPin) + ":9.0.0")));
+      JsonNode expected = refusalOfAnUnreadableReference();
+
+      assertRefusedAs(expected, source.getId());
+    }
+
+    @Test
+    void
+        createFromVersion_withAnUnreadableElementBehindAnUnlistedOwnElement_isRefusedAndWritesNothing() {
+      DataStructureVersion first =
+          readableVersion(library("B", Map.of("c", Map.of("$ref", bravoMemberPin)), Map.of()));
+      JsonNode stored =
+          mapper.valueToTree(gateway.fetchStoredModel(first.getModelUrn()).orElseThrow().content());
+      String ownElement = stored.path("$defs").path("B").path("$ref").asString();
+      DataStructureVersion second =
+          portalData.attachModel(
+              portalData.dataStructureVersion(
+                  dataStructureRepository.findById(first.getDataStructure().getId()).orElseThrow()),
+              library("A", Map.of("b", Map.of("$ref", ownElement)), Map.of()));
+      List<Long> before = rowCounts();
+
+      assertRefused(createFrom(second.getId()), mapper);
+      assertThat(rowCounts()).isEqualTo(before);
+    }
+
+    @Test
+    void createFromVersion_ofAReadableSourceWithReadableReferences_succeeds() {
+      DataStructureVersion source = readableVersion(referencing(Map.of("$ref", bravoMemberPin)));
+      grantRead(bravo);
+
+      assertThat(createFrom(source.getId()).getStatusCode().value()).isEqualTo(201);
+    }
+
+    @Test
+    void createFromVersion_copiedElementReferencedFromAnotherDataStructure_isMintedByTheCopy() {
+      grantRead(bravo);
+      UUID copy = UUID.fromString(json(createFrom(bravoVersion)).get("id").asString());
+      JsonNode copied =
+          mapper.valueToTree(
+              gateway
+                  .fetchStoredModel(NS + "datastructure:common:" + copy)
+                  .orElseThrow()
+                  .content());
+      String copiedMember = copied.path("$defs").path("BravoInner").path("$ref").asString();
+      DataStructureVersion third = readableVersion(referencing(Map.of("$ref", copiedMember)));
+
+      assertThat(gateway.foreignReferencesOf(third.getDataStructure().getId(), third.getModelUrn()))
+          .containsExactly(
+              new ModelRegistryGateway.ModelReference(
+                  gateway.logicalUrn(copiedMember),
+                  ModelRegistryGateway.ModelReference.Kind.EMBEDDED_PINNED,
+                  NS + "datastructure:common:" + copy));
+      assertRefused(attempt(referencing(Map.of("$ref", copiedMember))), mapper);
+    }
+  }
 }

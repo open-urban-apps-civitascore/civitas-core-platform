@@ -3,6 +3,7 @@ package de.civitascore.portal.service;
 import de.civitascore.configadapter.model.dataset.CoreUrn;
 import de.civitascore.portal.mapper.DataStructureVersionMapper;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
+import de.civitascore.portal.model.embedded.ScopeType;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.input.DataStructureVersionCreateInputDTO;
@@ -14,6 +15,7 @@ import de.civitascore.portal.modelregistry.VersionBump;
 import de.civitascore.portal.repository.DataStructureRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
 import de.civitascore.portal.security.ModelReferenceAuthorizer;
+import de.civitascore.portal.security.ScopeAccessAuthorizer;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ModelMemberUnreachableException;
 import de.civitascore.portal.util.ModelMissingException;
@@ -25,9 +27,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,6 +61,8 @@ public class DataStructureVersionService
   private final ArtifactUsageLookup artifactUsageLookup;
 
   private final ModelReferenceAuthorizer modelReferenceAuthorizer;
+
+  private final ScopeAccessAuthorizer scopeAccessAuthorizer;
 
   @Override
   protected DataStructureVersionRepository getRepository() {
@@ -117,6 +123,57 @@ public class DataStructureVersionService
   @Transactional
   public DataStructureVersion addFirstVersion(DataStructure dataStructure) {
     return addVersion(dataStructure, VersionBump.MAJOR, null, new DataStructureVersionInputDTO());
+  }
+
+  /**
+   * Adds version 1.0.0 to a data structure that has no version, as a DRAFT copy of another version
+   * of any data structure. The copy takes the description, model name and imported structure URNs
+   * of the source version, and the data structure takes the type of the source's data structure.
+   *
+   * @param dataStructure a saved data structure without versions and without a model
+   * @param sourceVersionId the version to copy
+   * @return the new version
+   * @throws InvalidInputException if the source version does not exist or the caller may not read
+   *     it
+   * @throws ModelMissingException if the model registry no longer holds the source's model
+   * @throws ModelReferenceNotAvailableException if the copy references a model the caller may not
+   *     use
+   * @throws de.civitascore.modelforge.contract.ValidationFailedException if the model registry
+   *     cannot copy the source's model
+   */
+  @Transactional
+  public DataStructureVersion addCopiedFirstVersion(
+      DataStructure dataStructure, UUID sourceVersionId) {
+    DataStructureVersion source = readableCopySource(sourceVersionId);
+    ModelRegistryGateway.ModelPin pin =
+        modelRegistryGateway.copyModelVersionInto(
+            source.getModelUrn(), dataStructure.getId(), dataStructure.getName());
+    modelReferenceAuthorizer.authorizeStored(dataStructure.getId(), pin.versionedUrn());
+    dataStructure.setType(source.getDataStructure().getType());
+    dataStructure.setModelLogicalUrn(pin.logicalUrn());
+    DataStructureVersion copy = save(draftCopyOf(source, dataStructure, pin));
+    dataStructure.getDataStructureVersions().add(copy);
+    return copy;
+  }
+
+  /** Refuses an unknown and an unreadable source alike, so the answer does not reveal which. */
+  private DataStructureVersion readableCopySource(UUID versionId) {
+    DataStructureVersion source =
+        dataStructureVersionRepository
+            .findById(versionId)
+            .orElseThrow(DataStructureVersionService::copySourceNotAvailable);
+    try {
+      scopeAccessAuthorizer.authorizeReadAccess(
+          ScopeType.DATASTRUCTURE, Set.of(source.getDataStructure().getId()));
+    } catch (AccessDeniedException e) {
+      throw copySourceNotAvailable();
+    }
+    return source;
+  }
+
+  private static InvalidInputException copySourceNotAvailable() {
+    return new InvalidInputException(
+        "DataStructure", "sourceVersionId", "The source version is not available");
   }
 
   /**

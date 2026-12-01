@@ -48,6 +48,20 @@ public class DataStructureAssembler
     return dto;
   }
 
+  /**
+   * Converts a data structure created in the current request, which nothing can use before its
+   * transaction commits: every {@code inUse} and {@code inUseByReleased} flag is {@code false}, and
+   * the model registry is not read.
+   */
+  public DataStructureOutputDTO toCreatedOutput(DataStructure created) {
+    DataStructureOutputDTO dto = mapToBaseDto(created);
+    dto.setDataStructureVersions(
+        created.getDataStructureVersions().stream()
+            .map(dataStructureVersionMapper::toUsageSummary)
+            .toList());
+    return dto;
+  }
+
   private DataStructureVersionUsageSummaryDTO toVersionRow(
       DataStructureVersion version, ArtifactUsage usage) {
     DataStructureVersionUsageSummaryDTO row = dataStructureVersionMapper.toUsageSummary(version);

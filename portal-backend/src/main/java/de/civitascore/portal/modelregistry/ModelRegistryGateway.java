@@ -4,6 +4,7 @@ import de.civitascore.modelforge.contract.ArtifactId;
 import de.civitascore.modelforge.contract.ArtifactKind;
 import de.civitascore.modelforge.contract.ArtifactView;
 import de.civitascore.modelforge.contract.ArtifactWriteResult;
+import de.civitascore.modelforge.contract.CopyIntoDataStructureCommand;
 import de.civitascore.modelforge.contract.CopyVersionCommand;
 import de.civitascore.modelforge.contract.CreateArtifactCommand;
 import de.civitascore.modelforge.contract.DependencyClosureView;
@@ -17,11 +18,13 @@ import de.civitascore.modelforge.contract.OverwriteVersionCommand;
 import de.civitascore.modelforge.contract.RootCheck;
 import de.civitascore.modelforge.contract.SaveArtifactCommand;
 import de.civitascore.modelforge.contract.SchemaViewQuery;
+import de.civitascore.modelforge.contract.ValidationFailedException;
 import de.civitascore.modelforge.facade.ModelForge;
 import de.civitascore.modelforge.urn.UrnParser;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ModelMemberUnreachableException;
 import de.civitascore.portal.util.ModelMissingException;
+import de.civitascore.portal.util.ModelReferenceNotAvailableException;
 import de.civitascore.portal.util.ModelRootMissingException;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -245,6 +248,47 @@ public class ModelRegistryGateway {
         modelForge
             .copyVersion(new CopyVersionCommand(source, toModelForgeBump(bump), bumpFromVersion))
             .artifactId());
+  }
+
+  /**
+   * Copies one stored model version as version 1.0.0 of the model of a data structure that has no
+   * model yet. Every Element the source's data structure minted and the version reaches is copied
+   * under the new data structure; references to other models stay as they are.
+   *
+   * @param versionedUrn the CORE URN pinned to the version to copy
+   * @param dataStructureId the id of the data structure the copy belongs to
+   * @param title the title of the copy
+   * @return the pin of the copy
+   * @throws ModelMissingException when the registry holds no such version
+   * @throws ModelReferenceNotAvailableException when the copy keeps a reference whose target the
+   *     registry does not hold
+   * @throws ValidationFailedException when the version cannot be copied for another reason, such as
+   *     a model stored as one Element
+   */
+  public ModelPin copyModelVersionInto(String versionedUrn, UUID dataStructureId, String title) {
+    ArtifactId source = requireExisting(versionedUrn);
+    ImportResult copy;
+    try {
+      copy =
+          modelForge.copyIntoDataStructure(
+              new CopyIntoDataStructureCommand(source, dataStructureId, title));
+    } catch (ValidationFailedException e) {
+      List<Diagnostic> unresolved =
+          e.diagnostics().stream()
+              .filter(problem -> Diagnostic.UNRESOLVED_REFERENCE.equals(problem.code()))
+              .toList();
+      if (unresolved.isEmpty()) {
+        throw e;
+      }
+      unresolved.forEach(problem ->
+          log.warn(
+              "Copy into data structure {} refused: {}",
+              dataStructureId,
+              Encode.forJava(problem.message())));
+      throw new ModelReferenceNotAvailableException();
+    }
+    logDependencies(copy.rootArtifactId(), copy.dependencies());
+    return toPin(copy.rootArtifactId());
   }
 
   private static void requireNoDataStructureId(JsonNode content, UUID dataStructureId) {
