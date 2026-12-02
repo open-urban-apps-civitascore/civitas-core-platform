@@ -980,37 +980,47 @@ docker rm -f civitas-config-adapter 2>/dev/null || true
 docker rm -f civitas-connection-tester 2>/dev/null || true
 docker rm -f civitas-portal-backend 2>/dev/null || true
 docker rm -f civitas-portal-frontend 2>/dev/null || true
+docker rm -f civitas-model-forge-admin-ui 2>/dev/null || true
 sleep 1
 
+# PIDs of the processes that listen on a TCP port. Processes with only a client connection to the
+# port are not in the list.
+listening_pids() {
+    if command -v lsof >/dev/null 2>&1; then
+        lsof -ti "tcp:$1" -sTCP:LISTEN 2>/dev/null
+    elif command -v ss >/dev/null 2>&1; then
+        ss -Hltnp "sport = :$1" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2
+    else
+        echo "  WARNING: lsof and ss are missing; cannot check port $1 for leftover processes" >&2
+    fi
+}
+
 # Kill remaining non-Docker processes on application ports. 8092 belongs to Superset.
+# Kill only Java and Node processes (the processes this script starts). Other processes, for
+# example the port forwarder of a Docker engine, stay alive: killing them stops the engine.
 for port in 8087 8088 8089 3000 8094; do
-    # Docker Desktop owns host listeners for published container ports (often through
-    # com.docker.backend). Never kill those host processes; doing so stops the Docker VM.
     if docker ps --filter "publish=$port" --format '{{.ID}}' 2>/dev/null | grep -q .; then
         echo "  Port $port is published by a Docker container; leaving it alone"
         continue
     fi
-    if [ "$OS_TYPE" = "Darwin" ]; then
-        pid=$(lsof -ti :"$port" 2>/dev/null | head -1)
-    else
-        pid=$(fuser "$port/tcp" 2>/dev/null | awk '{print $1}')
-    fi
-    if [ -n "$pid" ]; then
-        if [ "$OS_TYPE" = "Darwin" ]; then
-            process=$(ps -p "$pid" -o command= 2>/dev/null || true)
-            case "$process" in
-                *com.docker.backend*|*Docker.app/*)
-                    echo "  Port $port is owned by Docker Desktop; leaving it alone"
-                    continue
-                    ;;
-            esac
-        fi
-        echo "  Killing leftover process on port $port (PID $pid)"
-        kill "$pid" 2>/dev/null
-        sleep 1
-        # Force-kill if still alive
-        kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null
-    fi
+    for pid in $(listening_pids "$port" | sort -u); do
+        # The program is the first word of the command line (Node can rename its main thread,
+        # so the comm name is not enough). "next dev" sets its title to "next-server (vX)".
+        name=$(ps -p "$pid" -o args= 2>/dev/null || true)
+        name=${name%% *}
+        case "${name##*/}" in
+            java|node|next-server)
+                echo "  Killing leftover process on port $port (PID $pid, ${name##*/})"
+                kill "$pid" 2>/dev/null
+                sleep 1
+                # Force-kill if still alive
+                kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null
+                ;;
+            *)
+                echo "  WARNING: Port $port is in use by PID $pid (${name:-unknown}); not killed. Stop it yourself if the start fails."
+                ;;
+        esac
+    done
 done
 echo
 
