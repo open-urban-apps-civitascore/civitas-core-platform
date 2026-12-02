@@ -59,7 +59,8 @@ public class DashboardVisibility {
     };
   }
 
-  static boolean canEdit(DashboardEditScopes editScopes, Dashboard dashboard) {
+  /** Whether the edit scopes cover the dataset of the dashboard. */
+  public static boolean canEdit(DashboardEditScopes editScopes, Dashboard dashboard) {
     if (editScopes.tenantWide()) {
       return true;
     }

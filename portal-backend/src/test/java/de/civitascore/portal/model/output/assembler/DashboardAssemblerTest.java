@@ -11,15 +11,19 @@ import static org.mockito.Mockito.when;
 import de.civitascore.portal.mapper.DashboardMapperImpl;
 import de.civitascore.portal.model.embedded.DashboardFilterExpansion;
 import de.civitascore.portal.model.entity.Dashboard;
+import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.output.DashboardOutputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway.RegistryDocument;
 import de.civitascore.portal.repository.DashboardRepository;
+import de.civitascore.portal.security.ScopeAccessAuthorizer;
+import de.civitascore.portal.security.ScopeAccessAuthorizer.DashboardEditScopes;
 import de.civitascore.portal.service.DashboardModelStore;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,9 +37,13 @@ import org.springframework.data.domain.PageImpl;
 class DashboardAssemblerTest {
 
   private static final String MODEL_URN = "urn:core:platform:civitas:dashboard:common:traffic";
+  private static final String SYNC_ERROR = "Trino: line 1:8: Column 'x' cannot be resolved";
+  private static final DashboardEditScopes READ_ONLY =
+      new DashboardEditScopes(false, Set.of(), Set.of());
 
   @Mock private ModelRegistryGateway modelRegistryGateway;
   @Mock private DashboardRepository dashboardRepository;
+  @Mock private ScopeAccessAuthorizer scopeAccessAuthorizer;
 
   private DashboardAssembler assembler;
 
@@ -44,7 +52,8 @@ class DashboardAssemblerTest {
     assembler =
         new DashboardAssembler(
             new DashboardMapperImpl(),
-            new DashboardModelStore(modelRegistryGateway, dashboardRepository));
+            new DashboardModelStore(modelRegistryGateway, dashboardRepository),
+            scopeAccessAuthorizer);
   }
 
   private static Dashboard dashboard(String modelUrn) {
@@ -125,5 +134,58 @@ class DashboardAssemblerTest {
     assertThat(page.getContent().get(5).isShowFilters()).isTrue();
     verify(modelRegistryGateway, times(1)).fetchPayloads(anyCollection());
     verify(modelRegistryGateway, never()).fetchPayload(any());
+  }
+
+  private static Dashboard dashboardWithSyncError() {
+    DataSet dataSet = new DataSet();
+    dataSet.setId(UUID.randomUUID());
+    dataSet.setDashboardSyncError(SYNC_ERROR);
+    Dashboard dashboard = dashboard(null);
+    dashboard.setDataSet(dataSet);
+    return dashboard;
+  }
+
+  @Test
+  void toOutput_syncErrorAndEditor_keepsSyncError() {
+    Dashboard dashboard = dashboardWithSyncError();
+    when(scopeAccessAuthorizer.dashboardEditScopes())
+        .thenReturn(
+            new DashboardEditScopes(false, Set.of(dashboard.getDataSet().getId()), Set.of()));
+
+    DashboardOutputDTO output = assembler.toOutput(dashboard);
+
+    assertThat(output.getSyncError()).isEqualTo(SYNC_ERROR);
+  }
+
+  @Test
+  void toOutput_syncErrorAndReader_hidesSyncError() {
+    when(scopeAccessAuthorizer.dashboardEditScopes()).thenReturn(READ_ONLY);
+
+    DashboardOutputDTO output = assembler.toOutput(dashboardWithSyncError());
+
+    assertThat(output.getSyncError()).isNull();
+  }
+
+  @Test
+  void toOutput_pageWithSyncErrorAndMixedEditScopes_showsSyncErrorOnlyToEditor() {
+    Dashboard editable = dashboardWithSyncError();
+    Dashboard readOnly = dashboardWithSyncError();
+    when(modelRegistryGateway.fetchPayloads(anyCollection())).thenReturn(Map.of());
+    when(scopeAccessAuthorizer.dashboardEditScopes())
+        .thenReturn(
+            new DashboardEditScopes(false, Set.of(editable.getDataSet().getId()), Set.of()));
+
+    Page<DashboardOutputDTO> page = assembler.toOutput(new PageImpl<>(List.of(editable, readOnly)));
+
+    assertThat(page.getContent().get(0).getSyncError()).isEqualTo(SYNC_ERROR);
+    assertThat(page.getContent().get(1).getSyncError()).isNull();
+    verify(scopeAccessAuthorizer, times(1)).dashboardEditScopes();
+  }
+
+  @Test
+  void toOutput_noSyncError_doesNotReadEditScopes() {
+    assembler.toOutput(dashboard(null));
+
+    verify(scopeAccessAuthorizer, never()).dashboardEditScopes();
   }
 }
