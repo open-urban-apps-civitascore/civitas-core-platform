@@ -252,7 +252,9 @@ curl -X POST http://localhost:8181/v1/data/civitas/authz/decision \
 - **Fail-secure defaults**: Unknown backends/endpoints/paths → deny
 - **No filesystem access**: `data.backends[key]` is in-memory lookup, not file read
 - **Locked OPA API**: OPA runs with `--authorization=basic`, and `policy/system_authz.rego` allows
-  only `POST /v1/data/civitas/authz/decision` (no query parameters) and `GET /health`. Every other
+  only `POST` on the documents in `decision_paths` (the gateway decisions, the Trino decisions
+  `civitas/trino/allow` and `civitas/trino/row_filters/result`, the Superset rules of
+  `civitas/superset`; no query parameters) and `GET /health`. Every other
   request, including any write to policies or data, gets 401. A new decision document needs an
   entry in `decision_paths`, or its caller gets 401
 

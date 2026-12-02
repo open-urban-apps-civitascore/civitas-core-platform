@@ -20,6 +20,30 @@ test_allows_ngsild_decision_query if {
 	authz.allow with input as req("POST", ["v1", "data", "civitas", "ngsild", "decision"], {})
 }
 
+test_allows_trino_allow_query if {
+	authz.allow with input as req("POST", ["v1", "data", "civitas", "trino", "allow"], {})
+}
+
+test_allows_trino_row_filters_query if {
+	authz.allow with input as req("POST", ["v1", "data", "civitas", "trino", "row_filters", "result"], {})
+}
+
+test_allows_superset_rule_query if {
+	authz.allow with input as req("POST", ["v1", "data", "civitas", "superset", "can_read_core_dashboard"], {})
+}
+
+test_denies_superset_package_query if {
+	not authz.allow with input as req("POST", ["v1", "data", "civitas", "superset"], {})
+}
+
+test_denies_trino_internal_rule_query if {
+	not authz.allow with input as req("POST", ["v1", "data", "civitas", "trino", "user_context"], {})
+}
+
+test_denies_put_on_trino_allow if {
+	not authz.allow with input as req("PUT", ["v1", "data", "civitas", "trino", "allow"], {})
+}
+
 test_allows_health if {
 	authz.allow with input as req("GET", ["health"], {})
 }
