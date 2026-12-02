@@ -10,7 +10,6 @@
 package de.civitascore.configadapter.flowable.bpmn;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -275,7 +274,7 @@ class DatasetUpdateBpmnTest {
   }
 
   @Test
-  void shouldContinuePipelineUpdateWhenSupersetSyncFails() {
+  void shouldCompleteTheUpdateWhenSupersetSyncFails() {
     stubFrostSuccess();
     stubApisixSuccess();
     stubPipelineSuccess();
@@ -300,36 +299,40 @@ class DatasetUpdateBpmnTest {
   }
 
   @Test
-  void shouldReportTheLaterFailureWhenSupersetSyncFailedBefore() {
+  void shouldSyncDashboardsAfterTheLastCompensableStep() {
     stubFrostSuccess();
     stubApisixSuccess();
-    stubPipelineFailure("Pipeline update failed");
-    when(supersetHandler.handle(argThat(cmd -> cmd != null && "EXECUTE_STEP".equals(cmd.type()))))
+    stubSupersetSuccess();
+    stubPipelineSuccess();
+    stubGeoserverSuccess();
+    when(postgisHandler.handle(any()))
         .thenReturn(
-            SagaCommandResult.failure("saga-test-123", "sync-superset", "Superset unavailable"));
-    when(pipelineHandler.handle(
-            argThat(cmd -> cmd != null && "COMPENSATE_STEP".equals(cmd.type()))))
-        .thenReturn(SagaCommandResult.compensationSuccess("saga-test-123", "update-pipelines"));
-    when(apisixHandler.handle(argThat(cmd -> cmd != null && "COMPENSATE_STEP".equals(cmd.type()))))
-        .thenReturn(SagaCommandResult.compensationSuccess("saga-test-123", "update-route"));
-    when(frostHandler.handle(argThat(cmd -> cmd != null && "COMPENSATE_STEP".equals(cmd.type()))))
-        .thenReturn(SagaCommandResult.compensationSuccess("saga-test-123", "update-project"));
-
-    Map<String, Object> variables = updateVariables(true, false, true);
+            SagaCommandResult.success(
+                "saga-test-123", "ensure-readable-views", Map.of(), Map.of()));
+    Map<String, Object> variables = updateVariables(true, true, true);
     variables.put("hasDashboards", true);
+
     ProcessInstance instance =
         runtimeService.startProcessInstanceByKey("dataset-update", variables);
     executeAllJobs();
 
-    assertProcessFinished(instance.getId());
-    assertEquals("update-pipelines", historicVariable(instance.getId(), "failedStep"));
-    assertEquals("Pipeline update failed", historicVariable(instance.getId(), "sagaError"));
-    // The failure result tells the portal that Superset did not get the dashboards.
-    assertTrue(publishedFailure().dashboardSyncFailed());
+    assertProcessCompleted(instance.getId());
+    // The Superset step has no compensation, so no compensable step may follow it.
+    var order = inOrder(pipelineHandler, geoserverHandler, postgisHandler, supersetHandler);
+    order.verify(pipelineHandler).handle(any());
+    order
+        .verify(geoserverHandler)
+        .handle(argThat(cmd -> cmd != null && "PRUNE_FEATURE_TYPES".equals(cmd.operation())));
+    order
+        .verify(postgisHandler)
+        .handle(argThat(cmd -> cmd != null && "ENSURE_READABLE_VIEWS".equals(cmd.operation())));
+    order
+        .verify(supersetHandler)
+        .handle(argThat(cmd -> cmd != null && "REGISTER_DATASET".equals(cmd.operation())));
   }
 
   @Test
-  void shouldNotReportTheDashboardsWhenSupersetSyncCompletedBeforeTheFailure() {
+  void shouldNotSyncDashboardsWhenTheUpdateFails() {
     stubFrostSuccess();
     stubApisixSuccess();
     stubSupersetSuccess();
@@ -349,8 +352,11 @@ class DatasetUpdateBpmnTest {
     executeAllJobs();
 
     assertProcessFinished(instance.getId());
-    // No compensation removes the dashboard sync, so Superset has the current dashboards.
-    assertFalse(publishedFailure().dashboardSyncFailed());
+    verify(supersetHandler, never()).handle(any());
+    assertEquals("update-pipelines", historicVariable(instance.getId(), "failedStep"));
+    assertEquals("Pipeline update failed", historicVariable(instance.getId(), "sagaError"));
+    // The failure result tells the portal that Superset did not get the dashboards.
+    assertTrue(publishedFailure().dashboardSyncFailed());
   }
 
   private SagaFailure publishedFailure() {
