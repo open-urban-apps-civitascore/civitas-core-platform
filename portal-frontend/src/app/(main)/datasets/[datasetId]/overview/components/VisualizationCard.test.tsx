@@ -155,6 +155,18 @@ describe('VisualizationCard', () => {
       expect(screen.getByText('syncFailedRetryExhausted')).toBeVisible()
     })
 
+    it('shows the error text of a failed sync when the API gives it', () => {
+      renderComponent({
+        visualization: makeVisualization({ syncFailed: true, syncError: 'Trino: table not found' }),
+      })
+      expect(screen.getByTestId('visualizationCardSyncError-vis-1')).toHaveTextContent('syncErrorDetail')
+    })
+
+    it('shows no error text when the API gives none', () => {
+      renderComponent({ visualization: makeVisualization({ syncFailed: true, syncError: undefined }) })
+      expect(screen.queryByTestId('visualizationCardSyncError-vis-1')).not.toBeInTheDocument()
+    })
+
     it('says that the Platform tries the sync again when a retry is planned', () => {
       renderComponent({
         visualization: makeVisualization({ syncFailed: true, nextSyncAttemptAt: '2026-12-02T10:00:00Z' }),

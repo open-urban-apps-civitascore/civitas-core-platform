@@ -152,6 +152,15 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
                 {syncFailedReason}
               </p>
             )}
+            {/* Only editors get the error text. It lies above the link, so they can select and copy it. */}
+            {visualization.syncFailed && visualization.syncError && (
+              <p
+                className="relative z-10 text-xs text-muted-foreground whitespace-pre-wrap break-words"
+                data-testid={`visualizationCardSyncError-${visualization.id}`}
+              >
+                {tCard('syncErrorDetail', { error: visualization.syncError })}
+              </p>
+            )}
             {isProvisioning && <p className="text-sm text-muted-foreground">{tCard('provisioningHint')}</p>}
           </div>
 

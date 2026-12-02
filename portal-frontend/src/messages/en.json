@@ -639,7 +639,8 @@
             "provisioningBadge": "Being set up",
             "provisioningHint": "The dashboard service sets up the dashboard. This usually takes a few seconds.",
             "syncFailedRetryScheduled": "The last transfer to the dashboard service failed. The Platform tries again automatically. Next attempt: {time}.",
-            "syncFailedRetryExhausted": "The last transfer to the dashboard service failed. The automatic attempts have ended. The next change of the Dataset, of its dashboards or of the Permissions starts the transfer again."
+            "syncFailedRetryExhausted": "The last transfer to the dashboard service failed. The automatic attempts have ended. The next change of the Dataset, of its dashboards or of the Permissions starts the transfer again.",
+            "syncErrorDetail": "Error message: {error}"
           },
           "config": {
             "title": {

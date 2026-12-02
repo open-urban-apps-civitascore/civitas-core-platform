@@ -639,7 +639,8 @@
             "provisioningBadge": "Wird eingerichtet",
             "provisioningHint": "Das Dashboard wird im Dashboard-Dienst eingerichtet. Das dauert meist nur wenige Sekunden.",
             "syncFailedRetryScheduled": "Die letzte Übertragung an den Dashboard-Dienst ist fehlgeschlagen. Die Plattform versucht es automatisch erneut. Nächster Versuch: {time}.",
-            "syncFailedRetryExhausted": "Die letzte Übertragung an den Dashboard-Dienst ist fehlgeschlagen. Die automatischen Versuche sind beendet. Die nächste Änderung am Datensatz, an seinen Dashboards oder an den Berechtigungen startet die Übertragung erneut."
+            "syncFailedRetryExhausted": "Die letzte Übertragung an den Dashboard-Dienst ist fehlgeschlagen. Die automatischen Versuche sind beendet. Die nächste Änderung am Datensatz, an seinen Dashboards oder an den Berechtigungen startet die Übertragung erneut.",
+            "syncErrorDetail": "Fehlermeldung: {error}"
           },
           "config": {
             "title": {
