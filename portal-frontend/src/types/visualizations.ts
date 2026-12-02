@@ -11,6 +11,12 @@ export type VisualizationTypeQuery = (typeof VISUALIZATION_TYPE_QUERY)[keyof typ
 export const isVisualizationTypeQuery = (value: unknown): value is VisualizationTypeQuery =>
   value === VISUALIZATION_TYPE_QUERY.DASHBOARD
 
+// The standalone modes of the dashboard service: from the normal view (0) to the view without
+// navigation, title and tabs (3).
+export const STANDALONE_MODES = [0, 1, 2, 3] as const
+
+export type StandaloneMode = (typeof STANDALONE_MODES)[number]
+
 export interface Visualization {
   id: string
   name: string
@@ -25,7 +31,7 @@ export interface Visualization {
   nextSyncAttemptAt?: string
   // CORE owns the publication state; the dashboard service only mirrors it.
   released: boolean
-  standaloneMode: 0 | 1 | 2 | 3
+  standaloneMode: StandaloneMode
   showFilters: boolean
   filterExpansion: 'DEFAULT' | 'COLLAPSED' | 'EXPANDED'
 }
@@ -52,7 +58,7 @@ export const VisualizationApiResponseSchema = z.object({
   // Null when no retry is planned, also after the last allowed retry.
   nextSyncAttemptAt: z.iso.datetime({ offset: true }).nullable(),
   released: z.boolean().optional(),
-  standaloneMode: z.number().int().min(0).max(3),
+  standaloneMode: z.literal(STANDALONE_MODES),
   showFilters: z.boolean(),
   filterExpansion: z.enum(['DEFAULT', 'COLLAPSED', 'EXPANDED']),
   createdAt: z.string(),
@@ -60,6 +66,8 @@ export const VisualizationApiResponseSchema = z.object({
 })
 
 export type VisualizationApiResponse = z.infer<typeof VisualizationApiResponseSchema>
+
+export const VisualizationListApiResponseSchema = z.array(VisualizationApiResponseSchema)
 
 export const toVisualization = (dto: VisualizationApiResponse): Visualization => ({
   id: dto.id,
@@ -71,7 +79,7 @@ export const toVisualization = (dto: VisualizationApiResponse): Visualization =>
   syncError: dto.syncError ?? undefined,
   nextSyncAttemptAt: dto.nextSyncAttemptAt ?? undefined,
   released: dto.released ?? false,
-  standaloneMode: dto.standaloneMode as 0 | 1 | 2 | 3,
+  standaloneMode: dto.standaloneMode,
   showFilters: dto.showFilters,
   filterExpansion: dto.filterExpansion,
 })

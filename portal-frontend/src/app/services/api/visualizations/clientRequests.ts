@@ -8,20 +8,28 @@ import {
   toVisualizationPayload,
   UpdateVisualizationInput,
   VisualizationApiResponse,
+  VisualizationListApiResponseSchema,
 } from '@/types/visualizations'
 
 // The cache key must include datasetId, or switching datasets serves the previous dataset's cached
 // list instead of refetching. The mutations below invalidate this key.
-/** Loads every visualization of the Dataset, across all pages. */
+/** Loads every visualization of the Dataset, across all pages, and checks the response. */
 export const useGetVisualizations = (datasetId: string, isEnabled = true) =>
-  useQuery<ApiServiceResponse<VisualizationApiResponse[]>, AxiosError>({
+  useQuery<ApiServiceResponse<VisualizationApiResponse[]>, Error>({
     queryKey: [`datasets/${datasetId}/visualizations`],
-    queryFn: () =>
-      apiRequestAllPages<VisualizationApiResponse>({
+    queryFn: async () => {
+      const response = await apiRequestAllPages<unknown>({
         endpoint: `/datasets/${datasetId}/visualizations`,
         headers: { 'x-api-request': 'true' },
         errorMessage: 'An error occurred while loading visualizations.',
-      }),
+      })
+      const parsed = VisualizationListApiResponseSchema.safeParse(response.data)
+      if (!parsed.success) {
+        console.error('The visualizations response does not match the expected schema.', parsed.error)
+        throw new Error('The visualizations response does not match the expected schema.')
+      }
+      return { ...response, data: parsed.data }
+    },
     enabled: isEnabled,
   })
 
