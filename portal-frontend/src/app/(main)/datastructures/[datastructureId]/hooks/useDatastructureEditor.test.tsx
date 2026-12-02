@@ -469,6 +469,20 @@ describe('useDatastructureEditor', () => {
       expect(result.current.sessionManager.activeSessionId).toBe('v2')
     })
 
+    it('gives the server id of a saved new tab and the id itself for any other version', async () => {
+      const { result } = await renderActiveLoaded()
+      act(() => result.current.startEmptyVersion('MINOR'))
+      const newId = result.current.sessionManager.activeSessionId!
+      expect(result.current.savedIdOf(newId)).toBe(newId)
+
+      await act(async () => {
+        await result.current.saveAllVersions()
+      })
+
+      expect(result.current.savedIdOf(newId)).toBe(SERVER_ID)
+      expect(result.current.savedIdOf('v1')).toBe('v1')
+    })
+
     it('keeps a just created version until the version list contains it and removes it once it is deleted', async () => {
       const { result, rerender } = await renderActiveLoaded()
       act(() => result.current.startEmptyVersion('MINOR'))

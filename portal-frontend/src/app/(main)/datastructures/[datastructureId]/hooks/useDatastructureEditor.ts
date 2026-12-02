@@ -165,6 +165,8 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   // Versions whose last save failed on the missing description.
   const [missingDescriptionIds, setMissingDescriptionIds] = useState<Set<string>>(new Set())
   const isSaving = useRef(false)
+  // The server id of each new tab that was saved, by its temporary id.
+  const savedIds = useRef(new Map<string, string>())
   const isSaveInProgress = isSavingVersions || isSaveLocked
 
   const sortedVersions = useMemo(
@@ -402,6 +404,8 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     [closeSession, forgetVersionIncrement, isNewVersion, isSaveInProgress],
   )
 
+  const savedIdOf = useCallback((versionId: string) => savedIds.current.get(versionId) ?? versionId, [])
+
   const isPendingVersion = useCallback((versionId: string) => pendingServerIds.has(versionId), [pendingServerIds])
 
   const isVersionAvailable = useCallback(
@@ -539,6 +543,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   }
 
   const applyCreatedVersion = (temporaryId: string, version: DatastructureVersion) => {
+    savedIds.current.set(temporaryId, version.id)
     rememberSavedVersion(version)
     replaceSession(temporaryId, savedSessionOf(version))
     forgetVersionIncrement(temporaryId)
@@ -691,6 +696,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     startEmptyVersion,
     removeNewVersion,
     isPendingVersion,
+    savedIdOf,
     hasUnsavedVersions: sessions.some(session => session.isDirty),
     getVersionFormData,
     isDraftBlockedNoticeOpen,

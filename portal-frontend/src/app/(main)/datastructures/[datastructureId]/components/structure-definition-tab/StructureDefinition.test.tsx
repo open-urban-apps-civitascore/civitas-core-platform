@@ -654,15 +654,16 @@ describe('StructureDefinition', () => {
       expect(screen.queryByText('duplicate')).not.toBeInTheDocument()
     })
 
-    it('offers no duplication of a new tab', async () => {
+    it('duplicates a new tab from its menu', async () => {
       renderStructureDefinition(twoVersions, { onDuplicateVersion })
       await showLoadedVersion()
       act(() => latestEditor.startEmptyVersion('MINOR'))
+      const newId = latestEditor.sessionManager.activeSessionId
 
       await openTabMenu(draftLabel('2.1.0'))
+      await userEvent.click(await screen.findByText('tabMenu.duplicateTitle'))
 
-      expect(await screen.findByText('tabMenu.discardTitle')).toBeInTheDocument()
-      expect(screen.queryByText('tabMenu.duplicateTitle')).not.toBeInTheDocument()
+      expect(onDuplicateVersion).toHaveBeenLastCalledWith(newId)
     })
 
     it('offers no duplication of a version created by the last save that the list does not contain yet', async () => {

@@ -90,7 +90,7 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
   const handleDuplicate = canDuplicate && hasNumberedVersion ? () => onDuplicateVersion(null) : undefined
 
   const getDuplicateAction = (versionId: string) => {
-    if (!canDuplicate || editor.isNewVersion(versionId) || editor.isPendingVersion(versionId)) return null
+    if (!canDuplicate || editor.isPendingVersion(versionId)) return null
     return () => onDuplicateVersion(versionId)
   }
 

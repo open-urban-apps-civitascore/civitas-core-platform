@@ -24,6 +24,7 @@ import { Datastructure, DatastructureTab } from '@/types/datastructures'
 
 import { DuplicateModal } from '../../components/duplicate-modal/DuplicateModal'
 import { duplicationOptionsOf } from '../../components/duplicate-modal/duplicationOptions'
+import { SaveBeforeDuplicateModal } from '../../components/duplicate-modal/SaveBeforeDuplicateModal'
 import { useDatastructureVersionActions } from '../../hooks/useDatastructureVersionActions'
 import { useDatastructure } from '../hooks/useDatastructure'
 import { useDatastructureEditor } from '../hooks/useDatastructureEditor'
@@ -118,12 +119,6 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     isSaveLocked: isSavingAll || isRefreshing || versionActions.isDeleting,
   })
 
-  const duplication = useDuplicationFlow({
-    datastructure,
-    refreshPage,
-    activateVersionWhenListed: editor.activateVersionWhenListed,
-  })
-
   const typeLabel = t(`type.${datastructure.type}`)
 
   const hasDatastructureChanges = datastructureForm.formState.isDirty || areAssignmentsDirty
@@ -187,6 +182,17 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
   }
 
   useRegisterUnsavedChanges(hasUnsavedChanges, () => handleSave(false), true)
+
+  const duplication = useDuplicationFlow({
+    datastructure,
+    refreshPage,
+    activateVersionWhenListed: editor.activateVersionWhenListed,
+    hasUnsavedChanges,
+    saveAll,
+    savedIdOf: editor.savedIdOf,
+    isSaving: isSavingAll || isRefreshing,
+    isRefreshing,
+  })
 
   const renderTabContent = () => {
     switch (selectedTab) {
@@ -286,6 +292,7 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
         onConfirm={versionActions.deleteVersion}
         isLoading={versionActions.isDeleting}
       />
+      <SaveBeforeDuplicateModal {...duplication.saveFirstProps} />
       {duplication.modalProps && <DuplicateModal {...duplication.modalProps} />}
     </PageContainer>
   )

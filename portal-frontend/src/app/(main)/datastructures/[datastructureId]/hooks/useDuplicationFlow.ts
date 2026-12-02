@@ -13,11 +13,19 @@ import {
 } from '@/utils/datastructures'
 
 import type { DuplicateModalProps } from '../../components/duplicate-modal/DuplicateModal'
+import type { SaveBeforeDuplicateModalProps } from '../../components/duplicate-modal/SaveBeforeDuplicateModal'
+
+type AfterSave = (isSaved: boolean, hasSentRequest: boolean) => void
 
 interface UseDuplicationFlowInput {
   datastructure: Datastructure
   refreshPage: () => void
   activateVersionWhenListed: (versionId: string) => void
+  hasUnsavedChanges: boolean
+  saveAll: (afterSave: AfterSave) => Promise<boolean>
+  savedIdOf: (versionId: string) => string
+  isSaving: boolean
+  isRefreshing: boolean
 }
 
 interface DuplicationRequest {
@@ -26,15 +34,37 @@ interface DuplicationRequest {
 }
 
 export const useDuplicationFlow = (input: UseDuplicationFlowInput) => {
-  const { datastructure, refreshPage, activateVersionWhenListed } = input
+  const {
+    datastructure,
+    refreshPage,
+    activateVersionWhenListed,
+    hasUnsavedChanges,
+    saveAll,
+    savedIdOf,
+    isSaving,
+    isRefreshing,
+  } = input
   const tCommon = useTranslations('common')
   const tVersions = useTranslations('datastructureVersions')
   const router = useRouter()
   const [request, setRequest] = useState<DuplicationRequest | null>(null)
+  const [requestToSaveFirst, setRequestToSaveFirst] = useState<DuplicationRequest | null>(null)
 
   const requestDuplicate = (sourceVersionId: string | null) => {
     if (sourceVersionId === null && !highestNumberedVersion(datastructure.dataStructureVersions)) return
-    setRequest({ sourceVersionId })
+    if (hasUnsavedChanges) setRequestToSaveFirst({ sourceVersionId })
+    else setRequest({ sourceVersionId })
+  }
+
+  // The question also closes when nothing was saved.
+  const saveAndDuplicate = async () => {
+    if (!requestToSaveFirst) return
+    const { sourceVersionId } = requestToSaveFirst
+    await saveAll((isSaved, hasSentRequest) => {
+      if (isSaved) setRequest({ sourceVersionId: sourceVersionId && savedIdOf(sourceVersionId) })
+      if (isSaved || hasSentRequest) refreshPage()
+    })
+    setRequestToSaveFirst(null)
   }
 
   const handleVersionCreated = (version: DatastructureVersion) => {
@@ -48,9 +78,11 @@ export const useDuplicationFlow = (input: UseDuplicationFlowInput) => {
     router.push(getDatastructureVersionHref(newDatastructure.id, newDatastructure.dataStructureVersions[0].id))
   }
 
-  const initialSourceVersionId = request
-    ? (request.sourceVersionId ?? highestNumberedVersion(datastructure.dataStructureVersions)?.id ?? null)
-    : null
+  // The modal waits until the refresh has finished.
+  const initialSourceVersionId =
+    request && !isRefreshing
+      ? (request.sourceVersionId ?? highestNumberedVersion(datastructure.dataStructureVersions)?.id ?? null)
+      : null
 
   const modalProps: DuplicateModalProps | null = initialSourceVersionId
     ? {
@@ -62,5 +94,12 @@ export const useDuplicationFlow = (input: UseDuplicationFlowInput) => {
       }
     : null
 
-  return { requestDuplicate, modalProps }
+  const saveFirstProps: SaveBeforeDuplicateModalProps = {
+    isOpen: requestToSaveFirst !== null,
+    isSaving,
+    onCancel: () => setRequestToSaveFirst(null),
+    onConfirm: () => void saveAndDuplicate(),
+  }
+
+  return { requestDuplicate, modalProps, saveFirstProps }
 }

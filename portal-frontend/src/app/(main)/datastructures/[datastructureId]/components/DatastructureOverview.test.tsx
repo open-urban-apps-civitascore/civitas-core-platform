@@ -74,6 +74,7 @@ const mockEditor = {
   saveAllVersions: vi.fn(),
   resetAllVersions: vi.fn(),
   activateVersionWhenListed: vi.fn(),
+  savedIdOf: vi.fn(),
 }
 
 const mockUseDatastructureEditor = vi.fn((_input: { isSaveLocked: boolean }) => mockEditor)
@@ -107,15 +108,27 @@ vi.mock('../../hooks/useDatastructureVersionActions', () => ({
   },
 }))
 
+interface MockDuplicationInput {
+  activateVersionWhenListed: unknown
+  savedIdOf: unknown
+  hasUnsavedChanges: boolean
+  saveAll: (afterSave: (isSaved: boolean, hasSentRequest: boolean) => void) => Promise<boolean>
+  isSaving: boolean
+  isRefreshing: boolean
+}
+
+const closedSaveFirstProps = { isOpen: false, isSaving: false, onCancel: vi.fn(), onConfirm: vi.fn() }
+
 const mockDuplication = {
   requestDuplicate: vi.fn(),
   modalProps: null as { initialSourceVersionId: string } | null,
+  saveFirstProps: closedSaveFirstProps,
 }
 
-const mockUseDuplicationFlow = vi.fn((_input: { activateVersionWhenListed: unknown }) => mockDuplication)
+const mockUseDuplicationFlow = vi.fn((_input: MockDuplicationInput) => mockDuplication)
 
 vi.mock('../hooks/useDuplicationFlow', () => ({
-  useDuplicationFlow: (input: { activateVersionWhenListed: unknown }) => mockUseDuplicationFlow(input),
+  useDuplicationFlow: (input: MockDuplicationInput) => mockUseDuplicationFlow(input),
 }))
 
 vi.mock('../../components/duplicate-modal/DuplicateModal', () => ({
@@ -278,6 +291,7 @@ describe('DatastructureOverview', () => {
     mockVersionActions.versionToDelete = null
     mockVersionActions.isInUseInfoOpen = false
     mockDuplication.modalProps = null
+    mockDuplication.saveFirstProps = closedSaveFirstProps
     mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE, PERMISSION_NAMES.ASSIGNMENT_READ])
   })
 
@@ -548,12 +562,41 @@ describe('DatastructureOverview', () => {
       expect(screen.getByTestId('duplicateModal')).toBeInTheDocument()
     })
 
-    it('lets the duplication activate the new version in the editor', () => {
+    it('lets the duplication activate the new version and find the id of a saved new tab', () => {
       render(<DatastructureOverview {...defaultProps} />)
 
       expect(mockUseDuplicationFlow).toHaveBeenCalledWith(
-        expect.objectContaining({ activateVersionWhenListed: mockEditor.activateVersionWhenListed }),
+        expect.objectContaining({
+          activateVersionWhenListed: mockEditor.activateVersionWhenListed,
+          savedIdOf: mockEditor.savedIdOf,
+        }),
       )
+    })
+
+    it('shows the question to save first only while the duplication asks for it', () => {
+      const { rerender } = render(<DatastructureOverview {...defaultProps} />)
+      expect(screen.queryByTestId('saveBeforeDuplicateModal')).not.toBeInTheDocument()
+
+      mockDuplication.saveFirstProps = { ...closedSaveFirstProps, isOpen: true }
+      rerender(<DatastructureOverview {...defaultProps} />)
+
+      expect(screen.getByTestId('saveBeforeDuplicateModal')).toBeInTheDocument()
+    })
+
+    it('tells the duplication about unsaved versions and saves the versions for it', async () => {
+      mockSearchParams = new URLSearchParams('mode=edit')
+      mockEditor.hasUnsavedVersions = true
+      render(<DatastructureOverview {...defaultProps} />)
+      const input = mockUseDuplicationFlow.mock.lastCall![0]
+      expect(input.hasUnsavedChanges).toBe(true)
+
+      const afterSave = vi.fn()
+      await act(async () => {
+        await input.saveAll(afterSave)
+      })
+
+      expect(mockEditor.saveAllVersions).toHaveBeenCalledTimes(1)
+      expect(afterSave).toHaveBeenCalledWith(true, true)
     })
 
     it.each([
@@ -625,6 +668,22 @@ describe('DatastructureOverview', () => {
 
       expect(screen.getByTestId('confirmButton')).toBeEnabled()
       expect(lastEditorInput().isSaveLocked).toBe(false)
+    })
+
+    it('tells the duplication that the page saves and refreshes until the refresh has finished', async () => {
+      mockEditor.hasUnsavedVersions = true
+      renderWithRouter()
+
+      mockUseDuplicationFlow.mockClear()
+      fireEvent.click(screen.getByTestId('confirmButton'))
+      await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1))
+
+      const inputs = mockUseDuplicationFlow.mock.calls.map(([input]) => input)
+      expect(inputs.some(input => input.isSaving && input.isRefreshing)).toBe(true)
+
+      await act(async () => finishRefresh())
+
+      expect(mockUseDuplicationFlow.mock.lastCall![0]).toMatchObject({ isSaving: false, isRefreshing: false })
     })
 
     it('locks the other page tabs until the refresh has finished', async () => {

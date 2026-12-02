@@ -2126,7 +2126,13 @@
       "descriptionPlaceholder": "What is this Data structure used for?",
       "copyName": "{name} – Copy",
       "datastructureDraftHint": "New Data structure starts as draft",
-      "createDatastructure": "Create Data structure"
+      "createDatastructure": "Create Data structure",
+      "saveFirst": {
+        "title": "Save before duplicating",
+        "description": "There are unsaved changes. After saving, “Duplicate” opens directly.",
+        "invalidHint": "If a structure contains invalid entries, nothing is saved. Correct these entries first, then duplicate.",
+        "confirm": "Save and duplicate"
+      }
     },
     "versionSelection": {
       "versionJump": "Version jump",

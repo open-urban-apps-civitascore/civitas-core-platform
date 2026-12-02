@@ -2126,7 +2126,13 @@
       "descriptionPlaceholder": "Wofür wird diese Datenstruktur verwendet?",
       "copyName": "{name} – Kopie",
       "datastructureDraftHint": "Neue Datenstruktur startet als Entwurf",
-      "createDatastructure": "Datenstruktur erstellen"
+      "createDatastructure": "Datenstruktur erstellen",
+      "saveFirst": {
+        "title": "Vor dem Duplizieren speichern",
+        "description": "Es gibt ungespeicherte Änderungen. Nach dem Speichern öffnet sich direkt „Duplizieren“.",
+        "invalidHint": "Enthält eine der Strukturen ungültige Einträge, wird nicht gespeichert. Diese müssen zuerst korrigiert werden, danach kann dupliziert werden.",
+        "confirm": "Speichern und duplizieren"
+      }
     },
     "versionSelection": {
       "versionJump": "Versionssprung",
