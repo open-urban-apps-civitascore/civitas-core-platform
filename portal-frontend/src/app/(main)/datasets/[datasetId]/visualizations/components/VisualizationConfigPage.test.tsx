@@ -4,10 +4,13 @@ import { UseFormReturn } from 'react-hook-form'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import { Dataset } from '@/types/datasets'
 import { Visualization, VISUALIZATION_TYPE_QUERY, VisualizationFormData } from '@/types/visualizations'
 
 import { VisualizationConfigPage } from './VisualizationConfigPage'
+
+const SAGA_IN_FLIGHT = 'urn:civitas:error:SAGA_IN_FLIGHT'
 
 // --- mocks ---
 
@@ -178,6 +181,19 @@ describe('VisualizationConfigPage', () => {
       fireEvent.submit(screen.getByTestId('visualizationConfigForm'))
       await waitFor(() => {
         expect(toast.error).toHaveBeenCalled()
+      })
+      expect(mockPush).not.toHaveBeenCalled()
+    })
+
+    it('shows the saga message when a saga of the dataset runs', async () => {
+      mockCreateVisualization.mockRejectedValueOnce(
+        mockApiError(409, 'Cannot change dashboards while a saga is in-flight: UPDATE', SAGA_IN_FLIGHT),
+      )
+      renderComponent()
+      await userEvent.type(screen.getByTestId('nameInput'), 'My Dashboard')
+      fireEvent.submit(screen.getByTestId('visualizationConfigForm'))
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith('messages.sagaInFlightError')
       })
       expect(mockPush).not.toHaveBeenCalled()
     })

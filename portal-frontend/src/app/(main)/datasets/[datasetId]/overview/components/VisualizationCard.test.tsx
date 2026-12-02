@@ -3,9 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import { Visualization } from '@/types/visualizations'
 
 import { VisualizationCard } from './VisualizationCard'
+
+const SAGA_IN_FLIGHT = 'urn:civitas:error:SAGA_IN_FLIGHT'
 
 const mockPush = vi.fn()
 const mockRefresh = vi.fn()
@@ -262,6 +265,18 @@ describe('VisualizationCard', () => {
       })
       expect(screen.getByTestId('warningModal')).toBeInTheDocument()
       expect(mockRefresh).not.toHaveBeenCalled()
+    })
+
+    it('shows the saga message when a saga of the dataset runs', async () => {
+      mockDeleteVisualization.mockRejectedValueOnce(
+        mockApiError(409, 'Cannot change dashboards while a saga is in-flight: UPDATE', SAGA_IN_FLIGHT),
+      )
+      renderComponent()
+      await openDeleteModal()
+      fireEvent.click(screen.getByTestId('confirmButton'))
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith('messages.sagaInFlightError')
+      })
     })
 
     it('shows the progress of the delete in the modal', async () => {

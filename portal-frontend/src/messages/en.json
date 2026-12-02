@@ -631,6 +631,7 @@
             "messages": {
               "deleteSuccess": "Dashboard has been successfully deleted.",
               "deleteError": "An error occurred while deleting the dashboard. Please try again.",
+              "sagaInFlightError": "The Dataset is currently being processed. Please try again later.",
               "copySuccess": "URL copied to clipboard.",
               "syncError": "The dashboard \"{name}\" could not be transferred to the dashboard service."
             },
@@ -696,7 +697,8 @@
             "messages": {
               "createSuccess": "Dashboard has been successfully created.",
               "updateSuccess": "Dashboard has been successfully saved.",
-              "saveError": "An error occurred while saving. Please try again."
+              "saveError": "An error occurred while saving. Please try again.",
+              "sagaInFlightError": "The Dataset is currently being processed. Please try again later."
             },
             "errors": {
               "title": {

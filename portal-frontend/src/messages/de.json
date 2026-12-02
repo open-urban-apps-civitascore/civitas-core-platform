@@ -631,6 +631,7 @@
             "messages": {
               "deleteSuccess": "Dashboard wurde erfolgreich gelöscht.",
               "deleteError": "Beim Löschen des Dashboards ist ein Fehler aufgetreten. Bitte versuche es erneut.",
+              "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte versuche es später erneut.",
               "copySuccess": "URL wurde in die Zwischenablage kopiert.",
               "syncError": "Das Dashboard \"{name}\" konnte nicht an den Dashboard-Dienst übertragen werden."
             },
@@ -696,7 +697,8 @@
             "messages": {
               "createSuccess": "Dashboard wurde erfolgreich erstellt.",
               "updateSuccess": "Dashboard wurde erfolgreich gespeichert.",
-              "saveError": "Beim Speichern ist ein Fehler aufgetreten. Bitte versuche es erneut."
+              "saveError": "Beim Speichern ist ein Fehler aufgetreten. Bitte versuche es erneut.",
+              "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte versuche es später erneut."
             },
             "errors": {
               "title": {

@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { toDashboardUrl, Visualization, VISUALIZATION_TYPE_QUERY, VisualizationTypeQuery } from '@/types/visualizations'
+import { isSagaInFlightError } from '@/utils/errors'
 
 const TYPE_ICONS: Record<VisualizationTypeQuery, ComponentType<{ className?: string }>> = {
   [VISUALIZATION_TYPE_QUERY.DASHBOARD]: PieChart,
@@ -90,8 +91,8 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
       toast.success(tCard('messages.deleteSuccess'))
       setIsDeleteOpen(false)
       router.refresh()
-    } catch {
-      toast.error(tCard('messages.deleteError'))
+    } catch (error) {
+      toast.error(isSagaInFlightError(error) ? tCard('messages.sagaInFlightError') : tCard('messages.deleteError'))
     }
   }
 

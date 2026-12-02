@@ -13,8 +13,8 @@ import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.BaseRepository;
 import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.repository.DataSetRepository;
-import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.ResourceNotFoundException;
+import de.civitascore.portal.util.SagaInFlightException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -99,10 +99,7 @@ public class DashboardService extends BaseService<Dashboard, DashboardInputDTO> 
     if (input.getDataSetId() != null) {
       String pending = dataSetRepository.lockAndReadPendingSagaType(input.getDataSetId());
       if (pending != null) {
-        throw new ResourceInUseException(
-            "DataSet",
-            input.getDataSetId(),
-            "Cannot change dashboards while a saga is in-flight: " + pending);
+        throw sagaInFlight(input.getDataSetId(), PendingSagaType.valueOf(pending));
       }
     }
     return super.preProcessCreateInput(input);
@@ -194,7 +191,7 @@ public class DashboardService extends BaseService<Dashboard, DashboardInputDTO> 
    * saga instead. The FROST project id says nothing here: a dataset with only PostGIS sinks has
    * none, but its dashboards live in the engine all the same.
    *
-   * @throws ResourceInUseException if a saga is already in-flight for the dataset
+   * @throws SagaInFlightException if a saga is already in-flight for the dataset
    */
   private void triggerSyncIfReleased(DataSet dataSet) {
     if (dataSet == null || dataSet.getDataSetStatus() != DataSetStatus.AVAILABLE) {
@@ -215,17 +212,20 @@ public class DashboardService extends BaseService<Dashboard, DashboardInputDTO> 
     if (dataSet == null) {
       return;
     }
-    Object pending = dataSet.getPendingSagaType();
+    PendingSagaType pending = dataSet.getPendingSagaType();
     if (pending == null && dataSet.getId() != null) {
       // The in-memory state was loaded before this request waited for any concurrent change.
       // Lock the row and re-read the flag so two concurrent requests cannot both pass the check.
-      pending = dataSetRepository.lockAndReadPendingSagaType(dataSet.getId());
+      String locked = dataSetRepository.lockAndReadPendingSagaType(dataSet.getId());
+      pending = locked == null ? null : PendingSagaType.valueOf(locked);
     }
     if (pending != null) {
-      throw new ResourceInUseException(
-          "DataSet",
-          dataSet.getId(),
-          "Cannot change dashboards while a saga is in-flight: " + pending);
+      throw sagaInFlight(dataSet.getId(), pending);
     }
+  }
+
+  private static SagaInFlightException sagaInFlight(UUID dataSetId, PendingSagaType pending) {
+    return new SagaInFlightException(
+        dataSetId, pending, "Cannot change dashboards while a saga is in-flight: " + pending);
   }
 }

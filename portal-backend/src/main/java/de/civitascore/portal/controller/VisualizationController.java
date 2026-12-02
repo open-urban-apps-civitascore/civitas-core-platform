@@ -102,7 +102,7 @@ public class VisualizationController {
   @Operation(
       summary = "Create a visualization",
       description = "Creates a visualization for the dataset and returns it.")
-  @Problems({ProblemType.NOT_FOUND, ProblemType.INVALID_INPUT, ProblemType.RESOURCE_IN_USE})
+  @Problems({ProblemType.NOT_FOUND, ProblemType.INVALID_INPUT, ProblemType.SAGA_IN_FLIGHT})
   public ResponseEntity<DashboardOutputDTO> createVisualization(
       @Parameter(
               description = DATA_SET_ID_DESCRIPTION,
@@ -120,7 +120,7 @@ public class VisualizationController {
   @Operation(
       summary = "Replace a visualization",
       description = "Fully replaces a visualization of the dataset with the provided input.")
-  @Problems({ProblemType.NOT_FOUND, ProblemType.INVALID_INPUT, ProblemType.RESOURCE_IN_USE})
+  @Problems({ProblemType.NOT_FOUND, ProblemType.INVALID_INPUT, ProblemType.SAGA_IN_FLIGHT})
   public DashboardOutputDTO updateVisualization(
       @Parameter(
               description = DATA_SET_ID_DESCRIPTION,
@@ -143,7 +143,7 @@ public class VisualizationController {
   @Operation(
       summary = "Delete a visualization",
       description = "Permanently deletes a visualization of the dataset by its UUID.")
-  @Problems({ProblemType.NOT_FOUND, ProblemType.RESOURCE_IN_USE})
+  @Problems({ProblemType.NOT_FOUND, ProblemType.SAGA_IN_FLIGHT})
   public void deleteVisualization(
       @Parameter(
               description = DATA_SET_ID_DESCRIPTION,

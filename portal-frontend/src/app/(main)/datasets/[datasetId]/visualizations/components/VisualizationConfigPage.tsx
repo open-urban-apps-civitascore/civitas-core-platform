@@ -29,6 +29,7 @@ import {
   visualizationFormSchema,
   VisualizationTypeQuery,
 } from '@/types/visualizations'
+import { isSagaInFlightError } from '@/utils/errors'
 
 import { DashboardOptionsForm } from './DashboardOptionsForm'
 import { VisualizationConfigForm } from './VisualizationConfigForm'
@@ -176,8 +177,8 @@ export const VisualizationConfigPage = (props: VisualizationConfigPageProps) => 
           router.refresh()
         }
         isSaved = true
-      } catch {
-        toast.error(t('messages.saveError'))
+      } catch (error) {
+        toast.error(isSagaInFlightError(error) ? t('messages.sagaInFlightError') : t('messages.saveError'))
         isSaved = false
       }
     })()

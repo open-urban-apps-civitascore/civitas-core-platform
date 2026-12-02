@@ -19,11 +19,12 @@ import de.civitascore.portal.model.input.DashboardInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway.ModelPin;
 import de.civitascore.portal.modelregistry.PayloadKind;
+import de.civitascore.portal.problem.ProblemType;
 import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.util.InvalidInputException;
-import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.ResourceNotFoundException;
+import de.civitascore.portal.util.SagaInFlightException;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -229,7 +230,7 @@ class DashboardServiceTest {
     dashboard.setDataSet(dataSet);
 
     assertThatThrownBy(() -> service.postSave(dashboard, new DashboardInputDTO()))
-        .isInstanceOf(ResourceInUseException.class);
+        .isInstanceOf(SagaInFlightException.class);
     verify(modelRegistryGateway, never())
         .storePayload(eq(PayloadKind.DASHBOARD), any(), any(), any(), any(), any(), any());
     verify(sagaPublisher, never()).publishDashboardSyncRequested(dataSet);
@@ -253,7 +254,13 @@ class DashboardServiceTest {
     when(dataSetRepository.lockAndReadPendingSagaType(dataSetId)).thenReturn("UPDATE");
 
     assertThatThrownBy(() -> service.preProcessCreateInput(input))
-        .isInstanceOf(ResourceInUseException.class);
+        .isInstanceOfSatisfying(
+            SagaInFlightException.class,
+            ex -> {
+              assertThat(ex.type()).isEqualTo(ProblemType.SAGA_IN_FLIGHT);
+              assertThat(ex.getPendingSagaType()).isEqualTo(PendingSagaType.UPDATE);
+              assertThat(ex.getDataSetId()).isEqualTo(dataSetId);
+            });
   }
 
   @Test
@@ -267,7 +274,7 @@ class DashboardServiceTest {
     dashboard.setDataSet(dataSet);
 
     assertThatThrownBy(() -> service.postSave(dashboard, new DashboardInputDTO()))
-        .isInstanceOf(ResourceInUseException.class);
+        .isInstanceOf(SagaInFlightException.class);
     verify(sagaPublisher, never()).publishDashboardSyncRequested(dataSet);
   }
 
@@ -302,7 +309,7 @@ class DashboardServiceTest {
 
     // The guard runs in preProcessDelete, so a refused delete must leave the row intact.
     assertThatThrownBy(() -> service.deleteById(dashboardId))
-        .isInstanceOf(ResourceInUseException.class);
+        .isInstanceOf(SagaInFlightException.class);
     verify(dashboardRepository, never()).deleteById(dashboardId);
   }
 
@@ -385,6 +392,6 @@ class DashboardServiceTest {
     dashboard.setDataSet(dataSet);
 
     assertThatThrownBy(() -> service.postSave(dashboard, new DashboardInputDTO()))
-        .isInstanceOf(ResourceInUseException.class);
+        .isInstanceOf(SagaInFlightException.class);
   }
 }
