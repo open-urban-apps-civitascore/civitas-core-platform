@@ -46,11 +46,15 @@ class SupersetResourceClientTest {
         exchange -> {
           String path = exchange.getRequestURI().getPath();
           int status = 404;
+          String response = "{\"message\":\"OK\"}";
           if ("POST".equals(exchange.getRequestMethod()) && path.endsWith("/restore")) {
             restoredPath.set(path);
             status = path.contains(coreId) ? 200 : 404;
+          } else if ("GET".equals(exchange.getRequestMethod())) {
+            status = 200;
+            response = "{\"result\":[{\"id\":42,\"created_by\":{\"id\":7}}]}";
           }
-          byte[] body = "{\"message\":\"OK\"}".getBytes(StandardCharsets.UTF_8);
+          byte[] body = response.getBytes(StandardCharsets.UTF_8);
           exchange.getResponseHeaders().set("Content-Type", "application/json");
           exchange.sendResponseHeaders(status, body.length);
           try (var responseBody = exchange.getResponseBody()) {
@@ -59,8 +63,7 @@ class SupersetResourceClientTest {
         });
     server.start();
     try (Client client = ClientBuilder.newClient()) {
-      SupersetSession session = mock(SupersetSession.class);
-      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetSession session = serviceSession();
       SupersetResourceClient resources =
           new SupersetResourceClient(
               client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
@@ -193,7 +196,9 @@ class SupersetResourceClientTest {
             posts.incrementAndGet();
             body = "{\"id\":43}".getBytes(StandardCharsets.UTF_8);
           } else {
-            body = "{\"result\":[{\"id\":42}]}".getBytes(StandardCharsets.UTF_8);
+            body =
+                "{\"result\":[{\"id\":42,\"created_by\":{\"id\":7}}]}"
+                    .getBytes(StandardCharsets.UTF_8);
           }
           exchange.getResponseHeaders().set("Content-Type", "application/json");
           exchange.sendResponseHeaders(200, body.length);
@@ -203,8 +208,7 @@ class SupersetResourceClientTest {
         });
     server.start();
     try (Client client = ClientBuilder.newClient()) {
-      SupersetSession session = mock(SupersetSession.class);
-      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetSession session = serviceSession();
       SupersetResourceClient resources =
           new SupersetResourceClient(
               client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
@@ -377,6 +381,86 @@ class SupersetResourceClientTest {
 
       assertEquals(Map.of("table_1", 2), resources.findPostgisDatasetsByCivitasId("target"));
       assertEquals(2, requests.get());
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  /** A session of the service account with the Superset user id 7. */
+  private static SupersetSession serviceSession() {
+    SupersetSession session = mock(SupersetSession.class);
+    when(session.getAccessToken()).thenReturn("test-token");
+    when(session.getUserId()).thenReturn(7);
+    return session;
+  }
+
+  @Test
+  void findDashboardByUuid_withDashboardOfOtherUser_throwsConflict() throws Exception {
+    AtomicInteger writes = new AtomicInteger();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/dashboard/",
+        exchange -> {
+          if (!"GET".equals(exchange.getRequestMethod())) {
+            writes.incrementAndGet();
+          }
+          // A Superset user (id 12) made a dashboard with the CORE dashboard id as UUID.
+          respond(
+              exchange,
+              "{\"result\":[{\"id\":42,\"created_by\":{\"id\":12}}]}"
+                  .getBytes(StandardCharsets.UTF_8));
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, serviceSession(), "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+      String uuid = "94da2a04-f1c9-4cdf-903f-9458f3507917";
+
+      SagaApiException e =
+          assertThrows(SagaApiException.class, () -> resources.findDashboardByUuid(uuid));
+      assertEquals(409, e.statusCode());
+      assertFalse(SupersetSagaHandler.isTransient(e));
+      assertThrows(
+          SagaApiException.class,
+          () ->
+              resources.createDashboard(uuid, "Dashboard", null, List.of(), List.of(), true, true));
+      assertEquals(0, writes.get());
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void restoreDashboard_withDashboardOfOtherUser_deletesItAgainAndThrows() throws Exception {
+    String coreId = "94da2a04-f1c9-4cdf-903f-9458f3507917";
+    List<String> requests = new CopyOnWriteArrayList<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/dashboard/",
+        exchange -> {
+          requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath());
+          respond(
+              exchange,
+              "{\"result\":[{\"id\":42,\"created_by\":{\"id\":12}}]}"
+                  .getBytes(StandardCharsets.UTF_8));
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, serviceSession(), "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+
+      SagaApiException e =
+          assertThrows(SagaApiException.class, () -> resources.restoreDashboard(coreId));
+
+      assertEquals(409, e.statusCode());
+      assertEquals(
+          List.of(
+              "POST /api/v1/dashboard/" + coreId + "/restore",
+              "GET /api/v1/dashboard/",
+              "DELETE /api/v1/dashboard/42"),
+          requests);
     } finally {
       server.stop(0);
     }
@@ -740,12 +824,14 @@ class SupersetResourceClientTest {
             exchange.close();
             return;
           }
-          respond(exchange, "{\"result\":[{\"id\":42}]}".getBytes(StandardCharsets.UTF_8));
+          respond(
+              exchange,
+              "{\"result\":[{\"id\":42,\"created_by\":{\"id\":7}}]}"
+                  .getBytes(StandardCharsets.UTF_8));
         });
     server.start();
     try (Client client = ClientBuilder.newClient()) {
-      SupersetSession session = mock(SupersetSession.class);
-      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetSession session = serviceSession();
       SupersetResourceClient resources =
           new SupersetResourceClient(
               client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);

@@ -55,7 +55,8 @@ import org.slf4j.LoggerFactory;
  * that actually means "already provisioned" — one whose schema/table matches an existing dataset;
  * any other 422 (e.g. Superset failing to introspect the table through its underlying connection)
  * is surfaced as a failure rather than silently treated as a success. An existing dashboard with
- * the CORE dashboard id as UUID is adopted. All DELETE operations are idempotent (404 is a no-op).
+ * the CORE dashboard id as UUID is adopted only when the service account created it. All DELETE
+ * operations are idempotent (404 is a no-op).
  */
 final class SupersetResourceClient {
 
@@ -648,7 +649,26 @@ final class SupersetResourceClient {
     }
   }
 
+  /**
+   * Finds the dashboard with the CORE dashboard id as UUID. Any Superset user who can write
+   * dashboards can set the UUID. So a dashboard that the service account did not create is never
+   * adopted: the step fails and the adapter logs a security event.
+   *
+   * @return the dashboard id, or {@code null} when Superset has no dashboard with this UUID
+   */
   Integer findDashboardByUuid(String dashboardUuid) {
+    JsonNode dashboard = findDashboardNodeByUuid(dashboardUuid);
+    if (dashboard == null) {
+      return null;
+    }
+    int dashboardId = dashboard.path("id").asInt();
+    if (!createdByServiceAccount(dashboard)) {
+      throw foreignDashboard(dashboardUuid, dashboardId, "adopt");
+    }
+    return dashboardId;
+  }
+
+  private JsonNode findDashboardNodeByUuid(String dashboardUuid) {
     Response response = null;
     Map<String, String> query =
         Map.of(
@@ -660,15 +680,37 @@ final class SupersetResourceClient {
       response = getJson("/api/v1/dashboard/", query);
       checkStatus(response, "find dashboard");
       JsonNode result = readTree(response).path("result");
-      return result.isEmpty() ? null : result.get(0).path("id").asInt();
+      return result.isEmpty() ? null : result.get(0);
     } finally {
       closeQuietly(response);
     }
   }
 
+  private boolean createdByServiceAccount(JsonNode dashboard) {
+    Integer serviceUserId = session.getUserId();
+    if (serviceUserId == null) {
+      throw new SagaApiException("Superset service account id could not be resolved", 503);
+    }
+    JsonNode creatorId = dashboard.path("created_by").path("id");
+    return creatorId.canConvertToInt() && creatorId.asInt() == serviceUserId;
+  }
+
+  private SagaApiException foreignDashboard(String dashboardUuid, int dashboardId, String action) {
+    LOG.error(
+        "Security event: Superset dashboard id={} with CORE dashboard uuid={} was not created by"
+            + " the service account; refusing to {} it",
+        dashboardId,
+        Encode.forJava(dashboardUuid),
+        action);
+    return new SagaApiException(
+        "Superset dashboard with the CORE dashboard id was not created by CORE", 409);
+  }
+
   /**
    * Restores a dashboard that was deleted in Superset. Superset only marks a deleted dashboard as
-   * deleted and keeps its UUID, so a new dashboard with the same UUID is rejected.
+   * deleted and keeps its UUID, so a new dashboard with the same UUID is rejected. A restored
+   * dashboard that the service account did not create is deleted again, and the step fails (see
+   * {@link #findDashboardByUuid}).
    *
    * @return {@code true} when Superset restored the dashboard, {@code false} when it has no deleted
    *     dashboard with this UUID
@@ -682,11 +724,17 @@ final class SupersetResourceClient {
         return false;
       }
       checkStatus(response, "restore dashboard");
-      LOG.info("Restored deleted Superset dashboard uuid={}", uuid);
-      return true;
     } finally {
       closeQuietly(response);
     }
+    JsonNode restored = findDashboardNodeByUuid(uuid);
+    if (restored != null && !createdByServiceAccount(restored)) {
+      int dashboardId = restored.path("id").asInt();
+      deleteDashboard(dashboardId);
+      throw foreignDashboard(uuid, dashboardId, "restore");
+    }
+    LOG.info("Restored deleted Superset dashboard uuid={}", uuid);
+    return true;
   }
 
   /** Resolve CORE UUID group names to Superset Subject ids used by dashboard editor ACLs. */

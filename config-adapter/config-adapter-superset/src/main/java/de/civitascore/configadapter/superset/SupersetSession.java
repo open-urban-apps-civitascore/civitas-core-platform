@@ -19,6 +19,8 @@ import jakarta.ws.rs.client.Client;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Map;
 import org.owasp.encoder.Encode;
 import org.slf4j.Logger;
@@ -140,6 +142,33 @@ class SupersetSession {
 
   String getSessionCookie() {
     return sessionCookie;
+  }
+
+  /**
+   * The Superset user id of the service account: the {@code sub} claim of the access token that
+   * Superset issued at login. The adapter does not check the signature; it only reads its own
+   * token.
+   *
+   * @return the user id, or {@code null} when there is no token or it has no numeric {@code sub}
+   */
+  Integer getUserId() {
+    String token = accessToken;
+    if (token == null) {
+      return null;
+    }
+    String[] parts = token.split("\\.");
+    if (parts.length < 2) {
+      return null;
+    }
+    try {
+      byte[] claims = Base64.getUrlDecoder().decode(parts[1]);
+      JsonNode subject =
+          objectMapper.readTree(new String(claims, StandardCharsets.UTF_8)).path("sub");
+      String value = subject.asText("");
+      return value.matches("[0-9]{1,9}") ? Integer.valueOf(value) : null;
+    } catch (Exception e) {
+      return null;
+    }
   }
 
   boolean isAuthenticated() {

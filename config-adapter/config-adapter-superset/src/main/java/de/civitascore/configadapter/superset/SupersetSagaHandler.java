@@ -485,6 +485,10 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
    * <p>A user can delete a CORE dashboard in Superset. Superset keeps the deleted dashboard with
    * its UUID and rejects a new one with the same UUID. This run restores it, with its charts, and
    * adopts it.
+   *
+   * <p>Only a dashboard that the service account created is adopted or restored. For any other
+   * dashboard with this UUID the step fails (see {@link
+   * SupersetResourceClient#findDashboardByUuid}).
    */
   private SyncedDashboard createOrAdoptDashboard(DashboardEntry entry) {
     Integer adoptedId = resourceClient.findDashboardByUuid(entry.id());

@@ -37,7 +37,10 @@ publishes them again. A dashboard that no longer exists is skipped.
   one updates that dashboard. When that dashboard no longer exists in Superset, the step creates a
   replacement with the CORE dashboard id as its UUID. Superset keeps a deleted dashboard with its UUID and
   rejects a new one with the same UUID, so the step first restores a deleted dashboard with this UUID
-  (`POST /api/v1/dashboard/<uuid>/restore`), with its charts. The dashboard model in `artifacts` gives title, description and release state; Superset's
+  (`POST /api/v1/dashboard/<uuid>/restore`), with its charts. Any Superset user who can write dashboards
+  can set the UUID of a dashboard. So the step adopts or restores a dashboard only when the service account
+  created it (`created_by`). Otherwise it deletes a restored dashboard again, logs a security event
+  (`Security event: ...` at ERROR) and fails with HTTP 409, which is not retried. The dashboard model in `artifacts` gives title, description and release state; Superset's
   `published` flag follows the CORE release state.
 - Writes the editors and viewers of the datasets and dashboards from the CORE rights, and ensures the narrow
   dataset-creator role for dashboard editor groups.
