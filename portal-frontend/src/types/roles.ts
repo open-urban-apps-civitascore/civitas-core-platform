@@ -1,5 +1,6 @@
 import z from 'zod'
 
+import type { MessageKey } from '@/i18n/messageKeys'
 import { enumFromConst } from '@/utils/common'
 
 import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, MIN_NAME_LENGTH, WithId } from './common'
@@ -82,10 +83,14 @@ export const RoleSchema = z.object({
     .string()
     .trim()
     .min(MIN_NAME_LENGTH, {
-      message: 'common.errors.nameRequired',
+      message: 'common.errors.nameRequired' satisfies MessageKey,
     })
-    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength'),
-  description: z.string().trim().max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength').optional(),
+    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength' satisfies MessageKey),
+  description: z
+    .string()
+    .trim()
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey)
+    .optional(),
   readonly: z.boolean(),
 })
 

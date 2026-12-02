@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { useIsMobile } from '@/hooks/use-mobile'
+import type { MessageKey } from '@/i18n/messageKeys'
 import { cn } from '@/lib/utils'
 
 import { DISABLED_INPUT_CLASS_NAME } from './disabledFieldClassNames'
@@ -48,7 +49,7 @@ export const FormFileField = <T extends FieldValues>(props: FormFileFieldProps<T
     try {
       content = await file.text()
     } catch {
-      form.setError(name, { type: 'custom', message: 'common.fileField.unreadable' })
+      form.setError(name, { type: 'custom', message: 'common.fileField.unreadable' satisfies MessageKey })
       return
     }
     setSelectedFile({ name: file.name, content })

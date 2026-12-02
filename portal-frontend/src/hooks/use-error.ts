@@ -2,6 +2,8 @@ import { useTranslations } from 'next-intl'
 import { FieldValues, Path, UseFormReturn } from 'react-hook-form'
 import { toast } from 'sonner'
 
+import type { MessageKey } from '@/i18n/messageKeys'
+
 export const useError = () => {
   const tCommon = useTranslations('common')
 
@@ -13,7 +15,10 @@ export const useError = () => {
     form: UseFormReturn<TFormData>,
     name?: string,
   ) => {
-    form.setError('name' as Path<TFormData>, { type: 'manual', message: 'common.errors.nameExists' })
+    form.setError('name' as Path<TFormData>, {
+      type: 'manual',
+      message: 'common.errors.nameExists' satisfies MessageKey,
+    })
     toast.error(tCommon('errors.nameExistsToast', { name: name || '' }))
   }
 
@@ -21,7 +26,10 @@ export const useError = () => {
     form: UseFormReturn<TFormData>,
     email?: string,
   ) => {
-    form.setError('email' as Path<TFormData>, { type: 'manual', message: 'common.errors.emailExists' })
+    form.setError('email' as Path<TFormData>, {
+      type: 'manual',
+      message: 'common.errors.emailExists' satisfies MessageKey,
+    })
     toast.error(tCommon('errors.emailExistsToast', { email: email || '' }))
   }
 

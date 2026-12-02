@@ -15,6 +15,7 @@ import { GroupRoleAssignmentTable } from '@/components/access-management/AccessM
 import { CONNECTOR_TYPES, SECRET_PLACEHOLDER } from '@/const/connectors'
 import { DataSourceDraftSchema } from '@/generated/core'
 import { useError } from '@/hooks/use-error'
+import type { MessageKey } from '@/i18n/messageKeys'
 import {
   ConnectorFormToApiSchema,
   ConnectorTabCompleteSchema,
@@ -62,9 +63,9 @@ import {
   triggerKeepingServerErrors,
 } from '@/utils/form'
 
-const REENTER_SECRET_MESSAGE = 'datasources.errors.reenterSecret'
+const REENTER_SECRET_MESSAGE = 'datasources.errors.reenterSecret' satisfies MessageKey
 
-const REJECTED_BY_SERVER_MESSAGE = 'datasources.errors.rejectedByServer'
+const REJECTED_BY_SERVER_MESSAGE = 'datasources.errors.rejectedByServer' satisfies MessageKey
 
 const AUTHENTICATION_TYPE_PATH = 'configuration.authentication.type'
 

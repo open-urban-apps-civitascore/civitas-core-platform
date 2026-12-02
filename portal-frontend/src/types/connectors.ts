@@ -8,6 +8,7 @@ import {
   HTTP_PARAMETER_LOCATIONS,
   SECRET_PLACEHOLDER,
 } from '@/const/connectors'
+import type { MessageKey } from '@/i18n/messageKeys'
 import {
   getApiTokenCollisionPaths,
   getHeaderNameError,
@@ -99,7 +100,7 @@ export const MqttApiResponseSchema = z.object({
 })
 
 /* Form schemas for edit */
-const singleTopic = z.string().regex(SINGLE_MQTT_TOPIC, 'datasources.errors.topicInvalidChars')
+const singleTopic = z.string().regex(SINGLE_MQTT_TOPIC, 'datasources.errors.topicInvalidChars' satisfies MessageKey)
 
 const MqttBaseSchema = z.object({
   urls: z.string().trim(),
@@ -119,7 +120,7 @@ const uriSchema = (message: string) =>
     return isValidUri(v)
   }, message)
 
-const URISchema = uriSchema('datasources.errors.invalidDsn')
+const URISchema = uriSchema('datasources.errors.invalidDsn' satisfies MessageKey)
 
 // The backend rejects a broker URL without host, e.g. "tcp:broker"
 const hasHost = (url: string) => isValidUri(url) && new URL(url).host !== ''
@@ -127,7 +128,10 @@ const hasHost = (url: string) => isValidUri(url) && new URL(url).host !== ''
 const brokerUrlArray = (inner: z.ZodTypeAny) =>
   z
     .preprocess(parseStringArray, inner)
-    .refine(urls => !urls || (urls as string[]).every(hasHost), 'datasources.errors.invalidBrokerUrl')
+    .refine(
+      urls => !urls || (urls as string[]).every(hasHost),
+      'datasources.errors.invalidBrokerUrl' satisfies MessageKey,
+    )
 
 const MQTT_PLAINTEXT_SCHEMES = new Set(['tcp:', 'ws:', 'mqtt:'])
 const MQTT_TLS_SCHEMES = new Set(['ssl:', 'mqtts:', 'wss:'])
@@ -143,7 +147,7 @@ const validateMqttSchemes = (configuration: { urls?: unknown; tls?: boolean }, c
       ctx.addIssue({
         code: 'custom',
         path: ['urls'],
-        message: 'datasources.errors.unsupportedBrokerScheme',
+        message: 'datasources.errors.unsupportedBrokerScheme' satisfies MessageKey,
       })
       return
     }
@@ -152,7 +156,7 @@ const validateMqttSchemes = (configuration: { urls?: unknown; tls?: boolean }, c
       ctx.addIssue({
         code: 'custom',
         path: ['urls'],
-        message: 'datasources.errors.brokerTlsMismatch',
+        message: 'datasources.errors.brokerTlsMismatch' satisfies MessageKey,
       })
       return
     }
@@ -183,17 +187,27 @@ export const MqttLooseSchema = MqttBaseSchema.partial()
     topics: singleTopic
       .optional()
       .transform(parseStringArray)
-      .pipe(z.array(z.string()).max(1, 'datasources.errors.topicSingle').optional()),
+      .pipe(
+        z
+          .array(z.string())
+          .max(1, 'datasources.errors.topicSingle' satisfies MessageKey)
+          .optional(),
+      ),
   })
   .superRefine(validateMqttSchemes)
 
 export const MqttStrictSchema = MqttBaseSchema.partial()
   .required({ qos: true, protocol_version: true })
   .extend({
-    urls: brokerUrlArray(z.array(z.string()).min(1, 'common.errors.required')),
+    urls: brokerUrlArray(z.array(z.string()).min(1, 'common.errors.required' satisfies MessageKey)),
     topics: singleTopic
       .transform(v => parseStringArray(v) ?? [])
-      .pipe(z.array(z.string()).min(1, 'common.errors.required').max(1, 'datasources.errors.topicSingle')),
+      .pipe(
+        z
+          .array(z.string())
+          .min(1, 'common.errors.required' satisfies MessageKey)
+          .max(1, 'datasources.errors.topicSingle' satisfies MessageKey),
+      ),
   })
   .superRefine(validateMqttSchemes)
 
@@ -251,8 +265,14 @@ export const SqlStrictSchema = SqlBaseSchema.partial()
     columns: true,
   })
   .extend({
-    dsn: z.string().min(1, 'common.errors.required').pipe(URISchema),
-    table: z.string().trim().min(1, 'common.errors.descriptionRequired'),
+    dsn: z
+      .string()
+      .min(1, 'common.errors.required' satisfies MessageKey)
+      .pipe(URISchema),
+    table: z
+      .string()
+      .trim()
+      .min(1, 'common.errors.descriptionRequired' satisfies MessageKey),
     columns: z.preprocess(parseStringArray, z.array(z.string()).min(1, 'required')),
   })
 
@@ -280,8 +300,8 @@ export const normalizeHttpBaseUrl = (value: string) => value.trim().replace(TRAI
 const HttpBaseUrlSchema = z
   .string()
   .trim()
-  .refine(v => !v || isValidHttpBaseUrl(v), 'datasources.errors.invalidBaseUrl')
-  .refine(v => !hasUrlCredentials(v), 'datasources.errors.baseUrlCredentials')
+  .refine(v => !v || isValidHttpBaseUrl(v), 'datasources.errors.invalidBaseUrl' satisfies MessageKey)
+  .refine(v => !hasUrlCredentials(v), 'datasources.errors.baseUrlCredentials' satisfies MessageKey)
   .transform(normalizeHttpBaseUrl)
 
 const HttpAuthenticationApiResponseSchema = z.discriminatedUnion('type', [
@@ -365,25 +385,26 @@ export const HttpApiToFormSchema = HttpApiResponseSchema.transform(({ baseUrl, a
 }))
 
 const getTokenUrlError = (tokenUrl: string) => {
-  if (QUERY_OR_FRAGMENT.test(tokenUrl)) return 'datasources.errors.tokenUrlQueryOrFragment'
-  if (!isValidHttpBaseUrl(tokenUrl)) return 'datasources.errors.invalidTokenUrl'
-  if (!HTTPS_SCHEME.test(tokenUrl)) return 'datasources.errors.tokenUrlHttps'
-  if (hasUrlCredentials(tokenUrl)) return 'datasources.errors.tokenUrlCredentials'
+  if (QUERY_OR_FRAGMENT.test(tokenUrl)) return 'datasources.errors.tokenUrlQueryOrFragment' satisfies MessageKey
+  if (!isValidHttpBaseUrl(tokenUrl)) return 'datasources.errors.invalidTokenUrl' satisfies MessageKey
+  if (!HTTPS_SCHEME.test(tokenUrl)) return 'datasources.errors.tokenUrlHttps' satisfies MessageKey
+  if (hasUrlCredentials(tokenUrl)) return 'datasources.errors.tokenUrlCredentials' satisfies MessageKey
   return undefined
 }
 
 const getPrivateKeyError = (privateKey: string) => {
   // The config-adapter cannot read an encrypted private key
   const isEncrypted = privateKey.startsWith(ENCRYPTED_PRIVATE_KEY) || privateKey.includes(ENCRYPTED_PEM_HEADER)
-  if (isEncrypted) return 'datasources.errors.encryptedPrivateKey'
+  if (isEncrypted) return 'datasources.errors.encryptedPrivateKey' satisfies MessageKey
   // The config-adapter takes the header as the whole first line and reads every following line as Base64
   // up to a line that is the footer, or up to the end without one
   const [header, ...lines] = privateKey.split(LINE_BREAK)
   const footer = PRIVATE_KEY_FOOTERS.get(header)
-  if (!footer) return 'datasources.errors.invalidPrivateKey'
+  if (!footer) return 'datasources.errors.invalidPrivateKey' satisfies MessageKey
   const footerIndex = lines.indexOf(footer)
   const bodyLines = footerIndex === -1 ? lines : lines.slice(0, footerIndex)
-  if (!bodyLines.every(line => BASE64_LINE.test(line))) return 'datasources.errors.invalidPrivateKey'
+  if (!bodyLines.every(line => BASE64_LINE.test(line)))
+    return 'datasources.errors.invalidPrivateKey' satisfies MessageKey
   return undefined
 }
 
@@ -392,7 +413,7 @@ const validateAuthentication = (authentication: HttpAuthenticationForm, ctx: z.R
   switch (authentication.type) {
     case HTTP_AUTHENTICATION_TYPES.BASIC:
       if (authentication.username?.includes(':')) {
-        addIssue('username', 'datasources.errors.usernameColon')
+        addIssue('username', 'datasources.errors.usernameColon' satisfies MessageKey)
       }
       break
     case HTTP_AUTHENTICATION_TYPES.API_TOKEN: {
@@ -414,7 +435,7 @@ const validateAuthentication = (authentication: HttpAuthenticationForm, ctx: z.R
     case HTTP_AUTHENTICATION_TYPES.CLIENT_CERTIFICATE: {
       const { certificate, privateKey } = authentication
       if (certificate && certificate !== SECRET_PLACEHOLDER && !PEM_CERTIFICATES.test(certificate)) {
-        addIssue('certificate', 'datasources.errors.invalidCertificate')
+        addIssue('certificate', 'datasources.errors.invalidCertificate' satisfies MessageKey)
       }
       const privateKeyError =
         privateKey && privateKey !== SECRET_PLACEHOLDER ? getPrivateKeyError(privateKey) : undefined
@@ -459,7 +480,11 @@ const validateHttpAuthenticationContext = (configuration: HttpConfigurationOutpu
   const { baseUrl, authentication, apiCalls } = configuration
   if (!authentication) return
   if (authentication.type !== HTTP_AUTHENTICATION_TYPES.NONE && baseUrl && HTTP_SCHEME.test(baseUrl)) {
-    ctx.addIssue({ code: 'custom', path: ['baseUrl'], message: 'datasources.errors.baseUrlHttpsRequired' })
+    ctx.addIssue({
+      code: 'custom',
+      path: ['baseUrl'],
+      message: 'datasources.errors.baseUrlHttpsRequired' satisfies MessageKey,
+    })
   }
   if (authentication.type !== HTTP_AUTHENTICATION_TYPES.API_TOKEN || !authentication.name) return
   const token = { name: authentication.name, location: authentication.in }
@@ -470,17 +495,25 @@ const validateHttpAuthenticationContext = (configuration: HttpConfigurationOutpu
   ctx.addIssue({
     code: 'custom',
     path: ['authentication', 'name'],
-    message: 'datasources.errors.apiTokenNameCollision',
+    message: 'datasources.errors.apiTokenNameCollision' satisfies MessageKey,
   })
   for (const path of collisionPaths) {
-    ctx.addIssue({ code: 'custom', path, message: 'datasources.errors.parameterApiTokenDuplicate' })
+    ctx.addIssue({
+      code: 'custom',
+      path,
+      message: 'datasources.errors.parameterApiTokenDuplicate' satisfies MessageKey,
+    })
   }
 }
 
 export const HttpLooseSchema = HttpLooseBaseSchema.superRefine(validateHttpAuthenticationContext)
 
 const HttpStrictConnectionSchema = z.object({
-  baseUrl: z.string().trim().min(1, 'common.errors.required').pipe(HttpBaseUrlSchema),
+  baseUrl: z
+    .string()
+    .trim()
+    .min(1, 'common.errors.required' satisfies MessageKey)
+    .pipe(HttpBaseUrlSchema),
   authentication: HttpAuthenticationFormSchema.superRefine(requireAuthentication),
 })
 

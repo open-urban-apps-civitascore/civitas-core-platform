@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import type { MessageKey } from '@/i18n/messageKeys'
+
 import { LayersFormSchema } from './layers'
 import { StyleFormSchema } from './styles'
 
@@ -143,27 +145,35 @@ interface BuildSchemaArgs {
 export const NamedApiBaseInfoFormSchema = ({ existingSlugs }: BuildSchemaArgs) => {
   const normalizedExisting = existingSlugs.map(s => s.toLowerCase())
   return z.object({
-    name: z.string().trim().min(1, 'datasets.overview.completion.apis.config.errors.name.required'),
+    name: z
+      .string()
+      .trim()
+      .min(1, 'datasets.overview.completion.apis.config.errors.name.required' satisfies MessageKey),
     slug: z
       .string()
-      .min(1, 'datasets.overview.completion.apis.config.errors.slug.required')
-      .max(SLUG_MAX_LENGTH, 'datasets.overview.completion.apis.config.errors.slug.tooLong')
-      .regex(SLUG_PATTERN, 'datasets.overview.completion.apis.config.errors.slug.invalidFormat')
+      .min(1, 'datasets.overview.completion.apis.config.errors.slug.required' satisfies MessageKey)
+      .max(SLUG_MAX_LENGTH, 'datasets.overview.completion.apis.config.errors.slug.tooLong' satisfies MessageKey)
+      .regex(SLUG_PATTERN, 'datasets.overview.completion.apis.config.errors.slug.invalidFormat' satisfies MessageKey)
       .refine(
         s => !RESERVED_SLUGS.includes(s as (typeof RESERVED_SLUGS)[number]),
-        'datasets.overview.completion.apis.config.errors.slug.reserved',
+        'datasets.overview.completion.apis.config.errors.slug.reserved' satisfies MessageKey,
       )
       .refine(
         s => !normalizedExisting.includes(s.toLowerCase()),
-        'datasets.overview.completion.apis.config.errors.slug.notUnique',
+        'datasets.overview.completion.apis.config.errors.slug.notUnique' satisfies MessageKey,
       ),
     description: z
       .string()
       .trim()
-      .max(NAMED_API_DESCRIPTION_MAX_LENGTH, 'datasets.overview.completion.apis.config.errors.description.tooLong')
+      .max(
+        NAMED_API_DESCRIPTION_MAX_LENGTH,
+        'datasets.overview.completion.apis.config.errors.description.tooLong' satisfies MessageKey,
+      )
       .optional()
       .or(z.literal('')),
-    persistence: z.string().min(1, 'datasets.overview.completion.apis.config.errors.persistence.required'),
+    persistence: z
+      .string()
+      .min(1, 'datasets.overview.completion.apis.config.errors.persistence.required' satisfies MessageKey),
   })
 }
 

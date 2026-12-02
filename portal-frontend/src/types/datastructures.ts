@@ -1,6 +1,7 @@
 import z from 'zod'
 
 import { DatastructureEdge, DatastructureNode } from '@/components/datastructure-editor/types/diagram'
+import type { MessageKey } from '@/i18n/messageKeys'
 import { enumFromConst } from '@/utils/common'
 
 import { AssignmentSchema } from './assignments'
@@ -117,15 +118,25 @@ export const DatastructureVersionFormDraftSchema = z.object({
 })
 
 export const DatastructureVersionFormAvailableSchema = DatastructureVersionFormDraftSchema.extend({
-  description: z.string().trim().min(1, 'common.errors.required'),
-  modelName: z.string().trim().min(1, 'common.errors.required'),
+  description: z
+    .string()
+    .trim()
+    .min(1, 'common.errors.required' satisfies MessageKey),
+  modelName: z
+    .string()
+    .trim()
+    .min(1, 'common.errors.required' satisfies MessageKey),
   // Available datastructure models must have at least one node
   nodes: z.array(z.custom<DatastructureNode>()).min(1),
   edges: z.array(z.custom<DatastructureEdge>()),
 })
 
 export const DatastructureVersionCreateSchema = z.object({
-  description: z.string().trim().max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength').optional(),
+  description: z
+    .string()
+    .trim()
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey)
+    .optional(),
   dataStructureVersionStatus: DatastructureStatusEnum.optional(),
   modelName: z.string().trim().nullable().optional(),
   model: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -168,13 +179,13 @@ export const DatastructureFormSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(MIN_NAME_LENGTH, 'common.errors.nameRequired')
-    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength'),
+    .min(MIN_NAME_LENGTH, 'common.errors.nameRequired' satisfies MessageKey)
+    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength' satisfies MessageKey),
   description: z
     .string()
     .trim()
-    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired')
-    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
+    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired' satisfies MessageKey)
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey),
 })
 
 export type DatastructureFormData = z.infer<typeof DatastructureFormSchema>
@@ -183,26 +194,26 @@ export const DatastructureCreateFormSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(MIN_NAME_LENGTH, 'common.errors.nameRequired')
-    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength'),
+    .min(MIN_NAME_LENGTH, 'common.errors.nameRequired' satisfies MessageKey)
+    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength' satisfies MessageKey),
   description: z
     .string()
     .trim()
-    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired')
-    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
+    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired' satisfies MessageKey)
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey),
 })
 
 export const DatastructureCreateDataSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(MIN_NAME_LENGTH, 'common.errors.nameRequired')
-    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength'),
+    .min(MIN_NAME_LENGTH, 'common.errors.nameRequired' satisfies MessageKey)
+    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength' satisfies MessageKey),
   description: z
     .string()
     .trim()
-    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired')
-    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength'),
+    .min(MIN_DESCRIPTION_LENGTH, 'common.errors.descriptionRequired' satisfies MessageKey)
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey),
   assignments: z.array(AssignmentSchema).optional(),
 })
 
