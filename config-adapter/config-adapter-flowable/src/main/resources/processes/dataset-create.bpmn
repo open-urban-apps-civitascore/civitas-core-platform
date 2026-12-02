@@ -160,7 +160,6 @@
       </extensionElements>
       <incoming>flow-pipeline-error</incoming>
       <incoming>flow-prune-comp-pipelines</incoming>
-      <incoming>flow-superset-error</incoming>
       <outgoing>flow-comp-pipelines-gateway</outgoing>
     </serviceTask>
     <serviceTask id="compensate-superset" flowable:class="de.civitascore.configadapter.flowable.common.delegate.SagaCompensationDelegate" name="Compensate: Deregister Superset Dataset">
