@@ -10,6 +10,7 @@ import {
   HTTP_PAGINATION_TYPES,
   HTTP_PARAMETER_LOCATIONS,
   MAX_HTTP_BODY_LENGTH,
+  MAX_JSON_PATH_LENGTH,
   MAX_PAGE_NUMBER,
 } from '@/const/connectors'
 import type { HttpAuthenticationForm } from '@/types/connectors'
@@ -131,10 +132,19 @@ const HttpPathSchema = z
   .trim()
   .refine(v => !v || HTTP_PATH.test(v), 'datasources.errors.invalidPath')
 
+const getJsonPathError = (value: string, message: string) => {
+  if (value.length > MAX_JSON_PATH_LENGTH) return 'datasources.errors.jsonPathTooLong'
+  if (!JSON_PATH.test(value)) return message
+  return undefined
+}
+
 const HttpEntriesPathSchema = z
   .string()
   .trim()
-  .refine(v => !v || JSON_PATH.test(v), 'datasources.errors.invalidEntriesPath')
+  .superRefine((value, ctx) => {
+    const message = value ? getJsonPathError(value, 'datasources.errors.invalidEntriesPath') : undefined
+    if (message) ctx.addIssue({ code: 'custom', message })
+  })
 
 const HttpParameterFormSchema = z.object({ name: z.string().trim(), value: z.string() })
 
@@ -235,8 +245,9 @@ const getPageNumberError = (value: string) => {
 }
 
 const validateJsonPath = (value: string, field: string, message: string, ctx: z.RefinementCtx) => {
-  if (value && !JSON_PATH.test(value)) {
-    ctx.addIssue({ code: 'custom', path: [field], message })
+  const error = value ? getJsonPathError(value, message) : undefined
+  if (error) {
+    ctx.addIssue({ code: 'custom', path: [field], message: error })
   }
 }
 

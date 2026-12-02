@@ -11,6 +11,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { FormField } from '@/components/ui/form'
 import { Label } from '@/components/ui/label'
 import { EMPTY_PAGINATIONS, HTTP_PAGINATION_TYPES, HTTP_PARAMETER_LOCATIONS } from '@/const/connectors'
+import { cn } from '@/lib/utils'
 import {
   getParameterNameCollisionPaths,
   HttpApiCallsForm,
@@ -76,11 +77,12 @@ interface ApiCallPaginationProps {
   index: number
   isOpen: boolean
   isDisabled: boolean
+  hasError: boolean
   onOpenChange: (isOpen: boolean) => void
 }
 
 export const ApiCallPagination = (props: ApiCallPaginationProps) => {
-  const { form, index, isOpen, isDisabled, onOpenChange } = props
+  const { form, index, isOpen, isDisabled, hasError, onOpenChange } = props
   const t = useTranslations('datasources.apiCallsTab.pagination')
 
   const paginationPath = `configuration.apiCalls.${index}.pagination` as const
@@ -163,7 +165,11 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
   }
 
   return (
-    <Collapsible open={isOpen} onOpenChange={onOpenChange} className="group/pagination rounded-md border px-4 py-3">
+    <Collapsible
+      open={isOpen}
+      onOpenChange={onOpenChange}
+      className={cn('group/pagination rounded-md border px-4 py-3', hasError && 'border-destructive')}
+    >
       <CollapsibleTrigger asChild>
         <button type="button" className="flex w-full items-center justify-between text-left">
           <span className="text-sm font-semibold uppercase tracking-wide text-primary">{t('title')}</span>

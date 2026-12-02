@@ -744,6 +744,16 @@ describe('HTTP API call schemas', () => {
   it.each([
     ['loose', HttpLooseSchema],
     ['strict', HttpStrictSchema],
+  ] as const)('limits the entries path to 255 characters in the %s schema', (_name, schema) => {
+    expect(issues(schema, [{ ...API_CALL, entriesPath: `$.${'a'.repeat(253)}` }])).toEqual([])
+    expect(issues(schema, [{ ...API_CALL, entriesPath: `$.${'a'.repeat(254)}` }])).toEqual([
+      expect.objectContaining({ path: [0, 'entriesPath'], message: 'datasources.errors.jsonPathTooLong' }),
+    ])
+  })
+
+  it.each([
+    ['loose', HttpLooseSchema],
+    ['strict', HttpStrictSchema],
   ] as const)('accepts an empty entries path in the %s schema', (_name, schema) => {
     expect(issues(schema, [{ ...API_CALL, entriesPath: '' }])).toEqual([])
   })
@@ -1275,6 +1285,13 @@ describe('HTTP API call schemas', () => {
       expect(issues(HttpLooseSchema, [withCursor({ cursorPath })])).toEqual([])
     })
 
+    it('limits the cursor path to 255 characters', () => {
+      expect(issues(HttpLooseSchema, [withCursor({ cursorPath: `$.${'a'.repeat(253)}` })])).toEqual([])
+      expect(issues(HttpLooseSchema, [withCursor({ cursorPath: `$.${'a'.repeat(254)}` })])).toEqual([
+        issue('cursorPath', 'datasources.errors.jsonPathTooLong'),
+      ])
+    })
+
     it.each(['cursorPath', 'cursorParameter'])('requires %s for release', field => {
       const apiCall = { ...API_CALL, pagination: { ...CURSOR_PAGINATION_FORM, [field]: '' } }
       expect(issues(HttpStrictSchema, [apiCall])).toContainEqual(issue(field, 'common.errors.required'))
@@ -1614,6 +1631,13 @@ describe('HTTP API call schemas', () => {
         expect(issues(HttpLooseSchema, [withLimitOffset({ countPath })])).toEqual([])
       },
     )
+
+    it('limits the count path to 255 characters', () => {
+      expect(issues(HttpLooseSchema, [withLimitOffset({ countPath: `$.${'a'.repeat(253)}` })])).toEqual([])
+      expect(issues(HttpLooseSchema, [withLimitOffset({ countPath: `$.${'a'.repeat(254)}` })])).toEqual([
+        issue('countPath', 'datasources.errors.jsonPathTooLong'),
+      ])
+    })
 
     it.each([
       ['offset parameter', 'offsetParameter', { offsetParameter: 'offset' }, 'offset'],

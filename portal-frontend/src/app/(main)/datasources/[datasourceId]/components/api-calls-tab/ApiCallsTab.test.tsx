@@ -301,6 +301,7 @@ describe('ApiCallsTab', () => {
         dataStructureIds: new Map([['version-archive', 'structure-archive']]),
       })
       await openApiCall(user)
+      expect(screen.getByText('Archive · 2.0.0')).toBeInTheDocument()
 
       await user.click(screen.getByRole('button', { name: /^dataStructure\.title/ }))
 
@@ -434,7 +435,7 @@ describe('ApiCallsTab', () => {
     await openApiCall(user)
 
     expect(screen.getByText('/stations?status=active')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /ChargingStation/, expanded: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /stations.*ChargingStation/, expanded: true })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'moreActions:stations' })).toBeInTheDocument()
   })
 
@@ -1594,6 +1595,21 @@ describe('ApiCallsTab', () => {
         expect(getError('configuration.apiCalls.0.entriesPath')).toBe('datasources.errors.invalidEntriesPath'),
       )
       expect(screen.getByText('datasources.errors.invalidEntriesPath')).toBeInTheDocument()
+    })
+
+    it('marks only the section with the error, also when closed', async () => {
+      const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
+      await openApiCall(user)
+      const getSection = (title: RegExp) => screen.getByRole('button', { name: title }).parentElement
+      expect(getSection(/^entries\.title/)).not.toHaveClass('border-destructive')
+
+      await user.type(screen.getByRole('textbox', { name: /^entries\.pathLabel/ }), 'next_cursor')
+      await user.click(screen.getByRole('button', { name: 'collapseAll' }))
+
+      await waitFor(() => expect(getSection(/^entries\.title/)).toHaveClass('border-destructive'))
+      expect(getSection(/^request\.title/)).not.toHaveClass('border-destructive')
+      expect(getSection(/^dataStructure\.title/)).not.toHaveClass('border-destructive')
+      expect(getSection(/^title$/)).not.toHaveClass('border-destructive')
     })
 
     it('closes and opens with collapse all and keeps the summary when closed', async () => {

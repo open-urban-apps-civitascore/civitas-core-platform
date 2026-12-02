@@ -70,6 +70,8 @@ export const DEFAULT_OFFSET = '0'
 
 export const MAX_PAGE_NUMBER = 2147483647
 
+export const MAX_JSON_PATH_LENGTH = 255
+
 export const SECRET_PLACEHOLDER = '********'
 
 export const EMPTY_PAGINATION: HttpPaginationForm = {

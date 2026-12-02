@@ -6,6 +6,7 @@ import { DISABLED_INPUT_CLASS_NAME } from '@/components/form/fields/disabledFiel
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { cn } from '@/lib/utils'
 import { HttpApiCallsForm } from '@/types/httpApiCalls'
 
 const ROW_CLASS_NAME = 'grid grid-cols-[220px_1fr] xl:grid-cols-[220px_calc(50%_-_220px)] items-center gap-x-4 gap-y-2'
@@ -15,11 +16,12 @@ interface ApiCallEntriesProps {
   index: number
   isOpen: boolean
   isDisabled: boolean
+  hasError: boolean
   onOpenChange: (isOpen: boolean) => void
 }
 
 export const ApiCallEntries = (props: ApiCallEntriesProps) => {
-  const { form, index, isOpen, isDisabled, onOpenChange } = props
+  const { form, index, isOpen, isDisabled, hasError, onOpenChange } = props
   const t = useTranslations('datasources.apiCallsTab')
 
   const entriesPathName = `configuration.apiCalls.${index}.entriesPath` as const
@@ -27,7 +29,11 @@ export const ApiCallEntries = (props: ApiCallEntriesProps) => {
   const summary = entriesPath?.trim() ? t('entries.summaryWithPath', { path: entriesPath }) : t('entries.summaryEmpty')
 
   return (
-    <Collapsible open={isOpen} onOpenChange={onOpenChange} className="group/entries rounded-md border px-4 py-3">
+    <Collapsible
+      open={isOpen}
+      onOpenChange={onOpenChange}
+      className={cn('group/entries rounded-md border px-4 py-3', hasError && 'border-destructive')}
+    >
       <CollapsibleTrigger asChild>
         <button type="button" className="flex w-full items-center gap-3 text-left">
           <span className="text-sm font-semibold uppercase tracking-wide text-primary">{t('entries.title')}</span>

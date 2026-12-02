@@ -1092,6 +1092,7 @@
       "invalidCursorPath": "Mit $ beginnen und nur Namen und Array-Positionen verwenden, z. B. $.next_cursor, $.data[0].id oder $['next cursor'].",
       "invalidCountPath": "Mit $ beginnen und nur Namen und Array-Positionen verwenden, z. B. $.meta.count, $.data oder $['total count'].",
       "invalidEntriesPath": "Mit $ beginnen und nur Namen und Array-Positionen verwenden, z. B. $.data oder $['items'].",
+      "jsonPathTooLong": "Höchstens 255 Zeichen verwenden.",
       "paginationQueryDuplicate": "Ein Query-Parameter hat bereits diesen Namen.",
       "paginationHeaderDuplicate": "Ein Header hat bereits diesen Namen.",
       "paginationParameterDuplicate": "Ein anderer Paginierungsparameter hat bereits diesen Namen.",
