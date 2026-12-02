@@ -592,6 +592,73 @@ class SupersetResourceClientTest {
   }
 
   @Test
+  void syncDatasetEditors_withSubjectsOnTwoPages_findsGroupOnSecondPage() throws Exception {
+    ObjectMapper mapper = new ObjectMapper();
+    List<String> queries = new java.util.concurrent.CopyOnWriteArrayList<>();
+    AtomicInteger groupPosts = new AtomicInteger();
+    AtomicReference<String> putBody = new AtomicReference<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/dashboard/related/editors",
+        exchange -> {
+          String query =
+              URLDecoder.decode(exchange.getRequestURI().getRawQuery(), StandardCharsets.UTF_8);
+          queries.add(query);
+          // Superset caps the page size, so group B is on the second page.
+          String groupId = query.contains("page:1,") ? GROUP_B : GROUP_A;
+          int subjectId = query.contains("page:1,") ? 32 : 31;
+          respond(
+              exchange,
+              mapper.writeValueAsBytes(
+                  Map.of(
+                      "count",
+                      2,
+                      "result",
+                      List.of(
+                          Map.of(
+                              "value",
+                              subjectId,
+                              "extra",
+                              Map.of(
+                                  "secondary_label",
+                                  "Managed by CIVITAS CORE; group id=" + groupId))))));
+        });
+    server.createContext(
+        "/api/v1/security/groups/",
+        exchange -> {
+          groupPosts.incrementAndGet();
+          respond(exchange, "{}".getBytes(StandardCharsets.UTF_8));
+        });
+    server.createContext(
+        "/api/v1/dataset/",
+        exchange -> {
+          putBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+          respond(exchange, "{}".getBytes(StandardCharsets.UTF_8));
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+
+      assertTrue(resources.syncDatasetEditors(7, List.of(GROUP_B)));
+
+      assertEquals(
+          List.of(32),
+          mapper.convertValue(
+              mapper.readTree(putBody.get()).path("editors"),
+              new com.fasterxml.jackson.core.type.TypeReference<List<Integer>>() {}));
+      assertEquals(0, groupPosts.get());
+      assertEquals(2, queries.size());
+      assertTrue(queries.stream().allMatch(query -> query.contains("page_size:100)")));
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
   void rateLimitedRequestIsSentAgainAfterRetryAfter() throws Exception {
     AtomicInteger calls = new AtomicInteger();
     List<Long> pauses = new java.util.ArrayList<>();

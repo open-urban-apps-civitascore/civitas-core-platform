@@ -91,7 +91,6 @@ final class SupersetResourceClient {
   private Sleeper sleeper = Thread::sleep;
 
   private static final int PAGE_SIZE = 100;
-  private static final int RELATED_PAGE_SIZE = 1000;
 
   private static final String CORE_GROUP_DESCRIPTION_PREFIX = "Managed by CIVITAS CORE; group id=";
 
@@ -823,20 +822,23 @@ final class SupersetResourceClient {
 
   /**
    * The Subjects of all CORE-managed groups, by group name. Only a Subject whose description is the
-   * CORE marker counts, so a user or a hand-made group with a similar name is never used.
+   * CORE marker counts, so a user or a hand-made group with a similar name is never used. Superset
+   * caps the page size of this endpoint, so the pages are read until {@code count} is reached.
    */
   private Map<String, List<Integer>> readCoreGroupSubjects() {
     Map<String, List<Integer>> byGroupName = new LinkedHashMap<>();
+    int read = 0;
     for (int page = 0; ; page++) {
       Response response = null;
       try {
         response =
             getJson(
                 "/api/v1/dashboard/related/editors",
-                Map.of(
-                    "q", "(filter:core-,page:" + page + ",page_size:" + RELATED_PAGE_SIZE + ")"));
+                Map.of("q", "(filter:core-,page:" + page + ",page_size:" + PAGE_SIZE + ")"));
         checkStatus(response, "resolve dashboard editor groups");
-        JsonNode results = readTree(response).path("result");
+        JsonNode body = readTree(response);
+        JsonNode results = body.path("result");
+        read += results.size();
         for (JsonNode result : results) {
           String description = result.path("extra").path("secondary_label").asText();
           if (result.path("value").canConvertToInt()
@@ -848,7 +850,7 @@ final class SupersetResourceClient {
                 .add(result.path("value").asInt());
           }
         }
-        if (results.size() < RELATED_PAGE_SIZE) {
+        if (results.isEmpty() || read >= body.path("count").asInt(0)) {
           return byGroupName;
         }
       } finally {
