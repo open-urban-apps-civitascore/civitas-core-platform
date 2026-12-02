@@ -306,3 +306,34 @@ test_table_comments_filter_is_true_in_allow_all_mode if {
 		with input as _listing_request("system", "table_comments")
 		with input.action.resource.table.schemaName as "metadata"
 }
+
+# =============================================================================
+# ALLOW-ALL LISTINGS AND GEODATA DATASET TABLES (review finding F-09)
+# =============================================================================
+
+test_allow_all_shows_all_geodata_listings if {
+	every table in {"schemata", "tables", "columns"} {
+		row_filters.result == [{"expression": "true"}] with data.backends.trino as _allow_all_data
+			with input as _listing_request("geodata", table)
+	}
+}
+
+# The column listing uses the same filter as the table listing.
+test_dataset_reader_column_listing_shows_only_the_schema_of_the_dataset if {
+	every catalog in {"geodata", "sensordata"} {
+		result := row_filters.result with data.backends.trino as _enforced_data
+			with http.send as mock_send_dataset_reader
+			with data.config as mock_http.mock_config
+			with input as _listing_request(catalog, "columns")
+		result == [{"expression": concat("", ["table_catalog = '", catalog, "' AND table_schema IN ('", _dataset_schema, "')"])}]
+	}
+}
+
+# A reader of a PostGIS Dataset gets no row filter: trino.rego already decides on the whole table.
+test_geodata_dataset_table_has_no_row_filter_for_reader if {
+	row_filters.result == [] with data.backends.trino as _enforced_data
+		with http.send as mock_send_dataset_read
+		with data.config as mock_http.mock_config
+		with input as dataset_table_request("u1")
+		with input.action.resource.table.catalogName as "geodata"
+}

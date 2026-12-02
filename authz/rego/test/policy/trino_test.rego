@@ -729,3 +729,203 @@ test_metadata_allowed_when_dataset_not_available if {
 		}
 	}
 }
+
+# =============================================================================
+# RULES WITHOUT A TEST BEFORE (review finding F-09)
+# =============================================================================
+
+_user_input(user, op, resource) := {
+	"context": {"identity": {"user": user}},
+	"action": {"operation": op, "resource": resource},
+}
+
+_table(catalog, schema, table) := {"table": {"catalogName": catalog, "schemaName": schema, "tableName": table}}
+
+test_filter_catalogs_allowed_when_authenticated if {
+	trino.allow with data.backends.trino as _enforced_data
+		with http.send as mock_send_no_permissions
+		with data.config as mock_http.mock_config
+		with input as _user_input("u1", "FilterCatalogs", {"catalog": {"name": "geodata"}})
+}
+
+test_filter_catalogs_denied_when_unresolvable_identity if {
+	not trino.allow with data.backends.trino as _enforced_data
+		with http.send as mock_send_unresolvable_target
+		with data.config as mock_http.mock_config
+		with input as _user_input("u1", "FilterCatalogs", {"catalog": {"name": "geodata"}})
+}
+
+# The system catalog is open to an authenticated user only for the table comments.
+test_access_system_catalog_allowed_when_authenticated if {
+	trino.allow with data.backends.trino as _enforced_data
+		with http.send as mock_send_no_permissions
+		with data.config as mock_http.mock_config
+		with input as _user_input("u1", "AccessCatalog", {"catalog": {"name": "system"}})
+}
+
+test_access_catalog_denied_for_other_catalog_or_without_identity if {
+	not trino.allow with data.backends.trino as _enforced_data
+		with http.send as mock_send_no_permissions
+		with data.config as mock_http.mock_config
+		with input as _user_input("u1", "AccessCatalog", {"catalog": {"name": "postgresql"}})
+	not trino.allow with data.backends.trino as _enforced_data
+		with http.send as mock_send_unresolvable_target
+		with data.config as mock_http.mock_config
+		with input as _user_input("u1", "AccessCatalog", {"catalog": {"name": "system"}})
+}
+
+test_table_comments_allowed_when_authenticated if {
+	every op in {"FilterColumns", "FilterTables", "SelectFromColumns", "ShowColumns", "ShowTables"} {
+		trino.allow with data.backends.trino as _enforced_data
+			with http.send as mock_send_no_permissions
+			with data.config as mock_http.mock_config
+			with input as _user_input("u1", op, _table("system", "metadata", "table_comments"))
+	}
+}
+
+test_other_system_tables_denied_when_authenticated if {
+	every resource in [
+		_table("system", "runtime", "queries"),
+		_table("system", "metadata", "catalogs"),
+		_table("system", "jdbc", "tables"),
+	] {
+		not trino.allow with data.backends.trino as _enforced_data
+			with http.send as mock_send_no_permissions
+			with data.config as mock_http.mock_config
+			with input as _user_input("u1", "SelectFromColumns", resource)
+	}
+}
+
+test_table_comments_denied_without_identity if {
+	not trino.allow with data.backends.trino as _enforced_data
+		with http.send as mock_send_unresolvable_target
+		with data.config as mock_http.mock_config
+		with input as _user_input("u1", "SelectFromColumns", _table("system", "metadata", "table_comments"))
+}
+
+test_geodata_information_schema_allowed_when_authenticated if {
+	every op in {"FilterColumns", "FilterTables", "SelectFromColumns", "ShowColumns", "ShowTables"} {
+		every table in {"schemata", "tables", "columns"} {
+			trino.allow with data.backends.trino as _enforced_data
+				with http.send as mock_send_no_permissions
+				with data.config as mock_http.mock_config
+				with input as _user_input("u1", op, _table("geodata", "information_schema", table))
+		}
+	}
+}
+
+test_information_schema_denied_for_other_tables_catalogs_or_without_identity if {
+	every resource in [
+		_table("geodata", "information_schema", "views"),
+		_table("sensordata", "information_schema", "views"),
+		_table("postgresql", "information_schema", "tables"),
+	] {
+		not trino.allow with data.backends.trino as _enforced_data
+			with http.send as mock_send_no_permissions
+			with data.config as mock_http.mock_config
+			with input as _user_input("u1", "SelectFromColumns", resource)
+	}
+	every catalog in {"geodata", "sensordata"} {
+		not trino.allow with data.backends.trino as _enforced_data
+			with http.send as mock_send_unresolvable_target
+			with data.config as mock_http.mock_config
+			with input as _user_input("u1", "SelectFromColumns", _table(catalog, "information_schema", "schemata"))
+	}
+}
+
+test_frost_information_schema_select_allowed_when_authenticated if {
+	every table in {"schemata", "tables", "columns"} {
+		trino.allow with data.backends.trino as _enforced_data
+			with http.send as mock_send_no_permissions
+			with data.config as mock_http.mock_config
+			with input as _user_input("u1", "SelectFromColumns", _table("sensordata", "information_schema", table))
+	}
+}
+
+test_filter_schemas_allowed_for_frost_reader if {
+	trino.allow with data.backends.trino as _enforced_data
+		with http.send as mock_send_dataset_read
+		with data.config as mock_http.mock_config
+		with input as _user_input("u1", "FilterSchemas", {"schema": {"catalogName": "sensordata", "schemaName": _digit_first_schema}})
+}
+
+test_filter_schemas_denied_for_frost_user_without_right if {
+	not trino.allow with data.backends.trino as _enforced_data
+		with http.send as mock_send_no_permissions
+		with data.config as mock_http.mock_config
+		with input as _user_input("u1", "FilterSchemas", {"schema": {"catalogName": "sensordata", "schemaName": _digit_first_schema}})
+}
+
+test_open_data_filter_schemas_allowed_without_identity if {
+	every catalog in {"geodata", "sensordata"} {
+		trino.allow with data.backends.trino as _enforced_data
+			with http.send as mock_send_open_dataset_attrs
+			with data.config as mock_http.mock_config
+			with input as {"action": {"operation": "FilterSchemas", "resource": {"schema": {"catalogName": catalog, "schemaName": _digit_first_schema}}}}
+	}
+}
+
+test_open_data_filter_schemas_denied_when_closed_unavailable_or_other_catalog if {
+	every catalog in {"geodata", "sensordata"} {
+		not trino.allow with data.backends.trino as _enforced_data
+			with http.send as mock_send_closed_dataset_attrs
+			with data.config as mock_http.mock_config
+			with input as {"action": {"operation": "FilterSchemas", "resource": {"schema": {"catalogName": catalog, "schemaName": _digit_first_schema}}}}
+		not trino.allow with data.backends.trino as _enforced_data
+			with http.send as mock_send_open_unavailable_dataset_attrs
+			with data.config as mock_http.mock_config
+			with input as {"action": {"operation": "FilterSchemas", "resource": {"schema": {"catalogName": catalog, "schemaName": _digit_first_schema}}}}
+	}
+	not trino.allow with data.backends.trino as _enforced_data
+		with http.send as mock_send_open_dataset_attrs
+		with data.config as mock_http.mock_config
+		with input as {"action": {"operation": "FilterSchemas", "resource": {"schema": {"catalogName": "postgresql", "schemaName": _digit_first_schema}}}}
+}
+
+test_open_data_frost_table_allowed_without_identity if {
+	every op in {"FilterColumns", "FilterTables", "SelectFromColumns", "ShowColumns", "ShowCreateTable", "ShowTables"} {
+		trino.allow with data.backends.trino as _enforced_data
+			with http.send as mock_send_open_dataset_attrs
+			with data.config as mock_http.mock_config
+			with input as {"action": {"operation": op, "resource": _table("sensordata", _digit_first_schema, "observations_scoped")}}
+	}
+}
+
+test_open_data_frost_table_denied_when_closed if {
+	not trino.allow with data.backends.trino as _enforced_data
+		with http.send as mock_send_closed_dataset_attrs
+		with data.config as mock_http.mock_config
+		with input as {"action": {"operation": "SelectFromColumns", "resource": _table("sensordata", _digit_first_schema, "observations_scoped")}}
+}
+
+# Write operations and the PostgreSQL pass-through function (system.query) are never allowed:
+# not to a tenant-wide reader, not to Superset's service account, not to the local-admin identity.
+_write_requests := [
+	{"operation": "ExecuteTableFunction", "resource": {"function": {"catalogName": "geodata", "schemaName": "system", "functionName": "query"}}},
+	{"operation": "CreateTable", "resource": _table("geodata", _digit_first_schema, "neu")},
+	{"operation": "InsertIntoTable", "resource": _table("geodata", _digit_first_schema, "baeume")},
+	{"operation": "CreateView", "resource": _table("geodata", _digit_first_schema, "neu")},
+	{"operation": "CreateTable", "resource": _table("sensordata", _digit_first_schema, "neu")},
+	{"operation": "InsertIntoTable", "resource": _table("sensordata", _digit_first_schema, "observations_scoped")},
+	{"operation": "SetSystemSessionProperty", "resource": {"systemSessionProperty": {"name": "query_max_memory"}}},
+]
+
+test_write_operations_denied_for_tenant_reader if {
+	every request in _write_requests {
+		not trino.allow with data.backends.trino as _enforced_data
+			with http.send as mock_send_tenant_read
+			with data.config as mock_http.mock_config
+			with input as {"context": {"identity": {"user": "u1"}}, "action": request}
+	}
+}
+
+test_write_operations_denied_for_service_identities if {
+	every user in {"superset_trino", "civitas-config-adapter"} {
+		every request in _write_requests {
+			not trino.allow with data.backends.trino as _enforced_data
+				with http.send as mock_send_draft_dataset_attrs
+				with data.config as mock_http.mock_config
+				with input as {"context": {"identity": {"user": user}}, "action": request}
+		}
+	}
+}

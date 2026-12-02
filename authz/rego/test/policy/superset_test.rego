@@ -600,3 +600,106 @@ test_dashboard_without_core_release_state_is_not_public if {
 		with data.config as mock_http.mock_config
 		with input as {"externalDashboardId": "7", "published": true}
 }
+
+# =============================================================================
+# SCHEMA PERMISSIONS AND GROUPS (review finding F-09)
+# =============================================================================
+
+_dataset_attributes(schema_name) := {"status_code": 200, "body": {"poolId": "pool-1", "openDataAccess": false, "available": true, "schemaName": schema_name}}
+
+mock_send_schema_tenant_reader(req) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_PAYLOAD_READ"], "TENANT", "tenant-1")} if {
+	contains(req.url, "user-context")
+}
+
+mock_send_schema_tenant_reader(req) := {"status_code": 200, "body": [
+	{"datasetId": "ds-1", "schemaName": "baeume_1a2b3c4d"},
+	{"datasetId": "ds-2", "schemaName": "verkehr_5e6f7a8b"},
+	{"datasetId": "ds-3", "schemaName": "x') OR (1=1"},
+]} if {
+	endswith(req.url, "/schemas")
+}
+
+mock_send_schema_dataset_reader(req) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_PAYLOAD_READ"], "DATASET", "ds-1")} if {
+	contains(req.url, "user-context")
+}
+
+mock_send_schema_dataset_reader(req) := _dataset_attributes("baeume_1a2b3c4d") if {
+	endswith(req.url, "/dataset-pool/ds-1")
+}
+
+mock_send_schema_pool_reader(req) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_PAYLOAD_READ"], "DATAPOOL", "pool-1")} if {
+	contains(req.url, "user-context")
+}
+
+mock_send_schema_pool_reader(req) := {"status_code": 200, "body": {"datasetIds": ["ds-1", "ds-2"]}} if {
+	endswith(req.url, "/dataset-pool/datasets")
+}
+
+mock_send_schema_pool_reader(req) := _dataset_attributes("baeume_1a2b3c4d") if {
+	endswith(req.url, "/dataset-pool/ds-1")
+}
+
+mock_send_schema_pool_reader(req) := _dataset_attributes("verkehr_5e6f7a8b") if {
+	endswith(req.url, "/dataset-pool/ds-2")
+}
+
+mock_send_schema_no_permissions(req) := {"status_code": 200, "body": mock_http.user_no_permissions} if {
+	contains(req.url, "user-context")
+}
+
+mock_send_schema_no_permissions(req) := mock_send_schema_tenant_reader(req) if {
+	endswith(req.url, "/schemas")
+}
+
+# A tenant-wide reader gets every Dataset schema; a name outside the static-name alphabet is dropped.
+test_allowed_geodata_schemas_tenant_reader_gets_all_valid_schemas if {
+	superset.allowed_geodata_schemas == {"baeume_1a2b3c4d", "verkehr_5e6f7a8b"} with data.backends.superset as _enforced_data
+		with http.send as mock_send_schema_tenant_reader
+		with data.config as mock_http.mock_config
+		with input as {"user": "u1"}
+}
+
+test_allowed_geodata_schemas_dataset_reader_gets_own_schema_only if {
+	superset.allowed_geodata_schemas == {"baeume_1a2b3c4d"} with data.backends.superset as _enforced_data
+		with http.send as mock_send_schema_dataset_reader
+		with data.config as mock_http.mock_config
+		with input as {"user": "u1"}
+}
+
+test_allowed_geodata_schemas_pool_reader_gets_pool_schemas if {
+	superset.allowed_geodata_schemas == {"baeume_1a2b3c4d", "verkehr_5e6f7a8b"} with data.backends.superset as _enforced_data
+		with http.send as mock_send_schema_pool_reader
+		with data.config as mock_http.mock_config
+		with input as {"user": "u1"}
+}
+
+test_allowed_geodata_schemas_empty_without_right if {
+	superset.allowed_geodata_schemas == set() with data.backends.superset as _enforced_data
+		with http.send as mock_send_schema_no_permissions
+		with data.config as mock_http.mock_config
+		with input as {"user": "u1"}
+}
+
+mock_send_groups(_) := {"status_code": 200, "body": {
+	"userId": "u1",
+	"externalId": "u1",
+	"groups": [
+		{"id": "group-1", "name": "Stadtplanung", "assignments": []},
+		{"id": null, "name": "Ohne Id", "assignments": []},
+		{"id": "group-3", "name": null, "assignments": []},
+	],
+}}
+
+test_user_groups_returns_id_and_name_of_complete_groups if {
+	superset.user_groups == {"groups": [{"id": "group-1", "name": "Stadtplanung"}]} with http.send as mock_send_groups
+		with data.config as mock_http.mock_config
+		with input as {"user": "u1"}
+}
+
+test_user_groups_undefined_for_unknown_user if {
+	not superset.user_groups with http.send as mock_send_unresolvable
+		with data.config as mock_http.mock_config
+		with input as {"user": "u1"}
+}
+
+mock_send_unresolvable(_) := {"status_code": 404, "body": {}}
