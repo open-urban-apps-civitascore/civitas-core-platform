@@ -135,6 +135,11 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
   @Override
   protected void doInitialize(AdapterConfig config) {
     baseUrl = requireProperty("url").replaceAll("/+$", "");
+    if (!baseUrl.startsWith("https://")) {
+      log.warn(
+          "superset.url {} does not use https; the service account password is sent without TLS",
+          Encode.forJava(baseUrl));
+    }
     serviceUsername = requireProperty("service.username");
     servicePassword = requireProperty("service.password");
     trinoDatabaseConfig =

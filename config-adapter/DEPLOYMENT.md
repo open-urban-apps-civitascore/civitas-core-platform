@@ -224,11 +224,11 @@ The PostGIS extension must already be installed in the target database; the adap
 
 | Property | Env var | Purpose |
 |---|---|---|
-| `superset.url` | `SUPERSET_URL` | Superset REST API base URL. Required. |
+| `superset.url` | `SUPERSET_URL` | Superset REST API base URL. Required, no default. Use `https`; with `http` the adapter logs a warning at startup, because it sends the service account password to this URL. |
 | `superset.service.username` | `SUPERSET_SERVICE_USERNAME` | Local Superset service account for adapter API calls. Required. |
 | `superset.service.password` | `SUPERSET_SERVICE_PASSWORD` | Password for that account; supply from a secret. Required. |
 | `superset.trino.database-name` | `SUPERSET_TRINO_DATABASE_NAME` | Connection name managed by CORE, normally `CORE`. |
-| `superset.trino.url` | `SUPERSET_TRINO_URL` | Internal Trino URL used to create or reconcile that connection. Required. Its scheme must be the same as `superset.trino.http-scheme`; it has no path. Default `https://localhost:8443`. |
+| `superset.trino.url` | `SUPERSET_TRINO_URL` | Internal Trino URL used to create or reconcile that connection. Required, no default. Its scheme must be the same as `superset.trino.http-scheme`; it has no path. |
 | `superset.trino.username` | `SUPERSET_TRINO_USERNAME` | Trino service identity stored in the Superset connection. Required. |
 | `superset.trino.password` | `SUPERSET_TRINO_PASSWORD` | Trino service password; supply from a secret. |
 | `superset.trino.catalog` | `SUPERSET_TRINO_CATALOG` | Default catalog of the connection, normally `geodata`. The connection allows only this one catalog. PostGIS datasets use `geodata`. FROST datasets use the connection catalog; their SQL names the catalog `sensordata` in full. |
