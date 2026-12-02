@@ -4,11 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.authz.repository.data.DashboardRepository;
-import de.civitascore.authz.repository.model.dto.DashboardDatasetBatchItem;
 import de.civitascore.authz.repository.model.dto.DashboardDatasetResponse;
 import de.civitascore.portal.model.entity.Dashboard;
 import de.civitascore.portal.model.entity.DataSet;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -81,38 +79,6 @@ class DashboardDatasetServiceTest {
 
       assertThat(result).isPresent();
       assertThat(result.get().isReleased()).isTrue();
-    }
-  }
-
-  @Nested
-  @DisplayName("getDashboardDatasets (batch)")
-  class GetDashboardDatasets {
-
-    @Test
-    @DisplayName("returns one item per resolvable external id")
-    void mixOfKnownAndUnknown_returnsOnlyKnown() {
-      UUID otherDatasetId = UUID.randomUUID();
-      when(dashboardRepository.findByExternalDashboardIdIn(List.of("42", "43", "99")))
-          .thenReturn(List.of(dashboardFor("42", DATASET_ID), dashboardFor("43", otherDatasetId)));
-
-      List<DashboardDatasetBatchItem> result =
-          dashboardDatasetService.getDashboardDatasets(List.of("42", "43", "99"));
-
-      assertThat(result)
-          .hasSize(2)
-          .extracting(DashboardDatasetBatchItem::getExternalDashboardId)
-          .containsExactlyInAnyOrder("42", "43");
-    }
-
-    @Test
-    @DisplayName("returns an empty list when none of the requested ids resolve")
-    void noneResolve_returnsEmptyList() {
-      when(dashboardRepository.findByExternalDashboardIdIn(List.of("99"))).thenReturn(List.of());
-
-      List<DashboardDatasetBatchItem> result =
-          dashboardDatasetService.getDashboardDatasets(List.of("99"));
-
-      assertThat(result).isEmpty();
     }
   }
 }

@@ -5,6 +5,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -100,5 +101,13 @@ class DatasetLookupControllerTest {
     mockMvc.perform(get("/api/v1/dashboard-dataset/abc")).andExpect(status().isBadRequest());
 
     verify(dashboardDatasetService, never()).getDashboardDataset(any());
+  }
+
+  @Test
+  void postDashboardDatasetBatch_endpointRemoved_isNotServed() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/v1/dashboard-dataset/batch").contentType("application/json").content("{}"))
+        .andExpect(status().isMethodNotAllowed());
   }
 }

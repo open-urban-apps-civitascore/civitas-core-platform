@@ -1,7 +1,6 @@
 package de.civitascore.authz.repository.data;
 
 import de.civitascore.portal.model.entity.Dashboard;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -20,6 +19,4 @@ import org.springframework.stereotype.Repository;
 public interface DashboardRepository extends JpaRepository<Dashboard, UUID> {
 
   Optional<Dashboard> findByExternalDashboardId(String externalDashboardId);
-
-  List<Dashboard> findByExternalDashboardIdIn(List<String> externalDashboardIds);
 }

@@ -1,10 +1,7 @@
 package de.civitascore.authz.repository.service;
 
 import de.civitascore.authz.repository.data.DashboardRepository;
-import de.civitascore.authz.repository.model.dto.DashboardDatasetBatchItem;
 import de.civitascore.authz.repository.model.dto.DashboardDatasetResponse;
-import de.civitascore.portal.model.entity.Dashboard;
-import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,28 +39,5 @@ public class DashboardDatasetService {
                 .civitasDatasetId(dashboard.getDataSet().getId())
                 .released(dashboard.isReleased())
                 .build());
-  }
-
-  /**
-   * Batch variant of {@link #getDashboardDataset(String)} — one query for every id in {@code
-   * externalDashboardIds}, rather than one round-trip per dashboard. Ids with no matching dashboard
-   * are simply absent from the result, in the same spirit as the single lookup's 404.
-   *
-   * @param externalDashboardIds the rendering engine's own dashboard ids
-   * @return one entry per externalDashboardId that resolved to a known dashboard
-   */
-  @Transactional(readOnly = true)
-  public List<DashboardDatasetBatchItem> getDashboardDatasets(List<String> externalDashboardIds) {
-    return dashboardRepository.findByExternalDashboardIdIn(externalDashboardIds).stream()
-        .map(DashboardDatasetService::toBatchItem)
-        .toList();
-  }
-
-  private static DashboardDatasetBatchItem toBatchItem(Dashboard dashboard) {
-    return DashboardDatasetBatchItem.builder()
-        .externalDashboardId(dashboard.getExternalDashboardId())
-        .civitasDatasetId(dashboard.getDataSet().getId())
-        .released(dashboard.isReleased())
-        .build();
   }
 }
