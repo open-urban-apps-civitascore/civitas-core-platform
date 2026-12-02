@@ -546,7 +546,7 @@ class CoreSchemaValidatorTest {
         "urn:core:platform:civitas:dashboard:common:29d58c4c-50a7-8477-b001-ba6abdcc0164:1.0.0";
 
     @Test
-    @DisplayName("A current Dashboard without the release flag is accepted")
+    @DisplayName("A Dashboard without the release flag is accepted (not published)")
     void dashboardWithoutReleaseFlagIsAccepted() {
         assertThat(validate(ArtifactKind.DASHBOARD, """
             {
@@ -586,8 +586,8 @@ class CoreSchemaValidatorTest {
     }
 
     @Test
-    @DisplayName("A Dashboard version stored with the deprecated release flag stays valid")
-    void legacyDashboardWithReleaseFlagIsAccepted() {
+    @DisplayName("A Dashboard with the release flag is accepted")
+    void dashboardWithReleaseFlagIsAccepted() {
         assertThat(validate(ArtifactKind.DASHBOARD, """
             {
               "$schema": "https://civitasconnect.digital/core/dashboard/v1",
