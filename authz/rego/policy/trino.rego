@@ -18,12 +18,11 @@
 # Superset path. Service principals (trusted_impersonators, local_admin_user) are fixed names that
 # are never UUID-shaped, so a human can never present one (see is_service_principal_name).
 #
-# EMPIRICAL VALIDATION NEEDED: the resource shapes below (e.g.
-# action.resource.table.schemaName) reflect the standard Trino OPA
-# access-control plugin contract, but have not been confirmed against a live
-# Trino instance. start-trino.sh already sets opa.log-requests=true —
-# check civitas-opa's own logs for the raw request body on a real query and
-# adjust the resource.* paths below if they don't match.
+# The resource shapes below (e.g. action.resource.table.schemaName) follow the Trino OPA
+# access-control plugin contract. They worked against a live Trino in a local test of the full
+# stack on 2026-12-01 (dashboards with PostGIS and FROST data, real users). An automatic e2e
+# proof is open: https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/-/issues/2780
+# start-trino.sh sets opa.log-requests=true, so civitas-opa's logs show the raw request body.
 #
 # ALLOW-ALL MODE: as with superset.rego, access is additionally gated on which
 # backend data is mounted at data.backends.trino (see generate-allowall.sh and
