@@ -59,7 +59,10 @@ dashboard rename in an update run is not compensated; the next sync reconciles i
 - **Authentication.** The handler logs in with `superset.service.username` and `superset.service.password` on the
   first command. Every request that gets HTTP 401 (an expired session) logs in again and is sent once more.
 - **Rate limit.** Superset limits the requests per client address. A request that gets HTTP 429 waits for
-  `Retry-After` (or a growing pause of 0.5 s to 30 s without it) and is sent again, up to 6 times.
+  `Retry-After` (or a growing pause of 0.5 s to 30 s without it) and is sent again, up to 6 times. All
+  pauses of one saga step, over all its attempts, take at most 60 s. Then the step fails with HTTP 429,
+  which is retryable. The step runs in the poll thread of the saga trigger consumer, so this limit keeps
+  one step short (see `../DEPLOYMENT.md`, section 1.2).
 - **Retries.** HTTP 5xx, 401 and 429 answers and network errors return a retryable failure; the saga retries
   the step. Other 4xx answers fail the step at once. A compensation is never retried.
 - **Group caches** hold the Subjects of all CORE groups only for the duration of one command. One request

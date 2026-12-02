@@ -760,6 +760,51 @@ class SupersetResourceClientTest {
   }
 
   @Test
+  void withRateLimitRetry_whenStepBudgetIsUsedUp_failsWithRetryableStatus() throws Exception {
+    AtomicInteger calls = new AtomicInteger();
+    List<Long> pauses = new CopyOnWriteArrayList<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/dashboard/",
+        exchange -> {
+          calls.incrementAndGet();
+          exchange.getResponseHeaders().set("Retry-After", "30");
+          exchange.sendResponseHeaders(429, -1);
+          exchange.close();
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+      resources.setSleeper(pauses::add);
+      String uuid = "94da2a04-f1c9-4cdf-903f-9458f3507917";
+
+      resources.startRateLimitBudget("message-1");
+      SagaApiException first =
+          assertThrows(SagaApiException.class, () -> resources.findDashboardByUuid(uuid));
+      assertEquals(429, first.statusCode());
+      assertEquals(List.of(30_000L, 30_000L), pauses);
+      assertEquals(3, calls.get());
+
+      // A new attempt of the same step has no wait time left.
+      resources.startRateLimitBudget("message-1");
+      assertThrows(SagaApiException.class, () -> resources.findDashboardByUuid(uuid));
+      assertEquals(2, pauses.size());
+
+      // The next step gets a new budget.
+      resources.startRateLimitBudget("message-2");
+      assertThrows(SagaApiException.class, () -> resources.findDashboardByUuid(uuid));
+      assertEquals(4, pauses.size());
+      assertTrue(SupersetSagaHandler.isTransient(first));
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
   void rateLimitPauseGrowsWithoutRetryAfterAndHasALimit() {
     for (int retry = 0; retry < SupersetResourceClient.MAX_RATE_LIMIT_RETRIES; retry++) {
       long base = Math.min(500L << retry, 30_000L);

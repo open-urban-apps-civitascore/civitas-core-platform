@@ -37,6 +37,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import org.owasp.encoder.Encode;
@@ -88,7 +89,12 @@ final class SupersetResourceClient {
   static final int MAX_RATE_LIMIT_RETRIES = 6;
   private static final long RATE_LIMIT_BASE_DELAY_MS = 500;
   private static final long RATE_LIMIT_MAX_DELAY_MS = 30_000;
+  // The saga step runs in the Kafka poll thread, so all rate-limit pauses of one step (all its
+  // attempts together) have a limit. Then the step fails with a retryable error.
+  static final long RATE_LIMIT_BUDGET_MS = 60_000;
   private Sleeper sleeper = Thread::sleep;
+  private final AtomicLong rateLimitWaitedMs = new AtomicLong();
+  private String rateLimitBudgetKey;
 
   private static final int PAGE_SIZE = 100;
 
@@ -202,6 +208,17 @@ final class SupersetResourceClient {
   synchronized void clearCaches() {
     editorSubjectIdsByGroupSet.clear();
     coreGroupSubjects = null;
+  }
+
+  /**
+   * Starts the rate-limit budget of a saga step. The attempts of one step send the same command
+   * message id and share one budget; a new message id gets a new budget.
+   */
+  synchronized void startRateLimitBudget(String commandMessageId) {
+    if (!Objects.equals(commandMessageId, rateLimitBudgetKey)) {
+      rateLimitBudgetKey = commandMessageId;
+      rateLimitWaitedMs.set(0);
+    }
   }
 
   /** For tests: replaces the pause between rate-limited requests. */
@@ -1432,13 +1449,19 @@ final class SupersetResourceClient {
   /**
    * Sends a request and sends it again after a 429, up to {@link #MAX_RATE_LIMIT_RETRIES} times.
    * The pause is the {@code Retry-After} of the response, or a growing pause with jitter without
-   * it, at most {@link #RATE_LIMIT_MAX_DELAY_MS}.
+   * it, at most {@link #RATE_LIMIT_MAX_DELAY_MS}. When the pause would use up more than {@link
+   * #RATE_LIMIT_BUDGET_MS} in this step, the request fails with HTTP 429, which is retryable.
    */
   private Response withRateLimitRetry(ResponseSupplier request) {
     Response response = request.get();
     for (int retry = 0; retry < MAX_RATE_LIMIT_RETRIES && response.getStatus() == 429; retry++) {
       long delayMs = rateLimitDelayMs(response.getHeaderString("Retry-After"), retry);
       closeQuietly(response);
+      if (rateLimitWaitedMs.addAndGet(delayMs) > RATE_LIMIT_BUDGET_MS) {
+        rateLimitWaitedMs.addAndGet(-delayMs);
+        throw new SagaApiException(
+            "Superset rate limit: the wait time of this step is used up", 429);
+      }
       LOG.info("Superset rate limit reached, retrying in {} ms", delayMs);
       try {
         sleeper.sleep(delayMs);

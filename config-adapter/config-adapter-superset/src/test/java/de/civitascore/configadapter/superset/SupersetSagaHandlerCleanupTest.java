@@ -88,6 +88,15 @@ class SupersetSagaHandlerCleanupTest {
   }
 
   @Test
+  void doHandle_withCommand_startsTheRateLimitBudgetOfTheStep() {
+    when(client.findPostgisDatasetsByCivitasId(DATASET_ID)).thenReturn(Map.of("measurements", 11));
+
+    handler.doHandle(register(Map.of()));
+
+    verify(client).startRateLimitBudget("msg-1");
+  }
+
+  @Test
   void register_rejectsADeletedDashboardIdThatIsNotANumber() {
     when(client.findPostgisDatasetsByCivitasId(DATASET_ID)).thenReturn(Map.of("measurements", 11));
 

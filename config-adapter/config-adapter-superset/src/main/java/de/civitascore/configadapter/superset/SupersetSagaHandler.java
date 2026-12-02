@@ -177,6 +177,7 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
     ensureAuthenticated();
     // Superset group subjects are only cached within one command; see clearCaches().
     resourceClient.clearCaches();
+    resourceClient.startRateLimitBudget(command.messageId());
     boolean compensation = COMPENSATE_TYPE.equals(command.type());
     return switch (command.operation()) {
       case "REGISTER_DATASET" -> register(command);

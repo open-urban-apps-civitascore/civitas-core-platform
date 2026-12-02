@@ -48,6 +48,15 @@ final class FlowableInfrastructureFactory {
   private static final String DEFAULT_KAFKA_GROUP_ID = "config-adapter-flowable-group";
   private static final int HIKARI_MAX_POOL_SIZE = 5;
 
+  /**
+   * The synchronous part of a saga runs in the poll thread of the trigger consumer, and one saga
+   * can take minutes (for example rate-limited Superset calls). One trigger per poll and a long
+   * poll interval keep a slow saga from removing the consumer from its group.
+   */
+  static final int TRIGGER_MAX_POLL_RECORDS = 1;
+
+  static final int TRIGGER_MAX_POLL_INTERVAL_MS = 600_000;
+
   private FlowableInfrastructureFactory() {}
 
   /**
@@ -75,6 +84,11 @@ final class FlowableInfrastructureFactory {
 
   /** Creates a Kafka consumer for saga trigger events. */
   static KafkaConsumer<String, byte[]> createKafkaConsumer(AdapterConfig config) {
+    return new KafkaConsumer<>(triggerConsumerProperties(config));
+  }
+
+  /** The settings of the saga trigger consumer. */
+  static Properties triggerConsumerProperties(AdapterConfig config) {
     Properties props = new Properties();
     props.put(
         ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
@@ -87,7 +101,9 @@ final class FlowableInfrastructureFactory {
         ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class.getName());
     props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
     props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
-    return new KafkaConsumer<>(props);
+    props.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, TRIGGER_MAX_POLL_RECORDS);
+    props.put(ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG, TRIGGER_MAX_POLL_INTERVAL_MS);
+    return props;
   }
 
   /** Creates a Kafka producer for saga result publishing. */

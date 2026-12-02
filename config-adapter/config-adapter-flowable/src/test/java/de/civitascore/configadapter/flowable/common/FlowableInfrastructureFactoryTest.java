@@ -9,6 +9,7 @@
  */
 package de.civitascore.configadapter.flowable.common;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -18,6 +19,8 @@ import static org.mockito.Mockito.when;
 
 import de.civitascore.configadapter.configuration.AdapterConfig;
 import java.util.Map;
+import java.util.Properties;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.junit.jupiter.api.Test;
 
 class FlowableInfrastructureFactoryTest {
@@ -73,6 +76,15 @@ class FlowableInfrastructureFactoryTest {
     var consumer = FlowableInfrastructureFactory.createKafkaConsumer(config);
     assertNotNull(consumer);
     consumer.close();
+  }
+
+  @Test
+  void triggerConsumerProperties_withDefaults_allowsASlowSagaPerPoll() {
+    Properties props = FlowableInfrastructureFactory.triggerConsumerProperties(mapConfig(Map.of()));
+
+    assertEquals(1, props.get(ConsumerConfig.MAX_POLL_RECORDS_CONFIG));
+    assertEquals(600_000, props.get(ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG));
+    assertEquals("false", props.get(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG));
   }
 
   @Test
