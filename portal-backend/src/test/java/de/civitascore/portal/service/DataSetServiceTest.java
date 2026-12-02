@@ -1885,7 +1885,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("UPDATE: a successful dashboard sync clears the pending dashboard deletions")
-    void updateClearsDeletedDashboardIds() {
+    void handleSagaCompleted_updateWithDashboardSync_clearsDeletedDashboardIds() {
       UUID id = UUID.randomUUID();
       DataSet ds = readyDataSet(id);
       ds.setDataSetStatus(DataSetStatus.AVAILABLE);
@@ -1900,7 +1900,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("UPDATE: a failed dashboard sync keeps the pending dashboard deletions")
-    void updateKeepsDeletedDashboardIdsWhenSyncFailed() {
+    void handleSagaCompleted_updateWithFailedDashboardSync_keepsDeletedDashboardIds() {
       UUID id = UUID.randomUUID();
       DataSet ds = readyDataSet(id);
       ds.setDataSetStatus(DataSetStatus.AVAILABLE);
@@ -1915,7 +1915,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("UPDATE: a failed dashboard sync marks the dashboard access for a retry")
-    void updateWithFailedDashboardSyncMarksAccessAfterTheWaitingSync() {
+    void handleSagaCompleted_updateWithFailedDashboardSync_marksAccessAfterTheWaitingSync() {
       UUID id = UUID.randomUUID();
       DataSet ds = readyDataSet(id);
       ds.setDataSetStatus(DataSetStatus.AVAILABLE);
@@ -1931,7 +1931,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("UPDATE: a successful dashboard sync sets no retry mark")
-    void updateWithSuccessfulDashboardSyncSetsNoMark() {
+    void handleSagaCompleted_updateWithDashboardSync_setsNoMark() {
       UUID id = UUID.randomUUID();
       DataSet ds = readyDataSet(id);
       ds.setDataSetStatus(DataSetStatus.AVAILABLE);
@@ -1999,7 +1999,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("Dashboard results bind only dashboards of the saga's own dataset")
-    void dashboardResultsBindOnlyOwnDashboards() {
+    void handleSagaCompleted_dashboardResults_bindOnlyOwnDashboards() {
       UUID id = UUID.randomUUID();
       DataSet ds = readyDataSet(id);
       ds.setDataSetStatus(DataSetStatus.AVAILABLE);
@@ -2581,7 +2581,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("DELETE with a failed dashboard step: keeps the dashboard ids for the cleanup")
-    void deleteWithFailedDashboardStepRecordsTheCleanup() {
+    void handleSagaCompleted_deleteWithFailedDashboardStep_recordsTheCleanup() {
       UUID id = UUID.randomUUID();
       DataSet ds = availableDataSet(id);
       ds.setPendingSagaType(PendingSagaType.DELETE);
@@ -2616,7 +2616,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("DELETE without a failed dashboard step: records no cleanup")
-    void deleteWithoutFailedDashboardStepRecordsNoCleanup() {
+    void handleSagaCompleted_deleteWithoutFailedDashboardStep_recordsNoCleanup() {
       UUID id = UUID.randomUUID();
       DataSet ds = availableDataSet(id);
       ds.setPendingSagaType(PendingSagaType.DELETE);
@@ -2633,7 +2633,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("DASHBOARD_SYNC: stores the dashboard ids and keeps the infrastructure fields")
-    void dashboardSyncStoresDashboardIdsOnly() {
+    void handleSagaCompleted_dashboardSync_storesOnlyTheDashboardIds() {
       UUID id = UUID.randomUUID();
       DataSet ds = availableDataSet(id);
       ds.setPendingSagaType(PendingSagaType.DASHBOARD_SYNC);
@@ -3003,7 +3003,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("UPDATE failure with dashboards: marks the dashboard access for a retry")
-    void updateFailureWithDashboardsMarksAccessAfterTheWaitingSync() {
+    void handleSagaFailed_updateWithDashboards_marksAccessAfterTheWaitingSync() {
       UUID id = UUID.randomUUID();
       DataSet ds = availableDataSet(id);
       ds.setPendingSagaType(PendingSagaType.UPDATE);
@@ -3019,7 +3019,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("UPDATE failure after a completed dashboard step: sets no retry mark")
-    void updateFailureWithoutDashboardsSetsNoMark() {
+    void handleSagaFailed_updateAfterCompletedDashboardStep_setsNoMark() {
       UUID id = UUID.randomUUID();
       DataSet ds = availableDataSet(id);
       ds.setPendingSagaType(PendingSagaType.UPDATE);
@@ -3033,7 +3033,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("UPDATE failure before the dashboard step: marks the dashboards as not synced")
-    void updateFailureBeforeTheDashboardStepMarksTheDashboards() {
+    void handleSagaFailed_updateBeforeTheDashboardStep_marksTheDashboards() {
       UUID id = UUID.randomUUID();
       DataSet ds = availableDataSet(id);
       ds.setPendingSagaType(PendingSagaType.UPDATE);
@@ -3050,7 +3050,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("DASHBOARD_SYNC failure: marks the dashboards and frees the dataset")
-    void dashboardSyncFailureMarksTheDashboards() {
+    void handleSagaFailed_dashboardSync_marksTheDashboardsAndFreesTheDataset() {
       UUID id = UUID.randomUUID();
       DataSet ds = availableDataSet(id);
       ds.setPendingSagaType(PendingSagaType.DASHBOARD_SYNC);
@@ -3070,7 +3070,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("CREATE failure: leaves the dashboards to the next release")
-    void createFailureDoesNotMarkTheDashboards() {
+    void handleSagaFailed_create_leavesTheDashboardsUnmarked() {
       UUID id = UUID.randomUUID();
       DataSet ds = availableDataSet(id);
       ds.setPendingSagaType(PendingSagaType.CREATE);
@@ -3172,7 +3172,7 @@ class DataSetServiceTest {
 
     @Test
     @DisplayName("create generates the static name and writes it into the Model Forge manifest")
-    void createGeneratesTheStaticName() {
+    void create_newDataSet_generatesTheStaticName() {
       DataSetInputDTO input = new DataSetInputDTO();
       input.setName("test-dataset");
 

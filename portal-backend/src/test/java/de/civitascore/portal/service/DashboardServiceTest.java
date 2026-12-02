@@ -77,7 +77,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void postConvertToEntityResolvesDataSet() {
+  void postConvertToEntity_existingDataSet_bindsTheDataSet() {
     DashboardInputDTO input = new DashboardInputDTO();
     input.setName("Traffic");
     input.setDataSetId(dataSetId);
@@ -89,7 +89,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void postConvertToEntityThrowsWhenDataSetMissing() {
+  void postConvertToEntity_dataSetMissing_throwsNotFound() {
     DashboardInputDTO input = new DashboardInputDTO();
     input.setName("Traffic");
     input.setDataSetId(dataSetId);
@@ -100,7 +100,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void findByIdAndDataSetThrowsOnMismatch() {
+  void findByIdAndDataSetOrThrow_otherDataSet_throwsNotFound() {
     UUID dashboardId = UUID.randomUUID();
     Dashboard dashboard = new Dashboard();
     dashboard.setId(dashboardId);
@@ -112,7 +112,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void findByIdAndDataSetReturnsWhenDataSetMatches() {
+  void findByIdAndDataSetOrThrow_sameDataSet_returnsTheDashboard() {
     UUID dashboardId = UUID.randomUUID();
     Dashboard dashboard = new Dashboard();
     dashboard.setId(dashboardId);
@@ -123,7 +123,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void findByIdAndDataSetThrowsWhenDashboardHasNoDataSet() {
+  void findByIdAndDataSetOrThrow_dashboardWithoutDataSet_throwsNotFound() {
     UUID dashboardId = UUID.randomUUID();
     Dashboard dashboard = new Dashboard();
     dashboard.setId(dashboardId); // dataSet left null
@@ -134,7 +134,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void preProcessUpdateRejectsRebindingToAnotherDataSet() {
+  void preProcessUpdateInput_otherDataSet_throwsNotFound() {
     Dashboard existing = new Dashboard();
     existing.setId(UUID.randomUUID());
     existing.setDataSet(dataSet);
@@ -146,7 +146,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void preProcessUpdateAcceptsSameDataSet() {
+  void preProcessUpdateInput_sameDataSet_acceptsTheInput() {
     Dashboard existing = new Dashboard();
     existing.setId(UUID.randomUUID());
     existing.setDataSet(dataSet);
@@ -157,7 +157,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void postSaveFiresSyncSagaWhenDataSetIsAvailable() {
+  void postSave_availableDataSet_startsSyncSaga() {
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setProjectId("apisix-project-1"); // has engine infrastructure
     Dashboard dashboard = new Dashboard();
@@ -171,7 +171,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void postSaveSkipsSagaForDraftDataSet() {
+  void postSave_draftDataSet_startsNoSaga() {
     dataSet.setDataSetStatus(DataSetStatus.DRAFT);
     Dashboard dashboard = new Dashboard();
     dashboard.setDataSet(dataSet);
@@ -183,7 +183,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void postSaveRejectsDataSetWithoutManifestAsInvalidInput() {
+  void postSave_dataSetWithoutManifest_throwsInvalidInput() {
     dataSet.setManifestLogicalUrn(null);
     Dashboard dashboard = new Dashboard();
     dashboard.setDataSet(dataSet);
@@ -195,7 +195,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void postSaveStartsSagaForAvailableDatasetWithoutFrostProject() {
+  void postSave_availableDataSetWithoutFrostProject_startsSyncSaga() {
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     // projectId left null: a dataset with only PostGIS sinks has no FROST project, but its
     // dashboards exist in the engine and must be synced.
@@ -226,7 +226,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void postSaveRejectsChangeWhileSagaInFlight() {
+  void postSave_sagaInFlight_throwsSagaInFlight() {
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setProjectId("apisix-project-1");
     dataSet.setPendingSagaType(PendingSagaType.CREATE); // a saga is already running
@@ -241,7 +241,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void createLocksTheDataSetBeforeTheDashboardIsInserted() {
+  void preProcessCreateInput_create_locksTheDataSetBeforeTheInsert() {
     DashboardInputDTO input = new DashboardInputDTO();
     input.setDataSetId(dataSetId);
 
@@ -252,7 +252,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void createIsRejectedBeforeTheInsertWhileSagaInFlight() {
+  void preProcessCreateInput_sagaInFlight_throwsSagaInFlight() {
     DashboardInputDTO input = new DashboardInputDTO();
     input.setDataSetId(dataSetId);
     when(dataSetRepository.lockAndReadPendingSagaType(dataSetId)).thenReturn("UPDATE");
@@ -268,7 +268,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void postSaveRejectsChangeWhenConcurrentRequestStartedSaga() {
+  void postSave_concurrentRequestStartedSaga_throwsSagaInFlight() {
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setProjectId("apisix-project-1");
     // Loaded before the concurrent request committed: the in-memory flag is still empty.
@@ -283,7 +283,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void deleteFiresSyncSagaWhenDataSetIsAvailable() {
+  void deleteById_availableDataSet_startsSyncSaga() {
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setProjectId("apisix-project-1");
     UUID dashboardId = UUID.randomUUID();
@@ -300,7 +300,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void deleteRejectedWhileSagaInFlight() {
+  void deleteById_sagaInFlight_throwsAndKeepsTheRow() {
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setProjectId("apisix-project-1");
     dataSet.setPendingSagaType(PendingSagaType.UPDATE); // a saga is already running
@@ -318,7 +318,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void deleteDelegatesToRepositoryRemoval() {
+  void deleteById_existingDashboard_removesTheRow() {
     // The service adds no soft-delete override, so deletion delegates straight to the repository's
     // physical removal. The hard-delete behaviour itself is pinned by the integration tests.
     UUID dashboardId = UUID.randomUUID();
@@ -331,7 +331,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void deleteOnUnreleasedDataSetKeepsExternalIdForTheNextSaga() {
+  void deleteById_unreleasedDataSet_keepsExternalIdForTheNextSaga() {
     // An unrelease leaves the dashboard in the dashboard service; no saga can remove it now.
     dataSet.setDataSetStatus(DataSetStatus.READY);
     dataSet.setProjectId("apisix-project-1");
@@ -369,7 +369,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void deleteOnAvailableDataSetHandsExternalIdToTheSyncSaga() {
+  void deleteById_availableDataSet_handsExternalIdToTheSyncSaga() {
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setProjectId("apisix-project-1");
     dataSet.setDeletedDashboardIds(List.of("41"));
@@ -388,7 +388,7 @@ class DashboardServiceTest {
   }
 
   @Test
-  void postSaveRejectsChangeWhileUnreleaseInFlight() {
+  void postSave_unreleaseInFlight_throwsSagaInFlight() {
     // The unrelease already set READY; a change now would race the teardown.
     dataSet.setDataSetStatus(DataSetStatus.READY);
     dataSet.setPendingSagaType(PendingSagaType.UNRELEASE);

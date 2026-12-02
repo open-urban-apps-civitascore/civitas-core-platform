@@ -130,7 +130,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void datasetWithoutDashboardsStartsNoSaga() {
+  void assignmentChanged_datasetWithoutDashboards_startsNoSaga() {
     DataSet dataSet = availableDataSet();
     when(dashboardRepository.findDataSetIdsWithDashboards(anyCollection())).thenReturn(Set.of());
 
@@ -141,7 +141,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void roleDashboardRightsChangeTriggersSyncSagaForTheDatasetsOfItsAssignments() {
+  void roleDashboardRightsChanged_assignmentsOfRole_startsSyncForTheirDatasets() {
     DataSet dataSet = availableDataSet();
     when(dataSetRepository.findById(dataSet.getId())).thenReturn(Optional.of(dataSet));
 
@@ -153,7 +153,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void dashboardPermissionsAreTheDashboardRightsOfTheRole() {
+  void dashboardPermissions_roleWithMixedPermissions_returnsOnlyDashboardRights() {
     assertThat(
             DashboardAccessSyncService.dashboardPermissions(
                 role("DATASET_READ", "DATASET_DASHBOARD_READ", "DATASET_DASHBOARD_UPDATE")))
@@ -162,7 +162,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void dashboardAssignmentTriggersSyncSagaForItsDataset() {
+  void assignmentChanged_dashboardAssignment_startsSyncForItsDataset() {
     DataSet dataSet = availableDataSet();
     when(dataSetRepository.findById(dataSet.getId())).thenReturn(Optional.of(dataSet));
 
@@ -173,7 +173,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void movedDatasetTriggersSyncSaga() {
+  void dataSetAccessChanged_movedDataset_startsSync() {
     DataSet dataSet = availableDataSet();
     when(dataSetRepository.findById(dataSet.getId())).thenReturn(Optional.of(dataSet));
 
@@ -185,7 +185,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void backgroundSyncLocksTheRowBeforeReadingIt() {
+  void dataSetAccessChanged_backgroundSync_locksTheRowBeforeReadingIt() {
     DataSet dataSet = availableDataSet();
     when(dataSetRepository.findById(dataSet.getId())).thenReturn(Optional.of(dataSet));
 
@@ -197,7 +197,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void assignmentWithoutDashboardPermissionIsIgnored() {
+  void assignmentChanged_noDashboardPermission_isIgnored() {
     DataSet dataSet = availableDataSet();
 
     service.assignmentChanged(datasetAssignment(role("DATASET_READ", "DATASET_UPDATE"), dataSet));
@@ -206,7 +206,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void datapoolAssignmentTriggersEveryDatasetOfThePool() {
+  void assignmentChanged_datapoolAssignment_startsSyncForEveryDatasetOfThePool() {
     DataPool pool = new DataPool();
     pool.setId(UUID.randomUUID());
     DataSet first = availableDataSet();
@@ -226,7 +226,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void datasetWithSagaInFlightIsSkipped() {
+  void assignmentChanged_sagaInFlight_keepsTheMarkAndStartsNoSaga() {
     DataSet dataSet = availableDataSet();
     dataSet.setPendingSagaType(PendingSagaType.CREATE);
     when(dataSetRepository.findById(dataSet.getId())).thenReturn(Optional.of(dataSet));
@@ -239,7 +239,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void endOfSagaInFlightStartsTheWaitingSync() {
+  void syncIfStale_endOfSagaInFlight_startsTheWaitingSync() {
     DataSet dataSet = availableDataSet();
     dataSet.setDashboardAccessStale(true);
 
@@ -251,7 +251,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void datasetWithoutTheMarkIsNotSynced() {
+  void syncIfStale_datasetWithoutMark_startsNoSaga() {
     DataSet dataSet = availableDataSet();
 
     service.syncIfStale(dataSet);
@@ -260,7 +260,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void inTransactionOnlyMarksBeforeCommitAndPublishesAfterCommit() {
+  void assignmentChanged_inTransaction_marksBeforeCommitAndPublishesAfterCommit() {
     DataSet dataSet = availableDataSet();
     when(dataSetRepository.findById(dataSet.getId())).thenReturn(Optional.of(dataSet));
     TransactionSynchronizationManager.initSynchronization();
@@ -279,7 +279,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void datasetWithoutFrostProjectIsSynced() {
+  void assignmentChanged_datasetWithoutFrostProject_startsSync() {
     DataSet dataSet = availableDataSet();
     dataSet.setProjectId(null); // only PostGIS sinks
     when(dataSetRepository.findById(dataSet.getId())).thenReturn(Optional.of(dataSet));
@@ -291,7 +291,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void unreleasedDatasetIsSkipped() {
+  void assignmentChanged_unreleasedDataset_startsNoSaga() {
     DataSet dataSet = availableDataSet();
     dataSet.setDataSetStatus(DataSetStatus.DRAFT);
     when(dataSetRepository.findById(dataSet.getId())).thenReturn(Optional.of(dataSet));
@@ -302,7 +302,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void publishFailureDoesNotLeaveDatasetBlocked() {
+  void assignmentChanged_publishFails_keepsMarkAndPlansRetry() {
     DataSet dataSet = availableDataSet();
     when(dataSetRepository.findById(dataSet.getId())).thenReturn(Optional.of(dataSet));
     doThrow(new IllegalStateException("model missing"))
@@ -321,7 +321,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void undeliveredAccessIsMarkedWithoutStartingASaga() {
+  void accessNotDelivered_noSagaRunning_marksWithoutStartingASaga() {
     DataSet dataSet = availableDataSet();
 
     service.accessNotDelivered(dataSet, null);
@@ -332,7 +332,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void undeliveredAccessIsNotMarkedWhileANewSagaCarriesTheRights() {
+  void accessNotDelivered_newSagaCarriesTheRights_keepsOnlyTheError() {
     DataSet dataSet = availableDataSet();
     dataSet.setPendingSagaType(PendingSagaType.UPDATE);
 
@@ -345,7 +345,7 @@ class DashboardAccessSyncServiceTest {
   }
 
   @Test
-  void undeliveredAccessOfAnUnreleasedDatasetIsNotMarked() {
+  void accessNotDelivered_unreleasedDataset_setsNoMark() {
     DataSet dataSet = availableDataSet();
     dataSet.setDataSetStatus(DataSetStatus.READY);
 

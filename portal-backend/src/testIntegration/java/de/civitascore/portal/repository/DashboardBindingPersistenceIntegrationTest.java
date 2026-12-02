@@ -48,7 +48,7 @@ class DashboardBindingPersistenceIntegrationTest extends BaseKeycloakIntegration
 
   @Test
   @DisplayName("Dashboard persists with its defaults")
-  void dashboardPersistsWithDefaults() {
+  void saveAndFlush_newDashboard_persistsTheDefaults() {
     UUID id = dashboardRepository.saveAndFlush(newDashboard(newDataSet())).getId();
     entityManager.clear();
 
@@ -59,7 +59,7 @@ class DashboardBindingPersistenceIntegrationTest extends BaseKeycloakIntegration
 
   @Test
   @DisplayName("A dashboard requires a dataset (the FK is mandatory)")
-  void dashboardRequiresDataSet() {
+  void saveAndFlush_dashboardWithoutDataSet_throws() {
     Dashboard dashboard = newDashboard(null);
 
     assertThatThrownBy(() -> dashboardRepository.saveAndFlush(dashboard))
@@ -69,7 +69,7 @@ class DashboardBindingPersistenceIntegrationTest extends BaseKeycloakIntegration
 
   @Test
   @DisplayName("Duplicate external dashboard id is rejected by the unique constraint")
-  void duplicateExternalDashboardIdIsRejected() {
+  void saveAndFlush_duplicateExternalDashboardId_throws() {
     DataSet ds = newDataSet();
     Dashboard first = newDashboard(ds);
     first.setExternalDashboardId("dash-fixed");
@@ -85,7 +85,7 @@ class DashboardBindingPersistenceIntegrationTest extends BaseKeycloakIntegration
 
   @Test
   @DisplayName("findByDataSetId returns the dashboards of a platform dataset")
-  void findByDataSetIdReturnsDashboards() {
+  void findByDataSetId_platformDataset_returnsItsDashboards() {
     DataSet dsA = newDataSet();
     DataSet dsB = newDataSet();
     Dashboard a1 = newDashboard(dsA);
@@ -101,7 +101,7 @@ class DashboardBindingPersistenceIntegrationTest extends BaseKeycloakIntegration
 
   @Test
   @DisplayName("Dashboard lookups by external dashboard id resolve and existence checks work")
-  void dashboardExternalIdLookups() {
+  void findAndExistsByExternalDashboardId_storedId_findsTheDashboard() {
     Dashboard dashboard = newDashboard(newDataSet());
     dashboard.setExternalDashboardId("dash-lookup");
     dashboardRepository.saveAndFlush(dashboard);
@@ -115,7 +115,7 @@ class DashboardBindingPersistenceIntegrationTest extends BaseKeycloakIntegration
 
   @Test
   @DisplayName("Several dashboards may await engine confirmation with a null external id at once")
-  void multipleDashboardsMayHaveNullExternalId() {
+  void saveAndFlush_severalDashboardsWithoutExternalId_succeeds() {
     Dashboard first = newDashboard(newDataSet());
     first.setExternalDashboardId(null);
     Dashboard second = newDashboard(newDataSet());

@@ -47,7 +47,7 @@ class DashboardVisibilityTest {
 
   @Test
   @DisplayName("shows a published dashboard without checking the edit right")
-  void publishedDashboardIsVisible() {
+  void requireVisible_publishedDashboard_returnsItWithoutEditCheck() {
     Dashboard published = dashboard(true, UUID.randomUUID(), null);
 
     assertThat(visibility.requireVisible(published)).isSameAs(published);
@@ -56,7 +56,7 @@ class DashboardVisibilityTest {
 
   @Test
   @DisplayName("hides a draft from a caller who may only read dashboards")
-  void draftIsHiddenFromAReader() {
+  void requireVisible_draftAndReader_throwsNotFound() {
     when(scopeAccessAuthorizer.dashboardEditScopes()).thenReturn(READ_ONLY);
 
     assertThatThrownBy(() -> visibility.requireVisible(dashboard(false, UUID.randomUUID(), null)))
@@ -65,7 +65,7 @@ class DashboardVisibilityTest {
 
   @Test
   @DisplayName("shows a draft to a caller who may edit the dashboards of the dataset or its pool")
-  void draftIsVisibleToAnEditor() {
+  void canEdit_editorOfDatasetPoolOrTenant_true() {
     UUID datasetId = UUID.randomUUID();
     UUID poolId = UUID.randomUUID();
 

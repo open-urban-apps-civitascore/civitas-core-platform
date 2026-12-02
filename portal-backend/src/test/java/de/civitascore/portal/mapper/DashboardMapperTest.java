@@ -17,7 +17,7 @@ class DashboardMapperTest {
 
   @Test
   @DisplayName("toEntity leaves engine-owned fields unset (they are not client-writable)")
-  void toEntityIgnoresEngineOwnedFields() {
+  void toEntity_clientInput_leavesEngineOwnedFieldsUnset() {
     DashboardInputDTO input = new DashboardInputDTO();
     input.setName("Traffic");
 
@@ -32,7 +32,7 @@ class DashboardMapperTest {
 
   @Test
   @DisplayName("updateEntity does not touch externalDashboardId")
-  void updateEntityPreservesEngineOwnedFields() {
+  void updateEntity_rename_keepsExternalDashboardId() {
     Dashboard entity = new Dashboard();
     entity.setExternalDashboardId("engine-set-id");
 
@@ -47,7 +47,7 @@ class DashboardMapperTest {
 
   @Test
   @DisplayName("released is written when sent and kept when the update omits it")
-  void releasedIsWrittenWhenSentAndKeptWhenOmitted() {
+  void toEntityAndUpdateEntity_releasedSentOrOmitted_writesOrKeepsReleased() {
     DashboardInputDTO publish = new DashboardInputDTO();
     publish.setName("Traffic");
     publish.setReleased(true);

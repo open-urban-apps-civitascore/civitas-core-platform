@@ -66,7 +66,7 @@ class AssignmentServiceIntegrationTest extends BaseKeycloakIntegrationTest {
 
   @Test
   @DisplayName("resolves dashboard editor groups from effective dataset scopes")
-  void resolvesDashboardEditorGroupsFromDatasetScopes() {
+  void findGroupIdsWithDatasetPermission_datasetAndPoolScopes_returnsTheEditorGroups() {
     Role steward = portalData.role(RoleDefault.DATA_STEWARD);
     Group direct = portalData.group();
     Group pool = portalData.group();

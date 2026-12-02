@@ -581,7 +581,7 @@ class ModelRegistryGatewayTest {
 
     @Test
     @DisplayName("creates the manifest with the static name")
-    void createsTheManifestWithTheStaticName() {
+    void createDataSetManifest_withStaticName_storesTheStaticName() {
       when(modelForge.createArtifact(any()))
           .thenReturn(new ArtifactWriteResult(new ArtifactId(MANIFEST_URN + ":1.0.0"), Map.of()));
 
@@ -597,7 +597,7 @@ class ModelRegistryGatewayTest {
 
     @Test
     @DisplayName("adds a missing static name to an existing manifest")
-    void addsAMissingStaticName() {
+    void ensureDataSetStaticName_manifestWithoutName_addsTheName() {
       when(modelForge.getArtifact(new ArtifactId(MANIFEST_URN)))
           .thenReturn(
               Optional.of(
@@ -624,7 +624,7 @@ class ModelRegistryGatewayTest {
 
     @Test
     @DisplayName("writes nothing when the manifest already has the static name")
-    void savesNothingWhenUnchanged() {
+    void ensureDataSetStaticName_nameAlreadyStored_writesNothing() {
       when(modelForge.getArtifact(new ArtifactId(MANIFEST_URN)))
           .thenReturn(
               Optional.of(

@@ -56,7 +56,7 @@ class ModelForgeTransactionIntegrationTest extends BaseKeycloakIntegrationTest {
 
   @Test
   @DisplayName("a rollback removes an artifact stored in the transaction")
-  void rollbackRemovesStoredArtifact() {
+  void storePayload_transactionRolledBack_removesTheArtifact() {
     DataSet dataSet = portalData.dataSet();
 
     ModelRegistryGateway.ModelPin pin =
@@ -72,7 +72,7 @@ class ModelForgeTransactionIntegrationTest extends BaseKeycloakIntegrationTest {
 
   @Test
   @DisplayName("a rollback restores an artifact deleted in the transaction")
-  void rollbackRestoresDeletedArtifact() {
+  void deletePayload_transactionRolledBack_restoresTheArtifact() {
     DataSet dataSet = portalData.dataSet();
     ModelRegistryGateway.ModelPin pin = storeDashboard(dataSet, "Kept");
 

@@ -18,7 +18,7 @@ class VisualizationDTOSerializationTest {
   private final ObjectMapper mapper = new JsonMapper();
 
   @Test
-  void serializesOutputDiscriminator() throws Exception {
+  void serialize_dashboardOutput_writesTheDiscriminator() throws Exception {
     DashboardOutputDTO dto = new DashboardOutputDTO();
     dto.setName("Traffic");
     String json = mapper.writeValueAsString((VisualizationOutputDTO) dto);
@@ -32,7 +32,7 @@ class VisualizationDTOSerializationTest {
   }
 
   @Test
-  void deserializesInputByDiscriminator() throws Exception {
+  void deserialize_dashboardDiscriminator_returnsDashboardInput() throws Exception {
     String json = "{\"visualizationType\":\"DASHBOARD\",\"name\":\"Traffic\"}";
     VisualizationInputDTO dto = mapper.readValue(json, VisualizationInputDTO.class);
     assertThat(dto).isInstanceOf(DashboardInputDTO.class);
@@ -42,7 +42,7 @@ class VisualizationDTOSerializationTest {
 
   @ParameterizedTest
   @EnumSource(VisualizationType.class)
-  void everyVisualizationTypeResolvesToARegisteredSubtype(VisualizationType type) {
+  void deserialize_everyVisualizationType_resolvesToARegisteredSubtype(VisualizationType type) {
     // Exhaustiveness only flows subtype -> enum at compile time; this guards the reverse, so adding
     // a new VisualizationType without registering its @JsonSubTypes member fails loudly here.
     String json = "{\"visualizationType\":\"" + type.name() + "\",\"name\":\"x\"}";

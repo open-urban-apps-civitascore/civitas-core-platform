@@ -75,7 +75,7 @@ class DashboardCleanupServiceTest {
   }
 
   @Test
-  void recordKeepsTheDashboardIdsOfTheDeletedDataset() {
+  void record_deletedDataset_keepsItsDashboardIds() {
     UUID datasetId = UUID.randomUUID();
     when(repository.findById(datasetId)).thenReturn(Optional.empty());
 
@@ -90,7 +90,7 @@ class DashboardCleanupServiceTest {
   }
 
   @Test
-  void retryStartsACleanupSagaForARowWithoutSagaInFlight() {
+  void retryCleanups_rowWithoutSagaInFlight_startsACleanupSaga() {
     runTransactionsDirectly();
     UUID datasetId = UUID.randomUUID();
     DashboardCleanup row = cleanup(datasetId, null, null);
@@ -106,7 +106,7 @@ class DashboardCleanupServiceTest {
   }
 
   @Test
-  void retryWaitsForASagaInFlight() {
+  void retryCleanups_sagaInFlight_startsNothing() {
     runTransactionsDirectly();
     UUID datasetId = UUID.randomUUID();
     DashboardCleanup row = cleanup(datasetId, UUID.randomUUID(), NOW.minusSeconds(60));
@@ -119,7 +119,7 @@ class DashboardCleanupServiceTest {
   }
 
   @Test
-  void retryStartsAgainWhenTheSagaInFlightGotNoResultWithinOneInterval() {
+  void retryCleanups_noResultWithinOneInterval_startsAgain() {
     runTransactionsDirectly();
     UUID datasetId = UUID.randomUUID();
     UUID lostSaga = UUID.randomUUID();
@@ -135,7 +135,7 @@ class DashboardCleanupServiceTest {
   }
 
   @Test
-  void aFailedStartDoesNotStopTheOtherRows() {
+  void retryCleanups_oneStartFails_startsTheOtherRows() {
     UUID first = UUID.randomUUID();
     UUID second = UUID.randomUUID();
     when(repository.findAllDatasetIds()).thenReturn(List.of(first, second));
@@ -150,7 +150,7 @@ class DashboardCleanupServiceTest {
   }
 
   @Test
-  void aSuccessfulCleanupRemovesTheRow() {
+  void handleCompleted_cleanupSaga_removesTheRow() {
     UUID datasetId = UUID.randomUUID();
     UUID sagaId = UUID.randomUUID();
     DashboardCleanup row = cleanup(datasetId, sagaId, NOW);
@@ -162,7 +162,7 @@ class DashboardCleanupServiceTest {
   }
 
   @Test
-  void aResultOfAnotherSagaChangesNothing() {
+  void handleCompletedAndFailed_resultOfAnotherSaga_changesNothing() {
     UUID datasetId = UUID.randomUUID();
     DashboardCleanup row = cleanup(datasetId, UUID.randomUUID(), NOW);
     when(repository.lockById(datasetId)).thenReturn(Optional.of(row));
@@ -177,7 +177,7 @@ class DashboardCleanupServiceTest {
   }
 
   @Test
-  void aFailedCleanupKeepsTheRowForTheNextRun() {
+  void handleFailed_cleanupSaga_keepsTheRowForTheNextRun() {
     UUID datasetId = UUID.randomUUID();
     UUID sagaId = UUID.randomUUID();
     DashboardCleanup row = cleanup(datasetId, sagaId, NOW);
@@ -191,7 +191,7 @@ class DashboardCleanupServiceTest {
   }
 
   @Test
-  void handlesOnlyResultsOfDatasetsWithACleanup() {
+  void handlesResult_datasetWithOrWithoutCleanup_trueOnlyWithCleanup() {
     UUID withCleanup = UUID.randomUUID();
     UUID without = UUID.randomUUID();
     when(repository.existsById(withCleanup)).thenReturn(true);

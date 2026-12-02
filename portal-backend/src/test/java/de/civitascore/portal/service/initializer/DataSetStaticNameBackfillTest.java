@@ -47,7 +47,7 @@ class DataSetStaticNameBackfillTest {
 
   @Test
   @DisplayName("assigns the name of every dataset without one and continues after a failure")
-  void assignsEveryDatasetAndContinuesAfterAFailure() {
+  void run_oneDatasetFails_assignsTheOthers() {
     UUID failing = UUID.randomUUID();
     UUID working = UUID.randomUUID();
     when(dataSetRepository.findWithoutStaticName())
@@ -63,7 +63,7 @@ class DataSetStaticNameBackfillTest {
 
   @Test
   @DisplayName("skips a dataset without a name")
-  void skipsADatasetWithoutAName() {
+  void run_datasetWithoutName_skipsIt() {
     when(dataSetRepository.findWithoutStaticName())
         .thenReturn(List.of(candidate(UUID.randomUUID(), " ", "urn:a")));
 

@@ -318,7 +318,7 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
 
   @Test
   @DisplayName("the static name is stored with the first trigger and survives a rename")
-  void staticNameStaysAfterRename() {
+  void publishCreateRequested_datasetRenamed_keepsTheStaticName() {
     DataSet dataSet = portalData.dataSet(b -> b.name("Temperature Readings"));
     String expected =
         de.civitascore.portal.model.dataset.DatasetSchemaNames.fromDataset(
@@ -339,7 +339,7 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
 
   @Test
   @DisplayName("the start of the backend gives a dataset without a static name its name")
-  void backfillAssignsTheStaticName() {
+  void run_datasetWithoutStaticName_assignsTheName() {
     DataSet dataSet = portalData.dataSet(b -> b.name("Old Readings"));
     String expected =
         de.civitascore.portal.model.dataset.DatasetSchemaNames.fromDataset(

@@ -222,7 +222,7 @@ class DataPoolServiceTest {
 
     @Test
     @DisplayName("Should not sync when the assignments stay the same")
-    void shouldNotSyncWhenAssignmentsStay() {
+    void update_sameAssignments_startsNoDashboardSync() {
       DataPool existing = poolWith(assignment(group, dashboardReader));
       AssignmentScopedInputDTO requested = new AssignmentScopedInputDTO();
       requested.setGroupId(group.getId());

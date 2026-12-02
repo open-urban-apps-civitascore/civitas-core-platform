@@ -728,7 +728,7 @@ class DataSetSagaPublisherTest {
 
     @Test
     @DisplayName("CREATE and UPDATE triggers carry the pending dashboard deletions")
-    void createAndUpdateTriggersCarryDeletedDashboardIds() {
+    void publishCreateAndUpdateRequested_deletedDashboards_carryTheirIds() {
       dataSet.setDeletedDashboardIds(List.of("42"));
 
       JsonNode create = publishedTrigger(() -> publisher.publishCreateRequested(dataSet));
@@ -740,7 +740,7 @@ class DataSetSagaPublisherTest {
 
     @Test
     @DisplayName("DELETE trigger adds the pending dashboard deletions once")
-    void deleteTriggerAddsDeletedDashboardIds() {
+    void publishDeleteRequested_deletedDashboards_addsTheirIdsOnce() {
       dataSet.setDeletedDashboardIds(List.of("42", "43"));
       Dashboard dashboard = new Dashboard();
       dashboard.setExternalDashboardId("43");
@@ -1779,7 +1779,7 @@ class DataSetSagaPublisherTest {
 
     @Test
     @DisplayName("DatasetUnrelease trigger carries the external ids of the dashboards")
-    void unreleaseTriggerCarriesDashboardIds() {
+    void publishUnreleaseRequested_withDashboards_carriesTheirExternalIds() {
       DataSet dataSet = datasetWithNamedApis("route-1", "route-2");
       dataSet.setDeletedDashboardIds(List.of("43"));
       Dashboard provisioned = new Dashboard();
@@ -2198,7 +2198,7 @@ class DataSetSagaPublisherTest {
 
     @Test
     @DisplayName("keeps the stored name after a rename and does not store a new one")
-    void storedNameIsKeptAfterRename() {
+    void staticName_storedNameAfterRename_keepsTheStoredName() {
       DataSet dataset = new DataSet();
       dataset.setId(datasetId);
       dataset.setName("Renamed Readings");
@@ -2211,7 +2211,7 @@ class DataSetSagaPublisherTest {
 
     @Test
     @DisplayName("assigns the name when the dataset has none yet")
-    void nameIsAssigned() {
+    void staticName_noStoredName_assignsTheName() {
       DataSet dataset = new DataSet();
       dataset.setId(datasetId);
       dataset.setName("Temperature Readings");

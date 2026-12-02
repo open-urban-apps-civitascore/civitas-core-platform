@@ -263,7 +263,7 @@ class DataSetSagaResultListenerTest {
 
     @Test
     @DisplayName("passes the dashboard sync flag to the service")
-    void passesTheDashboardSyncFlag() throws Exception {
+    void handleSagaResult_dashboardSyncFlag_passesItToTheService() throws Exception {
       UUID datasetId = UUID.randomUUID();
       String payload =
           objectMapper.writeValueAsString(
@@ -290,7 +290,7 @@ class DataSetSagaResultListenerTest {
 
     @Test
     @DisplayName("hands the failure of a dashboard cleanup to the cleanup service")
-    void handsCleanupFailureToTheCleanupService() throws Exception {
+    void handleSagaResult_failedCleanupSaga_handsItToTheCleanupService() throws Exception {
       UUID datasetId = UUID.randomUUID();
       when(dashboardCleanupService.handlesResult(datasetId)).thenReturn(true);
       String payload =
@@ -311,7 +311,7 @@ class DataSetSagaResultListenerTest {
 
   @Test
   @DisplayName("hands the result of a dashboard cleanup to the cleanup service")
-  void handsCleanupResultToTheCleanupService() throws Exception {
+  void handleSagaResult_completedCleanupSaga_handsItToTheCleanupService() throws Exception {
     UUID datasetId = UUID.randomUUID();
     when(dashboardCleanupService.handlesResult(datasetId)).thenReturn(true);
     String payload =

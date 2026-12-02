@@ -44,7 +44,8 @@ class VisualizationControllerIntegrationTest
 
   /**
    * The test user edits dashboards tenant-wide, so it also sees drafts. A reader without this right
-   * sees only published dashboards (see {@link #readerSeesOnlyPublishedDashboards()}).
+   * sees only published dashboards (see {@link
+   * #listVisualizations_reader_seesOnlyPublishedDashboards()}).
    */
   @BeforeEach
   void grantDashboardEditRight() throws Exception {
@@ -121,7 +122,7 @@ class VisualizationControllerIntegrationTest
 
   @Test
   @DisplayName("Create sets dataSetId and visualizationType=DASHBOARD")
-  void createReturnsDiscriminatorAndDataSet() {
+  void createVisualization_validInput_returnsDiscriminatorAndDataSet() {
     ensurePrerequisites();
     ResponseEntity<DashboardOutputDTO> response = performCreate(createValidInput());
 
@@ -134,7 +135,7 @@ class VisualizationControllerIntegrationTest
 
   @Test
   @DisplayName("DELETE hard-deletes: row is physically gone and GET by id returns 404")
-  void deleteHardDeletes() {
+  void deleteVisualization_existingDashboard_removesTheRow() {
     UUID id = createTestEntity();
 
     ResponseEntity<Void> deleteResponse = performDelete(id);
@@ -147,7 +148,7 @@ class VisualizationControllerIntegrationTest
 
   @Test
   @DisplayName("GET /{id} under a foreign dataSetId returns 404")
-  void getByIdWithForeignDataSetReturns404() {
+  void getVisualization_foreignDataSet_returns404() {
     UUID id = createTestEntity();
     UUID foreignDataSetId = UUID.randomUUID();
 
@@ -163,7 +164,7 @@ class VisualizationControllerIntegrationTest
 
   @Test
   @DisplayName("Deleted dashboard is absent from the collection list (row physically removed)")
-  void deletedDashboardAbsentFromList() {
+  void listVisualizations_deletedDashboard_isAbsent() {
     UUID id = createTestEntity();
 
     ResponseEntity<Void> deleteResponse = performDelete(id);
@@ -179,7 +180,7 @@ class VisualizationControllerIntegrationTest
 
   @Test
   @DisplayName("GET collection under a foreign dataSetId returns an empty page (spec filter)")
-  void listUnderForeignDataSetReturnsEmpty() {
+  void listVisualizations_foreignDataSet_returnsEmptyPage() {
     createTestEntity(); // belongs to this.dataSetId, not the foreign one queried below
 
     UUID foreignDataSetId = UUID.randomUUID();
@@ -197,7 +198,7 @@ class VisualizationControllerIntegrationTest
 
   @Test
   @DisplayName("A new dashboard is a draft; PUT publishes it and a PUT without released keeps it")
-  void releasedIsOwnedByCore() {
+  void updateVisualization_releasedSentOrOmitted_publishesOrKeepsTheState() {
     ensurePrerequisites();
     ResponseEntity<DashboardOutputDTO> created = performCreate(createValidInput());
     assertThat(created.getBody()).isNotNull();
@@ -219,7 +220,7 @@ class VisualizationControllerIntegrationTest
 
   @Test
   @DisplayName("PUT under a foreign dataSetId returns 404 and does not mutate the dashboard")
-  void updateUnderForeignDataSetReturns404() {
+  void updateVisualization_foreignDataSet_returns404() {
     UUID id = createTestEntity();
     UUID foreignDataSetId = UUID.randomUUID();
 
@@ -237,7 +238,7 @@ class VisualizationControllerIntegrationTest
 
   @Test
   @DisplayName("DELETE under a foreign dataSetId returns 404 and leaves the row in place")
-  void deleteUnderForeignDataSetReturns404() {
+  void deleteVisualization_foreignDataSet_returns404() {
     UUID id = createTestEntity();
     UUID foreignDataSetId = UUID.randomUUID();
 
@@ -258,7 +259,7 @@ class VisualizationControllerIntegrationTest
 
   @Test
   @DisplayName("A reader without the edit right sees only published dashboards")
-  void readerSeesOnlyPublishedDashboards() {
+  void listVisualizations_reader_seesOnlyPublishedDashboards() {
     ensurePrerequisites();
     DataSet dataSet = dataSetRepository.findById(dataSetId).orElseThrow();
     Dashboard published =

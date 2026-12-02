@@ -52,7 +52,7 @@ class RoleServiceDashboardAccessTest {
   }
 
   @Test
-  void changeThatKeepsTheDashboardRightsSyncsNothing() {
+  void postConvertToEntity_dashboardRightsKept_startsNoSync() {
     Role role = role(datasetRead, dashboardRead);
     RoleInputDTO input = new RoleInputDTO();
     input.setDescription("New description");
@@ -63,7 +63,7 @@ class RoleServiceDashboardAccessTest {
   }
 
   @Test
-  void changeOfAnotherPermissionSyncsNothing() {
+  void postConvertToEntity_otherPermissionChanged_startsNoSync() {
     Role role = role(dashboardRead);
     RoleInputDTO input = withPermissions(dashboardRead, datasetRead);
 
@@ -73,7 +73,7 @@ class RoleServiceDashboardAccessTest {
   }
 
   @Test
-  void removedDashboardRightSyncsTheAssignmentsOfTheRole() {
+  void postConvertToEntity_dashboardRightRemoved_syncsTheAssignmentsOfTheRole() {
     Role role = role(datasetRead, dashboardRead);
     List<Assignment> assignments = List.of(new Assignment());
     when(assignmentRepository.findAllByRoleId(role.getId())).thenReturn(assignments);
@@ -85,7 +85,7 @@ class RoleServiceDashboardAccessTest {
   }
 
   @Test
-  void addedDashboardRightSyncsTheAssignmentsOfTheRole() {
+  void postConvertToEntity_dashboardRightAdded_syncsTheAssignmentsOfTheRole() {
     Role role = role(datasetRead);
     List<Assignment> assignments = List.of(new Assignment());
     when(assignmentRepository.findAllByRoleId(role.getId())).thenReturn(assignments);

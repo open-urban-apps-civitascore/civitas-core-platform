@@ -37,7 +37,7 @@ class DataSetStaticNamesTest {
 
   @Test
   @DisplayName("generates the name and writes the manifest before the column")
-  void writesTheManifestFirst() {
+  void assign_noStoredName_writesTheManifestBeforeTheColumn() {
     when(dataSetRepository.findStaticName(DATASET_ID))
         .thenReturn(Optional.empty(), Optional.of(NAME));
 
@@ -50,7 +50,7 @@ class DataSetStaticNamesTest {
 
   @Test
   @DisplayName("uses the name that another caller stored first, also in the manifest")
-  void concurrentlyStoredNameWins() {
+  void assign_nameStoredConcurrently_usesTheStoredName() {
     when(dataSetRepository.findStaticName(DATASET_ID))
         .thenReturn(Optional.empty(), Optional.of(NAME));
 
@@ -62,7 +62,7 @@ class DataSetStaticNamesTest {
 
   @Test
   @DisplayName("leaves the column empty when the manifest write fails, so a later call retries")
-  void failedManifestWriteStoresNothing() {
+  void assign_manifestWriteFails_storesNothing() {
     when(dataSetRepository.findStaticName(DATASET_ID)).thenReturn(Optional.empty());
     doThrow(new IllegalStateException("registry down"))
         .when(modelRegistryGateway)
