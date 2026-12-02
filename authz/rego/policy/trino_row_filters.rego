@@ -276,11 +276,10 @@ result := [{"expression": "false"}] if {
 
 # Trino's SQLAlchemy dialect reads system.metadata.table_comments during table
 # reflection. Limit returned rows to the user's readable dataset schemas in
-# the two CORE catalogs. Translate the information_schema column names used by
-# the existing filters to the names in table_comments.
+# the two CORE catalogs. table_comments uses the column names catalog_name and schema_name.
 _table_comments_metadata_filter := concat("", [
-	"(", replace(replace(_geodata_table_listing_filter, "table_catalog", "catalog_name"), "table_schema", "schema_name"), ") OR (",
-	replace(replace(_frost_table_listing_filter, "table_catalog", "catalog_name"), "table_schema", "schema_name"), ")",
+	"(", _listing_filter("catalog_name", "geodata", "schema_name"), ") OR (",
+	_listing_filter("catalog_name", "sensordata", "schema_name"), ")",
 ])
 
 result := [{"expression": _table_comments_metadata_filter}] if {

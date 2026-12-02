@@ -264,3 +264,45 @@ test_local_admin_lists_only_dataset_schemas if {
 		}
 	}
 }
+
+# =============================================================================
+# TABLE COMMENTS (review finding F-34)
+# =============================================================================
+
+_table_comments_schema := "table_schema_daten_1a2b3c4d"
+
+mock_send_table_comments_reader(req) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_PAYLOAD_READ"], "TENANT", "tenant-1")} if {
+	contains(req.url, "user-context")
+}
+
+mock_send_table_comments_reader(req) := {"status_code": 200, "body": [{"datasetId": _dataset_id, "schemaName": _table_comments_schema}]} if {
+	endswith(req.url, "/schemas")
+}
+
+# A schema name that contains "table_schema" or "table_catalog" stays unchanged.
+test_table_comments_filter_keeps_schema_names if {
+	result := row_filters.result with data.backends.trino as _enforced_data
+		with http.send as mock_send_table_comments_reader
+		with data.config as mock_http.mock_config
+		with input as _listing_request("system", "table_comments")
+		with input.action.resource.table.schemaName as "metadata"
+	result == [{"expression": concat("", [
+		"(catalog_name = 'geodata' AND schema_name IN ('", _table_comments_schema, "')) OR ",
+		"(catalog_name = 'sensordata' AND schema_name IN ('", _table_comments_schema, "'))",
+	])}]
+}
+
+test_table_comments_filter_without_readable_schema_shows_nothing if {
+	result := row_filters.result with data.backends.trino as _enforced_data
+		with http.send as mock_send_no_permissions
+		with data.config as mock_http.mock_config
+		with input as _listing_request("system", "table_comments")
+		with input.action.resource.table.schemaName as "metadata"
+	result == [{"expression": "(false) OR (false)"}]
+}
+
+test_table_comments_filter_is_true_in_allow_all_mode if {
+	row_filters.result == [{"expression": "true"}] with data.backends.trino as _allow_all_data
+		with input as _listing_request("system", "table_comments")
+		with input.action.resource.table.schemaName as "metadata"
+}
