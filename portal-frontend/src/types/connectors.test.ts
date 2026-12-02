@@ -746,6 +746,7 @@ describe('HTTP API call schemas', () => {
     ['strict', HttpStrictSchema],
   ] as const)('limits the entries path to 255 characters in the %s schema', (_name, schema) => {
     expect(issues(schema, [{ ...API_CALL, entriesPath: `$.${'a'.repeat(253)}` }])).toEqual([])
+    expect(issues(schema, [{ ...API_CALL, entriesPath: `$['${'a'.repeat(249)}😀']` }])).toEqual([])
     expect(issues(schema, [{ ...API_CALL, entriesPath: `$.${'a'.repeat(254)}` }])).toEqual([
       expect.objectContaining({ path: [0, 'entriesPath'], message: 'datasources.errors.jsonPathTooLong' }),
     ])
