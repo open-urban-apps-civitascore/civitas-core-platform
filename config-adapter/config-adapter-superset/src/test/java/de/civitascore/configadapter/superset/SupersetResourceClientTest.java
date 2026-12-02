@@ -11,12 +11,14 @@ package de.civitascore.configadapter.superset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import de.civitascore.configadapter.adapter.AbstractSagaCommandHandler.SagaApiException;
 import jakarta.ws.rs.client.Client;
 import jakarta.ws.rs.client.ClientBuilder;
 import java.net.InetSocketAddress;
@@ -25,7 +27,9 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -594,7 +598,7 @@ class SupersetResourceClientTest {
   @Test
   void syncDatasetEditors_withSubjectsOnTwoPages_findsGroupOnSecondPage() throws Exception {
     ObjectMapper mapper = new ObjectMapper();
-    List<String> queries = new java.util.concurrent.CopyOnWriteArrayList<>();
+    List<String> queries = new CopyOnWriteArrayList<>();
     AtomicInteger groupPosts = new AtomicInteger();
     AtomicReference<String> putBody = new AtomicReference<>();
     HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -653,6 +657,70 @@ class SupersetResourceClientTest {
       assertEquals(0, groupPosts.get());
       assertEquals(2, queries.size());
       assertTrue(queries.stream().allMatch(query -> query.contains("page_size:100)")));
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void deleteDashboardAndUnusedCharts_whenChartDeleteFails_retryDeletesChartAndDashboard()
+      throws Exception {
+    List<String> deletes = new CopyOnWriteArrayList<>();
+    AtomicInteger chartDeleteAttempts = new AtomicInteger();
+    Set<String> deleted = ConcurrentHashMap.newKeySet();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/",
+        exchange -> {
+          String path = exchange.getRequestURI().getPath();
+          String method = exchange.getRequestMethod();
+          if (deleted.contains(path)) {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+            return;
+          }
+          if ("DELETE".equals(method)) {
+            // The first delete of chart 2 fails, for example with a Superset timeout.
+            if (path.equals("/api/v1/chart/2") && chartDeleteAttempts.incrementAndGet() == 1) {
+              exchange.sendResponseHeaders(500, -1);
+              exchange.close();
+              return;
+            }
+            deletes.add(path);
+            deleted.add(path);
+            if (path.equals("/api/v1/dashboard/42")) {
+              deleted.add("/api/v1/dashboard/42/charts");
+            }
+            respond(exchange, "{}".getBytes(StandardCharsets.UTF_8));
+            return;
+          }
+          String body =
+              switch (path) {
+                case "/api/v1/dashboard/42/charts" ->
+                    deleted.contains("/api/v1/chart/2")
+                        ? "{\"result\":[{\"id\":1}]}"
+                        : "{\"result\":[{\"id\":1},{\"id\":2}]}";
+                // Chart 1 is also on dashboard 43 and must stay.
+                case "/api/v1/chart/1" -> "{\"result\":{\"dashboards\":[{\"id\":42},{\"id\":43}]}}";
+                case "/api/v1/chart/2" -> "{\"result\":{\"dashboards\":[{\"id\":42}]}}";
+                default -> "{}";
+              };
+          respond(exchange, body.getBytes(StandardCharsets.UTF_8));
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+
+      assertThrows(SagaApiException.class, () -> resources.deleteDashboardAndUnusedCharts(42));
+      assertTrue(deletes.isEmpty(), "the dashboard must stay until its charts are gone");
+
+      resources.deleteDashboardAndUnusedCharts(42);
+
+      assertEquals(List.of("/api/v1/chart/2", "/api/v1/dashboard/42"), deletes);
     } finally {
       server.stop(0);
     }

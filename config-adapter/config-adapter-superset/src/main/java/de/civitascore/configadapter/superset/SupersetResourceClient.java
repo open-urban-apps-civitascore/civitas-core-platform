@@ -1160,20 +1160,17 @@ final class SupersetResourceClient {
     }
   }
 
-  /** Deletes a dashboard and its charts only when no other Superset dashboard uses them. */
+  /**
+   * Deletes a dashboard and its charts only when no other Superset dashboard uses them. The charts
+   * go first: while the dashboard exists, a retry after a failed chart delete still finds them.
+   */
   void deleteDashboardAndUnusedCharts(int dashboardId) {
-    List<Integer> chartIds = findDashboardChartIds(dashboardId);
-    Set<Integer> unusedChartIds = new LinkedHashSet<>();
-    for (int chartId : chartIds) {
+    for (int chartId : findDashboardChartIds(dashboardId)) {
       if (!isChartUsedByAnotherDashboard(chartId, dashboardId)) {
-        unusedChartIds.add(chartId);
+        deleteChart(chartId);
       }
     }
-
     deleteDashboard(dashboardId);
-    for (int chartId : unusedChartIds) {
-      deleteChart(chartId);
-    }
   }
 
   private List<Integer> findDashboardChartIds(int dashboardId) {
