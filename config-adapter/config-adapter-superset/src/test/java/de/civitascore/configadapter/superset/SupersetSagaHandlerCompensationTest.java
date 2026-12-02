@@ -11,10 +11,12 @@ package de.civitascore.configadapter.superset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -225,6 +227,49 @@ class SupersetSagaHandlerCompensationTest {
 
     verify(client, times(2)).deleteDashboardByUuid(dashboardA);
     verify(client).deleteDashboardAndUnusedCharts(32);
+  }
+
+  @Test
+  void handle_whenRetriedAfterAPartialRegister_createsNoDuplicates() {
+    // The first run creates the dataset of table a and fails on table b. The retry finds the
+    // dataset of table a by the CORE dataset stamp and creates only the one of table b.
+    when(client.findPostgisDatasetsByCivitasId(DATASET_ID))
+        .thenReturn(Map.of())
+        .thenReturn(Map.of("table_a", 11));
+    when(client.findFrostDatasetsByCivitasId(DATASET_ID)).thenReturn(Map.of());
+    when(client.createDataset(
+            anyString(), anyString(), eq("table_a"), isNull(), anyMap(), anyList()))
+        .thenReturn(11);
+    when(client.createDataset(
+            anyString(), anyString(), eq("table_b"), isNull(), anyMap(), anyList()))
+        .thenThrow(new SagaApiException("create dataset failed: HTTP 503", 503))
+        .thenReturn(12);
+    when(client.updateDatasetDefinition(eq(11), anyString(), anyString(), anyString(), isNull()))
+        .thenReturn(true);
+    when(client.syncDatasetEditors(anyInt(), anyList())).thenReturn(true);
+    Map<String, Object> payload =
+        Map.of(
+            "datasetId",
+            DATASET_ID,
+            "staticName",
+            "air_quality_7c1d9e10",
+            "datasinks",
+            List.of(
+                Map.of("type", "POSTGIS", "configuration", Map.of("tableName", "table_a")),
+                Map.of("type", "POSTGIS", "configuration", Map.of("tableName", "table_b"))));
+
+    SagaCommandResult first = handler.handle(command("EXECUTE_STEP", "REGISTER_DATASET", payload));
+    SagaCommandResult second = handler.handle(command("EXECUTE_STEP", "REGISTER_DATASET", payload));
+
+    assertEquals("STEP_FAILED", first.type());
+    assertTrue(first.retryable());
+    assertEquals("STEP_COMPLETED", second.type(), second.error());
+    verify(client, times(1))
+        .createDataset(anyString(), anyString(), eq("table_a"), isNull(), anyMap(), anyList());
+    verify(client, times(2))
+        .createDataset(anyString(), anyString(), eq("table_b"), isNull(), anyMap(), anyList());
+    // Only what the second run created goes into its compensation data.
+    assertEquals(List.of(12), second.compensationData().get("datasetIds"));
   }
 
   @Test
