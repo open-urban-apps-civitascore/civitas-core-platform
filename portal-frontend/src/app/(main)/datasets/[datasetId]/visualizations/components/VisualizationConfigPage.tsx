@@ -24,6 +24,7 @@ import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import { Dataset } from '@/types/datasets'
 import {
+  DEFAULT_STANDALONE_MODE,
   Visualization,
   VisualizationFormData,
   visualizationFormSchema,
@@ -80,7 +81,9 @@ export const VisualizationConfigPage = (props: VisualizationConfigPageProps) => 
     name: existingVisualization?.name ?? '',
     description: existingVisualization?.description ?? '',
     released: existingVisualization?.released ?? false,
-    standaloneMode: String(existingVisualization?.standaloneMode ?? 1) as VisualizationFormData['standaloneMode'],
+    standaloneMode: String(
+      existingVisualization?.standaloneMode ?? DEFAULT_STANDALONE_MODE,
+    ) as VisualizationFormData['standaloneMode'],
     showFilters: existingVisualization?.showFilters ?? true,
     filterExpansion: existingVisualization?.filterExpansion ?? 'DEFAULT',
   }
@@ -190,10 +193,9 @@ export const VisualizationConfigPage = (props: VisualizationConfigPageProps) => 
     void handleSave()
   }
 
-  const handleSaveAndExit = () => {
-    void handleSave().then(isSaved => {
-      if (isSaved) setIsExitModalOpen(false)
-    })
+  const handleSaveAndExit = async () => {
+    const isSaved = await handleSave()
+    if (isSaved) setIsExitModalOpen(false)
   }
 
   useRegisterUnsavedChanges(hasUnsavedChanges, handleSave)

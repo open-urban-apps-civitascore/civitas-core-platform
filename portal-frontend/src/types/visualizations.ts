@@ -17,6 +17,9 @@ export const STANDALONE_MODES = [0, 1, 2, 3] as const
 
 export type StandaloneMode = (typeof STANDALONE_MODES)[number]
 
+// Without top navigation; the same default as the backend.
+export const DEFAULT_STANDALONE_MODE: StandaloneMode = 1
+
 export interface Visualization {
   id: string
   name: string

@@ -17,7 +17,8 @@ interface VisualizationConfigFormProps {
   isReadOnly?: boolean
 }
 
-export const VisualizationConfigForm = ({ form, typeLabel, isReadOnly = false }: VisualizationConfigFormProps) => {
+export const VisualizationConfigForm = (props: VisualizationConfigFormProps) => {
+  const { form, typeLabel, isReadOnly = false } = props
   const t = useTranslations('datasets.overview.completion.visualizations.config')
   const isMobile = useIsMobile()
 
