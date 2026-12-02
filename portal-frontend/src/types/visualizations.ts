@@ -19,12 +19,18 @@ export interface Visualization {
   // Null until the dashboard service has materialized the dashboard.
   externalDashboardId: string | null
   syncFailed?: boolean
+  // Only users who may edit the dashboard get the error text.
+  syncError?: string
+  // When the automatic retry syncs the dashboard again; absent when no retry is planned.
+  nextSyncAttemptAt?: string
   // CORE owns the publication state; the dashboard service only mirrors it.
   released: boolean
   standaloneMode: 0 | 1 | 2 | 3
   showFilters: boolean
   filterExpansion: 'DEFAULT' | 'COLLAPSED' | 'EXPANDED'
 }
+
+const VISUALIZATION_SYNC_ERROR_MAX_LENGTH = 2000
 
 // --- Backend schema (DashboardOutputDTO; visualizationType is the DTO's uppercase discriminator
 // - the API currently only has one visualization kind, but the union is meant to grow)
@@ -40,6 +46,11 @@ export const VisualizationApiResponseSchema = z.object({
   dataSetOpenDataAccess: z.boolean().optional(),
   externalDashboardId: z.string().nullable(),
   syncFailed: z.boolean(),
+  // Null for users who may not edit the dashboard.
+  syncError: z.string().max(VISUALIZATION_SYNC_ERROR_MAX_LENGTH).nullable(),
+  syncAttempts: z.number().int().min(0),
+  // Null when no retry is planned, also after the last allowed retry.
+  nextSyncAttemptAt: z.iso.datetime({ offset: true }).nullable(),
   released: z.boolean().optional(),
   standaloneMode: z.number().int().min(0).max(3),
   showFilters: z.boolean(),
@@ -57,6 +68,8 @@ export const toVisualization = (dto: VisualizationApiResponse): Visualization =>
   type: VISUALIZATION_TYPE_QUERY.DASHBOARD,
   externalDashboardId: dto.externalDashboardId,
   syncFailed: dto.syncFailed,
+  syncError: dto.syncError ?? undefined,
+  nextSyncAttemptAt: dto.nextSyncAttemptAt ?? undefined,
   released: dto.released ?? false,
   standaloneMode: dto.standaloneMode as 0 | 1 | 2 | 3,
   showFilters: dto.showFilters,

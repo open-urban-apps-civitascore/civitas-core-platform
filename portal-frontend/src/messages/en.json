@@ -638,7 +638,8 @@
             "menuLabel": "Actions for {name}",
             "provisioningBadge": "Being set up",
             "provisioningTooltip": "The dashboard service sets up the dashboard. This usually takes a few seconds.",
-            "syncFailedTooltip": "The last transfer to the dashboard service failed. The next change of the dataset or its dashboards tries again."
+            "syncFailedRetryScheduled": "The last transfer to the dashboard service failed. The Platform tries again automatically. Next attempt: {time}.",
+            "syncFailedRetryExhausted": "The last transfer to the dashboard service failed. The automatic attempts have ended. The next change of the Dataset, of its dashboards or of the Permissions starts the transfer again."
           },
           "config": {
             "title": {

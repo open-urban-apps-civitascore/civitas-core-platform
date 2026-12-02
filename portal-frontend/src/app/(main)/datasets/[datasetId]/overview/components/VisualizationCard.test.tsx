@@ -150,7 +150,16 @@ describe('VisualizationCard', () => {
       renderComponent({ isDatasetAvailable: true, visualization: makeVisualization({ syncFailed: true }) })
       expect(screen.queryByText('provisioningBadge')).not.toBeInTheDocument()
       await userEvent.hover(screen.getByText('syncFailedBadge'))
-      expect((await screen.findAllByText('syncFailedTooltip')).length).toBeGreaterThan(0)
+      expect((await screen.findAllByText('syncFailedRetryExhausted')).length).toBeGreaterThan(0)
+    })
+
+    it('says that the Platform tries the sync again when a retry is planned', async () => {
+      renderComponent({
+        visualization: makeVisualization({ syncFailed: true, nextSyncAttemptAt: '2026-12-02T10:00:00Z' }),
+      })
+      await userEvent.hover(screen.getByText('syncFailedBadge'))
+      expect((await screen.findAllByText('syncFailedRetryScheduled')).length).toBeGreaterThan(0)
+      expect(screen.queryByText('syncFailedRetryExhausted')).not.toBeInTheDocument()
     })
   })
 

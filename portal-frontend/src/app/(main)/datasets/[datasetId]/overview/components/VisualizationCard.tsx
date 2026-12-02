@@ -15,6 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { toDashboardUrl, Visualization, VISUALIZATION_TYPE_QUERY, VisualizationTypeQuery } from '@/types/visualizations'
 import { isSagaInFlightError } from '@/utils/errors'
+import { formatDateTime } from '@/utils/formatDate'
 
 const TYPE_ICONS: Record<VisualizationTypeQuery, ComponentType<{ className?: string }>> = {
   [VISUALIZATION_TYPE_QUERY.DASHBOARD]: PieChart,
@@ -68,6 +69,10 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
   const dashboardUrl = toDashboardUrl(visualization, dashboardPublicUrl)
   const dashboardOpenUrl = toDashboardUrl(visualization, dashboardPublicUrl, locale)
   const isProvisioning = isDatasetAvailable && !visualization.externalDashboardId && !visualization.syncFailed
+  // Without a planned retry, the automatic attempts have ended.
+  const syncFailedReason = visualization.nextSyncAttemptAt
+    ? tCard('syncFailedRetryScheduled', { time: formatDateTime(visualization.nextSyncAttemptAt, locale) })
+    : tCard('syncFailedRetryExhausted')
 
   const suppressCardNavigation = (e: MouseEvent) => {
     e.preventDefault()
@@ -126,7 +131,7 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
                   <TooltipTrigger asChild>
                     <Badge variant="destructive">{tCard('syncFailedBadge')}</Badge>
                   </TooltipTrigger>
-                  <TooltipContent>{tCard('syncFailedTooltip')}</TooltipContent>
+                  <TooltipContent>{syncFailedReason}</TooltipContent>
                 </Tooltip>
               )}
               {isProvisioning && (
