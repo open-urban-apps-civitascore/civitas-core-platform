@@ -31,7 +31,8 @@ publishes them again. A dashboard that no longer exists is skipped.
   `staticName` (see [../config-adapter-postgis/README.md](../config-adapter-postgis/README.md)).
 - With a `FROST` sink, creates one virtual Superset dataset per FROST scoped view, in the FROST dataset
   schema `staticName`. The label follows the current `datasetName`; a stamped `frostView` marker finds the
-  dataset again after a rename.
+  dataset again after a rename. The dataset catalog is the connection catalog (`superset.trino.catalog`),
+  because the connection allows only one catalog; the SQL names the catalog `sensordata` in full.
 - Syncs each entry in `dashboards`: an entry without `externalDashboardId` creates a dashboard; an entry with
   one updates that dashboard. When that dashboard no longer exists in Superset, the step creates a
   replacement with the CORE dashboard id as its UUID. Superset keeps a deleted dashboard with its UUID and

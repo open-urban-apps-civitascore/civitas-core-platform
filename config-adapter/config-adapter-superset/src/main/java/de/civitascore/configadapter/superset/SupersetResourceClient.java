@@ -564,7 +564,6 @@ final class SupersetResourceClient {
       payload.put("allow_dml", false);
       payload.put("force_ctas_schema", null);
       payload.put("impersonate_user", true);
-      payload.put("allow_multi_catalog", true);
       return payload;
     }
 

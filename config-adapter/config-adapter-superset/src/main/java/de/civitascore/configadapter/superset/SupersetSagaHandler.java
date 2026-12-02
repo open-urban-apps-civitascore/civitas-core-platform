@@ -86,11 +86,17 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
    * dev-environment/frost/docker-compose.yaml}), exposed to Trino as a separate catalog from the
    * one PostGIS/GeoServer sinks use ({@code geodata} — see {@code
    * dev-environment/trino/start-trino.sh}, which generates both {@code sensordata.properties} and
-   * {@code geodata.properties}). Superset's only registered Trino connection ({@code CORE})
-   * defaults to the {@code geodata} catalog. FROST datasets set their catalog explicitly because
-   * they live in the separate {@code sensordata} catalog.
+   * {@code geodata.properties}). The SQL of a FROST dataset names this catalog in full.
    */
   private static final String SENSORDATA_CATALOG = "sensordata";
+
+  /**
+   * The default catalog of the CORE connection. Superset accepts only this catalog for a dataset,
+   * because the connection does not allow more than one catalog. FROST datasets use it too: their
+   * SQL names {@link #SENSORDATA_CATALOG} in full, and the security manager grants schema access
+   * only in this catalog.
+   */
+  private static final String DEFAULT_CONNECTION_CATALOG = "geodata";
 
   /** One FROST-scoped view, paired with the human-readable label its Superset dataset gets. */
   private record FrostView(String schemaName, String label) {}
@@ -109,6 +115,7 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
   private String serviceUsername;
   private String servicePassword;
   private SupersetResourceClient.TrinoDatabaseConfig trinoDatabaseConfig;
+  private String connectionCatalog = DEFAULT_CONNECTION_CATALOG;
   private Client supersetClient;
   private SupersetSession session;
   private SupersetResourceClient resourceClient;
@@ -140,6 +147,7 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
             getProperty("trino.schema", "information_schema"),
             getProperty("trino.http-scheme", "https"),
             Boolean.parseBoolean(getProperty("trino.tls-verify", "true")));
+    connectionCatalog = trinoDatabaseConfig.catalog();
     supersetClient =
         ClientBuilder.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
@@ -320,7 +328,7 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
         int supersetDatasetId;
         if (existingDatasetId != null
             && resourceClient.updateDatasetDefinition(
-                existingDatasetId, SENSORDATA_CATALOG, datasetSchemaName, label, sql)) {
+                existingDatasetId, connectionCatalog, datasetSchemaName, label, sql)) {
           supersetDatasetId = existingDatasetId;
         } else {
           // existingDatasetId != null but updateDatasetDefinition returned false means
@@ -329,7 +337,7 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
           // syncDashboard does for dashboards.
           supersetDatasetId =
               resourceClient.createDataset(
-                  SENSORDATA_CATALOG,
+                  connectionCatalog,
                   datasetSchemaName,
                   label,
                   sql,

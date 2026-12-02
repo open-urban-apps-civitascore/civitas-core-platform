@@ -660,4 +660,14 @@ class SupersetResourceClientTest {
     assertFalse(trinoConfig("old-secret").matches(null));
     assertFalse(extra.contains("old-secret"));
   }
+
+  @Test
+  void toSupersetPayload_withConfig_doesNotSendTopLevelMultiCatalogFlag() throws Exception {
+    Map<String, Object> payload = trinoConfig("secret").toSupersetPayload();
+
+    // Superset reads this flag only from extra; the connection allows one catalog.
+    assertFalse(payload.containsKey("allow_multi_catalog"));
+    assertFalse(
+        new ObjectMapper().readTree((String) payload.get("extra")).has("allow_multi_catalog"));
+  }
 }

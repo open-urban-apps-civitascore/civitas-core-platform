@@ -231,7 +231,7 @@ The PostGIS extension must already be installed in the target database; the adap
 | `superset.trino.url` | `SUPERSET_TRINO_URL` | Internal Trino URL used to create or reconcile that connection. Required. Its scheme must be the same as `superset.trino.http-scheme`; it has no path. Default `https://localhost:8443`. |
 | `superset.trino.username` | `SUPERSET_TRINO_USERNAME` | Trino service identity stored in the Superset connection. Required. |
 | `superset.trino.password` | `SUPERSET_TRINO_PASSWORD` | Trino service password; supply from a secret. |
-| `superset.trino.catalog` | `SUPERSET_TRINO_CATALOG` | Default catalog of the connection, normally `geodata`. Dataset catalogs are fixed: `geodata` for PostGIS, `sensordata` for FROST. |
+| `superset.trino.catalog` | `SUPERSET_TRINO_CATALOG` | Default catalog of the connection, normally `geodata`. The connection allows only this one catalog. PostGIS datasets use `geodata`. FROST datasets use the connection catalog; their SQL names the catalog `sensordata` in full. |
 | `superset.trino.schema` | `SUPERSET_TRINO_SCHEMA` | Default schema, normally `information_schema`. |
 | `superset.trino.http-scheme` | `SUPERSET_TRINO_HTTP_SCHEME` | HTTP scheme used by the Trino driver, `https` (default) or `http`. |
 | `superset.trino.tls-verify` | `SUPERSET_TRINO_TLS_VERIFY` | Whether the driver verifies Trino's TLS certificate. |
