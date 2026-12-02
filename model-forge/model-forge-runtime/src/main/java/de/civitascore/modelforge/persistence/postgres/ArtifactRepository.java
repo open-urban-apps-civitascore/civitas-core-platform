@@ -70,20 +70,24 @@ class ArtifactRepository {
      * @param versions pinned versions to read as well; may be empty
      */
     List<ArtifactVersionContent> findVersionContents(List<String> logicalUrns, List<String> versions) {
-        String pinned = versions.isEmpty() ? "" : " or v.version in (:versions)";
-        var statement = jdbc.sql("""
+        String select = """
                 select a.logical_urn, a.current_version, v.version, r.content_jsonb as content_json
                   from model_forge.artifact a
                   join model_forge.artifact_version v        on v.artifact_id = a.id
                   join model_forge.artifact_representation r on r.version_id = v.id and r.format = v.primary_format
                  where a.logical_urn in (:logicalUrns)
-                   and (v.version = a.current_version%s)
-                """.formatted(pinned))
-            .param("logicalUrns", logicalUrns);
-        if (!versions.isEmpty()) {
-            statement = statement.param("versions", versions);
+                """;
+        if (versions.isEmpty()) {
+            return jdbc.sql(select + "   and v.version = a.current_version")
+                .param("logicalUrns", logicalUrns)
+                .query(ArtifactVersionContent.class)
+                .list();
         }
-        return statement.query(ArtifactVersionContent.class).list();
+        return jdbc.sql(select + "   and (v.version = a.current_version or v.version in (:versions))")
+            .param("logicalUrns", logicalUrns)
+            .param("versions", versions)
+            .query(ArtifactVersionContent.class)
+            .list();
     }
 
     /**
