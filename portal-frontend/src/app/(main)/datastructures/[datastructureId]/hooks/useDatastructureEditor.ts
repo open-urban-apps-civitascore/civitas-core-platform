@@ -229,6 +229,16 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     switchToSession(hasRequestedSession && requestedId ? requestedId : firstSessionId)
   }, [activeSessionId, firstSessionId, sessions, switchToSession])
 
+  // A version that the server created gets its tab only after the next page refresh.
+  const [versionIdToActivate, setVersionIdToActivate] = useState<string | null>(null)
+  useEffect(() => {
+    if (!versionIdToActivate || !sessions.some(session => session.id === versionIdToActivate)) return
+    switchToSession(versionIdToActivate)
+    setVersionIdToActivate(null)
+  }, [versionIdToActivate, sessions, switchToSession])
+
+  const activateVersionWhenListed = useCallback((versionId: string) => setVersionIdToActivate(versionId), [])
+
   const isActiveSessionReady = activeSession?.isLoaded === true
   const query = useGetDatastructureVersion({
     datastructureId: datastructure.id,
@@ -668,6 +678,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     isFirstVersion,
     isStandardVersion,
     selectVersion: switchToSession,
+    activateVersionWhenListed,
     isActiveSessionReady,
     isActiveVersionLoading: !!activeSession && !isActiveSessionReady && !hasActiveVersionError,
     hasActiveVersionError,

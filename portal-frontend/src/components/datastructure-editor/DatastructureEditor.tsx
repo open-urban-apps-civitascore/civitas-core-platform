@@ -36,6 +36,8 @@ interface DatastructureEditorProps {
   // Why the active version is read-only, for the notice in the properties panel.
   readOnlyReason?: ReadOnlyReason
   onStartEmptyVersion?: () => void
+  onDuplicate?: () => void
+  getDuplicateAction?: (sessionId: string) => (() => void) | null
   getRemoveAction?: (sessionId: string) => RemoveTabAction | null
 }
 
@@ -64,6 +66,8 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
     isActiveSessionReadOnly,
     readOnlyReason,
     onStartEmptyVersion,
+    onDuplicate,
+    getDuplicateAction,
     getRemoveAction,
   } = props
   return (
@@ -93,6 +97,8 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
             isActiveSessionReadOnly={isActiveSessionReadOnly}
             readOnlyReason={readOnlyReason}
             onStartEmptyVersion={onStartEmptyVersion}
+            onDuplicate={onDuplicate}
+            getDuplicateAction={getDuplicateAction}
             getRemoveAction={getRemoveAction}
           />
         </ReadOnlyProvider>

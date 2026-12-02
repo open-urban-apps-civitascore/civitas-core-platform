@@ -32,6 +32,7 @@ import {
   getDatastructureFieldOptions,
   getDatastructureVersionHref,
   highestNumberedVersion,
+  mapDatastructureApiToListData,
   mapDatastructuresApiToListData,
   mapDatastructureVersionFormToApiData,
   nextVersionNumber,
@@ -122,6 +123,17 @@ const createVersionFormData = (overrides?: Partial<DatastructureVersionFormData>
   nodes: [],
   edges: [],
   ...overrides,
+})
+
+describe('mapDatastructureApiToListData', () => {
+  it('maps one data structure with the highest version number and its versions in descending order', () => {
+    const datastructure = createDatastructure(['1.0.0', '2.0.0', '1.1.0'])
+
+    const result = mapDatastructureApiToListData(datastructure)
+
+    expect(result).toMatchObject({ id: 'ds1', name: 'Datastructure ds1', type: 'CUSTOM', versionNumber: '2.0.0' })
+    expect(result.versions.map(version => version.versionNumber)).toEqual(['2.0.0', '1.1.0', '1.0.0'])
+  })
 })
 
 describe('mapDatastructuresApiToListData', () => {

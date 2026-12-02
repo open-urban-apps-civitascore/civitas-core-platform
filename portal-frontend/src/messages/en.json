@@ -2110,7 +2110,9 @@
     "newVersion": {
       "title": "New version",
       "startEmpty": "Start empty",
-      "startEmptySubtitle": "Starts with an empty canvas"
+      "startEmptySubtitle": "Starts with an empty canvas",
+      "duplicate": "Duplicate…",
+      "duplicateSubtitle": "Take over the structure and description and adapt them"
     },
     "duplicate": {
       "title": "Duplicate",
@@ -2141,7 +2143,9 @@
       "deleteTitle": "Delete",
       "deleteSubtitle": "Delete version permanently",
       "discardTitle": "Discard",
-      "discardSubtitle": "Remove the unsaved version"
+      "discardSubtitle": "Remove the unsaved version",
+      "duplicateTitle": "Duplicate…",
+      "duplicateSubtitle": "Copy the version as a starting point"
     },
     "unsavedTab": "unsaved",
     "versionTabs": "Versions",

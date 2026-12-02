@@ -96,10 +96,11 @@ interface EditorWithHookProps {
   canDelete: boolean
   canRelease: boolean
   isSaveLocked: boolean
+  onDuplicateVersion?: (versionId: string | null) => void
 }
 
 const EditorWithHook = (props: EditorWithHookProps) => {
-  const { datastructure, isPageReadOnly, canDelete, canRelease, isSaveLocked } = props
+  const { datastructure, isPageReadOnly, canDelete, canRelease, isSaveLocked, onDuplicateVersion } = props
   const editor = useDatastructureEditor({
     datastructure,
     isEnabled: true,
@@ -116,6 +117,7 @@ const EditorWithHook = (props: EditorWithHookProps) => {
       canDelete={canDelete}
       canRelease={canRelease}
       versionActions={{ requestDeletion } as unknown as DatastructureVersionActions}
+      onDuplicateVersion={onDuplicateVersion}
     />
   )
 }
@@ -125,10 +127,17 @@ interface RenderOptions {
   canDelete?: boolean
   canRelease?: boolean
   isSaveLocked?: boolean
+  onDuplicateVersion?: (versionId: string | null) => void
 }
 
 const renderStructureDefinition = (datastructure = twoVersions, options: RenderOptions = {}) => {
-  const { isPageReadOnly = false, canDelete = true, canRelease = true, isSaveLocked = false } = options
+  const {
+    isPageReadOnly = false,
+    canDelete = true,
+    canRelease = true,
+    isSaveLocked = false,
+    onDuplicateVersion,
+  } = options
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
@@ -138,6 +147,7 @@ const renderStructureDefinition = (datastructure = twoVersions, options: RenderO
         canDelete={canDelete}
         canRelease={canRelease}
         isSaveLocked={isSaveLocked}
+        onDuplicateVersion={onDuplicateVersion}
       />
     </QueryClientProvider>,
   )
@@ -580,6 +590,99 @@ describe('StructureDefinition', () => {
 
     expect(await screen.findByText('export.menuTitle')).toBeInTheDocument()
     expect(screen.queryByText('tabMenu.deleteTitle')).not.toBeInTheDocument()
+  })
+
+  describe('duplication', () => {
+    const onDuplicateVersion = vi.fn()
+
+    it('duplicates the latest version from "New version" and a tab from its menu', async () => {
+      renderStructureDefinition(twoVersions, { onDuplicateVersion })
+      await showLoadedVersion()
+
+      await userEvent.click(screen.getByTestId('newVersionButton'))
+      await userEvent.click(await screen.findByText('duplicate'))
+      expect(onDuplicateVersion).toHaveBeenLastCalledWith(null)
+
+      await openTabMenu('Version 1.0.0')
+      const items = await screen.findAllByRole('menuitem')
+      expect(items[0]).toHaveTextContent('tabMenu.duplicateTitle')
+      await userEvent.click(items[0])
+      expect(onDuplicateVersion).toHaveBeenLastCalledWith('v1')
+    })
+
+    it('offers no duplication outside the edit mode', async () => {
+      renderStructureDefinition(twoVersions, { isPageReadOnly: true, onDuplicateVersion })
+      await showLoadedVersion()
+
+      expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
+      await openTabMenu('Version 2.0.0')
+      expect(await screen.findByText('export.menuTitle')).toBeInTheDocument()
+      expect(screen.queryByText('tabMenu.duplicateTitle')).not.toBeInTheDocument()
+    })
+
+    it('offers no duplication without the callback', async () => {
+      renderStructureDefinition(twoVersions)
+      await showLoadedVersion()
+
+      await userEvent.click(screen.getByTestId('newVersionButton'))
+      expect(await screen.findByText('startEmpty')).toBeInTheDocument()
+      expect(screen.queryByText('duplicate')).not.toBeInTheDocument()
+    })
+
+    it('shows "New version" with only duplication for a standard data structure', async () => {
+      renderStructureDefinition(
+        datastructureOf([summaryOf('v1', '1.0.0'), summaryOf('v2', '2.0.0')], DATASTRUCTURE_TYPES.STANDARD),
+        { onDuplicateVersion },
+      )
+      await showLoadedVersion()
+
+      await userEvent.click(screen.getByTestId('newVersionButton'))
+
+      expect(await screen.findByText('duplicate')).toBeInTheDocument()
+      expect(screen.queryByText('startEmpty')).not.toBeInTheDocument()
+    })
+
+    it('offers no duplication in "New version" while no version is saved', async () => {
+      renderStructureDefinition(datastructureOf([]), { onDuplicateVersion })
+      await userEvent.click(await screen.findByTestId('newVersionButton'))
+      await userEvent.click(await screen.findByText('startEmpty'))
+      await screen.findByText(draftLabel('1.0.0'))
+
+      await userEvent.click(screen.getByTestId('newVersionButton'))
+
+      expect(await screen.findByText('startEmpty')).toBeInTheDocument()
+      expect(screen.queryByText('duplicate')).not.toBeInTheDocument()
+    })
+
+    it('offers no duplication of a new tab', async () => {
+      renderStructureDefinition(twoVersions, { onDuplicateVersion })
+      await showLoadedVersion()
+      act(() => latestEditor.startEmptyVersion('MINOR'))
+
+      await openTabMenu(draftLabel('2.1.0'))
+
+      expect(await screen.findByText('tabMenu.discardTitle')).toBeInTheDocument()
+      expect(screen.queryByText('tabMenu.duplicateTitle')).not.toBeInTheDocument()
+    })
+
+    it('offers no duplication of a version created by the last save that the list does not contain yet', async () => {
+      renderStructureDefinition(twoVersions, { onDuplicateVersion })
+      await showLoadedVersion()
+      act(() => latestEditor.startEmptyVersion('MINOR'))
+      const newId = latestEditor.sessionManager.activeSessionId!
+      act(() =>
+        latestEditor.sessionManager.updateSessionDiagram(newId, diagram('Model', [cls('First', 'First', [])], [])),
+      )
+      writeRequest.mockResolvedValue({ data: { ...versionOf('server-1'), version: '3.0.0' } })
+      await act(async () => {
+        await latestEditor.saveAllVersions()
+      })
+
+      await openTabMenu('Version 3.0.0')
+
+      expect(await screen.findByText('export.menuTitle')).toBeInTheDocument()
+      expect(screen.queryByText('tabMenu.duplicateTitle')).not.toBeInTheDocument()
+    })
   })
 
   it('shows "New version" as the first element of the tab bar and starts an empty version on the left', async () => {

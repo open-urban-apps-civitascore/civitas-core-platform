@@ -2110,7 +2110,9 @@
     "newVersion": {
       "title": "Neue Version",
       "startEmpty": "Leer starten",
-      "startEmptySubtitle": "Beginnt mit einem leeren Canvas"
+      "startEmptySubtitle": "Beginnt mit einem leeren Canvas",
+      "duplicate": "Duplizieren…",
+      "duplicateSubtitle": "Struktur und Beschreibung übernehmen und adaptieren"
     },
     "duplicate": {
       "title": "Duplizieren",
@@ -2141,7 +2143,9 @@
       "deleteTitle": "Löschen",
       "deleteSubtitle": "Version dauerhaft löschen",
       "discardTitle": "Verwerfen",
-      "discardSubtitle": "Ungespeicherte Version entfernen"
+      "discardSubtitle": "Ungespeicherte Version entfernen",
+      "duplicateTitle": "Duplizieren…",
+      "duplicateSubtitle": "Version als Grundlage kopieren"
     },
     "unsavedTab": "ungespeichert",
     "versionTabs": "Versionen",

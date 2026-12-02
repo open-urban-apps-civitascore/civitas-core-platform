@@ -33,7 +33,7 @@ import { duplicationOptionsOf } from './duplicationOptions'
 import { NewDatastructureFields } from './NewDatastructureFields'
 import { SourceVersionDetails } from './SourceVersionDetails'
 
-interface DuplicateModalProps {
+export interface DuplicateModalProps {
   datastructure: DatastructuresListData
   initialSourceVersionId: string
   onClose: () => void

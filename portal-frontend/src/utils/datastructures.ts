@@ -117,47 +117,48 @@ export const expectedVersionNumbers = (versions: string[], versionIncrements: Ve
     [],
   )
 
-export const mapDatastructuresApiToListData = (datastructures: Datastructure[]): DatastructuresListData[] => {
-  return datastructures.map(datastructure => {
-    const highestVersion = highestNumberedVersion(datastructure.dataStructureVersions)
-    const versionCountByStatus = datastructure.dataStructureVersions.reduce<Record<DatastructureStatusType, number>>(
-      (counts, version) => ({
-        ...counts,
-        [version.dataStructureVersionStatus]: counts[version.dataStructureVersionStatus] + 1,
-      }),
-      { [DATASTRUCTURE_STATUS_TYPES.AVAILABLE]: 0, [DATASTRUCTURE_STATUS_TYPES.DRAFT]: 0 },
-    )
-    const inUseByReleasedVersions = datastructure.dataStructureVersions.filter(version => version.inUseByReleased)
-    return {
-      id: datastructure.id,
-      dataStructureId: datastructure.id,
-      name: datastructure.name,
-      description: datastructure.description || '-',
-      status: null,
-      versionNumber: highestVersion?.version ?? null,
-      type: datastructure.type,
+export const mapDatastructureApiToListData = (datastructure: Datastructure) => {
+  const highestVersion = highestNumberedVersion(datastructure.dataStructureVersions)
+  const versionCountByStatus = datastructure.dataStructureVersions.reduce<Record<DatastructureStatusType, number>>(
+    (counts, version) => ({
+      ...counts,
+      [version.dataStructureVersionStatus]: counts[version.dataStructureVersionStatus] + 1,
+    }),
+    { [DATASTRUCTURE_STATUS_TYPES.AVAILABLE]: 0, [DATASTRUCTURE_STATUS_TYPES.DRAFT]: 0 },
+  )
+  const inUseByReleasedVersions = datastructure.dataStructureVersions.filter(version => version.inUseByReleased)
+  return {
+    id: datastructure.id,
+    dataStructureId: datastructure.id,
+    name: datastructure.name,
+    description: datastructure.description || '-',
+    status: null,
+    versionNumber: highestVersion?.version ?? null,
+    type: datastructure.type,
+    origin: null,
+    inUse: datastructure.inUse,
+    inUseByReleased: datastructure.inUseByReleased,
+    versionCountByStatus,
+    inUseByReleasedVersionCount: inUseByReleasedVersions.length,
+    // add versions field to versions for showing subrows in table
+    versions: sortVersionsDesc(datastructure.dataStructureVersions).map(version => ({
+      id: version.id,
+      versionNumber: version.version,
+      modelUrn: version.modelUrn,
+      name: version.version ? `Version ${version.version}` : '-',
+      description: version.description || '-',
+      status: version.dataStructureVersionStatus,
+      type: null,
       origin: null,
-      inUse: datastructure.inUse,
-      inUseByReleased: datastructure.inUseByReleased,
-      versionCountByStatus,
-      inUseByReleasedVersionCount: inUseByReleasedVersions.length,
-      // add versions field to versions for showing subrows in table
-      versions: sortVersionsDesc(datastructure.dataStructureVersions).map(version => ({
-        id: version.id,
-        versionNumber: version.version,
-        modelUrn: version.modelUrn,
-        name: version.version ? `Version ${version.version}` : '-',
-        description: version.description || '-',
-        status: version.dataStructureVersionStatus,
-        type: null,
-        origin: null,
-        inUse: version.inUse,
-        inUseByReleased: version.inUseByReleased,
-        versions: [],
-      })),
-    }
-  })
+      inUse: version.inUse,
+      inUseByReleased: version.inUseByReleased,
+      versions: [],
+    })),
+  }
 }
+
+export const mapDatastructuresApiToListData = (datastructures: Datastructure[]): DatastructuresListData[] =>
+  datastructures.map(mapDatastructureApiToListData)
 
 export const mapDatastructureVersionFormToApiData = (
   version: DatastructureVersionFormData,

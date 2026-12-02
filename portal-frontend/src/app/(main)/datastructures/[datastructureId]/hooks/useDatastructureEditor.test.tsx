@@ -488,6 +488,20 @@ describe('useDatastructureEditor', () => {
       await waitFor(() => expect(sessionIds(result)).toEqual(['v2', 'v1']))
     })
 
+    it('activates a version created on the server once the refreshed list contains it', async () => {
+      const { result, rerender } = await renderActiveLoaded()
+
+      act(() => result.current.activateVersionWhenListed('v3'))
+      expect(result.current.sessionManager.activeSessionId).toBe('v2')
+
+      refresh(rerender, [summaryOf('v1', '1.0.0'), summaryOf('v2', '2.0.0'), summaryOf('v3', '2.1.0')])
+
+      await waitFor(() => expect(result.current.sessionManager.activeSessionId).toBe('v3'))
+      act(() => result.current.selectVersion('v1'))
+      refresh(rerender, [summaryOf('v1', '1.0.0'), summaryOf('v2', '2.0.0'), summaryOf('v3', '2.1.0')])
+      expect(result.current.sessionManager.activeSessionId).toBe('v1')
+    })
+
     it('updates the tab label and keeps the model name', async () => {
       const { result, rerender } = await renderActiveLoaded()
 

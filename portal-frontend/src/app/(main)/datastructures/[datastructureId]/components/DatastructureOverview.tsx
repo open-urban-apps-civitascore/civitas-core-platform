@@ -16,12 +16,18 @@ import { PageHeader } from '@/components/page-header/PageHeader'
 import { Tab } from '@/components/segmented-control-bar/SegmentedControlBar'
 import { Form } from '@/components/ui/form'
 import { useDatastructurePermissions } from '@/hooks/use-datastructure-permissions'
+import { usePermissions } from '@/hooks/use-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
+import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
+import { PERMISSION_NAMES } from '@/types/currentUser'
 import { Datastructure, DatastructureTab } from '@/types/datastructures'
 
+import { DuplicateModal } from '../../components/duplicate-modal/DuplicateModal'
+import { duplicationOptionsOf } from '../../components/duplicate-modal/duplicationOptions'
 import { useDatastructureVersionActions } from '../../hooks/useDatastructureVersionActions'
 import { useDatastructure } from '../hooks/useDatastructure'
 import { useDatastructureEditor } from '../hooks/useDatastructureEditor'
+import { useDuplicationFlow } from '../hooks/useDuplicationFlow'
 import { AccessManagementTab } from './access-management-tab/AccessManagementTab'
 import { BasicInfoTab } from './basic-info-tab/BasicInfoTab'
 import { StructureDefinition } from './structure-definition-tab/StructureDefinition'
@@ -56,6 +62,12 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
   const tCommon = useTranslations('common')
   const tVersions = useTranslations('datastructureVersions')
   const { canEdit, canRelease, canDelete } = useDatastructurePermissions(datastructure)
+  const { hasPermissionInScope } = usePermissions()
+  const { canDuplicate } = duplicationOptionsOf({
+    canEdit,
+    canCreateDatastructure: hasPermissionInScope(PERMISSION_NAMES.DATASTRUCTURE_CREATE, ASSIGNMENT_SCOPE_TYPES.TENANT),
+    type: datastructure.type,
+  })
   const [isRefreshing, startRefreshTransition] = useTransition()
   const refreshPage = useCallback(() => startRefreshTransition(() => router.refresh()), [router])
   const versionActions = useDatastructureVersionActions({ refresh: refreshPage })
@@ -104,6 +116,12 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     isPageReadOnly: isReadOnly,
     canRelease,
     isSaveLocked: isSavingAll || isRefreshing || versionActions.isDeleting,
+  })
+
+  const duplication = useDuplicationFlow({
+    datastructure,
+    refreshPage,
+    activateVersionWhenListed: editor.activateVersionWhenListed,
   })
 
   const typeLabel = t(`type.${datastructure.type}`)
@@ -183,6 +201,7 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
             canDelete={canDelete}
             canRelease={canRelease}
             versionActions={versionActions}
+            onDuplicateVersion={canDuplicate ? duplication.requestDuplicate : undefined}
           />
         )
       case 'accessManagement':
@@ -267,6 +286,7 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
         onConfirm={versionActions.deleteVersion}
         isLoading={versionActions.isDeleting}
       />
+      {duplication.modalProps && <DuplicateModal {...duplication.modalProps} />}
     </PageContainer>
   )
 }

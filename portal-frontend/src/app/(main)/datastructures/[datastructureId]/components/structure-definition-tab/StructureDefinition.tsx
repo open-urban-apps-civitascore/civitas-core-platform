@@ -14,6 +14,7 @@ import {
   VERSION_INCREMENTS,
   type VersionIncrement,
 } from '@/types/datastructures'
+import { highestNumberedVersion } from '@/utils/datastructures'
 
 import { VersionSelectionModal } from '../../../components/version-selection-modal/VersionSelectionModal'
 import type { DatastructureVersionActions } from '../../../hooks/useDatastructureVersionActions'
@@ -26,10 +27,11 @@ interface StructureDefinitionProps {
   canDelete: boolean
   canRelease: boolean
   versionActions: DatastructureVersionActions
+  onDuplicateVersion?: (versionId: string | null) => void
 }
 
 export const StructureDefinition = (props: StructureDefinitionProps) => {
-  const { editor, datastructure, isPageReadOnly, canDelete, canRelease, versionActions } = props
+  const { editor, datastructure, isPageReadOnly, canDelete, canRelease, versionActions, onDuplicateVersion } = props
   const tCommon = useTranslations('common')
   const tEditor = useTranslations('datastructureEditor')
   const [isVersionSelectionOpen, setIsVersionSelectionOpen] = useState(false)
@@ -82,6 +84,16 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
     }
   }
 
+  const canDuplicate = !!onDuplicateVersion && !isPageReadOnly
+  const hasNumberedVersion = highestNumberedVersion(datastructure.dataStructureVersions) !== null
+
+  const handleDuplicate = canDuplicate && hasNumberedVersion ? () => onDuplicateVersion(null) : undefined
+
+  const getDuplicateAction = (versionId: string) => {
+    if (!canDuplicate || editor.isNewVersion(versionId) || editor.isPendingVersion(versionId)) return null
+    return () => onDuplicateVersion(versionId)
+  }
+
   const activeSessionState = (() => {
     // The tabs of the versions are created after the first render.
     if (sessions.length === 0) return datastructure.dataStructureVersions.length > 0 ? 'loading' : 'noVersions'
@@ -132,6 +144,8 @@ export const StructureDefinition = (props: StructureDefinitionProps) => {
         activeSessionState={activeSessionState}
         onRetry={() => void editor.retryActiveVersion()}
         onStartEmptyVersion={isPageReadOnly || !editor.canStartEmpty ? undefined : handleStartEmptyVersion}
+        onDuplicate={handleDuplicate}
+        getDuplicateAction={getDuplicateAction}
         getRemoveAction={getRemoveAction}
       />
       <InfoModal

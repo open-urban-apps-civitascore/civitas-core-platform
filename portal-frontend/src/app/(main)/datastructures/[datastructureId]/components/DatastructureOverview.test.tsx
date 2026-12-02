@@ -73,6 +73,7 @@ const mockEditor = {
   validateVersions: vi.fn(),
   saveAllVersions: vi.fn(),
   resetAllVersions: vi.fn(),
+  activateVersionWhenListed: vi.fn(),
 }
 
 const mockUseDatastructureEditor = vi.fn((_input: { isSaveLocked: boolean }) => mockEditor)
@@ -106,12 +107,36 @@ vi.mock('../../hooks/useDatastructureVersionActions', () => ({
   },
 }))
 
+const mockDuplication = {
+  requestDuplicate: vi.fn(),
+  modalProps: null as { initialSourceVersionId: string } | null,
+}
+
+const mockUseDuplicationFlow = vi.fn((_input: { activateVersionWhenListed: unknown }) => mockDuplication)
+
+vi.mock('../hooks/useDuplicationFlow', () => ({
+  useDuplicationFlow: (input: { activateVersionWhenListed: unknown }) => mockUseDuplicationFlow(input),
+}))
+
+vi.mock('../../components/duplicate-modal/DuplicateModal', () => ({
+  DuplicateModal: () => <div data-testid="duplicateModal" />,
+}))
+
 vi.mock('./structure-definition-tab/StructureDefinition', () => ({
-  StructureDefinition: ({ canDelete, versionActions }: { canDelete: boolean; versionActions: unknown }) => (
+  StructureDefinition: ({
+    canDelete,
+    versionActions,
+    onDuplicateVersion,
+  }: {
+    canDelete: boolean
+    versionActions: unknown
+    onDuplicateVersion?: unknown
+  }) => (
     <div
       data-testid="structureDefinition"
       data-can-delete={String(canDelete)}
       data-has-version-actions={String(versionActions === mockVersionActions)}
+      data-has-duplication={String(onDuplicateVersion === mockDuplication.requestDuplicate)}
     />
   ),
 }))
@@ -216,7 +241,13 @@ const defaultProps = {
   initialAssignments: [],
 }
 
-const mockCurrentUser = (permissions: PermissionName[]) => {
+interface MockAssignment {
+  scopeType: string
+  scopeId: string | null
+  permissions: PermissionName[]
+}
+
+const mockCurrentUserAssignments = (assignments: MockAssignment[]) => {
   vi.mocked(useGetCurrentUser).mockReturnValue({
     data: {
       username: 'current',
@@ -224,16 +255,13 @@ const mockCurrentUser = (permissions: PermissionName[]) => {
       title: 'MR' as const,
       firstName: 'Current',
       lastName: 'User',
-      assignments: [
-        {
-          scopeType: 'DATASTRUCTURE',
-          scopeId: 'test-id',
-          permissions,
-        },
-      ],
+      assignments,
     },
   } as unknown as ReturnType<typeof useGetCurrentUser>)
 }
+
+const mockCurrentUser = (permissions: PermissionName[]) =>
+  mockCurrentUserAssignments([{ scopeType: 'DATASTRUCTURE', scopeId: 'test-id', permissions }])
 
 describe('DatastructureOverview', () => {
   beforeEach(() => {
@@ -249,6 +277,7 @@ describe('DatastructureOverview', () => {
     mockSaveDatastructure.mockResolvedValue(true)
     mockVersionActions.versionToDelete = null
     mockVersionActions.isInUseInfoOpen = false
+    mockDuplication.modalProps = null
     mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE, PERMISSION_NAMES.ASSIGNMENT_READ])
   })
 
@@ -494,6 +523,50 @@ describe('DatastructureOverview', () => {
       render(<DatastructureOverview {...defaultProps} />)
 
       expect(screen.getByText('infoModal.title')).toBeInTheDocument()
+    })
+  })
+
+  describe('Duplication', () => {
+    const update: MockAssignment = {
+      scopeType: 'DATASTRUCTURE',
+      scopeId: 'test-id',
+      permissions: [PERMISSION_NAMES.DATASTRUCTURE_UPDATE],
+    }
+    const create: MockAssignment = {
+      scopeType: 'TENANT',
+      scopeId: null,
+      permissions: [PERMISSION_NAMES.DATASTRUCTURE_CREATE],
+    }
+
+    it('shows the duplicate modal only while the duplication asks for it', () => {
+      const { rerender } = render(<DatastructureOverview {...defaultProps} />)
+      expect(screen.queryByTestId('duplicateModal')).not.toBeInTheDocument()
+
+      mockDuplication.modalProps = { initialSourceVersionId: 'v1' }
+      rerender(<DatastructureOverview {...defaultProps} />)
+
+      expect(screen.getByTestId('duplicateModal')).toBeInTheDocument()
+    })
+
+    it('lets the duplication activate the new version in the editor', () => {
+      render(<DatastructureOverview {...defaultProps} />)
+
+      expect(mockUseDuplicationFlow).toHaveBeenCalledWith(
+        expect.objectContaining({ activateVersionWhenListed: mockEditor.activateVersionWhenListed }),
+      )
+    })
+
+    it.each([
+      ['update on a custom data structure', [update], 'CUSTOM', 'true'],
+      ['only create on a standard data structure', [create], 'STANDARD', 'true'],
+      ['only update on a standard data structure', [update], 'STANDARD', 'false'],
+      ['neither update nor create', [], 'CUSTOM', 'false'],
+    ] as const)('passes the duplication to the editor with %s', (_case, assignments, type, hasDuplication) => {
+      mockCurrentUserAssignments([...assignments])
+      mockSelectedTab = 'structureDefinition'
+      render(<DatastructureOverview {...defaultProps} datastructure={{ ...datastructure, type }} />)
+
+      expect(screen.getByTestId('structureDefinition')).toHaveAttribute('data-has-duplication', hasDuplication)
     })
   })
 

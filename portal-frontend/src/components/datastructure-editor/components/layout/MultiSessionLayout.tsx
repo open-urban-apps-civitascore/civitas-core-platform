@@ -75,6 +75,8 @@ interface MultiSessionLayoutProps {
   isActiveSessionReadOnly?: boolean
   readOnlyReason?: ReadOnlyReason
   onStartEmptyVersion?: () => void
+  onDuplicate?: () => void
+  getDuplicateAction?: (sessionId: string) => (() => void) | null
   getRemoveAction?: (sessionId: string) => RemoveTabAction | null
 }
 
@@ -109,6 +111,8 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
     isActiveSessionReadOnly = false,
     readOnlyReason,
     onStartEmptyVersion,
+    onDuplicate,
+    getDuplicateAction,
     getRemoveAction,
   } = props
   const { isReadOnly } = useReadOnly()
@@ -334,7 +338,9 @@ export const MultiSessionLayout: React.FC<MultiSessionLayoutProps> = props => {
                       isMultiSessionMode={isMultiSessionMode}
                       isNewVersionDisabled={isReadOnly}
                       onStartEmptyVersion={onStartEmptyVersion}
+                      onDuplicate={onDuplicate}
                       onExportSession={shouldAllowExport ? handleExportSession : undefined}
+                      getDuplicateAction={getDuplicateAction}
                       getRemoveAction={getRemoveAction}
                       isRemoveDisabled={isReadOnly}
                     />
