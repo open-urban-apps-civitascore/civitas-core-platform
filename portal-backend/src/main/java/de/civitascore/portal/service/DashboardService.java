@@ -156,17 +156,21 @@ public class DashboardService extends BaseService<Dashboard, DashboardInputDTO> 
             entity.getDataSet().getManifestLogicalUrn(), entity.getModelUrn());
         modelRegistryGateway.deletePayload(entity.getModelUrn());
       }
-      recordDeletedDashboard(entity.getDataSet(), entity.getExternalDashboardId());
+      recordDeletedDashboard(
+          entity.getDataSet(),
+          DataSetSagaPublisher.dashboardServiceRef(
+              entity.getExternalDashboardId(), entity.getId()));
       triggerSyncIfReleased(entity.getDataSet());
     }
     super.postDelete(entity);
   }
 
   /**
-   * Keeps the external id of a deleted dashboard on its dataset until a saga removed it from the
-   * dashboard service. An unreleased dataset runs no saga now, but an unrelease leaves the
+   * Keeps the dashboard-service id of a deleted dashboard on its dataset until a saga removed it
+   * from the dashboard service. An unreleased dataset runs no saga now, but an unrelease leaves the
    * dashboard in the dashboard service, so the next release or the delete of the dataset removes
-   * it.
+   * it. Without an external id, the CORE dashboard id is kept: a failed saga can have created the
+   * dashboard before CORE got its external id.
    */
   private void recordDeletedDashboard(DataSet dataSet, String externalDashboardId) {
     if (dataSet == null || externalDashboardId == null || externalDashboardId.isBlank()) {

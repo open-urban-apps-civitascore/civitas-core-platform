@@ -99,10 +99,10 @@ public class DataSet extends BaseDataEntity {
   private List<String> pipelineIds;
 
   /**
-   * External ids of deleted dashboards that the dashboard service still has. The next release,
-   * update or delete saga removes them; a successful dashboard sync clears the list. A dashboard
-   * deleted while no saga can run (the dataset is not released) would else stay in the dashboard
-   * service forever.
+   * Ids of deleted dashboards that the dashboard service still has: the external id, or the CORE
+   * dashboard id when CORE had no external id. The next release, update or delete saga removes
+   * them; a successful dashboard sync clears the list. A dashboard deleted while no saga can run
+   * (the dataset is not released) would else stay in the dashboard service forever.
    */
   @Column(name = "deleted_dashboard_ids", columnDefinition = "text[]")
   private List<String> deletedDashboardIds;

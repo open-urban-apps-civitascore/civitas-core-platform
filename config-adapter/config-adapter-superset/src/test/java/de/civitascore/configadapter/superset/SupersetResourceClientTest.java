@@ -466,6 +466,54 @@ class SupersetResourceClientTest {
     }
   }
 
+  @Test
+  void deleteDashboardByUuid_deletesOnlyADashboardOfTheServiceAccount() throws Exception {
+    String own = "5d1c8a4e-2f3b-4c6d-9e8f-0a1b2c3d4e5f";
+    String foreign = "6e2d9b5f-3a4c-4d7e-8f90-1b2c3d4e5f60";
+    List<String> deletes = new CopyOnWriteArrayList<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/",
+        exchange -> {
+          String path = exchange.getRequestURI().getPath();
+          if ("DELETE".equals(exchange.getRequestMethod())) {
+            deletes.add(path);
+            respond(exchange, "{}".getBytes(StandardCharsets.UTF_8));
+            return;
+          }
+          String rawQuery = exchange.getRequestURI().getRawQuery();
+          String query =
+              rawQuery == null ? "" : URLDecoder.decode(rawQuery, StandardCharsets.UTF_8);
+          String body;
+          if (path.equals("/api/v1/dashboard/") && query.contains(own)) {
+            body = "{\"result\":[{\"id\":31,\"created_by\":{\"id\":7}}]}";
+          } else if (path.equals("/api/v1/dashboard/") && query.contains(foreign)) {
+            body = "{\"result\":[{\"id\":32,\"created_by\":{\"id\":12}}]}";
+          } else if (path.equals("/api/v1/dashboard/31/charts")) {
+            body = "{\"result\":[{\"id\":5}]}";
+          } else if (path.equals("/api/v1/chart/5")) {
+            body = "{\"result\":{\"dashboards\":[{\"id\":31}]}}";
+          } else {
+            body = "{\"result\":[]}";
+          }
+          respond(exchange, body.getBytes(StandardCharsets.UTF_8));
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, serviceSession(), "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+
+      resources.deleteDashboardByUuid(own);
+      resources.deleteDashboardByUuid(foreign);
+      resources.deleteDashboardByUuid("7f3e0c60-4b5d-4e8f-9a01-2c3d4e5f6071");
+
+      assertEquals(List.of("/api/v1/chart/5", "/api/v1/dashboard/31"), deletes);
+    } finally {
+      server.stop(0);
+    }
+  }
+
   private static void respond(com.sun.net.httpserver.HttpExchange exchange, byte[] body)
       throws java.io.IOException {
     exchange.getResponseHeaders().set("Content-Type", "application/json");

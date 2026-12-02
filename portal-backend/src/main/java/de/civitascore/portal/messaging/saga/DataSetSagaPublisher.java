@@ -279,17 +279,30 @@ public class DataSetSagaPublisher {
   }
 
   /**
-   * External ids of all dashboards of the dataset that the dashboard service has, including the
-   * ones deleted in CORE but not yet removed there.
+   * Ids of all dashboards of the dataset in the dashboard service, including the ones deleted in
+   * CORE but not yet removed there. See {@link #dashboardServiceRef(String, UUID)}.
    */
   public List<String> externalDashboardIds(DataSet dataset) {
     return Stream.concat(
             dashboardRepository.findByDataSetId(dataset.getId()).stream()
-                .map(entity -> entity.getExternalDashboardId())
+                .map(entity -> dashboardServiceRef(entity.getExternalDashboardId(), entity.getId()))
                 .filter(Objects::nonNull),
             deletedDashboardIds(dataset).stream())
         .distinct()
         .toList();
+  }
+
+  /**
+   * The id that finds a dashboard in the dashboard service: its external id, or the CORE dashboard
+   * id when CORE has no external id. The dashboard service uses the CORE dashboard id as the UUID
+   * of the dashboard, so it also finds a dashboard that a failed saga created before CORE got its
+   * external id.
+   */
+  public static String dashboardServiceRef(String externalDashboardId, UUID dashboardId) {
+    if (externalDashboardId != null && !externalDashboardId.isBlank()) {
+      return externalDashboardId;
+    }
+    return dashboardId == null ? null : dashboardId.toString();
   }
 
   /**

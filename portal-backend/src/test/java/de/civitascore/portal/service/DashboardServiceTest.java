@@ -340,6 +340,24 @@ class DashboardServiceTest {
   }
 
   @Test
+  void deleteById_withoutExternalId_keepsCoreDashboardIdForTheNextSaga() {
+    // A failed saga can have created the dashboard before CORE got its external id. The dashboard
+    // service uses the CORE dashboard id as UUID and finds the dashboard by it.
+    dataSet.setDataSetStatus(DataSetStatus.READY);
+    UUID dashboardId = UUID.randomUUID();
+    Dashboard dashboard = new Dashboard();
+    dashboard.setId(dashboardId);
+    dashboard.setDataSet(dataSet);
+    when(dashboardRepository.existsById(dashboardId)).thenReturn(true);
+    when(dashboardRepository.findById(dashboardId)).thenReturn(Optional.of(dashboard));
+
+    service.deleteById(dashboardId);
+
+    assertThat(dataSet.getDeletedDashboardIds()).containsExactly(dashboardId.toString());
+    verify(dataSetRepository).save(dataSet);
+  }
+
+  @Test
   void deleteOnAvailableDataSetHandsExternalIdToTheSyncSaga() {
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setProjectId("apisix-project-1");

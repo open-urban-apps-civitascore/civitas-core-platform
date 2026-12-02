@@ -18,6 +18,12 @@ As a forward step in the delete saga and in the dashboard cleanup saga, `DEREGIS
 given dashboards and every Superset dataset stamped with the CORE `datasetId`. The cleanup saga removes the
 Superset objects of a deleted dataset when the Superset step of its delete saga failed.
 
+An entry of `dashboardIds` (`DEREGISTER_DATASET`) and of `deletedDashboardIds` (`REGISTER_DATASET`) is a
+Superset dashboard id or a CORE dashboard id (a UUID). The CORE dashboard id is the UUID of the Superset
+dashboard. CORE sends it when it never got the Superset id, for example when a run created the dashboard
+and then failed. The step then finds the dashboard by its UUID and deletes it only when the service account
+created it.
+
 The create and update sagas run `REGISTER_DATASET` together with the other infrastructure. A change of
 dashboards or dashboard rights alone runs it in the dashboard sync saga, without the other adapters.
 

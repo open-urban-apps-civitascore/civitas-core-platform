@@ -101,7 +101,7 @@ the list.
 
 The delete saga goes on when its Superset step fails. Its success result then carries
 `dashboardCleanupFailed=true`. The portal deletes the dataset, keeps its id and the Superset ids of
-its dashboards, and starts the dashboard cleanup saga on a schedule until it succeeds. The trigger of
+its dashboards (or the CORE dashboard id, which is the Superset UUID, when it has no Superset id), and starts the dashboard cleanup saga on a schedule until it succeeds. The trigger of
 the cleanup saga carries the `sagaId`, so the portal can match the result.
 
 The FROST, GeoServer

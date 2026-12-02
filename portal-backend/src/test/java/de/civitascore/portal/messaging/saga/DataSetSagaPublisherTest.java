@@ -469,6 +469,27 @@ class DataSetSagaPublisherTest {
       var payload = new JsonMapper().readTree(jsonCaptor.getValue());
       assertThat(payload.get("dashboardIds").get(0).asString()).isEqualTo("42");
     }
+
+    @Test
+    void publishDeleteRequested_withDashboardWithoutExternalId_includesCoreDashboardId() {
+      DataSet dataSet = datasetWithPipeline(pipeline(UUID.randomUUID()));
+      Dashboard synced = new Dashboard();
+      synced.setId(UUID.randomUUID());
+      synced.setExternalDashboardId("42");
+      // A failed sync created this dashboard; CORE never got its external id.
+      Dashboard unsynced = new Dashboard();
+      unsynced.setId(UUID.randomUUID());
+      when(dashboardRepository.findByDataSetId(dataSet.getId()))
+          .thenReturn(List.of(synced, unsynced));
+      var jsonCaptor = stubKafkaSend();
+
+      publisher.publishDeleteRequested(dataSet);
+
+      var payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      assertThat(payload.get("dashboardIds").get(0).asString()).isEqualTo("42");
+      assertThat(payload.get("dashboardIds").get(1).asString())
+          .isEqualTo(unsynced.getId().toString());
+    }
   }
 
   @Nested

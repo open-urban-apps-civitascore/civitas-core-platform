@@ -20,9 +20,11 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import de.civitascore.configadapter.adapter.AbstractSagaCommandHandler.SagaApiException;
 import de.civitascore.configadapter.adapter.SagaCommandMessage;
 import de.civitascore.configadapter.adapter.SagaCommandResult;
 import java.util.List;
@@ -175,6 +177,54 @@ class SupersetSagaHandlerCompensationTest {
     verify(client).deleteDashboardAndUnusedCharts(9);
     verify(client, never()).findPostgisDatasetsByCivitasId(anyString());
     verify(client, never()).findFrostDatasetsByCivitasId(anyString());
+  }
+
+  /**
+   * A sync creates dashboard A and fails on dashboard B, so CORE never gets the Superset id of A.
+   * CORE then sends the CORE id of A, which is the UUID of the Superset dashboard.
+   */
+  @Test
+  void handle_whenSyncFailsAfterCreatingADashboard_laterStepsDeleteItByCoreId() {
+    String dashboardA = "5d1c8a4e-2f3b-4c6d-9e8f-0a1b2c3d4e5f";
+    String dashboardB = "6e2d9b5f-3a4c-4d7e-8f90-1b2c3d4e5f60";
+    when(client.findPostgisDatasetsByCivitasId(DATASET_ID)).thenReturn(Map.of());
+    when(client.findFrostDatasetsByCivitasId(DATASET_ID)).thenReturn(Map.of());
+    when(client.createDashboard(
+            eq(dashboardA), anyString(), any(), anyList(), anyList(), anyBoolean(), any()))
+        .thenReturn(31);
+    when(client.createDashboard(
+            eq(dashboardB), anyString(), any(), anyList(), anyList(), anyBoolean(), any()))
+        .thenThrow(new SagaApiException("create dashboard failed: HTTP 422", 422));
+
+    SagaCommandResult failed =
+        handler.handle(
+            command(
+                "EXECUTE_STEP",
+                "REGISTER_DATASET",
+                Map.of(
+                    "datasetId",
+                    DATASET_ID,
+                    "dashboards",
+                    List.of(
+                        dashboard(dashboardA, "urn:a", null), dashboard(dashboardB, "urn:b", null)),
+                    "artifacts",
+                    Map.of("urn:a", Map.of("title", "A"), "urn:b", Map.of("title", "B")))));
+    assertEquals("STEP_FAILED", failed.type());
+
+    // The user deleted A in CORE; the next sync and the delete of the dataset carry its CORE id.
+    handler.doHandle(
+        command(
+            "EXECUTE_STEP",
+            "REGISTER_DATASET",
+            Map.of("datasetId", DATASET_ID, "deletedDashboardIds", List.of(dashboardA))));
+    handler.doHandle(
+        command(
+            "EXECUTE_STEP",
+            "DEREGISTER_DATASET",
+            Map.of("datasetId", DATASET_ID, "dashboardIds", List.of(dashboardA, "32"))));
+
+    verify(client, times(2)).deleteDashboardByUuid(dashboardA);
+    verify(client).deleteDashboardAndUnusedCharts(32);
   }
 
   @Test

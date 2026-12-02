@@ -696,14 +696,39 @@ final class SupersetResourceClient {
   }
 
   private SagaApiException foreignDashboard(String dashboardUuid, int dashboardId, String action) {
+    logForeignDashboard(dashboardUuid, dashboardId, action);
+    return new SagaApiException(
+        "Superset dashboard with the CORE dashboard id was not created by CORE", 409);
+  }
+
+  private static void logForeignDashboard(String dashboardUuid, int dashboardId, String action) {
     LOG.error(
         "Security event: Superset dashboard id={} with CORE dashboard uuid={} was not created by"
             + " the service account; refusing to {} it",
         dashboardId,
         Encode.forJava(dashboardUuid),
         action);
-    return new SagaApiException(
-        "Superset dashboard with the CORE dashboard id was not created by CORE", 409);
+  }
+
+  /**
+   * Deletes the dashboard with the CORE dashboard id as UUID, and its unused charts. CORE sends the
+   * UUID when a failed run created the dashboard and CORE never got its Superset id. A dashboard
+   * that the service account did not create stays: the adapter logs a security event and does not
+   * delete the content of a user. Idempotent: no dashboard with this UUID is a no-op.
+   */
+  void deleteDashboardByUuid(String dashboardUuid) {
+    String uuid = UUID.fromString(dashboardUuid).toString();
+    JsonNode dashboard = findDashboardNodeByUuid(uuid);
+    if (dashboard == null) {
+      LOG.info("Superset dashboard uuid={} already deleted (idempotent)", uuid);
+      return;
+    }
+    int dashboardId = dashboard.path("id").asInt();
+    if (!createdByServiceAccount(dashboard)) {
+      logForeignDashboard(uuid, dashboardId, "delete");
+      return;
+    }
+    deleteDashboardAndUnusedCharts(dashboardId);
   }
 
   /**

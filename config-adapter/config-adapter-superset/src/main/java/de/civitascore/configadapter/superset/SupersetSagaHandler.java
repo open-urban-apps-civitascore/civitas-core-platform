@@ -28,6 +28,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.owasp.encoder.Encode;
 
@@ -416,15 +417,7 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
           Encode.forJava(command.sagaId()));
     }
 
-    for (String externalDashboardId : stringList(command.payload(), "deletedDashboardIds")) {
-      int dashboardId;
-      try {
-        dashboardId = Integer.parseInt(externalDashboardId);
-      } catch (NumberFormatException e) {
-        throw new SagaApiException("Invalid Superset dashboard id in delete request", 422);
-      }
-      resourceClient.deleteDashboardAndUnusedCharts(dashboardId);
-    }
+    deleteDashboards(command.payload(), "deletedDashboardIds");
 
     // Reconcile previously registered resources after a sink was removed from the CORE dataset.
     // The CORE dataset stamp limits this cleanup to datasets owned by this dataset, even when
@@ -554,9 +547,7 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
       datasetIds.addAll(resourceClient.findFrostDatasetsByCivitasId(civitasDatasetId).values());
     }
 
-    for (int dashboardId : intList(payload, "dashboardIds")) {
-      resourceClient.deleteDashboardAndUnusedCharts(dashboardId);
-    }
+    deleteDashboards(payload, "dashboardIds");
     for (int datasetId : datasetIds) {
       resourceClient.deleteDataset(datasetId);
     }
@@ -564,6 +555,37 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
     return compensation
         ? SagaCommandResult.compensationSuccess(command.sagaId(), command.stepId())
         : SagaCommandResult.success(command.sagaId(), command.stepId(), Map.of(), Map.of());
+  }
+
+  /**
+   * Deletes the dashboards in the list {@code key} with their unused charts. An entry is a Superset
+   * dashboard id, or the CORE dashboard id (a UUID). The CORE dashboard id is the UUID of the
+   * Superset dashboard; CORE sends it when it never got the Superset id, for example after a failed
+   * run that created the dashboard.
+   */
+  private void deleteDashboards(Map<String, Object> payload, String key) {
+    if (!(payload.get(key) instanceof List<?> refs)) {
+      return;
+    }
+    for (Object ref : refs) {
+      if (ref instanceof Number number) {
+        resourceClient.deleteDashboardAndUnusedCharts(number.intValue());
+      } else if (ref instanceof String id && id.matches("[0-9]{1,9}")) {
+        resourceClient.deleteDashboardAndUnusedCharts(Integer.parseInt(id));
+      } else if (ref instanceof String id && isUuid(id)) {
+        resourceClient.deleteDashboardByUuid(id);
+      } else {
+        throw new SagaApiException("Invalid Superset dashboard id in delete request", 422);
+      }
+    }
+  }
+
+  private static boolean isUuid(String value) {
+    try {
+      return UUID.fromString(value).toString().equalsIgnoreCase(value);
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
   }
 
   // ── UNPUBLISH_DASHBOARDS (unrelease) ─────────────────────────────────────

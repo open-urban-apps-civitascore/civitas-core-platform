@@ -97,6 +97,19 @@ class SupersetSagaHandlerCleanupTest {
   }
 
   @Test
+  void register_withDeletedDashboardWithoutSupersetId_deletesItByCoreId() {
+    when(client.findPostgisDatasetsByCivitasId(DATASET_ID)).thenReturn(Map.of("measurements", 11));
+    String coreDashboardId = "5d1c8a4e-2f3b-4c6d-9e8f-0a1b2c3d4e5f";
+
+    SagaCommandResult result =
+        handler.doHandle(register(Map.of("deletedDashboardIds", List.of("41", coreDashboardId))));
+
+    assertEquals("STEP_COMPLETED", result.type(), result.error());
+    verify(client).deleteDashboardAndUnusedCharts(41);
+    verify(client).deleteDashboardByUuid(coreDashboardId);
+  }
+
+  @Test
   void register_rejectsADeletedDashboardIdThatIsNotANumber() {
     when(client.findPostgisDatasetsByCivitasId(DATASET_ID)).thenReturn(Map.of("measurements", 11));
 
