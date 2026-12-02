@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 
@@ -80,6 +80,8 @@ interface DatasetOverviewProps {
 
 // While a saga runs or a dashboard is set up, the page reads the dashboards again at this interval.
 const DASHBOARD_SYNC_POLL_INTERVAL_MS = 5000
+// After this time (5 minutes) the page stops to poll, so that a page that stays open does not poll for ever.
+const DASHBOARD_SYNC_MAX_POLL_MS = 300_000
 
 export const DatasetOverview = (props: DatasetOverviewProps) => {
   const { dataset, groupCount, roleCount, testId, datapoolOptions, dashboardPublicUrl = '' } = props
@@ -133,19 +135,6 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
     [visualizationsData?.data],
   )
 
-  useEffect(() => {
-    if (serverStatus !== DATASET_STATUS_TYPES.AVAILABLE && dataSetStatus !== DATASET_STATUS_TYPES.AVAILABLE) return
-    if (
-      !dataset.pendingSagaType &&
-      !visualizationList.some(visualization => !visualization.externalDashboardId && !visualization.syncFailed)
-    )
-      return
-    const timer = window.setInterval(() => {
-      queryClient.invalidateQueries({ queryKey: [`datasets/${dataset.id}/visualizations`] })
-    }, DASHBOARD_SYNC_POLL_INTERVAL_MS)
-    return () => window.clearInterval(timer)
-  }, [dataset.id, dataset.pendingSagaType, dataSetStatus, queryClient, serverStatus, visualizationList])
-
   const [isEditing, setIsEditing] = useState(mode === 'edit')
   const isFormReadOnly = !isEditing || !canEditMetadata
   const [isExitModalOpen, setIsExitModalOpen] = useState(false)
@@ -185,6 +174,35 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   }, [dataset])
 
   const hasUnsavedChanges = form.formState.isDirty || hasStatusChanged
+
+  const isAvailable =
+    serverStatus === DATASET_STATUS_TYPES.AVAILABLE || dataSetStatus === DATASET_STATUS_TYPES.AVAILABLE
+  const hasProvisioningDashboard = visualizationList.some(
+    visualization => !visualization.externalDashboardId && !visualization.syncFailed,
+  )
+  const isDashboardSyncPolling = isAvailable && (!!dataset.pendingSagaType || hasProvisioningDashboard)
+  const dashboardSyncPollStartedAt = useRef<number | null>(null)
+
+  // Reads the dashboards again, and the Dataset while its saga runs, so that the saga state, the
+  // badges and the access hint do not stay old. Stops when the saga ends or after the maximum time.
+  useEffect(() => {
+    if (!isDashboardSyncPolling) {
+      dashboardSyncPollStartedAt.current = null
+      return
+    }
+    dashboardSyncPollStartedAt.current ??= Date.now()
+    const startedAt = dashboardSyncPollStartedAt.current
+    const timer = window.setInterval(() => {
+      if (Date.now() - startedAt >= DASHBOARD_SYNC_MAX_POLL_MS) {
+        window.clearInterval(timer)
+        return
+      }
+      queryClient.invalidateQueries({ queryKey: [`datasets/${dataset.id}/visualizations`] })
+      // A refresh resets the form, so it waits while the form has changes.
+      if (dataset.pendingSagaType && !hasUnsavedChanges) router.refresh()
+    }, DASHBOARD_SYNC_POLL_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [dataset.id, dataset.pendingSagaType, hasUnsavedChanges, isDashboardSyncPolling, queryClient, router])
   const hasOnlyStatusChanges = !form.formState.isDirty && hasStatusChanged
 
   const formValues = useWatch({ control: form.control })

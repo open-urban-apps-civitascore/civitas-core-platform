@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
@@ -1336,6 +1336,92 @@ describe('DatasetOverview', () => {
 
       await waitFor(() => expect(toast.error).toHaveBeenCalled())
       expect(screen.queryByTestId('infoModal')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Dashboard sync polling', () => {
+    const POLL_INTERVAL_MS = 5000
+    const MAX_POLL_MS = 300_000
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    // With a pipeline the Dataset may stay AVAILABLE, so the form has no unsaved status change.
+    const availableDataset = (overrides: Partial<Dataset> = {}) =>
+      makeDraftDataset({ dataSetStatus: 'AVAILABLE', pipelines: [{ id: 'p1', name: 'Pipeline 1' }], ...overrides })
+
+    const renderWithClient = (dataset: Dataset) => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
+      const view = render(
+        <QueryClientProvider client={queryClient}>
+          <DatasetOverview {...defaultProps} dataset={dataset} />
+        </QueryClientProvider>,
+      )
+      const rerenderWith = (nextDataset: Dataset) =>
+        view.rerender(
+          <QueryClientProvider client={queryClient}>
+            <DatasetOverview {...defaultProps} dataset={nextDataset} />
+          </QueryClientProvider>,
+        )
+      return { invalidateQueries, rerenderWith }
+    }
+
+    it('reloads the dashboards and the Dataset while a saga of the Dataset runs', () => {
+      const { invalidateQueries } = renderWithClient(availableDataset({ pendingSagaType: 'UPDATE' }))
+
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS))
+
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['datasets/test-id/visualizations'] })
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('stops when the saga has ended', () => {
+      const { rerenderWith } = renderWithClient(availableDataset({ pendingSagaType: 'UPDATE' }))
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS))
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+
+      rerenderWith(availableDataset({ pendingSagaType: null }))
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS * 3))
+
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('stops after the maximum poll time', () => {
+      renderWithClient(availableDataset({ pendingSagaType: 'UPDATE' }))
+
+      act(() => vi.advanceTimersByTime(MAX_POLL_MS))
+      const refreshCount = mockRefresh.mock.calls.length
+      act(() => vi.advanceTimersByTime(MAX_POLL_MS))
+
+      expect(refreshCount).toBeGreaterThan(0)
+      expect(mockRefresh).toHaveBeenCalledTimes(refreshCount)
+    })
+
+    it('does not reload the Dataset while the form has unsaved changes', async () => {
+      renderWithClient(availableDataset({ pendingSagaType: 'UPDATE' }))
+      clickEditButton()
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Updated Name' } })
+      })
+
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS))
+
+      expect(mockRefresh).not.toHaveBeenCalled()
+    })
+
+    it('does not poll without a saga or a dashboard in setup', () => {
+      const { invalidateQueries } = renderWithClient(availableDataset())
+
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS * 3))
+
+      expect(invalidateQueries).not.toHaveBeenCalled()
+      expect(mockRefresh).not.toHaveBeenCalled()
     })
   })
 })
