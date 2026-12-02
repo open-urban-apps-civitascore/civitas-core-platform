@@ -56,4 +56,11 @@ describe('VersionJumpSelector', () => {
 
     expect(onChange).toHaveBeenCalledWith('MAJOR')
   })
+
+  it('locks both increments when disabled', () => {
+    render(<VersionJumpSelector {...defaultProps} isDisabled />)
+
+    expect(majorRadio()).toBeDisabled()
+    expect(screen.getByRole('radio', { name: /^minor/ })).toBeDisabled()
+  })
 })

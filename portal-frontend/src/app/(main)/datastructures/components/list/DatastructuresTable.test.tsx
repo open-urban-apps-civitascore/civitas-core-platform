@@ -446,5 +446,22 @@ describe('DatastructuresTable', () => {
       expect(screen.getAllByRole('row')).toHaveLength(3)
       expect(screen.queryByRole('button', { name: 'Open menu' })).toBeNull()
     })
+
+    it('offers duplication on a version row of a standard data structure with only the CREATE permission', async () => {
+      const user = userEvent.setup()
+      mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_CREATE])
+      renderTable({
+        ...defaultProps,
+        datastructures: [{ ...mockDatastructures[1], versions: [createVersion('98', { type: null })] }],
+        rowCount: 1,
+      })
+      expandRow(screen.getAllByRole('row')[1])
+
+      const [, topLevelRow, subRow] = screen.getAllByRole('row')
+      expect(within(topLevelRow).queryByRole('button', { name: 'Open menu' })).toBeNull()
+      await user.click(within(subRow).getByRole('button', { name: 'Open menu' }))
+
+      expect(await screen.findByText('Version duplizieren')).toBeInTheDocument()
+    })
   })
 })

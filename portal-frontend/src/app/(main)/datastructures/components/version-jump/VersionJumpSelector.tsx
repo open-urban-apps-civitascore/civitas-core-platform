@@ -13,6 +13,7 @@ interface VersionJumpSelectorProps {
   nextMajorVersion: string
   nextMinorVersion: string
   hint?: ReactNode
+  isDisabled?: boolean
 }
 
 interface VersionNumberProps {
@@ -39,7 +40,7 @@ const VersionNumber = (props: VersionNumberProps) => {
 }
 
 export const VersionJumpSelector = (props: VersionJumpSelectorProps) => {
-  const { value, onChange, nextMajorVersion, nextMinorVersion, hint } = props
+  const { value, onChange, nextMajorVersion, nextMinorVersion, hint, isDisabled = false } = props
   const t = useTranslations('datastructureEditor.versionSelection')
 
   const options = [
@@ -70,6 +71,7 @@ export const VersionJumpSelector = (props: VersionJumpSelectorProps) => {
         aria-label={t('versionJump')}
         value={value}
         onValueChange={handleValueChange}
+        disabled={isDisabled}
         className="grid grid-cols-2 gap-3"
       >
         {options.map(option => (

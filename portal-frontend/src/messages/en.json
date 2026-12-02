@@ -2115,7 +2115,16 @@
     "duplicate": {
       "title": "Duplicate",
       "basedOn": "Based on",
-      "latest": "Latest"
+      "latest": "Latest",
+      "createAs": "Create as",
+      "newVersion": "New version",
+      "newVersionDescription": "Is created as the next version of {name}",
+      "newDatastructure": "New Data structure",
+      "newDatastructureDescription": "Is created as an independent copy without a link to {name}",
+      "descriptionPlaceholder": "What is this Data structure used for?",
+      "copyName": "{name} – Copy",
+      "datastructureDraftHint": "New Data structure starts as draft",
+      "createDatastructure": "Create Data structure"
     },
     "versionSelection": {
       "versionJump": "Version jump",

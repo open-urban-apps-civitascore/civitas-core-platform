@@ -108,6 +108,11 @@ export const DatastructuresList = (props: DatastructuresListProps) => {
     router.refresh()
   }
 
+  const handleDatastructureCreated = () => {
+    toast.success(tCommon('messages.createSuccess', { item: tCommon('items.datastructure') }))
+    router.refresh()
+  }
+
   const datastructureToDuplicate = datastructures.find(
     datastructure => datastructure.id === duplicateTarget?.datastructureId,
   )
@@ -181,6 +186,7 @@ export const DatastructuresList = (props: DatastructuresListProps) => {
           initialSourceVersionId={duplicateTarget.versionId}
           onClose={() => setDuplicateTarget(null)}
           onVersionCreated={handleVersionCreated}
+          onDatastructureCreated={handleDatastructureCreated}
         />
       )}
     </PageContainer>

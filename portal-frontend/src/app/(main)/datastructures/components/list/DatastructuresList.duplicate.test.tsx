@@ -11,8 +11,9 @@ import { DatastructuresListData } from '@/types/datastructures'
 
 import { DatastructuresList } from './DatastructuresList'
 
-const { mockDuplicateMutateAsync, mockPush, mockRefresh } = vi.hoisted(() => ({
+const { mockDuplicateMutateAsync, mockDuplicateAsDatastructureMutateAsync, mockPush, mockRefresh } = vi.hoisted(() => ({
   mockDuplicateMutateAsync: vi.fn(),
+  mockDuplicateAsDatastructureMutateAsync: vi.fn(),
   mockPush: vi.fn(),
   mockRefresh: vi.fn(),
 }))
@@ -32,6 +33,10 @@ vi.mock('@/app/services/api/datastructures/clientRequests', () => ({
 vi.mock('@/app/services/api/datastructures/versions/clientRequests', () => ({
   useDeleteDatastructureVersion: () => ({ mutate: vi.fn(), isPending: false }),
   useDuplicateDatastructureVersion: () => ({ mutateAsync: mockDuplicateMutateAsync, isPending: false }),
+  useDuplicateDatastructureVersionAsDatastructure: () => ({
+    mutateAsync: mockDuplicateAsDatastructureMutateAsync,
+    isPending: false,
+  }),
 }))
 
 vi.mock('next/navigation', () => ({
@@ -91,6 +96,7 @@ const mockCurrentUser = () => {
       lastName: 'User 1',
       assignments: [
         { scopeType: 'DATASTRUCTURE', scopeId: DATASTRUCTURE_ID, permissions: [PERMISSION_NAMES.DATASTRUCTURE_UPDATE] },
+        { scopeType: 'TENANT', scopeId: null, permissions: [PERMISSION_NAMES.DATASTRUCTURE_CREATE] },
       ],
     },
   } as unknown as ReturnType<typeof useGetCurrentUser>)
@@ -138,6 +144,25 @@ describe('DatastructuresList duplication', () => {
       endpoint: `/datastructures/${DATASTRUCTURE_ID}/versions/${VERSION_ID}/duplicate`,
     })
     expect(toast.success).toHaveBeenCalledWith(messages.datastructureVersions.messages.duplicateSuccess)
+    expect(mockRefresh).toHaveBeenCalled()
+    expect(mockPush).not.toHaveBeenCalled()
+    expect(screen.queryByRole('heading', { name: 'Duplizieren' })).not.toBeInTheDocument()
+  })
+
+  it('stays on the list and refreshes it after a new data structure is created', async () => {
+    mockDuplicateAsDatastructureMutateAsync.mockResolvedValue({ data: { id: 'new-datastructure' } })
+    renderList()
+    await openDuplicateModal()
+
+    await userEvent.click(screen.getByRole('radio', { name: /^Neue Datenstruktur/ }))
+    await userEvent.type(screen.getByRole('textbox', { name: /^Beschreibung/ }), 'Test description of the copy')
+    await userEvent.click(screen.getByRole('button', { name: 'Datenstruktur erstellen' }))
+
+    expect(mockDuplicateAsDatastructureMutateAsync).toHaveBeenCalledWith({
+      data: { name: 'Test Data structure – Kopie', description: 'Test description of the copy' },
+      endpoint: `/datastructures/${DATASTRUCTURE_ID}/versions/${VERSION_ID}/duplicate-as-datastructure`,
+    })
+    expect(toast.success).toHaveBeenCalledWith('Datenstruktur wurde erfolgreich angelegt')
     expect(mockRefresh).toHaveBeenCalled()
     expect(mockPush).not.toHaveBeenCalled()
     expect(screen.queryByRole('heading', { name: 'Duplizieren' })).not.toBeInTheDocument()

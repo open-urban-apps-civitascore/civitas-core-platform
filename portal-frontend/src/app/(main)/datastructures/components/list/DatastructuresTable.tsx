@@ -22,10 +22,12 @@ import { SortableTableHeader } from '@/components/table/sortable-table-header/So
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
-import { DATASTRUCTURE_TYPES, DatastructuresListData } from '@/types/datastructures'
+import { DatastructuresListData } from '@/types/datastructures'
 import { TableProps } from '@/types/table'
 import { getDatastructureVersionHref } from '@/utils/datastructures'
 import { resolveUpdater } from '@/utils/table'
+
+import { duplicationOptionsOf } from '../duplicate-modal/duplicationOptions'
 
 interface DatastructuresTableProps extends TableProps<DatastructuresListData> {
   datastructures: DatastructuresListData[]
@@ -49,7 +51,11 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
     onDeleteVersionClick,
     onDuplicateVersionClick,
   } = props
-  const { hasScopedPermission } = usePermissions()
+  const { hasScopedPermission, hasPermissionInScope } = usePermissions()
+  const canCreateDatastructure = hasPermissionInScope(
+    PERMISSION_NAMES.DATASTRUCTURE_CREATE,
+    ASSIGNMENT_SCOPE_TYPES.TENANT,
+  )
   const t = useTranslations('datastructures')
   const tCommon = useTranslations('common')
   const columnHelper = createColumnHelper<DatastructuresListData>()
@@ -170,22 +176,24 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
           ASSIGNMENT_SCOPE_TYPES.DATASTRUCTURE,
           datastructureId,
         )
-        const canDuplicate =
-          isVersionRow &&
-          row.getParentRow()?.original.type !== DATASTRUCTURE_TYPES.STANDARD &&
-          hasScopedPermission(
+        const { canDuplicate } = duplicationOptionsOf({
+          canEdit: hasScopedPermission(
             PERMISSION_NAMES.DATASTRUCTURE_UPDATE,
             ASSIGNMENT_SCOPE_TYPES.DATASTRUCTURE,
             datastructureId,
-          )
-        const duplicateItems = canDuplicate
-          ? [
-              {
-                label: tCommon('actions.duplicateItem', { item: tCommon('items.datastructureVersion') }),
-                onClick: () => onDuplicateVersionClick(datastructureId, row.original.id),
-              },
-            ]
-          : []
+          ),
+          canCreateDatastructure,
+          type: row.getParentRow()?.original.type ?? null,
+        })
+        const duplicateItems =
+          isVersionRow && canDuplicate
+            ? [
+                {
+                  label: tCommon('actions.duplicateItem', { item: tCommon('items.datastructureVersion') }),
+                  onClick: () => onDuplicateVersionClick(datastructureId, row.original.id),
+                },
+              ]
+            : []
         const deleteItems = canDelete
           ? [
               {
