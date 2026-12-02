@@ -1,6 +1,10 @@
+import copy
 import os
+from urllib.parse import urlsplit
 
 from flask_appbuilder.security.manager import AUTH_OAUTH
+from superset.config import TALISMAN_CONFIG as SUPERSET_TALISMAN_CONFIG
+from superset.config import TALISMAN_DEV_CONFIG as SUPERSET_TALISMAN_DEV_CONFIG
 from superset.config import THEME_DARK, THEME_DEFAULT
 from superset.subjects.types import SubjectType
 
@@ -16,13 +20,31 @@ def env(name: str, default: str | None = None) -> str:
     return value
 
 
+def origin(url: str) -> str:
+    parts = urlsplit(url)
+    if not parts.scheme or not parts.netloc:
+        raise RuntimeError(f"Not an absolute URL: {url}")
+    return f"{parts.scheme}://{parts.netloc}"
+
+
 SECRET_KEY = env("SUPERSET_SECRET_KEY")
 SQLALCHEMY_DATABASE_URI = (
     f"postgresql+psycopg2://{env('SUPERSET_DB_USER')}:{env('SUPERSET_DB_PASSWORD')}"
     f"@{env('SUPERSET_DB_HOST')}:{env('SUPERSET_DB_PORT')}/{env('SUPERSET_DB_NAME')}"
 )
 
-TALISMAN_ENABLED = False
+# Talisman sends the security headers (Content-Security-Policy, X-Frame-Options). Start from
+# Superset's own TALISMAN_CONFIG and allow only Superset itself and the CORE portal to frame it.
+# Dev runs on http, so HTTPS is not forced; production must use force_https and secure cookies.
+TALISMAN_ENABLED = True
+FRAME_ANCESTORS = ["'self'", origin(env("PORTAL_PUBLIC_URL"))]
+TALISMAN_CONFIG = copy.deepcopy(SUPERSET_TALISMAN_CONFIG)
+TALISMAN_CONFIG["content_security_policy"]["frame-ancestors"] = FRAME_ANCESTORS
+TALISMAN_CONFIG["force_https"] = False
+TALISMAN_CONFIG["session_cookie_secure"] = False
+# Superset uses this one instead when it runs in debug mode.
+TALISMAN_DEV_CONFIG = copy.deepcopy(SUPERSET_TALISMAN_DEV_CONFIG)
+TALISMAN_DEV_CONFIG["content_security_policy"]["frame-ancestors"] = FRAME_ANCESTORS
 WTF_CSRF_ENABLED = True
 ENABLE_PROXY_FIX = True
 AUTH_TYPE = AUTH_OAUTH
@@ -70,7 +92,9 @@ OAUTH_PROVIDERS = [
     }
 ]
 FEATURE_FLAGS = {
-    "ENABLE_TEMPLATE_PROCESSING": True,
+    # No CORE dataset uses Jinja in its SQL. Jinja would let every SQL author run template code on
+    # the Superset server.
+    "ENABLE_TEMPLATE_PROCESSING": False,
     # Per-resource dashboard/chart visibility is managed by native Superset Subject assignments.
     # Dataset query access remains separately gated by CORE OPA and Trino.
     "ENABLE_VIEWERS": True,
