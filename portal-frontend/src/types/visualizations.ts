@@ -111,12 +111,18 @@ export const toDashboardUrl = (
 }
 
 export const VISUALIZATION_DESCRIPTION_MAX_LENGTH = 150
+// The same limit as the backend.
+export const VISUALIZATION_NAME_MAX_LENGTH = 255
 
 export const visualizationFormSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(1, 'datasets.overview.completion.visualizations.config.errors.title.required' satisfies MessageKey),
+    .min(1, 'datasets.overview.completion.visualizations.config.errors.title.required' satisfies MessageKey)
+    .max(
+      VISUALIZATION_NAME_MAX_LENGTH,
+      'datasets.overview.completion.visualizations.config.errors.title.maxLength' satisfies MessageKey,
+    ),
   description: z.string().max(VISUALIZATION_DESCRIPTION_MAX_LENGTH).optional(),
   released: z.boolean(),
   // A string, because the select field of the form works with strings.

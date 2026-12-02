@@ -9,7 +9,11 @@ import { TextField } from '@/components/form/fields/TextField'
 import { SubHeader } from '@/components/page-header/sub-header/SubHeader'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
-import { VISUALIZATION_DESCRIPTION_MAX_LENGTH, VisualizationFormData } from '@/types/visualizations'
+import {
+  VISUALIZATION_DESCRIPTION_MAX_LENGTH,
+  VISUALIZATION_NAME_MAX_LENGTH,
+  VisualizationFormData,
+} from '@/types/visualizations'
 
 interface VisualizationConfigFormProps {
   form: UseFormReturn<VisualizationFormData>
@@ -46,6 +50,7 @@ export const VisualizationConfigForm = (props: VisualizationConfigFormProps) => 
           label={t('form.title')}
           name="name"
           placeholder={t('form.titlePlaceholder')}
+          maxLength={VISUALIZATION_NAME_MAX_LENGTH}
           required
           disabled={isReadOnly}
           formItemProps={formItemProps}

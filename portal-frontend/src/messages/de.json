@@ -705,7 +705,8 @@
             },
             "errors": {
               "title": {
-                "required": "Titel ist erforderlich"
+                "required": "Titel ist erforderlich",
+                "maxLength": "Name darf maximal 255 Zeichen lang sein"
               }
             }
           }

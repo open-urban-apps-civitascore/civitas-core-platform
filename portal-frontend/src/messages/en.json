@@ -705,7 +705,8 @@
             },
             "errors": {
               "title": {
-                "required": "Title is required"
+                "required": "Title is required",
+                "maxLength": "Name must be 255 characters or less"
               }
             }
           }
