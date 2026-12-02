@@ -151,8 +151,11 @@ class OpenApiSpecIntegrationTest extends BaseKeycloakIntegrationTest {
     // A JSON Schema pattern matches anywhere in the value, and JavaScript knows no (?i).
     assertThat(patterns)
         .isNotEmpty()
-        .allSatisfy(
-            pattern -> assertThat(pattern).startsWith("^").endsWith("$").doesNotContain("(?"));
+        .allSatisfy(pattern ->
+            assertThat(pattern)
+                .startsWith("^")
+                .endsWith("$")
+                .doesNotContainPattern("\\(\\?[A-Za-z-]"));
   }
 
   @Test
