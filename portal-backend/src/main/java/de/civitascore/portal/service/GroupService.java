@@ -13,7 +13,7 @@ import de.civitascore.portal.model.entity.User;
 import de.civitascore.portal.model.input.GroupInputDTO;
 import de.civitascore.portal.model.input.assignment.AssignmentGroupInputDTO;
 import de.civitascore.portal.repository.GroupRepository;
-import de.civitascore.portal.util.InvalidInputException;
+import de.civitascore.portal.util.ResourceInUseException;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -100,12 +100,18 @@ public class GroupService extends EventPublishingService<Group, GroupInputDTO> {
     return buildGroupConfig(entity);
   }
 
+  /**
+   * Update and delete need the Keycloak group. A group that is not synced yet gets 409: the client
+   * cannot fix this state, and it goes away when the sync is done.
+   *
+   * @throws ResourceInUseException if the group has no Keycloak id yet
+   */
   @Override
   protected ConfigResultEvent preValidateWithExternalSystem(
       Group entity, GroupInputDTO input, String operation, ConfigValue preSaveConfigValue) {
     if (requiresExistingKeycloakGroup(operation)
         && (entity.getExternalId() == null || entity.getExternalId().isBlank())) {
-      throw new InvalidInputException(
+      throw new ResourceInUseException(
           "Group", entity.getId(), "Group has not been synced to Keycloak yet; retry shortly.");
     }
     return super.preValidateWithExternalSystem(entity, input, operation, preSaveConfigValue);

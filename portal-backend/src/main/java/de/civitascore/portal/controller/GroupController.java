@@ -82,6 +82,7 @@ public class GroupController {
   @Problems({
     ProblemType.NOT_FOUND,
     ProblemType.UNIQUE_CONSTRAINT_VIOLATION,
+    ProblemType.RESOURCE_IN_USE,
     ProblemType.EXTERNAL_SYSTEM_ERROR,
     ProblemType.EXTERNAL_SYSTEM_TIMEOUT
   })
@@ -97,6 +98,7 @@ public class GroupController {
   @Problems({
     ProblemType.NOT_FOUND,
     ProblemType.UNIQUE_CONSTRAINT_VIOLATION,
+    ProblemType.RESOURCE_IN_USE,
     ProblemType.EXTERNAL_SYSTEM_ERROR,
     ProblemType.EXTERNAL_SYSTEM_TIMEOUT
   })
@@ -112,6 +114,7 @@ public class GroupController {
   @Problems({
     ProblemType.NOT_FOUND,
     ProblemType.FOREIGN_KEY_VIOLATION,
+    ProblemType.RESOURCE_IN_USE,
     ProblemType.EXTERNAL_SYSTEM_ERROR,
     ProblemType.EXTERNAL_SYSTEM_TIMEOUT
   })
