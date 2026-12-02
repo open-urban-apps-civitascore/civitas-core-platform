@@ -430,38 +430,132 @@ test_impersonate_local_admin_target_denied_from_untrusted_account if {
 		}
 }
 
+_local_admin := "civitas-config-adapter"
+
+# A DRAFT dataset: not open, not available, no reader. The bypass must still see its metadata.
+mock_send_draft_dataset_attrs(req) := mock_dataset_routes(req, _digit_first_dataset_id, null, false, false)
+
+_local_admin_input(op, resource) := {
+	"context": {"identity": {"user": _local_admin}},
+	"action": {"operation": op, "resource": resource},
+}
+
+_local_admin_table(catalog, schema, table) := {"table": {"catalogName": catalog, "schemaName": schema, "tableName": table}}
+
 test_catalog_actions_allowed_for_local_admin_identity if {
-	every op in {"ExecuteQuery", "AccessCatalog", "FilterCatalogs", "ShowSchemas", "ShowCreateSchema"} {
-		trino.allow with data.backends.trino as _enforced_data
-			with input as {
-				"context": {"identity": {"user": "civitas-config-adapter"}},
-				"action": {"operation": op},
-			}
+	trino.allow with data.backends.trino as _enforced_data
+		with input as {"context": {"identity": {"user": _local_admin}}, "action": {"operation": "ExecuteQuery"}}
+	every op in {"AccessCatalog", "FilterCatalogs", "ShowSchemas"} {
+		every catalog in {"geodata", "sensordata"} {
+			trino.allow with data.backends.trino as _enforced_data
+				with input as _local_admin_input(op, {"catalog": {"name": catalog}})
+		}
+	}
+}
+
+# Review finding F-03: the bypass has no access outside the two CORE catalogs.
+test_catalog_actions_denied_for_local_admin_outside_core_catalogs if {
+	every op in {"AccessCatalog", "FilterCatalogs", "ShowSchemas"} {
+		every catalog in {"system", "postgresql"} {
+			not trino.allow with data.backends.trino as _enforced_data
+				with input as _local_admin_input(op, {"catalog": {"name": catalog}})
+		}
+		not trino.allow with data.backends.trino as _enforced_data
+			with input as {"context": {"identity": {"user": _local_admin}}, "action": {"operation": op}}
 	}
 }
 
 test_schema_scoped_actions_allowed_for_local_admin_identity if {
-	every op in {"FilterSchemas", "ShowTables"} {
-		trino.allow with data.backends.trino as _enforced_data
-			with input as {
-				"context": {"identity": {"user": "civitas-config-adapter"}},
-				"action": {"operation": op, "resource": {"schema": {"catalogName": "geodata", "schemaName": _digit_first_schema}}},
-			}
+	every op in {"FilterSchemas", "ShowCreateSchema", "ShowTables"} {
+		every catalog in {"geodata", "sensordata"} {
+			trino.allow with data.backends.trino as _enforced_data
+				with http.send as mock_send_draft_dataset_attrs
+				with data.config as mock_http.mock_config
+				with input as _local_admin_input(op, {"schema": {"catalogName": catalog, "schemaName": _digit_first_schema}})
+		}
 	}
 }
 
+# SelectFromColumns stays allowed on a Dataset table, so Superset can find the columns of a
+# virtual (FROST) dataset; the row filter "false" gives the bypass no rows (trino_row_filters_test).
 test_table_scoped_actions_allowed_for_local_admin_identity if {
 	every op in {"FilterColumns", "FilterTables", "SelectFromColumns", "ShowColumns", "ShowCreateTable"} {
-		trino.allow with data.backends.trino as _enforced_data
-			with input as {
-				"context": {"identity": {"user": "civitas-config-adapter"}},
-				"action": {"operation": op, "resource": {"table": {
-					"catalogName": "geodata",
-					"schemaName": _digit_first_schema,
-					"tableName": "baeume",
-				}}},
-			}
+		every catalog in {"geodata", "sensordata"} {
+			trino.allow with data.backends.trino as _enforced_data
+				with http.send as mock_send_draft_dataset_attrs
+				with data.config as mock_http.mock_config
+				with input as _local_admin_input(op, _local_admin_table(catalog, _digit_first_schema, "baeume"))
+		}
 	}
+}
+
+test_schema_scoped_actions_denied_for_local_admin_on_other_schemas if {
+	every op in {"FilterSchemas", "ShowCreateSchema", "ShowTables"} {
+		every schema in {"public", "pgconfig", _uuid_schema} {
+			not trino.allow with data.backends.trino as _enforced_data
+				with http.send as mock_send_draft_dataset_attrs
+				with data.config as mock_http.mock_config
+				with input as _local_admin_input(op, {"schema": {"catalogName": "geodata", "schemaName": schema}})
+		}
+	}
+}
+
+test_table_scoped_actions_denied_for_local_admin_outside_dataset_schemas if {
+	every op in {"FilterColumns", "FilterTables", "SelectFromColumns", "ShowColumns", "ShowCreateTable"} {
+		every resource in [
+			_local_admin_table("geodata", "public", "spatial_ref_sys"),
+			_local_admin_table("geodata", _uuid_schema, "baeume"),
+			_local_admin_table("sensordata", "frost_scoped", "observations_scoped"),
+			_local_admin_table("system", "metadata", "table_comments"),
+			_local_admin_table("system", "runtime", "queries"),
+			_local_admin_table("postgresql", _digit_first_schema, "baeume"),
+		] {
+			not trino.allow with data.backends.trino as _enforced_data
+				with http.send as mock_send_draft_dataset_attrs
+				with data.config as mock_http.mock_config
+				with input as _local_admin_input(op, resource)
+		}
+	}
+}
+
+# Superset reflects a physical (PostGIS) dataset through information_schema of the catalog.
+test_information_schema_allowed_for_local_admin_in_core_catalogs if {
+	every catalog in {"geodata", "sensordata"} {
+		trino.allow with data.backends.trino as _enforced_data
+			with input as _local_admin_input("FilterSchemas", {"schema": {"catalogName": catalog, "schemaName": "information_schema"}})
+		every op in {"FilterColumns", "FilterTables", "SelectFromColumns", "ShowColumns", "ShowTables"} {
+			every table in {"schemata", "tables", "columns"} {
+				trino.allow with data.backends.trino as _enforced_data
+					with input as _local_admin_input(op, _local_admin_table(catalog, "information_schema", table))
+			}
+		}
+	}
+}
+
+test_information_schema_denied_for_local_admin_in_other_catalogs if {
+	not trino.allow with data.backends.trino as _enforced_data
+		with input as _local_admin_input("FilterSchemas", {"schema": {"catalogName": "postgresql", "schemaName": "information_schema"}})
+	not trino.allow with data.backends.trino as _enforced_data
+		with input as _local_admin_input("SelectFromColumns", _local_admin_table("postgresql", "information_schema", "tables"))
+	not trino.allow with data.backends.trino as _enforced_data
+		with input as _local_admin_input("SelectFromColumns", _local_admin_table("geodata", "information_schema", "views"))
+}
+
+# An operator disables the bypass with trino_local_admin_user = "".
+test_local_admin_bypass_disabled_with_empty_config if {
+	not trino.is_local_admin with data.config as {"trino_local_admin_user": ""}
+		with input as {"context": {"identity": {"user": _local_admin}}}
+	not trino.is_local_admin with data.config as {"trino_local_admin_user": ""}
+		with input as {"context": {"identity": {"user": ""}}}
+	not trino.allow with data.backends.trino as _enforced_data
+		with data.config as {"trino_local_admin_user": ""}
+		with input as {"context": {"identity": {"user": _local_admin}}, "action": {"operation": "ExecuteQuery"}}
+	not trino.allow with data.backends.trino as _enforced_data
+		with data.config as {"trino_local_admin_user": ""}
+		with input as {
+			"context": {"identity": {"user": "superset_trino"}},
+			"action": {"operation": "ImpersonateUser", "resource": {"user": {"user": ""}}},
+		}
 }
 
 test_local_admin_bypass_configurable_via_data_config if {

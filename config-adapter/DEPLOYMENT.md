@@ -225,7 +225,7 @@ The PostGIS extension must already be installed in the target database; the adap
 | Property | Env var | Purpose |
 |---|---|---|
 | `superset.url` | `SUPERSET_URL` | Superset REST API base URL. Required, no default. Use `https`; with `http` the adapter logs a warning at startup, because it sends the service account password to this URL. |
-| `superset.service.username` | `SUPERSET_SERVICE_USERNAME` | Local Superset service account for adapter API calls. Required. |
+| `superset.service.username` | `SUPERSET_SERVICE_USERNAME` | Local Superset service account for adapter API calls. Required. Use the same name as the OPA config key `trino_local_admin_user` (default `civitas-config-adapter`): through Superset, this account reads the metadata of all Dataset schemas in Trino, but no rows (see `authz/rego/README.md`). |
 | `superset.service.password` | `SUPERSET_SERVICE_PASSWORD` | Password for that account; supply from a secret. Required. |
 | `superset.trino.database-name` | `SUPERSET_TRINO_DATABASE_NAME` | Connection name managed by CORE, normally `CORE`. |
 | `superset.trino.url` | `SUPERSET_TRINO_URL` | Internal Trino URL used to create or reconcile that connection. Required, no default. Its scheme must be the same as `superset.trino.http-scheme`; it has no path. |

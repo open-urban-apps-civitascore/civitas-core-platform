@@ -198,3 +198,69 @@ test_tenant_reader_without_dataset_schemas_lists_nothing if {
 		result == [{"expression": "false"}]
 	}
 }
+
+# =============================================================================
+# LOCAL-ADMIN BYPASS (review finding F-03): metadata only, no rows
+# =============================================================================
+
+_local_admin := "civitas-config-adapter"
+
+_bypass_request(catalog, schema, table) := {
+	"context": {"identity": {"user": _local_admin}},
+	"action": {
+		"operation": "SelectFromColumns",
+		"resource": {"table": {"catalogName": catalog, "schemaName": schema, "tableName": table}},
+	},
+}
+
+# The dataset is open and available, so every other caller would read its rows.
+mock_send_bypass(req) := _schema_lookup if {
+	endswith(req.url, concat("", ["/schema/", _dataset_schema]))
+}
+
+mock_send_bypass(req) := {"status_code": 200, "body": [{"datasetId": _dataset_id, "schemaName": _dataset_schema}]} if {
+	endswith(req.url, "/schemas")
+}
+
+mock_send_bypass(req) := {"status_code": 200, "body": {"poolId": null, "openDataAccess": true, "available": true}} if {
+	endswith(req.url, concat("/", ["dataset-pool", _dataset_id]))
+}
+
+test_local_admin_gets_no_rows_of_a_dataset_table if {
+	every catalog in {"geodata", "sensordata"} {
+		row_filters.result == [{"expression": "false"}] with data.backends.trino as _enforced_data
+			with http.send as mock_send_bypass
+			with data.config as mock_http.mock_config
+			with input as _bypass_request(catalog, _dataset_schema, "observations_scoped")
+	}
+}
+
+test_local_admin_gets_no_rows_in_allow_all_mode if {
+	row_filters.result == [{"expression": "false"}] with data.backends.trino as _allow_all_data
+		with http.send as mock_send_bypass
+		with data.config as mock_http.mock_config
+		with input as _bypass_request("sensordata", _dataset_schema, "observations_scoped")
+}
+
+test_other_caller_reads_rows_of_the_same_open_dataset if {
+	row_filters.result == [{"expression": "true"}] with data.backends.trino as _enforced_data
+		with http.send as mock_send_bypass
+		with data.config as mock_http.mock_config
+		with input as dataset_table_request("")
+}
+
+# The listings show the Dataset schemas only, no other schema (for example public or pgconfig).
+test_local_admin_lists_only_dataset_schemas if {
+	every catalog in {"geodata", "sensordata"} {
+		row_filters.result == [{"expression": concat("", ["catalog_name = '", catalog, "' AND schema_name IN ('", _dataset_schema, "')"])}] with data.backends.trino as _enforced_data
+			with http.send as mock_send_bypass
+			with data.config as mock_http.mock_config
+			with input as _bypass_request(catalog, "information_schema", "schemata")
+		every table in {"tables", "columns"} {
+			row_filters.result == [{"expression": concat("", ["table_catalog = '", catalog, "' AND table_schema IN ('", _dataset_schema, "')"])}] with data.backends.trino as _enforced_data
+				with http.send as mock_send_bypass
+				with data.config as mock_http.mock_config
+				with input as _bypass_request(catalog, "information_schema", table)
+		}
+	}
+}

@@ -257,6 +257,16 @@ curl -X POST http://localhost:8181/v1/data/civitas/authz/decision \
   `civitas/superset`; no query parameters) and `GET /health`. Every other
   request, including any write to policies or data, gets 401. A new decision document needs an
   entry in `decision_paths`, or its caller gets 401
+- **Trino bypass of the config adapter**: `policy/trino.rego` gives the Superset service account
+  of the config adapter (OPA config key `trino_local_admin_user`, default
+  `civitas-config-adapter`) the metadata of all Dataset schemas in the catalogs `geodata` and
+  `sensordata`, also before a reader has a right. It needs this to register the Superset datasets
+  of a new Dataset. The bypass has no access to other catalogs (for example `system`) or other
+  schemas (for example `public`). It may run a `SELECT` on a Dataset table, because Superset runs
+  the SQL of a virtual (FROST) dataset to find its columns, but the row filter `false` gives it no
+  rows. The name must be the same as `superset.service.username` of the config adapter. To disable
+  the bypass, set `"trino_local_admin_user": ""` in the OPA config (`data.config`); the config
+  adapter then cannot register Superset datasets before a reader right exists
 
 ## Key Files Reference
 

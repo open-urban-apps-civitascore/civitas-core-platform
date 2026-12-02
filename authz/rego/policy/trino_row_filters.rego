@@ -45,16 +45,9 @@ user_context := user_context_fetcher.fetch_context(input.context.identity.user) 
 # The config-adapter must find a newly provisioned PostGIS table before the
 # dataset has end-user DATASET_PAYLOAD_READ assignments. Keep this exception
 # limited to the internal Superset automation identity (same definition as trino.rego).
+# It sees the metadata of every Dataset schema, but no rows of a Dataset table.
 is_local_admin if {
 	trino.is_local_admin
-}
-
-_geodata_metadata_bypass if {
-	_allow_all
-}
-
-_geodata_metadata_bypass if {
-	is_local_admin
 }
 
 has_tenant_permission(permission) if {
@@ -146,9 +139,18 @@ _all_schemas contains schema_name if {
 	dataset_pool_fetcher.is_valid_schema_name(schema_name)
 }
 
-# A tenant-wide reader sees every dataset schema, other readers see the schemas of their datasets.
-_visible_schemas := _all_schemas if {
+# A tenant-wide reader and the local-admin identity see every dataset schema, other readers see
+# the schemas of their datasets.
+_sees_all_dataset_schemas if {
 	has_tenant_permission("DATASET_PAYLOAD_READ")
+}
+
+_sees_all_dataset_schemas if {
+	is_local_admin
+}
+
+_visible_schemas := _all_schemas if {
+	_sees_all_dataset_schemas
 } else := _readable_schemas
 
 # The listing filter for one catalog. Without a visible schema it shows nothing.
@@ -177,10 +179,6 @@ _frost_dataset_id := dataset_pool_fetcher.dataset_id_for_schema(input.action.res
 }
 
 _can_read_frost_dataset if {
-	is_local_admin
-}
-
-_can_read_frost_dataset if {
 	trino.is_authenticated
 	trino.has_permission("DATASET_PAYLOAD_READ", _frost_dataset_id)
 }
@@ -195,6 +193,19 @@ _can_read_frost_dataset if {
 # Per-dataset FROST views are already filtered in PostgreSQL. OPA checks their CORE dataset schema
 # directly; the shared source views are denied to Trino's reader identity.
 default result := []
+
+# A table in a Dataset schema of one of the two CORE catalogs.
+_is_dataset_table if {
+	input.action.resource.table.catalogName in {"geodata", "sensordata"}
+	dataset_pool_fetcher.dataset_id_for_schema(input.action.resource.table.schemaName)
+}
+
+# The local-admin identity may run the SQL of a virtual dataset to find its columns, but it
+# never gets a row.
+result := [{"expression": "false"}] if {
+	is_local_admin
+	_is_dataset_table
+}
 
 result := [{"expression": "true"}] if {
 	_is_frost_scoped_table
@@ -217,33 +228,33 @@ result := [{"expression": _frost_table_listing_filter}] if {
 }
 
 result := [{"expression": "true"}] if {
-	_geodata_metadata_bypass
+	_allow_all
 	_is_geodata_schema_listing
 }
 
 result := [{"expression": "true"}] if {
-	_geodata_metadata_bypass
+	_allow_all
 	_is_geodata_table_listing
 }
 
 result := [{"expression": "true"}] if {
-	_geodata_metadata_bypass
+	_allow_all
 	_is_geodata_column_listing
 }
 
 result := [{"expression": _geodata_schema_listing_filter}] if {
 	_is_geodata_schema_listing
-	not _geodata_metadata_bypass
+	not _allow_all
 }
 
 result := [{"expression": _geodata_table_listing_filter}] if {
 	_is_geodata_table_listing
-	not _geodata_metadata_bypass
+	not _allow_all
 }
 
 result := [{"expression": _geodata_table_listing_filter}] if {
 	_is_geodata_column_listing
-	not _geodata_metadata_bypass
+	not _allow_all
 }
 
 result := [{"expression": "false"}] if {
@@ -253,11 +264,13 @@ result := [{"expression": "false"}] if {
 
 result := [{"expression": "true"}] if {
 	_is_frost_dataset_table
+	not is_local_admin
 	_can_read_frost_dataset
 }
 
 result := [{"expression": "false"}] if {
 	_is_frost_dataset_table
+	not is_local_admin
 	not _can_read_frost_dataset
 }
 
@@ -265,16 +278,10 @@ result := [{"expression": "false"}] if {
 # reflection. Limit returned rows to the user's readable dataset schemas in
 # the two CORE catalogs. Translate the information_schema column names used by
 # the existing filters to the names in table_comments.
-_table_comments_metadata_filter := "true" if {
-	_geodata_metadata_bypass
-}
-
 _table_comments_metadata_filter := concat("", [
 	"(", replace(replace(_geodata_table_listing_filter, "table_catalog", "catalog_name"), "table_schema", "schema_name"), ") OR (",
 	replace(replace(_frost_table_listing_filter, "table_catalog", "catalog_name"), "table_schema", "schema_name"), ")",
-]) if {
-	not _geodata_metadata_bypass
-}
+])
 
 result := [{"expression": _table_comments_metadata_filter}] if {
 	_is_table_comments_metadata

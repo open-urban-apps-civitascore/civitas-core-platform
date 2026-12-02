@@ -93,6 +93,10 @@ is_trusted_impersonator if {
 # This identity is a Superset-local account, not a real Keycloak-backed Civitas user, so it can
 # never resolve via user_context_fetcher/is_authenticated the normal way — it needs its own
 # explicit bypass, exactly like trusted_impersonators.
+# The bypass reads metadata only, and only in the catalogs geodata and sensordata. It may run a
+# SELECT on a Dataset table, because Superset runs the SQL of a virtual (FROST) dataset with a
+# LIMIT to find its columns, but the row filter of trino_row_filters.rego gives it no rows.
+# An operator disables the bypass with trino_local_admin_user = "" in the OPA config.
 default local_admin_user := "civitas-config-adapter"
 
 local_admin_user := data.config.trino_local_admin_user if {
@@ -332,16 +336,24 @@ allow if {
 }
 
 # Once impersonated as the local-admin identity, the same coarse actions must keep working —
-# is_authenticated is unreachable for it (see is_local_admin's comment above).
+# is_authenticated is unreachable for it (see is_local_admin's comment above). Catalog actions
+# are limited to the two CORE catalogs.
 allow if {
-	input.action.operation in {"ExecuteQuery", "AccessCatalog", "FilterCatalogs", "ShowSchemas", "ShowCreateSchema"}
+	input.action.operation == "ExecuteQuery"
 	is_local_admin
+}
+
+allow if {
+	input.action.operation in {"AccessCatalog", "FilterCatalogs", "ShowSchemas"}
+	is_local_admin
+	resource_catalog_name in {"sensordata", "geodata"}
 }
 
 # Table actions resolve the dataset through the static name that CORE stores for it.
 # Metadata of a dataset schema stays visible to a reader also while the dataset is not
 # available, so that its dashboards can still be configured. Reading the data
-# (SelectFromColumns) needs an available dataset, for every caller.
+# (SelectFromColumns) needs an available dataset, for every caller. The local-admin identity
+# (below) is the only exception, and its row filter gives it no rows.
 _table_metadata_operations := {"FilterColumns", "FilterTables", "ShowColumns", "ShowCreateTable", "ShowTables"}
 
 can_read_resolved_payload if {
@@ -410,10 +422,45 @@ allow if {
 	is_frost_schema_metadata_table
 }
 
-# The local-admin identity bypasses dataset-scoped permission checks entirely, covering both
-# Civitas dataset schemas and non-Civitas ones (information_schema, etc.) — see is_local_admin's
-# comment above for why the config-adapter saga can't go through the normal permission path.
-allow if {
-	input.action.operation in {"FilterColumns", "FilterSchemas", "FilterTables", "SelectFromColumns", "ShowColumns", "ShowCreateTable", "ShowTables"}
+# The local-admin identity skips the permission check on the Dataset schemas of the two CORE
+# catalogs and on their information_schema — see is_local_admin's comment above for why the
+# config-adapter saga can't go through the normal permission path. Its SELECT on a Dataset table
+# gets the row filter "false", so it reads columns but no rows.
+_is_local_admin_dataset_schema if {
 	is_local_admin
+	is_geodata_dataset_schema
+}
+
+_is_local_admin_dataset_schema if {
+	is_local_admin
+	is_frost_dataset_schema
+}
+
+allow if {
+	input.action.operation in {"FilterSchemas", "ShowCreateSchema", "SelectFromColumns"}
+	_is_local_admin_dataset_schema
+}
+
+allow if {
+	input.action.operation in _table_metadata_operations
+	_is_local_admin_dataset_schema
+}
+
+allow if {
+	input.action.operation in {"FilterSchemas", "ShowCreateSchema"}
+	is_local_admin
+	resource_catalog_name in {"sensordata", "geodata"}
+	resource_schema_name == "information_schema"
+}
+
+allow if {
+	input.action.operation in {"FilterColumns", "FilterTables", "SelectFromColumns", "ShowColumns", "ShowTables"}
+	is_local_admin
+	is_geodata_metadata_table
+}
+
+allow if {
+	input.action.operation in {"FilterColumns", "FilterTables", "SelectFromColumns", "ShowColumns", "ShowTables"}
+	is_local_admin
+	is_frost_schema_metadata_table
 }
