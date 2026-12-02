@@ -3,7 +3,7 @@ import { headers as nextHeaders } from 'next/headers'
 import { getToken, type JWT } from 'next-auth/jwt'
 import { MockInstance } from 'vitest'
 
-import { AuthError, serverFetch } from './serverFetch'
+import { AuthError, serverFetch, ServerFetchError } from './serverFetch'
 
 vi.mock('next/headers', () => ({
   headers: vi.fn(),
@@ -251,5 +251,17 @@ describe('serverFetch', () => {
     } as Response)
 
     await expect(serverFetch({ endpoint: '/test' })).rejects.toThrow('Backend responded with status 500')
+  })
+
+  it('gives the status of a non-401 error response', async () => {
+    fetchSpy.mockResolvedValue({
+      ok: false,
+      status: 404,
+      headers: new Headers(),
+    } as Response)
+
+    const promise = serverFetch({ endpoint: '/test' })
+    await expect(promise).rejects.toThrow(ServerFetchError)
+    await expect(promise).rejects.toMatchObject({ status: 404 })
   })
 })

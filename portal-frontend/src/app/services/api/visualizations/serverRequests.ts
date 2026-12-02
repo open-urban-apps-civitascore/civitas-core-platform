@@ -1,4 +1,4 @@
-import { serverFetch } from '@/lib/serverFetch'
+import { serverFetch, ServerFetchError } from '@/lib/serverFetch'
 import { VisualizationApiResponse } from '@/types/visualizations'
 
 /**
@@ -10,6 +10,9 @@ import { VisualizationApiResponse } from '@/types/visualizations'
  * For client-side requests, use the clientRequests.ts functions instead
  */
 
+const HTTP_NOT_FOUND = 404
+
+/** Returns null when the dashboard does not exist or the user may not see it (404). */
 export const getVisualization = async (datasetId: string, visualizationId: string) => {
   try {
     return await serverFetch<VisualizationApiResponse>({
@@ -18,6 +21,7 @@ export const getVisualization = async (datasetId: string, visualizationId: strin
       isApiBackend: true,
     })
   } catch (error) {
+    if (error instanceof ServerFetchError && error.status === HTTP_NOT_FOUND) return null
     console.error(`An error occurred while fetching visualization ${visualizationId}.`, error)
     throw new Error('An error occurred while fetching visualization.')
   }

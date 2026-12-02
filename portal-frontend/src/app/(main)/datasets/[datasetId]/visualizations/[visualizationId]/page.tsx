@@ -12,7 +12,8 @@ interface VisualizationDetailPageProps {
 const VisualizationDetailPage = async (props: VisualizationDetailPageProps) => {
   const { datasetId, visualizationId } = await props.params
 
-  const visualizationResult = await getVisualization(datasetId, visualizationId).catch(() => null)
+  // Only a missing dashboard shows the 404 page; other errors go to the error boundary.
+  const visualizationResult = await getVisualization(datasetId, visualizationId)
 
   if (!visualizationResult) {
     notFound()
