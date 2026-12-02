@@ -457,7 +457,7 @@
               "persistencePlaceholder": "Persistenz auswählen",
               "slug": "Slug",
               "urlPreview": "URL-Vorschau",
-              "name": "Titel",
+              "name": "Bezeichnung",
               "nameHint": "Beschreibt, welche Daten diese API bereitstellt.",
               "description": "Beschreibung",
               "descriptionHint": "max. 150 Zeichen, optional",
@@ -606,11 +606,11 @@
         },
         "visualizations": {
           "title": "Visualisierungen",
-          "accessPending": "Geänderte Rechte sind noch nicht vollständig an die Dashboards übertragen. Der Zugriff auf Dashboards und Daten folgt trotzdem schon den aktuellen Rechten.",
+          "accessPending": "Geänderte Berechtigungen sind noch nicht vollständig an die Dashboards übertragen. Der Zugriff auf Dashboards und Daten folgt trotzdem schon den aktuellen Berechtigungen.",
           "empty": "Noch keine Visualisierungen vorhanden",
           "loadError": "Die Visualisierungen konnten nicht geladen werden.",
           "noDescription": "Keine Beschreibung vorhanden",
-          "addButton": "Visualisierung hinzufügen",
+          "addButton": "Visualisierung erstellen",
           "dashboard": "Dashboard",
           "dashboardSubtitle": "Diagramme",
           "card": {
@@ -626,13 +626,13 @@
             "syncFailedBadge": "Synchronisierung fehlgeschlagen",
             "deleteConfirm": {
               "title": "Dashboard löschen",
-              "description": "Möchtest du das Dashboard \"{name}\" wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
+              "description": "Das Dashboard \"{name}\" wird endgültig gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
               "confirm": "Löschen"
             },
             "messages": {
-              "deleteSuccess": "Dashboard wurde erfolgreich gelöscht.",
-              "deleteError": "Beim Löschen des Dashboards ist ein Fehler aufgetreten. Bitte versuche es erneut.",
-              "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte versuche es später erneut.",
+              "deleteSuccess": "Das Dashboard wurde gelöscht.",
+              "deleteError": "Beim Löschen des Dashboards ist ein Fehler aufgetreten. Bitte erneut versuchen.",
+              "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte später erneut versuchen.",
               "copySuccess": "URL wurde in die Zwischenablage kopiert.",
               "syncError": "Das Dashboard \"{name}\" konnte nicht an den Dashboard-Dienst übertragen werden."
             },
@@ -660,7 +660,7 @@
             "options": {
               "standalone": {
                 "title": "Darstellung",
-                "description": "Lege fest, welche Elemente um das Dashboard herum erscheinen.",
+                "description": "Bestimmt, welche Elemente um das Dashboard herum erscheinen.",
                 "label": "Dashboard-Ansicht",
                 "values": {
                   "0": "Normale Dashboard-Ansicht",
@@ -671,13 +671,13 @@
               },
               "publication": {
                 "title": "Veröffentlichung",
-                "description": "Lege fest, ob Benutzer mit Leserecht das Dashboard sehen. Den Status kannst du nur hier ändern.",
+                "description": "Bestimmt, ob User mit der Berechtigung „Datensatz-Dashboard: Lesen“ das Dashboard sehen. Die Veröffentlichung kann nur hier geändert werden.",
                 "releasedLabel": "Dashboard veröffentlichen",
-                "releasedDescription": "Ein nicht veröffentlichtes Dashboard ist nur für Benutzer mit Bearbeitungsrecht sichtbar. Ein veröffentlichtes Dashboard eines Open-Data-Datensatzes ist öffentlich."
+                "releasedDescription": "Ein nicht veröffentlichtes Dashboard ist nur für User mit der Berechtigung „Datensatz-Dashboard: Aktualisieren“ sichtbar. Ein veröffentlichtes Dashboard eines Open-Data-Datensatzes ist öffentlich."
               },
               "filters": {
                 "title": "Filter",
-                "description": "Steuere die Filterleiste und ihren Anfangszustand.",
+                "description": "Bestimmt die Filterleiste und ihren Anfangszustand.",
                 "showLabel": "Filterleiste anzeigen",
                 "showDescription": "Wenn deaktiviert, öffnet sich das Dashboard ohne Filterleiste.",
                 "expansionLabel": "Anfangszustand der Filterleiste",
@@ -691,21 +691,21 @@
             "form": {
               "sectionTitle": "Basisinformationen",
               "type": "Typ",
-              "title": "Titel",
+              "title": "Name",
               "titlePlaceholder": "",
               "description": "Beschreibung",
               "descriptionHint": "max. 150 Zeichen, optional",
               "descriptionPlaceholder": "Optionale Beschreibung, falls später benötigt."
             },
             "messages": {
-              "createSuccess": "Dashboard wurde erfolgreich erstellt.",
-              "updateSuccess": "Dashboard wurde erfolgreich gespeichert.",
-              "saveError": "Beim Speichern ist ein Fehler aufgetreten. Bitte versuche es erneut.",
-              "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte versuche es später erneut."
+              "createSuccess": "Das Dashboard wurde erstellt.",
+              "updateSuccess": "Das Dashboard wurde gespeichert.",
+              "saveError": "Beim Speichern ist ein Fehler aufgetreten. Bitte erneut versuchen.",
+              "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte später erneut versuchen."
             },
             "errors": {
               "title": {
-                "required": "Titel ist erforderlich",
+                "required": "Name ist erforderlich",
                 "maxLength": "Name darf maximal 255 Zeichen lang sein"
               }
             }
@@ -1065,7 +1065,7 @@
       }
     },
     "permissionsTab": {
-      "dashboardWithoutPayloadHint": "Dashboard-Rechte öffnen nur das Dashboard. Damit Diagramme Daten anzeigen, wird zusätzlich „Datensatz-Payload: Lesen“ benötigt (außer bei offenen Daten).",
+      "dashboardWithoutPayloadHint": "Berechtigungen für Datensatz-Dashboards öffnen nur das Dashboard. Damit Diagramme Daten anzeigen, ist zusätzlich die Berechtigung „Datensatz-Payload: Lesen“ erforderlich (außer bei Open Data).",
       "heading": "Berechtigungen",
       "searchPermissions": "Berechtigung suchen...",
       "selectedPersmissions": "{count} ausgewählt",

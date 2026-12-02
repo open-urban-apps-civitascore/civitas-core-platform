@@ -606,13 +606,13 @@
         },
         "visualizations": {
           "title": "Visualizations",
-          "accessPending": "Changed rights have not fully reached the dashboards yet. Access to dashboards and data already follows the current rights.",
+          "accessPending": "Changed Permissions have not fully reached the dashboards yet. Access to dashboards and data already follows the current Permissions.",
           "empty": "No visualizations available yet",
           "loadError": "The visualizations could not be loaded.",
           "noDescription": "No description available",
-          "addButton": "Add Visualization",
+          "addButton": "Create visualization",
           "dashboard": "Dashboard",
-          "dashboardSubtitle": "Diagrams",
+          "dashboardSubtitle": "Charts",
           "card": {
             "actions": {
               "edit": "Edit",
@@ -625,12 +625,12 @@
             "draftBadge": "Not published",
             "syncFailedBadge": "Synchronization failed",
             "deleteConfirm": {
-              "title": "Delete Dashboard",
-              "description": "Do you really want to delete the dashboard \"{name}\"? This action cannot be undone.",
+              "title": "Delete dashboard",
+              "description": "The dashboard \"{name}\" will be deleted permanently. This action cannot be undone.",
               "confirm": "Delete"
             },
             "messages": {
-              "deleteSuccess": "Dashboard has been successfully deleted.",
+              "deleteSuccess": "The dashboard was deleted.",
               "deleteError": "An error occurred while deleting the dashboard. Please try again.",
               "sagaInFlightError": "The Dataset is currently being processed. Please try again later.",
               "copySuccess": "URL copied to clipboard.",
@@ -645,22 +645,22 @@
           },
           "config": {
             "title": {
-              "dashboard": "New Dashboard"
+              "dashboard": "New dashboard"
             },
             "type": {
               "dashboard": "Dashboard"
             },
             "protectedBadge": "Protected",
-            "protectedBadgeTooltip": "Access to this dashboard is restricted and requires appropriate permissions.",
+            "protectedBadgeTooltip": "Access to this dashboard is restricted and requires appropriate Permissions.",
             "openDataBadge": "Open Data",
             "tabs": {
-              "basicInfo": "Basic Information",
+              "basicInfo": "Basic information",
               "options": "Options"
             },
             "options": {
               "standalone": {
                 "title": "Display",
-                "description": "Choose which elements appear around the dashboard.",
+                "description": "Defines which elements appear around the dashboard.",
                 "label": "Dashboard view",
                 "values": {
                   "0": "Normal dashboard view",
@@ -671,13 +671,13 @@
               },
               "publication": {
                 "title": "Publication",
-                "description": "Set whether users with read access see the dashboard. You can change the status only here.",
+                "description": "Defines whether Users with the Permission \"Dataset Dashboard: Read\" see the dashboard. The publication can only be changed here.",
                 "releasedLabel": "Publish dashboard",
-                "releasedDescription": "Only users with edit access see an unpublished dashboard. A published dashboard of an open data dataset is public."
+                "releasedDescription": "Only Users with the Permission \"Dataset Dashboard: Update\" see an unpublished dashboard. A published dashboard of an Open Data Dataset is public."
               },
               "filters": {
                 "title": "Filters",
-                "description": "Control the filter bar and its initial state.",
+                "description": "Defines the filter bar and its initial state.",
                 "showLabel": "Show filter bar",
                 "showDescription": "When disabled, the dashboard opens without a filter bar.",
                 "expansionLabel": "Initial filter bar state",
@@ -689,23 +689,23 @@
               }
             },
             "form": {
-              "sectionTitle": "Basic Information",
+              "sectionTitle": "Basic information",
               "type": "Type",
-              "title": "Title",
+              "title": "Name",
               "titlePlaceholder": "",
               "description": "Description",
               "descriptionHint": "max. 150 characters, optional",
-              "descriptionPlaceholder": "Optional descriptive metadata if needed later."
+              "descriptionPlaceholder": "Optional description, if needed later."
             },
             "messages": {
-              "createSuccess": "Dashboard has been successfully created.",
-              "updateSuccess": "Dashboard has been successfully saved.",
+              "createSuccess": "The dashboard was created.",
+              "updateSuccess": "The dashboard was saved.",
               "saveError": "An error occurred while saving. Please try again.",
               "sagaInFlightError": "The Dataset is currently being processed. Please try again later."
             },
             "errors": {
               "title": {
-                "required": "Title is required",
+                "required": "Name is required",
                 "maxLength": "Name must be 255 characters or less"
               }
             }
@@ -1065,7 +1065,7 @@
       }
     },
     "permissionsTab": {
-      "dashboardWithoutPayloadHint": "Dashboard rights only open the dashboard. Charts also need \"Dataset Payload: Read\" to show data (except for open data).",
+      "dashboardWithoutPayloadHint": "Permissions for Dataset Dashboards only open the dashboard. To show data in charts, the Permission \"Dataset Payload: Read\" is also necessary (except for Open Data).",
       "heading": "Permissions",
       "searchPermissions": "Search permission...",
       "selectedPersmissions": "{count} selected",
