@@ -25,10 +25,12 @@ def ensure_admin(app, db) -> None:
 def ensure_service_user(app, db) -> None:
     """Create a local Superset user for automated API access (e.g. config-adapter).
 
-    The username is the Keycloak sub UUID of a service identity that has
-    TENANT-scoped DATASET_PAYLOAD_READ in the AuthZ Repository.  When Superset
-    sends X-Trino-User: <username> to Trino (impersonate_user=True), OPA resolves
-    the UUID to a valid user context with data permissions and allows the query.
+    The username is a fixed technical name (SUPERSET_SERVICE_USERNAME, by
+    default civitas-config-adapter), not a Keycloak user. The account has the
+    Superset Admin role. When Superset sends this name to Trino, OPA gives it
+    only a metadata bypass (trino_local_admin_user in trino.rego): it can read
+    metadata in the catalogs geodata and sensordata, and the row filter gives
+    it no rows of a Dataset table.
     """
     sm = app.appbuilder.sm
     username = os.environ.get("SUPERSET_SERVICE_USERNAME")
