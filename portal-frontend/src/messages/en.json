@@ -1569,6 +1569,11 @@
     "errors": {
       "creationError": "An error occurred while creating the Data structure version.",
       "duplicationError": "An error occurred while duplicating the Data structure version.",
+      "duplicationForbidden": "The Permission to duplicate this version is missing.",
+      "duplicationReferenceUnavailable": "The version refers to a Data structure that cannot be used. The version cannot be duplicated.",
+      "duplicationModelMissing": "The Structure definition of this version is no longer available. The version cannot be duplicated.",
+      "duplicationNumberTaken": "The version number was just taken. Duplicate again.",
+      "duplicationRegistryUnavailable": "The model registry cannot be reached. Duplicate again later.",
       "deletionError": "An error occurred while deleting the Data structure version.",
       "inUseError": "This version is still used by a Data source or data storage.",
       "versionNotSaved": "{version} cannot be saved: {reason}",
@@ -2106,6 +2111,9 @@
       "title": "New version",
       "startEmpty": "Start empty",
       "startEmptySubtitle": "Starts with an empty canvas"
+    },
+    "duplicate": {
+      "title": "Duplicate"
     },
     "versionSelection": {
       "versionJump": "Version jump",

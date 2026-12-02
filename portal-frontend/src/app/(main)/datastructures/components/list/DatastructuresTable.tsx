@@ -22,14 +22,13 @@ import { SortableTableHeader } from '@/components/table/sortable-table-header/So
 import { usePermissions } from '@/hooks/use-permissions'
 import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
-import { DatastructuresListData } from '@/types/datastructures'
+import { DATASTRUCTURE_TYPES, DatastructuresListData } from '@/types/datastructures'
 import { TableProps } from '@/types/table'
 import { getDatastructureVersionHref } from '@/utils/datastructures'
 import { resolveUpdater } from '@/utils/table'
 
 interface DatastructuresTableProps extends TableProps<DatastructuresListData> {
   datastructures: DatastructuresListData[]
-  isDuplicating: boolean
   onDeleteDatastructureClick: (id: string) => void
   onDeleteVersionClick: (datastructureId: string, versionId: string) => void
   onDuplicateVersionClick: (datastructureId: string, versionId: string) => void
@@ -38,7 +37,6 @@ interface DatastructuresTableProps extends TableProps<DatastructuresListData> {
 export const DatastructuresTable = (props: DatastructuresTableProps) => {
   const {
     datastructures,
-    isDuplicating,
     rowCount,
     pageIndex,
     totalPages,
@@ -174,6 +172,7 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
         )
         const canDuplicate =
           isVersionRow &&
+          row.getParentRow()?.original.type !== DATASTRUCTURE_TYPES.STANDARD &&
           hasScopedPermission(
             PERMISSION_NAMES.DATASTRUCTURE_UPDATE,
             ASSIGNMENT_SCOPE_TYPES.DATASTRUCTURE,
@@ -184,7 +183,6 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
               {
                 label: tCommon('actions.duplicateItem', { item: tCommon('items.datastructureVersion') }),
                 onClick: () => onDuplicateVersionClick(datastructureId, row.original.id),
-                disabled: isDuplicating,
               },
             ]
           : []

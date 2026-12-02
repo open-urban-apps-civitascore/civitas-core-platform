@@ -14,17 +14,9 @@ vi.mock('@/app/services/api/users/clientRequests', () => ({
   useGetCurrentUser: vi.fn(),
 }))
 
-const {
-  mockDeleteMutate,
-  mockDeleteVersionMutate,
-  mockDuplicateVersionMutate,
-  mockDuplicateVersionState,
-  mockRefresh,
-} = vi.hoisted(() => ({
+const { mockDeleteMutate, mockDeleteVersionMutate, mockRefresh } = vi.hoisted(() => ({
   mockDeleteMutate: vi.fn(),
   mockDeleteVersionMutate: vi.fn(),
-  mockDuplicateVersionMutate: vi.fn(),
-  mockDuplicateVersionState: { isPending: false },
   mockRefresh: vi.fn(),
 }))
 
@@ -38,10 +30,6 @@ vi.mock('@/app/services/api/datastructures/clientRequests', () => ({
 
 vi.mock('@/app/services/api/datastructures/versions/clientRequests', () => ({
   useDeleteDatastructureVersion: vi.fn(() => ({ mutate: mockDeleteVersionMutate, isPending: false })),
-  useDuplicateDatastructureVersion: vi.fn(() => ({
-    mutate: mockDuplicateVersionMutate,
-    isPending: mockDuplicateVersionState.isPending,
-  })),
 }))
 
 vi.mock('next/navigation', () => ({
@@ -70,25 +58,16 @@ vi.mock('@/hooks/use-query-params', () => ({
 
 vi.mock('./DatastructuresTable', () => ({
   DatastructuresTable: ({
-    isDuplicating,
     onDeleteDatastructureClick,
     onDeleteVersionClick,
-    onDuplicateVersionClick,
   }: {
-    isDuplicating: boolean
     onDeleteDatastructureClick: (id: string) => void
     onDeleteVersionClick: (datastructureId: string, versionId: string) => void
-    onDuplicateVersionClick: (datastructureId: string, versionId: string) => void
   }) => (
     <div>
       <button data-testid="datastructures-table" onClick={() => onDeleteDatastructureClick('ds-1')} />
       <button data-testid="delete-version-v1" onClick={() => onDeleteVersionClick('ds-1', 'v1')} />
       <button data-testid="delete-version-v2" onClick={() => onDeleteVersionClick('ds-1', 'v2')} />
-      <button
-        data-testid="duplicate-version-v1"
-        disabled={isDuplicating}
-        onClick={() => onDuplicateVersionClick('ds-1', 'v1')}
-      />
     </div>
   ),
 }))
@@ -273,46 +252,5 @@ describe('DatastructuresList version deletion', () => {
     onError(new Error('network failure'))
 
     expect(toast.error).toHaveBeenCalledWith('errors.deletionError')
-  })
-})
-
-describe('DatastructuresList version duplication', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockDuplicateVersionState.isPending = false
-    mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_READ])
-  })
-
-  it('disables duplication in the table while a copy is being made', () => {
-    mockDuplicateVersionState.isPending = true
-    renderComponent()
-
-    expect(screen.getByTestId('duplicate-version-v1')).toBeDisabled()
-  })
-
-  it('duplicates the version and shows a success toast', async () => {
-    renderComponent()
-    await userEvent.click(screen.getByTestId('duplicate-version-v1'))
-
-    expect(mockDuplicateVersionMutate).toHaveBeenCalledWith(
-      { data: undefined, endpoint: '/datastructures/ds-1/versions/v1/duplicate' },
-      expect.objectContaining({ onSuccess: expect.any(Function), onError: expect.any(Function) }),
-    )
-
-    const [, { onSuccess }] = mockDuplicateVersionMutate.mock.calls[0]
-    onSuccess()
-
-    expect(toast.success).toHaveBeenCalledWith('messages.duplicateSuccess')
-    expect(mockRefresh).toHaveBeenCalled()
-  })
-
-  it('shows an error toast when duplication fails', async () => {
-    renderComponent()
-    await userEvent.click(screen.getByTestId('duplicate-version-v1'))
-
-    const [, { onError }] = mockDuplicateVersionMutate.mock.calls[0]
-    onError(new Error('network failure'))
-
-    expect(toast.error).toHaveBeenCalledWith('errors.duplicationError')
   })
 })

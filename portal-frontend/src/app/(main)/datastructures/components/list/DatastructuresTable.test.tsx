@@ -56,7 +56,6 @@ const mockDatastructures: DatastructuresListData[] = [
 
 const defaultProps = {
   datastructures: mockDatastructures,
-  isDuplicating: false,
   rowCount: 2,
   pageIndex: 0,
   pageSize: 10,
@@ -367,10 +366,9 @@ describe('DatastructuresTable', () => {
     const DATASTRUCTURE_ID = mockDatastructures[0].id
     const VERSION_ID = '00000000-0000-0000-0000-000000000099'
 
-    const renderWithVersion = (isDuplicating = false) => {
+    const renderWithVersion = () => {
       renderTable({
         ...defaultProps,
-        isDuplicating,
         datastructures: [{ ...mockDatastructures[0], versions: [createVersion('99')] }],
         rowCount: 1,
       })
@@ -436,17 +434,17 @@ describe('DatastructuresTable', () => {
       expect(defaultProps.onDuplicateVersionClick).toHaveBeenCalledWith(DATASTRUCTURE_ID, VERSION_ID)
     })
 
-    it('disables duplication of a version row while a copy is being made', async () => {
-      const user = userEvent.setup()
-      mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE], 'DATASTRUCTURE', DATASTRUCTURE_ID)
-      renderWithVersion(true)
+    it('hides duplication on a version row of a standard data structure', () => {
+      mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE], 'DATASTRUCTURE', mockDatastructures[1].id)
+      renderTable({
+        ...defaultProps,
+        datastructures: [{ ...mockDatastructures[1], versions: [createVersion('98', { type: null })] }],
+        rowCount: 1,
+      })
+      expandRow(screen.getAllByRole('row')[1])
 
-      await user.click(screen.getByRole('button', { name: 'Open menu' }))
-      const duplicateItem = await screen.findByRole('menuitem', { name: 'Version duplizieren' })
-      expect(duplicateItem).toHaveAttribute('aria-disabled', 'true')
-      await user.click(duplicateItem)
-
-      expect(defaultProps.onDuplicateVersionClick).not.toHaveBeenCalled()
+      expect(screen.getAllByRole('row')).toHaveLength(3)
+      expect(screen.queryByRole('button', { name: 'Open menu' })).toBeNull()
     })
   })
 })

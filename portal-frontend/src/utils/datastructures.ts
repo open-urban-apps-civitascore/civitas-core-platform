@@ -35,7 +35,10 @@ import {
 } from '@/types/datastructures'
 import { logicalUrnOf } from '@/utils/coreUrn'
 import {
+  isModelMissingError,
+  isModelReferenceNotAvailableError,
   isModelRootMissingError,
+  isPermissionsError,
   isRegistryUnavailableError,
   isResourceInUseError,
   isUniqueConstraintViolationError,
@@ -86,16 +89,25 @@ const versionNumberPartsOf = (version: string): VersionNumberParts | null => {
 const compareVersionNumberParts = (a: VersionNumberParts, b: VersionNumberParts) =>
   a.major - b.major || a.minor - b.minor || a.patch - b.patch
 
-// A number that cannot be read is skipped.
-export const nextVersionNumber = (versions: string[], versionIncrement: VersionIncrement): string => {
-  const highest = versions.reduce<VersionNumberParts | null>((current, version) => {
+const highestVersionNumberParts = (versions: string[], major?: number): VersionNumberParts | null =>
+  versions.reduce<VersionNumberParts | null>((current, version) => {
     const parts = versionNumberPartsOf(version)
-    if (!parts) return current
+    if (!parts || (major !== undefined && parts.major !== major)) return current
     return !current || compareVersionNumberParts(parts, current) > 0 ? parts : current
   }, null)
+
+// A minor counts within the major of a readable base version. Unreadable numbers are skipped.
+export const nextVersionNumber = (
+  versions: string[],
+  versionIncrement: VersionIncrement,
+  baseVersion?: string | null,
+): string => {
+  const highest = highestVersionNumberParts(versions)
   if (!highest) return FIRST_VERSION_NUMBER
   if (versionIncrement === VERSION_INCREMENTS.MAJOR) return `${highest.major + 1}.0.0`
-  return `${highest.major}.${highest.minor + 1}.0`
+  const base = baseVersion ? versionNumberPartsOf(baseVersion) : null
+  const highestInMajor = base ? (highestVersionNumberParts(versions, base.major) ?? base) : highest
+  return `${highestInMajor.major}.${highestInMajor.minor + 1}.0`
 }
 
 // Each number counts the numbers before it.
@@ -261,6 +273,15 @@ export const versionCreationErrorMessage = (error: unknown, tVersions: Translato
   if (isUniqueConstraintViolationError(error)) return tVersions('errors.versionNumberTaken')
   if (isRegistryUnavailableError(error)) return tVersions('errors.registryUnavailable')
   return tVersions('errors.creationError')
+}
+
+export const duplicationErrorMessage = (error: unknown, tVersions: Translator<'datastructureVersions'>): string => {
+  if (isPermissionsError(error)) return tVersions('errors.duplicationForbidden')
+  if (isModelReferenceNotAvailableError(error)) return tVersions('errors.duplicationReferenceUnavailable')
+  if (isModelMissingError(error)) return tVersions('errors.duplicationModelMissing')
+  if (isUniqueConstraintViolationError(error)) return tVersions('errors.duplicationNumberTaken')
+  if (isRegistryUnavailableError(error)) return tVersions('errors.duplicationRegistryUnavailable')
+  return tVersions('errors.duplicationError')
 }
 
 export const getDatastructureVersionHref = (datastructureId: string, versionId: string): string => {

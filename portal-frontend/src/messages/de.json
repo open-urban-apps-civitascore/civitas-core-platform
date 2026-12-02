@@ -1569,6 +1569,11 @@
     "errors": {
       "creationError": "Beim Anlegen der Version der Datenstruktur ist ein Fehler aufgetreten.",
       "duplicationError": "Beim Duplizieren der Version der Datenstruktur ist ein Fehler aufgetreten.",
+      "duplicationForbidden": "Für das Duplizieren dieser Version fehlt die Berechtigung.",
+      "duplicationReferenceUnavailable": "Die Version verweist auf eine Datenstruktur, die nicht verwendet werden darf. Die Version kann nicht dupliziert werden.",
+      "duplicationModelMissing": "Die Strukturdefinition dieser Version ist nicht mehr vorhanden. Die Version kann nicht dupliziert werden.",
+      "duplicationNumberTaken": "Die Versionsnummer wurde gerade vergeben. Bitte erneut duplizieren.",
+      "duplicationRegistryUnavailable": "Die Modellverwaltung ist nicht erreichbar. Bitte später erneut duplizieren.",
       "deletionError": "Beim Löschen der Version der Datenstruktur ist ein Fehler aufgetreten.",
       "versionNotSaved": "{version} kann nicht gespeichert werden: {reason}",
       "modelRootMissingError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil ihr gespeichertes Modell keine Wurzelklasse hat. Markieren Sie die Wurzelklasse im Diagramm, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
@@ -2106,6 +2111,9 @@
       "title": "Neue Version",
       "startEmpty": "Leer starten",
       "startEmptySubtitle": "Beginnt mit einem leeren Canvas"
+    },
+    "duplicate": {
+      "title": "Duplizieren"
     },
     "versionSelection": {
       "versionJump": "Versionssprung",

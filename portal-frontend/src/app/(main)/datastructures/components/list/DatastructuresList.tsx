@@ -7,7 +7,6 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useDeleteDatastructure } from '@/app/services/api/datastructures/clientRequests'
-import { useDuplicateDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
 import { InfoModal } from '@/components/modals/info-modal/InfoModal'
 import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
 import { PageBackground } from '@/components/page-background/PageBackground'
@@ -24,7 +23,13 @@ import { DatastructuresListData } from '@/types/datastructures'
 import { isResourceInUseError } from '@/utils/errors'
 
 import { useDatastructureVersionActions } from '../../hooks/useDatastructureVersionActions'
+import { DuplicateModal } from '../duplicate-modal/DuplicateModal'
 import { DatastructuresTable } from './DatastructuresTable'
+
+interface DuplicateTarget {
+  datastructureId: string
+  versionId: string
+}
 
 interface DatastructuresListProps {
   datastructures: DatastructuresListData[]
@@ -41,7 +46,7 @@ export const DatastructuresList = (props: DatastructuresListProps) => {
   const [isDeletionInfoModalOpen, setIsDeletionInfoModalOpen] = useState(false)
   const [isDeletionWarningModalOpen, setIsDeletionWarningModalOpen] = useState(false)
   const deleteDatastructure = useDeleteDatastructure()
-  const duplicateVersion = useDuplicateDatastructureVersion()
+  const [duplicateTarget, setDuplicateTarget] = useState<DuplicateTarget | null>(null)
   const versionActions = useDatastructureVersionActions()
   const isLoading = deleteDatastructure.isPending
   const { hasPermissionInScope } = usePermissions()
@@ -95,19 +100,17 @@ export const DatastructuresList = (props: DatastructuresListProps) => {
   }
 
   const handleDuplicateVersionClick = (datastructureId: string, versionId: string) => {
-    duplicateVersion.mutate(
-      { data: undefined, endpoint: `/datastructures/${datastructureId}/versions/${versionId}/duplicate` },
-      {
-        onSuccess: () => {
-          toast.success(tVersion('messages.duplicateSuccess'))
-          router.refresh()
-        },
-        onError: () => {
-          toast.error(tVersion('errors.duplicationError'))
-        },
-      },
-    )
+    setDuplicateTarget({ datastructureId, versionId })
   }
+
+  const handleVersionCreated = () => {
+    toast.success(tVersion('messages.duplicateSuccess'))
+    router.refresh()
+  }
+
+  const datastructureToDuplicate = datastructures.find(
+    datastructure => datastructure.id === duplicateTarget?.datastructureId,
+  )
 
   const handleDiscardDeletion = () => {
     setDatastructureToDelete(null)
@@ -139,7 +142,6 @@ export const DatastructuresList = (props: DatastructuresListProps) => {
             onDeleteDatastructureClick={handleDeleteDatastructureClick}
             onDeleteVersionClick={handleDeleteVersionClick}
             onDuplicateVersionClick={handleDuplicateVersionClick}
-            isDuplicating={duplicateVersion.isPending}
           />
         </TableContainer>
       </PageBackground>
@@ -173,6 +175,14 @@ export const DatastructuresList = (props: DatastructuresListProps) => {
         onConfirm={versionActions.deleteVersion}
         isLoading={versionActions.isDeleting}
       />
+      {duplicateTarget && datastructureToDuplicate && (
+        <DuplicateModal
+          datastructure={datastructureToDuplicate}
+          initialSourceVersionId={duplicateTarget.versionId}
+          onClose={() => setDuplicateTarget(null)}
+          onVersionCreated={handleVersionCreated}
+        />
+      )}
     </PageContainer>
   )
 }

@@ -9,6 +9,8 @@ import {
   isDatapoolScopeViolationError,
   isDatasetPoolChangedError,
   isDatastructureNotAvailableError,
+  isModelMissingError,
+  isModelReferenceNotAvailableError,
   isModelRootMissingError,
   isNameConflictError,
   isNotDraftError,
@@ -525,6 +527,40 @@ describe('isRegistryUnavailableError', () => {
     ['an error without a response', new Error('request failed')],
   ])('returns false for %s', (_case, error) => {
     expect(isRegistryUnavailableError(error)).toBe(false)
+  })
+})
+
+const MODEL_REFERENCE_NOT_AVAILABLE = 'urn:civitas:error:MODEL_REFERENCE_NOT_AVAILABLE'
+
+describe('isModelReferenceNotAvailableError', () => {
+  it('returns true for a 400 refused reference', () => {
+    const error = mockApiError(400, 'MODEL_REFERENCE_NOT_AVAILABLE', MODEL_REFERENCE_NOT_AVAILABLE)
+    expect(isModelReferenceNotAvailableError(error)).toBe(true)
+  })
+
+  it.each([
+    ['a 400 error with a different type', mockApiError(400, 'Invalid', 'urn:civitas:error:INVALID_INPUT')],
+    ['another status', mockApiError(409, 'MODEL_REFERENCE_NOT_AVAILABLE', MODEL_REFERENCE_NOT_AVAILABLE)],
+    ['an error without a response', new Error('request failed')],
+  ])('returns false for %s', (_case, error) => {
+    expect(isModelReferenceNotAvailableError(error)).toBe(false)
+  })
+})
+
+const MODEL_MISSING = 'urn:civitas:error:MODEL_MISSING'
+
+describe('isModelMissingError', () => {
+  it('returns true for a 409 missing model', () => {
+    const error = mockApiError(409, 'MODEL_MISSING', MODEL_MISSING)
+    expect(isModelMissingError(error)).toBe(true)
+  })
+
+  it.each([
+    ['a 409 error with a different type', mockApiError(409, 'Conflict', 'urn:civitas:error:RESOURCE_IN_USE')],
+    ['another status', mockApiError(400, 'MODEL_MISSING', MODEL_MISSING)],
+    ['an error without a response', new Error('request failed')],
+  ])('returns false for %s', (_case, error) => {
+    expect(isModelMissingError(error)).toBe(false)
   })
 })
 

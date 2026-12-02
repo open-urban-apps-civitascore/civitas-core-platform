@@ -27,6 +27,7 @@ import { logicalUrnOf } from '@/utils/coreUrn'
 import {
   buildSessionFromVersion,
   buildValidatedVersionModel,
+  duplicationErrorMessage,
   expectedVersionNumbers,
   getDatastructureFieldOptions,
   getDatastructureVersionHref,
@@ -370,6 +371,23 @@ describe('nextVersionNumber', () => {
   ])('gives the next numbers $case', ({ versions, major, minor }) => {
     expect(nextVersionNumber(versions, 'MAJOR')).toBe(major)
     expect(nextVersionNumber(versions, 'MINOR')).toBe(minor)
+  })
+})
+
+describe('nextVersionNumber with a base version', () => {
+  const versions = ['1.0.0', '1.1.0', '2.0.0']
+
+  it.each([
+    { case: 'within the major of the base version', baseVersion: '1.0.0', minor: '1.2.0' },
+    { case: 'within the highest major', baseVersion: '2.0.0', minor: '2.1.0' },
+    { case: 'from the highest version without a base version', baseVersion: null, minor: '2.1.0' },
+    { case: 'from the highest version for an unreadable base version', baseVersion: '9.x', minor: '2.1.0' },
+  ])('counts the minor $case', ({ baseVersion, minor }) => {
+    expect(nextVersionNumber(versions, 'MINOR', baseVersion)).toBe(minor)
+  })
+
+  it('counts the major from the highest version', () => {
+    expect(nextVersionNumber(versions, 'MAJOR', '1.0.0')).toBe('3.0.0')
   })
 })
 
@@ -1072,6 +1090,37 @@ describe('versionCreationErrorMessage', () => {
     ['of any other reason', new Error('request failed'), 'errors.creationError'],
   ])('explains a creation that failed because %s', (_case, error, message) => {
     expect(versionCreationErrorMessage(error, translate)).toBe(message)
+  })
+})
+
+describe('duplicationErrorMessage', () => {
+  const translate = ((key: string) => key) as unknown as Parameters<typeof duplicationErrorMessage>[1]
+
+  it.each([
+    ['the permission is missing', mockApiError(403, 'Forbidden'), 'errors.duplicationForbidden'],
+    [
+      'a reference cannot be used',
+      mockApiError(400, 'Refused', 'urn:civitas:error:MODEL_REFERENCE_NOT_AVAILABLE'),
+      'errors.duplicationReferenceUnavailable',
+    ],
+    [
+      'the model is missing',
+      mockApiError(409, 'Missing', 'urn:civitas:error:MODEL_MISSING'),
+      'errors.duplicationModelMissing',
+    ],
+    [
+      'its number was just taken',
+      mockApiError(409, 'Version 2.1.0 already exists', 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION'),
+      'errors.duplicationNumberTaken',
+    ],
+    [
+      'the model registry cannot be reached',
+      mockApiError(503, 'The model registry is currently unavailable', 'urn:civitas:error:REGISTRY_UNAVAILABLE'),
+      'errors.duplicationRegistryUnavailable',
+    ],
+    ['of any other reason', new Error('request failed'), 'errors.duplicationError'],
+  ])('explains a copy that failed because %s', (_case, error, message) => {
+    expect(duplicationErrorMessage(error, translate)).toBe(message)
   })
 })
 

@@ -103,7 +103,7 @@ export const useDeleteDatastructureVersion = () =>
   })
 
 export const useDuplicateDatastructureVersion = () =>
-  useDatastructureVersionMutation<DatastructureVersion, undefined>({
+  useDatastructureVersionMutation<DatastructureVersion, Pick<DatastructureVersionCreateData, 'versionIncrement'>>({
     method: 'POST',
     errorMessage: 'An error occurred while duplicating datastructure version',
   })
