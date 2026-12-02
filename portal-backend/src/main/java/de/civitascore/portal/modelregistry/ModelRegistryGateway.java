@@ -26,10 +26,12 @@ import de.civitascore.portal.util.ModelMemberUnreachableException;
 import de.civitascore.portal.util.ModelMissingException;
 import de.civitascore.portal.util.ModelReferenceNotAvailableException;
 import de.civitascore.portal.util.ModelRootMissingException;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -803,6 +805,26 @@ public class ModelRegistryGateway {
         .getArtifact(new ArtifactId(urn))
         .map(ArtifactView::content)
         .map(this::splitPayload);
+  }
+
+  /**
+   * As {@link #fetchPayload(String)} for many URNs, with one registry read. A URN that the registry
+   * does not hold has no entry.
+   *
+   * @param urns logical or versioned CORE URNs; null entries are ignored
+   * @return the split documents keyed by the given URNs
+   */
+  public Map<String, RegistryDocument> fetchPayloads(Collection<String> urns) {
+    List<ArtifactId> ids =
+        urns.stream().filter(Objects::nonNull).distinct().map(ArtifactId::new).toList();
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, RegistryDocument> documents = new LinkedHashMap<>();
+    modelForge
+        .getArtifacts(ids)
+        .forEach((id, view) -> documents.put(id.value(), splitPayload(view.content())));
+    return documents;
   }
 
   /**

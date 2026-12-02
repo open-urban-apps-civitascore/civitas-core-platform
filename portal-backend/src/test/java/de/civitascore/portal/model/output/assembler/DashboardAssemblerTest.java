@@ -1,6 +1,11 @@
 package de.civitascore.portal.model.output.assembler;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.mapper.DashboardMapperImpl;
@@ -11,6 +16,8 @@ import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway.RegistryDocument;
 import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.service.DashboardModelStore;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +26,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 
 @ExtendWith(MockitoExtension.class)
 class DashboardAssemblerTest {
@@ -96,5 +105,25 @@ class DashboardAssemblerTest {
     DashboardOutputDTO output = assembler.toOutput(dashboard(MODEL_URN));
 
     assertThat(output.getFilterExpansion()).isEqualTo(DashboardFilterExpansion.DEFAULT);
+  }
+
+  @Test
+  void toOutput_pageOfDashboards_readsAllModelsWithOneCall() {
+    List<Dashboard> dashboards = new ArrayList<>();
+    for (int i = 0; i < 5; i++) {
+      dashboards.add(dashboard(MODEL_URN + i));
+    }
+    dashboards.add(dashboard(null));
+    when(modelRegistryGateway.fetchPayloads(anyCollection()))
+        .thenReturn(Map.of(MODEL_URN + 0, new RegistryDocument(Map.of("standaloneMode", 3), null)));
+
+    Page<DashboardOutputDTO> page = assembler.toOutput(new PageImpl<>(dashboards));
+
+    assertThat(page.getContent()).hasSize(6);
+    assertThat(page.getContent().get(0).getStandaloneMode()).isEqualTo(3);
+    assertThat(page.getContent().get(1).getStandaloneMode()).isEqualTo(1);
+    assertThat(page.getContent().get(5).isShowFilters()).isTrue();
+    verify(modelRegistryGateway, times(1)).fetchPayloads(anyCollection());
+    verify(modelRegistryGateway, never()).fetchPayload(any());
   }
 }

@@ -31,7 +31,9 @@ import de.civitascore.modelforge.contract.ValidationResult;
 import de.civitascore.modelforge.contract.XRepositoryHit;
 import de.civitascore.modelforge.contract.XRepositorySearchQuery;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -98,6 +100,27 @@ public interface ModelForge {
      * current version — and a versioned URN — reads exactly that version. See {@link ArtifactId}.
      */
     Optional<ArtifactView> getArtifact(ArtifactId artifactId);
+
+    /**
+     * Reads the authored content of many artifacts: one call in place of a {@link #getArtifact} per
+     * id. The rule per id is exactly {@code getArtifact(id)}. The result is keyed by the caller's
+     * own ids, verbatim; an id the registry does not hold has no entry. Null ids are ignored and an
+     * empty input yields an empty result.
+     *
+     * <p>This default calls {@link #getArtifact} per id; an implementation that can read in one
+     * registry query overrides it.
+     */
+    default Map<ArtifactId, ArtifactView> getArtifacts(Collection<ArtifactId> artifactIds) {
+        Map<ArtifactId, ArtifactView> views = new LinkedHashMap<>();
+        if (artifactIds != null) {
+            for (ArtifactId artifactId : artifactIds) {
+                if (artifactId != null && !views.containsKey(artifactId)) {
+                    getArtifact(artifactId).ifPresent(view -> views.put(artifactId, view));
+                }
+            }
+        }
+        return views;
+    }
 
     /**
      * Bundled view: dependencies embedded under {@code $defs}. The query's {@link ArtifactId}

@@ -8,9 +8,13 @@ import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.modelregistry.PayloadKind;
 import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.util.InvalidInputException;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -130,6 +134,27 @@ public class DashboardModelStore {
             manifestUrn);
     dashboard.setModelUrn(pin.logicalUrn());
     dashboardRepository.save(dashboard);
+  }
+
+  /**
+   * The display options of many dashboards, read from Model Forge with one registry read. A
+   * dashboard without a model, or whose model is missing, gets the default.
+   *
+   * @return the options keyed by dashboard id
+   */
+  public Map<UUID, DisplayOptions> displayOptions(Collection<Dashboard> dashboards) {
+    Map<String, ModelRegistryGateway.RegistryDocument> models =
+        modelRegistryGateway.fetchPayloads(
+            dashboards.stream().map(Dashboard::getModelUrn).filter(Objects::nonNull).toList());
+    Map<UUID, DisplayOptions> options = new HashMap<>();
+    for (Dashboard dashboard : dashboards) {
+      ModelRegistryGateway.RegistryDocument model =
+          dashboard.getModelUrn() == null ? null : models.get(dashboard.getModelUrn());
+      options.put(
+          dashboard.getId(),
+          model == null ? DisplayOptions.DEFAULT : DisplayOptions.of(model.content()));
+    }
+    return options;
   }
 
   /** The display options of the dashboard; the default when it has no model yet. */

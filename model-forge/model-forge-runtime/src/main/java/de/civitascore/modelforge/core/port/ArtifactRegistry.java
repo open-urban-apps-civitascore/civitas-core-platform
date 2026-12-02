@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode;
 import de.civitascore.modelforge.contract.ArtifactId;
 import de.civitascore.modelforge.contract.VersionBump;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -301,6 +302,29 @@ public interface ArtifactRegistry {
     Set<String> dataStructureMemberKeys(String dataStructureUrn);
 
     Optional<JsonNode> fetch(String urn);
+
+    /**
+     * The authored content of each given URN that this registry holds, keyed by the caller's own
+     * URN: the bulk form of {@link #fetch}, so a caller that reads many artifacts is not one round
+     * trip per URN.
+     *
+     * <p>The rule per URN is exactly {@code fetch(urn)}: a <em>pinned</em> URN reads that version,
+     * a logical or {@code :latest} URN reads the current version. A URN that the registry does not
+     * hold has no entry. Null and blank entries are ignored and an empty input touches no store.
+     * This default loops {@link #fetch}; an adapter that can do it in one query overrides it.
+     */
+    default Map<String, JsonNode> fetchAll(Collection<String> urns) {
+        if (urns == null || urns.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, JsonNode> contents = new LinkedHashMap<>();
+        for (String urn : urns) {
+            if (urn != null && !urn.isBlank() && !contents.containsKey(urn)) {
+                fetch(urn).ifPresent(content -> contents.put(urn, content));
+            }
+        }
+        return contents;
+    }
 
     List<String> fetchArtifactRefUrns(String urn);
 

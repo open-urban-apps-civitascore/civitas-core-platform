@@ -62,6 +62,31 @@ class ArtifactRepository {
     }
 
     /**
+     * The authored content of the current version of each given artifact, and of the given
+     * versions: one statement for many artifacts. Each artifact yields its current version and every
+     * listed version it holds; the caller picks the version each request needs.
+     *
+     * @param logicalUrns the logical URNs to read; must not be empty
+     * @param versions pinned versions to read as well; may be empty
+     */
+    List<ArtifactVersionContent> findVersionContents(List<String> logicalUrns, List<String> versions) {
+        String pinned = versions.isEmpty() ? "" : " or v.version in (:versions)";
+        var statement = jdbc.sql("""
+                select a.logical_urn, a.current_version, v.version, r.content_jsonb as content_json
+                  from model_forge.artifact a
+                  join model_forge.artifact_version v        on v.artifact_id = a.id
+                  join model_forge.artifact_representation r on r.version_id = v.id and r.format = v.primary_format
+                 where a.logical_urn in (:logicalUrns)
+                   and (v.version = a.current_version%s)
+                """.formatted(pinned))
+            .param("logicalUrns", logicalUrns);
+        if (!versions.isEmpty()) {
+            statement = statement.param("versions", versions);
+        }
+        return statement.query(ArtifactVersionContent.class).list();
+    }
+
+    /**
      * Logical URNs of the given type whose CURRENT version has a stored representation in
      * {@code format} (e.g. elements whose current version stores an XSD). Used by the
      * {@code format=xsd} list filter, where only versions that actually store XSD qualify.

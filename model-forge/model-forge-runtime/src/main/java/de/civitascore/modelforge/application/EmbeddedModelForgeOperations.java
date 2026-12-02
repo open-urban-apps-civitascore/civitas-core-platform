@@ -239,6 +239,26 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             .map(content -> new ArtifactView(artifactId, content));
     }
 
+    /** Reads all contents with one registry query, see {@link ArtifactRegistry#fetchAll}. */
+    @Override
+    public Map<ArtifactId, ArtifactView> getArtifacts(Collection<ArtifactId> artifactIds) {
+        if (artifactIds == null || artifactIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, JsonNode> contents = registry.fetchAll(artifactIds.stream()
+            .filter(Objects::nonNull)
+            .map(ArtifactId::value)
+            .toList());
+        Map<ArtifactId, ArtifactView> views = new LinkedHashMap<>();
+        for (ArtifactId artifactId : artifactIds) {
+            JsonNode content = artifactId == null ? null : contents.get(artifactId.value());
+            if (content != null) {
+                views.put(artifactId, new ArtifactView(artifactId, content));
+            }
+        }
+        return views;
+    }
+
     @Override
     public Optional<ArtifactView> getBundledView(SchemaViewQuery query) {
         var content = query.maxDepth() != null

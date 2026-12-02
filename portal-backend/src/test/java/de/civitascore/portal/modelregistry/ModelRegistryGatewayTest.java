@@ -61,6 +61,39 @@ class ModelRegistryGatewayTest {
   }
 
   @Nested
+  @DisplayName("the batch read of payloads")
+  class FetchPayloads {
+
+    private static final String FIRST = "urn:core:platform:civitas:dashboard:common:first";
+    private static final String SECOND = "urn:core:platform:civitas:dashboard:common:second";
+
+    @Test
+    void fetchPayloads_manyUrns_oneRegistryCallKeyedByUrn() {
+      when(modelForge.getArtifacts(List.of(new ArtifactId(FIRST), new ArtifactId(SECOND))))
+          .thenReturn(
+              Map.of(
+                  new ArtifactId(FIRST),
+                  new ArtifactView(
+                      new ArtifactId(FIRST),
+                      new ObjectMapper().readTree("{\"title\":\"Traffic\"}"))));
+
+      Map<String, ModelRegistryGateway.RegistryDocument> documents =
+          gateway.fetchPayloads(List.of(FIRST, SECOND, FIRST));
+
+      assertThat(documents).containsOnlyKeys(FIRST);
+      assertThat(documents.get(FIRST).content()).containsEntry("title", "Traffic");
+      verify(modelForge).getArtifacts(any());
+      verify(modelForge, never()).getArtifact(any());
+    }
+
+    @Test
+    void fetchPayloads_noUrns_readsNothing() {
+      assertThat(gateway.fetchPayloads(List.of())).isEmpty();
+      verifyNoInteractions(modelForge);
+    }
+  }
+
+  @Nested
   @DisplayName("the participating closure")
   class ParticipatingClosure {
 

@@ -593,6 +593,27 @@ class EmbeddedModelForgeOperationsTest {
         verify(registry).fetch(versioned);
     }
 
+    @Test
+    void getArtifacts_manyIds_readsAllWithOneRegistryCallKeyedByTheCallersIds() {
+        String held = "urn:core:platform:civitas:dashboard:common:36b5df47-c3f5-86fd-9428-4597d8cd4d36";
+        String missing = "urn:core:platform:civitas:dashboard:common:71ed2279-6ded-8ac5-9d4f-b1c26fdf5db5";
+        JsonNode content = mapper.createObjectNode().put("title", "Traffic");
+        when(registry.fetchAll(List.of(held, missing))).thenReturn(Map.of(held, content));
+
+        var views = operations.getArtifacts(List.of(new ArtifactId(held), new ArtifactId(missing)));
+
+        assertThat(views).containsOnlyKeys(new ArtifactId(held));
+        assertThat(views.get(new ArtifactId(held)).content()).isEqualTo(content);
+        verify(registry, times(1)).fetchAll(any());
+        verify(registry, never()).fetch(anyString());
+    }
+
+    @Test
+    void getArtifacts_emptyInput_readsNothing() {
+        assertThat(operations.getArtifacts(List.of())).isEmpty();
+        verifyNoInteractions(registry);
+    }
+
     // ── checkRoot ────────────────────────────────────────────────────────────────
 
     private static final String STRUCTURE =

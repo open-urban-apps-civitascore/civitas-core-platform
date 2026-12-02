@@ -735,6 +735,53 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
         });
     }
 
+    @Override
+    public Map<String, JsonNode> fetchAll(Collection<String> urns) {
+        if (urns == null || urns.isEmpty()) {
+            return Map.of();
+        }
+        List<String> requested = urns.stream()
+            .filter(urn -> urn != null && !urn.isBlank())
+            .distinct()
+            .toList();
+        if (requested.isEmpty()) {
+            return Map.of();
+        }
+        List<String> pinnedVersions = requested.stream()
+            .map(UrnParser::versionFromUrn)
+            .filter(version -> version != null && !UrnParser.LATEST.equals(version))
+            .distinct()
+            .toList();
+        return read(() -> {
+            // logical URN -> version -> authored content, and the current version of each artifact
+            Map<String, Map<String, String>> contents = new HashMap<>();
+            Map<String, String> currentVersions = new HashMap<>();
+            List<String> logicals = requested.stream().map(UrnParser::logicalUrn).distinct().toList();
+            for (int from = 0; from < logicals.size(); from += EXISTENCE_BATCH_SIZE) {
+                List<String> batch =
+                    logicals.subList(from, Math.min(from + EXISTENCE_BATCH_SIZE, logicals.size()));
+                for (ArtifactVersionContent row : artifacts.findVersionContents(batch, pinnedVersions)) {
+                    currentVersions.put(row.logicalUrn(), row.currentVersion());
+                    contents.computeIfAbsent(row.logicalUrn(), urn -> new HashMap<>())
+                        .put(row.version(), row.contentJson());
+                }
+            }
+            Map<String, JsonNode> fetched = new LinkedHashMap<>();
+            for (String urn : requested) {
+                String logical = UrnParser.logicalUrn(urn);
+                String version = UrnParser.versionFromUrn(urn);
+                String target = (version == null || UrnParser.LATEST.equals(version))
+                    ? currentVersions.get(logical) : version;
+                String json = target == null
+                    ? null : contents.getOrDefault(logical, Map.of()).get(target);
+                if (json != null && !json.isBlank()) {
+                    fetched.put(urn, readJson(json));
+                }
+            }
+            return fetched;
+        });
+    }
+
     /**
      * The same decision {@link #resolveVersion} makes, against already-read rows: a pinned URN needs
      * that version, a logical or {@code :latest} URN needs the artifact to have a current one.
