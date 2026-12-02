@@ -122,7 +122,11 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
       dataset.id,
       dataset.datapool?.id,
     )
-  const { data: visualizationsData } = useGetVisualizations(dataset.id, canViewVisualizations)
+  const {
+    data: visualizationsData,
+    isError: isVisualizationsLoadError,
+    refetch: refetchVisualizations,
+  } = useGetVisualizations(dataset.id, canViewVisualizations)
   const queryClient = useQueryClient()
   const visualizationList = useMemo(
     () => (visualizationsData?.data ?? []).map(toVisualization),
@@ -502,6 +506,8 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
                 isDatasetAvailable={serverStatus === DATASET_STATUS_TYPES.AVAILABLE}
                 isAccessPending={dataset.dashboardAccessStale ?? false}
                 isOpenDataAccess={dataset.openDataAccess}
+                isLoadError={isVisualizationsLoadError}
+                onRetry={() => void refetchVisualizations()}
               />
             ),
           },

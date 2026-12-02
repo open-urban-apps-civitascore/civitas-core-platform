@@ -608,6 +608,7 @@
           "title": "Visualisierungen",
           "accessPending": "Geänderte Rechte sind noch nicht vollständig an die Dashboards übertragen. Der Zugriff auf Dashboards und Daten folgt trotzdem schon den aktuellen Rechten.",
           "empty": "Noch keine Visualisierungen vorhanden",
+          "loadError": "Die Visualisierungen konnten nicht geladen werden.",
           "noDescription": "Keine Beschreibung vorhanden",
           "addButton": "Visualisierung hinzufügen",
           "dashboard": "Dashboard",

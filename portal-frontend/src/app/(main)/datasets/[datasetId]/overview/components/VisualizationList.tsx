@@ -20,6 +20,9 @@ interface VisualizationListProps {
   isAccessPending?: boolean
   isOpenDataAccess: boolean
   dashboardPublicUrl: string
+  // The list could not be loaded, so an empty list does not mean that the Dataset has no dashboards.
+  isLoadError?: boolean
+  onRetry?: () => void
 }
 
 export const VisualizationList = (props: VisualizationListProps) => {
@@ -32,8 +35,44 @@ export const VisualizationList = (props: VisualizationListProps) => {
     isAccessPending = false,
     isOpenDataAccess,
     dashboardPublicUrl,
+    isLoadError = false,
+    onRetry,
   } = props
   const t = useTranslations('datasets.overview.completion.visualizations')
+  const tCommon = useTranslations('common')
+
+  const renderContent = () => {
+    if (isLoadError) {
+      return (
+        <div className="flex items-center gap-4 mt-4 text-sm" role="alert" data-testid="visualizationLoadError">
+          <span>{t('loadError')}</span>
+          {onRetry && (
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+              {tCommon('errors.tryAgain')}
+            </Button>
+          )}
+        </div>
+      )
+    }
+    if (!visualizations.length) {
+      return <p className="mt-4 text-sm font-normal">{t('empty')}</p>
+    }
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 mt-4">
+        {visualizations.map(visualization => (
+          <VisualizationCard
+            key={visualization.id}
+            visualization={visualization}
+            datasetId={datasetId}
+            canEdit={canEdit}
+            isDatasetAvailable={isDatasetAvailable}
+            isOpenDataAccess={isOpenDataAccess}
+            dashboardPublicUrl={dashboardPublicUrl}
+          />
+        ))}
+      </div>
+    )
+  }
 
   return (
     <div>
@@ -71,23 +110,7 @@ export const VisualizationList = (props: VisualizationListProps) => {
         </div>
       )}
 
-      {visualizations.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 mt-4">
-          {visualizations.map(visualization => (
-            <VisualizationCard
-              key={visualization.id}
-              visualization={visualization}
-              datasetId={datasetId}
-              canEdit={canEdit}
-              isDatasetAvailable={isDatasetAvailable}
-              isOpenDataAccess={isOpenDataAccess}
-              dashboardPublicUrl={dashboardPublicUrl}
-            />
-          ))}
-        </div>
-      ) : (
-        <p className="mt-4 text-sm font-normal">{t('empty')}</p>
-      )}
+      {renderContent()}
     </div>
   )
 }

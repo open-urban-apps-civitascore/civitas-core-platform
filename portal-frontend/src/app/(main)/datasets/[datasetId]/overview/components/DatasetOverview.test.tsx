@@ -38,8 +38,15 @@ vi.mock('@/app/services/api/users/clientRequests', () => ({
   useGetCurrentUser: vi.fn(),
 }))
 
+const mockRefetchVisualizations = vi.fn()
+let mockVisualizationsQuery: { data: undefined; isError: boolean; refetch: () => void } = {
+  data: undefined,
+  isError: false,
+  refetch: mockRefetchVisualizations,
+}
+
 vi.mock('@/app/services/api/visualizations/clientRequests', () => ({
-  useGetVisualizations: () => ({ data: undefined }),
+  useGetVisualizations: () => mockVisualizationsQuery,
 }))
 
 const mockCurrentUser = (permissions: PermissionName[]) => {
@@ -168,6 +175,7 @@ describe('DatasetOverview', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockSearchParams = new URLSearchParams()
+    mockVisualizationsQuery = { data: undefined, isError: false, refetch: mockRefetchVisualizations }
     mockCurrentUser([PERMISSION_NAMES.DATASET_UPDATE, PERMISSION_NAMES.DATASET_RELEASE])
   })
 
@@ -1218,6 +1226,17 @@ describe('DatasetOverview', () => {
       renderComponent()
       expect(screen.getByRole('heading', { name: 'overview.completion.visualizations.title' })).toBeInTheDocument()
       expect(addVisualizationButton()).not.toBeInTheDocument()
+    })
+
+    it('shows a load error with a retry instead of an empty dashboard list when the list fails', async () => {
+      mockVisualizationsQuery = { data: undefined, isError: true, refetch: mockRefetchVisualizations }
+      mockTenantPermissions([PERMISSION_NAMES.DATASET_READ, PERMISSION_NAMES.DATASET_DASHBOARD_READ])
+      renderComponent()
+
+      expect(visualizationsStep().getByTestId('visualizationLoadError')).toBeInTheDocument()
+      expect(visualizationsStep().queryByText('empty')).not.toBeInTheDocument()
+      await userEvent.click(visualizationsStep().getByRole('button', { name: 'errors.tryAgain' }))
+      expect(mockRefetchVisualizations).toHaveBeenCalledTimes(1)
     })
 
     it('shows the view, edit and delete actions on an api card', async () => {

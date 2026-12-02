@@ -608,6 +608,7 @@
           "title": "Visualizations",
           "accessPending": "Changed rights have not fully reached the dashboards yet. Access to dashboards and data already follows the current rights.",
           "empty": "No visualizations available yet",
+          "loadError": "The visualizations could not be loaded.",
           "noDescription": "No description available",
           "addButton": "Add Visualization",
           "dashboard": "Dashboard",

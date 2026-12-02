@@ -125,4 +125,23 @@ describe('VisualizationList', () => {
       expect(screen.queryByTestId('visualizationAccessPending')).not.toBeInTheDocument()
     })
   })
+
+  describe('Load error', () => {
+    it('shows an error with a retry instead of the empty text when the list could not be loaded', async () => {
+      const onRetry = vi.fn()
+      render(<VisualizationList {...defaultProps} isLoadError onRetry={onRetry} />)
+
+      expect(screen.getByTestId('visualizationLoadError')).toHaveTextContent('loadError')
+      expect(screen.queryByText('empty')).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'errors.tryAgain' }))
+      expect(onRetry).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows the empty text when the list loaded without dashboards', () => {
+      renderComponent()
+
+      expect(screen.getByText('empty')).toBeInTheDocument()
+      expect(screen.queryByTestId('visualizationLoadError')).not.toBeInTheDocument()
+    })
+  })
 })
