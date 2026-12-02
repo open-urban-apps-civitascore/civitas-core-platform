@@ -496,6 +496,24 @@ class GetHttpApiCallEntriesPathTest {
         () -> invalid(runner).toString());
   }
 
+  @Test
+  void validate_withAnEntriesPathOver255Characters_namesTheLimit() throws InitializationException {
+    TestRunner runner =
+        GetHttpApiCallRunners.runner(new GetHttpApiCall(), "http://localhost", null);
+    runner.setProperty(
+        GetHttpApiCall.API_CALL,
+        "{\"name\":\"Stations\",\"path\":\"/stations\",\"entriesPath\":\"$"
+            + ".a".repeat(5000)
+            + "\"}");
+
+    runner.assertNotValid();
+    assertTrue(
+        invalid(runner).stream()
+            .anyMatch(result ->
+                result.getExplanation().contains("entriesPath must have at most 255 characters")),
+        () -> invalid(runner).toString());
+  }
+
   private static TestRunner runner(ApiEndpoint endpoint, String entriesPath, String pagination)
       throws InitializationException {
     TestRunner runner =

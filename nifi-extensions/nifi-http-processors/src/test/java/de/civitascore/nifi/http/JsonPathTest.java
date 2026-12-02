@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -35,7 +36,15 @@ class JsonPathTest {
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
   private static final List<String> VALID =
-      List.of("$.next_cursor", "$.data[0].id", "$['next cursor']", "$.a-b", "$[0]", "$._x9");
+      List.of(
+          "$.next_cursor",
+          "$.data[0].id",
+          "$['next cursor']",
+          "$.a-b",
+          "$[0]",
+          "$._x9",
+          "$" + ".a".repeat(127),
+          "$['" + "a".repeat(249) + "😀']");
 
   private static final List<String> INVALID =
       List.of(
@@ -52,7 +61,9 @@ class JsonPathTest {
           "$.0a",
           "$.a[0",
           "$.a b",
-          " $.a");
+          " $.a",
+          "$" + ".a".repeat(127) + "b",
+          "$" + ".a".repeat(5000));
 
   private static final Path PORTAL_CONNECTOR_CONFIGURATION =
       Path.of(
@@ -92,12 +103,14 @@ class JsonPathTest {
    */
   @ParameterizedTest
   @MethodSource("validAndInvalid")
-  void parse_acceptsWhatThePortalBackendAccepts(String text) throws IOException {
+  void required_acceptsWhatThePortalBackendAccepts(String text) throws IOException {
     Matcher constant = JSON_PATH_CONSTANT.matcher(Files.readString(PORTAL_CONNECTOR_CONFIGURATION));
     assertTrue(constant.find(), PORTAL_CONNECTOR_CONFIGURATION::toString);
     Pattern portalBackend = Pattern.compile(constant.group(1).replaceAll("\\\\(.)", "$1"));
 
-    assertEquals(portalBackend.matcher(text).matches(), JsonPath.parse(text).isPresent());
+    assertEquals(
+        portalBackend.matcher(text).matches(),
+        JsonPath.required(text, "path", new ArrayList<>()).isPresent());
   }
 
   @ParameterizedTest

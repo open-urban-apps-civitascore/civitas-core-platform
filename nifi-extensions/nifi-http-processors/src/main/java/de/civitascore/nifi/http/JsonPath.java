@@ -31,7 +31,11 @@ final class JsonPath {
 
   private static final Pattern SEGMENT =
       Pattern.compile(MEMBER + "|" + QUOTED_MEMBER + "|" + INDEX);
-  private static final Pattern GRAMMAR = Pattern.compile("\\$(" + SEGMENT.pattern() + ")+");
+  private static final int MAX_LENGTH = 255;
+
+  /** The length check comes first, as the repeated segment group recurses once per segment. */
+  private static final Pattern GRAMMAR =
+      Pattern.compile("(?![\\s\\S]{" + (MAX_LENGTH + 1) + "})\\$(" + SEGMENT.pattern() + ")+");
 
   private static final int INT_BITS = 31;
 
@@ -41,7 +45,9 @@ final class JsonPath {
   JsonPath(String text) {
     if (!GRAMMAR.matcher(text).matches()) {
       throw new IllegalArgumentException(
-          "a JSON path must start with $ and hold only member names and array indexes");
+          "a JSON path must have at most "
+              + MAX_LENGTH
+              + " characters, start with $ and hold only member names and array indexes");
     }
     this.text = text;
     this.segments = SEGMENT.matcher(text).results().map(Segment::fromMatch).toList();
@@ -54,6 +60,10 @@ final class JsonPath {
 
   static Optional<JsonPath> required(String text, String keyPath, List<String> violations) {
     if (!ApiCallParser.notBlank(text, keyPath, violations)) {
+      return Optional.empty();
+    }
+    if (text.codePointCount(0, text.length()) > MAX_LENGTH) {
+      violations.add(keyPath + " must have at most " + MAX_LENGTH + " characters");
       return Optional.empty();
     }
     Optional<JsonPath> path = parse(text);
