@@ -137,28 +137,29 @@ describe('VisualizationCard', () => {
       expect(screen.queryByText('draftBadge')).not.toBeInTheDocument()
     })
 
-    it('shows the provisioning badge while the dashboard of an available dataset is set up', () => {
+    it('shows the provisioning badge and its reason as text while the dashboard is set up', () => {
       const { unmount } = renderComponent({ isDatasetAvailable: true })
       expect(screen.getByText('provisioningBadge')).toBeInTheDocument()
+      expect(screen.getByText('provisioningHint')).toBeVisible()
       unmount()
 
       renderComponent({ isDatasetAvailable: false })
       expect(screen.queryByText('provisioningBadge')).not.toBeInTheDocument()
+      expect(screen.queryByText('provisioningHint')).not.toBeInTheDocument()
     })
 
-    it('shows the sync failure instead of the provisioning badge', async () => {
+    it('shows the sync failure and its reason as text instead of the provisioning badge', () => {
       renderComponent({ isDatasetAvailable: true, visualization: makeVisualization({ syncFailed: true }) })
       expect(screen.queryByText('provisioningBadge')).not.toBeInTheDocument()
-      await userEvent.hover(screen.getByText('syncFailedBadge'))
-      expect((await screen.findAllByText('syncFailedRetryExhausted')).length).toBeGreaterThan(0)
+      expect(screen.getByText('syncFailedBadge')).toBeInTheDocument()
+      expect(screen.getByText('syncFailedRetryExhausted')).toBeVisible()
     })
 
-    it('says that the Platform tries the sync again when a retry is planned', async () => {
+    it('says that the Platform tries the sync again when a retry is planned', () => {
       renderComponent({
         visualization: makeVisualization({ syncFailed: true, nextSyncAttemptAt: '2026-12-02T10:00:00Z' }),
       })
-      await userEvent.hover(screen.getByText('syncFailedBadge'))
-      expect((await screen.findAllByText('syncFailedRetryScheduled')).length).toBeGreaterThan(0)
+      expect(screen.getByText('syncFailedRetryScheduled')).toBeVisible()
       expect(screen.queryByText('syncFailedRetryExhausted')).not.toBeInTheDocument()
     })
   })
@@ -190,18 +191,25 @@ describe('VisualizationCard', () => {
   })
 
   describe('Navigation', () => {
-    it('is a link to the visualization view route', () => {
+    it('makes the title a link to the visualization view route', () => {
       renderComponent()
-      expect(screen.getByTestId('visualizationCard-vis-1')).toHaveAttribute(
-        'href',
-        '/datasets/dataset-123/visualizations/vis-1',
-      )
+      const link = screen.getByRole('link', { name: 'Sales Dashboard' })
+      expect(link).toHaveAttribute('href', '/datasets/dataset-123/visualizations/vis-1')
+      expect(screen.getByTestId('visualizationCard-vis-1').tagName).not.toBe('A')
+    })
+
+    it('keeps the buttons outside the link', () => {
+      renderComponent({ visualization: makeVisualization({ externalDashboardId: '42' }) })
+      const link = screen.getByTestId('visualizationCardLink-vis-1')
+      for (const button of screen.getAllByRole('button')) {
+        expect(link).not.toContainElement(button)
+      }
     })
 
     it('asks before it leaves a page with unsaved changes', () => {
       mockHasUnsavedChanges = true
       renderComponent()
-      fireEvent.click(screen.getByTestId('visualizationCard-vis-1'))
+      fireEvent.click(screen.getByTestId('visualizationCardLink-vis-1'))
       expect(mockRequestNavigation).toHaveBeenCalled()
     })
   })
@@ -228,6 +236,16 @@ describe('VisualizationCard', () => {
       const button = screen.getByRole('button', { name: 'actions.openDashboard' })
       expect(button).toBeDisabled()
       await userEvent.hover(button)
+      expect((await screen.findAllByText('notYetProvisionedTooltip')).length).toBeGreaterThan(0)
+    })
+
+    it('shows the reason of the disabled button also on keyboard focus', async () => {
+      renderComponent({ visualization: makeVisualization({ externalDashboardId: null }) })
+      const trigger = screen.getByTestId('visualizationCardOpenDisabled-vis-1')
+      // The title link comes first, then the wrapper of the disabled button.
+      await userEvent.tab()
+      await userEvent.tab()
+      expect(trigger).toHaveFocus()
       expect((await screen.findAllByText('notYetProvisionedTooltip')).length).toBeGreaterThan(0)
     })
   })

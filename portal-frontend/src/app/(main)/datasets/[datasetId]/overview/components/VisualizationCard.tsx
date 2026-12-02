@@ -3,7 +3,7 @@
 import { Copy, ExternalLink, MoreVertical, PieChart } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
-import { ComponentType, MouseEvent, useEffect, useRef, useState } from 'react'
+import { ComponentType, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useDeleteVisualization } from '@/app/services/api/visualizations/clientRequests'
@@ -74,11 +74,6 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
     ? tCard('syncFailedRetryScheduled', { time: formatDateTime(visualization.nextSyncAttemptAt, locale) })
     : tCard('syncFailedRetryExhausted')
 
-  const suppressCardNavigation = (e: MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-  }
-
   const handleCopyUrl = async () => {
     if (!dashboardUrl) return
 
@@ -113,10 +108,10 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
 
   return (
     <>
-      <GuardedLink
+      {/* Only the title is a link. Its click area covers the card; the controls lie above it. */}
+      <div
         data-testid={`visualizationCard-${visualization.id}`}
-        className="flex flex-col bg-white border rounded-sm overflow-hidden group cursor-pointer"
-        href={viewUrl}
+        className="relative flex flex-col bg-white border rounded-sm overflow-hidden group"
       >
         <div className="flex items-start gap-3 p-5">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted">
@@ -124,24 +119,10 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
           </div>
 
           <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="relative z-10 flex flex-wrap items-center gap-2">
               <span className="text-sm font-normal text-muted-foreground">{typeLabel}</span>
-              {visualization.syncFailed && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Badge variant="destructive">{tCard('syncFailedBadge')}</Badge>
-                  </TooltipTrigger>
-                  <TooltipContent>{syncFailedReason}</TooltipContent>
-                </Tooltip>
-              )}
-              {isProvisioning && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Badge variant="secondary">{tCard('provisioningBadge')}</Badge>
-                  </TooltipTrigger>
-                  <TooltipContent>{tCard('provisioningTooltip')}</TooltipContent>
-                </Tooltip>
-              )}
+              {visualization.syncFailed && <Badge variant="destructive">{tCard('syncFailedBadge')}</Badge>}
+              {isProvisioning && <Badge variant="secondary">{tCard('provisioningBadge')}</Badge>}
               {!visualization.released && <Badge variant="secondary">{tCard('draftBadge')}</Badge>}
               {isOpenDataAccess ? (
                 <Badge variant="secondary">{tConfig('openDataBadge')}</Badge>
@@ -154,17 +135,28 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
                 </Tooltip>
               )}
             </div>
-            <span className="font-medium truncate group-hover:underline">{visualization.name}</span>
+            <GuardedLink
+              data-testid={`visualizationCardLink-${visualization.id}`}
+              className="block font-medium truncate group-hover:underline after:absolute after:inset-0"
+              href={viewUrl}
+            >
+              {visualization.name}
+            </GuardedLink>
             {visualization.description && (
               <span className="text-sm font-normal text-muted-foreground line-clamp-2">
                 {visualization.description}
               </span>
             )}
+            {visualization.syncFailed && (
+              <p className="text-sm text-destructive" data-testid={`visualizationCardSyncFailed-${visualization.id}`}>
+                {syncFailedReason}
+              </p>
+            )}
+            {isProvisioning && <p className="text-sm text-muted-foreground">{tCard('provisioningHint')}</p>}
           </div>
 
-          <div className="flex items-center shrink-0">
+          <div className="relative z-10 flex items-center shrink-0">
             {dashboardOpenUrl ? (
-              // A button, not a link: the card itself is a link, and links must not be nested.
               <Button
                 type="button"
                 variant="ghost"
@@ -172,24 +164,21 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
                 className="h-8 w-8"
                 aria-label={tCard('actions.openDashboard')}
                 data-testid={`visualizationCardOpen-${visualization.id}`}
-                onClick={e => {
-                  suppressCardNavigation(e)
-                  globalThis.open(dashboardOpenUrl, '_blank', 'noopener,noreferrer')
-                }}
+                onClick={() => globalThis.open(dashboardOpenUrl, '_blank', 'noopener,noreferrer')}
               >
                 <ExternalLink className="h-4 w-4" />
               </Button>
             ) : (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span>
+                  {/* A disabled button gets no focus, so the wrapper takes the focus for the tooltip. */}
+                  <span tabIndex={0} data-testid={`visualizationCardOpenDisabled-${visualization.id}`}>
                     <Button
                       variant="ghost"
                       size="icon"
                       className="h-8 w-8"
                       disabled
                       aria-label={tCard('actions.openDashboard')}
-                      onClick={suppressCardNavigation}
                     >
                       <ExternalLink className="h-4 w-4" />
                     </Button>
@@ -207,7 +196,6 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
                   className="h-8 w-8"
                   data-testid={`visualizationCardMenu-${visualization.id}`}
                   aria-label={tCard('menuLabel', { name: visualization.name })}
-                  onClick={suppressCardNavigation}
                 >
                   <MoreVertical className="h-4 w-4" />
                 </Button>
@@ -223,10 +211,7 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
                 </DropdownMenuItem>
                 {dashboardUrl && (
                   <DropdownMenuItem
-                    onClick={e => {
-                      e.stopPropagation()
-                      void handleCopyUrl()
-                    }}
+                    onClick={() => void handleCopyUrl()}
                     data-testid={`visualizationCardMenuCopy-${visualization.id}`}
                   >
                     {tCard('actions.copyUrl')}
@@ -235,10 +220,7 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
                 {canEdit && (
                   <DropdownMenuItem
                     variant="destructive"
-                    onClick={e => {
-                      e.stopPropagation()
-                      setIsDeleteOpen(true)
-                    }}
+                    onClick={() => setIsDeleteOpen(true)}
                     data-testid={`visualizationCardMenuDelete-${visualization.id}`}
                   >
                     {tCard('actions.delete')}
@@ -257,11 +239,8 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
                 type="button"
                 variant="ghost"
                 size="icon"
-                onClick={e => {
-                  suppressCardNavigation(e)
-                  void handleCopyUrl()
-                }}
-                className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+                onClick={() => void handleCopyUrl()}
+                className="relative z-10 h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
                 data-testid={`visualizationCardCopy-${visualization.id}`}
                 aria-label={tCard('actions.copyUrl')}
               >
@@ -270,7 +249,7 @@ export const VisualizationCard = (props: VisualizationCardProps) => {
             </div>
           </>
         )}
-      </GuardedLink>
+      </div>
 
       <WarningModal
         open={isDeleteOpen}
