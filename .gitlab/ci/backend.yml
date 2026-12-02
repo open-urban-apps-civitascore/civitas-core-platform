@@ -226,7 +226,8 @@ api-test-backend:
     - . .gitlab/ci/scripts/api-test-stack.sh
     - api_test_up
     # Run Bruno API tests from a container on the same Compose network
-    - docker run -d --name bruno-runner --network $API_TEST_NETWORK node:22.23.3-alpine sleep infinity
+    # renovate: datasource=docker
+    - docker run -d --name bruno-runner --network $API_TEST_NETWORK "node:22.23.3-alpine" sleep infinity
     - docker cp api/portal-backend/bruno-api/. bruno-runner:/tests/
     # The NiFi, GeoServer and NGSI-LD adapters are wired into the CI stack, so the dataset-saga
     # Bruno lifecycles run as the end-to-end acceptance gate.

@@ -43,6 +43,7 @@ abstract class AbstractRegistryDatabaseTest {
     private static final PostgreSQLContainer POSTGRES;
 
     static {
+        // renovate: datasource=docker
         POSTGRES = new PostgreSQLContainer("postgres:15").withReuse(true);
         POSTGRES.start();
     }
