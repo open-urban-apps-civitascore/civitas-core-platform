@@ -37,6 +37,11 @@ final class JsonPath {
   private static final Pattern GRAMMAR =
       Pattern.compile("(?![\\s\\S]{" + (MAX_LENGTH + 1) + "})\\$(" + SEGMENT.pattern() + ")+");
 
+  private static final String GRAMMAR_MESSAGE =
+      " must have at most "
+          + MAX_LENGTH
+          + " characters, start with $ and hold only member names and array indexes";
+
   private static final int INT_BITS = 31;
 
   private final String text;
@@ -44,10 +49,7 @@ final class JsonPath {
 
   JsonPath(String text) {
     if (!GRAMMAR.matcher(text).matches()) {
-      throw new IllegalArgumentException(
-          "a JSON path must have at most "
-              + MAX_LENGTH
-              + " characters, start with $ and hold only member names and array indexes");
+      throw new IllegalArgumentException("a JSON path" + GRAMMAR_MESSAGE);
     }
     this.text = text;
     this.segments = SEGMENT.matcher(text).results().map(Segment::fromMatch).toList();
@@ -62,13 +64,9 @@ final class JsonPath {
     if (!ApiCallParser.notBlank(text, keyPath, violations)) {
       return Optional.empty();
     }
-    if (text.codePointCount(0, text.length()) > MAX_LENGTH) {
-      violations.add(keyPath + " must have at most " + MAX_LENGTH + " characters");
-      return Optional.empty();
-    }
     Optional<JsonPath> path = parse(text);
     if (path.isEmpty()) {
-      violations.add(keyPath + " must start with $ and hold only member names and array indexes");
+      violations.add(keyPath + GRAMMAR_MESSAGE);
     }
     return path;
   }

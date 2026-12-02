@@ -492,7 +492,10 @@ class GetHttpApiCallEntriesPathTest {
     runner.assertNotValid();
     assertTrue(
         invalid(runner).stream()
-            .anyMatch(result -> result.getExplanation().contains("entriesPath must start with $")),
+            .anyMatch(result ->
+                result
+                    .getExplanation()
+                    .contains("entriesPath must have at most 255 characters, start with $")),
         () -> invalid(runner).toString());
   }
 
