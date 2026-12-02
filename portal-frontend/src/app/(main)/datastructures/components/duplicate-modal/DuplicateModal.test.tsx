@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NextIntlClientProvider } from 'next-intl'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,11 +24,15 @@ vi.mock('@/app/services/api/datastructures/versions/clientRequests', () => ({
 const DATASTRUCTURE_ID = 'ds-1'
 const SOURCE_VERSION_ID = 'version-1-0-0'
 
-const versionRow = (id: string, versionNumber: string): DatastructuresListData => ({
+const versionRow = (
+  id: string,
+  versionNumber: string | null,
+  status: DatastructuresListData['status'] = 'AVAILABLE',
+): DatastructuresListData => ({
   id,
-  name: `Version ${versionNumber}`,
+  name: versionNumber ? `Version ${versionNumber}` : '-',
   description: '-',
-  status: 'AVAILABLE',
+  status,
   type: null,
   origin: null,
   versionNumber,
@@ -44,6 +48,7 @@ const datastructure: DatastructuresListData = {
   origin: null,
   versionNumber: '2.0.0',
   versions: [
+    versionRow('version-draft', null, 'DRAFT'),
     versionRow('version-2-0-0', '2.0.0'),
     versionRow('version-1-1-0', '1.1.0'),
     versionRow(SOURCE_VERSION_ID, '1.0.0'),
@@ -69,6 +74,12 @@ const createVersionButton = () => screen.getByRole('button', { name: 'Version er
 const cancelButton = () => screen.getByRole('button', { name: 'Abbrechen' })
 const closeButton = () => screen.getByRole('button', { name: 'Close' })
 const errors = messages.datastructureVersions.errors
+const sourceSelect = () => screen.getByRole('combobox', { name: 'Basierend auf' })
+
+const chooseSource = async (option: RegExp) => {
+  await userEvent.click(sourceSelect())
+  await userEvent.click(screen.getByRole('option', { name: option }))
+}
 
 describe('DuplicateModal', () => {
   beforeEach(() => {
@@ -111,6 +122,51 @@ describe('DuplicateModal', () => {
     expect(mockMutateAsync).toHaveBeenCalledWith(expect.objectContaining({ data: { versionIncrement: 'MAJOR' } }))
   })
 
+  it('shows the clicked version with its status as the source', () => {
+    renderModal()
+
+    expect(sourceSelect()).toHaveTextContent(/^Version 1\.0\.0Verfügbar$/)
+  })
+
+  it('marks only the highest numbered version as the latest and shows the status of each version', async () => {
+    renderModal()
+
+    await userEvent.click(sourceSelect())
+
+    const options = screen.getAllByRole('option')
+    expect(options.map(option => option.textContent)).toEqual([
+      'EntwurfEntwurf',
+      'Version 2.0.0NeuesteVerfügbar',
+      'Version 1.1.0Verfügbar',
+      'Version 1.0.0Verfügbar',
+    ])
+  })
+
+  it('shows the latest badge in the trigger for the latest version', async () => {
+    renderModal()
+
+    await chooseSource(/^Version 2\.0\.0/)
+
+    expect(within(sourceSelect()).getByText('Neueste')).toBeInTheDocument()
+  })
+
+  it('counts the minor within the major of the chosen source version and copies that version', async () => {
+    mockMutateAsync.mockResolvedValue({ data: { id: 'version-2-1-0' } })
+    renderModal()
+
+    await chooseSource(/^Version 2\.0\.0/)
+
+    expect(screen.getByRole('radio', { name: /^Minor/ }).closest('label')).toHaveTextContent('2.1.0')
+    expect(screen.getByRole('radio', { name: /^Major/ }).closest('label')).toHaveTextContent('3.0.0')
+
+    await userEvent.click(createVersionButton())
+
+    expect(mockMutateAsync).toHaveBeenCalledWith({
+      data: { versionIncrement: 'MINOR' },
+      endpoint: `/datastructures/${DATASTRUCTURE_ID}/versions/version-2-0-0/duplicate`,
+    })
+  })
+
   it.each([
     ['the permission is missing', mockApiError(403, 'Forbidden'), errors.duplicationForbidden],
     [
@@ -146,6 +202,17 @@ describe('DuplicateModal', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it('hides the error text after another source version is chosen', async () => {
+    mockMutateAsync.mockRejectedValue(mockApiError(409, 'Missing', 'urn:civitas:error:MODEL_MISSING'))
+    renderModal()
+    await userEvent.click(createVersionButton())
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+    await chooseSource(/^Version 1\.1\.0/)
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it.each([
     ['cancel', cancelButton],
     ['the close button', closeButton],
@@ -158,7 +225,7 @@ describe('DuplicateModal', () => {
     expect(mockMutateAsync).not.toHaveBeenCalled()
   })
 
-  it('does not close and locks its buttons while the copy is made', async () => {
+  it('does not close and locks its buttons and the source version while the copy is made', async () => {
     mockMutationState.isPending = true
     renderModal()
 
@@ -168,5 +235,6 @@ describe('DuplicateModal', () => {
     expect(onClose).not.toHaveBeenCalled()
     expect(cancelButton()).toBeDisabled()
     expect(createVersionButton()).toBeDisabled()
+    expect(sourceSelect()).toBeDisabled()
   })
 })

@@ -2113,7 +2113,9 @@
       "startEmptySubtitle": "Beginnt mit einem leeren Canvas"
     },
     "duplicate": {
-      "title": "Duplizieren"
+      "title": "Duplizieren",
+      "basedOn": "Basierend auf",
+      "latest": "Neueste"
     },
     "versionSelection": {
       "versionJump": "Versionssprung",

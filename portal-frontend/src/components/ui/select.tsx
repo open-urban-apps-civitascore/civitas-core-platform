@@ -89,7 +89,14 @@ function SelectLabel({ className, ...props }: React.ComponentProps<typeof Select
   )
 }
 
-function SelectItem({ className, children, ...props }: React.ComponentProps<typeof SelectPrimitive.Item>) {
+function SelectItem({
+  className,
+  children,
+  suffix,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.Item> & {
+  suffix?: React.ReactNode
+}) {
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -105,6 +112,7 @@ function SelectItem({ className, children, ...props }: React.ComponentProps<type
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      {suffix && <span className="ml-auto flex items-center gap-2">{suffix}</span>}
     </SelectPrimitive.Item>
   )
 }
