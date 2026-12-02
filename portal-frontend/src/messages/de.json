@@ -616,7 +616,7 @@
           "card": {
             "actions": {
               "edit": "Bearbeiten",
-              "view": "Öffnen",
+              "view": "Details anzeigen",
               "delete": "Löschen",
               "openDashboard": "Dashboard öffnen",
               "copyUrl": "URL kopieren"
