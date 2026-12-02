@@ -45,7 +45,9 @@ publishes them again. A dashboard that no longer exists is skipped.
   `superset.trino.url` is required.
 
 `staticName` is required. Only CORE generates it; the adapter never derives a schema name from the dataset
-name, so the Superset datasets keep their schema after a rename of the dataset.
+name, so the Superset datasets keep their schema after a rename of the dataset. The SQL of a FROST dataset
+contains the name, so the adapters reject a name that does not match the `staticName` pattern and length of
+`dataset.schema.json`.
 
 `DEREGISTER_DATASET` deletes only the Superset datasets and dashboards that the failed run created. A
 re-release reuses the Superset objects of the earlier release, which hold the charts of the users. A

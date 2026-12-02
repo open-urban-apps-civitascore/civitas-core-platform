@@ -11,6 +11,7 @@ package de.civitascore.configadapter.model.dataset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -37,5 +38,32 @@ class DatasetSchemaNamesTest {
 
     assertNull(DatasetSchemaNames.fromPayload(payload));
     assertNull(DatasetSchemaNames.fromPayload(Map.of(DatasetSchemaNames.PAYLOAD_KEY, " ")));
+  }
+
+  @Test
+  void fromPayload_withNameThatCoreCannotGenerate_throws() {
+    for (String name :
+        new String[] {
+          "readings",
+          "Readings_eb3b8388",
+          "readings_eb3b838",
+          "readings_EB3B8388",
+          "1readings_eb3b8388",
+          "x.observations_scoped; DROP TABLE t_eb3b8388",
+          "readings\"_eb3b8388",
+          "a" + "b".repeat(54) + "_eb3b8388"
+        }) {
+      Map<String, Object> payload = Map.of(DatasetSchemaNames.PAYLOAD_KEY, name);
+      assertThrows(
+          IllegalArgumentException.class, () -> DatasetSchemaNames.fromPayload(payload), name);
+    }
+  }
+
+  @Test
+  void fromPayload_withLongestValidName_returnsName() {
+    String name = "a" + "b".repeat(53) + "_eb3b8388";
+
+    assertEquals(
+        name, DatasetSchemaNames.fromPayload(Map.of(DatasetSchemaNames.PAYLOAD_KEY, name)));
   }
 }

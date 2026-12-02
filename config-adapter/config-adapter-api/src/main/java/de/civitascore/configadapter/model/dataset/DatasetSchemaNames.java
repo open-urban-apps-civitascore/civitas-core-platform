@@ -10,6 +10,7 @@
 package de.civitascore.configadapter.model.dataset;
 
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Reads the static name of a dataset from a saga payload. The static name is the name of the
@@ -24,15 +25,27 @@ public final class DatasetSchemaNames {
   /** Saga payload key of the static name. */
   public static final String PAYLOAD_KEY = "staticName";
 
+  /** Same pattern and length as {@code staticName} in {@code dataset.schema.json}. */
+  private static final Pattern STATIC_NAME_PATTERN =
+      Pattern.compile("^[a-z][a-z0-9_]*_[0-9a-f]{8}$");
+
+  private static final int STATIC_NAME_MAX_LENGTH = 63;
+
   private DatasetSchemaNames() {}
 
   /**
-   * The static name of the dataset in a saga payload.
+   * The static name of the dataset in a saga payload. The adapters put the name into SQL, so a name
+   * that CORE cannot generate is rejected.
    *
    * @return the static name, or {@code null} when the payload has none
+   * @throws IllegalArgumentException when the name does not match the dataset schema
    */
   public static String fromPayload(Map<String, Object> payload) {
     if (payload != null && payload.get(PAYLOAD_KEY) instanceof String stored && !stored.isBlank()) {
+      if (stored.length() > STATIC_NAME_MAX_LENGTH
+          || !STATIC_NAME_PATTERN.matcher(stored).matches()) {
+        throw new IllegalArgumentException(PAYLOAD_KEY + " is not a valid dataset schema name");
+      }
       return stored;
     }
     return null;

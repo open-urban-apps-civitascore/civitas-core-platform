@@ -169,25 +169,25 @@ class PostgisSagaHandlerIT extends AbstractPostgisIT {
   @Test
   void ensureReadableViewsFollowsAChangedTable() throws Exception {
     Map<String, Object> trigger = new HashMap<>(postgisSinkTrigger());
-    trigger.put("staticName", "sink_view_it");
+    trigger.put("staticName", "sink_view_it_0000a001");
     assertEquals("STEP_COMPLETED", handler.handle(execute("PROVISION_SINK", trigger)).type());
-    assertTrue(viewColumns("sink_view_it", "observations").contains("geom"));
+    assertTrue(viewColumns("sink_view_it_0000a001", "observations").contains("geom"));
 
     // A column change that CREATE OR REPLACE VIEW rejects ("cannot drop columns from view").
     try (Connection connection = DriverManager.getConnection(jdbcUrl(), username(), password());
         Statement statement = connection.createStatement()) {
-      statement.execute("DROP VIEW sink_view_it.observations");
+      statement.execute("DROP VIEW sink_view_it_0000a001.observations");
       statement.execute("ALTER TABLE sink_it.observations DROP COLUMN geom");
       statement.execute("ALTER TABLE sink_it.observations ADD COLUMN reading DOUBLE PRECISION");
       statement.execute(
-          "CREATE VIEW sink_view_it.observations AS SELECT id, reading AS geom, reading"
+          "CREATE VIEW sink_view_it_0000a001.observations AS SELECT id, reading AS geom, reading"
               + " FROM sink_it.observations");
     }
 
     SagaCommandResult ensured = handler.handle(execute("ENSURE_READABLE_VIEWS", trigger));
 
     assertEquals("STEP_COMPLETED", ensured.type(), ensured.error());
-    assertEquals(List.of("id", "reading"), viewColumns("sink_view_it", "observations"));
+    assertEquals(List.of("id", "reading"), viewColumns("sink_view_it_0000a001", "observations"));
     handler.handle(compensate("DEPROVISION_SINK", trigger));
   }
 
@@ -227,7 +227,7 @@ class PostgisSagaHandlerIT extends AbstractPostgisIT {
   @Test
   void compensatingAReProvisionKeepsTheReadableSchemaOfTheKeptTable() throws Exception {
     Map<String, Object> trigger = new HashMap<>(sinkTrigger("reuse-view-it", "kept"));
-    trigger.put("staticName", "reuse_view_it_static");
+    trigger.put("staticName", "reuse_view_it_0000a002");
     handler.handle(execute("PROVISION_SINK", trigger));
 
     SagaCommandResult reProvisioned = handler.handle(execute("PROVISION_SINK", trigger));
@@ -237,22 +237,22 @@ class PostgisSagaHandlerIT extends AbstractPostgisIT {
 
     assertEquals("COMPENSATION_COMPLETED", compensated.type(), compensated.error());
     assertTrue(tableExists("reuse_view_it", "kept"));
-    assertTrue(schemaExists("reuse_view_it_static"));
-    assertFalse(viewColumns("reuse_view_it_static", "kept").isEmpty());
+    assertTrue(schemaExists("reuse_view_it_0000a002"));
+    assertFalse(viewColumns("reuse_view_it_0000a002", "kept").isEmpty());
   }
 
   @Test
   void deprovisionDropsTheViewAndTheReadableSchema() throws Exception {
     Map<String, Object> trigger = new HashMap<>(sinkTrigger("delete-view-it", "doomed"));
-    trigger.put("staticName", "delete_view_it_static");
+    trigger.put("staticName", "delete_view_it_0000a003");
     handler.handle(execute("PROVISION_SINK", trigger));
-    assertFalse(viewColumns("delete_view_it_static", "doomed").isEmpty());
+    assertFalse(viewColumns("delete_view_it_0000a003", "doomed").isEmpty());
 
     SagaCommandResult deleted = handler.handle(execute("DEPROVISION_SINK", trigger));
 
     assertEquals("STEP_COMPLETED", deleted.type(), deleted.error());
     assertFalse(tableExists("delete_view_it", "doomed"));
-    assertFalse(schemaExists("delete_view_it_static"));
+    assertFalse(schemaExists("delete_view_it_0000a003"));
     assertFalse(schemaExists("delete_view_it"));
   }
 
@@ -267,7 +267,7 @@ class PostgisSagaHandlerIT extends AbstractPostgisIT {
                 "datasetId",
                 "unprov-view-it",
                 "staticName",
-                "unprov_view_it_static",
+                "unprov_view_it_0000a004",
                 "datasinks",
                 List.of(activeSink, pendingSink))));
 
@@ -279,15 +279,15 @@ class PostgisSagaHandlerIT extends AbstractPostgisIT {
                     "datasetId",
                     "unprov-view-it",
                     "staticName",
-                    "unprov_view_it_static",
+                    "unprov_view_it_0000a004",
                     "datasinks",
                     List.of(activeSink),
                     "pendingUnprovisionDatasinks",
                     List.of(pendingSink))));
 
     assertEquals("STEP_COMPLETED", result.type(), result.error());
-    assertTrue(viewColumns("unprov_view_it_static", "pending_v").isEmpty());
-    assertFalse(viewColumns("unprov_view_it_static", "active_v").isEmpty());
+    assertTrue(viewColumns("unprov_view_it_0000a004", "pending_v").isEmpty());
+    assertFalse(viewColumns("unprov_view_it_0000a004", "active_v").isEmpty());
   }
 
   @Test
