@@ -472,9 +472,9 @@ services:
     build:
       context: ./superset
       args:
-        SUPERSET_BASE_IMAGE: ${SUPERSET_BASE_IMAGE:-apache/superset:7.0.0rc2@sha256:4256ab7d7e8e72e351896297fe25610d137ab56163b6ca360379b8c30c57fa64}
+        SUPERSET_BASE_IMAGE: ${SUPERSET_BASE_IMAGE:-apache/superset:7.0.0rc3@sha256:7b1737c55350b1c744879ec99d5faccd472d16d55097ae6d9e8cd43e62bd1c77}
       dockerfile_inline: |
-        ARG SUPERSET_BASE_IMAGE=apache/superset:7.0.0rc2@sha256:4256ab7d7e8e72e351896297fe25610d137ab56163b6ca360379b8c30c57fa64
+        ARG SUPERSET_BASE_IMAGE=apache/superset:7.0.0rc3@sha256:7b1737c55350b1c744879ec99d5faccd472d16d55097ae6d9e8cd43e62bd1c77
         FROM $${SUPERSET_BASE_IMAGE}
         USER root
         ENV PATH="/app/.venv/bin:${PATH}"

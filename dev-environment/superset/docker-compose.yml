@@ -25,7 +25,7 @@ services:
       - civitas-network
 
   superset:
-    image: registry.gitlab.com/civitas-connect/civitas-core/civitas-core-v2/superset:7.0.0rc2-civitas-39198303@sha256:f9de19439ea5968e85d9f6dd42740581b59c4b40319e5c84386b18749a2e6e32
+    image: registry.gitlab.com/civitas-connect/civitas-core/civitas-core-v2/superset:7.0.0rc3-civitas-fe475324@sha256:6fe699ce552479f7f7b7cf6c5b5b3b0e7fba4e2e23f3793d307ae571a50c70a3
     mem_limit: 1g
     container_name: civitas-superset
     restart: unless-stopped
