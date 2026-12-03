@@ -27,7 +27,10 @@ import java.util.Set;
  * <ol>
  *   <li>the property carries {@value #NGSI_TYPE_MARKER} with one of the four NGSI-LD attribute
  *       types → that type;
- *   <li>the property is a {@code $ref} to a GeoJSON geometry schema → {@code GeoProperty};
+ *   <li>the property is a {@code $ref} to a GeoJSON geometry schema, or an {@code anyOf} ("Multiple
+ *       data types") in which every branch is such a {@code $ref} → {@code GeoProperty}; an {@code
+ *       anyOf} that also allows a value that is no geometry stays a {@code Property}, because a
+ *       GeoProperty value must be a geometry;
  *   <li>the name starts with {@code ref} and the value is a {@code format: uri} string (or an array
  *       of such strings) → {@code Relationship};
  *   <li>otherwise → {@code Property}.
@@ -131,13 +134,26 @@ public final class NgsiLdSchema {
               + "'; allowed: "
               + ATTRIBUTE_TYPES);
     }
-    if (isGeoJsonGeometry(stringValue(spec.get("$ref")))) {
+    if (isGeoJsonGeometry(stringValue(spec.get("$ref"))) || isGeometryAnyOf(spec)) {
       return GEO_PROPERTY;
     }
     if (name.startsWith(RELATIONSHIP_PREFIX) && isUriValue(spec)) {
       return RELATIONSHIP;
     }
     return PROPERTY;
+  }
+
+  /** An {@code anyOf} with at least one branch, in which every branch is a GeoJSON geometry ref. */
+  private static boolean isGeometryAnyOf(Map<String, Object> spec) {
+    if (!(spec.get("anyOf") instanceof List<?> branches) || branches.isEmpty()) {
+      return false;
+    }
+    for (Object branch : branches) {
+      if (!isGeoJsonGeometry(stringValue(mapValue(branch).get("$ref")))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** Same detection as the PostGIS table mapper: a GeoJSON schema ref naming a geometry type. */

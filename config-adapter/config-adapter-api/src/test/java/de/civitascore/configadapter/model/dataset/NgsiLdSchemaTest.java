@@ -170,6 +170,52 @@ class NgsiLdSchemaTest {
     assertEquals("Relationship", types.get("refDevice"));
   }
 
+  /** "Multiple data types" of geometries only: the value is always a geometry. */
+  @Test
+  void anyOfOfGeometriesOnlyIsGeoProperty() {
+    Map<String, Object> schema =
+        schema(
+            ordered(
+                "location",
+                Map.of(
+                    "anyOf",
+                    List.of(
+                        Map.of("$ref", "https://geojson.org/schema/Point.json"),
+                        Map.of(
+                            "$ref",
+                            "https://geojson.org/schema/Polygon.json",
+                            "crs",
+                            "EPSG:25832")))));
+
+    assertEquals("GeoProperty", NgsiLdSchema.attributeTypes(schema).get("location"));
+  }
+
+  /**
+   * A GeoProperty value must be a geometry, so an anyOf that also allows another value, an empty
+   * anyOf, and a list of geometries stay Property.
+   */
+  @Test
+  void anyOfWithAValueThatIsNoGeometryStaysProperty() {
+    Map<String, Object> point = Map.of("$ref", "https://geojson.org/schema/Point.json");
+    Map<String, Object> schema =
+        schema(
+            ordered(
+                "mixed", Map.of("anyOf", List.of(point, Map.of("type", "string"))),
+                "feature",
+                    Map.of(
+                        "anyOf",
+                        List.of(point, Map.of("$ref", "https://geojson.org/schema/Feature.json"))),
+                "empty", Map.of("anyOf", List.of()),
+                "list", Map.of("type", "array", "items", Map.of("anyOf", List.of(point)))));
+
+    Map<String, String> types = NgsiLdSchema.attributeTypes(schema);
+
+    assertEquals("Property", types.get("mixed"));
+    assertEquals("Property", types.get("feature"));
+    assertEquals("Property", types.get("empty"));
+    assertEquals("Property", types.get("list"));
+  }
+
   @Test
   void rejectsUnknownMarkerValue() {
     Map<String, Object> schema =
