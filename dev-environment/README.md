@@ -20,7 +20,7 @@ dev-environment/
 ├── superset/       # Dashboard tool
 ├── geoserver/  # GeoServer OGC Services (OWS)
 ├── nifi/       # Apache NiFi (data integration / pipeline engine)
-└── ngsi-ld/    # NGSI-LD: Scorpio broker, its PostGIS database and the context backend
+└── ngsi-ld/    # NGSI-LD: Scorpio broker and the context backend (database "ngb" on the central PostgreSQL)
 ```
 
 ---
@@ -276,7 +276,7 @@ Superset startup does not create a second connection.
 | Context backend, read  | http://localhost:9095/{datasetId}/{elementUrn}:{entityType} | GET and HEAD only; debugging only |
 | Context backend, write | http://localhost:9096/ | Basic Auth, **dev only**: `config-adapter-ngsild` / `dev-only-context-store-password` |
 | Scorpio (direct) | http://localhost:9090/ngsi-ld/v1/types          | header `NGSILD-Tenant: <datasetId>` selects the Dataset; no checks; debugging only |
-| NGSI-LD database | localhost:5440                                  | administrator `ngb` / `ngb`; Scorpio uses `scorpio` / `scorpio` |
+| NGSI-LD database | localhost:5432, database `ngb`                  | on the central PostgreSQL; Scorpio uses `scorpio` / `scorpio` |
 
 ---
 
@@ -334,8 +334,9 @@ cd ngsi-ld   && docker compose down
 * **One Scorpio tenant per Dataset.** The tenant is the Dataset ID; Scorpio keeps each tenant in its
   own schema `ngb_<hash>` of the database `ngb` (`SCORPIO_TENANT_ISOLATION=schema`) and creates the
   schema on the first access. Scorpio connects as `scorpio`, the owner of `ngb` (no superuser, no
-  `CREATEDB`; `ngsi-ld/initdb/01-scorpio.sql`). After an update from an older NGSI-LD stack, remove
-  the old data once: `docker compose down -v` in `ngsi-ld/`.
+  `CREATEDB`). The database is on the central PostgreSQL server; `postgres/initdb` creates it only on
+  an empty volume. With an older volume, create it once with `docker compose down -v` in `postgres/`
+  (this removes all local data) or with the commands of `postgres/initdb/02-create-shared-databases.sh`.
 * APISIX authorizes NGSI-LD routes like the FROST and GeoServer routes: OPA (`civitas/authz/decision`)
   checks the Dataset ID in the path and the operation, and the route labels for "Enable data writes"
   and "Enable subscriptions". The APISIX plugin **ngsi-ld-guard** (`apisix-plugins/ngsi-ld-guard`,

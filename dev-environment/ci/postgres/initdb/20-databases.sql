@@ -26,6 +26,11 @@ CREATE DATABASE geoserver OWNER geoserver;
 CREATE ROLE superset LOGIN PASSWORD 'superset';
 CREATE DATABASE superset OWNER superset;
 
+-- NGSI-LD broker Scorpio (docker-compose.api-test.ngsild.yml): one schema per Dataset (tenant).
+-- The user owns the database, so it may create and drop schemas; it is no superuser.
+CREATE ROLE scorpio LOGIN PASSWORD 'scorpio' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE DATABASE ngb OWNER scorpio;
+
 \connect sensorthings
 CREATE EXTENSION IF NOT EXISTS postgis;
 \connect geosink
@@ -33,4 +38,7 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 REVOKE CREATE ON SCHEMA public FROM postgis_trino_reader;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM postgis_trino_reader;
 \connect geoserver
+CREATE EXTENSION IF NOT EXISTS postgis;
+-- PostGIS once in "public"; the Scorpio tenant schemas use it through the search_path.
+\connect ngb
 CREATE EXTENSION IF NOT EXISTS postgis;

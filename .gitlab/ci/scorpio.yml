@@ -19,7 +19,7 @@
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - scorpio/**/*
-        - dev-environment/ngsi-ld/initdb/*
+        - dev-environment/ci/postgres/initdb/*
         - .gitlab-ci.yml
         - .gitlab/ci/scorpio.yml
         - .gitlab/ci/docker.yml

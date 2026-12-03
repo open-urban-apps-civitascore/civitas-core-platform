@@ -25,6 +25,12 @@ services:
       NIFI_DEMO_DB_NAME: ${NIFI_DEMO_DB_NAME:-nifi_demo}
       NIFI_DEMO_DB_USER: ${NIFI_DEMO_DB_USER:-nifi}
       NIFI_DEMO_DB_PASSWORD: ${NIFI_DEMO_DB_PASSWORD:-nifi-demo-password}
+      # Database of the NGSI-LD broker Scorpio (dev-environment/ngsi-ld). Each Dataset is one
+      # Scorpio tenant: one schema in this database. The user owns the database, so Scorpio may
+      # create and drop schemas; it is no superuser and cannot create databases.
+      NGSILD_DB_NAME: ${NGSILD_DB_NAME:-ngb}
+      NGSILD_DB_USER: ${NGSILD_DB_USER:-scorpio}
+      NGSILD_DB_PASSWORD: ${NGSILD_DB_PASSWORD:-scorpio}
       # Use md5 instead of scram-sha-256 for local dev only.
       # Reason: PostgreSQL JDBC driver 42.7.x SCRAM authentication fails on
       # Java 25 ("Protocol error. Session setup failed"). No upstream fix as of
