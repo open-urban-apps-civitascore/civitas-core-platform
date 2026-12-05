@@ -37,7 +37,7 @@ RUN --mount=type=cache,target=/root/.m2 \
 
 # Distroless: no shell, no package manager. The application files belong to root and are
 # read-only for the runtime user; Scorpio writes only to /tmp (an emptyDir in the deployment).
-FROM gcr.io/distroless/java21-debian13:nonroot@sha256:6b60e44d652d66a9e2e584364c96adac4df7133674b2834b6f71741b7cdb1ff3
+FROM gcr.io/distroless/java21-debian13:nonroot@sha256:128bd878463537eef7771b50fecf68faace9089f654a2d233f1c4f344e6817d9
 ARG SCORPIO_VERSION=6.0.1
 LABEL org.opencontainers.image.title="scorpio" \
       org.opencontainers.image.description="Scorpio NGSI-LD broker (all-in-one runner, Kafka) for CIVITAS/CORE" \
