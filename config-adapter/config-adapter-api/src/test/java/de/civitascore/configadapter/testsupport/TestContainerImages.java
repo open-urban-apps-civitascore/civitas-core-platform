@@ -54,7 +54,7 @@ public final class TestContainerImages {
   public static final String RABBITMQ = "rabbitmq:4.4.0-alpine";
 
   // renovate: datasource=docker
-  public static final String NIFI = "apache/nifi:2.12.0";
+  public static final String NIFI = "apache/nifi:2.13.0";
 
   // renovate: datasource=docker
   public static final String MOSQUITTO = "eclipse-mosquitto:2.0";
