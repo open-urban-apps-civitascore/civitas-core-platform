@@ -54,7 +54,7 @@
 		     structure as Model Forge validates data against it, so the two must not disagree. -->
 		<networknt.version>1.5.9</networknt.version>
 		<slf4j.version>2.0.20</slf4j.version>
-		<junit.version>5.14.4</junit.version>
+		<junit.version>5.14.5</junit.version>
 		<mockito.version>5.25.0</mockito.version>
 		<!-- The integration test brings its own FROST server up, so the build needs no endpoint and
 		     no credential of an installation. -->
