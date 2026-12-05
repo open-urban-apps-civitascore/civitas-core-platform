@@ -59,7 +59,7 @@
 		<!-- The integration test brings its own FROST server up, so the build needs no endpoint and
 		     no credential of an installation. -->
 		<testcontainers.version>2.0.5</testcontainers.version>
-		<awaitility.version>4.3.0</awaitility.version>
+		<awaitility.version>4.4.0</awaitility.version>
 		<jacoco.version>0.8.16</jacoco.version>
 		<spotless.version>3.12.0</spotless.version>
 		<nifi-nar-maven-plugin.version>2.4.0</nifi-nar-maven-plugin.version>
