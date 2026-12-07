@@ -80,6 +80,8 @@ services:
       - ./extensions:/opt/nifi/nifi-current/nar_extensions
       - ./drivers:/opt/nifi/drivers:ro
     healthcheck:
+      # The URL uses hostname, not $HOSTNAME: some container engines (for example Kiri) do not set
+      # HOSTNAME in exec processes, and the health check is one.
       test:
         - "CMD-SHELL"
         - |
@@ -91,7 +93,7 @@ services:
             | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p') \
           && curl -k -sf -o /dev/null -H 'Host: localhost:8443' \
             -H "Authorization: Bearer $$TOKEN" \
-            https://$$HOSTNAME:8443/nifi-api/flow/current-user
+            https://$$(hostname):8443/nifi-api/flow/current-user
       interval: 30s
       timeout: 15s
       retries: 10
