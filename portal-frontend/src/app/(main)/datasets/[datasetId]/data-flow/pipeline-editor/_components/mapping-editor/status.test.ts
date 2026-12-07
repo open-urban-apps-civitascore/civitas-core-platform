@@ -85,6 +85,28 @@ describe('portsCompatible', () => {
     expect(portsCompatible({ type: 'geometry', sub: 'Point' }, { type: 'scalar', accepts: ['str', 'int'] })).toBe(false)
   })
 
+  it.each([
+    ['text first', { type: 'scalar', sub: 'str', anyOf: ['str', 'Point'] }],
+    ['geometry first', { type: 'geometry', sub: 'Point', anyOf: ['Point', 'str'] }],
+  ] satisfies [string, PortInfo][])(
+    'connects a source of a text and a geometry, %s, only to an input that accepts both',
+    (_, source) => {
+      expect(portsCompatible(source, { type: 'scalar' })).toBe(false)
+      expect(portsCompatible(source, { type: 'geometry' })).toBe(false)
+      expect(portsCompatible(source, { type: 'scalar', sub: 'str' })).toBe(false)
+      expect(portsCompatible(source, { type: 'scalar', sub: 'str', accepts: ['str', 'Point'] })).toBe(true)
+    },
+  )
+
+  it('connects a source of geometries only to a geometry input', () => {
+    expect(portsCompatible({ type: 'geometry', sub: 'Point', anyOf: ['Point', 'Polygon'] }, { type: 'geometry' })).toBe(
+      true,
+    )
+    expect(portsCompatible({ type: 'geometry', sub: 'Point', anyOf: ['Point', 'Polygon'] }, { type: 'scalar' })).toBe(
+      false,
+    )
+  })
+
   it('rejects a differing category and unresolved endpoints', () => {
     expect(portsCompatible({ type: 'scalar', sub: 'str' }, { type: 'geometry', sub: 'Point' })).toBe(false)
     expect(portsCompatible({ type: 'object' }, { type: 'array' })).toBe(false)

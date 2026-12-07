@@ -4,7 +4,7 @@ import type { PortStatus } from '@/components/node-editor'
 import type { PortType, TransformNodeData } from '@/components/node-editor/types'
 
 import type { FieldNode } from './_types'
-import { fieldTypesCompatible } from './_types'
+import { fieldTypesCompatible, isGeometryType } from './_types'
 import { findUnconnectedTransformNodes, SOURCE_NODE_ID, TARGET_NODE_ID } from './compile'
 import { resolveCoveredLeaf } from './schema/fieldTree'
 import { mappingRegistry } from './transforms'
@@ -53,7 +53,9 @@ export type EndpointInfo = (nodeId: string, handleId: string) => PortInfo | null
 /**
  * Two ports are compatible when:
  * Both must share the port category (scalar / geometry / array / object), except that a target with
- * `accepts` (a field with JSON Schema `anyOf`) takes a scalar and a geometry port
+ * `accepts` (a field with JSON Schema `anyOf`) takes a scalar and a geometry port. A source with
+ * `anyOf` has the category of each of its subtypes, so each must fit the category of `to`, in any
+ * order of the subtypes
  * For scalar and geometry the subtype decides, first matching rule wins. The subtypes of `from` are
  * its `anyOf`, else its `sub`:
  *  1. `to.accepts` is set → `from` must have subtypes, and each must be one of them (numeric inputs
@@ -61,12 +63,17 @@ export type EndpointInfo = (nodeId: string, handleId: string) => PortInfo | null
  *  2. `to` carries a `sub` → each subtype of `from` must equal it (int↔int, Point↔Point).
  *  3. either has no subtype → compatible (`toString`, `concat`); every output carries one.
  */
+/** The port category of a subtype of a scalar or geometry port. */
+const valueCategoryOf = (sub: string): PortType => (isGeometryType(sub) ? 'geometry' : 'scalar')
+
 export const portsCompatible = (from: PortInfo | null, to: PortInfo | null): boolean => {
   if (!from || !to) return false
   // A target with `anyOf` can take a scalar and a geometry; its accepted types decide below.
   const isValuePort = (type: PortType) => type === 'scalar' || type === 'geometry'
   const canCrossValuePorts = !!to.accepts && isValuePort(from.type) && isValuePort(to.type)
-  if (from.type !== to.type && !canCrossValuePorts) return false
+  if (from.anyOf && !canCrossValuePorts) {
+    if (!from.anyOf.every(sub => valueCategoryOf(sub) === to.type)) return false
+  } else if (from.type !== to.type && !canCrossValuePorts) return false
   if (from.type === 'scalar' || from.type === 'geometry') {
     const fromSubs = from.anyOf ?? (from.sub ? [from.sub] : [])
     const accepts = to.accepts
