@@ -28,13 +28,17 @@ import java.util.Set;
  *   <li>the property carries {@value #NGSI_TYPE_MARKER} with one of the four NGSI-LD attribute
  *       types → that type;
  *   <li>the property is a {@code $ref} to a GeoJSON geometry schema, or an {@code anyOf} ("Multiple
- *       data types") in which every branch is such a {@code $ref} → {@code GeoProperty}; an {@code
- *       anyOf} that also allows a value that is no geometry stays a {@code Property}, because a
- *       GeoProperty value must be a geometry;
+ *       data types") in which every branch is such a {@code $ref} → {@code GeoProperty};
  *   <li>the name starts with {@code ref} and the value is a {@code format: uri} string (or an array
  *       of such strings) → {@code Relationship};
  *   <li>otherwise → {@code Property}.
  * </ol>
+ *
+ * <p>An {@code anyOf} that allows a geometry and also a value that is no geometry is rejected
+ * (unless the property carries {@value #NGSI_TYPE_MARKER}): NGSI-LD reads a GeoJSON geometry in
+ * concise form as a {@code GeoProperty}, so the guard plugin and the entity writer refuse it in a
+ * {@code Property}, and a text in a {@code GeoProperty}. A list of such values stays a {@code
+ * Property}.
  *
  * <p>The properties {@code id} and {@code type} are the entity id and type, not attributes. Any
  * other member name of an NGSI-LD entity or attribute ({@code value}, {@code observedAt}, …, see
@@ -134,8 +138,19 @@ public final class NgsiLdSchema {
               + "'; allowed: "
               + ATTRIBUTE_TYPES);
     }
-    if (isGeoJsonGeometry(stringValue(spec.get("$ref"))) || isGeometryAnyOf(spec)) {
+    if (isGeoJsonGeometry(stringValue(spec.get("$ref")))) {
       return GEO_PROPERTY;
+    }
+    long geometryBranches = geometryBranchCount(spec);
+    if (geometryBranches > 0 && geometryBranches == anyOfBranches(spec).size()) {
+      return GEO_PROPERTY;
+    }
+    if (geometryBranches > 0) {
+      throw new IllegalArgumentException(
+          "dataStructure property '"
+              + name
+              + "' allows a geometry and also a value that is no geometry; an NGSI-LD attribute is"
+              + " either a GeoProperty (only geometries) or a Property (no geometry)");
     }
     if (name.startsWith(RELATIONSHIP_PREFIX) && isUriValue(spec)) {
       return RELATIONSHIP;
@@ -143,17 +158,16 @@ public final class NgsiLdSchema {
     return PROPERTY;
   }
 
-  /** An {@code anyOf} with at least one branch, in which every branch is a GeoJSON geometry ref. */
-  private static boolean isGeometryAnyOf(Map<String, Object> spec) {
-    if (!(spec.get("anyOf") instanceof List<?> branches) || branches.isEmpty()) {
-      return false;
-    }
-    for (Object branch : branches) {
-      if (!isGeoJsonGeometry(stringValue(mapValue(branch).get("$ref")))) {
-        return false;
-      }
-    }
-    return true;
+  /** The branches of the {@code anyOf} of a property, or an empty list. */
+  private static List<?> anyOfBranches(Map<String, Object> spec) {
+    return spec.get("anyOf") instanceof List<?> branches ? branches : List.of();
+  }
+
+  /** The number of {@code anyOf} branches that are a GeoJSON geometry ref. */
+  private static long geometryBranchCount(Map<String, Object> spec) {
+    return anyOfBranches(spec).stream()
+        .filter(branch -> isGeoJsonGeometry(stringValue(mapValue(branch).get("$ref"))))
+        .count();
   }
 
   /** Same detection as the PostGIS table mapper: a GeoJSON schema ref naming a geometry type. */

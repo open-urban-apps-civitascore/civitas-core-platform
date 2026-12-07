@@ -17,6 +17,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class NgsiLdSchemaTest {
 
@@ -190,30 +192,68 @@ class NgsiLdSchemaTest {
     assertEquals("GeoProperty", NgsiLdSchema.attributeTypes(schema).get("location"));
   }
 
-  /**
-   * A GeoProperty value must be a geometry, so an anyOf that also allows another value, an empty
-   * anyOf, and a list of geometries stay Property.
-   */
+  /** An empty anyOf, an anyOf without a geometry and a list of geometries stay Property. */
   @Test
-  void anyOfWithAValueThatIsNoGeometryStaysProperty() {
+  void anyOfWithoutAGeometryAndAListOfGeometriesStayProperty() {
     Map<String, Object> point = Map.of("$ref", "https://geojson.org/schema/Point.json");
     Map<String, Object> schema =
         schema(
             ordered(
-                "mixed", Map.of("anyOf", List.of(point, Map.of("type", "string"))),
-                "feature",
-                    Map.of(
-                        "anyOf",
-                        List.of(point, Map.of("$ref", "https://geojson.org/schema/Feature.json"))),
+                "reading",
+                    Map.of("anyOf", List.of(Map.of("type", "number"), Map.of("type", "string"))),
                 "empty", Map.of("anyOf", List.of()),
-                "list", Map.of("type", "array", "items", Map.of("anyOf", List.of(point)))));
+                "list",
+                    Map.of(
+                        "type",
+                        "array",
+                        "items",
+                        Map.of("anyOf", List.of(point, Map.of("type", "string"))))));
 
     Map<String, String> types = NgsiLdSchema.attributeTypes(schema);
 
-    assertEquals("Property", types.get("mixed"));
-    assertEquals("Property", types.get("feature"));
+    assertEquals("Property", types.get("reading"));
     assertEquals("Property", types.get("empty"));
     assertEquals("Property", types.get("list"));
+  }
+
+  /**
+   * NGSI-LD reads a GeoJSON geometry in concise form as a GeoProperty, so one attribute cannot hold
+   * a geometry and another value. A GeoJSON Feature is no geometry.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"string", "https://geojson.org/schema/Feature.json"})
+  void anyOfOfAGeometryAndAnotherValueIsRejected(String other) {
+    Map<String, Object> otherBranch =
+        other.startsWith("https://") ? Map.of("$ref", other) : Map.of("type", other);
+    Map<String, Object> schema =
+        schema(
+            ordered(
+                "location",
+                Map.of(
+                    "anyOf",
+                    List.of(
+                        Map.of("$ref", "https://geojson.org/schema/Point.json"), otherBranch))));
+
+    IllegalArgumentException e =
+        assertThrows(IllegalArgumentException.class, () -> NgsiLdSchema.attributeTypes(schema));
+    assertTrue(e.getMessage().contains("'location' allows a geometry and also a value"));
+  }
+
+  @Test
+  void theMarkerDecidesAlsoForAnAnyOfOfAGeometryAndAnotherValue() {
+    Map<String, Object> schema =
+        schema(
+            ordered(
+                "location",
+                Map.of(
+                    "anyOf",
+                    List.of(
+                        Map.of("$ref", "https://geojson.org/schema/Point.json"),
+                        Map.of("type", "string")),
+                    NgsiLdSchema.NGSI_TYPE_MARKER,
+                    "Property")));
+
+    assertEquals("Property", NgsiLdSchema.attributeTypes(schema).get("location"));
   }
 
   @Test
