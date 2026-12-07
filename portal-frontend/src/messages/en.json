@@ -2065,6 +2065,7 @@
       "duplicateElement": "Another element in the diagram already has this name.",
       "duplicateAttribute": "Another attribute of this class already has this name.",
       "typedColumnName": "Another attribute with more than one data type uses this name for one of its typed columns in a Geospatial Data storage.",
+      "columnNameTooLong": "This name, or the name of one of its typed columns (for example with \"_multilinestring\"), is longer than 63 bytes. A Geospatial Data storage cannot store a column with such a name. Use a shorter name.",
       "duplicateEnumValue": "Several values have the same name.",
       "emptyEnumValue": "The value must not be empty.",
       "invalidNames": "At least one name of an element, attribute or enumeration value is not valid or is used more than once."

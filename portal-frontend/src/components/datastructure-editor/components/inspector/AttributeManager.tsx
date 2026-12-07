@@ -28,6 +28,7 @@ import {
   PROPERTY_CARDINALITY_VALUES,
   STRING_FORMATS,
   type StringFormat,
+  typedColumnNamesOf,
 } from '../../constants/attributeTypes'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
@@ -222,6 +223,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
         attribute.name,
         getOtherMemberNames(element.attributes, attribute.id),
         getOtherTypedColumnNames(element.attributes, attribute.id),
+        typedColumnNamesOf(attribute),
       ),
     ]),
   )

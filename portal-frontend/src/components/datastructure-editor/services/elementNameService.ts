@@ -5,8 +5,15 @@ import { type Attribute, type ElementType, hasAttributes } from '../types/elemen
 const ELEMENT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 const FIRST_NAME_SUFFIX = 2
 
+/** The longest column name that PostgreSQL keeps unchanged, in bytes; it cuts a longer one. */
+const MAX_COLUMN_NAME_BYTES = 63
+
+const utf8 = new TextEncoder()
+
+const isTooLongForAColumn = (name: string): boolean => utf8.encode(name).length > MAX_COLUMN_NAME_BYTES
+
 export type ElementNameError = 'required' | 'invalidCharacters' | 'duplicateElement'
-export type AttributeNameError = 'duplicateAttribute' | 'typedColumnName'
+export type AttributeNameError = 'duplicateAttribute' | 'typedColumnName' | 'columnNameTooLong'
 export type EnumValueNameError = 'emptyEnumValue' | 'duplicateEnumValue'
 
 interface NamedMember {
@@ -28,15 +35,19 @@ export const getOtherElementNames = (nodes: DatastructureNode[], nodeId: string)
 
 /**
  * `otherTypedColumnNames` are the typed column names of the other attributes (`typedColumnNamesOf`).
- * The PostGIS table has these columns, so no attribute may take such a name.
+ * The PostGIS table has these columns, so no attribute may take such a name. `ownTypedColumnNames`
+ * are the typed column names of this attribute: like the name itself, each must fit into a column
+ * name of at most 63 bytes, because PostgreSQL cuts a longer one.
  */
 export const getAttributeNameError = (
   name: string,
   otherAttributeNames: string[],
   otherTypedColumnNames: string[] = [],
+  ownTypedColumnNames: string[] = [],
 ): AttributeNameError | undefined => {
   if (otherAttributeNames.includes(name)) return 'duplicateAttribute'
   if (otherTypedColumnNames.includes(name)) return 'typedColumnName'
+  if ([name, ...ownTypedColumnNames].some(isTooLongForAColumn)) return 'columnNameTooLong'
   return undefined
 }
 
@@ -51,6 +62,7 @@ const hasInvalidAttributeNames = (attributes: Attribute[]): boolean =>
         attribute.name,
         getOtherMemberNames(attributes, attribute.id),
         getOtherTypedColumnNames(attributes, attribute.id),
+        typedColumnNamesOf(attribute),
       ) !== undefined,
   )
 

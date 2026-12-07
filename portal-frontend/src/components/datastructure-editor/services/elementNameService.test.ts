@@ -185,6 +185,22 @@ describe('getAttributeNameError', () => {
   it('rejects the name of a typed column of another attribute', () => {
     expect(getAttributeNameError('result_number', ['result'], ['result_number'])).toBe('typedColumnName')
   })
+
+  it('accepts a name of 63 bytes and rejects a longer one', () => {
+    expect(getAttributeNameError('a'.repeat(63), [])).toBeUndefined()
+    expect(getAttributeNameError('a'.repeat(64), [])).toBe('columnNameTooLong')
+  })
+
+  it('counts the bytes, not the characters, of a name', () => {
+    // "ä" is two bytes in UTF-8.
+    expect(getAttributeNameError('ä'.repeat(32), [])).toBe('columnNameTooLong')
+  })
+
+  it('rejects a name whose typed column is longer than 63 bytes', () => {
+    const name = 'a'.repeat(50)
+    expect(getAttributeNameError(name, [], [], [`${name}_number`])).toBeUndefined()
+    expect(getAttributeNameError(name, [], [], [`${name}_multilinestring`])).toBe('columnNameTooLong')
+  })
 })
 
 describe('typed column names', () => {
