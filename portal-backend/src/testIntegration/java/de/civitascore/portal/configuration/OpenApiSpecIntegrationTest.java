@@ -148,14 +148,14 @@ class OpenApiSpecIntegrationTest extends BaseKeycloakIntegrationTest {
         .filter(schema -> schema.getKey().startsWith("HttpConnector"))
         .forEach(schema -> collectPatterns(schema.getValue(), patterns));
 
-    // A JSON Schema pattern matches anywhere in the value, and JavaScript knows no (?i).
+    // A JSON Schema pattern matches anywhere in the value, and JavaScript knows no (?i) or (?>.
     assertThat(patterns)
         .isNotEmpty()
         .allSatisfy(pattern ->
             assertThat(pattern)
                 .startsWith("^")
                 .endsWith("$")
-                .doesNotContainPattern("\\(\\?[A-Za-z-]"));
+                .doesNotContainPattern("\\(\\?(?![:=!]|<[=!])"));
   }
 
   @Test
