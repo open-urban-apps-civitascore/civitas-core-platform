@@ -348,6 +348,21 @@ allow if {
 	resource_catalog_name in {"sensordata", "geodata"}
 }
 
+# Superset reads system.metadata.table_comments when it registers a Dataset table (see
+# is_table_comments_metadata_table). The bypass may reach the system catalog for that table only;
+# the row filter limits its rows to the Dataset schemas.
+allow if {
+	input.action.operation in {"AccessCatalog", "FilterCatalogs"}
+	is_local_admin
+	resource_catalog_name == "system"
+}
+
+allow if {
+	input.action.operation in {"FilterColumns", "FilterTables", "SelectFromColumns", "ShowColumns"}
+	is_local_admin
+	is_table_comments_metadata_table
+}
+
 # Table actions resolve the dataset through the static name that CORE stores for it.
 # Metadata of a dataset schema stays visible to a reader also while the dataset is not
 # available, so that its dashboards can still be configured. Reading the data

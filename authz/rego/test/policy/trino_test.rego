@@ -453,16 +453,30 @@ test_catalog_actions_allowed_for_local_admin_identity if {
 	}
 }
 
-# Review finding F-03: the bypass has no access outside the two CORE catalogs.
+# Review finding F-03: the bypass has no access outside the two CORE catalogs. The system
+# catalog is the one exception, for system.metadata.table_comments only (see below).
 test_catalog_actions_denied_for_local_admin_outside_core_catalogs if {
 	every op in {"AccessCatalog", "FilterCatalogs", "ShowSchemas"} {
-		every catalog in {"system", "postgresql"} {
-			not trino.allow with data.backends.trino as _enforced_data
-				with input as _local_admin_input(op, {"catalog": {"name": catalog}})
-		}
+		not trino.allow with data.backends.trino as _enforced_data
+			with input as _local_admin_input(op, {"catalog": {"name": "postgresql"}})
 		not trino.allow with data.backends.trino as _enforced_data
 			with input as {"context": {"identity": {"user": _local_admin}}, "action": {"operation": op}}
 	}
+}
+
+# Superset reads system.metadata.table_comments when the saga registers a Dataset table. The
+# row filter limits the rows to the Dataset schemas (trino_row_filters_test).
+test_table_comments_allowed_for_local_admin_identity if {
+	every op in {"AccessCatalog", "FilterCatalogs"} {
+		trino.allow with data.backends.trino as _enforced_data
+			with input as _local_admin_input(op, {"catalog": {"name": "system"}})
+	}
+	every op in {"FilterColumns", "FilterTables", "SelectFromColumns", "ShowColumns"} {
+		trino.allow with data.backends.trino as _enforced_data
+			with input as _local_admin_input(op, _local_admin_table("system", "metadata", "table_comments"))
+	}
+	not trino.allow with data.backends.trino as _enforced_data
+		with input as _local_admin_input("ShowSchemas", {"catalog": {"name": "system"}})
 }
 
 test_schema_scoped_actions_allowed_for_local_admin_identity if {
@@ -506,8 +520,8 @@ test_table_scoped_actions_denied_for_local_admin_outside_dataset_schemas if {
 			_local_admin_table("geodata", "public", "spatial_ref_sys"),
 			_local_admin_table("geodata", _uuid_schema, "baeume"),
 			_local_admin_table("sensordata", "frost_scoped", "observations_scoped"),
-			_local_admin_table("system", "metadata", "table_comments"),
 			_local_admin_table("system", "runtime", "queries"),
+			_local_admin_table("system", "metadata", "materialized_views"),
 			_local_admin_table("postgresql", _digit_first_schema, "baeume"),
 		] {
 			not trino.allow with data.backends.trino as _enforced_data

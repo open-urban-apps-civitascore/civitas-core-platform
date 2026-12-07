@@ -249,6 +249,17 @@ test_other_caller_reads_rows_of_the_same_open_dataset if {
 		with input as dataset_table_request("")
 }
 
+# The comments of the Dataset tables only, no comment of another schema.
+test_local_admin_reads_table_comments_of_dataset_schemas_only if {
+	row_filters.result == [{"expression": concat("", [
+		"(catalog_name = 'geodata' AND schema_name IN ('", _dataset_schema, "')) OR ",
+		"(catalog_name = 'sensordata' AND schema_name IN ('", _dataset_schema, "'))",
+	])}] with data.backends.trino as _enforced_data
+		with http.send as mock_send_bypass
+		with data.config as mock_http.mock_config
+		with input as _bypass_request("system", "metadata", "table_comments")
+}
+
 # The listings show the Dataset schemas only, no other schema (for example public or pgconfig).
 test_local_admin_lists_only_dataset_schemas if {
 	every catalog in {"geodata", "sensordata"} {
