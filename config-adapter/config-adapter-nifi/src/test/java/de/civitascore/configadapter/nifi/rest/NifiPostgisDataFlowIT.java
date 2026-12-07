@@ -513,7 +513,7 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
   @Test
   @Disabled(
       "PutDatabaseRecord rejects a CHOICE field (\"Cannot convert CHOICE, type must be explicit\");"
-          + " enable when the NiFi adapter writes anyOf values as text")
+          + " enable with the fix of #2876")
   void valuesOfDifferentTypesLandInOneTextColumnAndItsTypedColumns() throws Exception {
     // An attribute that allows more than one primitive type becomes a TEXT column with generated
     // typed columns (ADR #2772). One payload carries a number, a string, a boolean and an integer

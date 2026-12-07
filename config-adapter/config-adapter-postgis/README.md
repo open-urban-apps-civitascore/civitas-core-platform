@@ -160,6 +160,11 @@ A geometry text is checked only for its type keyword and the characters of a coo
 the type keywords of its members). A text that passes this
 check but is still no valid WKT, for example with unbalanced parentheses, makes PostgreSQL reject the row.
 
+Known limit (#2876): NiFi infers the schema of the records of one FlowFile. When one field holds values of different
+types in the same FlowFile (for example `21.5` and `"n/a"` in the list of one HTTP/REST response, a fan-out or a SQL
+source), the inferred type is `CHOICE`, `PutDatabaseRecord` rejects it, and all records of the FlowFile go to the
+error log. One record per FlowFile, as for each MQTT message, is not affected.
+
 A typed column name longer than 63 bytes is rejected, because PostgreSQL would cut it back to the name of its source
 column. NiFi ignores the typed columns, because `PutDatabaseRecord` ignores table columns that the record does not
 carry. `PROVISION_SINK` rejects a data structure where another property, or a `geometryColumns` entry of the sink
