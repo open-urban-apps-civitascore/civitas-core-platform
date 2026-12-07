@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import de.civitascore.configadapter.model.postgis.GeometryType;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -459,6 +460,41 @@ class DataStructureSchemaTest {
         Map.of(),
         DataStructureSchema.typedColumns(
             "v", json("{ \"anyOf\": [ { \"type\": \"string\" }, { \"type\": \"object\" } ] }")));
+  }
+
+  /** N-03: a GeoJSON Feature is no geometry, so it gives no typed column and no layer geometry. */
+  @Test
+  void aGeoJsonFeatureIsNoGeometry() {
+    Map<String, Object> feature = json("{ \"$ref\": \"https://geojson.org/schema/Feature.json\" }");
+
+    assertNull(DataStructureSchema.geometryTypeOf(feature));
+    assertEquals(
+        Map.of(),
+        DataStructureSchema.typedColumns(
+            "v",
+            json(
+                """
+                { "anyOf": [ { "type": "string" },
+                             { "$ref": "https://geojson.org/schema/Feature.json" } ] }
+                """)));
+    assertTrue(
+        DataStructureSchema.geometryCrsByColumn(
+                json(
+                    """
+                    { "properties": {
+                        "area": { "$ref": "https://geojson.org/schema/Feature.json" } } }
+                    """))
+            .isEmpty());
+  }
+
+  @Test
+  void geometryTypeOfReadsTheGeometryTypeOfAGeoJsonRefOnly() {
+    assertEquals(
+        GeometryType.MULTIPOLYGON,
+        DataStructureSchema.geometryTypeOf(
+            json("{ \"$ref\": \"https://geojson.org/schema/MultiPolygon.json\" }")));
+    assertNull(DataStructureSchema.geometryTypeOf(json("{ \"$ref\": \"#/$defs/Point\" }")));
+    assertNull(DataStructureSchema.geometryTypeOf(json("{ \"type\": \"string\" }")));
   }
 
   @Test

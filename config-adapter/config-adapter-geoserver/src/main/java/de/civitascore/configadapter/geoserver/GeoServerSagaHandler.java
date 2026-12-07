@@ -784,7 +784,7 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
     typedBranches.forEach((attribute, columns) -> {
       Map<String, String> crsByColumn = new LinkedHashMap<>();
       columns.forEach((column, branch) -> {
-        if (DataStructureSchema.isGeometry(branch)) {
+        if (DataStructureSchema.geometryTypeOf(branch) != null) {
           crsByColumn.put(column, branch.get("crs") instanceof String crs ? crs : null);
         }
       });

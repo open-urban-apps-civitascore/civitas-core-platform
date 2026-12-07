@@ -9,11 +9,9 @@
  */
 package de.civitascore.configadapter.model.dataset;
 
-import de.civitascore.configadapter.model.postgis.GeometryType;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -68,7 +66,6 @@ public final class NgsiLdSchema {
   private static final Set<String> ENTITY_MEMBERS = Set.of("id", "type", "@context");
 
   private static final String RELATIONSHIP_PREFIX = "ref";
-  private static final String GEOJSON_SCHEMA_MARKER = "geojson.org/schema/";
 
   private NgsiLdSchema() {}
 
@@ -138,7 +135,7 @@ public final class NgsiLdSchema {
               + "'; allowed: "
               + ATTRIBUTE_TYPES);
     }
-    if (isGeoJsonGeometry(stringValue(spec.get("$ref")))) {
+    if (DataStructureSchema.geometryTypeOf(spec) != null) {
       return GEO_PROPERTY;
     }
     long geometryBranches = geometryBranchCount(spec);
@@ -166,29 +163,8 @@ public final class NgsiLdSchema {
   /** The number of {@code anyOf} branches that are a GeoJSON geometry ref. */
   private static long geometryBranchCount(Map<String, Object> spec) {
     return anyOfBranches(spec).stream()
-        .filter(branch -> isGeoJsonGeometry(stringValue(mapValue(branch).get("$ref"))))
+        .filter(branch -> DataStructureSchema.geometryTypeOf(mapValue(branch)) != null)
         .count();
-  }
-
-  /** Same detection as the PostGIS table mapper: a GeoJSON schema ref naming a geometry type. */
-  private static boolean isGeoJsonGeometry(String ref) {
-    if (ref == null) {
-      return false;
-    }
-    int marker = ref.indexOf(GEOJSON_SCHEMA_MARKER);
-    if (marker < 0) {
-      return false;
-    }
-    String name = ref.substring(marker + GEOJSON_SCHEMA_MARKER.length());
-    if (name.endsWith(".json")) {
-      name = name.substring(0, name.length() - ".json".length());
-    }
-    for (GeometryType type : GeometryType.values()) {
-      if (type.name().equals(name.toUpperCase(Locale.ROOT))) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private static boolean isUriValue(Map<String, Object> spec) {

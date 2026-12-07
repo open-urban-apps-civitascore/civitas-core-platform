@@ -9,6 +9,7 @@
  */
 package de.civitascore.configadapter.model.dataset;
 
+import de.civitascore.configadapter.model.postgis.GeometryType;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -236,7 +237,7 @@ public final class DataStructureSchema {
     LinkedHashMap<String, String> geometryCrs = new LinkedHashMap<>();
     for (Map.Entry<String, Object> entry : properties.entrySet()) {
       Map<String, Object> spec = mapValue(entry.getValue());
-      if (isGeometry(spec)) {
+      if (geometryTypeOf(spec) != null) {
         geometryCrs.put(entry.getKey(), stringValue(spec.get("crs")));
       }
     }
@@ -264,10 +265,42 @@ public final class DataStructureSchema {
     return List.copyOf(keys);
   }
 
-  /** Whether a property spec is a GeoJSON geometry, a reference to a schema of geojson.org. */
+  /**
+   * Whether a property spec is a GeoJSON object, a reference to a schema of geojson.org. This
+   * includes a GeoJSON Feature, which is no geometry; {@link #geometryTypeOf(Map)} tells a
+   * geometry.
+   */
   public static boolean isGeometry(Map<String, Object> spec) {
     String ref = stringValue(spec.get("$ref"));
     return ref != null && ref.contains(GEOJSON_SCHEMA_MARKER);
+  }
+
+  /**
+   * The geometry type of a property spec whose {@code $ref} points at a GeoJSON geometry schema
+   * ({@code https://geojson.org/schema/<Type>.json}), else null. This is the one rule for "is a
+   * geometry" of PostGIS, GeoServer and NGSI-LD. A GeoJSON Feature is no geometry. A local {@code
+   * $ref} to a named type (for example {@code #/$defs/Point}) stays a nested object, so a class
+   * that is only named "Point" is not read as a geometry.
+   */
+  public static GeometryType geometryTypeOf(Map<String, Object> spec) {
+    String ref = stringValue(spec.get("$ref"));
+    if (ref == null) {
+      return null;
+    }
+    int marker = ref.indexOf(GEOJSON_SCHEMA_MARKER);
+    if (marker < 0) {
+      return null;
+    }
+    String name = ref.substring(marker + GEOJSON_SCHEMA_MARKER.length());
+    if (name.endsWith(".json")) {
+      name = name.substring(0, name.length() - ".json".length());
+    }
+    for (GeometryType type : GeometryType.values()) {
+      if (type.name().equals(name.toUpperCase(Locale.ROOT))) {
+        return type;
+      }
+    }
+    return null;
   }
 
   /**
@@ -330,11 +363,9 @@ public final class DataStructureSchema {
    * has no typed column (plain text, or a value that is not scalar).
    */
   private static String typedColumnSuffix(Map<String, Object> branch) {
-    if (isGeometry(branch)) {
-      String ref = stringValue(branch.get("$ref"));
-      String file =
-          ref.substring(ref.indexOf(GEOJSON_SCHEMA_MARKER) + GEOJSON_SCHEMA_MARKER.length());
-      return "_" + file.replace(".json", "").toLowerCase(Locale.ROOT);
+    GeometryType geometryType = geometryTypeOf(branch);
+    if (geometryType != null) {
+      return "_" + geometryType.name().toLowerCase(Locale.ROOT);
     }
     if (branch.containsKey("$ref")) {
       return "";

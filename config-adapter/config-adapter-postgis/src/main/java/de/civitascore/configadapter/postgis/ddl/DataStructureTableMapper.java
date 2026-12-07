@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -70,9 +69,6 @@ public final class DataStructureTableMapper {
   /** The longest identifier PostgreSQL keeps unchanged, in bytes (NAMEDATALEN - 1). */
   private static final int MAX_IDENTIFIER_BYTES = 63;
 
-  /** Geometry properties reference a GeoJSON schema under this host; the type is the file name. */
-  private static final String GEOJSON_SCHEMA_MARKER = "geojson.org/schema/";
-
   /** Extracts the numeric SRID from a CRS identifier such as {@code EPSG:25832}. */
   private static final Pattern EPSG_CODE = Pattern.compile("(?i)EPSG:+\\s*(\\d+)");
 
@@ -121,7 +117,7 @@ public final class DataStructureTableMapper {
       // A primary-key column must be NOT NULL even if the schema's `required` list omits it.
       Boolean nullable = (required.contains(name) || primaryKeyNames.contains(name)) ? false : null;
 
-      GeometryType geometryType = geometryType(stringValue(spec.get("$ref")));
+      GeometryType geometryType = DataStructureSchema.geometryTypeOf(spec);
       if (geometryType != null) {
         Integer srid = sridFromCrs(spec.get("crs"));
         geometryColumns.add(
@@ -186,7 +182,7 @@ public final class DataStructureTableMapper {
                 + " bytes); shorten the property name");
       }
       Map<String, Object> branch = column.getValue();
-      GeometryType geometryType = geometryType(stringValue(branch.get("$ref")));
+      GeometryType geometryType = DataStructureSchema.geometryTypeOf(branch);
       if (geometryType != null) {
         Integer srid = sridFromCrs(branch.get("crs"));
         geometries.add(
@@ -196,32 +192,6 @@ public final class DataStructureTableMapper {
         columns.add(ColumnConfig.generated(typedName, columnType(branch), name));
       }
     }
-  }
-
-  /**
-   * Geometry type when the ref points at a GeoJSON geometry schema ({@code
-   * https://geojson.org/schema/<Type>.json}), else null. Only GeoJSON refs are geometry; a local
-   * {@code $ref} to a named type (e.g. {@code #/$defs/Point}) stays a nested object so a class
-   * merely named "Point" is not misread as a geometry column.
-   */
-  private static GeometryType geometryType(String ref) {
-    if (ref == null) {
-      return null;
-    }
-    int marker = ref.indexOf(GEOJSON_SCHEMA_MARKER);
-    if (marker < 0) {
-      return null;
-    }
-    String name = ref.substring(marker + GEOJSON_SCHEMA_MARKER.length());
-    if (name.endsWith(".json")) {
-      name = name.substring(0, name.length() - ".json".length());
-    }
-    for (GeometryType type : GeometryType.values()) {
-      if (type.name().equals(name.toUpperCase(Locale.ROOT))) {
-        return type;
-      }
-    }
-    return null;
   }
 
   private static ColumnType columnType(Map<String, Object> spec) {
@@ -266,7 +236,7 @@ public final class DataStructureTableMapper {
       Map<String, Object> spec = mapValue(branch);
       // A geometry branch has no ColumnType; TEXT keeps it apart from every scalar branch.
       branchTypes.add(
-          geometryType(stringValue(spec.get("$ref"))) != null ? ColumnType.TEXT : columnType(spec));
+          DataStructureSchema.geometryTypeOf(spec) != null ? ColumnType.TEXT : columnType(spec));
     }
     return branchTypes.size() == 1 ? branchTypes.iterator().next() : ColumnType.TEXT;
   }
