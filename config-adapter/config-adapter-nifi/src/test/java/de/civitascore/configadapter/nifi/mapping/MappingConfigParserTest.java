@@ -116,7 +116,31 @@ class MappingConfigParserTest {
 
     CopyNode copy = assertInstanceOf(CopyNode.class, mc.fields().get("$.result"));
     assertEquals("$.temp", copy.sourcePath());
-    assertEquals("Number", copy.valueType());
+    assertEquals(CopyValueType.NUMBER, copy.valueType());
+  }
+
+  @Test
+  void copyWithTheValueTypeAny() throws Exception {
+    MappingConfig mc =
+        parse(
+            """
+            { "fields": { "$.result": { "op": "copy", "sourcePath": "$.value", "valueType": "Any" } } }
+            """);
+
+    assertEquals(
+        CopyValueType.ANY,
+        assertInstanceOf(CopyNode.class, mc.fields().get("$.result")).valueType());
+  }
+
+  @Test
+  void copyWithAValueTypeThatIsNoTextIsRejected() {
+    assertThrows(
+        FatalAdapterException.class,
+        () ->
+            parse(
+                """
+                { "fields": { "$.result": { "op": "copy", "sourcePath": "$.temp", "valueType": 5 } } }
+                """));
   }
 
   @Test

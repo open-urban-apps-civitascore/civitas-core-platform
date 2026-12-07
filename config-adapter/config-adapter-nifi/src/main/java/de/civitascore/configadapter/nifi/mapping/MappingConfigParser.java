@@ -19,12 +19,12 @@ import de.civitascore.configadapter.nifi.mapping.ValueNode.ConvertNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.CopyNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.GeoPointNode;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * Parses a mapping document — resolved from the trigger's artifacts by the node's {@code
@@ -37,8 +37,6 @@ import java.util.Set;
 public class MappingConfigParser {
 
   /** The value types a copy can declare, the JSON types that a sink writes without quotes. */
-  private static final Set<String> COPY_VALUE_TYPES = Set.of("Integer", "Number", "Boolean");
-
   /**
    * Parses a mapping document.
    *
@@ -108,11 +106,24 @@ public class MappingConfigParser {
     if (sourcePath == null || !sourcePath.isTextual()) {
       throw reject("copy requires a textual 'sourcePath'");
     }
-    String valueType = optionalText(node, "valueType");
-    if (valueType != null && !COPY_VALUE_TYPES.contains(valueType)) {
-      throw reject("copy 'valueType' must be one of " + COPY_VALUE_TYPES + ", got: " + valueType);
+    return new CopyNode(copyOf(sourcePath.asText()).sourcePath(), copyValueType(node));
+  }
+
+  private CopyValueType copyValueType(JsonNode node) throws FatalAdapterException {
+    JsonNode valueType = node.get("valueType");
+    if (valueType == null) {
+      return null;
     }
-    return new CopyNode(copyOf(sourcePath.asText()).sourcePath(), valueType);
+    Optional<CopyValueType> known =
+        valueType.isTextual() ? CopyValueType.fromJsonName(valueType.asText()) : Optional.empty();
+    if (known.isEmpty()) {
+      throw reject(
+          "copy 'valueType' must be one of "
+              + Arrays.stream(CopyValueType.values()).map(CopyValueType::jsonName).toList()
+              + ", got: "
+              + valueType);
+    }
+    return known.get();
   }
 
   private ValueNode parseConst(JsonNode node) throws FatalAdapterException {

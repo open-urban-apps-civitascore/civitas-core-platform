@@ -544,13 +544,21 @@ describe('a direct copy into a target with more than one type', () => {
       { path: '$.count', name: 'count', type: 'int', portType: 'scalar' },
       { path: '$.alarm', name: 'alarm', type: 'bool', portType: 'scalar' },
       { path: '$.label', name: 'label', type: 'str', portType: 'scalar' },
-      { path: '$.mixed', name: 'mixed', type: 'str', portType: 'scalar', anyOf: ['str', 'number'] },
+      { path: '$.mixed', name: 'mixed', type: 'str', portType: 'scalar', anyOf: ['str', 'bool', 'number'] },
+      { path: '$.textual', name: 'textual', type: 'str', portType: 'scalar', anyOf: ['str', 'date'] },
+      { path: '$.located', name: 'located', type: 'str', portType: 'scalar', anyOf: ['str', 'number', 'Point'] },
     ],
   }
   const target: SchemaTree = {
     name: 'tgt',
     fields: [
-      { path: '$.result', name: 'result', type: 'str', portType: 'scalar', anyOf: ['str', 'number', 'int', 'bool'] },
+      {
+        path: '$.result',
+        name: 'result',
+        type: 'str',
+        portType: 'scalar',
+        anyOf: ['str', 'number', 'int', 'bool', 'date', 'Point'],
+      },
       { path: '$.value', name: 'value', type: 'number', portType: 'scalar' },
     ],
   }
@@ -572,9 +580,17 @@ describe('a direct copy into a target with more than one type', () => {
     expect(savedCopy(sourcePath)).toEqual({ op: 'copy', sourcePath, valueType })
   })
 
-  it('stays a plain path for a text source and for a source with more than one type', () => {
+  it('names the type Any for a source with more than one type that can be a number or a boolean', () => {
+    expect(savedCopy('$.mixed')).toEqual({ op: 'copy', sourcePath: '$.mixed', valueType: 'Any' })
+  })
+
+  it('stays a plain path for a text source, also with more than one text type', () => {
     expect(savedCopy('$.label')).toBe('$.label')
-    expect(savedCopy('$.mixed')).toBe('$.mixed')
+    expect(savedCopy('$.textual')).toBe('$.textual')
+  })
+
+  it('stays a plain path for a source with more than one type that can be a geometry', () => {
+    expect(savedCopy('$.located')).toBe('$.located')
   })
 
   it('stays a plain path for a target with one type', () => {

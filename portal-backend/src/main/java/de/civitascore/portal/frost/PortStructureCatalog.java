@@ -100,7 +100,9 @@ public final class PortStructureCatalog {
    * open. FROST stores it with the JSON type it receives, so a numeric result stays a number and a
    * filter such as {@code result gt 20} compares numbers. A direct copy of a number, integer or
    * boolean field keeps its type, because the mapping editor names the type in the copy ({@code
-   * valueType}); a text field stays text.
+   * valueType}). A field with more than one type that can be a number or a boolean names {@code
+   * Any}: a number or boolean value is then written as such, any other value as text. A text field
+   * stays text.
    *
    * <p>Only {@code resultTime} is a point in time. SensorThings lets {@code phenomenonTime} be a
    * period as well and declares {@code validTime} as one, so both stay text: a date-time field

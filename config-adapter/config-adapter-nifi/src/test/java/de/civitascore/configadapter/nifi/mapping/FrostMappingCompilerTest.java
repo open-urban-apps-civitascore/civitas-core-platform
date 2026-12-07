@@ -1386,19 +1386,25 @@ class FrostMappingCompilerTest {
             + "'-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][-+]?[0-9]+)?'):ifElse(${sta_2_result}, "
             + quoted
             + ")})}",
-        observationResult(new CopyNode("$.temp", "Number")));
+        observationResult(new CopyNode("$.temp", CopyValueType.NUMBER)));
     assertEquals(
         "${sta_2_result:isEmpty():ifElse('null', ${sta_2_result:matches("
             + "'-?(0|[1-9][0-9]*)'):ifElse(${sta_2_result}, "
             + quoted
             + ")})}",
-        observationResult(new CopyNode("$.count", "Integer")));
+        observationResult(new CopyNode("$.count", CopyValueType.INTEGER)));
     assertEquals(
         "${sta_2_result:isEmpty():ifElse('null', ${sta_2_result:matches("
             + "'true|false'):ifElse(${sta_2_result}, "
             + quoted
             + ")})}",
-        observationResult(new CopyNode("$.alarm", "Boolean")));
+        observationResult(new CopyNode("$.alarm", CopyValueType.BOOLEAN)));
+    assertEquals(
+        "${sta_2_result:isEmpty():ifElse('null', ${sta_2_result:matches("
+            + "'-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][-+]?[0-9]+)?|true|false'):ifElse(${sta_2_result}, "
+            + quoted
+            + ")})}",
+        observationResult(new CopyNode("$.value", CopyValueType.ANY)));
   }
 
   /** Evaluated through NiFi's own EL parser, as the flow evaluates the placeholder. */
@@ -1414,11 +1420,22 @@ class FrostMappingCompilerTest {
         "Integer | 4.2   | \"4.2\"",
         "Boolean | true  | true",
         "Boolean | TRUE  | \"TRUE\"",
-        "Number  | ''    | null"
+        "Number  | ''    | null",
+        "Any     | 21.5  | 21.5",
+        "Any     | -3    | -3",
+        "Any     | true  | true",
+        "Any     | false | false",
+        "Any     | abc   | \"abc\"",
+        "Any     | 007   | \"007\"",
+        "Any     | True  | \"True\"",
+        "Any     | 1 2   | \"1 2\"",
+        "Any     | a\"b  | \"a\\\"b\"",
+        "Any     | ''    | null"
       })
   void anyResultFromATypedCopyGivesValidJsonForEveryValue(
       String valueType, String value, String json) throws Exception {
-    String placeholder = observationResult(new CopyNode("$.v", valueType));
+    String placeholder =
+        observationResult(new CopyNode("$.v", CopyValueType.fromJsonName(valueType).orElseThrow()));
 
     String rendered =
         Query.prepare(placeholder)

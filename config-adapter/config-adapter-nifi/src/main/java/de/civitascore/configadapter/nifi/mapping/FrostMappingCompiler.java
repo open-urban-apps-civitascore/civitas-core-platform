@@ -20,6 +20,7 @@ import de.civitascore.configadapter.nifi.mapping.ValueNode.ConstNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConvertNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.CopyNode;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -65,11 +66,21 @@ public class FrostMappingCompiler {
    * The JSON literal of each value type a copy can declare, as a NiFi {@code matches} pattern (a
    * full match). Character classes in place of backslashes keep the pattern free of EL escapes.
    */
-  private static final Map<String, String> JSON_LITERAL_PATTERNS =
-      Map.of(
-          "Integer", "-?(0|[1-9][0-9]*)",
-          "Number", "-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][-+]?[0-9]+)?",
-          "Boolean", "true|false");
+  private static final String NUMBER_PATTERN = "-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][-+]?[0-9]+)?";
+
+  private static final String BOOLEAN_PATTERN = "true|false";
+
+  private static final Map<CopyValueType, String> JSON_LITERAL_PATTERNS =
+      new EnumMap<>(
+          Map.of(
+              CopyValueType.INTEGER,
+              "-?(0|[1-9][0-9]*)",
+              CopyValueType.NUMBER,
+              NUMBER_PATTERN,
+              CopyValueType.BOOLEAN,
+              BOOLEAN_PATTERN,
+              CopyValueType.ANY,
+              NUMBER_PATTERN + "|" + BOOLEAN_PATTERN));
 
   private final RecordPathCompiler recordPathCompiler;
 
@@ -984,8 +995,7 @@ public class FrostMappingCompiler {
     }
     if (target.type() == StaJsonType.ANY
         && node instanceof CopyNode copy
-        && copy.valueType() != null
-        && JSON_LITERAL_PATTERNS.containsKey(copy.valueType())) {
+        && copy.valueType() != null) {
       return typedCopyPlaceholder(flatKey, JSON_LITERAL_PATTERNS.get(copy.valueType()));
     }
     if (target.kind() != TargetKind.OPTIONAL) {

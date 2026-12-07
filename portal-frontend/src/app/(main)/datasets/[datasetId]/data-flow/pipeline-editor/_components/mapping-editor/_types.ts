@@ -140,8 +140,8 @@ export interface SchemaTree {
 export type ConversionOp = 'toString' | 'toInt' | 'toFloat' | 'toUuid' | 'toDate' | 'toDateTime' | 'format'
 
 export type OpNode =
-  /** `valueType` (Integer, Number or Boolean) is set only for a copy into a target with more than one type. */
-  | { op: 'copy'; sourcePath: string; valueType?: string }
+  /** `valueType` is set only for a copy into a target with more than one type. */
+  | { op: 'copy'; sourcePath: string; valueType?: CopyValueType }
   | { op: 'const'; value: unknown; valueType?: string }
   | { op: 'concat'; separator?: string; inputs: ValueNode[] }
   | {
@@ -154,6 +154,13 @@ export type OpNode =
   | { op: 'geoPoint'; lon: ValueNode; lat: ValueNode }
 
 /** A path string is shorthand for a copy. */
+/**
+ * The JSON type that a copy into a target with more than one type declares for its value, as the
+ * mapping schema names it. `Any` is for a source with more than one type: the sink writes a number
+ * or boolean literal as such and any other value as a string.
+ */
+export type CopyValueType = 'Integer' | 'Number' | 'Boolean' | 'Any'
+
 export type ValueNode = string | OpNode
 
 /** Ops with their own canvas node; 'copy' is the direct edge. */
