@@ -29,14 +29,16 @@ import {
   savedAs,
   TARGET_STRUCTURE_URN,
 } from '@/test-support/pipelineFixtures'
-import { PERMISSION_NAMES } from '@/types/currentUser'
+import { PERMISSION_NAMES, type PermissionName } from '@/types/currentUser'
 
 import type { CorePipelineNode, PipelinePayload } from '../../_types/pipeline'
 import { PipelineEditorWrapper } from './PipelineEditorWrapper'
 
+const { routerPush } = vi.hoisted(() => ({ routerPush: vi.fn() }))
+
 vi.mock('next/navigation', () => ({
   useParams: () => ({ datasetId: 'dataset-1' }),
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: routerPush, refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/datasets/dataset-1/data-flow/pipeline-editor',
 }))
@@ -83,11 +85,18 @@ const mutation = (mutateAsync = vi.fn().mockResolvedValue({ data: {} })) =>
 let updatePipeline: Mock
 let createDataSink: Mock
 
-beforeEach(() => {
-  vi.clearAllMocks()
-  updatePipeline = vi.fn().mockResolvedValue({ data: {} })
-  createDataSink = vi.fn().mockResolvedValue({ data: { id: 'created-sink-guid', configurationUrn: CREATED_SINK_URN } })
+const READ_PERMISSIONS: PermissionName[] = [
+  PERMISSION_NAMES.DATASET_READ,
+  PERMISSION_NAMES.DATASOURCE_READ,
+  PERMISSION_NAMES.DATASTRUCTURE_READ,
+]
+const EDIT_PERMISSIONS: PermissionName[] = [
+  ...READ_PERMISSIONS,
+  PERMISSION_NAMES.DATASET_CREATE,
+  PERMISSION_NAMES.DATASET_UPDATE,
+]
 
+const mockCurrentUserWith = (permissions: PermissionName[]) => {
   vi.mocked(useGetCurrentUser).mockReturnValue({
     data: {
       username: 'test-user-1',
@@ -95,21 +104,17 @@ beforeEach(() => {
       title: 'MR' as const,
       firstName: 'Test',
       lastName: 'User',
-      assignments: [
-        {
-          scopeType: 'TENANT',
-          scopeId: null,
-          permissions: [
-            PERMISSION_NAMES.DATASET_READ,
-            PERMISSION_NAMES.DATASET_CREATE,
-            PERMISSION_NAMES.DATASET_UPDATE,
-            PERMISSION_NAMES.DATASOURCE_READ,
-            PERMISSION_NAMES.DATASTRUCTURE_READ,
-          ],
-        },
-      ],
+      assignments: [{ scopeType: 'TENANT', scopeId: null, permissions }],
     },
   } as ReturnType<typeof useGetCurrentUser>)
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  updatePipeline = vi.fn().mockResolvedValue({ data: {} })
+  createDataSink = vi.fn().mockResolvedValue({ data: { id: 'created-sink-guid', configurationUrn: CREATED_SINK_URN } })
+
+  mockCurrentUserWith(EDIT_PERMISSIONS)
 
   vi.mocked(useGetDataset).mockReturnValue({
     data: { data: { id: 'dataset-1', dataSetStatus: 'DRAFT', datapool: null, provisioned: false } },
@@ -146,6 +151,12 @@ const sinks = [
   ['FROST', frostNode()],
 ] as const
 
+const editor = () => (
+  <NextIntlClientProvider locale="de" messages={messages}>
+    <PipelineEditorWrapper />
+  </NextIntlClientProvider>
+)
+
 const loadPipeline = (sink: ReturnType<typeof frostNode>, build = savablePipeline) => {
   const response = savedAs(build(sink))
   vi.mocked(useGetPipelines).mockReturnValue({
@@ -153,12 +164,8 @@ const loadPipeline = (sink: ReturnType<typeof frostNode>, build = savablePipelin
     isLoading: false,
   } as unknown as ReturnType<typeof useGetPipelines>)
 
-  render(
-    <NextIntlClientProvider locale="de" messages={messages}>
-      <PipelineEditorWrapper />
-    </NextIntlClientProvider>,
-  )
-  return response
+  const { rerender } = render(editor())
+  return { response, rerender }
 }
 
 const selectCronNode = async () => {
@@ -190,7 +197,7 @@ describe('saving from the Pipeline editor', () => {
   it.each(sinks)(
     'sends the CORE model of the reloaded %s pipeline unchanged except the edited cron expression',
     async (_label, sink) => {
-      const model = loadPipeline(sink).model as PipelinePayload['model']
+      const model = loadPipeline(sink).response.model as PipelinePayload['model']
 
       await editCronAndSave()
 
@@ -253,5 +260,39 @@ describe('Pipeline editor after a failed request', () => {
     expect(screen.queryByRole('button', { name: 'Alle speichern' })).not.toBeInTheDocument()
     expect(screen.queryByTitle('Neue Pipeline')).not.toBeInTheDocument()
     expect(screen.queryByTitle('Pipeline-Einstellungen')).not.toBeInTheDocument()
+  })
+})
+
+describe('Pipeline editor in read-only mode', () => {
+  it('exits to the Dataset detail page without the save/discard dialog', async () => {
+    mockCurrentUserWith(READ_PERMISSIONS)
+    const user = userEvent.setup()
+
+    loadPipeline(frostNode())
+    await selectCronNode()
+
+    expect(screen.queryByRole('button', { name: 'Alle speichern' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Beenden' }))
+
+    expect(routerPush).toHaveBeenCalledWith('/datasets/dataset-1')
+    expect(screen.queryByTestId('exitWarningModal')).not.toBeInTheDocument()
+  })
+
+  it('exits without the save/discard dialog when the editor turns read-only with unsaved changes', async () => {
+    const user = userEvent.setup()
+    const { rerender } = loadPipeline(frostNode())
+    const cron = await selectCronNode()
+    await user.clear(cron)
+    await user.type(cron, '0 30 * * * ?')
+    expect(screen.getByText('(ungespeicherte Änderungen)')).toBeInTheDocument()
+
+    mockCurrentUserWith(READ_PERMISSIONS)
+    rerender(editor())
+    expect(screen.queryByRole('button', { name: 'Alle speichern' })).not.toBeInTheDocument()
+    expect(screen.getByText('(ungespeicherte Änderungen)')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Beenden' }))
+
+    expect(routerPush).toHaveBeenCalledWith('/datasets/dataset-1')
+    expect(screen.queryByTestId('exitWarningModal')).not.toBeInTheDocument()
   })
 })

@@ -71,13 +71,15 @@ const PipelineEditorLayoutInner: React.FC<PipelineEditorLayoutInnerProps> = ({ c
   const { canCreatePipeline: canCreate } = useDatasetPermissionsById(params.datasetId)
   const [isExitModalOpen, setIsExitModalOpen] = useState(false)
 
+  const shouldConfirmExit = hasAnyDirtySession && !isReadOnly
+
   const handleExit = useCallback(() => {
-    if (hasAnyDirtySession) {
+    if (shouldConfirmExit) {
       setIsExitModalOpen(true)
     } else {
       router.push(`/datasets/${params.datasetId}`)
     }
-  }, [hasAnyDirtySession, router, params.datasetId])
+  }, [shouldConfirmExit, router, params.datasetId])
 
   const handleDiscardAndExit = useCallback(() => {
     setIsExitModalOpen(false)
@@ -100,16 +102,18 @@ const PipelineEditorLayoutInner: React.FC<PipelineEditorLayoutInnerProps> = ({ c
       <Button onClick={handleExit} type="button" variant="secondary">
         {t('header.exit')}
       </Button>
-      <Button onClick={saveAllPipelines} disabled={!hasAnyDirtySession || isSavingAll || isReadOnly}>
-        {isSavingAll ? (
-          <>
-            <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-            {t('header.savingAll')}
-          </>
-        ) : (
-          t('header.saveAll')
-        )}
-      </Button>
+      {!isReadOnly && (
+        <Button onClick={saveAllPipelines} disabled={!hasAnyDirtySession || isSavingAll}>
+          {isSavingAll ? (
+            <>
+              <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+              {t('header.savingAll')}
+            </>
+          ) : (
+            t('header.saveAll')
+          )}
+        </Button>
+      )}
     </div>
   )
 
@@ -127,7 +131,7 @@ const PipelineEditorLayoutInner: React.FC<PipelineEditorLayoutInnerProps> = ({ c
 
   return (
     <>
-      <PageHeader title={t('title')} customElement={!isReadOnly ? customElement : undefined} />
+      <PageHeader title={t('title')} customElement={customElement} />
       <div className="h-full w-full overflow-hidden rounded-xl border bg-background">
         <div className={cn('flex h-full w-full flex-col', className)}>
           {/* Tab Bar */}
