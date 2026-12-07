@@ -3407,6 +3407,8 @@ class DataSetServiceTest {
 
       assertThatThrownBy(() -> createService().move(id, move(poolB)))
           .isInstanceOf(DataSetPoolChangedException.class);
+
+      verify(dashboardAccessSyncService, never()).dataSetAccessChanged(any());
     }
 
     @Test
