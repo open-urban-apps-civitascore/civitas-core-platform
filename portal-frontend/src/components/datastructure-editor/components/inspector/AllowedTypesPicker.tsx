@@ -27,6 +27,7 @@ export const AllowedTypesPicker = (props: AllowedTypesPickerProps) => {
   const { attributeId, types, onChange, isDisabled = false } = props
   const t = useTranslations('datastructureEditor.attributeTypes')
   const inputId = `allowed-types-${attributeId}`
+  const hintId = `${inputId}-hint`
 
   const change = (values: string[]) => {
     if (values.length < MIN_ALLOWED_TYPES) return
@@ -36,7 +37,7 @@ export const AllowedTypesPicker = (props: AllowedTypesPickerProps) => {
 
   return (
     <div className="flex flex-col gap-1" data-testid={`allowed-types-${attributeId}`}>
-      <label htmlFor={inputId} className="text-muted-foreground" title={t('allowedTypesHint')}>
+      <label htmlFor={inputId} className="text-muted-foreground">
         {t('allowedTypes')}
       </label>
       <ComboboxMultiSelect
@@ -46,8 +47,12 @@ export const AllowedTypesPicker = (props: AllowedTypesPickerProps) => {
         onValueChange={change}
         disabled={isDisabled}
         className="min-h-8 text-xs"
+        ariaDescribedBy={hintId}
+        minSelected={MIN_ALLOWED_TYPES}
       />
-      <span className="sr-only">{t('allowedTypesHint')}</span>
+      <p id={hintId} className="text-muted-foreground text-xs">
+        {t('allowedTypesHint')}
+      </p>
     </div>
   )
 }

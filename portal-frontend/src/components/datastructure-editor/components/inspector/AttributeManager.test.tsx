@@ -419,7 +419,7 @@ describe('AttributeManager multiple types', () => {
   })
 
   const typeCombobox = () => within(firstRow()).getAllByRole('combobox')[0]
-  const allowedTypes = () => screen.queryByLabelText('Allowed types')
+  const allowedTypes = () => screen.queryByLabelText('Allowed data types')
   const chooseType = (name: string) => {
     fireEvent.click(typeCombobox())
     fireEvent.click(screen.getByRole('option', { name }))
@@ -508,11 +508,18 @@ describe('AttributeManager multiple types', () => {
     })
   })
 
-  it('keeps the last two types', () => {
+  it('offers no removal of a type while only two types are left', () => {
     renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
-    fireEvent.click(within(screen.getByTestId('allowed-types-a1')).getAllByRole('button')[0])
 
-    expect(updateNode).not.toHaveBeenCalled()
+    expect(within(screen.getByTestId('allowed-types-a1')).queryAllByRole('button')).toHaveLength(0)
+  })
+
+  it('shows the rule of at least two types as a visible hint that describes the field', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+
+    const hint = screen.getByText(/Select at least two data types/)
+    expect(hint).toBeVisible()
+    expect(allowedTypes()).toHaveAttribute('aria-describedby', hint.id)
   })
 
   it.each([
@@ -545,6 +552,6 @@ describe('AttributeManager multiple types', () => {
 
     expect(screen.getByRole('textbox', { name: 'Name of attribute 2' })).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByRole('textbox', { name: 'Name of attribute 1' })).toHaveAttribute('aria-invalid', 'false')
-    expect(screen.getAllByText(/uses this name for its number or boolean column/)).toHaveLength(1)
+    expect(screen.getAllByText(/uses this name for one of its typed columns/)).toHaveLength(1)
   })
 })

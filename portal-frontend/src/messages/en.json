@@ -2056,15 +2056,15 @@
     },
     "attributeTypes": {
       "multipleTypes": "Multiple data types",
-      "allowedTypes": "Allowed types",
-      "allowedTypesHint": "A value has one of the selected types. It is one value, not a list. Select at least two types. The PostGIS Data storage adds a column of its own for each type except String."
+      "allowedTypes": "Allowed data types",
+      "allowedTypesHint": "A value has one of the selected data types. It is one value, not a list. Select at least two data types. A Geospatial Data storage adds a column of its own for each data type except String."
     },
     "nameValidation": {
       "required": "Enter a name.",
       "invalidCharacters": "Only letters (a–z, A–Z), digits and underscores are allowed. The first character must be a letter or an underscore.",
       "duplicateElement": "Another element in the diagram already has this name.",
       "duplicateAttribute": "Another attribute of this class already has this name.",
-      "typedColumnName": "Another attribute with more than one type uses this name for its number or boolean column in a Geospatial Data storage.",
+      "typedColumnName": "Another attribute with more than one data type uses this name for one of its typed columns in a Geospatial Data storage.",
       "duplicateEnumValue": "Several values have the same name.",
       "emptyEnumValue": "The value must not be empty.",
       "invalidNames": "At least one name of an element, attribute or enumeration value is not valid or is used more than once."

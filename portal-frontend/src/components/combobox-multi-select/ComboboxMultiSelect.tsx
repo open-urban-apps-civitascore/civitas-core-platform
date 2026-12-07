@@ -30,12 +30,29 @@ interface ComboboxMultiSelectProps {
   disabled?: ComboboxTriggerProps['disabled']
   isInvalid?: boolean
   className?: string
+  /** The id of an element that describes the field, for example a hint below it. */
+  ariaDescribedBy?: string
+  /** The chips show no remove button while only this many values are selected. */
+  minSelected?: number
 }
 const SELECT_ALL = '__combobox_internal_select_all__'
 
 export const ComboboxMultiSelect = (props: ComboboxMultiSelectProps) => {
-  const { items, value, hasSelectAllOption, placeholder, onValueChange, id, testId, disabled, isInvalid, className } =
-    props
+  const {
+    items,
+    value,
+    hasSelectAllOption,
+    placeholder,
+    onValueChange,
+    id,
+    testId,
+    disabled,
+    isInvalid,
+    className,
+    ariaDescribedBy,
+    minSelected = 0,
+  } = props
+  const canRemove = !disabled && value.length > minSelected
   const anchor = useComboboxAnchor()
 
   const labelByValue = React.useMemo(() => Object.fromEntries(items.map(o => [o.value, o.label])), [items])
@@ -75,12 +92,13 @@ export const ComboboxMultiSelect = (props: ComboboxMultiSelectProps) => {
               {values
                 .filter(v => v !== SELECT_ALL)
                 .map((v: string) => (
-                  <ComboboxChip key={v} showRemove={!disabled}>
+                  <ComboboxChip key={v} showRemove={canRemove}>
                     {labelByValue[v] ?? v}
                   </ComboboxChip>
                 ))}
               <ComboboxChipsInput
                 id={id}
+                aria-describedby={ariaDescribedBy}
                 placeholder={values.filter(v => v !== SELECT_ALL).length === 0 ? placeholder : undefined}
               />
             </React.Fragment>
