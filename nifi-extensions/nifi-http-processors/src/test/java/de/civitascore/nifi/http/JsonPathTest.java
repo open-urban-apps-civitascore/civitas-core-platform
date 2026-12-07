@@ -19,7 +19,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -103,14 +102,12 @@ class JsonPathTest {
    */
   @ParameterizedTest
   @MethodSource("validAndInvalid")
-  void required_acceptsWhatThePortalBackendAccepts(String text) throws IOException {
+  void parse_acceptsWhatThePortalBackendAccepts(String text) throws IOException {
     Matcher constant = JSON_PATH_CONSTANT.matcher(Files.readString(PORTAL_CONNECTOR_CONFIGURATION));
     assertTrue(constant.find(), PORTAL_CONNECTOR_CONFIGURATION::toString);
     Pattern portalBackend = Pattern.compile(constant.group(1).replaceAll("\\\\(.)", "$1"));
 
-    assertEquals(
-        portalBackend.matcher(text).matches(),
-        JsonPath.required(text, "path", new ArrayList<>()).isPresent());
+    assertEquals(portalBackend.matcher(text).matches(), JsonPath.parse(text).isPresent());
   }
 
   @ParameterizedTest
