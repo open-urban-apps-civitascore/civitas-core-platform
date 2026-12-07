@@ -41,7 +41,7 @@ public final class PortStructureModel {
     }
 
     /**
-     * A value that is a text, a number or a boolean. SensorThings leaves the type of a result open,
+     * A value that is a text, a number, an integer or a boolean. SensorThings leaves the type of a result open,
      * and FROST stores the value with the JSON type it receives.
      */
     public static Field scalar(String name, boolean required) {

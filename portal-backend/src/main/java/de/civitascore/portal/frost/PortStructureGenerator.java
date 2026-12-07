@@ -46,7 +46,7 @@ public final class PortStructureGenerator {
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
-  /** The JSON types of a {@code SCALAR} field, in the order the structure editor writes them. */
+  /** The JSON types of a {@code SCALAR} field, in a fixed order, so the rendering is stable. */
   private static final List<String> SCALAR_TYPES =
       List.of("string", "number", "integer", "boolean");
 

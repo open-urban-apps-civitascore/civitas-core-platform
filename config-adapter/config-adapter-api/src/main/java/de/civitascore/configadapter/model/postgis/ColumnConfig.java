@@ -23,8 +23,10 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  * @param nullable whether the column may be NULL; {@code null} treated as {@code true}
  * @param generatedFrom optional name of a {@code TEXT} column of the same table. The column is then
  *     a stored generated column that holds the value of that column in its own type, or NULL when
- *     the value is not of that type. Only {@code DOUBLE_PRECISION} and {@code BOOLEAN} columns can
- *     be generated. The dialect builds the expression; a configuration never carries SQL.
+ *     the value is not of that type. Only {@code BIGINT}, {@code DOUBLE_PRECISION}, {@code
+ *     BOOLEAN}, {@code UUID}, {@code DATE} and {@code TIMESTAMPTZ} columns can be generated; a
+ *     geometry column is generated through {@code GeometryColumnConfig}. The dialect builds the
+ *     expression; a configuration never carries SQL.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
