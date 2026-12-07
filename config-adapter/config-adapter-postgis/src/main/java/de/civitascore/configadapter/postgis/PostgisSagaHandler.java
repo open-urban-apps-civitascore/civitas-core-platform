@@ -555,13 +555,14 @@ public class PostgisSagaHandler implements SagaCommandHandler {
       // The primary key only matters when the table is created (PROVISION). For DEPROVISION
       // (requireColumns=false) columns are intentionally not derived, so deriving/validating a PK
       // there would wrongly fail — the table is being dropped, not built.
-      if (requireColumns && columns.isEmpty() && dataStructure != null) {
-        Set<String> geometryNames = new HashSet<>();
-        for (GeometryColumnConfig geometry : geometryColumns) {
-          geometryNames.add(geometry.name());
-        }
+      // The rule which columns are derived is shared with the GeoServer adapter, so a layer asks
+      // only for typed columns that the table has.
+      if (requireColumns
+          && DataStructureSchema.derivesSinkColumns(config)
+          && dataStructure != null) {
         DataStructureTableMapper.TableColumns derived =
-            DataStructureTableMapper.deriveColumns(dataStructure, geometryNames);
+            DataStructureTableMapper.deriveColumns(
+                dataStructure, DataStructureSchema.explicitGeometryColumnNames(config));
         columns = derived.columns();
         if (!derived.geometryColumns().isEmpty()) {
           geometryColumns = new ArrayList<>(geometryColumns);

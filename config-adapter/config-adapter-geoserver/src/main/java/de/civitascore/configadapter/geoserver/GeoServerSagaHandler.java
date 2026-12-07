@@ -523,8 +523,8 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
     // already exists in the workspace.
     upsertStyles(command, workspaceName);
     List<Map<String, Object>> layers = mapList(command, "layers");
-    Map<String, Map<String, Object>> sinkDataStructures = sinkDataStructuresByTable(command);
-    List<String> sinkTables = new ArrayList<>(sinkDataStructures.keySet());
+    Map<String, SinkTable> sinkTablesByName = sinkTablesByName(command);
+    List<String> sinkTables = new ArrayList<>(sinkTablesByName.keySet());
     for (Map<String, Object> layer : layers) {
       String layerName = stringValue(layer, "layerName");
       if (layerName == null || layerName.isBlank()) {
@@ -544,8 +544,10 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
       // the geometry column's SRID), not auto-detected by GeoServer — its REST feature-type
       // creation does not read the native CRS from the store, so without this the layer stays
       // invalid under REPROJECT_TO_DECLARED.
-      Map<String, Object> dataStructure = sinkDataStructures.get(nativeName);
-      Map<String, Map<String, Map<String, Object>>> typedBranches = typedBranchesOf(dataStructure);
+      SinkTable sinkTable = sinkTablesByName.getOrDefault(nativeName, SinkTable.NONE);
+      Map<String, Object> dataStructure = sinkTable.dataStructure();
+      Map<String, Map<String, Map<String, Object>>> typedBranches =
+          typedBranchesOf(dataStructure, sinkTable.configuration());
       LayerGeometries geometries =
           new LayerGeometries(geometryCrsOf(dataStructure), typedGeometryCrs(typedBranches));
       String nativeCrs = resolveNativeCrs(layer, layerName, crs, geometries);
@@ -667,22 +669,29 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
   }
 
   /**
-   * The {@code POSTGIS} data sinks keyed by {@code tableName}, in encounter order, each mapped to
-   * its {@code dataStructure} JSON Schema (empty map when the sink carries none). The key set is
+   * The {@code dataStructure} JSON Schema of a {@code POSTGIS} data sink (empty map when the sink
+   * carries none) and its {@code configuration}.
+   */
+  private record SinkTable(Map<String, Object> dataStructure, Map<String, Object> configuration) {
+    static final SinkTable NONE = new SinkTable(Map.of(), Map.of());
+  }
+
+  /**
+   * The {@code POSTGIS} data sinks keyed by {@code tableName}, in encounter order. The key set is
    * the distinct table names {@link #resolveNativeName} matches a layer against; the schema is the
    * source {@link #resolveNativeCrs} reads the geometry's native CRS from. The first sink wins a
    * duplicate table name (matching the previous distinct-name behavior).
    */
-  private static Map<String, Map<String, Object>> sinkDataStructuresByTable(
-      SagaCommandMessage command) {
-    Map<String, Map<String, Object>> byTable = new LinkedHashMap<>();
+  private static Map<String, SinkTable> sinkTablesByName(SagaCommandMessage command) {
+    Map<String, SinkTable> byTable = new LinkedHashMap<>();
     for (Map<String, Object> sink : mapList(command, "datasinks")) {
       if (!DATASINK_TYPE_POSTGIS.equals(sink.get("type"))) {
         continue;
       }
       Map<String, Object> configuration = mapValue(sink, "configuration");
       if (configuration.get("tableName") instanceof String tableName && !tableName.isBlank()) {
-        byTable.putIfAbsent(tableName, mapValue(sink, "dataStructure"));
+        byTable.putIfAbsent(
+            tableName, new SinkTable(mapValue(sink, "dataStructure"), configuration));
       }
     }
     return byTable;
@@ -720,12 +729,18 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
    * type ({@link DataStructureSchema#typedColumns}), by attribute name, each with the {@code anyOf}
    * branch that gives it its type. Best-effort like the geometry lookup: a data structure that
    * cannot be resolved has no typed columns, so it does not stop a publication that worked before.
+   * The PostGIS rule of the sink configuration applies: explicit {@code columns} give no typed
+   * columns, and an attribute named by an explicit {@code geometryColumns} entry gives none.
    */
   private Map<String, Map<String, Map<String, Object>>> typedBranchesOf(
-      Map<String, Object> dataStructure) {
-    if (dataStructure == null || dataStructure.isEmpty()) {
+      Map<String, Object> dataStructure, Map<String, Object> sinkConfiguration) {
+    if (dataStructure == null
+        || dataStructure.isEmpty()
+        || !DataStructureSchema.derivesSinkColumns(sinkConfiguration)) {
       return Map.of();
     }
+    Set<String> explicitGeometries =
+        DataStructureSchema.explicitGeometryColumnNames(sinkConfiguration);
     Map<String, Object> properties;
     try {
       properties = DataStructureSchema.resolveDefinition(dataStructure).properties();
@@ -737,6 +752,9 @@ public class GeoServerSagaHandler extends AbstractSagaCommandHandler {
     }
     Map<String, Map<String, Map<String, Object>>> typed = new LinkedHashMap<>();
     properties.forEach((name, spec) -> {
+      if (explicitGeometries.contains(name)) {
+        return;
+      }
       Map<String, Object> property = spec instanceof Map<?, ?> map ? castMap(map) : Map.of();
       Map<String, Map<String, Object>> columns = DataStructureSchema.typedColumns(name, property);
       if (!columns.isEmpty()) {

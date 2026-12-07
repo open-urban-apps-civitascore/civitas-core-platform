@@ -10,6 +10,7 @@
 package de.civitascore.configadapter.model.dataset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -18,6 +19,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class DataStructureSchemaTest {
@@ -457,5 +459,25 @@ class DataStructureSchemaTest {
         Map.of(),
         DataStructureSchema.typedColumns(
             "v", json("{ \"anyOf\": [ { \"type\": \"string\" }, { \"type\": \"object\" } ] }")));
+  }
+
+  @Test
+  void sinkColumnsAreDerivedOnlyWithoutExplicitColumns() {
+    assertTrue(DataStructureSchema.derivesSinkColumns(Map.of("tableName", "t")));
+    assertTrue(DataStructureSchema.derivesSinkColumns(Map.of("columns", List.of())));
+    assertFalse(
+        DataStructureSchema.derivesSinkColumns(
+            Map.of("columns", List.of(Map.of("name", "reading")))));
+  }
+
+  @Test
+  void explicitGeometryColumnNamesAreTheNamesOfTheGeometryColumns() {
+    assertEquals(
+        Set.of("geom", "shape"),
+        DataStructureSchema.explicitGeometryColumnNames(
+            Map.of(
+                "geometryColumns",
+                List.of(Map.of("name", "geom"), Map.of("name", "shape"), Map.of("srid", 4326)))));
+    assertEquals(Set.of(), DataStructureSchema.explicitGeometryColumnNames(Map.of()));
   }
 }

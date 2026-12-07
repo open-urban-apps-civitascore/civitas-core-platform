@@ -271,6 +271,31 @@ public final class DataStructureSchema {
   }
 
   /**
+   * Whether the PostGIS adapter derives the columns of a sink table from the data structure: only
+   * when the sink configuration lists no explicit {@code columns}. The GeoServer adapter applies
+   * the same rule, so a layer asks only for typed columns that the table has.
+   */
+  public static boolean derivesSinkColumns(Map<String, Object> sinkConfiguration) {
+    return !(sinkConfiguration.get("columns") instanceof List<?> columns) || columns.isEmpty();
+  }
+
+  /**
+   * The names of the explicit {@code geometryColumns} of a sink configuration. The derivation of
+   * the columns skips a property with such a name, so it gets no typed columns either.
+   */
+  public static Set<String> explicitGeometryColumnNames(Map<String, Object> sinkConfiguration) {
+    Set<String> names = new LinkedHashSet<>();
+    if (sinkConfiguration.get("geometryColumns") instanceof List<?> geometryColumns) {
+      for (Object geometryColumn : geometryColumns) {
+        if (mapValue(geometryColumn).get("name") instanceof String name) {
+          names.add(name);
+        }
+      }
+    }
+    return Collections.unmodifiableSet(names);
+  }
+
+  /**
    * The typed columns of an attribute whose value has more than one type (JSON Schema {@code
    * anyOf}), as typed column name to the {@code anyOf} branch that gives the column its type, in
    * branch order.

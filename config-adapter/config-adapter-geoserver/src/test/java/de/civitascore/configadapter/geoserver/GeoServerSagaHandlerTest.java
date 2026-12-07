@@ -1793,6 +1793,50 @@ class GeoServerSagaHandlerTest {
       }
     }
 
+    /**
+     * The PostGIS adapter derives no columns, and so no typed columns, when the sink configuration
+     * lists explicit columns; the layer then asks for no typed column either.
+     */
+    @Test
+    void addsNoTypedColumnWhenTheSinkListsExplicitColumns() throws InterruptedException {
+      try (GeoServerSagaHandler handler = createHandler()) {
+        server.enqueue(created());
+
+        provisionLayerWithSinkConfiguration(
+            handler,
+            Map.of(
+                "tableName",
+                "stations",
+                "columns",
+                List.of(Map.of("name", "reading", "type", "TEXT"), Map.of("name", "id"))));
+
+        assertEquals(
+            List.of("geom", "reading", "id"),
+            attributeNames(postedFeatureType(server.takeRequest())));
+      }
+    }
+
+    /** An attribute named by an explicit geometry column of the sink gets no typed columns. */
+    @Test
+    void addsNoTypedColumnForAnAttributeNamedByAnExplicitGeometryColumn()
+        throws InterruptedException {
+      try (GeoServerSagaHandler handler = createHandler()) {
+        server.enqueue(created());
+
+        provisionLayerWithSinkConfiguration(
+            handler,
+            Map.of(
+                "tableName",
+                "stations",
+                "geometryColumns",
+                List.of(Map.of("name", "reading", "geometryType", "POINT"))));
+
+        assertEquals(
+            List.of("geom", "reading", "id"),
+            attributeNames(postedFeatureType(server.takeRequest())));
+      }
+    }
+
     @Test
     void drawsTheTypedGeometryColumnInItsCrsWhenItIsTheOnlyGeometry() throws InterruptedException {
       try (GeoServerSagaHandler handler = createHandler()) {
@@ -2104,6 +2148,24 @@ class GeoServerSagaHandlerTest {
         payload.put("datasinks", List.of(postgisSinkWithGeometry("stations", geometries)));
       }
       payload.put("layers", List.of(layer));
+      return handler.handle(createCommand("EXECUTE_STEP", "PROVISION_LAYERS", payload));
+    }
+
+    /**
+     * Provisions a layer that selects {@code reading} and {@code id} over the sink of {@link
+     * #postgisSinkWithGeometry} with the given sink configuration.
+     */
+    private SagaCommandResult provisionLayerWithSinkConfiguration(
+        GeoServerSagaHandler handler, Map<String, Object> configuration) {
+      Map<String, Object> sink =
+          new LinkedHashMap<>(postgisSinkWithGeometry("stations", Map.of("geom", "EPSG:4326")));
+      sink.put("configuration", configuration);
+      Map<String, Object> payload = new LinkedHashMap<>();
+      payload.put("datasetId", "ds-abc");
+      payload.put("datasinks", List.of(sink));
+      payload.put(
+          "layers",
+          List.of(Map.of("layerName", "stations", "attribute", List.of("reading", "id"))));
       return handler.handle(createCommand("EXECUTE_STEP", "PROVISION_LAYERS", payload));
     }
 
