@@ -58,11 +58,13 @@ public final class PostgisDialect implements SqlDialect {
 
   /**
    * An RFC 3339 date-time with a time zone offset ({@code 2026-11-26T10:00:00.25+02:00}), the JSON
-   * Schema format {@code date-time}. A text without an offset is no date-time of that format.
+   * Schema format {@code date-time}. A text without an offset is no date-time of that format. It
+   * can have up to 9 fraction digits, as Java writes an instant; PostgreSQL keeps microseconds, so
+   * the expression uses the first 6 of them.
    */
   private static final String DATE_TIME_PATTERN =
       "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])[Tt ]([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"
-          + "(\\.[0-9]{1,6})?([Zz]|[-+]([01][0-9]|2[0-3]):[0-5][0-9])$";
+          + "(\\.[0-9]{1,9})?([Zz]|[-+]([01][0-9]|2[0-3]):[0-5][0-9])$";
 
   private static final String UUID_PATTERN =
       "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
@@ -436,8 +438,11 @@ public final class PostgisDialect implements SqlDialect {
   /**
    * The geometry of a generated geometry column: the WKT text of its source column (as NiFi writes
    * a geometry for PostGIS) when it starts with the geometry type of the column and has only the
-   * characters of a 2D coordinate list, else NULL. A text that passes this check but is still no
-   * valid WKT, for example with unbalanced parentheses, makes PostgreSQL reject the row.
+   * characters of a coordinate list, else NULL. A coordinate list with a height or a measure but
+   * without the Z or M keyword ({@code POINT(7 51 3)}) is valid WKT of a 3D geometry; ST_Force2D
+   * drops the extra ordinates, so it fits the 2D column instead of rejecting the row. A text that
+   * passes this check but is still no valid WKT, for example with unbalanced parentheses, makes
+   * PostgreSQL reject the row.
    */
   private String geometryGenerationExpression(GeometryColumnConfig column) {
     String source = quoteIdent(column.generatedFrom());
@@ -454,11 +459,11 @@ public final class PostgisDialect implements SqlDialect {
         + " ~* '^\\s*"
         + type.name()
         + (type == GeometryType.GEOMETRYCOLLECTION ? WKT_COLLECTION_BODY_PATTERN : WKT_BODY_PATTERN)
-        + "' THEN ST_GeomFromText("
+        + "' THEN ST_Force2D(ST_GeomFromText("
         + source
         + ", "
         + column.srid()
-        + ") END";
+        + ")) END";
   }
 
   /** Rejects a generated column whose source is not a text column of the same table. */

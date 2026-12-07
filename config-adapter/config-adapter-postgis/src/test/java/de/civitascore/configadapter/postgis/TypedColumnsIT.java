@@ -106,6 +106,9 @@ class TypedColumnsIT extends AbstractPostgisIT {
     assertNull(collectionValue("GEOMETRYCOLLECTION(POINT Z (7 51 3))"));
     assertNull(collectionValue("GEOMETRYCOLLECTION(CIRCULARSTRING(0 0,1 1,2 0))"));
     assertNull(collectionValue("POINT(7 51)"));
+    // A member with a height but without the Z keyword fits the 2D column without its height.
+    assertEquals(
+        "GEOMETRYCOLLECTION(POINT(7 51))", collectionValue("GEOMETRYCOLLECTION(POINT(7 51 3))"));
   }
 
   /** Writes {@code text} into the collection table and reads its geometry column back as WKT. */
@@ -145,6 +148,10 @@ class TypedColumnsIT extends AbstractPostgisIT {
     assertEquals(
         Arrays.asList(null, null, null, null, "2026-11-26T10:00:00.000", null, null, null),
         typedValues("2026-11-26T10:00:00Z"));
+    // Java writes up to 9 fraction digits; PostgreSQL keeps microseconds.
+    assertEquals(
+        Arrays.asList(null, null, null, null, "2026-11-26T10:00:00.123", null, null, null),
+        typedValues("2026-11-26T10:00:00.123456789Z"));
     assertEquals(
         Arrays.asList(
             null, null, null, null, null, "3f2b8c1e-7d4a-4c2b-9e1f-0a1b2c3d4e5f", null, null),
@@ -152,6 +159,10 @@ class TypedColumnsIT extends AbstractPostgisIT {
     assertEquals(
         Arrays.asList(null, null, null, null, null, null, "POINT(7 51);25832", null),
         typedValues("POINT(7 51)"));
+    // A height without the Z keyword is valid WKT of a 3D point; the 2D column drops the height.
+    assertEquals(
+        Arrays.asList(null, null, null, null, null, null, "POINT(7 51);25832", null),
+        typedValues("POINT(7 51 3)"));
     assertEquals(
         Arrays.asList(null, null, null, null, null, null, null, "POLYGON((0 0,1 0,1 1,0 0));4326"),
         typedValues("POLYGON((0 0, 1 0, 1 1, 0 0))"));
@@ -167,6 +178,7 @@ class TypedColumnsIT extends AbstractPostgisIT {
             "0000-01-01",
             "2026-11-26T10:00:00",
             "2026-13-01T10:00:00Z",
+            "2026-11-26T10:00:00.1234567890Z",
             "1e999",
             "3f2b8c1e-7d4a-4c2b-9e1f",
             "POINT Z (7 51 3)",

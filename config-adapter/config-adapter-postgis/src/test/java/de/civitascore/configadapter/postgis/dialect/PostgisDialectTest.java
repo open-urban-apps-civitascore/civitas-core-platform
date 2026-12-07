@@ -205,7 +205,7 @@ class PostgisDialectTest {
               .contains(
                   "\"where_point\" GEOMETRY(POINT, 25832) GENERATED ALWAYS AS (CASE WHEN \"where\""
                       + " ~* '^\\s*POINT\\s*\\([-+0-9.eE,\\s()]*\\)\\s*$' THEN"
-                      + " ST_GeomFromText(\"where\", 25832) END) STORED"));
+                      + " ST_Force2D(ST_GeomFromText(\"where\", 25832)) END) STORED"));
     }
 
     @Test
@@ -225,7 +225,7 @@ class PostgisDialectTest {
               .contains(
                   " ~* '^\\s*GEOMETRYCOLLECTION\\s*(EMPTY|\\(((POINT|LINESTRING|POLYGON|MULTIPOINT"
                       + "|MULTILINESTRING|MULTIPOLYGON|GEOMETRYCOLLECTION|EMPTY)|[-+0-9.eE,\\s()])*\\))"
-                      + "\\s*$' THEN ST_GeomFromText(\"where\", 4326) END) STORED"));
+                      + "\\s*$' THEN ST_Force2D(ST_GeomFromText(\"where\", 4326)) END) STORED"));
     }
 
     @Test

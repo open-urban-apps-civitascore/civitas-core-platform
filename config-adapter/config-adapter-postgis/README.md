@@ -148,9 +148,9 @@ no value of the type gives `NULL`, so the row is still written. The rules:
 | `_number` | a JSON number with at most 20 digits before and after the decimal point and a 2-digit exponent (always inside `DOUBLE PRECISION`) | `1e999` |
 | `_boolean` | `true` or `false` | `TRUE`, `1` |
 | `_date` | an RFC 3339 full-date, `2026-11-26` | `2026-02-30`, year `0000` |
-| `_datetime` | an RFC 3339 date-time with an offset, `2026-11-26T10:00:00.25+02:00` or `…Z`; stored in UTC | a date-time without an offset |
+| `_datetime` | an RFC 3339 date-time with an offset and up to 9 fraction digits, `2026-11-26T10:00:00.25+02:00` or `…Z`; stored in UTC with microseconds (more digits are cut off) | a date-time without an offset, 10 or more fraction digits |
 | `_uuid` | a UUID in the 8-4-4-4-12 form | a UUID without hyphens |
-| geometry | 2D WKT of the type of the column, as NiFi writes a geometry for PostGIS: `POINT(7 51)`. A geometry collection lists its members with their type keywords, `GEOMETRYCOLLECTION(POINT(7 51))`, and can be `EMPTY` | `POINT Z (7 51 3)`, another geometry type, GeoJSON, `POINT EMPTY` |
+| geometry | WKT of the type of the column, as NiFi writes a geometry for PostGIS: `POINT(7 51)`. A coordinate list with a height but without the `Z` keyword, `POINT(7 51 3)`, is stored without the height. A geometry collection lists its members with their type keywords, `GEOMETRYCOLLECTION(POINT(7 51))`, and can be `EMPTY` | `POINT Z (7 51 3)`, another geometry type, GeoJSON, `POINT EMPTY` |
 
 PostgreSQL allows only immutable expressions in a generated column. A cast from text to `DATE` or `TIMESTAMPTZ` is not
 immutable (it reads `DateStyle` and `TimeZone`), so the expressions build the date and the time from the digits with
