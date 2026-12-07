@@ -294,6 +294,20 @@ describe('AttributeManager format', () => {
     })
   })
 
+  it('drops a kept anyOf when the type changes, and keeps the other kept keywords', () => {
+    renderManager(
+      elementWith({ meta: { schemaKeywords: { anyOf: [{ type: 'number', minimum: 0 }, {}], description: 'Value' } } }),
+    )
+    fireEvent.click(within(firstRow()).getAllByRole('combobox')[0])
+    fireEvent.click(screen.getByRole('option', { name: 'Integer' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [
+        expect.objectContaining({ id: 'a1', type: 'Integer', meta: { schemaKeywords: { description: 'Value' } } }),
+      ],
+    })
+  })
+
   it('shows a stored format outside the list as an extra option', () => {
     renderManager(elementWith({ format: 'email' }))
     expect(within(formatSelect()).getByText('email')).toBeInTheDocument()

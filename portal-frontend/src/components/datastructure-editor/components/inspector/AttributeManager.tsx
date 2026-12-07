@@ -38,7 +38,7 @@ import {
   getOtherMemberNames,
   getOtherTypedColumnNames,
 } from '../../services/elementNameService'
-import { canMultiplicityBePrimaryKey } from '../../services/jsonSchemaExportService'
+import { canMultiplicityBePrimaryKey, withoutKeptAnyOf } from '../../services/jsonSchemaExportService'
 import { type Attribute, type DatastructureElement, type ValueType } from '../../types/elements'
 import { AllowedTypesPicker } from './AllowedTypesPicker'
 import { SortableAttributeBody } from './SortableAttributeBody'
@@ -152,14 +152,17 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
   const isFirstGeomAttr = (attributeId: string) => firstGeomAttr?.id === attributeId
 
   // An attribute whose value can be a geometry has a CRS, the one of the first geometry attribute.
+  // A kept anyOf (one the import could not read as types) describes the old type, so a type change
+  // drops it.
   const getMetaForTypeChange = (attribute: Attribute, canBeGeometry: boolean): Attribute['meta'] => {
+    const meta = withoutKeptAnyOf(attribute.meta)
     if (!canBeGeometry) {
-      if (!attribute.meta?.gisInfo) return attribute.meta
-      const { gisInfo: _, ...metaWithoutGisinfo } = attribute.meta
+      if (!meta?.gisInfo) return meta
+      const { gisInfo: _, ...metaWithoutGisinfo } = meta
       return metaWithoutGisinfo
     }
     const crs = firstGeomAttr?.meta?.gisInfo?.crs ?? crsOptions[0].value
-    return { ...attribute.meta, gisInfo: { ...attribute.meta?.gisInfo, crs } }
+    return { ...meta, gisInfo: { ...meta?.gisInfo, crs } }
   }
 
   // "Multiple types" keeps the checked types; a single type drops them. Only a String value carries

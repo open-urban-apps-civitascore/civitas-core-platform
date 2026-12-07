@@ -11,8 +11,11 @@
  * JSON Schema -> diagram mapping:
  * - Each `$defs` member becomes a class; a member carrying `enum` becomes an enumeration.
  * - A scalar, geometry or external-`$ref` property becomes an attribute. An `anyOf` whose every
- *   branch is a primitive or a GeoJSON geometry type gives an attribute with more than one type; any
- *   other `anyOf` is rejected.
+ *   branch is a primitive or a GeoJSON geometry type, in the shape the export writes, gives an
+ *   attribute with more than one type. A `{"type":"null"}` branch is dropped and makes a single value
+ *   optional. Any other `anyOf` (a branch with more keywords, an object, array or other `$ref` branch,
+ *   geometries with different CRS) is kept unchanged as a keyword of a String attribute, so it
+ *   survives the round trip; it is never rejected.
  * - A local `$ref` property becomes a composition, drawn from the part to the container (the
  *   container sits at the diamond end, which is the edge target).
  * - `array` gives the many multiplicity, `minItems`/`maxItems` its bounds, and membership in
@@ -250,7 +253,10 @@ const readProperty = (
     context.edges.push(composition(part, element, propertyName, multiplicity(lower, upper)))
     return
   }
-  element.attributes.push(attribute(propertyName, items, multiplicity(lower, upper), isMany, property))
+  const types = typesOf(items)
+  // A null branch allows no value, which the editor expresses as an optional single value.
+  const lowerBound = types.isNullable && !isMany ? 0 : lower
+  element.attributes.push(attribute(propertyName, items, types, multiplicity(lowerBound, upper), isMany, property))
 }
 
 /** Unwraps an array property into its item schema and its bounds. */
@@ -272,6 +278,7 @@ const collectionOf = (
 const attribute = (
   name: string,
   items: JsonSchemaObject,
+  types: AttributeTypes,
   multiplicityText: string,
   isMany: boolean,
   property: JsonSchemaObject,
@@ -280,13 +287,16 @@ const attribute = (
     id: crypto.randomUUID(),
     name,
     multiplicity: multiplicityText,
-    ...typesOf(items, name),
+    type: types.type ?? typeOf(items, name),
+    ...(types.additionalTypes ? { additionalTypes: types.additionalTypes } : {}),
   }
+  const hasAnyOf = attr.additionalTypes !== undefined
+  // The export writes no format next to an anyOf, so such a format stays a kept keyword.
   const format = asString(items.format)
-  if (format && attr.type === 'String') attr.format = format
-  const crs = asString(items.crs) ?? anyOfCrsOf(items)
-  const schemaKeywords = keptKeywords(property, editedKeywordsFor(attr.type, false))
-  const itemSchemaKeywords = isMany ? keptKeywords(items, editedKeywordsFor(attr.type, true)) : undefined
+  if (format && attr.type === 'String' && !hasAnyOf) attr.format = format
+  const crs = asString(items.crs) ?? types.crs
+  const schemaKeywords = keptKeywords(property, editedKeywordsFor(attr.type, false, hasAnyOf && !isMany))
+  const itemSchemaKeywords = isMany ? keptKeywords(items, editedKeywordsFor(attr.type, true, hasAnyOf)) : undefined
   if (crs || schemaKeywords || itemSchemaKeywords) {
     attr.meta = {
       ...(crs ? { gisInfo: { crs } } : {}),
@@ -301,46 +311,78 @@ const attribute = (
   return attr
 }
 
-/** The CRS of the first geometry branch of an `anyOf`; the export gives every such branch the same one. */
-const anyOfCrsOf = (schema: JsonSchemaObject): string | null => {
-  const branches = Array.isArray(schema.anyOf) ? schema.anyOf.map(asObject) : []
-  for (const branch of branches) {
-    const crs = branch ? asString(branch.crs) : null
-    if (crs) return crs
+/**
+ * What an `anyOf` says about the type of an attribute. `type` is undefined when the schema has no
+ * `anyOf` the editor can read; the attribute then takes its type from `type`/`$ref`, and the `anyOf`
+ * stays a kept keyword.
+ */
+interface AttributeTypes {
+  type?: ValueType
+  additionalTypes?: ValueType[]
+  /** The CRS of the geometry branches. */
+  crs?: string
+  /** The `anyOf` has a `{"type":"null"}` branch. */
+  isNullable: boolean
+}
+
+const NOT_READ: AttributeTypes = { isNullable: false }
+
+/** The keywords of an `anyOf` branch that the export writes. A branch with others is not read. */
+const BRANCH_KEYWORDS = new Set(['type', 'format', '$ref', 'crs'])
+
+/** The formats that the export writes for a String branch; another format is not read. */
+const BRANCH_FORMATS = new Set(['uuid', 'date', 'date-time'])
+
+/**
+ * The type of an attribute and its additional types when its schema is an `anyOf` of primitive and
+ * geometry types in the shape the export writes — the export's anyOf read backwards. A null branch
+ * is dropped. Any other `anyOf` is not read, so that it is kept unchanged.
+ */
+const typesOf = (schema: JsonSchemaObject): AttributeTypes => {
+  if (!Array.isArray(schema.anyOf)) return NOT_READ
+  const branches = schema.anyOf.map(asObject)
+  const valueBranches = branches.filter(branch => !isNullBranch(branch))
+  const isNullable = valueBranches.length < branches.length
+  const types = valueBranches.map(branchType)
+  if (types.length === 0 || !types.every(type => type !== null)) return NOT_READ
+  const crs = geometryCrsOf(valueBranches)
+  if (crs === null) return NOT_READ
+  const [type, ...additionalTypes] = [...new Set(types)]
+  return {
+    type,
+    ...(additionalTypes.length > 0 ? { additionalTypes } : {}),
+    ...(crs ? { crs } : {}),
+    isNullable,
   }
-  return null
+}
+
+const isNullBranch = (branch: JsonSchemaObject | null): boolean =>
+  branch !== null && Object.keys(branch).length === 1 && branch.type === 'null'
+
+/** The type of an `anyOf` branch in the shape the export writes, or null for any other branch. */
+const branchType = (branch: JsonSchemaObject | null): ValueType | null => {
+  if (!branch || !Object.keys(branch).every(keyword => BRANCH_KEYWORDS.has(keyword))) return null
+  const ref = asString(branch.$ref)
+  if (ref) {
+    if (branch.type !== undefined || branch.format !== undefined) return null
+    const geometry = GEOJSON_REF.exec(ref)?.[1]
+    return geometry && isGeometryType(geometry) ? geometry : null
+  }
+  if (branch.crs !== undefined) return null
+  const type = asString(branch.type)
+  const format = asString(branch.format)
+  if (!type || (format !== null && (type !== 'string' || !BRANCH_FORMATS.has(format)))) return null
+  return primitiveFor(type, format)
 }
 
 /**
- * The type of an attribute, and its additional types when its schema is an `anyOf` of primitive
- * and geometry types — the export's anyOf read backwards.
+ * The one CRS of the geometry branches: undefined when no branch names one, null when the branches
+ * name different ones. The editor has one CRS per attribute.
  */
-const typesOf = (schema: JsonSchemaObject, propertyName: string): Pick<Attribute, 'type' | 'additionalTypes'> => {
-  if (schema.anyOf === undefined) return { type: typeOf(schema, propertyName) }
-  const types = valueBranchesOf(schema.anyOf, propertyName)
-  const [type, ...additionalTypes] = [...new Set(types)]
-  return additionalTypes.length > 0 ? { type, additionalTypes } : { type }
-}
-
-const valueBranchesOf = (anyOf: unknown, propertyName: string): ValueType[] => {
-  const branches = Array.isArray(anyOf) ? anyOf.map(asObject) : []
-  const types = branches.map((branch): ValueType | null => {
-    if (!branch) return null
-    const ref = asString(branch.$ref)
-    if (ref) {
-      const geometry = GEOJSON_REF.exec(ref)?.[1]
-      return geometry && isGeometryType(geometry) ? geometry : null
-    }
-    const type = asString(branch.type)
-    return type ? primitiveFor(type, asString(branch.format)) : null
-  })
-  if (types.length === 0 || types.some(type => type === null)) {
-    throw new SchemaImportError(
-      `the property '${propertyName}' has an 'anyOf' that is not a list of primitive and geometry types`,
-      'anyOf',
-    )
-  }
-  return types as ValueType[]
+const geometryCrsOf = (branches: (JsonSchemaObject | null)[]): string | undefined | null => {
+  const crsValues = new Set(branches.map(branch => (branch ? asString(branch.crs) : null)).filter(isString))
+  if (crsValues.size > 1) return null
+  return crsValues.values().next().value
 }
 
 const typeOf = (schema: JsonSchemaObject, propertyName: string): AttributeType => {

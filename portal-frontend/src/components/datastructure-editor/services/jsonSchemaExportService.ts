@@ -45,10 +45,12 @@ import { anyOfTypesOf, GEOMETRY_TYPES } from '../constants/attributeTypes'
 import type { DatastructureDiagram } from '../types/diagram'
 import type {
   Attribute,
+  AttributeMeta,
   AttributeType,
   DatastructureElement,
   EnumerationElement,
   Relationship,
+  SchemaKeywords,
 } from '../types/elements'
 import { hasAttributes } from '../types/elements'
 import type { RootResolutionFailure } from './containment'
@@ -85,7 +87,6 @@ const PRIMITIVE_TYPE_MAP: Record<string, JsonSchemaObject> = {
 const EDITED_PROPERTY_KEYWORDS = [
   'type',
   '$ref',
-  'anyOf',
   'crs',
   'default',
   'x-core-primaryKey',
@@ -95,7 +96,7 @@ const EDITED_PROPERTY_KEYWORDS = [
 ]
 
 /** The keywords the editor derives for the `items` schema of a many-valued attribute. */
-const EDITED_ITEM_KEYWORDS = ['type', '$ref', 'anyOf', 'crs']
+const EDITED_ITEM_KEYWORDS = ['type', '$ref', 'crs']
 
 /** The types whose JSON Schema `format` the editor derives: the format types and String. */
 const FORMAT_TYPES = new Set(['String', 'Uuid', 'Date', 'DateTime'])
@@ -103,10 +104,13 @@ const FORMAT_TYPES = new Set(['String', 'Uuid', 'Date', 'DateTime'])
 /**
  * The keywords the editor derives for an attribute of the given type, for the property itself or
  * for its `items`. A `format` of another type (e.g. `int32` on an integer) is not derived, so it is
- * kept.
+ * kept. `hasAnyOf` says that this schema is the `anyOf` of an attribute with more than one type: the
+ * editor then derives the `anyOf` and no `format`. Without it, an `anyOf` is kept: the import keeps an
+ * `anyOf` that it cannot read as types.
  */
-export const editedKeywordsFor = (type: AttributeType, isItems: boolean): ReadonlySet<string> => {
+export const editedKeywordsFor = (type: AttributeType, isItems: boolean, hasAnyOf: boolean): ReadonlySet<string> => {
   const edited = isItems ? EDITED_ITEM_KEYWORDS : EDITED_PROPERTY_KEYWORDS
+  if (hasAnyOf) return new Set([...edited, 'anyOf'])
   return new Set(typeof type === 'string' && FORMAT_TYPES.has(type) ? [...edited, 'format'] : edited)
 }
 
@@ -119,6 +123,25 @@ export const keptKeywords = (
   return kept.length > 0 ? Object.fromEntries(kept) : undefined
 }
 
+const withoutAnyOf = (keywords: SchemaKeywords | undefined): SchemaKeywords | undefined => {
+  if (keywords?.anyOf === undefined) return keywords
+  const { anyOf: _, ...rest } = keywords
+  return Object.keys(rest).length > 0 ? rest : undefined
+}
+
+/** The meta without a kept `anyOf`, for the property and for its items. */
+export const withoutKeptAnyOf = (meta: AttributeMeta | undefined): AttributeMeta | undefined => {
+  if (meta?.schemaKeywords?.anyOf === undefined && meta?.itemSchemaKeywords?.anyOf === undefined) return meta
+  const { schemaKeywords, itemSchemaKeywords, ...rest } = meta
+  const keptSchemaKeywords = withoutAnyOf(schemaKeywords)
+  const keptItemSchemaKeywords = withoutAnyOf(itemSchemaKeywords)
+  return {
+    ...rest,
+    ...(keptSchemaKeywords ? { schemaKeywords: keptSchemaKeywords } : {}),
+    ...(keptItemSchemaKeywords ? { itemSchemaKeywords: keptItemSchemaKeywords } : {}),
+  }
+}
+
 /** Adds the kept keywords to a derived schema; a derived keyword always wins. */
 const withKeptKeywords = (
   schema: JsonSchemaObject,
@@ -128,6 +151,17 @@ const withKeptKeywords = (
   for (const [keyword, value] of Object.entries(kept ?? {})) {
     if (!edited.has(keyword) && !(keyword in schema)) schema[keyword] = value
   }
+}
+
+/**
+ * A kept `anyOf` is an `anyOf` that the import could not read as types; the attribute is then a
+ * String. A derived `"type": "string"` next to it would allow only the text values of the `anyOf`,
+ * so a String without a format writes no type there. The schema is then never stricter than the
+ * imported one.
+ */
+const dropTypeNextToKeptAnyOf = (attr: Attribute, valueSchema: JsonSchemaObject): void => {
+  if (valueSchema.anyOf === undefined || anyOfTypesOf(attr) || attr.type !== 'String' || attr.format) return
+  delete valueSchema.type
 }
 
 const GEOMETRY_TYPE_SET = new Set<string>(GEOMETRY_TYPES)
@@ -189,6 +223,7 @@ const typeToSchema = (type: AttributeType, classDefKeyById: Map<string, string>,
 const attributeToSchema = (attr: Attribute, classDefKeyById: Map<string, string>): JsonSchemaObject => {
   const crs = attr.meta?.gisInfo?.crs
   const anyOfTypes = anyOfTypesOf(attr)
+  const hasAnyOf = anyOfTypes !== null
   const baseSchema = anyOfTypes
     ? { anyOf: anyOfTypes.map(type => typeToSchema(type, classDefKeyById, crs)) }
     : typeToSchema(attr.type, classDefKeyById, crs)
@@ -198,16 +233,17 @@ const attributeToSchema = (attr: Attribute, classDefKeyById: Map<string, string>
   let schema: JsonSchemaObject
   const isMultivalued = upper > 1
   if (isMultivalued) {
-    withKeptKeywords(baseSchema, attr.meta?.itemSchemaKeywords, editedKeywordsFor(attr.type, true))
+    withKeptKeywords(baseSchema, attr.meta?.itemSchemaKeywords, editedKeywordsFor(attr.type, true, hasAnyOf))
     schema = { type: 'array', items: baseSchema }
     if (lower >= 1) schema.minItems = lower
     if (upper !== Infinity) schema.maxItems = upper
   } else {
     schema = baseSchema
     // A value that was many-valued when it was read keeps the keywords of its former items.
-    withKeptKeywords(schema, attr.meta?.itemSchemaKeywords, editedKeywordsFor(attr.type, false))
+    withKeptKeywords(schema, attr.meta?.itemSchemaKeywords, editedKeywordsFor(attr.type, false, hasAnyOf))
   }
-  withKeptKeywords(schema, attr.meta?.schemaKeywords, editedKeywordsFor(attr.type, false))
+  withKeptKeywords(schema, attr.meta?.schemaKeywords, editedKeywordsFor(attr.type, false, hasAnyOf && !isMultivalued))
+  dropTypeNextToKeptAnyOf(attr, baseSchema)
 
   if (attr.defaultValue !== undefined && attr.defaultValue !== '') {
     schema.default = attr.defaultValue
