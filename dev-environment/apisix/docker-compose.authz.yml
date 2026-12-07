@@ -40,7 +40,7 @@ services:
 
   # OPA - Policy Decision Point
   opa:
-    image: openpolicyagent/opa:1.22.3-static@sha256:a6ccb6e0cc91b2d1807b1b65a844b189249b9ab33d126e0bca30c0cf43b0ae07
+    image: openpolicyagent/opa:1.23.0-static@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d
     mem_limit: 256m
     container_name: civitas-opa
     restart: always
@@ -50,6 +50,7 @@ services:
       - "run"
       - "--server"
       - "--addr=0.0.0.0:8181"
+      - "--authorization=basic"
       - "--log-level=info"
       - "--log-format=json"
       - "--set=decision_logs.console=true"

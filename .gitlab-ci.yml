@@ -18,6 +18,8 @@ include:
   - .gitlab/ci/nifi-extensions.yml
   - .gitlab/ci/portal-model.yml
   - .gitlab/ci/authz.yml
+  - .gitlab/ci/apisix-plugins.yml
+  - .gitlab/ci/scorpio.yml
   - .gitlab/ci/model-forge.yml
   - .gitlab/ci/openapi.yml
   - template: Jobs/SAST.gitlab-ci.yml
@@ -43,6 +45,9 @@ include:
         - api/portal-backend/bruno-api/**/*
         - dev-environment/ci/**/*
         - dev-environment/apisix/**/*
+        - dev-environment/ngsi-ld/**/*
+        - scorpio/**/*
+        - apisix-plugins/**/*
         - .gitlab-ci.yml
         - .gitlab/ci/docker.yml
         - .gitlab/ci/maven.yml
@@ -152,9 +157,22 @@ stages: [
   ]
 
 variables:
+  # Resolve Maven Central through a mirror. All jobs now share the IP of the project runner,
+  # and Maven Central answers with 429 Too Many Requests. Maven >= 3.9 appends MAVEN_ARGS to
+  # every mvn call; -gs is merged with the -s ci_settings.xml of the jobs (GitLab registry).
+  MAVEN_ARGS: "-gs $CI_PROJECT_DIR/.gitlab/ci/maven-global-settings.xml"
+  # The same mirror for Maven builds inside Dockerfiles (build-scorpio-image), where MAVEN_ARGS
+  # does not reach. Keep in sync with maven-global-settings.xml.
+  # Runner of the heavy jobs (gitlab-advanced-sast, api-test-backend, e2e-test-frontend), which
+  # need about 4 cores and 16 GB. The default fits forks: GitLab's medium SaaS runner. This project
+  # overrides it with a CI/CD variable (Settings > CI/CD > Variables) to run them on its own runner.
+  HEAVY_JOB_RUNNER_TAG: saas-linux-medium-amd64
+  MAVEN_CENTRAL_MIRROR: "https://maven-central.storage-download.googleapis.com/maven2/"
   BRUNO_CLI_VERSION: '4.3.0' # api-test-backend; was installed unpinned on every run
   CHECK_JSONSCHEMA_VERSION: '0.38.2' # validate-schemas-model-forge
   DEPCHECK_VERSION: '1.4.7' # lint-frontend
+  # renovate: datasource=npm depName=corepack
+  COREPACK_VERSION: '0.36.0' # install-frontend, lint-frontend, test-frontend, build-frontend; same version as ARG COREPACK_VERSION in portal-frontend/Dockerfile
   # renovate: datasource=docker
   PLAYWRIGHT_IMAGE: "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f" # e2e-test-frontend; same version as @playwright/test in portal-frontend/package.json (lint-frontend checks it)
   TRIVY_GATE_SEVERITY: 'CRITICAL' # Container scan fails on fixable findings of these severities. Stricter: 'HIGH,CRITICAL'
@@ -176,11 +194,10 @@ secret_detection:
   variables:
     SECRET_DETECTION_EXCLUDED_PATHS: "**/src/test/**,**/src/**/__tests__/**,**/*.test.*"
 
-# The analyzer uses all cores it finds (multi-core since analyzer 1.1.10); the default runner has 2.
-# It is the longest job of the pipeline, so it gets a runner with 4 cores. Scope is unchanged.
+# The analyzer uses all cores it finds (multi-core since analyzer 1.1.10), so it runs on the
+# runner for heavy jobs (HEAVY_JOB_RUNNER_TAG).
 gitlab-advanced-sast:
   stage: qa
   needs: []
   timeout: 1h
-  tags:
-    - saas-linux-medium-amd64
+  tags: [$HEAVY_JOB_RUNNER_TAG]

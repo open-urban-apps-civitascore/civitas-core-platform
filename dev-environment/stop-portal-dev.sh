@@ -60,6 +60,9 @@ echo "Stopping Docker services..."
 cd "$SCRIPT_DIR/nifi"
 $COMPOSE_DOWN 2>/dev/null && echo "  Apache NiFi stopped" || true
 
+cd "$SCRIPT_DIR/ngsi-ld"
+$COMPOSE_DOWN 2>/dev/null && echo "  NGSI-LD stack stopped" || true
+
 cd "$SCRIPT_DIR/geoserver"
 $COMPOSE_DOWN 2>/dev/null && echo "  GeoServer stopped" || true
 

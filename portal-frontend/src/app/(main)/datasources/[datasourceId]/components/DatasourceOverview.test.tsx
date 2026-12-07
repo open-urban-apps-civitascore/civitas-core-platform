@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useGetDatastructures } from '@/app/services/api/datastructures/clientRequests'
+import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
 import { ConnectorType } from '@/types/connectors'
 import { PERMISSION_NAMES, PermissionName } from '@/types/currentUser'
@@ -20,6 +21,10 @@ vi.mock('@/app/services/api/datapools/clientRequests', () => ({
 
 vi.mock('@/app/services/api/datastructures/clientRequests', () => ({
   useGetDatastructures: vi.fn().mockReturnValue({ data: undefined }),
+}))
+
+vi.mock('@/app/services/api/datastructures/versions/clientRequests', () => ({
+  useGetDatastructureVersion: vi.fn().mockReturnValue({ data: undefined }),
 }))
 
 const mockCurrentUser = (permissions: PermissionName[]) => {
@@ -68,6 +73,13 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
+}))
+
+const { mockUseWatch } = vi.hoisted(() => ({ mockUseWatch: vi.fn<(...args: unknown[]) => unknown>(() => undefined) }))
+
+vi.mock('react-hook-form', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-hook-form')>()),
+  useWatch: (...args: unknown[]) => mockUseWatch(...args),
 }))
 
 const mockForm = {
@@ -126,8 +138,18 @@ vi.mock('./connector-tab/ConnectorTab', () => ({
 }))
 
 vi.mock('./api-calls-tab/ApiCallsTab', () => ({
-  ApiCallsTab: ({ dataStructureName }: { dataStructureName?: string }) => (
-    <div data-testid="apiCallsTab" data-datastructure-name={dataStructureName} />
+  ApiCallsTab: ({
+    dataStructureName,
+    dataStructureVersion,
+  }: {
+    dataStructureName?: string
+    dataStructureVersion?: string
+  }) => (
+    <div
+      data-testid="apiCallsTab"
+      data-datastructure-name={dataStructureName}
+      data-datastructure-version={dataStructureVersion}
+    />
   ),
 }))
 
@@ -137,11 +159,38 @@ vi.mock('./access-management/AccessManagementTab', () => ({
   ),
 }))
 
-vi.mock('./datastructure-tab/DatastructureTab', () => ({
-  DatastructureTab: ({ isReadOnly, isDatasourceReleased }: { isReadOnly: boolean; isDatasourceReleased: boolean }) => (
-    <div data-testid="datastructureTab" data-readonly={isReadOnly} data-released={isDatasourceReleased} />
-  ),
-}))
+vi.mock('./datastructure-tab/DatastructureTab', () => {
+  const joinOverTabs = (tabs: { versionKey: string }[], valueOf: (versionKey: string) => string) => {
+    const values: string[] = []
+    for (const tab of tabs) values.push(valueOf(tab.versionKey))
+    return values.join(',')
+  }
+  return {
+    DatastructureTab: ({
+      isReadOnly,
+      isDatasourceReleased,
+      tabs,
+      versionMeta,
+    }: {
+      isReadOnly: boolean
+      isDatasourceReleased: boolean
+      tabs: { versionKey: string }[]
+      versionMeta: Map<string, { name?: string; version?: string | null; status?: string }>
+    }) => (
+      <div
+        data-testid="datastructureTab"
+        data-readonly={isReadOnly}
+        data-released={isDatasourceReleased}
+        data-tab-keys={joinOverTabs(tabs, versionKey => versionKey)}
+        data-tab-names={joinOverTabs(tabs, versionKey => versionMeta.get(versionKey)?.name ?? '')}
+        data-tab-versions={joinOverTabs(
+          tabs,
+          versionKey => `${versionMeta.get(versionKey)?.version}:${versionMeta.get(versionKey)?.status}`,
+        )}
+      />
+    ),
+  }
+})
 
 vi.mock('./datapools-tab/DatapoolsTab', () => ({
   DatapoolsTab: ({ isReadOnly }: { isReadOnly: boolean }) => (
@@ -245,7 +294,11 @@ const defaultProps = {
 describe('DatasourceOverview', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockUseWatch.mockReturnValue(undefined)
     vi.mocked(useGetDatastructures).mockReturnValue({ data: undefined } as ReturnType<typeof useGetDatastructures>)
+    vi.mocked(useGetDatastructureVersion).mockReturnValue({ data: undefined } as ReturnType<
+      typeof useGetDatastructureVersion
+    >)
     mockSearchParams = new URLSearchParams()
     mockCanSetDraft = true
     mockSelectedConnectorType = 'MQTT'
@@ -255,6 +308,63 @@ describe('DatasourceOverview', () => {
       PERMISSION_NAMES.ASSIGNMENT_READ,
       PERMISSION_NAMES.DATASTRUCTURE_READ,
     ])
+  })
+
+  describe('Data structure tabs', () => {
+    const summary = (id: string, dataStructureId: string, version: string, status: 'AVAILABLE' | 'DRAFT') => ({
+      id,
+      dataStructureId,
+      version,
+      description: null,
+      dataStructureVersionStatus: status,
+      dataStructureVersionSource: 'OWN' as const,
+      createdAt: '2024-01-01',
+      modifiedAt: '2024-01-01',
+    })
+
+    it('builds one tab per distinct version from the default and the API calls', () => {
+      mockSelectedConnectorType = 'HTTP'
+      mockUseWatch.mockReturnValue([{ dataStructureVersionId: 'v-2' }, { dataStructureVersionId: null }])
+      vi.mocked(useGetDatastructures).mockReturnValue({
+        data: {
+          data: [
+            { id: 'ds-1', name: 'Default DS', dataStructureVersions: [] },
+            { id: 'ds-2', name: 'Other DS', dataStructureVersions: [] },
+          ],
+        },
+      } as unknown as ReturnType<typeof useGetDatastructures>)
+
+      const httpDatasource = {
+        ...datasource,
+        dataStructureVersion: summary('v-1', 'ds-1', '2', 'AVAILABLE'),
+        apiCallDataStructureVersions: [
+          { apiCallId: 'a-2', dataStructureVersion: summary('v-2', 'ds-2', '1', 'DRAFT') },
+        ],
+      }
+
+      render(<DatasourceOverview datasource={httpDatasource} initialAssignments={[]} />)
+      fireEvent.click(screen.getByTestId('tab-dataStructure'))
+
+      const tab = screen.getByTestId('datastructureTab')
+      expect(tab).toHaveAttribute('data-tab-keys', 'ds-1/v-1,ds-2/v-2')
+      expect(tab).toHaveAttribute('data-tab-names', 'Default DS,Other DS')
+    })
+
+    it('labels the default tab of a non-HTTP Data source with name, version and status', () => {
+      mockSelectedConnectorType = 'SQL'
+      vi.mocked(useGetDatastructures).mockReturnValue({
+        data: { data: [{ id: 'ds-1', name: 'Weather', dataStructureVersions: [] }] },
+      } as unknown as ReturnType<typeof useGetDatastructures>)
+
+      const sqlDatasource = { ...datasource, dataStructureVersion: summary('v-1', 'ds-1', '2', 'AVAILABLE') }
+      render(<DatasourceOverview datasource={sqlDatasource} initialAssignments={[]} />)
+      fireEvent.click(screen.getByTestId('tab-dataStructure'))
+
+      expect(useGetDatastructures).toHaveBeenCalledWith(expect.objectContaining({ isEnabled: true }))
+      const tab = screen.getByTestId('datastructureTab')
+      expect(tab).toHaveAttribute('data-tab-names', 'Weather')
+      expect(tab).toHaveAttribute('data-tab-versions', '2:AVAILABLE')
+    })
   })
 
   describe('View/Edit mode initialization', () => {
@@ -472,7 +582,7 @@ describe('DatasourceOverview', () => {
     ])('passes the data structure name when %s', (_name, loadedId, expectedName) => {
       mockSelectedConnectorType = 'HTTP'
       vi.mocked(useGetDatastructures).mockReturnValue({
-        data: { data: [{ id: loadedId, name: 'Charging Station' }] },
+        data: { data: [{ id: loadedId, name: 'Charging Station', dataStructureVersions: [] }] },
       } as unknown as ReturnType<typeof useGetDatastructures>)
       render(<DatasourceOverview datasource={withDatastructure} initialAssignments={[]} />)
       fireEvent.click(screen.getByTestId('tab-apiCalls'))
@@ -481,10 +591,30 @@ describe('DatasourceOverview', () => {
       expect(passedName).toBe(expectedName)
     })
 
-    it('does not load the data structure for an MQTT connector', () => {
+    it.each([
+      ['the loaded version is the selected one', 'version-1', '1.0.0'],
+      ['the loaded version is a previous one', 'version-0', undefined],
+    ])('passes the data structure version when %s', (_name, loadedId, expectedVersion) => {
+      mockSelectedConnectorType = 'HTTP'
+      vi.mocked(useGetDatastructureVersion).mockReturnValue({
+        data: { data: { id: loadedId, version: '1.0.0' } },
+      } as unknown as ReturnType<typeof useGetDatastructureVersion>)
+      render(<DatasourceOverview datasource={withDatastructure} initialAssignments={[]} />)
+      fireEvent.click(screen.getByTestId('tab-apiCalls'))
+
+      const passedVersion = screen.getByTestId('apiCallsTab').getAttribute('data-datastructure-version') ?? undefined
+      expect(passedVersion).toBe(expectedVersion)
+    })
+
+    it('loads the data structure and its default version for an MQTT connector', () => {
       render(<DatasourceOverview datasource={withDatastructure} initialAssignments={[]} />)
 
-      expect(lastDatastructureQuery()?.isEnabled).toBe(false)
+      expect(lastDatastructureQuery()?.isEnabled).toBe(true)
+      expect(vi.mocked(useGetDatastructureVersion).mock.lastCall?.[0]).toMatchObject({
+        datastructureId: 'structure-1',
+        versionId: 'version-1',
+        isEnabled: true,
+      })
     })
   })
 

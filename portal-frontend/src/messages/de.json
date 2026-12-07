@@ -31,6 +31,7 @@
     "loadingItems": "Lädt {item} ...",
     "form": "Formular",
     "actions": {
+      "discard": "Verwerfen",
       "submit": "Speichern",
       "apply": "Übernehmen",
       "cancel": "Abbrechen",
@@ -49,7 +50,9 @@
       "assignItem": "{item} hinzufügen",
       "assignTo": "zu {item}",
       "back": "Zurück",
-      "import": "Importieren"
+      "import": "Importieren",
+      "selectAll": "Alle auswählen",
+      "select": "Auswählen"
     },
     "errors": {
       "invalidPhone": "Ungültige Telefonnummer",
@@ -238,7 +241,6 @@
     "permissions": "Berechtigungen",
     "roles": "Rollen",
     "create": "erstellen",
-    "createVersion": "Neue Version",
     "edit": "bearbeiten",
     "users": "User",
     "groups": "Gruppen",
@@ -365,7 +367,8 @@
             "standardLabels": {
               "STA": "SensorThings API",
               "OWS": "WFS/WMS",
-              "CUSTOM": "Custom API"
+              "CUSTOM": "Custom API",
+              "NGSI_LD": "NGSI-LD"
             },
             "card": {
               "menuLabel": "Aktionen für {name}",
@@ -384,15 +387,23 @@
                 "copySuccess": "Pfad wurde in die Zwischenablage kopiert.",
                 "deleteSuccess": "API wurde erfolgreich gelöscht.",
                 "deleteError": "Beim Löschen der API ist ein Fehler aufgetreten. Bitte versuche es erneut."
-              }
-            }
+              },
+              "contexts": "{count, plural, one {@context: # Entitätstyp} other {@context: # Entitätstypen}}",
+              "subscriptionsOn": "Subscriptions: An ({count, plural, one {# erlaubte URL} other {# erlaubte URLs}})",
+              "subscriptionsOff": "Subscriptions: Aus",
+              "writesOn": "Datenschreibzugriffe: An",
+              "writesOff": "Datenschreibzugriffe: Aus"
+            },
+            "ngsiLd": "NGSI-LD API",
+            "ngsiLdSubtitle": "Kontextdaten"
           }
         },
         "apis": {
           "config": {
             "title": {
               "sensorthings": "SensorThings API",
-              "ows": "WFS/WMS API"
+              "ows": "WFS/WMS API",
+              "ngsi-ld": "NGSI-LD API"
             },
             "protectedBadge": "Geschützt",
             "openDataBadge": "Open Data",
@@ -558,6 +569,37 @@
                 "tooLong": "Der Filter darf höchstens 500 Zeichen lang sein.",
                 "apiInvalid": "Der Filter ist ungültig: {message}"
               }
+            },
+            "ngsiLd": {
+              "contextsTitle": "JSON-LD-Kontexte",
+              "contextsHint": "Verwende diese @context-URLs, um die Entitäten der einzelnen Entitätstypen zu lesen und zu schreiben.",
+              "copyContext": "@context-URL von {title} kopieren",
+              "copyContextSuccess": "URL wurde in die Zwischenablage kopiert.",
+              "subscriptionsEnabled": "Subscriptions aktivieren",
+              "subscriptionsEnabledHint": "Clients können über diese API Subscriptions auf Änderungen der Entitäten anlegen. Aus: Das Anlegen von Subscriptions wird abgelehnt. Bestehende Subscriptions werden bei der nächsten Freigabe gelöscht, wenn keine API dieses Datensatzes Subscriptions aktiviert hat. Sie können danach nicht wiederhergestellt werden.",
+              "writesEnabled": "Datenschreibzugriffe aktivieren",
+              "writesEnabledHint": "Angemeldete Clients mit Schreibberechtigung können über diese API Entitäten anlegen, ändern und löschen. Aus: Schreibanfragen werden abgelehnt. Lesen bleibt möglich. Die Änderung gilt nach der Freigabe.",
+              "allowlist": "Erlaubte Benachrichtigungsziele",
+              "allowlistHint": "Ziel-URLs, an die Subscriptions über diese API Benachrichtigungen senden dürfen. Ohne Eintrag werden neue Subscriptions abgelehnt, auch wenn Subscriptions aktiviert sind. Verwende https, oder http nur, wenn der Empfänger kein TLS hat. Verwende \"*\" nur als ganzes Host-Label, z. B. https://*.example.org/. Lokale, private, reservierte und clusterinterne Hosts sind nicht erlaubt. Die Änderung gilt nach der Freigabe.",
+              "addPattern": "Hinzufügen",
+              "removePattern": "{pattern} entfernen",
+              "allowlistFull": "Die Liste enthält die maximale Anzahl von {max} URL-Mustern.",
+              "allowlistDuplicate": "Die Liste enthält dieses URL-Muster bereits.",
+              "allowlistProblems": {
+                "tooLong": "Das URL-Muster darf höchstens 2048 Zeichen lang sein.",
+                "notAscii": "Das URL-Muster darf nur ASCII-Zeichen und keine Leerzeichen enthalten.",
+                "ipv6": "Das URL-Muster darf keine IPv6-Adresse enthalten. Verwenden Sie einen Hostnamen.",
+                "shape": "Das URL-Muster muss eine http- oder https-URL ohne Benutzerangaben, Query und Fragment sein. \"*\" ist nur im Host erlaubt.",
+                "port": "Das URL-Muster muss einen Port von 1 bis 65535 haben.",
+                "pathTraversal": "Der Pfad darf kein \"..\", keine \".\"-Segmente, kein \"%2e\", \"%2f\", \"%5c\" und kein \"\\\" enthalten.",
+                "invalidHost": "Das URL-Muster muss einen gültigen Host haben.",
+                "wildcardLabel": "Verwenden Sie \"*\" nur als ganzes Host-Label, z. B. https://*.example.org/.",
+                "internalHost": "Das URL-Muster darf weder localhost noch einen lokalen oder clusterinternen Host enthalten.",
+                "singleLabel": "Das URL-Muster darf keinen Host aus nur einem Label enthalten. Ein solcher Name wird im lokalen Netz oder im Cluster aufgelöst.",
+                "wildcardDomain": "Das URL-Muster muss eine Domain enthalten. \"*\" ist in den letzten zwei Host-Labels nicht erlaubt.",
+                "internalAddress": "Das URL-Muster darf keine Loopback-, private oder andere interne Adresse enthalten."
+              },
+              "allowlistEmpty": "Keine Ziel-URLs. Neue Subscriptions über diese API werden abgelehnt."
             }
           }
         }
@@ -581,7 +623,14 @@
       "unreleaseSuccess": "Die Freigabe des Datensatzes wurde erfolgreich aufgehoben.",
       "transitionError": "Beim Ändern des Datensatzstatus ist ein Fehler aufgetreten. Bitte versuche es erneut.",
       "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte versuche es später erneut.",
-      "datasourceScopeViolation": "Der ausgewählte Datenpool ist nicht mit den verwendeten Datenquellen kompatibel. Eine oder mehrere Datenquellen sind für diesen Datenpool nicht freigegeben."
+      "datasourceScopeViolation": "Der ausgewählte Datenpool ist nicht mit den verwendeten Datenquellen kompatibel. Eine oder mehrere Datenquellen sind für diesen Datenpool nicht freigegeben.",
+      "moveSuccess": "Der Datensatz wurde erfolgreich verschoben.",
+      "moveForbidden": "Der Datensatz kann nicht verschoben werden. Eine Berechtigung fehlt.",
+      "poolChangedError": "Der Datenpool des Datensatzes wurde zwischenzeitlich geändert. Der Datensatz wurde neu geladen.",
+      "moveTargetNotFound": "Der ausgewählte Datenpool existiert nicht.",
+      "moveError": "Beim Verschieben des Datensatzes ist ein Fehler aufgetreten.",
+      "changesNotSavedAfterMove": "Der Datensatz wurde verschoben, aber die Änderungen wurden nicht gespeichert.",
+      "changesNotSavedAfterMoveForbidden": "Der Datensatz wurde verschoben, aber die Änderungen wurden nicht gespeichert. Du hast im neuen Datenpool keine Berechtigung mehr, ihn zu bearbeiten."
     },
     "warningModal": {
       "title": "Datensatz löschen?",
@@ -818,7 +867,8 @@
       "create": "Erstellen",
       "update": "Aktualisieren",
       "delete": "Löschen",
-      "release": "Freigeben"
+      "release": "Freigeben",
+      "manage": "Verwalten"
     },
     "tableHeaders": {
       "name": "Objekt"
@@ -838,7 +888,8 @@
       "GROUP": "Gruppe",
       "PERMISSION": "Berechtigung",
       "ROLE": "Rolle",
-      "USER": "Benutzer"
+      "USER": "Benutzer",
+      "DATASET_SUBSCRIPTION": "Datensatz-Subscription"
     }
   },
   "roles": {
@@ -862,7 +913,6 @@
     },
     "defaultRole": "Standard",
     "customRole": "Eigene",
-    "searchRoles": "Rollen durchsuchen",
     "tabLabels": {
       "basicInformation": "Basisinformationen",
       "permissions": "Berechtigungen",
@@ -927,7 +977,9 @@
         "create": "Erstellen",
         "update": "Aktualisieren",
         "delete": "Löschen",
-        "release": "Freigeben"
+        "release": "Freigeben",
+        "datasetSubscription": "Datensatz-Subscription",
+        "manage": "Verwalten"
       }
     },
     "groupAssignmentTab": {
@@ -1026,15 +1078,18 @@
       "baseUrlHttpsRequired": "Der API-Host muss mit Authentifizierung https verwenden.",
       "apiTokenNameCollision": "Ein Query-Parameter, Header oder Paginierungsparameter der API-Aufrufe hat bereits diesen Namen.",
       "invalidPath": "Der Pfad muss mit / beginnen und darf nur erlaubte Zeichen enthalten.",
-      "apiCallsMax": "Es ist nur ein API-Aufruf möglich.",
+      "apiCallNameDuplicate": "Ein anderer API-Aufruf hat diesen Namen schon.",
       "invalidHeaderName": "Erlaubte Zeichen im Header-Namen: a–z, A–Z, 0–9 und ! # $ % & ' * + - . ^ _ ` | ~. Keine Leerzeichen.",
       "credentialHeader": "Zugangsdaten gehören in die Authentifizierung.",
       "headerValueLineBreak": "Der Header-Wert darf keinen Zeilenumbruch enthalten.",
+      "bodyMax": "Der Body darf höchstens 65.536 Zeichen haben.",
+      "contentTypeRequired": "Der Header Content-Type fehlt oder hat keinen Wert.",
+      "contentTypeDuplicate": "Der Header Content-Type darf nur einmal vorkommen.",
       "pageNumberInteger": "Geben Sie eine ganze Zahl ab 0 ein.",
       "pageNumberMax": "Geben Sie eine Zahl bis 2147483647 ein.",
       "pageSizeMin": "Die Seitengröße muss mindestens 1 sein.",
       "endPageBeforeStartPage": "Die Endseite darf nicht kleiner als die Startseite sein.",
-      "clientHeader": "Connection, Content-Length, Expect, Host und Upgrade sind nicht erlaubt.",
+      "clientHeader": "Connection, Content-Length, Expect, Host, Keep-Alive, Proxy-Connection, TE, Trailer, Transfer-Encoding und Upgrade sind nicht erlaubt.",
       "invalidCursorPath": "Beginnen Sie mit $ und verwenden Sie nur Namen und Array-Positionen, z. B. $.next_cursor, $.data[0].id oder $['next cursor'].",
       "invalidCountPath": "Beginnen Sie mit $ und verwenden Sie nur Namen und Array-Positionen, z. B. $.meta.count, $.data oder $['total count'].",
       "paginationQueryDuplicate": "Ein Query-Parameter hat bereits diesen Namen.",
@@ -1091,13 +1146,21 @@
       "availableInfo": "Diese Datenquelle hat den Status \"Verfügbar\". Um die API-Aufrufe zu ändern, setzen Sie den Status zuerst auf \"Entwurf\".",
       "copyUrl": "URL kopieren",
       "copySuccess": "URL wurde in die Zwischenablage kopiert.",
-      "add": "API-Aufruf erstellen",
+      "add": "API-Aufruf hinzufügen",
       "empty": {
         "title": "Noch kein API-Aufruf"
       },
       "unnamed": "Unbenannter API-Aufruf",
       "collapseAll": "Alle zuklappen",
       "expandAll": "Alle aufklappen",
+      "test": "Testen",
+      "testApiCall": "API-Aufruf {name} testen",
+      "showResponse": "Response von {name} anzeigen",
+      "response": {
+        "title": "Response",
+        "empty": "Noch nicht getestet. „Testen“ sendet die Anfrage an die Quelle."
+      },
+      "moreActions": "Weitere Aktionen für {name}",
       "request": {
         "title": "Request",
         "question": "Welcher Endpunkt soll aufgerufen werden?"
@@ -1122,9 +1185,23 @@
         "value": "Wert",
         "remove": "Entfernen"
       },
+      "body": {
+        "label": "Body",
+        "hint": "Benötigt den Header Content-Type. Wird unverschlüsselt gespeichert. Zugangsdaten gehören in die Authentifizierung.",
+        "contentTypeMissing": "Der Header Content-Type fehlt."
+      },
       "delete": {
         "title": "API-Aufruf löschen?",
-        "description": "Pipelines, die „{name}“ verwenden, funktionieren nicht mehr."
+        "description": "Pipelines, die „{name}“ verwenden, verlieren diesen API-Aufruf. Wählen Sie dort einen anderen API-Aufruf."
+      },
+      "dataStructure": {
+        "title": "Datenstruktur",
+        "restricted": "Sie haben keine Leseberechtigung für diese Datenstruktur.",
+        "hint": "Wählen Sie die Datenstruktur, die die Antwort dieses API-Aufrufs beschreibt. Ohne eigene gilt die Basisstruktur der Datenquelle.",
+        "standard": "Basisstruktur der Datenquelle",
+        "other": "Andere Datenstruktur wählen …",
+        "pickerTitle": "Datenstruktur wählen",
+        "unnamedDefault": "Keine Datenstruktur zugeordnet"
       },
       "pagination": {
         "title": "Paginierung",
@@ -1177,7 +1254,8 @@
         "countPath": {
           "label": "Pfad zur Anzahl"
         }
-      }
+      },
+      "count": "{count, plural, one {# Aufruf} other {# Aufrufe}}"
     },
     "connectorTab": {
       "title1": "Konnektor",
@@ -1309,16 +1387,24 @@
         "incompleteHint": "Alle Pflichtfelder ausfüllen, um die Verbindung zu testen.",
         "httpIncompleteHint": "Alle Pflichtfelder in den Tabs „Konnektor“ und „API-Aufrufe“ ausfüllen, um die Verbindung zu testen.",
         "invalidHint": "Die Konfiguration enthält ungültige Werte. Prüfen Sie auch die API-Aufrufe.",
+        "contentTypeMissingHint": "Ein API-Aufruf mit Body braucht den Header Content-Type. Ergänzen Sie ihn im Tab „API-Aufrufe“, um die Verbindung zu testen.",
         "connecting": "Verbindung wird aufgebaut …",
         "outdatedPending": "Die Konfiguration wurde geändert. Der laufende Verbindungstest wird verworfen. Danach können Sie erneut testen.",
         "testAgain": "Erneut testen",
+        "apiCallMenu": "API-Aufruf zum Testen wählen",
+        "singleApiCall": "Einzelnen API-Aufruf testen",
+        "changesData": "ändert Daten",
         "success": "Verbindung erfolgreich hergestellt",
         "failure": "Verbindung fehlgeschlagen",
         "cause": "Ursache:",
         "details": "Details:",
-        "httpStatus": "HTTP-Status: {status}",
         "previewTruncated": "Vorschau gekürzt.",
         "reenterSecrets": "Die Konfiguration wurde geändert. Geben Sie die Secrets erneut ein, um die Verbindung zu testen.",
+        "dataChanging": {
+          "title": "Verbindung wirklich testen?",
+          "description": "Dieser API-Aufruf nutzt die Methode {method}. Der Test sendet die Anfrage wirklich an die Quelle. Dabei können Daten in der Quelle geändert oder gelöscht werden. Das lässt sich nicht rückgängig machen.",
+          "confirm": "Ja, Verbindung wirklich testen"
+        },
         "causes": {
           "INVALID_CONNECTOR": "Die Konfiguration ist ungültig.",
           "SOURCE_ERROR": "Die Quelle ist nicht erreichbar oder hat mit einem Fehler geantwortet.",
@@ -1353,11 +1439,12 @@
         "title": "Datenmodell importieren",
         "to": "in {name}"
       },
-      "versionInfo": {
-        "version": "Version {version}",
-        "noVersion": "Keine Versionsnummer"
-      },
-      "availableInfo": "Diese Datenquelle hat den Status \"Verfügbar\". Um die Datenstruktur zu ändern, setzen Sie den Status zuerst auf \"Entwurf\"."
+      "availableInfo": "Diese Datenquelle hat den Status \"Verfügbar\". Um die Datenstruktur zu ändern, setzen Sie den Status zuerst auf \"Entwurf\".",
+      "defaultTab": "Basisstruktur",
+      "unnamed": "Unbenannt",
+      "usedBy": "{count, plural, =0 {Von keinem API-Aufruf genutzt} one {Genutzt von # API-Aufruf} other {Genutzt von # API-Aufrufen}}",
+      "showDataStructure": "Datenstruktur anzeigen",
+      "defaultHint": "Basisstruktur der Datenquelle"
     },
     "accessManagementTab": {
       "infoBoxes": {
@@ -1402,11 +1489,11 @@
     "title": "Übersicht: Datenstrukturen",
     "subtitle": "Alle Datenstrukturen, die in unserem Mandanten verfügbar sind.",
     "newDatasource": "Datenstruktur erstellen",
-    "newVersion": "Version anlegen",
     "tableHeaders": {
       "name": "Name",
       "description": "Beschreibung",
-      "source": "Quelle",
+      "type": "Typ",
+      "origin": "Herkunft",
       "versionNumber": "Version",
       "status": "Status"
     },
@@ -1425,7 +1512,7 @@
     "tabs": {
       "basicInfo": "Basisinformationen",
       "accessManagement": "Zugriff",
-      "versions": "Versionen"
+      "structureDefinition": "Strukturdefinition"
     },
     "edit": {
       "basicInfo": {
@@ -1458,33 +1545,16 @@
     }
   },
   "datastructureVersions": {
-    "newVersion": "Neue Version",
-    "tabs": {
-      "structure": "Strukturdefinition",
-      "versionInfo": "Versionsinformationen"
-    },
-    "versionInfo": {
-      "title": "Versionsinformationen",
-      "versionNumber": "Versionsnummer",
-      "versionNumberPlaceholder": "Wird beim Speichern des Modells zugewiesen",
-      "description": "Versionsbeschreibung",
-      "source": "Quelle",
-      "builtFrom": "Aufgebaut aus"
-    },
-    "source": {
-      "OWN": "Eigene"
-    },
     "messages": {
-      "createSuccess": "Die Version der Datenstruktur wurde erfolgreich angelegt.",
-      "updateSuccess": "Die Version der Datenstruktur wurde erfolgreich aktualisiert.",
       "duplicateSuccess": "Die Version wurde erfolgreich dupliziert.",
+      "versionsSaved": "Die geänderten Versionen wurden gespeichert.",
       "isAvailableModelHint": "Die Versionsinformationen und die Strukturdefinition können nicht bearbeitet werden, da diese Version bereits den Status 'Verfügbar' hat."
     },
     "errors": {
       "creationError": "Beim Anlegen der Version der Datenstruktur ist ein Fehler aufgetreten.",
       "duplicationError": "Beim Duplizieren der Version der Datenstruktur ist ein Fehler aufgetreten.",
       "deletionError": "Beim Löschen der Version der Datenstruktur ist ein Fehler aufgetreten.",
-      "saveInvalidModel": "Die Version kann nicht gespeichert werden: {reason}",
+      "versionNotSaved": "{version} kann nicht gespeichert werden: {reason}",
       "modelRootMissingError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil ihr gespeichertes Modell keine Wurzelklasse hat. Markieren Sie die Wurzelklasse im Diagramm, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
       "modelMemberUnreachableError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil diese Klassen nicht mit der Wurzelklasse verbunden sind: {names}. Verbinden Sie sie mit der Wurzelklasse oder entfernen Sie sie, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
       "inUseError": "Diese Version wird noch von einer Datenquelle oder einem Datenspeicher verwendet."
@@ -1496,6 +1566,23 @@
     "deleteConfirm": {
       "title": "Version löschen?",
       "description": "Soll diese Version wirklich gelöscht werden? Diese Aktion löscht die Version dauerhaft und kann nicht rückgängig gemacht werden."
+    },
+    "discardConfirm": {
+      "title": "Neue Version verwerfen?",
+      "description": "Die ungespeicherte Version wird entfernt. Das kann nicht rückgängig gemacht werden.",
+      "confirm": "Verwerfen"
+    },
+    "editor": {
+      "newVersionTab": "Neue Version",
+      "newVersionTabNumbered": "Neue Version {number}"
+    },
+    "type": {
+      "STANDARD": "Standard",
+      "ADAPTED": "Adaptiert",
+      "CUSTOM": "Individuell"
+    },
+    "origin": {
+      "INDIVIDUAL": "Individuell"
     }
   },
   "pipelineEditor": {
@@ -1520,7 +1607,8 @@
       "cronTrigger": "Geplanter Trigger",
       "frostStorage": "Sensordaten-Speicher",
       "geoPersistence": "Geodaten-Speicher",
-      "mapping": "Mapping"
+      "mapping": "Mapping",
+      "ngsiLd": "NGSI-LD-Speicher"
     },
     "palette": {
       "title": "Knoten"
@@ -1546,7 +1634,9 @@
       "geoPersistence": "Geodaten-Speicher",
       "geoPersistenceDesc": "Für WFS/WMS API",
       "mapping": "Mapping",
-      "mappingDesc": "Datenstrukturen mappen"
+      "mappingDesc": "Datenstrukturen mappen",
+      "ngsiLd": "NGSI-LD-Speicher",
+      "ngsiLdDesc": "Für NGSI-LD API"
     },
     "controlPanel": {
       "entryPoint": "Pipeline-Einstiegspunkt",
@@ -1585,6 +1675,8 @@
       "apiCallPlaceholder": "API-Aufruf auswählen...",
       "noApiCalls": "Keine API-Aufrufe",
       "apiCallNotFound": "Dieser API-Aufruf existiert nicht in der Datenquelle. Bitte einen anderen API-Aufruf wählen.",
+      "apiCallMissing": "Dieser Knoten hat keinen API-Aufruf. Bitte einen API-Aufruf auswählen.",
+      "dataSourceHasNoApiCalls": "Die Datenquelle hat keine API-Aufrufe. Bitte in der Datenquelle einen API-Aufruf anlegen.",
       "selectDialog": {
         "title": "Datenquelle auswählen",
         "description": "Wählen Sie die Datenquelle, aus der diese Pipeline liest.",
@@ -1679,7 +1771,9 @@
       "outputStatus": "Status Ausgangs-Datenstruktur"
     },
     "entitySelector": {
-      "errorLoading": "Fehler beim Laden der Entitäten"
+      "clearSelection": "Auswahl aufheben",
+      "errorLoading": "Fehler beim Laden der Entitäten",
+      "selectEntity": "Auswählen"
     },
     "validation": {
       "results": "Validierungsergebnisse",
@@ -1702,7 +1796,7 @@
         "cronSourceConnectorUnknown": "Der Quell-Konnektor konnte nicht ermittelt werden; ein CRON-Trigger funktioniert nur mit einer Pull-Quelle (SQL oder HTTP), nicht mit MQTT.",
         "sourceRequiresCron": "{label} braucht einen CRON-Trigger. Bitte einen CRON-Knoten mit dieser Datenquelle verbinden.",
         "apiCallMissing": "{label} hat keinen API-Aufruf. Bitte einen API-Aufruf auswählen.",
-        "apiCallNotFound": "Der API-Aufruf \"{apiCallName}\" von {label} existiert nicht in der Datenquelle. Bitte einen API-Aufruf auswählen.",
+        "apiCallNotFound": "Der API-Aufruf von {label} existiert nicht mehr in der Datenquelle. Bitte einen API-Aufruf auswählen.",
         "sqlSourceNoScheduleDefaultPoll": "Diese SQL-Quelle hat keinen CRON-Knoten und pollt im Standardintervall (alle 5 Minuten). Für einen expliziten Zeitplan bitte einen CRON-Knoten hinzufügen.",
         "frostMappingUnknownStaTarget": "{label} bildet {path} ab — kein gültiger SensorThings-Zielpfad; erlaubt sind die Katalogpfade des Thing-förmigen Zielmodells (z. B. $.name, $.Datastreams[].name, $.Datastreams[].Observations[].result) sowie dessen Match-Schlüssel",
         "frostMappingMissingMatchKeys": "{label} muss die Match-Schlüssel ({entity}) abbilden: {fields} — sie identifizieren die Entität beim Find-or-Create",
@@ -1733,7 +1827,10 @@
         "mappingNotOnPath": "{label} liegt nicht auf dem Datenfluss-Pfad zwischen Datenquelle und Datenspeicher",
         "cronTriggerCapacity": "{label} ist ein zusätzlicher Zeitplan-Trigger an der Datenquelle; der Trigger-Port fasst höchstens einen",
         "edgeFormIncompatible": "{label} kann {form} von {upstreamLabel} nicht verarbeiten; akzeptiert wird: {accepted}",
-        "mappingChainStructureMismatch": "Die Output-Datenstruktur in Mapping-Node {upstreamLabel} und die Input-Datenstruktur in Mapping-Node {label} sind inkompatibel"
+        "mappingChainStructureMismatch": "Die Output-Datenstruktur in Mapping-Node {upstreamLabel} und die Input-Datenstruktur in Mapping-Node {label} sind inkompatibel",
+        "ngsiLdEntityTypeInvalid": "Der Entitätstyp von {label} ist nicht gültig",
+        "ngsiLdEntityTypeCoreTerm": "Der Entitätstyp von {label} ist ein Begriff des NGSI-LD-Core-Kontexts. Wähle einen anderen Namen",
+        "ngsiLdEntityTypeVersionConflict": "Der Entitätstyp \"{entityType}\" verwendet in der Pipeline \"{pipeline}\" eine andere Datenstruktur-Version. Alle Datenspeicher eines Entitätstyps müssen dieselbe Datenstruktur-Version verwenden"
       }
     },
     "toolbar": {
@@ -1755,8 +1852,14 @@
     },
     "dataLoss": {
       "title": "Gespeicherte Daten verwerfen und neu erzeugen?",
-      "description": "Diese Änderung verwirft alle gespeicherten Daten dieses Datensatzes. Die Daten werden beim nächsten Ausführen der Pipeline neu erzeugt. Alle bisher gespeicherten Daten gehen dauerhaft verloren.",
-      "confirm": "Gespeicherte Daten verwerfen"
+      "description": "Die Änderung {count, plural, one {des Datenspeichers} other {der Datenspeicher}} {storages} verwirft alle gespeicherten Daten dieses Datensatzes. Die Daten werden beim nächsten Ausführen der Pipeline neu erzeugt. Alle bisher gespeicherten Daten gehen dauerhaft verloren.",
+      "confirm": "Gespeicherte Daten verwerfen",
+      "ngsiLdTitle": "Entitäten und Subscriptions des alten Typs löschen?",
+      "ngsiLdDescription": "Diese Änderung setzt einen neuen Entitätstyp für {count, plural, one {den NGSI-LD-Datenspeicher} other {die NGSI-LD-Datenspeicher}} {storages}. Die Entitäten und die Subscriptions des alten Typs werden bei der nächsten Freigabe gelöscht. Die Pipeline schreibt danach Entitäten des neuen Typs. Clients müssen neue Subscriptions anlegen.",
+      "ngsiLdConfirm": "Entitäten bei Freigabe löschen",
+      "ngsiLdVersionTitle": "Subscriptions des Entitätstyps löschen?",
+      "ngsiLdVersionDescription": "Diese Änderung setzt eine neue Version der Datenstruktur für {count, plural, one {den NGSI-LD-Datenspeicher} other {die NGSI-LD-Datenspeicher}} {storages}. Der Entitätstyp erhält damit einen neuen @context. Die Subscriptions des Entitätstyps werden bei der nächsten Freigabe gelöscht, weil ihr @context nicht mehr besteht. Clients müssen neue Subscriptions anlegen. Ihre Entitäten bleiben erhalten.",
+      "ngsiLdVersionConfirm": "Subscriptions bei Freigabe löschen"
     },
     "dataSinkNodeRemoval": {
       "title": "Datenspeicher entfernen?",
@@ -1779,6 +1882,8 @@
       "saveSuccess": "Pipeline \"{name}\" erfolgreich gespeichert",
       "datasourceScopeViolation": "\"{name}\" kann nicht gespeichert werden: Eine oder mehrere Datenquellen sind für diesen Datenpool nicht erlaubt.",
       "tableNameConflict": "{names} kann nicht gespeichert werden: Ein Geo-Persistenz-Tabellenname wird bereits von einem anderen Datenspeicher dieses Datensatzes verwendet.",
+      "ngsiLdEntityTypeVersionConflict": "{names} kann nicht gespeichert werden: Ein anderer NGSI-LD-Datenspeicher dieses Datensatzes verwendet den Entitätstyp {entityTypes} mit einer anderen Datenstruktur-Version. Alle Datenspeicher eines Entitätstyps müssen dieselbe Datenstruktur-Version verwenden.",
+      "ngsiLdEntityTypeCoreTerm": "{names} kann nicht gespeichert werden: Der Entitätstyp {entityTypes} ist ein reservierter NGSI-LD-Begriff. Wähle einen anderen Entitätstyp.",
       "dataSinkInUseError": "{names} kann nicht gespeichert werden: Ein Datenspeicher wird noch von mindestens einem Layer verwendet.",
       "unconfirmedDataLossError": "{names} kann nicht gespeichert werden: Die Änderung verwirft gespeicherte Daten.",
       "missingDataStructureUrn": "{names} kann nicht gespeichert werden: Der Geo-Persistenz-Knoten ist nicht valide. Weise ihm seine Datenstruktur neu zu oder lösche ihn und lege ihn neu an.",
@@ -1798,8 +1903,7 @@
     },
     "lines": "{count, plural, one {# Zeile} other {# Zeilen}}",
     "mappingEditor": {
-      "modelUnresolvable": "Das gespeicherte Schema von „{name}“ konnte nicht gelesen werden. Angezeigt wird die Diagrammstruktur — sie kann von der Struktur abweichen, die beim Deployment verwendet wird.",
-      "diagramUnresolvable": "„{name}“ liefert keine abbildbaren Felder: {reason}",
+      "modelUnresolvable": "Das gespeicherte Schema von „{name}“ konnte nicht gelesen werden. Es werden keine Felder angezeigt.",
       "toolbar": {
         "title": "Mapping",
         "status": "{mapped} zugeordnet · {unmapped} nicht zugeordnet",
@@ -1910,18 +2014,22 @@
           "description": "Längengrad + Breitengrad → Point"
         }
       }
+    },
+    "ngsiLdPanel": {
+      "title": "NGSI-LD-Speicher",
+      "dataStructureVersion": "Datenstruktur-Version",
+      "entityType": "Entitätstyp",
+      "entityTypePlaceholder": "z. B. WeatherObserved",
+      "entityTypeInvalid": "Erlaubt sind 1 bis 63 Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe sein.",
+      "entityTypeCoreTerm": "Dieser Name ist ein Begriff des NGSI-LD-Core-Kontexts. Wähle einen anderen Namen.",
+      "shareStorageHint": "Die Pipeline \"{pipeline}\" schreibt diesen Entitätstyp in einen NGSI-LD-Speicher. Diese Pipeline kann in denselben Speicher schreiben. Die Entitäten erhalten dann die Attribute beider Pipelines.",
+      "shareStorage": "In diesen Speicher schreiben",
+      "sharedStorageHint": "Pipeline {pipelines} schreibt ebenfalls in diesen Speicher. Eine Änderung hier gilt für alle diese Pipelines."
     }
   },
   "datastructureEditor": {
-    "modelNamePlaceholder": "Modellname",
-    "closeTabModal": {
-      "title": "Modell wirklich verwerfen?",
-      "description": "Diese Aktion löscht das Modell. Sie kann nicht rückgängig gemacht werden."
-    },
     "import": {
-      "title": "Importieren",
       "file": "Diagramm importieren",
-      "fromPlatform": "aus der Plattform",
       "fromFile": "Aus Datei …",
       "standard": "Standardstruktur",
       "success": "Diagramm erfolgreich importiert",
@@ -1937,15 +2045,14 @@
         "FILE_TOO_LARGE": "Die Datei ist zu groß (maximal 5 MB erlaubt).",
         "INVALID_JSON": "Die Datei enthält kein gültiges JSON.",
         "INVALID_DATASTRUCTURE_DOCUMENT": "Die Datei enthält keine gültige Datenstruktur.",
-        "INVALID_DIAGRAM_SCHEMA": "Die Diagrammdaten in der Datei sind ungültig.",
         "UNREADABLE_MODEL": "Das Modell in der Datei ist nicht lesbar."
       }
     },
     "export": {
-      "title": "Exportieren",
-      "file": "Diagramm exportieren",
       "success": "Diagramm erfolgreich exportiert",
-      "error": "Diagramm konnte nicht exportiert werden. Bitte versuchen Sie es erneut."
+      "error": "Diagramm konnte nicht exportiert werden. Bitte versuchen Sie es erneut.",
+      "menuTitle": "Exportieren",
+      "menuSubtitle": "Version als Datei exportieren"
     },
     "nameValidation": {
       "required": "Geben Sie einen Namen ein.",
@@ -1953,21 +2060,187 @@
       "duplicateElement": "Ein anderes Element im Diagramm hat bereits diesen Namen.",
       "duplicateAttribute": "Ein anderes Attribut dieser Klasse hat bereits diesen Namen.",
       "duplicateEnumValue": "Mehrere Werte haben denselben Namen.",
+      "emptyEnumValue": "Der Wert darf nicht leer sein.",
       "invalidNames": "Mindestens ein Name eines Elements, Attributs oder Enum-Werts ist ungültig oder wird mehrfach verwendet."
+    },
+    "attributeFormat": {
+      "label": "Format",
+      "none": "Kein",
+      "uri": "URI (Verweis auf eine Entität)",
+      "time": "Uhrzeit"
     },
     "rootValidation": {
       "noRoot": "Im Diagramm lässt sich keine Wurzelklasse bestimmen — jede Klasse ist in eine andere eingebettet (zyklische Struktur).",
       "ambiguousRoot": "Das Diagramm hat mehrere mögliche Wurzelklassen ({names}). Markieren Sie die Wurzelklasse in den Klasseneigenschaften oder verbinden Sie die Klassen zu einer Hierarchie.",
-      "misdirected": "Die Beziehung zwischen {name1} und {name2} ist falsch herum gezeichnet."
+      "misdirected": "Die Beziehung zwischen {name1} und {name2} ist falsch herum gezeichnet.",
+      "requiredSelfComposition": "{name} enthält sich selbst als Pflichtteil. Für diese Komposition die Kardinalität 0..1 oder * auswählen.",
+      "duplicateProperty": "{className} hat zwei Eigenschaften mit dem Namen {name}. Für eine ihrer Kompositionen eine andere Rolle eintragen."
     },
     "loadStandard": {
       "loaded": "Die Struktur wurde in das Diagramm geladen.",
-      "renamed": "Der Name „{from}\" war vergeben, die geladene Klasse heißt daher „{to}\".",
-      "unreadable": "Die Struktur ist nicht lesbar: sie enthält „{construct}\", das der Editor nicht kennt.",
       "error": "Die Struktur konnte nicht geladen werden.",
       "empty": "Keine Senke veröffentlicht eine Struktur",
-      "pinned": "Aufgebaut aus:",
-      "emptyStructure": "Die Struktur enthält keine Klassen, es wurde nichts geladen."
+      "renamed": "Der Name „{from}\" war vergeben, die geladene Klasse heißt daher „{to}\".",
+      "unreadable": "Die Struktur ist nicht lesbar: sie enthält „{construct}\", das der Editor nicht kennt.",
+      "emptyStructure": "Die Struktur enthält keine Klassen, es wurde nichts geladen.",
+      "targetGone": "Die Struktur konnte nicht geladen werden, weil die Version nicht mehr geöffnet ist.",
+      "targetReadOnly": "Die Struktur konnte nicht geladen werden, weil die Version gerade nicht geändert werden kann."
+    },
+    "newVersion": {
+      "title": "Neue Version",
+      "startEmpty": "Leer beginnen",
+      "startEmptySubtitle": "Beginnt mit einem leeren Canvas"
+    },
+    "tabActions": "Aktionen für {name}",
+    "tabMenu": {
+      "deleteTitle": "Löschen",
+      "deleteSubtitle": "Version dauerhaft löschen",
+      "discardTitle": "Verwerfen",
+      "discardSubtitle": "Ungespeicherte Version entfernen"
+    },
+    "unsavedTab": "ungespeichert",
+    "versionTabs": "Versionen",
+    "scrollTabsLeft": "Tabs nach links scrollen",
+    "scrollTabsRight": "Tabs nach rechts scrollen",
+    "sidePanel": {
+      "collapseInfo": "Info-Panel einklappen",
+      "expandInfo": "Info-Panel ausklappen",
+      "collapseProperties": "Eigenschaften einklappen",
+      "expandProperties": "Eigenschaften ausklappen"
+    },
+    "versionInfo": {
+      "title": "Versionsinformationen",
+      "datastructure": "Datenstruktur",
+      "version": "Version",
+      "draft": "Entwurf",
+      "description": "Beschreibung",
+      "descriptionPlaceholder": "Wozu dient diese Version?",
+      "status": "Status",
+      "inUse": "In Verwendung",
+      "inUseByReleased": "In Verwendung durch ein freigegebenes Element",
+      "notInUse": "Nicht in Verwendung",
+      "origin": "Herkunft"
+    },
+    "readOnlyNotice": {
+      "inUse": "Diese Version ist in Verwendung und daher schreibgeschützt.",
+      "available": "Diese Version ist verfügbar und daher schreibgeschützt."
+    },
+    "activeSession": {
+      "retry": "Erneut versuchen",
+      "noVersions": {
+        "title": "Noch keine Version",
+        "description": "Eine erste Version erstellen, um die Struktur zu definieren.",
+        "readOnlyDescription": "Diese Datenstruktur hat noch keine Version."
+      }
+    },
+    "emptyCanvas": {
+      "title": "Noch keine Struktur",
+      "description": "Eine Klasse oder Enumeration erstellen, eine Datei importieren oder eine Standardstruktur laden.",
+      "import": "Importieren",
+      "addClass": "Neue Klasse",
+      "addEnumeration": "Neue Enumeration",
+      "readOnlyDescription": "Diese Version enthält noch keine Elemente."
+    },
+    "bottomBar": {
+      "addClass": "Klasse",
+      "addClassHint": "Neue Klasse hinzufügen.",
+      "addEnumeration": "Enumeration",
+      "addEnumerationHint": "Neue Enumeration hinzufügen.",
+      "import": "Importieren",
+      "importHint": "Elemente aus einer Datei oder einer Standardstruktur der Plattform importieren.",
+      "collapse": "Einklappen",
+      "collapseHint": "Blendet die Attribute aller Elemente aus.",
+      "collapseBranches": "Zweige einklappen",
+      "collapseBranchesHint": "Klappt untergeordnete Klassen ein und zeigt ihre Anzahl als +N an."
+    },
+    "node": {
+      "kind": {
+        "class": "Klasse",
+        "rootClass": "Wurzelklasse",
+        "abstractClass": "abstrakte Klasse",
+        "interface": "Interface",
+        "enumeration": "Enumeration"
+      },
+      "collapse": "{name} einklappen",
+      "expand": "{name} ausklappen",
+      "collapseBranch": "Zweig von {name} einklappen",
+      "expandBranch": "Zweig von {name} ausklappen ({count, plural, one {# Element} other {# Elemente}})"
+    },
+    "inspector": {
+      "title": "Eigenschaften",
+      "readOnly": "Schreibgeschützt",
+      "noSelection": "Kein Element ausgewählt",
+      "noSelectionHint": "Element im Canvas auswählen, um es zu bearbeiten.",
+      "readOnlyNotice": "Schreibgeschützt: Diese Version kann nicht geändert werden.",
+      "readOnlyNoticeStandard": "Schreibgeschützt: Standard-Datenstruktur. Änderungen sind über eine Adaption möglich.",
+      "element": {
+        "class": "Klasse",
+        "enumeration": "Enumeration",
+        "name": "Name",
+        "description": "Beschreibung",
+        "rootClass": "Wurzelklasse",
+        "rootClassHint": "Der Einstiegspunkt des Schemas.",
+        "stereotype": "Stereotyp",
+        "noStereotype": "Keiner"
+      },
+      "attributes": {
+        "title": "Attribute · {count}",
+        "name": "Name",
+        "type": "Typ",
+        "multiplicity": "Mult.",
+        "nameOf": "Name von Attribut {number}",
+        "delete": "Attribut löschen",
+        "add": "Attribut hinzufügen",
+        "crs": "CRS",
+        "defaultValue": "Standardwert",
+        "static": "Statisch (unterstrichen)",
+        "move": "Verschieben",
+        "moveOf": "Attribut {number} verschieben",
+        "primaryKeyShort": "PS",
+        "primaryKeyOf": "Attribut {number} ist Primärschlüssel",
+        "legendMultiplicity": "Mult. = Multiplizität",
+        "legendPrimaryKey": "PS = Primärschlüssel (im Knoten als '{id}')"
+      },
+      "values": {
+        "title": "Werte · {count}",
+        "value": "Wert {number}",
+        "delete": "Wert löschen",
+        "add": "Wert hinzufügen"
+      },
+      "relationships": {
+        "title": "Beziehungen · {count}",
+        "none": "Keine Beziehungen."
+      },
+      "relation": {
+        "title": "Beziehung",
+        "type": "Beziehungstyp",
+        "types": {
+          "inheritance": "Vererbung",
+          "composition": "Komposition"
+        },
+        "direction": "Richtung",
+        "specialization": "Spezialisierung",
+        "base": "Basis",
+        "whole": "Ganzes",
+        "part": "Teil",
+        "inheritsFrom": "{source} erbt von {target}.",
+        "contains": "{source} enthält {target}.",
+        "swap": "Richtung tauschen",
+        "swapNotAllowed": "In der anderen Richtung ist diese Beziehung nicht erlaubt.",
+        "inheritanceHint": "Vererbungen haben keine Kardinalitäten oder Rollen. Dafür den Typ Komposition wählen.",
+        "partSection": "Teil · Ziel",
+        "cardinality": "Kardinalität",
+        "role": "Rolle",
+        "optional": "optional",
+        "cardinalityHint": "Ein Teil gehört zu höchstens einem Ganzen.",
+        "roleHint": "Die Rolle ist der Eigenschaftsname im JSON Schema; ohne Rolle gilt der Name des Ziels.",
+        "delete": "Beziehung löschen",
+        "deleted": "Beziehung gelöscht"
+      }
+    },
+    "elementsAndReferences": {
+      "title": "Elemente und Referenzen",
+      "localElements": "Lokale Elemente"
     }
   },
   "datapools": {
@@ -2034,7 +2307,9 @@
           "contact": "Ansprechperson",
           "modifiedAt": "Aktualisiert",
           "status": "Status"
-        }
+        },
+        "search": "Datensätze durchsuchen",
+        "noContact": "Keine"
       }
     },
     "accessManagementTab": {

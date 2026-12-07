@@ -19,6 +19,8 @@ import de.civitascore.configadapter.nifi.flow.NifiFlowBuilder.FlowBuildSpec;
 import de.civitascore.configadapter.nifi.flow.stage.StageRegistry;
 import de.civitascore.configadapter.nifi.flow.stage.sink.FrostSinkAuth;
 import de.civitascore.configadapter.nifi.flow.stage.sink.FrostSinkStage;
+import de.civitascore.configadapter.nifi.flow.stage.sink.NgsiLdSinkSpec;
+import de.civitascore.configadapter.nifi.flow.stage.sink.NgsiLdSinkStage;
 import de.civitascore.configadapter.nifi.flow.stage.sink.PostgisSinkSpec;
 import de.civitascore.configadapter.nifi.flow.stage.sink.PostgisSinkStage;
 import de.civitascore.configadapter.nifi.flow.stage.sink.SinkSpec;
@@ -79,12 +81,23 @@ public final class NifiTestFixtures {
   static final String HTTP_ELEMENT =
       "urn:core:dataset:acme:element:stations:4c3b2a19-8d7e-8f6a-b5c4-d3e2f1a0b9c8:1.0.0";
 
+  /**
+   * Ids of the API calls of {@link #httpSource}; a real id is a UUID that differs from the name.
+   */
+  public static final String STATIONS_API_CALL_ID = "3f6b2c1e-8d4a-4c7b-9e21-5a0f7d3c9b14";
+
+  public static final String READINGS_API_CALL_ID = "b8e14d27-6c3f-4a95-8d02-1e7f4b6a2c58";
+
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
   private static final PlatformSinkConfig DEFAULT_PLATFORM_SINK =
       new PlatformSinkConfig("jdbc:postgresql://db:5432/civitas", "nifi", "db-secret");
 
   private static final String DEFAULT_FROST_BASE_URL = "http://frost:8080/FROST-Server/v1.1";
+
+  static final NgsiLdPlatformConfig DEFAULT_NGSI_LD =
+      new NgsiLdPlatformConfig(
+          "http://civitas-scorpio:9090", "http://portal-backend:8080/v1/contexts");
 
   /**
    * The artifacts map every planner fixture request carries — the callback-free adapter's source of
@@ -169,6 +182,17 @@ public final class NifiTestFixtures {
       PlatformSinkConfig platformSink,
       String frostBaseUrl,
       MqttTruststoreConfig mqttTruststore) {
+    return stageRegistry(
+        resolver, probe, platformSink, frostBaseUrl, mqttTruststore, DEFAULT_NGSI_LD);
+  }
+
+  static StageRegistry stageRegistry(
+      CredentialResolver resolver,
+      SqlSourceProbe probe,
+      PlatformSinkConfig platformSink,
+      String frostBaseUrl,
+      MqttTruststoreConfig mqttTruststore,
+      NgsiLdPlatformConfig ngsiLd) {
     return new StageRegistry(
         List.of(
             new MqttSourceStage(resolver, mqttTruststore),
@@ -176,7 +200,8 @@ public final class NifiTestFixtures {
             new HttpSourceStage(resolver)),
         List.of(
             new PostgisSinkStage(platformSink),
-            new FrostSinkStage(frostBaseUrl, FrostSinkAuth.basicAuth("frost", "secret"))),
+            new FrostSinkStage(frostBaseUrl, FrostSinkAuth.basicAuth("frost", "secret")),
+            new NgsiLdSinkStage(ngsiLd)),
         List.of(new MappingNodeType(new MappingConfigParser(), new RecordPathCompiler())));
   }
 
@@ -225,6 +250,19 @@ public final class NifiTestFixtures {
       MqttTruststoreConfig mqttTruststore) {
     StageRegistry registry =
         stageRegistry(resolver, probe, platformSink, frostBaseUrl, mqttTruststore);
+    return new FlowDeploymentPlanner(new GraphParser(), new NifiFlowBuilder(registry), registry);
+  }
+
+  /** A planner over the default stages, but with the given NGSI-LD platform configuration. */
+  static FlowDeploymentPlanner planner(CredentialResolver resolver, NgsiLdPlatformConfig ngsiLd) {
+    StageRegistry registry =
+        stageRegistry(
+            resolver,
+            SqlSourceProbe.NO_OP,
+            DEFAULT_PLATFORM_SINK,
+            DEFAULT_FROST_BASE_URL,
+            MqttTruststoreConfig.nodeTruststore(),
+            ngsiLd);
     return new FlowDeploymentPlanner(new GraphParser(), new NifiFlowBuilder(registry), registry);
   }
 
@@ -379,16 +417,16 @@ public final class NifiTestFixtures {
   }
 
   /**
-   * A graph from the source through ConvertRecord to the sink. A null {@code apiCallName} leaves
-   * the key out of the source node; a null {@code cronExpression} leaves out the cron node.
+   * A graph from the source through ConvertRecord to the sink. A null {@code apiCallId} leaves the
+   * key out of the source node; a null {@code cronExpression} leaves out the cron node.
    */
   @SuppressWarnings("unchecked")
-  static Map<String, Object> graphWithHttpSource(String apiCallName, String cronExpression)
+  static Map<String, Object> graphWithHttpSource(String apiCallId, String cronExpression)
       throws Exception {
     Map<String, Object> graph = graphWithoutMapping();
     List<Map<String, Object>> nodes = (List<Map<String, Object>>) graph.get("nodes");
-    if (apiCallName != null) {
-      nodes.get(1).put("apiCallName", apiCallName);
+    if (apiCallId != null) {
+      nodes.get(1).put("apiCallId", apiCallId);
     }
     if (cronExpression != null) {
       List<Map<String, Object>> edges = (List<Map<String, Object>>) graph.get("edges");
@@ -421,16 +459,17 @@ public final class NifiTestFixtures {
         "apiCalls",
         MAPPER.readValue(
             """
-            [ { "name": "stations", "method": "GET", "path": "/stations",
+            [ { "id": "%s", "name": "stations", "method": "GET", "path": "/stations",
                 "queryParameters": [ { "name": "limit", "value": "100" } ],
                 "headers": [ { "name": "Accept", "value": "application/json" } ],
                 "pagination": null },
-              { "name": "readings", "method": "GET", "path": "/readings",
+              { "id": "%s", "name": "readings", "method": "GET", "path": "/readings",
                 "queryParameters": [], "headers": [],
                 "pagination": { "type": "PAGE_NUMBER", "pageParameter": "page",
                                 "pageSizeParameter": "size", "pageSize": 50,
                                 "startPage": 1, "endPage": 9 } } ]
-            """,
+            """
+                .formatted(STATIONS_API_CALL_ID, READINGS_API_CALL_ID),
             List.class));
     return source;
   }
@@ -495,6 +534,56 @@ public final class NifiTestFixtures {
     source.handleUnknownProperty("table", "events");
     source.handleUnknownProperty("columns", List.of("*"));
     return source;
+  }
+
+  static final String NGSI_ELEMENT =
+      "urn:core:dataset:acme:element:weather:cf6397e4-7b2e-855b-9b65-162d59762bb2:1.0.0";
+
+  /** A dataset ID; it is a UUID, because it is a folder of the context URL. */
+  static final String NGSI_DATASET = "3f2b8c1e-6a4d-4e2f-9b7a-1c5d8e9f0a12";
+
+  static SinkSpec ngsiLdSink() {
+    Map<String, String> attributeTypes = new LinkedHashMap<>();
+    attributeTypes.put("temperature", "Property");
+    attributeTypes.put("location", "GeoProperty");
+    return new NgsiLdSinkSpec(
+        NGSI_DATASET,
+        "WeatherObserved",
+        NGSI_ELEMENT,
+        "id",
+        attributeTypes,
+        Map.of("temperature", Map.of("type", "number")),
+        List.of("temperature"),
+        Map.of(),
+        null);
+  }
+
+  /** MQTT into the NGSI-LD sink, with the properties its bind half produces. */
+  static FlowBuildSpec mqttToNgsiLd() {
+    Map<String, String> sink = new LinkedHashMap<>();
+    sink.put("Broker URL", "http://civitas-scorpio:9090");
+    sink.put("Dataset ID", NGSI_DATASET);
+    sink.put("Entity Type", "WeatherObserved");
+    sink.put("Entity Id Field", "id");
+    sink.put(
+        "Context URL",
+        "http://civitas-context-backend:8080/"
+            + NGSI_DATASET
+            + "/"
+            + NGSI_ELEMENT
+            + ":WeatherObserved");
+    sink.put("Attribute Types", "{\"temperature\":\"Property\"}");
+    sink.put("Records per Request", "50");
+    return new FlowBuildSpec(
+        "pipeline-ngsi-ld",
+        SourceType.MQTT,
+        Map.of("Broker URI", "tcp://mosquitto:1883", "Topic Filter", "sensors/+/temp"),
+        SinkType.NGSI_LD,
+        sink,
+        List.of(),
+        Map.of(),
+        null,
+        null);
   }
 
   static SinkSpec postgisSink() {

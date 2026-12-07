@@ -10,7 +10,7 @@
 # The cold-start.sh script handles this automatically.
 
 # Pinned: eclipse-temurin:25-jre-alpine (2026-10-29), Alpine 3.24.3. Update digest on base image updates.
-FROM eclipse-temurin:25.0.5_8-jre-alpine-3.24@sha256:e1898fd6a11fc965a994d8ace186fd3585aeb636cf8f05f47a723fcfee0b0918 AS authz-repo-service
+FROM eclipse-temurin:25.0.5.1_2-jre-alpine-3.24@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS authz-repo-service
 
 WORKDIR /app
 
@@ -43,13 +43,13 @@ COPY authz/rego/bundle.tar.gz /bundle.tar.gz
 RUN mkdir /out && \
     tar -xzf /bundle.tar.gz -C /out && \
     chmod -R a+rX /out && \
-    printf '{\n  "authz_repository_url": "http://civitas-authz-repository:8091/api/v1/user-context",\n  "dataset_pool_membership_url": "http://civitas-authz-repository:8091/api/v1/dataset-pool",\n  "authz_cache_duration_seconds": 0\n}\n' > /out/config.json
+    printf '{\n  "authz_repository_url": "http://civitas-authz-repository:8091/api/v1/user-context",\n  "dataset_pool_membership_url": "http://civitas-authz-repository:8091/api/v1/dataset-pool",\n  "datasource_structure_version_url": "http://civitas-authz-repository:8091/api/v1/datasource-structure-version",\n  "structure_version_url": "http://civitas-authz-repository:8091/api/v1/structure-version",\n  "authz_cache_duration_seconds": 0\n}\n' > /out/config.json
 
 
 # Pinned: openpolicyagent/opa:1.21.1-static (the OPA of the cicd image that builds the bundle). Update digest on base image updates.
 # Bumps golang.org/x/crypto to v0.55.0 (CVE-2026-56854) and google.golang.org/grpc
 # to v1.83.2 (CVE-2026-84304, CVE-2026-84445).
-FROM openpolicyagent/opa:1.22.4-static@sha256:12cecac5a174368f7d3f09d3a19d040ebe0c91d576e520335ae7a985a26e39d3 AS opa
+FROM openpolicyagent/opa:1.23.0-static@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d AS opa
 
 COPY --from=fetcher /out/config.json /data/config.json
 COPY --from=fetcher /out/bundle/policy /policies
@@ -60,4 +60,4 @@ COPY --from=fetcher /out/data.json /data/data.json
 HEALTHCHECK --interval=10s --timeout=5s --retries=3 --start-period=5s \
     CMD /opa eval -f pretty true || exit 1
 
-CMD [ "run", "--server", "--addr=0.0.0.0:8181", "--log-level=info", "--log-format=json", "--set=decision_logs.console=true", "/policies", "/helpers", "/providers", "/data" ]
+CMD [ "run", "--server", "--addr=0.0.0.0:8181", "--authorization=basic", "--log-level=info", "--log-format=json", "--set=decision_logs.console=true", "/policies", "/helpers", "/providers", "/data" ]

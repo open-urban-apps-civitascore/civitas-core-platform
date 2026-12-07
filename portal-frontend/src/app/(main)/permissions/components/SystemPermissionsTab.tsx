@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl'
 import { useMemo, useState } from 'react'
 
 import { SearchHeader } from '@/components/search-area/SearchArea'
+import { hasMessage } from '@/i18n/messageKeys'
 import { cn } from '@/lib/utils'
 import { Permission } from '@/types/permissions'
 import { ROLE_CATEGORIES } from '@/types/roles'
@@ -43,7 +44,7 @@ export const SystemPermissionsTab = (props: SystemPermissionsTabProps) => {
 
   const getCategoryLabel = (category: string) => {
     const translationKey = `permissions.systemPermissions.categories.${category}`
-    return t.has(translationKey) ? t(translationKey) : category
+    return hasMessage(t, translationKey) ? t(translationKey) : category
   }
 
   return (

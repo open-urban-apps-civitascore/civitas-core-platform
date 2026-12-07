@@ -4,10 +4,12 @@ import '@xyflow/react/dist/style.css'
 import { JSX, ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
+import type { DatastructureStatusType } from '@/types/datastructures'
 
+import type { VersionInfoSectionProps } from './components/info-panel/VersionInfoSection'
 import { MultiSessionLayout } from './components/layout/MultiSessionLayout'
 import { ReadOnlyProvider } from './hooks/use-read-only'
-import { UseMultiSessionReturn } from './types/session'
+import { ActiveSessionState, type ReadOnlyReason, RemoveTabAction, UseMultiSessionReturn } from './types/session'
 
 interface DatastructureEditorProps {
   className?: string
@@ -15,12 +17,26 @@ interface DatastructureEditorProps {
   isMultiSessionMode?: boolean
   modelSessionManager?: UseMultiSessionReturn
   placeHolder?: JSX.Element
-  toolbarContent?: ReactNode
-  onImportFromDatastructure?: () => void
+  toolbarActions?: ReactNode
+  infoPanelCustomElement?: ReactNode
+  isPropertiesPanelInitiallyCollapsed?: boolean
+  isElementsSectionInitiallyCollapsed?: boolean
   dataStructureName?: string
   versionName?: string | null
+  getVersionName?: (sessionId: string) => string | null
   datastructureId?: string
   canExportDiagram?: boolean
+  versionInfoSectionProps?: VersionInfoSectionProps
+  savedStatus?: DatastructureStatusType
+  activeSessionState?: ActiveSessionState
+  onRetry?: () => void
+  hasBottomBar?: boolean
+  hasEmptyState?: boolean
+  isActiveSessionReadOnly?: boolean
+  // Why the active version is read-only, for the notice in the properties panel.
+  readOnlyReason?: ReadOnlyReason
+  onStartEmptyVersion?: () => void
+  getRemoveAction?: (sessionId: string) => RemoveTabAction | null
 }
 
 export const DatastructureEditor = (props: DatastructureEditorProps) => {
@@ -30,12 +46,25 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
     isMultiSessionMode = true,
     modelSessionManager,
     placeHolder,
-    toolbarContent,
-    onImportFromDatastructure,
+    toolbarActions,
+    infoPanelCustomElement,
+    isPropertiesPanelInitiallyCollapsed,
+    isElementsSectionInitiallyCollapsed,
     dataStructureName,
     versionName,
+    getVersionName,
     datastructureId,
     canExportDiagram,
+    versionInfoSectionProps,
+    savedStatus,
+    activeSessionState,
+    onRetry,
+    hasBottomBar,
+    hasEmptyState,
+    isActiveSessionReadOnly,
+    readOnlyReason,
+    onStartEmptyVersion,
+    getRemoveAction,
   } = props
   return (
     <div data-testid="datastructureEditor" className={cn('flex h-full w-full flex-1 flex-col gap-4', className)}>
@@ -47,11 +76,24 @@ export const DatastructureEditor = (props: DatastructureEditorProps) => {
             isMultiSessionMode={isMultiSessionMode}
             canExportDiagram={canExportDiagram}
             placeHolder={placeHolder}
-            toolbarContent={toolbarContent}
-            onImportFromDatastructure={onImportFromDatastructure}
+            toolbarActions={toolbarActions}
+            infoPanelCustomElement={infoPanelCustomElement}
+            isPropertiesPanelInitiallyCollapsed={isPropertiesPanelInitiallyCollapsed}
+            isElementsSectionInitiallyCollapsed={isElementsSectionInitiallyCollapsed}
             dataStructureName={dataStructureName}
             versionName={versionName}
+            getVersionName={getVersionName}
             datastructureId={datastructureId}
+            versionInfoSectionProps={versionInfoSectionProps}
+            savedStatus={savedStatus}
+            activeSessionState={activeSessionState}
+            onRetry={onRetry}
+            hasBottomBar={hasBottomBar}
+            hasEmptyState={hasEmptyState}
+            isActiveSessionReadOnly={isActiveSessionReadOnly}
+            readOnlyReason={readOnlyReason}
+            onStartEmptyVersion={onStartEmptyVersion}
+            getRemoveAction={getRemoveAction}
           />
         </ReadOnlyProvider>
       </div>

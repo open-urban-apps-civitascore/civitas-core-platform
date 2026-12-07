@@ -16,13 +16,23 @@ export type PageHeaderProps<TabValue extends string> = Pick<HTMLAttributes<HTMLD
   subtitle?: string
   segmentedControlBarProps?: SegmentedControlBarProps<TabValue>
   badgeTitle?: string
+  badgeTooltip?: string
   customElement?: JSX.Element
   tabsSectionProps?: TabSectionProps
 }
 
 export const PageHeader = <TabValue extends string>(props: PageHeaderProps<TabValue>) => {
-  const { title, subtitle, className, style, tabsSectionProps, segmentedControlBarProps, badgeTitle, customElement } =
-    props
+  const {
+    title,
+    subtitle,
+    className,
+    style,
+    tabsSectionProps,
+    segmentedControlBarProps,
+    badgeTitle,
+    badgeTooltip,
+    customElement,
+  } = props
   const isMobile = useIsMobile()
   const titleRef = useRef<HTMLHeadingElement>(null)
   const isTruncated = useIsTruncated(titleRef)
@@ -65,9 +75,14 @@ export const PageHeader = <TabValue extends string>(props: PageHeaderProps<TabVa
                 <TooltipContent variant="secondary">{title}</TooltipContent>
               </Tooltip>
               {badgeTitle && (
-                <Badge data-testid="pageHeaderBadge" variant="outline">
-                  {badgeTitle}
-                </Badge>
+                <Tooltip open={badgeTooltip ? undefined : false}>
+                  <TooltipTrigger asChild>
+                    <Badge data-testid="pageHeaderBadge" variant="outline" tabIndex={badgeTooltip ? 0 : undefined}>
+                      {badgeTitle}
+                    </Badge>
+                  </TooltipTrigger>
+                  <TooltipContent>{badgeTooltip}</TooltipContent>
+                </Tooltip>
               )}
             </div>
           )}

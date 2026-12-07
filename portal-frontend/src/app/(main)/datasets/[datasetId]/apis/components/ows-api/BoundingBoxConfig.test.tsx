@@ -8,7 +8,7 @@ import { API_TYPE_QUERY, OwsApiFormData } from '@/types/namedApis'
 import { BoundingBoxConfig } from './BoundingBoxConfig'
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
 }))
 
 vi.mock('@/hooks/use-mobile', () => ({

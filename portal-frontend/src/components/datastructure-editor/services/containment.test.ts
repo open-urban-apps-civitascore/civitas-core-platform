@@ -4,8 +4,11 @@ import type { DatastructureDiagram } from '../types/diagram'
 import type { DatastructureElement, Relationship } from '../types/elements'
 import {
   classifyStructuralEdge,
+  collectCollapsedBranches,
   collectContainedIds,
   collectParentIds,
+  collectPartsByContainer,
+  findRequiredSelfComposition,
   isManyMultiplicity,
   parseMultiplicity,
   resolveRootElement,
@@ -86,6 +89,189 @@ describe('collectContainedIds', () => {
     ])
     const contained = collectContainedIds(d)
     expect([...contained].sort()).toEqual(['parent', 'part'])
+  })
+})
+
+describe('a class that contains itself', () => {
+  const selfComposition = edge(relationship({ type: 'composition', source: 'folder', target: 'folder' }))
+
+  it('is not embedded by that', () => {
+    expect(collectContainedIds(diagram([selfComposition])).size).toBe(0)
+  })
+
+  it('resolves as the root, also when it is designated', () => {
+    const folder = element('folder', 'Folder')
+    const designated = { ...folder, isRoot: true } as DatastructureElement
+    const fullDiagram = (el: DatastructureElement) =>
+      ({ nodes: [{ id: el.id, data: { element: el } }], edges: [selfComposition] }) as unknown as DatastructureDiagram
+
+    expect(resolveRootElement(fullDiagram(folder))).toEqual({ kind: 'class', root: folder })
+    expect(resolveRootElement(fullDiagram(designated))).toEqual({ kind: 'class', root: designated })
+  })
+})
+
+describe('findRequiredSelfComposition', () => {
+  const folderDiagram = (sourceMultiplicity?: string) =>
+    ({
+      nodes: [{ id: 'folder', data: { element: element('folder', 'Folder') } }],
+      edges: [edge(relationship({ type: 'composition', source: 'folder', target: 'folder', sourceMultiplicity }))],
+    }) as unknown as DatastructureDiagram
+
+  it.each([undefined, '1', '1..*'])('names a class that contains itself as a required part (%s)', multiplicity => {
+    expect(findRequiredSelfComposition(folderDiagram(multiplicity))).toBe('Folder')
+  })
+
+  it.each(['0..1', '*', '0..*'])('accepts a class that contains itself optionally (%s)', multiplicity => {
+    expect(findRequiredSelfComposition(folderDiagram(multiplicity))).toBeNull()
+  })
+
+  it('ignores a required part of another class', () => {
+    const d = diagram([edge(relationship({ type: 'composition', source: 'room', target: 'house' }))])
+
+    expect(findRequiredSelfComposition(d)).toBeNull()
+  })
+})
+
+describe('collectCollapsedBranches', () => {
+  const composition = (part: string, whole: string) =>
+    edge(relationship({ type: 'composition', source: part, target: whole }))
+  const collapsed = (...containerIds: string[]) => new Set(containerIds)
+
+  it('hides the parts on every level below a collapsed container and counts them there', () => {
+    const branches = collectCollapsedBranches(
+      diagram([composition('room', 'house'), composition('door', 'room'), composition('roof', 'house')]),
+      collapsed('house'),
+    )
+
+    expect([...branches.hiddenIds].sort()).toEqual(['door', 'roof', 'room'])
+    expect([...branches.countByContainerId]).toEqual([['house', 3]])
+  })
+
+  it('hides only the branch of the collapsed container', () => {
+    const branches = collectCollapsedBranches(
+      diagram([composition('room', 'house'), composition('door', 'room')]),
+      collapsed('room'),
+    )
+
+    expect([...branches.hiddenIds]).toEqual(['door'])
+    expect([...branches.countByContainerId]).toEqual([['room', 1]])
+  })
+
+  it('counts only at the shown container when a collapsed one is hidden below it', () => {
+    // The inner container comes first.
+    const branches = collectCollapsedBranches(
+      diagram([composition('door', 'room'), composition('room', 'house')]),
+      collapsed('room', 'house'),
+    )
+
+    expect([...branches.countByContainerId]).toEqual([['house', 2]])
+  })
+
+  it('counts a part of two collapsed containers at both', () => {
+    const branches = collectCollapsedBranches(
+      diagram([composition('address', 'person'), composition('address', 'shop')]),
+      collapsed('person', 'shop'),
+    )
+
+    expect(branches.countByContainerId).toEqual(
+      new Map([
+        ['person', 1],
+        ['shop', 1],
+      ]),
+    )
+  })
+
+  it('counts a part that another collapsed container hides at the expanded one and names that container', () => {
+    const branches = collectCollapsedBranches(
+      diagram([composition('address', 'person'), composition('address', 'shop'), composition('street', 'address')]),
+      collapsed('person'),
+    )
+
+    expect([...branches.hiddenIds].sort()).toEqual(['address', 'street'])
+    expect(branches.countByContainerId).toEqual(
+      new Map([
+        ['person', 2],
+        ['shop', 2],
+      ]),
+    )
+    expect([...branches.hidingIdsByContainerId]).toEqual([['shop', ['person']]])
+  })
+
+  it('counts a direct part at the expanded container when a collapsed part of it also contains that part', () => {
+    // The observation contains the sensor and the station, the station also contains the sensor.
+    const branches = collectCollapsedBranches(
+      diagram([
+        composition('sensor', 'observation'),
+        composition('station', 'observation'),
+        composition('sensor', 'station'),
+      ]),
+      collapsed('station'),
+    )
+
+    expect([...branches.hiddenIds]).toEqual(['sensor'])
+    expect(branches.countByContainerId).toEqual(
+      new Map([
+        ['station', 1],
+        ['observation', 1],
+      ]),
+    )
+    expect([...branches.hidingIdsByContainerId]).toEqual([['observation', ['station']]])
+  })
+
+  it('names no hiding container for an expanded container whose parts are all shown', () => {
+    const branches = collectCollapsedBranches(
+      diagram([composition('room', 'house'), composition('door', 'room')]),
+      collapsed('room'),
+    )
+
+    expect(branches.hidingIdsByContainerId.size).toBe(0)
+  })
+
+  it('counts a part reached on two ways once', () => {
+    const branches = collectCollapsedBranches(
+      diagram([composition('a', 'root'), composition('b', 'root'), composition('leaf', 'a'), composition('leaf', 'b')]),
+      collapsed('root'),
+    )
+
+    expect(branches.countByContainerId.get('root')).toBe(3)
+  })
+
+  it('keeps one container of a cycle shown', () => {
+    const branches = collectCollapsedBranches(
+      diagram([composition('a', 'b'), composition('b', 'a')]),
+      collapsed('a', 'b'),
+    )
+
+    expect(branches.hiddenIds.size).toBe(1)
+    expect([...branches.countByContainerId.values()]).toEqual([1])
+  })
+
+  it('ignores relations other than composition and an element that contains itself', () => {
+    const branches = collectCollapsedBranches(
+      diagram([
+        composition('folder', 'folder'),
+        edge(relationship({ type: 'inheritance', source: 'sub', target: 'base' })),
+        edge(relationship({ type: 'association', source: 'order', target: 'item' })),
+      ]),
+      collapsed('folder', 'base', 'order'),
+    )
+
+    expect(branches.hiddenIds.size).toBe(0)
+    expect(branches.countByContainerId.size).toBe(0)
+  })
+})
+
+describe('collectPartsByContainer', () => {
+  it('lists the parts of each container without an element that contains itself', () => {
+    const parts = collectPartsByContainer(
+      diagram([
+        edge(relationship({ type: 'composition', source: 'room', target: 'house' })),
+        edge(relationship({ type: 'composition', source: 'roof', target: 'house' })),
+        edge(relationship({ type: 'composition', source: 'folder', target: 'folder' })),
+      ]),
+    )
+
+    expect(parts).toEqual(new Map([['house', ['room', 'roof']]]))
   })
 })
 

@@ -1,10 +1,12 @@
 import { FileQuestion, LucideProps, SquareMenu, UserCog } from 'lucide-react'
+import type { Messages } from 'next-intl'
 import { ForwardRefExoticComponent, RefAttributes } from 'react'
 
+import type { MessageKeysOf } from '@/i18n/messageKeys'
 import { PERMISSION_NAMES, PermissionName } from '@/types/currentUser'
 
 export interface NavItem {
-  title: string
+  title: MessageKeysOf<Messages['sidebar']>
   url: string
   icon?: ForwardRefExoticComponent<Omit<LucideProps, 'ref'> & RefAttributes<SVGSVGElement>>
   isActive?: boolean
@@ -14,7 +16,7 @@ export interface NavItem {
 }
 
 export interface NavSection {
-  title: string
+  title: MessageKeysOf<Messages['sidebar']>
   items: NavItem[]
 }
 

@@ -23,6 +23,8 @@
 	<modules>
 		<module>nifi-frost-processors</module>
 		<module>nifi-frost-nar</module>
+		<module>nifi-ngsild-processors</module>
+		<module>nifi-ngsild-nar</module>
 		<module>nifi-http-processors</module>
 		<module>nifi-http-nar</module>
 		<module>nifi-jdbc-drivers</module>
@@ -45,21 +47,21 @@
 
 		<!-- The NiFi release of the apache/nifi image that the platform deploys, into which the NARs
 		     are installed. nifi-bom of this release sets the nifi-api version. -->
-		<nifi.version>2.12.0</nifi.version>
+		<nifi.version>2.13.0</nifi.version>
 
 		<jackson.version>2.23.0</jackson.version>
 		<!-- The version of model-forge-runtime: GetHttpApiCall validates a response against a Data
 		     structure as Model Forge validates data against it, so the two must not disagree. -->
 		<networknt.version>1.5.9</networknt.version>
 		<slf4j.version>2.0.20</slf4j.version>
-		<junit.version>5.14.4</junit.version>
-		<mockito.version>5.24.0</mockito.version>
+		<junit.version>5.14.5</junit.version>
+		<mockito.version>5.25.0</mockito.version>
 		<!-- The integration test brings its own FROST server up, so the build needs no endpoint and
 		     no credential of an installation. -->
 		<testcontainers.version>2.0.5</testcontainers.version>
-		<awaitility.version>4.3.0</awaitility.version>
+		<awaitility.version>4.4.0</awaitility.version>
 		<jacoco.version>0.8.16</jacoco.version>
-		<spotless.version>3.11.0</spotless.version>
+		<spotless.version>3.12.0</spotless.version>
 		<nifi-nar-maven-plugin.version>2.4.0</nifi-nar-maven-plugin.version>
 		<cyclonedx-maven-plugin.version>2.9.3</cyclonedx-maven-plugin.version>
 	</properties>
@@ -325,10 +327,11 @@
 			<plugin>
 				<groupId>org.codehaus.mojo</groupId>
 				<artifactId>flatten-maven-plugin</artifactId>
-				<version>1.9.0</version>
+				<version>1.10.1</version>
 				<configuration>
 					<updatePomFile>true</updatePomFile>
 					<flattenMode>resolveCiFriendliesOnly</flattenMode>
+					<outputDirectory>${project.basedir}</outputDirectory>
 				</configuration>
 				<executions>
 					<execution>

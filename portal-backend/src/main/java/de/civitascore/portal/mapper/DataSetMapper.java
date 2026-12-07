@@ -51,6 +51,7 @@ public interface DataSetMapper extends DtoMapper<DataSetInputDTO, DataSetOutputD
   @Mapping(target = "assignments", ignore = true)
   @Mapping(target = "namedApis", ignore = true)
   @Mapping(source = "dataPool.id", target = "datapoolId")
+  @Mapping(target = "datapoolIdPresent", ignore = true)
   @Override
   DataSetInputDTO toInput(DataSet entity);
 
@@ -62,22 +63,13 @@ public interface DataSetMapper extends DtoMapper<DataSetInputDTO, DataSetOutputD
 
   @Mapping(target = "assignments", ignore = true)
   @Mapping(source = "dataPool.id", target = "datapoolId")
+  @Mapping(target = "datapoolIdPresent", ignore = true)
   DataSetMetaInputDTO toMetaInput(DataSet entity);
 
   @Mapping(target = "namedApis", ignore = true)
   @Mapping(target = "datapoolId", ignore = true)
   @Mapping(target = "datapoolIdPresent", ignore = true)
   DataSetInputDTO toUpdateInput(DataSetMetaInputDTO meta);
-
-  // The datapoolId setter marks the field present, so an unconditional copy would turn an omitted
-  // datapoolId into an explicit clear.
-  @AfterMapping
-  default void copyDatapoolIdIfPresent(
-      DataSetMetaInputDTO meta, @MappingTarget DataSetInputDTO input) {
-    if (meta.isDatapoolIdPresent()) {
-      input.setDatapoolId(meta.getDatapoolId());
-    }
-  }
 
   DataSetSummaryDTO toSummary(DataSet entity);
 
@@ -105,7 +97,8 @@ public interface DataSetMapper extends DtoMapper<DataSetInputDTO, DataSetOutputD
   @Mapping(target = "routeId", ignore = true)
   NamedApi toNamedApiEntity(NamedApiInputDTO dto);
 
-  // previewUrl is built by DataSetAssembler since it depends on configuration.
+  // previewUrl and links are built by DataSetAssembler since they depend on configuration.
   @Mapping(target = "previewUrl", ignore = true)
+  @Mapping(target = "links", ignore = true)
   NamedApiOutputDTO toNamedApiOutputDto(NamedApi entity);
 }

@@ -46,7 +46,7 @@ public class DataStructureVersionAssembler
     dto.setInUseByReleased(usage.inUseByReleased());
     dto.setModelUrn(entity.getModelUrn());
     if (entity.getModelUrn() != null) {
-      // Styles (the UML diagram) ride on the bundled view's x-ui-styles keyword.
+      // Styles (the node positions) ride on the bundled view's x-ui-styles keyword.
       modelRegistryGateway
           .fetchModel(entity.getModelUrn())
           .ifPresent(document -> dto.setStyles(document.styles()));

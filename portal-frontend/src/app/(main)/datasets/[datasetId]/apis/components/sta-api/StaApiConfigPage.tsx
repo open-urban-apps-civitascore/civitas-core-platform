@@ -6,6 +6,7 @@ import { useEffect, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 
 import { ContentCard } from '@/components/content-card/ContentCard'
+import type { Tab } from '@/components/segmented-control-bar/SegmentedControlBar'
 import { Form } from '@/components/ui/form'
 import { Dataset } from '@/types/datasets'
 import { API_TYPE_QUERY, DEFAULTS_BY_TYPE, NamedApi, StaApiFormData, StaApiFormSchema } from '@/types/namedApis'
@@ -75,8 +76,8 @@ export const StaApiConfigPage = ({ dataset, existingApi, testId }: StaApiConfigP
   })
 
   const typeLabel = t(`title.${apiType}`)
-  const tabs = [
-    { value: 'basicInfo' as ApiConfigTab, label: 'datasets.overview.completion.apis.config.tabs.basicInfo' },
+  const tabs: Tab<ApiConfigTab>[] = [
+    { value: 'basicInfo', label: 'datasets.overview.completion.apis.config.tabs.basicInfo' },
   ]
   const completedTabs: ApiConfigTab[] = form.formState.isValid ? ['basicInfo'] : []
 

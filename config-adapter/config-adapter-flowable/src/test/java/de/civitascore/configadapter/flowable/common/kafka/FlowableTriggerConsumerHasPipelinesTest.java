@@ -167,6 +167,32 @@ class FlowableTriggerConsumerHasPipelinesTest {
         Arguments.of(null, false));
   }
 
+  @ParameterizedTest(name = "hasNgsiLdSink={1} when datasinks={0}")
+  @MethodSource("ngsiLdSinkCases")
+  void deriveHasNgsiLdSink(Object datasinks, boolean expected) throws Exception {
+    TriggerTestSupport.processTrigger(consumer, triggerWith("datasinks", datasinks));
+
+    assertEquals(expected, capturedVariables().get("hasNgsiLdSink"));
+  }
+
+  static Stream<Arguments> ngsiLdSinkCases() {
+    return Stream.of(
+        Arguments.of(List.of(Map.of("type", "POSTGIS"), Map.of("type", "NGSI_LD")), true),
+        Arguments.of(List.of(Map.of("type", "NGSI_LD_HISTORY")), false),
+        Arguments.of(List.of(Map.of("type", "FROST")), false),
+        Arguments.of(List.of(), false),
+        Arguments.of(null, false));
+  }
+
+  @Test
+  void deriveHasNgsiLdSink_fromAnNgsiLdNamedApiWithoutDatasinks() throws Exception {
+    // The unrelease trigger carries no datasinks, only the named APIs.
+    TriggerTestSupport.processTrigger(
+        consumer, triggerWith("namedApis", List.of(Map.of("slug", "x", "standard", "NGSI_LD"))));
+
+    assertEquals(Boolean.TRUE, capturedVariables().get("hasNgsiLdSink"));
+  }
+
   @ParameterizedTest(name = "hasFrostSink={1} when datasinks={0}")
   @MethodSource("frostSinkCases")
   void deriveHasFrostSink(Object datasinks, boolean expected) throws Exception {
@@ -202,17 +228,28 @@ class FlowableTriggerConsumerHasPipelinesTest {
     assertEquals(expected, capturedVariables().get("hasPendingFrostSink"));
   }
 
+  @ParameterizedTest(name = "hasPendingNgsiLdSink={1} when pendingUnprovisionDatasinks={0}")
+  @MethodSource("ngsiLdSinkCases")
+  void deriveHasPendingNgsiLdSink(Object pendingSinks, boolean expected) throws Exception {
+    TriggerTestSupport.processTrigger(
+        consumer, triggerWith("pendingUnprovisionDatasinks", pendingSinks));
+
+    assertEquals(expected, capturedVariables().get("hasPendingNgsiLdSink"));
+  }
+
   @Test
   void pendingSinksDoNotSetTheActiveSinkFlags() throws Exception {
     TriggerTestSupport.processTrigger(
         consumer,
         triggerWith(
             "pendingUnprovisionDatasinks",
-            List.of(Map.of("type", "FROST"), Map.of("type", "POSTGIS"))));
+            List.of(
+                Map.of("type", "FROST"), Map.of("type", "POSTGIS"), Map.of("type", "NGSI_LD"))));
 
     Map<String, Object> variables = capturedVariables();
     assertEquals(Boolean.FALSE, variables.get("hasGeoSink"));
     assertEquals(Boolean.FALSE, variables.get("hasFrostSink"));
+    assertEquals(Boolean.FALSE, variables.get("hasNgsiLdSink"));
   }
 
   @Test

@@ -188,7 +188,7 @@ class DataSourceScopeFilteringIntegrationTest
       HttpEntity<Void> request = new HttpEntity<>(headers);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(DATASOURCES_ENDPOINT, HttpMethod.GET, request, String.class);
+          send(DATASOURCES_ENDPOINT, HttpMethod.GET, request, String.class);
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
@@ -245,7 +245,7 @@ class DataSourceScopeFilteringIntegrationTest
     HttpEntity<Void> request = new HttpEntity<>(headers);
 
     ResponseEntity<RestPage<DataSourceOutputDTO>> response =
-        restTemplate.exchange(uri, HttpMethod.GET, request, getPageTypeReference());
+        send(uri, HttpMethod.GET, request, getPageTypeReference());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isNotNull();

@@ -24,6 +24,9 @@ vi.mock('@/app/services/api/permissions/clientRequests', () => ({
 vi.mock('@/app/services/api/roles/clientRequests', () => ({
   useGetRoles: vi.fn(),
 }))
+vi.mock('@/hooks/use-platform-features', () => ({
+  usePlatformFeatures: () => ({ isNgsiLdEnabled: true }),
+}))
 vi.mock('./RoleTemplateSelect', () => ({
   RoleTemplateSelect: ({ setRoleTemplate }: { setRoleTemplate: (id: string) => void }) => (
     <button data-testid="role-template-select" onClick={() => setRoleTemplate('template-1')}>
@@ -148,7 +151,7 @@ describe('PermissionsTab', () => {
       mockPermissions([{ id: '1', name: 'USER_READ', category: 'TENANT_ADMINISTRATION', permissionType: 'SYSTEM' }])
       renderTab(ROLE_TYPES.SYSTEM)
 
-      expect(screen.getByText('permissionsTab.categories.TENANT_ADMINISTRATION')).toBeInTheDocument()
+      expect(screen.getByText('TENANT_ADMINISTRATION')).toBeInTheDocument()
     })
   })
 
@@ -160,8 +163,8 @@ describe('PermissionsTab', () => {
       ])
       renderTab(ROLE_TYPES.SYSTEM)
 
-      expect(screen.getByText('permissionsTab.categories.CATEGORY_A')).toBeInTheDocument()
-      expect(screen.getByText('permissionsTab.categories.CATEGORY_B')).toBeInTheDocument()
+      expect(screen.getByText('CATEGORY_A')).toBeInTheDocument()
+      expect(screen.getByText('CATEGORY_B')).toBeInTheDocument()
     })
   })
 

@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useUnsavedChanges } from '@/contexts/unsaved-changes/UnsavedChangesContext'
 import { useIsTruncated } from '@/hooks/use-is-truncated'
+import { hasMessage, type Translator } from '@/i18n/messageKeys'
 import { cn } from '@/lib/utils'
 
 export type Breadcrumb = {
@@ -27,7 +28,6 @@ export type BreadcrumbApiResponse = {
   firstName?: string
   lastName?: string
   title?: string
-  version?: string
 }
 
 const BreadcrumbLinkWithTooltip = ({ href, title, isLast }: { href: string; title: string; isLast: boolean }) => {
@@ -53,39 +53,17 @@ const BreadcrumbLinkWithTooltip = ({ href, title, isLast }: { href: string; titl
 
 const getName = (firstName?: string, lastName?: string) => (firstName && lastName ? `${firstName} ${lastName}` : null)
 
-const isDatastructureVersionBreadcrumb = (segments: string[], index: number) =>
-  segments[0] === 'datastructures' && index === 2
-
 const isNamedApiSlugBreadcrumb = (segments: string[], index: number) => segments[index - 1] === 'apis'
 
 const getBreadcrumbApiHref = (segments: string[], index: number): string | undefined => {
   if (isNamedApiSlugBreadcrumb(segments, index)) return undefined
 
-  const href = `/${segments.slice(0, index + 1).join('/')}`
-
-  if (isDatastructureVersionBreadcrumb(segments, index)) {
-    const [, datastructureId, versionId] = segments
-    return `/datastructures/${datastructureId}/versions/${versionId}`
-  }
-
-  return href
+  return `/${segments.slice(0, index + 1).join('/')}`
 }
 
-const getTitle = (
-  breadcrumb: Breadcrumb,
-  data: BreadcrumbApiResponse | undefined,
-  t: ReturnType<typeof useTranslations>,
-  tCommon: ReturnType<typeof useTranslations>,
-  isDatastructureVersion: boolean,
-) => {
+const getTitle = (breadcrumb: Breadcrumb, data: BreadcrumbApiResponse | undefined, t: Translator<'sidebar'>) => {
   if (!breadcrumb.isDynamic) {
-    return t(breadcrumb.title)
-  }
-
-  if (isDatastructureVersion) {
-    // A version carries no number until its model is stored. The version resource has no name to
-    // fall back on, so the crumb would otherwise show the raw id from the path.
-    return data?.version ? `Version ${data.version}` : tCommon('status.DRAFT')
+    return hasMessage(t, breadcrumb.title) ? t(breadcrumb.title) : breadcrumb.title
   }
 
   return data?.name || getName(data?.firstName, data?.lastName) || data?.title || breadcrumb.title
@@ -117,7 +95,7 @@ export const BreadcrumbNavigation = () => {
   const updatedBreadcrumbs = breadcrumbs
     .map((crumb, index) => {
       const data = results[index]?.data?.data
-      const title = getTitle(crumb, data, t, tCommon, isDatastructureVersionBreadcrumb(segments, index))
+      const title = getTitle(crumb, data, t)
       return { ...crumb, title }
     })
     .filter((crumb, index) => {

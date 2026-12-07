@@ -3,7 +3,8 @@
 # update-portal-dev.sh – FOR DOCKER!
 # ----------------------------------------------------------------------------
 # Rebuild + hot-reload individual application containers (portal-frontend,
-# portal-backend, config-adapter, service-gateway) WITHOUT re-running the full start-portal-dev.sh.
+# portal-backend, config-adapter, service-gateway) and the NiFi NARs WITHOUT
+# re-running the full start-portal-dev.sh.
 #
 # The dev stack runs production builds inside containers (no hot reload), so a
 # source change only shows up after the image is rebuilt AND the container is
@@ -19,15 +20,21 @@
 #                       connection tester.
 #   - service-gateway : the Dockerfile copies a pre-built jar (profile "health"), so we
 #                       build the jar first, then rebuild the image.
+#   - nifi            : builds the FROST, HTTP and NGSI-LD NARs (PutFrostRecord,
+#                       GetHttpApiCall, PutNgsiLdEntity), replaces them in nifi/extensions and
+#                       restarts the NiFi container (recreates it when it mounts
+#                       another directory). The deployed flows stay as they are.
 #
-# In every case the container is recreated with --force-recreate, because a
-# plain `docker compose up -d` keeps the old container when the image tag is
-# unchanged and would silently run the old code.
+# The app containers are recreated with --force-recreate, because a plain
+# `docker compose up -d` keeps the old container when the image tag is unchanged
+# and would silently run the old code. NiFi is restarted instead: the NAR keeps
+# its version, and NiFi does not load a bundle again whose version it has loaded.
 #
 # Usage:
-#   ./update-portal-dev.sh                 # rebuild + reload all four
+#   ./update-portal-dev.sh                 # rebuild + reload everything
 #   ./update-portal-dev.sh -g              # only the service gateway
 #   ./update-portal-dev.sh -f              # only the frontend
+#   ./update-portal-dev.sh -n              # only the NiFi NARs
 #   ./update-portal-dev.sh -b -c           # backend + config-adapter
 #   ./update-portal-dev.sh -b --skip-model-forge   # backend, reuse the cached model-forge
 #   ./update-portal-dev.sh --no-clean      # incremental Maven build (drop 'clean')
@@ -62,6 +69,7 @@ DO_FRONTEND=false
 DO_BACKEND=false
 DO_CONFIG=false
 DO_GATEWAY=false
+DO_NIFI=false
 NO_CLEAN=false
 SKIP_MODEL_FORGE=false
 component_selected=false
@@ -70,15 +78,16 @@ usage() {
     cat <<EOF
 Usage: $(basename "$0") [COMPONENTS] [OPTIONS]
 
-Rebuild and reload selected dev-stack app containers. With no component given,
-all four are rebuilt.
+Rebuild and reload selected dev-stack components. With no component given,
+all of them are rebuilt.
 
 Components:
   -f, --frontend         portal-frontend
   -b, --backend          portal-backend (rebuilds model-forge too)
   -c, --config-adapter   config-adapter and the connection tester
   -g, --service-gateway  service gateway
-  -a, --all              all four (explicit)
+  -n, --nifi             NiFi NARs (FROST, HTTP, NGSI-LD), then restart NiFi
+  -a, --all              all of them (explicit)
 
 Options:
   --skip-model-forge     with --backend, do NOT rebuild model-forge — use when only
@@ -95,7 +104,8 @@ while [ $# -gt 0 ]; do
         -b|--backend)         DO_BACKEND=true;  component_selected=true ;;
         -c|--config-adapter)  DO_CONFIG=true;   component_selected=true ;;
         -g|--service-gateway) DO_GATEWAY=true;  component_selected=true ;;
-        -a|--all)             DO_FRONTEND=true; DO_BACKEND=true; DO_CONFIG=true; DO_GATEWAY=true; component_selected=true ;;
+        -n|--nifi)            DO_NIFI=true;     component_selected=true ;;
+        -a|--all)             DO_FRONTEND=true; DO_BACKEND=true; DO_CONFIG=true; DO_GATEWAY=true; DO_NIFI=true; component_selected=true ;;
         --skip-model-forge)   SKIP_MODEL_FORGE=true ;;
         --no-clean)           NO_CLEAN=true ;;
         -h|--help)            usage; exit 0 ;;
@@ -106,7 +116,7 @@ done
 
 # Default: rebuild everything when no component was named.
 if [ "$component_selected" = "false" ]; then
-    DO_FRONTEND=true; DO_BACKEND=true; DO_CONFIG=true; DO_GATEWAY=true
+    DO_FRONTEND=true; DO_BACKEND=true; DO_CONFIG=true; DO_GATEWAY=true; DO_NIFI=true
 fi
 
 if [ "$NO_CLEAN" = "true" ]; then MVN_CLEAN=""; else MVN_CLEAN="clean"; fi
@@ -182,7 +192,7 @@ wait_healthy() {
 
 echo "======================================================"
 echo "CIVITAS/CORE Platform - Update dev containers"
-echo "  frontend=$DO_FRONTEND  backend=$DO_BACKEND  config-adapter=$DO_CONFIG  service-gateway=$DO_GATEWAY"
+echo "  frontend=$DO_FRONTEND  backend=$DO_BACKEND  config-adapter=$DO_CONFIG  service-gateway=$DO_GATEWAY  nifi=$DO_NIFI"
 [ "$NO_CLEAN" = "true" ] && echo "  (incremental build: no 'clean')"
 echo "======================================================"
 echo
@@ -235,6 +245,38 @@ if [ "$DO_GATEWAY" = "true" ]; then
     echo "  Building service-gateway jar (containerized Maven)..."
     mvn_in_container "$PROJECT_ROOT/service-gateway" $MVN_CLEAN package -DskipTests -DskipITs -q
     rebuild_image_and_recreate service-gateway civitas-service-gateway
+    echo
+fi
+
+# ---- NiFi NARs (mounted into NiFi's autoload directory) --------------------
+# nifi/docker-compose.yml mounts nifi/extensions as nar_extensions. The NARs keep
+# their version from build to build, so NiFi only picks the new ones up on a
+# restart. If the running container mounts another directory (for example from a
+# removed git worktree), it is recreated from this checkout instead; the flows
+# stay, they live in the nifi_conf volume.
+if [ "$DO_NIFI" = "true" ]; then
+    echo "== nifi (FROST, HTTP and NGSI-LD NARs) =="
+    echo "  Building the NiFi NARs (containerized Maven)..."
+    mvn_in_container "$PROJECT_ROOT/nifi-extensions" $MVN_CLEAN package -DskipTests -q
+    for nar in nifi-frost-nar nifi-http-nar nifi-ngsild-nar; do
+        rm -f "$SCRIPT_DIR/nifi/extensions/$nar"-*.nar
+        cp "$PROJECT_ROOT/nifi-extensions/$nar/target/$nar"-*.nar "$SCRIPT_DIR/nifi/extensions/"
+    done
+    echo "  NARs copied to nifi/extensions"
+    if [ "$(docker inspect -f '{{.State.Running}}' civitas-nifi 2>/dev/null)" = "true" ]; then
+        expected="$(cd "$SCRIPT_DIR/nifi/extensions" && pwd -P)"
+        mounted="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/opt/nifi/nifi-current/nar_extensions"}}{{.Source}}{{end}}{{end}}' civitas-nifi)"
+        if [ "$mounted" != "$expected" ]; then
+            echo "  NiFi mounts $mounted, not this checkout; recreating the container..."
+            (cd "$SCRIPT_DIR/nifi" && docker compose up -d --force-recreate nifi >/dev/null)
+        else
+            echo "  Restarting NiFi to load the new NARs..."
+            docker restart civitas-nifi >/dev/null
+        fi
+        wait_healthy civitas-nifi
+    else
+        echo "  NiFi is not running; start-portal-dev.sh loads the NARs on its next start."
+    fi
     echo
 fi
 

@@ -1,0 +1,17 @@
+meta {
+  name: 9d. Context backend: a folder is 404
+  type: http
+  seq: 19
+}
+
+get {
+  url: {{ngsildContextsReadUrl}}/{{ngsildP}}/
+  body: none
+  auth: none
+}
+
+tests {
+  test("Answered 404 (C12)", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+}

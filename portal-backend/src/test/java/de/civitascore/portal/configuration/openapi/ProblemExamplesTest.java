@@ -45,7 +45,7 @@ class ProblemExamplesTest {
         new SagaInFlightException(
             id, PendingSagaType.CREATE, "Cannot write while a saga is in-flight: CREATE"),
         new DataSourceScopeViolationException(List.of(id)),
-        new PipelineClosureValidationException(List.of(id)),
+        new PipelineClosureValidationException(List.of(id), List.of()),
         new RemovalNotConfirmedException(
             id,
             new UnconfirmedRemoval(List.of(), List.of(), List.of()),

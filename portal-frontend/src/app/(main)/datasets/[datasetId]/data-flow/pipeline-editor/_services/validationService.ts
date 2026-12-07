@@ -6,7 +6,10 @@
  *
  */
 
+import type { Messages } from 'next-intl'
+
 import { CONNECTOR_TYPES } from '@/const/connectors'
+import type { MessageKeysOf } from '@/i18n/messageKeys'
 
 import { isFormAccepted, NODE_FLOW_DECLARATIONS, type NodeFlowDeclaration } from '../_config/nodeFlow'
 import type { FrostSinkPort } from '../_constants/frostPorts'
@@ -27,9 +30,17 @@ import {
   isFrostNodeData,
   isGeoPersistenceNodeData,
   isMappingNodeData,
+  isNgsiLdNodeData,
 } from '../_types/nodes'
 import { type Pipeline, PIPELINE_NODE_TYPES, type PipelineNode } from '../_types/pipeline'
 import { normalizeTableName, type TableNameOwners } from './dataSinkNameService'
+import {
+  conflictingNgsiLdUsage,
+  isNgsiLdCoreTerm,
+  isValidNgsiLdEntityType,
+  type NgsiLdEntityTypeUsage,
+  type NgsiLdEntityTypeUsages,
+} from './ngsiLdService'
 
 // ============================================================================
 // NiFi Cron Validation
@@ -102,11 +113,13 @@ export interface PipelineValidationResult {
   warnings: PipelineValidationWarning[]
 }
 
+type PipelineEditorMessageKey = MessageKeysOf<Messages['pipelineEditor']>
+
 interface PipelineValidationIssue<S extends 'error' | 'warning'> {
   id: string
   type: 'node' | 'edge' | 'structure'
   elementId?: string
-  messageKey: string
+  messageKey: PipelineEditorMessageKey
   messageParams?: Record<string, string | number>
   severity: S
 }
@@ -144,8 +157,10 @@ interface ValidationRule {
 export interface PipelineValidationContext {
   /** Table names used outside this pipeline, mapped to the pipeline using them (see dataSinkNameService). */
   tableNameOwners?: TableNameOwners
-  /** API call names of each HTTP data source, by data source id. A missing entry is not checked. */
-  apiCallNamesByDatasourceId?: ReadonlyMap<string, readonly string[]>
+  /** NGSI-LD entity types used outside this pipeline, mapped to their uses (see ngsiLdService). */
+  ngsiLdEntityTypeUsages?: NgsiLdEntityTypeUsages
+  /** API call ids of each HTTP data source, by data source id. A missing entry is not checked. */
+  apiCallIdsByDatasourceId?: ReadonlyMap<string, readonly string[]>
   /** Name of a node as the UI shows it, in the UI language. */
   nodeName?: (node: PipelineNode) => string
 }
@@ -240,7 +255,7 @@ const validateNodeConfiguration: ValidationRule = {
   validate: (pipeline: Pipeline, context: PipelineValidationContext) => {
     const errors: PipelineValidationError[] = []
 
-    const entityNodeTypes = ['dataSource', 'frost', 'cron', 'mapping', 'geoPersistence']
+    const entityNodeTypes = ['dataSource', 'frost', 'cron', 'mapping', 'geoPersistence', 'ngsiLd']
 
     pipeline.nodes.forEach(node => {
       if (entityNodeTypes.includes(node.type) && !node.data.configured) {
@@ -387,6 +402,53 @@ const validateUniqueGeoPersistenceTableNames: ValidationRule = {
   },
 }
 
+const validateNgsiLdSinks: ValidationRule = {
+  id: 'ngsi-ld-sinks',
+  name: 'NGSI-LD Sinks',
+  description: 'NGSI-LD entity types must be valid and use one data structure version per dataset',
+  validate: (pipeline: Pipeline, context: PipelineValidationContext) => {
+    const errors: PipelineValidationError[] = []
+    const usagesElsewhere = context.ngsiLdEntityTypeUsages ?? {}
+    // Entity type → the uses of the nodes already checked in this pipeline
+    const seen: Record<string, NgsiLdEntityTypeUsage[]> = {}
+
+    pipeline.nodes.forEach(node => {
+      if (isNgsiLdNodeData(node.data)) {
+        const { ngsiLdEntityType: entityType } = node.data
+        if (entityType !== '' && !isValidNgsiLdEntityType(entityType)) {
+          errors.push(
+            errorAt(
+              node,
+              isNgsiLdCoreTerm(entityType)
+                ? 'validation.messages.ngsiLdEntityTypeCoreTerm'
+                : 'validation.messages.ngsiLdEntityTypeInvalid',
+              { label: nodeLabel(node, context) },
+            ),
+          )
+        } else if (entityType !== '') {
+          const usages = [...(seen[entityType] ?? []), ...(usagesElsewhere[entityType] ?? [])]
+          const conflict = conflictingNgsiLdUsage(usages, node.data)
+          if (conflict) {
+            errors.push(
+              errorAt(node, 'validation.messages.ngsiLdEntityTypeVersionConflict', {
+                entityType,
+                pipeline: conflict.pipelineName,
+              }),
+            )
+          }
+          const { dataStructureVersionId, dataStructureUrn } = node.data
+          seen[entityType] = [
+            ...(seen[entityType] ?? []),
+            { pipelineName: pipeline.name, dataStructureVersionId, dataStructureUrn },
+          ]
+        }
+      }
+    })
+
+    return { errors, warnings: [] }
+  },
+}
+
 /**
  * Rule: a SQL source with no CRON node still polls on the engine's hidden default (every 5 minutes).
  * That is easy to miss, so warn — the user can add a CRON node for an explicit schedule.
@@ -452,16 +514,16 @@ const validateHttpSourceApiCall: ValidationRule = {
 
     pipeline.nodes.forEach(node => {
       if (!isDataSourceNodeData(node.data)) return
-      const { entityId, apiCallName, entityMetadata } = node.data
+      const { entityId, apiCallId, entityMetadata } = node.data
       if (entityMetadata?.connector !== CONNECTOR_TYPES.HTTP || !entityId) return
       const label = nodeLabel(node, context)
-      if (!apiCallName) {
+      if (!apiCallId) {
         errors.push(errorAt(node, 'validation.messages.apiCallMissing', { label }))
         return
       }
-      const knownNames = context.apiCallNamesByDatasourceId?.get(entityId)
-      if (knownNames && !knownNames.includes(apiCallName)) {
-        errors.push(errorAt(node, 'validation.messages.apiCallNotFound', { label, apiCallName }))
+      const knownIds = context.apiCallIdsByDatasourceId?.get(entityId)
+      if (knownIds && !knownIds.includes(apiCallId)) {
+        errors.push(errorAt(node, 'validation.messages.apiCallNotFound', { label }))
       }
     })
 
@@ -471,7 +533,7 @@ const validateHttpSourceApiCall: ValidationRule = {
 
 const errorAt = (
   node: PipelineNode,
-  messageKey: string,
+  messageKey: PipelineEditorMessageKey,
   messageParams?: Record<string, string | number>,
 ): PipelineValidationError => ({
   id: crypto.randomUUID(),
@@ -482,7 +544,7 @@ const errorAt = (
   severity: 'error',
 })
 
-const structureError = (messageKey: string): PipelineValidationError => ({
+const structureError = (messageKey: PipelineEditorMessageKey): PipelineValidationError => ({
   id: crypto.randomUUID(),
   type: 'structure',
   messageKey,
@@ -1192,6 +1254,7 @@ export const VALIDATION_RULES: ValidationRule[] = [
   validateCronExpression,
   validateOrphanNodes,
   validateUniqueGeoPersistenceTableNames,
+  validateNgsiLdSinks,
   validateFlowShape,
   validateEdgeCompatibility,
   validateMappingChainStructure,

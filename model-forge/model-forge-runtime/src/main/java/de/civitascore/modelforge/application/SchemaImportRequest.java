@@ -27,15 +27,23 @@ import tools.jackson.databind.JsonNode;
  *     revises one particular version rather than the newest. Applies to the DataStructure grouping
  *     only — a member Element records a content history, so its bump always counts from its own
  *     newest version. {@code null} counts from the grouping's newest version.
+ * @param overwriteVersion the stored grouping version the import replaces in place, see
+ *     {@link de.civitascore.modelforge.contract.ImportSchemaCommand#overwriteVersion()}; {@code null}
+ *     adds a version
  */
 public record SchemaImportRequest(
         JsonNode schema, String version, boolean preserveVersion, VersionBump bump,
-        String bumpFromVersion) {
+        String bumpFromVersion, String overwriteVersion) {
 
     public SchemaImportRequest {
         if (bump == null) {
             bump = VersionBump.PATCH;
         }
+    }
+
+    public SchemaImportRequest(JsonNode schema, String version, boolean preserveVersion,
+                               VersionBump bump, String bumpFromVersion) {
+        this(schema, version, preserveVersion, bump, bumpFromVersion, null);
     }
 
     public SchemaImportRequest(JsonNode schema) {

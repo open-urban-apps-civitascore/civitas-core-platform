@@ -1,0 +1,21 @@
+meta {
+  name: 11d. Pipelines: /types of P
+  type: http
+  seq: 34
+}
+
+get {
+  url: {{apisixApiUrl}}/v1/datasets/{{ngsildP}}/ngsi-ld/ngsi-ld/v1/types
+  body: none
+  auth: none
+}
+
+tests {
+  test("/types of P lists the three entity types (AC-49)", function() {
+    expect(res.getStatus()).to.equal(200);
+    const text = JSON.stringify(res.body);
+    for (const type of ['WeatherObserved', 'ParkingSpot', 'EVChargingStation']) {
+      expect(text, type).to.include(type);
+    }
+  });
+}

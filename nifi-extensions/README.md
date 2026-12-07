@@ -9,6 +9,8 @@ that use them; the components themselves know nothing about the adapter.
 | `nifi-frost-nar` | The NiFi archive that carries the FROST code into an installation |
 | `nifi-http-processors` | The code: `GetHttpApiCall`, the request of one API call of an HTTP/REST Data source |
 | `nifi-http-nar` | The NiFi archive that carries the HTTP code into an installation |
+| `nifi-ngsild-processors` | `PutNgsiLdEntity` (writes entities into the NGSI-LD broker; `Observed At Field` gives `observedAt` in UTC on every flat attribute, and the field stays an attribute) |
+| `nifi-ngsild-nar` | The NiFi archive of the NGSI-LD processors |
 | `nifi-jdbc-drivers` | The PostgreSQL JDBC driver for the Pipelines' database connection pools, at `target/drivers/postgresql.jar` |
 
 ## Build
@@ -25,6 +27,8 @@ through Testcontainers. Without a Docker daemon it skips, so `mvn verify` still 
 workstation without one — check the failsafe report when you need to know whether it ran.
 
 Each NAR is at `nifi-<name>-nar/target/nifi-<name>-nar-<version>.nar`.
+
+The NGSI-LD tests need no Docker: `PutNgsiLdEntityTest` runs against a loopback endpoint.
 
 **This tree compiles to Java 21**, while the rest of the repository is on 25. That is the NiFi
 extension API level: every NiFi 2.x release, including the newest, compiles to release 21, and the
@@ -208,8 +212,10 @@ in one batch, which proves the isolation of the groups, not the limit.
 
 ## GetHttpApiCall
 
-A source processor: it takes no input, and each run sends one HTTP GET request for one API call of
-an HTTP/REST Data source, or one request for each page when the API call has a pagination. It runs
+A source processor: it takes no input, and each run sends one HTTP request for one API call of an
+HTTP/REST Data source, or one request for each page when the API call has a pagination. Each request
+of a run, a next-link page and the repeat after a renewed OAuth2 token included, has the method and
+the body of the API call, so a `POST` reaches the API again on every page and every run. It runs
 on the primary node alone, because each node of a cluster would call the API otherwise, and one run
 at a time. The cron schedule of the flow decides when it runs.
 
@@ -248,7 +254,9 @@ No property supports Expression Language.
 ```
 
 The processor checks the rules of the portal backend again, because it builds the request and the
-credentials from them. `method` is `GET` or absent, `path` matches `^/[A-Za-z0-9._~:/-]*$`, a header
+credentials from them. `method` is `GET`, `POST`, `PATCH`, `PUT`, `DELETE` or absent (`GET`). A
+`body` goes only with `POST`, `PATCH` or `PUT`, is sent as given in UTF-8, and a blank one is
+absent; its `Content-Type` is a header of the API call. `path` matches `^/[A-Za-z0-9._~:/-]*$`, a header
 name is a token and not `Authorization`, `Proxy-Authorization` or `Cookie`. A `pagination` is absent,
 null, or of the type `PAGE_NUMBER`, `CURSOR` or `LIMIT_OFFSET`:
 
@@ -270,7 +278,11 @@ descent. The names that a pagination sends differ from each other and from the n
 that go to the same place: a query parameter name from each query parameter name, case-sensitive as HTTP query parameter
 names are, and a header name from each header name, without case. A key of another pagination type
 is ignored. A header must also be one the JDK HTTP client behind the web client service sends:
-not `Connection`, `Content-Length`, `Expect`, `Host` or `Upgrade`, and a value of printable
+not `Connection`, `Content-Length`, `Expect`, `Host` or `Upgrade`. An API call with a body also
+sends none of the framing headers `Keep-Alive`, `Proxy-Connection`, `TE`, `Trailer` and
+`Transfer-Encoding`: next to the client's `Content-Length`, a user-set `Transfer-Encoding` would let
+the body hold a second request. Without a body they stay allowed, so that flows deployed before the
+body existed keep working; the portal backend refuses them in every API call, so a stored one loses them at its next connector change. A header value has printable
 ISO-8859-1 characters, spaces and tabs only. An unknown key fails. A broken rule makes the
 processor invalid, and the explanation names the key path, for example `headers[1].name`, never the
 value.

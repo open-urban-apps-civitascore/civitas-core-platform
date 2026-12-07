@@ -25,8 +25,8 @@ import org.springframework.stereotype.Component;
  * <p>OPA authorizes the endpoint and emits a scope header, but it never sees the request body — and
  * that header is typed to the route's own scope (derived from the first path segment). A body that
  * references a <em>different</em> scope type (e.g. {@code dataSourceIds} on the DATASET-rooted
- * {@code POST /datasets/{id}/pipelines}, or {@code datapoolIds} on the DATASOURCE-rooted {@code
- * /datasources}) is therefore not covered by the header. This authorizer closes that gap.
+ * {@code POST /datasets/{id}/pipelines}) is therefore not covered by the header. This authorizer
+ * closes that gap.
  *
  * <p>Grant rule for a requested set of {@code scopeType} IDs:
  *

@@ -2,10 +2,10 @@ package de.civitascore.portal.messaging.saga;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import de.civitascore.configadapter.model.dataset.DataPipeline;
-import de.civitascore.configadapter.model.dataset.NamedApi;
 import de.civitascore.configadapter.model.saga.SagaType;
 import de.civitascore.portal.model.saga.DataSinkPayload;
 import de.civitascore.portal.model.saga.LayerPayload;
+import de.civitascore.portal.model.saga.NamedApiPayload;
 import de.civitascore.portal.model.saga.StylePayload;
 import java.util.List;
 import java.util.Map;
@@ -20,10 +20,10 @@ import java.util.Objects;
  * of(...)} factories; the canonical constructors enforce that the supplied {@code sagaType} matches
  * the variant and that {@code datasetId} is non-null.
  *
- * <p>The orchestrator provisions FROST project → APISIX routes (one per named API) → Redpanda
- * pipelines on CREATE, runs targeted updates on UPDATE, tears down in reverse order on DELETE, and
- * tears down only the ingest/consumer-access layer (pipeline + route) on UNRELEASE while leaving
- * the data-holding sink intact.
+ * <p>The orchestrator provisions FROST project → APISIX routes (one per named API) → NiFi pipelines
+ * on CREATE, runs targeted updates on UPDATE, tears down in reverse order on DELETE, and tears down
+ * only the ingest/consumer-access layer (pipeline + route) on UNRELEASE while leaving the
+ * data-holding sink intact.
  *
  * <p>{@code datasinks} holds the active Data sinks. CREATE also removes the storage of the {@code
  * pendingUnprovisionDatasinks}; DELETE removes the storage of every Data sink in {@code datasinks},
@@ -60,8 +60,9 @@ public sealed interface SagaTrigger
       List<LayerPayload> layers,
       List<StylePayload> styles,
       List<DataPipeline> dataPipelines,
-      List<NamedApi> namedApis,
-      Map<String, Map<String, Object>> artifacts)
+      List<NamedApiPayload> namedApis,
+      Map<String, Map<String, Object>> artifacts,
+      String releasedNgsiLdSlug)
       implements SagaTrigger {
 
     public DatasetCreate {
@@ -82,8 +83,9 @@ public sealed interface SagaTrigger
         List<LayerPayload> layers,
         List<StylePayload> styles,
         List<DataPipeline> dataPipelines,
-        List<NamedApi> namedApis,
-        Map<String, Map<String, Object>> artifacts) {
+        List<NamedApiPayload> namedApis,
+        Map<String, Map<String, Object>> artifacts,
+        String releasedNgsiLdSlug) {
       return new DatasetCreate(
           SagaType.DATASET_CREATE,
           datasetId,
@@ -96,7 +98,8 @@ public sealed interface SagaTrigger
           styles,
           dataPipelines,
           namedApis,
-          artifacts);
+          artifacts,
+          releasedNgsiLdSlug);
     }
   }
 
@@ -114,7 +117,7 @@ public sealed interface SagaTrigger
       List<LayerPayload> layers,
       List<StylePayload> styles,
       List<DataPipeline> dataPipelines,
-      List<NamedApi> namedApis,
+      List<NamedApiPayload> namedApis,
       Map<String, Map<String, Object>> artifacts)
       implements SagaTrigger {
 
@@ -138,7 +141,7 @@ public sealed interface SagaTrigger
         List<LayerPayload> layers,
         List<StylePayload> styles,
         List<DataPipeline> dataPipelines,
-        List<NamedApi> namedApis,
+        List<NamedApiPayload> namedApis,
         Map<String, Map<String, Object>> artifacts) {
       return new DatasetUpdate(
           SagaType.DATASET_UPDATE,
@@ -165,7 +168,7 @@ public sealed interface SagaTrigger
       Map<String, String> routeIds,
       String serviceId,
       List<String> pipelineIds,
-      List<NamedApi> namedApis)
+      List<NamedApiPayload> namedApis)
       implements SagaTrigger {
 
     public DatasetUnrelease {
@@ -181,7 +184,7 @@ public sealed interface SagaTrigger
         Map<String, String> routeIds,
         String serviceId,
         List<String> pipelineIds,
-        List<NamedApi> namedApis) {
+        List<NamedApiPayload> namedApis) {
       return new DatasetUnrelease(
           SagaType.DATASET_UNRELEASE, datasetId, routeIds, serviceId, pipelineIds, namedApis);
     }
@@ -197,7 +200,7 @@ public sealed interface SagaTrigger
       String serviceId,
       List<String> pipelineIds,
       List<DataSinkPayload> datasinks,
-      List<NamedApi> namedApis)
+      List<NamedApiPayload> namedApis)
       implements SagaTrigger {
 
     public DatasetDelete {
@@ -216,7 +219,7 @@ public sealed interface SagaTrigger
         String serviceId,
         List<String> pipelineIds,
         List<DataSinkPayload> datasinks,
-        List<NamedApi> namedApis) {
+        List<NamedApiPayload> namedApis) {
       return new DatasetDelete(
           SagaType.DATASET_DELETE,
           datasetId,

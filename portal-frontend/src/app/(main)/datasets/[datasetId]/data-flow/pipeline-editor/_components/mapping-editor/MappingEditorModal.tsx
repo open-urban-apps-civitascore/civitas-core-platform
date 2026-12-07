@@ -8,7 +8,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
-import { rootFailureMessage } from '@/components/datastructure-editor/services/rootFailureMessage'
 import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
 import type { ConnectionDragOrigin, PortStatus } from '@/components/node-editor'
 import {
@@ -96,7 +95,6 @@ export const MappingEditorModal = ({
 }: MappingEditorModalProps) => {
   const t = useTranslations('pipelineEditor.mappingEditor')
   const tCommon = useTranslations('common')
-  const tDatastructureEditor = useTranslations('datastructureEditor')
 
   /**
    * Build a translated copy of the registry so PaletteShell renders
@@ -147,10 +145,6 @@ export const MappingEditorModal = ({
   const sourceFields = useMemo(() => flattenTree(sourceTree), [sourceTree])
   const targetFields = useMemo(() => flattenTree(targetTree), [targetTree])
 
-  // The diagram-derived fallback tree is not the artifact the engine reads — the user must know
-  // before drawing mappings against it — and a rootless diagram yields an empty tree whose reason
-  // would otherwise be invisible. The stable role-keyed toast ids absorb re-renders (StrictMode,
-  // refetches) into one visible warning per side, even when both structures share a name.
   useEffect(() => {
     if (!open) return
     for (const [role, resolution] of [
@@ -162,17 +156,8 @@ export const MappingEditorModal = ({
           id: `model-broken-${role}`,
         })
       }
-      if (resolution.diagramFailure) {
-        toast.warning(
-          t('diagramUnresolvable', {
-            name: resolution.tree.name,
-            reason: rootFailureMessage(tDatastructureEditor, resolution.diagramFailure),
-          }),
-          { id: `diagram-unresolvable-${role}` },
-        )
-      }
     }
-  }, [open, sourceResolution, targetResolution, t, tDatastructureEditor])
+  }, [open, sourceResolution, targetResolution, t])
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])

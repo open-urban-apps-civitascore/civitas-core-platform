@@ -144,7 +144,7 @@ class ScopeFilteringIntegrationTest
 
   private RestPage<Map<String, Object>> list(String path, String scopeHeaderValue) {
     ResponseEntity<RestPage<Map<String, Object>>> response =
-        restTemplate.exchange(
+        send(
             path,
             HttpMethod.GET,
             new HttpEntity<>(freshAuthHeadersWithScope(scopeHeaderValue)),
@@ -233,7 +233,7 @@ class ScopeFilteringIntegrationTest
       HttpEntity<Void> request = new HttpEntity<>(headers);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(DATASETS_ENDPOINT, HttpMethod.GET, request, String.class);
+          send(DATASETS_ENDPOINT, HttpMethod.GET, request, String.class);
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
@@ -308,7 +308,7 @@ class ScopeFilteringIntegrationTest
     HttpEntity<Void> request = new HttpEntity<>(headers);
 
     ResponseEntity<RestPage<DataSetOutputDTO>> response =
-        restTemplate.exchange(uri, HttpMethod.GET, request, getPageTypeReference());
+        send(uri, HttpMethod.GET, request, getPageTypeReference());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isNotNull();

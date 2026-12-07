@@ -19,11 +19,8 @@ interface ImportChoiceModalProps {
   onReplace: () => void
 }
 
-/**
- * Asks what an imported file does to a diagram that has classes already: replace them, or add the
- * file's classes beside them. Adding is what loading a standard structure does, so both imports end
- * in the same diagram for the same document.
- */
+// Asks what an imported file does to a diagram that has classes already: replace them, or add the
+// file's classes beside them.
 export const ImportChoiceModal: React.FC<ImportChoiceModalProps> = ({ isOpen, onCancel, onAdd, onReplace }) => {
   const t = useTranslations('datastructureEditor')
   const tActions = useTranslations('common.actions')

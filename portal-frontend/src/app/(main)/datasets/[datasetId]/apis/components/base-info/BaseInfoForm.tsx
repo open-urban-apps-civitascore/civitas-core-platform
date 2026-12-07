@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
 import {
   API_TYPE_QUERY,
   ApiTypeQuery,
+  DEFAULTS_BY_TYPE,
   NAMED_API_DESCRIPTION_MAX_LENGTH,
   namedApiPathPrefix,
   PERSISTENCE_OPTIONS,
@@ -82,7 +83,7 @@ export const BaseInfoForm = (props: BaseInfoFormProps) => {
               <p className="text-sm text-muted-foreground mt-1">{t('baseInfo.persistenceHint')}</p>
             </div>
             <span data-testid="apiPersistenceReadOnly" className={readOnlyValueClass}>
-              {PERSISTENCE_OPTIONS.FROST.label}
+              {DEFAULTS_BY_TYPE[apiType].persistenceLabel}
             </span>
           </div>
         )}

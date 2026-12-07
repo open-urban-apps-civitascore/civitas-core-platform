@@ -37,7 +37,7 @@ class KafkaEventConfigTest {
     properties.getProducer().setCompressionType("lz4");
     properties.getProducer().getProperties().put("compression.type", "snappy");
 
-    // Spring's buildProducerProperties() merges the raw properties map last, so it wins.
+    // Spring's KafkaConfigBuilder merges the raw properties map last, so it wins.
     assertThat(producerConfigOf(properties))
         .containsEntry(ProducerConfig.COMPRESSION_TYPE_CONFIG, "snappy");
   }

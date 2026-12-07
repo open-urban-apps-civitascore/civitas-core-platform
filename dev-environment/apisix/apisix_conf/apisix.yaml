@@ -125,6 +125,11 @@ plugin_configs:
           - "X-Allowed-Scope-Ids"
           - "X-Allowed-Pool-Ids"
 
+      # Copies the body ids OPA needs into x-civitas-request-facts before opa runs (priority 2050),
+      # so OPA can decide on the object a body names (authz/rego/policy/facts_rules.rego). The
+      # plugin's default lists which body fields.
+      civitas-request-facts: {}
+
       # 3. Strip client-supplied scope headers before OPA sets them.
       # APISIX forwards all client headers by default — without this, a
       # malicious client could send X-Allowed-Scope-Ids/X-Allowed-Pool-Ids and

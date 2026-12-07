@@ -1,0 +1,48 @@
+meta {
+  name: Move Dataset out of its Data Pool
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{baseUrl}}/datasets/:id/move
+  body: json
+  auth: inherit
+}
+
+params:path {
+  id: {{dataSetId}}
+}
+
+body:json {
+  {
+    "datapoolId": null
+  }
+}
+
+tests {
+  test("Removed from the pool, or a saga is in flight", function() {
+    const status = res.getStatus();
+    // 200=removed, 409=saga in flight or another request moved the dataset at the same time
+    expect(status === 200 || status === 409).to.be.true;
+    if (status === 200) {
+      expect(res.body.datapool).to.be.null;
+    }
+  });
+}
+
+docs {
+  **Precondition:** `dataSetId` is in the pool `dataPoolId`.
+
+  **Expected Response:** 200 OK, `datapool` is null.
+
+  **Rights (OPA):** `DATASET_UPDATE` on the dataset (plus `DATASET_RELEASE` if it is AVAILABLE), `DATAPOOL_UPDATE` on the current pool, and `DATASET_CREATE` tenant-wide, because a dataset without a pool belongs to the tenant.
+
+  **System Impact:**
+
+  | Layer | Effect |
+  |---|---|
+  | Backend | DataSet `datapool` cleared; pool-inherited access ends at once |
+  | Config Adapter | — |
+  | External System | — |
+}

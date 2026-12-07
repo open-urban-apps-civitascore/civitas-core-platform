@@ -1,0 +1,63 @@
+meta {
+  name: 16a. Verify the delete of P in Scorpio
+  type: http
+  seq: 57
+}
+
+get {
+  url: {{scorpioUrl}}/ngsi-ld/v1/entities/urn:ngsi-ld:WeatherObserved:api-1
+  body: none
+  auth: none
+}
+
+headers {
+  NGSILD-Tenant: {{ngsildP}}
+}
+
+script:pre-request {
+  const axios = require('axios');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const call = async (method, url, data, headers) => {
+    try {
+      const r = await axios({ method, url, data, headers: headers || {} });
+      return { status: r.status, data: r.data, headers: r.headers };
+    } catch (e) {
+      if (e.response) return { status: e.response.status, data: e.response.data, headers: e.response.headers };
+      return { status: 0, data: null, headers: {} };
+    }
+  };
+
+  const scorpio = bru.getEnvVar('scorpioUrl');
+  const P = bru.getVar('ngsildP');
+  // The delete saga ends with the NGSI-LD step; wait until the entities of P are gone.
+  for (let i = 0; i < 100; i++) {
+    const r = await call('get', `${scorpio}/ngsi-ld/v1/entities/urn:ngsi-ld:WeatherObserved:api-1`, null, { 'NGSILD-Tenant': P });
+    if (r.status === 404) break;
+    await sleep(3000);
+  }
+  const subs = await call('get', `${scorpio}/ngsi-ld/v1/subscriptions?limit=1000`, null, { 'NGSILD-Tenant': P });
+  bru.setVar('ngsildSubscriptionsLeft', Array.isArray(subs.data) ? subs.data.length : -1);
+  const w = await call('get', `${scorpio}/ngsi-ld/v1/entities/urn:ngsi-ld:WeatherObserved:api-1`, null,
+    { 'NGSILD-Tenant': bru.getVar('ngsildW') });
+  bru.setVar('ngsildWEntityKept', w.status);
+  const folder = await call('get', `${bru.getEnvVar('ngsildContextsReadUrl')}/${P}/${bru.getVar('ngsildCtxId')}`);
+  bru.setVar('ngsildFolderPAfterDelete', folder.status);
+}
+
+tests {
+  test("Entities of P deleted", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+
+  test("Subscriptions of P deleted", function() {
+    expect(bru.getVar('ngsildSubscriptionsLeft')).to.equal(0);
+  });
+
+  test("The entity of W with the same ID is untouched", function() {
+    expect(bru.getVar('ngsildWEntityKept')).to.equal(200);
+  });
+
+  test("No folder of P on the context backend after the delete", function() {
+    expect(bru.getVar('ngsildFolderPAfterDelete')).to.equal(404);
+  });
+}

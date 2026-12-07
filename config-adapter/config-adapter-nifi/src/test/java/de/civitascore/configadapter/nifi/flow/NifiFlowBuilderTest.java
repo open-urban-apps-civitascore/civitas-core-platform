@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.nifi.flow.NifiFlowBuilder.FlowBuildSpec;
+import de.civitascore.configadapter.nifi.flow.stage.BuildContext;
 import de.civitascore.configadapter.nifi.flow.stage.sink.FrostSinkStage;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttSourceStage;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttTruststoreConfig;
@@ -103,14 +104,15 @@ class NifiFlowBuilderTest {
     JsonNode flow = build(mqttToPostgis(mapping()));
 
     assertEquals("pipeline-abc", flow.get("flowContents").get("name").asText());
-    // 5 processors: ConsumeMQTT -> ConvertRecord -> UpdateRecord(mapping) -> PutDatabaseRecord,
-    // plus the LogMessage error sink that the convert/mapping failure relationships feed
-    assertEquals(5, flow.get("flowContents").get("processors").size());
+    // 6 processors: ConsumeMQTT -> ConvertRecord -> UpdateRecord(mapping) ->
+    // UpdateRecord(projection onto the target fields) -> PutDatabaseRecord, plus the LogMessage
+    // error sink that the convert/mapping failure relationships feed
+    assertEquals(6, flow.get("flowContents").get("processors").size());
     // 3 controller services: reader, writer, dbcp
     assertEquals(3, flow.get("flowContents").get("controllerServices").size());
-    // 7 connections: 3 chaining the happy path + 2 transform-failure edges (ConvertRecord,
-    // UpdateRecord) + 2 sink write-failure edges (PutDatabaseRecord 'failure' + 'retry')
-    assertEquals(7, flow.get("flowContents").get("connections").size());
+    // 9 connections: 4 chaining the happy path + 3 transform-failure edges (ConvertRecord, both
+    // UpdateRecords) + 2 sink write-failure edges (PutDatabaseRecord 'failure' + 'retry')
+    assertEquals(9, flow.get("flowContents").get("connections").size());
   }
 
   @Test
@@ -255,6 +257,37 @@ class NifiFlowBuilderTest {
     update.fieldNames().forEachRemaining(names::add);
     assertEquals(
         Set.of("Record Reader", "Record Writer", "Replacement Value Strategy", "/title"), names);
+  }
+
+  @Test
+  void mappingEndsWithAProjectionOntoTheTargetFields() throws Exception {
+    // UpdateRecord keeps every source field; the projection after it rebuilds the record from the
+    // mapped target fields only, before the record reaches the sink (H-12).
+    JsonNode flow = build(mqttToPostgis(mapping()));
+    JsonNode mapping = null;
+    JsonNode projection = null;
+    for (JsonNode p : flow.get("flowContents").get("processors")) {
+      if (p.path("type").asText().endsWith("UpdateRecord")) {
+        if (p.path("properties").has("/")) {
+          projection = p;
+        } else {
+          mapping = p;
+        }
+      }
+    }
+    assertTrue(mapping != null && projection != null, "mapping and projection UpdateRecords");
+    assertEquals("recordOf('title', /'title')", projection.path("properties").path("/").asText());
+    assertEquals(
+        "record-path-value",
+        projection.path("properties").path("Replacement Value Strategy").asText());
+
+    String projectionId = projection.get("identifier").asText();
+    String sinkId = component(flow, "processors", "PutDatabaseRecord").get("identifier").asText();
+    String logId = component(flow, "processors", "LogMessage").get("identifier").asText();
+    assertTrue(hasConnection(flow, mapping.get("identifier").asText(), projectionId, "success"));
+    assertTrue(hasConnection(flow, projectionId, sinkId, "success"), "projection feeds the sink");
+    assertTrue(hasConnection(flow, projectionId, logId, "failure"), "no silent drop");
+    assertFalse(autoTerminates(projection, "failure"));
   }
 
   @Test
@@ -533,12 +566,13 @@ class NifiFlowBuilderTest {
     List<String> singleIds = updateRecordIds(build(single));
     List<String> chainedIds = updateRecordIds(build(chained));
 
-    assertEquals(1, singleIds.size());
-    assertEquals(2, chainedIds.size());
+    // Each node: its mapping UpdateRecord and its projection UpdateRecord.
+    assertEquals(2, singleIds.size());
+    assertEquals(4, chainedIds.size());
     // The first chain position omits the index, so single-mapping flows already deployed to a
     // live NiFi map back to the same component on redeploy (redeploy idempotency).
-    assertEquals(singleIds.get(0), chainedIds.get(0));
-    assertFalse(chainedIds.get(0).equals(chainedIds.get(1)));
+    assertEquals(singleIds, chainedIds.subList(0, 2));
+    assertEquals(4, Set.copyOf(chainedIds).size());
   }
 
   @Test
@@ -799,9 +833,9 @@ class NifiFlowBuilderTest {
       assertFalse(type.endsWith("ConsumeMQTT"), "no MQTT source in a SQL flow");
       assertFalse(type.endsWith("ConvertRecord"), "SQL source already emits records");
     }
-    // QueryDatabaseTableRecord -> UpdateRecord(mapping) -> PutDatabaseRecord + LogMessage error
-    // sink
-    assertEquals(4, procs.size());
+    // QueryDatabaseTableRecord -> UpdateRecord(mapping) -> UpdateRecord(projection) ->
+    // PutDatabaseRecord + LogMessage error sink
+    assertEquals(5, procs.size());
     // reader, writer, source DBCP, sink DBCP
     assertEquals(4, flow.get("flowContents").get("controllerServices").size());
   }
@@ -862,6 +896,49 @@ class NifiFlowBuilderTest {
     // The web client carries the transport; a FROST sink needs no database connection pool.
     for (JsonNode service : flow.get("flowContents").get("controllerServices")) {
       assertFalse(service.path("type").asText().contains("DBCP"), "no connection pool for FROST");
+    }
+  }
+
+  // ─── NGSI-LD ────────────────────────────────────────────────────────────────
+
+  @Test
+  void ngsiLdSinkSplitsTheRecordsAndWritesThemWithItsWebClient() throws Exception {
+    JsonNode flow = build(NifiTestFixtures.mqttToNgsiLd());
+
+    // ConsumeMQTT + ConvertRecord + LogMessage + SplitJson + PutNgsiLdEntity
+    assertEquals(5, flow.get("flowContents").get("processors").size());
+    JsonNode split = component(flow, "processors", ".SplitJson");
+    JsonNode put = component(flow, "processors", ".PutNgsiLdEntity");
+    JsonNode log = component(flow, "processors", ".LogMessage");
+    String putId = put.get("identifier").asText();
+    assertEquals("$[*]", split.path("properties").path("JsonPath Expression").asText());
+    assertEquals(putId, destinationOf(flow, split.get("identifier").asText(), "split"));
+    assertEquals("de.civitas-core", put.path("bundle").path("group").asText());
+    assertEquals("nifi-ngsild-nar", put.path("bundle").path("artifact").asText());
+    assertEquals(NifiTestFixtures.NGSI_DATASET, put.path("properties").path("Dataset ID").asText());
+    assertEquals("WeatherObserved", put.path("properties").path("Entity Type").asText());
+    JsonNode webClient = component(flow, "controllerServices", ".StandardWebClientServiceProvider");
+    assertEquals("NgsiLdWebClient", webClient.path("name").asText());
+    assertEquals(
+        webClient.get("identifier").asText(),
+        put.path("properties").path("Web Client Service Provider").asText());
+    // A data error goes to the log sink; a transient error loops back and stays in NiFi.
+    for (String relationship : List.of("failure", "retry")) {
+      assertFalse(autoTerminates(put, relationship));
+    }
+    assertTrue(hasConnection(flow, putId, log.get("identifier").asText(), "failure"));
+    assertTrue(hasConnection(flow, putId, putId, "retry"));
+    assertFalse(hasConnection(flow, putId, log.get("identifier").asText(), "retry"));
+  }
+
+  @Test
+  void everyDataSinkLogsADroppedRecordWithTheTextThatTheFailureCheckMatches() throws Exception {
+    for (FlowBuildSpec spec :
+        List.of(mqttToPostgis(mapping()), frostSink(), NifiTestFixtures.mqttToNgsiLd())) {
+      JsonNode log = component(build(spec), "processors", "LogMessage");
+      String message = log.path("properties").path("log-message").asText();
+      assertTrue(
+          message.startsWith(BuildContext.DROPPED_RECORD_MESSAGE + ": "), spec + ": " + message);
     }
   }
 }

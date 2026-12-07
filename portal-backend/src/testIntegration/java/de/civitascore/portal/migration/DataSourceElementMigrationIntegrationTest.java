@@ -73,7 +73,7 @@ class DataSourceElementMigrationIntegrationTest {
       throw new IllegalStateException(e);
     }
 
-    portalFlyway().load().migrate();
+    portalFlyway().target(MigrationVersion.fromVersion("1.2.30")).load().migrate();
   }
 
   @AfterAll

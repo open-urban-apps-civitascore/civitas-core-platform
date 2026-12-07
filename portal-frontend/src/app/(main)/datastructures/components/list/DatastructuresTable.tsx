@@ -23,6 +23,7 @@ import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructuresListData } from '@/types/datastructures'
 import { TableProps } from '@/types/table'
+import { datastructureVersionOriginLabel, getDatastructureVersionHref } from '@/utils/datastructures'
 import { resolveUpdater } from '@/utils/table'
 
 interface DatastructuresTableProps extends TableProps<DatastructuresListData> {
@@ -65,7 +66,9 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
       header: ({ column }) => <SortableTableHeader column={column} title={t('tableHeaders.name')} />,
       cell: ({ row }: CellContext<DatastructuresListData, unknown>) => {
         const href =
-          row.depth === 0 ? `datastructures/${row.original.id}` : `datastructures/${row.parentId}/${row.original.id}`
+          row.depth === 0
+            ? `datastructures/${row.original.id}`
+            : getDatastructureVersionHref(row.parentId as string, row.original.id)
         return (
           <ExpanderCell row={row} className="font-medium">
             <LinkCell
@@ -96,9 +99,25 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
         },
       },
     }),
-    columnHelper.accessor('source', {
-      header: t('tableHeaders.source'),
-      cell: info => (info.getValue() ? tVersion(`source.${info.getValue()}`) : '-'),
+    columnHelper.accessor('type', {
+      header: t('tableHeaders.type'),
+      cell: info => {
+        const type = info.getValue()
+        return type ? tVersion(`type.${type}`) : '-'
+      },
+      meta: {
+        style: {
+          width: '10%',
+          minWidth: '100px',
+        },
+      },
+    }),
+    columnHelper.accessor('origin', {
+      header: t('tableHeaders.origin'),
+      cell: info => {
+        const origin = info.getValue()
+        return origin ? datastructureVersionOriginLabel(origin, tVersion) : '-'
+      },
       meta: {
         style: {
           width: '10%',

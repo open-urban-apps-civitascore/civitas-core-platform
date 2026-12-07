@@ -16,7 +16,7 @@
     <artifactId>spring-boot-starter-parent</artifactId>
     <!-- Tracks `portal-backend`, the only consumer. Model Forge has its own parent
          rather than the mono-repo one, so this has to be raised with it. -->
-    <version>4.1.2</version>
+    <version>4.2.0</version>
     <relativePath/>
   </parent>
 
@@ -120,7 +120,7 @@
       <plugin>
         <groupId>com.diffplug.spotless</groupId>
         <artifactId>spotless-maven-plugin</artifactId>
-        <version>3.11.0</version>
+        <version>3.12.0</version>
         <configuration>
           <java>
             <includes>
@@ -206,7 +206,7 @@
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>flatten-maven-plugin</artifactId>
-        <version>1.9.0</version>
+        <version>1.10.1</version>
         <configuration>
           <updatePomFile>true</updatePomFile>
           <flattenMode>resolveCiFriendliesOnly</flattenMode>

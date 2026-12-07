@@ -46,6 +46,28 @@ export const isTableNameConflictError = (error: unknown) => {
   return problem.detail.includes('tableName') && /already use[sd]/.test(problem.detail)
 }
 
+// The entity type in the message of the backend
+const NGSI_LD_ENTITY_TYPE_IN_DETAIL = /entityType '([A-Za-z][A-Za-z0-9_]*)'/
+
+/**
+ * The entity type when the backend rejects an NGSI-LD Data storage because another Data storage of
+ * the dataset uses this entity type with another data structure version, else null.
+ */
+export const ngsiLdEntityTypeOfVersionConflict = (error: unknown): string | null => {
+  const problem = problemWithStatus(error, 409)
+  if (!problem || !hasErrorType(problem, 'UNIQUE_CONSTRAINT_VIOLATION')) return null
+  if (!problem.detail.includes('data structure version')) return null
+  return NGSI_LD_ENTITY_TYPE_IN_DETAIL.exec(problem.detail)?.[1] ?? null
+}
+
+/** The entity type when the backend refuses a core context term, else null */
+export const ngsiLdCoreTermEntityType = (error: unknown): string | null => {
+  const problem = problemWithStatus(error, 400)
+  if (!problem || !hasErrorType(problem, 'INVALID_INPUT')) return null
+  if (!problem.detail.includes('is a term of the NGSI-LD core context')) return null
+  return NGSI_LD_ENTITY_TYPE_IN_DETAIL.exec(problem.detail)?.[1] ?? null
+}
+
 export const isNotDraftError = (error: unknown) => {
   const problem = problemWithStatus(error, 400)
   return !!problem && hasErrorType(problem, 'DATASET_NOT_EDITABLE')
@@ -107,6 +129,13 @@ export const isSagaInFlightError = (error: unknown) => {
   const problem = problemWithStatus(error, 409)
   return !!problem && hasErrorType(problem, 'SAGA_IN_FLIGHT')
 }
+
+export const isDatasetPoolChangedError = (error: unknown) => {
+  const problem = problemWithStatus(error, 409)
+  return !!problem && hasErrorType(problem, 'DATASET_POOL_CHANGED')
+}
+
+export const isNotFoundError = (error: unknown) => problemWithStatus(error, 404) !== null
 
 export const isResourceInUseError = (error: unknown) => {
   const problem = problemWithStatus(error, 409)

@@ -20,17 +20,16 @@ public class DataSetMetaInputDTO extends BaseDataEntityInputDTO {
   @Schema(description = "Whether this dataset is publicly accessible, defaults to false")
   private Boolean openDataAccess = false;
 
-  @Schema(description = "ID of the datapool this dataset belongs to.")
+  @Schema(
+      description =
+          "On create, the data pool the dataset is created in; null or omitted creates it without a"
+              + " pool. On update, only the dataset's current pool is accepted: change the pool"
+              + " with POST /v1/datasets/{id}/move.")
   private UUID datapoolId;
 
   /**
-   * Whether {@code datapoolId} was present in the request body at all. A plain {@code null} cannot
-   * tell "omitted" from "explicitly cleared", but the two must behave differently: omitting the
-   * field leaves the dataset's pool untouched, while sending {@code null} clears it. Without the
-   * distinction a partial PUT (e.g. a rename) would silently drop the dataset out of its pool.
-   *
-   * <p>Derived from the setter, never from the wire: a client must not be able to claim the field
-   * was present when it was not.
+   * Whether the body contained {@code datapoolId}, so an update can tell "sent" from "omitted".
+   * Derived from the setter, never from the wire.
    */
   @JsonIgnore
   @Schema(hidden = true)

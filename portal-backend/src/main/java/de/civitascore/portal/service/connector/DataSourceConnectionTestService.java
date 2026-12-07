@@ -41,6 +41,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.AuditorAware;
 import org.springframework.security.crypto.encrypt.TextEncryptor;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Tests connector values against their source through a request to the connection test service.
@@ -136,10 +138,24 @@ public class DataSourceConnectionTestService {
     }
   }
 
+  /** Whether the tested values are the stored ones, ignoring API call ids and Data structures. */
   private static boolean unchanged(
       ConnectorConfiguration requested, ConnectorConfiguration stored) {
-    return stored != null
-        && ConnectorJson.toMaskedTree(requested).equals(ConnectorJson.toMaskedTree(stored));
+    return stored != null && testedValues(requested).equals(testedValues(stored));
+  }
+
+  private static ObjectNode testedValues(ConnectorConfiguration connector) {
+    ObjectNode tree = ConnectorJson.toMaskedTree(connector);
+    if (tree.get("apiCalls") instanceof ArrayNode calls) {
+      calls.forEach(call -> {
+        if (call instanceof ObjectNode fields) {
+          fields.remove(
+              List.of(
+                  DataSourceConnectorStore.API_CALL_ID, DataSourceConnectorStore.API_CALL_VERSION));
+        }
+      });
+    }
+    return tree;
   }
 
   /**
@@ -217,7 +233,7 @@ public class DataSourceConnectionTestService {
       String user, String requestId, SavedSource source, ConnectionTestInputDTO input) {
     ConnectorConfiguration connector = input.getConnector();
     String apiCall = blankToNull(input.getApiCall());
-    connectorValidator.requireValid(connector, ConnectorValidator.Stage.RELEASE);
+    requireValidFor(connector, apiCall);
     requireFittingApiCall(connector, apiCall);
     if (source.otherDestinationDenied()) {
       throw new ForbiddenException("DataSource", null, OTHER_DESTINATION_NEEDS_TENANT_READ);
@@ -245,13 +261,61 @@ public class DataSourceConnectionTestService {
     }
   }
 
+  /** Validates as a release does, with the tested API call as the only API call. */
+  private void requireValidFor(ConnectorConfiguration connector, String apiCall) {
+    if (!(connector instanceof HttpConnectorConfiguration http) || apiCall == null) {
+      connectorValidator.requireValid(connector, ConnectorValidator.Stage.RELEASE);
+      return;
+    }
+    int index = indexOfApiCall(http, apiCall);
+    if (index < 0) {
+      // requireFittingApiCall refuses the unknown API call.
+      return;
+    }
+    try {
+      connectorValidator.requireValid(
+          http.withApiCalls(List.of(http.apiCalls().get(index))), ConnectorValidator.Stage.RELEASE);
+    } catch (ConnectorValidationException e) {
+      throw new ConnectorValidationException(
+          e.getViolations().stream().map(violation -> atApiCall(violation, index)).toList());
+    }
+  }
+
+  private static int indexOfApiCall(HttpConnectorConfiguration http, String apiCall) {
+    List<HttpConnectorConfiguration.ApiCall> apiCalls = apiCallsOf(http);
+    for (int i = 0; i < apiCalls.size(); i++) {
+      if (apiCall.equals(apiCalls.get(i).name())) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /** Moves a violation of the only API call to the index of the tested API call. */
+  private static ConnectorViolation atApiCall(ConnectorViolation violation, int index) {
+    String only = ConnectorJson.ROOT + ".apiCalls[0]";
+    String path = violation.path();
+    if (!path.equals(only) && !path.startsWith(only + ".")) {
+      return violation;
+    }
+    return new ConnectorViolation(
+        ConnectorJson.ROOT + ".apiCalls[" + index + "]" + path.substring(only.length()),
+        violation.message());
+  }
+
+  /** A draft may leave out the API calls. */
+  private static List<HttpConnectorConfiguration.ApiCall> apiCallsOf(
+      HttpConnectorConfiguration http) {
+    return http.apiCalls() == null ? List.of() : http.apiCalls();
+  }
+
   /** Only an HTTP connector takes an {@code apiCall}, which must name one of its API calls. */
   private static void requireFittingApiCall(ConnectorConfiguration connector, String apiCall) {
     String violation = null;
     if (connector instanceof HttpConnectorConfiguration http) {
       if (apiCall == null) {
         violation = "'apiCall' is required for an HTTP connector";
-      } else if (http.apiCalls().stream().noneMatch(call -> apiCall.equals(call.name()))) {
+      } else if (apiCallsOf(http).stream().noneMatch(call -> apiCall.equals(call.name()))) {
         violation = "'apiCall' must name one of the API calls of the connector";
       }
     } else if (apiCall != null) {
@@ -298,28 +362,34 @@ public class DataSourceConnectionTestService {
         result.httpStatus());
   }
 
-  /** What the test reads: the table, the first topic, or the path an HTTP call requests. */
+  /**
+   * What the test reads: the table, the first topic, or the method and path an HTTP call requests.
+   */
   static String target(ConnectorConfiguration connector, String apiCall) {
     String target =
         switch (connector) {
           case SqlConnectorConfiguration sql -> sql.table();
           case MqttConnectorConfiguration mqtt ->
               mqtt.topics() == null || mqtt.topics().isEmpty() ? null : mqtt.topics().getFirst();
-          case HttpConnectorConfiguration http -> requestedPath(http, apiCall);
+          case HttpConnectorConfiguration http -> requestedTarget(http, apiCall);
           default -> null;
         };
     return target == null || target.isBlank() ? UNKNOWN : target;
   }
 
-  /** The base URL's path and the path of the named call, without the query. */
-  private static String requestedPath(HttpConnectorConfiguration http, String apiCall) {
+  /** The method, then the base URL's path and the path of the named call, without the query. */
+  private static String requestedTarget(HttpConnectorConfiguration http, String apiCall) {
     if (http.apiCalls() == null || http.baseUrl() == null) {
       return null;
     }
     return http.apiCalls().stream()
         .filter(call -> call.name() != null && call.name().equals(apiCall))
         .findFirst()
-        .map(call -> basePath(http.baseUrl()) + (call.path() == null ? "" : call.path()))
+        .map(call ->
+            call.method()
+                + " "
+                + basePath(http.baseUrl())
+                + (call.path() == null ? "" : call.path()))
         .orElse(null);
   }
 

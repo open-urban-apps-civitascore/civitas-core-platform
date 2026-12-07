@@ -2,28 +2,30 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 
 import { GroupRoleAssignmentTable } from '@/components/access-management/AccessManagementTable'
 import { LoadingSpinner } from '@/components/loading-spinner/LoadingSpinner'
 import { ExitWarningModal } from '@/components/modals/exit-warning-modal/ExitWarningModal'
+import { InfoModal } from '@/components/modals/info-modal/InfoModal'
+import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
 import { PageBackground } from '@/components/page-background/PageBackground'
 import { PageContainer } from '@/components/page-container/PageContainer'
 import PageEditControls from '@/components/page-edit-controls/PageEditControls'
 import { PageHeader } from '@/components/page-header/PageHeader'
 import { Tab } from '@/components/segmented-control-bar/SegmentedControlBar'
 import { Form } from '@/components/ui/form'
-import { usePermissions } from '@/hooks/use-permissions'
+import { useDatastructurePermissions } from '@/hooks/use-datastructure-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
-import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
-import { PERMISSION_NAMES } from '@/types/currentUser'
 import { Datastructure, DatastructureTab } from '@/types/datastructures'
-import { mapDatastructureVersionsApiToListData } from '@/utils/datastructures'
+import { getDatastructureType } from '@/utils/datastructures'
 
+import { useDatastructureVersionActions } from '../../hooks/useDatastructureVersionActions'
 import { useDatastructure } from '../hooks/useDatastructure'
+import { useDatastructureEditor } from '../hooks/useDatastructureEditor'
 import { AccessManagementTab } from './access-management-tab/AccessManagementTab'
 import { BasicInfoTab } from './basic-info-tab/BasicInfoTab'
-import { VersionsTab } from './versions-tab/VersionsTab'
+import { StructureDefinition } from './structure-definition-tab/StructureDefinition'
 
 export const tabs: Tab<DatastructureTab>[] = [
   {
@@ -31,8 +33,8 @@ export const tabs: Tab<DatastructureTab>[] = [
     label: 'datastructures.tabs.basicInfo',
   },
   {
-    value: 'versions',
-    label: 'datastructures.tabs.versions',
+    value: 'structureDefinition',
+    label: 'datastructures.tabs.structureDefinition',
   },
   {
     value: 'accessManagement',
@@ -53,12 +55,14 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
   const pathname = usePathname()
 
   const tCommon = useTranslations('common')
-  const { hasScopedPermission } = usePermissions()
-  const canEdit = hasScopedPermission(
-    PERMISSION_NAMES.DATASTRUCTURE_UPDATE,
-    ASSIGNMENT_SCOPE_TYPES.DATASTRUCTURE,
-    datastructure.id,
-  )
+  const tVersions = useTranslations('datastructureVersions')
+  const { canEdit, canRelease, canDelete } = useDatastructurePermissions(datastructure)
+  const [isRefreshing, startRefreshTransition] = useTransition()
+  const refreshPage = useCallback(() => startRefreshTransition(() => router.refresh()), [router])
+  const versionActions = useDatastructureVersionActions({ refresh: refreshPage })
+  const [isSavingAll, setIsSavingAll] = useState(false)
+  const isSavingAllRef = useRef(false)
+  const isDiscardRequested = Boolean(versionActions.versionToDelete?.deleteLocally)
 
   const [isExitModalOpen, setIsExitModalOpen] = useState(false)
   const [isReadOnly, setIsReadOnly] = useState(searchParams.get('mode') !== 'edit' || !canEdit)
@@ -87,20 +91,36 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     areAssignmentsDirty,
     completedTabs,
     form: datastructureForm,
-    isConfirmButtonDisabled,
-    isLoading,
+    hasFormErrors,
+    isLoading: isUpdatingDatastructure,
     resetToInitialState,
     saveDatastructure,
     selectedTab,
     setSelectedTab,
   } = useDatastructure({ datastructure, assignedGroups, initialAssignments })
 
-  const hasUnsavedChanges = datastructureForm.formState.isDirty || areAssignmentsDirty
+  const editor = useDatastructureEditor({
+    datastructure,
+    isEnabled: selectedTab === 'structureDefinition',
+    isPageReadOnly: isReadOnly,
+    canRelease,
+    isSaveLocked: isSavingAll || isRefreshing || versionActions.isDeleting,
+  })
+
+  const typeLabel = tVersions(`type.${getDatastructureType(datastructure)}`)
+
+  const hasDatastructureChanges = datastructureForm.formState.isDirty || areAssignmentsDirty
+  const hasUnsavedChanges = hasDatastructureChanges || editor.hasUnsavedVersions
+  const isLoading =
+    isUpdatingDatastructure || isSavingAll || editor.isSavingVersions || isRefreshing || versionActions.isDeleting
+  const isConfirmButtonDisabled = !hasUnsavedChanges || hasFormErrors || isLoading
 
   const exitEditMode = () => {
     resetToInitialState()
+    editor.resetAllVersions()
     setAssignedGroups(initialAssignments)
-    updateMode(false)
+    // The save stays locked until the navigation has finished.
+    startRefreshTransition(() => updateMode(false))
   }
 
   const handleDiscardAndExit = () => {
@@ -108,43 +128,62 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     setIsExitModalOpen(false)
   }
 
-  const handleSave = async (shouldRefresh = true): Promise<boolean> => {
-    const isSaved = await saveDatastructure(shouldRefresh)
-    if (isSaved) {
-      setAssignedGroups(prev => prev.filter(g => g.assignedRoles.length > 0))
+  // afterSave runs while the save is still locked.
+  const saveAll = async (afterSave: (isSaved: boolean, hasSentRequest: boolean) => void): Promise<boolean> => {
+    if (isSavingAllRef.current || !editor.validateVersions()) return false
+    isSavingAllRef.current = true
+    setIsSavingAll(true)
+    try {
+      const isDatastructureSaved = hasDatastructureChanges ? await saveDatastructure(false) : true
+      if (hasDatastructureChanges && isDatastructureSaved) {
+        setAssignedGroups(prev => prev.filter(g => g.assignedRoles.length > 0))
+      }
+      const versions = await editor.saveAllVersions()
+      const isSaved = isDatastructureSaved && versions.isSaved
+      afterSave(isSaved, hasDatastructureChanges || versions.hasSentRequest)
+      return isSaved
+    } finally {
+      isSavingAllRef.current = false
+      setIsSavingAll(false)
     }
-    return isSaved
   }
 
-  const handleSaveAndExit = async (): Promise<boolean> => {
-    const isSaved = await handleSave()
-    if (isSaved) {
-      setIsExitModalOpen(false)
-      updateMode(false)
-    }
-    return isSaved
-  }
+  // Before a navigation (shouldRefresh false) only a failed save refreshes.
+  const handleSave = (shouldRefresh = true) =>
+    saveAll((isSaved, hasSentRequest) => {
+      if (hasSentRequest && (shouldRefresh || !isSaved)) refreshPage()
+    })
+
+  const handleSaveAndExit = () =>
+    saveAll((isSaved, hasSentRequest) => {
+      if (isSaved) {
+        setIsExitModalOpen(false)
+        startRefreshTransition(() => updateMode(false))
+      } else if (hasSentRequest) {
+        refreshPage()
+      }
+    })
 
   const handleExit = () => {
-    if (datastructureForm.formState.isDirty || areAssignmentsDirty) setIsExitModalOpen(true)
+    if (hasUnsavedChanges) setIsExitModalOpen(true)
     else exitEditMode()
   }
 
-  // shouldRefresh === false when navigating away. The router refresh is done by the
-  // UnsavedChangesProvider after the push (a refresh before the push would cancel the navigation).
   useRegisterUnsavedChanges(hasUnsavedChanges, () => handleSave(false), true)
 
   const renderTabContent = () => {
     switch (selectedTab) {
       case 'basicInfo':
         return <BasicInfoTab form={datastructureForm} isReadOnly={isReadOnly} />
-      case 'versions':
+      case 'structureDefinition':
         return (
-          <VersionsTab
-            datastructureId={datastructure.id}
-            versions={mapDatastructureVersionsApiToListData(datastructure.dataStructureVersions)}
-            rowCount={datastructure.dataStructureVersions.length}
-            isReadOnly={isReadOnly}
+          <StructureDefinition
+            editor={editor}
+            datastructure={datastructure}
+            isPageReadOnly={isReadOnly}
+            canDelete={canDelete}
+            canRelease={canRelease}
+            versionActions={versionActions}
           />
         )
       case 'accessManagement':
@@ -164,10 +203,12 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
     <PageContainer testId="datastructureOverviewPage" headerType="withSubTabsOrSubtitle" className="overflow-hidden">
       <PageHeader
         title={datastructure.name}
+        badgeTitle={typeLabel}
         segmentedControlBarProps={{
           tabs,
           selectedTab: selectedTab,
           onTabChange: setSelectedTab,
+          disabledTabs: isLoading ? tabs.map(tab => tab.value).filter(tab => tab !== selectedTab) : [],
           completedTabs,
           tabsWithNoCompletionStatus: ['accessManagement'],
           hasCompletionStatus: true,
@@ -194,8 +235,13 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
             data-testid="datastructureEditForm"
             aria-label={`${tCommon('form')} ${t('edit.basicInfo.title')}`}
             onSubmit={e => e.preventDefault()}
+            className="h-full"
           >
-            {isLoading ? <LoadingSpinner className="h-[300px]" /> : renderTabContent()}
+            {isLoading && selectedTab !== 'structureDefinition' ? (
+              <LoadingSpinner className="h-[300px]" />
+            ) : (
+              renderTabContent()
+            )}
           </form>
         </Form>
       </PageBackground>
@@ -206,6 +252,21 @@ export const DatastructureOverview = (props: DatastructureOverviewProps) => {
         onOpenChange={setIsExitModalOpen}
         onDiscard={handleDiscardAndExit}
         onConfirm={handleSaveAndExit}
+      />
+      <InfoModal
+        open={versionActions.isInUseInfoOpen}
+        title={tVersions('infoModal.title')}
+        description={tVersions('infoModal.description')}
+        onClose={versionActions.closeInUseInfo}
+      />
+      <WarningModal
+        open={!!versionActions.versionToDelete}
+        title={tVersions(isDiscardRequested ? 'discardConfirm.title' : 'deleteConfirm.title')}
+        description={tVersions(isDiscardRequested ? 'discardConfirm.description' : 'deleteConfirm.description')}
+        onDiscard={versionActions.cancelDeletion}
+        confirmButtonTitle={isDiscardRequested ? tVersions('discardConfirm.confirm') : tCommon('actions.delete')}
+        onConfirm={versionActions.deleteVersion}
+        isLoading={versionActions.isDeleting}
       />
     </PageContainer>
   )

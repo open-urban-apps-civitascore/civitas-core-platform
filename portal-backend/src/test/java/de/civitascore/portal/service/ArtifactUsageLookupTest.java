@@ -576,7 +576,7 @@ class ArtifactUsageLookupTest {
               })
           .hasMessage(
               "Cannot unrelease DataStructure because it is referenced by a Data sink of a"
-                  + " released Dataset.");
+                  + " released Dataset or with provisioned storage.");
     }
   }
 

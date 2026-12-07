@@ -52,6 +52,7 @@ describe('node flow declarations mirror the adapter stages', () => {
       mapping: 'transform',
       frost: 'sink',
       geoPersistence: 'sink',
+      ngsiLd: 'sink',
     })
   })
 
@@ -118,6 +119,15 @@ describe('node flow declarations mirror the adapter stages', () => {
     it('always consumes records, independent of a mapping upstream', () => {
       expect(decl.acceptedInputs({ mappedUpstream: false })).toEqual(['RECORDS'])
       expect(decl.acceptedInputs({ mappedUpstream: true })).toEqual(['RECORDS'])
+    })
+  })
+
+  describe('ngsiLd sink', () => {
+    const decl = NODE_FLOW_DECLARATIONS[PIPELINE_NODE_TYPES.NgsiLd]
+    if (decl.role !== 'sink') throw new Error('ngsiLd must declare the sink role')
+
+    it('consumes records', () => {
+      expect(decl.acceptedInputs({ mappedUpstream: false })).toEqual(['RECORDS'])
     })
   })
 })

@@ -25,4 +25,5 @@ export type RoleWithPermissions = {
   update: boolean
   delete: boolean
   release: boolean
+  manage: boolean
 }

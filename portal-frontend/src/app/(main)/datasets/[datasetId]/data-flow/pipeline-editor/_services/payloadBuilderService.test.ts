@@ -16,10 +16,12 @@ import {
   buildPipelinePayload,
   createDataSinkSnapshot,
   createMappingSnapshot,
+  dataSinkChangeKind,
+  DataSinkDocumentValidationError,
   type DataSinkSnapshot,
   getRemovedMappingUrns,
   hasMappingChanged,
-  isDestructiveDataSinkChange,
+  isDataSinkSavedInSnapshots,
   MappingDocumentValidationError,
   MissingDataStructureUrnError,
   PipelineModelValidationError,
@@ -158,10 +160,10 @@ describe('buildDataSinkPayloads — PostGIS configuration', () => {
     expect(() => buildDataSinkPayloads(p)).toThrow(MissingDataStructureUrnError)
   })
 
-  it('flags a version change on a saved sink without mapping as destructive', () => {
+  it('classifies a version change on a saved sink without mapping as a table rebuild', () => {
     const snapshot = createDataSinkSnapshot(pipeline([postgisNodeWithUrn(NODE_URN)], []))
     const [{ payload }] = buildDataSinkPayloads(pipeline([postgisNodeWithUrn(OTHER_NODE_URN)], []))
-    expect(isDestructiveDataSinkChange('postgis-1', payload, snapshot)).toBe(true)
+    expect(dataSinkChangeKind('postgis-1', payload, snapshot)).toBe('table')
   })
 })
 
@@ -275,24 +277,31 @@ describe('buildPipelinePayload — clean CORE Pipeline document', () => {
     expect(model.nodes.find(n => n.id === 'sink-1')).not.toHaveProperty('sinkRef')
   })
 
-  it('emits the API call name of an HTTP source', () => {
+  it('emits the API call id of an HTTP source', () => {
     const source = sourceNode(DS_URN)
     const httpSource: FixtureNode = {
       ...source,
-      data: { ...source.data, apiCallName: 'Weather', entityMetadata: { connector: 'HTTP' } },
+      data: {
+        ...source.data,
+        apiCallId: '5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa',
+        entityMetadata: { connector: 'HTTP' },
+      },
     }
     const { model } = buildPipelinePayload(pipeline([httpSource], []))
-    expect(model.nodes.find(n => n.id === 'src-1')).toMatchObject({ kind: 'source', apiCallName: 'Weather' })
+    expect(model.nodes.find(n => n.id === 'src-1')).toMatchObject({
+      kind: 'source',
+      apiCallId: '5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa',
+    })
   })
 
-  it('omits a stale API call name on a non-HTTP source', () => {
+  it('omits a stale API call id on a non-HTTP source', () => {
     const source = sourceNode(DS_URN)
     const sqlSource: FixtureNode = {
       ...source,
-      data: { ...source.data, apiCallName: 'Weather', entityMetadata: { connector: 'SQL' } },
+      data: { ...source.data, apiCallId: '5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa', entityMetadata: { connector: 'SQL' } },
     }
     const { model } = buildPipelinePayload(pipeline([sqlSource], []))
-    expect(model.nodes.find(n => n.id === 'src-1')).not.toHaveProperty('apiCallName')
+    expect(model.nodes.find(n => n.id === 'src-1')).not.toHaveProperty('apiCallId')
   })
 
   it('keeps styles as the full React-Flow graph and preserves FK id lists', () => {
@@ -502,39 +511,60 @@ describe('getRemovedMappingUrns', () => {
   })
 })
 
-describe('isDestructiveDataSinkChange', () => {
-  const postgisPayload = (tableName: string, element: string): DataSinkPayload => ({
-    dataSinkType: DATASINK_TYPES.POSTGIS,
-    configuration: { tableName, element },
+const postgisPayload = (tableName: string, element: string): DataSinkPayload => ({
+  dataSinkType: DATASINK_TYPES.POSTGIS,
+  configuration: { tableName, element },
+})
+
+const ngsiLdPayload = (entityType: string, element: string): DataSinkPayload => ({
+  dataSinkType: DATASINK_TYPES.NGSI_LD,
+  configuration: { entityType, element },
+})
+
+const snapshotFor = (payload: DataSinkPayload, entityId: string | null): DataSinkSnapshot => ({
+  'node-1': { entityId, configJson: JSON.stringify(payload) },
+})
+
+describe('dataSinkChangeKind', () => {
+  it.each([
+    ['a table rebuild for a changed tableName', postgisPayload('t', 'v1'), postgisPayload('new', 'v1'), 'table'],
+    ['a table rebuild for a changed element', postgisPayload('t', 'v1'), postgisPayload('t', 'v2'), 'table'],
+    ['no change for an unchanged sink', postgisPayload('t', 'v1'), postgisPayload('t', 'v1'), 'none'],
+    [
+      'a new entity type',
+      ngsiLdPayload('WeatherObserved', 'v1'),
+      ngsiLdPayload('TrafficFlowObserved', 'v1'),
+      'ngsiLdEntityType',
+    ],
+    [
+      'a new entity type and version',
+      ngsiLdPayload('WeatherObserved', 'v1'),
+      ngsiLdPayload('TrafficFlowObserved', 'v2'),
+      'ngsiLdEntityType',
+    ],
+    [
+      'a new version only',
+      ngsiLdPayload('WeatherObserved', 'v1'),
+      ngsiLdPayload('WeatherObserved', 'v2'),
+      'ngsiLdVersion',
+    ],
+    [
+      'no change for an unchanged NGSI_LD sink',
+      ngsiLdPayload('WeatherObserved', 'v1'),
+      ngsiLdPayload('WeatherObserved', 'v1'),
+      'none',
+    ],
+  ] as const)('classifies %s', (_, previous, payload, kind) => {
+    expect(dataSinkChangeKind('node-1', payload, snapshotFor(previous, 'sink-1'))).toBe(kind)
   })
 
-  const snapshotFor = (payload: DataSinkPayload, entityId: string | null): DataSinkSnapshot => {
-    return { 'node-1': { entityId, configJson: JSON.stringify(payload) } }
-  }
-
-  it('flags a tableName change on an existing sink', () => {
-    const snapshot = snapshotFor(postgisPayload('old', 'v1'), 'sink-1')
-    expect(isDestructiveDataSinkChange('node-1', postgisPayload('new', 'v1'), snapshot)).toBe(true)
+  it('classifies a new sink as no change', () => {
+    expect(dataSinkChangeKind('node-1', ngsiLdPayload('WeatherObserved', 'v1'), {})).toBe('none')
   })
 
-  it('flags an element change on an existing sink', () => {
-    const snapshot = snapshotFor(postgisPayload('t', 'v1'), 'sink-1')
-    expect(isDestructiveDataSinkChange('node-1', postgisPayload('t', 'v2'), snapshot)).toBe(true)
-  })
-
-  it('does not flag an unchanged sink', () => {
-    const snapshot = snapshotFor(postgisPayload('t', 'v1'), 'sink-1')
-    expect(isDestructiveDataSinkChange('node-1', postgisPayload('t', 'v1'), snapshot)).toBe(false)
-  })
-
-  it('does not flag a brand-new sink (no entity, no table to lose)', () => {
-    // Not in the snapshot at all → new node.
-    expect(isDestructiveDataSinkChange('node-1', postgisPayload('t', 'v1'), {})).toBe(false)
-  })
-
-  it('does not flag a sink whose snapshot entry has no entityId', () => {
+  it('classifies a sink whose snapshot entry has no entityId as no change', () => {
     const snapshot = snapshotFor(postgisPayload('old', 'v1'), null)
-    expect(isDestructiveDataSinkChange('node-1', postgisPayload('new', 'v1'), snapshot)).toBe(false)
+    expect(dataSinkChangeKind('node-1', postgisPayload('new', 'v1'), snapshot)).toBe('none')
   })
 })
 
@@ -708,5 +738,88 @@ describe('the Mapping reference the Pipeline carries', () => {
       mappingRef: VERSIONED,
       'x-ui-position': { x: 50, y: 60 },
     })
+  })
+})
+
+describe('buildDataSinkPayloads — NGSI-LD sinks', () => {
+  const ELEMENT_URN = 'urn:core:platform:civitas:datastructure:common:40d62719-abbf-8678-b20d-76f1ab99a2eb:1.0.0'
+  const SINK_URN = 'urn:core:platform:civitas:datasink:common:4994500e-ec45-8637-87f5-79a658893245:1.0.0'
+
+  const ngsiLdNode = (data: Record<string, unknown> = {}): FixtureNode => ({
+    id: 'ngsi-1',
+    type: 'ngsiLd',
+    data: {
+      label: 'NGSI-LD',
+      configured: true,
+      entityType: 'ngsiLd',
+      entityId: 'sink-guid-1',
+      configurationUrn: SINK_URN,
+      dataStructureVersionId: 'ds-1/v-1',
+      dataStructureUrn: ELEMENT_URN,
+      ngsiLdEntityType: 'WeatherObserved',
+      ...data,
+    },
+  })
+
+  it('builds the NGSI_LD payload with element and entity type', () => {
+    const [entry] = buildDataSinkPayloads(pipeline([ngsiLdNode()], []))
+    expect(entry).toEqual({
+      nodeId: 'ngsi-1',
+      entityId: 'sink-guid-1',
+      payload: {
+        dataSinkType: DATASINK_TYPES.NGSI_LD,
+        configuration: {
+          element: ELEMENT_URN,
+          entityType: 'WeatherObserved',
+        },
+      },
+    })
+  })
+
+  it('does not send an allowlist of an old node: the allowlist is a setting of the named API (R-49)', () => {
+    const [entry] = buildDataSinkPayloads(
+      pipeline([ngsiLdNode({ notificationAllowlist: ['https://*.example.org/'] })], []),
+    )
+    expect(entry.payload.configuration).toEqual({ element: ELEMENT_URN, entityType: 'WeatherObserved' })
+  })
+
+  it('builds no payload before a data structure is selected', () => {
+    const p = pipeline([ngsiLdNode({ dataStructureVersionId: undefined, dataStructureUrn: undefined })], [])
+    expect(buildDataSinkPayloads(p)).toEqual([])
+  })
+
+  it('throws for a selected version without URN', () => {
+    const p = pipeline([ngsiLdNode({ dataStructureUrn: undefined })], [])
+    expect(() => buildDataSinkPayloads(p)).toThrow(MissingDataStructureUrnError)
+  })
+
+  it('rejects an entity type the CORE schema does not allow', () => {
+    const p = pipeline([ngsiLdNode({ ngsiLdEntityType: 'not valid' })], [])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(() => buildDataSinkPayloads(p)).toThrow(DataSinkDocumentValidationError)
+  })
+
+  it('emits NGSI-LD nodes as sink nodes with their sinkRef and wires their ids', () => {
+    const payload = buildPipelinePayload(pipeline([ngsiLdNode()], []))
+    expect(payload.model.nodes.map(node => [node.id, node.kind, node.sinkRef])).toEqual([['ngsi-1', 'sink', SINK_URN]])
+    expect(payload.dataSinkIds).toEqual(['sink-guid-1'])
+  })
+})
+
+describe('data sinks that several pipelines write into (E10)', () => {
+  const ngsiLdPayload: DataSinkPayload = {
+    dataSinkType: DATASINK_TYPES.NGSI_LD,
+    configuration: { element: 'urn:element:1.0.0', entityType: 'WeatherObserved' },
+  }
+  const snapshot: DataSinkSnapshot = {
+    'ngsi-1': { entityId: 'sink-1', configJson: JSON.stringify(ngsiLdPayload) },
+    'ngsi-2': { entityId: null, configJson: '{}' },
+  }
+
+  it('finds a data sink that another pipeline saved with the same configuration', () => {
+    expect(isDataSinkSavedInSnapshots('sink-1', ngsiLdPayload, [snapshot])).toBe(true)
+    const changed = { ...ngsiLdPayload, configuration: { ...ngsiLdPayload.configuration, entityType: 'Other' } }
+    expect(isDataSinkSavedInSnapshots('sink-1', changed as DataSinkPayload, [snapshot])).toBe(false)
+    expect(isDataSinkSavedInSnapshots('sink-2', ngsiLdPayload, [snapshot])).toBe(false)
   })
 })

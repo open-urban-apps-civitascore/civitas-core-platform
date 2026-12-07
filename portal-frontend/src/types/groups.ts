@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import type { MessageKey } from '@/i18n/messageKeys'
+
 import { AssignmentApiResponseSchema, AssignmentScopeEnum } from './assignments'
 import { ItemSchema, MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, MIN_NAME_LENGTH, WithId } from './common'
 
@@ -8,7 +10,7 @@ export type GroupTab = 'info' | 'roles' | 'users'
 export const GroupApiResponseSchema = z.object({
   id: z.string(),
   name: z.string().min(MIN_NAME_LENGTH, {
-    message: 'common.errors.nameRequired',
+    message: 'common.errors.nameRequired' satisfies MessageKey,
   }),
   description: z.string(),
   members: z.array(ItemSchema).nullable(),
@@ -35,9 +37,12 @@ export type AssignmentFormData = z.infer<typeof AssignmentFormDataSchema>
 
 export const GroupApiDataSchema = z.object({
   id: z.string(),
-  name: z.string().trim().min(MIN_NAME_LENGTH, {
-    message: 'common.errors.nameRequired',
-  }),
+  name: z
+    .string()
+    .trim()
+    .min(MIN_NAME_LENGTH, {
+      message: 'common.errors.nameRequired' satisfies MessageKey,
+    }),
   description: z.string().trim().optional(),
   contactUserId: z.string().optional(),
   roleIds: z.array(z.string()).optional(),
@@ -52,10 +57,14 @@ export const GroupBaseFormDataSchema = z.object({
     .string()
     .trim()
     .min(MIN_NAME_LENGTH, {
-      message: 'common.errors.nameRequired',
+      message: 'common.errors.nameRequired' satisfies MessageKey,
     })
-    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength'),
-  description: z.string().trim().max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength').optional(),
+    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength' satisfies MessageKey),
+  description: z
+    .string()
+    .trim()
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey)
+    .optional(),
   contactUserId: z.string(),
   members: z.array(z.string()),
   assignments: z.array(AssignmentFormDataSchema),

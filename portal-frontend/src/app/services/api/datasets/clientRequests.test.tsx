@@ -6,7 +6,12 @@ import { vi } from 'vitest'
 import { DatasetUpdateApiData } from '@/types/datasets'
 
 import { apiRequest } from '../request/apiRequest'
-import { useUnstageDataset, useUpdateReadyDatasetMeta, useUpdateReleasedDatasetMeta } from './clientRequests'
+import {
+  useMoveDataset,
+  useUnstageDataset,
+  useUpdateReadyDatasetMeta,
+  useUpdateReleasedDatasetMeta,
+} from './clientRequests'
 
 vi.mock('../request/apiRequest', () => ({
   apiRequest: vi.fn(),
@@ -62,5 +67,41 @@ describe('dataset transitions', () => {
     await result.current.mutateAsync('dataset-1')
 
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['datasinks', 'dataset-1'] })
+  })
+})
+
+describe('dataset move', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(apiRequest).mockResolvedValue({ data: {} } as never)
+  })
+
+  it.each([['pool-1'], [null]])('sends POST /datasets/{id}/move with datapoolId %s', async datapoolId => {
+    const { result } = renderHook(() => useMoveDataset(), { wrapper })
+
+    await result.current.mutateAsync({ id: 'dataset-1', datapoolId })
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'POST',
+        endpoint: '/datasets/dataset-1/move',
+        data: { datapoolId },
+        headers: { 'x-api-request': 'true' },
+      }),
+    )
+  })
+
+  it('invalidates the datasets after a move', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
+    const { result } = renderHook(() => useMoveDataset(), {
+      wrapper: ({ children }: PropsWithChildren) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    })
+
+    await result.current.mutateAsync({ id: 'dataset-1', datapoolId: 'pool-1' })
+
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['datasets'] })
   })
 })

@@ -128,7 +128,7 @@ class PipelineDataSourceReferenceIntegrationTest extends BaseKeycloakIntegration
             "dataSourceIds",
             Set.of(dataSourceId.toString()));
 
-    return restTemplate.exchange(
+    return send(
         "/datasets/" + dataSetId + "/pipelines",
         HttpMethod.POST,
         new HttpEntity<>(body, headers),
@@ -231,7 +231,7 @@ class PipelineDataSourceReferenceIntegrationTest extends BaseKeycloakIntegration
     headers.setContentType(MediaType.APPLICATION_JSON);
     // No X-Allowed-Scope-Ids at all: the request never passed APISIX/OPA.
     ResponseEntity<String> response =
-        restTemplate.exchange(
+        send(
             "/datasets/" + dataSetId + "/pipelines",
             HttpMethod.POST,
             new HttpEntity<>(

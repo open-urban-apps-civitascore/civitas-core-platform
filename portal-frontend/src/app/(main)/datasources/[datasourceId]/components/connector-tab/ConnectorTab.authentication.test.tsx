@@ -18,7 +18,7 @@ vi.mock('@/app/services/api/datasources/clientRequests', async importOriginal =>
 }))
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
 }))
 
 vi.mock('sonner', () => ({

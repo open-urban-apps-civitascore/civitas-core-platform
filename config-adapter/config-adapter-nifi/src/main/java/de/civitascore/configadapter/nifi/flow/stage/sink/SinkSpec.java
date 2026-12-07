@@ -18,7 +18,7 @@ import de.civitascore.configadapter.nifi.flow.SinkType;
  * (it creates the typed table via DDL); the NiFi pipeline only writes records, and
  * PutDatabaseRecord coerces them to the existing column types.
  */
-public sealed interface SinkSpec permits PostgisSinkSpec, FrostSinkSpec {
+public sealed interface SinkSpec permits PostgisSinkSpec, FrostSinkSpec, NgsiLdSinkSpec {
 
   SinkType type();
 }

@@ -26,13 +26,13 @@ public final class TestContainerImages {
   public static final String KEYCLOAK = "quay.io/keycloak/keycloak:26.8.2";
 
   // renovate: datasource=docker
-  public static final String MAILPIT = "axllent/mailpit:v1.33";
+  public static final String MAILPIT = "axllent/mailpit:v1.34";
 
   // renovate: datasource=docker
-  public static final String ETCD = "quay.io/coreos/etcd:v3.7.3";
+  public static final String ETCD = "quay.io/coreos/etcd:v3.7.4";
 
   // renovate: datasource=docker
-  public static final String APISIX = "apache/apisix:3.19.0-debian";
+  public static final String APISIX = "apache/apisix:3.21.0-debian";
 
   // renovate: datasource=docker
   public static final String HTTP_ECHO = "mendhak/http-https-echo:43";
@@ -45,16 +45,16 @@ public final class TestContainerImages {
   public static final String POSTGIS_GEOSERVER = "imresamu/postgis:17-3.5";
 
   // renovate: datasource=docker
-  public static final String GEOSERVER_CLOUD_REST = "geoservercloud/geoserver-cloud-rest:3.0.2.1";
+  public static final String GEOSERVER_CLOUD_REST = "geoservercloud/geoserver-cloud-rest:3.0.2.2";
 
   // renovate: datasource=docker
-  public static final String FROST = "fraunhoferiosb/frost-server-http:2.8.1";
+  public static final String FROST = "fraunhoferiosb/frost-server-http:2.8.2";
 
   // renovate: datasource=docker
   public static final String RABBITMQ = "rabbitmq:4.4.0-alpine";
 
   // renovate: datasource=docker
-  public static final String NIFI = "apache/nifi:2.12.0";
+  public static final String NIFI = "apache/nifi:2.13.0";
 
   // renovate: datasource=docker
   public static final String MOSQUITTO = "eclipse-mosquitto:2.0";
@@ -64,4 +64,10 @@ public final class TestContainerImages {
 
   // renovate: datasource=docker
   public static final String WIREMOCK = "wiremock/wiremock:3.13.2";
+
+  // Context backend of NGSI-LD (spec D15): pinned by digest, the same image as in Helm and the
+  // dev environment.
+  // renovate: datasource=docker
+  public static final String NGINX_UNPRIVILEGED =
+      "nginxinc/nginx-unprivileged:1.31.7@sha256:09b0d3eda2aa592d2487f284519419015cab010d7df16cd0fe224b585fc60eb6";
 }

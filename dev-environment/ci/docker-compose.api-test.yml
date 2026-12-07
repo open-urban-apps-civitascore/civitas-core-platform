@@ -74,7 +74,7 @@ services:
       retries: 10
 
   postgres-keycloak:
-    image: postgres:18-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff
+    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
     environment:
       POSTGRES_DB: keycloak
       POSTGRES_USER: keycloak
@@ -162,7 +162,7 @@ services:
   # ── Messaging ──────────────────────────────────────────────
 
   kafka:
-    image: confluentinc/cp-kafka:8.4.1@sha256:edda4e9ae47bc58b71559e99144f4e4e78233666373036311a946f141ed7b3a4
+    image: confluentinc/cp-kafka:8.4.1@sha256:aacc720b6b59b90ca1e27676dc4524e45e1cf60ae23fe6a149c7958eac2af3f5
     environment:
       # KRaft: one node is broker and controller, as the Strimzi KafkaNodePool of the deployment
       # (no Zookeeper). The cluster id is fixed, so that the storage formats the same on each start.
@@ -188,7 +188,7 @@ services:
   # ── API Gateway ──────────────────────────────────────────
 
   etcd:
-    image: quay.io/coreos/etcd:v3.7.3@sha256:8d1b6c24f08e12ed7623d1df421832b3cafabe221aa6b658b97288d07807582f
+    image: quay.io/coreos/etcd:v3.7.4@sha256:641c8cb2492aedf4c693b20029a56f325f9b18754bb7dc9f6eac22c99786228c
     environment:
       ETCD_ADVERTISE_CLIENT_URLS: http://etcd:2379
       ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
@@ -203,9 +203,15 @@ services:
   apisix:
     build:
       context: ../apisix/apisix_conf
+      # The plugins of the platform (apisix-plugins/); config.yaml lists them and has their extra_lua_path.
+      additional_contexts:
+        civitas-request-facts: ../../apisix-plugins/civitas-request-facts
+        ngsi-ld-guard: ../../apisix-plugins/ngsi-ld-guard
       dockerfile_inline: |
         FROM apache/apisix:3.17.0-debian
         COPY config.yaml /usr/local/apisix/conf/config.yaml
+        COPY --from=civitas-request-facts apisix /opt/civitas-plugins/apisix
+        COPY --from=ngsi-ld-guard apisix /opt/civitas-plugins/apisix
         USER root
         # The APISIX apt repo (repos.apiseven.com) does not answer from the CI runners. apt-get update
         # waits about 130 s for it on every run. curl comes from the Debian repos, so drop that source.
@@ -261,7 +267,7 @@ services:
         COPY providers /staging/providers
         COPY data/backends /staging/data/backends
         RUN mkdir -p /staging/data/config && \
-            printf '{"authz_repository_url":"http://authz-repository:8091/api/v1/user-context","dataset_pool_membership_url":"http://authz-repository:8091/api/v1/dataset-pool","authz_cache_duration_seconds":0}\n'\
+            printf '{"authz_repository_url":"http://authz-repository:8091/api/v1/user-context","dataset_pool_membership_url":"http://authz-repository:8091/api/v1/dataset-pool","datasource_structure_version_url":"http://authz-repository:8091/api/v1/datasource-structure-version","structure_version_url":"http://authz-repository:8091/api/v1/structure-version","authz_cache_duration_seconds":0}\n'\
             > /staging/data/config/config.json
         FROM openpolicyagent/opa:1.21.1-static
         COPY --from=prep /staging/policies /policies
@@ -274,6 +280,7 @@ services:
       - "run"
       - "--server"
       - "--addr=0.0.0.0:8181"
+      - "--authorization=basic"
       - "--log-level=info"
       - "--log-format=json"
       - "--set=decision_logs.console=true"
@@ -298,7 +305,7 @@ services:
   # ── FROST SensorThings API ──────────────────────────────
 
   frost:
-    image: fraunhoferiosb/frost-server-http:2.8.1@sha256:d6a4c6ffeee94d3f616641d30410ba961f2e839acabc157c54b3c95a87f033e8
+    image: fraunhoferiosb/frost-server-http:2.8.2@sha256:22e96a1be140a5d8d942fb70f8ae63a5f0f1dddde6a3b40fabad845679713ef7
     platform: linux/amd64
     hostname: civitas-frost
     environment:
@@ -402,7 +409,7 @@ services:
   # ── Email (SMTP sink for Keycloak verification emails) ──
 
   mailpit:
-    image: axllent/mailpit:v1.33@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
+    image: axllent/mailpit:v1.34@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
     healthcheck:
       test: ["CMD", "wget", "--spider", "http://localhost:8025/api/v1/messages"]
       interval: 5s
@@ -445,7 +452,7 @@ services:
       retries: 3
 
   gateway:
-    image: geoservercloud/geoserver-cloud-gateway:3.0.2.1@sha256:eb13f3bf2a43cb4a0a3b21351b1ceacedd45034694e8ac8a5f99df6aa777611f
+    image: geoservercloud/geoserver-cloud-gateway:3.0.2.2@sha256:f2644659bb8b2281cb9e08034f4c71149296e862287b5cbcd65ab026ee8f3971
     environment:
       <<: *gs_common_env
       GEOSERVER_BASE_PATH: /geoserver
@@ -457,7 +464,7 @@ services:
           - civitas-geoserver
 
   restconfig:
-    image: geoservercloud/geoserver-cloud-rest:3.0.2.1@sha256:65500566571f16af5f2cc0e7b0bb97fcff64af284cf8f6638496d67c55f47025
+    image: geoservercloud/geoserver-cloud-rest:3.0.2.2@sha256:03b897c717f53e3156db3c8c51b7a5bb101ab9704d5fc529358f17798b0b0adb
     environment: *gs_common_env
     depends_on: *gs_dependencies
     healthcheck: *gs_healthcheck

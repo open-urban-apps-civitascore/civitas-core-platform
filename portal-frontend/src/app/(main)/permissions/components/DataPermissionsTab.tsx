@@ -4,7 +4,9 @@ import { RowSelectionState } from '@tanstack/react-table'
 import { useTranslations } from 'next-intl'
 import { useMemo, useState } from 'react'
 
+import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { useQueryParams } from '@/hooks/use-query-params'
+import { hasMessage } from '@/i18n/messageKeys'
 import { Permission, RoleWithPermissions } from '@/types/permissions'
 
 import { PermissionsTable } from './PermissionsTable'
@@ -17,6 +19,7 @@ interface DataPermissionsTabProps {
 
 export const DataPermissionsTab = ({ permissions, isLoading, rowCount }: DataPermissionsTabProps) => {
   const t = useTranslations('permissions')
+  const { isNgsiLdEnabled } = usePlatformFeatures()
 
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
 
@@ -28,6 +31,10 @@ export const DataPermissionsTab = ({ permissions, isLoading, rowCount }: DataPer
     for (const permission of permissions) {
       const lastUnderscoreIndex = permission.name.lastIndexOf('_')
       const entityName = permission.name.substring(0, lastUnderscoreIndex)
+      // Dataset subscriptions belong to the NGSI-LD API.
+      if (entityName === 'DATASET_SUBSCRIPTION' && !isNgsiLdEnabled) {
+        continue
+      }
       const action = permission.name.substring(lastUnderscoreIndex + 1).toLowerCase()
 
       if (!groupedByEntity.has(entityName)) {
@@ -36,15 +43,19 @@ export const DataPermissionsTab = ({ permissions, isLoading, rowCount }: DataPer
       groupedByEntity.get(entityName)!.add(action)
     }
 
-    return Array.from(groupedByEntity.entries()).map(([name, actions]) => ({
-      name: t(`values.${name}`, { defaultValue: name }),
-      read: actions.has('read'),
-      create: actions.has('create'),
-      update: actions.has('update'),
-      delete: actions.has('delete'),
-      release: actions.has('release'),
-    }))
-  }, [permissions, t])
+    return Array.from(groupedByEntity.entries()).map(([name, actions]) => {
+      const nameKey = `values.${name}`
+      return {
+        name: hasMessage(t, nameKey) ? t(nameKey) : name,
+        read: actions.has('read'),
+        create: actions.has('create'),
+        update: actions.has('update'),
+        delete: actions.has('delete'),
+        release: actions.has('release'),
+        manage: actions.has('manage'),
+      }
+    })
+  }, [permissions, t, isNgsiLdEnabled])
 
   return (
     <PermissionsTable

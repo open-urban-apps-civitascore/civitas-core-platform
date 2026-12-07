@@ -13,7 +13,6 @@ A visual pipeline editor for defining data processing pipelines in CIVITAS/CORE,
 - [Extending the Editor](#extending-the-editor)
 - [Validation](#validation)
 - [Backend Integration](#backend-integration)
-- [Pipeline Types](#pipeline-types)
 
 ---
 
@@ -106,7 +105,6 @@ pipeline-editor/
 │   ├── sessionService.ts               # Session management
 │   ├── validationService.ts            # Pipeline validation
 │   ├── entityService.ts                # Entity data fetching
-│   ├── modelBuilderService.ts          # RedPandaConnect model generation
 │   └── payloadBuilderService.ts        # Backend payload assembly
 ├── _types/
 │   ├── pipeline.ts                     # Core types
@@ -172,16 +170,16 @@ interface PipelineNode {
 
 #### Node Types
 
-| Category       | Node Type     | Description                    | Configurable     |
-| -------------- | ------------- | ------------------------------ | ---------------- |
-| Control        | `start`       | Pipeline entry point (●)       | No               |
-| Control        | `end`         | Pipeline exit point (○)        | No               |
-| Sources        | `dataSource`  | Input data source              | Yes (entity)     |
-| Trigger        | `apiRequest`  | REST API trigger               | Yes (entity)     |
-| Trigger        | `apiResponse` | REST API response              | Yes (entity)     |
-| Trigger        | `cron`        | Scheduled trigger              | Yes (expression) |
-| Storage        | `frost`       | FROST/SensorThings persistence | Yes (entity)     |
-| Transformation | `mapping`     | Bloblang data transformation   | Yes (code)       |
+| Category       | Node Type     | Description                    | Configurable         |
+| -------------- | ------------- | ------------------------------ | -------------------- |
+| Control        | `start`       | Pipeline entry point (●)       | No                   |
+| Control        | `end`         | Pipeline exit point (○)        | No                   |
+| Sources        | `dataSource`  | Input data source              | Yes (entity)         |
+| Trigger        | `apiRequest`  | REST API trigger               | Yes (entity)         |
+| Trigger        | `apiResponse` | REST API response              | Yes (entity)         |
+| Trigger        | `cron`        | Scheduled trigger              | Yes (expression)     |
+| Storage        | `frost`       | FROST/SensorThings persistence | Yes (entity)         |
+| Transformation | `mapping`     | Mapping                        | Yes (Mapping Editor) |
 
 ### Edges
 
@@ -269,7 +267,6 @@ const { sessions, activeSessionId, createSession, closeSession, switchToSession,
 | `sessionService`        | Session reducer, multi-tab management        |
 | `validationService`     | Pipeline validation rules                    |
 | `entityService`         | Entity data fetching (datasources, APIs)     |
-| `modelBuilderService`   | RedPandaConnect config generation from graph |
 | `payloadBuilderService` | Assembles full backend payload from pipeline |
 
 ---
@@ -539,6 +536,7 @@ for (const node of newNodes) {
 | Source requires CRON         | Error    | An HTTP source needs a CRON node wired to it |
 | API call missing             | Error    | An HTTP source needs an API call             |
 | API call not found           | Error    | The API call must exist in the Data source   |
+| NGSI-LD entity type version  | Error    | One data structure version per type (D6)     |
 
 ### Validation & Save Behavior
 
@@ -585,12 +583,11 @@ When saving a pipeline, the `payloadBuilderService` assembles the following payl
 ```typescript
 interface PipelinePayload {
   name: string // Pipeline name from session
-  description: string // Always "-" for now
+  description: string // "-" when empty
   styles: PipelineStylesPayload // Viewport + node positions (for reload)
-  dataSources: number[] // Entity IDs from DataSource nodes
-  apis: string[] // API paths from ApiRequest/ApiResponse nodes
-  persistences: string[] // Hardcoded ["frost"] if FROST node exists
-  model: string // RedPandaConnect config as JSON string (empty for provide pipelines)
+  dataSourceIds: string[] // Entity IDs from DataSource nodes
+  dataSinkIds: string[] // Entity IDs from FROST and GeoPersistence nodes
+  model: CorePipelineModel // CORE Pipeline document
 }
 
 interface PipelineStylesPayload {
@@ -604,35 +601,22 @@ interface PipelineStylesPayload {
 The `buildPipelinePayload()` function extracts data from the pipeline graph:
 
 1. **Styles** – Captures viewport and all node positions for frontend reload
-2. **DataSources** – Numeric entity IDs from configured DataSource nodes
-3. **APIs** – Unique `apiPath` strings from ApiRequest/ApiResponse nodes
-4. **Persistences** – Hardcoded `["frost"]` when any FROST node is present
-5. **Model** – RedPandaConnect config JSON string from `modelBuilderService`, or empty string for provide pipelines
+2. **Model** – The CORE Pipeline document from `buildPipelineModel()`, validated against `PipelineDraftSchema`. An invalid document throws `PipelineModelValidationError` and blocks the save.
+3. **DataSourceIds / DataSinkIds** – Entity IDs of the DataSource, FROST and GeoPersistence nodes that have one
 
-### Model Generation (`modelBuilderService`)
+### Model Generation (`buildPipelineModel`)
 
-The `buildRedPandaConnectModel()` function transforms the visual graph into a RedPandaConnect configuration. It is a pure-function service with no hooks or side effects.
+`buildPipelineModel()` maps every editor node to a CORE node with `id`, `kind` and `x-ui-position`, and every edge to a CORE edge. The backend stores the document as it is; Model Forge validates it against `pipeline.schema.json`.
 
-**Process:**
+| Node Type                 | `kind`    | Reference                                            |
+| ------------------------- | --------- | ---------------------------------------------------- |
+| `dataSource`              | `source`  | `sourceRef`, and `apiCallName` for an HTTP connector |
+| `mapping`                 | `mapping` | `mappingRef`                                         |
+| `frost`, `geoPersistence` | `sink`    | `sinkRef`                                            |
+| `cron`                    | `cron`    | `cronExpression`                                     |
+| `start`, `end`            | same name | none                                                 |
 
-1. Traverse graph from Start → End following edges to get ordered nodes
-2. Detect pipeline type (`feedin` or `provide`) based on node composition
-3. If `provide` → return `null` (no model needed)
-4. If `feedin` → build input, processors, and output sections
-
-**Node Handler Registry:**
-
-Each node type that contributes to the model registers a handler:
-
-| Node Type    | Section     | Output                                           |
-| ------------ | ----------- | ------------------------------------------------ |
-| `dataSource` | `input`     | Connector config with `label: "datasource_<id>"` |
-| `mapping`    | `processor` | `{ bloblang: "<user's mapping code>" }`          |
-| `frost`      | `output`    | Static FROST switch + branch template            |
-
-The DataSource input uses the connector type from entity metadata (mqtt, sql, csv, etc.). The backend resolves actual connection credentials from the label.
-
-The FROST section is a fixed template that generates thing/observation upsert logic with `${FROST_BASE}` placeholders, which are resolved by the config-adapter before deployment.
+A reference is left out while its node is not configured, so a draft pipeline is still a valid document.
 
 ### Save Flow
 
@@ -663,6 +647,14 @@ If the removal is cancelled, every refused session is written back the same way,
 
 `deletePipeline()` shows the `RemovalConfirmModal` with the delete question and the Layers, APIs and stored data that `planPipelineDelete()` calculates, then sends the `DELETE`, with `confirmDataLoss=true` when stored data goes. When the calculation missed stored data, the backend answers `409 REMOVAL_NOT_CONFIRMED`; the modal then shows the list from its `removal` property, and Confirm sends the `DELETE` again with `confirmDataLoss=true`. Cancel sends nothing more. The Dataset overview (`PipelineCard`) works the same way; both use `sendConfirmingRemoval()` from `useRemovalConfirmation()`.
 
+**NGSI-LD entity types (decisions D5, D6):** several NGSI-LD storages of a dataset can have the same entity type, in one pipeline or in several pipelines. All of them must use the same data structure version. The rule `validateNgsiLdSinks` and the inspector (`ngsiLdEntityTypeVersionConflictOutsideNode`) compare the versioned URN of the data structure version (`dataStructureUrn`, the sink's `element`, which the backend compares too). When a node has no URN, they compare `dataStructureVersionId`. A node with another version gets the error `ngsiLdEntityTypeVersionConflict`, which names the entity type and the pipeline. If the backend still rejects the save (`409 UNIQUE_CONSTRAINT_VIOLATION` with the D6 message), the toast `header.ngsiLdEntityTypeVersionConflict` names the pipeline and the entity type.
+
+**Change of a provisioned NGSI-LD storage (D25):** a new entity type or a new data structure version (`element`) of a saved NGSI-LD storage is a destructive change. On a provisioned dataset, Save All shows the data-loss dialog first and sends the sink update with `confirmDataLoss=true`. The next release deletes the subscriptions whose `@context` names the old type or version, and the entities of an old type. `dataSinkChangeKind` classifies each sink change, and every sink with a change other than `none` gets the flag. The dialog shows the title and button of the most severe kind and one text for each kind that occurs, with the Data storages it applies to (type name and canvas sublabel): a table rebuild (`dataLoss.*`), a new entity type (`dataLoss.ngsiLd*`), a new version only (`dataLoss.ngsiLdVersion*`).
+
+The `NgsiLdPanel` links the error texts of the entity type to the input with `aria-describedby`. The allowlist of notification targets is not a setting of the NGSI-LD storage: it is a setting of the named NGSI-LD API, on the API page (R-49).
+
+**NGSI-LD storage of several pipelines (decision E10):** several pipelines of a dataset can write into one NGSI-LD storage. Their nodes carry the same `entityId`. A new NGSI-LD node whose entity type a saved storage of another pipeline already has offers "Write into this storage" in the inspector, which copies `entityId` and the storage settings onto the node. A change of the storage settings goes to the nodes of the other pipelines too and makes them dirty. In step 1 such a storage is updated only once per save. When the update is skipped because another pipeline saved the same configuration before, the node takes the `configurationUrn` of that save, so the pipeline does not keep an old `sinkRef`. The backend keeps a storage while another pipeline still writes into it and removes it with its last pipeline. All other sink types keep one pipeline per sink.
+
 ### Locked Data Sinks
 
 `GET /datasets/{datasetId}/datasinks` reports two flags per sink, `provisioned` and `inUseByLayer`. `useDataSinkLocks()` reads the flags once and tells the inspector which lock a node has. It finds the sink through the node's `entityId`, so a node without one is new and never has these two locks. Every sink node can be deleted; the removal confirmation above covers what goes with it.
@@ -686,6 +678,7 @@ In read-only mode:
 - Nodes cannot be added, moved, connected or deleted. Changes in the inspector are ignored.
 - "Save all", the "New pipeline" tab button and the pipeline menu (rename, delete) are hidden. `deletePipeline` also returns early.
 - "Validate" stays available.
+- "Exit" stays available. It goes back to the Dataset detail page without the save/discard dialog.
 - The inspector panels disable their edit fields (`isLocked`). "Show Data structure" and "Open Mapping Editor" stay available. The Mapping Editor opens without "Apply".
 
 A failed refetch after a successful first load does not change the mode. The editor keeps the data of the first load.
@@ -693,35 +686,11 @@ A failed refetch after a successful first load does not change the mode. The edi
 ### Save Button States
 
 - `isSavingAll` is exposed via `useActivePipeline()` context
-- The Save button is disabled while no session is dirty, while a save runs, and in read-only mode
+- The Save button is disabled while no session is dirty and while a save runs. It is hidden in read-only mode
 - It shows a loading spinner and "Saving..." text while the save runs
-
----
-
-## Pipeline Types
-
-Pipeline type is detected automatically by `modelBuilderService` based on node composition.
-
-### Feed-in Pipeline
-
-**Flow:** `Start → DataSource → Mapping → FROST → End`
-
-Ingests data from an external source, transforms it, and writes to a FROST server. Generates a full RedPandaConnect config with:
-
-- `input` – DataSource connector config (type from entity metadata, label with datasource ID)
-- `pipeline.processors[]` – User's Bloblang mapping + FROST switch/branch logic
-- `output` – FROST HTTP client (POST on match, drop on no match)
-
-### Provide Pipeline
-
-**Flow:** `Start → API Request → Data from FROST → API Response → End`
-
-Exposes data from a FROST server via a REST API. Does **not** generate a RedPandaConnect config (`model: ""`). The backend uses the `apis` array to configure APISIX routes and the `persistences` array to know which FROST server to read from.
 
 ---
 
 ## External References
 
 - [React Flow Documentation](https://reactflow.dev/)
-- [Bloblang Documentation](https://docs.redpanda.com/redpanda-connect/guides/bloblang/about/)
-- [RedPandaConnect Configuration](https://docs.redpanda.com/redpanda-connect/configuration/about/)

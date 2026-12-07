@@ -12,6 +12,8 @@ import rego.v1
 required_config := {
 	"authz_repository_url",
 	"dataset_pool_membership_url",
+	"datasource_structure_version_url",
+	"structure_version_url",
 }
 
 # Keys with a policy-side default, safe to omit from an environment's config.

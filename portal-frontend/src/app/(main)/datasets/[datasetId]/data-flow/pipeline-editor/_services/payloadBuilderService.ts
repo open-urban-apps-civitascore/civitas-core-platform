@@ -16,13 +16,20 @@ import { DataSinkDraftSchema, MappingDraftSchema, PipelineDraftSchema } from '@/
 import { DATASINK_TYPES, type DataSinkPayload } from '@/types/datasinks'
 import { latestUrnOf } from '@/utils/coreUrn'
 
-import type { DataSourceNodeData, PipelineNodeData } from '../_types/nodes'
+import type {
+  DataSourceNodeData,
+  FrostNodeData,
+  GeoPersistenceNodeData,
+  NgsiLdNodeData,
+  PipelineNodeData,
+} from '../_types/nodes'
 import {
   isCronNodeData,
   isDataSourceNodeData,
   isFrostNodeData,
   isGeoPersistenceNodeData,
   isMappingNodeData,
+  isNgsiLdNodeData,
 } from '../_types/nodes'
 import type {
   CorePipelineEdge,
@@ -42,6 +49,7 @@ const KIND_BY_NODE_TYPE: Record<PipelineNodeType, CorePipelineNodeKind> = {
   dataSource: 'source',
   frost: 'sink',
   geoPersistence: 'sink',
+  ngsiLd: 'sink',
   mapping: 'mapping',
   cron: 'cron',
   start: 'start',
@@ -87,13 +95,17 @@ export class DataSinkDocumentValidationError extends Error {
   }
 }
 
-/** Thrown for a geo persistence node whose version was selected before `dataStructureUrn` existed. */
+/** Thrown for a node whose version was selected before `dataStructureUrn` existed */
 export class MissingDataStructureUrnError extends Error {
   constructor(public readonly nodeId: string) {
     super('Geo persistence node has no data structure URN')
     this.name = 'MissingDataStructureUrnError'
   }
 }
+
+/** Whether the node data belongs to a data sink node. */
+const isDataSinkNodeData = (data: PipelineNodeData): data is FrostNodeData | GeoPersistenceNodeData | NgsiLdNodeData =>
+  isFrostNodeData(data) || isGeoPersistenceNodeData(data) || isNgsiLdNodeData(data)
 
 /**
  * Builds the clean, URN-native CORE Pipeline document (the payload `model`). References are read from
@@ -112,10 +124,10 @@ export const buildPipelineModel = (pipeline: Pipeline): CorePipelineModel => {
 
     if (isDataSourceNodeData(node.data)) {
       if (node.data.configurationUrn) coreNode.sourceRef = latestUrnOf(node.data.configurationUrn)
-      if (node.data.entityMetadata?.connector === CONNECTOR_TYPES.HTTP && node.data.apiCallName) {
-        coreNode.apiCallName = node.data.apiCallName
+      if (node.data.entityMetadata?.connector === CONNECTOR_TYPES.HTTP && node.data.apiCallId) {
+        coreNode.apiCallId = node.data.apiCallId
       }
-    } else if (isFrostNodeData(node.data) || isGeoPersistenceNodeData(node.data)) {
+    } else if (isDataSinkNodeData(node.data)) {
       if (node.data.configurationUrn) coreNode.sinkRef = node.data.configurationUrn
     } else if (isMappingNodeData(node.data)) {
       if (node.data.mappingRef) coreNode.mappingRef = node.data.mappingRef
@@ -166,7 +178,7 @@ export const buildPipelinePayload = (pipeline: Pipeline): PipelinePayload => {
     .map(n => (n.data as DataSourceNodeData).entityId as string)
 
   const dataSinkIds: string[] = pipeline.nodes
-    .filter(n => (isGeoPersistenceNodeData(n.data) || isFrostNodeData(n.data)) && n.data.entityId != null)
+    .filter(n => isDataSinkNodeData(n.data) && n.data.entityId != null)
     .map(n => n.data.entityId as string)
 
   return {
@@ -332,6 +344,17 @@ export const buildDataSinkPayloads = (pipeline: Pipeline): DataSinkNodePayload[]
           ...(elementUrn ? { element: elementUrn } : {}),
         },
       }
+    } else if (isNgsiLdNodeData(node.data) && node.data.dataStructureVersionId != null) {
+      entityId = node.data.entityId ?? null
+      const { dataStructureUrn, ngsiLdEntityType } = node.data
+      if (!dataStructureUrn) throw new MissingDataStructureUrnError(node.id)
+      payload = {
+        dataSinkType: DATASINK_TYPES.NGSI_LD,
+        configuration: {
+          element: dataStructureUrn,
+          entityType: ngsiLdEntityType,
+        },
+      }
     }
 
     if (payload == null) return []
@@ -424,28 +447,52 @@ export const hasDataSinkChanged = (nodeId: string, payload: DataSinkPayload, sna
 }
 
 /**
- * Whether saving this sink would rebuild its backing storage, discarding stored data. For a POSTGIS
- * sink any change to `tableName` or the referenced `element` is destructive (PostGIS has no ALTER
- * TABLE — a column change is drop+recreate); for a FROST sink only `element` applies (there is no
- * `tableName`). Only an UPDATE of an existing sink (present in the snapshot) can lose data — a
- * brand-new sink has no storage yet, so it never triggers the warning.
+ * What saving this sink does to its stored data. For a POSTGIS sink a change of `tableName` or the
+ * referenced `element` rebuilds the table (PostGIS has no ALTER TABLE — a column change is
+ * drop+recreate); for a FROST sink only `element` applies (there is no `tableName`). For an NGSI_LD
+ * sink the next release deletes the subscriptions whose `@context` names the old type or version, and
+ * for a new `entityType` also the entities of the old type. Only an UPDATE of an existing sink (present
+ * in the snapshot) can lose data.
  */
-export const isDestructiveDataSinkChange = (
+export type DataSinkChangeKind = 'none' | 'table' | 'ngsiLdEntityType' | 'ngsiLdVersion'
+
+export const dataSinkChangeKind = (
   nodeId: string,
   payload: DataSinkPayload,
   snapshot: DataSinkSnapshot,
-): boolean => {
+): DataSinkChangeKind => {
   const entry = snapshot[nodeId]
-  if (!entry || entry.entityId == null) return false // new sink, no table to lose
+  if (!entry || entry.entityId == null) return 'none' // new sink, no stored data to lose
 
   const previous = JSON.parse(entry.configJson) as DataSinkPayload
-  return elementOf(payload) !== elementOf(previous) || tableNameOf(payload) !== tableNameOf(previous)
+  const isElementChanged = elementOf(payload) !== elementOf(previous)
+  if (payload.dataSinkType === DATASINK_TYPES.NGSI_LD) {
+    if (
+      previous.dataSinkType !== DATASINK_TYPES.NGSI_LD ||
+      payload.configuration.entityType !== previous.configuration.entityType
+    ) {
+      return 'ngsiLdEntityType'
+    }
+    return isElementChanged ? 'ngsiLdVersion' : 'none'
+  }
+  return isElementChanged || tableNameOf(payload) !== tableNameOf(previous) ? 'table' : 'none'
 }
 
 const tableNameOf = (payload: Pick<DataSinkPayload, 'configuration'>): string | undefined =>
   'tableName' in payload.configuration ? payload.configuration.tableName : undefined
 
 const elementOf = (payload: Pick<DataSinkPayload, 'configuration'>): string | undefined => payload.configuration.element
+
+export const isDataSinkSavedInSnapshots = (
+  entityId: string,
+  payload: DataSinkPayload,
+  snapshots: readonly DataSinkSnapshot[],
+): boolean => {
+  const configJson = JSON.stringify(payload)
+  return snapshots.some(snapshot =>
+    Object.values(snapshot).some(entry => entry.entityId === entityId && entry.configJson === configJson),
+  )
+}
 
 /**
  * Merges a partial data patch into a single node's data. Returns the updated pipeline. Used to stash

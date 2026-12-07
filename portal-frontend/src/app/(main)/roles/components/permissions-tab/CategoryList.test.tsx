@@ -7,9 +7,16 @@ import { PermissionItem } from '@/types/permissions'
 
 import { CategoryList } from './CategoryList'
 
-vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string, params?: { count: number }) => (params ? `${params.count} selected` : ''),
-}))
+vi.mock('next-intl', () => {
+  const translations: Record<string, string> = { 'permissionsTab.categories.DATA': 'Data management' }
+  return {
+    useTranslations: () =>
+      Object.assign(
+        (key: string, params?: { count: number }) => (params ? `${params.count} selected` : (translations[key] ?? key)),
+        { has: (key: string) => key in translations },
+      ),
+  }
+})
 
 describe('CategoryList', () => {
   const permissionList: PermissionItem[] = [
@@ -42,6 +49,26 @@ describe('CategoryList', () => {
     expect(checkboxes[0]).toBePartiallyChecked()
     expect(checkboxes[1]).toBeChecked()
     expect(checkboxes[2]).not.toBeChecked()
+  })
+
+  it('shows the translated category heading when the category has a message', () => {
+    const dataPermission: PermissionItem = {
+      value: 'read',
+      name: 'Read',
+      rawName: 'READ',
+      category: { id: 'DATA', title: 'DATA' },
+    }
+
+    render(
+      <CategoryList
+        permissionList={[dataPermission]}
+        checkedItems={[]}
+        setCheckedItems={setCheckedItems}
+        isReadOnly={false}
+      />,
+    )
+
+    expect(screen.getByRole('heading', { name: 'Data management' })).toBeInTheDocument()
   })
 
   it('toggles the selection of a single item', () => {

@@ -109,6 +109,11 @@ script:post-response {
   if (res.body && res.body.id) {
     bru.setVar('httpSagaDataSourceId', res.body.id);
   }
+  // Pipelines name an API call by the id the server gave it.
+  const calls = res.body && res.body.connector && res.body.connector.apiCalls;
+  (calls || []).forEach(call => {
+    bru.setVar('httpSagaApiCall_' + call.name.replace(/[^A-Za-z0-9]/g, '_'), call.id);
+  });
 }
 
 tests {

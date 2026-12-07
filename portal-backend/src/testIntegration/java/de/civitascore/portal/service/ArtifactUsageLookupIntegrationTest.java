@@ -229,6 +229,36 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
   class RegistryReferrers {
 
     @Test
+    @DisplayName("an API call of a released data source uses a version and holds it released")
+    void apiCallOfReleasedDataSource_usesTheVersionAsReleased() {
+      DataStructureVersion version = releasedVersion("Archive");
+      Map<String, Object> document =
+          Map.of(
+              "connectionType",
+              "http",
+              "apiCalls",
+              List.of(
+                  Map.of("name", "archive", "path", "/archive", "element", version.getModelUrn())));
+      ModelRegistryGateway.ModelPin pin =
+          modelRegistryGateway.storePayload(
+              PayloadKind.DATA_SOURCE,
+              Optional.empty(),
+              UUID.randomUUID(),
+              "weather",
+              document,
+              null);
+      portalData.dataSource(b ->
+          b.dataSourceStatus(DataSourceStatus.AVAILABLE)
+              .configurationLogicalUrn(pin.logicalUrn())
+              .configurationUrn(pin.versionedUrn()));
+
+      ArtifactUsage usage = usageOf(version);
+
+      assertThat(usage.inUse()).isTrue();
+      assertThat(usage.inUseByReleased()).isTrue();
+    }
+
+    @Test
     @DisplayName("a sink of a DRAFT dataset uses a version without releasing it")
     void sinkOfDraftDataSet_isNotReleased() {
       DataStructureVersion version = releasedVersion("Reading");
@@ -250,6 +280,25 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
       DataSink sink = portalData.dataSink(dataSet, portalData.pipeline(dataSet));
       portalData.attachSinkConfiguration(sink, Map.of("element", version.getModelUrn()));
       withStatus(dataSet, DataSetStatus.AVAILABLE);
+
+      ArtifactUsage usage = usageOf(version);
+
+      assertThat(usage.releasedReferrers())
+          .extracting(ArtifactUsageLookup.ReleasedReferrer::kind)
+          .containsExactly(ReferrerKind.DATA_SINK);
+    }
+
+    @Test
+    @DisplayName("a provisioned sink of a DRAFT dataset uses a version as released work")
+    void provisionedSinkOfDraftDataSet_isReleased() {
+      DataStructureVersion version = releasedVersion("Reading");
+      DataSet dataSet = portalData.dataSet();
+      DataSink sink =
+          portalData.dataSink(
+              dataSet,
+              portalData.pipeline(dataSet),
+              provisioned -> provisioned.setProvisioned(true));
+      portalData.attachSinkConfiguration(sink, Map.of("element", version.getModelUrn()));
 
       ArtifactUsage usage = usageOf(version);
 
@@ -541,8 +590,7 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   private ResponseEntity<String> post(String path, Object body) {
-    return restTemplate.exchange(
-        path, HttpMethod.POST, new HttpEntity<>(body, authHeaders()), String.class);
+    return send(path, HttpMethod.POST, new HttpEntity<>(body, authHeaders()), String.class);
   }
 
   /** Created through its route, so the registry holds the manifest a mapping is stored under. */

@@ -7,10 +7,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useDeleteDatastructure } from '@/app/services/api/datastructures/clientRequests'
-import {
-  useDeleteDatastructureVersion,
-  useDuplicateDatastructureVersion,
-} from '@/app/services/api/datastructures/versions/clientRequests'
+import { useDuplicateDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
 import { InfoModal } from '@/components/modals/info-modal/InfoModal'
 import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
 import { PageBackground } from '@/components/page-background/PageBackground'
@@ -26,6 +23,7 @@ import { PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructuresListData } from '@/types/datastructures'
 import { isResourceInUseError } from '@/utils/errors'
 
+import { useDatastructureVersionActions } from '../../hooks/useDatastructureVersionActions'
 import { DatastructuresTable } from './DatastructuresTable'
 
 interface DatastructuresListProps {
@@ -42,12 +40,10 @@ export const DatastructuresList = (props: DatastructuresListProps) => {
   const [datastructureToDelete, setDatastructureToDelete] = useState<string | null>(null)
   const [isDeletionInfoModalOpen, setIsDeletionInfoModalOpen] = useState(false)
   const [isDeletionWarningModalOpen, setIsDeletionWarningModalOpen] = useState(false)
-  const [versionToDelete, setVersionToDelete] = useState<{ datastructureId: string; versionId: string } | null>(null)
-  const [isVersionInfoModalOpen, setIsVersionInfoModalOpen] = useState(false)
   const deleteDatastructure = useDeleteDatastructure()
-  const deleteVersion = useDeleteDatastructureVersion()
   const duplicateVersion = useDuplicateDatastructureVersion()
-  const isLoading = deleteDatastructure.isPending || deleteVersion.isPending
+  const versionActions = useDatastructureVersionActions()
+  const isLoading = deleteDatastructure.isPending
   const { hasPermissionInScope } = usePermissions()
   const {
     pageIndex,
@@ -91,33 +87,11 @@ export const DatastructuresList = (props: DatastructuresListProps) => {
     }
   }
 
-  const handleDeleteVersion = () => {
-    if (!versionToDelete) return
-    deleteVersion.mutate(
-      {
-        data: undefined,
-        endpoint: `/datastructures/${versionToDelete.datastructureId}/versions/${versionToDelete.versionId}`,
-      },
-      {
-        onSuccess: () => {
-          toast.success(tCommon('success.deletionSuccess', { item: tCommon('items.datastructureVersion') }))
-          router.refresh()
-        },
-        onError: error => {
-          if (isResourceInUseError(error)) setIsVersionInfoModalOpen(true)
-          else toast.error(tVersion('errors.deletionError'))
-        },
-        onSettled: () => setVersionToDelete(null),
-      },
-    )
-  }
-
   const handleDeleteVersionClick = (datastructureId: string, versionId: string) => {
     const datastructure = datastructures.find(datastructure => datastructure.id === datastructureId)
     const version = datastructure?.versions.find(version => version.id === versionId)
     if (!version) return
-    if (version.inUse) setIsVersionInfoModalOpen(true)
-    else setVersionToDelete({ datastructureId, versionId })
+    versionActions.requestDeletion({ datastructureId, versionId, inUse: version.inUse ?? false })
   }
 
   const handleDuplicateVersionClick = (datastructureId: string, versionId: string) => {
@@ -185,19 +159,19 @@ export const DatastructuresList = (props: DatastructuresListProps) => {
         isLoading={isLoading}
       />
       <InfoModal
-        open={isVersionInfoModalOpen}
+        open={versionActions.isInUseInfoOpen}
         title={tVersion('infoModal.title')}
         description={tVersion('infoModal.description')}
-        onClose={() => setIsVersionInfoModalOpen(false)}
+        onClose={versionActions.closeInUseInfo}
       />
       <WarningModal
-        open={!!versionToDelete}
+        open={!!versionActions.versionToDelete}
         title={tVersion('deleteConfirm.title')}
         description={tVersion('deleteConfirm.description')}
-        onDiscard={() => setVersionToDelete(null)}
+        onDiscard={versionActions.cancelDeletion}
         confirmButtonTitle={tCommon('actions.delete')}
-        onConfirm={handleDeleteVersion}
-        isLoading={isLoading}
+        onConfirm={versionActions.deleteVersion}
+        isLoading={versionActions.isDeleting}
       />
     </PageContainer>
   )

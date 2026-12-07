@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { vi } from 'vitest'
 
+import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { RoleWithPermissions } from '@/types/permissions'
 
 import { PermissionsTable } from './PermissionsTable'
@@ -8,10 +9,11 @@ import { PermissionsTable } from './PermissionsTable'
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))
+vi.mock('@/hooks/use-platform-features', () => ({ usePlatformFeatures: vi.fn() }))
 
 const mockPermissions: RoleWithPermissions[] = [
-  { name: 'DATASET', read: true, create: false, update: true, delete: false, release: false },
-  { name: 'USER', read: true, create: true, update: false, delete: true, release: false },
+  { name: 'DATASET', read: true, create: false, update: true, delete: false, release: false, manage: false },
+  { name: 'USER', read: true, create: true, update: false, delete: true, release: false, manage: false },
 ]
 
 const defaultProps = {
@@ -29,6 +31,7 @@ const defaultProps = {
 describe('PermissionsTable', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(usePlatformFeatures).mockReturnValue({ isNgsiLdEnabled: true })
   })
 
   test('renders the name column with permission names', () => {
@@ -54,6 +57,15 @@ describe('PermissionsTable', () => {
     expect(screen.getByText('actions.update')).toBeInTheDocument()
     expect(screen.getByText('actions.delete')).toBeInTheDocument()
     expect(screen.getByText('actions.release')).toBeInTheDocument()
+    expect(screen.getByText('actions.manage')).toBeInTheDocument()
+  })
+
+  test('hides the manage column when NGSI-LD is off', () => {
+    vi.mocked(usePlatformFeatures).mockReturnValue({ isNgsiLdEnabled: false })
+    render(<PermissionsTable {...defaultProps} shouldShowPermissionColumns={true} />)
+
+    expect(screen.getByText('actions.release')).toBeInTheDocument()
+    expect(screen.queryByText('actions.manage')).not.toBeInTheDocument()
   })
 
   test('renders check icons for granted permissions with accessible labels', () => {

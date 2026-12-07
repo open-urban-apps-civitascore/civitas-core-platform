@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { GuardedLink } from '@/components/guarded-link/GuardedLink'
+import type { Translator } from '@/i18n/messageKeys'
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/collapsible'
 import {
@@ -18,7 +19,7 @@ import { NavItem } from '../appSidebarItems'
 interface CollapsibleNavItemProps {
   item: NavItem & { items: NavItem[] }
   pathname: string
-  tNav: (key: string) => string
+  tNav: Translator<'sidebar'>
 }
 
 export const CollapsibleNavItem = (props: CollapsibleNavItemProps) => {

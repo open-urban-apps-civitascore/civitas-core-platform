@@ -1,0 +1,17 @@
+meta {
+  name: 16. Delete P
+  type: http
+  seq: 56
+}
+
+delete {
+  url: {{baseUrl}}/datasets/{{ngsildP}}
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Delete of P accepted", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}

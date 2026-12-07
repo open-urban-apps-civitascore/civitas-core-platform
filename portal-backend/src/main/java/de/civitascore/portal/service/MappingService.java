@@ -102,8 +102,8 @@ public class MappingService {
   }
 
   /**
-   * Stores a new version of a Mapping of this DataSet. A Mapping whose content and node layout
-   * equal its current version keeps that version.
+   * Overwrites the one version (1.0.0) of a Mapping of this DataSet. A Mapping whose content and
+   * node layout equal the stored version writes nothing.
    *
    * @throws ResourceNotFoundException when the Mapping is no member of this DataSet
    */

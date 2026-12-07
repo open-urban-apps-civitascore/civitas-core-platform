@@ -2,6 +2,7 @@ package de.civitascore.portal.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import de.civitascore.modelforge.urn.UrnParser;
 import de.civitascore.portal.config.BaseKeycloakIntegrationTest;
 import de.civitascore.portal.config.PortalTestDataFactory;
 import de.civitascore.portal.model.entity.DataSet;
@@ -13,6 +14,7 @@ import de.civitascore.portal.model.output.MappingOutputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataStructureRepository;
+import de.civitascore.portal.repository.DataStructureVersionRepository;
 import de.civitascore.portal.security.AllowedScopesFilter;
 import java.util.HashMap;
 import java.util.List;
@@ -44,6 +46,7 @@ class DeletionPolicyIntegrationTest extends BaseKeycloakIntegrationTest {
   @Autowired private ModelRegistryGateway registry;
   @Autowired private DataSetRepository dataSetRepository;
   @Autowired private DataStructureRepository dataStructureRepository;
+  @Autowired private DataStructureVersionRepository dataStructureVersionRepository;
 
   @AfterEach
   void cleanup() {
@@ -59,13 +62,11 @@ class DeletionPolicyIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   private ResponseEntity<String> delete(String path) {
-    return restTemplate.exchange(
-        path, HttpMethod.DELETE, new HttpEntity<>(authHeaders()), String.class);
+    return send(path, HttpMethod.DELETE, new HttpEntity<>(authHeaders()), String.class);
   }
 
   private ResponseEntity<String> post(String path, Object body) {
-    return restTemplate.exchange(
-        path, HttpMethod.POST, new HttpEntity<>(body, authHeaders()), String.class);
+    return send(path, HttpMethod.POST, new HttpEntity<>(body, authHeaders()), String.class);
   }
 
   /**
@@ -216,9 +217,11 @@ class DeletionPolicyIntegrationTest extends BaseKeycloakIntegrationTest {
     DataStructureVersion first = structureWithModel("Reading");
     String earlierMinor = first.getModelUrn();
     first.setDataStructure(dataStructureOf(first.getDataStructure()));
-    DataStructureVersion edited =
-        portalData.attachModel(first, portalData.dataStructureVersionModel("Reading edited"));
-    assertThat(edited.getModelUrn()).isNotEqualTo(earlierMinor);
+    first.setModelUrn(
+        portalData.storeMinorModel(
+            earlierMinor, portalData.dataStructureVersionModel("Reading edited")));
+    first.setVersion(UrnParser.versionFromUrn(first.getModelUrn()));
+    DataStructureVersion edited = dataStructureVersionRepository.save(first);
     DataSet dataSet = dataSetWithManifest();
     DataSink sink = portalData.dataSink(dataSet, portalData.pipeline(dataSet));
     portalData.attachSinkConfiguration(sink, Map.of("element", earlierMinor));
@@ -306,7 +309,7 @@ class DeletionPolicyIntegrationTest extends BaseKeycloakIntegrationTest {
   /** The flag the Data structure list shows for the version. */
   private boolean versionInUse(DataStructureVersion version) {
     ResponseEntity<String> structure =
-        restTemplate.exchange(
+        send(
             "/datastructures/" + version.getDataStructure().getId(),
             HttpMethod.GET,
             new HttpEntity<>(authHeaders()),

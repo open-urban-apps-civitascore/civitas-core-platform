@@ -67,4 +67,33 @@ class RoleDefaultTest {
               PermissionName.USER_CREATE);
     }
   }
+
+  @Nested
+  @DisplayName("DATASET_SUBSCRIPTION_MANAGE")
+  class SubscriptionManageTests {
+
+    @Test
+    @DisplayName("Data Steward and Data Owner manage the subscriptions of a dataset")
+    void stewardAndOwnerManageSubscriptions() {
+      assertThat(RoleDefault.DATA_STEWARD.getPermissions())
+          .contains(PermissionName.DATASET_SUBSCRIPTION_MANAGE);
+      assertThat(RoleDefault.DATA_OWNER.getPermissions())
+          .contains(PermissionName.DATASET_SUBSCRIPTION_MANAGE);
+    }
+
+    @Test
+    @DisplayName("Other default roles do not manage the subscriptions of a dataset")
+    void otherRolesDoNotManageSubscriptions() {
+      for (RoleDefault role :
+          List.of(
+              RoleDefault.TENANT_ADMIN,
+              RoleDefault.DATA_ARCHITECT,
+              RoleDefault.DATA_CONSUMER,
+              RoleDefault.DATA_GATEKEEPER)) {
+        assertThat(role.getPermissions())
+            .as("RoleDefault.%s", role.name())
+            .doesNotContain(PermissionName.DATASET_SUBSCRIPTION_MANAGE);
+      }
+    }
+  }
 }

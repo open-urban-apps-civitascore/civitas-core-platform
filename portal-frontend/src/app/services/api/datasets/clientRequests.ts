@@ -8,8 +8,14 @@ import { useDataQuery } from '@/hooks/use-data-query'
 import { useDeleteMutation } from '@/hooks/use-delete-mutation'
 import { useUpdateMutation } from '@/hooks/use-update-mutation'
 import { GetItemInput, GetListInput } from '@/types/common'
-import { Dataset, DatasetCreateApiData, DatasetPatchApiData, DatasetUpdateApiData } from '@/types/datasets'
-import { NamedApi, NamedApiPayload } from '@/types/namedApis'
+import {
+  Dataset,
+  DatasetCreateApiData,
+  DatasetMoveApiData,
+  DatasetPatchApiData,
+  DatasetUpdateApiData,
+} from '@/types/datasets'
+import { NamedApi, NamedApiPayload, toNamedApiPayload } from '@/types/namedApis'
 
 export const DATASETS_QUERY_KEY = 'datasets'
 
@@ -73,13 +79,7 @@ export const useCreateNamedApi = () => {
   const queryClient = useQueryClient()
   return useMutation<ApiServiceResponse<Dataset>, AxiosError, CreateNamedApiInput>({
     mutationFn: ({ datasetId, api, existingApis }) => {
-      const existingInputs: NamedApiPayload[] = existingApis.map(a => ({
-        name: a.name,
-        slug: a.slug,
-        standard: a.standard,
-        version: a.version,
-        description: a.description,
-      }))
+      const existingInputs: NamedApiPayload[] = existingApis.map(toNamedApiPayload)
       return apiRequest<Dataset>({
         method: 'PATCH',
         endpoint: `/datasets/${datasetId}`,
@@ -122,6 +122,26 @@ export const useStageDataset = () => useDatasetTransition('stage')
 export const useUnstageDataset = () => useDatasetTransition('unstage')
 export const useReleaseDataset = () => useDatasetTransition('release')
 export const useUnreleaseDataset = () => useDatasetTransition('unrelease')
+
+export const useMoveDataset = () => {
+  const queryClient = useQueryClient()
+  return useMutation<ApiServiceResponse<Dataset>, unknown, DatasetMoveApiData>({
+    mutationFn: ({ id, datapoolId }: DatasetMoveApiData) =>
+      apiRequest<Dataset>({
+        method: 'POST',
+        endpoint: `/datasets/${id}/move`,
+        headers: { 'x-api-request': 'true' },
+        data: { datapoolId },
+        errorMessage: 'An error occurred while moving dataset',
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [DATASETS_QUERY_KEY] })
+    },
+    onError: error => {
+      console.error('Error moving dataset:', (error as Error).message)
+    },
+  })
+}
 
 export const useUpdateReadyDatasetMeta = () => {
   const queryClient = useQueryClient()

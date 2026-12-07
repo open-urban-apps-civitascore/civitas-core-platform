@@ -22,10 +22,20 @@ export interface Parameter {
   multiplicity?: string // e.g., "0..1", "1..*", "*"
 }
 
+/** JSON Schema keywords of a property that the editor does not edit, keyed by keyword. */
+export type SchemaKeywords = Record<string, unknown>
+
 export type AttributeMeta = {
   gisInfo?: {
     crs: string
   }
+  /**
+   * Keywords of the property that the editor does not edit (for example `x-core-ngsi-type` or
+   * `description`). The import keeps them and the export writes them back unchanged.
+   */
+  schemaKeywords?: SchemaKeywords
+  /** The same for the `items` schema of a many-valued property. */
+  itemSchemaKeywords?: SchemaKeywords
 }
 export interface Attribute {
   id: string
@@ -37,6 +47,11 @@ export interface Attribute {
   isReadonly?: boolean
   multiplicity?: string
   defaultValue?: string
+  /**
+   * The JSON Schema `format` of a `String` value (of each item, when many-valued), e.g. `uri`. A
+   * `ref…` attribute with format `uri` is an NGSI-LD Relationship.
+   */
+  format?: string
   meta?: AttributeMeta
 }
 
@@ -99,7 +114,7 @@ export interface EnumerationElement extends BaseDatastructureElement {
 export type DatastructureElement = ClassElement | InterfaceElement | AbstractClassElement | EnumerationElement
 
 // Relationship types. The full historical vocabulary; the supported subset a user may actually draw
-// or pick is defined once as RELATIONSHIP_PALETTE_ITEMS in constants/paletteItems.ts. Out-of-scope
+// or pick is defined once as RELATIONSHIP_TYPES in constants/relationshipTypes.ts. Out-of-scope
 // types are not rejected — legacy models keep them — but carry no semantics and are ignored on export.
 export type RelationshipType =
   'association' | 'aggregation' | 'composition' | 'inheritance' | 'realization' | 'dependency'
@@ -118,27 +133,6 @@ export interface Relationship {
   isBidirectional?: boolean
 }
 
-// Helper functions
-export const isClassifierElement = (
-  element: DatastructureElement,
-): element is ClassElement | InterfaceElement | AbstractClassElement => {
-  return ['class', 'interface', 'abstractClass'].includes(element.type)
-}
-
 export const hasAttributes = (element: DatastructureElement): element is ClassElement | AbstractClassElement => {
   return element.type === 'class' || element.type === 'abstractClass'
-}
-
-export const hasOperations = (
-  element: DatastructureElement,
-): element is ClassElement | InterfaceElement | AbstractClassElement => {
-  return ['class', 'interface', 'abstractClass'].includes(element.type)
-}
-
-export const isAbstractElement = (element: DatastructureElement): boolean => {
-  return (
-    element.type === 'abstractClass' ||
-    element.type === 'interface' ||
-    (element.type === 'class' && (element as ClassElement).isAbstract === true)
-  )
 }

@@ -16,9 +16,15 @@ vi.mock('next/navigation', async () => ({
   useRouter: () => ({ push: mockPush }),
 }))
 
-vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
-}))
+vi.mock('next-intl', () => {
+  const messages: Record<string, string> = { users: 'Users' }
+  return {
+    useTranslations: (namespace: string) =>
+      Object.assign((key: string) => messages[key] ?? `${namespace}.${key}`, {
+        has: (key: string) => key in messages,
+      }),
+  }
+})
 
 vi.mock('@/app/services/api/request/apiRequest', () => ({
   apiRequest: vi.fn(),
@@ -60,16 +66,23 @@ describe('BreadcrumbNavigation', () => {
     expect(screen.getByText('Home')).toBeInTheDocument()
   })
 
-  it('renders static breadcrumbs', async () => {
+  it('translates a static segment', async () => {
     vi.mocked(apiRequest).mockResolvedValueOnce({
       data: {},
     })
     renderWithClient()
 
-    await waitFor(async () => {
-      expect(await screen.findByText('admin')).toBeInTheDocument()
-      expect(await screen.findByText('users')).toBeInTheDocument()
+    expect(await screen.findByText('Users')).toBeInTheDocument()
+  })
+
+  it('shows a static segment without a message as it is', async () => {
+    vi.mocked(apiRequest).mockResolvedValueOnce({
+      data: {},
     })
+    renderWithClient()
+
+    expect(await screen.findByText('admin')).toBeInTheDocument()
+    expect(screen.queryByText('sidebar.admin')).not.toBeInTheDocument()
   })
 
   it("loads dynamic segment's name from api", async () => {
@@ -144,45 +157,6 @@ describe('BreadcrumbNavigation', () => {
     await waitFor(() => {
       expect(screen.getByText('data-flow')).toBeInTheDocument()
     })
-  })
-
-  it('uses datastructure version endpoint for version breadcrumbs', async () => {
-    mockUsePathname.mockReturnValue('/datastructures/ds-1/version-2')
-    mockUseParams.mockReturnValue({ datastructureId: 'ds-1', versionId: 'version-2' })
-
-    vi.mocked(apiRequest)
-      .mockResolvedValueOnce({ data: { name: 'Datastructure A' } })
-      .mockResolvedValueOnce({ data: { version: '2' } })
-
-    renderWithClient()
-
-    await waitFor(() => {
-      expect(apiRequest).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({
-          endpoint: '/datastructures/ds-1/versions/version-2',
-          method: 'GET',
-        }),
-      )
-      expect(screen.getByText('Version 2')).toBeInTheDocument()
-    })
-  })
-
-  it('labels a version that has no number like the page heading, not with its id', async () => {
-    const versionId = '8f2b4c1e-0000-4a00-9000-abcdefabcdef'
-    mockUsePathname.mockReturnValue(`/datastructures/ds-1/${versionId}`)
-    mockUseParams.mockReturnValue({ datastructureId: 'ds-1', versionId })
-
-    vi.mocked(apiRequest)
-      .mockResolvedValueOnce({ data: { name: 'Datastructure A' } })
-      .mockResolvedValueOnce({ data: { version: null } })
-
-    renderWithClient()
-
-    await waitFor(() => {
-      expect(screen.getByText('status.DRAFT')).toBeInTheDocument()
-    })
-    expect(screen.queryByText(versionId)).not.toBeInTheDocument()
   })
 
   it('does not show tooltip when dynamic breadcrumb is not truncated', async () => {

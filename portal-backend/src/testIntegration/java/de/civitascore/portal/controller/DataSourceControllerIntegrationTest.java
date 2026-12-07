@@ -2,6 +2,7 @@ package de.civitascore.portal.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import de.civitascore.portal.config.GatewayRequestFactsConfiguration;
 import de.civitascore.portal.config.PortalTestDataFactory;
 import de.civitascore.portal.model.connector.ConnectorConfiguration;
 import de.civitascore.portal.model.connector.MqttConnectorConfiguration;
@@ -15,6 +16,7 @@ import de.civitascore.portal.model.embedded.DatapoolScopeType;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSource;
+import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.input.DataSourceInputDTO;
 import de.civitascore.portal.model.input.DatapoolScopeInputDTO;
@@ -26,6 +28,7 @@ import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
 import de.civitascore.portal.repository.PipelineRepository;
+import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.util.RestPage;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -47,6 +50,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -246,8 +250,7 @@ class DataSourceControllerIntegrationTest
 
   private ResponseEntity<String> performUnreleaseExpectingError(UUID id) {
     String url = DATASOURCES_ENDPOINT + "/" + id + "/unrelease";
-    return restTemplate.exchange(
-        url, HttpMethod.POST, new HttpEntity<>(createAuthHeaders()), String.class);
+    return send(url, HttpMethod.POST, new HttpEntity<>(createAuthHeaders()), String.class);
   }
 
   private DataSource createAvailableDataSource() {
@@ -263,14 +266,12 @@ class DataSourceControllerIntegrationTest
 
   private ResponseEntity<String> performReleaseExpectingError(UUID id) {
     String url = DATASOURCES_ENDPOINT + "/" + id + "/release";
-    return restTemplate.exchange(
-        url, HttpMethod.POST, new HttpEntity<>(createAuthHeaders()), String.class);
+    return send(url, HttpMethod.POST, new HttpEntity<>(createAuthHeaders()), String.class);
   }
 
   private ResponseEntity<String> performGetByIdExpectingError(UUID id) {
     String url = DATASOURCES_ENDPOINT + "/" + id;
-    return restTemplate.exchange(
-        url, HttpMethod.GET, new HttpEntity<>(createAuthHeaders()), String.class);
+    return send(url, HttpMethod.GET, new HttpEntity<>(createAuthHeaders()), String.class);
   }
 
   private DataStructureVersion dataStructureVersionWithModel(DataStructureVersionStatus status) {
@@ -320,7 +321,7 @@ class DataSourceControllerIntegrationTest
       DataSourceInputDTO input = createInvalidInput();
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath(),
               HttpMethod.POST,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -336,7 +337,7 @@ class DataSourceControllerIntegrationTest
       input.setDescription("  ");
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath(),
               HttpMethod.POST,
               new HttpEntity<>(input, createAuthHeaders()),
@@ -500,7 +501,9 @@ class DataSourceControllerIntegrationTest
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
       assertThat(response.getBody().getType()).hasToString("urn:civitas:error:MALFORMED_REQUEST");
       assertThat(response.getBody().getDetail()).isEqualTo(detail);
-      assertThat(response.getBody().getInstance()).asString().contains(DATASOURCES_ENDPOINT);
+      assertThat(response.getBody().getInstance())
+          .asString()
+          .startsWith("/v1" + DATASOURCES_ENDPOINT);
     }
 
     @Test
@@ -790,8 +793,9 @@ class DataSourceControllerIntegrationTest
     }
 
     @Test
-    void release_afterAModelEditOfTheDataStructureVersion_namesTheCurrentModel() {
+    void release_afterAModelEditOfTheDataStructureVersion_keepsBothPins() {
       DataStructureVersion dsv = dataStructureVersionWithModel(DataStructureVersionStatus.DRAFT);
+      String modelBeforeEdit = dsv.getModelUrn();
       UUID id = createWithConnector(mqttConnector(), dsv.getId()).getBody().getId();
       String configurationBeforeRelease =
           dataSourceRepository.findById(id).orElseThrow().getConfigurationUrn();
@@ -803,10 +807,9 @@ class DataSourceControllerIntegrationTest
       ResponseEntity<DataSourceOutputDTO> response = performRelease(id);
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(response.getBody().getConfigurationUrn())
-          .isNotEqualTo(configurationBeforeRelease)
-          .isEqualTo(dataSourceRepository.findById(id).orElseThrow().getConfigurationUrn());
-      assertThat(storedDocument(id)).containsEntry("element", edited.getModelUrn());
+      assertThat(edited.getModelUrn()).isEqualTo(modelBeforeEdit);
+      assertThat(response.getBody().getConfigurationUrn()).isEqualTo(configurationBeforeRelease);
+      assertThat(storedDocument(id)).containsEntry("element", modelBeforeEdit);
     }
 
     @Test
@@ -1129,7 +1132,7 @@ class DataSourceControllerIntegrationTest
       Map<String, Object> patch = Map.of("name", existingName);
 
       ResponseEntity<DataSourceOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + secondId,
               HttpMethod.PATCH,
               new HttpEntity<>(patch, createAuthHeaders()),
@@ -1152,7 +1155,7 @@ class DataSourceControllerIntegrationTest
       Map<String, Object> metaUpdate = Map.of("name", existingName, "description", "a description");
 
       ResponseEntity<DataSourceOutputDTO> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + secondId + "/released/meta",
               HttpMethod.PATCH,
               new HttpEntity<>(metaUpdate, createAuthHeaders()),
@@ -1221,7 +1224,7 @@ class DataSourceControllerIntegrationTest
       update.setDataStructureVersionId(newDsvId);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + id,
               HttpMethod.PUT,
               new HttpEntity<>(update, createAuthHeaders()),
@@ -1240,7 +1243,7 @@ class DataSourceControllerIntegrationTest
       update.setDataStructureVersionId(null);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + id,
               HttpMethod.PUT,
               new HttpEntity<>(update, createAuthHeaders()),
@@ -1421,7 +1424,7 @@ class DataSourceControllerIntegrationTest
           Map.of("name", "updated-name", "description", "a description");
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + id + "/released/meta",
               HttpMethod.PATCH,
               new HttpEntity<>(metaUpdate, createAuthHeaders()),
@@ -1484,7 +1487,7 @@ class DataSourceControllerIntegrationTest
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
 
       ResponseEntity<List<AssignmentOutputDTO>> assignmentsResponse =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + id + "/assignments",
               HttpMethod.GET,
               new HttpEntity<>(createAuthHeaders()),
@@ -1505,7 +1508,7 @@ class DataSourceControllerIntegrationTest
       metaUpdate.put("description", null);
 
       ResponseEntity<String> response =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + id + "/released/meta",
               HttpMethod.PATCH,
               new HttpEntity<>(metaUpdate, createAuthHeaders()),
@@ -1879,6 +1882,109 @@ class DataSourceControllerIntegrationTest
               specificScopePatch(otherPool));
 
       assertScopeViolationAndScopeUnchanged(response, dataSource.getId());
+    }
+  }
+
+  @Nested
+  @DisplayName("Request facts on data source writes")
+  class RequestFactsTests {
+
+    private List<UUID> storedPoolIds(UUID id) {
+      return performGetById(id).getBody().getDatapoolScope().getDatapoolIds();
+    }
+
+    @Test
+    @DisplayName("Should answer 403 and keep the pools when the body differs from OPA's facts")
+    void patch_whenPoolsDifferFromFacts_shouldForbidAndKeepPools() {
+      DataPool pool = portalData.dataPool();
+      DataPool otherPool = portalData.dataPool();
+      DataSource dataSource =
+          portalData.dataSource(
+              b -> b.datapoolScopeType(DatapoolScopeType.SPECIFIC).scopedDataPools(Set.of(pool)));
+      HttpHeaders forged =
+          withHeaders(h ->
+              h.set(
+                  RequestFactsVerifier.HEADER_NAME,
+                  GatewayRequestFactsConfiguration.document(
+                      "ok",
+                      Map.of("/datapoolScope/datapoolIds", List.of(pool.getId().toString())))));
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + dataSource.getId(),
+              HttpMethod.PATCH,
+              forged,
+              Map.of(
+                  "datapoolScope",
+                  Map.of(
+                      "type", "SPECIFIC", "datapoolIds", List.of(otherPool.getId().toString()))));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+      assertThat(storedPoolIds(dataSource.getId())).containsExactly(pool.getId());
+    }
+
+    @Test
+    @DisplayName("Should answer 403 and keep the version when the body differs from OPA's facts")
+    void patch_whenVersionDiffersFromFacts_shouldForbidAndKeepVersion() {
+      DataStructure structure = portalData.dataStructure();
+      DataStructureVersion bound = portalData.dataStructureVersion(structure);
+      DataStructureVersion other = portalData.dataStructureVersion(portalData.dataStructure());
+      DataSource dataSource = portalData.dataSource(b -> b.dataStructureVersion(bound));
+      HttpHeaders forged =
+          withHeaders(h ->
+              h.set(
+                  RequestFactsVerifier.HEADER_NAME,
+                  GatewayRequestFactsConfiguration.document(
+                      "ok", Map.of("/dataStructureVersionId", bound.getId().toString()))));
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + dataSource.getId(),
+              HttpMethod.PATCH,
+              forged,
+              Map.of("dataStructureVersionId", other.getId().toString()));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+      assertThat(performGetById(dataSource.getId()).getBody().getDataStructureVersion().getId())
+          .isEqualTo(bound.getId());
+    }
+
+    @Test
+    @DisplayName("Should keep the stored version on a PATCH that does not name one")
+    void patch_withoutVersion_shouldKeepStoredVersion() {
+      DataStructureVersion bound = portalData.dataStructureVersion(portalData.dataStructure());
+      DataSource dataSource = portalData.dataSource(b -> b.dataStructureVersion(bound));
+
+      ResponseEntity<DataSourceOutputDTO> response =
+          exchange(
+              getEndpointPath() + "/" + dataSource.getId(),
+              HttpMethod.PATCH,
+              createAuthHeaders(),
+              Map.of("description", "renamed without touching the version"),
+              getOutputTypeReference());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody().getDataStructureVersion().getId()).isEqualTo(bound.getId());
+    }
+
+    @Test
+    @DisplayName("Should keep the stored pools on a PATCH that does not name any")
+    void patch_withoutPools_shouldKeepStoredPools() {
+      DataPool pool = portalData.dataPool();
+      DataSource dataSource =
+          portalData.dataSource(
+              b -> b.datapoolScopeType(DatapoolScopeType.SPECIFIC).scopedDataPools(Set.of(pool)));
+
+      ResponseEntity<DataSourceOutputDTO> response =
+          exchange(
+              getEndpointPath() + "/" + dataSource.getId(),
+              HttpMethod.PATCH,
+              createAuthHeaders(),
+              Map.of("description", "renamed without touching the pools"),
+              getOutputTypeReference());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(storedPoolIds(dataSource.getId())).containsExactly(pool.getId());
     }
   }
 }

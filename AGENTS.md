@@ -75,7 +75,7 @@ propose rather than start.
 | Container images | [Secure Container Image Guidelines](./shared-context/guidelines/container-image-guidelines.md) |
 | Deployment, Helm, cluster | [Deployment Requirements](./shared-context/guidelines/deployment-requirements.md) |
 | Authorization, permissions, roles | [Authorization Data Model](./shared-context/guidelines/authorization-data-model.md) |
-| Architecture | [Architecture Principles](./shared-context/guidelines/architecture-principles.md) · [Security Architecture Principles](./shared-context/guidelines/security-architecture-principles.md) · [tr-03187-level1.md](./shared-context/tr-03187-level1.md) · [valid ADRs](https://docs.core.civitasconnect.digital/docs_v2/next/Architecture/architecture-decisions/valid-adr/) |
+| Architecture | [Architecture Principles](./shared-context/guidelines/architecture-principles.md) · [Security Architecture Principles](./shared-context/guidelines/security-architecture-principles.md) · [Security Properties](./shared-context/guidelines/security-properties.md) · [tr-03187-level1.md](./shared-context/tr-03187-level1.md) · [valid ADRs](https://docs.core.civitasconnect.digital/docs_v2/next/Architecture/architecture-decisions/valid-adr/) |
 
 Follow the ADRs on this page in design and implementation; all of them are Accepted. Proposed ADRs are GitLab issues with the label `type::adr`: use them only as context for architecture suggestions, where asked for such. Do not follow Deprecated or Superseded ADRs.
 

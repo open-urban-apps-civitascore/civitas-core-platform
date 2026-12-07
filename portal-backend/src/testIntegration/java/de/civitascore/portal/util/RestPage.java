@@ -9,8 +9,8 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
 /**
- * Custom Page implementation for REST responses RestTemplate needs this to deserialize paginated
- * responses
+ * Custom Page implementation for REST responses. The test client needs this to deserialize
+ * paginated responses
  */
 @JsonIgnoreProperties(
     ignoreUnknown = true,

@@ -12,8 +12,8 @@
  *
  * Everything else (React Flow nodeTypes map, palette grouping, inspector routing,
  * default-data factory) is DERIVED from this array. Pipeline-wide concerns that are
- * not per-node (RedPandaConnect model building, structural validation) live in their
- * dedicated services (`modelBuilderService`, `validationService`).
+ * not per-node (CORE model building, structural validation) live in their dedicated
+ * services (`payloadBuilderService`, `validationService`).
  *
  * A node type's DATA-FLOW declaration (role, emitted/accepted payload forms, schedule
  * port) lives in the React-free sibling `nodeFlow.ts` — the validation service consumes
@@ -23,8 +23,11 @@
  */
 
 import type { LucideIcon } from 'lucide-react'
-import { Circle, Clock, Database, Radio, Workflow } from 'lucide-react'
+import { Circle, Clock, Database, Network, Radio, Workflow } from 'lucide-react'
+import type { Messages } from 'next-intl'
 import { type ComponentType, createElement, forwardRef } from 'react'
+
+import type { MessageKeysOf } from '@/i18n/messageKeys'
 
 import { ControlPanel } from '../_components/inspector/panels/ControlPanel'
 import { CronPanel } from '../_components/inspector/panels/CronPanel'
@@ -32,6 +35,7 @@ import { DataSourcePanel } from '../_components/inspector/panels/DataSourcePanel
 import { FrostPanel } from '../_components/inspector/panels/FrostPanel'
 import { GeoPersistencePanel } from '../_components/inspector/panels/GeoPersistencePanel'
 import { MappingPanel } from '../_components/inspector/panels/MappingPanel'
+import { NgsiLdPanel } from '../_components/inspector/panels/NgsiLdPanel'
 import { emptyMappingConfig } from '../_components/mapping-editor/_types'
 import { DataSourceSublabel } from '../_components/nodes/DataSourceSublabel'
 import { FrostSublabel } from '../_components/nodes/FrostSublabel'
@@ -45,6 +49,7 @@ import {
   type FrostNodeData,
   type GeoPersistenceNodeData,
   type MappingNodeData,
+  type NgsiLdNodeData,
   type PipelineNodeData,
 } from '../_types/nodes'
 import { PIPELINE_NODE_TYPES, type PipelineNodeType } from '../_types/pipeline'
@@ -70,6 +75,11 @@ export interface NodeInspectorPanelProps<D extends PipelineNodeData = PipelineNo
 // Node definition
 // ============================================================================
 
+type PaletteItems = Messages['pipelineEditor']['paletteItems']
+type PaletteKey = {
+  [K in keyof PaletteItems & string]: `${K}Desc` extends keyof PaletteItems ? K : never
+}[keyof PaletteItems & string]
+
 export interface PipelineNodeDef<D extends PipelineNodeData = PipelineNodeData> {
   /** Unique node type id (matches PIPELINE_NODE_TYPES). */
   type: PipelineNodeType
@@ -89,10 +99,12 @@ export interface PipelineNodeDef<D extends PipelineNodeData = PipelineNodeData> 
    *  - palette description:  `paletteItems.{paletteKey}Desc`
    *  - inspector type label: `nodeTypes.{inspectorKey}`
    */
-  paletteKey: string
-  inspectorKey: string
+  paletteKey: PaletteKey
+  inspectorKey: MessageKeysOf<Messages['pipelineEditor']['nodeTypes']>
   /** When true, only one instance per pipeline is allowed. */
   singleUse?: boolean
+  /** Platform feature the palette needs to offer this node */
+  requiresFeature?: 'ngsiLd'
   /** When true, the user names the node and its label is shown instead of the translated type name. */
   hasEditableLabel?: boolean
   /** Activity-node connection handles. */
@@ -246,6 +258,27 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
       'entityType' in data && (data as GeoPersistenceNodeData).entityType === ENTITY_TYPES.Persistence,
     getSublabel: data => (data as GeoPersistenceNodeData).tableName || undefined,
     InspectorPanel: GeoPersistencePanel,
+  },
+
+  // ---- Storage: NGSI-LD ----
+  {
+    type: PIPELINE_NODE_TYPES.NgsiLd,
+    category: NODE_CATEGORIES.STORAGE,
+    icon: Network,
+    paletteKey: 'ngsiLd',
+    inspectorKey: 'ngsiLd',
+    requiresFeature: 'ngsiLd',
+    handles: { left: true, right: true },
+    createDefaultData: (): NgsiLdNodeData => ({
+      label: 'NGSI-LD Storage',
+      configured: false,
+      entityType: ENTITY_TYPES.NgsiLd,
+      ngsiLdEntityType: '',
+    }),
+    isData: (data): data is NgsiLdNodeData =>
+      'entityType' in data && (data as NgsiLdNodeData).entityType === ENTITY_TYPES.NgsiLd,
+    getSublabel: data => (data as NgsiLdNodeData).ngsiLdEntityType || undefined,
+    InspectorPanel: NgsiLdPanel,
   },
 
   // ---- Transform: Mapping ----

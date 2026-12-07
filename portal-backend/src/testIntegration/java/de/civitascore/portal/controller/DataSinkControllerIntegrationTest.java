@@ -912,7 +912,7 @@ class DataSinkControllerIntegrationTest
           .isEqualTo(DataSinkState.ACTIVE);
 
       ResponseEntity<Void> confirmed =
-          restTemplate.exchange(
+          send(
               getEndpointPath() + "/" + id + "?confirmDataLoss=true",
               HttpMethod.DELETE,
               new HttpEntity<>(createAuthHeaders()),

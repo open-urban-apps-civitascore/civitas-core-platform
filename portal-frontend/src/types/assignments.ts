@@ -1,5 +1,6 @@
 import z from 'zod'
 
+import type { MessageKey } from '@/i18n/messageKeys'
 import { enumFromConst } from '@/utils/common'
 
 import { GroupSummarySchema, ItemSchema } from './common'
@@ -48,8 +49,14 @@ export type CreateAssignmentData = { groupId: string; roleId: string; scopeType?
 export type UpdateAssignmentData = CreateAssignmentData & { id: string }
 
 export const AssignmentScopedInputSchema = z.object({
-  groupId: z.string().trim().min(1, 'common.errors.required'),
-  roleId: z.string().trim().min(1, 'common.errors.required'),
+  groupId: z
+    .string()
+    .trim()
+    .min(1, 'common.errors.required' satisfies MessageKey),
+  roleId: z
+    .string()
+    .trim()
+    .min(1, 'common.errors.required' satisfies MessageKey),
 })
 
 export type AssignmentScopedInput = z.infer<typeof AssignmentScopedInputSchema>

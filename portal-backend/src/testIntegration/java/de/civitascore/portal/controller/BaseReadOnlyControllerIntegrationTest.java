@@ -112,14 +112,12 @@ public abstract class BaseReadOnlyControllerIntegrationTest<
       HttpHeaders headers,
       Object body,
       ParameterizedTypeReference<T> type) {
-    return exchangeRaw(
-        restTemplate.exchange(path, method, toHttpEntity(headers, body), String.class), type);
+    return exchangeRaw(send(path, method, toHttpEntity(headers, body), String.class), type);
   }
 
   protected <T> ResponseEntity<T> exchange(
       URI uri, HttpMethod method, HttpHeaders headers, ParameterizedTypeReference<T> type) {
-    return exchangeRaw(
-        restTemplate.exchange(uri, method, new HttpEntity<>(headers), String.class), type);
+    return exchangeRaw(send(uri, method, new HttpEntity<>(headers), String.class), type);
   }
 
   private <T> ResponseEntity<T> exchangeRaw(
@@ -139,7 +137,7 @@ public abstract class BaseReadOnlyControllerIntegrationTest<
   protected ResponseEntity<ProblemDetail> exchangeForProblem(
       String path, HttpMethod method, HttpHeaders headers, Object body) {
     HttpEntity<?> request = toHttpEntity(headers, body);
-    ResponseEntity<String> raw = restTemplate.exchange(path, method, request, String.class);
+    ResponseEntity<String> raw = send(path, method, request, String.class);
     if (raw.getBody() != null) {
       try {
         ProblemDetail parsed = objectMapper.readValue(raw.getBody(), ProblemDetail.class);
@@ -176,7 +174,7 @@ public abstract class BaseReadOnlyControllerIntegrationTest<
   }
 
   protected ResponseEntity<String> performRequestWithoutAuth(String path, HttpMethod method) {
-    return restTemplate.exchange(getEndpointPath() + path, method, HttpEntity.EMPTY, String.class);
+    return send(getEndpointPath() + path, method, HttpEntity.EMPTY, String.class);
   }
 
   // ── Tests ─────────────────────────────────────────────────────────────────

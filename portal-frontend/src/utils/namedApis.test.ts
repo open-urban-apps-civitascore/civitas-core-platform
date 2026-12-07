@@ -4,9 +4,17 @@ import { STATUS_TYPES } from '@/types/common'
 import { DataSink, DATASINK_TYPES } from '@/types/datasinks'
 import { DATASTRUCTURE_VERSION_SOURCE, DatastructureVersion } from '@/types/datastructures'
 import { LayerFormData } from '@/types/layers'
-import { API_STANDARDS, API_TYPE_QUERY } from '@/types/namedApis'
+import { API_STANDARDS, API_TYPE_QUERY, NamedApi, toNamedApiPayload } from '@/types/namedApis'
 
-import { buildOwsPayload, buildStaPayloadData, getNativeCRSFromDataSink, mapFormLayerToPayload } from './namedApis'
+import {
+  buildNgsiLdPayloadData,
+  buildOwsPayload,
+  buildStaPayloadData,
+  canCreateNgsiLdApi,
+  getContextLinks,
+  getNativeCRSFromDataSink,
+  mapFormLayerToPayload,
+} from './namedApis'
 
 const makeLayer = (overrides: Partial<LayerFormData> = {}): LayerFormData => ({
   id: '00000000-0000-0000-0000-000000000001',
@@ -218,6 +226,136 @@ describe('getNativeCRSFromDataSink', () => {
   })
 })
 
+describe('NGSI-LD named APIs', () => {
+  const sink = (dataSinkType: DataSink['dataSinkType'], pipelineId: string | null = 'p-1') =>
+    ({ id: `${dataSinkType}-1`, dataSinkType, pipelineIds: pipelineId ? [pipelineId] : [] }) as DataSink
+
+  it('canCreateNgsiLdApi needs an NGSI_LD sink of a pipeline', () => {
+    expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.NGSI_LD)])).toBe(true)
+    expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.NGSI_LD, '')])).toBe(false)
+    expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.POSTGIS), sink(DATASINK_TYPES.FROST)])).toBe(false)
+    expect(canCreateNgsiLdApi([], [])).toBe(false)
+  })
+
+  it('canCreateNgsiLdApi allows one NGSI-LD API per dataset', () => {
+    const ngsiLdApi = { slug: 'ngsi-ld', standard: API_STANDARDS.NGSI_LD } as NamedApi
+    const staApi = { slug: 'sta', standard: API_STANDARDS.STA } as NamedApi
+    expect(canCreateNgsiLdApi([ngsiLdApi], [sink(DATASINK_TYPES.NGSI_LD)])).toBe(false)
+    expect(canCreateNgsiLdApi([staApi], [sink(DATASINK_TYPES.NGSI_LD)])).toBe(true)
+  })
+
+  it('getContextLinks returns only the ngsi-ld-context links', () => {
+    const context = {
+      rel: 'ngsi-ld-context',
+      href: 'http://api.localhost/v1/datasets/ds-1/ngsi-ld/ngsi-ld/v1/jsonldContexts/urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0:WeatherObserved',
+      title: 'WeatherObserved',
+    }
+    const api: NamedApi = {
+      name: 'Weather',
+      slug: 'ngsi-ld',
+      standard: API_STANDARDS.NGSI_LD,
+      links: [context, { rel: 'other', href: 'http://x' }],
+    }
+    expect(getContextLinks(api)).toEqual([context])
+    expect(getContextLinks({ ...api, links: undefined })).toEqual([])
+  })
+
+  it('buildNgsiLdPayloadData sets the NGSI_LD standard', () => {
+    const payload = buildNgsiLdPayloadData({
+      type: API_TYPE_QUERY.NGSI_LD,
+      baseInfo: { name: 'Weather', slug: 'ngsi-ld', description: '', persistence: 'ngsi-ld' },
+      subscriptionsEnabled: false,
+      writesEnabled: false,
+      notificationAllowlist: [],
+    })
+    expect(payload).toMatchObject({
+      name: 'Weather',
+      slug: 'ngsi-ld',
+      standard: 'NGSI_LD',
+      subscriptionsEnabled: false,
+      writesEnabled: false,
+      notificationAllowlist: [],
+    })
+  })
+
+  it('buildNgsiLdPayloadData sends the notification allowlist of the API (R-49)', () => {
+    const payload = buildNgsiLdPayloadData({
+      type: API_TYPE_QUERY.NGSI_LD,
+      baseInfo: { name: 'Weather', slug: 'ngsi-ld', description: '', persistence: 'ngsi-ld' },
+      subscriptionsEnabled: true,
+      writesEnabled: false,
+      notificationAllowlist: ['https://*.stadt-x.de/', 'https://partner.example.org/hook'],
+    })
+    expect(payload.notificationAllowlist).toEqual(['https://*.stadt-x.de/', 'https://partner.example.org/hook'])
+  })
+
+  it('buildNgsiLdPayloadData sends subscriptionsEnabled', () => {
+    const payload = buildNgsiLdPayloadData({
+      type: API_TYPE_QUERY.NGSI_LD,
+      baseInfo: { name: 'Weather', slug: 'ngsi-ld', description: '', persistence: 'ngsi-ld' },
+      subscriptionsEnabled: true,
+      writesEnabled: false,
+      notificationAllowlist: [],
+    })
+    expect(payload.subscriptionsEnabled).toBe(true)
+    expect(payload.writesEnabled).toBe(false)
+  })
+
+  it('buildNgsiLdPayloadData sends writesEnabled (AC-51)', () => {
+    const payload = buildNgsiLdPayloadData({
+      type: API_TYPE_QUERY.NGSI_LD,
+      baseInfo: { name: 'Weather', slug: 'ngsi-ld', description: '', persistence: 'ngsi-ld' },
+      subscriptionsEnabled: false,
+      writesEnabled: true,
+      notificationAllowlist: [],
+    })
+    expect(payload.writesEnabled).toBe(true)
+    expect(payload.subscriptionsEnabled).toBe(false)
+  })
+
+  it('toNamedApiPayload keeps subscriptionsEnabled of an API that the user does not change', () => {
+    const api: NamedApi = {
+      id: 'api-1',
+      name: 'Weather',
+      slug: 'ngsi-ld',
+      standard: API_STANDARDS.NGSI_LD,
+      previewUrl: 'http://api.localhost/v1/datasets/ds-1/ngsi-ld',
+      subscriptionsEnabled: true,
+      links: [],
+    }
+    expect(toNamedApiPayload(api)).toEqual({
+      name: 'Weather',
+      slug: 'ngsi-ld',
+      standard: API_STANDARDS.NGSI_LD,
+      version: undefined,
+      description: undefined,
+      subscriptionsEnabled: true,
+      writesEnabled: undefined,
+      notificationAllowlist: undefined,
+    })
+  })
+
+  it('toNamedApiPayload keeps the notification allowlist of an API that the user does not change (R-49)', () => {
+    const api: NamedApi = {
+      name: 'Weather',
+      slug: 'ngsi-ld',
+      standard: API_STANDARDS.NGSI_LD,
+      notificationAllowlist: ['https://*.stadt-x.de/'],
+    }
+    expect(toNamedApiPayload(api)).toMatchObject({ slug: 'ngsi-ld', notificationAllowlist: ['https://*.stadt-x.de/'] })
+  })
+
+  it('toNamedApiPayload keeps writesEnabled of an API that the user does not change', () => {
+    const api: NamedApi = {
+      name: 'Weather',
+      slug: 'ngsi-ld',
+      standard: API_STANDARDS.NGSI_LD,
+      writesEnabled: true,
+    }
+    expect(toNamedApiPayload(api)).toMatchObject({ slug: 'ngsi-ld', writesEnabled: true })
+  })
+})
+
 // The backend answers a named API field it does not know with 400, so no form-only field may reach the payload.
 describe('named API payloads', () => {
   const baseInfo = { name: 'Traffic', slug: 'traffic', description: 'Counts', persistence: 'sink-1' }
@@ -237,6 +375,26 @@ describe('named API payloads', () => {
       slug: 'traffic',
       description: 'Counts',
       standard: API_STANDARDS.OWS,
+    })
+  })
+
+  it('builds the NGSI-LD payload from the named API fields only', () => {
+    expect(
+      buildNgsiLdPayloadData({
+        type: API_TYPE_QUERY.NGSI_LD,
+        baseInfo,
+        subscriptionsEnabled: true,
+        writesEnabled: false,
+        notificationAllowlist: ['https://*.stadt-x.de/'],
+      }),
+    ).toEqual({
+      name: 'Traffic',
+      slug: 'traffic',
+      description: 'Counts',
+      standard: API_STANDARDS.NGSI_LD,
+      subscriptionsEnabled: true,
+      writesEnabled: false,
+      notificationAllowlist: ['https://*.stadt-x.de/'],
     })
   })
 })

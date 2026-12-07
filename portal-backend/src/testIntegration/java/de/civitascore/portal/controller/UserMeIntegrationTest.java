@@ -115,8 +115,7 @@ class UserMeIntegrationTest extends BaseKeycloakIntegrationTest {
 
     // Call GET /users/me
     ResponseEntity<String> response =
-        restTemplate.exchange(
-            ME_ENDPOINT, HttpMethod.GET, new HttpEntity<>(createAuthHeaders()), String.class);
+        send(ME_ENDPOINT, HttpMethod.GET, new HttpEntity<>(createAuthHeaders()), String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isNotNull();
@@ -170,8 +169,7 @@ class UserMeIntegrationTest extends BaseKeycloakIntegrationTest {
 
     // Call GET /users/me
     ResponseEntity<String> response =
-        restTemplate.exchange(
-            ME_ENDPOINT, HttpMethod.GET, new HttpEntity<>(createAuthHeaders()), String.class);
+        send(ME_ENDPOINT, HttpMethod.GET, new HttpEntity<>(createAuthHeaders()), String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isNotNull();
@@ -193,8 +191,7 @@ class UserMeIntegrationTest extends BaseKeycloakIntegrationTest {
     createUser();
 
     ResponseEntity<String> response =
-        restTemplate.exchange(
-            ME_ENDPOINT, HttpMethod.GET, new HttpEntity<>(createAuthHeaders()), String.class);
+        send(ME_ENDPOINT, HttpMethod.GET, new HttpEntity<>(createAuthHeaders()), String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isNotNull();
@@ -211,8 +208,7 @@ class UserMeIntegrationTest extends BaseKeycloakIntegrationTest {
     // Do NOT create any User entity — JWT is valid but no User record exists
 
     ResponseEntity<String> response =
-        restTemplate.exchange(
-            ME_ENDPOINT, HttpMethod.GET, new HttpEntity<>(createAuthHeaders()), String.class);
+        send(ME_ENDPOINT, HttpMethod.GET, new HttpEntity<>(createAuthHeaders()), String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isNotNull();

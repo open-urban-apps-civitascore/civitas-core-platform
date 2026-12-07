@@ -24,6 +24,7 @@ export const PIPELINE_NODE_TYPES = {
   // Storage nodes
   Frost: 'frost',
   GeoPersistence: 'geoPersistence',
+  NgsiLd: 'ngsiLd',
   // Transform nodes
   Mapping: 'mapping',
 } as const
@@ -123,8 +124,8 @@ export interface CorePipelineNode {
   label?: string
   /** `:latest` CORE URN of the referenced DataSource (source nodes). */
   sourceRef?: string
-  /** Name of the API call the source reads (HTTP source nodes). */
-  apiCallName?: string
+  /** Id of the API call the source reads (HTTP source nodes). */
+  apiCallId?: string
   /** Versioned CORE URN of the referenced DataSink (sink nodes). */
   sinkRef?: string
   /** Versioned CORE URN of the referenced Mapping (mapping nodes). */

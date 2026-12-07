@@ -1,9 +1,9 @@
 package de.civitascore.portal.config;
 
 import dasniko.testcontainers.keycloak.KeycloakContainer;
-import de.civitascore.portal.PortalBackendApplication;
 import de.civitascore.portal.util.KeycloakTokenHelper;
 import de.civitascore.portal.util.TestContainerImages;
+import java.net.URI;
 import lombok.AccessLevel;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.AfterAll;
@@ -14,26 +14,32 @@ import org.keycloak.admin.client.KeycloakBuilder;
 import org.keycloak.admin.client.resource.RealmResource;
 import org.keycloak.admin.client.resource.UsersResource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.resttestclient.TestRestTemplate;
-import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.http.server.LocalTestWebServer;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.client.EntityExchangeResult;
+import org.springframework.test.web.servlet.client.RestTestClient;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-@SpringBootTest(
-    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    classes = PortalBackendApplication.class)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test-integration")
-@AutoConfigureTestRestTemplate
+@AutoConfigureRestTestClient
 @Testcontainers
 @Import({
   PortalTestDataFactory.class,
   InfraTestDataFactory.class,
   OmitNullRequestFieldsConfiguration.class,
+  GatewayRequestFactsConfiguration.class,
   AnswerRecordingConfiguration.class
 })
 @Slf4j(access = AccessLevel.PROTECTED)
@@ -63,7 +69,8 @@ public abstract class BaseKeycloakIntegrationTest {
     log.debug("Keycloak URL: " + KEYCLOAK.getAuthServerUrl());
   }
 
-  @Autowired protected TestRestTemplate restTemplate;
+  @Autowired protected RestTestClient client;
+  @Autowired private ApplicationContext applicationContext;
 
   protected KeycloakTokenHelper tokenHelper;
   protected Keycloak keycloakAdminClient;
@@ -125,6 +132,49 @@ public abstract class BaseKeycloakIntegrationTest {
   @AfterAll
   static void tearDown() {
     log.info("Test Containers will be stopped automatically by Testcontainers");
+  }
+
+  protected <T> ResponseEntity<T> send(
+      String uri, HttpMethod method, HttpEntity<?> request, Class<T> type) {
+    return send(uri, method, request, ParameterizedTypeReference.<T>forType(type));
+  }
+
+  protected <T> ResponseEntity<T> send(
+      String uri, HttpMethod method, HttpEntity<?> request, ParameterizedTypeReference<T> type) {
+    return toResponseEntity(prepare(client.method(method).uri(uri), request).returnResult(type));
+  }
+
+  protected <T> ResponseEntity<T> send(
+      URI uri, HttpMethod method, HttpEntity<?> request, Class<T> type) {
+    return send(uri, method, request, ParameterizedTypeReference.<T>forType(type));
+  }
+
+  protected <T> ResponseEntity<T> send(
+      URI uri, HttpMethod method, HttpEntity<?> request, ParameterizedTypeReference<T> type) {
+    return toResponseEntity(
+        prepare(client.method(method).uri(onServer(uri)), request).returnResult(type));
+  }
+
+  /**
+   * RestTestClient resolves a relative URI against the base URL, which drops the context path; the
+   * URI is already encoded, so it must not pass through a URI template either.
+   */
+  private URI onServer(URI uri) {
+    return uri.isAbsolute()
+        ? uri
+        : URI.create(LocalTestWebServer.obtain(applicationContext).uri() + uri);
+  }
+
+  private static RestTestClient.ResponseSpec prepare(
+      RestTestClient.RequestBodySpec spec, HttpEntity<?> request) {
+    spec.headers(headers -> headers.addAll(request.getHeaders()));
+    return request.getBody() == null ? spec.exchange() : spec.body(request.getBody()).exchange();
+  }
+
+  private static <T> ResponseEntity<T> toResponseEntity(EntityExchangeResult<T> result) {
+    return ResponseEntity.status(result.getStatus())
+        .headers(result.getResponseHeaders())
+        .body(result.getResponseBody());
   }
 
   protected String getValidAccessToken() {

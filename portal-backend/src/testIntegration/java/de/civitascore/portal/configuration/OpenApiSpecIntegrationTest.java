@@ -45,8 +45,7 @@ class OpenApiSpecIntegrationTest extends BaseKeycloakIntegrationTest {
     HttpHeaders headers = new HttpHeaders();
     headers.setBearerAuth(getValidAccessToken());
     ResponseEntity<JsonNode> response =
-        restTemplate.exchange(
-            "/api-docs", HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
+        send("/api-docs", HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     spec = response.getBody();
   }
@@ -119,6 +118,29 @@ class OpenApiSpecIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should describe the move body with the target pool required and nullable")
+  void shouldDescribeMoveBody() {
+    JsonNode ref =
+        spec.path("paths")
+            .path("/datasets/{dataSetId}/move")
+            .path("post")
+            .path("requestBody")
+            .path("content")
+            .path("application/json")
+            .path("schema")
+            .path("$ref");
+    assertThat(ref.isString()).isTrue();
+    JsonNode schema = resolve(ref.asString());
+
+    assertThat(schema.path("required"))
+        .extracting(JsonNode::asString)
+        .containsExactly("datapoolId");
+    assertThat(schema.path("properties").path("datapoolId").path("type"))
+        .extracting(JsonNode::asString)
+        .contains("null");
+  }
+
+  @Test
   @DisplayName("Should export each HTTP/REST connector pattern as a portable, anchored expression")
   void shouldExportHttpConnectorPatternsAnchoredWithoutInlineFlags() {
     List<String> patterns = new ArrayList<>();
@@ -134,14 +156,14 @@ class OpenApiSpecIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should describe the method of an HTTP/REST API call as read-only")
-  void shouldDescribeHttpMethodAsReadOnly() {
-    assertThat(
-            propertiesOf(component("HttpConnectorApiCall"))
-                .path("method")
-                .path("readOnly")
-                .asBoolean())
-        .isTrue();
+  @DisplayName("Should describe the method of an HTTP/REST API call as writable, with five methods")
+  void shouldDescribeHttpMethodAsWritableWithFiveMethods() {
+    JsonNode method = propertiesOf(component("HttpConnectorApiCall")).path("method");
+
+    assertThat(method.path("readOnly").asBoolean()).isFalse();
+    assertThat(method.path("enum"))
+        .extracting(JsonNode::asString)
+        .containsExactly("GET", "POST", "PATCH", "PUT", "DELETE");
   }
 
   @ParameterizedTest

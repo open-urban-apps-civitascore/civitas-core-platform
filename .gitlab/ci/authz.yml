@@ -10,6 +10,7 @@
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - authz/**/*
+        - apisix-plugins/ngsi-ld-guard/t/operation-cases.json
         - portal-model/**/*
         - .gitlab-ci.yml
         - .gitlab/ci/docker.yml
@@ -22,7 +23,7 @@
 # Common OPA configuration for CI jobs (lint, test, qa, bundle)
 # which GitLab CI requires to execute script commands.
 .opa-common:
-  image: registry.gitlab.com/civitas-connect/civitas-core/docker-images/cicd:2.0.0-beta@sha256:20e19e438cc0ce290e8b3e91b8e06506c8842953490667f4b4c8d4fdbeca4e1f
+  image: registry.gitlab.com/civitas-connect/civitas-core/docker-images/cicd:2.2.0@sha256:8b0132e1e4f356309e565575055ecd6b253ae4b9eeadc0e9872845093ca6c4a2
 
 # =============================================================================
 # Rego: format, strict type check, unit tests and the OPA bundle in one job
@@ -44,7 +45,9 @@ test-authz-rego:
     - cd authz/rego
     - opa fmt --fail --diff policy lib providers || FAILED=1
     - opa check --strict policy lib providers || FAILED=1
-    - opa test policy lib providers test data -v || FAILED=1
+    # The NGSI-LD operations are shared with the tests of the ngsi-ld-guard plugin, the read
+    # right on a dataset with the tests of the NGSI-LD config adapter.
+    - opa test --timeout 30s policy lib providers test data ../../apisix-plugins/ngsi-ld-guard/t/operation-cases.json cases/payload-read-cases.json -v || FAILED=1
     - test -z "$FAILED"
     - echo "Building OPA bundle (revision ${REVISION:-$CI_COMMIT_SHORT_SHA})..."
     # Create bundle directory structure at /bundle (not /tmp/bundle) so that
@@ -77,7 +80,7 @@ test-authz-rego:
 # even when the build job is skipped due to no changes
 generate-graph-authz:
   extends: .maven-authz
-  image: maven:3.9.16-eclipse-temurin-25-alpine@sha256:781f1da87cd3d142e66e47cc149c4582a652fb7f574648206d1e956170c0dc90
+  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
   stage: lint
   rules:
     - !reference [.rules-all, rules]
@@ -95,7 +98,7 @@ test-authz:
   extends:
     - .only-authz-changes
     - .maven-authz
-  image: maven:3.9.16-eclipse-temurin-25-alpine@sha256:781f1da87cd3d142e66e47cc149c4582a652fb7f574648206d1e956170c0dc90
+  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
   stage: test
   needs:
     - job: build-authz
@@ -142,7 +145,7 @@ build-authz:
   extends:
     - .build-authz-changes
     - .maven-authz
-  image: maven:3.9.16-eclipse-temurin-25-alpine@sha256:781f1da87cd3d142e66e47cc149c4582a652fb7f574648206d1e956170c0dc90
+  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
   stage: build
   needs:
     - job: setup-version
@@ -220,6 +223,22 @@ container-scan-opa:
     IMAGE_NAME: opa
     SBOM_PATH: authz/repository/target/opa-image.cdx.json
 
+test-opa-api-lock:
+  extends:
+    - .only-authz-changes
+    - .docker-cli
+    - .dind
+  stage: container-qa
+  needs:
+    - job: build-opa-image
+  variables:
+    OPA_HOST: docker
+  before_script:
+    - apk add --no-cache bash curl >/dev/null
+    - printf '%s' "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - ./authz/test-opa-api-lock.sh $CI_REGISTRY_IMAGE/opa:${CI_COMMIT_REF_SLUG}-${CI_PIPELINE_ID}-scan
+
 container-scan-authz:
   extends:
     - .only-authz-changes
@@ -241,6 +260,7 @@ deploy-opa:
     - job: setup-version
       artifacts: true
     - job: container-scan-opa
+    - job: test-opa-api-lock
     - job: api-test-backend
       optional: true
       artifacts: false

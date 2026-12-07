@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import { describe, expect, it } from 'vitest'
 
+import { Tab } from '@/components/segmented-control-bar/SegmentedControlBar'
 import messages from '@/messages/de.json'
 
 import { PageHeader } from './PageHeader'
@@ -13,10 +14,10 @@ vi.mock('@/hooks/use-is-truncated', () => ({
 }))
 
 const onTabClickMock = vi.fn()
-const tabsMock = [
-  { value: 'testTab1', label: 'Test Tab 1' },
-  { value: 'testTab2', label: 'Test Tab 2' },
-  { value: 'testTab3', label: 'Test Tab 3' },
+const tabsMock: Tab<string>[] = [
+  { value: 'testTab1', label: 'datapools.overview.tabs.basicInfo' },
+  { value: 'testTab2', label: 'datapools.overview.tabs.accessManagement' },
+  { value: 'testTab3', label: 'datapools.overview.tabs.datasets' },
 ]
 
 describe('PageHeader', () => {
@@ -202,6 +203,34 @@ describe('PageHeader', () => {
       </NextIntlClientProvider>,
     )
     fireEvent.focus(screen.getByRole('heading'))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    vi.useRealTimers()
+  })
+
+  it('shows the badge tooltip when a badge tooltip is provided', async () => {
+    vi.useFakeTimers()
+    render(
+      <NextIntlClientProvider locale="de" messages={messages}>
+        <PageHeader title="Test Title" badgeTitle="Badge Title" badgeTooltip="Badge Tooltip" />
+      </NextIntlClientProvider>,
+    )
+    expect(screen.getByTestId('pageHeaderBadge')).toHaveAttribute('tabindex', '0')
+    fireEvent.focus(screen.getByTestId('pageHeaderBadge'))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Badge Tooltip')
+    vi.useRealTimers()
+  })
+
+  it('does not show a badge tooltip when no badge tooltip is provided', async () => {
+    vi.useFakeTimers()
+    render(
+      <NextIntlClientProvider locale="de" messages={messages}>
+        <PageHeader title="Test Title" badgeTitle="Badge Title" />
+      </NextIntlClientProvider>,
+    )
+    expect(screen.getByTestId('pageHeaderBadge')).not.toHaveAttribute('tabindex')
+    fireEvent.focus(screen.getByTestId('pageHeaderBadge'))
     await vi.advanceTimersByTimeAsync(500)
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
     vi.useRealTimers()

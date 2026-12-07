@@ -237,16 +237,41 @@ export const HttpNextLinkPaginationSchema = z
 
 export const HttpApiCallSchema = z
   .object({
+    /** Identifier of the API call, unique within the DataSource and kept across renames. Model Forge assigns it to a call that has none. */
+    id: z
+      .string()
+      .regex(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        'Must match ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+      )
+      .optional(),
     /** Name of the API call, unique within the DataSource. */
     name: z.union([z.string(), z.null()]).optional(),
-    /** HTTP method. Only GET is supported. */
-    method: z.literal('GET').optional(),
+    /**
+     * Versioned CORE URN of the DataStructure that describes the payload of this API call. Null or absent uses the DataSource's 'element'.
+     * @coreRef { type: "urn:core:type:DataStructure" }
+     */
+    element: z
+      .union([
+        z
+          .string()
+          .regex(
+            /^urn:core:[^:]+:[^:]+:(datastructure|element):[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$/,
+            'Must be a versioned CORE DataStructure URN',
+          ),
+        z.null(),
+      ])
+      .optional(),
+    /** HTTP method; absent is GET. Only POST, PATCH and PUT send a 'body'. */
+    method: z.enum(['GET', 'POST', 'PATCH', 'PUT', 'DELETE']).optional(),
     /** Path relative to 'baseUrl', starting with '/'. */
     path: z.union([z.string(), z.null()]).optional(),
     /** Query parameters, in clear text. */
     queryParameters: z.union([z.array(HttpParameterSchema), z.null()]).optional(),
     /** Request headers, in clear text. */
     headers: z.union([z.array(HttpParameterSchema), z.null()]).optional(),
+    /** Request body, sent as given in UTF-8, only with POST, PATCH or PUT. In clear text; the Content-Type is a header. Null for none. */
+    body: z.union([z.string().max(65536), z.null()]).optional(),
     /** Restricted JSON path in the response to the entries: an array holds one entry in each element, an object is one entry, [] or null holds none. The paths of the pagination start at the top of the response. Null takes the whole response. */
     entriesPath: z.union([z.string(), z.null()]).optional(),
     /** Pagination of the API call, chosen by 'type'; null for none. */
@@ -262,7 +287,7 @@ export const HttpApiCallSchema = z
   })
   .strict()
 
-/** Reads from an HTTP/REST API with one or more named GET API calls. */
+/** Reads from an HTTP/REST API with one or more named API calls. */
 export const HttpDataSourceSchema = z
   .object({
     $schema: z.enum([
@@ -306,7 +331,7 @@ export const HttpDataSourceSchema = z
         z.null(),
       ])
       .optional(),
-    /** The GET API calls. A source node names the one it reads by 'apiCallName'. */
+    /** The API calls. A source node names the one it reads by 'apiCallId'. */
     apiCalls: z.union([z.array(HttpApiCallSchema), z.null()]).optional(),
   })
   .strict()

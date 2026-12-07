@@ -18,7 +18,10 @@ public class DataSinkOutputDTO extends BaseOutputDTO {
 
   private UUID dataSetId;
 
-  @Schema(description = "Ids of the Pipelines that write into this DataSink, sorted")
+  @Schema(
+      description =
+          "Ids of the Pipelines that write into this DataSink, sorted. More than one only for an"
+              + " NGSI_LD DataSink")
   private List<UUID> pipelineIds = List.of();
 
   private DataSinkType dataSinkType;
@@ -39,9 +42,15 @@ public class DataSinkOutputDTO extends BaseOutputDTO {
   @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   @JsonSubTypes({
     @JsonSubTypes.Type(value = FrostConfigurationOutput.class, name = "FROST"),
-    @JsonSubTypes.Type(value = PostgisConfigurationOutput.class, name = "POSTGIS")
+    @JsonSubTypes.Type(value = PostgisConfigurationOutput.class, name = "POSTGIS"),
+    @JsonSubTypes.Type(value = NgsiLdConfigurationOutput.class, name = "NGSI_LD")
   })
-  @Schema(oneOf = {PostgisConfigurationOutput.class, FrostConfigurationOutput.class})
+  @Schema(
+      oneOf = {
+        PostgisConfigurationOutput.class,
+        FrostConfigurationOutput.class,
+        NgsiLdConfigurationOutput.class
+      })
   private DataSinkConfigurationOutput configuration;
 
   @Schema(

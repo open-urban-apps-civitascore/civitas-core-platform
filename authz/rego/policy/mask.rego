@@ -25,3 +25,32 @@ mask contains "/input/request/headers/x-userinfo"
 # Belt-and-suspenders: mask Authorization header if APISIX ever forwards it
 mask contains "/input/request/headers/authorization"
 mask contains "/input/request/headers/Authorization"
+
+# NGSI-LD guard decisions (policy/ngsild.rego, C11): subscription IDs hold the user ID (`sub`) of
+# their owner (spec epic-295, section 7). The facts of the subscription of the request and the
+# subscription IDs of a broker page are masked.
+mask contains "/input/ngsild/request/subscription"
+
+mask contains "/input/ngsild/response/subscription_ids"
+
+# The same owner part in the request path of every decision (the opa plugin of a route and the
+# guard both send it) and in the reason of a guard decision. The visible subscriptions are removed.
+mask contains {"op": "upsert", "path": "/input/request/path", "value": masked} if {
+	masked := without_subscription_owner(input.input.request.path)
+	masked != input.input.request.path
+}
+
+mask contains {"op": "upsert", "path": "/result/reason", "value": masked} if {
+	masked := without_subscription_owner(input.result.reason)
+	masked != input.result.reason
+}
+
+mask contains "/result/visible_subscriptions" if input.result.visible_subscriptions
+
+# A text with the owner part of each subscription ID replaced by ***, also in the
+# percent-encoded form of a path.
+without_subscription_owner(s) := regex.replace(
+	s,
+	`(?i)(urn(:|%3A)ngsi-ld(:|%3A)Subscription(:|%3A))[^:/?#%]+`,
+	"${1}***",
+) if is_string(s)

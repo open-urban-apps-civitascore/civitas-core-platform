@@ -1,7 +1,7 @@
 package de.civitascore.portal.messaging.saga;
 
 import de.civitascore.configadapter.model.dataset.DataPipeline;
-import de.civitascore.configadapter.model.dataset.NamedApi;
+import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
 import de.civitascore.portal.configuration.PipelineClosureValidationProperties;
 import de.civitascore.portal.configuration.SagaProperties;
 import de.civitascore.portal.model.datasink.PostgisConfiguration;
@@ -17,9 +17,11 @@ import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.model.saga.DataSinkPayload;
 import de.civitascore.portal.model.saga.LayerPayload;
+import de.civitascore.portal.model.saga.NamedApiPayload;
 import de.civitascore.portal.model.saga.StylePayload;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSinkRepository;
+import de.civitascore.portal.service.NgsiLdContextService;
 import de.civitascore.portal.util.InvalidInputException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -62,6 +64,7 @@ public class DataSetSagaPublisher {
   private final DataSinkRepository dataSinkRepository;
   private final ModelRegistryGateway modelRegistryGateway;
   private final PipelineClosureValidationProperties closureProperties;
+  private final NgsiLdContextService ngsiLdContextService;
 
   public DataSetSagaPublisher(
       KafkaTemplate<String, String> eventKafkaTemplate,
@@ -69,13 +72,15 @@ public class DataSetSagaPublisher {
       SagaProperties sagaProperties,
       DataSinkRepository dataSinkRepository,
       ModelRegistryGateway modelRegistryGateway,
-      PipelineClosureValidationProperties closureProperties) {
+      PipelineClosureValidationProperties closureProperties,
+      NgsiLdContextService ngsiLdContextService) {
     this.eventKafkaTemplate = eventKafkaTemplate;
     this.objectMapper = objectMapper;
     this.sagaProperties = sagaProperties;
     this.dataSinkRepository = dataSinkRepository;
     this.modelRegistryGateway = modelRegistryGateway;
     this.closureProperties = closureProperties;
+    this.ngsiLdContextService = ngsiLdContextService;
   }
 
   /**
@@ -98,13 +103,14 @@ public class DataSetSagaPublisher {
             dataset.getName(),
             dataset.getDescription(),
             dataset.getProjectId(),
-            buildDatasinks(dataset, DataSinkState.ACTIVE),
+            buildDatasinks(dataset, true, DataSinkState.ACTIVE),
             buildPendingUnprovisionDatasinks(dataset),
             buildLayers(dataset),
             buildStyles(dataset),
             buildPipelines(dataset.getPipelines(), PipelineAction.ADD),
             buildNamedApis(dataset),
-            buildArtifacts(dataset.getPipelines()));
+            buildArtifacts(dataset.getPipelines()),
+            dataset.getReleasedNgsiLdSlug());
     sendTrigger(trigger);
   }
 
@@ -128,7 +134,7 @@ public class DataSetSagaPublisher {
             buildRouteIds(dataset),
             dataset.getServiceId(),
             dataset.getPipelineIds(),
-            buildDatasinks(dataset, DataSinkState.ACTIVE),
+            buildDatasinks(dataset, true, DataSinkState.ACTIVE),
             buildLayers(dataset),
             buildStyles(dataset),
             buildPipelineDiff(previousPipelines, dataset.getPipelines()),
@@ -167,7 +173,9 @@ public class DataSetSagaPublisher {
             // the delete is 404-tolerant, so an already-torn-down route is a clean no-op.
             dataset.getId().toString(),
             dataset.getPipelineIds(),
-            buildDatasinks(dataset, DataSinkState.ACTIVE, DataSinkState.PENDING_UNPROVISION),
+            // No @context: the delete removes the Dataset's folder in the context backend as a
+            // whole, so it needs no document.
+            buildDatasinks(dataset, false, DataSinkState.ACTIVE, DataSinkState.PENDING_UNPROVISION),
             buildNamedApis(dataset));
     sendTrigger(trigger);
   }
@@ -191,22 +199,29 @@ public class DataSetSagaPublisher {
                 "Stored configuration not found in the model registry: " + urn));
   }
 
-  /** The datasinks of the dataset in the given states, regardless of pipeline attachment. */
-  private List<DataSinkPayload> buildDatasinks(DataSet dataset, DataSinkState... states) {
+  /**
+   * The datasinks of the dataset in the given states, regardless of pipeline attachment.
+   *
+   * @param withContext whether each {@code NGSI_LD} sink carries its JSON-LD {@code @context}
+   *     document (C13): true for the triggers that provision the Dataset
+   */
+  private List<DataSinkPayload> buildDatasinks(
+      DataSet dataset, boolean withContext, DataSinkState... states) {
     Set<DataSinkState> wanted = Set.of(states);
     return dataSinkRepository.findByDataSetId(dataset.getId()).stream()
         .filter(sink -> wanted.contains(sink.getState()))
-        .map(this::toDataSinkPayload)
+        .map(sink -> toDataSinkPayload(sink, withContext))
         .toList();
   }
 
   /** Returns {@code null} when nothing is pending, so the JSON field is omitted. */
   private List<DataSinkPayload> buildPendingUnprovisionDatasinks(DataSet dataset) {
-    List<DataSinkPayload> pending = buildDatasinks(dataset, DataSinkState.PENDING_UNPROVISION);
+    List<DataSinkPayload> pending =
+        buildDatasinks(dataset, false, DataSinkState.PENDING_UNPROVISION);
     return pending.isEmpty() ? null : pending;
   }
 
-  private DataSinkPayload toDataSinkPayload(DataSink sink) {
+  private DataSinkPayload toDataSinkPayload(DataSink sink, boolean withContext) {
     if (!sink.isActive()) {
       return toPendingUnprovisionPayload(sink);
     }
@@ -217,7 +232,45 @@ public class DataSetSagaPublisher {
         sink.getConfigurationUrn(),
         sink.getDataSinkType() != null ? sink.getDataSinkType().name() : null,
         configuration,
-        resolveDataStructure(sink, configuration));
+        resolveDataStructure(sink, configuration),
+        withContext ? resolveContext(sink, configuration) : null);
+  }
+
+  /**
+   * The JSON-LD {@code @context} document of an {@code NGSI_LD} sink's entity type, ID {@code
+   * <configuration.element>:<configuration.entityType>}, from the same builder that the named API
+   * links point to (D12). {@code null} for every other sink type. Throws {@link
+   * InvalidInputException} when the document cannot be built (invalid ID, Data structure version
+   * not AVAILABLE, no model), so that the publish fails and no NGSI_LD sink ships without its
+   * context.
+   */
+  private Map<String, Object> resolveContext(DataSink sink, Map<String, Object> sinkConfig) {
+    if (sink.getDataSinkType() != DataSinkType.NGSI_LD) {
+      return null;
+    }
+    Object element = sinkConfig != null ? sinkConfig.get("element") : null;
+    Object entityType = sinkConfig != null ? sinkConfig.get("entityType") : null;
+    String contextId;
+    try {
+      contextId =
+          NgsiLdContextId.of(
+              element instanceof String value ? value : null,
+              entityType instanceof String value ? value : null);
+    } catch (IllegalArgumentException e) {
+      throw new InvalidInputException(
+          "DataSink",
+          sink.getId(),
+          "NGSI_LD sink has no valid element URN and entity type for its JSON-LD @context");
+    }
+    return ngsiLdContextService
+        .context(contextId)
+        .orElseThrow(() ->
+            new InvalidInputException(
+                "DataSink",
+                sink.getId(),
+                "No JSON-LD @context for "
+                    + contextId
+                    + ": the Data structure version is not AVAILABLE or has no model"));
   }
 
   private static DataSinkPayload toPendingUnprovisionPayload(DataSink sink) {
@@ -226,6 +279,7 @@ public class DataSetSagaPublisher {
         null,
         sink.getDataSinkType().name(),
         tableName != null ? Map.of("tableName", tableName) : null,
+        null,
         null);
   }
 
@@ -499,19 +553,26 @@ public class DataSetSagaPublisher {
         .toList();
   }
 
-  /** Returns {@code null} when the dataset has no named APIs, so the JSON field is omitted. */
-  private List<NamedApi> buildNamedApis(DataSet dataset) {
+  /**
+   * Returns {@code null} when the dataset has no named APIs, so the JSON field is omitted. Each
+   * entry contains {@code subscriptionsEnabled} and {@code writesEnabled}, also when they are off,
+   * and its own {@code notificationAllowlist}, also when it is empty (R-49).
+   */
+  private List<NamedApiPayload> buildNamedApis(DataSet dataset) {
     if (dataset.getNamedApis().isEmpty()) {
       return null;
     }
     return dataset.getNamedApis().stream()
         .map(api ->
-            new NamedApi(
+            new NamedApiPayload(
                 api.getSlug(),
                 api.getStandard().name(),
                 api.getVersion(),
                 api.getName(),
-                api.getDescription()))
+                api.getDescription(),
+                api.isSubscriptionsEnabled(),
+                api.isWritesEnabled(),
+                api.getNotificationAllowlist()))
         .toList();
   }
 

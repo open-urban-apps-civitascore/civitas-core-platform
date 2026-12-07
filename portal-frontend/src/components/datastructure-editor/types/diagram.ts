@@ -18,6 +18,11 @@ export interface DatastructureNodeData extends Record<string, unknown> {
   label: string
   isSelected?: boolean
   isDirty?: boolean // Has unsaved changes
+  // Only on the canvas: whether the element contains parts, and how many of them are hidden.
+  hasBranch?: boolean
+  hiddenBranchCount?: number
+  // The collapsed containers that hide parts of this expanded node.
+  hidingBranchIds?: string[]
 }
 
 // Edge data
@@ -84,7 +89,7 @@ export type DiagramAction =
   | { type: 'DELETE_NODES'; payload: string[] }
   | { type: 'DELETE_EDGES'; payload: string[] }
   | { type: 'SET_VIEWPORT'; payload: { x: number; y: number; zoom: number } }
-  // One published structure loaded into the diagram. Atomic on purpose: the provider recomputes
+  // The classes of an imported file added beside the existing ones. Atomic on purpose: the provider recomputes
   // every dispatch from the diagram of the current render, so a sequence of actions inside one
   // handler would have the last one overwrite the ones before it.
   | {
@@ -96,93 +101,11 @@ export type DiagramAction =
   | { type: 'LOAD_DIAGRAM'; payload: DatastructureDiagram }
   | { type: 'RESET_DIAGRAM' }
 
+export type MergeStructurePayload = Extract<DiagramAction, { type: 'MERGE_STRUCTURE' }>['payload']
+
 // Node creation context
 export interface NodeCreationContext {
   elementType: ElementType
   position: { x: number; y: number }
   name?: string
 }
-
-// Edge creation context
-export interface EdgeCreationContext {
-  relationshipType: RelationshipType
-  source: string
-  target: string
-  sourceHandle?: string
-  targetHandle?: string
-}
-
-// Selection state
-export interface SelectionState {
-  selectedNodes: string[]
-  selectedEdges: string[]
-  lastSelected?: {
-    type: 'node' | 'edge'
-    id: string
-  }
-}
-
-// Canvas interaction modes
-export type InteractionMode = 'select' | 'create-association' | 'create-inheritance' | 'create-realization'
-
-// Diagram validation result
-export interface ValidationResult {
-  isValid: boolean
-  errors: ValidationError[]
-  warnings: ValidationWarning[]
-}
-
-export interface ValidationError {
-  id: string
-  type: 'node' | 'edge'
-  elementId: string
-  message: string
-  severity: 'error'
-}
-
-export interface ValidationWarning {
-  id: string
-  type: 'node' | 'edge'
-  elementId: string
-  message: string
-  severity: 'warning'
-}
-
-// Layout options
-export interface LayoutOptions {
-  algorithm: 'hierarchical' | 'force' | 'circular' | 'grid'
-  direction?: 'TB' | 'BT' | 'LR' | 'RL' // Top-Bottom, Bottom-Top, Left-Right, Right-Left
-  spacing: {
-    node: number
-    rank: number
-  }
-}
-
-// Export/Import formats
-export type DiagramFormat = 'json' | 'xmi' | 'png' | 'svg' | 'pdf'
-
-export interface ExportOptions {
-  format: DiagramFormat
-  includeMetadata?: boolean
-  imageOptions?: {
-    width?: number
-    height?: number
-    backgroundColor?: string
-    quality?: number
-  }
-}
-
-// Undo/Redo state
-export interface HistoryState {
-  past: DatastructureDiagram[]
-  present: DatastructureDiagram
-  future: DatastructureDiagram[]
-  maxHistorySize: number
-}
-
-export type HistoryAction =
-  | { type: 'UNDO' }
-  | { type: 'REDO' }
-  | { type: 'PUSH_STATE'; payload: DatastructureDiagram }
-  | { type: 'CLEAR_HISTORY' }
-  | { type: 'SET_MAX_HISTORY_SIZE'; payload: number }

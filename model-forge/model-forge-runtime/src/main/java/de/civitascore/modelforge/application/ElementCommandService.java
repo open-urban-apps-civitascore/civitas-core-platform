@@ -5,6 +5,7 @@ import tools.jackson.databind.node.ObjectNode;
 import de.civitascore.modelforge.graph.DependencyGraphService;
 import de.civitascore.modelforge.graph.SchemaRefExtractor;
 import de.civitascore.modelforge.core.port.ArtifactRegistry;
+import de.civitascore.modelforge.core.port.VersionAssignment;
 import de.civitascore.modelforge.contract.ArtifactInUseException;
 import de.civitascore.modelforge.contract.Diagnostic;
 import de.civitascore.modelforge.contract.DiagnosticSeverity;
@@ -47,16 +48,15 @@ public class ElementCommandService {
     }
 
     /**
-     * Stores a new version of a JSON Schema Element. The schema's {@code $id} is
-     * backfilled with {@code urn} when it does not already carry a CORE URN.
+     * Stores a version of a JSON Schema Element, a new one or an overwrite of a stored one. The
+     * schema's {@code $id} is backfilled with {@code urn} when it does not already carry a CORE URN.
      *
-     * @param bump how the registry should bump the version (ignored for a brand-new artifact)
-     * @param bumpFromVersion the existing version {@code bump} counts from; {@code null} counts from
-     *     the artifact's newest version
+     * @param assignment how the registry numbers the version; a bump is ignored for a brand-new
+     *     artifact
      * @return the concrete versioned URN (pin) the write resolved to — assigned by the write
      *     itself, so no read-back is needed
      */
-    public String storeJsonSchema(String urn, JsonNode schema, VersionBump bump, String bumpFromVersion) {
+    public String storeJsonSchema(String urn, JsonNode schema, VersionAssignment assignment) {
         requireElementUrn(urn);
         // A JSON Schema document is an object. Nothing upstream enforces that — saveArtifact routes
         // ELEMENT on isTextual() alone and the CORE validator has no ELEMENT schema — so an array or
@@ -75,13 +75,11 @@ public class ElementCommandService {
         if (!UrnParser.isUrn(existingId)) updated.put("$id", urn);
         Set<String> refs         = refExtractor.extractRefs(updated);
         Set<String> associations = refExtractor.extractCoreRefTargets(updated);
-        String pin = registry.storeElement(
-            updated, refs, associations, null, bump, bumpFromVersion);
+        String pin = registry.storeElement(updated, refs, associations, null, assignment);
         // Register the graph node under the pin the write itself assigned (the current version),
         // so the node key matches what read-time lookups resolve a logical/:latest URN to.
-        Set<String> allEdges = new LinkedHashSet<>(refs);
-        allEdges.addAll(associations);
-        graph.register(pin != null && !pin.isBlank() ? pin : updated.path("$id").asText(urn), allEdges);
+        String node = pin != null && !pin.isBlank() ? pin : updated.path("$id").asText(urn);
+        registry.afterCommit(() -> graph.registerFromRegistry(node));
         return pin;
     }
 
@@ -98,7 +96,8 @@ public class ElementCommandService {
         requireElementUrn(urn);
         Set<String> importRefs = registry.extractImportRefs(xsdContent);
         String pin = registry.storeXsdElement(urn, xsdContent, importRefs, bump);
-        graph.register(pin != null && !pin.isBlank() ? pin : urn, new LinkedHashSet<>(importRefs));
+        String node = pin != null && !pin.isBlank() ? pin : urn;
+        registry.afterCommit(() -> graph.register(node, new LinkedHashSet<>(importRefs)));
         return pin;
     }
 
@@ -227,10 +226,20 @@ public class ElementCommandService {
 
     /**
      * Removes {@code memberLogicalUrn} from every {@code *Refs} array of DataSet manifest
-     * {@code dataSetLogicalUrn} and re-stores it, so the manifest no longer lists a member that was
-     * just deleted or explicitly unlinked. A no-op when the manifest is absent or already excludes it.
+     * {@code dataSetLogicalUrn} and overwrites its current version, so the manifest no longer lists a
+     * member that was just deleted or explicitly unlinked. A no-op when the manifest is absent or
+     * already excludes it.
      */
     public void unlinkFromDataSet(String dataSetLogicalUrn, String memberLogicalUrn) {
+        registry.inTransaction(() -> {
+            // Locked before the read, so a concurrent link cannot overwrite this removal away.
+            registry.lockForWrite(dataSetLogicalUrn);
+            removeMember(dataSetLogicalUrn, memberLogicalUrn);
+            return null;
+        });
+    }
+
+    private void removeMember(String dataSetLogicalUrn, String memberLogicalUrn) {
         Optional<JsonNode> manifest = registry.fetch(dataSetLogicalUrn);
         if (manifest.isEmpty() || !manifest.get().isObject()) {
             return;
@@ -249,9 +258,9 @@ public class ElementCommandService {
             }
         }
         if (changed) {
-            String pin = registry.storeDataSet(dataSetLogicalUrn, doc, VersionBump.MINOR);
-            // The graph is keyed by the version a node was registered under, and this mints a new
-            // one. Without the refresh every member of the Data Set reads as removed.
+            String current = registry.resolveReference(dataSetLogicalUrn)
+                .map(UrnParser::versionFromUrn).orElseThrow();
+            String pin = registry.storeDataSet(dataSetLogicalUrn, doc, new VersionAssignment.Overwrite(current));
             String node = pin != null && !pin.isBlank() ? pin : dataSetLogicalUrn;
             registry.afterCommit(() -> graph.registerFromRegistry(node));
         }

@@ -13,7 +13,7 @@
 	<packaging>jar</packaging>
 
 	<name>Civitas NiFi HTTP Processors</name>
-	<description>GetHttpApiCall: sends the HTTP GET request of one API call of an HTTP/REST Data source</description>
+	<description>GetHttpApiCall: sends the HTTP request of one API call of an HTTP/REST Data source</description>
 
 	<dependencies>
 		<dependency>

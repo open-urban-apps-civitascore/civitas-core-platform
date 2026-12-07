@@ -71,10 +71,10 @@ public class MappingController {
 
   @PutMapping("/{mappingId}")
   @Operation(
-      summary = "Store a new version of a Mapping",
+      summary = "Overwrite the version of a Mapping",
       description =
-          "A request whose content and node positions equal the current version stores no new"
-              + " version and answers that version.")
+          "Overwrites the Mapping's one version 1.0.0. A request whose content and node positions"
+              + " equal the stored version writes nothing.")
   @Problems({
     ProblemType.NOT_FOUND,
     ProblemType.INVALID_INPUT,

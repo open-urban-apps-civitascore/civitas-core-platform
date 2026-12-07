@@ -23,7 +23,6 @@ body:json {
     "name": "Updated Dataset Name",
     "description": "Updated description for ready dataset",
     "openDataAccess": false,
-    "datapoolId": "{{dataPoolId}}",
     "assignments": []
   }
 }
@@ -37,7 +36,7 @@ tests {
 }
 
 docs {
-  **Precondition:** `dataSetId` is set and in READY state (run Stage DataSet first). `dataPoolId` is set if a pool assignment should be preserved.
+  **Precondition:** `dataSetId` is set and in READY state (run Stage DataSet first). The data pool stays as it is; change it with Move Dataset.
 
   **Expected Response:** 200 OK, READY metadata is updated.
 

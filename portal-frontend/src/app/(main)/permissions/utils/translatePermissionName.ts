@@ -1,19 +1,16 @@
-type TranslationFn = {
-  (key: string, params?: Record<string, string>): string
-  has: (key: string) => boolean
-}
+import { hasMessage, type Translator } from '@/i18n/messageKeys'
 
-export const translatePermissionName = (item: string, t: TranslationFn): string => {
+export const translatePermissionName = (item: string, t: Translator): string => {
   const lastUnderscoreIndex = item.lastIndexOf('_')
   if (lastUnderscoreIndex === -1) return item
 
   const permission = item.substring(0, lastUnderscoreIndex)
   const action = item.substring(lastUnderscoreIndex + 1).toLowerCase()
 
-  const permissionKey = `permissions.values.${permission}` as const
-  const actionKey = `permissions.actions.${action}` as const
+  const permissionKey = `permissions.values.${permission}`
+  const actionKey = `permissions.actions.${action}`
 
-  if (!t.has(permissionKey) || !t.has(actionKey)) {
+  if (!hasMessage(t, permissionKey) || !hasMessage(t, actionKey)) {
     return item
   }
 

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { servedModel, servedRootWithPart } from '@/test-support/datastructureFixtures'
+
 import type { DatastructureDiagram, DatastructureNode } from '../types/diagram'
 import type { DatastructureElement } from '../types/elements'
 import { exportToJsonSchema } from './jsonSchemaExportService'
@@ -209,6 +211,24 @@ describe('importFromJsonSchema — round trip against the export', () => {
     )
   })
 
+  it('keeps the description of an enumeration', () => {
+    expectRoundTrip(
+      diagram(
+        [
+          { id: 'e1', name: 'Station', type: 'class', attributes: [], operations: [], isRoot: true },
+          {
+            id: 'e2',
+            name: 'Quality',
+            type: 'enumeration',
+            documentation: 'How good a reading is',
+            literals: [{ id: 'l1', name: 'good' }],
+          },
+        ],
+        [composition('e2', 'e1', '0..1')],
+      ),
+    )
+  })
+
   it('keeps the root designation', () => {
     const { first, second } = roundTrip(
       diagram(
@@ -243,6 +263,41 @@ describe('importFromJsonSchema — round trip against the export', () => {
         },
       ]),
     )
+  })
+})
+
+describe('a class that contains itself', () => {
+  const folder = diagram(
+    [{ id: 'e1', name: 'Folder', type: 'class', attributes: [], operations: [], isRoot: true }],
+    [composition('e1', 'e1', '*', 'subfolders')],
+  )
+
+  it('is exported as a property that references its own definition', () => {
+    const document = exportToJsonSchema(folder)
+    const definitions = document.$defs as Record<string, JsonSchemaObject>
+    const ownDefinition = Object.values(definitions).find(definition => definition.title === 'Folder')
+
+    expect(JSON.stringify(ownDefinition?.properties)).toContain(`"$ref":"#/$defs/Folder"`)
+  })
+
+  it('is refused when it is a required part', () => {
+    const required = diagram(
+      folder.nodes.map(node => node.data.element),
+      [composition('e1', 'e1', '1')],
+    )
+
+    expect(() => exportToJsonSchema(required)).toThrow(
+      expect.objectContaining({ failure: { code: 'requiredSelfComposition', name: 'Folder' } }),
+    )
+  })
+
+  it('is read back as a composition to itself', () => {
+    const read = diagramFromJsonSchema(exportToJsonSchema(folder), 'Structure')
+
+    expect(read.edges).toHaveLength(1)
+    expect(read.edges[0].source).toBe(read.edges[0].target)
+    expect(read.edges[0].data.relationship).toMatchObject({ type: 'composition', sourceRole: 'subfolders' })
+    expectRoundTrip(folder)
   })
 })
 
@@ -299,6 +354,24 @@ describe('importFromJsonSchema', () => {
     // The root first, its part in the row below: a chain reads top to bottom.
     expect(imported.nodes[0].position).toEqual({ x: 100, y: 50 })
     expect(imported.nodes[1].position.y).toBeGreaterThan(imported.nodes[0].position.y)
+  })
+
+  it('places each part of a chain one row below its container', () => {
+    const chain = {
+      title: 'Chain',
+      $ref: '#/$defs/Root',
+      $defs: {
+        Root: { type: 'object', title: 'Root', properties: { a: { $ref: '#/$defs/A' } } },
+        A: { type: 'object', title: 'A', properties: { b: { $ref: '#/$defs/B' } } },
+        B: { type: 'object', title: 'B', properties: { name: { type: 'string' } } },
+      },
+    }
+
+    const { nodes } = importFromJsonSchema(chain)
+    const rowOf = (name: string) => nodes.find(node => node.data.element.name === name)?.position.y ?? NaN
+
+    expect(rowOf('Root')).toBeLessThan(rowOf('A'))
+    expect(rowOf('A')).toBeLessThan(rowOf('B'))
   })
 
   it('refuses a construct the platform does not write', () => {
@@ -395,5 +468,422 @@ describe('a free value', () => {
 
     expect(properties.quality).toEqual({ type: 'string' })
     expect(properties.history).toMatchObject({ type: 'array', items: { type: 'string' } })
+  })
+})
+
+// H-13: a `ref…` string with format `uri` is an NGSI-LD Relationship. A save in the editor must not
+// turn it into a plain Property.
+describe('keywords the editor does not derive', () => {
+  const parkingSpot: JsonSchemaObject = {
+    $ref: '#/$defs/ParkingSpot',
+    $defs: {
+      ParkingSpot: {
+        type: 'object',
+        title: 'ParkingSpot',
+        properties: {
+          refDevice: { type: 'string', format: 'uri' },
+          refSensors: {
+            type: 'array',
+            'x-core-ngsi-type': 'Relationship',
+            items: { type: 'string', format: 'uri', description: 'A sensor' },
+          },
+          name: { type: 'string', 'x-core-ngsi-type': 'LanguageProperty', description: 'The name' },
+          openedAt: { type: 'string', format: 'time' },
+          contact: { type: 'string', format: 'email' },
+          capacity: { type: 'integer', format: 'int32' },
+        },
+      },
+    },
+  }
+
+  const attributesOf = (document: JsonSchemaObject) => {
+    const element = importFromJsonSchema(document).nodes[0].data.element
+    return element.type === 'class' ? element.attributes : []
+  }
+
+  const savedProperties = (document: JsonSchemaObject) => {
+    const defs = exportToJsonSchema(diagramFromJsonSchema(document, 'ParkingSpot')).$defs as Record<
+      string,
+      JsonSchemaObject
+    >
+    return defs.ParkingSpot.properties as Record<string, JsonSchemaObject>
+  }
+
+  it('reads the format of a string as the format of the attribute', () => {
+    const formats = Object.fromEntries(attributesOf(parkingSpot).map(attribute => [attribute.name, attribute.format]))
+    expect(formats).toMatchObject({ refDevice: 'uri', refSensors: 'uri', openedAt: 'time', contact: 'email' })
+    expect(formats.capacity).toBeUndefined()
+  })
+
+  it('keeps format uri, x-core-ngsi-type and other keywords from load to save unchanged', () => {
+    const own = (parkingSpot.$defs as Record<string, JsonSchemaObject>).ParkingSpot
+    expect(savedProperties(parkingSpot)).toEqual(own.properties)
+  })
+
+  it('keeps them through a second load and save', () => {
+    const once = exportToJsonSchema(diagramFromJsonSchema(parkingSpot, 'ParkingSpot'))
+    const twice = exportToJsonSchema(diagramFromJsonSchema(once, 'ParkingSpot'))
+    expect(twice).toEqual(once)
+  })
+
+  it('writes the format of a String attribute into the schema', () => {
+    const properties = exportToJsonSchema(
+      diagram([
+        {
+          id: 'e1',
+          name: 'ParkingSpot',
+          type: 'class',
+          attributes: [
+            { id: 'a1', name: 'refDevice', type: 'String', format: 'uri' },
+            { id: 'a2', name: 'refSensors', type: 'String', format: 'uri', multiplicity: '0..*' },
+            { id: 'a3', name: 'since', type: 'Date', format: 'uri' },
+          ],
+          operations: [],
+        },
+      ]),
+    ).$defs as Record<string, JsonSchemaObject>
+
+    expect(properties.ParkingSpot.properties).toEqual({
+      refDevice: { type: 'string', format: 'uri' },
+      refSensors: { type: 'array', items: { type: 'string', format: 'uri' } },
+      // Only a String value carries a format the editor sets; a format type keeps its own.
+      since: { type: 'string', format: 'date' },
+    })
+  })
+
+  it('never lets a kept keyword override a derived one', () => {
+    const properties = exportToJsonSchema(
+      diagram([
+        {
+          id: 'e1',
+          name: 'ParkingSpot',
+          type: 'class',
+          attributes: [
+            {
+              id: 'a1',
+              name: 'refDevice',
+              type: 'String',
+              format: 'uri',
+              meta: { schemaKeywords: { type: 'integer', format: 'email', 'x-core-ngsi-type': 'Relationship' } },
+            },
+          ],
+          operations: [],
+        },
+      ]),
+    ).$defs as Record<string, JsonSchemaObject>
+
+    expect(properties.ParkingSpot.properties).toEqual({
+      refDevice: { type: 'string', format: 'uri', 'x-core-ngsi-type': 'Relationship' },
+    })
+  })
+})
+
+describe('importFromJsonSchema — member keys', () => {
+  const document = {
+    title: 'Struct',
+    $ref: '#/$defs/Alpha',
+    $defs: {
+      Alpha: { type: 'object', title: 'Alpha', properties: { part: { $ref: '#/$defs/Beta' } } },
+      Beta: { type: 'object', title: 'Beta', properties: { name: { type: 'string' } } },
+    },
+  }
+
+  it('names the member key of every element', () => {
+    const { nodes, keyByElementId } = importFromJsonSchema(document)
+
+    const keys = nodes.map(imported => keyByElementId.get(imported.data.element.id))
+
+    expect(keys).toEqual(['Alpha', 'Beta'])
+  })
+})
+
+describe('diagramFromJsonSchema — styles', () => {
+  const document = {
+    title: 'Struct',
+    $ref: '#/$defs/Alpha',
+    $defs: {
+      Alpha: { type: 'object', title: 'Alpha', properties: { part: { $ref: '#/$defs/Beta' } } },
+      Beta: { type: 'object', title: 'Beta', properties: { name: { type: 'string' } } },
+    },
+  }
+
+  const positionOf = (result: DatastructureDiagram, name: string) =>
+    result.nodes.find(imported => imported.data.element.name === name)?.position
+
+  it('replaces the automatic position with the saved one', () => {
+    const styles = { nodePositions: { Beta: { x: 700, y: 800 } } }
+
+    const result = diagramFromJsonSchema(document, undefined, styles)
+
+    expect(positionOf(result, 'Beta')).toEqual({ x: 700, y: 800 })
+  })
+
+  it('keeps the automatic position of an element without a saved position', () => {
+    const automatic = diagramFromJsonSchema(document)
+    const styles = { nodePositions: { Beta: { x: 700, y: 800 } } }
+
+    const result = diagramFromJsonSchema(document, undefined, styles)
+
+    expect(positionOf(result, 'Alpha')).toEqual(positionOf(automatic, 'Alpha'))
+  })
+
+  it('sets no viewport', () => {
+    const styles = { viewport: { x: 1, y: 2, zoom: 0.5 }, nodePositions: {} }
+
+    expect(diagramFromJsonSchema(document, undefined, styles).viewport).toBeUndefined()
+  })
+})
+
+describe('importFromJsonSchema — the served model', () => {
+  const attribute = (id: string, name: string) => ({
+    id,
+    name,
+    type: 'String' as const,
+    multiplicity: '1..1',
+  })
+
+  const importServed = (source: DatastructureDiagram) => {
+    const served = servedModel(source)
+    return { served, imported: importFromJsonSchema(served), diagram: diagramFromJsonSchema(served, source.name) }
+  }
+
+  const expectSameModel = (source: DatastructureDiagram) => {
+    const { diagram: imported } = importServed(source)
+    expect(imported.nodes).toHaveLength(source.nodes.length)
+    expect(exportToJsonSchema(imported)).toEqual(exportToJsonSchema(source))
+  }
+
+  it('reads a root with one part once each', () => {
+    expectSameModel(
+      diagram(
+        [
+          { id: 'e1', name: 'NeueKlasse', type: 'class', attributes: [attribute('a1', 'name')], operations: [] },
+          { id: 'e2', name: 'NeueKlasse2', type: 'class', attributes: [attribute('a2', 'label')], operations: [] },
+        ],
+        [composition('e2', 'e1', '1..1')],
+      ),
+    )
+  })
+
+  it('reads an array of parts', () => {
+    expectSameModel(
+      diagram(
+        [
+          { id: 'e1', name: 'Thing', type: 'class', attributes: [], operations: [] },
+          { id: 'e2', name: 'Datastream', type: 'class', attributes: [attribute('a1', 'name')], operations: [] },
+        ],
+        [composition('e2', 'e1', '1..*', 'datastreams')],
+      ),
+    )
+  })
+
+  it('reads an enumeration as the type of a part', () => {
+    expectSameModel(
+      diagram(
+        [
+          { id: 'e1', name: 'Station', type: 'class', attributes: [], operations: [] },
+          {
+            id: 'e2',
+            name: 'Quality',
+            type: 'enumeration',
+            literals: [
+              { id: 'l1', name: 'good' },
+              { id: 'l2', name: 'bad' },
+            ],
+          },
+        ],
+        [composition('e2', 'e1', '1..1')],
+      ),
+    )
+  })
+
+  it('reads inheritance of a root that inherits', () => {
+    expectSameModel(
+      diagram(
+        [
+          { id: 'e1', name: 'Reading', type: 'class', attributes: [attribute('a1', 'unit')], operations: [] },
+          { id: 'e2', name: 'Measurement', type: 'class', attributes: [attribute('a2', 'result')], operations: [] },
+        ],
+        [inheritance('e1', 'e2')],
+      ),
+    )
+  })
+
+  it('reads inheritance of a part', () => {
+    expectSameModel(
+      diagram(
+        [
+          { id: 'e1', name: 'Station', type: 'class', attributes: [], operations: [] },
+          { id: 'e2', name: 'Reading', type: 'class', attributes: [attribute('a1', 'unit')], operations: [] },
+          { id: 'e3', name: 'Measurement', type: 'class', attributes: [attribute('a2', 'result')], operations: [] },
+        ],
+        [composition('e2', 'e1', '1..*', 'readings'), inheritance('e2', 'e3')],
+      ),
+    )
+  })
+
+  it('marks the member that the document copies as the root', () => {
+    const { imported } = importServed(
+      diagram(
+        [
+          { id: 'e1', name: 'Station', type: 'class', attributes: [attribute('a1', 'code')], operations: [] },
+          { id: 'e2', name: 'Reading', type: 'class', attributes: [attribute('a2', 'value')], operations: [] },
+        ],
+        [composition('e2', 'e1', '1..1')],
+      ),
+    )
+
+    const root = imported.nodes.find(candidate => candidate.data.element.id === imported.rootElementId)
+
+    expect(root?.data.element.name).toBe('Station')
+  })
+
+  it('keeps the member key of the root', () => {
+    const { imported } = importServed(
+      diagram([{ id: 'e1', name: 'Station', type: 'class', attributes: [attribute('a1', 'code')], operations: [] }]),
+    )
+
+    expect(imported.keyByElementId.get(imported.rootElementId as string)).toBe('Station')
+  })
+
+  it('reads a served root with one part as two classes', () => {
+    const { nodes, rootElementId, keyByElementId } = importFromJsonSchema(servedRootWithPart)
+
+    expect(nodes.map(candidate => candidate.data.element.name)).toEqual(['NeueKlasse', 'NeueKlasse2'])
+    expect(keyByElementId.get(rootElementId as string)).toBe('NeueKlasse')
+  })
+
+  it('matches the root when the document inlines a parent that the member references', () => {
+    const base = { $id: 'urn:base', type: 'object', title: 'Base', properties: { id: { type: 'string' } } }
+    const own = { type: 'object', properties: { unit: { type: 'string' } } }
+    const document = {
+      title: 'Struct',
+      allOf: [base, own],
+      $defs: { Reading: { $id: 'urn:reading', title: 'Reading', allOf: [{ $ref: 'urn:base' }, own] }, Base: base },
+    }
+
+    const { nodes, edges, rootElementId, keyByElementId } = importFromJsonSchema(document)
+
+    expect(nodes).toHaveLength(2)
+    expect(edges.map(edge => edge.type)).toEqual(['inheritance'])
+    expect(keyByElementId.get(rootElementId as string)).toBe('Reading')
+  })
+
+  it('reads the form that references classes by their URN', () => {
+    const document = {
+      title: 'Struct',
+      $ref: 'urn:test:element:Station',
+      $defs: {
+        Station: {
+          $id: 'urn:test:element:Station',
+          title: 'Station',
+          type: 'object',
+          properties: { reading: { $ref: 'urn:test:element:Reading' } },
+        },
+        Reading: {
+          $id: 'urn:test:element:Reading',
+          title: 'Reading',
+          allOf: [
+            { $ref: 'urn:test:element:Measurement' },
+            { type: 'object', properties: { unit: { type: 'string' } } },
+          ],
+        },
+        Measurement: {
+          $id: 'urn:test:element:Measurement',
+          title: 'Measurement',
+          type: 'object',
+          properties: { result: { type: 'number' } },
+        },
+      },
+    }
+
+    const { nodes, edges, rootElementId, keyByElementId } = importFromJsonSchema(document)
+
+    expect(nodes).toHaveLength(3)
+    expect(edges.map(edge => edge.type).sort()).toEqual(['composition', 'inheritance'])
+    expect(keyByElementId.get(rootElementId as string)).toBe('Station')
+  })
+
+  describe('classes of equal content', () => {
+    const member = (id: string) => ({ $id: id, type: 'object', properties: { name: { type: 'string' } } })
+    const rootKeyOfDocument = (document: JsonSchemaObject): string | undefined => {
+      const { rootElementId, keyByElementId } = importFromJsonSchema(document)
+      return rootElementId ? keyByElementId.get(rootElementId) : undefined
+    }
+
+    it('takes the first one as the root', () => {
+      const document = {
+        title: 'Struct',
+        properties: { name: { type: 'string' } },
+        $defs: { A: member('urn:a'), B: member('urn:b') },
+      }
+
+      expect(rootKeyOfDocument(document)).toBe('A')
+      expect(importFromJsonSchema(document).nodes).toHaveLength(2)
+    })
+
+    it('does not take one that another class references', () => {
+      const document = {
+        title: 'Struct',
+        properties: { name: { type: 'string' } },
+        $defs: {
+          A: member('urn:a'),
+          B: member('urn:b'),
+          C: { $id: 'urn:c', type: 'object', properties: { owner: member('urn:a'), other: { type: 'string' } } },
+        },
+      }
+
+      expect(rootKeyOfDocument(document)).toBe('B')
+      expect(importFromJsonSchema(document).nodes).toHaveLength(3)
+    })
+
+    it('takes a class that references itself as the root', () => {
+      const node = {
+        $id: 'urn:node',
+        type: 'object',
+        properties: { children: { type: 'array', items: { $id: 'urn:node', type: 'object' } } },
+      }
+      const document = { title: 'Struct', properties: node.properties, $defs: { Node: node } }
+
+      const { nodes, rootElementId, keyByElementId } = importFromJsonSchema(document)
+
+      expect(nodes).toHaveLength(1)
+      expect(keyByElementId.get(rootElementId as string)).toBe('Node')
+    })
+
+    it('does not take an enumeration', () => {
+      const document = {
+        title: 'Struct',
+        properties: {},
+        $defs: { Quality: { $id: 'urn:q', enum: ['good'] }, Empty: { $id: 'urn:e', type: 'object', properties: {} } },
+      }
+
+      expect(rootKeyOfDocument(document)).toBe('Empty')
+    })
+  })
+
+  it('still lifts an inline object whose id is no member', () => {
+    const document = {
+      title: 'Struct',
+      $ref: '#/$defs/Station',
+      $defs: {
+        Station: {
+          type: 'object',
+          properties: { site: { $id: 'urn:other', type: 'object', properties: { name: { type: 'string' } } } },
+        },
+      },
+    }
+
+    expect(importFromJsonSchema(document).nodes).toHaveLength(2)
+  })
+
+  it('still builds a class from a document that no member copies', () => {
+    const document = {
+      title: 'Record',
+      properties: { name: { type: 'string' } },
+      $defs: { Other: { $id: 'urn:o', type: 'object', properties: { size: { type: 'number' } } } },
+    }
+
+    expect(importFromJsonSchema(document).nodes).toHaveLength(2)
   })
 })

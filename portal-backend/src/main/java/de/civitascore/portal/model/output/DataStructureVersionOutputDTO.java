@@ -47,8 +47,8 @@ public class DataStructureVersionOutputDTO extends BaseOutputDTO {
 
   @Schema(
       description =
-          "Whether a released entity references this version. While true, it cannot be"
-              + " unreleased and its model is locked",
+          "Whether a released entity, or a Data sink with provisioned storage, references this"
+              + " version. While true, it cannot be unreleased and its model is locked",
       accessMode = Schema.AccessMode.READ_ONLY)
   private boolean inUseByReleased;
 

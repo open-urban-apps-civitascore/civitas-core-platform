@@ -10,6 +10,11 @@
         - portal-model/**/* # Backend depends on portal-model, so run when model changes too
         - model-forge/**/* # Backend depends on model-forge, so run when it changes too
         - authz/rego/data/backends/portal_backend/data.json # The backend route parity test reads it
+        # The request facts contract test reads these four
+        - apisix-plugins/civitas-request-facts/apisix/plugins/civitas-request-facts.lua
+        - authz/rego/policy/facts_rules.rego
+        - dev-environment/apisix/apisix_conf/apisix.yaml
+        - dev-environment/apisix/seed-routes.sh
         - .gitlab-ci.yml
         - .gitlab/ci/docker.yml
         - .gitlab/ci/maven.yml
@@ -49,7 +54,7 @@
 # even when the build job is skipped due to no changes
 generate-graph-backend:
   extends: .maven-backend
-  image: maven:3.9.16-eclipse-temurin-25-alpine@sha256:781f1da87cd3d142e66e47cc149c4582a652fb7f574648206d1e956170c0dc90
+  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
   stage: lint
   needs: []
   rules:
@@ -70,7 +75,7 @@ check-migrations-backend:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - .gitlab/ci/scripts/check-migrations.mjs
-  image: node:24.21.0-alpine3.24@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1
+  image: node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
   stage: lint
   needs: []
   before_script:
@@ -88,7 +93,7 @@ test-backend:
   extends:
     - .only-backend-changes
     - .maven-backend
-  image: maven:3.9.16-eclipse-temurin-25-alpine@sha256:781f1da87cd3d142e66e47cc149c4582a652fb7f574648206d1e956170c0dc90
+  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
   stage: test
   needs:
     - !reference [.backend-dependencies, needs]
@@ -125,7 +130,7 @@ integration-test-backend:
     - .only-backend-changes
     - .dind
     - .maven-backend
-  image: maven:3.9.16-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976
+  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
   stage: test
   timeout: 1h
   needs:
@@ -149,13 +154,13 @@ integration-test-backend:
       junit: portal-backend/target/failsafe-reports/TEST-*.xml
 
 # Saga E2E integration tests — cross-module tests validating the full dataset saga workflow
-# (portal-backend + Flowable saga engine in-process, with real FROST, Kafka, Redpanda Connect —
-#  pipeline-engine migration to NiFi still pending, see WI 1622).
+# (portal-backend + Flowable saga engine in-process, with real FROST and Kafka; the NiFi and
+#  GeoServer steps are stubbed).
 saga-e2e-test-backend:
   extends:
     - .dind
     - .maven-backend
-  image: maven:3.9.16-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976
+  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
   stage: test
   timeout: 1h
   needs:
@@ -190,19 +195,21 @@ saga-e2e-test-backend:
       junit: portal-backend/target/failsafe-reports/TEST-*.xml
 
 # Bruno API tests: start a real backend stack (PostgreSQL, Keycloak, Kafka, APISIX, OPA, NiFi, FROST,
-# GeoServer stub, portal-backend, config-adapter, authz) with Docker Compose and run the full Bruno
+# GeoServer stub, NGSI-LD broker, portal-backend, config-adapter, authz) with Docker Compose and run the full Bruno
 # CLI collection against it. Validates the HTTP API contract from the outside, complementing the
 # Maven-based unit and integration tests. The stack comes from .gitlab/ci/scripts/api-test-stack.sh,
 # which e2e-test-frontend uses as well.
 api-test-backend:
-  tags:
-    - saas-linux-medium-amd64 # 4 cores, 16 GB memory
+  tags: [$HEAVY_JOB_RUNNER_TAG] # 4 cores, 16 GB memory; see .gitlab-ci.yml
   extends:
     - .api-test-stack-changes
     - .docker-cli
     - .dind
   stage: test # runs after build jobs provide JAR artifacts
   timeout: 1h
+  variables:
+    # The NGSI-LD services (Scorpio of scorpio/, context backend) for dataset-saga-ngsild
+    API_TEST_NGSILD: "true"
   needs:
     - job: build-backend
       artifacts: true
@@ -221,19 +228,19 @@ api-test-backend:
     # Run Bruno API tests from a container on the same Compose network
     - docker run -d --name bruno-runner --network $API_TEST_NETWORK node:22.23.3-alpine sleep infinity
     - docker cp api/portal-backend/bruno-api/. bruno-runner:/tests/
-    # The NiFi + GeoServer adapters are wired into the CI stack, so the dataset-saga Bruno
-    # lifecycles run as the end-to-end acceptance gate.
+    # The NiFi, GeoServer and NGSI-LD adapters are wired into the CI stack, so the dataset-saga
+    # Bruno lifecycles run as the end-to-end acceptance gate.
     # TODO: bake the Bruno CLI into an image instead of installing it on every run, and run the
     # folders that share no state in parallel (see TEST-CONSOLIDATION-PLAN.md, C6).
     - |
       set +e
+      # --bail stops at the first failure: later saga steps would only wait for their timeouts.
+      # tee streams the output into the job log while the run is in progress.
       docker exec bruno-runner sh -c '
         npm install -g @usebruno/cli@'"$BRUNO_CLI_VERSION"' 2>/dev/null
         cd /tests
-        npx @usebruno/cli run --env ci --exclude-tags payload-example > /tests/bruno-output.txt 2>&1
-        RESULT=$?
-        cat /tests/bruno-output.txt
-        exit $RESULT
+        { npx @usebruno/cli run --env ci --exclude-tags payload-example --bail 2>&1; echo $? > /tests/bruno-exit; } | tee /tests/bruno-output.txt
+        exit $(cat /tests/bruno-exit)
       '
       BRUNO_EXIT=$?
       set -e
@@ -260,13 +267,15 @@ api-test-backend:
       - frost-logs.txt
       - nifi-logs.txt
       - wiremock-logs.txt
+      - scorpio-logs.txt
+      - ngsild-contexts-logs.txt
     expire_in: 30 days
 
 report-test-backend:
   extends:
     - .only-backend-changes
     - .maven-backend
-  image: maven:3.9.16-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976
+  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
   stage: test
   # The execution data and target/classes of the test jobs are all that the merge and the report need.
   # The saga job is optional because its rules are narrower than the rules of this job.
@@ -298,7 +307,7 @@ build-backend:
   rules:
     - !reference [.api-test-stack-changes, rules]
     - !reference [.only-backend-changes, rules]
-  image: maven:3.9.16-eclipse-temurin-25-alpine@sha256:781f1da87cd3d142e66e47cc149c4582a652fb7f574648206d1e956170c0dc90
+  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
   stage: build
   needs: !reference [.backend-dependencies, needs]
   before_script:

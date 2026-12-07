@@ -25,6 +25,7 @@ import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.security.AllowedScopes;
 import de.civitascore.portal.security.dto.PrincipalUserDetails;
+import de.civitascore.portal.service.NgsiLdContextService;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
 import java.util.ArrayList;
 import java.util.List;
@@ -63,6 +64,7 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
   @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private PipelineClosureValidator pipelineClosureValidator;
   @Autowired private AllowedScopes allowedScopes;
+  @Autowired private NgsiLdContextService ngsiLdContextService;
 
   @AfterEach
   void cleanup() {
@@ -98,7 +100,8 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
             sagaProperties,
             dataSinkRepository,
             modelRegistryGateway,
-            closureProperties);
+            closureProperties,
+            ngsiLdContextService);
     transactionTemplate.executeWithoutResult(status ->
         publisher.publishCreateRequested(dataSetRepository.findById(dataSetId).orElseThrow()));
     return objectMapper.readTree(trigger.getValue());
@@ -116,7 +119,7 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
       allowedScopes.setWildcard();
       transactionTemplate.executeWithoutResult(status ->
           pipelineClosureValidator.validate(
-              dataSetRepository.findById(dataSetId).orElseThrow().getPipelines()));
+              dataSetRepository.findById(dataSetId).orElseThrow().getPipelines(), List.of()));
     } finally {
       SecurityContextHolder.clearContext();
       RequestContextHolder.resetRequestAttributes();
@@ -140,6 +143,33 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
       }
     }
     return refs;
+  }
+
+  @Test
+  @DisplayName(
+      "an NGSI_LD sink of an AVAILABLE version carries the @context that the builder returns (C13)")
+  void ngsiLdSink_ofAvailableVersion_carriesTheBuiltContext() {
+    DataStructureVersion version =
+        portalData.attachModel(
+            portalData.dataStructureVersion(
+                portalData.dataStructure(),
+                b -> b.dataStructureVersionStatus(DataStructureVersionStatus.AVAILABLE)),
+            portalData.dataStructureVersionModel("WeatherObserved"));
+    DataSet dataSet = portalData.dataSet();
+    Pipeline pipeline = portalData.pipeline(dataSet);
+    portalData.attachSinkConfiguration(
+        portalData.dataSink(dataSet, pipeline, s -> s.setDataSinkType(DataSinkType.NGSI_LD)),
+        Map.of("element", version.getModelUrn(), "entityType", "WeatherObserved"));
+    String contextId = version.getModelUrn() + ":WeatherObserved";
+
+    JsonNode sink = publishCreate(dataSet.getId()).get("datasinks").get(0);
+
+    Map<String, Object> expected =
+        transactionTemplate.execute(
+            status -> ngsiLdContextService.context(contextId).orElseThrow());
+    assertThat(sink.get("type").asString()).isEqualTo("NGSI_LD");
+    assertThat(sink.get("context")).isEqualTo(objectMapper.valueToTree(expected));
+    assertThat(sink.get("context").get("@context").get(0).has("WeatherObserved")).isTrue();
   }
 
   @Test
@@ -206,7 +236,9 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
 
     JsonNode artifacts = trigger.get("artifacts");
     JsonNode entry = trigger.get("dataPipelines").get(0);
-    assertThat(currentSource).isNotEqualTo(pinnedSource);
+    assertThat(currentSource)
+        .as("a later configuration overwrites the one version")
+        .isEqualTo(pinnedSource);
     assertThat(nodeRefs(entry)).hasSize(3).allMatch(artifacts::has);
     assertThat(entry.get("dataSourceIds").get(0).asString()).isEqualTo(currentSource);
     assertThat(artifacts.has(currentSource)).isTrue();
@@ -268,7 +300,7 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
     assertThatCode(() -> validateRelease(dataSet.getId())).doesNotThrowAnyException();
     JsonNode artifacts = publishCreate(dataSet.getId()).get("artifacts");
 
-    assertThat(currentSource).isNotEqualTo(firstSource);
+    assertThat(currentSource).isEqualTo(firstSource);
     assertThat(List.copyOf(artifacts.propertyNames()))
         .containsExactlyInAnyOrder(currentSource, released.getModelUrn());
   }

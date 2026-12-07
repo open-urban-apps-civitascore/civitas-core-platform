@@ -65,8 +65,7 @@ class RouteParityIntegrationTest extends BaseKeycloakIntegrationTest {
     HttpHeaders headers = new HttpHeaders();
     headers.setBearerAuth(getValidAccessToken());
     ResponseEntity<JsonNode> response =
-        restTemplate.exchange(
-            "/api-docs", HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
+        send("/api-docs", HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
 
     Set<String> routes = new TreeSet<>();

@@ -16,6 +16,9 @@
  * - Multiplicity `*` / `n..*` becomes an `array` (with `minItems` when the
  *   lower bound is >= 1); required attributes (lower bound >= 1 or `isID`)
  *   are added to the class's `required` array.
+ * - A `String` attribute's `format` (e.g. `uri`) is written as the `format` keyword.
+ * - Keywords the editor does not edit, kept by the import in the attribute's meta, are written back
+ *   unchanged (e.g. `x-core-ngsi-type`).
  * - Enumerations map to the `enum` keyword.
  * - Inheritance maps to `allOf: [{ $ref }, { ...own }]`.
  * - Composition maps to a `$ref` property on the container (an array `$ref`
@@ -26,8 +29,8 @@
  * single root class — the `isRoot`-designated element or, absent a designation,
  * the one class not embedded by any structural or inheritance edge — is
  * designated by a top-level `$ref`, so clients that need a root-shaped schema
- * can still derive one; every other element must be reachable from
- * the root, otherwise (or when no unique root exists) the export throws
+ * can still derive one. An element the root does not reach is still emitted
+ * under `$defs`. When no unique root exists the export throws
  * {@link SchemaExportError} instead of guessing. An empty diagram exports a
  * library with no members and no root.
  *
@@ -37,6 +40,7 @@
  * rewriting the local pointers to those URNs.
  */
 
+import { GEOMETRY_TYPES } from '../constants/attributeTypes'
 import type { DatastructureDiagram } from '../types/diagram'
 import type {
   Attribute,
@@ -47,7 +51,13 @@ import type {
 } from '../types/elements'
 import { hasAttributes } from '../types/elements'
 import type { RootResolutionFailure } from './containment'
-import { classifyStructuralEdge, collectParentIds, parseMultiplicity, resolveRootElement } from './containment'
+import {
+  classifyStructuralEdge,
+  collectParentIds,
+  findRequiredSelfComposition,
+  parseMultiplicity,
+  resolveRootElement,
+} from './containment'
 
 const JSON_SCHEMA_DIALECT = 'https://json-schema.org/draft/2020-12/schema'
 const BASE_MODEL_URI = 'http://civitas.org/model'
@@ -67,15 +77,58 @@ const PRIMITIVE_TYPE_MAP: Record<string, JsonSchemaObject> = {
   DateTime: { type: 'string', format: 'date-time' },
 }
 
-const GEOMETRY_TYPE_SET = new Set([
-  'Point',
-  'LineString',
-  'Polygon',
-  'MultiPoint',
-  'MultiLineString',
-  'MultiPolygon',
-  'GeometryCollection',
-])
+/**
+ * The keywords the editor derives from an attribute. Only the remaining keywords of a property are
+ * kept in the attribute's meta, so a kept keyword never overrides a derived one.
+ */
+const EDITED_PROPERTY_KEYWORDS = [
+  'type',
+  '$ref',
+  'crs',
+  'default',
+  'x-core-primaryKey',
+  'items',
+  'minItems',
+  'maxItems',
+]
+
+/** The keywords the editor derives for the `items` schema of a many-valued attribute. */
+const EDITED_ITEM_KEYWORDS = ['type', '$ref', 'crs']
+
+/** The types whose JSON Schema `format` the editor derives: the format types and String. */
+const FORMAT_TYPES = new Set(['String', 'Uuid', 'Date', 'DateTime'])
+
+/**
+ * The keywords the editor derives for an attribute of the given type, for the property itself or
+ * for its `items`. A `format` of another type (e.g. `int32` on an integer) is not derived, so it is
+ * kept.
+ */
+export const editedKeywordsFor = (type: AttributeType, isItems: boolean): ReadonlySet<string> => {
+  const edited = isItems ? EDITED_ITEM_KEYWORDS : EDITED_PROPERTY_KEYWORDS
+  return new Set(typeof type === 'string' && FORMAT_TYPES.has(type) ? [...edited, 'format'] : edited)
+}
+
+/** The keywords of a schema that the editor does not derive, or undefined when there are none. */
+export const keptKeywords = (
+  schema: JsonSchemaObject,
+  edited: ReadonlySet<string>,
+): Record<string, unknown> | undefined => {
+  const kept = Object.entries(schema).filter(([keyword]) => !edited.has(keyword))
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined
+}
+
+/** Adds the kept keywords to a derived schema; a derived keyword always wins. */
+const withKeptKeywords = (
+  schema: JsonSchemaObject,
+  kept: Record<string, unknown> | undefined,
+  edited: ReadonlySet<string>,
+): void => {
+  for (const [keyword, value] of Object.entries(kept ?? {})) {
+    if (!edited.has(keyword) && !(keyword in schema)) schema[keyword] = value
+  }
+}
+
+const GEOMETRY_TYPE_SET = new Set<string>(GEOMETRY_TYPES)
 
 /**
  * GeoJSON reference base for geometry types.
@@ -134,17 +187,22 @@ const typeToSchema = (type: AttributeType, classDefKeyById: Map<string, string>,
 const attributeToSchema = (attr: Attribute, classDefKeyById: Map<string, string>): JsonSchemaObject => {
   const crs = attr.meta?.gisInfo?.crs
   const baseSchema = typeToSchema(attr.type, classDefKeyById, crs)
+  if (attr.type === 'String' && attr.format) baseSchema.format = attr.format
   const { lower, upper } = parseMultiplicity(attr.multiplicity)
 
   let schema: JsonSchemaObject
   const isMultivalued = upper > 1
   if (isMultivalued) {
+    withKeptKeywords(baseSchema, attr.meta?.itemSchemaKeywords, editedKeywordsFor(attr.type, true))
     schema = { type: 'array', items: baseSchema }
     if (lower >= 1) schema.minItems = lower
     if (upper !== Infinity) schema.maxItems = upper
   } else {
     schema = baseSchema
+    // A value that was many-valued when it was read keeps the keywords of its former items.
+    withKeptKeywords(schema, attr.meta?.itemSchemaKeywords, editedKeywordsFor(attr.type, false))
   }
+  withKeptKeywords(schema, attr.meta?.schemaKeywords, editedKeywordsFor(attr.type, false))
 
   if (attr.defaultValue !== undefined && attr.defaultValue !== '') {
     schema.default = attr.defaultValue
@@ -196,6 +254,7 @@ const buildClassSchema = (
     const enumeration = element as EnumerationElement
     return {
       title: element.name,
+      ...(element.documentation ? { description: element.documentation } : {}),
       enum: enumeration.literals.map(literal => literal.value ?? literal.name),
     }
   }
@@ -223,6 +282,9 @@ const buildClassSchema = (
     const propName =
       containment.role || (partElement ? lowerFirst(partElement.name) : '') || sanitizeName(partDefKey) || partDefKey
     const { lower, upper } = parseMultiplicity(containment.multiplicity)
+    if (Object.hasOwn(properties, propName)) {
+      throw new SchemaExportError({ code: 'duplicateProperty', className: element.name, propertyName: propName })
+    }
     const ref: JsonSchemaObject = { $ref: `#/$defs/${partDefKey}` }
 
     if (upper > 1) {
@@ -264,7 +326,7 @@ const buildClassSchema = (
  * (which those resolvers would not unescape), pointer-special characters are kept out of the keys
  * themselves, making every emitted ref a valid JSON Pointer for standard tooling too.
  */
-export const assignDefKeys = (elements: DatastructureElement[]): Map<string, string> => {
+export const assignDefKeys = (elements: Pick<DatastructureElement, 'id' | 'name'>[]): Map<string, string> => {
   const defKeyById = new Map<string, string>()
   const usedKeys = new Set<string>()
   for (const element of elements) {
@@ -292,14 +354,18 @@ export class SchemaExportError extends Error {
   }
 }
 
+export const elementsOf = (diagram: DatastructureDiagram): DatastructureElement[] =>
+  (diagram.nodes ?? []).map(node => node.data?.element).filter((e): e is DatastructureElement => !!e)
+
 /**
  * Main export function - converts a DatastructureDiagram into a JSON Schema document.
  *
- * @throws SchemaExportError when the diagram has no unique root class, or a relation points away
- *   from it — callers surface this as a validation message instead of persisting a guessed schema
+ * @throws SchemaExportError when the diagram has no unique root class, a relation points away
+ *   from it, a class contains itself as a required part, or a class would get two properties with
+ *   the same name — callers surface this as a validation message instead of persisting a guessed schema
  */
 export const exportToJsonSchema = (diagram: DatastructureDiagram): JsonSchemaObject => {
-  const elements = (diagram.nodes ?? []).map(node => node.data?.element).filter((e): e is DatastructureElement => !!e)
+  const elements = elementsOf(diagram)
 
   const classDefKeyById = assignDefKeys(elements)
 
@@ -308,6 +374,10 @@ export const exportToJsonSchema = (diagram: DatastructureDiagram): JsonSchemaObj
 
   const resolution = resolveRootElement(diagram)
   if (resolution.kind === 'invalid') throw new SchemaExportError(resolution.failure)
+  const requiredSelfComposition = findRequiredSelfComposition(diagram)
+  if (requiredSelfComposition) {
+    throw new SchemaExportError({ code: 'requiredSelfComposition', name: requiredSelfComposition })
+  }
 
   const schema: JsonSchemaObject = {
     $id: id,

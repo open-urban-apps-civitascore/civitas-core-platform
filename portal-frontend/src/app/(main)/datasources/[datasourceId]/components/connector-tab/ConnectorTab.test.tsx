@@ -15,7 +15,7 @@ import { emptyHttpAuthentication } from '@/utils/connectorMappers'
 import { ConnectorTab } from './ConnectorTab'
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
 }))
 vi.mock('./connectorSources', async importOriginal => ({
   CONNECTOR_INPUTS: {

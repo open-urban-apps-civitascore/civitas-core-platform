@@ -38,8 +38,7 @@ class KeycloakIntegrationTest extends BaseKeycloakIntegrationTest {
     @DisplayName("Should return 401 when no token provided")
     void shouldReturn401WithoutToken() {
       ResponseEntity<String> response =
-          restTemplate.exchange(
-              "/users/me", HttpMethod.GET, new HttpEntity<>(new HttpHeaders()), String.class);
+          send("/users/me", HttpMethod.GET, new HttpEntity<>(new HttpHeaders()), String.class);
 
       assertThat(response.getStatusCode())
           .as("Should return UNAUTHORIZED status")
@@ -53,8 +52,7 @@ class KeycloakIntegrationTest extends BaseKeycloakIntegrationTest {
       HttpHeaders headers = createAuthHeaders(accessToken);
 
       ResponseEntity<PrincipalUserOutput> response =
-          restTemplate.exchange(
-              "/users/me", HttpMethod.GET, new HttpEntity<>(headers), PrincipalUserOutput.class);
+          send("/users/me", HttpMethod.GET, new HttpEntity<>(headers), PrincipalUserOutput.class);
 
       assertThat(response.getStatusCode()).as("Should return OK status").isEqualTo(HttpStatus.OK);
       assertThat(response.getBody()).as("Response body should not be null").isNotNull();

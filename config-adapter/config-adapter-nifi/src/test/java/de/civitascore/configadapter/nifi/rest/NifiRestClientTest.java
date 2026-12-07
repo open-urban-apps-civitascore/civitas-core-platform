@@ -1160,6 +1160,22 @@ class NifiRestClientTest {
     assertTrue(status.message().contains("Pipeline record dropped"));
   }
 
+  /** P-01: the reason of an NGSI-LD rejection contains none of the failure words. */
+  @Test
+  void anNgsiLdRecordReachingTheErrorSinkMakesThePipelineUnhealthy() throws Exception {
+    stubHealthyProcessorsForBulletinTests();
+
+    NifiRestClient.RuntimeStatus status =
+        client.readRuntimeStatus(
+            "pg-1",
+            bulletin(
+                "WARNING",
+                "Pipeline record dropped: reason=attribute level is not a number file=f-1"));
+
+    assertEquals(false, status.healthy());
+    assertTrue(status.message().contains("attribute level is not a number"));
+  }
+
   @Test
   void theShortWarnSpellingIsStillTreatedAsAFailure() throws Exception {
     stubHealthyProcessorsForBulletinTests();

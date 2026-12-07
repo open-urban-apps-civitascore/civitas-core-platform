@@ -31,6 +31,10 @@ import java.util.List;
  * API need it — so it carries a default and its presence is validated lazily in {@code
  * CREATE_ROUTE} when an OWS slug is actually routed.
  *
+ * <p>The {@code apisix.ngsild.*} settings (see {@link NgsiLdGuardSettings}) configure {@code
+ * NGSI_LD} named-API routes: the NGSI-LD broker upstream and the {@code ngsi-ld-guard} plugin. They
+ * are optional at startup; {@code CREATE_ROUTE} fails an NGSI_LD slug when a required one is blank.
+ *
  * @param adminApiUrl APISIX Admin API base URL ({@code apisix.admin.url})
  * @param adminApiKey APISIX Admin API key ({@code apisix.admin.key}, required)
  * @param pluginConfigId shared plugin_config enforcing OIDC/OPA on protected routes (required)
@@ -42,6 +46,7 @@ import java.util.List;
  *     stripped)
  * @param geoserverUrl gateway-reachable GeoServer base for OWS map-service routes ({@code
  *     apisix.geoserver.url}, trailing slash stripped)
+ * @param ngsiLd settings of NGSI_LD routes ({@code apisix.ngsild.*})
  * @param frostAuth FROST upstream credentials injected on protected routes (required)
  * @param proxyRewriteHeadersToRemove client-supplied headers stripped from every saga route —
  *     always contains {@link #ALWAYS_STRIPPED_HEADERS} plus the configured list
@@ -54,6 +59,7 @@ record ApisixHandlerSettings(
     String apiHost,
     String apiPublicUrl,
     String geoserverUrl,
+    NgsiLdGuardSettings ngsiLd,
     FrostUpstreamAuth frostAuth,
     List<String> proxyRewriteHeadersToRemove) {
 
@@ -126,6 +132,7 @@ record ApisixHandlerSettings(
         apiHost,
         stripTrailingSlash(apiPublicUrl),
         stripTrailingSlash(config.getProperty(PREFIX + "geoserver.url", GEOSERVER_URL_DEFAULT)),
+        NgsiLdGuardSettings.from(config, stripTrailingSlash(apiPublicUrl)),
         frostAuth,
         headersToRemove(config.getProperty(PREFIX + "proxy.rewrite.headers.remove")));
   }

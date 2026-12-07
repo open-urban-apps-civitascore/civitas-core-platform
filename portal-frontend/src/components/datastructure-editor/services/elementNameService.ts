@@ -4,11 +4,10 @@ import { type ElementType, hasAttributes } from '../types/elements'
 
 const ELEMENT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 const FIRST_NAME_SUFFIX = 2
-const FIRST_ENUM_VALUE_NUMBER = 1
 
 export type ElementNameError = 'required' | 'invalidCharacters' | 'duplicateElement'
 export type AttributeNameError = 'duplicateAttribute'
-export type EnumValueNameError = 'duplicateEnumValue'
+export type EnumValueNameError = 'emptyEnumValue' | 'duplicateEnumValue'
 
 interface NamedMember {
   id: string
@@ -30,8 +29,10 @@ export const getOtherElementNames = (nodes: DatastructureNode[], nodeId: string)
 export const getAttributeNameError = (name: string, otherAttributeNames: string[]): AttributeNameError | undefined =>
   otherAttributeNames.includes(name) ? 'duplicateAttribute' : undefined
 
-export const getEnumValueNameError = (name: string, otherValueNames: string[]): EnumValueNameError | undefined =>
-  otherValueNames.includes(name) ? 'duplicateEnumValue' : undefined
+export const getEnumValueNameError = (name: string, otherValueNames: string[]): EnumValueNameError | undefined => {
+  if (!name.trim()) return 'emptyEnumValue'
+  return otherValueNames.includes(name) ? 'duplicateEnumValue' : undefined
+}
 
 export const getOtherMemberNames = (members: NamedMember[], memberId: string): string[] => {
   const otherMembers = members.filter(member => member.id !== memberId)
@@ -45,7 +46,8 @@ export const hasInvalidNamesInNode = (node: DatastructureNode, nodes: Datastruct
   const element = node.data.element
   if (getElementNameError(element.name, getOtherElementNames(nodes, node.id)) !== undefined) return true
   if (hasAttributes(element)) return hasDuplicateMemberNames(element.attributes)
-  if (element.type === 'enumeration') return hasDuplicateMemberNames(element.literals)
+  if (element.type === 'enumeration')
+    return hasDuplicateMemberNames(element.literals) || element.literals.some(literal => !literal.name.trim())
   return false
 }
 
@@ -77,9 +79,3 @@ export const getNextElementName = (elementType: ElementType, takenNames: string[
 
 export const getNextAttributeName = (takenNames: string[]): string =>
   getNextFreeName(DEFAULT_NAMES.attribute, takenNames)
-
-export const getNextEnumValueName = (takenNames: string[]): string => {
-  let number = FIRST_ENUM_VALUE_NUMBER
-  while (takenNames.includes(`${DEFAULT_NAMES.enumLiteral}${number}`)) number++
-  return `${DEFAULT_NAMES.enumLiteral}${number}`
-}

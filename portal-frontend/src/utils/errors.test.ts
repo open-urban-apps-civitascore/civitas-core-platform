@@ -7,10 +7,12 @@ import {
   getConnectorFieldErrorPaths,
   getCqlFilterApiError,
   isDatapoolScopeViolationError,
+  isDatasetPoolChangedError,
   isDatastructureNotAvailableError,
   isModelRootMissingError,
   isNameConflictError,
   isNotDraftError,
+  isNotFoundError,
   isPermissionsError,
   isPipelineClosureInvalidError,
   isResourceInUseError,
@@ -18,6 +20,8 @@ import {
   isStoredSecretRefusedError,
   isTableNameConflictError,
   isUnconfirmedDataLossError,
+  ngsiLdCoreTermEntityType,
+  ngsiLdEntityTypeOfVersionConflict,
   toConnectionTestProblem,
   unconfirmedRemoval,
   unreachableModelMembers,
@@ -144,6 +148,47 @@ describe('isTableNameConflictError', () => {
   })
 })
 
+describe('ngsiLdEntityTypeOfVersionConflict', () => {
+  // The message of the backend for decision D6 (DataSinkService.validateOneVersionPerNgsiLdEntityType)
+  const VERSION_CONFLICT =
+    "Another NGSI_LD DataSink of this dataset uses entityType 'WeatherObserved' with another data structure" +
+    ' version. All NGSI_LD DataSinks of one entity type must use the same data structure version'
+
+  it('gives the entity type when another NGSI-LD Data storage uses another data structure version', () => {
+    const error = mockApiError(409, VERSION_CONFLICT, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
+    expect(ngsiLdEntityTypeOfVersionConflict(error)).toBe('WeatherObserved')
+  })
+
+  it('gives null for a table name conflict, another status or another error type', () => {
+    const tableName = mockApiError(409, TABLE_NAME_CONFLICT_ON_CREATE, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
+    expect(ngsiLdEntityTypeOfVersionConflict(tableName)).toBeNull()
+    expect(
+      ngsiLdEntityTypeOfVersionConflict(mockApiError(400, VERSION_CONFLICT, 'urn:civitas:error:INVALID_INPUT')),
+    ).toBeNull()
+    expect(
+      ngsiLdEntityTypeOfVersionConflict(mockApiError(409, VERSION_CONFLICT, 'urn:civitas:error:RESOURCE_IN_USE')),
+    ).toBeNull()
+    expect(ngsiLdEntityTypeOfVersionConflict(new Error(VERSION_CONFLICT))).toBeNull()
+  })
+})
+
+describe('ngsiLdCoreTermEntityType', () => {
+  const CORE_TERM = "entityType 'Feature' is a term of the NGSI-LD core context; choose another name"
+  const INVALID_INPUT = 'urn:civitas:error:INVALID_INPUT'
+
+  it('gives the entity type when the backend refuses a core context term', () => {
+    expect(ngsiLdCoreTermEntityType(mockApiError(400, CORE_TERM, INVALID_INPUT))).toBe('Feature')
+  })
+
+  it('gives null for another input error, status or error type', () => {
+    const otherInput = mockApiError(400, "entityType 'Weather Observed' is not valid", INVALID_INPUT)
+    expect(ngsiLdCoreTermEntityType(otherInput)).toBeNull()
+    expect(ngsiLdCoreTermEntityType(mockApiError(409, CORE_TERM, INVALID_INPUT))).toBeNull()
+    expect(ngsiLdCoreTermEntityType(mockApiError(400, CORE_TERM, 'urn:civitas:error:RESOURCE_IN_USE'))).toBeNull()
+    expect(ngsiLdCoreTermEntityType(new Error(CORE_TERM))).toBeNull()
+  })
+})
+
 describe('getConnectorFieldErrorPaths', () => {
   const TYPE = 'urn:civitas:error:VALIDATION_FAILED'
   const validationError = (fieldErrors: unknown) => mockApiError(400, 'Input validation failed', TYPE, { fieldErrors })
@@ -254,6 +299,47 @@ describe('isDatastructureNotAvailableError', () => {
       'urn:civitas:error:INVALID_INPUT',
     )
     expect(isDatastructureNotAvailableError(error)).toBe(false)
+  })
+})
+
+const DATASET_POOL_CHANGED = 'urn:civitas:error:DATASET_POOL_CHANGED'
+
+describe('isDatasetPoolChangedError', () => {
+  it('returns true for a 409 error with the pool changed type', () => {
+    const error = mockApiError(409, 'Data pool changed', DATASET_POOL_CHANGED)
+    expect(isDatasetPoolChangedError(error)).toBe(true)
+  })
+
+  it('returns false for a 409 error with a different type', () => {
+    const error = mockApiError(409, 'Conflict', 'urn:civitas:error:SAGA_IN_FLIGHT')
+    expect(isDatasetPoolChangedError(error)).toBe(false)
+  })
+
+  it('returns false for a 409 error without a type field', () => {
+    expect(isDatasetPoolChangedError(mockApiError(409, 'Conflict'))).toBe(false)
+  })
+
+  it('returns false for other status codes', () => {
+    const error = mockApiError(400, 'Data pool changed', DATASET_POOL_CHANGED)
+    expect(isDatasetPoolChangedError(error)).toBe(false)
+  })
+
+  it('returns false for non-axios errors', () => {
+    expect(isDatasetPoolChangedError(new Error('plain error'))).toBe(false)
+  })
+})
+
+describe('isNotFoundError', () => {
+  it('returns true for a 404 error', () => {
+    expect(isNotFoundError(mockApiError(404, 'Not found'))).toBe(true)
+  })
+
+  it('returns false for other status codes', () => {
+    expect(isNotFoundError(mockApiError(403, 'Forbidden'))).toBe(false)
+  })
+
+  it('returns false for non-axios errors', () => {
+    expect(isNotFoundError(new Error('plain error'))).toBe(false)
   })
 })
 

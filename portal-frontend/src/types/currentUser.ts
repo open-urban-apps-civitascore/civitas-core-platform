@@ -29,6 +29,7 @@ export const PERMISSION_NAMES = {
   DATASET_PAYLOAD_READ: 'DATASET_PAYLOAD_READ',
   DATASET_PAYLOAD_UPDATE: 'DATASET_PAYLOAD_UPDATE',
   DATASET_PAYLOAD_DELETE: 'DATASET_PAYLOAD_DELETE',
+  DATASET_SUBSCRIPTION_MANAGE: 'DATASET_SUBSCRIPTION_MANAGE',
   DATASOURCE_CREATE: 'DATASOURCE_CREATE',
   DATASOURCE_READ: 'DATASOURCE_READ',
   DATASOURCE_UPDATE: 'DATASOURCE_UPDATE',
@@ -60,6 +61,11 @@ export type MeAssignment = {
   permissions: PermissionName[]
 }
 
+/** Platform features the Operator switched on for this installation. */
+export type PlatformFeatures = {
+  ngsiLd: boolean
+}
+
 export type CurrentUser = {
   username: string
   email: string
@@ -67,4 +73,5 @@ export type CurrentUser = {
   firstName: string
   lastName: string
   assignments: MeAssignment[]
+  features?: PlatformFeatures
 }

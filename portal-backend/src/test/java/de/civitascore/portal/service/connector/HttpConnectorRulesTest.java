@@ -11,6 +11,7 @@ import de.civitascore.portal.model.connector.HttpConnectorConfiguration.BearerTo
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.ClientCertificate;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.Cursor;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.LimitOffset;
+import de.civitascore.portal.model.connector.HttpConnectorConfiguration.Method;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.OAuth2;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.PageNumber;
 import de.civitascore.portal.model.connector.HttpConnectorConfiguration.Pagination;
@@ -23,6 +24,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -31,16 +33,29 @@ class HttpConnectorRulesTest {
   private final HttpConnectorRules rules = new HttpConnectorRules();
 
   private static ApiCall named(String name) {
-    return new ApiCall(name, null, "/x", null, null, null, null);
+    return new ApiCall(null, name, null, "/x", null, null, null, null, null, null);
   }
 
   private static ApiCall withHeaders(Parameter... headers) {
-    return new ApiCall("a", null, "/x", null, List.of(headers), null, null);
+    return new ApiCall(null, "a", null, "/x", null, List.of(headers), null, null, null, null);
+  }
+
+  private static ApiCall withBody(Method method, String body) {
+    return new ApiCall(null, "a", method, "/x", null, null, body, null, null, null);
   }
 
   private static ApiCall withPages(Integer startPage, Integer endPage) {
     return new ApiCall(
-        null, null, "/x", null, null, null, new PageNumber("page", "size", 10, startPage, endPage));
+        null,
+        null,
+        null,
+        "/x",
+        null,
+        null,
+        null,
+        null,
+        new PageNumber("page", "size", 10, startPage, endPage),
+        null);
   }
 
   private static ApiCall paged(
@@ -50,11 +65,14 @@ class HttpConnectorRulesTest {
     return new ApiCall(
         null,
         null,
+        null,
         "/x",
         queryParameters,
         null,
         null,
-        new PageNumber(pageParameter, pageSizeParameter, 10, null, null));
+        null,
+        new PageNumber(pageParameter, pageSizeParameter, 10, null, null),
+        null);
   }
 
   private List<ConnectorViolation> validate(ApiCall... apiCalls) {
@@ -83,7 +101,130 @@ class HttpConnectorRulesTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"Host", "connection", "Content-Length", "EXPECT", "Upgrade"})
+  @EnumSource(names = {"GET", "DELETE"})
+  void validate_withBodyOnAMethodThatSendsNone_reportsTheBody(Method method) {
+    assertThat(validate(withBody(method, "{\"status\":\"active\"}")))
+        .containsExactly(
+            ConnectorViolation.at(
+                "apiCalls[0].body", "'body' is allowed only with POST, PATCH or PUT"));
+  }
+
+  @ParameterizedTest
+  @EnumSource(names = {"POST", "PATCH", "PUT"})
+  void validate_withBodyOnAMethodThatSendsOne_reportsNothing(Method method) {
+    assertThat(validate(withBody(method, "{\"status\":\"active\"}"))).isEmpty();
+  }
+
+  @Test
+  void validate_withBodyWithoutContentTypeAtRelease_reportsTheHeaders() {
+    assertThat(
+            rules.validate(
+                new HttpConnectorConfiguration(
+                    "https://api.example.org", null, List.of(withBody(Method.POST, "x"))),
+                ConnectorValidator.Stage.RELEASE))
+        .containsExactly(
+            ConnectorViolation.at(
+                "apiCalls[0].headers", "'headers' must hold a Content-Type with a 'body'"));
+  }
+
+  @Test
+  void validate_withBodyWithoutContentTypeAtDraft_reportsNothing() {
+    assertThat(validate(withBody(Method.POST, "x"))).isEmpty();
+  }
+
+  @Test
+  void validate_withBodyAndContentTypeInAnyCaseAtRelease_reportsNothing() {
+    ApiCall apiCall =
+        new ApiCall(
+            null,
+            "a",
+            Method.PUT,
+            "/x",
+            null,
+            List.of(new Parameter("content-TYPE", "text/plain")),
+            "x",
+            null,
+            null,
+            null);
+
+    assertThat(
+            rules.validate(
+                new HttpConnectorConfiguration("https://api.example.org", null, List.of(apiCall)),
+                ConnectorValidator.Stage.RELEASE))
+        .isEmpty();
+  }
+
+  @ParameterizedTest
+  @EnumSource(Method.class)
+  void validate_withoutBody_acceptsEachMethod(Method method) {
+    assertThat(validate(withBody(method, null))).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", " "})
+  void validate_withBodyAndBlankContentTypeAtRelease_reportsTheHeaders(String value) {
+    ApiCall apiCall =
+        new ApiCall(
+            null,
+            "a",
+            Method.POST,
+            "/x",
+            null,
+            List.of(new Parameter("Content-Type", value)),
+            "x",
+            null,
+            null,
+            null);
+
+    assertThat(
+            rules.validate(
+                new HttpConnectorConfiguration("https://api.example.org", null, List.of(apiCall)),
+                ConnectorValidator.Stage.RELEASE))
+        .containsExactly(
+            ConnectorViolation.at(
+                "apiCalls[0].headers", "'headers' must hold a Content-Type with a 'body'"));
+  }
+
+  @Test
+  void validate_withBodyAndTwoContentTypesAtRelease_reportsTheHeaders() {
+    ApiCall apiCall =
+        new ApiCall(
+            null,
+            "a",
+            Method.POST,
+            "/x",
+            null,
+            List.of(
+                new Parameter("Content-Type", "application/json"),
+                new Parameter("content-type", "text/plain")),
+            "x",
+            null,
+            null,
+            null);
+
+    assertThat(
+            rules.validate(
+                new HttpConnectorConfiguration("https://api.example.org", null, List.of(apiCall)),
+                ConnectorValidator.Stage.RELEASE))
+        .containsExactly(
+            ConnectorViolation.at(
+                "apiCalls[0].headers", "'headers' must hold one Content-Type with a 'body'"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Host",
+        "connection",
+        "Content-Length",
+        "EXPECT",
+        "Upgrade",
+        "Transfer-Encoding",
+        "te",
+        "Trailer",
+        "KEEP-ALIVE",
+        "Proxy-Connection"
+      })
   void validate_withHeaderTheHttpClientSets_reportsItsName(String header) {
     assertThat(validate(withHeaders(new Parameter(header, "x"))))
         .extracting(ConnectorViolation::path)
@@ -132,7 +273,8 @@ class HttpConnectorRulesTest {
 
   private static ApiCall sending(
       List<Parameter> queryParameters, List<Parameter> headers, Pagination pagination) {
-    return new ApiCall(null, null, "/x", queryParameters, headers, null, pagination);
+    return new ApiCall(
+        null, null, null, "/x", queryParameters, headers, null, null, pagination, null);
   }
 
   @ParameterizedTest
@@ -175,8 +317,9 @@ class HttpConnectorRulesTest {
       value = {
         "Authorization | ",
         "X API Key | 'name' must be a valid header name",
-        "Host | 'name' must not be Connection, Content-Length, Expect, Host or Upgrade;"
-            + " the HTTP client sets it"
+        "Host | 'name' must not be Connection, Content-Length, Expect, Host, Keep-Alive,"
+            + " Proxy-Connection, TE, Trailer, Transfer-Encoding or Upgrade; the HTTP client"
+            + " controls the connection"
       })
   void validate_withApiTokenInHeader_refusesHeadersTheHttpClientSets(String name, String message) {
     assertThat(validateWithApiToken(name, ParameterLocation.HEADER, named("a")))
@@ -244,8 +387,9 @@ class HttpConnectorRulesTest {
         "X-Cursor | ",
         "Cookie | 'cursorParameter' must not be Authorization, Proxy-Authorization or Cookie;"
             + " use authentication for credentials",
-        "Upgrade | 'cursorParameter' must not be Connection, Content-Length, Expect, Host or"
-            + " Upgrade; the HTTP client sets it",
+        "Transfer-Encoding | 'cursorParameter' must not be Connection, Content-Length, Expect,"
+            + " Host, Keep-Alive, Proxy-Connection, TE, Trailer, Transfer-Encoding or Upgrade; the"
+            + " HTTP client controls the connection",
         "X:Cursor | 'cursorParameter' must be a valid header name"
       })
   void validate_withCursorInHeader_appliesTheRulesOfAHeaderName(String name, String message) {
@@ -346,7 +490,17 @@ class HttpConnectorRulesTest {
   @Test
   void validate_withPaginationParameterNamesMissingInADraft_reportsNothing() {
     ApiCall withoutQueryParameters =
-        new ApiCall(null, null, "/x", null, null, null, new PageNumber(null, null, 10, null, null));
+        new ApiCall(
+            null,
+            null,
+            null,
+            "/x",
+            null,
+            null,
+            null,
+            null,
+            new PageNumber(null, null, 10, null, null),
+            null);
 
     assertThat(validate(withoutQueryParameters, paged(null, null, (String) null))).isEmpty();
   }

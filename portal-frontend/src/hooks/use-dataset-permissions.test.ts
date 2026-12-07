@@ -7,7 +7,11 @@ import { AssignmentScope } from '@/types/assignments'
 import { PERMISSION_NAMES, PermissionName } from '@/types/currentUser'
 import { Dataset, DATASET_STATUS_TYPES, DatasetStatusTypes } from '@/types/datasets'
 
-import { useDatasetPermissions, useDatasetPermissionsById } from './use-dataset-permissions'
+import {
+  useDatasetCreatePermissions,
+  useDatasetPermissions,
+  useDatasetPermissionsById,
+} from './use-dataset-permissions'
 
 vi.mock('@/app/services/api/users/clientRequests')
 vi.mock('@/app/services/api/datasets/clientRequests')
@@ -70,6 +74,7 @@ const scopedFlagsDenied = {
   canRead: false,
   canRelease: false,
   canEditMetadata: false,
+  canChangePool: false,
   canViewApis: false,
   canEditApis: false,
   canEditPipeline: false,
@@ -211,6 +216,78 @@ describe('useDatasetPermissions', () => {
       mockTenantPermissions([PERMISSION_NAMES.DATASET_UPDATE])
       const { canEditMetadata, canEditApis } = renderPermissions()
       expect({ canEditMetadata, canEditApis }).toEqual({ canEditMetadata: true, canEditApis: false })
+    })
+  })
+
+  describe('canChangePool', () => {
+    const POOL = { id: 'pool-1', name: 'Test Pool 1' }
+
+    it('is true for a dataset without a pool with DATASET_UPDATE', () => {
+      mockTenantPermissions([PERMISSION_NAMES.DATASET_UPDATE])
+      expect(renderPermissions().canChangePool).toBe(true)
+    })
+
+    it('is true for a dataset in a pool with DATASET_UPDATE and DATAPOOL_UPDATE on that pool', () => {
+      mockAssignments([
+        { scopeType: 'TENANT', scopeId: null, permissions: [PERMISSION_NAMES.DATASET_UPDATE] },
+        { scopeType: 'DATAPOOL', scopeId: POOL.id, permissions: [PERMISSION_NAMES.DATAPOOL_UPDATE] },
+      ])
+      expect(renderPermissions({ datapool: POOL }).canChangePool).toBe(true)
+    })
+
+    it('is true for a dataset in a pool with both permissions in one assignment on that pool', () => {
+      mockAssignments([
+        {
+          scopeType: 'DATAPOOL',
+          scopeId: POOL.id,
+          permissions: [PERMISSION_NAMES.DATASET_UPDATE, PERMISSION_NAMES.DATAPOOL_UPDATE],
+        },
+      ])
+      expect(renderPermissions({ datapool: POOL }).canChangePool).toBe(true)
+    })
+
+    it('is false when DATAPOOL_UPDATE comes from a dataset-scoped assignment', () => {
+      mockAssignments([
+        {
+          scopeType: 'DATASET',
+          scopeId: DATASET_ID,
+          permissions: [PERMISSION_NAMES.DATASET_UPDATE, PERMISSION_NAMES.DATAPOOL_UPDATE],
+        },
+      ])
+      expect(renderPermissions({ datapool: POOL }).canChangePool).toBe(false)
+    })
+
+    it('is true for a dataset in a pool with tenant-wide DATAPOOL_UPDATE', () => {
+      mockTenantPermissions([PERMISSION_NAMES.DATASET_UPDATE, PERMISSION_NAMES.DATAPOOL_UPDATE])
+      expect(renderPermissions({ datapool: POOL }).canChangePool).toBe(true)
+    })
+
+    it('is false for a dataset in a pool without DATAPOOL_UPDATE', () => {
+      mockTenantPermissions([PERMISSION_NAMES.DATASET_UPDATE])
+      expect(renderPermissions({ datapool: POOL }).canChangePool).toBe(false)
+    })
+
+    it('is false with DATAPOOL_UPDATE on a different pool', () => {
+      mockAssignments([
+        { scopeType: 'TENANT', scopeId: null, permissions: [PERMISSION_NAMES.DATASET_UPDATE] },
+        { scopeType: 'DATAPOOL', scopeId: 'pool-2', permissions: [PERMISSION_NAMES.DATAPOOL_UPDATE] },
+      ])
+      expect(renderPermissions({ datapool: POOL }).canChangePool).toBe(false)
+    })
+
+    it('is false without DATASET_UPDATE, even with DATAPOOL_UPDATE', () => {
+      mockTenantPermissions([PERMISSION_NAMES.DATAPOOL_UPDATE])
+      expect(renderPermissions({ datapool: POOL }).canChangePool).toBe(false)
+    })
+
+    it('is false on an AVAILABLE dataset without DATASET_RELEASE', () => {
+      mockTenantPermissions([PERMISSION_NAMES.DATASET_UPDATE])
+      expect(renderPermissions({ dataSetStatus: DATASET_STATUS_TYPES.AVAILABLE }).canChangePool).toBe(false)
+    })
+
+    it('is true on an AVAILABLE dataset with DATASET_RELEASE', () => {
+      mockTenantPermissions([PERMISSION_NAMES.DATASET_UPDATE, PERMISSION_NAMES.DATASET_RELEASE])
+      expect(renderPermissions({ dataSetStatus: DATASET_STATUS_TYPES.AVAILABLE }).canChangePool).toBe(true)
     })
   })
 
@@ -360,6 +437,46 @@ describe('useDatasetPermissions', () => {
   })
 })
 
+describe('useDatasetCreatePermissions', () => {
+  const renderCreatePermissions = () => renderHook(() => useDatasetCreatePermissions()).result.current
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('allows creating in every pool and without a pool with a tenant-wide DATASET_CREATE', () => {
+    mockTenantPermissions([PERMISSION_NAMES.DATASET_CREATE])
+    const { canCreateInPool, canCreateWithoutPool } = renderCreatePermissions()
+    expect({ pool: canCreateInPool('pool-1'), other: canCreateInPool('pool-2'), none: canCreateWithoutPool }).toEqual({
+      pool: true,
+      other: true,
+      none: true,
+    })
+  })
+
+  it('allows creating only in the pool of a pool-scoped DATASET_CREATE, not without a pool', () => {
+    mockAssignments([{ scopeType: 'DATAPOOL', scopeId: 'pool-1', permissions: [PERMISSION_NAMES.DATASET_CREATE] }])
+    const { canCreateInPool, canCreateWithoutPool } = renderCreatePermissions()
+    expect({ pool: canCreateInPool('pool-1'), other: canCreateInPool('pool-2'), none: canCreateWithoutPool }).toEqual({
+      pool: true,
+      other: false,
+      none: false,
+    })
+  })
+
+  it('denies everything without DATASET_CREATE', () => {
+    mockTenantPermissions([PERMISSION_NAMES.DATASET_UPDATE])
+    const { canCreateInPool, canCreateWithoutPool } = renderCreatePermissions()
+    expect({ pool: canCreateInPool('pool-1'), none: canCreateWithoutPool }).toEqual({ pool: false, none: false })
+  })
+
+  it('denies everything while the current user is still loading', () => {
+    mockPermissionsLoading()
+    const { canCreateInPool, canCreateWithoutPool } = renderCreatePermissions()
+    expect({ pool: canCreateInPool('pool-1'), none: canCreateWithoutPool }).toEqual({ pool: false, none: false })
+  })
+})
+
 describe('useDatasetPermissionsById', () => {
   const mockDataset = (overrides: Partial<Dataset> = {}) =>
     vi.mocked(useGetDataset).mockReturnValue({
@@ -465,6 +582,7 @@ describe('useDatasetPermissionsById', () => {
       canRelease: true,
       canReadDatastructures: true,
       canEditMetadata: true,
+      canChangePool: false,
       canViewApis: true,
       canEditApis: true,
       canEditPipeline: true,
