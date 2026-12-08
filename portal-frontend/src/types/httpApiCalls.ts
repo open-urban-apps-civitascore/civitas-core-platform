@@ -10,6 +10,7 @@ import {
   HTTP_PAGINATION_TYPES,
   HTTP_PARAMETER_LOCATIONS,
   MAX_HTTP_BODY_LENGTH,
+  MAX_JSON_PATH_LENGTH,
   MAX_PAGE_NUMBER,
 } from '@/const/connectors'
 import type { MessageKey } from '@/i18n/messageKeys'
@@ -109,24 +110,43 @@ export const HttpApiCallApiResponseSchema = z
     queryParameters: z.array(HttpParameterApiResponseSchema).nullable().optional(),
     headers: z.array(HttpParameterApiResponseSchema).nullable().optional(),
     body: z.string().nullable().optional(),
+    entriesPath: z.string().nullable().optional(),
     pagination: HttpPaginationApiResponseSchema.nullable().optional(),
     dataStructureVersionId: z.string().nullable().optional(),
   })
-  .transform(({ id, name, method, path, queryParameters, headers, body, pagination, dataStructureVersionId }) => ({
-    ...(id ? { id } : {}),
-    name: name ?? '',
-    method: method ?? HTTP_METHODS.GET,
-    path: path ?? '',
-    queryParameters: queryParameters ?? [],
-    headers: headers ?? [],
-    body: body ?? '',
-    pagination: pagination ?? EMPTY_PAGINATION,
-    dataStructureVersionId: dataStructureVersionId ?? null,
-  }))
+  .transform(
+    ({ id, name, method, path, queryParameters, headers, body, entriesPath, pagination, dataStructureVersionId }) => ({
+      ...(id ? { id } : {}),
+      name: name ?? '',
+      method: method ?? HTTP_METHODS.GET,
+      path: path ?? '',
+      queryParameters: queryParameters ?? [],
+      headers: headers ?? [],
+      body: body ?? '',
+      entriesPath: entriesPath ?? '',
+      pagination: pagination ?? EMPTY_PAGINATION,
+      dataStructureVersionId: dataStructureVersionId ?? null,
+    }),
+  )
 const HttpPathSchema = z
   .string()
   .trim()
   .refine(v => !v || HTTP_PATH.test(v), 'datasources.errors.invalidPath' satisfies MessageKey)
+
+const getJsonPathError = (value: string, message: string) => {
+  // Counts code points, as the backend pattern does.
+  if ([...value].length > MAX_JSON_PATH_LENGTH) return 'datasources.errors.jsonPathTooLong'
+  if (!JSON_PATH.test(value)) return message
+  return undefined
+}
+
+const HttpEntriesPathSchema = z
+  .string()
+  .trim()
+  .superRefine((value, ctx) => {
+    const message = value ? getJsonPathError(value, 'datasources.errors.invalidEntriesPath') : undefined
+    if (message) ctx.addIssue({ code: 'custom', message })
+  })
 
 const HttpParameterFormSchema = z.object({ name: z.string().trim(), value: z.string() })
 
@@ -232,8 +252,9 @@ const getPageNumberError = (value: string) => {
 }
 
 const validateJsonPath = (value: string, field: string, message: string, ctx: z.RefinementCtx) => {
-  if (value && !JSON_PATH.test(value)) {
-    ctx.addIssue({ code: 'custom', path: [field], message })
+  const error = value ? getJsonPathError(value, message) : undefined
+  if (error) {
+    ctx.addIssue({ code: 'custom', path: [field], message: error })
   }
 }
 
@@ -451,6 +472,8 @@ const HttpApiCallBaseFormSchema = z.object({
   queryParameters: z.array(HttpParameterFormSchema),
   headers: z.array(HttpParameterFormSchema.superRefine(validateHeader)),
   body: z.string(),
+  // JSON path to the entries; empty or absent uses the whole response.
+  entriesPath: HttpEntriesPathSchema.optional(),
   pagination: HttpPaginationFormSchema.superRefine(validatePagination),
   // Null or absent uses the Data structure of the Data source.
   dataStructureVersionId: z.string().nullable().optional(),

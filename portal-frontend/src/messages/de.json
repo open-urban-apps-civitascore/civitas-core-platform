@@ -1090,8 +1090,10 @@
       "pageSizeMin": "Die Seitengröße muss mindestens 1 sein.",
       "endPageBeforeStartPage": "Die Endseite darf nicht kleiner als die Startseite sein.",
       "clientHeader": "Connection, Content-Length, Expect, Host, Keep-Alive, Proxy-Connection, TE, Trailer, Transfer-Encoding und Upgrade sind nicht erlaubt.",
-      "invalidCursorPath": "Beginnen Sie mit $ und verwenden Sie nur Namen und Array-Positionen, z. B. $.next_cursor, $.data[0].id oder $['next cursor'].",
-      "invalidCountPath": "Beginnen Sie mit $ und verwenden Sie nur Namen und Array-Positionen, z. B. $.meta.count, $.data oder $['total count'].",
+      "invalidCursorPath": "Mit $ beginnen und nur Namen und Array-Positionen verwenden, z. B. $.next_cursor, $.data[0].id oder $['next cursor'].",
+      "invalidCountPath": "Mit $ beginnen und nur Namen und Array-Positionen verwenden, z. B. $.meta.count, $.data oder $['total count'].",
+      "invalidEntriesPath": "Mit $ beginnen und nur Namen und Array-Positionen verwenden, z. B. $.data oder $['items'].",
+      "jsonPathTooLong": "Höchstens 255 Zeichen verwenden.",
       "paginationQueryDuplicate": "Ein Query-Parameter hat bereits diesen Namen.",
       "paginationHeaderDuplicate": "Ein Header hat bereits diesen Namen.",
       "paginationParameterDuplicate": "Ein anderer Paginierungsparameter hat bereits diesen Namen.",
@@ -1157,13 +1159,22 @@
       "testApiCall": "API-Aufruf {name} testen",
       "showResponse": "Response von {name} anzeigen",
       "response": {
-        "title": "Response",
+        "title": "Testergebnis",
         "empty": "Noch nicht getestet. „Testen“ sendet die Anfrage an die Quelle."
       },
       "moreActions": "Weitere Aktionen für {name}",
       "request": {
         "title": "Request",
         "question": "Welcher Endpunkt soll aufgerufen werden?"
+      },
+      "entries": {
+        "title": "Response",
+        "description": "Festlegen, welcher Teil der API-Response die zu verarbeitenden Daten enthält.",
+        "pathLabel": "Pfad zu den Einträgen",
+        "optional": "(optional)",
+        "pathHint": "JSON-Pfad angeben, z. B. $.data oder $.result.items. Leer lassen, wenn die Response einen einzelnen Eintrag oder eine Liste von Einträgen enthält.",
+        "summaryWithPath": "Einträge: {path}",
+        "summaryEmpty": "Gesamte Response"
       },
       "method": {
         "label": "Methode"
@@ -1228,6 +1239,7 @@
           "label": "Endseite"
         },
         "cursorHint": "Die Datenstruktur beschreibt die ganze Antwort, einschließlich Cursor.",
+        "entriesNotice": "Pagination-Pfade beziehen sich auf die gesamte Response, nicht auf die ausgewählten Einträge.",
         "cursorPath": {
           "label": "Cursor-Pfad"
         },

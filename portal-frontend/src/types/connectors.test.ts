@@ -724,6 +724,41 @@ describe('HTTP API call schemas', () => {
     )
   })
 
+  it.each(['$.data', '$.result.items', "$['items']", '$.data[0]'])('accepts the entries path %s', entriesPath => {
+    expect(issues(HttpLooseSchema, [{ ...API_CALL, entriesPath }])).toEqual([])
+    expect(issues(HttpStrictSchema, [{ ...API_CALL, entriesPath }])).toEqual([])
+  })
+
+  it.each(['$.data[*].items', 'next_cursor', '$', '$..id'])(
+    'rejects the entries path %s in a draft and a release',
+    entriesPath => {
+      const invalidEntriesPath = expect.objectContaining({
+        path: [0, 'entriesPath'],
+        message: 'datasources.errors.invalidEntriesPath',
+      })
+      expect(issues(HttpLooseSchema, [{ ...API_CALL, entriesPath }])).toContainEqual(invalidEntriesPath)
+      expect(issues(HttpStrictSchema, [{ ...API_CALL, entriesPath }])).toContainEqual(invalidEntriesPath)
+    },
+  )
+
+  it.each([
+    ['loose', HttpLooseSchema],
+    ['strict', HttpStrictSchema],
+  ] as const)('limits the entries path to 255 characters in the %s schema', (_name, schema) => {
+    expect(issues(schema, [{ ...API_CALL, entriesPath: `$.${'a'.repeat(253)}` }])).toEqual([])
+    expect(issues(schema, [{ ...API_CALL, entriesPath: `$['${'a'.repeat(249)}😀']` }])).toEqual([])
+    expect(issues(schema, [{ ...API_CALL, entriesPath: `$.${'a'.repeat(254)}` }])).toEqual([
+      expect.objectContaining({ path: [0, 'entriesPath'], message: 'datasources.errors.jsonPathTooLong' }),
+    ])
+  })
+
+  it.each([
+    ['loose', HttpLooseSchema],
+    ['strict', HttpStrictSchema],
+  ] as const)('accepts an empty entries path in the %s schema', (_name, schema) => {
+    expect(issues(schema, [{ ...API_CALL, entriesPath: '' }])).toEqual([])
+  })
+
   it.each([
     ['loose', HttpLooseSchema],
     ['strict', HttpStrictSchema],
@@ -858,6 +893,23 @@ describe('HTTP API call schemas', () => {
     })
   })
 
+  it('maps the path to entries from the API to the form, an absent or null one as empty', () => {
+    const result = ConnectorApiToFormSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: {
+        apiCalls: [
+          { name: 'with path', path: '/stations', entriesPath: '$.data' },
+          { name: 'null path', path: '/stations', entriesPath: null },
+          { name: 'no path', path: '/stations' },
+        ],
+      },
+    })
+
+    expect(result.configuration).toMatchObject({
+      apiCalls: [{ entriesPath: '$.data' }, { entriesPath: '' }, { entriesPath: '' }],
+    })
+  })
+
   it('rejects an API call with an unknown method, so a save cannot change it to GET', () => {
     const result = ConnectorApiToFormSchema.safeParse({
       connectorType: CONNECTOR_TYPES.HTTP,
@@ -905,7 +957,7 @@ describe('HTTP API call schemas', () => {
     expect(result).toEqual({
       connectorType: CONNECTOR_TYPES.HTTP,
       authentication: { type: 'NONE' },
-      apiCalls: [{ ...API_CALL, headers: [HEADER], pagination: PAGINATION_API }],
+      apiCalls: [{ ...API_CALL, headers: [HEADER], entriesPath: null, pagination: PAGINATION_API }],
     })
   })
 
@@ -1016,6 +1068,23 @@ describe('HTTP API call schemas', () => {
     })
 
     expect(result).toMatchObject({ apiCalls: [{ pagination: null }] })
+  })
+
+  it('sends the path to entries and maps an empty or absent one to null', () => {
+    const result = ConnectorFormToApiSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: {
+        apiCalls: [
+          { ...API_CALL, name: 'With path', entriesPath: '$.data' },
+          { ...API_CALL, name: 'Empty path', entriesPath: '' },
+          { ...API_CALL, name: 'No path' },
+        ],
+      },
+    })
+
+    expect(result).toMatchObject({
+      apiCalls: [{ entriesPath: '$.data' }, { entriesPath: null }, { entriesPath: null }],
+    })
   })
 
   describe('pagination', () => {
@@ -1215,6 +1284,13 @@ describe('HTTP API call schemas', () => {
 
     it.each(['$.next_cursor', '$.data[0].id', "$['next cursor']"])('accepts the cursor path %s', cursorPath => {
       expect(issues(HttpLooseSchema, [withCursor({ cursorPath })])).toEqual([])
+    })
+
+    it('limits the cursor path to 255 characters', () => {
+      expect(issues(HttpLooseSchema, [withCursor({ cursorPath: `$.${'a'.repeat(253)}` })])).toEqual([])
+      expect(issues(HttpLooseSchema, [withCursor({ cursorPath: `$.${'a'.repeat(254)}` })])).toEqual([
+        issue('cursorPath', 'datasources.errors.jsonPathTooLong'),
+      ])
     })
 
     it.each(['cursorPath', 'cursorParameter'])('requires %s for release', field => {
@@ -1556,6 +1632,13 @@ describe('HTTP API call schemas', () => {
         expect(issues(HttpLooseSchema, [withLimitOffset({ countPath })])).toEqual([])
       },
     )
+
+    it('limits the count path to 255 characters', () => {
+      expect(issues(HttpLooseSchema, [withLimitOffset({ countPath: `$.${'a'.repeat(253)}` })])).toEqual([])
+      expect(issues(HttpLooseSchema, [withLimitOffset({ countPath: `$.${'a'.repeat(254)}` })])).toEqual([
+        issue('countPath', 'datasources.errors.jsonPathTooLong'),
+      ])
+    })
 
     it.each([
       ['offset parameter', 'offsetParameter', { offsetParameter: 'offset' }, 'offset'],

@@ -70,6 +70,8 @@ export const DEFAULT_OFFSET = '0'
 
 export const MAX_PAGE_NUMBER = 2147483647
 
+export const MAX_JSON_PATH_LENGTH = 255
+
 export const SECRET_PLACEHOLDER = '********'
 
 export const EMPTY_PAGINATION: HttpPaginationForm = {
@@ -108,7 +110,7 @@ export const EMPTY_PAGINATIONS: Record<HttpPaginationType, HttpPaginationForm> =
   [HTTP_PAGINATION_TYPES.CURSOR]: EMPTY_CURSOR_PAGINATION,
 }
 
-export const API_CALL_SECTIONS = ['request', 'dataStructure', 'pagination', 'response'] as const
+export const API_CALL_SECTIONS = ['request', 'entries', 'dataStructure', 'pagination', 'response'] as const
 
 export const CONNECTOR_TYPE_KEYS: Record<ConnectorType, ConnectorTypeKey> = Object.fromEntries(
   Object.entries(CONNECTOR_TYPES).map(([k, v]) => [v, k]),

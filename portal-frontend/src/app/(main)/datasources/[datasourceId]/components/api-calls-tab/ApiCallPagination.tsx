@@ -5,11 +5,13 @@ import { UseFormReturn, useWatch } from 'react-hook-form'
 
 import { FormSelect } from '@/components/form/fields/FormSelect'
 import { TextField } from '@/components/form/fields/TextField'
+import { InfoBoxBlue } from '@/components/text-box/TextBox'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { FormField } from '@/components/ui/form'
 import { Label } from '@/components/ui/label'
 import { EMPTY_PAGINATIONS, HTTP_PAGINATION_TYPES, HTTP_PARAMETER_LOCATIONS } from '@/const/connectors'
+import { cn } from '@/lib/utils'
 import {
   getParameterNameCollisionPaths,
   HttpApiCallsForm,
@@ -75,17 +77,20 @@ interface ApiCallPaginationProps {
   index: number
   isOpen: boolean
   isDisabled: boolean
+  hasError: boolean
   onOpenChange: (isOpen: boolean) => void
 }
 
 export const ApiCallPagination = (props: ApiCallPaginationProps) => {
-  const { form, index, isOpen, isDisabled, onOpenChange } = props
+  const { form, index, isOpen, isDisabled, hasError, onOpenChange } = props
   const t = useTranslations('datasources.apiCallsTab.pagination')
 
   const paginationPath = `configuration.apiCalls.${index}.pagination` as const
   const isEnabled = useWatch({ control: form.control, name: `${paginationPath}.isEnabled` })
   const type = useWatch({ control: form.control, name: `${paginationPath}.type` })
   const isCursor = type === HTTP_PAGINATION_TYPES.CURSOR
+  const entriesPath = useWatch({ control: form.control, name: `configuration.apiCalls.${index}.entriesPath` })
+  const hasEntriesPath = !!entriesPath?.trim()
 
   const revalidateParameterNameCollisions = (editedPath: string) =>
     void triggerKeepingServerErrors(form, [...getParameterNameCollisionPaths(index)], [editedPath])
@@ -160,7 +165,11 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
   }
 
   return (
-    <Collapsible open={isOpen} onOpenChange={onOpenChange} className="group/pagination rounded-md border px-4 py-3">
+    <Collapsible
+      open={isOpen}
+      onOpenChange={onOpenChange}
+      className={cn('group/pagination rounded-md border px-4 py-3', hasError && 'border-destructive')}
+    >
       <CollapsibleTrigger asChild>
         <button type="button" className="flex w-full items-center justify-between text-left">
           <span className="text-sm font-semibold uppercase tracking-wide text-primary">{t('title')}</span>
@@ -197,8 +206,16 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
                 formItemProps={{ className: 'contents' }}
                 onChange={value => handleTypeChange(value as HttpPaginationType)}
               />
-              {isCursor && <p className="col-start-2 text-sm text-muted-foreground">{t('cursorHint')}</p>}
+              {!hasEntriesPath && isCursor && (
+                <p className="col-start-2 text-sm text-muted-foreground">{t('cursorHint')}</p>
+              )}
             </div>
+
+            {hasEntriesPath && (
+              <div className={ROW_CLASS_NAME}>
+                <InfoBoxBlue text={t('entriesNotice')} className="col-start-2" />
+              </div>
+            )}
 
             {renderPaginationFields()}
           </CollapsibleContent>

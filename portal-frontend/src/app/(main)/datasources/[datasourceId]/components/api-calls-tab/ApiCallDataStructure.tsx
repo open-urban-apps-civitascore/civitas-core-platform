@@ -18,6 +18,7 @@ interface ApiCallDataStructureProps {
   index: number
   isOpen: boolean
   isDisabled: boolean
+  hasError: boolean
   datasourceTitle: string
   // Id of the Data structure of the version that the API call names, null when unknown.
   dataStructureId: string | null
@@ -34,6 +35,7 @@ export const ApiCallDataStructure = (props: ApiCallDataStructureProps) => {
     index,
     isOpen,
     isDisabled,
+    hasError,
     datasourceTitle,
     dataStructureId,
     defaultDataStructureName,
@@ -82,14 +84,16 @@ export const ApiCallDataStructure = (props: ApiCallDataStructureProps) => {
   )
 
   return (
-    <Collapsible open={isOpen} onOpenChange={onOpenChange} className="group/dataStructure rounded-md border px-4 py-3">
+    <Collapsible
+      open={isOpen}
+      onOpenChange={onOpenChange}
+      className={cn('group/dataStructure rounded-md border px-4 py-3', hasError && 'border-destructive')}
+    >
       <CollapsibleTrigger asChild>
         <button type="button" className="flex w-full items-center gap-3 text-left">
           <span className="text-sm font-semibold uppercase tracking-wide text-primary">{t('dataStructure.title')}</span>
-          {!isOpen && <span className="ml-auto truncate text-sm text-muted-foreground">{summary}</span>}
-          <ChevronDown
-            className={cn('size-4 shrink-0 group-data-[state=open]/dataStructure:rotate-180', isOpen && 'ml-auto')}
-          />
+          <span className="ml-auto truncate text-sm text-muted-foreground">{summary}</span>
+          <ChevronDown className="size-4 shrink-0 group-data-[state=open]/dataStructure:rotate-180" />
         </button>
       </CollapsibleTrigger>
 

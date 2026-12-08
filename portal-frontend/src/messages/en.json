@@ -1092,6 +1092,8 @@
       "clientHeader": "Connection, Content-Length, Expect, Host, Keep-Alive, Proxy-Connection, TE, Trailer, Transfer-Encoding and Upgrade are not allowed.",
       "invalidCursorPath": "Start with $ and use only names and array positions, e.g. $.next_cursor, $.data[0].id or $['next cursor'].",
       "invalidCountPath": "Start with $ and use only names and array positions, e.g. $.meta.count, $.data or $['total count'].",
+      "invalidEntriesPath": "Start with $ and use only names and array positions, e.g. $.data or $['items'].",
+      "jsonPathTooLong": "Use at most 255 characters.",
       "paginationQueryDuplicate": "A query parameter already has this name.",
       "paginationHeaderDuplicate": "A header already has this name.",
       "paginationParameterDuplicate": "Another pagination parameter already has this name.",
@@ -1157,13 +1159,22 @@
       "testApiCall": "Test API call {name}",
       "showResponse": "Show response of {name}",
       "response": {
-        "title": "Response",
+        "title": "Test result",
         "empty": "Not tested yet. \"Test\" sends the request to the source."
       },
       "moreActions": "More actions for {name}",
       "request": {
         "title": "Request",
         "question": "Which endpoint should be called?"
+      },
+      "entries": {
+        "title": "Response",
+        "description": "Specify which part of the API response contains the data to process.",
+        "pathLabel": "Path to entries",
+        "optional": "(optional)",
+        "pathHint": "Enter a JSON path, e.g. $.data or $.result.items. Leave empty if the response is a single entry or a list of entries.",
+        "summaryWithPath": "Entries: {path}",
+        "summaryEmpty": "Entire response"
       },
       "method": {
         "label": "Method"
@@ -1228,6 +1239,7 @@
           "label": "End page"
         },
         "cursorHint": "The Data structure describes the whole response, cursor included.",
+        "entriesNotice": "Pagination paths refer to the entire response, not the selected entries.",
         "cursorPath": {
           "label": "Cursor path"
         },
