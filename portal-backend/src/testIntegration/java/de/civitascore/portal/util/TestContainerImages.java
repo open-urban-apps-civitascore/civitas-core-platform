@@ -32,5 +32,5 @@ public final class TestContainerImages {
   public static final String POSTGIS = "postgis/postgis:16-3.5-alpine";
 
   // renovate: datasource=docker
-  public static final String FROST = "fraunhoferiosb/frost-server-http:2.8.2";
+  public static final String FROST = "fraunhoferiosb/frost-server-http:2.8.3";
 }
