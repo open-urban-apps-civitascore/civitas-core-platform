@@ -411,7 +411,7 @@ services:
   # ── Email (SMTP sink for Keycloak verification emails) ──
 
   mailpit:
-    image: axllent/mailpit:v1.34@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
+    image: axllent/mailpit:v1.34@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     healthcheck:
       test: ["CMD", "wget", "--spider", "http://localhost:8025/api/v1/messages"]
       interval: 5s
