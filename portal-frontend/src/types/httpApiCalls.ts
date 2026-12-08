@@ -133,7 +133,8 @@ const HttpPathSchema = z
   .refine(v => !v || HTTP_PATH.test(v), 'datasources.errors.invalidPath')
 
 const getJsonPathError = (value: string, message: string) => {
-  if (value.length > MAX_JSON_PATH_LENGTH) return 'datasources.errors.jsonPathTooLong'
+  // Counts code points, as the backend pattern does.
+  if ([...value].length > MAX_JSON_PATH_LENGTH) return 'datasources.errors.jsonPathTooLong'
   if (!JSON_PATH.test(value)) return message
   return undefined
 }

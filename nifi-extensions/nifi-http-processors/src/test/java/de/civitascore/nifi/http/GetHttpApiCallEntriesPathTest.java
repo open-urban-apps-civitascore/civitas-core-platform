@@ -18,12 +18,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import de.civitascore.nifi.http.ApiEndpoint.Response;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.apache.nifi.reporting.InitializationException;
 import org.apache.nifi.util.MockFlowFile;
 import org.apache.nifi.util.TestRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class GetHttpApiCallEntriesPathTest {
@@ -479,8 +481,12 @@ class GetHttpApiCallEntriesPathTest {
     runner.assertValid();
   }
 
+  static Stream<String> invalidEntriesPaths() {
+    return Stream.of("$..data", "data", "$.data[?(@.x)]", "$", "$" + ".a".repeat(5000));
+  }
+
   @ParameterizedTest
-  @ValueSource(strings = {"$..data", "data", "$.data[?(@.x)]", "$"})
+  @MethodSource("invalidEntriesPaths")
   void validate_withAnInvalidEntriesPath_namesTheKey(String entriesPath)
       throws InitializationException {
     TestRunner runner =
@@ -492,7 +498,10 @@ class GetHttpApiCallEntriesPathTest {
     runner.assertNotValid();
     assertTrue(
         invalid(runner).stream()
-            .anyMatch(result -> result.getExplanation().contains("entriesPath must start with $")),
+            .anyMatch(result ->
+                result
+                    .getExplanation()
+                    .contains("entriesPath must have at most 255 characters, start with $")),
         () -> invalid(runner).toString());
   }
 
