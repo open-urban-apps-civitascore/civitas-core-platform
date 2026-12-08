@@ -123,9 +123,10 @@ export const keptKeywords = (
   return kept.length > 0 ? Object.fromEntries(kept) : undefined
 }
 
+/** The keywords without a kept `anyOf` and without the kept type that the import put next to it. */
 const withoutAnyOf = (keywords: SchemaKeywords | undefined): SchemaKeywords | undefined => {
   if (keywords?.anyOf === undefined) return keywords
-  const { anyOf: _, ...rest } = keywords
+  const { anyOf: _, type: _type, ...rest } = keywords
   return Object.keys(rest).length > 0 ? rest : undefined
 }
 
@@ -157,10 +158,12 @@ const withKeptKeywords = (
  * A kept `anyOf` is an `anyOf` that the import could not read as types; the attribute is then a
  * String. A derived `"type": "string"` next to it would allow only the text values of the `anyOf`,
  * so a String without a format writes no type there. The schema is then never stricter than the
- * imported one.
+ * imported one. When the imported schema had a "string" type next to the `anyOf`, the import keeps
+ * that type, and it stays, so the schema is not looser either.
  */
 const dropTypeNextToKeptAnyOf = (attr: Attribute, valueSchema: JsonSchemaObject): void => {
   if (valueSchema.anyOf === undefined || anyOfTypesOf(attr) || attr.type !== 'String' || attr.format) return
+  if (attr.meta?.schemaKeywords?.type !== undefined || attr.meta?.itemSchemaKeywords?.type !== undefined) return
   delete valueSchema.type
 }
 

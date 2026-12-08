@@ -980,6 +980,31 @@ describe('an attribute with more than one type', () => {
     })
   })
 
+  it.each([
+    ['one type and null', [{ type: 'number' }, { type: 'null' }]],
+    ['one type two times', [{ type: 'number' }, { type: 'number' }]],
+  ])('does not keep an anyOf of %s, so the export writes one type', (_, anyOf) => {
+    expect(readingOf(station(anyOf))?.meta?.schemaKeywords).toBeUndefined()
+    expect(reexportedReading(station(anyOf))).toEqual({ type: 'number' })
+  })
+
+  it('does not keep an anyOf of one type and null inside the items of a list', () => {
+    const document = stationWith({ type: 'array', items: { anyOf: [{ type: 'number' }, { type: 'null' }] } })
+
+    expect(readingOf(document)?.meta?.itemSchemaKeywords).toBeUndefined()
+    expect(reexportedReading(document)).toEqual({ type: 'array', items: { type: 'number' } })
+  })
+
+  it('keeps a "string" type next to an anyOf that it cannot read, so the schema is not looser', () => {
+    const anyOf = [{ format: 'email' }, { format: 'uri' }]
+
+    expect(reexportedReading(stationWith({ type: 'string', anyOf }))).toEqual({ type: 'string', anyOf })
+    expect(reexportedReading(stationWith({ type: 'array', items: { type: 'string', anyOf } }))).toEqual({
+      type: 'array',
+      items: { type: 'string', anyOf },
+    })
+  })
+
   it('reads an anyOf of several types and null as an attribute with more than one type', () => {
     const reading = readingOf(station([{ type: 'number' }, { type: 'string' }, { type: 'null' }]))
 

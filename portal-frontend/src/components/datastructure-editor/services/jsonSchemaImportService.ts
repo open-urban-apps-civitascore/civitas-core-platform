@@ -295,8 +295,21 @@ const attribute = (
   const format = asString(items.format)
   if (format && attr.type === 'String' && !hasAnyOf) attr.format = format
   const crs = asString(items.crs) ?? types.crs
-  const schemaKeywords = keptKeywords(property, editedKeywordsFor(attr.type, false, hasAnyOf && !isMany))
-  const itemSchemaKeywords = isMany ? keptKeywords(items, editedKeywordsFor(attr.type, true, hasAnyOf)) : undefined
+  // An anyOf that reads as one type (one type and null, or one type two times) is not kept: the type
+  // and the multiplicity say the same, and a kept anyOf would give the backend more than one type.
+  const isAnyOfRead = types.type !== undefined
+  const editedFor = (isItems: boolean, isValueSchema: boolean): ReadonlySet<string> => {
+    const edited = editedKeywordsFor(attr.type, isItems, hasAnyOf && isValueSchema)
+    return isAnyOfRead && isValueSchema ? new Set([...edited, 'anyOf']) : edited
+  }
+  const schemaKeywords = withKeptStringType(
+    keptKeywords(property, editedFor(false, !isMany)),
+    isMany ? null : items,
+    isAnyOfRead,
+  )
+  const itemSchemaKeywords = isMany
+    ? withKeptStringType(keptKeywords(items, editedFor(true, true)), items, isAnyOfRead)
+    : undefined
   if (crs || schemaKeywords || itemSchemaKeywords) {
     attr.meta = {
       ...(crs ? { gisInfo: { crs } } : {}),
@@ -309,6 +322,20 @@ const attribute = (
   // Only a mandatory single value can back a key, which is the same rule the export applies.
   if (items['x-core-primaryKey'] === true && !isMany) attr.isId = true
   return attr
+}
+
+/**
+ * The kept keywords plus a `"type": "string"` that stands next to a kept `anyOf` in the value schema.
+ * The export writes no type next to a kept `anyOf` unless it is kept, so the re-exported schema is
+ * not looser than the imported one.
+ */
+const withKeptStringType = (
+  kept: Record<string, unknown> | undefined,
+  valueSchema: JsonSchemaObject | null,
+  isAnyOfRead: boolean,
+): Record<string, unknown> | undefined => {
+  if (!valueSchema || isAnyOfRead || kept?.anyOf === undefined || valueSchema.type !== 'string') return kept
+  return { ...kept, type: 'string' }
 }
 
 /**
