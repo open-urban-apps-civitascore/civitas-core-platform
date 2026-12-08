@@ -305,7 +305,7 @@ services:
   # ── FROST SensorThings API ──────────────────────────────
 
   frost:
-    image: fraunhoferiosb/frost-server-http:2.8.2@sha256:22e96a1be140a5d8d942fb70f8ae63a5f0f1dddde6a3b40fabad845679713ef7
+    image: fraunhoferiosb/frost-server-http:2.8.3@sha256:5f4f791fe46fce545a280b3c267567553687fb8e81b062aab21abff3e051acb6
     platform: linux/amd64
     hostname: civitas-frost
     environment:
