@@ -135,7 +135,7 @@ const HttpPathSchema = z
 
 const getJsonPathError = (value: string, message: string) => {
   // Counts code points, as the backend pattern does.
-  if ([...value].length > MAX_JSON_PATH_LENGTH) return 'datasources.errors.jsonPathTooLong'
+  if ([...value].length > MAX_JSON_PATH_LENGTH) return 'datasources.errors.jsonPathTooLong' satisfies MessageKey
   if (!JSON_PATH.test(value)) return message
   return undefined
 }
@@ -144,7 +144,9 @@ const HttpEntriesPathSchema = z
   .string()
   .trim()
   .superRefine((value, ctx) => {
-    const message = value ? getJsonPathError(value, 'datasources.errors.invalidEntriesPath') : undefined
+    const message = value
+      ? getJsonPathError(value, 'datasources.errors.invalidEntriesPath' satisfies MessageKey)
+      : undefined
     if (message) ctx.addIssue({ code: 'custom', message })
   })
 
