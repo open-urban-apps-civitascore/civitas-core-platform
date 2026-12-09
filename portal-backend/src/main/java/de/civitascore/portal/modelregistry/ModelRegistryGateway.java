@@ -263,7 +263,7 @@ public class ModelRegistryGateway {
    * @throws ModelReferenceNotAvailableException when the copy keeps a reference whose target the
    *     registry does not hold
    * @throws ValidationFailedException when the version cannot be copied for another reason, such as
-   *     a model stored as one Element
+   *     a reference to one of its own Elements at another version
    */
   public ModelPin copyModelVersionInto(String versionedUrn, UUID dataStructureId, String title) {
     ArtifactId source = requireExisting(versionedUrn);

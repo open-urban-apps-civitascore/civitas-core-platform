@@ -19,10 +19,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Builds the {@code $defs} library that imports a stored DataStructure version as the first version
+ * Builds the {@code $defs} library that imports a stored model version as the first version
  * of a new DataStructure, with a copy of every Element the source minted and the version reaches.
  * See {@link de.civitascore.modelforge.facade.ModelForge#copyIntoDataStructure}.
  */
@@ -30,6 +31,8 @@ final class LibraryReassembly {
 
     /** The version every copied Element is imported at, and that references to a copy name. */
     static final String FIRST_VERSION = "1.0.0";
+
+    private static final String X_UI_STYLES = "x-ui-styles";
 
     private static final SchemaRefExtractor EXTRACTOR = new SchemaRefExtractor();
 
@@ -42,23 +45,49 @@ final class LibraryReassembly {
     }
 
     ObjectNode of(String pin, UUID dataStructureId, String title) {
-        if (!"datastructure".equals(UrnParser.artifactTypeFromUrn(pin))) {
-            throw new ValidationFailedException(
-                "A version stored as one Element cannot be copied into a new Data Structure", List.of());
+        UUID sourceId = UrnParser.idFromUrn(pin);
+        boolean dataStructure = "datastructure".equals(UrnParser.artifactTypeFromUrn(pin));
+        String grouping = dataStructure ? UrnParser.logicalUrn(pin) : SchemaImportService.groupingUrnOf(urns, pin);
+        OwnElements own = new OwnElements(sourceId, registry.dataStructureMemberKeys(grouping), dataStructureId);
+        ObjectNode stored = (ObjectNode) registry.fetch(pin)
+            .orElseThrow(() -> new IllegalArgumentException("No model " + pin + " in the registry"));
+        ObjectNode library;
+        String rootKey = null;
+        if (dataStructure || SchemaImportService.isDefsLibrary(stored)) {
+            library = stored.deepCopy();
+            if (!dataStructure && library.get("$defs") instanceof ObjectNode inline) {
+                EmbeddedModelForgeOperations.detachMembers(inline);
+            }
+        } else {
+            rootKey = rootKey(sourceId, stored.path("title").asText(null));
+            own.mintingKeys.put(sourceId, rootKey);
+            library = JsonNodeFactory.instance.objectNode().put("$ref", pin);
+            if (stored.has(X_UI_STYLES)) {
+                library.set(X_UI_STYLES, stored.get(X_UI_STYLES).deepCopy());
+            }
         }
-        ObjectNode library = ((ObjectNode) registry.fetch(pin)
-            .orElseThrow(() -> new IllegalArgumentException("No model " + pin + " in the registry"))).deepCopy();
-        OwnElements own = new OwnElements(UrnParser.idFromUrn(pin),
-            registry.dataStructureMemberKeys(UrnParser.logicalUrn(pin)), dataStructureId);
         ObjectNode defs = library.get("$defs") instanceof ObjectNode existing ? existing : library.putObject("$defs");
         own.collect(library, defs);
         own.members.values().forEach(member -> member.placeIn(defs));
+        if (rootKey != null) {
+            ((ObjectNode) defs.get(rootKey)).remove(X_UI_STYLES);
+        }
         own.retargetRoot(library);
         own.retarget(defs);
         requireRetainedReferencesHeld(library, defs, own.copies());
         library.put("$id", UrnParser.logicalUrn(urns.dataStructure(dataStructureId)));
         library.put("title", title);
         return library;
+    }
+
+    /** A key for the root Element's copy that mints no URN the source already holds for a member. */
+    private String rootKey(UUID sourceId, String rootTitle) {
+        String preferred = SchemaImportService.elementKeyOf(rootTitle, "Root");
+        String key = preferred;
+        for (int i = 2; registry.resolveReference(urns.member(sourceId, key)).isPresent(); i++) {
+            key = preferred + "-" + i;
+        }
+        return key;
     }
 
     private void requireRetainedReferencesHeld(JsonNode library, JsonNode defs, Set<String> copies) {
@@ -104,14 +133,19 @@ final class LibraryReassembly {
         }
 
         /**
-         * Finds every own Element the entries list, then every one the root {@code $ref} and they
-         * reach, before anything changes.
+         * Finds every own Element the entries list, then every one the root {@code $ref}, the inline
+         * entries and they reach, before anything changes.
          */
         void collect(ObjectNode library, ObjectNode defs) {
             Deque<Member> pending = new ArrayDeque<>();
+            List<JsonNode> inline = new ArrayList<>();
             defs.properties().forEach(entry -> {
                 String ref = SchemaImportService.bareReference(entry.getValue());
-                if (ref == null || mintingKey(ref) == null) {
+                if (ref == null) {
+                    inline.add(entry.getValue());
+                    return;
+                }
+                if (mintingKey(ref) == null) {
                     return;
                 }
                 String sourcePin = sourcePinOf(ref);
@@ -125,15 +159,19 @@ final class LibraryReassembly {
                 }
                 listed.aliases.add(entry.getKey());
             });
-            if (library.path("$ref").isTextual()) {
+            if (UrnParser.isUrn(library.path("$ref").asText(null))) {
                 reach(List.of(library.get("$ref").asText()), defs, pending);
             }
+            inline.forEach(content -> reach(referencesIn(content), defs, pending));
             while (!pending.isEmpty()) {
-                Member member = pending.poll();
-                Set<String> reached = new LinkedHashSet<>(EXTRACTOR.extractRefs(member.content));
-                reached.addAll(EXTRACTOR.extractCoreRefTargets(member.content));
-                reach(reached, defs, pending);
+                reach(referencesIn(pending.poll().content), defs, pending);
             }
+        }
+
+        private static Set<String> referencesIn(JsonNode content) {
+            Set<String> references = new LinkedHashSet<>(EXTRACTOR.extractRefs(content));
+            references.addAll(EXTRACTOR.extractCoreRefTargets(content));
+            return references;
         }
 
         /** Adds each own Element a reference names that is not a member yet, under its minting key. */

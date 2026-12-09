@@ -356,12 +356,74 @@ class CopyIntoDataStructureDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     @Test
-    void copy_ofAnElementPin_isRefusedAndWritesNothing() {
-        String person = element(sourceId, "Person", "{\"type\": \"object\"}");
-        var before = snapshot();
+    void copy_ofARootElement_mintsItUnderItsTitleAsTheRootOfTheCopy() {
+        String root = rootElement("Person", """
+            {"type": "object", "properties": {"parent": {"$ref": "%s"}}, "x-ui-styles": {"positions": {}}}
+            """.formatted(UrnParser.logicalUrn(urns.element(sourceId))));
 
-        assertThatThrownBy(() -> copy(person)).isInstanceOf(ValidationFailedException.class);
-        assertThat(snapshot()).isEqualTo(before);
+        ImportResult result = copy(root);
+
+        String personCopy = urns.member(targetId, "Person");
+        JsonNode copied = stored(result.rootArtifactId().value());
+        assertThat(copied.path("$ref").asText()).isEqualTo(UrnParser.withVersion(personCopy, "1.0.0"));
+        assertThat(copied.path("$defs").path("Person").path("$ref").asText())
+            .isEqualTo(UrnParser.withVersion(personCopy, "1.0.0"));
+        assertThat(stored(personCopy).at("/properties/parent/$ref").asText()).isEqualTo(personCopy);
+        assertThat(stored(personCopy).has("x-ui-styles")).isFalse();
+        assertThat(copied.has("x-ui-styles")).isTrue();
+    }
+
+    @Test
+    void copy_ofARootElementHoldingALibrary_copiesItsInlineMembersAndStyles() {
+        String root = rootElement("Source", """
+            {"$ref": "#/$defs/Person",
+             "x-ui-styles": {"positions": {"Person": {"x": 1, "y": 2}}},
+             "$defs": {
+               "Person": {"$id": "%s", "type": "object", "properties": {"home": {"$ref": "#/$defs/Address"}}},
+               "Address": {"type": "object"}}}
+            """.formatted(UrnParser.logicalUrn(urns.element(sourceId))));
+        JsonNode sourceBefore = stored(root);
+
+        JsonNode copied = stored(copy(root).rootArtifactId().value());
+
+        String personCopy = urns.member(targetId, "Person");
+        assertThat(copied.path("$ref").asText()).isEqualTo(personCopy);
+        assertThat(copied.path("$defs").path("Person").path("$ref").asText())
+            .isEqualTo(UrnParser.withVersion(personCopy, "1.0.0"));
+        assertThat(stored(personCopy).at("/properties/home/$ref").asText()).startsWith(urns.member(targetId, "Address"));
+        assertThat(copied.at("/x-ui-styles/positions/Person/x").asInt()).isEqualTo(1);
+        assertThat(stored(root)).isEqualTo(sourceBefore);
+    }
+
+    @Test
+    void copy_ofARootElement_copiesTheMembersItReachesThroughItsGrouping() {
+        String address = element(sourceId, "Address", "{\"type\": \"object\"}");
+        String root = rootElement("Person", """
+            {"type": "object", "properties": {"home": {"$ref": "%s"}}}
+            """.formatted(urns.member(sourceId, "Address")));
+        structure(sourceId, root, "Person", root, "Address", address);
+
+        copy(root);
+
+        assertThat(stored(urns.member(targetId, "Person")).at("/properties/home/$ref").asText())
+            .isEqualTo(urns.member(targetId, "Address"));
+        assertThat(stored(urns.member(targetId, "Address")).path("type").asText()).isEqualTo("object");
+    }
+
+    @Test
+    void copy_ofARootElementTitledLikeAMember_keysTheRootApart() {
+        String address = element(sourceId, "Address", "{\"type\": \"object\"}");
+        String root = rootElement("Address", """
+            {"type": "object", "properties": {"home": {"$ref": "%s"}}}
+            """.formatted(urns.member(sourceId, "Address")));
+        structure(sourceId, root, "Address", root, "Address-2", address);
+
+        JsonNode copied = stored(copy(root).rootArtifactId().value());
+
+        assertThat(copied.path("$ref").asText())
+            .isEqualTo(UrnParser.withVersion(urns.member(targetId, "Address-2"), "1.0.0"));
+        assertThat(stored(urns.member(targetId, "Address-2")).at("/properties/home/$ref").asText())
+            .isEqualTo(urns.member(targetId, "Address"));
     }
 
     @Test
@@ -438,6 +500,14 @@ class CopyIntoDataStructureDatabaseTest extends AbstractRegistryDatabaseTest {
     private String element(UUID owner, String key, String schema) {
         ObjectNode element = withId(urns.member(owner, key), schema);
         element.put("title", key);
+        return registry.storeElement(element, EXTRACTOR.extractRefs(element),
+            EXTRACTOR.extractCoreRefTargets(element), null, VersionBump.MAJOR);
+    }
+
+    /** Stores a new version of the Element that holds the whole model of the source. */
+    private String rootElement(String title, String schema) {
+        ObjectNode element = withId(UrnParser.logicalUrn(urns.element(sourceId)), schema);
+        element.put("title", title);
         return registry.storeElement(element, EXTRACTOR.extractRefs(element),
             EXTRACTOR.extractCoreRefTargets(element), null, VersionBump.MAJOR);
     }

@@ -773,7 +773,7 @@ public class SchemaImportService {
     }
 
     /** A slug of {@code candidate} for the elements-map key, or {@code fallback} if none remains. */
-    private static String elementKeyOf(String candidate, String fallback) {
+    static String elementKeyOf(String candidate, String fallback) {
         if (candidate == null || candidate.isBlank()) return fallback;
         String safe = UrnParser.sanitize(candidate);
         return safe.equals("unknown") ? fallback : safe;

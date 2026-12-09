@@ -1260,20 +1260,48 @@ class DataStructureControllerIntegrationTest
     }
 
     @Test
-    void createFromVersion_ofALegacyRootElementVersion_answers400AndWritesNothing() {
-      DataStructureVersion legacy =
+    void createFromVersion_ofARootElementVersion_copiesItAsTheRootOfTheNewDataStructure() {
+      DataStructureVersion rootElement =
           portalData.attachModel(
               portalData.dataStructureVersion(portalData.dataStructure()),
               portalData.dataStructureVersionModel("Legacy"));
-      List<Long> before = rowCounts();
 
-      ResponseEntity<String> response = createFrom(legacy.getId());
+      UUID copy = created(createFrom(rootElement.getId()));
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-      assertThat(json(response).get("type").asString())
-          .isEqualTo("urn:civitas:error:INVALID_INPUT");
-      assertThat(response.getBody()).doesNotContain("urn:core:");
-      assertThat(rowCounts()).isEqualTo(before);
+      JsonNode copied = stored(NS + "datastructure:common:" + copy + ":1.0.0");
+      assertThat(copied.path("$ref").asString()).isEqualTo(member(copy, "Legacy") + ":1.0.0");
+      assertThat(stored(member(copy, "Legacy") + ":1.0.0").path("type").asString())
+          .isEqualTo("object");
+    }
+
+    @Test
+    void createFromVersion_ofARootElementSavedFromTheEditor_copiesTheSavedLibrary() {
+      DataStructureVersion rootElement =
+          portalData.attachModel(
+              portalData.dataStructureVersion(portalData.dataStructure()),
+              portalData.dataStructureVersionModel("Legacy"));
+      UUID source = rootElement.getDataStructure().getId();
+      save(
+          source,
+          rootElement.getId(),
+          Map.of(
+              "model",
+              model(
+                  "Person",
+                  Map.of(
+                      "Person", object(Map.of("home", Map.of("$ref", "#/$defs/Address"))),
+                      "Address", object(Map.of())))));
+      String sourcePin = version(source, rootElement.getId()).get("modelUrn").asString();
+      assertThat(sourcePin).contains(":element:");
+      JsonNode sourceModel = stored(sourcePin);
+
+      UUID copy = created(createFrom(rootElement.getId()));
+
+      assertThat(stored(NS + "datastructure:common:" + copy + ":1.0.0").path("$ref").asString())
+          .isEqualTo(member(copy, "Person"));
+      assertThat(stored(member(copy, "Person") + ":1.0.0").at("/properties/home/$ref").asString())
+          .startsWith(member(copy, "Address"));
+      assertThat(stored(sourcePin)).isEqualTo(sourceModel);
     }
   }
 

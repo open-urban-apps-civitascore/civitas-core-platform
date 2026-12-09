@@ -308,6 +308,13 @@ public interface ModelForge {
      * other {@code $ref} must resolve in its authored form before anything is written.
      * {@code x-ui-styles} and the {@code $defs} keys are kept.
      *
+     * <p>A source stored as one root Element counts the Elements of its grouping as own. A root that
+     * holds a {@code $defs} library is copied as that library: its inline members become new
+     * Elements of the copy, without their {@code $id}. A root with a shape of its own is copied as
+     * a member that the root {@code $ref} names, listed under its title, or under {@code Root}
+     * without one, with a numeric suffix when the source holds a member under that key; its
+     * {@code x-ui-styles} move to the new DataStructure.
+     *
      * <p>Takes the write lock of the source, then that of the new DataStructure, and holds both
      * until the surrounding transaction ends. Joins a surrounding transaction; the dependency graph
      * takes the copy over once it commits.
@@ -315,7 +322,7 @@ public interface ModelForge {
      * @return the Versioned URN of the new DataStructure as root, and every copied Element
      * @throws IllegalArgumentException when the registry does not hold the source version or an own
      *     Element version at the moment the copy reads it, or already holds the new DataStructure
-     * @throws ValidationFailedException when the source is an Element, references an own Element at
+     * @throws ValidationFailedException when the source references an own Element at
      *     another version, at {@code latest}, at two versions, or under a key the copy cannot keep,
      *     or the copy fails import validation. A reference whose target the registry does not hold
      *     carries the code {@link Diagnostic#UNRESOLVED_REFERENCE}

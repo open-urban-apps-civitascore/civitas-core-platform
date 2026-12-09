@@ -143,14 +143,22 @@ public class EmbeddedModelForgeOperations implements ModelForge {
         String urn = SchemaImportService.isDefsLibrary(object) ? urns.dataStructure(id) : urns.element(id);
         copy.put("$id", UrnParser.logicalUrn(urn));
         if (copy.get("$defs") instanceof ObjectNode defs) {
-            dropEmbeddedCopies(defs);
-            defs.properties().forEach(member -> {
-                if (member.getValue() instanceof ObjectNode def) {
-                    def.remove("$id");
-                }
-            });
+            detachMembers(defs);
         }
         return copy;
+    }
+
+    /**
+     * Drops the {@code $id} of every member and the members that are embedded copies, so the import
+     * derives every member's URN from the document's own {@code $id}.
+     */
+    static void detachMembers(ObjectNode defs) {
+        dropEmbeddedCopies(defs);
+        defs.properties().forEach(member -> {
+            if (member.getValue() instanceof ObjectNode def) {
+                def.remove("$id");
+            }
+        });
     }
 
     /**
