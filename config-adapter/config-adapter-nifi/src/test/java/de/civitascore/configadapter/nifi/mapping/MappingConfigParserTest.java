@@ -107,6 +107,54 @@ class MappingConfigParserTest {
   }
 
   @Test
+  void copyWithAValueType() throws Exception {
+    MappingConfig mc =
+        parse(
+            """
+            { "fields": { "$.result": { "op": "copy", "sourcePath": "$.temp", "valueType": "Number" } } }
+            """);
+
+    CopyNode copy = assertInstanceOf(CopyNode.class, mc.fields().get("$.result"));
+    assertEquals("$.temp", copy.sourcePath());
+    assertEquals(CopyValueType.NUMBER, copy.valueType());
+  }
+
+  @Test
+  void copyWithTheValueTypeAny() throws Exception {
+    MappingConfig mc =
+        parse(
+            """
+            { "fields": { "$.result": { "op": "copy", "sourcePath": "$.value", "valueType": "Any" } } }
+            """);
+
+    assertEquals(
+        CopyValueType.ANY,
+        assertInstanceOf(CopyNode.class, mc.fields().get("$.result")).valueType());
+  }
+
+  @Test
+  void copyWithAValueTypeThatIsNoTextIsRejected() {
+    assertThrows(
+        FatalAdapterException.class,
+        () ->
+            parse(
+                """
+                { "fields": { "$.result": { "op": "copy", "sourcePath": "$.temp", "valueType": 5 } } }
+                """));
+  }
+
+  @Test
+  void copyWithAnUnknownValueTypeIsRejected() {
+    assertThrows(
+        FatalAdapterException.class,
+        () ->
+            parse(
+                """
+                { "fields": { "$.result": { "op": "copy", "sourcePath": "$.temp", "valueType": "Date" } } }
+                """));
+  }
+
+  @Test
   void constStringWithType() throws Exception {
     MappingConfig mc =
         parse(

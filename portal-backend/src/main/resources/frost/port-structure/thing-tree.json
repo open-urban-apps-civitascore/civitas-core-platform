@@ -213,7 +213,20 @@
       "title": "Observation",
       "properties": {
         "result": {
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
         },
         "phenomenonTime": {
           "type": "string"

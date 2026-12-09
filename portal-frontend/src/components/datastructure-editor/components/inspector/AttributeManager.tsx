@@ -16,19 +16,32 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { SelectOption } from '@/types/common'
 
 import {
+  allowsGeometry,
+  anyOfTypesOf,
   ATTRIBUTE_TYPE_GROUPED_OPTIONS,
   cardinalityForDisplay,
   cardinalityForStorage,
-  GEOMETRY_TYPES,
+  DEFAULT_MULTIPLE_TYPES,
+  isGeometryType,
+  MULTIPLE_TYPES,
+  multipleTypesFields,
   PROPERTY_CARDINALITY_VALUES,
   STRING_FORMATS,
   type StringFormat,
+  typedColumnNamesOf,
 } from '../../constants/attributeTypes'
 import { useActiveDiagram } from '../../hooks/use-active-diagram'
 import { useReadOnly } from '../../hooks/use-read-only'
-import { getAttributeNameError, getNextAttributeName, getOtherMemberNames } from '../../services/elementNameService'
-import { canMultiplicityBePrimaryKey } from '../../services/jsonSchemaExportService'
-import { type Attribute, type DatastructureElement, type GeometryType, type PrimitiveType } from '../../types/elements'
+import {
+  type AttributeNameError,
+  getAttributeNameError,
+  getNextAttributeName,
+  getOtherMemberNames,
+  getOtherTypedColumnNames,
+} from '../../services/elementNameService'
+import { canMultiplicityBePrimaryKey, withoutKeptAnyOf } from '../../services/jsonSchemaExportService'
+import { type Attribute, type DatastructureElement, type ValueType } from '../../types/elements'
+import { AllowedTypesPicker } from './AllowedTypesPicker'
 import { SortableAttributeBody } from './SortableAttributeBody'
 
 const ATTRIBUTE_COLUMN_COUNT = 6
@@ -52,6 +65,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
   const t = useTranslations('datastructureEditor.inspector.attributes')
   const tValidation = useTranslations('datastructureEditor.nameValidation')
   const tFormat = useTranslations('datastructureEditor.attributeFormat')
+  const tTypes = useTranslations('datastructureEditor.attributeTypes')
 
   const { updateNode } = useActiveDiagram()
 
@@ -132,31 +146,45 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
     },
   ]
 
-  const isGeometryType = (type: string) => GEOMETRY_TYPES.includes(type as GeometryType)
-
-  const allGeomAttributes = element.attributes.filter(attr => isGeometryType(attr.type as string))
+  const allGeomAttributes = element.attributes.filter(allowsGeometry)
 
   const firstGeomAttr = allGeomAttributes[0]
 
   const isFirstGeomAttr = (attributeId: string) => firstGeomAttr?.id === attributeId
 
-  const getMetaForTypeChange = (attribute: Attribute, newType: string): Attribute['meta'] => {
-    if (!isGeometryType(newType)) {
-      if (!attribute.meta?.gisInfo) return attribute.meta
-      const { gisInfo: _, ...metaWithoutGisinfo } = attribute.meta
+  // An attribute whose value can be a geometry has a CRS, the one of the first geometry attribute.
+  // A kept anyOf (one the import could not read as types) describes the old type, so a type change
+  // drops it.
+  const getMetaForTypeChange = (attribute: Attribute, canBeGeometry: boolean): Attribute['meta'] => {
+    const meta = withoutKeptAnyOf(attribute.meta)
+    if (!canBeGeometry) {
+      if (!meta?.gisInfo) return meta
+      const { gisInfo: _, ...metaWithoutGisinfo } = meta
       return metaWithoutGisinfo
     }
     const crs = firstGeomAttr?.meta?.gisInfo?.crs ?? crsOptions[0].value
-    return { ...attribute.meta, gisInfo: { ...attribute.meta?.gisInfo, crs } }
+    return { ...meta, gisInfo: { ...meta?.gisInfo, crs } }
   }
 
-  // Only a String value carries a format the editor sets, so another type clears it.
-  const handleTypeChange = (e: string, attribute: Attribute) =>
+  // "Multiple types" keeps the checked types; a single type drops them. Only a String value carries
+  // a format the editor sets, so another type clears it.
+  const handleTypeChange = (e: string, attribute: Attribute) => {
+    if (e === MULTIPLE_TYPES) {
+      if (anyOfTypesOf(attribute)) return
+      updateAttribute(attribute.id, {
+        ...multipleTypesFields(DEFAULT_MULTIPLE_TYPES),
+        meta: getMetaForTypeChange(attribute, DEFAULT_MULTIPLE_TYPES.some(isGeometryType)),
+        format: undefined,
+      })
+      return
+    }
     updateAttribute(attribute.id, {
-      type: e as PrimitiveType | GeometryType,
-      meta: getMetaForTypeChange(attribute, e),
+      type: e as ValueType,
+      additionalTypes: undefined,
+      meta: getMetaForTypeChange(attribute, isGeometryType(e as ValueType)),
       ...(e === 'String' ? {} : { format: undefined }),
     })
+  }
 
   // Options for the format dropdown of a String attribute. A stored format outside the list (e.g.
   // `email` from an imported model) stays visible as an extra option, like an unusual cardinality.
@@ -173,21 +201,35 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
 
   const handleFormatChange = (e: string, attributeId: string) =>
     updateAttribute(attributeId, { format: e === NO_FORMAT ? undefined : e })
+  // The primitive group ends with "Multiple types"; the shared list stays without it.
+  const typeOptions = ATTRIBUTE_TYPE_GROUPED_OPTIONS.map((group, index) =>
+    index === 0
+      ? { ...group, options: [...group.options, { label: tTypes('multipleTypes'), value: MULTIPLE_TYPES }] }
+      : group,
+  )
 
   const handleCrsChange = (e: string, attributeId: string) => {
     if (!isFirstGeomAttr(attributeId)) return
     const updatedAttributes = element.attributes.map(attr =>
-      isGeometryType(attr.type as string)
-        ? { ...attr, meta: { ...attr.meta, gisInfo: { ...attr.meta?.gisInfo, crs: e } } }
-        : attr,
+      allowsGeometry(attr) ? { ...attr, meta: { ...attr.meta, gisInfo: { ...attr.meta?.gisInfo, crs: e } } } : attr,
     )
     updateNode(nodeId, { attributes: updatedAttributes })
   }
 
-  const duplicateAttributeIds = new Set(
-    element.attributes
-      .filter(attribute => getAttributeNameError(attribute.name, getOtherMemberNames(element.attributes, attribute.id)))
-      .map(attribute => attribute.id),
+  const nameErrorById = new Map(
+    element.attributes.map(attribute => [
+      attribute.id,
+      getAttributeNameError(
+        attribute.name,
+        getOtherMemberNames(element.attributes, attribute.id),
+        getOtherTypedColumnNames(element.attributes, attribute.id),
+        typedColumnNamesOf(attribute),
+      ),
+    ]),
+  )
+  // Each kind of name error is explained once below the table.
+  const nameErrors = [...new Set(nameErrorById.values())].filter(
+    (error): error is AttributeNameError => error !== undefined,
   )
 
   const reorder = (event: DragEndEvent) => {
@@ -217,7 +259,8 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
           </TableHeader>
           {element.attributes.map((attribute, index) => {
             const number = index + 1
-            const isDuplicate = duplicateAttributeIds.has(attribute.id)
+            const hasNameError = nameErrorById.get(attribute.id) !== undefined
+            const allowedTypes = anyOfTypesOf(attribute)
             const canBePrimaryKey = canMultiplicityBePrimaryKey(attribute.multiplicity)
             const rows = (handle?: ReactNode) => (
               <>
@@ -230,15 +273,21 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
                       className="h-8 px-2 text-xs md:text-xs"
                       disabled={isReadOnly}
                       aria-label={t('nameOf', { number })}
-                      aria-invalid={isDuplicate}
+                      aria-invalid={hasNameError}
                     />
                   </TableCell>
                   <TableCell className="px-1 py-1">
                     <GroupedSelect
-                      groupedOptions={ATTRIBUTE_TYPE_GROUPED_OPTIONS}
+                      groupedOptions={typeOptions}
                       onValueChange={value => handleTypeChange(value, attribute)}
                       disabled={isReadOnly}
-                      value={typeof attribute.type === 'string' ? attribute.type : attribute.type.name}
+                      value={
+                        allowedTypes
+                          ? MULTIPLE_TYPES
+                          : typeof attribute.type === 'string'
+                            ? attribute.type
+                            : attribute.type.name
+                      }
                       size="sm"
                       triggerClassName="w-full px-2 text-xs"
                     />
@@ -282,7 +331,25 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
                   </TableCell>
                 </TableRow>
 
-                {isGeometryType(attribute.type as string) && (
+                {allowedTypes && (
+                  <TableRow className="border-0 hover:bg-transparent">
+                    <TableCell colSpan={ATTRIBUTE_COLUMN_COUNT} className="px-1 pt-0 pb-1">
+                      <AllowedTypesPicker
+                        attributeId={attribute.id}
+                        types={allowedTypes}
+                        onChange={types =>
+                          updateAttribute(attribute.id, {
+                            ...multipleTypesFields(types),
+                            meta: getMetaForTypeChange(attribute, types.some(isGeometryType)),
+                          })
+                        }
+                        isDisabled={isReadOnly}
+                      />
+                    </TableCell>
+                  </TableRow>
+                )}
+
+                {allowsGeometry(attribute) && (
                   <TableRow className="border-0 hover:bg-transparent">
                     <TableCell colSpan={ATTRIBUTE_COLUMN_COUNT} className="px-1 pt-0 pb-1">
                       <div className="flex items-center gap-2" aria-label={t('crs')}>
@@ -300,7 +367,7 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
                   </TableRow>
                 )}
 
-                {attribute.type === 'String' && (
+                {attribute.type === 'String' && !anyOfTypesOf(attribute) && (
                   <TableRow className="border-0 hover:bg-transparent">
                     <TableCell colSpan={ATTRIBUTE_COLUMN_COUNT} className="px-1 pt-0 pb-1">
                       <div className="flex items-center gap-2">
@@ -374,9 +441,11 @@ export const AttributeManager: React.FC<AttributeManagerProps> = props => {
         <p>{t('legendPrimaryKey')}</p>
       </div>
 
-      {duplicateAttributeIds.size > 0 && (
-        <p className="text-xs text-destructive">{tValidation('duplicateAttribute')}</p>
-      )}
+      {nameErrors.map(error => (
+        <p key={error} className="text-xs text-destructive">
+          {tValidation(error)}
+        </p>
+      ))}
 
       <Button type="button" variant="outline" className="w-full" onClick={addAttribute} disabled={isReadOnly}>
         <Plus className="size-4" />

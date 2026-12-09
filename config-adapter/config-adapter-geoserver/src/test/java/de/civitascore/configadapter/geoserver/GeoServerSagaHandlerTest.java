@@ -1778,6 +1778,174 @@ class GeoServerSagaHandlerTest {
     }
 
     @Test
+    void addsTheTypedColumnsOfASelectedAttributeWithMoreThanOneType() throws InterruptedException {
+      try (GeoServerSagaHandler handler = createHandler()) {
+        server.enqueue(created());
+
+        provisionLayers(
+            handler,
+            Map.of("layerName", "stations", "attribute", List.of("reading", "id")),
+            Map.of("geom", "EPSG:4326"));
+
+        assertEquals(
+            List.of("geom", "reading", "reading_number", "id"),
+            attributeNames(postedFeatureType(server.takeRequest())));
+      }
+    }
+
+    /**
+     * The PostGIS adapter derives no columns, and so no typed columns, when the sink configuration
+     * lists explicit columns; the layer then asks for no typed column either.
+     */
+    @Test
+    void addsNoTypedColumnWhenTheSinkListsExplicitColumns() throws InterruptedException {
+      try (GeoServerSagaHandler handler = createHandler()) {
+        server.enqueue(created());
+
+        provisionLayerWithSinkConfiguration(
+            handler,
+            Map.of(
+                "tableName",
+                "stations",
+                "columns",
+                List.of(Map.of("name", "reading", "type", "TEXT"), Map.of("name", "id"))));
+
+        assertEquals(
+            List.of("geom", "reading", "id"),
+            attributeNames(postedFeatureType(server.takeRequest())));
+      }
+    }
+
+    /** An attribute named by an explicit geometry column of the sink gets no typed columns. */
+    @Test
+    void addsNoTypedColumnForAnAttributeNamedByAnExplicitGeometryColumn()
+        throws InterruptedException {
+      try (GeoServerSagaHandler handler = createHandler()) {
+        server.enqueue(created());
+
+        provisionLayerWithSinkConfiguration(
+            handler,
+            Map.of(
+                "tableName",
+                "stations",
+                "geometryColumns",
+                List.of(Map.of("name", "reading", "geometryType", "POINT"))));
+
+        assertEquals(
+            List.of("geom", "reading", "id"),
+            attributeNames(postedFeatureType(server.takeRequest())));
+      }
+    }
+
+    @Test
+    void drawsTheTypedGeometryColumnInItsCrsWhenItIsTheOnlyGeometry() throws InterruptedException {
+      try (GeoServerSagaHandler handler = createHandler()) {
+        server.enqueue(created());
+
+        SagaCommandResult result =
+            provisionLayer(
+                handler,
+                Map.of("layerName", "stations", "crs", "EPSG:4326"),
+                Map.of("id", Map.of("type", "integer"), "location", location("Point")));
+
+        assertEquals("STEP_COMPLETED", result.type());
+        assertEquals("EPSG:25832", postedFeatureType(server.takeRequest()).get("nativeCRS"));
+      }
+    }
+
+    @Test
+    void aGeometryColumnRefToAnAttributeDrawsItsTypedGeometryColumn() throws InterruptedException {
+      // The portal offers the attributes, not the typed columns: "location" stands for its only
+      // geometry column, location_point, also beside a geometry property.
+      try (GeoServerSagaHandler handler = createHandler()) {
+        server.enqueue(created());
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put("geom", Map.of("$ref", "https://geojson.org/schema/Point.json"));
+        properties.put("location", location("Point"));
+
+        SagaCommandResult result =
+            provisionLayer(
+                handler,
+                Map.of(
+                    "layerName",
+                    "stations",
+                    "crs",
+                    "EPSG:4326",
+                    "geometryColumnRef",
+                    "location",
+                    "attribute",
+                    List.of("location", "geom")),
+                properties);
+
+        assertEquals("STEP_COMPLETED", result.type());
+        Map<String, Object> featureType = postedFeatureType(server.takeRequest());
+        assertEquals("EPSG:25832", featureType.get("nativeCRS"));
+        assertEquals(List.of("location_point", "location", "geom"), attributeNames(featureType));
+      }
+    }
+
+    @Test
+    void aGeometryPropertyWinsOverATypedGeometryColumnWithoutAGeometryColumnRef()
+        throws InterruptedException {
+      try (GeoServerSagaHandler handler = createHandler()) {
+        server.enqueue(created());
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put(
+            "geom", Map.of("$ref", "https://geojson.org/schema/Point.json", "crs", "EPSG:3857"));
+        properties.put("location", location("Point"));
+
+        SagaCommandResult result =
+            provisionLayer(
+                handler, Map.of("layerName", "stations", "crs", "EPSG:4326"), properties);
+
+        assertEquals("STEP_COMPLETED", result.type());
+        assertEquals("EPSG:3857", postedFeatureType(server.takeRequest()).get("nativeCRS"));
+      }
+    }
+
+    @Test
+    void aGeometryColumnRefToAnAttributeWithTwoGeometryTypesNamesItsColumns() {
+      try (GeoServerSagaHandler handler = createHandler()) {
+        SagaCommandResult result =
+            provisionLayer(
+                handler,
+                Map.of("layerName", "stations", "geometryColumnRef", "location"),
+                Map.of("location", location("Point", "Polygon")));
+
+        assertEquals("STEP_FAILED", result.type());
+        assertTrue(result.error().contains("location_point"), result.error());
+        assertTrue(result.error().contains("location_polygon"), result.error());
+        assertEquals(0, server.getRequestCount());
+      }
+    }
+
+    @Test
+    void publishesALayerWhoseDataStructureCannotBeResolved() throws InterruptedException {
+      // The typed column lookup is best-effort like the geometry lookup: a data structure without
+      // resolvable properties must not stop a publication that worked before typed columns.
+      try (GeoServerSagaHandler handler = createHandler()) {
+        server.enqueue(created());
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("datasetId", "ds-abc");
+        payload.put(
+            "datasinks",
+            List.of(
+                Map.of(
+                    "type", "POSTGIS",
+                    "configuration", Map.of("tableName", "stations"),
+                    "dataStructure", Map.of("type", "object"))));
+        // No attribute list: a layer that lists its attributes also needs a geometry column.
+        payload.put("layers", List.of(Map.of("layerName", "stations")));
+
+        SagaCommandResult result =
+            handler.handle(createCommand("EXECUTE_STEP", "PROVISION_LAYERS", payload));
+
+        assertEquals("STEP_COMPLETED", result.type());
+        assertEquals("stations", postedFeatureType(server.takeRequest()).get("name"));
+      }
+    }
+
+    @Test
     void leadsWithTheGeometryColumnTheLayerPicksAmongSeveral() throws InterruptedException {
       try (GeoServerSagaHandler handler = createHandler()) {
         server.enqueue(created());
@@ -1983,6 +2151,55 @@ class GeoServerSagaHandlerTest {
       return handler.handle(createCommand("EXECUTE_STEP", "PROVISION_LAYERS", payload));
     }
 
+    /**
+     * Provisions a layer that selects {@code reading} and {@code id} over the sink of {@link
+     * #postgisSinkWithGeometry} with the given sink configuration.
+     */
+    private SagaCommandResult provisionLayerWithSinkConfiguration(
+        GeoServerSagaHandler handler, Map<String, Object> configuration) {
+      Map<String, Object> sink =
+          new LinkedHashMap<>(postgisSinkWithGeometry("stations", Map.of("geom", "EPSG:4326")));
+      sink.put("configuration", configuration);
+      Map<String, Object> payload = new LinkedHashMap<>();
+      payload.put("datasetId", "ds-abc");
+      payload.put("datasinks", List.of(sink));
+      payload.put(
+          "layers",
+          List.of(Map.of("layerName", "stations", "attribute", List.of("reading", "id"))));
+      return handler.handle(createCommand("EXECUTE_STEP", "PROVISION_LAYERS", payload));
+    }
+
+    /** Provisions one layer over a sink table "stations" with the given properties. */
+    private SagaCommandResult provisionLayer(
+        GeoServerSagaHandler handler, Map<String, Object> layer, Map<String, Object> properties) {
+      Map<String, Object> payload = new LinkedHashMap<>();
+      payload.put("datasetId", "ds-abc");
+      payload.put(
+          "datasinks",
+          List.of(
+              Map.of(
+                  "type", "POSTGIS",
+                  "configuration", Map.of("tableName", "stations"),
+                  "dataStructure", Map.of("properties", properties))));
+      payload.put("layers", List.of(layer));
+      return handler.handle(createCommand("EXECUTE_STEP", "PROVISION_LAYERS", payload));
+    }
+
+    /** A value that is a text or one of the geometry types in EPSG:25832. */
+    private static Map<String, Object> location(String... geometryTypes) {
+      List<Object> branches = new ArrayList<>();
+      branches.add(Map.of("type", "string"));
+      for (String geometryType : geometryTypes) {
+        branches.add(
+            Map.of(
+                "$ref",
+                "https://geojson.org/schema/" + geometryType + ".json",
+                "crs",
+                "EPSG:25832"));
+      }
+      return Map.of("anyOf", branches);
+    }
+
     private SagaCommandResult createWorkspace(
         GeoServerSagaHandler handler, List<Map<String, Object>> namedApis) {
       return handler.handle(
@@ -2059,6 +2276,9 @@ class GeoServerSagaHandlerTest {
       String tableName, Map<String, String> geometryCrs) {
     LinkedHashMap<String, Object> properties = new LinkedHashMap<>();
     properties.put("id", Map.of("type", "integer"));
+    // A value with more than one type: its PostGIS table has the typed column reading_number.
+    properties.put(
+        "reading", Map.of("anyOf", List.of(Map.of("type", "string"), Map.of("type", "number"))));
     geometryCrs.forEach((column, crs) -> {
       LinkedHashMap<String, Object> spec = new LinkedHashMap<>();
       spec.put("$ref", "https://geojson.org/schema/Point.json");

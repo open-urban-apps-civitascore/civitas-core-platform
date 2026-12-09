@@ -2066,11 +2066,18 @@
       "menuTitle": "Exportieren",
       "menuSubtitle": "Version als Datei exportieren"
     },
+    "attributeTypes": {
+      "multipleTypes": "Mehrere Datentypen",
+      "allowedTypes": "Erlaubte Datentypen",
+      "allowedTypesHint": "Ein Wert hat einen der ausgewählten Datentypen. Es ist ein Wert, keine Liste. Mindestens zwei Datentypen auswählen. Ein Geodaten-Speicher legt für jeden Datentyp außer String eine eigene Spalte an."
+    },
     "nameValidation": {
       "required": "Geben Sie einen Namen ein.",
       "invalidCharacters": "Erlaubt sind nur Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe oder ein Unterstrich sein.",
       "duplicateElement": "Ein anderes Element im Diagramm hat bereits diesen Namen.",
       "duplicateAttribute": "Ein anderes Attribut dieser Klasse hat bereits diesen Namen.",
+      "typedColumnName": "Ein anderes Attribut mit mehreren Datentypen verwendet diesen Namen für eine seiner typisierten Spalten in einem Geodaten-Speicher.",
+      "columnNameTooLong": "Dieser Name oder der Name einer seiner typisierten Spalten (zum Beispiel mit \"_multilinestring\") ist länger als 63 Bytes. Ein Geodaten-Speicher kann keine Spalte mit diesem Namen speichern. Einen kürzeren Namen verwenden.",
       "duplicateEnumValue": "Mehrere Werte haben denselben Namen.",
       "emptyEnumValue": "Der Wert darf nicht leer sein.",
       "invalidNames": "Mindestens ein Name eines Elements, Attributs oder Enum-Werts ist ungültig oder wird mehrfach verwendet."

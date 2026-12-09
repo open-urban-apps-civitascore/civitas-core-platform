@@ -9,11 +9,9 @@
  */
 package de.civitascore.configadapter.model.dataset;
 
-import de.civitascore.configadapter.model.postgis.GeometryType;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -27,11 +25,18 @@ import java.util.Set;
  * <ol>
  *   <li>the property carries {@value #NGSI_TYPE_MARKER} with one of the four NGSI-LD attribute
  *       types → that type;
- *   <li>the property is a {@code $ref} to a GeoJSON geometry schema → {@code GeoProperty};
+ *   <li>the property is a {@code $ref} to a GeoJSON geometry schema, or an {@code anyOf} ("Multiple
+ *       data types") in which every branch is such a {@code $ref} → {@code GeoProperty};
  *   <li>the name starts with {@code ref} and the value is a {@code format: uri} string (or an array
  *       of such strings) → {@code Relationship};
  *   <li>otherwise → {@code Property}.
  * </ol>
+ *
+ * <p>An {@code anyOf} that allows a geometry and also a value that is no geometry is rejected
+ * (unless the property carries {@value #NGSI_TYPE_MARKER}): NGSI-LD reads a GeoJSON geometry in
+ * concise form as a {@code GeoProperty}, so the guard plugin and the entity writer refuse it in a
+ * {@code Property}, and a text in a {@code GeoProperty}. A list of such values stays a {@code
+ * Property}.
  *
  * <p>The properties {@code id} and {@code type} are the entity id and type, not attributes. Any
  * other member name of an NGSI-LD entity or attribute ({@code value}, {@code observedAt}, …, see
@@ -61,7 +66,6 @@ public final class NgsiLdSchema {
   private static final Set<String> ENTITY_MEMBERS = Set.of("id", "type", "@context");
 
   private static final String RELATIONSHIP_PREFIX = "ref";
-  private static final String GEOJSON_SCHEMA_MARKER = "geojson.org/schema/";
 
   private NgsiLdSchema() {}
 
@@ -131,8 +135,19 @@ public final class NgsiLdSchema {
               + "'; allowed: "
               + ATTRIBUTE_TYPES);
     }
-    if (isGeoJsonGeometry(stringValue(spec.get("$ref")))) {
+    if (DataStructureSchema.geometryTypeOf(spec) != null) {
       return GEO_PROPERTY;
+    }
+    long geometryBranches = geometryBranchCount(spec);
+    if (geometryBranches > 0 && geometryBranches == anyOfBranches(spec).size()) {
+      return GEO_PROPERTY;
+    }
+    if (geometryBranches > 0) {
+      throw new IllegalArgumentException(
+          "dataStructure property '"
+              + name
+              + "' allows a geometry and also a value that is no geometry; an NGSI-LD attribute is"
+              + " either a GeoProperty (only geometries) or a Property (no geometry)");
     }
     if (name.startsWith(RELATIONSHIP_PREFIX) && isUriValue(spec)) {
       return RELATIONSHIP;
@@ -140,25 +155,16 @@ public final class NgsiLdSchema {
     return PROPERTY;
   }
 
-  /** Same detection as the PostGIS table mapper: a GeoJSON schema ref naming a geometry type. */
-  private static boolean isGeoJsonGeometry(String ref) {
-    if (ref == null) {
-      return false;
-    }
-    int marker = ref.indexOf(GEOJSON_SCHEMA_MARKER);
-    if (marker < 0) {
-      return false;
-    }
-    String name = ref.substring(marker + GEOJSON_SCHEMA_MARKER.length());
-    if (name.endsWith(".json")) {
-      name = name.substring(0, name.length() - ".json".length());
-    }
-    for (GeometryType type : GeometryType.values()) {
-      if (type.name().equals(name.toUpperCase(Locale.ROOT))) {
-        return true;
-      }
-    }
-    return false;
+  /** The branches of the {@code anyOf} of a property, or an empty list. */
+  private static List<?> anyOfBranches(Map<String, Object> spec) {
+    return spec.get("anyOf") instanceof List<?> branches ? branches : List.of();
+  }
+
+  /** The number of {@code anyOf} branches that are a GeoJSON geometry ref. */
+  private static long geometryBranchCount(Map<String, Object> spec) {
+    return anyOfBranches(spec).stream()
+        .filter(branch -> DataStructureSchema.geometryTypeOf(mapValue(branch)) != null)
+        .count();
   }
 
   private static boolean isUriValue(Map<String, Object> spec) {

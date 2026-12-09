@@ -9,12 +9,14 @@
  */
 package de.civitascore.configadapter.model.dataset;
 
+import de.civitascore.configadapter.model.postgis.GeometryType;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.owasp.encoder.Encode;
@@ -235,7 +237,7 @@ public final class DataStructureSchema {
     LinkedHashMap<String, String> geometryCrs = new LinkedHashMap<>();
     for (Map.Entry<String, Object> entry : properties.entrySet()) {
       Map<String, Object> spec = mapValue(entry.getValue());
-      if (isGeometry(spec)) {
+      if (geometryTypeOf(spec) != null) {
         geometryCrs.put(entry.getKey(), stringValue(spec.get("crs")));
       }
     }
@@ -263,10 +265,127 @@ public final class DataStructureSchema {
     return List.copyOf(keys);
   }
 
-  /** Whether a property spec is a GeoJSON geometry, a reference to a schema of geojson.org. */
+  /**
+   * Whether a property spec is a GeoJSON object, a reference to a schema of geojson.org. This
+   * includes a GeoJSON Feature, which is no geometry; {@link #geometryTypeOf(Map)} tells a
+   * geometry.
+   */
   public static boolean isGeometry(Map<String, Object> spec) {
     String ref = stringValue(spec.get("$ref"));
     return ref != null && ref.contains(GEOJSON_SCHEMA_MARKER);
+  }
+
+  /**
+   * The geometry type of a property spec whose {@code $ref} points at a GeoJSON geometry schema
+   * ({@code https://geojson.org/schema/<Type>.json}), else null. This is the one rule for "is a
+   * geometry" of PostGIS, GeoServer and NGSI-LD. A GeoJSON Feature is no geometry. A local {@code
+   * $ref} to a named type (for example {@code #/$defs/Point}) stays a nested object, so a class
+   * that is only named "Point" is not read as a geometry.
+   */
+  public static GeometryType geometryTypeOf(Map<String, Object> spec) {
+    String ref = stringValue(spec.get("$ref"));
+    if (ref == null) {
+      return null;
+    }
+    int marker = ref.indexOf(GEOJSON_SCHEMA_MARKER);
+    if (marker < 0) {
+      return null;
+    }
+    String name = ref.substring(marker + GEOJSON_SCHEMA_MARKER.length());
+    if (name.endsWith(".json")) {
+      name = name.substring(0, name.length() - ".json".length());
+    }
+    for (GeometryType type : GeometryType.values()) {
+      if (type.name().equals(name.toUpperCase(Locale.ROOT))) {
+        return type;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Whether the PostGIS adapter derives the columns of a sink table from the data structure: only
+   * when the sink configuration lists no explicit {@code columns}. The GeoServer adapter applies
+   * the same rule, so a layer asks only for typed columns that the table has.
+   */
+  public static boolean derivesSinkColumns(Map<String, Object> sinkConfiguration) {
+    return !(sinkConfiguration.get("columns") instanceof List<?> columns) || columns.isEmpty();
+  }
+
+  /**
+   * The names of the explicit {@code geometryColumns} of a sink configuration. The derivation of
+   * the columns skips a property with such a name, so it gets no typed columns either.
+   */
+  public static Set<String> explicitGeometryColumnNames(Map<String, Object> sinkConfiguration) {
+    Set<String> names = new LinkedHashSet<>();
+    if (sinkConfiguration.get("geometryColumns") instanceof List<?> geometryColumns) {
+      for (Object geometryColumn : geometryColumns) {
+        if (mapValue(geometryColumn).get("name") instanceof String name) {
+          names.add(name);
+        }
+      }
+    }
+    return Collections.unmodifiableSet(names);
+  }
+
+  /**
+   * The typed columns of an attribute whose value has more than one type (JSON Schema {@code
+   * anyOf}), as typed column name to the {@code anyOf} branch that gives the column its type, in
+   * branch order.
+   *
+   * <p>Each branch of a type that is not plain text gives one typed column: {@code <name>_integer},
+   * {@code _number}, {@code _boolean}, {@code _date}, {@code _datetime}, {@code _uuid}, and for a
+   * GeoJSON geometry the geometry type in lower case, for example {@code <name>_point}. A {@code
+   * string} branch gives no typed column, because the column of the attribute itself is text. The
+   * attribute gets typed columns only when its branches are of more than one of these kinds,
+   * because only then is its own column text. Empty for any other property.
+   */
+  public static Map<String, Map<String, Object>> typedColumns(
+      String attributeName, Map<String, Object> spec) {
+    if (!(spec.get("anyOf") instanceof List<?> anyOf) || anyOf.isEmpty()) {
+      return Map.of();
+    }
+    Set<String> kinds = new HashSet<>();
+    Map<String, Map<String, Object>> typed = new LinkedHashMap<>();
+    for (Object item : anyOf) {
+      Map<String, Object> branch = mapValue(item);
+      String suffix = typedColumnSuffix(branch);
+      kinds.add(suffix);
+      if (!suffix.isEmpty()) {
+        typed.putIfAbsent(attributeName + suffix, branch);
+      }
+    }
+    return kinds.size() < 2 ? Map.of() : Collections.unmodifiableMap(typed);
+  }
+
+  /**
+   * The suffix of the typed column of an {@code anyOf} branch, or an empty string for a branch that
+   * has no typed column (plain text, or a value that is not scalar).
+   */
+  private static String typedColumnSuffix(Map<String, Object> branch) {
+    GeometryType geometryType = geometryTypeOf(branch);
+    if (geometryType != null) {
+      return "_" + geometryType.name().toLowerCase(Locale.ROOT);
+    }
+    if (branch.containsKey("$ref")) {
+      return "";
+    }
+    String type = stringValue(branch.get("type"));
+    if ("string".equals(type)) {
+      String format = stringValue(branch.get("format"));
+      return switch (format == null ? "" : format) {
+        case "date" -> "_date";
+        case "date-time" -> "_datetime";
+        case "uuid" -> "_uuid";
+        default -> "";
+      };
+    }
+    return switch (type == null ? "" : type) {
+      case "integer" -> "_integer";
+      case "number" -> "_number";
+      case "boolean" -> "_boolean";
+      default -> "";
+    };
   }
 
   /**

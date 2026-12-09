@@ -18,7 +18,9 @@ import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.StaTarget;
 import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.TargetKind;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConstNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConvertNode;
+import de.civitascore.configadapter.nifi.mapping.ValueNode.CopyNode;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -59,6 +61,26 @@ public class FrostMappingCompiler {
    * arbitrary.
    */
   private static final int MAX_LEAF_LENGTH = 40;
+
+  /**
+   * The JSON literal of each value type a copy can declare, as a NiFi {@code matches} pattern (a
+   * full match). Character classes in place of backslashes keep the pattern free of EL escapes.
+   */
+  private static final String NUMBER_PATTERN = "-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][-+]?[0-9]+)?";
+
+  private static final String BOOLEAN_PATTERN = "true|false";
+
+  private static final Map<CopyValueType, String> JSON_LITERAL_PATTERNS =
+      new EnumMap<>(
+          Map.of(
+              CopyValueType.INTEGER,
+              "-?(0|[1-9][0-9]*)",
+              CopyValueType.NUMBER,
+              NUMBER_PATTERN,
+              CopyValueType.BOOLEAN,
+              BOOLEAN_PATTERN,
+              CopyValueType.ANY,
+              NUMBER_PATTERN + "|" + BOOLEAN_PATTERN));
 
   private final RecordPathCompiler recordPathCompiler;
 
@@ -971,6 +993,11 @@ public class FrostMappingCompiler {
     if (target.type() == StaJsonType.ANY && inferredUnquoted(node)) {
       return "${" + flatKey + ":isEmpty():ifElse('null', ${" + flatKey + "})}";
     }
+    if (target.type() == StaJsonType.ANY
+        && node instanceof CopyNode copy
+        && copy.valueType() != null) {
+      return typedCopyPlaceholder(flatKey, JSON_LITERAL_PATTERNS.get(copy.valueType()));
+    }
     if (target.kind() != TargetKind.OPTIONAL) {
       return "\"${" + flatKey + ":escapeJson()}\"";
     }
@@ -979,6 +1006,26 @@ public class FrostMappingCompiler {
         + ":isEmpty():ifElse('null', ${"
         + flatKey
         + ":escapeJson():prepend('\"'):append('\"')})}";
+  }
+
+  /**
+   * The placeholder of a copy that declares its JSON type. The attribute holds the value as text,
+   * so the value is written without quotes only when it is a JSON literal of that type: a source
+   * value that breaks its declared type (for example {@code "abc"} in a Number field) still gives
+   * valid JSON, as a string. An empty value gives {@code null}.
+   */
+  private static String typedCopyPlaceholder(String flatKey, String pattern) {
+    return "${"
+        + flatKey
+        + ":isEmpty():ifElse('null', ${"
+        + flatKey
+        + ":matches('"
+        + pattern
+        + "'):ifElse(${"
+        + flatKey
+        + "}, ${"
+        + flatKey
+        + ":escapeJson():prepend('\"'):append('\"')})})}";
   }
 
   /**

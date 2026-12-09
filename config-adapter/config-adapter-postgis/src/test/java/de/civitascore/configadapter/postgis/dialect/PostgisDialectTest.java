@@ -140,6 +140,126 @@ class PostgisDialectTest {
     }
 
     @Test
+    void generatedColumnsDeriveTheTypedValueFromTheirTextColumn() {
+      TableConfig table = new TableConfig();
+      table.setName("readings");
+      table.setColumns(
+          List.of(
+              new ColumnConfig("reading", ColumnType.TEXT, null, null, null, false),
+              ColumnConfig.generated("reading_number", ColumnType.DOUBLE_PRECISION, "reading"),
+              ColumnConfig.generated("reading_boolean", ColumnType.BOOLEAN, "reading")));
+
+      String createStatement = dialect.createTable(table).get(0);
+
+      assertTrue(
+          createStatement.contains(
+              "\"reading_number\" DOUBLE PRECISION GENERATED ALWAYS AS (CASE WHEN \"reading\""
+                  + " ~ '^-?[0-9]{1,20}(\\.[0-9]{1,20})?([eE][-+]?[0-9]{1,2})?$' THEN \"reading\"::double"
+                  + " precision END) STORED"),
+          createStatement);
+      assertTrue(
+          createStatement.contains(
+              "\"reading_boolean\" BOOLEAN GENERATED ALWAYS AS (CASE WHEN \"reading\" IN"
+                  + " ('true', 'false') THEN \"reading\"::boolean END) STORED"),
+          createStatement);
+      assertTrue(createStatement.contains("\"reading\" TEXT NOT NULL"));
+    }
+
+    @Test
+    void generatedColumnQuotesItsSourceName() {
+      TableConfig table = new TableConfig();
+      table.setName("readings");
+      table.setColumns(
+          List.of(
+              new ColumnConfig("a\"b", ColumnType.TEXT, null, null, null, true),
+              ColumnConfig.generated("a_number", ColumnType.DOUBLE_PRECISION, "a\"b")));
+
+      assertTrue(dialect.createTable(table).get(0).contains("WHEN \"a\"\"b\" ~"));
+    }
+
+    @Test
+    void generatedColumnRejectsATypeWithoutAnExpression() {
+      TableConfig table = new TableConfig();
+      table.setName("readings");
+      table.setColumns(
+          List.of(
+              new ColumnConfig("reading", ColumnType.TEXT, null, null, null, true),
+              ColumnConfig.generated("reading_json", ColumnType.JSONB, "reading")));
+
+      assertThrows(IllegalArgumentException.class, () -> dialect.createTable(table));
+    }
+
+    @Test
+    void generatedGeometryColumnReadsTheWktOfItsTypeFromTheTextColumn() {
+      TableConfig table = new TableConfig();
+      table.setName("readings");
+      table.setColumns(List.of(new ColumnConfig("where", ColumnType.TEXT, null, null, null, true)));
+      table.setGeometryColumns(
+          List.of(
+              GeometryColumnConfig.generated("where_point", GeometryType.POINT, 25832, "where")));
+
+      assertTrue(
+          dialect
+              .createTable(table)
+              .get(0)
+              .contains(
+                  "\"where_point\" GEOMETRY(POINT, 25832) GENERATED ALWAYS AS (CASE WHEN \"where\""
+                      + " ~* '^\\s*POINT\\s*\\([-+0-9.eE,\\s()]*\\)\\s*$' THEN"
+                      + " ST_Force2D(ST_GeomFromText(\"where\", 25832)) END) STORED"));
+    }
+
+    @Test
+    void generatedGeometryCollectionColumnAllowsTheTypeKeywordsOfItsMembers() {
+      TableConfig table = new TableConfig();
+      table.setName("readings");
+      table.setColumns(List.of(new ColumnConfig("where", ColumnType.TEXT, null, null, null, true)));
+      table.setGeometryColumns(
+          List.of(
+              GeometryColumnConfig.generated(
+                  "where_geometrycollection", GeometryType.GEOMETRYCOLLECTION, 4326, "where")));
+
+      assertTrue(
+          dialect
+              .createTable(table)
+              .get(0)
+              .contains(
+                  " ~* '^\\s*GEOMETRYCOLLECTION\\s*(EMPTY|\\(((POINT|LINESTRING|POLYGON|MULTIPOINT"
+                      + "|MULTILINESTRING|MULTIPOLYGON|GEOMETRYCOLLECTION|EMPTY)|[-+0-9.eE,\\s()])*\\))"
+                      + "\\s*$' THEN ST_Force2D(ST_GeomFromText(\"where\", 4326)) END) STORED"));
+    }
+
+    @Test
+    void generatedGeometryColumnRejectsASourceThatIsNotATextColumnOfTheTable() {
+      TableConfig table = new TableConfig();
+      table.setName("readings");
+      table.setColumns(
+          List.of(new ColumnConfig("where", ColumnType.JSONB, null, null, null, true)));
+      table.setGeometryColumns(
+          List.of(
+              GeometryColumnConfig.generated("where_point", GeometryType.POINT, 4326, "where")));
+
+      assertThrows(IllegalArgumentException.class, () -> dialect.createTable(table));
+    }
+
+    @Test
+    void generatedColumnRejectsASourceThatIsNotATextColumnOfTheTable() {
+      TableConfig missing = new TableConfig();
+      missing.setName("readings");
+      missing.setColumns(
+          List.of(
+              ColumnConfig.generated("reading_number", ColumnType.DOUBLE_PRECISION, "reading")));
+      TableConfig numeric = new TableConfig();
+      numeric.setName("readings");
+      numeric.setColumns(
+          List.of(
+              new ColumnConfig("reading", ColumnType.BIGINT, null, null, null, true),
+              ColumnConfig.generated("reading_number", ColumnType.DOUBLE_PRECISION, "reading")));
+
+      assertThrows(IllegalArgumentException.class, () -> dialect.createTable(missing));
+      assertThrows(IllegalArgumentException.class, () -> dialect.createTable(numeric));
+    }
+
+    @Test
     void nullableColumnOmitsNotNullKeyword() {
       TableConfig table =
           tableWithSingleColumn(

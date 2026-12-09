@@ -149,6 +149,20 @@ class PortStructureGeneratorTest {
   }
 
   @Test
+  @DisplayName("Declares the result as one value of a primitive type, which FROST stores typed")
+  void declaresTheResultAsAnyPrimitive() throws Exception {
+    for (String port : List.of("ThingTree", "Datastream", "Observations")) {
+      JsonNode result =
+          model(port).path("$defs").path("Observation").path("properties").path("result");
+
+      assertThat(result.path("type").isMissingNode()).as(port).isTrue();
+      assertThat(result.path("anyOf").valueStream().map(branch -> branch.path("type").asText()))
+          .as(port)
+          .containsExactly("string", "number", "integer", "boolean");
+    }
+  }
+
+  @Test
   @DisplayName("Declares no free object, which no Mapping can fill")
   void declaresNoFreeObject() throws Exception {
     for (PortStructure structure : PortStructureCatalog.all()) {

@@ -61,11 +61,12 @@ const Row = ({ field, role, depth, status, shouldShowRequirement }: RowProps) =>
   const t = useTranslations('pipelineEditor.mappingEditor.node')
   const pad = padFor(depth)
   const nameClass = `truncate leading-tight ${isEntityField(field) ? 'font-semibold' : ''}`
-  // `field.type` already carries the concrete type, incl. geometries (Point, Polygon, …).
+  // `field.type` already carries the concrete type, incl. geometries (Point, Polygon, …); a field
+  // that allows more than one type shows all of them.
   const typeBadgeClass = `text-[10px] uppercase leading-tight ${
     status === 'candidate' ? 'text-primary' : 'text-muted-foreground'
   }`
-  const typeBadge = <span className={typeBadgeClass}>{field.type}</span>
+  const typeBadge = <span className={typeBadgeClass}>{field.anyOf?.join(' | ') ?? field.type}</span>
   // Dims the whole attribute — name, type and handle — while it's an incompatible drop target.
   const rowClass = `flex items-center gap-2 py-0.5 text-xs ${status === 'incompatible' ? 'opacity-40' : ''}`
 

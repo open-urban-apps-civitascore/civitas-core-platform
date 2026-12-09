@@ -10,14 +10,17 @@
 package de.civitascore.configadapter.model.dataset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import de.civitascore.configadapter.model.postgis.GeometryType;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class DataStructureSchemaTest {
@@ -398,5 +401,119 @@ class DataStructureSchemaTest {
   @Test
   void geometryCrsByColumnIsEmptyForNullSchema() {
     assertTrue(DataStructureSchema.geometryCrsByColumn(null).isEmpty());
+  }
+
+  @Test
+  void typedColumnsOfAMixedAnyOfNameOneColumnForEachTypeThatIsNotText() {
+    Map<String, Object> spec =
+        json(
+            """
+            { "anyOf": [ { "type": "boolean" }, { "type": "string" }, { "type": "integer" },
+                         { "type": "number" }, { "type": "string", "format": "date" },
+                         { "type": "string", "format": "date-time" },
+                         { "type": "string", "format": "uuid" },
+                         { "$ref": "https://geojson.org/schema/Point.json", "crs": "EPSG:25832" },
+                         { "$ref": "https://geojson.org/schema/MultiPolygon.json" } ] }
+            """);
+
+    Map<String, Map<String, Object>> typed = DataStructureSchema.typedColumns("reading", spec);
+
+    assertEquals(
+        List.of(
+            "reading_boolean",
+            "reading_integer",
+            "reading_number",
+            "reading_date",
+            "reading_datetime",
+            "reading_uuid",
+            "reading_point",
+            "reading_multipolygon"),
+        List.copyOf(typed.keySet()));
+    assertEquals("EPSG:25832", typed.get("reading_point").get("crs"));
+    assertEquals("date-time", typed.get("reading_datetime").get("format"));
+  }
+
+  @Test
+  void typedColumnsOfAnIntegerAndANumberAreTwoColumns() {
+    assertEquals(
+        List.of("v_integer", "v_number"),
+        List.copyOf(
+            DataStructureSchema.typedColumns(
+                    "v",
+                    json("{ \"anyOf\": [ { \"type\": \"integer\" }, { \"type\": \"number\" } ] }"))
+                .keySet()));
+  }
+
+  @Test
+  void typedColumnsAreEmptyWhenTheBranchesAreOfOneType() {
+    assertEquals(
+        Map.of(),
+        DataStructureSchema.typedColumns(
+            "v", json("{ \"anyOf\": [ { \"type\": \"integer\" }, { \"type\": \"integer\" } ] }")));
+    assertEquals(Map.of(), DataStructureSchema.typedColumns("v", json("{ \"type\": \"string\" }")));
+    assertEquals(Map.of(), DataStructureSchema.typedColumns("v", json("{ \"anyOf\": [] }")));
+  }
+
+  @Test
+  void typedColumnsOfATextAndAnObjectBranchAreEmpty() {
+    assertEquals(
+        Map.of(),
+        DataStructureSchema.typedColumns(
+            "v", json("{ \"anyOf\": [ { \"type\": \"string\" }, { \"type\": \"object\" } ] }")));
+  }
+
+  /** N-03: a GeoJSON Feature is no geometry, so it gives no typed column and no layer geometry. */
+  @Test
+  void aGeoJsonFeatureIsNoGeometry() {
+    Map<String, Object> feature = json("{ \"$ref\": \"https://geojson.org/schema/Feature.json\" }");
+
+    assertNull(DataStructureSchema.geometryTypeOf(feature));
+    assertEquals(
+        Map.of(),
+        DataStructureSchema.typedColumns(
+            "v",
+            json(
+                """
+                { "anyOf": [ { "type": "string" },
+                             { "$ref": "https://geojson.org/schema/Feature.json" } ] }
+                """)));
+    assertTrue(
+        DataStructureSchema.geometryCrsByColumn(
+                json(
+                    """
+                    { "properties": {
+                        "area": { "$ref": "https://geojson.org/schema/Feature.json" } } }
+                    """))
+            .isEmpty());
+  }
+
+  @Test
+  void geometryTypeOfReadsTheGeometryTypeOfAGeoJsonRefOnly() {
+    assertEquals(
+        GeometryType.MULTIPOLYGON,
+        DataStructureSchema.geometryTypeOf(
+            json("{ \"$ref\": \"https://geojson.org/schema/MultiPolygon.json\" }")));
+    assertNull(DataStructureSchema.geometryTypeOf(json("{ \"$ref\": \"#/$defs/Point\" }")));
+    assertNull(DataStructureSchema.geometryTypeOf(json("{ \"type\": \"string\" }")));
+  }
+
+  @Test
+  void sinkColumnsAreDerivedOnlyWithoutExplicitColumns() {
+    assertTrue(DataStructureSchema.derivesSinkColumns(Map.of("tableName", "t")));
+    assertTrue(DataStructureSchema.derivesSinkColumns(Map.of("columns", List.of())));
+    assertFalse(
+        DataStructureSchema.derivesSinkColumns(
+            Map.of("columns", List.of(Map.of("name", "reading")))));
+  }
+
+  @Test
+  void explicitGeometryColumnNamesAreTheNamesOfTheGeometryColumns() {
+    assertEquals(
+        Set.of("geom", "shape"),
+        DataStructureSchema.explicitGeometryColumnNames(
+            Map.of(
+                "geometryColumns",
+                List.of(Map.of("name", "geom"), Map.of("name", "shape"), Map.of("srid", 4326)))));
+    assertEquals(Set.of(), DataStructureSchema.explicitGeometryColumnNames(Map.of()));
   }
 }

@@ -129,7 +129,47 @@ Column derivation reads the root `properties`, or the property-carrying definiti
 | `object`, `array` | `JSONB` |
 | `$ref` to a GeoJSON schema (`https://geojson.org/schema/<Type>.json`) | geometry column; SRID from the property's `crs` in EPSG form, default `4326` |
 | any other `$ref`, including a local `#/$defs/<Type>` | `JSONB` |
+| `anyOf` | the column of its branches when they all map to the same column; else `TEXT` with typed columns (below) |
 | `string`, unknown | `TEXT` |
+
+An `anyOf` whose branches map to more than one column is stored as `TEXT`, the value as NiFi writes it. For each
+branch that is not a plain `string`, the table also gets a typed column with the column of that branch from the table
+above: `<name>_integer BIGINT`, `<name>_number DOUBLE PRECISION`, `<name>_boolean BOOLEAN`, `<name>_date DATE`,
+`<name>_datetime TIMESTAMPTZ`, `<name>_uuid UUID`, and for a geometry the geometry type in lower case, for example
+`<name>_point GEOMETRY(POINT, <srid>)` with the SRID from the `crs` of that branch. A `string` branch gets no typed
+column, because the column itself is text.
+
+The typed columns are stored generated columns: PostgreSQL derives them from the text on each write. A text that is
+no value of the type gives `NULL`, so the row is still written. The rules:
+
+| Typed column | Value | `NULL` for, for example |
+|---|---|---|
+| `_integer` | a JSON integer with at most 18 digits (always inside `BIGINT`) | `7.5`, a 19-digit integer |
+| `_number` | a JSON number with at most 20 digits before and after the decimal point and a 2-digit exponent (always inside `DOUBLE PRECISION`) | `1e999` |
+| `_boolean` | `true` or `false` | `TRUE`, `1` |
+| `_date` | an RFC 3339 full-date, `2026-11-26` | `2026-02-30`, year `0000` |
+| `_datetime` | an RFC 3339 date-time with an offset and up to 9 fraction digits, `2026-11-26T10:00:00.25+02:00` or `…Z`; stored in UTC with microseconds (more digits are cut off) | a date-time without an offset, 10 or more fraction digits |
+| `_uuid` | a UUID in the 8-4-4-4-12 form | a UUID without hyphens |
+| geometry | WKT of the type of the column, as NiFi writes a geometry for PostGIS: `POINT(7 51)`. A coordinate list with a height but without the `Z` keyword, `POINT(7 51 3)`, is stored without the height. A geometry collection lists its members with their type keywords, `GEOMETRYCOLLECTION(POINT(7 51))`, and can be `EMPTY` | `POINT Z (7 51 3)`, another geometry type, GeoJSON, `POINT EMPTY` |
+
+PostgreSQL allows only immutable expressions in a generated column. A cast from text to `DATE` or `TIMESTAMPTZ` is not
+immutable (it reads `DateStyle` and `TimeZone`), so the expressions build the date and the time from the digits with
+`make_date` and `make_timestamp`. The result does not depend on the settings of the session that writes the row.
+
+A geometry text is checked only for its type keyword and the characters of a coordinate list (for a collection, also
+the type keywords of its members). A text that passes this
+check but is still no valid WKT, for example with unbalanced parentheses, makes PostgreSQL reject the row.
+
+Known limit (#2876): NiFi infers the schema of the records of one FlowFile. When one field holds values of different
+types in the same FlowFile (for example `21.5` and `"n/a"` in the list of one HTTP/REST response, a fan-out or a SQL
+source), the inferred type is `CHOICE`, `PutDatabaseRecord` rejects it, and all records of the FlowFile go to the
+error log. One record per FlowFile, as for each MQTT message, is not affected.
+
+A typed column name longer than 63 bytes is rejected, because PostgreSQL would cut it back to the name of its source
+column. NiFi ignores the typed columns, because `PutDatabaseRecord` ignores table columns that the record does not
+carry. `PROVISION_SINK` rejects a data structure where another property, or a `geometryColumns` entry of the sink
+configuration, has the name of a typed column. The rule is
+`DataStructureSchema.typedColumns` in `config-adapter-api`, which the GeoServer adapter shares.
 
 Geometry is recognized by the GeoJSON-hosted `$ref` alone, so a local `#/$defs/Point` is a nested object, not
 a geometry column. A definition's columns are gathered by following its `allOf` branches and node-level local

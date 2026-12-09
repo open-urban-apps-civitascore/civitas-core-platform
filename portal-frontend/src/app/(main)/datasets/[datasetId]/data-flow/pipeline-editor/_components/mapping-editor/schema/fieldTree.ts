@@ -1,4 +1,5 @@
 import type { FieldNode, SchemaTree } from '../_types'
+import { fieldTypesCompatible } from '../_types'
 
 /**
  * The paths of the required leaf fields. Recurses only into required objects/arrays, so an optional
@@ -59,7 +60,7 @@ export const objectFieldsCompatible = (source: FieldNode, target: FieldNode): bo
   return targetChildren.every(targetChild => {
     const sourceChild = sourceByName.get(targetChild.name)
     if (!sourceChild) return false
-    if (sourceChild.type !== targetChild.type) return false
+    if (!fieldTypesCompatible(sourceChild, targetChild)) return false
     if (targetChild.children?.length) return objectFieldsCompatible(sourceChild, targetChild)
     return true
   })

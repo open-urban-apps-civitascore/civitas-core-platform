@@ -67,6 +67,22 @@ class MappingSchemaContractTest {
     assertEquals(parserOps, new TreeSet<>(schemaOperationsByOp.keySet()));
   }
 
+  @Test
+  void schemaAcceptsExactlyTheCopyValueTypesTheParserReads() {
+    Set<String> schemaValueTypes =
+        StreamSupport.stream(
+                schemaOperationsByOp.get("copy").at("/properties/valueType/enum").spliterator(),
+                false)
+            .map(JsonNode::asText)
+            .collect(Collectors.toCollection(TreeSet::new));
+
+    assertEquals(
+        Arrays.stream(CopyValueType.values())
+            .map(CopyValueType::jsonName)
+            .collect(Collectors.toCollection(TreeSet::new)),
+        schemaValueTypes);
+  }
+
   @ParameterizedTest
   @EnumSource(ConversionOp.class)
   void schemaRequiresAPatternExactlyWhenTheParserDoes(ConversionOp op) {

@@ -12,7 +12,10 @@ export interface TypeReference {
   href?: string // For XMI external references
 }
 
-export type AttributeType = PrimitiveType | GeometryType | TypeReference
+/** A type that an attribute with more than one type can allow: a primitive or a geometry type. */
+export type ValueType = PrimitiveType | GeometryType
+
+export type AttributeType = ValueType | TypeReference
 
 export interface Parameter {
   id: string
@@ -41,6 +44,11 @@ export interface Attribute {
   id: string
   name: string
   type: AttributeType
+  /**
+   * More types a value may have besides `type` (JSON Schema `anyOf`): primitive and geometry
+   * types. Only for such a `type`. The attribute holds one value of one of these types, not a list.
+   */
+  additionalTypes?: ValueType[]
   visibility?: Visibility
   isStatic?: boolean
   isId?: boolean

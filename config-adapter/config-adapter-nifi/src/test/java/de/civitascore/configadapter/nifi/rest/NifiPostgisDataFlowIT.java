@@ -47,6 +47,7 @@ import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
@@ -84,6 +85,8 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
   private static final String NUMERIC_TOPIC = "civitas/it/postgis-numeric";
   private static final String TEMPORAL_TOPIC = "civitas/it/postgis-temporal";
   private static final String CONVERTED_TOPIC = "civitas/it/postgis-converted";
+  private static final String ANY_OF_FANOUT_TOPIC = "civitas/it/postgis-fanout-anyof";
+  private static final String ANY_OF_MESSAGES_TOPIC = "civitas/it/postgis-anyof-messages";
   private static final String DB = "nifi_demo";
   private static final String DB_USER = "nifi";
   private static final String DB_PASSWORD = "nifi-db-secret";
@@ -505,6 +508,137 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
     assertEquals(
         List.of("2026-01-01T00:00:00Z", "2026-01-01T00:15:00Z", "2026-01-01T00:30:00Z"),
         fanoutTimestamps());
+  }
+
+  @Test
+  @Disabled(
+      "PutDatabaseRecord rejects a CHOICE field (\"Cannot convert CHOICE, type must be explicit\");"
+          + " enable with the fix of #2876")
+  void valuesOfDifferentTypesLandInOneTextColumnAndItsTypedColumns() throws Exception {
+    // An attribute that allows more than one primitive type becomes a TEXT column with generated
+    // typed columns (ADR #2772). One payload carries a number, a string, a boolean and an integer
+    // in the same field, so NiFi infers a CHOICE type for it. PutDatabaseRecord must write each
+    // value as text, and PostgreSQL must fill the typed columns or leave them NULL.
+    Map<String, Map<String, Object>> mappings =
+        fanoutMappings(
+            """
+            { "$.stationid": "$.stationid",
+              "$.measured_at": "$.readings[].ts",
+              "$.reading": "$.readings[].value" }
+            """);
+
+    deployAndPublishOnce(
+        "ds-pg-anyof-it",
+        "pg-anyof-it",
+        ANY_OF_FANOUT_TOPIC,
+        fanoutGraph(),
+        mappings,
+        new PostgisSinkSpec("anyof_observation"),
+        "{\"stationid\":\"S8\",\"readings\":["
+            + "{\"ts\":\"1\",\"value\":21.5},"
+            + "{\"ts\":\"2\",\"value\":\"abc\"},"
+            + "{\"ts\":\"3\",\"value\":true},"
+            + "{\"ts\":\"4\",\"value\":7}]}",
+        publisher -> rowCount("anyof_observation", "stationid = 'S8'") >= 4);
+
+    settleBeforeCounting();
+    assertEquals(
+        List.of("21.5|21.5|null", "abc|null|null", "true|null|true", "7|7.0|null"), anyOfRows());
+  }
+
+  @Test
+  void valuesOfDifferentTypesInSeparateMessagesLandInTheTextColumnAndItsTypedColumns()
+      throws Exception {
+    // The usual case of an attribute with more than one type: each MQTT message is its own
+    // FlowFile and carries one value, so NiFi infers one type per FlowFile and no CHOICE. NiFi
+    // writes the value into the TEXT column, and PostgreSQL fills the typed columns from it.
+    Map<String, Map<String, Object>> mappings =
+        fanoutMappings(
+            """
+            { "$.stationid": "$.stationid", "$.reading": "$.reading" }
+            """);
+    FlowDeploymentPlanner planner =
+        NifiTestFixtures.planner(
+            new CredentialResolver(new byte[0]),
+            SqlSourceProbe.NO_OP,
+            new PlatformSinkConfig("jdbc:postgresql://postgres:5432/" + DB, DB_USER, DB_PASSWORD),
+            null);
+    client.deployFlow(
+        planner.plan(
+            new PipelineDeploymentRequest(
+                "pg-anyof-messages-it",
+                fanoutGraph(),
+                mqttSource("ds-pg-anyof-messages-it", ANY_OF_MESSAGES_TOPIC),
+                new PostgisSinkSpec("anyof_message_observation"),
+                mappings)));
+
+    List<String> messages =
+        List.of(
+            "{\"stationid\":\"M1\",\"reading\":21.5}",
+            "{\"stationid\":\"M2\",\"reading\":\"abc\"}",
+            "{\"stationid\":\"M3\",\"reading\":true}",
+            "{\"stationid\":\"M4\",\"reading\":7}");
+    String brokerUrl = "tcp://" + dockerHost + ":" + mosquitto.getMappedPort(1883);
+    try (MqttPublisher publisher = new MqttPublisher(brokerUrl)) {
+      // Republishes until each station has a row: the first messages can arrive before the
+      // subscription. A repeated row of a station does not change the assertion below.
+      await()
+          .atMost(Duration.ofSeconds(120))
+          .pollInterval(Duration.ofSeconds(3))
+          .ignoreExceptions()
+          .until(() -> {
+            for (String message : messages) {
+              publisher.publishOnce(ANY_OF_MESSAGES_TOPIC, message);
+            }
+            return rowCount("(SELECT DISTINCT stationid FROM anyof_message_observation) s", "true")
+                == messages.size();
+          });
+    }
+
+    assertEquals(
+        List.of("21.5|21.5|null", "abc|null|null", "true|null|true", "7|7.0|null"),
+        typedRows(
+            "SELECT DISTINCT ON (stationid) reading, reading_number, reading_boolean"
+                + " FROM anyof_message_observation ORDER BY stationid"));
+  }
+
+  /** Reads each row of the query as "reading|reading_number|reading_boolean". */
+  private List<String> typedRows(String query) throws Exception {
+    List<String> rows = new ArrayList<>();
+    try (Connection c = dbConnection();
+        Statement st = c.createStatement();
+        ResultSet rs = st.executeQuery(query)) {
+      while (rs.next()) {
+        rows.add(
+            rs.getString("reading")
+                + "|"
+                + rs.getObject("reading_number")
+                + "|"
+                + rs.getObject("reading_boolean"));
+      }
+    }
+    return rows;
+  }
+
+  /** Reads each row as "reading|reading_number|reading_boolean", in the order of the source. */
+  private List<String> anyOfRows() throws Exception {
+    List<String> rows = new ArrayList<>();
+    try (Connection c = dbConnection();
+        Statement st = c.createStatement();
+        ResultSet rs =
+            st.executeQuery(
+                "SELECT reading, reading_number, reading_boolean FROM anyof_observation"
+                    + " WHERE stationid = 'S8' ORDER BY measured_at")) {
+      while (rs.next()) {
+        rows.add(
+            rs.getString("reading")
+                + "|"
+                + rs.getObject("reading_number")
+                + "|"
+                + rs.getObject("reading_boolean"));
+      }
+    }
+    return rows;
   }
 
   /** Builds a single-mapping-node graph; every fan-out scenario differs only in the field map. */
@@ -1198,6 +1332,19 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
       st.execute(
           "CREATE TABLE converted_observation (stationid text, day date,"
               + " observed timestamptz, epoch_observed timestamptz)");
+      // the DDL PostgisDialect renders for an attribute of type string | number | boolean
+      st.execute(
+          "CREATE TABLE anyof_observation (stationid text, measured_at text, reading text,"
+              + " reading_number double precision GENERATED ALWAYS AS (CASE WHEN reading ~"
+              + " '^-?[0-9]{1,20}(\\.[0-9]{1,20})?([eE][-+]?[0-9]{1,2})?$' THEN reading::double precision END)"
+              + " STORED, reading_boolean boolean GENERATED ALWAYS AS (CASE WHEN reading IN"
+              + " ('true', 'false') THEN reading::boolean END) STORED)");
+      st.execute(
+          "CREATE TABLE anyof_message_observation (stationid text, reading text,"
+              + " reading_number double precision GENERATED ALWAYS AS (CASE WHEN reading ~"
+              + " '^-?[0-9]{1,20}(\\.[0-9]{1,20})?([eE][-+]?[0-9]{1,2})?$' THEN reading::double precision END)"
+              + " STORED, reading_boolean boolean GENERATED ALWAYS AS (CASE WHEN reading IN"
+              + " ('true', 'false') THEN reading::boolean END) STORED)");
       st.execute("CREATE TABLE geo_observation (stationid text, geom geometry(Point,4326))");
       st.execute("CREATE TABLE geo_observation_25832 (stationid text, geom geometry(Point,25832))");
     }
