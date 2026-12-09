@@ -50,8 +50,10 @@ script:pre-request {
   };
 
   const version = async (structureId, versionIncrement, modelName, properties, required) => {
-    const model = { "$schema": "https://json-schema.org/draft/2020-12/schema", title: modelName, type: "object", properties };
-    if (required) model.required = required;
+    const root = { type: "object", properties };
+    if (required) root.required = required;
+    const model = { "$schema": "https://json-schema.org/draft/2020-12/schema", title: modelName,
+      "$ref": `#/$defs/${modelName}`, "$defs": { [modelName]: root } };
     const v = must(await api('post', `/datastructures/${structureId}/versions`,
       { description: 'NGSI-LD saga', versionIncrement, modelName, styles: {}, model }), [201], `version of ${modelName}`);
     must(await api('post', `/datastructures/${structureId}/versions/${v.id}/release`), [200], `release of ${modelName}`);
