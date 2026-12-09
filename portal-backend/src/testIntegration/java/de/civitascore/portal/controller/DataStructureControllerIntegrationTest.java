@@ -1303,6 +1303,20 @@ class DataStructureControllerIntegrationTest
           .startsWith(member(copy, "Address"));
       assertThat(stored(sourcePin)).isEqualTo(sourceModel);
     }
+
+    @Test
+    void createFromVersion_leavesTheSourceUnchanged() {
+      UUID source = createStructure("Source");
+      UUID selected = personAndAddress(source, firstVersionOf(source));
+      JsonNode structureBefore = json(call(HttpMethod.GET, ENDPOINT + "/" + source, null));
+      JsonNode versionBefore = version(source, selected);
+
+      created(createFrom(selected));
+
+      assertThat(json(call(HttpMethod.GET, ENDPOINT + "/" + source, null)))
+          .isEqualTo(structureBefore);
+      assertThat(version(source, selected)).isEqualTo(versionBefore);
+    }
   }
 
   private DataStructure dataStructureWithReleasedVersion() {
