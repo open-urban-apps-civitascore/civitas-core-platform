@@ -12,8 +12,9 @@
 # Rules here may call permission_eval.user_has_permission, never permission_eval.has_permission:
 # that rule depends on `satisfied`, so the call would be recursive.
 #
-# Fail-secure: an unknown rule name, a missing or non-ok facts header, or a failed AuthZ
-# Repository lookup leaves the rule undefined, so `satisfied` stays false.
+# Fail-secure: an unknown rule name or a failed AuthZ Repository lookup leaves the rule undefined,
+# and so does a missing or non-ok facts header for a rule that reads facts, so `satisfied` stays
+# false.
 #
 # To add a case: see "To add a case" in authz/rego/README.md.
 
