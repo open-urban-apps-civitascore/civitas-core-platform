@@ -47,10 +47,10 @@ request(method, path, facts_header) := {
 	"request": {
 		"method": method,
 		"path": path,
-		"headers": {
-			"x-userinfo": mock_http.encode_userinfo("u"),
-			"x-civitas-request-facts": facts_header,
-		},
+		"headers": object.union(
+			{"x-userinfo": mock_http.encode_userinfo("u")},
+			{"x-civitas-request-facts": facts_header | facts_header != null},
+		),
 	},
 	"service": {"name": "portal-backend"},
 }
@@ -671,5 +671,12 @@ test_datastructure_from_version_deny if {
 	every case in from_version_deny {
 		result := decide(object.union(case, {"method": "POST", "path": from_version_path}))
 		denied(result)
+	}
+}
+
+test_datastructure_from_version_ignores_bad_header if {
+	every bad in bad_headers {
+		result := decide({"ctx": user([on(structure_steward, "TENANT", null)]), "header": bad.header, "method": "POST", "path": from_version_path})
+		result.allow == true
 	}
 }
