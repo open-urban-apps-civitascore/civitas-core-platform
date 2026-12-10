@@ -39,7 +39,6 @@ export const VisualizationApiResponseSchema = z.object({
   dataPoolId: z.uuid().nullable().optional(),
   dataSetOpenDataAccess: z.boolean().optional(),
   externalDashboardId: z.string().nullable(),
-  active: z.boolean(),
   syncFailed: z.boolean(),
   released: z.boolean().optional(),
   standaloneMode: z.number().int().min(0).max(3),

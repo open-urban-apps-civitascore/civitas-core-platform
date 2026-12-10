@@ -38,10 +38,7 @@ public final class DashboardOutputDTO extends VisualizationOutputDTO {
       maxLength = 255)
   private String externalDashboardId;
 
-  @Schema(description = "Engine-sync status; false marks a dashboard the engine no longer serves")
-  private boolean active;
-
-  @Schema(description = "Dashboard engine synchronization failed after retries")
+  @Schema(description = "The last synchronization of this dashboard to the dashboard engine failed")
   private boolean syncFailed;
 
   @Schema(description = "Whether the dashboard is published in the dashboard engine")

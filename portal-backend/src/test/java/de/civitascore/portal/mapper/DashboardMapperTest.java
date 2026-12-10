@@ -28,11 +28,10 @@ class DashboardMapperTest {
   }
 
   @Test
-  @DisplayName("updateEntity does not touch externalDashboardId or active")
+  @DisplayName("updateEntity does not touch externalDashboardId")
   void updateEntityPreservesEngineOwnedFields() {
     Dashboard entity = new Dashboard();
     entity.setExternalDashboardId("engine-set-id");
-    entity.setActive(false);
 
     DashboardInputDTO input = new DashboardInputDTO();
     input.setName("Renamed");
@@ -41,7 +40,6 @@ class DashboardMapperTest {
 
     assertThat(entity.getName()).isEqualTo("Renamed");
     assertThat(entity.getExternalDashboardId()).isEqualTo("engine-set-id");
-    assertThat(entity.isActive()).isFalse();
   }
 
   @Test

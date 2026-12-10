@@ -45,13 +45,14 @@ class DashboardBindingPersistenceIntegrationTest extends BaseKeycloakIntegration
   }
 
   @Test
-  @DisplayName("Dashboard persists with active defaulting to true")
+  @DisplayName("Dashboard persists with its defaults")
   void dashboardPersistsWithDefaults() {
     UUID id = dashboardRepository.saveAndFlush(newDashboard(newDataSet())).getId();
     entityManager.clear();
 
     Dashboard loaded = dashboardRepository.findById(id).orElseThrow();
-    assertThat(loaded.isActive()).isTrue();
+    assertThat(loaded.isReleased()).isFalse();
+    assertThat(loaded.isSyncFailed()).isFalse();
   }
 
   @Test

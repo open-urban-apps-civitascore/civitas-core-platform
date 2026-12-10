@@ -22,11 +22,9 @@ class DashboardEntityTest {
 
       Dashboard dashboard = new Dashboard();
       dashboard.setExternalDashboardId("dash-42");
-      dashboard.setActive(false);
       dashboard.setDataSet(dataSet);
 
       assertThat(dashboard.getExternalDashboardId()).isEqualTo("dash-42");
-      assertThat(dashboard.isActive()).isFalse();
       assertThat(dashboard.getDataSet()).isSameAs(dataSet);
     }
   }
@@ -34,12 +32,6 @@ class DashboardEntityTest {
   @Nested
   @DisplayName("Defaults")
   class Defaults {
-
-    @Test
-    @DisplayName("active should default to true")
-    void activeDefaultsToTrue() {
-      assertThat(new Dashboard().isActive()).isTrue();
-    }
 
     @Test
     @DisplayName("externalDashboardId is null until the engine confirms it")

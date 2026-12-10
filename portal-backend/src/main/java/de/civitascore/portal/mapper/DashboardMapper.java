@@ -19,7 +19,6 @@ public interface DashboardMapper
     extends DtoMapper<DashboardInputDTO, DashboardOutputDTO, Dashboard> {
 
   @Mapping(target = "dataSet", ignore = true)
-  @Mapping(target = "active", ignore = true)
   @Mapping(target = "externalDashboardId", ignore = true)
   @Override
   Dashboard toEntity(DashboardInputDTO input);
@@ -37,7 +36,6 @@ public interface DashboardMapper
 
   @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.SET_TO_NULL)
   @Mapping(target = "dataSet", ignore = true)
-  @Mapping(target = "active", ignore = true)
   @Mapping(target = "externalDashboardId", ignore = true)
   @Mapping(
       target = "released",

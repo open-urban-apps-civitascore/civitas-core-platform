@@ -82,23 +82,6 @@ class DashboardServiceTest {
     Dashboard result = service.postConvertToEntity(new Dashboard(), input);
 
     assertThat(result.getDataSet()).isEqualTo(dataSet);
-    assertThat(result.isActive()).isTrue();
-  }
-
-  @Test
-  void postConvertToEntityOnUpdatePreservesActiveState() {
-    DashboardInputDTO input = new DashboardInputDTO();
-    input.setName("Traffic");
-    input.setDataSetId(dataSetId);
-    when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet));
-    Dashboard existing = new Dashboard();
-    existing.setId(UUID.randomUUID()); // non-null id => update path
-    existing.setActive(false);
-
-    Dashboard result = service.postConvertToEntity(existing, input);
-
-    // An update must not reset active back to true — the engine-sync flow owns that flag.
-    assertThat(result.isActive()).isFalse();
   }
 
   @Test

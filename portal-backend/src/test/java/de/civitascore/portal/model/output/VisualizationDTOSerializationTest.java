@@ -26,6 +26,12 @@ class VisualizationDTOSerializationTest {
   }
 
   @Test
+  void serialize_dashboardOutput_hasSyncFailedButNoActiveField() throws Exception {
+    String json = mapper.writeValueAsString(new DashboardOutputDTO());
+    assertThat(json).contains("\"syncFailed\":false").doesNotContain("\"active\"");
+  }
+
+  @Test
   void deserializesInputByDiscriminator() throws Exception {
     String json = "{\"visualizationType\":\"DASHBOARD\",\"name\":\"Traffic\"}";
     VisualizationInputDTO dto = mapper.readValue(json, VisualizationInputDTO.class);

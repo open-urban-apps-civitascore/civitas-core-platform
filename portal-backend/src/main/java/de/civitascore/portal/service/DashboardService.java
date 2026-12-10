@@ -76,11 +76,6 @@ public class DashboardService extends BaseService<Dashboard, DashboardInputDTO> 
             .orElseThrow(() ->
                 new ResourceNotFoundException(DataSet.class.getSimpleName(), input.getDataSetId()));
     entity.setDataSet(dataSet);
-    // active is a sync status owned by the engine-sync flow, not a delete marker (CRUD delete
-    // removes the row). Seed it only on creation so updates can't reset what the sync flow set.
-    if (entity.getId() == null) {
-      entity.setActive(true);
-    }
     // MapStruct calls the Lombok builder setter with null for this option, which replaces the
     // builder default. Restore the domain default before the model is stored.
     if (entity.getFilterExpansion() == null) {

@@ -120,8 +120,8 @@ class VisualizationControllerIntegrationTest
   // ── Dashboard-specific tests ───────────────────────────────────────────────
 
   @Test
-  @DisplayName("Create sets dataSetId, active=true and visualizationType=DASHBOARD")
-  void createReturnsDiscriminatorDataSetAndActive() {
+  @DisplayName("Create sets dataSetId and visualizationType=DASHBOARD")
+  void createReturnsDiscriminatorAndDataSet() {
     ensurePrerequisites();
     ResponseEntity<DashboardOutputDTO> response = performCreate(createValidInput());
 
@@ -129,7 +129,6 @@ class VisualizationControllerIntegrationTest
     DashboardOutputDTO body = response.getBody();
     assertThat(body).isNotNull();
     assertThat(body.getDataSetId()).isEqualTo(dataSetId);
-    assertThat(body.isActive()).isTrue();
     assertThat(body.getVisualizationType()).isEqualTo(VisualizationType.DASHBOARD);
   }
 
@@ -216,26 +215,6 @@ class VisualizationControllerIntegrationTest
     ResponseEntity<DashboardOutputDTO> renamed = performUpdate(id, createUpdateInput());
     assertThat(renamed.getBody()).isNotNull();
     assertThat(renamed.getBody().isReleased()).isTrue();
-  }
-
-  @Test
-  @DisplayName("PUT preserves an engine-sync-set active=false (the mapper must not clobber it)")
-  void updatePreservesActiveFalse() {
-    UUID id = createTestEntity();
-
-    // active is engine-sync-owned and not client-writable, so flip it via the repository to model
-    // a dashboard the engine has marked inactive.
-    Dashboard dashboard = dashboardRepository.findById(id).orElseThrow();
-    dashboard.setActive(false);
-    dashboardRepository.saveAndFlush(dashboard);
-
-    ResponseEntity<DashboardOutputDTO> updateResponse = performUpdate(id, createUpdateInput());
-    assertThat(updateResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(updateResponse.getBody()).isNotNull();
-    assertThat(updateResponse.getBody().getName()).isEqualTo("Traffic Dashboard v2");
-    assertThat(updateResponse.getBody().isActive()).isFalse();
-
-    assertThat(dashboardRepository.findById(id).orElseThrow().isActive()).isFalse();
   }
 
   @Test

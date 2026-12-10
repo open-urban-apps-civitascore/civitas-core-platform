@@ -46,10 +46,6 @@ public class Dashboard extends NamedEntity {
   private String modelUrn;
 
   @Builder.Default
-  @Column(name = "active", nullable = false)
-  private boolean active = true;
-
-  @Builder.Default
   @Column(name = "sync_failed", nullable = false)
   private boolean syncFailed = false;
 

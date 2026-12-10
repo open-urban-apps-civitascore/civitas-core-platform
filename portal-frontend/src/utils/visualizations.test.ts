@@ -11,7 +11,6 @@ const dashboard = (id: string, dataSetId: string, dataSetName?: string): Visuali
   dataSetId,
   dataSetName,
   externalDashboardId: null,
-  active: true,
   syncFailed: false,
   standaloneMode: 1,
   showFilters: true,
