@@ -20,7 +20,7 @@ public final class TestContainerImages {
   public static final String POSTGRES = "postgres:16-alpine";
 
   // renovate: datasource=docker
-  public static final String KEYCLOAK = "quay.io/keycloak/keycloak:26.6.4";
+  public static final String KEYCLOAK = "quay.io/keycloak/keycloak:26.8.2";
 
   // renovate: datasource=docker
   public static final String KAFKA = "apache/kafka:3.8.0";

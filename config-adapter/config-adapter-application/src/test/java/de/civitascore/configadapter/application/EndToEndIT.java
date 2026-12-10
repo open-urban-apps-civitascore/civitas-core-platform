@@ -97,7 +97,6 @@ class EndToEndIT {
       new GenericContainer<>(DockerImageName.parse(TestContainerImages.KEYCLOAK))
           .withExposedPorts(8080)
           .withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
-          .withEnv("JAVA_TOOL_OPTIONS", "-XX:-UseBASE64Intrinsics")
           .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin")
           .withCommand("start-dev")
           // The management-port health endpoints are not enabled on this container, so the master

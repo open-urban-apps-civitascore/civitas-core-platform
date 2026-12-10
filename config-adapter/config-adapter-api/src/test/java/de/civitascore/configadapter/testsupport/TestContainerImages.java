@@ -23,7 +23,7 @@ public final class TestContainerImages {
   public static final String KAFKA = "confluentinc/cp-kafka:7.5.3";
 
   // renovate: datasource=docker
-  public static final String KEYCLOAK = "quay.io/keycloak/keycloak:26.6.4";
+  public static final String KEYCLOAK = "quay.io/keycloak/keycloak:26.8.2";
 
   // renovate: datasource=docker
   public static final String MAILPIT = "axllent/mailpit:v1.30";

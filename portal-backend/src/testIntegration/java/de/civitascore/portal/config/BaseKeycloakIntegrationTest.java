@@ -52,7 +52,6 @@ public abstract class BaseKeycloakIntegrationTest {
     KEYCLOAK =
         new KeycloakContainer(TestContainerImages.KEYCLOAK)
             .withRealmImportFile("keycloak/iot-realm.json")
-            .withEnv("JAVA_TOOL_OPTIONS", "-XX:-UseBASE64Intrinsics")
             .withReuse(true);
 
     POSTGRES.start();
