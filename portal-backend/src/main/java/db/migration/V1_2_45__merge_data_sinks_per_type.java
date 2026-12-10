@@ -55,6 +55,7 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
   private static final Pattern ANY_VERSION = Pattern.compile("^(.*):([^:]+)$");
   private static final String POSTGIS = "POSTGIS";
   private static final String NGSI_LD = "NGSI_LD";
+  private static final String FROST = "FROST";
 
   private record Sink(
       UUID id,
@@ -277,11 +278,16 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
     }
 
     for (Sink merged : group.subList(1, group.size())) {
-      if (!merged.active() && !POSTGIS.equals(merged.type())) {
+      if (!merged.active() && FROST.equals(merged.type())) {
         log.warn(
-            "Dataset {}: removed {} data sink {} is merged into the active one; its data stays",
+            "Dataset {}: removed FROST data sink {} is merged into the active one; its data stays",
             dataSetId,
-            merged.type(),
+            merged.id());
+      } else if (!merged.active() && NGSI_LD.equals(merged.type())) {
+        log.warn(
+            "Dataset {}: removed NGSI_LD data sink {} is merged into the active one; the next"
+                + " release deletes its entities of types the active one does not have",
+            dataSetId,
             merged.id());
       }
       jdbc.update(
@@ -392,7 +398,7 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
   private static Map<String, String> selectionOf(String type, ObjectNode config) {
     Map<String, String> selection = new LinkedHashMap<>();
     // A table or an entity type is named by the id of its row, known once the row exists.
-    if ("FROST".equals(type)) {
+    if (FROST.equals(type)) {
       putIfPresent(selection, "port", text(config, "port"));
       putIfPresent(selection, "element", text(config, "element"));
     }
