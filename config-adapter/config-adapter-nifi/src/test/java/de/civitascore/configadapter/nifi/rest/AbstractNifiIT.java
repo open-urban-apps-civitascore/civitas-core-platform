@@ -42,7 +42,7 @@ import org.testcontainers.utility.MountableFile;
 
 /**
  * Shared Testcontainers scaffolding for the real-NiFi integration tests: brings up an Apache NiFi
- * 2.9.0 container secured with OpenID Connect, a trust-all {@link OkHttpClient} and a {@link
+ * 2.12.0 container secured with OpenID Connect, a trust-all {@link OkHttpClient} and a {@link
  * NifiRestClient} that authenticates via the OIDC client-credentials grant. A single Keycloak
  * container (started once per JVM) issues the tokens; NiFi validates them against that same
  * provider. Subclasses provide their own {@code @BeforeAll}/{@code @AfterAll} — they start any

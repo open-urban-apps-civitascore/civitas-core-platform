@@ -10,6 +10,10 @@
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "staging"
     - if: $CI_COMMIT_BRANCH == "develop"
+    # api-test-backend runs in every MR to a release branch (see .api-test-stack-changes). Without
+    # the backend JAR it falls back to the develop image, which does not match the Bruno collection
+    # of the release branch. So build the backend in these MRs as well.
+    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^release-/
     # Run on MR only when backend files change
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
