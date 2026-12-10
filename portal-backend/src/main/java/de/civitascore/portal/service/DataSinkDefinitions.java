@@ -5,18 +5,21 @@ import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.modelregistry.PayloadKind;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * Reads and writes the definition of a Data storage in Model Forge: its type and the Data structure
- * version of each table of a POSTGIS storage and of each entity type of an NGSI_LD storage.
+ * Reads and writes the definition of a Data storage in Model Forge: its type and the tables of a
+ * POSTGIS storage or the entity types of an NGSI_LD storage. Each part carries the id of its row,
+ * so a sink node and a Layer keep naming it across renames.
  */
 @Component
 @RequiredArgsConstructor
@@ -24,30 +27,47 @@ public class DataSinkDefinitions {
 
   static final String TABLES = "tables";
   static final String ENTITY_TYPES = "entityTypes";
+  static final String ID = "id";
   static final String NAME = "name";
   static final String ENTITY_TYPE = "entityType";
   static final String ELEMENT = "element";
 
   private final ModelRegistryGateway modelRegistryGateway;
 
-  /** A table of a POSTGIS storage as its definition names it. */
-  public record TableDefinition(String name, String element) {}
+  /** A table of a POSTGIS storage as its definition names it; {@code id} is the id of its row. */
+  public record TableDefinition(UUID id, String name, String element) {}
 
-  /** An entity type of an NGSI_LD storage as its definition names it. */
-  public record EntityTypeDefinition(String entityType, String element) {}
+  /**
+   * An entity type of an NGSI_LD storage as its definition names it; {@code id} is the id of its
+   * row.
+   */
+  public record EntityTypeDefinition(UUID id, String entityType, String element) {}
 
   /** The tables the storage's definition names, in their stored order; empty without one. */
   public List<TableDefinition> tablesOf(DataSink sink) {
     return entriesOf(sink, TABLES, NAME).stream()
-        .map(entry -> new TableDefinition(entry[0], entry[1]))
+        .map(entry -> new TableDefinition(entry.id(), entry.name(), entry.element()))
         .toList();
   }
 
   /** The entity types the storage's definition names, in their stored order. */
   public List<EntityTypeDefinition> entityTypesOf(DataSink sink) {
     return entriesOf(sink, ENTITY_TYPES, ENTITY_TYPE).stream()
-        .map(entry -> new EntityTypeDefinition(entry[0], entry[1]))
+        .map(entry -> new EntityTypeDefinition(entry.id(), entry.name(), entry.element()))
         .toList();
+  }
+
+  /** The Data structure version of each part by the id of its row. */
+  public Map<UUID, String> elementsById(DataSink sink) {
+    Map<UUID, String> elements = new HashMap<>();
+    entriesOf(
+            sink,
+            sink.getDataSinkType() == DataSinkType.NGSI_LD ? ENTITY_TYPES : TABLES,
+            sink.getDataSinkType() == DataSinkType.NGSI_LD ? ENTITY_TYPE : NAME)
+        .stream()
+        .filter(entry -> entry.id() != null)
+        .forEach(entry -> elements.put(entry.id(), entry.element()));
+    return elements;
   }
 
   /** The Data structure version of each table by name, matched as PostgreSQL matches names. */
@@ -72,7 +92,7 @@ public class DataSinkDefinitions {
       payload.put(
           TABLES,
           tables.stream()
-              .map(table -> Map.<String, Object>of(NAME, table.name(), ELEMENT, table.element()))
+              .map(table -> part(table.id(), NAME, table.name(), table.element()))
               .toList());
     }
     write(sink, payload);
@@ -84,10 +104,19 @@ public class DataSinkDefinitions {
     payload.put(
         ENTITY_TYPES,
         entityTypes.stream()
-            .map(type ->
-                Map.<String, Object>of(ENTITY_TYPE, type.entityType(), ELEMENT, type.element()))
+            .map(type -> part(type.id(), ENTITY_TYPE, type.entityType(), type.element()))
             .toList());
     write(sink, payload);
+  }
+
+  private static Map<String, Object> part(UUID id, String nameKey, String name, String element) {
+    Map<String, Object> part = new LinkedHashMap<>();
+    if (id != null) {
+      part.put(ID, id.toString());
+    }
+    part.put(nameKey, name);
+    part.put(ELEMENT, element);
+    return part;
   }
 
   private static Map<String, Object> basePayload(DataSink sink) {
@@ -115,10 +144,10 @@ public class DataSinkDefinitions {
     sink.setConfigurationUrn(pin.versionedUrn());
   }
 
-  /**
-   * The {@code [key, element]} pairs of a list in the definition; malformed entries are skipped.
-   */
-  private List<String[]> entriesOf(DataSink sink, String list, String key) {
+  private record Entry(UUID id, String name, String element) {}
+
+  /** The entries of a list in the definition; malformed entries are skipped. */
+  private List<Entry> entriesOf(DataSink sink, String list, String key) {
     if (sink.getConfigurationUrn() == null) {
       return List.of();
     }
@@ -131,14 +160,25 @@ public class DataSinkDefinitions {
     if (!(entries instanceof List<?> raw)) {
       return List.of();
     }
-    List<String[]> pairs = new ArrayList<>();
+    List<Entry> parsed = new ArrayList<>();
     for (Object entry : raw) {
       if (entry instanceof Map<?, ?> map
           && map.get(key) instanceof String name
           && map.get(ELEMENT) instanceof String element) {
-        pairs.add(new String[] {name, element});
+        parsed.add(new Entry(idOf(map.get(ID)), name, element));
       }
     }
-    return pairs;
+    return parsed;
+  }
+
+  private static UUID idOf(Object raw) {
+    if (!(raw instanceof String text)) {
+      return null;
+    }
+    try {
+      return UUID.fromString(text);
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
   }
 }

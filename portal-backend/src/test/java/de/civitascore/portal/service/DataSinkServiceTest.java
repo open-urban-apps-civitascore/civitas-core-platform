@@ -3,6 +3,7 @@ package de.civitascore.portal.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -15,9 +16,12 @@ import de.civitascore.portal.mapper.DataSinkMapper;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.input.DataSinkConfigurationInputDTO;
 import de.civitascore.portal.model.input.DataSinkInputDTO;
+import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
+import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
 import de.civitascore.portal.service.removal.DataSinkChange;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.removal.PreparedDataSinkChange;
@@ -41,12 +45,17 @@ import org.springframework.security.access.AccessDeniedException;
 @ExtendWith(MockitoExtension.class)
 class DataSinkServiceTest {
 
+  private static final String ELEMENT =
+      "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:1.0.0";
+
   @Mock private DataSinkRepository dataSinkRepository;
   @Mock private DataSinkMapper dataSinkMapper;
   @Mock private DataSetRepository dataSetRepository;
   @Mock private DataSetMutationGuard dataSetMutationGuard;
   @Mock private DataSinkRemovalService dataSinkRemovalService;
   @Mock private DataSinkDefinitions dataSinkDefinitions;
+  @Mock private DataSinkTableService dataSinkTableService;
+  @Mock private DataSinkEntityTypeService dataSinkEntityTypeService;
 
   private DataSinkService service(boolean ngsiLdEnabled) {
     return new DataSinkService(
@@ -56,7 +65,9 @@ class DataSinkServiceTest {
         dataSetMutationGuard,
         new NgsiLdProperties(ngsiLdEnabled),
         dataSinkRemovalService,
-        dataSinkDefinitions);
+        dataSinkDefinitions,
+        dataSinkTableService,
+        dataSinkEntityTypeService);
   }
 
   private static DataSet dataSet(UUID id) {
@@ -115,7 +126,42 @@ class DataSinkServiceTest {
       assertThat(created.getDataSet()).isSameAs(dataSet);
       assertThat(created.getDataSinkType()).isEqualTo(type);
       assertThat(created.getPipelines()).isEmpty();
-      verify(dataSinkDefinitions).store(created, List.of());
+      if (type == DataSinkType.NGSI_LD) {
+        verify(dataSinkDefinitions).storeEntityTypes(created, List.of());
+      } else {
+        verify(dataSinkDefinitions).store(created, List.of());
+      }
+    }
+
+    @Test
+    @DisplayName("Creates a POSTGIS storage with its tables and stores them in its definition")
+    void createsStorageWithTables() {
+      DataSet dataSet = dataSet(UUID.randomUUID());
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of());
+      stubCreate(dataSet, DataSinkType.POSTGIS);
+      DataSinkInputDTO input = input(dataSet.getId(), DataSinkType.POSTGIS);
+      input.setConfiguration(configurationWithTable("roads"));
+      List<TableDefinition> tables =
+          List.of(new TableDefinition(UUID.randomUUID(), "roads", ELEMENT));
+      when(dataSinkTableService.apply(any(), eq(input.getConfiguration().getTables())))
+          .thenReturn(tables);
+
+      DataSink created = service(true).create(input);
+
+      verify(dataSinkDefinitions).store(created, tables);
+    }
+
+    @Test
+    @DisplayName("Rejects tables in the configuration of a storage that is not POSTGIS")
+    void rejectsTablesOnAnotherType() {
+      UUID dataSetId = UUID.randomUUID();
+      DataSinkInputDTO input = input(dataSetId, DataSinkType.FROST);
+      input.setConfiguration(configurationWithTable("roads"));
+
+      assertThatThrownBy(() -> service(true).create(input))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("Only a POSTGIS Data storage has tables");
+      verify(dataSinkRepository, never()).save(any());
     }
 
     @Test
@@ -204,6 +250,72 @@ class DataSinkServiceTest {
           .isInstanceOf(AccessDeniedException.class);
       verify(dataSinkRepository, never()).save(any());
     }
+  }
+
+  @Nested
+  @DisplayName("update()")
+  class Update {
+
+    @Test
+    @DisplayName("Applies the tables of the configuration and stores them in the definition")
+    void appliesTheTables() {
+      DataSet dataSet = dataSet(UUID.randomUUID());
+      DataSink sink = storage(dataSet, DataSinkType.POSTGIS);
+      when(dataSinkRepository.findByIdWithRelations(sink.getId())).thenReturn(Optional.of(sink));
+      when(dataSetRepository.findById(dataSet.getId())).thenReturn(Optional.of(dataSet));
+      when(dataSinkRepository.save(sink)).thenReturn(sink);
+      DataSinkInputDTO input = input(dataSet.getId(), DataSinkType.POSTGIS);
+      input.setConfiguration(configurationWithTable("roads"));
+      List<TableDefinition> tables =
+          List.of(new TableDefinition(UUID.randomUUID(), "roads", ELEMENT));
+      when(dataSinkTableService.apply(sink, input.getConfiguration().getTables()))
+          .thenReturn(tables);
+
+      service(true).update(dataSet.getId(), sink.getId(), input);
+
+      verify(dataSinkDefinitions).store(sink, tables);
+    }
+
+    @Test
+    @DisplayName("Rejects a change of the type")
+    void rejectsATypeChange() {
+      DataSet dataSet = dataSet(UUID.randomUUID());
+      DataSink sink = storage(dataSet, DataSinkType.POSTGIS);
+      when(dataSinkRepository.findByIdWithRelations(sink.getId())).thenReturn(Optional.of(sink));
+
+      assertThatThrownBy(() ->
+              service(true)
+                  .update(
+                      dataSet.getId(), sink.getId(), input(dataSet.getId(), DataSinkType.FROST)))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("cannot change");
+      verify(dataSinkDefinitions, never()).store(any(), any());
+    }
+
+    @Test
+    @DisplayName("Rejects a change of a storage that waits for deletion")
+    void rejectsAPendingStorage() {
+      DataSet dataSet = dataSet(UUID.randomUUID());
+      DataSink sink = storage(dataSet, DataSinkType.POSTGIS);
+      sink.markPendingUnprovision();
+      when(dataSinkRepository.findByIdWithRelations(sink.getId())).thenReturn(Optional.of(sink));
+
+      assertThatThrownBy(() ->
+              service(true)
+                  .update(
+                      dataSet.getId(), sink.getId(), input(dataSet.getId(), DataSinkType.POSTGIS)))
+          .isInstanceOf(ResourceInUseException.class);
+      verify(dataSinkTableService, never()).apply(any(), any());
+    }
+  }
+
+  private static DataSinkConfigurationInputDTO configurationWithTable(String name) {
+    DataSinkTableInputDTO table = new DataSinkTableInputDTO();
+    table.setName(name);
+    table.setElement(ELEMENT);
+    DataSinkConfigurationInputDTO configuration = new DataSinkConfigurationInputDTO();
+    configuration.getTables().add(table);
+    return configuration;
   }
 
   @Nested

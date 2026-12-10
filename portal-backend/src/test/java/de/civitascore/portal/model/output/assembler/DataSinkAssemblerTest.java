@@ -3,8 +3,6 @@ package de.civitascore.portal.model.output.assembler;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.mapper.DataSinkMapper;
@@ -24,10 +22,9 @@ import de.civitascore.portal.model.output.DataSinkTableOutputDTO;
 import de.civitascore.portal.model.output.summary.DataStructureVersionSummaryDTO;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.service.DataSinkDefinitions;
-import de.civitascore.portal.service.DataSinkDefinitions.EntityTypeDefinition;
-import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
 import de.civitascore.portal.service.GoverningVersionLookup;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -191,26 +188,25 @@ class DataSinkAssemblerTest {
       DataSink sink = storage(DataSinkType.POSTGIS);
       DataSinkTable roads = table(sink, "roads");
       DataSinkTable bridges = table(sink, "bridges");
-      when(dataSinkDefinitions.tablesOf(sink))
-          .thenReturn(
-              List.of(
-                  new TableDefinition("ROADS", ELEMENT), new TableDefinition("bridges", ELEMENT)));
+      when(dataSinkDefinitions.elementsById(sink))
+          .thenReturn(Map.of(roads.getId(), ELEMENT, bridges.getId(), ELEMENT));
       DataStructureVersionSummaryDTO summary = stubResolvedVersion(ELEMENT);
       when(layerRepository.existsByTableId(roads.getId())).thenReturn(true);
       when(layerRepository.existsByTableId(bridges.getId())).thenReturn(false);
 
-      DataSinkOutputDTO dto = assembler.enrichDto(new DataSinkOutputDTO(), sink);
+      List<DataSinkTableOutputDTO> tables =
+          assembler.enrichDto(new DataSinkOutputDTO(), sink).getConfiguration().getTables();
 
-      assertThat(dto.getTables())
+      assertThat(tables)
           .extracting(DataSinkTableOutputDTO::getName)
           .containsExactly("bridges", "roads");
-      assertThat(dto.getTables())
+      assertThat(tables)
           .allSatisfy(table -> {
             assertThat(table.getElement()).isEqualTo(ELEMENT);
             assertThat(table.getDataStructureVersion()).isSameAs(summary);
             assertThat(table.getStatus()).isEqualTo(DataSinkStatus.CONFIGURED);
           });
-      assertThat(dto.getTables())
+      assertThat(tables)
           .extracting(DataSinkTableOutputDTO::isInUseByLayer)
           .containsExactly(false, true);
     }
@@ -219,16 +215,16 @@ class DataSinkAssemblerTest {
     @DisplayName("Gives a provisioned table PROVISIONED and a pending one no element")
     void tableStatusAndPendingElement() {
       DataSink sink = storage(DataSinkType.POSTGIS);
-      table(sink, "roads").setProvisioned(true);
+      DataSinkTable roads = table(sink, "roads");
+      roads.setProvisioned(true);
       DataSinkTable old = table(sink, "old_roads");
       old.setProvisioned(true);
       old.markPendingUnprovision();
-      when(dataSinkDefinitions.tablesOf(sink))
-          .thenReturn(List.of(new TableDefinition("roads", ELEMENT)));
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of(roads.getId(), ELEMENT));
       stubResolvedVersion(ELEMENT);
 
       List<DataSinkTableOutputDTO> tables =
-          assembler.enrichDto(new DataSinkOutputDTO(), sink).getTables();
+          assembler.enrichDto(new DataSinkOutputDTO(), sink).getConfiguration().getTables();
 
       assertThat(tables)
           .extracting(DataSinkTableOutputDTO::getName)
@@ -243,15 +239,16 @@ class DataSinkAssemblerTest {
     @DisplayName("Gives an active table of a pending storage SCHEDULED_FOR_DELETION")
     void tableOfPendingStorage() {
       DataSink pending = storage(DataSinkType.POSTGIS);
+      table(pending, "roads").setProvisioned(true);
       pending.markPendingUnprovision();
-      DataSinkTable table = new DataSinkTable();
-      table.setId(UUID.randomUUID());
-      table.setDataSink(pending);
-      table.setName("roads");
 
-      DataSinkTableOutputDTO dto = assembler.toOutput(table);
+      List<DataSinkTableOutputDTO> tables =
+          assembler.enrichDto(new DataSinkOutputDTO(), pending).getConfiguration().getTables();
 
-      assertThat(dto.getStatus()).isEqualTo(DataSinkStatus.SCHEDULED_FOR_DELETION);
+      assertThat(tables)
+          .singleElement()
+          .extracting(DataSinkTableOutputDTO::getStatus)
+          .isEqualTo(DataSinkStatus.SCHEDULED_FOR_DELETION);
     }
 
     @Test
@@ -259,11 +256,15 @@ class DataSinkAssemblerTest {
     void unresolvedElement() {
       DataSink sink = storage(DataSinkType.POSTGIS);
       DataSinkTable table = table(sink, "roads");
-      when(dataSinkDefinitions.tablesOf(sink))
-          .thenReturn(List.of(new TableDefinition("roads", ELEMENT)));
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of(table.getId(), ELEMENT));
       when(governingVersions.governing(ELEMENT)).thenReturn(Optional.empty());
 
-      DataSinkTableOutputDTO dto = assembler.toOutput(table);
+      DataSinkTableOutputDTO dto =
+          assembler
+              .enrichDto(new DataSinkOutputDTO(), sink)
+              .getConfiguration()
+              .getTables()
+              .getFirst();
 
       assertThat(dto.getElement()).isEqualTo(ELEMENT);
       assertThat(dto.getDataStructureVersion()).isNull();
@@ -274,7 +275,8 @@ class DataSinkAssemblerTest {
     void noTables() {
       DataSink sink = storage(DataSinkType.FROST);
 
-      assertThat(assembler.enrichDto(new DataSinkOutputDTO(), sink).getTables()).isEmpty();
+      assertThat(assembler.enrichDto(new DataSinkOutputDTO(), sink).getConfiguration().getTables())
+          .isEmpty();
     }
   }
 
@@ -292,16 +294,13 @@ class DataSinkAssemblerTest {
       DataSinkEntityType weather = entityType(sink, "WeatherObserved");
       weather.setProvisioned(true);
       DataSinkEntityType station = entityType(sink, "Station");
-      when(dataSinkDefinitions.entityTypesOf(sink))
-          .thenReturn(
-              List.of(
-                  new EntityTypeDefinition("WeatherObserved", ELEMENT),
-                  new EntityTypeDefinition("Station", OTHER_ELEMENT)));
+      when(dataSinkDefinitions.elementsById(sink))
+          .thenReturn(Map.of(weather.getId(), ELEMENT, station.getId(), OTHER_ELEMENT));
       DataStructureVersionSummaryDTO summary = stubResolvedVersion(ELEMENT);
       when(governingVersions.governing(OTHER_ELEMENT)).thenReturn(Optional.empty());
 
       List<DataSinkEntityTypeOutputDTO> types =
-          assembler.enrichDto(new DataSinkOutputDTO(), sink).getEntityTypes();
+          assembler.enrichDto(new DataSinkOutputDTO(), sink).getConfiguration().getEntityTypes();
 
       assertThat(types)
           .extracting(DataSinkEntityTypeOutputDTO::getEntityType)
@@ -328,7 +327,7 @@ class DataSinkAssemblerTest {
       sink.markPendingUnprovision();
 
       List<DataSinkEntityTypeOutputDTO> types =
-          assembler.toEntityTypeOutput(sink, List.of(weather));
+          assembler.enrichDto(new DataSinkOutputDTO(), sink).getConfiguration().getEntityTypes();
 
       assertThat(types)
           .singleElement()
@@ -339,12 +338,16 @@ class DataSinkAssemblerTest {
     }
 
     @Test
-    @DisplayName("Gives a storage without entity types an empty list and reads no definition")
+    @DisplayName("Gives a storage without entity types an empty list")
     void noEntityTypes() {
       DataSink sink = storage(DataSinkType.NGSI_LD);
 
-      assertThat(assembler.enrichDto(new DataSinkOutputDTO(), sink).getEntityTypes()).isEmpty();
-      verify(dataSinkDefinitions, never()).entityTypesOf(any());
+      assertThat(
+              assembler
+                  .enrichDto(new DataSinkOutputDTO(), sink)
+                  .getConfiguration()
+                  .getEntityTypes())
+          .isEmpty();
     }
   }
 }

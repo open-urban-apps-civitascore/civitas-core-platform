@@ -100,7 +100,7 @@ class ReferenceExtractionTest {
         var rows = ReferenceExtraction.pipelineRefs(json("""
             {"nodes":[
                {"id":"n1","kind":"sink","sinkRef":"urn:core:p:o:datasink:c:05e5b74a-63d2-8f1b-9e3b-4797757bddd1:latest",
-                "element":"urn:core:p:o:element:c:06c8e6a6-80c1-8baa-bba8-f7b474f34b8b:1.0.0","entityType":"Tree"}
+                "element":"urn:core:p:o:element:c:06c8e6a6-80c1-8baa-bba8-f7b474f34b8b:1.0.0","port":"Things"}
             ]}"""));
         assertThat(rows).containsExactly(
             new ReferenceRow("urn:core:p:o:datasink:c:05e5b74a-63d2-8f1b-9e3b-4797757bddd1:latest",

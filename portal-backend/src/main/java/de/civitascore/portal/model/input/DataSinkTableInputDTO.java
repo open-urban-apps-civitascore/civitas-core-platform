@@ -4,13 +4,17 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.util.UUID;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
-/** Input DTO for creating and updating a table of a Geospatial Data storage. */
+/** A table of a Geospatial Data storage in the storage's configuration. */
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class DataSinkTableInputDTO extends BaseInputDTO {
+
+  @Schema(description = "Id of an existing table; absent for a new table")
+  private UUID id;
 
   // ASCII-only, so the case-insensitive uniqueness check matches PostgreSQL's case folding.
   // PostgreSQL truncates a longer name, so the size limit rejects it here.

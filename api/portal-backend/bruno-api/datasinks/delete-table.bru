@@ -1,29 +1,38 @@
 meta {
-  name: Delete the table
+  name: Remove the table
   type: http
   seq: 8
 }
 
-delete {
-  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId/tables/:tableId
-  body: none
+put {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId
+  body: json
   auth: inherit
 }
 
 params:path {
   dataSetId: {{dataSetId}}
   dataSinkId: {{postgisDataSinkId}}
-  tableId: {{tableId}}
+}
+
+body:json {
+  {
+    "dataSinkType": "POSTGIS",
+    "configuration": {
+      "tables": []
+    }
+  }
 }
 
 tests {
-  test("Table deleted", function() {
-    expect(res.getStatus()).to.equal(204);
+  test("Table removed", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.body.configuration.tables.map(t => t.id)).to.not.include(bru.getVar('tableId'));
   });
 }
 
 docs {
-  A table that a sink node selects answers `409 RESOURCE_IN_USE` and nothing changes. Otherwise its Layers are deleted. A table that was never provisioned is deleted at once; a provisioned table is scheduled for deletion and keeps its data until the next release drops it.
+  A table the list leaves out is removed. A table that a sink node selects answers `409 RESOURCE_IN_USE` and nothing changes. Otherwise its Layers are deleted. A table that was never provisioned is deleted at once; a provisioned table is scheduled for deletion, stays listed with `status: SCHEDULED_FOR_DELETION` and keeps its data until the next release drops it.
 
-  **Expected Response:** 204 No Content.
+  **Expected Response:** 200 OK.
 }

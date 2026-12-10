@@ -146,6 +146,11 @@
       ],
       "additionalProperties": false,
       "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Identifier of the table, unique within the storage and kept across renames. Model Forge assigns it to a table that has none."
+        },
         "name": {
           "type": "string",
           "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$",
@@ -170,6 +175,11 @@
       ],
       "additionalProperties": false,
       "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Identifier of the entity type, unique within the storage. Model Forge assigns it to an entity type that has none."
+        },
         "entityType": {
           "type": "string",
           "pattern": "^[A-Za-z][A-Za-z0-9_]{0,62}$",

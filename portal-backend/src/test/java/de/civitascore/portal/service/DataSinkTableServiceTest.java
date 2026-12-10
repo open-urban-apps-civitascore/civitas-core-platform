@@ -10,7 +10,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import de.civitascore.portal.mapper.DataSinkTableMapper;
 import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
@@ -19,16 +18,15 @@ import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.input.DataSinkTableInputDTO;
-import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataSinkTableRepository;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
 import de.civitascore.portal.service.SinkNodes.SinkNode;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
-import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,8 +34,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -52,11 +48,8 @@ class DataSinkTableServiceTest {
   private static final String OTHER_ELEMENT =
       "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:1.1.0";
 
-  @Mock private DataSinkRepository dataSinkRepository;
   @Mock private DataSinkTableRepository dataSinkTableRepository;
-  @Mock private DataSinkTableMapper dataSinkTableMapper;
   @Mock private LayerRepository layerRepository;
-  @Mock private DataSetMutationGuard dataSetMutationGuard;
   @Mock private DataSinkDefinitions dataSinkDefinitions;
   @Mock private DataStructureReferences dataStructureReferences;
   @Mock private SinkNodes sinkNodes;
@@ -71,20 +64,16 @@ class DataSinkTableServiceTest {
     dataSet = new DataSet();
     dataSet.setId(UUID.randomUUID());
     dataSet.setName("ds");
-    sink = storage(DataSinkType.POSTGIS);
+    sink = new DataSink();
+    sink.setId(UUID.randomUUID());
+    sink.setDataSet(dataSet);
+    sink.setDataSinkType(DataSinkType.POSTGIS);
+    sink.setConfigurationLogicalUrn(SINK_URN);
+    sink.setConfigurationUrn(SINK_URN + ":1.0.0");
   }
 
-  private DataSink storage(DataSinkType type) {
-    DataSink storage = new DataSink();
-    storage.setId(UUID.randomUUID());
-    storage.setDataSet(dataSet);
-    storage.setDataSinkType(type);
-    storage.setConfigurationLogicalUrn(SINK_URN);
-    storage.setConfigurationUrn(SINK_URN + ":1.0.0");
-    return storage;
-  }
-
-  private DataSinkTable table(String name) {
+  /** A table of the storage whose definition entry names the given element. */
+  private DataSinkTable table(String name, String element) {
     DataSinkTable table = new DataSinkTable();
     table.setId(UUID.randomUUID());
     table.setDataSet(dataSet);
@@ -94,30 +83,16 @@ class DataSinkTableServiceTest {
     return table;
   }
 
-  private static DataSinkTableInputDTO input(String name, String element) {
-    DataSinkTableInputDTO input = new DataSinkTableInputDTO();
-    input.setName(name);
-    input.setElement(element);
-    return input;
+  private void stubElements(Map<UUID, String> elements) {
+    when(dataSinkDefinitions.elementsById(sink)).thenReturn(elements);
   }
 
-  private void stubStorage() {
-    when(dataSinkRepository.findByIdWithRelations(sink.getId())).thenReturn(Optional.of(sink));
-  }
-
-  private void stubTable(DataSinkTable table) {
-    stubStorage();
-    when(dataSinkTableRepository.findById(table.getId())).thenReturn(Optional.of(table));
-  }
-
-  /** Links a Pipeline whose graph has a sink node of the storage selecting the given table. */
-  private Pipeline pipelineSelecting(String tableName) {
-    Pipeline pipeline = new Pipeline();
-    pipeline.setId(UUID.randomUUID());
-    sink.getPipelines().add(pipeline);
-    when(sinkNodes.of(pipeline))
-        .thenReturn(List.of(new SinkNode("n1", SINK_URN + ":latest", tableName, null, null, null)));
-    return pipeline;
+  private static DataSinkTableInputDTO entry(UUID id, String name, String element) {
+    DataSinkTableInputDTO entry = new DataSinkTableInputDTO();
+    entry.setId(id);
+    entry.setName(name);
+    entry.setElement(element);
+    return entry;
   }
 
   private void stubNameFree(String name) {
@@ -125,387 +100,311 @@ class DataSinkTableServiceTest {
         .thenReturn(Optional.empty());
   }
 
+  private void stubSaveGivesId() {
+    when(dataSinkTableRepository.save(any()))
+        .thenAnswer(inv -> {
+          DataSinkTable saved = inv.getArgument(0);
+          saved.setId(UUID.randomUUID());
+          return saved;
+        });
+  }
+
+  /** Links a Pipeline whose graph has a sink node of the storage selecting the given table. */
+  private void pipelineSelecting(DataSinkTable table) {
+    Pipeline pipeline = new Pipeline();
+    pipeline.setId(UUID.randomUUID());
+    sink.getPipelines().add(pipeline);
+    when(sinkNodes.of(pipeline))
+        .thenReturn(
+            List.of(
+                new SinkNode(
+                    "n1", SINK_URN + ":latest", table.getId().toString(), null, null, null)));
+  }
+
   @Nested
-  @DisplayName("create()")
-  class Create {
+  @DisplayName("a new entry")
+  class NewEntry {
 
     @Test
-    @DisplayName("Saves the row and adds the table to the storage definition")
-    void createsTable() {
-      stubStorage();
+    @DisplayName("Saves the row and names its id in the definition")
+    void addsTheTable() {
+      stubElements(Map.of());
       stubNameFree("roads");
-      when(dataSinkTableMapper.toEntity(any())).thenAnswer(inv -> new DataSinkTable());
-      when(dataSinkTableRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-      when(dataSinkDefinitions.tablesOf(sink))
-          .thenReturn(List.of(new TableDefinition("bridges", ELEMENT)));
+      stubSaveGivesId();
 
-      DataSinkTable created =
-          service.create(dataSet.getId(), sink.getId(), input("roads", ELEMENT));
+      List<TableDefinition> definition =
+          service.apply(sink, List.of(entry(null, "roads", ELEMENT)));
 
-      assertThat(created.getDataSink()).isSameAs(sink);
-      assertThat(created.getDataSet()).isSameAs(dataSet);
-      assertThat(sink.getTables()).contains(created);
+      DataSinkTable saved = sink.getTables().iterator().next();
+      assertThat(saved.getName()).isEqualTo("roads");
+      assertThat(saved.getDataSet()).isSameAs(dataSet);
+      assertThat(definition).containsExactly(new TableDefinition(saved.getId(), "roads", ELEMENT));
       verify(dataStructureReferences).requireUsable(ELEMENT, "DataSinkTable", "element");
-      verify(dataSinkDefinitions)
-          .store(
-              sink,
-              List.of(
-                  new TableDefinition("bridges", ELEMENT), new TableDefinition("roads", ELEMENT)));
-    }
-
-    @ParameterizedTest
-    @EnumSource(
-        value = DataSinkType.class,
-        names = {"FROST", "NGSI_LD"})
-    @DisplayName("Rejects a table in a storage that is not POSTGIS")
-    void rejectsNonPostgisStorage(DataSinkType type) {
-      sink = storage(type);
-      stubStorage();
-
-      assertThatThrownBy(
-              () -> service.create(dataSet.getId(), sink.getId(), input("roads", ELEMENT)))
-          .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("Only a POSTGIS Data storage has tables");
-      verify(dataSinkTableRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("Rejects a table in a storage scheduled for deletion")
-    void rejectsPendingStorage() {
-      sink.markPendingUnprovision();
-      stubStorage();
-
-      assertThatThrownBy(
-              () -> service.create(dataSet.getId(), sink.getId(), input("roads", ELEMENT)))
-          .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("scheduled for deletion");
-      verify(dataSinkTableRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("Does not find a storage of another dataset")
-    void rejectsStorageOfOtherDataSet() {
-      stubStorage();
-
-      assertThatThrownBy(
-              () -> service.create(UUID.randomUUID(), sink.getId(), input("roads", ELEMENT)))
-          .isInstanceOf(ResourceNotFoundException.class);
     }
 
     @Test
     @DisplayName("Rejects a name another table of the dataset has, ignoring case")
-    void rejectsDuplicateName() {
-      stubStorage();
-      DataSinkTable existing = table("roads");
-      when(dataSinkTableRepository.findByDataSetIdAndNameIgnoreCase(dataSet.getId(), "ROADS"))
-          .thenReturn(Optional.of(existing));
+    void rejectsATakenName() {
+      stubElements(Map.of());
+      DataSinkTable other = new DataSinkTable();
+      other.setId(UUID.randomUUID());
+      other.setName("Roads");
+      when(dataSinkTableRepository.findByDataSetIdAndNameIgnoreCase(dataSet.getId(), "roads"))
+          .thenReturn(Optional.of(other));
 
-      assertThatThrownBy(
-              () -> service.create(dataSet.getId(), sink.getId(), input("ROADS", ELEMENT)))
+      assertThatThrownBy(() -> service.apply(sink, List.of(entry(null, "roads", ELEMENT))))
           .isInstanceOf(UniqueConstraintViolationException.class)
-          .hasMessageContaining("This dataset already has a table 'ROADS'");
+          .hasMessage("This dataset already has a table 'roads'");
       verify(dataSinkTableRepository, never()).save(any());
     }
 
     @Test
     @DisplayName("Rejects the name of a table that waits for deletion")
-    void rejectsNameOfPendingTable() {
-      stubStorage();
-      DataSinkTable pending = table("roads");
+    void rejectsTheNameOfAPendingTable() {
+      stubElements(Map.of());
+      DataSinkTable pending = new DataSinkTable();
+      pending.setId(UUID.randomUUID());
+      pending.setName("roads");
+      pending.setProvisioned(true);
       pending.markPendingUnprovision();
-      assertThat(pending.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
       when(dataSinkTableRepository.findByDataSetIdAndNameIgnoreCase(dataSet.getId(), "roads"))
           .thenReturn(Optional.of(pending));
 
-      assertThatThrownBy(
-              () -> service.create(dataSet.getId(), sink.getId(), input("roads", ELEMENT)))
+      assertThatThrownBy(() -> service.apply(sink, List.of(entry(null, "roads", ELEMENT))))
           .isInstanceOf(UniqueConstraintViolationException.class)
-          .hasMessageContaining("is scheduled for deletion")
-          .hasMessageContaining("release the dataset first");
+          .hasMessageContaining("is scheduled for deletion");
+      assertThat(pending.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
     }
 
     @Test
     @DisplayName("Rejects an element that is not usable")
-    void rejectsUnusableElement() {
-      stubStorage();
+    void rejectsAnUnusableElement() {
+      stubElements(Map.of());
       stubNameFree("roads");
       doThrow(new InvalidInputException("DataSinkTable", "element", "not available"))
           .when(dataStructureReferences)
           .requireUsable(ELEMENT, "DataSinkTable", "element");
 
-      assertThatThrownBy(
-              () -> service.create(dataSet.getId(), sink.getId(), input("roads", ELEMENT)))
+      assertThatThrownBy(() -> service.apply(sink, List.of(entry(null, "roads", ELEMENT))))
           .isInstanceOf(InvalidInputException.class);
       verify(dataSinkTableRepository, never()).save(any());
-      verify(dataSinkDefinitions, never()).store(any(), any());
+    }
+
+    @Test
+    @DisplayName("Rejects two entries with one name, ignoring case")
+    void rejectsTwoEntriesWithOneName() {
+      stubElements(Map.of());
+      stubNameFree("roads");
+      stubSaveGivesId();
+
+      assertThatThrownBy(() ->
+              service.apply(
+                  sink, List.of(entry(null, "roads", ELEMENT), entry(null, "ROADS", ELEMENT))))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("Two tables of the list are named 'ROADS'");
     }
   }
 
   @Nested
-  @DisplayName("update()")
-  class Update {
+  @DisplayName("an entry with an id")
+  class ExistingEntry {
 
     @Test
-    @DisplayName("Writes nothing when name and element are unchanged")
-    void unchangedWritesNothing() {
-      DataSinkTable table = table("roads");
-      table.setProvisioned(true);
-      stubTable(table);
-      when(dataSinkDefinitions.elementOf(sink, "roads")).thenReturn(Optional.of(ELEMENT));
+    @DisplayName("Keeps an unchanged table without any check")
+    void keepsAnUnchangedTable() {
+      DataSinkTable roads = table("roads", ELEMENT);
+      roads.setProvisioned(true);
+      stubElements(Map.of(roads.getId(), ELEMENT));
 
-      DataSinkTable result =
-          service.update(dataSet.getId(), sink.getId(), table.getId(), input("roads", ELEMENT));
+      List<TableDefinition> definition =
+          service.apply(sink, List.of(entry(roads.getId(), "roads", ELEMENT)));
 
-      assertThat(result).isSameAs(table);
-      verify(dataSinkTableRepository, never()).save(any());
-      verify(dataSinkDefinitions, never()).store(any(), any());
-    }
-
-    @Test
-    @DisplayName("Rejects a rename of a provisioned table")
-    void rejectsRenameOfProvisionedTable() {
-      DataSinkTable table = table("roads");
-      table.setProvisioned(true);
-      stubTable(table);
-      when(dataSinkDefinitions.elementOf(sink, "roads")).thenReturn(Optional.of(ELEMENT));
-
-      assertThatThrownBy(() ->
-              service.update(
-                  dataSet.getId(), sink.getId(), table.getId(), input("streets", ELEMENT)))
-          .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("The table is provisioned");
-      assertThat(table.getName()).isEqualTo("roads");
-      verify(dataSinkTableRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("Rejects an element change of a provisioned table")
-    void rejectsElementChangeOfProvisionedTable() {
-      DataSinkTable table = table("roads");
-      table.setProvisioned(true);
-      stubTable(table);
-      when(dataSinkDefinitions.elementOf(sink, "roads")).thenReturn(Optional.of(ELEMENT));
-
-      assertThatThrownBy(() ->
-              service.update(
-                  dataSet.getId(), sink.getId(), table.getId(), input("roads", OTHER_ELEMENT)))
-          .isInstanceOf(ResourceInUseException.class);
-      verify(dataSinkDefinitions, never()).store(any(), any());
-    }
-
-    @Test
-    @DisplayName("Rejects a rename while a sink node selects the table")
-    void rejectsRenameOfSelectedTable() {
-      DataSinkTable table = table("roads");
-      stubTable(table);
-      stubNameFree("streets");
-      when(dataSinkDefinitions.elementOf(sink, "roads")).thenReturn(Optional.of(ELEMENT));
-      pipelineSelecting("ROADS");
-
-      assertThatThrownBy(() ->
-              service.update(
-                  dataSet.getId(), sink.getId(), table.getId(), input("streets", ELEMENT)))
-          .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("Cannot rename table roads: a sink node selects it");
-      assertThat(table.getName()).isEqualTo("roads");
-      verify(dataSinkTableRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("Renames a table and its definition entry when only other tables are selected")
-    void renamesTable() {
-      DataSinkTable table = table("roads");
-      stubTable(table);
-      stubNameFree("streets");
-      when(dataSinkDefinitions.elementOf(sink, "roads")).thenReturn(Optional.of(ELEMENT));
-      when(dataSinkDefinitions.tablesOf(sink))
-          .thenReturn(
-              List.of(
-                  new TableDefinition("roads", ELEMENT), new TableDefinition("bridges", ELEMENT)));
-      when(dataSinkTableRepository.save(table)).thenReturn(table);
-      pipelineSelecting("bridges");
-
-      service.update(dataSet.getId(), sink.getId(), table.getId(), input("streets", ELEMENT));
-
-      assertThat(table.getName()).isEqualTo("streets");
-      verify(dataSinkDefinitions)
-          .store(
-              sink,
-              List.of(
-                  new TableDefinition("streets", ELEMENT),
-                  new TableDefinition("bridges", ELEMENT)));
-    }
-
-    @Test
-    @DisplayName("Gives a table without Data structure version its first one")
-    void addsTheMissingElementOfATable() {
-      DataSinkTable table = table("roads");
-      stubTable(table);
-      when(dataSinkDefinitions.elementOf(sink, "roads")).thenReturn(Optional.empty());
-      when(dataSinkDefinitions.tablesOf(sink))
-          .thenReturn(List.of(new TableDefinition("bridges", ELEMENT)));
-      when(dataSinkTableRepository.save(table)).thenReturn(table);
-
-      service.update(dataSet.getId(), sink.getId(), table.getId(), input("roads", OTHER_ELEMENT));
-
-      verify(dataSinkDefinitions)
-          .store(
-              sink,
-              List.of(
-                  new TableDefinition("bridges", ELEMENT),
-                  new TableDefinition("roads", OTHER_ELEMENT)));
-    }
-
-    @Test
-    @DisplayName("Changes the element of an unprovisioned table after checking it")
-    void changesElement() {
-      DataSinkTable table = table("roads");
-      stubTable(table);
-      when(dataSinkDefinitions.elementOf(sink, "roads")).thenReturn(Optional.of(ELEMENT));
-      when(dataSinkDefinitions.tablesOf(sink))
-          .thenReturn(List.of(new TableDefinition("roads", ELEMENT)));
-      when(dataSinkTableRepository.save(table)).thenReturn(table);
-
-      service.update(dataSet.getId(), sink.getId(), table.getId(), input("roads", OTHER_ELEMENT));
-
-      verify(dataStructureReferences).requireUsable(OTHER_ELEMENT, "DataSinkTable", "element");
-      verify(dataSinkDefinitions).store(sink, List.of(new TableDefinition("roads", OTHER_ELEMENT)));
+      assertThat(definition).containsExactly(new TableDefinition(roads.getId(), "roads", ELEMENT));
+      verifyNoInteractions(dataStructureReferences);
       verify(dataSinkTableRepository, never()).findByDataSetIdAndNameIgnoreCase(any(), anyString());
     }
 
     @Test
-    @DisplayName("Rejects a rename onto the name of another table of the dataset")
-    void rejectsRenameOntoOtherTable() {
-      DataSinkTable table = table("roads");
-      DataSinkTable other = table("bridges");
-      stubTable(table);
-      when(dataSinkDefinitions.elementOf(sink, "roads")).thenReturn(Optional.of(ELEMENT));
-      when(dataSinkTableRepository.findByDataSetIdAndNameIgnoreCase(dataSet.getId(), "Bridges"))
-          .thenReturn(Optional.of(other));
+    @DisplayName("Renames an unprovisioned table and changes its element after checking both")
+    void renamesAndChangesAnUnprovisionedTable() {
+      DataSinkTable roads = table("roads", ELEMENT);
+      stubElements(Map.of(roads.getId(), ELEMENT));
+      stubNameFree("streets");
 
-      assertThatThrownBy(() ->
-              service.update(
-                  dataSet.getId(), sink.getId(), table.getId(), input("Bridges", ELEMENT)))
-          .isInstanceOf(UniqueConstraintViolationException.class);
+      List<TableDefinition> definition =
+          service.apply(sink, List.of(entry(roads.getId(), "streets", OTHER_ELEMENT)));
+
+      assertThat(roads.getName()).isEqualTo("streets");
+      assertThat(definition)
+          .containsExactly(new TableDefinition(roads.getId(), "streets", OTHER_ELEMENT));
+      verify(dataStructureReferences).requireUsable(OTHER_ELEMENT, "DataSinkTable", "element");
     }
 
     @Test
-    @DisplayName("Rejects a change of a table that waits for deletion")
-    void rejectsPendingTable() {
-      DataSinkTable table = table("roads");
-      table.markPendingUnprovision();
-      stubTable(table);
+    @DisplayName("Renames a table that a sink node selects, which names it by id")
+    void renamesASelectedTable() {
+      DataSinkTable roads = table("roads", ELEMENT);
+      stubElements(Map.of(roads.getId(), ELEMENT));
+      stubNameFree("streets");
+
+      service.apply(sink, List.of(entry(roads.getId(), "streets", ELEMENT)));
+
+      assertThat(roads.getName()).isEqualTo("streets");
+      verifyNoInteractions(sinkNodes);
+    }
+
+    @Test
+    @DisplayName("Gives a table without Data structure version its first one")
+    void givesATableItsFirstElement() {
+      DataSinkTable roads = table("roads", null);
+      stubElements(Map.of());
+
+      List<TableDefinition> definition =
+          service.apply(sink, List.of(entry(roads.getId(), "roads", ELEMENT)));
+
+      assertThat(definition).containsExactly(new TableDefinition(roads.getId(), "roads", ELEMENT));
+      verify(dataStructureReferences).requireUsable(ELEMENT, "DataSinkTable", "element");
+    }
+
+    @Test
+    @DisplayName("Rejects a rename or an element change of a provisioned table")
+    void rejectsAChangeOfAProvisionedTable() {
+      DataSinkTable roads = table("roads", ELEMENT);
+      roads.setProvisioned(true);
+      stubElements(Map.of(roads.getId(), ELEMENT));
+
+      assertThatThrownBy(
+              () -> service.apply(sink, List.of(entry(roads.getId(), "streets", ELEMENT))))
+          .isInstanceOf(ResourceInUseException.class)
+          .hasMessageContaining("The table is provisioned");
+      assertThatThrownBy(
+              () -> service.apply(sink, List.of(entry(roads.getId(), "roads", OTHER_ELEMENT))))
+          .isInstanceOf(ResourceInUseException.class);
+      assertThat(roads.getName()).isEqualTo("roads");
+    }
+
+    @Test
+    @DisplayName("Rejects a rename onto the name of another table of the dataset")
+    void rejectsARenameOntoATakenName() {
+      DataSinkTable roads = table("roads", ELEMENT);
+      stubElements(Map.of(roads.getId(), ELEMENT));
+      DataSinkTable other = new DataSinkTable();
+      other.setId(UUID.randomUUID());
+      other.setName("streets");
+      when(dataSinkTableRepository.findByDataSetIdAndNameIgnoreCase(dataSet.getId(), "streets"))
+          .thenReturn(Optional.of(other));
+
+      assertThatThrownBy(
+              () -> service.apply(sink, List.of(entry(roads.getId(), "streets", ELEMENT))))
+          .isInstanceOf(UniqueConstraintViolationException.class);
+      assertThat(roads.getName()).isEqualTo("roads");
+    }
+
+    @Test
+    @DisplayName("Rejects an id that is not a table of the storage")
+    void rejectsAnUnknownId() {
+      stubElements(Map.of());
+      UUID unknown = UUID.randomUUID();
+
+      assertThatThrownBy(() -> service.apply(sink, List.of(entry(unknown, "roads", ELEMENT))))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("is not a table of the Data storage");
+    }
+
+    @Test
+    @DisplayName("Rejects two entries with one id")
+    void rejectsTwoEntriesWithOneId() {
+      DataSinkTable roads = table("roads", ELEMENT);
+      stubElements(Map.of(roads.getId(), ELEMENT));
 
       assertThatThrownBy(() ->
-              service.update(
-                  dataSet.getId(), sink.getId(), table.getId(), input("streets", ELEMENT)))
+              service.apply(
+                  sink,
+                  List.of(
+                      entry(roads.getId(), "roads", ELEMENT),
+                      entry(roads.getId(), "streets", ELEMENT))))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("Two entries of the list name table");
+    }
+
+    @Test
+    @DisplayName("Rejects an entry for a table that waits for deletion")
+    void rejectsAPendingTable() {
+      DataSinkTable roads = table("roads", ELEMENT);
+      roads.setProvisioned(true);
+      roads.markPendingUnprovision();
+      stubElements(Map.of());
+
+      assertThatThrownBy(() -> service.apply(sink, List.of(entry(roads.getId(), "roads", ELEMENT))))
           .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("The table is scheduled for deletion");
+          .hasMessageContaining("scheduled for deletion");
     }
   }
 
   @Nested
-  @DisplayName("delete()")
-  class Delete {
+  @DisplayName("a table the list leaves out")
+  class RemovedTable {
 
     @Test
-    @DisplayName("Rejects the delete while a sink node selects the table")
-    void rejectsSelectedTable() {
-      DataSinkTable table = table("roads");
-      stubTable(table);
-      Pipeline pipeline = pipelineSelecting("roads");
+    @DisplayName("Deletes an unprovisioned table with its Layers at once")
+    void deletesAnUnprovisionedTable() {
+      DataSinkTable roads = table("roads", ELEMENT);
+      Layer layer = new Layer();
+      layer.setDataSet(dataSet);
+      layer.setTable(roads);
+      roads.getLayers().add(layer);
+      dataSet.getLayers().add(layer);
+      stubElements(Map.of(roads.getId(), ELEMENT));
 
-      assertThatThrownBy(() -> service.delete(dataSet.getId(), sink.getId(), table.getId()))
-          .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("Cannot delete table roads")
-          .extracting("blockedBy")
-          .isEqualTo(List.of(pipeline.getId().toString()));
-      assertThat(sink.getTables()).contains(table);
-      assertThat(sink.getPipelines()).contains(pipeline);
-      verify(dataSinkTableRepository, never()).delete(any(DataSinkTable.class));
-      verifyNoInteractions(layerRepository);
-    }
+      List<TableDefinition> definition = service.apply(sink, List.of());
 
-    @Test
-    @DisplayName("Deletes an unprovisioned table and removes its definition entry")
-    void deletesUnprovisionedTable() {
-      DataSinkTable table = table("roads");
-      stubTable(table);
-      when(dataSinkDefinitions.tablesOf(sink))
-          .thenReturn(
-              List.of(
-                  new TableDefinition("Roads", ELEMENT), new TableDefinition("bridges", ELEMENT)));
-
-      service.delete(dataSet.getId(), sink.getId(), table.getId());
-
-      verify(dataSinkTableRepository).delete(table);
-      assertThat(sink.getTables()).doesNotContain(table);
-      verify(dataSinkDefinitions).store(sink, List.of(new TableDefinition("bridges", ELEMENT)));
+      assertThat(definition).isEmpty();
+      assertThat(sink.getTables()).isEmpty();
+      assertThat(dataSet.getLayers()).isEmpty();
+      verify(layerRepository).delete(layer);
+      verify(dataSinkTableRepository).delete(roads);
     }
 
     @Test
     @DisplayName("Keeps a provisioned table as pending until the next release")
-    void marksProvisionedTablePending() {
-      DataSinkTable table = table("roads");
-      table.setProvisioned(true);
-      stubTable(table);
-      when(dataSinkDefinitions.tablesOf(sink))
-          .thenReturn(List.of(new TableDefinition("roads", ELEMENT)));
+    void schedulesAProvisionedTable() {
+      DataSinkTable roads = table("roads", ELEMENT);
+      roads.setProvisioned(true);
+      stubElements(Map.of(roads.getId(), ELEMENT));
 
-      service.delete(dataSet.getId(), sink.getId(), table.getId());
+      service.apply(sink, List.of());
 
-      assertThat(table.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
-      assertThat(sink.getTables()).contains(table);
-      verify(dataSinkTableRepository).save(table);
+      assertThat(roads.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
+      assertThat(sink.getTables()).containsExactly(roads);
       verify(dataSinkTableRepository, never()).delete(any(DataSinkTable.class));
-      verify(dataSinkDefinitions).store(sink, List.of());
     }
 
     @Test
-    @DisplayName("Deletes the Layers of the table")
-    void deletesLayers() {
-      DataSinkTable table = table("roads");
-      Layer layer = new Layer();
-      layer.setId(UUID.randomUUID());
-      layer.setDataSet(dataSet);
-      layer.setTable(table);
-      table.getLayers().add(layer);
-      dataSet.getLayers().add(layer);
-      stubTable(table);
-      when(dataSinkDefinitions.tablesOf(sink)).thenReturn(List.of());
+    @DisplayName("Rejects the removal of a table that a sink node selects")
+    void rejectsTheRemovalOfASelectedTable() {
+      DataSinkTable roads = table("roads", ELEMENT);
+      stubElements(Map.of(roads.getId(), ELEMENT));
+      pipelineSelecting(roads);
 
-      service.delete(dataSet.getId(), sink.getId(), table.getId());
-
-      verify(layerRepository).delete(layer);
-      assertThat(table.getLayers()).isEmpty();
-      assertThat(dataSet.getLayers()).isEmpty();
-    }
-
-    @Test
-    @DisplayName("Rejects the delete of a table that waits for deletion")
-    void rejectsPendingTable() {
-      DataSinkTable table = table("roads");
-      table.setProvisioned(true);
-      table.markPendingUnprovision();
-      stubTable(table);
-
-      assertThatThrownBy(() -> service.delete(dataSet.getId(), sink.getId(), table.getId()))
+      assertThatThrownBy(() -> service.apply(sink, List.of()))
           .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("The table is scheduled for deletion");
-      verify(dataSinkTableRepository, never()).save(any());
-      verify(dataSinkDefinitions, never()).store(any(), any());
+          .hasMessageContaining("Cannot remove table roads: a sink node selects it");
+      assertThat(sink.getTables()).containsExactly(roads);
+      verify(dataSinkTableRepository, never()).delete(any(DataSinkTable.class));
     }
 
     @Test
-    @DisplayName("Does not find a table of another storage")
-    void rejectsTableOfOtherStorage() {
-      DataSinkTable table = table("roads");
-      table.setDataSink(storage(DataSinkType.POSTGIS));
-      stubTable(table);
+    @DisplayName("Leaves a table that already waits for deletion alone")
+    void leavesAPendingTableAlone() {
+      DataSinkTable old = table("old_roads", null);
+      old.setProvisioned(true);
+      old.markPendingUnprovision();
+      stubElements(Map.of());
 
-      assertThatThrownBy(() -> service.delete(dataSet.getId(), sink.getId(), table.getId()))
-          .isInstanceOf(ResourceNotFoundException.class);
-      verify(dataSinkTableRepository, never()).delete(any(DataSinkTable.class));
+      service.apply(sink, List.of());
+
+      assertThat(sink.getTables()).containsExactly(old);
+      verifyNoInteractions(sinkNodes);
     }
   }
 }

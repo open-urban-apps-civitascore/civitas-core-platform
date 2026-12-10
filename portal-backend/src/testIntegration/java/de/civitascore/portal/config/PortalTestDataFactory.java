@@ -473,8 +473,8 @@ public class PortalTestDataFactory {
   // ---------------------------------------------------------------------------
 
   /**
-   * Adds a table to a POSTGIS storage: the row, and the entry in the storage definition in the
-   * registry that names its Data structure version.
+   * Adds a table to a POSTGIS storage: the row, and the entry with the row's id in the storage
+   * definition in the registry that names its Data structure version.
    */
   public DataSinkTable table(DataSink sink, String name, String element) {
     DataSinkTable table = new DataSinkTable();
@@ -495,7 +495,7 @@ public class PortalTestDataFactory {
               ((List<?>) existing)
                   .forEach(entry -> tables.add(Map.copyOf((Map<String, Object>) entry))));
     }
-    tables.add(Map.of("name", name, "element", element));
+    tables.add(Map.of("id", saved.getId().toString(), "name", name, "element", element));
     attachSinkConfiguration(sink, Map.of("tables", tables));
     return saved;
   }
@@ -527,7 +527,8 @@ public class PortalTestDataFactory {
               ((List<?>) existing)
                   .forEach(entry -> entityTypes.add(Map.copyOf((Map<String, Object>) entry))));
     }
-    entityTypes.add(Map.of("entityType", entityType, "element", element));
+    entityTypes.add(
+        Map.of("id", saved.getId().toString(), "entityType", entityType, "element", element));
     attachSinkConfiguration(sink, Map.of("entityTypes", entityTypes));
     return saved;
   }

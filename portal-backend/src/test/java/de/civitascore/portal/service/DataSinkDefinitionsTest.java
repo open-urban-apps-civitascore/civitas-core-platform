@@ -77,7 +77,8 @@ class DataSinkDefinitionsTest {
 
       assertThat(dataSinkDefinitions.tablesOf(sink))
           .containsExactly(
-              new TableDefinition("roads", ELEMENT), new TableDefinition("bridges", ELEMENT));
+              new TableDefinition(null, "roads", ELEMENT),
+              new TableDefinition(null, "bridges", ELEMENT));
     }
 
     @Test
@@ -97,7 +98,7 @@ class DataSinkDefinitionsTest {
                       Map.of("name", "bridges", "element", ELEMENT))));
 
       assertThat(dataSinkDefinitions.tablesOf(sink))
-          .containsExactly(new TableDefinition("bridges", ELEMENT));
+          .containsExactly(new TableDefinition(null, "bridges", ELEMENT));
     }
 
     @Test
@@ -174,8 +175,8 @@ class DataSinkDefinitionsTest {
 
       assertThat(dataSinkDefinitions.entityTypesOf(sink))
           .containsExactly(
-              new EntityTypeDefinition("WeatherObserved", ELEMENT),
-              new EntityTypeDefinition("Station", ELEMENT));
+              new EntityTypeDefinition(null, "WeatherObserved", ELEMENT),
+              new EntityTypeDefinition(null, "Station", ELEMENT));
     }
 
     @Test
@@ -194,7 +195,7 @@ class DataSinkDefinitionsTest {
                       Map.of("entityType", "WeatherObserved", "element", ELEMENT))));
 
       assertThat(dataSinkDefinitions.entityTypesOf(sink))
-          .containsExactly(new EntityTypeDefinition("WeatherObserved", ELEMENT));
+          .containsExactly(new EntityTypeDefinition(null, "WeatherObserved", ELEMENT));
     }
 
     @Test
@@ -229,7 +230,7 @@ class DataSinkDefinitionsTest {
       stubStore();
       DataSink sink = sink(DataSinkType.POSTGIS);
 
-      dataSinkDefinitions.store(sink, List.of(new TableDefinition("roads", ELEMENT)));
+      dataSinkDefinitions.store(sink, List.of(new TableDefinition(null, "roads", ELEMENT)));
 
       verify(modelRegistryGateway)
           .storePayload(
@@ -254,7 +255,7 @@ class DataSinkDefinitionsTest {
       DataSink frost = sink(DataSinkType.FROST);
       DataSink ngsiLd = sink(DataSinkType.NGSI_LD);
 
-      dataSinkDefinitions.store(frost, List.of(new TableDefinition("roads", ELEMENT)));
+      dataSinkDefinitions.store(frost, List.of(new TableDefinition(null, "roads", ELEMENT)));
       dataSinkDefinitions.store(ngsiLd, List.of());
 
       verify(modelRegistryGateway)
@@ -306,8 +307,8 @@ class DataSinkDefinitionsTest {
       dataSinkDefinitions.storeEntityTypes(
           sink,
           List.of(
-              new EntityTypeDefinition("WeatherObserved", ELEMENT),
-              new EntityTypeDefinition("Station", ELEMENT)));
+              new EntityTypeDefinition(null, "WeatherObserved", ELEMENT),
+              new EntityTypeDefinition(null, "Station", ELEMENT)));
 
       verify(modelRegistryGateway)
           .storePayload(
@@ -344,7 +345,7 @@ class DataSinkDefinitionsTest {
           .thenReturn(true);
 
       dataSinkDefinitions.storeEntityTypes(
-          sink, List.of(new EntityTypeDefinition("Station", ELEMENT)));
+          sink, List.of(new EntityTypeDefinition(null, "Station", ELEMENT)));
 
       verify(modelRegistryGateway, never()).storePayload(any(), any(), any(), any(), any(), any());
     }

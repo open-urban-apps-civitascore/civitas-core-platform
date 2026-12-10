@@ -4,8 +4,8 @@ meta {
   seq: 17
 }
 
-post {
-  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId/tables
+put {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId
   body: json
   auth: inherit
 }
@@ -17,25 +17,39 @@ params:path {
 
 body:json {
   {
-    "name": "saga_workflow_observations",
-    "element": "{{sagaDataStructureModelUrn}}"
+    "dataSinkType": "POSTGIS",
+    "configuration": {
+      "tables": [
+        {
+          "name": "saga_workflow_observations",
+          "element": "{{sagaDataStructureModelUrn}}"
+        }
+      ]
+    }
+  }
+}
+
+script:post-response {
+  const tables = res.body && res.body.configuration ? res.body.configuration.tables : [];
+  const table = tables.find(t => t.name === 'saga_workflow_observations');
+  if (table) {
+    bru.setVar('sagaTableId', table.id);
   }
 }
 
 tests {
   test("Table added", function() {
-    expect(res.getStatus()).to.equal(201);
+    expect(res.getStatus()).to.equal(200);
   });
 
   test("Table waits for the release", function() {
-    if (res.getStatus() === 201) {
-      expect(res.body.name).to.equal('saga_workflow_observations');
-      expect(res.body.status).to.equal('CONFIGURED');
-    }
+    const table = res.body.configuration.tables.find(t => t.name === 'saga_workflow_observations');
+    expect(table.status).to.equal('CONFIGURED');
   });
 }
 
 docs {
-  Adds the table `saga_workflow_observations` with its Data structure version to the POSTGIS Data storage. The
-  release creates it in the PostGIS schema of the Dataset. A sink node selects it by its name.
+  Adds the table `saga_workflow_observations` with its Data structure version to the configuration of the POSTGIS Data storage. The release creates it in the PostGIS schema of the Dataset. A sink node selects it by its id.
+
+  **Post-condition:** Save `sagaTableId`.
 }

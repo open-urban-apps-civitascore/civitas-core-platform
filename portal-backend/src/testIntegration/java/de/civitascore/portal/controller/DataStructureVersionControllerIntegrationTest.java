@@ -17,12 +17,12 @@ import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Pipeline;
+import de.civitascore.portal.model.input.DataSinkConfigurationInputDTO;
 import de.civitascore.portal.model.input.DataSinkInputDTO;
 import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionCreateInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionMetaInputDTO;
-import de.civitascore.portal.model.output.DataSinkOutputDTO;
 import de.civitascore.portal.model.output.DataStructureOutputDTO;
 import de.civitascore.portal.model.output.DataStructureVersionOutputDTO;
 import de.civitascore.portal.model.output.summary.DataStructureSummaryDTO;
@@ -2162,29 +2162,21 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       String grouping = UrnParser.withArtifactType(copy.getModelUrn(), "datastructure");
       assertThat(modelRegistryGateway.dependencyUrns(grouping)).contains(copy.getModelUrn());
       DataSet dataSet = portalData.dataSet();
+      DataSinkTableInputDTO table = new DataSinkTableInputDTO();
+      table.setName("copied_readings");
+      table.setElement(copy.getModelUrn());
+      DataSinkConfigurationInputDTO configuration = new DataSinkConfigurationInputDTO();
+      configuration.getTables().add(table);
       DataSinkInputDTO input = new DataSinkInputDTO();
       input.setDataSinkType(DataSinkType.POSTGIS);
+      input.setConfiguration(configuration);
       HttpHeaders sinkHeaders = createAuthHeaders();
       sinkHeaders.set(AllowedScopesFilter.HEADER_NAME, "*");
-      ResponseEntity<DataSinkOutputDTO> storage =
+      ResponseEntity<String> created =
           send(
               "/datasets/" + dataSet.getId() + "/datasinks",
               HttpMethod.POST,
               new HttpEntity<>(input, sinkHeaders),
-              DataSinkOutputDTO.class);
-      assertThat(storage.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-      DataSinkTableInputDTO table = new DataSinkTableInputDTO();
-      table.setName("copied_readings");
-      table.setElement(copy.getModelUrn());
-      ResponseEntity<String> created =
-          send(
-              "/datasets/"
-                  + dataSet.getId()
-                  + "/datasinks/"
-                  + storage.getBody().getId()
-                  + "/tables",
-              HttpMethod.POST,
-              new HttpEntity<>(table, sinkHeaders),
               String.class);
       assertThat(created.getStatusCode()).as("%s", created.getBody()).isEqualTo(HttpStatus.CREATED);
 

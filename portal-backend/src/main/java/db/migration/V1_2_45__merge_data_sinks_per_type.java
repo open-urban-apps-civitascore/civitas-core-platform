@@ -36,8 +36,8 @@ import tools.jackson.databind.node.ObjectNode;
  *       structure version.
  *   <li>The storage definition in Model Forge lists the tables or entity types; a FROST definition
  *       keeps only its type.
- *   <li>Each sink node names the storage by {@code :latest} and gets what its sink held: the table,
- *       the port and target structure, or the Data structure version and entity type.
+ *   <li>Each sink node names the storage by {@code :latest} and gets what its sink held: the id of
+ *       the table, the port and target structure, or the id of the entity type.
  *   <li>Pipeline links and DataSet manifests point at the storage; merged sinks and their Model
  *       Forge definitions are deleted.
  * </ul>
@@ -196,7 +196,7 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
               sink.provisioned() || !sink.active(),
               sink.active() ? "ACTIVE" : "PENDING_UNPROVISION");
           if (sink.active() && text(config, "element") != null) {
-            definedParts.add(new String[] {name, text(config, "element")});
+            definedParts.add(new String[] {name, text(config, "element"), tableId.toString()});
           } else if (sink.active()) {
             log.warn(
                 "Dataset {}: table {} of data sink {} has no Data structure version; the release"
@@ -219,8 +219,11 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
       }
     }
 
+    Map<String, String> entityTypeIds = new HashMap<>();
     if (NGSI_LD.equals(survivor.type())) {
-      definedParts.addAll(migrateEntityTypes(jdbc, survivor, group, configs));
+      List<String[]> entityTypes = migrateEntityTypes(jdbc, survivor, group, configs);
+      entityTypes.forEach(part -> entityTypeIds.put(part[0], part[2]));
+      definedParts.addAll(entityTypes);
     }
     if (!POSTGIS.equals(survivor.type())) {
       for (Sink sink : group) {
@@ -241,7 +244,14 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
         Map<String, String> selection =
             sink.active() || !POSTGIS.equals(sink.type())
                 ? selectionOf(survivor.type(), configs.get(sink.id()))
-                : unprovisionedTable(sink);
+                : new LinkedHashMap<>();
+        if (POSTGIS.equals(sink.type()) && tableBySink.containsKey(sink.id())) {
+          selection.put("tableId", tableBySink.get(sink.id()).toString());
+        }
+        String entityType = text(configs.get(sink.id()), "entityType");
+        if (NGSI_LD.equals(sink.type()) && entityTypeIds.containsKey(entityType)) {
+          selection.put("entityTypeId", entityTypeIds.get(entityType));
+        }
         targets.put(
             sink.definitionUrn(),
             new Target(dataSetId, survivor.logicalUrn(), selection, !sink.active()));
@@ -323,18 +333,19 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
     }
     List<String[]> parts = new ArrayList<>();
     elementByType.forEach((entityType, element) -> {
+      UUID id = UUID.randomUUID();
       jdbc.update(
           """
           INSERT INTO data_sink_entity_types
             (id, created_at, dataset_id, data_sink_id, entity_type, provisioned)
           VALUES (?, now(), ?, ?, ?, ?)
           """,
-          UUID.randomUUID(),
+          id,
           survivor.dataSetId(),
           survivor.id(),
           entityType,
           provisionedByType.get(entityType));
-      parts.add(new String[] {entityType, element});
+      parts.add(new String[] {entityType, element, id.toString()});
     });
     return parts;
   }
@@ -352,25 +363,13 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
     return urns.size() == 1 ? urns.getFirst() : null;
   }
 
-  private static Map<String, String> unprovisionedTable(Sink sink) {
-    Map<String, String> selection = new LinkedHashMap<>();
-    putIfPresent(selection, "table", sink.unprovisionTableName());
-    return selection;
-  }
-
   /** What a node of the merged sink selects, from the sink's former configuration. */
   private static Map<String, String> selectionOf(String type, ObjectNode config) {
     Map<String, String> selection = new LinkedHashMap<>();
-    switch (type) {
-      case POSTGIS -> putIfPresent(selection, "table", text(config, "tableName"));
-      case "FROST" -> {
-        putIfPresent(selection, "port", text(config, "port"));
-        putIfPresent(selection, "element", text(config, "element"));
-      }
-      default -> {
-        putIfPresent(selection, "element", text(config, "element"));
-        putIfPresent(selection, "entityType", text(config, "entityType"));
-      }
+    // A table or an entity type is named by the id of its row, known once the row exists.
+    if ("FROST".equals(type)) {
+      putIfPresent(selection, "port", text(config, "port"));
+      putIfPresent(selection, "element", text(config, "element"));
     }
     return selection;
   }
@@ -388,7 +387,8 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
       ArrayNode array = content.putArray(list);
       parts.stream()
           .sorted(Comparator.comparing(part -> part[0]))
-          .forEach(part -> array.addObject().put(key, part[0]).put("element", part[1]));
+          .forEach(part ->
+              array.addObject().put("id", part[2]).put(key, part[0]).put("element", part[1]));
     }
     for (Representation representation : representations(jdbc, survivor.logicalUrn())) {
       ObjectNode stamped = content.deepCopy();

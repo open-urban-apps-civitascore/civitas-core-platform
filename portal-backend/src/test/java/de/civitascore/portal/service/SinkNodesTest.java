@@ -59,20 +59,25 @@ class SinkNodesTest {
                       "sink",
                       "sinkRef",
                       SINK_URN + ":latest",
-                      "table",
-                      "roads",
+                      "tableId",
+                      "7c9e6679-7425-40de-944b-e07fc1f90ae7",
                       "port",
                       "datastream",
                       "element",
                       "urn:e:1.0.0",
-                      "entityType",
-                      "Road"),
+                      "entityTypeId",
+                      "3d1f0b8e-2c4a-4e6f-9b7d-5a8c1e2f4b60"),
                   Map.of("id", "m", "kind", "mapping")));
 
       assertThat(SinkNodes.of(model))
           .containsExactly(
               new SinkNode(
-                  "s1", SINK_URN + ":latest", "roads", "datastream", "urn:e:1.0.0", "Road"));
+                  "s1",
+                  SINK_URN + ":latest",
+                  "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                  "datastream",
+                  "urn:e:1.0.0",
+                  "3d1f0b8e-2c4a-4e6f-9b7d-5a8c1e2f4b60"));
     }
 
     @Test
@@ -82,7 +87,7 @@ class SinkNodesTest {
       node.put("id", "s1");
       node.put("kind", "sink");
       node.put("sinkRef", SINK_URN + ":latest");
-      node.put("table", 42);
+      node.put("tableId", 42);
 
       assertThat(SinkNodes.of(Map.of("nodes", List.of(node))))
           .containsExactly(new SinkNode("s1", SINK_URN + ":latest", null, null, null, null));

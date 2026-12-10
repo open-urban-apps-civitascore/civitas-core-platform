@@ -16,6 +16,8 @@ import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkEntityType;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Pipeline;
@@ -184,17 +186,22 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
         portalData.attachSinkConfiguration(
             portalData.dataSink(dataSet, pipeline, s -> s.setDataSinkType(DataSinkType.NGSI_LD)),
             Map.of());
-    portalData.entityType(storage, "WeatherObserved", version.getModelUrn());
+    DataSinkEntityType weather =
+        portalData.entityType(storage, "WeatherObserved", version.getModelUrn());
     portalData.attachPipelineDefinition(
         pipeline,
         Map.of(
             "nodes",
             List.of(
                 Map.of(
-                    "id", "sink",
-                    "kind", "sink",
-                    "sinkRef", storage.getConfigurationLogicalUrn() + ":latest",
-                    "entityType", "WeatherObserved")),
+                    "id",
+                    "sink",
+                    "kind",
+                    "sink",
+                    "sinkRef",
+                    storage.getConfigurationLogicalUrn() + ":latest",
+                    "entityTypeId",
+                    weather.getId().toString())),
             "edges",
             List.of()),
         null);
@@ -233,7 +240,7 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
     Pipeline pipeline = portalData.pipeline(dataSet, b -> b.dataSources(Set.of(dataSource)));
     DataSink sink =
         portalData.dataSink(dataSet, pipeline, s -> s.setDataSinkType(DataSinkType.POSTGIS));
-    portalData.table(sink, "observations", observation.getModelUrn());
+    DataSinkTable observations = portalData.table(sink, "observations", observation.getModelUrn());
     String mapping =
         modelRegistryGateway
             .storePayload(
@@ -256,10 +263,14 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
                 node("src", "source", "sourceRef", pinnedSource),
                 node("map", "mapping", "mappingRef", mapping),
                 Map.of(
-                    "id", "sink",
-                    "kind", "sink",
-                    "sinkRef", sink.getConfigurationLogicalUrn() + ":latest",
-                    "table", "observations")),
+                    "id",
+                    "sink",
+                    "kind",
+                    "sink",
+                    "sinkRef",
+                    sink.getConfigurationLogicalUrn() + ":latest",
+                    "tableId",
+                    observations.getId().toString())),
             "edges",
             List.of(edge("e1", "src", "map"), edge("e2", "map", "sink"))),
         null);

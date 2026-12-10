@@ -23,6 +23,7 @@ import de.civitascore.portal.model.embedded.RoleType;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
@@ -2495,7 +2496,7 @@ class DataSetControllerIntegrationTest
       DataSink sink =
           portalData.dataSink(
               dataSet, pipeline, postgis -> postgis.setDataSinkType(DataSinkType.POSTGIS));
-      portalData.table(sink, "readings", version.getModelUrn());
+      DataSinkTable readings = portalData.table(sink, "readings", version.getModelUrn());
       portalData.attachPipelineDefinition(
           pipeline,
           Map.of(
@@ -2519,8 +2520,8 @@ class DataSetControllerIntegrationTest
                       "Sink",
                       "sinkRef",
                       sink.getConfigurationLogicalUrn() + ":latest",
-                      "table",
-                      "readings")),
+                      "tableId",
+                      readings.getId().toString())),
               "edges",
               List.of(Map.of("id", "edge-1", "source", "src-1", "target", "sink-1"))),
           createSampleStyles());

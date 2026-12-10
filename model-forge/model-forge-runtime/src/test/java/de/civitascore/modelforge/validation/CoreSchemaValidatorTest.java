@@ -565,13 +565,13 @@ class CoreSchemaValidatorTest {
     }
 
     @Test
-    @DisplayName("A sink node with a table is accepted")
-    void sinkNodeWithATableIsAccepted() {
+    @DisplayName("A sink node with a table id is accepted")
+    void sinkNodeWithATableIdIsAccepted() {
         assertThat(validate(ArtifactKind.PIPELINE, """
             {
               "$schema": "https://civitasconnect.digital/core/pipeline/v1",
               "id": "urn:core:platform:civitas:pipeline:common:29d58c4c-50a7-8477-b001-ba6abdcc0164:1.0.0",
-              "nodes": [{"id": "s", "kind": "sink", "sinkRef": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:latest", "table": "baeume"}],
+              "nodes": [{"id": "s", "kind": "sink", "sinkRef": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:latest", "tableId": "6f1c2b9e-4d3a-4e8b-9a7f-2c5d8e1b3a40"}],
               "edges": []
             }
             """)).isEmpty();
@@ -605,26 +605,26 @@ class CoreSchemaValidatorTest {
     }
 
     @Test
-    @DisplayName("A sink node with an element and an entity type is accepted")
-    void sinkNodeWithAnEntityTypeIsAccepted() {
+    @DisplayName("A sink node with an entity type id is accepted")
+    void sinkNodeWithAnEntityTypeIdIsAccepted() {
         assertThat(validate(ArtifactKind.PIPELINE, """
             {
               "$schema": "https://civitasconnect.digital/core/pipeline/v1",
               "id": "urn:core:platform:civitas:pipeline:common:29d58c4c-50a7-8477-b001-ba6abdcc0164:1.0.0",
-              "nodes": [{"id": "s", "kind": "sink", "sinkRef": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:latest", "element": "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0", "entityType": "WeatherObserved"}],
+              "nodes": [{"id": "s", "kind": "sink", "sinkRef": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:latest", "entityTypeId": "9b2e4f61-3c7a-4d8e-a1b5-6f0c2d9e4a73"}],
               "edges": []
             }
             """)).isEmpty();
     }
 
     @Test
-    @DisplayName("A sink node with an invalid entity type is rejected")
-    void sinkNodeWithAnInvalidEntityTypeIsRejected() {
+    @DisplayName("A sink node with an entity type name instead of its id is rejected")
+    void sinkNodeWithAnEntityTypeNameIsRejected() {
         assertThat(validate(ArtifactKind.PIPELINE, """
             {
               "$schema": "https://civitasconnect.digital/core/pipeline/v1",
               "id": "urn:core:platform:civitas:pipeline:common:29d58c4c-50a7-8477-b001-ba6abdcc0164:1.0.0",
-              "nodes": [{"id": "s", "kind": "sink", "sinkRef": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:latest", "element": "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0", "entityType": "1-invalid"}],
+              "nodes": [{"id": "s", "kind": "sink", "sinkRef": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:latest", "entityType": "WeatherObserved"}],
               "edges": []
             }
             """)).isNotEmpty();

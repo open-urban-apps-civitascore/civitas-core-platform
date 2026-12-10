@@ -29,16 +29,8 @@ public class DataSinkOutputDTO extends BaseOutputDTO {
   @Schema(description = "True if any Layer shows a table of this Data storage")
   private boolean inUseByLayer;
 
-  @Schema(
-      description =
-          "The tables of a Geospatial (POSTGIS) Data storage, sorted by name; empty for every"
-              + " other type")
-  private List<DataSinkTableOutputDTO> tables = List.of();
-
-  @Schema(
-      description =
-          "The entity types of an NGSI-LD Data storage, sorted; empty for every other type")
-  private List<DataSinkEntityTypeOutputDTO> entityTypes = List.of();
+  @Schema(description = "The tables or entity types of the Data storage, each with its status")
+  private DataSinkConfigurationOutputDTO configuration = new DataSinkConfigurationOutputDTO();
 
   @Schema(
       description =

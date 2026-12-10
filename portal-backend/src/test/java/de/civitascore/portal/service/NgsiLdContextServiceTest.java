@@ -242,7 +242,7 @@ class NgsiLdContextServiceTest {
     void typesOfNgsiLdStorage() {
       DataSink ngsiLd = sink(DataSinkType.NGSI_LD);
       DataSink frost = sink(DataSinkType.FROST);
-      definition(ngsiLd, new EntityTypeDefinition("WeatherObserved", ELEMENT_URN));
+      definition(ngsiLd, new EntityTypeDefinition(null, "WeatherObserved", ELEMENT_URN));
       when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
           .thenReturn(List.of(ngsiLd, frost));
 
@@ -257,8 +257,8 @@ class NgsiLdContextServiceTest {
       DataSink ngsiLd = sink(DataSinkType.NGSI_LD);
       definition(
           ngsiLd,
-          new EntityTypeDefinition("WeatherObserved", ELEMENT_URN),
-          new EntityTypeDefinition("ParkingSpot", OTHER_ELEMENT_URN));
+          new EntityTypeDefinition(null, "WeatherObserved", ELEMENT_URN),
+          new EntityTypeDefinition(null, "ParkingSpot", OTHER_ELEMENT_URN));
       when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
           .thenReturn(List.of(ngsiLd));
 

@@ -127,7 +127,7 @@ final class ReferenceExtraction {
                 default         -> null;
             };
             if (refField != null) addRef(rows, node.path(refField).asText(null), "pipeline-node", kind, i++);
-            // A FROST or NGSI-LD sink node names the structure it writes; the edge keeps that version in use.
+            // A FROST sink node names the structure it writes; the edge keeps that version in use.
             if ("sink".equals(kind)) {
                 addRef(rows, node.path("element").asText(null), SINK_NODE_ELEMENT, node.path("id").asText(null), i++);
             }

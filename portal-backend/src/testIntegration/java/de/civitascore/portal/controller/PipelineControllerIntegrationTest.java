@@ -12,8 +12,8 @@ import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.Pipeline;
-import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.model.input.PipelineInputDTO;
+import de.civitascore.portal.model.output.DataSinkOutputDTO;
 import de.civitascore.portal.model.output.PipelineOutputDTO;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkEntityTypeRepository;
@@ -1315,6 +1315,10 @@ class PipelineControllerIntegrationTest
       return sink;
     }
 
+    private static String tableIdOf(DataSink sink) {
+      return sink.getTables().iterator().next().getId().toString();
+    }
+
     private String element() {
       return portalData
           .attachModel(
@@ -1451,7 +1455,8 @@ class PipelineControllerIntegrationTest
     @DisplayName("Two pipelines link the same POSTGIS storage and write the same table")
     void twoPipelinesWriteTheSameTable() {
       DataSink sink = postgisStorage(testDataSet(), "roads");
-      Map<String, Object> model = modelWith(sinkNode("sink-1", sink, Map.of("table", "roads")));
+      Map<String, Object> model =
+          modelWith(sinkNode("sink-1", sink, Map.of("tableId", tableIdOf(sink))));
 
       ResponseEntity<PipelineOutputDTO> first = performCreate(inputWriting(sink, model));
       ResponseEntity<PipelineOutputDTO> second = performCreate(inputWriting(sink, model));
@@ -1493,23 +1498,42 @@ class PipelineControllerIntegrationTest
       DataSink sink = postgisStorage(dataSet, "roads");
       ResponseEntity<PipelineOutputDTO> created =
           performCreate(
-              inputWriting(sink, modelWith(sinkNode("sink-1", sink, Map.of("table", "roads")))));
+              inputWriting(
+                  sink, modelWith(sinkNode("sink-1", sink, Map.of("tableId", tableIdOf(sink))))));
       assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
       UUID pipelineId = created.getBody().getId();
       String modelUrn = pipelineRepository.findById(pipelineId).orElseThrow().getModelUrn();
       Map<String, Object> model = performGetById(pipelineId).getBody().getModel();
 
-      DataSinkTableInputDTO table = new DataSinkTableInputDTO();
-      table.setName("bridges");
-      table.setElement(element());
+      String storagePath = "/datasets/" + dataSet.getId() + "/datasinks/" + sink.getId();
+      DataSinkOutputDTO storage =
+          send(
+                  storagePath,
+                  HttpMethod.GET,
+                  new HttpEntity<>(createAuthHeaders()),
+                  DataSinkOutputDTO.class)
+              .getBody();
+      List<Map<String, Object>> tables = new ArrayList<>();
+      storage
+          .getConfiguration()
+          .getTables()
+          .forEach(existing ->
+              tables.add(
+                  Map.of(
+                      "id", existing.getId().toString(),
+                      "name", existing.getName(),
+                      "element", existing.getElement())));
+      tables.add(Map.of("name", "bridges", "element", element()));
       ResponseEntity<String> added =
           send(
-              "/datasets/" + dataSet.getId() + "/datasinks/" + sink.getId() + "/tables",
-              HttpMethod.POST,
-              new HttpEntity<>(table, createAuthHeaders()),
+              storagePath,
+              HttpMethod.PUT,
+              new HttpEntity<>(
+                  Map.of("dataSinkType", "POSTGIS", "configuration", Map.of("tables", tables)),
+                  createAuthHeaders()),
               String.class);
 
-      assertThat(added.getStatusCode()).as("%s", added.getBody()).isEqualTo(HttpStatus.CREATED);
+      assertThat(added.getStatusCode()).as("%s", added.getBody()).isEqualTo(HttpStatus.OK);
       assertThat(pipelineRepository.findById(pipelineId).orElseThrow().getModelUrn())
           .isEqualTo(modelUrn);
       assertThat(performGetById(pipelineId).getBody().getModel()).isEqualTo(model);

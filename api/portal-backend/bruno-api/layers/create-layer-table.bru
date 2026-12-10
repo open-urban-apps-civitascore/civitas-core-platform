@@ -4,8 +4,8 @@ meta {
   seq: 1
 }
 
-post {
-  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId/tables
+put {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId
   body: json
   auth: inherit
 }
@@ -17,23 +17,39 @@ params:path {
 
 body:json {
   {
-    "name": "layer_observations",
-    "element": "{{setupModelUrn}}"
+    "dataSinkType": "POSTGIS",
+    "configuration": {
+      "tables": [
+        {
+          "name": "layer_observations",
+          "element": "{{setupModelUrn}}"
+        }
+      ]
+    }
   }
 }
 
 script:post-response {
-  if (res.body && res.body.id) {
-    bru.setVar('layerTableId', res.body.id);
+  const tables = res.body && res.body.configuration ? res.body.configuration.tables : [];
+  const table = tables.find(t => t.name === 'layer_observations');
+  if (table) {
+    bru.setVar('layerTableId', table.id);
   }
 }
 
 tests {
-  test("Status code is 201", function() {
-    expect(res.getStatus()).to.equal(201);
+  test("Table added", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("Table waits for the release", function() {
+    const table = res.body.configuration.tables.find(t => t.name === 'layer_observations');
+    expect(table.status).to.equal('CONFIGURED');
   });
 }
 
 docs {
-  Adds the table `layer_observations` to the storage. **Post-condition:** Save `layerTableId`.
+  Adds the table `layer_observations` with its Data structure version to the configuration of the POSTGIS Data storage. The release creates it in the PostGIS schema of the Dataset. A sink node selects it by its id.
+
+  **Post-condition:** Save `layerTableId`.
 }

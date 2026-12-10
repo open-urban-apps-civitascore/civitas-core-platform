@@ -201,30 +201,7 @@ match_pattern(path, endpoints) := pattern if {
 	parts[4] != ""
 	not is_reserved_segment(parts[4])
 
-	# Guard: the three-{id} variant must NOT exist (prevents conflict with rule 7b)
-	three_id_pattern := concat("/", ["", parts[0], parts[1], "{id}", parts[3], "{id}", parts[5], "{id}"])
-	not endpoints[three_id_pattern]
-
 	pattern := concat("/", ["", parts[0], parts[1], "{id}", parts[3], "{id}", parts[5], parts[6]])
-	endpoints[pattern]
-}
-
-# 7b. Pattern match - 7-segment sub-resource with three IDs: /version/resource/id/sub/id/sub/id
-# e.g., /v1/datasets/{id}/datasinks/{id}/tables/{id}
-match_pattern(path, endpoints) := pattern if {
-	is_valid_path(path)
-	not endpoints[path]
-
-	parts := parse_path(path)
-	count(parts) == 7
-	parts[2] != ""
-	not is_reserved_segment(parts[2])
-	parts[4] != ""
-	not is_reserved_segment(parts[4])
-	parts[6] != ""
-	not is_reserved_segment(parts[6])
-
-	pattern := concat("/", ["", parts[0], parts[1], "{id}", parts[3], "{id}", parts[5], "{id}"])
 	endpoints[pattern]
 }
 

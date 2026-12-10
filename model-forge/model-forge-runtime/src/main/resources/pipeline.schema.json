@@ -201,10 +201,10 @@
               "description": "CORE URN of the Data storage (DataSink) the node writes into, in its ':latest' form.",
               "x-core-ref": { "type": "urn:core:type:DataSink" }
             },
-            "table": {
+            "tableId": {
               "type": "string",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$",
-              "description": "PostGIS storage: the table of the storage the node writes into. The node writes with the Data structure version of that table."
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "description": "PostGIS storage: identifier of the table of the storage the node writes into. The node writes with the Data structure version of that table."
             },
             "port": {
               "type": "string",
@@ -213,14 +213,14 @@
             },
             "element": {
               "type": "string",
-              "description": "FROST storage: versioned CORE URN of the Thing-shaped target structure (optional). NGSI-LD storage: versioned CORE URN of the DataStructure of the selected entity type; it must equal the version the storage holds for the type, and it adds the type to the storage when the storage does not have it yet.",
+              "description": "FROST storage: versioned CORE URN of the Thing-shaped target structure (optional).",
               "pattern": "^urn:core:[^:]+:[^:]+:(datastructure|element):[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$",
               "x-core-ref": { "type": "urn:core:type:DataStructure" }
             },
-            "entityType": {
+            "entityTypeId": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,62}$",
-              "description": "NGSI-LD storage: the entity type of the storage the node writes."
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "description": "NGSI-LD storage: identifier of the entity type of the storage the node writes. The node writes with the Data structure version of that entity type."
             }
           }
         }

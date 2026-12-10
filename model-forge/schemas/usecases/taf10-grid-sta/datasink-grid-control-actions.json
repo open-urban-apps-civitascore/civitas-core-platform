@@ -5,6 +5,7 @@
   "connectionType": "postgis",
   "tables": [
     {
+      "id": "6f1c2b9e-4d3a-4e8b-9a7f-2c5d8e1b3a40",
       "name": "grid_switching_actions",
       "element": "urn:core:platform:civitas:element:taf10-grid:3fd993e2-e14c-8eb4-9cf7-c83ced426d7a:1.0.0"
     }

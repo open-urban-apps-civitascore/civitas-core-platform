@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -78,9 +79,9 @@ public class DataSinkController {
   @Operation(
       summary = "Create a Data storage",
       description =
-          "Creates the Data storage of one type without a Pipeline. A second Data storage of the"
-              + " same type in the dataset answers 409, also while the first one is scheduled for"
-              + " deletion.")
+          "Creates the Data storage of one type without a Pipeline, optionally with its tables or"
+              + " entity types. A second Data storage of the same type in the dataset answers 409,"
+              + " also while the first one is scheduled for deletion.")
   @Problems({
     ProblemType.INVALID_INPUT,
     ProblemType.NOT_FOUND,
@@ -94,6 +95,32 @@ public class DataSinkController {
     DataSink created = dataSinkService.create(dataSetId, input);
     return ResponseEntity.created(Locations.ofCreated(created.getId()))
         .body(dataSinkAssembler.toOutput(created));
+  }
+
+  @PutMapping("/{dataSinkId}")
+  @Operation(
+      summary = "Replace a Data storage",
+      description =
+          "Replaces the configuration of the Data storage; the type cannot change. In the list of"
+              + " tables, an entry with an id keeps that table, an entry without an id adds one,"
+              + " and a table the list leaves out is removed with its Layers: at once if it was"
+              + " never provisioned, otherwise at the next release. The name and Data structure"
+              + " version of a provisioned table cannot change, and a table that a sink node"
+              + " selects cannot be removed (409). An entity type cannot change or go.")
+  @Problems({
+    ProblemType.INVALID_INPUT,
+    ProblemType.NOT_FOUND,
+    ProblemType.DATASET_NOT_EDITABLE,
+    ProblemType.SAGA_IN_FLIGHT,
+    ProblemType.RESOURCE_IN_USE,
+    ProblemType.UNIQUE_CONSTRAINT_VIOLATION,
+    ProblemType.REGISTRY_UNAVAILABLE
+  })
+  public DataSinkOutputDTO updateDataSink(
+      @PathVariable UUID dataSetId,
+      @PathVariable UUID dataSinkId,
+      @Valid @RequestBody DataSinkInputDTO input) {
+    return dataSinkAssembler.toOutput(dataSinkService.update(dataSetId, dataSinkId, input));
   }
 
   @DeleteMapping("/{dataSinkId}")

@@ -12,7 +12,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Reads the sink nodes of a Pipeline graph. A sink node refers to the Data storage it writes into
- * by the storage's {@code :latest} URN and selects a table, a port or an entity type.
+ * by the storage's {@code :latest} URN and selects a table, a port or an entity type, each part by
+ * its id.
  */
 @Component
 @RequiredArgsConstructor
@@ -25,13 +26,13 @@ public class SinkNodes {
    *
    * @param id the node id in the graph
    * @param sinkRef the URN of the Data storage, as the node names it
-   * @param table POSTGIS: the selected table
+   * @param tableId POSTGIS: the id of the selected table
    * @param port FROST: the selected port
-   * @param element FROST and NGSI_LD: the Data structure version the node writes
-   * @param entityType NGSI_LD: the entity type the node writes
+   * @param element FROST: the Data structure version the node writes
+   * @param entityTypeId NGSI_LD: the id of the entity type the node writes
    */
   public record SinkNode(
-      String id, String sinkRef, String table, String port, String element, String entityType) {
+      String id, String sinkRef, String tableId, String port, String element, String entityTypeId) {
 
     /** Whether the node names the storage, in any version form. */
     public boolean refersTo(DataSink sink) {
@@ -52,10 +53,10 @@ public class SinkNodes {
             new SinkNode(
                 text(node, "id"),
                 text(node, "sinkRef"),
-                text(node, "table"),
+                text(node, "tableId"),
                 text(node, "port"),
                 text(node, "element"),
-                text(node, "entityType")));
+                text(node, "entityTypeId")));
       }
     }
     return sinkNodes;

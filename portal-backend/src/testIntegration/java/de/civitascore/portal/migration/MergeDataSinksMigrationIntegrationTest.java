@@ -158,8 +158,13 @@ class MergeDataSinksMigrationIntegrationTest {
     assertThat(definition.get("$schema").asString())
         .isEqualTo("https://civitasconnect.digital/core/datasink/v1");
     assertThat(definition.get("tables"))
-        .extracting(table -> tuple(table.get("name").asString(), table.get("element").asString()))
-        .containsExactly(tuple("t1", WEATHER), tuple("t2", PARKING));
+        .extracting(table ->
+            tuple(
+                table.get("id").asString(),
+                table.get("name").asString(),
+                table.get("element").asString()))
+        .containsExactly(
+            tuple(tableIdOf("t1"), "t1", WEATHER), tuple(tableIdOf("t2"), "t2", PARKING));
     assertThat(definition.propertyNames()).containsOnly("$schema", "connectionType", "tables");
   }
 
@@ -281,7 +286,7 @@ class MergeDataSinksMigrationIntegrationTest {
   @Test
   void migrate_pointsANodeOfARemovedSinkAtTheStorageAndDeletesTheDefinitionItKept() {
     assertThat(node(WEATHER_PIPELINE_VERSION, "toT0"))
-        .isEqualTo(Map.of("sinkRef", POSTGIS_STORAGE + ":latest", "table", "t0"));
+        .isEqualTo(Map.of("sinkRef", POSTGIS_STORAGE + ":latest", "tableId", tableIdOf("t0")));
     assertThat(
             jdbc.sql("SELECT count(*) FROM model_forge.artifact WHERE logical_urn = :urn")
                 .param(
@@ -295,11 +300,11 @@ class MergeDataSinksMigrationIntegrationTest {
   @Test
   void migrate_pointsEachSinkNodeAtItsStorageWithWhatItsSinkHeld() {
     assertThat(node(WEATHER_PIPELINE_VERSION, "toT1"))
-        .isEqualTo(Map.of("sinkRef", POSTGIS_STORAGE + ":latest", "table", "t1"));
+        .isEqualTo(Map.of("sinkRef", POSTGIS_STORAGE + ":latest", "tableId", tableIdOf("t1")));
     assertThat(node(WEATHER_PIPELINE_VERSION, "toT2"))
-        .isEqualTo(Map.of("sinkRef", POSTGIS_STORAGE + ":latest", "table", "t2"));
+        .isEqualTo(Map.of("sinkRef", POSTGIS_STORAGE + ":latest", "tableId", tableIdOf("t2")));
     assertThat(node(PARKING_PIPELINE_VERSION, "toT2"))
-        .isEqualTo(Map.of("sinkRef", POSTGIS_STORAGE + ":latest", "table", "t2"));
+        .isEqualTo(Map.of("sinkRef", POSTGIS_STORAGE + ":latest", "tableId", tableIdOf("t2")));
     assertThat(node(PARKING_PIPELINE_VERSION, "toThings"))
         .isEqualTo(Map.of("sinkRef", FROST_STORAGE + ":latest", "port", "Things"));
     assertThat(node(WEATHER_PIPELINE_VERSION, "toObs"))
@@ -311,19 +316,15 @@ class MergeDataSinksMigrationIntegrationTest {
             Map.of(
                 "sinkRef",
                 NGSI_LD_STORAGE + ":latest",
-                "element",
-                WEATHER,
-                "entityType",
-                "WeatherObserved"));
+                "entityTypeId",
+                entityTypeIdOf("WeatherObserved")));
     assertThat(node(PARKING_PIPELINE_VERSION, "toParking"))
         .isEqualTo(
             Map.of(
                 "sinkRef",
                 NGSI_LD_STORAGE + ":latest",
-                "element",
-                PARKING,
-                "entityType",
-                "ParkingSpot"));
+                "entityTypeId",
+                entityTypeIdOf("ParkingSpot")));
   }
 
   @Test
@@ -341,15 +342,11 @@ class MergeDataSinksMigrationIntegrationTest {
             tuple("pipeline-node", "sink", POSTGIS_STORAGE + ":latest", POSTGIS_ARTIFACT),
             tuple("pipeline-node", "sink", FROST_STORAGE + ":latest", FROST_ARTIFACT),
             tuple("sink-node-element", "toObs", WEATHER, "a1000000-0000-4000-8000-000000000001"),
-            tuple("pipeline-node", "sink", NGSI_LD_STORAGE + ":latest", NGSI_LD_ARTIFACT),
-            tuple(
-                "sink-node-element", "toWeather", WEATHER, "a1000000-0000-4000-8000-000000000001"));
+            tuple("pipeline-node", "sink", NGSI_LD_STORAGE + ":latest", NGSI_LD_ARTIFACT));
     assertThat(edgesOf(PARKING_PIPELINE_VERSION))
         .containsExactly(
             tuple("pipeline-node", "sink", FROST_STORAGE + ":latest", FROST_ARTIFACT),
             tuple("pipeline-node", "sink", NGSI_LD_STORAGE + ":latest", NGSI_LD_ARTIFACT),
-            tuple(
-                "sink-node-element", "toParking", PARKING, "a1000000-0000-4000-8000-000000000002"),
             tuple("pipeline-node", "sink", POSTGIS_STORAGE + ":latest", POSTGIS_ARTIFACT));
   }
 
@@ -436,7 +433,9 @@ class MergeDataSinksMigrationIntegrationTest {
     assertThat(definitionOf(DATASINK + "51000000-0000-4000-8000-000000000008"))
         .isEqualTo(
             JSON.readTree(
-                "{\"connectionType\":\"postgis\",\"tables\":[{\"name\":\"roads\",\"element\":\""
+                "{\"connectionType\":\"postgis\",\"tables\":[{\"id\":\""
+                    + tableIdOf(DATASET_B, "roads")
+                    + "\",\"name\":\"roads\",\"element\":\""
                     + WEATHER
                     + "\"}]}"));
   }
@@ -459,6 +458,29 @@ class MergeDataSinksMigrationIntegrationTest {
     return jdbc.sql("SELECT provisioned FROM data_sinks WHERE id = :id::uuid")
         .param("id", sinkId)
         .query(Boolean.class)
+        .single();
+  }
+
+  private static String entityTypeIdOf(String entityType) {
+    return jdbc.sql(
+            "SELECT id::text FROM data_sink_entity_types"
+                + " WHERE dataset_id = :dataset::uuid AND entity_type = :type")
+        .param("dataset", DATASET_A)
+        .param("type", entityType)
+        .query(String.class)
+        .single();
+  }
+
+  private static String tableIdOf(String name) {
+    return tableIdOf(DATASET_A, name);
+  }
+
+  private static String tableIdOf(String dataSet, String name) {
+    return jdbc.sql(
+            "SELECT id::text FROM data_sink_tables WHERE dataset_id = :dataset::uuid AND name = :name")
+        .param("dataset", dataSet)
+        .param("name", name)
+        .query(String.class)
         .single();
   }
 

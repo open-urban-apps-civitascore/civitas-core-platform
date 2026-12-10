@@ -6,6 +6,7 @@ import de.civitascore.portal.mapper.DataStructureVersionMapper;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSinkEntityType;
 import de.civitascore.portal.model.entity.DataSinkTable;
+import de.civitascore.portal.model.output.DataSinkConfigurationOutputDTO;
 import de.civitascore.portal.model.output.DataSinkEntityTypeOutputDTO;
 import de.civitascore.portal.model.output.DataSinkOutputDTO;
 import de.civitascore.portal.model.output.DataSinkStatus;
@@ -14,9 +15,9 @@ import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.service.DataSinkDefinitions;
 import de.civitascore.portal.service.GoverningVersionLookup;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -46,31 +47,26 @@ public class DataSinkAssembler implements BaseAssembler<DataSink, DataSinkOutput
     dto.setStatus(statusOf(entity.isActive(), entity.isProvisioned()));
     dto.setInUseByPipeline(!entity.getPipelines().isEmpty());
     dto.setInUseByLayer(layerRepository.existsByTableDataSinkId(entity.getId()));
-    Map<String, String> elements = dataSinkDefinitions.elementsByName(entity);
-    dto.setTables(
+    Map<UUID, String> elements = dataSinkDefinitions.elementsById(entity);
+    DataSinkConfigurationOutputDTO configuration = new DataSinkConfigurationOutputDTO();
+    configuration.setTables(
         entity.getTables().stream()
             .sorted(Comparator.comparing(DataSinkTable::getName))
-            .map(table -> toOutput(table, elements.get(table.getName())))
+            .map(table -> toOutput(table, elements.get(table.getId())))
             .toList());
-    dto.setEntityTypes(
+    configuration.setEntityTypes(
         toEntityTypeOutput(
             entity,
             entity.getEntityTypes().stream()
                 .sorted(Comparator.comparing(DataSinkEntityType::getEntityType))
-                .toList()));
+                .toList(),
+            elements));
+    dto.setConfiguration(configuration);
     return dto;
   }
 
-  /** The outputs of entity types of one storage, with one read of its definition. */
-  public List<DataSinkEntityTypeOutputDTO> toEntityTypeOutput(
-      DataSink sink, List<DataSinkEntityType> types) {
-    if (types.isEmpty()) {
-      return List.of();
-    }
-    Map<String, String> elements = new HashMap<>();
-    dataSinkDefinitions
-        .entityTypesOf(sink)
-        .forEach(definition -> elements.put(definition.entityType(), definition.element()));
+  private List<DataSinkEntityTypeOutputDTO> toEntityTypeOutput(
+      DataSink sink, List<DataSinkEntityType> types, Map<UUID, String> elements) {
     return types.stream()
         .map(type -> {
           DataSinkEntityTypeOutputDTO dto = new DataSinkEntityTypeOutputDTO();
@@ -80,7 +76,7 @@ public class DataSinkAssembler implements BaseAssembler<DataSink, DataSinkOutput
           dto.setDataSinkId(sink.getId());
           dto.setEntityType(type.getEntityType());
           dto.setStatus(statusOf(sink.isActive(), type.isProvisioned()));
-          String element = elements.get(type.getEntityType());
+          String element = elements.get(type.getId());
           if (element != null) {
             dto.setElement(element);
             governingVersions
@@ -91,18 +87,6 @@ public class DataSinkAssembler implements BaseAssembler<DataSink, DataSinkOutput
           return dto;
         })
         .toList();
-  }
-
-  /** The output of one table, with its Data structure version read from the storage definition. */
-  public DataSinkTableOutputDTO toOutput(DataSinkTable table) {
-    return toOutput(
-        table, dataSinkDefinitions.elementsByName(table.getDataSink()).get(table.getName()));
-  }
-
-  /** The outputs of tables of one storage, with one read of its definition. */
-  public List<DataSinkTableOutputDTO> toOutput(DataSink sink, List<DataSinkTable> tables) {
-    Map<String, String> elements = dataSinkDefinitions.elementsByName(sink);
-    return tables.stream().map(table -> toOutput(table, elements.get(table.getName()))).toList();
   }
 
   private DataSinkTableOutputDTO toOutput(DataSinkTable table, String element) {

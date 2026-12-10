@@ -12,7 +12,14 @@ post {
 
 body:json {
   {
-    "dataSinkType": "NGSI_LD"
+    "dataSinkType": "NGSI_LD",
+    "configuration": {
+      "entityTypes": [
+        { "entityType": "WeatherObserved", "element": "{{ngsildWeatherUrn}}" },
+        { "entityType": "ParkingSpot", "element": "{{ngsildParkingUrn}}" },
+        { "entityType": "EVChargingStation", "element": "{{ngsildEvUrn}}" }
+      ]
+    }
   }
 }
 
@@ -55,21 +62,22 @@ script:pre-request {
     return r.data;
   };
 
-  // A sink node selects the version and the entity type; the storage is the Dataset's tenant.
+  // A sink node selects an entity type by its id; the storage is the Dataset's tenant.
   const latest = (urn) => urn.replace(/:[^:]+$/, ':latest');
+  // W is filled only through the API, so its storage gets its entity type without a Pipeline.
   const s = must(await api('post', `/datasets/${bru.getVar('ngsildW')}/datasinks`,
-    { dataSinkType: 'NGSI_LD' }), [201], 'storage W');
+    { dataSinkType: 'NGSI_LD', configuration: { entityTypes: [
+      { entityType: 'WeatherObserved', element: bru.getVar('ngsildWeatherUrn') }] } }),
+    [201], 'storage W');
   bru.setVar('ngsildWSinkId', s.id);
   bru.setVar('ngsildWSinkUrn', latest(s.configurationUrn));
-  // W is filled only through the API, so its entity type is added without a Pipeline.
-  must(await api('post', `/datasets/${bru.getVar('ngsildW')}/datasinks/${s.id}/entity-types`,
-    { entityType: 'WeatherObserved', element: bru.getVar('ngsildWeatherUrn') }), [201], 'entity type W');
 }
 
 script:post-response {
   if (res.body && res.body.id) {
     bru.setVar('ngsildPSinkId', res.body.id);
     bru.setVar('ngsildPSinkUrn', res.body.configurationUrn.replace(/:[^:]+$/, ':latest'));
+    res.body.configuration.entityTypes.forEach(t => bru.setVar(`ngsildType_${t.entityType}`, t.id));
   }
 }
 
@@ -81,7 +89,7 @@ tests {
 }
 
 docs {
-  P and W each get one NGSI-LD Data storage. W is filled only through the API: its entity type
-  WeatherObserved is added to the storage directly. P gets its entity types WeatherObserved,
-  ParkingSpot and EVChargingStation from the sink nodes of its Pipelines when they are saved.
+  P and W each get one NGSI-LD Data storage with its entity types. W is filled only through the
+  API: its storage holds WeatherObserved. P holds WeatherObserved, ParkingSpot and
+  EVChargingStation; its sink nodes name them by their ids.
 }

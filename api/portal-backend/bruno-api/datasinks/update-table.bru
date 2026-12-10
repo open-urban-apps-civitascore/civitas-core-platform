@@ -5,7 +5,7 @@ meta {
 }
 
 put {
-  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId/tables/:tableId
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId
   body: json
   auth: inherit
 }
@@ -13,23 +13,31 @@ put {
 params:path {
   dataSetId: {{dataSetId}}
   dataSinkId: {{postgisDataSinkId}}
-  tableId: {{tableId}}
 }
 
 body:json {
   {
-    "name": "sensor_readings",
-    "element": "{{setupModelUrn}}"
+    "dataSinkType": "POSTGIS",
+    "configuration": {
+      "tables": [
+        {
+          "id": "{{tableId}}",
+          "name": "sensor_readings",
+          "element": "{{setupModelUrn}}"
+        }
+      ]
+    }
   }
 }
 
 tests {
-  test("Table renamed", function() {
+  test("Table renamed and kept its id", function() {
     expect(res.getStatus()).to.equal(200);
-    expect(res.body.name).to.equal('sensor_readings');
+    const table = res.body.configuration.tables.find(t => t.id === bru.getVar('tableId'));
+    expect(table.name).to.equal('sensor_readings');
   });
 }
 
 docs {
-  Name and Data structure version change only while the table is not provisioned; on a provisioned table the change answers `409 RESOURCE_IN_USE`. A table that a sink node selects cannot be renamed (`409`).
+  An entry with an id keeps that table. Name and Data structure version change only while the table is not provisioned; on a provisioned table the change answers `409 RESOURCE_IN_USE`. A sink node names the table by its id, so a rename keeps it.
 }

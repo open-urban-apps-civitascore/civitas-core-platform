@@ -50,12 +50,7 @@ script:pre-request {
   };
 
   const P = bru.getVar('ngsildP');
-  const types = {
-    Weather: [bru.getVar('ngsildWeatherUrn'), 'WeatherObserved'],
-    Parking: [bru.getVar('ngsildParkingUrn'), 'ParkingSpot'],
-    Parking11: [bru.getVar('ngsildParking11Urn'), 'ParkingSpot'],
-    Ev: [bru.getVar('ngsildEvUrn'), 'EVChargingStation'],
-  };
+  const types = { Weather: 'WeatherObserved', Parking: 'ParkingSpot', Ev: 'EVChargingStation' };
   const body = (apiCall, sourceKey, typeKey, mapping) => {
     const nodes = [
       { id: 'start', kind: 'start', label: 'Start' },
@@ -63,8 +58,8 @@ script:pre-request {
       { id: 'source', kind: 'source', label: 'Source', sourceRef: bru.getVar(`ngsild${sourceKey}DataSourceUrn`), apiCallId: bru.getVar(`ngsildApiCall_${sourceKey}_${apiCall.replace(/[^A-Za-z0-9]/g, "_")}`) },
     ];
     if (mapping) nodes.push({ id: 'mapping', kind: 'mapping', label: 'Mapping', mappingRef: mapping });
-    const [element, entityType] = types[typeKey];
-    nodes.push({ id: 'sink', kind: 'sink', label: 'Sink', sinkRef: bru.getVar('ngsildPSinkUrn'), element, entityType });
+    const entityTypeId = bru.getVar(`ngsildType_${types[typeKey]}`);
+    nodes.push({ id: 'sink', kind: 'sink', label: 'Sink', sinkRef: bru.getVar('ngsildPSinkUrn'), entityTypeId });
     nodes.push({ id: 'end', kind: 'end', label: 'End' });
     const edges = nodes.slice(1).map((n, i) => ({ id: `e${i + 1}`, source: nodes[i].id, target: n.id }));
     return {
@@ -87,8 +82,12 @@ script:pre-request {
   await pipeline('Ready', 'ready', 'Raw', 'Parking');
   await pipeline('ReadyInvalid', 'ready-invalid', 'Raw', 'Parking');
   await pipeline('Ev', 'ev', 'Raw', 'Ev');
-  // Another version of an entity type of P is rejected.
-  const rejected = await api('post', `/datasets/${P}/pipelines`, body('other-version', 'Raw', 'Parking11'));
+  // A second version of an entity type of P is rejected by the storage.
+  const storage = must(await api('get', `/datasets/${P}/datasinks/${bru.getVar('ngsildPSinkId')}`), [200], 'storage P');
+  const entityTypes = storage.configuration.entityTypes.map(t => ({ id: t.id, entityType: t.entityType, element: t.element }));
+  entityTypes.push({ entityType: 'ParkingSpot', element: bru.getVar('ngsildParking11Urn') });
+  const rejected = await api('put', `/datasets/${P}/datasinks/${bru.getVar('ngsildPSinkId')}`,
+    { dataSinkType: 'NGSI_LD', configuration: { entityTypes } });
   bru.setVar('ngsildOtherVersionStatus', rejected.status);
   bru.setVar('ngsildOtherVersionBody', JSON.stringify(rejected.data));
 }
@@ -99,9 +98,9 @@ tests {
     expect(res.body.pipelines.length).to.equal(6);
   });
 
-  test("A sink node with another version of an entity type of the storage is rejected", function() {
+  test("A second version of an entity type of the storage is rejected", function() {
     expect(bru.getVar('ngsildOtherVersionStatus')).to.equal(409);
-    expect(bru.getVar('ngsildOtherVersionBody')).to.include('same data structure version');
+    expect(bru.getVar('ngsildOtherVersionBody')).to.include('already has the entity type');
   });
 }
 

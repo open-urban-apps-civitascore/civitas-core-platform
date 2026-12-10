@@ -3,8 +3,8 @@ package de.civitascore.portal.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -15,14 +15,12 @@ import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSinkEntityType;
 import de.civitascore.portal.model.input.DataSinkEntityTypeInputDTO;
 import de.civitascore.portal.repository.DataSinkEntityTypeRepository;
-import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.service.DataSinkDefinitions.EntityTypeDefinition;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
-import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -30,9 +28,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -40,16 +36,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class DataSinkEntityTypeServiceTest {
 
-  private static final String SINK_URN =
-      "urn:core:platform:civitas:datasink:common:00000000-0000-4000-8000-000000000014";
   private static final String ELEMENT =
       "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:1.0.0";
   private static final String OTHER_ELEMENT =
       "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:1.1.0";
 
-  @Mock private DataSinkRepository dataSinkRepository;
   @Mock private DataSinkEntityTypeRepository dataSinkEntityTypeRepository;
-  @Mock private DataSetMutationGuard dataSetMutationGuard;
   @Mock private DataSinkDefinitions dataSinkDefinitions;
   @Mock private DataStructureReferences dataStructureReferences;
 
@@ -63,17 +55,10 @@ class DataSinkEntityTypeServiceTest {
     dataSet = new DataSet();
     dataSet.setId(UUID.randomUUID());
     dataSet.setName("ds");
-    sink = storage(DataSinkType.NGSI_LD);
-  }
-
-  private DataSink storage(DataSinkType type) {
-    DataSink storage = new DataSink();
-    storage.setId(UUID.randomUUID());
-    storage.setDataSet(dataSet);
-    storage.setDataSinkType(type);
-    storage.setConfigurationLogicalUrn(SINK_URN);
-    storage.setConfigurationUrn(SINK_URN + ":1.0.0");
-    return storage;
+    sink = new DataSink();
+    sink.setId(UUID.randomUUID());
+    sink.setDataSet(dataSet);
+    sink.setDataSinkType(DataSinkType.NGSI_LD);
   }
 
   private DataSinkEntityType entityType(String name) {
@@ -86,166 +71,161 @@ class DataSinkEntityTypeServiceTest {
     return type;
   }
 
-  private static DataSinkEntityTypeInputDTO input(String entityType, String element) {
-    DataSinkEntityTypeInputDTO input = new DataSinkEntityTypeInputDTO();
-    input.setEntityType(entityType);
-    input.setElement(element);
-    return input;
+  private static DataSinkEntityTypeInputDTO entry(UUID id, String entityType, String element) {
+    DataSinkEntityTypeInputDTO entry = new DataSinkEntityTypeInputDTO();
+    entry.setId(id);
+    entry.setEntityType(entityType);
+    entry.setElement(element);
+    return entry;
   }
 
-  private void stubStorage(DataSink storage) {
-    when(dataSinkRepository.findByIdWithRelations(storage.getId()))
-        .thenReturn(Optional.of(storage));
-  }
-
-  @SuppressWarnings("unchecked")
-  private List<EntityTypeDefinition> storedDefinitions() {
-    ArgumentCaptor<List<EntityTypeDefinition>> definitions = ArgumentCaptor.forClass(List.class);
-    verify(dataSinkDefinitions).storeEntityTypes(eq(sink), definitions.capture());
-    return definitions.getValue();
+  private void stubSaveGivesId() {
+    when(dataSinkEntityTypeRepository.save(any()))
+        .thenAnswer(inv -> {
+          DataSinkEntityType saved = inv.getArgument(0);
+          saved.setId(UUID.randomUUID());
+          return saved;
+        });
   }
 
   @Nested
-  @DisplayName("create()")
-  class Create {
+  @DisplayName("a new entry")
+  class NewEntry {
 
     @Test
-    @DisplayName("Saves the row and adds the entity type to the storage definition")
-    void createsEntityType() {
-      stubStorage(sink);
-      entityType("Station");
-      when(dataSinkDefinitions.entityTypesOf(sink))
-          .thenReturn(List.of(new EntityTypeDefinition("Station", OTHER_ELEMENT)));
-      when(dataSinkEntityTypeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+    @DisplayName("Saves the row and names its id in the definition, after the existing types")
+    void addsTheEntityType() {
+      DataSinkEntityType weather = entityType("WeatherObserved");
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of(weather.getId(), ELEMENT));
+      stubSaveGivesId();
 
-      DataSinkEntityType created =
-          service.create(dataSet.getId(), sink.getId(), input("WeatherObserved", ELEMENT));
+      List<EntityTypeDefinition> definition =
+          service.apply(
+              sink,
+              List.of(
+                  entry(weather.getId(), "WeatherObserved", ELEMENT),
+                  entry(null, "Station", OTHER_ELEMENT)));
 
-      assertThat(created.getEntityType()).isEqualTo("WeatherObserved");
-      assertThat(created.getDataSink()).isSameAs(sink);
-      assertThat(created.getDataSet()).isSameAs(dataSet);
-      assertThat(created.isProvisioned()).isFalse();
-      assertThat(sink.getEntityTypes()).contains(created);
-      assertThat(storedDefinitions())
+      DataSinkEntityType station =
+          sink.getEntityTypes().stream()
+              .filter(type -> type.getEntityType().equals("Station"))
+              .findFirst()
+              .orElseThrow();
+      assertThat(station.getDataSet()).isSameAs(dataSet);
+      assertThat(definition)
           .containsExactly(
-              new EntityTypeDefinition("Station", OTHER_ELEMENT),
-              new EntityTypeDefinition("WeatherObserved", ELEMENT));
-      verify(dataSetMutationGuard).requireMutable(sink, "create DataSinkEntityType");
-      verify(dataStructureReferences).requireUsable(ELEMENT, "DataSinkEntityType", "element");
-      verify(dataSinkEntityTypeRepository).save(created);
-    }
-
-    @ParameterizedTest
-    @EnumSource(
-        value = DataSinkType.class,
-        names = {"POSTGIS", "FROST"})
-    @DisplayName("Rejects an entity type for a storage that is not NGSI_LD")
-    void rejectsOtherStorageTypes(DataSinkType type) {
-      DataSink other = storage(type);
-      stubStorage(other);
-
-      assertThatThrownBy(() ->
-              service.create(dataSet.getId(), other.getId(), input("WeatherObserved", ELEMENT)))
-          .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("Only an NGSI_LD Data storage has entity types");
-
-      verifyNoInteractions(dataSinkDefinitions, dataSinkEntityTypeRepository);
-    }
-
-    @Test
-    @DisplayName("Rejects an entity type for a storage scheduled for deletion")
-    void rejectsPendingStorage() {
-      sink.markPendingUnprovision();
-      stubStorage(sink);
-
-      assertThatThrownBy(() ->
-              service.create(dataSet.getId(), sink.getId(), input("WeatherObserved", ELEMENT)))
-          .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("scheduled for deletion");
-
-      verifyNoInteractions(dataSinkDefinitions, dataSinkEntityTypeRepository);
+              new EntityTypeDefinition(weather.getId(), "WeatherObserved", ELEMENT),
+              new EntityTypeDefinition(station.getId(), "Station", OTHER_ELEMENT));
+      verify(dataStructureReferences).requireUsable(OTHER_ELEMENT, "DataSinkEntityType", "element");
     }
 
     @Test
     @DisplayName("Rejects an entity type the storage already has")
-    void rejectsExistingEntityType() {
-      stubStorage(sink);
-      entityType("WeatherObserved");
+    void rejectsADuplicate() {
+      DataSinkEntityType weather = entityType("WeatherObserved");
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of(weather.getId(), ELEMENT));
 
       assertThatThrownBy(() ->
-              service.create(
-                  dataSet.getId(), sink.getId(), input("WeatherObserved", OTHER_ELEMENT)))
+              service.apply(
+                  sink,
+                  List.of(
+                      entry(weather.getId(), "WeatherObserved", ELEMENT),
+                      entry(null, "WeatherObserved", OTHER_ELEMENT))))
           .isInstanceOf(UniqueConstraintViolationException.class)
-          .hasMessageContaining("'WeatherObserved'");
-
-      verifyNoInteractions(dataSinkDefinitions, dataSinkEntityTypeRepository);
+          .hasMessage("This Data storage already has the entity type 'WeatherObserved'");
+      verify(dataSinkEntityTypeRepository, never()).save(any());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"1Weather", "Weather-Observed", "Weather Observed", ""})
-    @DisplayName("Rejects an entity type that does not match the pattern")
-    void rejectsInvalidName(String entityType) {
-      stubStorage(sink);
+    @ValueSource(strings = {"1Weather", "Weather-Observed", "Property"})
+    @DisplayName(
+        "Rejects a name that is no valid entity type or a term of the NGSI-LD core context")
+    void rejectsAnInvalidName(String name) {
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of());
 
-      assertThatThrownBy(
-              () -> service.create(dataSet.getId(), sink.getId(), input(entityType, ELEMENT)))
-          .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("entityType must start with a letter");
-
-      verifyNoInteractions(dataSinkDefinitions, dataSinkEntityTypeRepository);
+      assertThatThrownBy(() -> service.apply(sink, List.of(entry(null, name, ELEMENT))))
+          .isInstanceOf(InvalidInputException.class);
+      verifyNoInteractions(dataStructureReferences);
     }
 
     @Test
-    @DisplayName("Rejects an entity type longer than 63 characters")
-    void rejectsTooLongName() {
-      stubStorage(sink);
+    @DisplayName("Rejects a name longer than 63 characters")
+    void rejectsALongName() {
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of());
 
       assertThatThrownBy(
-              () -> service.create(dataSet.getId(), sink.getId(), input("W".repeat(64), ELEMENT)))
-          .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("at most 63 characters");
-    }
-
-    @Test
-    @DisplayName("Rejects an entity type that is an NGSI-LD core term")
-    void rejectsCoreTerm() {
-      stubStorage(sink);
-
-      assertThatThrownBy(
-              () -> service.create(dataSet.getId(), sink.getId(), input("Property", ELEMENT)))
-          .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("'Property' is a term of the NGSI-LD core context");
-
-      verifyNoInteractions(dataSinkDefinitions, dataSinkEntityTypeRepository);
+              () -> service.apply(sink, List.of(entry(null, "A" + "b".repeat(63), ELEMENT))))
+          .isInstanceOf(InvalidInputException.class);
     }
 
     @Test
     @DisplayName("Rejects an element that is not usable before any write")
-    void rejectsUnusableElement() {
-      stubStorage(sink);
+    void rejectsAnUnusableElement() {
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of());
       doThrow(new InvalidInputException("DataSinkEntityType", "element", "not available"))
           .when(dataStructureReferences)
           .requireUsable(ELEMENT, "DataSinkEntityType", "element");
 
-      assertThatThrownBy(() ->
-              service.create(dataSet.getId(), sink.getId(), input("WeatherObserved", ELEMENT)))
-          .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("not available");
+      assertThatThrownBy(() -> service.apply(sink, List.of(entry(null, "Station", ELEMENT))))
+          .isInstanceOf(InvalidInputException.class);
+      verify(dataSinkEntityTypeRepository, never()).save(any());
+    }
+  }
 
-      verifyNoInteractions(dataSinkDefinitions, dataSinkEntityTypeRepository);
-      assertThat(sink.getEntityTypes()).isEmpty();
+  @Nested
+  @DisplayName("an existing entity type")
+  class ExistingEntityType {
+
+    @Test
+    @DisplayName("Keeps an unchanged entity type without any check")
+    void keepsAnUnchangedType() {
+      DataSinkEntityType weather = entityType("WeatherObserved");
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of(weather.getId(), ELEMENT));
+
+      List<EntityTypeDefinition> definition =
+          service.apply(sink, List.of(entry(weather.getId(), "WeatherObserved", ELEMENT)));
+
+      assertThat(definition)
+          .containsExactly(new EntityTypeDefinition(weather.getId(), "WeatherObserved", ELEMENT));
+      verifyNoInteractions(dataStructureReferences);
     }
 
     @Test
-    @DisplayName("Rejects a storage of another dataset as not found")
-    void rejectsStorageOfOtherDataset() {
-      stubStorage(sink);
+    @DisplayName("Rejects a change of the name or of the element")
+    void rejectsAChange() {
+      DataSinkEntityType weather = entityType("WeatherObserved");
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of(weather.getId(), ELEMENT));
 
+      assertThatThrownBy(
+              () -> service.apply(sink, List.of(entry(weather.getId(), "Weather", ELEMENT))))
+          .isInstanceOf(ResourceInUseException.class)
+          .hasMessageContaining("cannot change");
       assertThatThrownBy(() ->
-              service.create(UUID.randomUUID(), sink.getId(), input("WeatherObserved", ELEMENT)))
-          .isInstanceOf(ResourceNotFoundException.class);
+              service.apply(
+                  sink, List.of(entry(weather.getId(), "WeatherObserved", OTHER_ELEMENT))))
+          .isInstanceOf(ResourceInUseException.class);
+    }
 
-      verifyNoInteractions(dataSinkDefinitions, dataSinkEntityTypeRepository);
+    @Test
+    @DisplayName("Rejects a list that leaves an entity type out")
+    void rejectsARemoval() {
+      entityType("WeatherObserved");
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of());
+
+      assertThatThrownBy(() -> service.apply(sink, List.of()))
+          .isInstanceOf(ResourceInUseException.class)
+          .hasMessage("An entity type of the Data storage cannot be removed");
+    }
+
+    @Test
+    @DisplayName("Rejects an id that is not an entity type of the storage")
+    void rejectsAnUnknownId() {
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of());
+
+      assertThatThrownBy(
+              () -> service.apply(sink, List.of(entry(UUID.randomUUID(), "Station", ELEMENT))))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("is not an entity type of the Data storage");
     }
   }
 }

@@ -68,7 +68,7 @@ class DataSinkControllerIntegrationTest
 
   @Override
   protected Set<HttpMethod> unservedItemMethods() {
-    return Set.of(HttpMethod.PUT, HttpMethod.PATCH);
+    return Set.of(HttpMethod.PATCH);
   }
 
   @Autowired private DataSetRepository dataSetRepository;
@@ -211,7 +211,7 @@ class DataSinkControllerIntegrationTest
       assertThat(body.getDataSinkType()).isEqualTo(DataSinkType.FROST);
       assertThat(body.getDataSetId()).isEqualTo(testDataSetId);
       assertThat(body.getStatus()).isEqualTo(DataSinkStatus.CONFIGURED);
-      assertThat(body.getTables()).isEmpty();
+      assertThat(body.getConfiguration().getTables()).isEmpty();
       assertThat(body.getPipelineIds()).isEmpty();
       assertThat(body.isInUseByPipeline()).isFalse();
       assertThat(body.isInUseByLayer()).isFalse();
@@ -246,19 +246,19 @@ class DataSinkControllerIntegrationTest
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
       DataSinkOutputDTO body = response.getBody();
       assertThat(body.isInUseByLayer()).isTrue();
-      assertThat(body.getTables())
+      assertThat(body.getConfiguration().getTables())
           .extracting(DataSinkTableOutputDTO::getName)
           .containsExactly("bridges", "roads");
-      assertThat(body.getTables())
+      assertThat(body.getConfiguration().getTables())
           .extracting(DataSinkTableOutputDTO::getStatus)
           .containsExactly(DataSinkStatus.PROVISIONED, DataSinkStatus.CONFIGURED);
-      DataSinkTableOutputDTO roadsOutput = body.getTables().get(1);
+      DataSinkTableOutputDTO roadsOutput = body.getConfiguration().getTables().get(1);
       assertThat(roadsOutput.getId()).isEqualTo(roads.getId());
       assertThat(roadsOutput.getDataSinkId()).isEqualTo(sink.getId());
       assertThat(roadsOutput.getElement()).isEqualTo(roadElement);
       assertThat(roadsOutput.getDataStructureVersion()).isNotNull();
       assertThat(roadsOutput.isInUseByLayer()).isTrue();
-      assertThat(body.getTables().getFirst().isInUseByLayer()).isFalse();
+      assertThat(body.getConfiguration().getTables().getFirst().isInUseByLayer()).isFalse();
     }
 
     @Test
@@ -310,7 +310,7 @@ class DataSinkControllerIntegrationTest
       ResponseEntity<DataSinkOutputDTO> response = performGetById(sink.getId());
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(response.getBody().getTables())
+      assertThat(response.getBody().getConfiguration().getTables())
           .singleElement()
           .satisfies(output ->
               assertThat(output.getStatus()).isEqualTo(DataSinkStatus.SCHEDULED_FOR_DELETION));
@@ -342,7 +342,7 @@ class DataSinkControllerIntegrationTest
       assertThat(body.getDataSinkType()).isEqualTo(type);
       assertThat(body.getDataSetId()).isEqualTo(testDataSetId);
       assertThat(body.getStatus()).isEqualTo(DataSinkStatus.CONFIGURED);
-      assertThat(body.getTables()).isEmpty();
+      assertThat(body.getConfiguration().getTables()).isEmpty();
       assertThat(body.getPipelineIds()).isEmpty();
       DataSink stored = dataSinkRepository.findById(body.getId()).orElseThrow();
       assertThat(stored.getDataSet().getId()).isEqualTo(testDataSetId);

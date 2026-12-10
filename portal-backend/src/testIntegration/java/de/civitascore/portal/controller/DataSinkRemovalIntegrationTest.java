@@ -279,8 +279,8 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
                           "Sink",
                           "sinkRef",
                           sink.getConfigurationLogicalUrn() + ":latest",
-                          "table",
-                          "roads")),
+                          "tableId",
+                          surface.table().getId().toString())),
                   "edges",
                   List.of()),
               null);

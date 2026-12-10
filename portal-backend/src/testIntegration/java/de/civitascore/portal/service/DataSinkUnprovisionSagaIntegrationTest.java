@@ -16,6 +16,9 @@ import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.Pipeline;
+import de.civitascore.portal.model.input.DataSinkConfigurationInputDTO;
+import de.civitascore.portal.model.input.DataSinkInputDTO;
+import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataSinkTableRepository;
@@ -28,6 +31,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -80,7 +84,7 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
 
   @Autowired private DataSetService dataSetService;
   @Autowired private DataSinkService dataSinkService;
-  @Autowired private DataSinkTableService dataSinkTableService;
+  @Autowired private DataSinkDefinitions dataSinkDefinitions;
   @Autowired private PipelineService pipelineService;
   @Autowired private PipelineRepository pipelineRepository;
   @Autowired private TransactionTemplate transactionTemplate;
@@ -175,7 +179,7 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
         .allMatch(DataSinkTable::isProvisioned);
 
     DataSinkTable removed = tableOf(storage, "removed_observations");
-    dataSinkTableService.delete(dataSet.getId(), storage.getId(), removed.getId());
+    removeTable(dataSet, storage, "removed_observations");
     assertThat(dataSinkTableRepository.findById(removed.getId()))
         .get()
         .extracting(DataSinkTable::getState)
@@ -227,8 +231,7 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
     DataSink storage = sinkOf(geoPipeline);
     String schema = releaseAndReturnToDraft(dataSet);
 
-    dataSinkTableService.delete(
-        dataSet.getId(), storage.getId(), tableOf(storage, "removed_observations").getId());
+    removeTable(dataSet, storage, "removed_observations");
     dataSetService.deleteById(dataSet.getId());
 
     await()
@@ -245,6 +248,31 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
 
   private DataSink sinkOf(Pipeline pipeline) {
     return dataSinkRepository.findByPipelinesId(pipeline.getId()).getFirst();
+  }
+
+  /** Replaces the storage's configuration with its active tables but the named one. */
+  private void removeTable(DataSet dataSet, DataSink storage, String name) {
+    DataSinkInputDTO input =
+        transactionTemplate.execute(status -> {
+          DataSink current =
+              dataSinkRepository.findByIdWithRelations(storage.getId()).orElseThrow();
+          Map<UUID, String> elements = dataSinkDefinitions.elementsById(current);
+          DataSinkConfigurationInputDTO configuration = new DataSinkConfigurationInputDTO();
+          current.getTables().stream()
+              .filter(table -> table.isActive() && !table.getName().equals(name))
+              .forEach(table -> {
+                DataSinkTableInputDTO entry = new DataSinkTableInputDTO();
+                entry.setId(table.getId());
+                entry.setName(table.getName());
+                entry.setElement(elements.get(table.getId()));
+                configuration.getTables().add(entry);
+              });
+          DataSinkInputDTO replace = new DataSinkInputDTO();
+          replace.setDataSinkType(DataSinkType.POSTGIS);
+          replace.setConfiguration(configuration);
+          return replace;
+        });
+    dataSinkService.update(dataSet.getId(), storage.getId(), input);
   }
 
   private DataSinkTable tableOf(DataSink storage, String name) {

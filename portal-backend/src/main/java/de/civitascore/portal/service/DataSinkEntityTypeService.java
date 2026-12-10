@@ -1,33 +1,31 @@
 package de.civitascore.portal.service;
 
 import de.civitascore.configadapter.model.dataset.NgsiLdCoreTerms;
-import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSinkEntityType;
 import de.civitascore.portal.model.input.DataSinkEntityTypeInputDTO;
 import de.civitascore.portal.repository.DataSinkEntityTypeRepository;
-import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.service.DataSinkDefinitions.EntityTypeDefinition;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
-import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Service for the entity types of an NGSI_LD Data storage. The Data structure version of an entity
- * type lives in the storage's definition in Model Forge, its state in a {@link DataSinkEntityType}
- * row. A Dataset writes one entity type with one version, so the version is fixed. A sink node
- * selects an entity type; a type it selects that the storage does not have yet is added when the
- * Pipeline is saved.
+ * The entity types of an NGSI_LD Data storage. The Data structure version of an entity type lives
+ * in the storage's definition in Model Forge, its state in a {@link DataSinkEntityType} row whose
+ * id is the entity type's id there. A Dataset writes one entity type with one version, so an entity
+ * type is fixed once it exists.
  */
 @Service
 @RequiredArgsConstructor
@@ -41,9 +39,7 @@ public class DataSinkEntityTypeService {
    */
   private static final Pattern ENTITY_TYPE_PATTERN = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,62}");
 
-  private final DataSinkRepository dataSinkRepository;
   private final DataSinkEntityTypeRepository dataSinkEntityTypeRepository;
-  private final DataSetMutationGuard dataSetMutationGuard;
   private final DataSinkDefinitions dataSinkDefinitions;
   private final DataStructureReferences dataStructureReferences;
 
@@ -69,82 +65,87 @@ public class DataSinkEntityTypeService {
     }
   }
 
-  /** The entity types of the storage, sorted by name. */
-  @Transactional(readOnly = true)
-  public List<DataSinkEntityType> findAll(UUID dataSetId, UUID dataSinkId) {
-    return findStorage(dataSetId, dataSinkId).getEntityTypes().stream()
-        .sorted(Comparator.comparing(DataSinkEntityType::getEntityType))
-        .toList();
-  }
-
   /**
-   * @throws ResourceNotFoundException if it is not an entity type of the storage in the dataset
-   */
-  @Transactional(readOnly = true)
-  public DataSinkEntityType findOwned(UUID dataSetId, UUID dataSinkId, UUID entityTypeId) {
-    findStorage(dataSetId, dataSinkId);
-    return dataSinkEntityTypeRepository
-        .findById(entityTypeId)
-        .filter(type -> type.getDataSink().getId().equals(dataSinkId))
-        .orElseThrow(() -> new ResourceNotFoundException(ENTITY, entityTypeId));
-  }
-
-  /**
-   * @throws ResourceNotFoundException if the storage is not a storage of the dataset
-   * @throws InvalidInputException if the storage is not NGSI_LD, or the entity type or element is
-   *     not valid
-   * @throws ResourceInUseException if the storage is scheduled for deletion
+   * Applies the entity types of the storage's configuration to its rows: an entry without an id
+   * adds an entity type, an entry with an id keeps it.
+   *
+   * @return the entity types of the definition to store, in the order of the list
+   * @throws InvalidInputException if an entry names an entity type the storage does not have, two
+   *     entries share an id, or the entity type or element is not valid
+   * @throws ResourceInUseException if an entry changes an entity type or the list leaves one out
    * @throws UniqueConstraintViolationException if the storage has the entity type
    */
-  @Transactional
-  public DataSinkEntityType create(
-      UUID dataSetId, UUID dataSinkId, DataSinkEntityTypeInputDTO input) {
-    DataSink sink = findStorage(dataSetId, dataSinkId);
-    dataSetMutationGuard.requireMutable(sink, "create " + ENTITY);
-    if (sink.getDataSinkType() != DataSinkType.NGSI_LD) {
+  public List<EntityTypeDefinition> apply(DataSink sink, List<DataSinkEntityTypeInputDTO> entries) {
+    Map<UUID, DataSinkEntityType> rows = new HashMap<>();
+    sink.getEntityTypes().forEach(type -> rows.put(type.getId(), type));
+    Map<UUID, String> elements = dataSinkDefinitions.elementsById(sink);
+    Set<String> names = new HashSet<>();
+    Set<UUID> kept = new HashSet<>();
+    List<EntityTypeDefinition> definition = new ArrayList<>();
+    for (DataSinkEntityTypeInputDTO entry : entries) {
+      DataSinkEntityType type;
+      if (entry.getId() == null) {
+        requireValidEntityType(entry.getEntityType(), ENTITY, "entityType");
+        dataStructureReferences.requireUsable(entry.getElement(), ENTITY, "element");
+        if (rows.values().stream()
+            .anyMatch(existing -> existing.getEntityType().equals(entry.getEntityType()))) {
+          throw new UniqueConstraintViolationException(
+              "This Data storage already has the entity type '%s'"
+                  .formatted(entry.getEntityType()));
+        }
+        type = add(sink, entry.getEntityType());
+      } else {
+        type = keep(rows.get(entry.getId()), elements.get(entry.getId()), entry, kept);
+      }
+      if (!names.add(type.getEntityType())) {
+        throw new InvalidInputException(
+            ENTITY,
+            "entityType",
+            "Two entries of the list name the entity type '%s'".formatted(type.getEntityType()));
+      }
+      definition.add(
+          new EntityTypeDefinition(type.getId(), type.getEntityType(), entry.getElement()));
+    }
+    rows.values().stream()
+        .filter(type -> !kept.contains(type.getId()))
+        .findFirst()
+        .ifPresent(type -> {
+          throw new ResourceInUseException(
+              ENTITY, type.getId(), "An entity type of the Data storage cannot be removed");
+        });
+    return definition;
+  }
+
+  private static DataSinkEntityType keep(
+      DataSinkEntityType type, String element, DataSinkEntityTypeInputDTO entry, Set<UUID> kept) {
+    if (type == null) {
       throw new InvalidInputException(
-          ENTITY, "dataSinkId", "Only an NGSI_LD Data storage has entity types");
+          ENTITY,
+          entry.getId(),
+          "'%s' is not an entity type of the Data storage".formatted(entry.getId()));
     }
-    if (!sink.isActive()) {
+    if (!kept.add(type.getId())) {
+      throw new InvalidInputException(
+          ENTITY,
+          type.getId(),
+          "Two entries of the list name entity type '%s'".formatted(type.getId()));
+    }
+    if (!type.getEntityType().equals(entry.getEntityType())
+        || !Objects.equals(element, entry.getElement())) {
       throw new ResourceInUseException(
-          DataSink.class.getSimpleName(),
-          dataSinkId,
-          "The Data storage is scheduled for deletion at the next release");
+          ENTITY,
+          type.getId(),
+          "An entity type and its Data structure version cannot change; add a new entity type");
     }
-    requireValidEntityType(input.getEntityType(), ENTITY, "entityType");
-    if (sink.getEntityTypes().stream()
-        .anyMatch(type -> type.getEntityType().equals(input.getEntityType()))) {
-      throw new UniqueConstraintViolationException(
-          "This Data storage already has the entity type '%s'".formatted(input.getEntityType()));
-    }
-    dataStructureReferences.requireUsable(input.getElement(), ENTITY, "element");
-    DataSinkEntityType created =
-        add(sink, Map.of(input.getEntityType(), input.getElement())).getFirst();
-    return dataSinkEntityTypeRepository.save(created);
+    return type;
   }
 
-  private List<DataSinkEntityType> add(DataSink sink, Map<String, String> elementByEntityType) {
-    List<EntityTypeDefinition> definitions =
-        new ArrayList<>(dataSinkDefinitions.entityTypesOf(sink));
-    List<DataSinkEntityType> added = new ArrayList<>();
-    elementByEntityType.forEach((entityType, element) -> {
-      DataSinkEntityType type = new DataSinkEntityType();
-      type.setDataSet(sink.getDataSet());
-      type.setDataSink(sink);
-      type.setEntityType(entityType);
-      sink.getEntityTypes().add(type);
-      added.add(type);
-      definitions.add(new EntityTypeDefinition(entityType, element));
-    });
-    dataSinkDefinitions.storeEntityTypes(sink, definitions);
-    return added;
-  }
-
-  private DataSink findStorage(UUID dataSetId, UUID dataSinkId) {
-    return dataSinkRepository
-        .findByIdWithRelations(dataSinkId)
-        .filter(sink -> sink.getDataSet().getId().equals(dataSetId))
-        .orElseThrow(
-            () -> new ResourceNotFoundException(DataSink.class.getSimpleName(), dataSinkId));
+  private DataSinkEntityType add(DataSink sink, String entityType) {
+    DataSinkEntityType type = new DataSinkEntityType();
+    type.setDataSet(sink.getDataSet());
+    type.setDataSink(sink);
+    type.setEntityType(entityType);
+    sink.getEntityTypes().add(type);
+    return dataSinkEntityTypeRepository.save(type);
   }
 }

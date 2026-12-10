@@ -6,6 +6,7 @@ import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.input.DataSinkConfigurationInputDTO;
 import de.civitascore.portal.model.input.DataSinkInputDTO;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
@@ -26,8 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Service for the Data storages ({@link DataSink}) of a {@link DataSet}: at most one per type. A
  * storage is created without a Pipeline; Pipelines link it through their {@code dataSinkIds} (see
- * {@link PipelineService}). Its definition lives in Model Forge (see {@link DataSinkDefinitions}),
- * the tables of a POSTGIS storage are managed by {@link DataSinkTableService}.
+ * {@link PipelineService}). Its definition lives in Model Forge (see {@link DataSinkDefinitions});
+ * its configuration lists the tables of a POSTGIS storage ({@link DataSinkTableService}) or the
+ * entity types of an NGSI_LD storage ({@link DataSinkEntityTypeService}).
  *
  * <p>A storage that waits for the next release to remove it stays readable with its status.
  */
@@ -41,6 +43,8 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
   private final NgsiLdProperties ngsiLdProperties;
   private final DataSinkRemovalService dataSinkRemovalService;
   private final DataSinkDefinitions dataSinkDefinitions;
+  private final DataSinkTableService dataSinkTableService;
+  private final DataSinkEntityTypeService dataSinkEntityTypeService;
 
   public DataSinkService(
       DataSinkRepository dataSinkRepository,
@@ -49,7 +53,9 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
       DataSetMutationGuard dataSetMutationGuard,
       NgsiLdProperties ngsiLdProperties,
       DataSinkRemovalService dataSinkRemovalService,
-      DataSinkDefinitions dataSinkDefinitions) {
+      DataSinkDefinitions dataSinkDefinitions,
+      DataSinkTableService dataSinkTableService,
+      DataSinkEntityTypeService dataSinkEntityTypeService) {
     super(dataSetMutationGuard);
     this.dataSinkRepository = dataSinkRepository;
     this.dataSinkMapper = dataSinkMapper;
@@ -57,6 +63,8 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
     this.ngsiLdProperties = ngsiLdProperties;
     this.dataSinkRemovalService = dataSinkRemovalService;
     this.dataSinkDefinitions = dataSinkDefinitions;
+    this.dataSinkTableService = dataSinkTableService;
+    this.dataSinkEntityTypeService = dataSinkEntityTypeService;
   }
 
   @Override
@@ -95,6 +103,7 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
           "dataSinkType",
           "NGSI-LD is not enabled on this platform; an NGSI_LD data sink cannot be created");
     }
+    requireFitsType(input.getDataSinkType(), input);
     DataSinkInputDTO guarded = super.preProcessCreateInput(input);
     dataSinkRepository.findByDataSetId(guarded.getDataSetId()).stream()
         .filter(sibling -> sibling.getDataSinkType() == guarded.getDataSinkType())
@@ -128,11 +137,63 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
     return super.postConvertToEntity(entity, input);
   }
 
-  /** Stores the definition, which needs the id of the new storage. */
+  /**
+   * A replace keeps the type, and a storage scheduled for deletion cannot change.
+   *
+   * @throws InvalidInputException if the type changes or the configuration does not fit the type
+   * @throws ResourceInUseException if the storage is scheduled for deletion
+   */
   @Override
-  protected DataSink postCreate(DataSink saved, DataSinkInputDTO input) {
-    dataSinkDefinitions.store(saved, List.of());
-    return super.postCreate(saved, input);
+  protected DataSinkInputDTO preProcessUpdateInput(DataSinkInputDTO input, DataSink existing) {
+    DataSinkInputDTO guarded = super.preProcessUpdateInput(input, existing);
+    if (!existing.isActive()) {
+      throw new ResourceInUseException(
+          getEntityName(),
+          existing.getId(),
+          "The Data storage is scheduled for deletion at the next release");
+    }
+    if (input.getDataSinkType() != existing.getDataSinkType()) {
+      throw new InvalidInputException(
+          getEntityName(), "dataSinkType", "The type of a Data storage cannot change");
+    }
+    requireFitsType(existing.getDataSinkType(), input);
+    return guarded;
+  }
+
+  private static void requireFitsType(DataSinkType type, DataSinkInputDTO input) {
+    DataSinkConfigurationInputDTO configuration = configurationOf(input);
+    if (type != DataSinkType.POSTGIS && !configuration.getTables().isEmpty()) {
+      throw new InvalidInputException(
+          "DataSink", "configuration", "Only a POSTGIS Data storage has tables");
+    }
+    if (type != DataSinkType.NGSI_LD && !configuration.getEntityTypes().isEmpty()) {
+      throw new InvalidInputException(
+          "DataSink", "configuration", "Only an NGSI_LD Data storage has entity types");
+    }
+  }
+
+  private static DataSinkConfigurationInputDTO configurationOf(DataSinkInputDTO input) {
+    return input.getConfiguration() == null
+        ? new DataSinkConfigurationInputDTO()
+        : input.getConfiguration();
+  }
+
+  /**
+   * Applies the configuration to the rows and stores the definition, which needs the storage's id.
+   */
+  @Override
+  protected DataSink postSave(DataSink saved, DataSinkInputDTO input) {
+    DataSinkConfigurationInputDTO configuration = configurationOf(input);
+    switch (saved.getDataSinkType()) {
+      case POSTGIS ->
+          dataSinkDefinitions.store(
+              saved, dataSinkTableService.apply(saved, configuration.getTables()));
+      case NGSI_LD ->
+          dataSinkDefinitions.storeEntityTypes(
+              saved, dataSinkEntityTypeService.apply(saved, configuration.getEntityTypes()));
+      case FROST -> dataSinkDefinitions.store(saved, List.of());
+    }
+    return super.postSave(saved, input);
   }
 
   /** Does not confirm data loss; see {@link #deleteById(UUID, boolean)}. */

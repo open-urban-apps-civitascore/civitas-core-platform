@@ -2,11 +2,15 @@ package de.civitascore.portal.model.input;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
+import java.util.UUID;
 import lombok.Data;
 
-/** Input DTO for adding an entity type to an NGSI-LD Data storage. */
+/** An entity type of an NGSI-LD Data storage in the storage's configuration. */
 @Data
 public class DataSinkEntityTypeInputDTO {
+
+  @Schema(description = "Id of an existing entity type; absent for a new entity type")
+  private UUID id;
 
   @Schema(
       description =
