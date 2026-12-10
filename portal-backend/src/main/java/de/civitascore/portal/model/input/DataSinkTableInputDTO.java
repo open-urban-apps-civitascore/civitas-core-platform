@@ -12,8 +12,8 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = true)
 public class DataSinkTableInputDTO extends BaseInputDTO {
 
-  // ASCII-only keeps the case-insensitive uniqueness check in step with PostgreSQL's own case
-  // folding; PostgreSQL truncates a longer identifier instead of rejecting it.
+  // ASCII-only, so the case-insensitive uniqueness check matches PostgreSQL's case folding.
+  // PostgreSQL truncates a longer name, so the size limit rejects it here.
   @Schema(
       description =
           "Name of the PostGIS table, unique in the Dataset ignoring case. Fixed once the table is"

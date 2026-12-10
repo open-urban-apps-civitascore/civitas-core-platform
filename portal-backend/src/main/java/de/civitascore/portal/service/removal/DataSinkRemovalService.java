@@ -99,7 +99,7 @@ public class DataSinkRemovalService {
 
   /**
    * Deletes the PENDING_UNPROVISION Data sinks and tables of the Dataset once a release removed
-   * their storage.
+   * their resources.
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public void deleteUnprovisioned(DataSet dataSet) {

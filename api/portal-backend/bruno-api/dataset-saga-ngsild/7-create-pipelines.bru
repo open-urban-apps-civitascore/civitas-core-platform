@@ -80,14 +80,14 @@ script:pre-request {
     bru.setVar(`ngsild${key}PipelineId`, p.id);
   };
   await pipeline('Weather', 'weather', 'Raw', 'Weather');
-  // A second Pipeline into the same entity type (AC-46).
+  // A second Pipeline into the same entity type.
   await pipeline('Locations', 'locations', 'Raw', 'Weather');
   await pipeline('Parking', 'parking', 'Parking', 'Parking', bru.getVar('ngsildMappingUrn'));
-  // The Pipeline with ready entities and the one with the Mapping write the same entities (AC-49).
+  // The Pipeline with ready entities and the one with the Mapping write the same entities.
   await pipeline('Ready', 'ready', 'Raw', 'Parking');
   await pipeline('ReadyInvalid', 'ready-invalid', 'Raw', 'Parking');
   await pipeline('Ev', 'ev', 'Raw', 'Ev');
-  // Another version of an entity type of P is rejected (AC-49).
+  // Another version of an entity type of P is rejected.
   const rejected = await api('post', `/datasets/${P}/pipelines`, body('other-version', 'Raw', 'Parking11'));
   bru.setVar('ngsildOtherVersionStatus', rejected.status);
   bru.setVar('ngsildOtherVersionBody', JSON.stringify(rejected.data));
@@ -99,7 +99,7 @@ tests {
     expect(res.body.pipelines.length).to.equal(6);
   });
 
-  test("A sink node with another version of an entity type of the storage is rejected (AC-49)", function() {
+  test("A sink node with another version of an entity type of the storage is rejected", function() {
     expect(bru.getVar('ngsildOtherVersionStatus')).to.equal(409);
     expect(bru.getVar('ngsildOtherVersionBody')).to.include('same data structure version');
   });

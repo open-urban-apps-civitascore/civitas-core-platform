@@ -1411,9 +1411,10 @@ public class DataSetService
    * reliable proxy. Never resets it: the flag survives an unrelease and is only dropped when the
    * row is removed on DELETE.
    *
-   * <p>Each active sink, its active tables and its entity types are marked as well; a POSTGIS
-   * storage without an active table is unmarked. A completed saga provisioned everything it was
-   * sent, and the mutation guard keeps the sinks of an AVAILABLE dataset from changing in between.
+   * <p>Each active storage the saga created, its active tables and its entity types are marked as
+   * well; a POSTGIS storage without an active table is unmarked. A completed saga provisioned
+   * everything it was sent, and the mutation guard keeps the sinks of an AVAILABLE dataset from
+   * changing in between.
    */
   private void markProvisioned(DataSet dataSet) {
     dataSet.setProvisioned(true);
@@ -1421,8 +1422,7 @@ public class DataSetService
         dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE)) {
       List<DataSinkTable> tables =
           sink.getTables().stream().filter(DataSinkTable::isActive).toList();
-      // A POSTGIS storage without a table and an NGSI_LD storage without an entity type sent no
-      // entry, so the saga created nothing for them.
+      // A storage without a table or entity type sent no entry, so the saga created nothing.
       boolean created =
           switch (sink.getDataSinkType()) {
             case POSTGIS -> !tables.isEmpty();

@@ -1,4 +1,4 @@
--- Rows in the shape of V1_2_35: a Dataset can hold several Data sinks of one type, each with its own
+-- Rows in the shape before V1_2_38: a Dataset can hold several Data sinks of one type, each with its own
 -- Model Forge configuration; a POSTGIS sink holds one table.
 
 INSERT INTO model_forge.artifact (id, logical_urn, artifact_type, name, current_version, created_at, updated_at)
@@ -16,7 +16,8 @@ VALUES ('c1000000-0000-4000-8000-000000000001', 'b1000000-0000-4000-8000-0000000
         '{"$id": "urn:core:platform:civitas:element:common:70000000-0000-4000-8000-000000000002", "type": "object"}', 'fixture', now());
 
 -- Dataset A: two active POSTGIS sinks (t1 provisioned, t2 not), one POSTGIS sink that waits for the
--- drop of t0, two FROST sinks and two NGSI_LD sinks. The oldest active sink of each type survives.
+-- drop of t0, two FROST sinks and three NGSI_LD sinks, two of them with the same entity type. The
+-- oldest active sink of each type survives.
 INSERT INTO datasets (id, name, created_at)
 VALUES ('50000000-0000-4000-8000-000000000001', 'City sensors', now());
 
@@ -47,7 +48,11 @@ VALUES ('51000000-0000-4000-8000-000000000003', now() - interval '10 hours', 'PO
        ('51000000-0000-4000-8000-000000000007', now() - interval '5 hours', 'NGSI_LD',
         '50000000-0000-4000-8000-000000000001', false, 'ACTIVE',
         'urn:core:platform:civitas:datasink:common:51000000-0000-4000-8000-000000000007',
-        'urn:core:platform:civitas:datasink:common:51000000-0000-4000-8000-000000000007:1.0.0', NULL);
+        'urn:core:platform:civitas:datasink:common:51000000-0000-4000-8000-000000000007:1.0.0', NULL),
+       ('51000000-0000-4000-8000-000000000009', now() - interval '4 hours', 'NGSI_LD',
+        '50000000-0000-4000-8000-000000000001', true, 'ACTIVE',
+        'urn:core:platform:civitas:datasink:common:51000000-0000-4000-8000-000000000009',
+        'urn:core:platform:civitas:datasink:common:51000000-0000-4000-8000-000000000009:1.0.0', NULL);
 
 INSERT INTO layers (id, created_at, dataset_id, datasink_id, layer_name)
 VALUES ('53000000-0000-4000-8000-000000000001', now(), '50000000-0000-4000-8000-000000000001',
@@ -92,6 +97,7 @@ VALUES ('a2000000-0000-4000-8000-000000000001', 'urn:core:platform:civitas:datas
        ('a2000000-0000-4000-8000-000000000006', 'urn:core:platform:civitas:datasink:common:51000000-0000-4000-8000-000000000006', 'datasink', 'ng1', '1.0.0', now(), now()),
        ('a2000000-0000-4000-8000-000000000007', 'urn:core:platform:civitas:datasink:common:51000000-0000-4000-8000-000000000007', 'datasink', 'ng2', '1.0.0', now(), now()),
        ('a2000000-0000-4000-8000-000000000008', 'urn:core:platform:civitas:datasink:common:51000000-0000-4000-8000-000000000008', 'datasink', 'roads', '1.0.0', now(), now()),
+       ('a2000000-0000-4000-8000-000000000009', 'urn:core:platform:civitas:datasink:common:51000000-0000-4000-8000-000000000009', 'datasink', 'ng3', '1.0.0', now(), now()),
        -- The definition of the removed sink stays because a sink node still names it.
        ('a2000000-0000-4000-8000-000000000003', 'urn:core:platform:civitas:datasink:common:51000000-0000-4000-8000-000000000003', 'datasink', 't0', '1.0.0', now(), now());
 
@@ -103,6 +109,7 @@ VALUES ('b2000000-0000-4000-8000-000000000001', 'a2000000-0000-4000-8000-0000000
        ('b2000000-0000-4000-8000-000000000006', 'a2000000-0000-4000-8000-000000000006', '1.0.0', 'core-json', now()),
        ('b2000000-0000-4000-8000-000000000007', 'a2000000-0000-4000-8000-000000000007', '1.0.0', 'core-json', now()),
        ('b2000000-0000-4000-8000-000000000008', 'a2000000-0000-4000-8000-000000000008', '1.0.0', 'core-json', now()),
+       ('b2000000-0000-4000-8000-000000000009', 'a2000000-0000-4000-8000-000000000009', '1.0.0', 'core-json', now()),
        ('b2000000-0000-4000-8000-000000000003', 'a2000000-0000-4000-8000-000000000003', '1.0.0', 'core-json', now());
 
 INSERT INTO model_forge.artifact_representation (id, version_id, format, content_type, content_jsonb, content_hash, created_at)
@@ -126,6 +133,9 @@ VALUES ('c2000000-0000-4000-8000-000000000001', 'b2000000-0000-4000-8000-0000000
         'fixture', now()),
        ('c2000000-0000-4000-8000-000000000008', 'b2000000-0000-4000-8000-000000000008', 'core-json', 'application/json',
         '{"connectionType": "postgis", "tableName": "roads", "element": "urn:core:platform:civitas:element:common:70000000-0000-4000-8000-000000000001:1.0.0"}',
+        'fixture', now()),
+       ('c2000000-0000-4000-8000-000000000009', 'b2000000-0000-4000-8000-000000000009', 'core-json', 'application/json',
+        '{"connectionType": "ngsi_ld", "element": "urn:core:platform:civitas:element:common:70000000-0000-4000-8000-000000000001:1.0.0", "entityType": "WeatherObserved"}',
         'fixture', now());
 
 INSERT INTO model_forge.artifact_reference (id, from_version_id, target_urn, target_artifact_id, target_version_id, reference_type, reference_name, sort_order, created_at)

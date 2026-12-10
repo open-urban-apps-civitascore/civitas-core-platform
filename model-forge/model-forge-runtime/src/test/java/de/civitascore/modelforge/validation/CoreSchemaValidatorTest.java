@@ -511,20 +511,6 @@ class CoreSchemaValidatorTest {
     }
 
     @Test
-    @DisplayName("A FROST DataSink carries no port")
-    void frostDataSinkWithAPortIsRejected() {
-        // The sink node selects the port.
-        assertThat(validate(ArtifactKind.DATA_SINK, """
-            {
-              "$schema": "https://civitasconnect.digital/core/datasink/v1",
-              "id": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:1.0.0",
-              "connectionType": "frost",
-              "port": "ThingTree"
-            }
-            """)).isNotEmpty();
-    }
-
-    @Test
     @DisplayName("A FROST DataSink without configuration is accepted")
     void frostDataSinkIsAccepted() {
         assertThat(validate(ArtifactKind.DATA_SINK, """

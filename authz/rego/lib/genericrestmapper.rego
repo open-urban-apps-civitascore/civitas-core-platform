@@ -201,7 +201,7 @@ match_pattern(path, endpoints) := pattern if {
 	parts[4] != ""
 	not is_reserved_segment(parts[4])
 
-	# Guard: the three-{id} variant must NOT exist (prevents conflict with rule 7b, see TD-024)
+	# Guard: the three-{id} variant must NOT exist (prevents conflict with rule 7b)
 	three_id_pattern := concat("/", ["", parts[0], parts[1], "{id}", parts[3], "{id}", parts[5], "{id}"])
 	not endpoints[three_id_pattern]
 

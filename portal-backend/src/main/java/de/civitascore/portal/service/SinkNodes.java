@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Reads the sink nodes of a Pipeline graph. A sink node refers to the Data storage it writes into
- * by the storage's {@code :latest} URN and selects a table, a port or a Data structure version.
+ * by the storage's {@code :latest} URN and selects a table, a port or an entity type.
  */
 @Component
 @RequiredArgsConstructor

@@ -74,8 +74,9 @@ public class DataSink extends DataSetOwnedEntity {
   private String configurationUrn;
 
   /**
-   * Set by a completed provisioning saga and never reset: the resource survives an unrelease, and
-   * the row goes when the sink or its dataset is deleted. A POSTGIS table has its own flag.
+   * Set by a completed provisioning saga; the resource survives an unrelease. Only a release that
+   * drops the last table of a POSTGIS storage resets it; tables and entity types have their own
+   * flags.
    */
   @Column(name = "provisioned", nullable = false)
   private boolean provisioned = false;
@@ -110,10 +111,9 @@ public class DataSink extends DataSetOwnedEntity {
   }
 
   /**
-   * Keeps only what the next release needs to remove the storage, and drops the link to the
-   * configuration in Model Forge: that configuration names the Data structures of the tables and
-   * would keep them in use. Provisioned tables wait for the release too; the others go now. The
-   * caller deletes the configuration itself.
+   * Keeps only what the next release needs to remove the storage, and drops the link to its Model
+   * Forge configuration, which would keep the Data structures of its tables and entity types in
+   * use. Unprovisioned tables go at once; the caller deletes the configuration.
    */
   public void markPendingUnprovision() {
     state = DataSinkState.PENDING_UNPROVISION;

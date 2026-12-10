@@ -482,7 +482,7 @@ public class PortalTestDataFactory {
     table.setDataSink(sink);
     table.setName(name);
     DataSinkTable saved = dataSinkTableRepository.save(table);
-    // A save of the storage merges its table collection; without the new row it would orphan it.
+    // Add the row to the collection, or a later save of the storage removes it as an orphan.
     sink.getTables().add(saved);
     List<Map<String, Object>> tables = new ArrayList<>();
     if (sink.getConfigurationUrn() != null) {
@@ -514,8 +514,7 @@ public class PortalTestDataFactory {
     type.setDataSink(sink);
     type.setEntityType(entityType);
     DataSinkEntityType saved = dataSinkEntityTypeRepository.save(type);
-    // A save of the storage merges its entity type collection; without the new row it would
-    // orphan it.
+    // Add the row to the collection, or a later save of the storage removes it as an orphan.
     sink.getEntityTypes().add(saved);
     List<Map<String, Object>> entityTypes = new ArrayList<>();
     if (sink.getConfigurationUrn() != null) {

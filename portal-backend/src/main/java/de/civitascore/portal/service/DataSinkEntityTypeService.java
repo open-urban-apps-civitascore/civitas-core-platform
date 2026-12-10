@@ -60,7 +60,7 @@ public class DataSinkEntityTypeService {
               + " at most 63 characters");
     }
     if (NgsiLdCoreTerms.isCoreTerm(entityType)) {
-      // W-4: the NGSI-LD core context defines the name and would give the type its own IRI.
+      // The NGSI-LD core context defines the name and would give the type its own IRI.
       throw new InvalidInputException(
           resource,
           field,

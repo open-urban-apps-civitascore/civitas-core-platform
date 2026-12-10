@@ -122,7 +122,7 @@ class MergeDataSinksMigrationIntegrationTest {
   @Test
   void migrate_marksTheStorageProvisionedWhenAMergedSinkWas() {
     assertThat(provisioned(FROST_SINK)).isTrue();
-    assertThat(provisioned(NGSI_LD_SINK)).isFalse();
+    assertThat(provisioned(NGSI_LD_SINK)).isTrue();
   }
 
   @Test
@@ -204,7 +204,7 @@ class MergeDataSinksMigrationIntegrationTest {
         .extracting(row -> tuple(row.get("entity_type"), row.get("provisioned"), row.get("sink")))
         .containsExactly(
             tuple("ParkingSpot", false, NGSI_LD_SINK),
-            tuple("WeatherObserved", false, NGSI_LD_SINK));
+            tuple("WeatherObserved", true, NGSI_LD_SINK));
   }
 
   @Test

@@ -1480,6 +1480,7 @@ class PipelineControllerIntegrationTest
               inputWriting(sink, modelWith(sinkNode("sink-1", sinkRef, Map.of("port", "Things")))));
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail()).contains("One or more DataSink IDs not found");
       assertThat(
               dataSinkRepository.findByIdWithRelations(sink.getId()).orElseThrow().getPipelines())
           .isEmpty();

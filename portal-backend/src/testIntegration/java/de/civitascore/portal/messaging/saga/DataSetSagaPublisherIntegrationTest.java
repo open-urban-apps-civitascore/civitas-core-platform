@@ -170,8 +170,7 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
-  @DisplayName(
-      "an entity type of an NGSI_LD storage carries the @context that the builder returns (C13)")
+  @DisplayName("an entity type of an NGSI_LD storage carries the @context that the builder returns")
   void ngsiLdEntityType_ofAvailableVersion_carriesTheBuiltContext() {
     DataStructureVersion version =
         portalData.attachModel(

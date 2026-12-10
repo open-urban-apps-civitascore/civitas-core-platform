@@ -209,7 +209,7 @@
             "port": {
               "type": "string",
               "enum": ["Things", "Observations", "Datastream", "ThingTree"],
-              "description": "FROST storage: the write logic of the node: the data model it expects, the write operation it applies and the references it resolves. There is no default; a node without a port is not configured, and the Dataset does not publish."
+              "description": "FROST storage: the write logic of the node: the data model it expects, the write operation it applies and the references it resolves. There is no default; the Dataset cannot be released while a node has no port."
             },
             "element": {
               "type": "string",

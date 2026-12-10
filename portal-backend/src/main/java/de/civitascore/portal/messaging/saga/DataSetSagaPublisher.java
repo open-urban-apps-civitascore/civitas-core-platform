@@ -379,10 +379,7 @@ public class DataSetSagaPublisher {
     return payloads;
   }
 
-  /**
-   * Returns {@code null} when nothing is pending, so the JSON field is omitted. A pending table of
-   * an active storage waits for its drop as well as every table of a pending storage.
-   */
+  /** Returns {@code null} when nothing is pending, so the JSON field is omitted. */
   private List<DataSinkPayload> buildPendingUnprovisionDatasinks(DataSet dataset) {
     List<DataSinkPayload> pending = new ArrayList<>();
     for (DataSink sink : dataSinkRepository.findByDataSetId(dataset.getId())) {
@@ -461,11 +458,9 @@ public class DataSetSagaPublisher {
   }
 
   /**
-   * The JSON-LD {@code @context} document of an {@code NGSI_LD} entity type, ID {@code
-   * <element>:<entityType>}, from the same builder that the named API links point to (D12). Throws
-   * {@link InvalidInputException} when the document cannot be built (invalid ID, Data structure
-   * version not AVAILABLE, no model), so that the publish fails and no entity type ships without
-   * its context.
+   * The JSON-LD {@code @context} document of an {@code NGSI_LD} entity type, from the builder that
+   * also serves the named API links. Throws {@link InvalidInputException} when the document cannot
+   * be built, so no entity type ships without its context.
    */
   private Map<String, Object> resolveContext(DataSink sink, Map<String, Object> sinkConfig) {
     Object element = sinkConfig.get("element");

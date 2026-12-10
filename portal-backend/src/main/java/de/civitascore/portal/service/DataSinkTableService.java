@@ -93,8 +93,9 @@ public class DataSinkTableService {
   }
 
   /**
-   * @throws ResourceInUseException if the table or its storage is scheduled for deletion, or the
-   *     request changes the name or version of a provisioned table
+   * @throws ResourceInUseException if the table or its storage is scheduled for deletion, the
+   *     request changes the name or version of a provisioned table, or it renames a table that a
+   *     sink node selects
    * @throws UniqueConstraintViolationException if another table of the dataset has the new name
    */
   @Transactional
