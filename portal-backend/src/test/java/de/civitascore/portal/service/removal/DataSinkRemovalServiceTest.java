@@ -76,10 +76,10 @@ class DataSinkRemovalServiceTest {
   }
 
   @Test
-  void prepare_provisionedSinkWithoutConfirmDataLoss_isRefused() {
-    activeSink(DataSinkType.FROST, true);
+  void prepareDeletion_provisionedSinkWithoutConfirmDataLoss_isRefused() {
+    DataSink sink = unlinkedActiveSink(DataSinkType.FROST, true);
 
-    assertThatThrownBy(() -> service.prepare(DataSinkChange.deletePipeline(pipeline), false))
+    assertThatThrownBy(() -> service.prepareDeletion(sink, false))
         .isInstanceOfSatisfying(
             RemovalNotConfirmedException.class,
             e -> {
@@ -91,66 +91,64 @@ class DataSinkRemovalServiceTest {
   }
 
   @Test
-  void prepare_provisionedSinkWithConfirmDataLoss_returnsThePlan() {
-    DataSink sink = activeSink(DataSinkType.FROST, true);
+  void prepareDeletion_provisionedSinkWithConfirmDataLoss_returnsThePlan() {
+    DataSink sink = unlinkedActiveSink(DataSinkType.FROST, true);
 
-    PreparedDataSinkChange prepared =
-        service.prepare(DataSinkChange.deletePipeline(pipeline), true);
+    PreparedDataSinkChange prepared = service.prepareDeletion(sink, true);
 
     assertThat(prepared.plan().deactivatedDataSinks()).containsExactly(sink);
   }
 
   @Test
-  void prepare_unprovisionedSinkWithApiWithoutConfirmDataLoss_returnsThePlanWithTheApi() {
-    activeSink(DataSinkType.FROST, false);
+  void prepareDeletion_unprovisionedSinkWithApiWithoutConfirmDataLoss_returnsThePlanWithTheApi() {
+    DataSink sink = unlinkedActiveSink(DataSinkType.FROST, false);
     NamedApi sta = api(ApiStandard.STA);
 
-    PreparedDataSinkChange prepared =
-        service.prepare(DataSinkChange.deletePipeline(pipeline), false);
+    PreparedDataSinkChange prepared = service.prepareDeletion(sink, false);
 
     assertThat(prepared.plan().apis()).containsExactly(sta);
   }
 
   @Test
-  void prepare_unprovisionedSinkWithLayerWithoutConfirmDataLoss_returnsThePlanWithTheLayer() {
-    DataSink sink = activeSink(DataSinkType.POSTGIS, false);
+  void
+      prepareDeletion_unprovisionedSinkWithLayerWithoutConfirmDataLoss_returnsThePlanWithTheLayer() {
+    DataSink sink = unlinkedActiveSink(DataSinkType.POSTGIS, false);
     Layer layer = new Layer();
     layer.setId(UUID.randomUUID());
     layer.setDataSet(dataSet);
     layer.setTable(table(sink, "readings", false));
     when(layerRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(layer));
 
-    PreparedDataSinkChange prepared =
-        service.prepare(DataSinkChange.deletePipeline(pipeline), false);
+    PreparedDataSinkChange prepared = service.prepareDeletion(sink, false);
 
     assertThat(prepared.plan().layers()).containsExactly(layer);
   }
 
   @Test
-  void prepare_unprovisionedSinkWithProvisionedTableWithoutConfirmDataLoss_isRefused() {
-    DataSink sink = activeSink(DataSinkType.POSTGIS, false);
+  void prepareDeletion_unprovisionedSinkWithProvisionedTableWithoutConfirmDataLoss_isRefused() {
+    DataSink sink = unlinkedActiveSink(DataSinkType.POSTGIS, false);
     table(sink, "readings", true);
 
-    assertThatThrownBy(() -> service.prepare(DataSinkChange.deletePipeline(pipeline), false))
+    assertThatThrownBy(() -> service.prepareDeletion(sink, false))
         .isInstanceOf(RemovalNotConfirmedException.class);
   }
 
   @Test
-  void prepare_unprovisionedSinkWithUnprovisionedTableWithoutConfirmDataLoss_returnsThePlan() {
-    DataSink sink = activeSink(DataSinkType.POSTGIS, false);
+  void
+      prepareDeletion_unprovisionedSinkWithUnprovisionedTableWithoutConfirmDataLoss_returnsThePlan() {
+    DataSink sink = unlinkedActiveSink(DataSinkType.POSTGIS, false);
     table(sink, "readings", false);
 
-    PreparedDataSinkChange prepared =
-        service.prepare(DataSinkChange.deletePipeline(pipeline), false);
+    PreparedDataSinkChange prepared = service.prepareDeletion(sink, false);
 
     assertThat(prepared.plan().deactivatedDataSinks()).containsExactly(sink);
   }
 
   @Test
-  void prepare_deletingASinkAPipelineLinks_isRefusedBeforeTheConfirmation() {
+  void prepareDeletion_sinkAPipelineLinks_isRefusedBeforeTheConfirmation() {
     DataSink sink = activeSink(DataSinkType.FROST, true);
 
-    assertThatThrownBy(() -> service.prepare(DataSinkChange.deleteDataSink(sink), false))
+    assertThatThrownBy(() -> service.prepareDeletion(sink, false))
         .isInstanceOfSatisfying(
             ResourceInUseException.class,
             e -> {
@@ -160,13 +158,25 @@ class DataSinkRemovalServiceTest {
   }
 
   @Test
-  void prepare_deletingAnUnlinkedSink_returnsThePlan() {
-    DataSink sink = activeSink(DataSinkType.FROST, false);
-    sink.getPipelines().clear();
+  void prepare_deletePipeline_lastPipelineOfAProvisionedSink_onlyRemovesTheLink() {
+    DataSink sink = activeSink(DataSinkType.POSTGIS, true);
+    table(sink, "readings", true);
 
-    PreparedDataSinkChange prepared = service.prepare(DataSinkChange.deleteDataSink(sink), false);
+    PreparedDataSinkChange prepared = service.prepare(DataSinkChange.deletePipeline(pipeline));
 
-    assertThat(prepared.plan().deactivatedDataSinks()).containsExactly(sink);
+    assertThat(prepared.linksToRemove()).containsExactly(sink);
+    assertThat(prepared.plan().isEmpty()).isTrue();
+  }
+
+  @Test
+  void prepare_linkPipeline_leavingOutTheLastPipelineOfASink_onlyRemovesTheLink() {
+    DataSink sink = activeSink(DataSinkType.NGSI_LD, true);
+
+    PreparedDataSinkChange prepared =
+        service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of()));
+
+    assertThat(prepared.linksToRemove()).containsExactly(sink);
+    assertThat(prepared.plan().isEmpty()).isTrue();
   }
 
   @Test
@@ -177,11 +187,11 @@ class DataSinkRemovalServiceTest {
     when(dataSinkRepository.findByPipelinesId(pipeline.getId())).thenReturn(List.of(dropped));
 
     PreparedDataSinkChange prepared =
-        service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(free.getId())), false);
+        service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(free.getId())));
 
     assertThat(prepared.linksToAdd()).containsExactly(free);
     assertThat(prepared.linksToRemove()).containsExactly(dropped);
-    assertThat(prepared.plan().deactivatedDataSinks()).containsExactly(dropped);
+    assertThat(prepared.plan().isEmpty()).isTrue();
   }
 
   @Test
@@ -191,7 +201,7 @@ class DataSinkRemovalServiceTest {
     when(dataSinkRepository.findByPipelinesId(pipeline.getId())).thenReturn(List.of(kept));
 
     PreparedDataSinkChange prepared =
-        service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(kept.getId())), false);
+        service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(kept.getId())));
 
     assertThat(prepared.linksToAdd()).isEmpty();
     assertThat(prepared.linksToRemove()).isEmpty();
@@ -203,7 +213,7 @@ class DataSinkRemovalServiceTest {
     UUID unknown = UUID.randomUUID();
 
     assertThatThrownBy(
-            () -> service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(unknown)), false))
+            () -> service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(unknown))))
         .isInstanceOf(InvalidInputException.class)
         .hasMessageContaining("One or more DataSink IDs not found");
   }
@@ -214,8 +224,8 @@ class DataSinkRemovalServiceTest {
     pending.markPendingUnprovision();
     when(dataSinkRepository.findAllById(Set.of(pending.getId()))).thenReturn(List.of(pending));
 
-    assertThatThrownBy(() ->
-            service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(pending.getId())), false))
+    assertThatThrownBy(
+            () -> service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(pending.getId()))))
         .isInstanceOf(InvalidInputException.class)
         .hasMessageContaining("One or more DataSink IDs not found");
   }
@@ -227,8 +237,8 @@ class DataSinkRemovalServiceTest {
     DataSink foreign = unlinkedSink(other);
     when(dataSinkRepository.findAllById(Set.of(foreign.getId()))).thenReturn(List.of(foreign));
 
-    assertThatThrownBy(() ->
-            service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(foreign.getId())), false))
+    assertThatThrownBy(
+            () -> service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(foreign.getId()))))
         .isInstanceOf(InvalidInputException.class)
         .hasMessageContaining("different DataSet");
   }
@@ -244,24 +254,10 @@ class DataSinkRemovalServiceTest {
     when(dataSinkRepository.findAllById(Set.of(shared.getId()))).thenReturn(List.of(shared));
 
     PreparedDataSinkChange prepared =
-        service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(shared.getId())), false);
+        service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(shared.getId())));
 
     assertThat(prepared.linksToAdd()).containsExactly(shared);
     assertThat(prepared.plan().isEmpty()).isTrue();
-  }
-
-  @Test
-  void prepare_deletePipeline_sinkOfAnotherPipeline_staysActive() {
-    Pipeline otherPipeline = new Pipeline();
-    otherPipeline.setId(UUID.randomUUID());
-    DataSink shared = activeSink(DataSinkType.POSTGIS, true);
-    shared.getPipelines().add(otherPipeline);
-
-    PreparedDataSinkChange prepared =
-        service.prepare(DataSinkChange.deletePipeline(pipeline), false);
-
-    assertThat(prepared.linksToRemove()).containsExactly(shared);
-    assertThat(prepared.plan().deactivatedDataSinks()).isEmpty();
   }
 
   @Test
@@ -393,6 +389,12 @@ class DataSinkRemovalServiceTest {
     sink.setId(UUID.randomUUID());
     sink.setDataSet(owner);
     sink.setDataSinkType(DataSinkType.POSTGIS);
+    return sink;
+  }
+
+  private DataSink unlinkedActiveSink(DataSinkType type, boolean provisioned) {
+    DataSink sink = activeSink(type, provisioned);
+    sink.getPipelines().clear();
     return sink;
   }
 

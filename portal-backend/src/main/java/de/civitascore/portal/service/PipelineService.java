@@ -15,7 +15,6 @@ import de.civitascore.portal.security.dto.PrincipalUserDetails;
 import de.civitascore.portal.service.removal.DataSinkChange;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.removal.PreparedDataSinkChange;
-import de.civitascore.portal.service.removal.RemovalNotConfirmedException;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
 import de.civitascore.portal.util.DataSourceScopeViolationException;
 import de.civitascore.portal.util.InvalidInputException;
@@ -139,20 +138,17 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
   protected Pipeline postCreate(Pipeline saved, PipelineInputDTO input) {
     PreparedDataSinkChange dataSinkChange =
         dataSinkRemovalService.prepare(
-            DataSinkChange.linkPipeline(saved, requestedDataSinkIds(input)), false);
+            DataSinkChange.linkPipeline(saved, requestedDataSinkIds(input)));
     storeDefinitionInRegistry(saved, input);
     dataSinkRemovalService.apply(dataSinkChange);
     return super.postCreate(saved, input);
   }
 
   /**
-   * Updates the pipeline and links it to exactly the DataSinks in {@code input.dataSinkIds}. A
-   * DataSink that loses its last pipeline is removed (see {@link DataSinkRemovalService}). Every
-   * check runs before the first write.
+   * Updates the pipeline and links it to exactly the DataSinks in {@code input.dataSinkIds}. An
+   * unlinked DataSink stays with the dataset. Every check runs before the first write.
    *
    * @throws InvalidInputException if a requested DataSink cannot be linked
-   * @throws RemovalNotConfirmedException if the update removes a provisioned DataSink without
-   *     {@code input.confirmDataLoss}
    */
   @Override
   @Transactional
@@ -161,8 +157,7 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
     PipelineInputDTO guarded = preProcessUpdateInput(input, entity);
     PreparedDataSinkChange dataSinkChange =
         dataSinkRemovalService.prepare(
-            DataSinkChange.linkPipeline(entity, requestedDataSinkIds(guarded)),
-            guarded.isConfirmDataLoss());
+            DataSinkChange.linkPipeline(entity, requestedDataSinkIds(guarded)));
     Pipeline saved = saveUpdate(entity, guarded);
     dataSinkRemovalService.apply(dataSinkChange);
     return saved;
@@ -325,39 +320,13 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
         });
   }
 
-  /** Does not confirm data loss; see {@link #deleteById(UUID, boolean)}. */
+  /** Deletes the pipeline. Its DataSinks stay with the dataset. */
   @Override
   @Transactional
   public void deleteById(UUID id) {
-    deleteById(id, false);
-  }
-
-  /**
-   * {@link #deleteById(UUID, boolean)} for an entity of the dataset in the path.
-   *
-   * @throws ResourceNotFoundException if the entity does not exist or belongs to another dataset
-   */
-  @Transactional
-  public void delete(UUID dataSetId, UUID id, boolean confirmDataLoss) {
-    findOwned(dataSetId, id);
-    deleteById(id, confirmDataLoss);
-  }
-
-  /**
-   * Deletes the pipeline. Its DataSinks stay with the dataset unless this pipeline was their last
-   * one; those are removed (see {@link DataSinkRemovalService}). The Pipeline's Model Forge
-   * artifact goes first: Model Forge refuses to delete a Data sink configuration that it still
-   * references.
-   *
-   * @param confirmDataLoss whether the caller accepts that stored data goes
-   * @throws RemovalNotConfirmedException if the delete removes a provisioned DataSink without
-   *     {@code confirmDataLoss}
-   */
-  @Transactional
-  public void deleteById(UUID id, boolean confirmDataLoss) {
     Pipeline pipeline = preProcessDelete(id);
     PreparedDataSinkChange dataSinkChange =
-        dataSinkRemovalService.prepare(DataSinkChange.deletePipeline(pipeline), confirmDataLoss);
+        dataSinkRemovalService.prepare(DataSinkChange.deletePipeline(pipeline));
     pipelineRepository.deleteById(id);
     postDelete(pipeline);
     dataSinkRemovalService.apply(dataSinkChange);

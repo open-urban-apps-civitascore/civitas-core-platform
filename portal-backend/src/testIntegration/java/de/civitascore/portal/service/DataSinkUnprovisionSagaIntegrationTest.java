@@ -135,7 +135,7 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
   }
 
   @Test
-  void releaseAfterRemovingTheLastPostgisSink_dropsItsTableAndSchemaAndThePendingRow()
+  void releaseAfterDeletingThePostgisSink_dropsItsTableAndSchemaAndThePendingRow()
       throws Exception {
     DataSet dataSet = data.createDataSet("Unprovision last sink");
     Pipeline geoPipeline = geoPipeline(dataSet, "removed_observations");
@@ -145,7 +145,8 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
     String projectId = dataSetRepository.findById(dataSet.getId()).orElseThrow().getProjectId();
     assertThat(tableExists(schema, "removed_observations")).isTrue();
 
-    pipelineService.deleteById(geoPipeline.getId(), true);
+    pipelineService.deleteById(geoPipeline.getId());
+    dataSinkService.deleteById(removed.getId(), true);
     assertThat(dataSinkRepository.findById(removed.getId()))
         .get()
         .extracting(DataSink::getState)

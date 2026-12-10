@@ -3,7 +3,6 @@ package de.civitascore.portal.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -32,7 +31,6 @@ import de.civitascore.portal.service.removal.PreparedDataSinkChange;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
 import de.civitascore.portal.util.DataSourceScopeViolationException;
 import de.civitascore.portal.util.InvalidInputException;
-import de.civitascore.portal.util.ResourceInUseException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -292,49 +290,16 @@ class PipelineServiceTest {
       String artifactUrn = "urn:core:platform:civitas:pipeline:common:" + pipelineId;
       existing.setModelLogicalUrn(artifactUrn);
       when(pipelineRepository.findById(pipelineId)).thenReturn(Optional.of(existing));
-      when(dataSinkRemovalService.prepare(DataSinkChange.deletePipeline(existing), false))
+      when(dataSinkRemovalService.prepare(DataSinkChange.deletePipeline(existing)))
           .thenReturn(prepared);
 
       pipelineService.deleteById(pipelineId);
 
       InOrder inOrder = inOrder(dataSinkRemovalService, pipelineRepository, modelRegistryGateway);
-      inOrder
-          .verify(dataSinkRemovalService)
-          .prepare(DataSinkChange.deletePipeline(existing), false);
+      inOrder.verify(dataSinkRemovalService).prepare(DataSinkChange.deletePipeline(existing));
       inOrder.verify(pipelineRepository).deleteById(pipelineId);
       inOrder.verify(modelRegistryGateway).deleteArtifact(artifactUrn, true);
       inOrder.verify(dataSinkRemovalService).apply(prepared);
-    }
-
-    @Test
-    @DisplayName("Refuses an unconfirmed pipeline delete before any write")
-    void deleteRefusesUnconfirmedRemoval() {
-      UUID pipelineId = UUID.randomUUID();
-      DataSet dataSet = draftDataSet(UUID.randomUUID());
-      Pipeline existing = pipeline(pipelineId, dataSet);
-      when(pipelineRepository.findById(pipelineId)).thenReturn(Optional.of(existing));
-      when(dataSinkRemovalService.prepare(any(), anyBoolean()))
-          .thenThrow(new ResourceInUseException("DataSink", UUID.randomUUID(), "provisioned"));
-
-      assertThatThrownBy(() -> pipelineService.deleteById(pipelineId))
-          .isInstanceOf(ResourceInUseException.class);
-
-      verify(pipelineRepository, never()).deleteById(any());
-      verify(modelRegistryGateway, never()).deleteArtifact(any(), eq(true));
-    }
-
-    @Test
-    @DisplayName("Refuses an update that removes an unconfirmed DataSink link before any write")
-    void updateRefusesUnconfirmedRemovalBeforeAnyWrite() {
-      UUID pipelineId = UUID.randomUUID();
-      Pipeline existing = updatedPipelineWithoutDataSinks(pipelineId);
-      when(dataSinkRemovalService.prepare(DataSinkChange.linkPipeline(existing, Set.of()), false))
-          .thenThrow(new ResourceInUseException("DataSink", UUID.randomUUID(), "provisioned"));
-
-      assertThatThrownBy(() -> pipelineService.update(pipelineId, updateInput(existing)))
-          .isInstanceOf(ResourceInUseException.class);
-
-      verifyNothingWritten();
     }
 
     @Test
@@ -342,7 +307,7 @@ class PipelineServiceTest {
     void updateRefusesUnlinkableDataSinkBeforeAnyWrite() {
       UUID pipelineId = UUID.randomUUID();
       Pipeline existing = updatedPipelineWithoutDataSinks(pipelineId);
-      when(dataSinkRemovalService.prepare(any(), anyBoolean()))
+      when(dataSinkRemovalService.prepare(any()))
           .thenThrow(new InvalidInputException("Pipeline", "dataSinkIds", "not found"));
 
       assertThatThrownBy(() -> pipelineService.update(pipelineId, updateInput(existing)))
@@ -371,7 +336,7 @@ class PipelineServiceTest {
             saved.setId(UUID.randomUUID());
             return saved;
           });
-      when(dataSinkRemovalService.prepare(any(), anyBoolean()))
+      when(dataSinkRemovalService.prepare(any()))
           .thenThrow(new InvalidInputException("Pipeline", "dataSinkIds", "not found"));
 
       assertThatThrownBy(() -> pipelineService.create(input))

@@ -1,11 +1,10 @@
 package de.civitascore.portal.service.removal;
 
-import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.Pipeline;
 import java.util.Set;
 import java.util.UUID;
 
-/** A change to the links between Pipelines and Data sinks that a caller asks for. */
+/** A change to the links of a Pipeline to Data sinks that a caller asks for. */
 public sealed interface DataSinkChange {
 
   /**
@@ -22,16 +21,9 @@ public sealed interface DataSinkChange {
     return new DeletePipeline(pipeline);
   }
 
-  static DataSinkChange deleteDataSink(DataSink dataSink) {
-    return new DeleteDataSink(dataSink);
-  }
-
   /** See {@link #linkPipeline}. */
   record LinkPipeline(Pipeline pipeline, Set<UUID> dataSinkIds) implements DataSinkChange {}
 
   /** See {@link #deletePipeline}. */
   record DeletePipeline(Pipeline pipeline) implements DataSinkChange {}
-
-  /** See {@link #deleteDataSink}. */
-  record DeleteDataSink(DataSink dataSink) implements DataSinkChange {}
 }

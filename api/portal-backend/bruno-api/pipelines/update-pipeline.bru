@@ -10,10 +10,6 @@ put {
   auth: inherit
 }
 
-params:query {
-  ~confirmDataLoss: true
-}
-
 params:path {
   dataSetId: {{dataSetId}}
   id: {{pipelineId}}
@@ -211,7 +207,7 @@ docs {
 
   **Expected Response:** 200 OK, body reflects updated values.
 
-  **Removed DataSinks:** A DataSink that loses its last Pipeline because `dataSinkIds` no longer lists it becomes inactive, with the same effects and the same `confirmDataLoss` rule as `delete-pipeline`. The backend calculates the effects on the state after the request, so a Data storage stays active, with its APIs, while another Pipeline still writes into it. When the request removes stored data and `confirmDataLoss` is not `true`, the backend answers `409` `REMOVAL_NOT_CONFIRMED` with the `removal` list of `delete-pipeline` and changes nothing. The Pipeline of this collection links no DataSink at this point, so the request removes none.
+  **Unlinked Data storages:** A Data storage that `dataSinkIds` no longer lists stays with the DataSet, with its data, Layers and APIs.
 
   **System Impact:**
 

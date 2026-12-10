@@ -180,87 +180,23 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
   class PipelineDelete {
 
     @Test
-    @DisplayName("of a provisioned sink without confirmation answers 409 and changes nothing")
-    void unconfirmed_answers409AndChangesNothing() {
+    @DisplayName("keeps a provisioned Data storage with its Layer and API")
+    void provisionedSink_staysWithItsLayerAndApi() {
       MapSurface surface = mapSurface(true);
 
       ResponseEntity<JsonNode> response = exchange(HttpMethod.DELETE, pipelinePath(), null);
 
-      assertDataLossUnconfirmed(response);
-      JsonNode removal = response.getBody().get("removal");
-      assertThat(removal.get("dataSinks").get(0).properties())
-          .extracting(Map.Entry::getKey)
-          .containsExactlyInAnyOrder("id", "dataSinkType", "provisioned");
-      assertThat(ids(removal, "dataSinks")).containsExactly(surface.sink().getId().toString());
-      assertThat(removal.get("dataSinks").get(0).get("dataSinkType").asString())
-          .isEqualTo("POSTGIS");
-      assertThat(removal.get("dataSinks").get(0).get("provisioned").asBoolean()).isTrue();
-      assertThat(removal.get("layers").get(0).properties())
-          .extracting(Map.Entry::getKey)
-          .containsExactlyInAnyOrder("id", "layerName", "title");
-      assertThat(ids(removal, "layers")).containsExactly(surface.layer().getId().toString());
-      assertThat(removal.get("layers").get(0).get("layerName").asString())
-          .isEqualTo(surface.layer().getLayerName());
-      assertThat(removal.get("apis").get(0).properties())
-          .extracting(Map.Entry::getKey)
-          .containsExactlyInAnyOrder("id", "slug", "name", "standard");
-      assertThat(ids(removal, "apis")).containsExactly(surface.ows().getId().toString());
-      assertThat(removal.get("apis").get(0).get("name").asString())
-          .isEqualTo(surface.ows().getName());
-      assertThat(pipelineRepository.existsById(pipeline.getId())).isTrue();
-      assertThat(dataSinkRepository.findByPipelinesId(pipeline.getId())).hasSize(1);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+      assertThat(pipelineRepository.existsById(pipeline.getId())).isFalse();
+      assertThat(stateOf(surface.sink())).isEqualTo(DataSinkState.ACTIVE);
+      assertThat(dataSinkRepository.findByPipelinesId(pipeline.getId())).isEmpty();
       assertThat(layerRepository.existsById(surface.layer().getId())).isTrue();
       assertThat(apiStandards()).containsExactly("OWS");
     }
 
     @Test
-    @DisplayName("with confirmation keeps a provisioned sink pending and deletes its Layer and API")
-    void confirmed_pendsProvisionedSinkAndDeletesLayerAndApi() {
-      MapSurface surface = mapSurface(true);
-
-      ResponseEntity<JsonNode> response =
-          exchange(HttpMethod.DELETE, pipelinePath() + CONFIRMED, null);
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-      assertThat(pipelineRepository.existsById(pipeline.getId())).isFalse();
-      assertThat(stateOf(surface.sink())).isEqualTo(DataSinkState.PENDING_UNPROVISION);
-      assertThat(layerRepository.existsById(surface.layer().getId())).isFalse();
-      assertThat(apiStandards()).isEmpty();
-      assertThat(statusOf(surface.sink())).isEqualTo("SCHEDULED_FOR_DELETION");
-    }
-
-    @Test
-    @DisplayName(
-        "without confirmation deletes an unprovisioned sink with its Layer and API: no stored data"
-            + " goes")
-    void unconfirmedUnprovisionedSinkWithLayerAndApi_deletesAll() {
-      MapSurface surface = mapSurface(false);
-
-      ResponseEntity<JsonNode> response = exchange(HttpMethod.DELETE, pipelinePath(), null);
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-      assertThat(dataSinkRepository.existsById(surface.sink().getId())).isFalse();
-      assertThat(layerRepository.existsById(surface.layer().getId())).isFalse();
-      assertThat(apiStandards()).isEmpty();
-    }
-
-    @Test
-    @DisplayName("without confirmation deletes an unprovisioned sink that has no Layer and no API")
-    void unconfirmed_deletesUnprovisionedSinkWithoutLayersAndApis() {
-      DataSink sink = frostSink(pipeline, false);
-
-      ResponseEntity<JsonNode> response = exchange(HttpMethod.DELETE, pipelinePath(), null);
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-      assertThat(pipelineRepository.existsById(pipeline.getId())).isFalse();
-      assertThat(dataSinkRepository.existsById(sink.getId())).isFalse();
-    }
-
-    @Test
-    @DisplayName(
-        "with confirmation deletes an unprovisioned sink its definition writes into, with its"
-            + " Layer and API")
-    void confirmed_deletesUnprovisionedSinkTheDefinitionReferences() {
+    @DisplayName("keeps an unprovisioned Data storage its definition writes into")
+    void unprovisionedSinkTheDefinitionReferences_stays() {
       MapSurface surface = mapSurface(false);
       DataSink sink = surface.sink();
       String configurationUrn = sink.getConfigurationUrn();
@@ -285,66 +221,14 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
                   List.of()),
               null);
 
-      ResponseEntity<JsonNode> response =
-          exchange(HttpMethod.DELETE, pipelinePath() + CONFIRMED, null);
+      ResponseEntity<JsonNode> response = exchange(HttpMethod.DELETE, pipelinePath(), null);
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-      assertThat(pipelineRepository.existsById(pipeline.getId())).isFalse();
-      assertThat(dataSinkRepository.existsById(sink.getId())).isFalse();
-      assertThat(dataSinkTableRepository.existsById(surface.table().getId())).isFalse();
-      assertThat(layerRepository.existsById(surface.layer().getId())).isFalse();
-      assertThat(apiStandards()).isEmpty();
       assertThat(modelRegistryGateway.fetchPayload(pipeline.getModelUrn())).isEmpty();
-      assertThat(modelRegistryGateway.fetchPayload(configurationUrn)).isEmpty();
-    }
-
-    @Test
-    @DisplayName(
-        "with confirmation a provisioned sink keeps only its table rows, so its Data structure can"
-            + " be deleted")
-    void confirmed_provisionedSinkFreesItsDataStructure() {
-      DataSink sink = postgisSink(pipeline, true);
-      DataStructure structure = portalData.dataStructure();
-      DataStructureVersion road =
-          portalData.attachModel(
-              portalData.dataStructureVersion(structure),
-              portalData.dataStructureVersionModel("Road"));
-      DataSinkTable table = portalData.table(sink, "roads", road.getModelUrn());
-      table.setProvisioned(true);
-      dataSinkTableRepository.save(table);
-      String configurationUrn =
-          dataSinkRepository.findById(sink.getId()).orElseThrow().getConfigurationUrn();
-
-      ResponseEntity<JsonNode> response =
-          exchange(HttpMethod.DELETE, pipelinePath() + CONFIRMED, null);
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-      DataSink pending = dataSinkRepository.findById(sink.getId()).orElseThrow();
-      assertThat(pending.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
-      assertThat(pending.getConfigurationUrn()).isNull();
-      assertThat(dataSinkTableRepository.findById(table.getId()))
-          .get()
-          .satisfies(
-              row -> assertThat(row.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION));
-      assertThat(modelRegistryGateway.fetchPayload(configurationUrn)).isEmpty();
-      assertThat(
-              exchange(HttpMethod.DELETE, "/datastructures/" + structure.getId(), null)
-                  .getStatusCode())
-          .isEqualTo(HttpStatus.NO_CONTENT);
-    }
-
-    @Test
-    @DisplayName("deletes the STA API with the last active FROST sink")
-    void lastFrostSink_takesTheStaApi() {
-      frostSink(pipeline, true);
-      addApi(ApiStandard.STA);
-      addApi(ApiStandard.CUSTOM);
-
-      ResponseEntity<JsonNode> response =
-          exchange(HttpMethod.DELETE, pipelinePath() + CONFIRMED, null);
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-      assertThat(apiStandards()).containsExactly("CUSTOM");
+      assertThat(dataSinkRepository.existsById(sink.getId())).isTrue();
+      assertThat(dataSinkTableRepository.existsById(surface.table().getId())).isTrue();
+      assertThat(modelRegistryGateway.fetchPayload(configurationUrn)).isPresent();
+      assertThat(apiStandards()).containsExactly("OWS");
     }
   }
 
@@ -353,83 +237,37 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
   class PipelineUpdate {
 
     @Test
-    @DisplayName("PUT removing the last link without confirmation answers 409 and changes nothing")
-    void putUnconfirmed_answers409AndChangesNothing() {
-      frostSink(pipeline, true);
+    @DisplayName("PUT leaving out the last link keeps the Data storage and its API")
+    void putWithoutTheLastLink_keepsTheSinkAndItsApi() {
+      DataSink sink = frostSink(pipeline, true);
       addApi(ApiStandard.STA);
 
       ResponseEntity<JsonNode> response = exchange(HttpMethod.PUT, pipelinePath(), pipelineBody());
 
-      assertDataLossUnconfirmed(response);
-      assertThat(dataSinkRepository.findByPipelinesId(pipeline.getId())).hasSize(1);
-      assertThat(pipelineRepository.findById(pipeline.getId()).orElseThrow().getVersion())
-          .isEqualTo(pipeline.getVersion());
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(stateOf(sink)).isEqualTo(DataSinkState.ACTIVE);
+      assertThat(dataSinkRepository.findByPipelinesId(pipeline.getId())).isEmpty();
       assertThat(apiStandards()).containsExactly("STA");
     }
 
     @Test
-    @DisplayName(
-        "PATCH removing the last link without confirmation answers 409 and changes nothing")
-    void patchUnconfirmed_answers409AndChangesNothing() {
-      frostSink(pipeline, true);
+    @DisplayName("PATCH leaving out the last link keeps the Data storage and its API")
+    void patchWithoutTheLastLink_keepsTheSinkAndItsApi() {
+      DataSink sink = frostSink(pipeline, false);
       addApi(ApiStandard.STA);
 
       ResponseEntity<JsonNode> response =
           exchange(HttpMethod.PATCH, pipelinePath(), Map.of("dataSinkIds", List.of()));
 
-      assertDataLossUnconfirmed(response);
-      assertThat(dataSinkRepository.findByPipelinesId(pipeline.getId())).hasSize(1);
-      assertThat(pipelineRepository.findById(pipeline.getId()).orElseThrow().getVersion())
-          .isEqualTo(pipeline.getVersion());
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(stateOf(sink)).isEqualTo(DataSinkState.ACTIVE);
+      assertThat(dataSinkRepository.findByPipelinesId(pipeline.getId())).isEmpty();
       assertThat(apiStandards()).containsExactly("STA");
     }
 
     @Test
-    @DisplayName("PUT without confirmation deletes an unprovisioned sink and its API")
-    void putUnconfirmedUnprovisionedSinkWithApi_deletesBoth() {
-      DataSink sink = frostSink(pipeline, false);
-      addApi(ApiStandard.STA);
-
-      ResponseEntity<JsonNode> response = exchange(HttpMethod.PUT, pipelinePath(), pipelineBody());
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(dataSinkRepository.existsById(sink.getId())).isFalse();
-      assertThat(apiStandards()).isEmpty();
-    }
-
-    @Test
-    @DisplayName("PUT with confirmation removes the link, pends the sink and deletes the API")
-    void putConfirmed_removesTheApi() {
-      DataSink sink = frostSink(pipeline, true);
-      addApi(ApiStandard.STA);
-
-      ResponseEntity<JsonNode> response =
-          exchange(HttpMethod.PUT, pipelinePath() + CONFIRMED, pipelineBody());
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(stateOf(sink)).isEqualTo(DataSinkState.PENDING_UNPROVISION);
-      assertThat(dataSinkRepository.findByPipelinesId(pipeline.getId())).isEmpty();
-      assertThat(apiStandards()).isEmpty();
-    }
-
-    @Test
-    @DisplayName("PATCH with confirmation removes the link, pends the sink and deletes the API")
-    void patchConfirmed_removesTheApi() {
-      DataSink sink = frostSink(pipeline, true);
-      addApi(ApiStandard.STA);
-
-      ResponseEntity<JsonNode> response =
-          exchange(HttpMethod.PATCH, pipelinePath() + CONFIRMED, Map.of("dataSinkIds", List.of()));
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(stateOf(sink)).isEqualTo(DataSinkState.PENDING_UNPROVISION);
-      assertThat(dataSinkRepository.findByPipelinesId(pipeline.getId())).isEmpty();
-      assertThat(apiStandards()).isEmpty();
-    }
-
-    @Test
-    @DisplayName("an unknown Data sink id answers 400 before the confirmation and stores nothing")
-    void unknownDataSinkId_answers400BeforeTheConfirmation() {
+    @DisplayName("an unknown Data sink id answers 400 and stores nothing")
+    void unknownDataSinkId_answers400() {
       DataSink sink = frostSink(pipeline, true);
       addApi(ApiStandard.STA);
       Map<String, Object> body =
@@ -457,28 +295,6 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
           .extracting(DataSink::getId)
           .containsExactly(sink.getId());
       assertThat(apiStandards()).containsExactly("STA");
-    }
-
-    @Test
-    @DisplayName(
-        "PUT removing a link that another Pipeline shares keeps the sink, its Layer and the API")
-    void sharedSink_staysWithItsLayerAndApi() {
-      Pipeline other = portalData.pipeline(dataSet);
-      MapSurface surface = mapSurface(true);
-      // The fixture's instance holds the table, so the save keeps it.
-      surface.sink().getPipelines().add(other);
-      dataSinkRepository.save(surface.sink());
-
-      ResponseEntity<JsonNode> response = exchange(HttpMethod.PUT, pipelinePath(), pipelineBody());
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(stateOf(surface.sink())).isEqualTo(DataSinkState.ACTIVE);
-      assertThat(dataSinkRepository.findByPipelinesId(other.getId()))
-          .extracting(DataSink::getId)
-          .containsExactly(surface.sink().getId());
-      assertThat(dataSinkRepository.findByPipelinesId(pipeline.getId())).isEmpty();
-      assertThat(layerRepository.existsById(surface.layer().getId())).isTrue();
-      assertThat(apiStandards()).containsExactly("OWS");
     }
   }
 
@@ -514,9 +330,67 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
           exchange(HttpMethod.DELETE, sinkPath(surface.sink()), null);
 
       assertDataLossUnconfirmed(response);
+      JsonNode removal = response.getBody().get("removal");
+      assertThat(removal.get("dataSinks").get(0).properties())
+          .extracting(Map.Entry::getKey)
+          .containsExactlyInAnyOrder("id", "dataSinkType", "provisioned");
+      assertThat(ids(removal, "dataSinks")).containsExactly(surface.sink().getId().toString());
+      assertThat(removal.get("layers").get(0).properties())
+          .extracting(Map.Entry::getKey)
+          .containsExactlyInAnyOrder("id", "layerName", "title");
+      assertThat(ids(removal, "layers")).containsExactly(surface.layer().getId().toString());
+      assertThat(removal.get("apis").get(0).properties())
+          .extracting(Map.Entry::getKey)
+          .containsExactlyInAnyOrder("id", "slug", "name", "standard");
+      assertThat(ids(removal, "apis")).containsExactly(surface.ows().getId().toString());
       assertThat(stateOf(surface.sink())).isEqualTo(DataSinkState.ACTIVE);
       assertThat(layerRepository.existsById(surface.layer().getId())).isTrue();
       assertThat(apiStandards()).containsExactly("OWS");
+    }
+
+    @Test
+    @DisplayName(
+        "with confirmation a provisioned sink keeps only its table rows, so its Data structure can"
+            + " be deleted")
+    void confirmed_provisionedSinkFreesItsDataStructure() {
+      DataSink sink = postgisSink(null, true);
+      DataStructure structure = portalData.dataStructure();
+      DataStructureVersion road =
+          portalData.attachModel(
+              portalData.dataStructureVersion(structure),
+              portalData.dataStructureVersionModel("Road"));
+      DataSinkTable table = portalData.table(sink, "roads", road.getModelUrn());
+      table.setProvisioned(true);
+      dataSinkTableRepository.save(table);
+      String configurationUrn =
+          dataSinkRepository.findById(sink.getId()).orElseThrow().getConfigurationUrn();
+
+      ResponseEntity<JsonNode> response =
+          exchange(HttpMethod.DELETE, sinkPath(sink) + CONFIRMED, null);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+      DataSink pending = dataSinkRepository.findById(sink.getId()).orElseThrow();
+      assertThat(pending.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
+      assertThat(pending.getConfigurationUrn()).isNull();
+      assertThat(modelRegistryGateway.fetchPayload(configurationUrn)).isEmpty();
+      assertThat(
+              exchange(HttpMethod.DELETE, "/datastructures/" + structure.getId(), null)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
+    @Test
+    @DisplayName("of the FROST sink deletes the STA API, never a CUSTOM API")
+    void frostSink_takesTheStaApi() {
+      DataSink sink = frostSink(null, true);
+      addApi(ApiStandard.STA);
+      addApi(ApiStandard.CUSTOM);
+
+      ResponseEntity<JsonNode> response =
+          exchange(HttpMethod.DELETE, sinkPath(sink) + CONFIRMED, null);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+      assertThat(apiStandards()).containsExactly("CUSTOM");
     }
 
     @Test

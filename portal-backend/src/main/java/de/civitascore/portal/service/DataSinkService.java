@@ -10,7 +10,6 @@ import de.civitascore.portal.model.input.DataSinkConfigurationInputDTO;
 import de.civitascore.portal.model.input.DataSinkInputDTO;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
-import de.civitascore.portal.service.removal.DataSinkChange;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.removal.RemovalNotConfirmedException;
 import de.civitascore.portal.util.InvalidInputException;
@@ -228,8 +227,7 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
   @Transactional
   public void deleteById(UUID id, boolean confirmDataLoss) {
     DataSink sink = preProcessDelete(id);
-    dataSinkRemovalService.apply(
-        dataSinkRemovalService.prepare(DataSinkChange.deleteDataSink(sink), confirmDataLoss));
+    dataSinkRemovalService.apply(dataSinkRemovalService.prepareDeletion(sink, confirmDataLoss));
   }
 
   @Override

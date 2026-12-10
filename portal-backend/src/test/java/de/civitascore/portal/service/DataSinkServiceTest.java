@@ -22,7 +22,6 @@ import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
-import de.civitascore.portal.service.removal.DataSinkChange;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.removal.PreparedDataSinkChange;
 import de.civitascore.portal.util.InvalidInputException;
@@ -329,8 +328,7 @@ class DataSinkServiceTest {
       DataSink sink = storage(dataSet, DataSinkType.POSTGIS);
       PreparedDataSinkChange prepared = mock(PreparedDataSinkChange.class);
       when(dataSinkRepository.findByIdWithRelations(sink.getId())).thenReturn(Optional.of(sink));
-      when(dataSinkRemovalService.prepare(DataSinkChange.deleteDataSink(sink), true))
-          .thenReturn(prepared);
+      when(dataSinkRemovalService.prepareDeletion(sink, true)).thenReturn(prepared);
 
       service(true).delete(dataSet.getId(), sink.getId(), true);
 
@@ -343,8 +341,7 @@ class DataSinkServiceTest {
       DataSink sink = storage(dataSet(UUID.randomUUID()), DataSinkType.FROST);
       PreparedDataSinkChange prepared = mock(PreparedDataSinkChange.class);
       when(dataSinkRepository.findByIdWithRelations(sink.getId())).thenReturn(Optional.of(sink));
-      when(dataSinkRemovalService.prepare(DataSinkChange.deleteDataSink(sink), false))
-          .thenReturn(prepared);
+      when(dataSinkRemovalService.prepareDeletion(sink, false)).thenReturn(prepared);
 
       service(true).deleteById(sink.getId());
 

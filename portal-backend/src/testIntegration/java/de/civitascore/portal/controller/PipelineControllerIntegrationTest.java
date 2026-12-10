@@ -617,8 +617,8 @@ class PipelineControllerIntegrationTest
     }
 
     @Test
-    @DisplayName("Should delete an unprovisioned DataSink whose last pipeline is deleted")
-    void shouldDeleteUnprovisionedDataSinkWithItsLastPipeline() {
+    @DisplayName("Should keep a DataSink whose last pipeline is deleted")
+    void shouldKeepDataSinkWhenItsLastPipelineIsDeleted() {
       UUID pipelineId = createTestEntity();
       Pipeline pipeline = pipelineRepository.findById(pipelineId).orElseThrow();
 
@@ -632,7 +632,8 @@ class PipelineControllerIntegrationTest
       ResponseEntity<Void> deleteResponse = performDelete(pipelineId);
       assertThat(deleteResponse.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
 
-      assertThat(dataSinkRepository.findById(savedSink.getId())).isEmpty();
+      assertThat(dataSinkRepository.findById(savedSink.getId())).isPresent();
+      assertThat(dataSinkRepository.findByPipelinesId(pipelineId)).isEmpty();
     }
 
     @Test
@@ -1384,8 +1385,8 @@ class PipelineControllerIntegrationTest
 
     @Test
     @DisplayName(
-        "Updating a pipeline with empty dataSinkIds deletes an unprovisioned DataSink without it")
-    void shouldDeleteUnprovisionedDataSinkOnEmptyList() {
+        "Updating a pipeline with empty dataSinkIds removes the link and keeps the DataSink")
+    void shouldKeepDataSinkOnEmptyList() {
       UUID pipelineId = createTestEntity();
       Pipeline pipeline = pipelineRepository.findById(pipelineId).orElseThrow();
       DataSet dataSet = pipeline.getDataSet();
@@ -1403,7 +1404,7 @@ class PipelineControllerIntegrationTest
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(dataSinkRepository.findByPipelinesId(pipelineId)).isEmpty();
-      assertThat(dataSinkRepository.findById(sinkId)).isEmpty();
+      assertThat(dataSinkRepository.findById(sinkId)).isPresent();
     }
 
     @Test
@@ -1537,23 +1538,6 @@ class PipelineControllerIntegrationTest
       assertThat(pipelineRepository.findById(pipelineId).orElseThrow().getModelUrn())
           .isEqualTo(modelUrn);
       assertThat(performGetById(pipelineId).getBody().getModel()).isEqualTo(model);
-    }
-
-    @Test
-    @DisplayName("Deleting a pipeline deletes the unprovisioned DataSinks it was the last one of")
-    void deletingPipelineDeletesItsUnprovisionedDataSinks() {
-      UUID pipelineId = createTestEntity();
-      DataSet dataSet = dataSetRepository.findById(testDataSetId).orElseThrow();
-      Pipeline pipeline = pipelineRepository.findById(pipelineId).orElseThrow();
-
-      DataSink sink = saveFreeSink(dataSet);
-      sink.getPipelines().add(pipeline);
-      DataSink saved = dataSinkRepository.save(sink);
-
-      ResponseEntity<Void> response = performDelete(pipelineId);
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-      assertThat(dataSinkRepository.findById(saved.getId())).isEmpty();
     }
 
     @Test
