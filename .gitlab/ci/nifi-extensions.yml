@@ -24,7 +24,7 @@
 
 .nifi-extensions-maven:
   extends: .maven-nifi-extensions
-  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:171f8311fa21d9b43b3c433af0cfead2dbf55d5ae4b2714e460c77c1e7ff3137
 
 # Runs on every MR pipeline so that dependency scanning has the graph even where the build is
 # skipped for want of changes.
@@ -53,7 +53,7 @@ build-nifi-nars:
   extends:
     - .api-test-stack-changes
     - .nifi-extensions-maven
-  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
+  image: maven:3.10.2-eclipse-temurin-25@sha256:b4410cb65ff3657c711920266bb61a6aa66604e844a60de1524410bf90c30a3e
   stage: build-package
   needs: []
   script:
@@ -70,7 +70,7 @@ static-analysis-nifi-extensions:
   extends:
     - .only-nifi-extensions-changes
     - .nifi-extensions-maven
-  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
+  image: maven:3.10.2-eclipse-temurin-25@sha256:b4410cb65ff3657c711920266bb61a6aa66604e844a60de1524410bf90c30a3e
   stage: build-package
   needs:
     - job: setup-version
@@ -85,7 +85,7 @@ build-nifi-extensions:
   extends:
     - .only-nifi-extensions-changes
     - .nifi-extensions-maven
-  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
+  image: maven:3.10.2-eclipse-temurin-25@sha256:b4410cb65ff3657c711920266bb61a6aa66604e844a60de1524410bf90c30a3e
   stage: build-package
   needs:
     - job: setup-version
@@ -128,7 +128,7 @@ integration-test-nifi-extensions:
     - .only-nifi-extensions-changes
     - .nifi-extensions-maven
     - .dind
-  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
+  image: maven:3.10.2-eclipse-temurin-25@sha256:b4410cb65ff3657c711920266bb61a6aa66604e844a60de1524410bf90c30a3e
   stage: test
   timeout: 1h
   needs:
