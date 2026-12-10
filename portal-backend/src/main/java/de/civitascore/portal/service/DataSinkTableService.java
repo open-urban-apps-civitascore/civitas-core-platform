@@ -12,9 +12,9 @@ import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -27,9 +27,9 @@ import org.springframework.stereotype.Service;
 
 /**
  * The tables of a POSTGIS Data storage. Name and Data structure version live in the storage's
- * definition in Model Forge, the state in a {@link DataSinkTable} row whose id is the table's id
- * there. A release creates a table and never changes it, so name and version are fixed once it is
- * provisioned.
+ * definition in Model Forge, name and state in a {@link DataSinkTable} row whose id is the table's
+ * id there. A release creates a table and never changes it, so name and version are fixed once it
+ * is provisioned.
  */
 @Slf4j
 @Service
@@ -59,25 +59,66 @@ public class DataSinkTableService {
     Map<UUID, DataSinkTable> rows = new HashMap<>();
     sink.getTables().forEach(table -> rows.put(table.getId(), table));
     Map<UUID, String> elements = dataSinkDefinitions.elementsById(sink);
+    Set<UUID> kept = requireKnownEntries(rows, entries);
+    // Removals first, so a new or renamed table can take the name of an unprovisioned removed one.
+    rows.values().stream()
+        .filter(table -> table.isActive() && !kept.contains(table.getId()))
+        .toList()
+        .forEach(table -> remove(sink, table));
+    dataSinkTableRepository.flush();
+    Map<DataSinkTableInputDTO, DataSinkTable> tables = new IdentityHashMap<>();
+    for (DataSinkTableInputDTO entry : entries) {
+      if (entry.getId() != null) {
+        tables.put(
+            entry, change(sink, rows.get(entry.getId()), elements.get(entry.getId()), entry));
+      }
+    }
+    dataSinkTableRepository.flush();
+    for (DataSinkTableInputDTO entry : entries) {
+      if (entry.getId() == null) {
+        tables.put(entry, add(sink, entry));
+      }
+    }
+    return entries.stream()
+        .map(entry -> {
+          DataSinkTable table = tables.get(entry);
+          return new TableDefinition(table.getId(), table.getName(), entry.getElement());
+        })
+        .toList();
+  }
+
+  /** The ids the entries keep, after checking that names and ids are distinct and known. */
+  private static Set<UUID> requireKnownEntries(
+      Map<UUID, DataSinkTable> rows, List<DataSinkTableInputDTO> entries) {
     Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     Set<UUID> kept = new HashSet<>();
-    List<TableDefinition> definition = new ArrayList<>();
     for (DataSinkTableInputDTO entry : entries) {
       if (!names.add(entry.getName())) {
         throw new InvalidInputException(
             ENTITY, "name", "Two tables of the list are named '%s'".formatted(entry.getName()));
       }
-      DataSinkTable table =
-          entry.getId() == null
-              ? add(sink, entry)
-              : change(sink, rows.get(entry.getId()), elements.get(entry.getId()), entry, kept);
-      definition.add(new TableDefinition(table.getId(), table.getName(), entry.getElement()));
+      if (entry.getId() == null) {
+        continue;
+      }
+      DataSinkTable table = rows.get(entry.getId());
+      if (table == null) {
+        throw new InvalidInputException(
+            ENTITY,
+            entry.getId(),
+            "'%s' is not a table of the Data storage".formatted(entry.getId()));
+      }
+      if (!kept.add(table.getId())) {
+        throw new InvalidInputException(
+            ENTITY,
+            table.getId(),
+            "Two entries of the list name table '%s'".formatted(table.getId()));
+      }
+      if (!table.isActive()) {
+        throw new ResourceInUseException(
+            ENTITY, table.getId(), "The table is scheduled for deletion at the next release");
+      }
     }
-    rows.values().stream()
-        .filter(table -> table.isActive() && !kept.contains(table.getId()))
-        .toList()
-        .forEach(table -> remove(sink, table));
-    return definition;
+    return kept;
   }
 
   private DataSinkTable add(DataSink sink, DataSinkTableInputDTO entry) {
@@ -92,33 +133,14 @@ public class DataSinkTableService {
   }
 
   private DataSinkTable change(
-      DataSink sink,
-      DataSinkTable table,
-      String currentElement,
-      DataSinkTableInputDTO entry,
-      Set<UUID> kept) {
-    if (table == null) {
-      throw new InvalidInputException(
-          ENTITY,
-          entry.getId(),
-          "'%s' is not a table of the Data storage".formatted(entry.getId()));
-    }
-    if (!kept.add(table.getId())) {
-      throw new InvalidInputException(
-          ENTITY,
-          table.getId(),
-          "Two entries of the list name table '%s'".formatted(table.getId()));
-    }
-    if (!table.isActive()) {
-      throw new ResourceInUseException(
-          ENTITY, table.getId(), "The table is scheduled for deletion at the next release");
-    }
+      DataSink sink, DataSinkTable table, String currentElement, DataSinkTableInputDTO entry) {
     boolean renamed = !table.getName().equals(entry.getName());
     boolean versionChanged = !Objects.equals(currentElement, entry.getElement());
     if (!renamed && !versionChanged) {
       return table;
     }
-    if (table.isProvisioned()) {
+    // A table without a version, as the migration can leave it, gets its first one.
+    if (table.isProvisioned() && (renamed || currentElement != null)) {
       throw new ResourceInUseException(
           ENTITY,
           table.getId(),

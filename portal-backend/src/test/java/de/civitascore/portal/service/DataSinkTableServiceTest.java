@@ -193,9 +193,6 @@ class DataSinkTableServiceTest {
     @Test
     @DisplayName("Rejects two entries with one name, ignoring case")
     void rejectsTwoEntriesWithOneName() {
-      stubElements(Map.of());
-      stubNameFree("roads");
-      stubSaveGivesId();
 
       assertThatThrownBy(() ->
               service.apply(
@@ -264,6 +261,19 @@ class DataSinkTableServiceTest {
 
       assertThat(definition).containsExactly(new TableDefinition(roads.getId(), "roads", ELEMENT));
       verify(dataStructureReferences).requireUsable(ELEMENT, "DataSinkTable", "element");
+    }
+
+    @Test
+    @DisplayName("Gives a provisioned table without Data structure version its first one")
+    void givesAProvisionedTableItsFirstElement() {
+      DataSinkTable roads = table("roads", null);
+      roads.setProvisioned(true);
+      stubElements(Map.of());
+
+      List<TableDefinition> definition =
+          service.apply(sink, List.of(entry(roads.getId(), "roads", ELEMENT)));
+
+      assertThat(definition).containsExactly(new TableDefinition(roads.getId(), "roads", ELEMENT));
     }
 
     @Test

@@ -107,6 +107,6 @@ tests {
 docs {
   Each Pipeline reads one API call every 10 s. The parking Pipeline maps the source fields onto
   ParkingSpot; the other ones send the records as they are, so the NGSI-LD Data storage decides.
-  Saving a Pipeline adds the entity type its sink node selects to the storage, with the node's
-  Data structure version; a node with another version of a type the storage has is rejected.
+  Each sink node names an entity type of the storage by its id. A second version of an entity
+  type is a change of the storage and is rejected there.
 }

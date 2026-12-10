@@ -22,8 +22,9 @@ import java.util.Map;
  *       ID {@code <configuration.element>:<configuration.entityType>}.
  * </ul>
  *
- * <p>An entry that waits for its removal carries only {@code type} and, for {@code POSTGIS}, the
- * {@code tableName} or, for {@code NGSI_LD}, the {@code entityType} in {@code configuration}.
+ * <p>An entry that waits for its removal carries only {@code type}: a POSTGIS table with its {@code
+ * tableName} in {@code configuration}, a FROST or NGSI_LD storage as one entry without {@code
+ * configuration}.
  */
 public record DataSinkPayload(
     String id,

@@ -77,11 +77,6 @@ public class DataSinkDefinitions {
     return elements;
   }
 
-  /** The Data structure version of the named table, matched as PostgreSQL matches names. */
-  public Optional<String> elementOf(DataSink sink, String tableName) {
-    return Optional.ofNullable(elementsByName(sink).get(tableName));
-  }
-
   /**
    * Stores the definition of a POSTGIS storage with these tables, or of any other storage without
    * parts, and mirrors the assigned pin onto the storage. Writes nothing when it did not change.

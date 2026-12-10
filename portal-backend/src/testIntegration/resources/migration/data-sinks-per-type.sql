@@ -261,3 +261,15 @@ VALUES ('c5000000-0000-4000-8000-000000000001', 'b5000000-0000-4000-8000-0000000
         '{"nodes": [{"id": "toLost", "kind": "sink", "sinkRef": "urn:core:platform:civitas:datasink:common:91000000-0000-4000-8000-000000000003:1.0.0"}],
           "edges": []}',
         'fixture', now());
+
+-- Dataset D: both NGSI_LD sinks wait for their removal. The storage waits too and has no entity
+-- type, so the next release removes the data of the Dataset in the context broker.
+INSERT INTO datasets (id, name, created_at)
+VALUES ('a0000000-0000-4000-8000-000000000001', 'Removed context', now());
+
+INSERT INTO data_sinks (id, created_at, data_sink_type, dataset_id, provisioned, state,
+                        configuration_logical_urn, configuration_urn, unprovision_table_name)
+VALUES ('ab000000-0000-4000-8000-000000000001', now() - interval '2 hours', 'NGSI_LD',
+        'a0000000-0000-4000-8000-000000000001', true, 'PENDING_UNPROVISION', NULL, NULL, NULL),
+       ('ab000000-0000-4000-8000-000000000002', now() - interval '1 hours', 'NGSI_LD',
+        'a0000000-0000-4000-8000-000000000001', true, 'PENDING_UNPROVISION', NULL, NULL, NULL);

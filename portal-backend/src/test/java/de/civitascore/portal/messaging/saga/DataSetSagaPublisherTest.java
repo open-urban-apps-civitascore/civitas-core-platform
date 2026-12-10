@@ -150,9 +150,15 @@ class DataSetSagaPublisherTest {
     DataSink sink = storage(UUID.randomUUID(), DataSinkType.NGSI_LD);
     List<Map<String, Object>> entries = new ArrayList<>();
     for (int i = 0; i < elementAndEntityType.length; i += 2) {
-      entityType(sink, elementAndEntityType[i + 1]);
+      DataSinkEntityType type = entityType(sink, elementAndEntityType[i + 1]);
       entries.add(
-          Map.of("entityType", elementAndEntityType[i + 1], "element", elementAndEntityType[i]));
+          Map.of(
+              "id",
+              type.getId().toString(),
+              "entityType",
+              elementAndEntityType[i + 1],
+              "element",
+              elementAndEntityType[i]));
     }
     stubSinkConfiguration(sink, Map.of("connectionType", "ngsi_ld", "entityTypes", entries));
     return sink;
@@ -907,6 +913,20 @@ class DataSetSagaPublisherTest {
       JsonNode pendingEntries = trigger.get("pendingUnprovisionDatasinks");
       assertThat(pendingEntries.size()).isEqualTo(1);
       assertThat(pendingEntries.get(0).get("type").asString()).isEqualTo("NGSI_LD");
+    }
+
+    @Test
+    @DisplayName("CREATE trigger fails for an entity type its storage definition lacks")
+    void createTriggerFailsForAnEntityTypeWithoutDefinition() {
+      String element =
+          "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:2.0.0";
+      DataSink ngsiLd = ngsiLdSink(element, "WeatherObserved");
+      entityType(ngsiLd, "Station");
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(ngsiLd));
+
+      assertThatThrownBy(() -> publisher.publishCreateRequested(dataSet))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("Entity type Station is missing from its Data storage definition");
     }
 
     @Test

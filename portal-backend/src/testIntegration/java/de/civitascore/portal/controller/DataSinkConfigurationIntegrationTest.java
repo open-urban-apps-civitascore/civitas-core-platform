@@ -232,6 +232,8 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
       String road = element("Road");
       UUID storageId = createdPostgis(List.of(table(null, "roads", road)));
       UUID roads = tableId(storageId, "roads");
+      var layer =
+          portalData.layer(dataSet, row(roads), portalData.namedApi(dataSet, ApiStandard.OWS));
 
       ResponseEntity<JsonNode> replaced =
           replaceTables(storageId, List.of(table(roads, "streets", road)));
@@ -240,6 +242,39 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
       assertThat(row(roads).getName()).isEqualTo("streets");
       assertThat(definedParts(storageId, "tables", "name"))
           .containsExactly(Map.entry(roads.toString(), "streets"));
+      assertThat(layerRepository.findById(layer.getId()).orElseThrow().getTable().getId())
+          .isEqualTo(roads);
+    }
+
+    @Test
+    @DisplayName("one replace can remove a table and add a new one with its name")
+    void replacesARemovedTableByANewOneOfTheSameName() {
+      String road = element("Road");
+      UUID storageId = createdPostgis(List.of(table(null, "parks", road)));
+      UUID parks = tableId(storageId, "parks");
+
+      ResponseEntity<JsonNode> replaced =
+          replaceTables(storageId, List.of(table(null, "parks", road)));
+
+      assertThat(replaced.getStatusCode()).as("%s", replaced.getBody()).isEqualTo(HttpStatus.OK);
+      assertThat(dataSinkTableRepository.findById(parks)).isEmpty();
+      assertThat(tableId(storageId, "parks")).isNotEqualTo(parks);
+    }
+
+    @Test
+    @DisplayName("one replace can add a table with the old name of a renamed one, in any order")
+    void addsATableWithTheOldNameOfARenamedOne() {
+      String road = element("Road");
+      UUID storageId = createdPostgis(List.of(table(null, "roads", road)));
+      UUID roads = tableId(storageId, "roads");
+
+      ResponseEntity<JsonNode> replaced =
+          replaceTables(
+              storageId, List.of(table(null, "roads", road), table(roads, "streets", road)));
+
+      assertThat(replaced.getStatusCode()).as("%s", replaced.getBody()).isEqualTo(HttpStatus.OK);
+      assertThat(row(roads).getName()).isEqualTo("streets");
+      assertThat(tableId(storageId, "roads")).isNotEqualTo(roads);
     }
 
     @Test
@@ -301,6 +336,30 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
                       "urn:core:platform:civitas:element:common:" + UUID.randomUUID() + ":1.0.0")));
 
       assertProblem(created, HttpStatus.BAD_REQUEST, INVALID_INPUT);
+    }
+
+    @Test
+    @DisplayName("a null list or a null entry answers 400")
+    void rejectsNullListsAndEntries() {
+      Map<String, Object> nullList = new LinkedHashMap<>();
+      nullList.put("tables", null);
+      List<Object> nullEntry = new ArrayList<>();
+      nullEntry.add(null);
+
+      ResponseEntity<JsonNode> withNullList =
+          exchange(
+              HttpMethod.POST,
+              storagesPath(),
+              Map.of("dataSinkType", "POSTGIS", "configuration", nullList));
+      ResponseEntity<JsonNode> withNullEntry =
+          exchange(
+              HttpMethod.POST,
+              storagesPath(),
+              Map.of("dataSinkType", "POSTGIS", "configuration", Map.of("tables", nullEntry)));
+
+      assertThat(withNullList.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(withNullEntry.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(dataSinkRepository.findByDataSetId(dataSet.getId())).isEmpty();
     }
 
     @Test
@@ -372,11 +431,14 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
       UUID storageId = createdPostgis(List.of(table(null, "roads", road)));
       UUID roads = tableId(storageId, "roads");
       markProvisioned(roads);
+      var layer =
+          portalData.layer(dataSet, row(roads), portalData.namedApi(dataSet, ApiStandard.OWS));
 
       ResponseEntity<JsonNode> removed = replaceTables(storageId, List.of());
 
       assertThat(removed.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(row(roads).getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
+      assertThat(layerRepository.findById(layer.getId())).isEmpty();
       assertThat(
               removed.getBody().get("configuration").get("tables").get(0).get("status").asString())
           .isEqualTo("SCHEDULED_FOR_DELETION");

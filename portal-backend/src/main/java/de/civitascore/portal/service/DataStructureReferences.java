@@ -13,9 +13,9 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 
 /**
- * Checks a reference from a Data storage table or a sink node to a Data structure version: a CORE
- * URN pinned to a SemVer version, the form the deployment accepts ({@link CoreUrn}), that resolves
- * to an existing model the caller may read.
+ * Checks a reference from a table or an entity type of a Data storage to a Data structure version:
+ * a CORE URN pinned to a SemVer version, the form the deployment accepts ({@link CoreUrn}), that
+ * resolves to an existing model the caller may read.
  */
 @Component
 @RequiredArgsConstructor

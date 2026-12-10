@@ -116,7 +116,11 @@ class MergeDataSinksMigrationIntegrationTest {
             tuple(DATASET_A, "POSTGIS", POSTGIS_SINK),
             tuple(DATASET_B, "POSTGIS", ROADS_SINK),
             tuple(DATASET_C, "FROST", ACTIVE_FROST_SINK),
-            tuple(DATASET_C, "POSTGIS", LOST_POSTGIS_SINK));
+            tuple(DATASET_C, "POSTGIS", LOST_POSTGIS_SINK),
+            tuple(
+                "a0000000-0000-4000-8000-000000000001",
+                "NGSI_LD",
+                "ab000000-0000-4000-8000-000000000001"));
   }
 
   @Test
@@ -281,6 +285,29 @@ class MergeDataSinksMigrationIntegrationTest {
             Map.of(
                 "sinkRef",
                 "urn:core:platform:civitas:datasink:common:" + LOST_POSTGIS_SINK + ":latest"));
+  }
+
+  @Test
+  void migrate_mergesNgsiLdSinksThatAllWaitForRemovalIntoAWaitingStorageWithoutEntityTypes() {
+    assertThat(
+            jdbc.sql(
+                    """
+                    SELECT state, provisioned FROM data_sinks
+                    WHERE dataset_id = 'a0000000-0000-4000-8000-000000000001'::uuid
+                    """)
+                .query()
+                .listOfRows())
+        .extracting(row -> tuple(row.get("state"), row.get("provisioned")))
+        .containsExactly(tuple("PENDING_UNPROVISION", true));
+    assertThat(
+            jdbc.sql(
+                    """
+                    SELECT count(*) FROM data_sink_entity_types
+                    WHERE dataset_id = 'a0000000-0000-4000-8000-000000000001'::uuid
+                    """)
+                .query(Long.class)
+                .single())
+        .isZero();
   }
 
   @Test

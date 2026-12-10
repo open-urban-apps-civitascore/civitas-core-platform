@@ -47,7 +47,7 @@ public class DataSinkEntityTypeService {
    * @throws InvalidInputException if the name is no valid entity type or a term of the NGSI-LD core
    *     context
    */
-  public static void requireValidEntityType(String entityType, String resource, String field) {
+  private static void requireValidEntityType(String entityType, String resource, String field) {
     if (entityType == null || !ENTITY_TYPE_PATTERN.matcher(entityType).matches()) {
       throw new InvalidInputException(
           resource,

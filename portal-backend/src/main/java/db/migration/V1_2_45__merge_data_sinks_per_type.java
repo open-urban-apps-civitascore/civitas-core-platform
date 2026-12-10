@@ -3,6 +3,7 @@ package db.migration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -150,6 +151,11 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
             Representation current = currentRepresentation(jdbc, sink.logicalUrn());
             if (current != null) {
               configs.put(sink.id(), current.content());
+            } else {
+              log.warn(
+                  "Dataset {}: data sink {} names a definition the registry does not hold",
+                  dataSetId,
+                  sink.id());
             }
           });
     }
@@ -168,6 +174,12 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
                     + " it gets no table, and its Layers are removed",
                 dataSetId,
                 sink.id());
+          } else {
+            log.warn(
+                "Dataset {}: POSTGIS data sink {} waits for its removal without a table name; its"
+                    + " table is not dropped",
+                dataSetId,
+                sink.id());
           }
           continue;
         }
@@ -179,7 +191,7 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
                   + " table",
               dataSetId,
               sink.id(),
-              name);
+              Encode.forJava(name));
         } else {
           tableId = UUID.randomUUID();
           tableByName.put(key, tableId);
@@ -202,7 +214,7 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
                 "Dataset {}: table {} of data sink {} has no Data structure version; the release"
                     + " fails until the table gets one",
                 dataSetId,
-                name,
+                Encode.forJava(name),
                 sink.id());
           }
         }
@@ -284,10 +296,15 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
       jdbc.update(
           "UPDATE layers SET datasink_id = ? WHERE datasink_id = ?", survivor.id(), merged.id());
       jdbc.update("DELETE FROM data_sinks WHERE id = ?", merged.id());
-      if (merged.definitionUrn() != null) {
-        if (survivor.logicalUrn() != null) {
-          survivorByMerged.put(merged.definitionUrn(), survivor.logicalUrn());
-        }
+      if (merged.definitionUrn() != null && survivor.logicalUrn() == null) {
+        log.warn(
+            "Dataset {}: data sink {} is merged into data sink {} without a definition; its"
+                + " definition stays for the sink nodes that name it",
+            dataSetId,
+            merged.id(),
+            survivor.id());
+      } else if (merged.definitionUrn() != null) {
+        survivorByMerged.put(merged.definitionUrn(), survivor.logicalUrn());
         if (hasRegistry) {
           jdbc.update(
               "DELETE FROM model_forge.artifact WHERE logical_urn = ?", merged.definitionUrn());
@@ -316,7 +333,15 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
       ObjectNode config = configs.get(sink.id());
       String entityType = text(config, "entityType");
       String element = text(config, "element");
-      if (!sink.active() || entityType == null || element == null) {
+      if (!sink.active()) {
+        continue;
+      }
+      if (entityType == null || element == null) {
+        log.warn(
+            "Dataset {}: NGSI_LD data sink {} has no readable entity type and version; it gets no"
+                + " entity type, and its entities stay",
+            survivor.dataSetId(),
+            sink.id());
         continue;
       }
       String known = elementByType.putIfAbsent(entityType, element);
@@ -325,9 +350,9 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
             "Dataset {}: entity type {} of data sink {} has another Data structure version; the"
                 + " storage keeps {}",
             survivor.dataSetId(),
-            entityType,
+            Encode.forJava(entityType),
             sink.id(),
-            known);
+            Encode.forJava(known));
       }
       provisionedByType.merge(entityType, sink.provisioned(), Boolean::logicalOr);
     }
@@ -375,8 +400,8 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
   }
 
   /**
-   * @param parts the {@code [name, element]} pairs of the tables of a POSTGIS storage or the entity
-   *     types of an NGSI_LD storage
+   * @param parts the {@code [name, element, id]} entries of the tables of a POSTGIS storage or the
+   *     entity types of an NGSI_LD storage
    */
   private static void rewriteDefinition(JdbcTemplate jdbc, Sink survivor, List<String[]> parts) {
     ObjectNode content = JSON.createObjectNode();
@@ -453,7 +478,7 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
                   + " is left unchanged",
               target.dataSetId(),
               Encode.forJava(text(object, "id")),
-              pipelineUrns.get(pipeline.versionId()));
+              Encode.forJava(pipelineUrns.get(pipeline.versionId())));
           continue;
         }
         object.put("sinkRef", target.storageLogicalUrn() + ":latest");
@@ -464,7 +489,7 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
                   + " removal; it now selects what waits for the next release, remove the node",
               target.dataSetId(),
               Encode.forJava(text(object, "id")),
-              pipelineUrns.get(pipeline.versionId()));
+              Encode.forJava(pipelineUrns.get(pipeline.versionId())));
         }
         if (target.selection().isEmpty()) {
           log.warn(
@@ -472,7 +497,7 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
                   + " had no readable configuration; complete the node before the release",
               target.dataSetId(),
               Encode.forJava(text(object, "id")),
-              pipelineUrns.get(pipeline.versionId()));
+              Encode.forJava(pipelineUrns.get(pipeline.versionId())));
         }
         changed = true;
       }
@@ -532,6 +557,7 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
                     rs.getObject(1, UUID.class),
                     rs.getObject(2, UUID.class),
                     (ObjectNode) JSON.readTree(rs.getString(3))));
+    Set<String> survivors = new HashSet<>(survivorByMerged.values());
     for (Representation manifest : manifests) {
       Set<String> refs = new LinkedHashSet<>();
       boolean changed = false;
@@ -539,7 +565,11 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
         String urn = ref.asString();
         String replacement = survivorByMerged.get(logicalOf(urn));
         changed |= replacement != null;
-        refs.add(replacement != null ? replacement : urn);
+        // A survivor that the manifest names pinned is named in its unpinned form once.
+        refs.add(
+            replacement != null
+                ? replacement
+                : survivors.contains(logicalOf(urn)) ? logicalOf(urn) : urn);
       }
       if (!changed) {
         continue;

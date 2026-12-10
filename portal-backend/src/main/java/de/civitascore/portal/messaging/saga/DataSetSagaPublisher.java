@@ -12,6 +12,7 @@ import de.civitascore.portal.model.embedded.PipelineAction;
 import de.civitascore.portal.model.embedded.PipelineRuntimeState;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkEntityType;
 import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.Layer;
@@ -356,12 +357,11 @@ public class DataSetSagaPublisher {
       if (!wanted.contains(sink.getState())) {
         continue;
       }
-      if (!sink.isActive()) {
-        payloads.addAll(pendingEntriesOf(sink));
-        continue;
-      }
       if (wanted.contains(DataSinkState.PENDING_UNPROVISION)) {
         payloads.addAll(pendingEntriesOf(sink));
+      }
+      if (!sink.isActive()) {
+        continue;
       }
       switch (sink.getDataSinkType()) {
         case POSTGIS -> payloads.addAll(tablesOf(sink));
@@ -436,22 +436,32 @@ public class DataSetSagaPublisher {
 
   /** One entry per entity type of the storage, with the Data structure version of that type. */
   private List<DataSinkPayload> entityTypesOf(DataSink sink, boolean withContext) {
-    Map<String, String> elementByEntityType = new TreeMap<>();
-    dataSinkDefinitions
-        .entityTypesOf(sink)
-        .forEach(type -> elementByEntityType.put(type.entityType(), type.element()));
-    return elementByEntityType.entrySet().stream()
-        .map(entry -> {
+    Map<UUID, String> elements = dataSinkDefinitions.elementsById(sink);
+    return sink.getEntityTypes().stream()
+        .sorted(Comparator.comparing(DataSinkEntityType::getEntityType))
+        .map(type -> {
+          String element = elements.get(type.getId());
+          if (element == null) {
+            throw new InvalidInputException(
+                "DataSinkEntityType",
+                type.getId(),
+                "Entity type "
+                    + type.getEntityType()
+                    + " is missing from its Data storage definition");
+          }
           Map<String, Object> configuration =
               Map.of(
-                  "connectionType", "ngsi_ld",
-                  "element", entry.getValue(),
-                  "entityType", entry.getKey());
+                  "connectionType",
+                  "ngsi_ld",
+                  "element",
+                  element,
+                  "entityType",
+                  type.getEntityType());
           return new DataSinkPayload(
               sink.getConfigurationUrn(),
               DataSinkType.NGSI_LD.name(),
               configuration,
-              fetchInlinedSchema(entry.getValue(), "DataSink", "element"),
+              fetchInlinedSchema(element, "DataSink", "element"),
               withContext ? resolveContext(sink, configuration) : null);
         })
         .toList();
@@ -475,7 +485,7 @@ public class DataSetSagaPublisher {
       throw new InvalidInputException(
           "DataSink",
           sink.getId(),
-          "NGSI_LD sink node has no valid element URN and entity type for its JSON-LD @context");
+          "NGSI_LD entity type has no valid element URN and name for its JSON-LD @context");
     }
     return ngsiLdContextService
         .context(contextId)

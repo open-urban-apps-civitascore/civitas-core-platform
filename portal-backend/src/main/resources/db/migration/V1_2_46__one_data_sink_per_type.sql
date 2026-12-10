@@ -1,9 +1,8 @@
 -- Every Layer shows a table, and a Dataset has one Data sink per type.
 ALTER TABLE layers
-    ALTER COLUMN data_sink_table_id SET NOT NULL,
-    ADD CONSTRAINT uk_layers_data_sink_table_layer_name UNIQUE (data_sink_table_id, layer_name);
+    ALTER COLUMN data_sink_table_id SET NOT NULL;
 CREATE INDEX idx_layers_data_sink_table ON layers (data_sink_table_id);
--- Drops fk_layers_on_datasink, uk_layers_datasink_layer_name and idx_layers_datasink with it.
+-- Drops fk_layers_on_datasink and idx_layers_datasink with it.
 ALTER TABLE layers DROP COLUMN datasink_id;
 
 -- A table that waits for its drop is a data_sink_tables row.

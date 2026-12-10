@@ -1,6 +1,6 @@
 -- A Data sink is the Data storage of its Dataset for one type. A POSTGIS storage holds tables; the
 -- name and Data structure version of each table are in the storage's Model Forge configuration,
--- its state is here.
+-- the name and state are here.
 CREATE TABLE data_sink_tables
 (
     id           UUID                        NOT NULL,

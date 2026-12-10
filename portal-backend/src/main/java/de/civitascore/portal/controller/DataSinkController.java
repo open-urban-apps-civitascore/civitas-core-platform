@@ -103,10 +103,11 @@ public class DataSinkController {
       description =
           "Replaces the configuration of the Data storage; the type cannot change. In the list of"
               + " tables, an entry with an id keeps that table, an entry without an id adds one,"
-              + " and a table the list leaves out is removed with its Layers: at once if it was"
-              + " never provisioned, otherwise at the next release. The name and Data structure"
-              + " version of a provisioned table cannot change, and a table that a sink node"
-              + " selects cannot be removed (409). An entity type cannot change or go.")
+              + " and a table the list leaves out is removed: its Layers at once, the table itself"
+              + " at once if it was never provisioned, otherwise with its data at the next release."
+              + " Leave out tables scheduled for deletion. The name and Data structure version of"
+              + " a provisioned table cannot change, and a table that a sink node selects cannot"
+              + " be removed (409). An entity type cannot change or go.")
   @Problems({
     ProblemType.INVALID_INPUT,
     ProblemType.NOT_FOUND,
@@ -128,11 +129,11 @@ public class DataSinkController {
   @Operation(
       summary = "Delete a Data storage",
       description =
-          "A Data storage that a sink node refers to answers 409 RESOURCE_IN_USE and nothing"
-              + " changes; remove it from its Pipelines first. A storage that was never"
-              + " provisioned is deleted at once. A provisioned storage is scheduled for deletion:"
-              + " it keeps its data until the next release removes it with its tables, Layers and"
-              + " the APIs it is the last backing storage of.")
+          "A Data storage that a Pipeline links in its dataSinkIds answers 409 RESOURCE_IN_USE"
+              + " and nothing changes; remove it from its Pipelines first. Its Layers and the APIs"
+              + " it is the last backing storage of are removed at once. A storage that was never"
+              + " provisioned is deleted at once; a provisioned storage is scheduled for deletion"
+              + " and keeps its data until the next release removes it.")
   @Problems({
     ProblemType.NOT_FOUND,
     ProblemType.DATASET_NOT_EDITABLE,

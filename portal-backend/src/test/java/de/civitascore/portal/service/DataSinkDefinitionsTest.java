@@ -121,26 +121,8 @@ class DataSinkDefinitionsTest {
   }
 
   @Nested
-  @DisplayName("elementOf()")
-  class ElementOf {
-
-    @Test
-    @DisplayName("Finds the element of a table ignoring the case of its name")
-    void matchesNameIgnoringCase() {
-      DataSink sink =
-          storedSink(Map.of("tables", List.of(Map.of("name", "Roads", "element", ELEMENT))));
-
-      assertThat(dataSinkDefinitions.elementOf(sink, "ROADS")).contains(ELEMENT);
-    }
-
-    @Test
-    @DisplayName("Gives nothing for a name the definition does not have")
-    void emptyForUnknownName() {
-      DataSink sink =
-          storedSink(Map.of("tables", List.of(Map.of("name", "roads", "element", ELEMENT))));
-
-      assertThat(dataSinkDefinitions.elementOf(sink, "bridges")).isEmpty();
-    }
+  @DisplayName("elementsByName()")
+  class ElementsByName {
 
     @Test
     @DisplayName("elementsByName looks names up ignoring case")
