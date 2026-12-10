@@ -169,6 +169,10 @@ build-frontend-image:
     DOCKER_BUILDKIT: 1
   before_script:
     - docker info
+    # Register current QEMU emulators for the linux/arm64 cross-build (same step as in
+    # build-backend-image). Without it the runner's old qemu crashes with "Illegal instruction"
+    # in `pnpm install` on node 26, and the job hangs until the 1h timeout.
+    - docker run --privileged --rm tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install all
     - |
       cat > /tmp/buildkitd.toml <<'EOF'
       [registry."docker.io"]
