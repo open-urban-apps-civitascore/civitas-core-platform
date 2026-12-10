@@ -40,7 +40,7 @@ tests {
 
   test("A new storage has no tables and waits for the release", function() {
     if (res.getStatus() === 201) {
-      expect(res.body.tables).to.eql([]);
+      expect(res.body.configuration.tables).to.eql([]);
       expect(res.body.status).to.equal('CONFIGURED');
     }
   });
