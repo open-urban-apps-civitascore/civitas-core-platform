@@ -214,6 +214,10 @@
     "/v1/datastructures/{id}/versions/{id}/duplicate": {
       "POST": "DATASTRUCTURE_UPDATE"
     },
+    "/v1/datastructures/{id}/versions/{id}/duplicate-as-datastructure": {
+      "POST": "DATASTRUCTURE_READ",
+      "_facts_rules": {"POST": "datastructure_create_from_version"}
+    },
     "/v1/datastructures/{id}/versions/{id}/released/meta": {
       "PATCH": ["DATASTRUCTURE_UPDATE", "DATASTRUCTURE_RELEASE"]
     },

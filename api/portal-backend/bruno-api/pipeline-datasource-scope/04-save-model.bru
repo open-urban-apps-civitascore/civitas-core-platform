@@ -1,0 +1,48 @@
+meta {
+  name: 04. Save DataStructure Model
+  type: http
+  seq: 5
+}
+
+put {
+  url: {{baseUrl}}/datastructures/:dataStructureId/versions/:versionId
+  body: json
+  auth: inherit
+}
+
+params:path {
+  dataStructureId: {{scopeDataStructureId}}
+  versionId: {{scopeVersionId}}
+}
+
+body:json {
+  {
+    "description": "Initial version for scope-test data structure",
+    "modelName": "ScopeTestModel",
+    "model": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "ScopeTestModel",
+      "$ref": "#/$defs/ScopeTestModel",
+      "$defs": {
+        "ScopeTestModel": {
+          "type": "object",
+          "properties": {
+            "attribut": { "type": "string" }
+          }
+        }
+      }
+    },
+    "styles": {}
+  }
+}
+
+tests {
+  test("Status code is 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  **Precondition:** `scopeDataStructureId` and `scopeVersionId` set (step 03). Saves the model of
+  version 1.0.0, so that step 05 can release it.
+}

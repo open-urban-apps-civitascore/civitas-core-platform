@@ -60,26 +60,26 @@ class GoverningVersionLookupTest {
   }
 
   @Test
-  @DisplayName("a pin still resolves after the draft it names advanced inside its major")
-  void aPinResolvesAfterItsVersionAdvanced() {
-    records(record("1.1.0", DataStructureVersionStatus.DRAFT));
-
-    assertThat(lookup.governing(LOGICAL + ":1.0.0"))
-        .as("editing the draft moved its pin, but the record that owns the major is the same")
-        .hasValueSatisfying(found -> assertThat(found.getVersion()).isEqualTo("1.1.0"));
-  }
-
-  @Test
-  @DisplayName("a later major is a record of its own and never answers for an earlier pin")
-  void aLaterMajorNeverAnswersForAnEarlierPin() {
+  @DisplayName("a pin is governed by the record of its exact version, not by another of its major")
+  void aPinIsGovernedByItsExactVersion() {
     records(
+        record("1.0.0", DataStructureVersionStatus.AVAILABLE),
         record("1.1.0", DataStructureVersionStatus.DRAFT),
         record("2.0.0", DataStructureVersionStatus.AVAILABLE));
 
-    assertThat(lookup.governing(LOGICAL + ":1.0.0"))
+    assertThat(lookup.governing(LOGICAL + ":1.1.0"))
         .hasValueSatisfying(found -> assertThat(found.getVersion()).isEqualTo("1.1.0"));
-    assertThat(lookup.governing(LOGICAL + ":2.0.0"))
-        .hasValueSatisfying(found -> assertThat(found.getVersion()).isEqualTo("2.0.0"));
+    assertThat(lookup.governingAll(List.of(LOGICAL + ":1.0.0")).get(LOGICAL + ":1.0.0"))
+        .extracting(DataStructureVersion::getVersion)
+        .containsExactly("1.0.0");
+  }
+
+  @Test
+  @DisplayName("a pin of a version no record holds is governed by nothing")
+  void aPinOfAnUnrecordedVersionIsGovernedByNothing() {
+    records(record("1.1.0", DataStructureVersionStatus.DRAFT));
+
+    assertThat(lookup.governing(LOGICAL + ":1.0.0")).isEmpty();
   }
 
   @Test

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { STATUS_TYPES } from '@/types/common'
 import { DataSink, DATASINK_TYPES } from '@/types/datasinks'
-import { DATASTRUCTURE_VERSION_SOURCE, DatastructureVersion } from '@/types/datastructures'
+import { DatastructureVersion } from '@/types/datastructures'
 import { LayerFormData } from '@/types/layers'
 import { API_STANDARDS, API_TYPE_QUERY, NamedApi, toNamedApiPayload } from '@/types/namedApis'
 
@@ -46,7 +46,6 @@ const makeDataSink = (): DataSink => ({
       version: '1.0.0',
       description: null,
       dataStructureVersionStatus: STATUS_TYPES.AVAILABLE,
-      dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
       dataStructureId: '00000000-0000-0000-0000-000000000050',
       createdAt: '2026-01-01T00:00:00',
       modifiedAt: '2026-01-01T00:00:00',
@@ -61,12 +60,11 @@ const makeDatastructureVersion = (model: DatastructureVersion['model'] = null): 
   version: '1.0.0',
   description: null,
   dataStructureVersionStatus: STATUS_TYPES.AVAILABLE,
-  dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
   modelName: null,
   model,
   styles: null,
   inUse: true,
-  dataStructure: { id: '00000000-0000-0000-0000-000000000050', name: 'Structure 1' },
+  dataStructure: { id: '00000000-0000-0000-0000-000000000050', name: 'Structure 1', type: 'CUSTOM' },
   createdAt: '2026-01-01T00:00:00',
   modifiedAt: '2026-01-01T00:00:00',
 })

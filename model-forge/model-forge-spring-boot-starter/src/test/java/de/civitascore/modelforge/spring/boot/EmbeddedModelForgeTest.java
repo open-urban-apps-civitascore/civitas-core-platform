@@ -140,6 +140,12 @@ class EmbeddedModelForgeTest {
                 }
 
                 @Override
+                public ImportResult copyIntoDataStructure(
+                        de.civitascore.modelforge.contract.CopyIntoDataStructureCommand command) {
+                    return new ImportResult(command.artifactId(), List.of(), Map.of());
+                }
+
+                @Override
                 public void deleteArtifact(ArtifactId artifactId, boolean cascade, boolean force) {
                     // no-op fake
                 }
@@ -150,12 +156,12 @@ class EmbeddedModelForgeTest {
                 }
 
                 @Override
-                public void deleteVersionLine(ArtifactId pinnedVersion) {
+                public void deleteVersion(ArtifactId pinnedVersion) {
                     // no-op fake
                 }
 
                 @Override
-                public List<String> versionLineDeletionBlockers(ArtifactId pinnedVersion) {
+                public List<String> versionDeletionBlockers(ArtifactId pinnedVersion) {
                     return List.of();
                 }
 

@@ -21,28 +21,30 @@ import { QUERY_PARAMS } from '@/const/searchParams'
 import {
   type Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
-  DATASTRUCTURE_VERSION_SOURCE,
-  DATASTRUCTURE_VERSION_TYPES,
+  DATASTRUCTURE_TYPES,
   type DatastructureStatusType,
   type DatastructureVersion,
   DatastructureVersionApiResponseSchema,
   type DatastructureVersionFormData,
   type DatastructureVersionPutData,
   type DatastructureVersionSummary,
+  VERSION_INCREMENTS,
+  type VersionIncrement,
 } from '@/types/datastructures'
 import {
   buildSessionFromVersion,
   buildValidatedVersionModel,
-  getDatastructureType,
-  getDatastructureVersionType,
   mapDatastructureVersionFormToApiData,
   parseDatastructureVersionFormData,
   sortVersionsDesc,
+  versionCreationErrorMessage,
   versionLabel,
   versionStatusChangeErrorMessage,
 } from '@/utils/datastructures'
 import { isResourceInUseError } from '@/utils/errors'
 import { replaceSearchParam } from '@/utils/searchParams'
+
+import { type NewVersionIncrement, useExpectedVersionNumbers } from './useExpectedVersionNumbers'
 
 interface UseDatastructureEditorInput {
   datastructure: Datastructure
@@ -69,6 +71,7 @@ interface PreparedVersionSave {
   label: string
   payload: DatastructureVersionPutData
   isNew: boolean
+  versionIncrement: VersionIncrement | null
   shouldPatch: boolean
   status: DatastructureStatusType
   statusEndpoint: 'release' | 'unrelease' | null
@@ -157,9 +160,13 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   const [isDraftBlockedNoticeOpen, setIsDraftBlockedNoticeOpen] = useState(false)
   const [isSavingVersions, setIsSavingVersions] = useState(false)
   const [pendingServerIds, setPendingServerIds] = useState<Set<string>>(new Set())
+  // In the order the new tabs were started.
+  const [newVersionIncrements, setNewVersionIncrements] = useState<NewVersionIncrement[]>([])
   // Versions whose last save failed on the missing description.
   const [missingDescriptionIds, setMissingDescriptionIds] = useState<Set<string>>(new Set())
   const isSaving = useRef(false)
+  // The server id of each new tab that was saved, by its temporary id.
+  const savedIds = useRef(new Map<string, string>())
   const isSaveInProgress = isSavingVersions || isSaveLocked
 
   const sortedVersions = useMemo(
@@ -223,6 +230,16 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     const hasRequestedSession = sessions.some(session => session.id === requestedId)
     switchToSession(hasRequestedSession && requestedId ? requestedId : firstSessionId)
   }, [activeSessionId, firstSessionId, sessions, switchToSession])
+
+  // A version that the server created gets its tab only after the next page refresh.
+  const [versionIdToActivate, setVersionIdToActivate] = useState<string | null>(null)
+  useEffect(() => {
+    if (!versionIdToActivate || !sessions.some(session => session.id === versionIdToActivate)) return
+    switchToSession(versionIdToActivate)
+    setVersionIdToActivate(null)
+  }, [versionIdToActivate, sessions, switchToSession])
+
+  const activateVersionWhenListed = useCallback((versionId: string) => setVersionIdToActivate(versionId), [])
 
   const isActiveSessionReady = activeSession?.isLoaded === true
   const query = useGetDatastructureVersion({
@@ -322,28 +339,55 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     [clearMissingDescription, findLoadedSession, isSaveInProgress, summaryById, updateMetadata],
   )
 
-  // The first label no unsaved new tab carries.
-  const nextNewVersionLabel = useCallback(() => {
-    const usedLabels = sessions.filter(session => isNewVersion(session.id)).map(session => session.name)
-    const labels = [
-      tVersions('editor.newVersionTab'),
-      ...Array.from({ length: usedLabels.length }, (_, index) =>
-        tVersions('editor.newVersionTabNumbered', { number: index + 2 }),
-      ),
-    ]
-    return labels.find(label => !usedLabels.includes(label)) ?? labels[0]
-  }, [isNewVersion, sessions, tVersions])
+  const { expectedNumberById, nextVersionNumbers, isFirstVersion } = useExpectedVersionNumbers({
+    sortedVersions,
+    loadedVersions,
+    pendingServerIds,
+    newVersionIncrements,
+  })
+
+  const newVersionLabel = useCallback(
+    (expectedNumber: string) => tVersions('editor.newVersionTab', { version: expectedNumber }),
+    [tVersions],
+  )
+
+  useEffect(() => {
+    expectedNumberById.forEach((expectedNumber, id) => {
+      const session = sessions.find(candidate => candidate.id === id)
+      const label = newVersionLabel(expectedNumber)
+      if (session && isNewVersion(id) && session.name !== label) updateSessionName(id, label)
+    })
+  }, [expectedNumberById, isNewVersion, newVersionLabel, sessions, updateSessionName])
 
   // A standard data structure gets new versions only through an adaptation.
-  const canStartEmpty = getDatastructureType(datastructure) !== DATASTRUCTURE_VERSION_TYPES.STANDARD
+  const canStartEmpty = datastructure.type !== DATASTRUCTURE_TYPES.STANDARD
 
-  const startEmptyVersion = useCallback(() => {
-    if (isSaveInProgress || !canStartEmpty) return
-    const id = createSession({ name: nextNewVersionLabel(), index: 0, modelName: datastructure.name })
-    setSavedMetadata(previous => ({ ...previous, [id]: NEW_VERSION_METADATA }))
-    setMetadata(previous => ({ ...previous, [id]: NEW_VERSION_METADATA }))
-    markSessionDirty(id, 'model')
-  }, [canStartEmpty, createSession, datastructure.name, isSaveInProgress, markSessionDirty, nextNewVersionLabel])
+  const startEmptyVersion = useCallback(
+    (versionIncrement: VersionIncrement) => {
+      if (isSaveInProgress || !canStartEmpty) return
+      const expectedNumber =
+        versionIncrement === VERSION_INCREMENTS.MAJOR ? nextVersionNumbers.major : nextVersionNumbers.minor
+      const id = createSession({ name: newVersionLabel(expectedNumber), index: 0, modelName: datastructure.name })
+      setNewVersionIncrements(previous => [...previous, { id, versionIncrement }])
+      setSavedMetadata(previous => ({ ...previous, [id]: NEW_VERSION_METADATA }))
+      setMetadata(previous => ({ ...previous, [id]: NEW_VERSION_METADATA }))
+      markSessionDirty(id, 'model')
+    },
+    [
+      canStartEmpty,
+      createSession,
+      datastructure.name,
+      isSaveInProgress,
+      markSessionDirty,
+      newVersionLabel,
+      nextVersionNumbers,
+    ],
+  )
+
+  const forgetVersionIncrement = useCallback(
+    (versionId: string) => setNewVersionIncrements(previous => previous.filter(entry => entry.id !== versionId)),
+    [],
+  )
 
   const removeNewVersion = useCallback(
     (versionId: string) => {
@@ -355,9 +399,12 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
       }
       setSavedMetadata(withoutVersion)
       setMetadata(withoutVersion)
+      forgetVersionIncrement(versionId)
     },
-    [closeSession, isNewVersion, isSaveInProgress],
+    [closeSession, forgetVersionIncrement, isNewVersion, isSaveInProgress],
   )
+
+  const savedIdOf = useCallback((versionId: string) => savedIds.current.get(versionId) ?? versionId, [])
 
   const isPendingVersion = useCallback((versionId: string) => pendingServerIds.has(versionId), [pendingServerIds])
 
@@ -368,11 +415,8 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   )
 
   const isStandardVersion = useCallback(
-    (versionId: string) => {
-      const summary = summaryById[versionId]
-      return !!summary && getDatastructureVersionType(summary) === DATASTRUCTURE_VERSION_TYPES.STANDARD
-    },
-    [summaryById],
+    (versionId: string) => !!summaryById[versionId] && datastructure.type === DATASTRUCTURE_TYPES.STANDARD,
+    [datastructure.type, summaryById],
   )
 
   const isModelReadOnly = useCallback(
@@ -402,7 +446,6 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
         version: summaryById[versionId]?.version ?? loadedVersions[versionId]?.version ?? '',
         description,
         dataStructureVersionStatus: status,
-        dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
         modelName: session.diagram.name || null,
         nodes: session.diagram.nodes,
         edges: session.diagram.edges,
@@ -438,6 +481,8 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
       }
     }
     const savedStatus = (savedMetadata[session.id] ?? NEW_VERSION_METADATA).status
+    const isNew = isNewVersion(session.id)
+    const newVersionIncrement = newVersionIncrements.find(entry => entry.id === session.id)
     return {
       versionId: session.id,
       label: session.name,
@@ -448,17 +493,29 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
         builtModel.styles,
         loadedVersions[session.id]?.importedStructureUrns ?? [],
       ),
-      isNew: isNewVersion(session.id),
+      isNew,
+      versionIncrement: isNew ? (newVersionIncrement?.versionIncrement ?? null) : null,
       shouldPatch,
       status,
       statusEndpoint: statusEndpointOf(status, savedStatus, isDraft),
     }
   }
 
+  const creationOrderOf = (versionId: string) => newVersionIncrements.findIndex(entry => entry.id === versionId)
+
+  // Saved versions first, then new tabs oldest first.
+  const sessionsInSaveOrder = (): LoadedDiagramSession[] => {
+    const loadedSessions = sessions.filter(isLoadedSession)
+    const dirtySessions = loadedSessions.filter(session => session.isDirty)
+    const savedSessions = dirtySessions.filter(session => !isNewVersion(session.id))
+    const newSessions = dirtySessions.filter(session => isNewVersion(session.id))
+    newSessions.sort((first, second) => creationOrderOf(first.id) - creationOrderOf(second.id))
+    return [...savedSessions, ...newSessions]
+  }
+
   const prepareVersionSaves = (): VersionSavePreparation => {
     const saves: PreparedVersionSave[] = []
-    for (const session of sessions) {
-      if (!isLoadedSession(session) || !session.isDirty) continue
+    for (const session of sessionsInSaveOrder()) {
       const prepared = prepareSave(session)
       if ('reason' in prepared) return { isValid: false, versionId: session.id, label: session.name, ...prepared }
       saves.push(prepared)
@@ -486,8 +543,10 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   }
 
   const applyCreatedVersion = (temporaryId: string, version: DatastructureVersion) => {
+    savedIds.current.set(temporaryId, version.id)
     rememberSavedVersion(version)
     replaceSession(temporaryId, savedSessionOf(version))
+    forgetVersionIncrement(temporaryId)
     setPendingServerIds(previous => new Set(previous).add(version.id))
   }
 
@@ -504,13 +563,20 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
 
   // Returns the id and label the version is saved under, or null when the request failed.
   const saveContent = async (save: PreparedVersionSave): Promise<{ id: string; label: string } | null> => {
-    const { versionId, label, payload, isNew, shouldPatch } = save
+    const { versionId, label, payload, isNew, versionIncrement, shouldPatch } = save
     const versionsEndpoint = `/datastructures/${datastructure.id}/versions`
     // eslint-disable-next-line unused-imports/no-unused-vars
     const { id, ...data } = payload
     try {
       if (isNew) {
-        const response = await createVersion.mutateAsync({ data, endpoint: versionsEndpoint })
+        if (!versionIncrement) {
+          showSaveError(label, tCommon('errors.unexpectedError'))
+          return null
+        }
+        const response = await createVersion.mutateAsync({
+          data: { ...data, versionIncrement },
+          endpoint: versionsEndpoint,
+        })
         applyCreatedVersion(versionId, response.data)
         return { id: response.data.id, label: labelOf(response.data) }
       }
@@ -520,7 +586,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
       return { id: versionId, label: labelOf(response.data) }
     } catch (error) {
       if (isNew) {
-        showSaveError(label, tVersions('errors.creationError'))
+        showSaveError(label, versionCreationErrorMessage(error, tVersions))
       } else if (isResourceInUseError(error)) {
         showSaveError(label, tVersions('errors.inUseError'))
       } else {
@@ -602,6 +668,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
         loadSession({ ...buildSessionFromVersion(loadedVersion, session.id), name: session.name })
       }
     }
+    setNewVersionIncrements([])
     setMetadata(savedMetadata)
     setMissingDescriptionIds(new Set())
   }
@@ -612,8 +679,11 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
   return {
     sessionManager,
     canStartEmpty,
+    nextVersionNumbers,
+    isFirstVersion,
     isStandardVersion,
     selectVersion: switchToSession,
+    activateVersionWhenListed,
     isActiveSessionReady,
     isActiveVersionLoading: !!activeSession && !isActiveSessionReady && !hasActiveVersionError,
     hasActiveVersionError,
@@ -626,6 +696,7 @@ export const useDatastructureEditor = (input: UseDatastructureEditorInput) => {
     startEmptyVersion,
     removeNewVersion,
     isPendingVersion,
+    savedIdOf,
     hasUnsavedVersions: sessions.some(session => session.isDirty),
     getVersionFormData,
     isDraftBlockedNoticeOpen,

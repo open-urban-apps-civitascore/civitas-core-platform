@@ -167,7 +167,6 @@ const versionSummary = (
   version,
   description: null,
   dataStructureVersionStatus: status,
-  dataStructureVersionSource: 'OWN',
   createdAt: '2026-01-01',
   modifiedAt: '2026-01-01',
 })
@@ -176,6 +175,7 @@ const datastructureWith = (id: string, name: string, versions: DatastructureVers
   id,
   name,
   description: null,
+  type: 'CUSTOM',
   createdAt: '2026-01-01',
   modifiedAt: '2026-01-01',
   dataStructureVersions: versions,

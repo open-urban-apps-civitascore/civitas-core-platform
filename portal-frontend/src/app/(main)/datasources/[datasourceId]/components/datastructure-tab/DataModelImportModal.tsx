@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react'
 
 import { useGetDatastructures } from '@/app/services/api/datastructures/clientRequests'
 import { ActionButtons } from '@/components/action-buttons/ActionButtons'
+import { DatastructureTypeBadge } from '@/components/datastructure-type-badge/DatastructureTypeBadge'
 import { LoadingSpinner } from '@/components/loading-spinner/LoadingSpinner'
 import { SearchHeader } from '@/components/search-area/SearchArea'
 import { StatusBadge } from '@/components/status/status-badge/StatusBadge'
@@ -26,7 +27,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useQueryParams } from '@/hooks/use-query-params'
 import { DatastructuresListData } from '@/types/datastructures'
-import { datastructureVersionOriginLabel, mapDatastructuresApiToListData } from '@/utils/datastructures'
+import { mapDatastructuresApiToListData } from '@/utils/datastructures'
 import { isPageIndexHigherThanTotalPages, resolveUpdater } from '@/utils/table'
 
 export interface SelectedDatastructureVersion {
@@ -61,7 +62,6 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
   const t = useTranslations('datasources.dataModel.importModal')
   const tCommon = useTranslations('common')
   const tDatastructures = useTranslations('datastructures')
-  const tVersion = useTranslations('datastructureVersions')
   const [pageIndex, setPageIndex] = useState(0)
   const [pageSize, setPageSize] = useState(10)
   const [sorting, setSorting] = useState<SortingState>([])
@@ -148,7 +148,10 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
           </div>
         ) : (
           <ExpanderCell row={row} className="font-medium">
-            {row.original.name}
+            <span className="flex items-center gap-2">
+              <span className="truncate">{row.original.name}</span>
+              {row.original.type && <DatastructureTypeBadge type={row.original.type} />}
+            </span>
           </ExpanderCell>
         ),
       meta: {
@@ -168,25 +171,9 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
         },
       },
     }),
-    columnHelper.accessor('type', {
-      header: tDatastructures('tableHeaders.type'),
-      cell: info => {
-        const type = info.getValue()
-        return type ? tVersion(`type.${type}`) : '-'
-      },
-      meta: {
-        style: {
-          width: '10%',
-          minWidth: '100px',
-        },
-      },
-    }),
     columnHelper.accessor('origin', {
       header: tDatastructures('tableHeaders.origin'),
-      cell: info => {
-        const origin = info.getValue()
-        return origin ? datastructureVersionOriginLabel(origin, tVersion) : '-'
-      },
+      cell: info => info.getValue() ?? '-',
       meta: {
         style: {
           width: '10%',

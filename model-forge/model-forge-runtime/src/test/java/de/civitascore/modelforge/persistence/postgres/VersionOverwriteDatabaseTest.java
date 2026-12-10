@@ -50,6 +50,8 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
 
     private static final String STATION = "{\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}}";
     private static final String STATION_RENAMED = "{\"type\": \"object\", \"properties\": {\"code\": {\"type\": \"string\"}}}";
+    private static final String LIBRARY =
+        "{\"title\": \"Weather\", \"$ref\": \"#/$defs/Station\", \"$defs\": {\"Station\": " + STATION + "}}";
     private static final String SENSOR = "{\"type\": \"object\", \"properties\": {\"value\": {\"type\": \"number\"}}}";
     private static final String SENSOR_RENAMED = "{\"type\": \"object\", \"properties\": {\"reading\": {\"type\": \"number\"}}}";
     private static final String SENSOR_RETYPED = "{\"type\": \"object\", \"properties\": {\"reading\": {\"type\": \"string\"}}}";
@@ -303,13 +305,13 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
         library(UrnParser.versionFromUrn(draft), "Station", STATION, "Sensor", SENSOR_RENAMED);
         library(UrnParser.versionFromUrn(draft), "Station", STATION, "Sensor", SENSOR_RETYPED);
 
-        modelForge.deleteVersionLine(new ArtifactId(draft));
+        modelForge.deleteVersion(new ArtifactId(draft));
 
         assertThat(versionsOf(structure)).containsExactly("1.0.0");
         for (String member : List.of(station, sensor)) {
             for (String version : versionsOf(member)) {
                 String pin = UrnParser.withVersion(member, version);
-                assertThat(registry.versionOwners(List.of(pin))).as("owners of %s", pin).isNotEmpty();
+                assertThat(registry.versionOwners(pin)).as("owners of %s", pin).isNotEmpty();
             }
         }
         assertThat(versionsOf(sensor)).containsExactly(UrnParser.versionFromUrn(sensorInFirst));
@@ -430,7 +432,94 @@ class VersionOverwriteDatabaseTest extends AbstractRegistryDatabaseTest {
         assertThat(storedContent(UrnParser.logicalUrn(root), "1.0.0")).contains("code").doesNotContain("\"id\"");
     }
 
+    // ── Versions the host adds ───────────────────────────────────────────────
+
+    @Test
+    @DisplayName("A major counts from the highest version, a minor from the highest version in its base's major")
+    void hostNumbersCountFromTheHighestVersion() {
+        String structure = UrnParser.logicalUrn(add(VersionBump.MAJOR, null, LIBRARY));
+        add(VersionBump.MINOR, "1.0.0", LIBRARY);
+        add(VersionBump.MAJOR, null, LIBRARY);
+
+        assertThat(UrnParser.versionFromUrn(add(VersionBump.MAJOR, null, LIBRARY))).isEqualTo("3.0.0");
+        assertThat(UrnParser.versionFromUrn(add(VersionBump.MINOR, null, LIBRARY))).isEqualTo("3.1.0");
+        assertThat(UrnParser.versionFromUrn(add(VersionBump.MINOR, "1.0.0", LIBRARY))).isEqualTo("1.2.0");
+        assertThat(versionsOf(structure)).containsExactlyInAnyOrder("1.0.0", "1.1.0", "1.2.0", "2.0.0", "3.0.0", "3.1.0");
+    }
+
+    @Test
+    @DisplayName("A host import adds a version for empty content and for content identical to a stored version")
+    void hostImportAlwaysAddsAVersion() {
+        String empty = add(VersionBump.MAJOR, null, "{}");
+        String structure = UrnParser.logicalUrn(empty);
+        add(VersionBump.MAJOR, null, "{}");
+        add(VersionBump.MINOR, "2.0.0", LIBRARY);
+        add(VersionBump.MINOR, "2.0.0", LIBRARY);
+
+        assertThat(versionsOf(structure)).containsExactly("1.0.0", "2.0.0", "2.1.0", "2.2.0");
+        assertThat(registry.ownedMemberUrns(structure, "1.0.0")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("An Element save that always adds a version adds one for unchanged content and counts a minor in its base's major")
+    void anElementSaveThatAlwaysAddsCountsAMinorInTheBaseMajor() {
+        String element = UrnParser.logicalUrn(urns.member(UUID.randomUUID(), "Station"));
+        saveAlwaysAdding(element, VersionBump.MAJOR, null);
+        saveAlwaysAdding(element, VersionBump.MAJOR, null);
+        saveAlwaysAdding(element, VersionBump.MINOR, "1.0.0");
+
+        assertThat(versionsOf(element)).containsExactlyInAnyOrder("1.0.0", "2.0.0", "1.1.0");
+    }
+
+    @Test
+    @DisplayName("An empty version takes a library by overwrite, and an empty overwrite drops its members")
+    void anEmptyVersionIsFilledAndEmptiedByOverwrite() {
+        String empty = add(VersionBump.MAJOR, null, "{}");
+        String structure = UrnParser.logicalUrn(empty);
+        String station = UrnParser.logicalUrn(urns.member(dataStructureId, "Station"));
+
+        assertThat(library("1.0.0", "Station", STATION)).isEqualTo(empty);
+        assertThat(registry.ownedMemberUrns(structure, "1.0.0")).extracting(UrnParser::logicalUrn).contains(station);
+
+        modelForge.importSchema(new ImportSchemaCommand(
+            mapper.readTree("{}"), VersionBump.MINOR, null, false, null, dataStructureId, "1.0.0"));
+
+        assertThat(versionsOf(structure)).containsExactly("1.0.0");
+        assertThat(registry.ownedMemberUrns(structure, "1.0.0")).isEmpty();
+        assertThat(registry.fetch(station)).as("no version holds the member any more").isEmpty();
+    }
+
+    @Test
+    @DisplayName("A minor copy counts in its base's major and leaves the highest version current")
+    void aMinorCopyLeavesTheHighestVersionCurrent() {
+        String first = add(VersionBump.MAJOR, null, LIBRARY);
+        String structure = UrnParser.logicalUrn(first);
+        add(VersionBump.MINOR, "1.0.0", LIBRARY);
+        add(VersionBump.MAJOR, null, LIBRARY);
+
+        String copy = modelForge.copyVersion(new CopyVersionCommand(new ArtifactId(first), VersionBump.MINOR, null))
+            .artifactId().value();
+        assertThat(registry.resolveReference(structure)).contains(UrnParser.withVersion(structure, "2.0.0"));
+        String minorOfTwo = modelForge.copyVersion(
+            new CopyVersionCommand(new ArtifactId(first), VersionBump.MINOR, "2.0.0")).artifactId().value();
+
+        assertThat(UrnParser.versionFromUrn(copy)).isEqualTo("1.2.0");
+        assertThat(UrnParser.versionFromUrn(minorOfTwo)).isEqualTo("2.1.0");
+        assertThat(registry.resolveReference(structure)).contains(UrnParser.withVersion(structure, "2.1.0"));
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────
+
+    /** Adds a version of the test's Data Structure, as the portal does when a user creates one. */
+    private void saveAlwaysAdding(String element, VersionBump bump, String bumpFromVersion) {
+        modelForge.saveArtifact(new SaveArtifactCommand(new ArtifactId(element), ArtifactKind.ELEMENT,
+            mapper.readTree("{}"), bump, null, bumpFromVersion, true));
+    }
+
+    private String add(VersionBump bump, String bumpFromVersion, String document) {
+        return modelForge.importSchema(new ImportSchemaCommand(
+            mapper.readTree(document), bump, null, false, bumpFromVersion, dataStructureId)).rootArtifactId().value();
+    }
 
     /** Imports a {@code $defs} library under the test's Data Structure id, members given as key, schema. */
     private String library(String overwriteVersion, String... members) {

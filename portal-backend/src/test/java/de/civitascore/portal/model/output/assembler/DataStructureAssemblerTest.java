@@ -2,6 +2,7 @@ package de.civitascore.portal.model.output.assembler;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.mapper.DataStructureMapper;
@@ -94,6 +95,32 @@ class DataStructureAssemblerTest {
     assertThat(dto.getDataStructureVersions())
         .allMatch(DataStructureVersionUsageSummaryDTO::isInUse);
     assertThat(dto.isInUse()).isFalse();
+  }
+
+  // Without it, toCreatedOutput could read usage again unnoticed, and a registry failure after the
+  // commit would answer an error for a data structure that was created.
+  @Test
+  @DisplayName("A created data structure is answered without a usage read")
+  void toCreatedOutput_readsNoUsage() {
+    DataStructureVersion first = versionWithRow();
+    DataStructure structure = new DataStructure();
+    structure.setDataStructureVersions(Set.of(first));
+    when(dataStructureMapper.toOutput(structure)).thenReturn(new DataStructureOutputDTO());
+
+    DataStructureOutputDTO dto =
+        new DataStructureAssembler(
+                dataStructureMapper, dataStructureVersionMapper, artifactUsageLookup)
+            .toCreatedOutput(structure);
+
+    verifyNoInteractions(artifactUsageLookup);
+    assertThat(dto.getDataStructureVersions())
+        .extracting(
+            DataStructureVersionUsageSummaryDTO::getId,
+            DataStructureVersionUsageSummaryDTO::isInUse,
+            DataStructureVersionUsageSummaryDTO::isInUseByReleased)
+        .containsExactly(tuple(first.getId(), false, false));
+    assertThat(dto.isInUse()).isFalse();
+    assertThat(dto.isInUseByReleased()).isFalse();
   }
 
   private DataStructureVersion versionWithRow() {

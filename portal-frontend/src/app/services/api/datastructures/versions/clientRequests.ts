@@ -5,6 +5,8 @@ import { useCreateMutation } from '@/hooks/use-create-mutation'
 import { useDataQuery } from '@/hooks/use-data-query'
 import { WithId } from '@/types/common'
 import {
+  Datastructure,
+  DatastructureCreateFormData,
   DatastructureVersion,
   DatastructureVersionCreateData,
   DatastructureVersionPatchData,
@@ -103,7 +105,13 @@ export const useDeleteDatastructureVersion = () =>
   })
 
 export const useDuplicateDatastructureVersion = () =>
-  useDatastructureVersionMutation<DatastructureVersion, undefined>({
+  useDatastructureVersionMutation<DatastructureVersion, Pick<DatastructureVersionCreateData, 'versionIncrement'>>({
     method: 'POST',
     errorMessage: 'An error occurred while duplicating datastructure version',
+  })
+
+export const useDuplicateDatastructureVersionAsDatastructure = () =>
+  useDatastructureVersionMutation<Datastructure, DatastructureCreateFormData>({
+    method: 'POST',
+    errorMessage: 'An error occurred while duplicating datastructure version as datastructure',
   })

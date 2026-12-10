@@ -13,17 +13,8 @@ post {
 
 body:json {
   {
-    "description": "DSV for mqtt-release-rejects-empty-configuration",
-    "modelName": "ContractMqttReleaseEmpty",
-    "model": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "ContractMqttReleaseEmpty",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" }
-      }
-    },
-    "styles": {}
+    "versionIncrement": "MAJOR",
+    "description": "DSV for mqtt-release-rejects-empty-configuration"
   }
 }
 
@@ -42,7 +33,7 @@ tests {
 
 docs {
   Sets up a fresh DataStructureVersion under the setup DataStructure so the
-  release-validation test in step 3 reaches the configuration-validation
+  release-validation test in step 5 reaches the configuration-validation
   branch of `DataSourceService.validateRelease` instead of short-circuiting
   on a missing DSV.
 }

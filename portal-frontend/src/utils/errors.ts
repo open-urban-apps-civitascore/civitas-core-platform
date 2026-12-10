@@ -142,6 +142,26 @@ export const isResourceInUseError = (error: unknown) => {
   return !!problem && hasErrorType(problem, 'RESOURCE_IN_USE')
 }
 
+export const isUniqueConstraintViolationError = (error: unknown) => {
+  const problem = problemWithStatus(error, 409)
+  return !!problem && hasErrorType(problem, 'UNIQUE_CONSTRAINT_VIOLATION')
+}
+
+export const isRegistryUnavailableError = (error: unknown) => {
+  const problem = problemWithStatus(error, 503)
+  return !!problem && hasErrorType(problem, 'REGISTRY_UNAVAILABLE')
+}
+
+export const isModelReferenceNotAvailableError = (error: unknown) => {
+  const problem = problemWithStatus(error, 400)
+  return !!problem && hasErrorType(problem, 'MODEL_REFERENCE_NOT_AVAILABLE')
+}
+
+export const isModelMissingError = (error: unknown) => {
+  const problem = problemWithStatus(error, 409)
+  return !!problem && hasErrorType(problem, 'MODEL_MISSING')
+}
+
 export const isPipelineClosureInvalidError = (error: unknown) => {
   const problem = problemWithStatus(error, 422)
   return !!problem && hasErrorType(problem, 'PIPELINE_CLOSURE_INVALID')

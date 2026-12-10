@@ -12,8 +12,9 @@
 # Rules here may call permission_eval.user_has_permission, never permission_eval.has_permission:
 # that rule depends on `satisfied`, so the call would be recursive.
 #
-# Fail-secure: an unknown rule name, a missing or non-ok facts header, or a failed AuthZ
-# Repository lookup leaves the rule undefined, so `satisfied` stays false.
+# Fail-secure: an unknown rule name or a failed AuthZ Repository lookup leaves the rule undefined,
+# and so does a missing or non-ok facts header for a rule that reads facts, so `satisfied` stays
+# false.
 #
 # To add a case: see "To add a case" in authz/rego/README.md.
 
@@ -49,6 +50,11 @@ satisfied if {
 	datasource_datapools
 	datasource_structure
 	datasource_api_call_structures
+}
+
+satisfied if {
+	rule_name == "datastructure_create_from_version"
+	datastructure_create_from_version
 }
 
 # =============================================================================
@@ -175,6 +181,16 @@ datasource_api_call_structures if {
 		holds_on_structure("DATASTRUCTURE_READ", datastructure_fetcher.structure_of(lower(version)))
 	}
 }
+
+# =============================================================================
+# DATA STRUCTURE FROM A VERSION
+# =============================================================================
+# POST /v1/datastructures/{id}/versions/{id}/duplicate-as-datastructure reads the source, which the
+# route's DATASTRUCTURE_READ on {id} covers, and creates a data structure. On this resource route a
+# DATASTRUCTURE_CREATE scoped to the source would count, so the rule requires it tenant-wide, as
+# POST /v1/datastructures does. The rule reads no fact.
+
+datastructure_create_from_version if permission_eval.holds_tenant_wide("DATASTRUCTURE_CREATE")
 
 # =============================================================================
 # HELPERS

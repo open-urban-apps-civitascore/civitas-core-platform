@@ -1,0 +1,35 @@
+meta {
+  name: Delete Data Structure From Version
+  type: http
+  seq: 19
+}
+
+delete {
+  url: {{baseUrl}}/datastructures/:id
+  body: none
+  auth: inherit
+}
+
+params:path {
+  id: {{copiedDataStructureId}}
+}
+
+tests {
+  test("Status code is 204", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}
+
+docs {
+  **Precondition:** `copiedDataStructureId` is set ("Create Data Structure From Version" ran).
+
+  **Expected Response:** 204 No Content.
+
+  **System Impact:**
+
+  | Layer | Impact | Status |
+  |---|---|---|
+  | Backend | The copied DataStructure record and its model removed | --- |
+  | Config Adapter | --- | --- |
+  | External System | --- | --- |
+}

@@ -1,8 +1,10 @@
 package de.civitascore.portal.controller;
 
 import de.civitascore.portal.model.entity.DataStructureVersion;
+import de.civitascore.portal.model.input.DataStructureVersionCreateInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionMetaInputDTO;
+import de.civitascore.portal.model.input.DataStructureVersionNumberInputDTO;
 import de.civitascore.portal.model.output.DataStructureVersionOutputDTO;
 import de.civitascore.portal.model.output.assembler.DataStructureVersionAssembler;
 import de.civitascore.portal.problem.ProblemType;
@@ -50,15 +52,22 @@ public class DataStructureVersionController {
 
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  @Operation(summary = "Create a new data structure version")
+  @Operation(
+      summary = "Create a new data structure version",
+      description =
+          "Creates a DRAFT version with the given model, or an empty model, numbered as"
+              + " versionIncrement says. A new data structure has version 1.0.0 already.")
   @Problems({
+    ProblemType.VALIDATION_FAILED,
+    ProblemType.INVALID_INPUT,
     ProblemType.NOT_FOUND,
     ProblemType.UNIQUE_CONSTRAINT_VIOLATION,
     ProblemType.MODEL_REFERENCE_NOT_AVAILABLE,
     ProblemType.REGISTRY_UNAVAILABLE
   })
   public ResponseEntity<DataStructureVersionOutputDTO> createDataStructureVersion(
-      @PathVariable UUID dataStructureId, @Valid @RequestBody DataStructureVersionInputDTO input) {
+      @PathVariable UUID dataStructureId,
+      @Valid @RequestBody DataStructureVersionCreateInputDTO input) {
     DataStructureVersion created = dataStructureVersionService.create(dataStructureId, input);
     return ResponseEntity.created(Locations.ofCreated(created.getId()))
         .body(dataStructureVersionAssembler.toOutput(created));
@@ -116,10 +125,10 @@ public class DataStructureVersionController {
   @Operation(
       summary = "Delete a data structure version",
       description =
-          "Deletes a DRAFT or AVAILABLE version that nothing uses, and its model with every"
-              + " revision of it from the model registry. When no higher version remains, the"
-              + " next new version takes the deleted number again. The data structure stays, also"
-              + " without versions.")
+          "Deletes a DRAFT or AVAILABLE version that nothing uses, and its model version from the"
+              + " model registry. Other versions stay. A deleted major's number is given out again"
+              + " when no higher version remains, a deleted minor's when no higher version remains"
+              + " in its major. The data structure stays, also without versions.")
   @Problems({
     ProblemType.NOT_FOUND,
     ProblemType.RESOURCE_IN_USE,
@@ -195,10 +204,12 @@ public class DataStructureVersionController {
       description =
           "Creates a new DRAFT version with the description, model name and imported structures"
               + " of the source version. The model registry copies the source's model with its"
-              + " styles and references to the next major version after the highest existing one."
-              + " A source without a model gives a copy without a model. Any version can be"
+              + " styles and references to the next major after the highest version, or to the next"
+              + " minor in the major of baseVersionId, by default the source's. Any version can be"
               + " duplicated.")
   @Problems({
+    ProblemType.VALIDATION_FAILED,
+    ProblemType.INVALID_INPUT,
     ProblemType.NOT_FOUND,
     ProblemType.MODEL_REFERENCE_NOT_AVAILABLE,
     ProblemType.MODEL_MISSING,
@@ -206,9 +217,11 @@ public class DataStructureVersionController {
     ProblemType.REGISTRY_UNAVAILABLE
   })
   public ResponseEntity<DataStructureVersionOutputDTO> duplicateDataStructureVersion(
-      @PathVariable UUID dataStructureId, @PathVariable UUID versionId) {
+      @PathVariable UUID dataStructureId,
+      @PathVariable UUID versionId,
+      @Valid @RequestBody DataStructureVersionNumberInputDTO input) {
     DataStructureVersion duplicated =
-        dataStructureVersionService.duplicate(dataStructureId, versionId);
+        dataStructureVersionService.duplicate(dataStructureId, versionId, input);
     URI location =
         ServletUriComponentsBuilder.fromCurrentContextPath()
             .path("/datastructures/{dataStructureId}/versions/{id}")

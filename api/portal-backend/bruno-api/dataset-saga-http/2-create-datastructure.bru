@@ -22,6 +22,10 @@ script:post-response {
   if (res.body && res.body.id) {
     bru.setVar('httpSagaDataStructureId', res.body.id);
   }
+  const firstVersion = res.body && res.body.dataStructureVersions && res.body.dataStructureVersions[0];
+  if (firstVersion) {
+    bru.setVar('httpSagaDataStructureVersionId', firstVersion.id);
+  }
 }
 
 tests {

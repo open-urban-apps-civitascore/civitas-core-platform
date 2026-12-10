@@ -1007,6 +1007,33 @@ class SchemaImportServiceTest {
             .isEqualTo("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752:1.0.1");
     }
 
+    @Test
+    void importSchema_withoutKeepsRootRefForm_pinsALogicalRootRef() {
+        JsonNode schema = mapper.readTree("""
+            {
+              "$id":"urn:core:platform:civitas:datastructure:common:8f00c12e-4873-8f40-85b8-5b74dd19aea2",
+              "$ref":"urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752",
+              "$defs":{
+                "Person":{
+                  "$id":"urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752",
+                  "type":"object"
+                }
+              }
+            }
+            """);
+        when(registry.storeElement(any(), anySet(), anySet(), nullable(String.class), any(VersionBump.class)))
+            .thenReturn("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752:1.0.0");
+        when(registry.storeDataStructure(anyString(), any(), any(VersionAssignment.class)))
+            .thenAnswer(inv -> inv.getArgument(0) + ":1.0.0");
+
+        svc.importSchema(new SchemaImportRequest(schema));
+
+        ArgumentCaptor<JsonNode> ds = ArgumentCaptor.forClass(JsonNode.class);
+        verify(registry).storeDataStructure(anyString(), ds.capture(), any(VersionAssignment.class));
+        assertThat(ds.getValue().path("$ref").asText())
+            .isEqualTo("urn:core:platform:civitas:element:common:095e0ad1-181c-876b-9725-364d965cb752:1.0.0");
+    }
+
     /**
      * The grouping a plain {@code $defs} schema gets automatically references the versions its member
      * writes assigned, exactly as a datastructure-rooted import does — the two manifests are built by

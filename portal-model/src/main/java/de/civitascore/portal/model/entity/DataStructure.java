@@ -1,9 +1,12 @@
 package de.civitascore.portal.model.entity;
 
+import de.civitascore.portal.model.embedded.DataStructureType;
 import de.civitascore.portal.model.entity.base.BaseDataEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
@@ -57,6 +60,11 @@ public class DataStructure extends BaseDataEntity {
    */
   @Column(name = "model_logical_urn")
   private String modelLogicalUrn;
+
+  @Builder.Default
+  @Enumerated(EnumType.STRING)
+  @Column(name = "type", nullable = false)
+  private DataStructureType type = DataStructureType.CUSTOM;
 
   @Setter(AccessLevel.NONE)
   @OneToMany(

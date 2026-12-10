@@ -49,11 +49,13 @@ script:pre-request {
     return r.data;
   };
 
-  const version = async (structureId, modelName, properties, required) => {
-    const model = { "$schema": "https://json-schema.org/draft/2020-12/schema", title: modelName, type: "object", properties };
-    if (required) model.required = required;
+  const version = async (structureId, versionIncrement, modelName, properties, required) => {
+    const root = { type: "object", properties };
+    if (required) root.required = required;
+    const model = { "$schema": "https://json-schema.org/draft/2020-12/schema", title: modelName,
+      "$ref": `#/$defs/${modelName}`, "$defs": { [modelName]: root } };
     const v = must(await api('post', `/datastructures/${structureId}/versions`,
-      { description: 'NGSI-LD saga', modelName, styles: {}, model }), [201], `version of ${modelName}`);
+      { description: 'NGSI-LD saga', versionIncrement, modelName, styles: {}, model }), [201], `version of ${modelName}`);
     must(await api('post', `/datastructures/${structureId}/versions/${v.id}/release`), [200], `release of ${modelName}`);
     const read = must(await api('get', `/datastructures/${structureId}/versions/${v.id}`), [200], `read of ${modelName}`);
     return { id: v.id, urn: read.modelUrn };
@@ -61,7 +63,7 @@ script:pre-request {
   const structure = async (key, name, modelName, properties, required) => {
     const s = must(await api('post', '/datastructures', { name, description: 'NGSI-LD saga', assignments: [] }),
       [201], `structure ${name}`);
-    const v = await version(s.id, modelName, properties, required);
+    const v = await version(s.id, 'MAJOR', modelName, properties, required);
     bru.setVar(`ngsild${key}StructureId`, s.id);
     bru.setVar(`ngsild${key}VersionId`, v.id);
     bru.setVar(`ngsild${key}Urn`, v.urn);
@@ -74,7 +76,7 @@ script:pre-request {
   await structure("Raw", "NGSI-LD saga raw source", "NgsiLdSagaRaw", {"id": {"type": "string", "x-core-primaryKey": true}}, null);
 
   // A second version of ParkingSpot, for the Data storage that 5a rejects.
-  const v11 = await version(bru.getVar('ngsildParkingStructureId'), 'ParkingSpot', {"id": {"type": "string", "x-core-primaryKey": true}, "name": {"type": "string"}, "occupancy": {"type": "string", "enum": ["free", "occupied"]}, "totalSpotNumber": {"type": "integer"}, "category": {"type": "string"}});
+  const v11 = await version(bru.getVar('ngsildParkingStructureId'), 'MINOR', 'ParkingSpot', {"id": {"type": "string", "x-core-primaryKey": true}, "name": {"type": "string"}, "occupancy": {"type": "string", "enum": ["free", "occupied"]}, "totalSpotNumber": {"type": "integer"}, "category": {"type": "string"}});
   bru.setVar('ngsildParking11Urn', v11.urn);
   bru.setVar('ngsildParking11VersionId', v11.id);
 }

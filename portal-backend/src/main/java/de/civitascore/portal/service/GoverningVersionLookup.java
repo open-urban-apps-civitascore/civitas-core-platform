@@ -16,11 +16,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * Answers which version record governs a pinned model, for every caller that has to ask.
- *
- * <p>Found by structure and major, not by the pinned string: a pin can name a minor of the major
- * that has no record of its own while the record that owns it is still there. A later major is a
- * record of its own and stays out of reach.
+ * Answers which version record governs a pinned model, for every caller that has to ask: the record
+ * of the pin's Data structure with the pinned version. A logical URN is governed by every record of
+ * its Data structure.
  */
 @Component
 @RequiredArgsConstructor
@@ -40,10 +38,7 @@ public class GoverningVersionLookup {
     return governingAll(List.of(pinnedUrn)).getOrDefault(pinnedUrn, List.of()).stream().findFirst();
   }
 
-  /**
-   * The records governing each of these pinned models, keyed by the pin. Several records can pin
-   * one model, because the registry returns the version it already holds for identical content.
-   */
+  /** The records governing each of these pinned models, keyed by the pin. */
   public Map<String, List<DataStructureVersion>> governingAll(Collection<String> pinnedUrns) {
     if (pinnedUrns == null || pinnedUrns.isEmpty()) {
       return Map.of();
@@ -70,8 +65,7 @@ public class GoverningVersionLookup {
           pinnedVersion == null
               ? candidates
               : candidates.stream()
-                  .filter(version ->
-                      ModelRegistryGateway.sameMajor(pinnedVersion, version.getVersion()))
+                  .filter(version -> pinnedVersion.equals(version.getVersion()))
                   .toList();
       if (!owning.isEmpty()) {
         governing.put(pin, owning);

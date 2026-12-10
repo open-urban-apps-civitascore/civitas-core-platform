@@ -47,7 +47,6 @@ public interface DataStructureVersionMapper
 
   @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.SET_TO_NULL)
   @Mapping(target = "dataStructure", ignore = true)
-  @Mapping(target = "dataStructureVersionStatus", ignore = true)
   @Override
   void updateEntity(@MappingTarget DataStructureVersion entity, DataStructureVersionInputDTO input);
 }

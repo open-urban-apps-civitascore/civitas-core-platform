@@ -195,6 +195,64 @@ describe('TabBar', () => {
     expect(await screen.findByRole('menuitem')).toHaveAttribute('aria-disabled', 'true')
   })
 
+  it('shows duplicate at the top of the tab menu and duplicates the tab', async () => {
+    const user = userEvent.setup()
+    const duplicate = vi.fn()
+    const getDuplicateAction = vi.fn(() => duplicate)
+    renderTabBar({
+      getDuplicateAction,
+      onExportSession: vi.fn(),
+      getRemoveAction: () => ({ kind: 'delete', onSelect: vi.fn() }),
+    })
+
+    await user.click(screen.getByRole('button', { name: 'tabActions' }))
+
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.map(item => item.textContent)).toEqual([
+      'tabMenu.duplicateTitletabMenu.duplicateSubtitle',
+      'export.menuTitleexport.menuSubtitle',
+      'tabMenu.deleteTitletabMenu.deleteSubtitle',
+    ])
+    expect(getDuplicateAction).toHaveBeenCalledWith('session-1')
+    await user.click(items[0])
+    expect(duplicate).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the tab menu with only duplicate and a separator above delete', async () => {
+    const user = userEvent.setup()
+    renderTabBar({
+      getDuplicateAction: () => vi.fn(),
+      getRemoveAction: () => ({ kind: 'delete', onSelect: vi.fn() }),
+    })
+
+    await user.click(screen.getByRole('button', { name: 'tabActions' }))
+
+    expect(await screen.findAllByRole('menuitem')).toHaveLength(2)
+    expect(screen.getByRole('separator')).toBeInTheDocument()
+  })
+
+  it('disables the duplicate entry together with the remove entry', async () => {
+    const user = userEvent.setup()
+    renderTabBar({ getDuplicateAction: () => vi.fn(), isRemoveDisabled: true })
+
+    await user.click(screen.getByRole('button', { name: 'tabActions' }))
+
+    expect(await screen.findByRole('menuitem', { name: /tabMenu.duplicateTitle/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+  })
+
+  it('offers no duplicate entry for a tab without one', async () => {
+    const user = userEvent.setup()
+    renderTabBar({ getDuplicateAction: () => null, onExportSession: vi.fn() })
+
+    await user.click(screen.getByRole('button', { name: 'tabActions' }))
+
+    expect(await screen.findAllByRole('menuitem')).toHaveLength(1)
+    expect(screen.queryByText('tabMenu.duplicateTitle')).not.toBeInTheDocument()
+  })
+
   it('offers no tab menu without export and remove', () => {
     renderTabBar()
 
@@ -218,6 +276,17 @@ describe('TabBar', () => {
     renderTabBar()
 
     expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
+  })
+
+  it('shows "New version" with only the callback to duplicate', async () => {
+    const onDuplicate = vi.fn()
+    renderTabBar({ onDuplicate })
+
+    await userEvent.click(screen.getByTestId('newVersionButton'))
+    await userEvent.click(await screen.findByText('duplicate'))
+
+    expect(onDuplicate).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('startEmpty')).not.toBeInTheDocument()
   })
 
   it('disables "New version" when asked to', () => {

@@ -1504,10 +1504,14 @@
     "tableHeaders": {
       "name": "Name",
       "description": "Description",
-      "type": "Type",
       "origin": "Origin",
       "versionNumber": "Version",
       "status": "Status"
+    },
+    "type": {
+      "STANDARD": "Standard",
+      "ADAPTED": "Adapted",
+      "CUSTOM": "Custom"
     },
     "create": {
       "title": "New Data structure",
@@ -1565,11 +1569,18 @@
     "errors": {
       "creationError": "An error occurred while creating the Data structure version.",
       "duplicationError": "An error occurred while duplicating the Data structure version.",
+      "duplicationForbidden": "The Permission to duplicate this version is missing.",
+      "duplicationReferenceUnavailable": "The version refers to a Data structure that cannot be used. The version cannot be duplicated.",
+      "duplicationModelMissing": "The Structure definition of this version is no longer available. The version cannot be duplicated.",
+      "duplicationNumberTaken": "The version number was just taken. Duplicate again.",
+      "duplicationRegistryUnavailable": "The model registry cannot be reached. Duplicate again later.",
       "deletionError": "An error occurred while deleting the Data structure version.",
       "inUseError": "This version is still used by a Data source or data storage.",
       "versionNotSaved": "{version} cannot be saved: {reason}",
       "modelRootMissingError": "The version cannot be set to \"Available\" because its saved model has no root class. Mark the root class in the diagram, save the version, then set it to \"Available\".",
-      "modelMemberUnreachableError": "The version cannot be set to \"Available\" because these classes are not connected to the root class: {names}. Connect them to the root class or remove them, save the version, then set it to \"Available\"."
+      "modelMemberUnreachableError": "The version cannot be set to \"Available\" because these classes are not connected to the root class: {names}. Connect them to the root class or remove them, save the version, then set it to \"Available\".",
+      "versionNumberTaken": "The version number was just taken. Save again.",
+      "registryUnavailable": "The model registry cannot be reached. Save again later."
     },
     "infoModal": {
       "title": "Version cannot be deleted",
@@ -1585,16 +1596,7 @@
       "confirm": "Discard"
     },
     "editor": {
-      "newVersionTab": "New version",
-      "newVersionTabNumbered": "New version {number}"
-    },
-    "type": {
-      "STANDARD": "Standard",
-      "ADAPTED": "Adapted",
-      "CUSTOM": "Custom"
-    },
-    "origin": {
-      "INDIVIDUAL": "Individual"
+      "newVersionTab": "Draft {version}"
     }
   },
   "pipelineEditor": {
@@ -2108,14 +2110,48 @@
     "newVersion": {
       "title": "New version",
       "startEmpty": "Start empty",
-      "startEmptySubtitle": "Starts with an empty canvas"
+      "startEmptySubtitle": "Starts with an empty canvas",
+      "duplicate": "Duplicate…",
+      "duplicateSubtitle": "Take over the structure and description and adapt them"
+    },
+    "duplicate": {
+      "title": "Duplicate",
+      "basedOn": "Based on",
+      "latest": "Latest",
+      "createAs": "Create as",
+      "newVersion": "New version",
+      "newVersionDescription": "Is created as the next version of {name}",
+      "newDatastructure": "New Data structure",
+      "newDatastructureDescription": "Is created as an independent copy without a link to {name}",
+      "descriptionPlaceholder": "What is this Data structure used for?",
+      "copyName": "{name} – Copy",
+      "datastructureDraftHint": "New Data structure starts as draft",
+      "createDatastructure": "Create Data structure",
+      "saveFirst": {
+        "title": "Save before duplicating",
+        "description": "There are unsaved changes. After saving, “Duplicate” opens directly.",
+        "invalidHint": "If a structure contains invalid entries, nothing is saved. Correct these entries first, then duplicate.",
+        "confirm": "Save and duplicate"
+      }
+    },
+    "versionSelection": {
+      "versionJump": "Version jump",
+      "major": "Major",
+      "majorDescription": "Existing content changes fundamentally. The first number increases.",
+      "minor": "Minor",
+      "minorDescription": "Only something is added. Everything else stays the same. The second number increases.",
+      "expectedNumberHint": "Expected version number. The final number is assigned on save.",
+      "draftHint": "New version starts as draft",
+      "createVersion": "Create version"
     },
     "tabActions": "Actions for {name}",
     "tabMenu": {
       "deleteTitle": "Delete",
       "deleteSubtitle": "Delete version permanently",
       "discardTitle": "Discard",
-      "discardSubtitle": "Remove the unsaved version"
+      "discardSubtitle": "Remove the unsaved version",
+      "duplicateTitle": "Duplicate…",
+      "duplicateSubtitle": "Copy the version as a starting point"
     },
     "unsavedTab": "unsaved",
     "versionTabs": "Versions",

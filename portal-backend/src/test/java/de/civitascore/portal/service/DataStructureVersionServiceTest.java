@@ -15,20 +15,24 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.mapper.DataStructureVersionMapper;
+import de.civitascore.portal.mapper.DataStructureVersionMapperImpl;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
+import de.civitascore.portal.model.input.DataStructureVersionCreateInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionMetaInputDTO;
+import de.civitascore.portal.model.input.DataStructureVersionNumberInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.modelregistry.VersionBump;
+import de.civitascore.portal.repository.DataStructureRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
 import de.civitascore.portal.security.ModelReferenceAuthorizer;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ModelReferenceNotAvailableException;
 import de.civitascore.portal.util.ModelRootMissingException;
 import de.civitascore.portal.util.ResourceInUseException;
-import de.civitascore.portal.util.UniqueConstraintViolationException;
+import de.civitascore.portal.util.ResourceNotFoundException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +49,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -57,8 +62,12 @@ class DataStructureVersionServiceTest {
       "urn:core:platform:civitas:datasink:common:762a05c3-4783-8446-b3cb-8240eee1227a";
 
   @Mock private DataStructureVersionRepository dataStructureVersionRepository;
-  @Mock private DataStructureVersionMapper dataStructureVersionMapper;
-  @Mock private DataStructureService dataStructureService;
+
+  @Spy
+  private DataStructureVersionMapper dataStructureVersionMapper =
+      new DataStructureVersionMapperImpl();
+
+  @Mock private DataStructureRepository dataStructureRepository;
   @Mock private ModelRegistryGateway modelRegistryGateway;
   @Mock private ArtifactUsageLookup artifactUsageLookup;
   @Mock private ModelReferenceAuthorizer modelReferenceAuthorizer;
@@ -81,7 +90,7 @@ class DataStructureVersionServiceTest {
     // Model Forge is the version authority: storing a model returns the assigned pin. Lenient so
     // tests that never store a model (early-throw / no-model paths) don't trip strict stubbing.
     lenient()
-        .when(modelRegistryGateway.storeModel(any(), any(), any(), any(), any(), any()))
+        .when(modelRegistryGateway.storeModel(any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(
             new ModelRegistryGateway.ModelPin(
                 "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000016",
@@ -200,7 +209,7 @@ class DataStructureVersionServiceTest {
     }
 
     @Test
-    @DisplayName("Should delete the row and the model's version line")
+    @DisplayName("Should delete the row and the model's version")
     void deleteById_whenNotInUse_shouldDeleteTheModelVersion() {
       when(modelRegistryGateway.holds(LOGICAL_URN)).thenReturn(true);
 
@@ -209,17 +218,6 @@ class DataStructureVersionServiceTest {
       verify(dataStructureVersionRepository).deleteById(versionId);
       verify(modelRegistryGateway).deleteModelVersion(MODEL_URN);
       assertThat(parent.getModelLogicalUrn()).isEqualTo(LOGICAL_URN);
-    }
-
-    @Test
-    @DisplayName("Should leave the registry alone for a version without a model")
-    void deleteById_withoutModel_shouldSkipTheRegistry() {
-      version.setModelUrn(null);
-
-      dataStructureVersionService.deleteById(versionId);
-
-      verify(dataStructureVersionRepository).deleteById(versionId);
-      verify(modelRegistryGateway, never()).deleteModelVersion(any());
     }
 
     @Test
@@ -289,21 +287,6 @@ class DataStructureVersionServiceTest {
   @Nested
   @DisplayName("Release model guard")
   class ReleaseModelGuardTests {
-
-    @Test
-    @DisplayName("Should block release when version has no stored model (no registry pin)")
-    void shouldBlockReleaseWhenModelIsNull() {
-      UUID versionId = UUID.randomUUID();
-      DataStructureVersion version = new DataStructureVersion();
-      version.setId(versionId);
-      version.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
-
-      when(dataStructureVersionRepository.findById(versionId)).thenReturn(Optional.of(version));
-
-      assertThatThrownBy(() -> dataStructureVersionService.release(versionId))
-          .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("model");
-    }
 
     @Test
     @DisplayName("Should allow release when the stored model has a single root Element")
@@ -402,109 +385,156 @@ class DataStructureVersionServiceTest {
   @DisplayName("Model store on create/update (Model Forge is the version authority)")
   class ModelStoreTests {
 
+    private static final String EXISTING_LOGICAL_URN =
+        "urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000016";
+
     @Test
-    @DisplayName(
-        "Create stores the model in Model Forge and mirrors the assigned pin onto the shell")
-    void createStoresModelAndMirrorsPin() {
-      UUID dataStructureId = UUID.randomUUID();
+    @DisplayName("The first version is 1.0.0 with an empty model and mints the logical URN")
+    void theFirstVersionIsAnEmptyMajor() {
       DataStructure dataStructure = new DataStructure();
-      dataStructure.setId(dataStructureId);
-
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDataStructureId(dataStructureId);
-      input.setModel(new HashMap<>(Map.of("title", "Observation")));
-      input.setStyles(new HashMap<>(Map.of("color", "blue")));
-
-      DataStructureVersion newEntity = new DataStructureVersion();
-
-      when(dataStructureVersionMapper.toEntity(any())).thenReturn(newEntity);
-      when(dataStructureService.findByIdOrThrow(dataStructureId)).thenReturn(dataStructure);
+      dataStructure.setId(UUID.randomUUID());
       when(dataStructureVersionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-      DataStructureVersion result = dataStructureVersionService.create(input);
+      DataStructureVersion result = dataStructureVersionService.addFirstVersion(dataStructure);
 
-      // Model and styles went to Model Forge (the gateway merges styles as x-ui-styles), and the
-      // assigned version + URN were mirrored onto the shell.
       verify(modelRegistryGateway)
           .storeModel(
               eq(Optional.empty()),
+              eq(dataStructure.getId()),
               any(),
-              any(),
-              eq(Map.of("title", "Observation")),
-              eq(Map.of("color", "blue")),
-              any());
+              eq(Map.of()),
+              isNull(),
+              eq(VersionBump.MAJOR),
+              isNull());
       assertThat(result.getVersion()).isEqualTo("1.0.0");
-      assertThat(result.getModelUrn())
-          .isEqualTo(
-              "urn:core:platform:civitas:element:common:7c96ac2d-1fad-817a-a9b0-c7374bba1952:1.0.0");
+      assertThat(result.getDataStructureVersionStatus())
+          .isEqualTo(DataStructureVersionStatus.DRAFT);
       assertThat(dataStructure.getModelLogicalUrn())
-          .as("The parent's stable logical URN is minted on the first store")
           .isEqualTo(
               "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000016");
+      assertThat(dataStructure.getDataStructureVersions()).containsExactly(result);
     }
 
     @Test
-    @DisplayName("A version's first model starts a new major")
-    void createStartsANewMajor() {
-      UUID dataStructureId = UUID.randomUUID();
-      DataStructure dataStructure = new DataStructure();
-      dataStructure.setId(dataStructureId);
-      dataStructure.setModelLogicalUrn(
-          "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000016");
+    @DisplayName("Create adds an empty model numbered by the chosen increment in the base's major")
+    void createAddsAnEmptyModelWithTheChosenIncrementAndBase() {
+      DataStructure dataStructure = existingStructure();
+      DataStructureVersion base = new DataStructureVersion();
+      base.setId(UUID.randomUUID());
+      base.setVersion("2.0.0");
+      base.setDataStructure(dataStructure);
+      when(dataStructureVersionRepository.findById(base.getId())).thenReturn(Optional.of(base));
 
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDataStructureId(dataStructureId);
-      input.setModel(new HashMap<>(Map.of("title", "Observation")));
-
-      DataStructureVersion newEntity = new DataStructureVersion();
-      newEntity.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
-
-      when(dataStructureVersionMapper.toEntity(any())).thenReturn(newEntity);
-      when(dataStructureService.findByIdOrThrow(dataStructureId)).thenReturn(dataStructure);
-      when(dataStructureVersionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-      dataStructureVersionService.create(input);
+      DataStructureVersion result =
+          dataStructureVersionService.create(
+              dataStructure.getId(), createInput(VersionBump.MINOR, base.getId()));
 
       verify(modelRegistryGateway)
           .storeModel(
-              eq(
-                  Optional.of(
-                      "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000016")),
+              eq(Optional.of(EXISTING_LOGICAL_URN)),
+              eq(dataStructure.getId()),
               any(),
-              any(),
-              any(),
-              any(),
-              eq(VersionBump.MAJOR));
+              eq(Map.of()),
+              isNull(),
+              eq(VersionBump.MINOR),
+              eq("2.0.0"));
+      assertThat(result.getModelUrn())
+          .isEqualTo(
+              "urn:core:platform:civitas:element:common:7c96ac2d-1fad-817a-a9b0-c7374bba1952:1.0.0");
+      assertThat(result.getDescription()).isEqualTo("Next");
+      assertThat(dataStructure.getModelLogicalUrn()).isEqualTo(EXISTING_LOGICAL_URN);
     }
 
     @Test
-    @DisplayName("A model that arrives on a later save still starts a new major")
-    void lateModelStillStartsANewMajor() {
-      UUID versionId = UUID.randomUUID();
-      UUID dataStructureId = UUID.randomUUID();
-      DataStructure dataStructure = new DataStructure();
-      dataStructure.setId(dataStructureId);
-      dataStructure.setModelLogicalUrn(
-          "urn:core:platform:civitas:element:common:00000000-0000-4000-8000-000000000016");
+    @DisplayName("Create writes the given model and styles into the new version")
+    void createWritesTheGivenModelIntoTheNewVersion() {
+      DataStructure dataStructure = existingStructure();
+      Map<String, Object> model = Map.of("$defs", Map.of("Person", Map.of("type", "object")));
+      Map<String, Object> styles = Map.of("nodes", List.of());
+      DataStructureVersionCreateInputDTO input = createInput(VersionBump.MAJOR, null);
+      input.setModel(model);
+      input.setStyles(styles);
+      input.setModelName("People");
 
-      // Created without a diagram, so it holds no model yet — the save below is its first.
-      DataStructureVersion version = new DataStructureVersion();
-      version.setId(versionId);
-      version.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
-      version.setDataStructure(dataStructure);
-
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDataStructureId(dataStructureId);
-      input.setModel(new HashMap<>(Map.of("title", "Arrived late")));
-
-      when(dataStructureVersionRepository.findById(versionId)).thenReturn(Optional.of(version));
-      when(dataStructureVersionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-      when(dataStructureService.findByIdOrThrow(dataStructureId)).thenReturn(dataStructure);
-
-      dataStructureVersionService.update(versionId, input);
+      DataStructureVersion result =
+          dataStructureVersionService.create(dataStructure.getId(), input);
 
       verify(modelRegistryGateway)
-          .storeModel(any(), any(), any(), any(), any(), eq(VersionBump.MAJOR));
+          .overwriteModel(
+              eq(result.getModelUrn()), eq(dataStructure.getId()), any(), eq(model), eq(styles));
+      assertThat(result.getModelName()).isEqualTo("People");
+      assertThat(result.getVersion()).isEqualTo("1.0.0");
+      assertThat(result.getDataStructureVersionStatus())
+          .isEqualTo(DataStructureVersionStatus.DRAFT);
+    }
+
+    @Test
+    @DisplayName(
+        "Create with an imported structure not pinned to a version is refused and saves nothing")
+    void createWithAnUnpinnedImportedStructureIsRefused() {
+      DataStructure dataStructure = existingStructure();
+      DataStructureVersionCreateInputDTO input = createInput(VersionBump.MAJOR, null);
+      input.setImportedStructureUrns(
+          List.of("urn:core:platform:civitas:datastructure:common:" + UUID.randomUUID()));
+
+      assertThatThrownBy(() -> dataStructureVersionService.create(dataStructure.getId(), input))
+          .isInstanceOf(InvalidInputException.class);
+      verify(dataStructureVersionRepository, never()).save(any());
+      verify(modelRegistryGateway, never()).overwriteModel(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("A base of another data structure is not found and stores nothing")
+    void createWithAForeignBaseIsRefused() {
+      DataStructure dataStructure = existingStructure();
+      DataStructure other = new DataStructure();
+      other.setId(UUID.randomUUID());
+      DataStructureVersion foreign = new DataStructureVersion();
+      foreign.setId(UUID.randomUUID());
+      foreign.setDataStructure(other);
+      when(dataStructureVersionRepository.findById(foreign.getId()))
+          .thenReturn(Optional.of(foreign));
+
+      assertThatThrownBy(() ->
+              dataStructureVersionService.create(
+                  dataStructure.getId(), createInput(VersionBump.MINOR, foreign.getId())))
+          .isInstanceOf(ResourceNotFoundException.class);
+      verify(modelRegistryGateway, never())
+          .storeModel(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Create on an unknown data structure is not found and stores nothing")
+    void createOnAnUnknownDataStructureIsRefused() {
+      UUID unknown = UUID.randomUUID();
+      when(dataStructureRepository.findById(unknown)).thenReturn(Optional.empty());
+
+      assertThatThrownBy(() ->
+              dataStructureVersionService.create(unknown, createInput(VersionBump.MAJOR, null)))
+          .isInstanceOf(ResourceNotFoundException.class);
+      verifyNoInteractions(modelRegistryGateway);
+    }
+
+    private DataStructureVersionCreateInputDTO createInput(VersionBump bump, UUID baseVersionId) {
+      DataStructureVersionCreateInputDTO input = new DataStructureVersionCreateInputDTO();
+      input.setVersionIncrement(bump);
+      input.setBaseVersionId(baseVersionId);
+      input.setDescription("Next");
+      return input;
+    }
+
+    /** A data structure whose model the registry holds already. */
+    private DataStructure existingStructure() {
+      DataStructure dataStructure = new DataStructure();
+      dataStructure.setId(UUID.randomUUID());
+      dataStructure.setModelLogicalUrn(EXISTING_LOGICAL_URN);
+      lenient()
+          .when(dataStructureRepository.findById(dataStructure.getId()))
+          .thenReturn(Optional.of(dataStructure));
+      lenient()
+          .when(dataStructureVersionRepository.save(any()))
+          .thenAnswer(inv -> inv.getArgument(0));
+      return dataStructure;
     }
 
     @Test
@@ -526,12 +556,10 @@ class DataStructureVersionServiceTest {
       version.setDataStructure(dataStructure);
 
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDataStructureId(dataStructureId);
       input.setModel(new HashMap<>(Map.of("title", "Replaced")));
 
       when(dataStructureVersionRepository.findById(versionId)).thenReturn(Optional.of(version));
       when(dataStructureVersionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-      when(dataStructureService.findByIdOrThrow(dataStructureId)).thenReturn(dataStructure);
 
       DataStructureVersion result = dataStructureVersionService.update(versionId, input);
 
@@ -544,32 +572,8 @@ class DataStructureVersionServiceTest {
               eq(Map.of("title", "Replaced")),
               any());
       verify(modelRegistryGateway, org.mockito.Mockito.never())
-          .storeModel(any(), any(), any(), any(), any(), any());
+          .storeModel(any(), any(), any(), any(), any(), any(), any());
       assertThat(result.getVersion()).isEqualTo("2.4.0");
-    }
-
-    @Test
-    @DisplayName("Create without a model does not touch Model Forge and leaves the version unset")
-    void createWithoutModelSkipsRegistry() {
-      UUID dataStructureId = UUID.randomUUID();
-      DataStructure dataStructure = new DataStructure();
-      dataStructure.setId(dataStructureId);
-
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDataStructureId(dataStructureId);
-
-      DataStructureVersion newEntity = new DataStructureVersion();
-
-      when(dataStructureVersionMapper.toEntity(any())).thenReturn(newEntity);
-      when(dataStructureService.findByIdOrThrow(dataStructureId)).thenReturn(dataStructure);
-      when(dataStructureVersionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-      DataStructureVersion result = dataStructureVersionService.create(input);
-
-      verify(modelRegistryGateway, org.mockito.Mockito.never())
-          .storeModel(any(), any(), any(), any(), any(), any());
-      assertThat(result.getVersion()).isNull();
-      assertThat(result.getModelUrn()).isNull();
     }
 
     @ParameterizedTest
@@ -581,14 +585,17 @@ class DataStructureVersionServiceTest {
           "urn:core:platform:civitas:datastructure:frost:09846bf2-00d1-8ef2-bede-0e5936586b89"
         })
     @DisplayName("An imported structure that is not a pinned data structure URN is refused")
-    void createWithInvalidImportedStructureIsRefused(String importedStructureUrn) {
+    void saveWithInvalidImportedStructureIsRefused(String importedStructureUrn) {
+      UUID versionId = UUID.randomUUID();
+      DataStructure dataStructure = new DataStructure();
+      dataStructure.setId(UUID.randomUUID());
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDataStructureId(UUID.randomUUID());
       input.setModel(new HashMap<>(Map.of("title", "Observation")));
       input.setImportedStructureUrns(List.of(importedStructureUrn));
-      when(dataStructureVersionMapper.toEntity(any())).thenReturn(new DataStructureVersion());
+      when(dataStructureVersionRepository.findById(versionId))
+          .thenReturn(Optional.of(draftWithStoredModel(versionId, dataStructure)));
 
-      assertThatThrownBy(() -> dataStructureVersionService.create(input))
+      assertThatThrownBy(() -> dataStructureVersionService.update(versionId, input))
           .isInstanceOf(InvalidInputException.class)
           .hasMessageContaining("importedStructureUrns");
       verifyNoInteractions(modelRegistryGateway);
@@ -596,48 +603,22 @@ class DataStructureVersionServiceTest {
 
     @Test
     @DisplayName("An imported structure named by a pinned data structure URN is accepted")
-    void createWithPinnedImportedStructureIsAccepted() {
-      UUID dataStructureId = UUID.randomUUID();
+    void saveWithPinnedImportedStructureIsAccepted() {
+      UUID versionId = UUID.randomUUID();
       DataStructure dataStructure = new DataStructure();
-      dataStructure.setId(dataStructureId);
-
+      dataStructure.setId(UUID.randomUUID());
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDataStructureId(dataStructureId);
       input.setModel(new HashMap<>(Map.of("title", "Observation")));
       input.setImportedStructureUrns(
           List.of(
               "urn:core:platform:civitas:datastructure:frost:09846bf2-00d1-8ef2-bede-0e5936586b89:1.0.0"));
-
-      when(dataStructureVersionMapper.toEntity(any())).thenReturn(new DataStructureVersion());
-      when(dataStructureService.findByIdOrThrow(dataStructureId)).thenReturn(dataStructure);
+      when(dataStructureVersionRepository.findById(versionId))
+          .thenReturn(Optional.of(draftWithStoredModel(versionId, dataStructure)));
       when(dataStructureVersionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-      assertThat(dataStructureVersionService.create(input).getVersion()).isEqualTo("1.0.0");
-    }
+      dataStructureVersionService.update(versionId, input);
 
-    // Without the check the insert hits the unique constraint, and the 409 quotes the database.
-    @Test
-    @DisplayName("A new version whose model is unchanged from an existing version is refused")
-    void createWithUnchangedModelIsRefused() {
-      UUID dataStructureId = UUID.randomUUID();
-      DataStructure dataStructure = new DataStructure();
-      dataStructure.setId(dataStructureId);
-
-      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDataStructureId(dataStructureId);
-      input.setModel(new HashMap<>(Map.of("title", "Observation")));
-
-      when(dataStructureVersionMapper.toEntity(any())).thenReturn(new DataStructureVersion());
-      when(dataStructureService.findByIdOrThrow(dataStructureId)).thenReturn(dataStructure);
-      when(dataStructureVersionRepository.existsByDataStructureIdAndModelUrn(
-              dataStructureId,
-              "urn:core:platform:civitas:element:common:7c96ac2d-1fad-817a-a9b0-c7374bba1952:1.0.0"))
-          .thenReturn(true);
-
-      assertThatThrownBy(() -> dataStructureVersionService.create(input))
-          .isInstanceOf(UniqueConstraintViolationException.class)
-          .hasMessageContaining("unchanged from version 1.0.0");
-      verify(dataStructureVersionRepository, never()).save(any());
+      verify(modelRegistryGateway).overwriteModel(eq(STORED_PIN), any(), any(), any(), any());
     }
 
     private DataStructureVersion draftWithStoredModel(UUID versionId, DataStructure dataStructure) {
@@ -660,13 +641,11 @@ class DataStructureVersionServiceTest {
       DataStructure dataStructure = new DataStructure();
       dataStructure.setId(UUID.randomUUID());
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDataStructureId(dataStructure.getId());
       input.setModel(new HashMap<>(Map.of("title", "Replaced")));
 
       when(dataStructureVersionRepository.findById(versionId))
           .thenReturn(Optional.of(draftWithStoredModel(versionId, dataStructure)));
       when(dataStructureVersionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-      when(dataStructureService.findByIdOrThrow(dataStructure.getId())).thenReturn(dataStructure);
 
       dataStructureVersionService.update(versionId, input);
 
@@ -680,21 +659,20 @@ class DataStructureVersionServiceTest {
     @Test
     @DisplayName("A refused reference leaves nothing stored")
     void aRefusedReferenceLeavesNothingStored() {
+      UUID versionId = UUID.randomUUID();
       DataStructure dataStructure = new DataStructure();
       dataStructure.setId(UUID.randomUUID());
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDataStructureId(dataStructure.getId());
       input.setModel(new HashMap<>(Map.of("title", "Observation")));
-
-      when(dataStructureVersionMapper.toEntity(any())).thenReturn(new DataStructureVersion());
-      when(dataStructureService.findByIdOrThrow(dataStructure.getId())).thenReturn(dataStructure);
+      when(dataStructureVersionRepository.findById(versionId))
+          .thenReturn(Optional.of(draftWithStoredModel(versionId, dataStructure)));
       doThrow(new ModelReferenceNotAvailableException())
           .when(modelReferenceAuthorizer)
-          .authorizeWrite(eq(dataStructure.getId()), any(), any(), isNull());
+          .authorizeWrite(eq(dataStructure.getId()), any(), any(), eq(STORED_PIN));
 
-      assertThatThrownBy(() -> dataStructureVersionService.create(input))
+      assertThatThrownBy(() -> dataStructureVersionService.update(versionId, input))
           .isInstanceOf(ModelReferenceNotAvailableException.class);
-      verify(modelRegistryGateway, never()).storeModel(any(), any(), any(), any(), any(), any());
+      verify(modelRegistryGateway, never()).overwriteModel(any(), any(), any(), any(), any());
       verify(dataStructureVersionRepository, never()).save(any());
     }
 
@@ -705,20 +683,56 @@ class DataStructureVersionServiceTest {
       DataStructure dataStructure = new DataStructure();
       dataStructure.setId(UUID.randomUUID());
       DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-      input.setDataStructureId(dataStructure.getId());
       input.setModel(new HashMap<>(Map.of("title", "Kept")));
 
       when(dataStructureVersionRepository.findById(versionId))
           .thenReturn(Optional.of(draftWithStoredModel(versionId, dataStructure)));
       when(dataStructureVersionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-      when(dataStructureService.findByIdOrThrow(dataStructure.getId())).thenReturn(dataStructure);
       when(modelRegistryGateway.isUnchanged(eq(STORED_PIN), any(), any())).thenReturn(true);
 
       DataStructureVersion result = dataStructureVersionService.update(versionId, input);
 
-      verify(modelRegistryGateway, never()).storeModel(any(), any(), any(), any(), any(), any());
+      verify(modelRegistryGateway, never())
+          .storeModel(any(), any(), any(), any(), any(), any(), any());
       verify(modelRegistryGateway, never()).overwriteModel(any(), any(), any(), any(), any());
       assertThat(result.getModelUrn()).isEqualTo(STORED_PIN);
+    }
+
+    @Test
+    @DisplayName("A save without a model keeps the stored model")
+    void aSaveWithoutModelKeepsTheStoredModel() {
+      UUID versionId = UUID.randomUUID();
+      DataStructure dataStructure = new DataStructure();
+      dataStructure.setId(UUID.randomUUID());
+      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
+      input.setDescription("Only the description");
+
+      when(dataStructureVersionRepository.findById(versionId))
+          .thenReturn(Optional.of(draftWithStoredModel(versionId, dataStructure)));
+      when(dataStructureVersionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      dataStructureVersionService.update(versionId, input);
+
+      verify(modelRegistryGateway, never()).overwriteModel(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("A save with an empty model overwrites the stored model with it")
+    void aSaveWithAnEmptyModelEmptiesTheVersion() {
+      UUID versionId = UUID.randomUUID();
+      DataStructure dataStructure = new DataStructure();
+      dataStructure.setId(UUID.randomUUID());
+      DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
+      input.setModel(new HashMap<>());
+
+      when(dataStructureVersionRepository.findById(versionId))
+          .thenReturn(Optional.of(draftWithStoredModel(versionId, dataStructure)));
+      when(dataStructureVersionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      dataStructureVersionService.update(versionId, input);
+
+      verify(modelRegistryGateway)
+          .overwriteModel(eq(STORED_PIN), eq(dataStructure.getId()), any(), eq(Map.of()), any());
     }
   }
 
@@ -731,30 +745,16 @@ class DataStructureVersionServiceTest {
     private static final ModelRegistryGateway.ModelPin COPY_PIN =
         new ModelRegistryGateway.ModelPin(
             "urn:core:platform:civitas:datastructure:common:6f1c2a3e-8d4b-4c5a-9e7f-1a2b3c4d5e6f",
-            "urn:core:platform:civitas:datastructure:common:6f1c2a3e-8d4b-4c5a-9e7f-1a2b3c4d5e6f:3.0.0",
-            "3.0.0");
+            "urn:core:platform:civitas:datastructure:common:6f1c2a3e-8d4b-4c5a-9e7f-1a2b3c4d5e6f:1.2.0",
+            "1.2.0");
     private static final String IMPORTED_STRUCTURE =
         "urn:core:platform:civitas:datastructure:frost:09846bf2-00d1-8ef2-bede-0e5936586b89:1.0.0";
 
     private final DataStructure dataStructure = new DataStructure();
 
     @BeforeEach
-    void mapInputToEntity() {
+    void saveReturnsTheEntity() {
       dataStructure.setId(UUID.randomUUID());
-      lenient()
-          .when(dataStructureVersionMapper.toEntity(any()))
-          .thenAnswer(invocation -> {
-            DataStructureVersionInputDTO input = invocation.getArgument(0);
-            DataStructureVersion entity = new DataStructureVersion();
-            entity.setDescription(input.getDescription());
-            entity.setModelName(input.getModelName());
-            entity.setImportedStructureUrns(input.getImportedStructureUrns());
-            entity.setDataStructureVersionStatus(input.getDataStructureVersionStatus());
-            return entity;
-          });
-      lenient()
-          .when(dataStructureService.findByIdOrThrow(dataStructure.getId()))
-          .thenReturn(dataStructure);
       lenient()
           .when(dataStructureVersionRepository.save(any()))
           .thenAnswer(inv -> inv.getArgument(0));
@@ -764,9 +764,12 @@ class DataStructureVersionServiceTest {
     @DisplayName("A copy takes the source's metadata, starts as DRAFT and pins the copied model")
     void duplicateCopiesMetadataAndPinsTheCopiedModel() {
       DataStructureVersion source = source(SOURCE_PIN);
-      when(modelRegistryGateway.copyModelVersion(SOURCE_PIN)).thenReturn(COPY_PIN);
+      when(modelRegistryGateway.copyModelVersion(SOURCE_PIN, VersionBump.MINOR, null))
+          .thenReturn(COPY_PIN);
 
-      DataStructureVersion copy = dataStructureVersionService.duplicate(source.getId());
+      DataStructureVersion copy =
+          dataStructureVersionService.duplicate(
+              dataStructure.getId(), source.getId(), duplicateAs(VersionBump.MINOR, null));
 
       assertThat(copy.getDataStructureVersionStatus()).isEqualTo(DataStructureVersionStatus.DRAFT);
       assertThat(copy.getDescription()).isEqualTo("Weather stations");
@@ -774,21 +777,9 @@ class DataStructureVersionServiceTest {
       assertThat(copy.getImportedStructureUrns()).containsExactly(IMPORTED_STRUCTURE);
       assertThat(copy.getDataStructure()).isSameAs(dataStructure);
       assertThat(copy.getModelUrn()).isEqualTo(COPY_PIN.versionedUrn());
-      assertThat(copy.getVersion()).isEqualTo("3.0.0");
-      verify(modelRegistryGateway, never()).storeModel(any(), any(), any(), any(), any(), any());
-    }
-
-    @Test
-    @DisplayName("A source without a model gives a copy without a model and no registry call")
-    void duplicateWithoutModelSkipsRegistry() {
-      DataStructureVersion source = source(null);
-
-      DataStructureVersion copy = dataStructureVersionService.duplicate(source.getId());
-
-      assertThat(copy.getModelUrn()).isNull();
-      assertThat(copy.getVersion()).isNull();
-      assertThat(copy.getDescription()).isEqualTo("Weather stations");
-      verifyNoInteractions(modelRegistryGateway, modelReferenceAuthorizer);
+      assertThat(copy.getVersion()).isEqualTo("1.2.0");
+      verify(modelRegistryGateway, never())
+          .storeModel(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -799,10 +790,38 @@ class DataStructureVersionServiceTest {
           .when(modelReferenceAuthorizer)
           .authorizeStored(dataStructure.getId(), SOURCE_PIN);
 
-      assertThatThrownBy(() -> dataStructureVersionService.duplicate(source.getId()))
+      assertThatThrownBy(() ->
+              dataStructureVersionService.duplicate(
+                  dataStructure.getId(), source.getId(), duplicateAs(VersionBump.MAJOR, null)))
           .isInstanceOf(ModelReferenceNotAvailableException.class);
-      verify(modelRegistryGateway, never()).copyModelVersion(any());
+      verify(modelRegistryGateway, never()).copyModelVersion(any(), any(), any());
       verify(dataStructureVersionRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("A minor counts in the major of the chosen base version")
+    void duplicateCountsAMinorInTheBaseMajor() {
+      DataStructureVersion source = source(SOURCE_PIN);
+      DataStructureVersion base = new DataStructureVersion();
+      base.setId(UUID.randomUUID());
+      base.setDataStructure(dataStructure);
+      base.setVersion("2.0.0");
+      when(dataStructureVersionRepository.findById(base.getId())).thenReturn(Optional.of(base));
+      when(modelRegistryGateway.copyModelVersion(SOURCE_PIN, VersionBump.MINOR, "2.0.0"))
+          .thenReturn(COPY_PIN);
+
+      dataStructureVersionService.duplicate(
+          dataStructure.getId(), source.getId(), duplicateAs(VersionBump.MINOR, base.getId()));
+
+      verify(modelRegistryGateway).copyModelVersion(SOURCE_PIN, VersionBump.MINOR, "2.0.0");
+    }
+
+    private static DataStructureVersionNumberInputDTO duplicateAs(
+        VersionBump bump, UUID baseVersionId) {
+      DataStructureVersionNumberInputDTO input = new DataStructureVersionNumberInputDTO();
+      input.setVersionIncrement(bump);
+      input.setBaseVersionId(baseVersionId);
+      return input;
     }
 
     private DataStructureVersion source(String modelUrn) {
@@ -813,7 +832,7 @@ class DataStructureVersionServiceTest {
       source.setDescription("Weather stations");
       source.setModelName("Station");
       source.setModelUrn(modelUrn);
-      source.setVersion(modelUrn == null ? null : "1.0.0");
+      source.setVersion("1.0.0");
       source.setImportedStructureUrns(List.of(IMPORTED_STRUCTURE));
       when(dataStructureVersionRepository.findById(source.getId())).thenReturn(Optional.of(source));
       return source;

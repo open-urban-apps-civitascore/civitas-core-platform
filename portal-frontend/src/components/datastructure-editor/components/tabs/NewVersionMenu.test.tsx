@@ -41,4 +41,35 @@ describe('NewVersionMenu', () => {
 
     expect(screen.getByTestId('newVersionButton')).toBeDisabled()
   })
+
+  it('shows "Duplicate" above "Start empty" and duplicates from the menu', async () => {
+    const onDuplicate = vi.fn()
+    render(<NewVersionMenu isDisabled={false} onDuplicate={onDuplicate} onStartEmptyVersion={vi.fn()} />)
+
+    await userEvent.click(screen.getByText('title'))
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.map(item => item.textContent)).toEqual(['duplicateduplicateSubtitle', 'startEmptystartEmptySubtitle'])
+
+    await userEvent.click(screen.getByText('duplicate'))
+
+    expect(onDuplicate).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows only "Duplicate" without a callback to start empty', async () => {
+    render(<NewVersionMenu isDisabled={false} onDuplicate={vi.fn()} />)
+
+    await userEvent.click(screen.getByText('title'))
+
+    expect(await screen.findByText('duplicate')).toBeInTheDocument()
+    expect(screen.queryByText('startEmpty')).not.toBeInTheDocument()
+  })
+
+  it('shows only "Start empty" without a callback to duplicate', async () => {
+    render(<NewVersionMenu isDisabled={false} onStartEmptyVersion={vi.fn()} />)
+
+    await userEvent.click(screen.getByText('title'))
+
+    expect(await screen.findByText('startEmpty')).toBeInTheDocument()
+    expect(screen.queryByText('duplicate')).not.toBeInTheDocument()
+  })
 })

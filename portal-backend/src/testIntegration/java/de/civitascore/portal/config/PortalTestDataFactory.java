@@ -1,10 +1,5 @@
 package de.civitascore.portal.config;
 
-import de.civitascore.modelforge.contract.ArtifactId;
-import de.civitascore.modelforge.contract.ArtifactKind;
-import de.civitascore.modelforge.contract.SaveArtifactCommand;
-import de.civitascore.modelforge.facade.ModelForge;
-import de.civitascore.modelforge.urn.UrnParser;
 import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.DataSetStatus;
 import de.civitascore.portal.model.embedded.DataSinkType;
@@ -57,7 +52,6 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestComponent;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * General-purpose test data factory for portal integration tests.
@@ -74,8 +68,6 @@ public class PortalTestDataFactory {
 
   private static final AtomicLong SEQ = new AtomicLong();
 
-  @Autowired private ModelForge modelForge;
-  @Autowired private ObjectMapper objectMapper;
   @Autowired private UserRepository userRepository;
   @Autowired private GroupRepository groupRepository;
   @Autowired private RoleRepository roleRepository;
@@ -110,24 +102,6 @@ public class PortalTestDataFactory {
     return attachModel(version, model, null);
   }
 
-  /**
-   * Stores {@code model} as a new minor in the major line of an Element-pinned model, the way a
-   * version created inside an existing major is numbered, and returns its versioned URN.
-   */
-  public String storeMinorModel(String modelUrn, Map<String, Object> model) {
-    return modelForge
-        .saveArtifact(
-            new SaveArtifactCommand(
-                new ArtifactId(UrnParser.logicalUrn(modelUrn)),
-                ArtifactKind.ELEMENT,
-                objectMapper.valueToTree(model),
-                de.civitascore.modelforge.contract.VersionBump.MINOR,
-                null,
-                UrnParser.versionFromUrn(modelUrn)))
-        .artifactId()
-        .value();
-  }
-
   /** Variant of {@link #attachModel(DataStructureVersion, Map)} carrying UI styles. */
   public DataStructureVersion attachModel(
       DataStructureVersion version, Map<String, Object> model, Map<String, Object> styles) {
@@ -146,7 +120,8 @@ public class PortalTestDataFactory {
             parent.getName(),
             model,
             styles,
-            VersionBump.MAJOR);
+            VersionBump.MAJOR,
+            null);
     if (parent.getModelLogicalUrn() == null) {
       parent.setModelLogicalUrn(pin.logicalUrn());
       dataStructureRepository.save(parent);

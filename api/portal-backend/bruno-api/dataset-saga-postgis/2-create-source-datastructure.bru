@@ -22,6 +22,10 @@ script:post-response {
   if (res.body && res.body.id) {
     bru.setVar('pgSourceDataStructureId', res.body.id);
   }
+  const firstVersion = res.body && res.body.dataStructureVersions && res.body.dataStructureVersions[0];
+  if (firstVersion) {
+    bru.setVar('pgSourceVersionId', firstVersion.id);
+  }
 }
 
 tests {
@@ -46,7 +50,8 @@ docs {
 
   **Expected Response:** 201 Created, body contains `id`. 409 if it already exists (idempotent).
 
-  **Post-condition:** Save `pgSourceDataStructureId` from `body.id`.
+  **Post-condition:** Save `pgSourceDataStructureId` from `body.id`, and `pgSourceVersionId` from the id of the empty
+  version 1.0.0 the create adds.
 
   **System Impact:**
 

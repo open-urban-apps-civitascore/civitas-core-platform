@@ -10,6 +10,7 @@ import {
 import { useTranslations } from 'next-intl'
 
 import { CountBadge } from '@/components/count-badge/CountBadge'
+import { DatastructureTypeBadge } from '@/components/datastructure-type-badge/DatastructureTypeBadge'
 import { TableDropdownMenu } from '@/components/dropdown-menu/TableDropdownMenu'
 import { InUseIndicator } from '@/components/in-use-indicator/InUseIndicator'
 import { StatusBadge } from '@/components/status/status-badge/StatusBadge'
@@ -23,12 +24,13 @@ import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import { DatastructuresListData } from '@/types/datastructures'
 import { TableProps } from '@/types/table'
-import { datastructureVersionOriginLabel, getDatastructureVersionHref } from '@/utils/datastructures'
+import { getDatastructureVersionHref } from '@/utils/datastructures'
 import { resolveUpdater } from '@/utils/table'
+
+import { duplicationOptionsOf } from '../duplicate-modal/duplicationOptions'
 
 interface DatastructuresTableProps extends TableProps<DatastructuresListData> {
   datastructures: DatastructuresListData[]
-  isDuplicating: boolean
   onDeleteDatastructureClick: (id: string) => void
   onDeleteVersionClick: (datastructureId: string, versionId: string) => void
   onDuplicateVersionClick: (datastructureId: string, versionId: string) => void
@@ -37,7 +39,6 @@ interface DatastructuresTableProps extends TableProps<DatastructuresListData> {
 export const DatastructuresTable = (props: DatastructuresTableProps) => {
   const {
     datastructures,
-    isDuplicating,
     rowCount,
     pageIndex,
     totalPages,
@@ -50,9 +51,12 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
     onDeleteVersionClick,
     onDuplicateVersionClick,
   } = props
-  const { hasScopedPermission } = usePermissions()
+  const { hasScopedPermission, hasPermissionInScope } = usePermissions()
+  const canCreateDatastructure = hasPermissionInScope(
+    PERMISSION_NAMES.DATASTRUCTURE_CREATE,
+    ASSIGNMENT_SCOPE_TYPES.TENANT,
+  )
   const t = useTranslations('datastructures')
-  const tVersion = useTranslations('datastructureVersions')
   const tCommon = useTranslations('common')
   const columnHelper = createColumnHelper<DatastructuresListData>()
 
@@ -73,7 +77,14 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
           <ExpanderCell row={row} className="font-medium">
             <LinkCell
               href={href}
-              suffix={row.depth === 0 ? <CountBadge count={row.original.versions.length} /> : undefined}
+              suffix={
+                row.depth === 0 ? (
+                  <span className="inline-flex items-center gap-2">
+                    <CountBadge count={row.original.versions.length} />
+                    {row.original.type && <DatastructureTypeBadge type={row.original.type} />}
+                  </span>
+                ) : undefined
+              }
             >
               {row.original.name}
             </LinkCell>
@@ -83,6 +94,7 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
       meta: {
         truncate: true,
         style: {
+          width: '30%',
           minWidth: '200px',
           color: 'var(--foreground)',
           fontWeight: '500',
@@ -99,25 +111,9 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
         },
       },
     }),
-    columnHelper.accessor('type', {
-      header: t('tableHeaders.type'),
-      cell: info => {
-        const type = info.getValue()
-        return type ? tVersion(`type.${type}`) : '-'
-      },
-      meta: {
-        style: {
-          width: '10%',
-          minWidth: '100px',
-        },
-      },
-    }),
     columnHelper.accessor('origin', {
       header: t('tableHeaders.origin'),
-      cell: info => {
-        const origin = info.getValue()
-        return origin ? datastructureVersionOriginLabel(origin, tVersion) : '-'
-      },
+      cell: info => info.getValue() ?? '-',
       meta: {
         style: {
           width: '10%',
@@ -180,22 +176,24 @@ export const DatastructuresTable = (props: DatastructuresTableProps) => {
           ASSIGNMENT_SCOPE_TYPES.DATASTRUCTURE,
           datastructureId,
         )
-        const canDuplicate =
-          isVersionRow &&
-          hasScopedPermission(
+        const { canDuplicate } = duplicationOptionsOf({
+          canEdit: hasScopedPermission(
             PERMISSION_NAMES.DATASTRUCTURE_UPDATE,
             ASSIGNMENT_SCOPE_TYPES.DATASTRUCTURE,
             datastructureId,
-          )
-        const duplicateItems = canDuplicate
-          ? [
-              {
-                label: tCommon('actions.duplicateItem', { item: tCommon('items.datastructureVersion') }),
-                onClick: () => onDuplicateVersionClick(datastructureId, row.original.id),
-                disabled: isDuplicating,
-              },
-            ]
-          : []
+          ),
+          canCreateDatastructure,
+          type: row.getParentRow()?.original.type ?? null,
+        })
+        const duplicateItems =
+          isVersionRow && canDuplicate
+            ? [
+                {
+                  label: tCommon('actions.duplicateItem', { item: tCommon('items.datastructureVersion') }),
+                  onClick: () => onDuplicateVersionClick(datastructureId, row.original.id),
+                },
+              ]
+            : []
         const deleteItems = canDelete
           ? [
               {

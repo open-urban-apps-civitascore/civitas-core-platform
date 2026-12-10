@@ -24,6 +24,10 @@ script:post-response {
     bru.setVar('scopeType', 'DATASTRUCTURE');
     bru.setVar('scopeId', res.body.id);
   }
+  const firstVersion = res.body && res.body.dataStructureVersions && res.body.dataStructureVersions[0];
+  if (firstVersion) {
+    bru.setVar('dataStructureVersionId', firstVersion.id);
+  }
 }
 
 tests {
@@ -36,12 +40,21 @@ tests {
   test("Has name", function() {
     expect(res.body.name).to.be.a('string');
   });
+  test("Has a DRAFT version 1.0.0 with a model", function() {
+    expect(res.body.dataStructureVersions).to.have.lengthOf(1);
+    const version = res.body.dataStructureVersions[0];
+    expect(version.version).to.equal("1.0.0");
+    expect(version.dataStructureVersionStatus).to.equal("DRAFT");
+    expect(version.modelUrn).to.be.a('string');
+  });
 }
 
 docs {
-  **Expected Response:** 201 Created, body contains `id`.
+  **Expected Response:** 201 Created, body contains `id` and one DRAFT version 1.0.0 with an empty
+  model.
 
-  **Post-condition:** Save `dataStructureId` from `body.id`.
+  **Post-condition:** Save `dataStructureId` from `body.id` and `dataStructureVersionId` from the
+  id of version 1.0.0.
 
   **System Impact:**
 

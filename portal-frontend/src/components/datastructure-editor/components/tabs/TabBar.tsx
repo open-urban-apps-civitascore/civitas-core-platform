@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronLeft, ChevronRight, EllipsisVertical, Trash2, Undo2, Upload } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Copy, EllipsisVertical, Trash2, Undo2, Upload } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { ReactNode, useEffect, useRef } from 'react'
 
@@ -90,8 +90,10 @@ interface TabBarProps {
   isMultiSessionMode: boolean
   isNewVersionDisabled: boolean
   onStartEmptyVersion?: () => void
+  onDuplicate?: () => void
   onSelectSession: (sessionId: string) => void
   onExportSession?: (sessionId: string) => void
+  getDuplicateAction?: (sessionId: string) => (() => void) | null
   getRemoveAction?: (sessionId: string) => RemoveTabAction | null
   isRemoveDisabled: boolean
 }
@@ -103,13 +105,15 @@ export const TabBar: React.FC<TabBarProps> = props => {
     isMultiSessionMode,
     isNewVersionDisabled,
     onStartEmptyVersion,
+    onDuplicate,
     onSelectSession,
     onExportSession,
+    getDuplicateAction,
     getRemoveAction,
     isRemoveDisabled,
   } = props
   const t = useTranslations('datastructureEditor')
-  const hasTabMenu = Boolean(onExportSession || getRemoveAction)
+  const hasTabMenu = Boolean(getDuplicateAction || onExportSession || getRemoveAction)
   const tabGroup = useRef<HTMLDivElement>(null)
   const { canScrollLeft, canScrollRight, scrollByPage } = useHorizontalScroll(tabGroup, sessions)
 
@@ -118,9 +122,19 @@ export const TabBar: React.FC<TabBarProps> = props => {
   }, [activeSessionId])
 
   const menuItemsOf = (session: DiagramSession) => {
+    const duplicateAction = getDuplicateAction?.(session.id)
     const removeAction = getRemoveAction?.(session.id)
     return (
       <>
+        {duplicateAction && (
+          <MenuItemWithSubtitle
+            icon={Copy}
+            title={t('tabMenu.duplicateTitle')}
+            subtitle={t('tabMenu.duplicateSubtitle')}
+            isDisabled={isRemoveDisabled}
+            onSelect={duplicateAction}
+          />
+        )}
         {onExportSession && (
           <MenuItemWithSubtitle
             icon={Upload}
@@ -132,7 +146,7 @@ export const TabBar: React.FC<TabBarProps> = props => {
         )}
         {removeAction && (
           <>
-            {onExportSession && <DropdownMenuSeparator />}
+            {(duplicateAction || onExportSession) && <DropdownMenuSeparator />}
             <MenuItemWithSubtitle
               icon={removeAction.kind === 'delete' ? Trash2 : Undo2}
               title={t(`tabMenu.${removeAction.kind}Title`)}
@@ -149,9 +163,13 @@ export const TabBar: React.FC<TabBarProps> = props => {
 
   return (
     <div className="flex items-center bg-gray-50 border-b border-gray-200 overflow-hidden min-h-[38px]">
-      {onStartEmptyVersion && (
+      {(onStartEmptyVersion || onDuplicate) && (
         <div className="flex-shrink-0 px-2">
-          <NewVersionMenu isDisabled={isNewVersionDisabled} onStartEmptyVersion={onStartEmptyVersion} />
+          <NewVersionMenu
+            isDisabled={isNewVersionDisabled}
+            onDuplicate={onDuplicate}
+            onStartEmptyVersion={onStartEmptyVersion}
+          />
         </div>
       )}
       {isMultiSessionMode && canScrollLeft && (

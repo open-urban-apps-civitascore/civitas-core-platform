@@ -1504,10 +1504,14 @@
     "tableHeaders": {
       "name": "Name",
       "description": "Beschreibung",
-      "type": "Typ",
       "origin": "Herkunft",
       "versionNumber": "Version",
       "status": "Status"
+    },
+    "type": {
+      "STANDARD": "Standard",
+      "ADAPTED": "Adaptiert",
+      "CUSTOM": "Individuell"
     },
     "create": {
       "title": "Neue Datenstruktur",
@@ -1565,11 +1569,18 @@
     "errors": {
       "creationError": "Beim Anlegen der Version der Datenstruktur ist ein Fehler aufgetreten.",
       "duplicationError": "Beim Duplizieren der Version der Datenstruktur ist ein Fehler aufgetreten.",
+      "duplicationForbidden": "Für das Duplizieren dieser Version fehlt die Berechtigung.",
+      "duplicationReferenceUnavailable": "Die Version verweist auf eine Datenstruktur, die nicht verwendet werden darf. Die Version kann nicht dupliziert werden.",
+      "duplicationModelMissing": "Die Strukturdefinition dieser Version ist nicht mehr vorhanden. Die Version kann nicht dupliziert werden.",
+      "duplicationNumberTaken": "Die Versionsnummer wurde gerade vergeben. Bitte erneut duplizieren.",
+      "duplicationRegistryUnavailable": "Die Modellverwaltung ist nicht erreichbar. Bitte später erneut duplizieren.",
       "deletionError": "Beim Löschen der Version der Datenstruktur ist ein Fehler aufgetreten.",
       "versionNotSaved": "{version} kann nicht gespeichert werden: {reason}",
       "modelRootMissingError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil ihr gespeichertes Modell keine Wurzelklasse hat. Markieren Sie die Wurzelklasse im Diagramm, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
       "modelMemberUnreachableError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil diese Klassen nicht mit der Wurzelklasse verbunden sind: {names}. Verbinden Sie sie mit der Wurzelklasse oder entfernen Sie sie, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
-      "inUseError": "Diese Version wird noch von einer Datenquelle oder einem Datenspeicher verwendet."
+      "inUseError": "Diese Version wird noch von einer Datenquelle oder einem Datenspeicher verwendet.",
+      "versionNumberTaken": "Die Versionsnummer wurde gerade vergeben. Bitte erneut speichern.",
+      "registryUnavailable": "Die Modellverwaltung ist nicht erreichbar. Bitte später erneut speichern."
     },
     "infoModal": {
       "title": "Version kann nicht gelöscht werden",
@@ -1585,16 +1596,7 @@
       "confirm": "Verwerfen"
     },
     "editor": {
-      "newVersionTab": "Neue Version",
-      "newVersionTabNumbered": "Neue Version {number}"
-    },
-    "type": {
-      "STANDARD": "Standard",
-      "ADAPTED": "Adaptiert",
-      "CUSTOM": "Individuell"
-    },
-    "origin": {
-      "INDIVIDUAL": "Individuell"
+      "newVersionTab": "Entwurf {version}"
     }
   },
   "pipelineEditor": {
@@ -2107,15 +2109,49 @@
     },
     "newVersion": {
       "title": "Neue Version",
-      "startEmpty": "Leer beginnen",
-      "startEmptySubtitle": "Beginnt mit einem leeren Canvas"
+      "startEmpty": "Leer starten",
+      "startEmptySubtitle": "Beginnt mit einem leeren Canvas",
+      "duplicate": "Duplizieren…",
+      "duplicateSubtitle": "Struktur und Beschreibung übernehmen und adaptieren"
+    },
+    "duplicate": {
+      "title": "Duplizieren",
+      "basedOn": "Basierend auf",
+      "latest": "Neueste",
+      "createAs": "Erstellen als",
+      "newVersion": "Neue Version",
+      "newVersionDescription": "Wird als nächste Version von {name} erstellt",
+      "newDatastructure": "Neue Datenstruktur",
+      "newDatastructureDescription": "Wird als eigenständige Kopie ohne Bezug zu {name} erstellt",
+      "descriptionPlaceholder": "Wofür wird diese Datenstruktur verwendet?",
+      "copyName": "{name} – Kopie",
+      "datastructureDraftHint": "Neue Datenstruktur startet als Entwurf",
+      "createDatastructure": "Datenstruktur erstellen",
+      "saveFirst": {
+        "title": "Vor dem Duplizieren speichern",
+        "description": "Es gibt ungespeicherte Änderungen. Nach dem Speichern öffnet sich direkt „Duplizieren“.",
+        "invalidHint": "Enthält eine der Strukturen ungültige Einträge, wird nicht gespeichert. Diese müssen zuerst korrigiert werden, danach kann dupliziert werden.",
+        "confirm": "Speichern und duplizieren"
+      }
+    },
+    "versionSelection": {
+      "versionJump": "Versionssprung",
+      "major": "Major",
+      "majorDescription": "Bestehendes ändert sich grundlegend. Die erste Stelle steigt.",
+      "minor": "Minor",
+      "minorDescription": "Es kommt nur etwas hinzu, alles andere bleibt gleich. Die zweite Stelle steigt.",
+      "expectedNumberHint": "Voraussichtliche Versionsnummer. Die endgültige Nummer wird beim Speichern vergeben.",
+      "draftHint": "Neue Version startet als Entwurf",
+      "createVersion": "Version erstellen"
     },
     "tabActions": "Aktionen für {name}",
     "tabMenu": {
       "deleteTitle": "Löschen",
       "deleteSubtitle": "Version dauerhaft löschen",
       "discardTitle": "Verwerfen",
-      "discardSubtitle": "Ungespeicherte Version entfernen"
+      "discardSubtitle": "Ungespeicherte Version entfernen",
+      "duplicateTitle": "Duplizieren…",
+      "duplicateSubtitle": "Version als Grundlage kopieren"
     },
     "unsavedTab": "ungespeichert",
     "versionTabs": "Versionen",

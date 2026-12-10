@@ -41,7 +41,7 @@ public class SchemaImportService {
     private final RemoteSchemaRepository   remoteFetcher;
     private final CoreSchemaValidator      coreSchemaValidator;
     private final RemoteRefResolver        remoteRefResolver;
-    private final VersionLineDeletion      versionLineDeletion;
+    private final VersionDeletion      versionDeletion;
 
     public SchemaImportService(ModelValidator validator,
                                ObjectMapper mapper,
@@ -63,7 +63,7 @@ public class SchemaImportService {
         this.remoteFetcher  = remoteFetcher;
         this.coreSchemaValidator = coreSchemaValidator;
         this.remoteRefResolver = new RemoteRefResolver(remoteFetcher, mapper);
-        this.versionLineDeletion = new VersionLineDeletion(registry, graph, artifacts);
+        this.versionDeletion = new VersionDeletion(registry, graph, artifacts);
     }
 
     // ── Import ────────────────────────────────────────────────────────────────
@@ -165,10 +165,11 @@ public class SchemaImportService {
             pins.addAll(storeElementsInRegistry(
                 elements, explicitVersion, req.bump(), heldMembers, pendingNodes, pinByLogical));
             if (dataStructure == null) return null;
-            repinMemberRefs(dataStructure, pinByLogical);
+            repinMemberRefs(dataStructure, pinByLogical, req.keepsRootRefForm());
             if (req.overwriteVersion() == null) {
                 return storeDataStructureManifest(dataStructure,
-                    new VersionAssignment.Bump(req.bump(), req.bumpFromVersion()), pendingNodes);
+                    new VersionAssignment.Bump(req.bump(), req.bumpFromVersion(), req.alwaysAddsVersion()),
+                    pendingNodes);
             }
             List<String> exclusiveMembers = registry.exclusivelyOwnedMemberVersions(
                 List.of(UrnParser.withVersion(dsRootUrn, req.overwriteVersion())));
@@ -176,7 +177,7 @@ public class SchemaImportService {
                 new VersionAssignment.Overwrite(req.overwriteVersion()), pendingNodes);
             Set<String> dropped = new LinkedHashSet<>(exclusiveMembers);
             registry.ownedMemberUrns(dsRootUrn, req.overwriteVersion()).forEach(dropped::remove);
-            versionLineDeletion.deleteFreedMembers(dsRootUrn, dropped);
+            versionDeletion.deleteFreedMembers(dsRootUrn, dropped);
             return overwritten;
         });
         // The dependency graph is in-memory and is not rolled back, so it is published only once the
@@ -709,7 +710,8 @@ public class SchemaImportService {
      * {@code $ref}. Only the version segment changes, so the document still satisfies the member
      * pattern it was validated against.
      */
-    private static void repinMemberRefs(ObjectNode manifest, Map<String, String> pinByLogical) {
+    private static void repinMemberRefs(
+            ObjectNode manifest, Map<String, String> pinByLogical, boolean keepsRootRefForm) {
         if (manifest.get("$defs") instanceof ObjectNode defs) {
             defs.properties().forEach(e -> {
                 if (e.getValue() instanceof ObjectNode member) {
@@ -718,8 +720,11 @@ public class SchemaImportService {
                 }
             });
         }
-        // The optional root $ref designates one member as the root shape; it pins to the same version.
-        String rootPin = assignedPin(pinByLogical, manifest.path("$ref").asText(null));
+        // The optional root $ref designates one member as the root shape; it pins to the same version,
+        // unless the request keeps a logical root $ref logical.
+        String rootRef = manifest.path("$ref").asText(null);
+        if (keepsRootRefForm && UrnParser.versionFromUrn(rootRef) == null) return;
+        String rootPin = assignedPin(pinByLogical, rootRef);
         if (rootPin != null) manifest.put("$ref", rootPin);
     }
 
@@ -768,7 +773,7 @@ public class SchemaImportService {
     }
 
     /** A slug of {@code candidate} for the elements-map key, or {@code fallback} if none remains. */
-    private static String elementKeyOf(String candidate, String fallback) {
+    static String elementKeyOf(String candidate, String fallback) {
         if (candidate == null || candidate.isBlank()) return fallback;
         String safe = UrnParser.sanitize(candidate);
         return safe.equals("unknown") ? fallback : safe;

@@ -5,6 +5,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 import de.civitascore.modelforge.contract.RegistryConflictException;
 import de.civitascore.modelforge.contract.RegistryUnavailableException;
+import de.civitascore.modelforge.contract.ValidationFailedException;
 import de.civitascore.modelforge.core.port.ArtifactRegistry;
 import de.civitascore.modelforge.core.port.ArtifactSearchCriteria;
 import de.civitascore.modelforge.core.port.ArtifactSearchResult;
@@ -55,11 +56,11 @@ import java.util.function.Supplier;
  * is therefore a property of its stored representations, read from the DB — never inferred
  * from the URN. Versioning is backend-owned: the first version of a new model_forge.artifact is
  * {@code 1.0.0}; every update bumps by the supplied {@link VersionBump} from the version the caller
- * named as its base, or from the current version when it named none or asked for a major. A number
- * counts only from versions that exist, so the number of a deleted version is assigned again when no
- * higher version remains; an explicit version is taken as given. An overwrite
+ * named as its base, or from the current version when it named none or asked for a major; a minor
+ * counts from the highest version in the major of its base. An explicit version is taken as
+ * given. An overwrite
  * replaces the content and References of a stored version in place and assigns no number. Identical
- * authored content in the same format is idempotent
+ * authored content in the same format is idempotent unless the write always adds a version
  * (matched by {@code content_hash}). The COMPLETE reference graph — including cycles — is persisted.
  *
  * <p>Every write runs in a single transaction (model_forge.artifact upsert → version insert →
@@ -173,13 +174,14 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
     }
 
     /**
-     * Copies the source version's rows to a new version and advances the artifact to it. Every
-     * representation is copied, not only the primary one, and the References are copied as rows
-     * rather than re-extracted from content — a Reference the content does not spell out survives
-     * that way by construction.
+     * Copies the source version's rows to a new version, which becomes current when it is the
+     * highest version. Every representation is copied, not only the primary one, and the References
+     * are copied as rows rather than re-extracted from content — a Reference the content does not
+     * spell out survives that way by construction.
      */
     @Override
-    public String copyVersion(String sourcePin, String countAbove, Map<String, String> retargets) {
+    public String copyVersion(String sourcePin, VersionBump bump, String bumpFromVersion, String countAbove,
+                              Map<String, String> retargets) {
         // Reject control characters before the URN reaches an exception message a caller may log.
         UrnParser.requireNoControlChars(sourcePin);
         String logical = UrnParser.logicalUrn(sourcePin);
@@ -194,8 +196,8 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
                 ArtifactVersionRow source = versions.find(artifact.id(), sourceVersion)
                     .orElseThrow(() -> new IllegalArgumentException(
                         "Unknown version " + sourceVersion + " of " + logical));
-                String newVersion = SemVer.next(
-                    SemVer.higher(artifact.currentVersion(), countAbove), VersionBump.MAJOR);
+                String newVersion = SemVer.next(SemVer.higher(countsFrom(artifact, bump,
+                    bumpFromVersion != null ? bumpFromVersion : sourceVersion), countAbove), bump);
                 Instant now = Instant.now();
                 UUID versionId = UUID.randomUUID();
                 versions.insert(new ArtifactVersionRow(versionId, artifact.id(), newVersion,
@@ -209,13 +211,18 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
                         ? new ReferenceRow(retargets.get(r.targetUrn()), r.referenceType(), r.referenceName(), r.sortOrder())
                         : r)
                     .toList());
-                artifacts.updateCurrentVersion(artifact.id(), newVersion, now);
+                // current_version is the highest version, as on every write: a minor copy into an
+                // older major must not pull logical and ':latest' reads back to it.
+                boolean becomesCurrent = SemVer.compare(newVersion, artifact.currentVersion()) > 0;
+                if (becomesCurrent) {
+                    artifacts.updateCurrentVersion(artifact.id(), newVersion, now);
+                }
                 String pin = UrnParser.withVersion(logical, newVersion);
                 // Back-fill pinned references that named this exact (logical, version) before it existed.
                 references.linkDanglingVersions(pin, versionId);
                 // The namespace index addresses a version, so leaving it on the superseded one would
                 // make a namespace lookup resolve to a stale version of the artifact.
-                if (RegistryMapping.FORMAT_XSD.equals(source.primaryFormat())) {
+                if (becomesCurrent && RegistryMapping.FORMAT_XSD.equals(source.primaryFormat())) {
                     namespaces.repointVersion(artifact.id(), versionId, now);
                     xsd.evict(logical);
                 }
@@ -279,9 +286,9 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
     }
 
     @Override
-    public List<String> versionOwners(Collection<String> pinnedUrns) {
-        pinnedUrns.forEach(UrnParser::requireNoControlChars);
-        return pinnedUrns.isEmpty() ? List.of() : read(() -> references.ownersOfVersions(pinnedUrns));
+    public List<String> versionOwners(String pinnedUrn) {
+        UrnParser.requireNoControlChars(pinnedUrn);
+        return read(() -> references.ownersOfVersion(pinnedUrn));
     }
 
     @Override
@@ -852,31 +859,24 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
                     if (title != null && !title.equals(row.name())) {
                         artifacts.updateName(logical, title);
                     }
-                    boolean revisesBase = bump != VersionBump.MAJOR
-                        && bumpFromVersion != null && !bumpFromVersion.isBlank();
-                    String latest = revisesBase
-                        ? latestInLine(artifactId, bumpFromVersion) : row.currentVersion();
-                    Optional<ArtifactVersionRow> current = latest == null
-                        ? Optional.empty() : versions.find(artifactId, latest);
+                    // An explicit version takes precedence over a named base.
+                    String countFrom = countsFrom(row, bump, hasExplicitVersion ? null : bumpFromVersion);
+                    Optional<ArtifactVersionRow> current = versions.find(artifactId, countFrom);
                     // Idempotent only when the authored content of the latest version, in the
                     // SAME format, is byte-identical. A different format is always a new version.
-                    if (current.isPresent() && format.equals(current.get().primaryFormat())) {
+                    if (!numbering.alwaysAdds() && current.isPresent()
+                            && format.equals(current.get().primaryFormat())) {
                         Optional<ArtifactRepresentationRow> rep =
                             representations.find(current.get().id(), format);
                         if (rep.isPresent() && hash.equals(rep.get().contentHash())) {
                             // Identical authored content — no new version; the pin is the existing one.
-                            return UrnParser.withVersion(logical, latest);
+                            return UrnParser.withVersion(logical, countFrom);
                         }
                     }
                     // An explicit version is adopted verbatim, with no ordering check against the
                     // current version — a version that collides with an existing one for this
-                    // artifact surfaces as the usual integrity-violation error on insert below,
-                    // and takes precedence over a named base.
-                    // A named base is the version being revised, so an artifact whose versions form
-                    // independent lines keeps the bump inside the revised line. A major opens a new
-                    // line, which no base can place below the highest.
-                    String base = revisesBase ? bumpFromVersion : row.currentVersion();
-                    newVersion = hasExplicitVersion ? explicitVersion : SemVer.next(base, bump);
+                    // artifact surfaces as the usual integrity-violation error on insert below.
+                    newVersion = hasExplicitVersion ? explicitVersion : SemVer.next(countFrom, bump);
                 }
                 UUID versionId = UUID.randomUUID();
                 versions.insert(new ArtifactVersionRow(versionId, artifactId, newVersion, format,
@@ -942,6 +942,30 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
         artifacts.touch(artifact.id(), now);
         log.info("Overwrote {} v{} ({}, {} ref(s))", logical, version, format, refs.size());
         return pin;
+    }
+
+    /**
+     * The version a new version's number counts from. A major opens a new line, so it counts from
+     * the highest version whatever the base; without a base every bump does. A minor counts from the
+     * highest version in the major of {@code base}, so it never lands on a minor that line holds; a
+     * patch counts from {@code base} itself.
+     *
+     * @throws ValidationFailedException when a minor names a base whose major holds no version
+     */
+    private String countsFrom(ArtifactRow artifact, VersionBump bump, String base) {
+        if (bump == VersionBump.MAJOR || base == null || base.isBlank()) {
+            return artifact.currentVersion();
+        }
+        if (bump == VersionBump.PATCH) {
+            return base;
+        }
+        String latest = latestInLine(artifact.id(), base);
+        if (latest == null) {
+            throw new ValidationFailedException(
+                "A minor counts from a version in its major, and " + artifact.logicalUrn()
+                    + " holds none in the major of " + base, List.of());
+        }
+        return latest;
     }
 
     /** The highest version in the major of {@code base}, or null when that line holds none. */

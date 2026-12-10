@@ -11,6 +11,7 @@ import de.civitascore.modelforge.application.XRepositoryService;
 import de.civitascore.modelforge.contract.ArtifactId;
 import de.civitascore.modelforge.contract.CopyVersionCommand;
 import de.civitascore.modelforge.contract.RegistryConflictException;
+import de.civitascore.modelforge.contract.ValidationFailedException;
 import de.civitascore.modelforge.contract.VersionBump;
 import de.civitascore.modelforge.facade.ModelForge;
 import de.civitascore.modelforge.graph.DependencyGraphService;
@@ -136,7 +137,7 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         String firstBytes = storedContent(logical, "1.0.0");
         String secondBytes = storedContent(logical, "2.0.0");
 
-        String copyPin = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), null, Map.of());
+        String copyPin = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), VersionBump.MAJOR, null, null, Map.of());
 
         assertThat(copyPin).isEqualTo(UrnParser.withVersion(logical, "3.0.0"));
         assertThat(storedContent(logical, "3.0.0")).isEqualTo(firstBytes);
@@ -155,7 +156,7 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         String structureV1 = registry.storeDataStructure(structure, structureOf(stationV1), VersionBump.PATCH, null);
         registry.storeDataStructure(structure, structureOf(stationV2), VersionBump.MAJOR, null);
 
-        String copyPin = registry.copyVersion(structureV1, null, Map.of());
+        String copyPin = registry.copyVersion(structureV1, VersionBump.MAJOR, null, null, Map.of());
 
         assertThat(registry.fetchArtifactRefUrns(copyPin))
             .containsExactlyElementsOf(registry.fetchArtifactRefUrns(structureV1))
@@ -168,8 +169,8 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));
         storeUnder(logical, "humidity", VersionBump.MAJOR);
 
-        String firstCopy = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), null, Map.of());
-        String secondCopy = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), null, Map.of());
+        String firstCopy = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), VersionBump.MAJOR, null, null, Map.of());
+        String secondCopy = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), VersionBump.MAJOR, null, null, Map.of());
 
         assertThat(UrnParser.versionFromUrn(firstCopy)).isEqualTo("3.0.0");
         assertThat(UrnParser.versionFromUrn(secondCopy)).isEqualTo("4.0.0");
@@ -181,7 +182,7 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));
         registry.storeElement(schema(logical, "humidity"), Set.of(), Set.of(), "2.3.0", VersionBump.PATCH, null);
 
-        String copyPin = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), null, Map.of());
+        String copyPin = registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), VersionBump.MAJOR, null, null, Map.of());
 
         assertThat(UrnParser.versionFromUrn(copyPin)).isEqualTo("3.0.0");
     }
@@ -191,7 +192,7 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
     void copyCountsAboveTheGivenVersionWhenItIsHigher() {
         String pin = registry.storeElement(schema(null, "temperature"), Set.of());
 
-        String copyPin = registry.copyVersion(pin, "4.2.0", Map.of());
+        String copyPin = registry.copyVersion(pin, VersionBump.MAJOR, null, "4.2.0", Map.of());
 
         assertThat(UrnParser.versionFromUrn(copyPin)).isEqualTo("5.0.0");
         assertThat(currentVersionOf(UrnParser.logicalUrn(pin))).isEqualTo("5.0.0");
@@ -203,7 +204,7 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));
         var before = snapshot();
 
-        assertThatThrownBy(() -> registry.copyVersion(UrnParser.withVersion(logical, "9.0.0"), null, Map.of()))
+        assertThatThrownBy(() -> registry.copyVersion(UrnParser.withVersion(logical, "9.0.0"), VersionBump.MAJOR, null, null, Map.of()))
             .isInstanceOf(IllegalArgumentException.class);
         assertThat(snapshot()).isEqualTo(before);
     }
@@ -403,7 +404,7 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
         assertThat(currentVersionOf(logical)).isEqualTo("2.0.0");
         assertThat(UrnParser.versionFromUrn(storeUnder(logical, "wind", VersionBump.MAJOR))).isEqualTo("3.0.0");
         registry.deleteVersions(logical, List.of("3.0.0"));
-        assertThat(UrnParser.versionFromUrn(registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), null, Map.of())))
+        assertThat(UrnParser.versionFromUrn(registry.copyVersion(UrnParser.withVersion(logical, "1.0.0"), VersionBump.MAJOR, null, null, Map.of())))
             .isEqualTo("3.0.0");
     }
 
@@ -476,6 +477,30 @@ class ArtifactVersioningDatabaseTest extends AbstractRegistryDatabaseTest {
 
         assertThat(revised).isEqualTo(lineLatest);
         assertThat(versionsOf(logical)).containsExactly("1.0.0", "1.1.0", "2.0.0");
+    }
+
+    @Test
+    @DisplayName("A minor counting in a major that holds no version is refused as invalid input and writes nothing")
+    void minorInAMajorWithoutVersionsIsRefused() {
+        String pin = registry.storeElement(schema(null, "temperature"), Set.of());
+        var before = snapshot();
+
+        assertThatThrownBy(() -> registry.copyVersion(pin, VersionBump.MINOR, "3.0.0", null, Map.of()))
+            .isInstanceOf(ValidationFailedException.class);
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("A store counting a minor in a major that holds no version is refused as invalid input and adds no version")
+    void storingAMinorInAMajorWithoutVersionsIsRefused() {
+        String logical = UrnParser.logicalUrn(registry.storeElement(schema(null, "temperature"), Set.of()));
+        var before = snapshot();
+
+        assertThatThrownBy(() -> registry.storeElement(
+                schema(logical, "humidity"), Set.of(), Set.of(), null, VersionBump.MINOR, "3.0.0"))
+            .isInstanceOf(ValidationFailedException.class);
+        assertThat(snapshot()).isEqualTo(before);
+        assertThat(versionsOf(logical)).containsExactly("1.0.0");
     }
 
     @Test

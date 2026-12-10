@@ -296,10 +296,10 @@ class ArtifactReferenceRepository {
     }
 
     /**
-     * Versioned URNs of the versions, of any artifact and current or not, that own any of the given
-     * versions through a pinned reference.
+     * Versioned URNs of the versions, of any artifact and current or not, that own the given
+     * version through a pinned reference.
      */
-    List<String> ownersOfVersions(Collection<String> targetPins) {
+    List<String> ownersOfVersion(String targetPin) {
         return jdbc.sql("""
                 select distinct a.logical_urn, fv.version
                   from model_forge.artifact_reference r
@@ -307,11 +307,11 @@ class ArtifactReferenceRepository {
                   join model_forge.artifact a          on a.id = fv.artifact_id
                   join model_forge.artifact_version tv on tv.id = r.target_version_id
                   join model_forge.artifact ta         on ta.id = tv.artifact_id
-                 where ta.logical_urn || ':' || tv.version in (:targetPins)
+                 where ta.logical_urn || ':' || tv.version = :targetPin
                    and """ + OWNING_REFERENCE + """
                  order by a.logical_urn, fv.version
                 """)
-            .param("targetPins", targetPins)
+            .param("targetPin", targetPin)
             .query((rs, n) -> UrnParser.withVersion(rs.getString("logical_urn"), rs.getString("version")))
             .list();
     }
